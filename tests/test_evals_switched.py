@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import config, db, exercises, fitness_store, measure_store, services, weight_store
+from app import config, db, exercises, services
 from app.services import memory
 from evals import codex_client, judge, run, switched
 from evals.run import LocalServer, parse_args, person_rows
@@ -38,12 +38,11 @@ SHOULDER = "Left shoulder sore: no overhead pressing for now."
 
 @pytest.fixture
 def eval_db(tmp_path):
-    """A fresh eval database, migrated and switched as LocalServer.start switches it, in use."""
+    """A fresh eval database, migrated as LocalServer.start migrates it, in use."""
     previous = config.get_settings()
     url = "sqlite:///" + (tmp_path / "evals.db").as_posix()
     new_database(url)
-    switched.activate(url)
-    config.use_settings(settings(database_url=url, signups_per_day=100_000, **switched.SETTINGS))
+    config.use_settings(settings(database_url=url, signups_per_day=100_000))
     with db.session_scope() as s:
         exercises.sync(s)
     try:
@@ -53,17 +52,8 @@ def eval_db(tmp_path):
         config.use_settings(previous)
 
 
-def test_the_settings_switch_every_store_and_the_option_picks_the_file_of_cases():
-    built = settings(**switched.SETTINGS)
-    assert built.rebuild_enabled is True
-    assert {built.weight_writer, built.measure_writer, built.activity_writer, built.food_writer, built.plan_writer,
-            built.memory_writer} == {switched.WRITER}
+def test_the_option_picks_the_file_of_cases():
     assert parse_args([]).switched is False and parse_args(["--switched"]).switched is True
-
-
-def test_the_eval_database_has_all_six_stores_active(eval_db):
-    assert weight_store.active() and measure_store.active()
-    assert all(fitness_store.active(domain) for domain in ("activity", "food", "plan", "memory"))
 
 
 def test_a_server_stands_on_the_stores_the_site_uses_whichever_file_it_runs(tmp_path, monkeypatch):
@@ -88,8 +78,6 @@ def test_a_server_stands_on_the_stores_the_site_uses_whichever_file_it_runs(tmp_
     server = LocalServer(tmp_path)
     try:
         server.start()
-        assert weight_store.active() and measure_store.active()
-        assert all(fitness_store.active(domain) for domain in switched.DOMAINS)
         case = {"id": "x", "say": "Log 80 kg.", "expect": {"function": "log_bodyweight"},
                 "seed": [{"as": "before", "service": "log_bodyweight", "data": {"kg": 81, "date": "{{yesterday}}"}}],
                 "db": [{"table": "bodyweight", "count": 2, "rows": [{"kg": 81}, {"kg": 80}]}]}
@@ -121,7 +109,7 @@ def test_a_person_with_no_account_or_no_yes_is_made_and_judged_as_any_other(eval
 
 
 def test_the_server_on_the_switched_eval_database_publishes_the_folded_surface(eval_db, web_client):
-    client = web_client(database_url=eval_db, **switched.SETTINGS)
+    client = web_client(database_url=eval_db)
     sign_in(client)
     tools = listed(client, sign(claims(sub=only_user().subject), seed=False))
     assert "queries" in tools["get_data"]["inputSchema"]["properties"]

@@ -5,8 +5,8 @@ One local server for the whole run, with a temporary SQLite file. For each case,
 client asked for, each with a new throwaway person: the Claude CLI (here), Codex (evals/codex_client.py) or a
 Gemini model with this process as the MCP host (evals/gemini_client.py). Each run is judged by what the server
 received (evals/recorder.py) and by that person's rows afterwards (evals/judge.py). See docs/evals.md.
-With --switched (the Claude CLI or Codex), the cases are switched_cases.json, with the checks of their own. The server is
-the same for either file: its database is on the stores the site uses (evals/switched.py's SETTINGS and activate).
+With --switched (the Claude CLI or Codex), the cases are switched_cases.json, with the checks of their own. The server
+is the same for either file.
 
 The sign-in token is never printed, never kept: every line that is printed or saved goes through
 judge.masked. For Claude, each run's MCP config file (the one place the token is written) is deleted after it; for
@@ -355,13 +355,12 @@ class LocalServer:
 
         url = f"sqlite:///{(self.workdir / 'evals.db').as_posix()}"
         self.settings = Settings(authkit_domain=DOMAIN, mcp_resource_url=RESOURCE, auth_debug=False,
-                                 database_url=url, signups_per_day=100_000, **switched_mode.SETTINGS)
+                                 database_url=url, signups_per_day=100_000)
         config.use_settings(self.settings)
         alembic = Config(str(ROOT / "alembic.ini"))
         alembic.attributes["database_url"] = url
         alembic.attributes["skip_logging"] = True
         command.upgrade(alembic, "head")
-        switched_mode.activate(url)  # before the app is built, so it starts on the stores the site uses
         app = create_app(self.settings, fetch=self.provider.fetch)
         with db.session_scope() as session:
             exercises.sync(session)

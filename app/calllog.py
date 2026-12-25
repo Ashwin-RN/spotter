@@ -25,9 +25,9 @@ so each row is written under a lock the erase waits for, and holds a number only
 
 Retention: a finished call deletes the rows older than CALL_LOG_DAYS, the first time after the process
 starts and then at most once in SWEEP_HOURS (sweep). The same sweep deletes the write keys older than
-KEY_HOURS (contract idempotency.md), at most once in KEY_SWEEP_HOURS, and on the call log's own clock the
-entry versions older than VERSION_DAYS (contract edit-history.md) and the feedback older than FEEDBACK_DAYS
-(contract feedback.md). The daily group ends by finishing every account whose delete was marked and stopped
+KEY_HOURS (contract idempotency.md) and the entry versions older than VERSION_DAYS (contract edit-history.md), at most
+once in KEY_SWEEP_HOURS, and on the call log's own clock the feedback older than FEEDBACK_DAYS (contract feedback.md).
+The daily group ends by finishing every account whose delete was marked and stopped
 (consent-and-policy.md, decision 18: account.finish_deletes). With the write keys, hourly, go the two shared food
 caches (security part 2, D32, _delete_food_caches): a search, then a food, fetched from USDA more than
 usda.CACHE_DAYS ago, a food only while no entry names it, hidden entries included. Besides the finished calls, a timer
@@ -62,7 +62,7 @@ from sqlalchemy import delete, exists, select, tuple_, update
 
 from app import db
 from app.log_shape import table_word
-from app.models import CallLog, EntryVersion, Feedback, UsdaFood, UsdaSearch, User, WriteKey
+from app.models import CallLog, Feedback, UsdaFood, UsdaSearch, User, WriteKey
 
 log = logging.getLogger("spotter.calllog")
 
@@ -240,9 +240,9 @@ def _sweep_beside() -> None:
 
 
 def sweep() -> None:
-    """Delete the rows older than CALL_LOG_DAYS, the entry versions older than VERSION_DAYS and the feedback older
-    than FEEDBACK_DAYS: the first time, then at most once in SWEEP_HOURS. And the write keys older than KEY_HOURS:
-    the first time, then at most once in KEY_SWEEP_HOURS. Each delete goes in batches, each its own transaction, so
+    """Delete the rows older than CALL_LOG_DAYS and the feedback older than FEEDBACK_DAYS: the first time, then at most
+    once in SWEEP_HOURS. And the write keys older than KEY_HOURS, with what has ended (_delete_expired): the first time,
+    then at most once in KEY_SWEEP_HOURS. Each delete goes in batches, each its own transaction, so
     one that fails never costs another. A failure is logged by type and swallowed. A group is marked swept only when
     every delete of it finished; otherwise it is due again SWEEP_RETRY_MINUTES on (the module notes)."""
     global _swept, _swept_keys, _retry, _retry_keys
@@ -252,7 +252,6 @@ def sweep() -> None:
     retry = now + timedelta(minutes=SWEEP_RETRY_MINUTES)
     if calls:
         done = [_delete_old("call log", CallLog.started_at, now - timedelta(days=CALL_LOG_DAYS)),
-                _delete_old("entry versions", EntryVersion.created_at, now - timedelta(days=VERSION_DAYS)),
                 _delete_old("feedback", Feedback.created_at, now - timedelta(days=FEEDBACK_DAYS))]
         with _sweeping:
             if all(done):

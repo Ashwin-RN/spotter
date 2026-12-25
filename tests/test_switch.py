@@ -537,9 +537,9 @@ def test_0009_turns_every_account_to_log_delete_moves_no_updated_at_and_comes_do
         with engine.connect() as c:
             after = [tuple(r) for r in c.exec_driver_sql(read).all()]
             assert after == [(u, "log_delete", stamps[u], stamps[u], stamps[u]) for u in held]
-            # The models match, but for the table 0010 adds (tests/test_routines.py holds it there).
+            # The models match, but for what 0011 adds.
             assert [(d[0], (d[3] if d[0] == "add_column" else d[1]).name) for d in before_0012(compare_metadata(MigrationContext.configure(c), Base.metadata))] == [
-                ("add_table", "routine"), ("add_column", "weight_unit"), ("add_column", "distance_unit")]  # 0011's
+                ("add_column", "weight_unit"), ("add_column", "distance_unit")]  # 0011's
             assert c.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "0009"
         command.downgrade(cfg, "0008")
         with engine.connect() as c:

@@ -1603,8 +1603,7 @@ def test_0007_adds_the_version_table_the_models_match_and_it_comes_down_again():
             # The models match, but for the table and index 0008 adds (tests/test_feedback.py holds them there).
             assert sorted((d[0], (d[3] if d[0] == "add_column" else d[1]).name) for d in before_0012(compare_metadata(MigrationContext.configure(c), Base.metadata))) \
                 == [("add_column", "distance_unit"), ("add_column", "weight_unit"),  # 0011's (units)
-                    ("add_index", "ix_feedback_user_id_created_at"), ("add_table", "feedback"),
-                    ("add_table", "routine")]  # and 0010's (tests/test_routines.py)
+                    ("add_index", "ix_feedback_user_id_created_at"), ("add_table", "feedback")]
         with engine.begin() as c:
             for user, entry in ((1, 5), (1, 5), (2, 5), (2, 999999)):  # many for one entry, and an id no table holds
                 c.exec_driver_sql(row, (user, entry, now))

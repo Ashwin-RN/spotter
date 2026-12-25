@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from app import db, fitness_store, guide as guides, services
 from app.services import context_activity
 from tests.conftest import claims, rpc, sign
-from tests.test_rebirth_food import DAY, FLOORS, WRITERS, YESTERDAY, _migrated, _switch, switched  # noqa: F401
+from tests.test_rebirth_food import DAY, FLOORS, YESTERDAY, _migrated, _switch, switched  # noqa: F401
 from tests.test_web import only_user, post, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 KEY = re.compile(r'<input type="hidden" name="key" value="([^"]*)">')

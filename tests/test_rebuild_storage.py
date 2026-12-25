@@ -18,7 +18,7 @@ def test_additive_extension_round_trip_preserves_old_data(tmp_path):
             s.execute(text("INSERT INTO bodyweight (user_id,date,kg,logged_by,dedupe_key,created_at,updated_at) "
                            "VALUES (:id,'2026-12-17',80,'web','fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"), {"id": uid})
         original = set(inspect(engine).get_table_names())
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, "0037")
         added = set(inspect(engine).get_table_names()) - original
         assert added - tables_after_0028() == {"athlete_context_permission", "athlete_context_record", "athlete_context_version",
                          "athlete_context_receipt", "context_climb", "fitness_writer", "weight_reading",
@@ -32,7 +32,7 @@ def test_additive_extension_round_trip_preserves_old_data(tmp_path):
                          "memory_note", "memory_revision", "memory_choice"}
         command.downgrade(cfg, "0020")
         assert set(inspect(engine).get_table_names()) == original
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, "0037")
         with engine.connect() as s:
             assert s.scalar(text("SELECT kg FROM bodyweight WHERE user_id=:id"), {"id": uid}) == 80
             assert set(inspect(s).get_table_names()) == original | added

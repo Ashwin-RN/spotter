@@ -1,7 +1,7 @@
-"""The switched plan contract (Stage 6): goals, routines and the program on the new store, on a fresh independently
-migrated database. What the old tables did still holds: a goal is set, closed and reopened, a routine and the program
+"""The plan contract (Stage 6): goals, routines and the program, on a fresh independently
+migrated database. A goal is set, closed and reopened, a routine and the program
 are saved, replaced, deleted and restored, under the same caps. New here: every goal, routine and program has a
-revision, ids start above the old tables', each change keeps the row as it stood so the last change can be undone, and
+revision, each change keeps the row as it stood so the last change can be undone, and
 a goal's or the program's meaningful changes are kept as dated plan_change rows."""
 
 from datetime import date, datetime, timezone
@@ -9,8 +9,8 @@ from datetime import date, datetime, timezone
 import pytest
 from sqlalchemy import func, select
 
-from app import config, db, exercises, fitness_store, measure_store, rules, services, users, weight_store
-from app.models import Base, User
+from app import config, db, exercises, fitness_store, rules, services, users, weight_store
+from app.models import User
 from app.services import consent, goals
 from tests.conftest import new_database, settings
 
@@ -19,9 +19,6 @@ DAY = "2026-12-17"
 ACTIVITY = {"lift_session": 900, "cardio_entry": 800, "climb": 700}
 FOOD = {"saved_food": 400, "food_entry": 300}
 PLAN = {"goal": 40, "routine": 30, "program": 20}
-WRITERS = dict(weight_writer="candidate", measure_writer="candidate", activity_writer="candidate",
-               food_writer="candidate", plan_writer="candidate")
-EVERY_WRITER = {**WRITERS, "memory_writer": "candidate"}
 PUSH = [{"exercise": "Bench Press", "sets": 3, "reps": 8, "weight_kg": 60},
         {"exercise": "Overhead Press", "sets": 3, "reps": 8, "weight_kg": 40}]
 PULL = [{"exercise": "Barbell Row", "sets": 3, "reps": 8, "weight_kg": 60}]
@@ -35,31 +32,20 @@ def _migrated(tmp_path, name="plans.db"):
     return url
 
 
-def _switch(url, *, plan=True):
+def _switch(url):
+    """Each kind's numbers begin past one of its own, so that no entry's id is its place in the table."""
+    counters = weight_store.writer
     engine = db.make_engine(url)
     try:
-        weight_store.activate(engine, writer="candidate", historical_max=500)
-        measure_store.activate(engine, writer="candidate", historical_max=600)
-        fitness_store.activate(engine, "activity", writer="candidate", historical_max=ACTIVITY)
-        fitness_store.activate(engine, "food", writer="candidate", historical_max=FOOD)
-        if plan:
-            fitness_store.activate(engine, "plan", writer="candidate", historical_max=PLAN)
-    finally:
-        engine.dispose()
-
-
-def _switch_every(url):
-    """Every store this database has, as the site's: _switch, and the notes with them."""
-    _switch(url)
-    engine = db.make_engine(url)
-    try:
-        fitness_store.activate(engine, "memory", writer="candidate", historical_max={"note": 0})
+        with engine.begin() as c:
+            for kind, last in {"bodyweight": 500, "measurement": 600, **ACTIVITY, **FOOD, **PLAN}.items():
+                c.execute(counters.update().where(counters.c.kind == kind).values(last_id=last))
     finally:
         engine.dispose()
 
 
 def _use(url, monkeypatch):
-    config.use_settings(settings(database_url=url, rebuild_enabled=True, **EVERY_WRITER))
+    config.use_settings(settings(database_url=url))
     monkeypatch.setattr(db, "utcnow", lambda: NOW)
     with db.session_scope() as s:
         exercises.sync(s)
@@ -69,7 +55,7 @@ def _use(url, monkeypatch):
 def switched(tmp_path, monkeypatch):
     previous = config.get_settings()
     url = _migrated(tmp_path)
-    _switch_every(url)
+    _switch(url)
     _use(url, monkeypatch)
     try:
         yield url
@@ -131,10 +117,6 @@ def count(table, uid=None):
         return s.scalar(query if uid is None else query.where(table.c.user_id == uid))
 
 
-def old(name):
-    return Base.metadata.tables[name]
-
-
 def goal_row(uid, goal_id):
     return next(g for g in services.get_goals(uid, include_closed=True)["closed"] if g["goal_id"] == goal_id) \
         if goal_id not in [g["goal_id"] for g in services.get_goals(uid)["goals"]] \
@@ -162,8 +144,6 @@ def test_new_plans_start_above_the_floors_at_revision_one(person):
     assert routines["program"]["revision"] == 1
     for table in (fitness_store.goals, fitness_store.routines, fitness_store.programs):
         assert count(table, person) >= 1, table.name
-    for name in ("goal", "routine", "program"):
-        assert count(old(name)) == 0, name
 
 
 # ---------------------------------------------------------------- stale revisions
@@ -459,40 +439,3 @@ def test_the_caps_count_the_new_tables(person, monkeypatch):
 
 
 # ---------------------------------------------------------------- the switch itself
-
-def test_old_plan_rows_are_not_read_after_the_switch(tmp_path, monkeypatch):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "populated.db")
-    engine = db.make_engine(url)
-    with engine.begin() as c:
-        c.exec_driver_sql("""INSERT INTO user (provider,subject,time_zone,created_at,updated_at,last_seen_at)
-            VALUES ('workos','before','UTC',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-        c.exec_driver_sql("""INSERT INTO goal (id,user_id,kind,unit,start_value,start_date,direction,target_value,
-            target_date,status,text,created_at,updated_at) VALUES (5,1,'bodyweight','kg',80,'2026-12-01','down',75,
-            '2027-03-31','open','',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-        c.exec_driver_sql("""INSERT INTO routine (id,user_id,name,name_key,lifts,saved_on,created_at,updated_at)
-            VALUES (6,1,'Push day','push day','[]','2026-12-01',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-        c.exec_driver_sql("""INSERT INTO program (id,user_id,name,start_on,blocks,created_at,updated_at)
-            VALUES (7,1,'Old','2026-12-01','[]',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-    engine.dispose()
-    _switch_every(url)
-    try:
-        _use(url, monkeypatch)
-        consent.agree(1, consent.BOXES)
-        read = services.get_goals(1, include_closed=True)
-        assert (read["goals"], read["closed"]) == ([], [])
-        assert services.get_routines(1)["routines"] == [] and "program" not in services.get_routines(1)
-        assert services.what_is_logged(1)["goals"] == []
-        assert services.get_data(1, {"area": "days"})["goals"] == []
-        assert change_goal(1, 5, target_value=74)["error"] == "not_found"
-        assert services.delete_entry(1, "routine", 6, "web")["error"] == "not_found"
-        assert services.delete_entry(1, "program", 7, "web")["error"] == "not_found"
-        push = ok(routine(1))
-        assert push["created"] and push["id"] > PLAN["routine"]
-        assert ok(program(1, {"name": "New", "blocks": [{"weeks": 1, "days": DAYS[:1]}]}))["id"] > PLAN["program"]
-        with pytest.raises(Exception, match="retired"):
-            with db.session_scope() as s:
-                s.execute(old("routine").update().where(old("routine").c.id == 6).values(name="x"))
-    finally:
-        db.dispose()
-        config.use_settings(previous)

@@ -176,7 +176,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app import calllog, charts, csrf, db, details as said_details, exercises as exercise_list, formatting, links, mcp_server, rules, services
 from app import (
@@ -184,10 +184,7 @@ from app import (
 )
 from app.services import weight as weight_service
 from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
-from app.models import (
-    CLAUDE_CAN, MEASUREMENT_KINDS, Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program,
-    Routine, SavedFood, User,
-)
+from app.models import CLAUDE_CAN, MEASUREMENT_KINDS, User
 from app.services import account as account_checks, asks, body, common, consent, lifts, measurements, slips
 from app.services import days as days_
 from app.services import progress as progress_data
@@ -408,7 +405,6 @@ PAGE_KINDS = {
     "number": PageKind("Number", view=False),
 }
 PAGE_WORDS = {kind: row.words for kind, row in PAGE_KINDS.items()}  # the words each kind's strip starts with
-ENTRY_WORDS = {kind: PAGE_WORDS[kind] for kind in EDIT_FIELDS}
 KIND_NAMES = {kind: words.lower() for kind, words in PAGE_WORDS.items()}
 NUMBER_FIELDS = {"kg", "value", "kcal", "minutes", "distance_km", "incline_pct", "speed_kmh", "avg_hr",
                  "machine_kcal", "kcal_per_serving", "grams_per_serving", "calorie_target_kcal",
@@ -748,9 +744,11 @@ STATUS_CLASSES = {"reached": "tag-good", "on track": "tag-good", "behind": "tag-
 
 # What Delete my account says goes, by count: the one table of its words (a cardio entry is a "Cardio session", as
 # PAGE_WORDS spells it). Deleted rows count: they go too.
-DELETE_COUNTS = ((LiftSession, "Lift sessions"), (Bodyweight, "Weigh-ins"), (Measurement, "Measurements"),
-                 (FoodEntry, "Food entries"), (CardioEntry, "Cardio sessions"), (SavedFood, "Saved foods"),
-                 (Routine, "Routines"), (Program, "Programs"), (Goal, "Goals"))
+DELETE_COUNTS = ((fitness_store.ActivitySession, "Lift sessions"), (weight_store.Weight, "Weigh-ins"),
+                 (measure_store.Event, "Measurements"), (fitness_store.FoodLog, "Food entries"),
+                 (fitness_store.ActivityCardio, "Cardio sessions"), (fitness_store.FoodSaved, "Saved foods"),
+                 (fitness_store.PlanRoutine, "Routines"), (fitness_store.PlanProgram, "Programs"),
+                 (fitness_store.PlanGoal, "Goals"))
 
 ISO_DAY = rules.ISO_DAY  # YYYY-MM-DD in ASCII digits: the one date pattern, chat's and the addresses' (inputs.md D7)
 
@@ -3132,7 +3130,7 @@ def holds_health_data(user_id: int) -> bool:
     write key is no health data: a person holding only keys is told nothing is there."""
     with db.new_session() as s:
         if any(s.scalar(select(model.user_id).where(model.user_id == user_id).limit(1)) is not None
-               for model in (*account_checks.OWNED, *account_checks.ERASED)
+               for model in account_checks.ERASED
                if model not in account_checks.NOT_HEALTH):
             return True
         user = s.get(User, user_id)
@@ -5434,37 +5432,27 @@ async def export_page(request: Request) -> Response:
 EXTRA_DELETE_LABELS = {
     "weight_revision": "Weigh-in revisions", "measurement_revision": "Measurement revisions",
     "weight_proposal": "Pending approvals", "fitness_receipt": "Write receipts",
-    "athlete_context_permission": "Memory choices", "athlete_context_record": "Saved notes",
-    "athlete_context_version": "Note revisions", "athlete_context_receipt": "Note receipts",
-    "context_climb": "Climbs", "day_fact": "What you said of a day",
-    # The activity, food and plan stores: what is no kind of its own (_delete_labels).
+    "activity_climb": "Climbs", "day_fact": "What you said of a day",
+    # The activity, food and plan stores: what is no kind of its own.
     "fitness_revision": "Activity, food and plan revisions", "plan_change": "Goal and program changes",
-    # The memory store, under the words of the athlete_context tables, so the two are counted together.
     "memory_note": "Saved notes", "memory_revision": "Note revisions", "memory_choice": "Memory choices",
 }
 
 
 def _delete_labels() -> dict[str, str]:
-    """{table: what the delete page calls its rows}. A kind has one label whichever store holds its rows: its new
-    table takes its old one's, for every kind the stores name (fitness_store.areas)."""
-    labels = {model.__tablename__: label for model, label in DELETE_COUNTS} | EXTRA_DELETE_LABELS
-    return labels | {weight_store.TABLES[kind]: labels[old.__tablename__]
-                     for area in fitness_store.areas() for kind, old in area.old.items()}
+    """{table: what the delete page calls its rows}."""
+    return {model.__tablename__: label for model, label in DELETE_COUNTS} | EXTRA_DELETE_LABELS
 
 
 def _delete_counts(user_id: int) -> list[tuple[str, int]]:
-    """(what, how many) of everything Delete my account removes, deleted rows included: a kind's rows in every store
-    that holds it, summed under its one label (_delete_labels). A kind's rows in its old table are read by nothing else,
-    and go with the account as its other rows do, so they are counted too. A read only."""
+    """(what, how many) of everything Delete my account removes, deleted rows included, each under its label
+    (_delete_labels). A read only."""
     with db.new_session() as s:
         extra = account_checks._extra_counts(s, user_id, closure=True)
-        extra.pop(fitness_store.parts.name, None)  # a session's sets go with it, as the old sets are not listed
+        extra.pop(fitness_store.parts.name, None)  # a session's sets go with it
         labels = _delete_labels()
-        counts = {label: s.scalar(select(func.count()).select_from(model).where(model.user_id == user_id))
-                  for model, label in DELETE_COUNTS}  # listed first, and with none too
-        for name, count in extra.items():
-            counts[labels[name]] = counts.get(labels[name], 0) + count
-        return list(counts.items())
+        counts = {label: 0 for _, label in DELETE_COUNTS}  # listed first, and with none too
+        return list((counts | {labels[name]: count for name, count in extra.items()}).items())
 
 
 # Delete my account when a fault stops it, and every page of an account marked for delete (consent-and-policy.md,

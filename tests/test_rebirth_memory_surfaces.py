@@ -21,12 +21,11 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import func, select
 
-from app import calllog, config, db, memory_store, services, web
-from app.context_models import ContextPermission, ContextReceipt, ContextRecord, ContextVersion
-from app.services import account, common, consent, export, fields, memory
+from app import calllog, db, memory_store, services, web
+from app.services import account, common, export, fields, memory
 from tests.test_rebirth_activity_surfaces import call, page_of
 from tests.test_rebirth_memory import (  # noqa: F401 - fixtures
-    DETAILS, NOW, PLANTED, SHOULDER, _populated, _use, choose, count, notes, ok, person, raw, save, site, switched,
+    DETAILS, NOW, PLANTED, SHOULDER, choose, count, notes, ok, person, raw, save, site, switched,
     versions,
 )
 from tests.test_web import post, seam, web_client  # noqa: F401 - fixtures
@@ -36,7 +35,6 @@ REVISION = re.compile(r'<input type="hidden" name="revision" value="(\d+)">')
 KEY_LAST = re.compile(r'<input type="hidden" name="key" value="[^"]{22}">\s*</form>$')
 CHANGED = "changed since this page was drawn"
 MEMORY_TABLES = ("memory_note", "memory_revision", "memory_choice")
-PILOT_TABLES = (ContextPermission, ContextRecord, ContextVersion, ContextReceipt)
 HOME = "Trains at home, dumbbells only."
 GYM = "Joined a gym with a full rack."
 
@@ -335,27 +333,20 @@ def test_the_delete_link_of_a_note_opens_a_page_whose_delete_sends_the_revision(
 
 # ---------------------------------------------------------------- 2. export
 
-def test_the_default_export_carries_nothing_of_notes_in_any_file(tmp_path, monkeypatch, web_client, make_user):
-    """Case 4's export part and an open end of the first half: pilot rows from before the switch, notes, their
-    versions and choices are all there, and the default export, the service's and the page's, holds none of them."""
-    previous = config.get_settings()
-    url = _populated(tmp_path)  # person 1 holds a pilot note, its version, its receipt and the pilot's choices
-    try:
-        _use(url, monkeypatch)
-        consent.agree(1, consent.BOXES)
-        fill(1)
-        choose(1, True, False)
-        files = services.export_data(1)["files"]
-        everything = every_byte(files)
-        for text in (*TEXTS, "Pilot shoulder note"):
-            assert text.encode() not in everything, text
-        assert not {"context.json", "context_notes.csv", "context_versions.csv", "context_permissions.csv",
-                    "context_actions.csv"} & set(files)
-        assert "context.json" not in files["README.txt"] and "private notes" not in files["README.txt"]
-        assert files["README.txt"] == export.export_data(1, notes=False)["files"]["README.txt"]
-    finally:
-        db.dispose()
-        config.use_settings(previous)
+def test_the_default_export_carries_nothing_of_notes_in_any_file(switched, make_user):
+    """Case 4's export part and an open end of the first half: notes, their versions and choices are all there, and the
+    default export, the service's and the page's, holds none of them."""
+    one = make_user(time_zone="UTC").id
+    fill(one)
+    choose(one, True, False)
+    files = services.export_data(one)["files"]
+    everything = every_byte(files)
+    for text in TEXTS:
+        assert text.encode() not in everything, text
+    assert not {"context.json", "context_notes.csv", "context_versions.csv", "context_permissions.csv",
+                "context_actions.csv"} & set(files)
+    assert "context.json" not in files["README.txt"] and "private notes" not in files["README.txt"]
+    assert files["README.txt"] == export.export_data(one, notes=False)["files"]["README.txt"]
 
 
 def test_the_ticked_box_adds_context_json_with_the_choices_notes_revisions_and_states(site, make_user):
@@ -403,55 +394,35 @@ def test_the_export_registry_names_the_three_tables_and_never_writes_them_by_def
 
 # ---------------------------------------------------------------- 3. erasure
 
-def test_the_purge_takes_every_note_version_choice_and_pilot_row_and_leaves_another_account(
-        tmp_path, monkeypatch, make_user):
-    previous = config.get_settings()
-    url = _populated(tmp_path)
-    try:
-        _use(url, monkeypatch)
-        consent.agree(1, consent.BOXES)
-        other = make_user(time_zone="UTC").id
-        for uid in (1, other):
-            fill(uid)
-        mine, theirs = held(1), held(other)
-        assert all(mine.values()) and all(theirs.values())
-        revision = choices_now(1)["revision"]
-        done = account.purge(1)
-        assert done["purged"] and {t: done["rows"][t] for t in MEMORY_TABLES} == mine
-        assert done["rows"]["athlete_context_record"] == 1
-        # The choices' row is turned off and kept, its revision moved on: a form drawn before the purge is stale.
-        assert held(1) == {**dict.fromkeys(MEMORY_TABLES, 0), "memory_choice": 1} and held(other) == theirs
-        for model in PILOT_TABLES:
-            assert count(model.__table__, 1) == 0, model.__tablename__
-        assert choices_now(1) == {"keep": False, "share": False, "revision": revision + 1}
-    finally:
-        db.dispose()
-        config.use_settings(previous)
+def test_the_purge_takes_every_note_version_and_choice_and_leaves_another_account(switched, make_user):
+    one = make_user(time_zone="UTC").id
+    other = make_user(time_zone="UTC").id
+    for uid in (one, other):
+        fill(uid)
+    mine, theirs = held(one), held(other)
+    assert all(mine.values()) and all(theirs.values())
+    revision = choices_now(one)["revision"]
+    done = account.purge(one)
+    assert done["purged"] and {t: done["rows"][t] for t in MEMORY_TABLES} == mine
+    # The choices' row is turned off and kept, its revision moved on: a form drawn before the purge is stale.
+    assert held(one) == {**dict.fromkeys(MEMORY_TABLES, 0), "memory_choice": 1} and held(other) == theirs
+    assert choices_now(one) == {"keep": False, "share": False, "revision": revision + 1}
 
 
-def test_deleting_the_account_takes_every_memory_row_and_the_page_counts_them(tmp_path, monkeypatch, make_user):
-    previous = config.get_settings()
-    url = _populated(tmp_path)
-    try:
-        _use(url, monkeypatch)
-        consent.agree(1, consent.BOXES)
-        other = make_user(time_zone="UTC").id
-        for uid in (1, other):
-            fill(uid)
-        mine, theirs = held(1), held(other)
-        counts = dict(web._delete_counts(1))
-        assert counts["Saved notes"] == mine["memory_note"] + 1  # with the pilot's note from before the switch
-        assert counts["Note revisions"] == mine["memory_revision"] + 1
-        assert counts["Memory choices"] == mine["memory_choice"] + 1
-        assert not set(MEMORY_TABLES) & set(counts)
-        done = account.delete_account(1)
-        assert done["deleted"] and {t: done["rows"][t] for t in MEMORY_TABLES} == mine
-        assert held(1) == dict.fromkeys(MEMORY_TABLES, 0) and held(other) == theirs
-        for model in PILOT_TABLES:
-            assert count(model.__table__, 1) == 0, model.__tablename__
-    finally:
-        db.dispose()
-        config.use_settings(previous)
+def test_deleting_the_account_takes_every_memory_row_and_the_page_counts_them(switched, make_user):
+    one = make_user(time_zone="UTC").id
+    other = make_user(time_zone="UTC").id
+    for uid in (one, other):
+        fill(uid)
+    mine, theirs = held(one), held(other)
+    counts = dict(web._delete_counts(one))
+    assert counts["Saved notes"] == mine["memory_note"]
+    assert counts["Note revisions"] == mine["memory_revision"]
+    assert counts["Memory choices"] == mine["memory_choice"]
+    assert not set(MEMORY_TABLES) & set(counts)
+    done = account.delete_account(one)
+    assert done["deleted"] and {t: done["rows"][t] for t in MEMORY_TABLES} == mine
+    assert held(one) == dict.fromkeys(MEMORY_TABLES, 0) and held(other) == theirs
 
 
 def test_the_registries_name_the_three_tables():

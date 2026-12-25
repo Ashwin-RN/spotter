@@ -208,7 +208,7 @@ def treadmill(**extra) -> dict:
 
 def cardio_written(uid) -> list[tuple]:
     from app import fitness_store
-    model = fitness_store.cardio_model()
+    model = fitness_store.ActivityCardio
     with db.new_session() as s:
         return [(r.estimated_kcal, r.estimate_weight_kg) for r in s.scalars(select(model).where(model.user_id == uid))]
 
@@ -267,7 +267,7 @@ def own_state(uid) -> dict:
 def sets_of(uid) -> list[tuple]:
     from app import fitness_store
     from app.models import Exercise
-    Session, Set = fitness_store.lifts()
+    Session, Set = fitness_store.ActivitySession, fitness_store.ActivitySet
     with db.new_session() as s:
         return [tuple(r) for r in s.execute(
             select(Session.date, Exercise.name, Set.weight_kg, Set.reps).join(Session, Set.session_id == Session.id)

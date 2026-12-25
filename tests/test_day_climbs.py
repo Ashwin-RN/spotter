@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app import fitness_store, services
+from app import services
 from app.services import context_activity
 from tests.test_rebirth_activity_surfaces import call, climb_forms, edit_fields, page_of
 from tests.test_rebirth_memory import DAY as ON, site, switched  # noqa: F401 - fixtures
@@ -69,7 +69,7 @@ def test_the_grid_says_climbs_only_where_activities_have_switched(site):
     _, _, uid, _ = site
     climb(uid, DAY)
     grid = {d["date"]: d for d in services.get_days(uid)["days"]}
-    assert fitness_store.active("activity") and grid[DAY]["climbs"] == 1 and "climbs" not in grid[BEFORE]
+    assert grid[DAY]["climbs"] == 1 and "climbs" not in grid[BEFORE]
 
 
 def test_a_person_whose_only_climb_is_months_old_is_not_new(site):

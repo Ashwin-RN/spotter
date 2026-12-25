@@ -192,7 +192,7 @@ def test_the_models_and_the_migration_agree(tmp_path):
                                     Base.metadata) == []
     finally:
         engine.dispose()
-    assert weight_store.REVISIONS[-1] == "0037" and weight_store.heads_for() == ("0037",)
+    assert weight_store.REVISION == "0038"
 
 
 def test_the_frozen_lists_are_the_app_s():

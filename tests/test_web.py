@@ -23,7 +23,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import InterfaceError, OperationalError
 from starlette.testclient import TestClient
 
-from app import config, csrf, db, formatting, links, mcp_server, rules, services, users, web, web_auth
+from app import config, db, formatting, links, mcp_server, rules, services, users, web, web_auth
 from app.config import Settings
 from app.main import create_app
 from app.models import CallLog, User
@@ -881,7 +881,7 @@ def test_a_cookie_from_before_the_mark_is_renewed_only_after_14_days(client, mak
     """A session with only the four keys may be a kept sign-in from before 2026-12-15, whose cookie has a Max-Age of 14
     days: it is not renewed inside them, so that Max-Age stands. Past them it is renewed as unticked, with no Max-Age."""
     user = make_user()
-    plant_session(client, {web.USER: user.id, "csrf": "t" + csrf._mark(), web.PROVIDER_SESSION: "session_01ABC",
+    plant_session(client, {web.USER: user.id, "csrf": "t", web.PROVIDER_SESSION: "session_01ABC",
                            web.SIGNED_IN_AT: int(time.time()) - days * DAY})
     r = client.get("/settings")
     assert r.status_code == 200
@@ -2192,7 +2192,7 @@ def test_delete_then_undo_through_the_pages(client, stocked, which):
     r = post_as_drawn(client, f"/entries/{which}/{entry_id}/delete")
     assert r.status_code == 303 and r.headers["location"] == SITE + f"/day/{on}?deleted={which}:{entry_id}:2"
     page = client.get(r.headers["location"]).text
-    assert f"{web.ENTRY_WORDS[which]} deleted." in page and f'action="/entries/{which}/{entry_id}/restore"' in page
+    assert f"{web.PAGE_WORDS[which]} deleted." in page and f'action="/entries/{which}/{entry_id}/restore"' in page
     assert f'href="/entries/{which}/{entry_id}/edit"' not in page
     model = {"lift_session": LiftSession, "bodyweight": Bodyweight, "measurement": Measurement}[which]
     assert next(e.deleted_at for e in rows(model, only_user().id) if e.id == entry_id) is not None
@@ -2223,8 +2223,8 @@ def test_a_forged_undo_link_shows_no_undo(client, stocked, query):
 
 
 def test_the_kinds_that_can_be_edited_are_the_kinds_with_words():
-    """day_strip names a deleted entry by ENTRY_WORDS[kind] for any kind undo_target lets through."""
-    assert web.EDIT_FIELDS.keys() == web.ENTRY_WORDS.keys()
+    """day_strip names a deleted entry by PAGE_WORDS[kind] for any kind undo_target lets through."""
+    assert web.EDIT_FIELDS.keys() <= web.PAGE_WORDS.keys()
 
 
 def test_a_day_after_today_left_by_a_zone_change_still_has_a_page(client):
@@ -3901,7 +3901,7 @@ def test_day_strip_reads_only_the_tables():
     assert web.day_strip({"saved": "unchanged"}) is None and web.day_strip({"saved": "time_zone"}) is None
     assert web.day_strip({"deleted": "food_entry:7"}) == {"words": "Food entry deleted.", "undo": ("food_entry", "7")}
     assert web.day_strip({"deleted": "sample"}) is None and web.day_strip({"saved": "sample"}) is None
-    for kind, words in web.ENTRY_WORDS.items():
+    for kind, words in ((kind, web.PAGE_WORDS[kind]) for kind in web.EDIT_FIELDS):
         assert web.day_strip({"saved": kind})["words"] == f"{words} saved."
         assert web.day_strip({"restored": kind})["words"] == f"{words} restored."
 
@@ -5044,7 +5044,7 @@ def test_each_edit_page_has_its_head_one_card_its_fields_and_save_and_cancel(cli
 
     today, entry_id = every_kind["today"], every_kind[kind]
     page = edit_of(client, kind, entry_id)
-    words = web.ENTRY_WORDS[kind].lower()
+    words = web.PAGE_WORDS[kind].lower()
     assert title_of(page) == f"Edit {words} · Spotter"
     [main] = parse(page).find_all("main")
     assert main.classes == ["page", "form-page"]
@@ -5274,7 +5274,7 @@ def test_each_edit_error_sits_under_its_field_tied_to_it_and_keeps_what_was_type
     before = next(r for r in rows(EDIT_MODELS[kind], only_user().id) if r.id == entry_id)
     r = post_as_drawn(client, f"/entries/{kind}/{entry_id}/edit", **{"date": every_kind["today"], **data})
     assert r.status_code == 400
-    assert title_of(r.text) == f"Edit {web.ENTRY_WORDS[kind].lower()} · Spotter"
+    assert title_of(r.text) == f"Edit {web.PAGE_WORDS[kind].lower()} · Spotter"
     assert '<body class="calm" id="top">' in r.text  # a zone is saved on this account
     form = edit_form(r.text)
     [field] = [f for f in form.find_all("div", "field") if [c for c in f.elements() if c.attrs.get("name") == name]]

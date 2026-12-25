@@ -54,7 +54,7 @@ def stage(uid, data) -> int:
 
 
 def cardio(uid) -> list:
-    Cardio = fitness_store.cardio_model()
+    Cardio = fitness_store.ActivityCardio
     with db.new_session() as s:
         return sorted((str(c.date), c.minutes, c.distance_km) for c in s.scalars(
             select(Cardio).where(Cardio.user_id == uid, Cardio.deleted_at.is_(None))))
@@ -202,7 +202,7 @@ def test_a_row_carries_its_files_unit_as_written_and_the_server_converts_it_once
     ok(yes(person, batch))
     with db.new_session() as s:
         kg = [round(w.kg, 2) for w in s.scalars(select(store.Weight).where(store.Weight.user_id == person))]
-        Session, Set = fitness_store.lifts()
+        Session, Set = fitness_store.ActivitySession, fitness_store.ActivitySet
         bench = [x.weight_kg for x in s.scalars(select(Set).where(Set.user_id == person))]
     assert kg == [80.01] and bench == [100]
 
@@ -214,7 +214,7 @@ def test_a_set_may_carry_its_own_unit_and_a_row_with_its_own_unit_needs_none_fro
     batch = stage(person, send(lifted, units={}))
     ok(yes(person, batch))
     with db.new_session() as s:
-        _, Set = fitness_store.lifts()
+        Set = fitness_store.ActivitySet
         got = sorted(round(x.weight_kg, 2) for x in s.scalars(select(Set).where(Set.user_id == person)))
     assert got == [100, 100.02]
 

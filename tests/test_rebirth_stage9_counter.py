@@ -7,7 +7,6 @@ surface (10,000 elsewhere), a food day with one bad entry, and an import after a
 its change, or is named a guard where today's tree already held. Synthetic data only; no network; in-process clients
 only; the clock is frozen at the neighbours' NOW."""
 
-import dataclasses
 from datetime import date, timedelta
 
 import pytest
@@ -21,7 +20,7 @@ from app.services import import_file, import_undo, imports
 from tests.conftest import alembic_config
 from tests.test_rebirth_import_batch import food, imported, lifts, run, waist, weigh
 from tests.test_rebirth_import_page import UNITS, shown, staged, yes
-from tests.test_rebirth_memory import NOW, _switch_memory, _use, ok, person, switched  # noqa: F401 - fixtures
+from tests.test_rebirth_memory import NOW, _use, ok, person, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_plans import _migrated, _switch
 
 ROOT = __import__("pathlib").Path(__file__).resolve().parent.parent
@@ -89,16 +88,6 @@ def test_ids_of_a_kind_are_taken_many_at_once_in_ascending_order_and_last_id_kee
     assert last_id("food_entry") == before + 6
 
 
-def test_a_process_of_another_writer_takes_no_id(person, monkeypatch):
-    other = dataclasses.replace(store.get_settings(), weight_writer="someone-else")
-    with db.session_scope() as s:
-        s.execute(select(1))  # the session's admission ran as this process
-        monkeypatch.setattr(store, "get_settings", lambda: other)
-        with pytest.raises(store.WrongWriter):
-            store.allocate_many(s, "bodyweight", 3)
-        monkeypatch.undo()
-
-
 def test_an_exhausted_range_takes_no_id(person):
     with db.session_scope() as s:
         s.execute(store.writer.update().where(store.writer.c.kind == "measurement").values(last_id=store.LIMIT - 2))
@@ -108,10 +97,8 @@ def test_an_exhausted_range_takes_no_id(person):
         assert store.allocate_many(s, "measurement", 2) == [store.LIMIT - 1, store.LIMIT]
 
 
-def test_the_code_runs_at_0033_and_a_switched_process_starts_only_there():
-    assert ScriptDirectory.from_config(alembic_config("sqlite://")).get_current_head() == "0037"
-    assert store.SEQUENCES == "0033" and store.REVISIONS[-1] == "0037" and store.heads_for() == ("0037",)
-    assert set(store.TABLES) == {kind for kind, _, _ in store.DOMAINS}
+def test_the_code_runs_at_the_last_migration_alone():
+    assert ScriptDirectory.from_config(alembic_config("sqlite://")).get_current_head() == "0038" == store.REVISION
 
 
 def test_0033_names_one_sequence_per_kind_and_nothing_on_sqlite(switched):
@@ -120,7 +107,7 @@ def test_0033_names_one_sequence_per_kind_and_nothing_on_sqlite(switched):
         assert f'("{kind}", "{table}")' in source, kind
     assert "AS integer MINVALUE 1 MAXVALUE {LIMIT} NO CYCLE" in source and "ACCESS EXCLUSIVE" in source
     with db.new_session() as s:
-        assert s.scalar(text("SELECT version_num FROM alembic_version")) == "0037"
+        assert s.scalar(text("SELECT version_num FROM alembic_version")) == "0038"
 
 
 def test_one_flush_takes_each_kinds_ids_at_once_and_reads_the_zone_once(person):
@@ -196,7 +183,6 @@ def test_a_yes_written_many_rows_to_a_statement_stores_and_answers_exactly_as_on
     db.dispose()
     url = _migrated(tmp_path, "one-at-a-time.db")
     _switch(url)
-    _switch_memory(url)
     _use(url, monkeypatch)
     monkeypatch.setattr(imports, "CHUNK", 1)  # one INSERT a row
     assert make_user(subject="user_tc_same", time_zone="UTC").id == uid

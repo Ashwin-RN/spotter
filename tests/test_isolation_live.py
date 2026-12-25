@@ -214,7 +214,7 @@ def fill(p: Person, owner, monkeypatch) -> None:
         p.send("/settings/climbing", date=ago(50), scale=f"{w}scale", grade=f"{w}grade{grade}", attempts="3", completed="yes",
                confirmed="yes")
         with db.new_session() as s:
-            climb = fitness_store.climb_model()
+            climb = fitness_store.ActivityClimb
             p.made["climb", state] = (s.scalar(select(climb.id).where(climb.user_id == p.id).order_by(climb.id.desc())), 1)
     p.keep("climb", "edited", p.say("edit_entry", **p.entry("climb", "edited"), notes=f"{w}climbchanged"))
     for k, state in enumerate(STATES):
@@ -777,13 +777,7 @@ def test_no_function_takes_the_name_of_a_person(world):
 
 # ---------------------------------------------------------------- the world is not empty
 
-OLD = "from before the stores switched: no function or page here writes one"
-PILOT = "the pilot's notes and climbs, whose place memory_note and activity_climb have taken: nothing here writes one"
-NOT_HELD = {
-    **dict.fromkeys(("bodyweight", "measurement", "lift_session", "lift_set", "saved_food", "food_entry", "cardio_entry",
-                     "goal", "routine", "program", "entry_version", "write_key"), OLD),
-    **dict.fromkeys(("athlete_context_permission", "athlete_context_receipt", "athlete_context_record",
-                     "athlete_context_version", "context_climb"), PILOT)}
+NOT_HELD = {"write_key": "a key goes in fitness_receipt: no function or page here writes one"}
 NOBODYS = {
     "alembic_version": "the number of the last migration",
     "fitness_writer": "one row a kind of entry, with the last id given out",

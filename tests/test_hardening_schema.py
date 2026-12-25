@@ -20,7 +20,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import Engine, event, inspect, select, text
+from sqlalchemy import CheckConstraint, Column, Engine, Integer, MetaData, Table, event, inspect, select, text
 from sqlalchemy import column as sa_column, table as sa_table
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import configure_mappers
@@ -28,16 +28,29 @@ from sqlalchemy.orm import configure_mappers
 from app import config, db, exercises, main, models, rules, services, web
 from app.config import DEFAULT_DATABASE_URL, ROOT
 from app.db import make_engine
-from app.models import Base, CallLog, Exercise, UsdaFood, UsdaSearch, User, WriteKey
+from app.models import Base, CallLog, Exercise, UsdaFood, UsdaSearch, User, UtcDateTime, WriteKey
 from app.services import usda
+from migrations import old_v1
 from tests.live import FoodEntry, Routine, SavedFood
 
 from .conftest import TEST_DIR, alembic_config, new_database, settings
 from .test_web import client, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 NOW = datetime(2026, 11, 10, 8, 30, tzinfo=timezone.utc)
+
+
+def _old_tables() -> dict:
+    """The 16 tables 0038 dropped, by name, for a row put in at a revision that has them."""
+    metadata = MetaData(naming_convention=Base.metadata.naming_convention)
+    for name in ("user", "exercise"):
+        Table(name, metadata, Column("id", Integer))
+    return {table.name: table for table in old_v1.tables(metadata, UtcDateTime())}
+
+
+OLD_TABLES = _old_tables()
+OLD_CHECKS = {rule.name for t in OLD_TABLES.values() for rule in t.constraints if isinstance(rule, CheckConstraint)}
 HARDENING = "0012"  # the revision this file's migration tests run to
-HEAD = "0037"  # 2026-12-19, measurements (0024), activities (0025), food (0026), plans (0027) and notes (0028); 2026-12-20, Stage 9 (0029 to 0033); 0034, import parts (2026-12-21); 0035, notes (2026-12-22).
+HEAD = "0038"  # 2026-12-19, measurements (0024), activities (0025), food (0026), plans (0027) and notes (0028); 2026-12-20, Stage 9 (0029 to 0033); 0034, import parts (2026-12-21); 0035, notes (2026-12-22).
 # /ready checks this head.
 
 # ---------------------------------------------------------------- the rules of D12, as the contract lists them
@@ -164,17 +177,18 @@ CHECKS_IN_0036 = {"ck_day_fact_identity", "ck_day_fact_source", "ck_day_fact_sha
                   "ck_day_fact_moment", "ck_target_change_name", "ck_target_change_value"}
 CHECKS_IN_0037 = {"ck_activity_session_details", "ck_activity_set_details", "ck_activity_cardio_details",
                   "ck_activity_climb_details", "ck_plan_goal_details"}
-CHECKS_AT_HEAD = sorted({*CHECKS, "ck_lift_set_time_s", "ck_lift_set_distance_m", "ck_lift_set_measure",
+CHECKS_AT_HEAD = sorted(name for name in {*CHECKS, "ck_lift_set_time_s", "ck_lift_set_distance_m", "ck_lift_set_measure",
                          *CHECKS_IN_0015, *CHECKS_IN_0017, *CHECKS_IN_0018, *CHECKS_IN_0022, *CHECKS_IN_0023,
                          *CHECKS_IN_0024, *CHECKS_IN_0025, *CHECKS_IN_0026, *CHECKS_IN_0027,
                          *CHECKS_IN_0028, *CHECKS_IN_0029, *CHECKS_IN_0030, *CHECKS_IN_0031, *CHECKS_IN_0032, *CHECKS_IN_0034,
-                         *CHECKS_IN_0036, *CHECKS_IN_0037})
+                         *CHECKS_IN_0036, *CHECKS_IN_0037}
+                        if name not in OLD_CHECKS)  # 0038 drops theirs
 
 
 def test_the_lists_are_the_contract_s():
     assert len(NUMBER_RULES) == 24 and len(LIST_RULES) == 12 and len(CHECKS) == 39
     assert sorted({t for t, *_ in NUMBER_RULES} | {t for t, *_ in LIST_RULES}) == sorted(REBUILT)
-    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 181
+    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 138
 
 
 def _checks(connection) -> dict[str, set[str]]:
@@ -188,32 +202,31 @@ def test_every_rule_is_in_the_built_database():
         checks = _checks(c)
         found = inspect(c)
         uniques = {t: {u["name"]: u["column_names"] for u in found.get_unique_constraints(t)}
-                   for t in ("lift_set", "saved_food")}
-        keys = {k["name"]: k for k in found.get_foreign_keys("food_entry")}
-        indexes = {t: {i["name"]: i["column_names"] for i in found.get_indexes(t)} for t in SWEEP_INDEXES}
-        key_width = {col["name"]: col for col in found.get_columns("saved_food")}["name_key"]["type"].length
+                   for t in ("activity_set", "food_saved")}
+        keys = {tuple(k["constrained_columns"]): k for k in found.get_foreign_keys("food_log")}
+        indexes = {t: {i["name"]: i["column_names"] for i in found.get_indexes(t)} for t in ("write_key", "feedback")}
+        key_width = {col["name"]: col for col in found.get_columns("food_saved")}["name_key"]["type"].length
     assert sorted(name for names in checks.values() for name in names) == CHECKS_AT_HEAD
-    assert set(checks) == set(REBUILT) | NEW_TABLES_IN_0017 | NEW_TABLES_IN_0018 | {
-        "context_climb", "fitness_writer", "weight_reading",
+    assert set(checks) == {"user"} | NEW_TABLES_IN_0017 | NEW_TABLES_IN_0018 | {
+        "fitness_writer", "weight_reading",
         "measurement_event", "activity_session", "activity_set", "activity_cardio", "activity_climb",
         "fitness_revision", "food_saved", "food_log", "plan_goal", "plan_routine", "plan_program",
         "memory_note", "memory_choice", "exercise", "exercise_alias", "import_batch", "import_item", "import_stage",
         "import_mapping", "import_choice", "import_shape_seen", "import_shape", "import_undo",
-        "import_run", "import_rows", "import_part", "day_fact", "target_change"}  # 0017's table holds a rule, 0018's two, 0022's one, 0023's writer one and
+        "import_run", "import_rows", "import_part", "day_fact", "target_change"}  # 0017's table holds a rule, 0018's two, 0023's writer one and
     # its reading three, and each table of 0024 to 0028 but measurement_revision, plan_change and memory_revision
     for name in CHECKS_AT_HEAD:
         assert any(name.startswith(f"ck_{t}_") and name in checks[t] for t in checks), name
-    assert uniques["lift_set"][UQ_SET_NUMBER] == ["session_id", "exercise_id", "set_number"]
-    assert uniques["saved_food"][UQ_SAVED_FOOD] == ["user_id", "id"]
-    owner = keys[FK_OWNER]
+    assert ["session_id", "exercise_id", "set_number"] in uniques["activity_set"].values()
+    assert ["user_id", "id"] in uniques["food_saved"].values()
+    owner = keys["user_id", "saved_food_id"]
     assert (owner["constrained_columns"], owner["referred_table"], owner["referred_columns"]) == (
-        ["user_id", "saved_food_id"], "saved_food", ["user_id", "id"])
+        ["user_id", "saved_food_id"], "food_saved", ["user_id", "id"])
     assert owner["options"].get("deferrable") is True and owner["options"].get("initially") == "DEFERRED"
     assert "ondelete" not in owner["options"]  # no action of its own
-    alone = keys["fk_food_entry_saved_food_id_saved_food"]
+    alone = keys["saved_food_id",]
     assert alone["options"]["ondelete"] == "SET NULL"
-    assert {t: names[n] for t, n in SWEEP_INDEXES.items() for names in [indexes[t]]} == {
-        t: ["created_at"] for t in SWEEP_INDEXES}
+    assert {t: names[SWEEP_INDEXES[t]] for t, names in indexes.items()} == dict.fromkeys(indexes, ["created_at"])
     assert key_width == 384
 
 
@@ -244,7 +257,7 @@ def _people(c) -> tuple[int, int]:
 
 
 def _ids(c) -> dict:
-    """Two people, a lift, a cardio activity, a session and a saved food of the first person's."""
+    """Two people, a lift, a cardio activity, a session and a saved food of the first person's, in the old tables."""
     a, b = _people(c)
     lift = c.execute(select(Exercise.id).where(Exercise.name == "Back Squat")).scalar_one()
     run = c.execute(select(Exercise.id).where(Exercise.name == "Outdoor Run")).scalar_one()
@@ -284,7 +297,6 @@ IN_USE = {"lift_session": "activity_session", "lift_set": "activity_set", "food_
           "saved_food": "food_saved", "cardio_entry": "activity_cardio", "goal": "plan_goal",
           "entry_version": "fitness_revision", "user": "user"}
 OLD_OF = {new: old for old, new in IN_USE.items() if new != old}
-OLD = {old: old for old in IN_USE}
 
 
 def _base_in_use(table: str, ids: dict) -> dict:
@@ -295,8 +307,10 @@ def _base_in_use(table: str, ids: dict) -> dict:
 
 
 def _insert(c, table: str, values: dict, ids: dict | None = None):
-    t = Base.metadata.tables[table]
+    t = OLD_TABLES[table] if table in OLD_TABLES else Base.metadata.tables[table]
     row = {**(_base_in_use if table in OLD_OF else _base)(table, ids or values), **values}
+    if table in OLD_TABLES:
+        row = {**{name: NOW for name in ("created_at", "updated_at") if name in t.c}, **row}
     return c.execute(t.insert().values(**row).returning(*t.primary_key.columns)).scalar_one()
 
 
@@ -311,12 +325,6 @@ def _refused(engine: Engine, table: str, ids: dict, values: dict) -> None:
 
 
 @pytest.fixture
-def ids():
-    with db.get_engine().begin() as c:
-        return _ids(c)
-
-
-@pytest.fixture
 def in_use():
     """ids, on the tables in use."""
     with db.get_engine().begin() as c:
@@ -325,12 +333,6 @@ def in_use():
                      for name in ("Back Squat", "Outdoor Run"))
         return {"a": a, "b": b, "lift": lift, "run": run, "session": _insert(c, "activity_session", {}, {"a": a}),
                 "food": _insert(c, "food_saved", {}, {"a": a})}
-
-
-@pytest.mark.old_side
-@pytest.mark.parametrize("rule", NUMBER_RULES_AT_HEAD, ids=lambda r: f"{r[0]}.{r[1]}")
-def test_each_number_rule_takes_its_edges_and_refuses_one_step_outside(ids, rule):
-    _number_rule(ids, *rule)
 
 
 @pytest.mark.parametrize("rule", [(IN_USE[r[0]], *r[1:]) for r in NUMBER_RULES_AT_HEAD if r[0] in IN_USE],
@@ -358,12 +360,6 @@ def _number_rule(ids, table, column, low, low_taken, high, whole):
             _refused(engine, table, ids, {column: math.nan})  # SQLite stores a NaN as null
 
 
-@pytest.mark.old_side
-@pytest.mark.parametrize("rule", LIST_RULES, ids=lambda r: f"{r[0]}.{r[1]}")
-def test_each_list_rule_takes_its_values_and_refuses_one_off_its_list(ids, rule):
-    _list_rule(ids, *rule)
-
-
 @pytest.mark.parametrize("rule", [(IN_USE[r[0]], *r[1:]) for r in LIST_RULES if r[0] in IN_USE],
                          ids=lambda r: f"{r[0]}.{r[1]}")
 def test_each_list_rule_of_a_table_in_use_takes_its_values_and_refuses_one_off_its_list(in_use, rule):
@@ -376,11 +372,6 @@ def _list_rule(ids, table, column, allowed, off):
         _taken(engine, table, ids, {column: value})
     _refused(engine, table, ids, {column: off})
     _refused(engine, table, ids, {column: allowed[0].upper()})
-
-
-@pytest.mark.old_side
-def test_the_goal_shape_rules_bind_only_their_own_kind(ids):
-    _the_goal_shape_rules_bind_only_their_own_kind(ids, OLD)
 
 
 def test_the_goal_shape_rules_bind_only_their_own_kind_in_use(in_use):
@@ -403,11 +394,6 @@ def _the_goal_shape_rules_bind_only_their_own_kind(ids, name):
         _taken(engine, name["goal"], ids, {"kind": kind})  # a new kind is free
 
 
-@pytest.mark.old_side
-def test_a_duplicate_set_number_is_refused(ids):
-    _a_duplicate_set_number_is_refused(ids, OLD)
-
-
 def test_a_duplicate_set_number_is_refused_in_use(in_use):
     _a_duplicate_set_number_is_refused(in_use, IN_USE)
 
@@ -423,11 +409,6 @@ def _a_duplicate_set_number_is_refused(ids, name):
         other_session = _insert(c, name["lift_session"], {"user_id": ids["a"]}, ids)
     _taken(engine, name["lift_set"], ids, {"set_number": 1, "exercise_id": other_lift})  # another lift
     _taken(engine, name["lift_set"], ids, {"set_number": 1, "session_id": other_session})  # another session
-
-
-@pytest.mark.old_side
-def test_a_link_to_another_person_s_saved_food_is_refused_at_commit_not_at_the_statement(ids):
-    _a_link_to_another_person_s_saved_food_is_refused_at_commit_not_at_the_statement(ids, OLD)
 
 
 def test_a_link_to_another_person_s_saved_food_is_refused_at_commit_not_at_the_statement_in_use(in_use):
@@ -450,11 +431,6 @@ def _a_link_to_another_person_s_saved_food_is_refused_at_commit_not_at_the_state
     assert owners == [ids["a"]]
 
 
-@pytest.mark.old_side
-def test_a_hard_delete_of_a_linked_saved_food_nulls_only_the_link(ids):
-    _a_hard_delete_of_a_linked_saved_food_nulls_only_the_link(ids, OLD)
-
-
 def test_a_hard_delete_of_a_linked_saved_food_nulls_only_the_link_in_use(in_use):
     _a_hard_delete_of_a_linked_saved_food_nulls_only_the_link(in_use, IN_USE)
 
@@ -470,11 +446,6 @@ def _a_hard_delete_of_a_linked_saved_food_nulls_only_the_link(ids, name):
         row = c.execute(select(entries.c.user_id, entries.c.saved_food_id, entries.c.servings, entries.c.kcal)
                         .where(entries.c.id == entry)).one()
     assert tuple(row) == (ids["a"], None, 2, 180)
-
-
-@pytest.mark.old_side
-def test_an_account_with_a_saved_food_and_a_linked_entry_deletes_whole(ids):
-    _an_account_with_a_saved_food_and_a_linked_entry_deletes_whole(ids, OLD)
 
 
 def test_an_account_with_a_saved_food_and_a_linked_entry_deletes_whole_in_use(in_use):
@@ -581,7 +552,7 @@ def _write_at_0011(address: str, monkeypatch) -> dict:
 def _save_food_at_0011(engine: Engine, uid: int, name: str, serving_label: str, kcal_per_serving: float) -> None:
     """The row save_food writes for a new food, by the table: its key as save_food folds it, both times now."""
     now = db.utcnow()
-    foods = Base.metadata.tables["saved_food"]
+    foods = OLD_TABLES["saved_food"]
     with engine.begin() as c:
         c.execute(foods.insert().values(user_id=uid, name=name, name_key=" ".join(name.split()).casefold(),
                                         serving_label=serving_label, kcal_per_serving=kcal_per_serving,
@@ -852,7 +823,7 @@ def test_inside_a_migration_on_sqlite_foreign_keys_are_off_and_the_run_still_com
     try:
         assert _version(engine) == HARDENING
         with engine.connect() as c:
-            assert set(inspect(c).get_table_names()) == (set(Base.metadata.tables) - NEW_TABLES_IN_0016 - NEW_TABLES_IN_0017
+            assert set(inspect(c).get_table_names()) == ({*Base.metadata.tables, *OLD_TABLES} - NEW_TABLES_IN_0016 - NEW_TABLES_IN_0017
                                                          - NEW_TABLES_IN_0018 - NEW_TABLES_IN_0021
                                                          - NEW_TABLES_IN_0022 - NEW_TABLES_IN_0023
                                                          - NEW_TABLES_IN_0024 - NEW_TABLES_IN_0025

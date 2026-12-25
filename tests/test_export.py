@@ -8,8 +8,7 @@ from datetime import datetime, timezone
 import pytest
 
 from app import db, services
-from app.models import Base, user_tables
-from app.move import RETIRED
+from app.models import user_tables
 from evals.four_weeks import four_weeks
 from tests.live import brought_in
 
@@ -191,7 +190,7 @@ def test_another_persons_rows_are_out(make_user):
 
 def test_every_table_the_person_owns_has_a_file():
     from app.services.export import TABLES
-    exported = {model.__tablename__ for model, _ in TABLES.values()} | {"lift_set", "entry_version", "feedback"} | {
+    exported = {model.__tablename__ for model, _ in TABLES.values()} | {"feedback"} | {
         "exercise", "exercise_alias", "import_batch", "import_item",  # own_exercises.csv and import_batches.csv (Stage 9)
         "import_mapping", "import_run", "import_part",  # import_mappings.csv: the person's saved column choices
         "day_fact", "target_change", "question_asked",  # export.SAID_FILES and questions_asked.csv (0036)
@@ -204,11 +203,8 @@ def test_every_table_the_person_owns_has_a_file():
                 "import_choice", "import_undo", "import_rows", "import_run_exercise"}  # a staged import's choices and an undo's counts: the import pages' own
     assert internal <= set(user_tables()) and internal.isdisjoint(exported)
     assert {"weight_reading", "weight_revision"} <= exported
-    # The tables of before the move hold no row a page or a function reads (tests/test_account_every_table.py: a delete
-    # takes them all).
-    owned = set(user_tables()) - {"call_log", "write_key", "consent_event"} - internal - set(RETIRED)
+    owned = set(user_tables()) - {"call_log", "write_key", "consent_event"} - internal
     assert owned <= exported
-    assert "lift_set" in Base.metadata.tables
 
 
 def test_no_account():

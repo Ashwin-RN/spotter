@@ -34,7 +34,7 @@ from app.services.data import AREAS, DATE, WINDOW
 
 MOST = 2_000  # bytes of the index as compact JSON, so always under 2 KB
 SHOWN = 5     # the goals, and the routines, given by name
-# The tables the site keeps entries in now. An area names those of before the move beside them.
+# The tables that hold entries: an area names others beside them (the exercise list, the USDA foods).
 LIVE = {model.__tablename__ for model in (*fitness_store.SWITCHED, weight_store.Weight, measure_store.Event)}
 KINDS = tuple(rules.MEASUREMENTS)
 DETAILS = tuple(row.name for row in shapes.DETAILS)

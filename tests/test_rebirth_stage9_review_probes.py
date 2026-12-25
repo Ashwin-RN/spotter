@@ -72,14 +72,14 @@ def groups(view) -> dict:
 
 
 def kcal_on(uid, on):
-    Food = fitness_store.foods()[1]
+    Food = fitness_store.FoodLog
     with db.new_session() as s:
         return sorted(s.scalars(select(Food.kcal).where(Food.user_id == uid, Food.deleted_at.is_(None),
                                                         Food.date == date.fromisoformat(on))).all())
 
 
 def foods(uid):
-    Food = fitness_store.foods()[1]
+    Food = fitness_store.FoodLog
     with db.new_session() as s:
         return {f.id: (f.description, f.kcal, f.source, f.estimated, f.deleted_at is None)
                 for f in s.scalars(select(Food).where(Food.user_id == uid))}
@@ -293,7 +293,7 @@ def test_sa12_a_row_of_another_app_never_takes_a_spotter_exports_provenance(pers
         rice = [f for f in foods(person).values() if f[0] == "Rice"]
         if rice and rice[0][2] == "claude_estimate":
             faults.append(f"the Lose It row's food is stored as {rice[0][2]} (estimated {rice[0][3]})")
-        Cardio = fitness_store.cardio_model()
+        Cardio = fitness_store.ActivityCardio
         with db.new_session() as s:
             kept = [(c.estimated_kcal, c.estimate_weight_kg) for c in s.scalars(select(Cardio).where(
                 Cardio.user_id == person))]
@@ -307,7 +307,7 @@ def test_sa13_a_spotter_exports_own_cardio_estimate_over_5000_kcal_comes_back(pe
     read back into a fresh account, keeps its run and its estimate."""
     ok(services.log_bodyweight(person, {"kg": 80, "date": "2026-12-12", "mode": "reading"}, "web"))
     ok(services.log_cardio(person, {"exercise": "Outdoor Run", "minutes": 400, "date": "2026-12-12"}, "claude"))
-    Cardio = fitness_store.cardio_model()
+    Cardio = fitness_store.ActivityCardio
     with db.new_session() as s:
         kcal, kg = s.execute(select(Cardio.estimated_kcal, Cardio.estimate_weight_kg).where(
             Cardio.user_id == person)).one()

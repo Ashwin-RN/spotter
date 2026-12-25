@@ -27,7 +27,7 @@ def log(send, parts, n=0, **more):
 
 def kept(uid) -> list[tuple]:
     """Every live set of the person: (lift, kg), in the order of the days and their sets."""
-    Session, Set = fitness_store.lifts()
+    Session, Set = fitness_store.ActivitySession, fitness_store.ActivitySet
     with db.new_session() as s:
         rows = s.scalars(select(Set).join(Session).where(Session.user_id == uid, Session.deleted_at.is_(None))
                          .order_by(Session.date, Session.id, Set.id)).all()

@@ -1,13 +1,9 @@
 """Weight cutover protects issued IDs, stale authority and the original occurrence."""
 from datetime import timedelta
 from sqlalchemy import select, text
-from alembic import command
-import pytest
 
-from app import config, db, services, weight_store as store
-from app.models import Bodyweight
+from app import db, services, weight_store as store
 from app.services import account, consent, weight, export
-from tests.conftest import alembic_config, settings
 from tests.live import brought_in
 from tests.test_rebirth_weight import switched, person, DAY, weigh
 
@@ -60,35 +56,3 @@ def test_cancel_scrubs_held_reply(person):
     with db.new_session() as s:
         assert not s.execute(select(store.pending)).first()
         assert all(not r.answer or "93" not in r.answer for r in s.execute(select(store.receipts)))
-
-
-def test_old_write_key_and_deleted_ids_survive_cutover(tmp_path):
-    url = "sqlite:///" + (tmp_path / "upgrade.db").as_posix()
-    cfg = alembic_config(url)
-    command.upgrade(cfg, "0022")
-    engine = db.make_engine(url)
-    with engine.begin() as c:
-        c.exec_driver_sql("""INSERT INTO user (provider,subject,time_zone,created_at,updated_at,last_seen_at)
-            VALUES ('workos','before','UTC',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-        c.exec_driver_sql("""INSERT INTO bodyweight(id,user_id,date,kg,logged_by,dedupe_key,created_at,updated_at)
-            VALUES (800,1,'2026-12-12',75,'web','old',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-        c.exec_driver_sql("""INSERT INTO write_key(user_id,key,function,fingerprint,answer,created_at)
-            VALUES (1,'lost-response','log','prior','{}',CURRENT_TIMESTAMP)""")
-    command.upgrade(cfg, "head")
-    with pytest.raises(store.WrongWriter):
-        store.activate(engine, writer="new", historical_max=799)
-    store.activate(engine, writer="new", historical_max=999)
-    previous = config.get_settings()
-    try:
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, weight_writer="new"))
-        consent.agree(1, consent.BOXES)
-        assert weight.atomic(1, "log", "lost-response", {}, lambda: weigh(1, 75))["error"] == "already_done"
-        assert services.get_log(1)["totals"]["weigh_ins"] == 0
-        assert account.purge(1)["rows"]["bodyweight"] == 1
-        with db.new_session() as s:
-            assert s.scalar(select(Bodyweight.id)) is None
-        assert services.log_bodyweight(1, {"kg": 81}, "web")["id"] > 999
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-        engine.dispose()

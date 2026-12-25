@@ -5,8 +5,8 @@ stay in their own tables.
 Two choices, set on Settings only (set_choices), and kept in memory_choice with their revision: keep and share. With
 no row, both are off. Every reader of the choices takes them from choices().
 - Keep off: every note call through the assistant answers not_allowed(), one fixed refusal, whatever existed before.
-  Turning keep off erases the person's notes, their versions and any row of theirs in the pilot's four tables
-  (app/context_models.py), and turns share off. Keep on again starts empty. Every change of the choices scrubs the
+  Turning keep off erases the person's notes and their versions, and turns share off. Keep on again starts
+  empty. Every change of the choices scrubs the
   answers kept for the person's write keys (weight.invalidate), so a retry after it answers already_done whatever it
   sends.
 - Keep on, share off: a save through the assistant writes a new note and answers saved_privately(), the same bytes
@@ -46,7 +46,6 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete as erase, select
 
 from app import db, exercises, links, reading, rules, users
-from app.context_models import ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app.memory_store import MemoryChoice, MemoryNote, revisions
 from app.models import User
 from app.services import common, consent
@@ -156,14 +155,12 @@ def set_choices(user_id: int, *, keep, share, revision) -> dict:
 
 
 def purge_notes(s, user_id: int) -> None:
-    """Every note of the person and its versions, any row of theirs in the pilot's tables, and the answers kept
-    for their write keys (receipts carry no kind, so every kept answer goes, as weight.invalidate does). In the
+    """Every note of the person and its versions, and the answers kept for their write keys (receipts
+    carry no kind, so every kept answer goes, as weight.invalidate does). In the
     caller's transaction, under its lock."""
     from app.services import weight
     s.execute(erase(revisions).where(revisions.c.user_id == user_id))
     s.execute(erase(MemoryNote).where(MemoryNote.user_id == user_id).execution_options(synchronize_session=False))
-    for model in (ContextVersion, ContextReceipt, ContextRecord, ContextPermission):
-        s.execute(erase(model).where(model.user_id == user_id).execution_options(synchronize_session=False))
     weight.invalidate(s, user_id)
 
 

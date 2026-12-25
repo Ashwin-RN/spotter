@@ -1,9 +1,4 @@
-"""The side an eval database is on, and the switched eval mode (Stage 8, package B).
-
-The one place that says how an eval database is put on the stores the site uses, the six of them (weight, measurements,
-activities, food, plans and private notes): activate switches a new database, and SETTINGS are the settings that go
-with it. evals/run.py's server is made so whichever case file it runs, and evals/need.py's dump takes both from the
-tree it reads.
+"""The switched eval mode (Stage 8, package B).
 
 The mode: python -m evals.run --switched runs the cases of switched_cases.json, with the checks below.
 
@@ -83,10 +78,6 @@ from evals import jobs, judge
 from evals.issuer import RESOURCE
 
 CASES_FILE = Path(__file__).resolve().parent / "switched_cases.json"
-WRITER = "eval"  # the one writer every store is switched to in the eval database
-SETTINGS = {"rebuild_enabled": True, "weight_writer": WRITER, "measure_writer": WRITER, "activity_writer": WRITER,
-            "food_writer": WRITER, "plan_writer": WRITER, "memory_writer": WRITER}
-DOMAINS = ("activity", "food", "plan", "memory")  # after the weight and measurement stores, in this order
 OWN_KEYS = {"notes", "after", "rule", "job", "record", "no_zone", "early"}
 NOTES_KEYS = {"keep", "share", "saved"}
 NOTE_KEYS = {"text", "kind", "subject", "body_region", "exercise", "date"}
@@ -97,21 +88,6 @@ RIDES_CONTEXT = ("get_progress", "get_trends", "get_goals")  # the reads a note 
 CONTEXT_FIELDS = ("context", "context_complete", "context_cursor", "context_filters")
 EDIT_KEYS = {"entry", "last_has"}
 NOTES_CHECK_KEYS = {"count", "has", "lacks"}
-
-
-def activate(url: str) -> None:
-    """Switch every store of the eval database at url, fresh from the migrations: each to WRITER, with no row
-    allocated before (a fresh database holds none). Weight first, as each store's activate needs."""
-    from app import db, fitness_store, measure_store, weight_store
-    engine = db.make_engine(url)
-    try:
-        weight_store.activate(engine, writer=WRITER, historical_max=0)
-        measure_store.activate(engine, writer=WRITER, historical_max=0)
-        for domain in DOMAINS:
-            fitness_store.activate(engine, domain, writer=WRITER,
-                                   historical_max={kind: 0 for kind in fitness_store.DOMAINS[domain][2]})
-    finally:
-        engine.dispose()
 
 
 # ---------------------------------------------------------------- cases

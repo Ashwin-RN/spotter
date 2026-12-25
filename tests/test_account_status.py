@@ -513,8 +513,7 @@ def test_the_record_survives_the_accounts_delete_and_holds_no_email(owner_on, ma
     suspend(owner_on, other.id)
     result = services.delete_account(other.id)
     assert result["deleted"] is True and "owner_action" not in result["rows"]
-    assert set(result["rows"]) == {"user", "lift_session", "bodyweight", "measurement", "goal", "saved_food",
-                                   "food_entry", "cardio_entry", "routine", "program", "lift_set"}  # unchanged
+    assert result["rows"] == {"user": 1}  # and each table of the person's that held a row: none here
     assert [(a, act, acc) for a, act, acc, *_ in record()] == [(owner_on.id, "suspend", other.id)]
     columns = {c.name for c in OwnerAction.__table__.c}
     assert columns == {"id", "by_account_id", "action", "account_id", "reason", "created_at"}

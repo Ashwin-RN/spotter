@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app import db, fitness_store, services
-from app.models import EntryVersion, Exercise
+from app.models import Exercise
 from app.services import common, consent, context_activity, exercises_own
 from tests.test_rebirth_memory import DAY, ok, person, switched  # noqa: F401 - fixtures: every store switched
 
@@ -140,7 +140,6 @@ def test_an_own_exercise_and_an_entry_keep_their_newest_ten_versions_each_in_its
     assert [kept(fitness_store.Revision, *one) for one in beside] == [[{}]] * 3
     with db.new_session() as s:
         assert s.get(Exercise, own).revision == s.get(fitness_store.ActivityCardio, entry).revision == moves + 1
-        assert s.scalar(select(EntryVersion.id).limit(1)) is None
 
 
 # ---------------------------------------------------------------- one copy of each

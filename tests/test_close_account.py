@@ -74,9 +74,7 @@ def test_it_closes_the_account_and_prints_the_number_and_the_counts(person, prov
     status, out, err = run(capsys, *confirmed(person.id))
     assert status == 0 and err == ""
     assert out.strip() == (f"Account {person.id} is closed. Rows deleted: user 1, weight_reading 2, "
-                           "weight_revision 1, lift_session 0, bodyweight 0, "
-                           "measurement 0, goal 0, saved_food 0, food_entry 0, cardio_entry 0, routine 0, program 0, "
-                           "lift_set 0.")
+                           "weight_revision 1.")
     assert row_of(person.id) is None and weigh_ins() == 0
     assert provider_delete["subjects"] == [person.subject]
 

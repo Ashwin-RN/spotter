@@ -30,7 +30,7 @@ def test_every_answer_that_holds_a_weigh_in_gives_it_at_two_decimals(ask):
     assert kgs(edited) == {68.17, 68.81}  # as it was, and as it is
     ok(ask("log", kind="bodyweight", details={"weight": 150.3, "weight_unit": "lb"}))
     assert kgs(ok(ask("get_log"))) == {68.81, 68.17, 68.49}  # the day's mean too
-    Weight = weight_store.model()
+    Weight = weight_store.Weight
     with db.new_session() as s:  # what is kept is the exact number still
         assert max(s.scalars(select(Weight.kg).where(Weight.user_id == ask.uid))) == 151.7 * 0.45359237
 

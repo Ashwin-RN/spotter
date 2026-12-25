@@ -97,25 +97,21 @@ def get_engine() -> Engine:
     if settings.database_problem:
         raise DatabaseNotConfigured(settings.database_problem)
     from app import weight_store
-    wanted = (settings.database_url, settings.db_pool_size, settings.db_max_overflow,
-              settings.rebuild_enabled, *(getattr(settings, field) for _, _, field in weight_store.DOMAINS))
+    wanted = (settings.database_url, settings.db_pool_size, settings.db_max_overflow)
     with _lock:
         if _engine is None or wanted != _address:
             _dispose()
-            _engine = make_engine(*wanted[:3])
+            _engine = make_engine(*wanted)
             _factory = sessionmaker(_engine, expire_on_commit=False)
-            from app import weight_store
-            from sqlalchemy import inspect
 
             @event.listens_for(_factory, "after_begin")
-            def check_generation(session, transaction, connection):
+            def check_stores(session, transaction, connection):
                 # One admission check per pool connection. Never read account data before
-                # acquiring a mutation lock. Recheck the live generation under that lock.
+                # acquiring a mutation lock. The account's lock asks again under it.
                 if transaction.nested or connection.info.get("admitted"):
                     return
-                if settings.weight_writer or inspect(connection).has_table("fitness_writer"):
-                    weight_store.verify(connection, settings)
-                    connection.info["admitted"] = True
+                weight_store.verify(connection)
+                connection.info["admitted"] = True
 
             _address = wanted
         return _engine

@@ -1,15 +1,11 @@
-"""The switched stores for activities (Stage 4), food (Stage 5), plans (Stage 6) and private notes (Stage 7, its models
-in memory_store), and how a reader picks one.
+"""The stores for activities (Stage 4), food (Stage 5), plans (Stage 6) and private notes (Stage 7, its models in
+memory_store): one model a table.
 
-Each switched model carries the columns of the model it takes over from, under the same names, so the services that
-read and write lift sessions, sets, cardio, saved foods and food entries work on either: a function that names
-LiftSession takes `LiftSession, LiftSet = fitness_store.lifts()` first. Beside those columns each has a revision, and
-an entry has the zone its day was taken in and the time when it is known.
+Every entry has a revision, and one of the TIMED the zone its day was taken in and the time when it is known.
 
 public_kind is the kind the person and the assistant know the entry by ("lift_session"), whatever its table is
-called. ids come from fitness_writer, above every id the old table ever gave out, so an old reference never reaches
-a new row. A new row is given its id, its times, its revision and its zone when it is first flushed.
-The switch is explicit and irreversible, and follows the weight store's: one writer for the process."""
+called. ids come from the kind's counter (weight_store.allocate_many). A new row is given its id, its times, its revision
+and its zone when it is first flushed."""
 import json
 from datetime import date
 
@@ -17,13 +13,8 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session as OrmSession, relationship
 
 from app import db, measure_store, shape_store, weight_store
-from app.config import get_settings
-from app.context_models import ContextClimb, ContextRecord
 from app.memory_store import MemoryNote
-from app.models import (
-    Base, CardioEntry, EntryVersion, Exercise, FoodEntry, Goal, LiftSession, LiftSet, Program, Routine, SavedFood,
-    User, UtcDateTime,
-)
+from app.models import Base, Exercise, User, UtcDateTime
 from migrations import details_v1
 from migrations.activity_v1 import tables as activity_tables
 from migrations.food_v1 import tables as food_tables
@@ -67,7 +58,7 @@ class ActivityClimb(Base):
 
 
 class Revision(Base):
-    """A switched entry's prior version: entry_version's columns, in the new store."""
+    """An entry's prior version: the row as it stood, as JSON, a lift session's sets with it."""
     __tablename__ = revisions.name
     __table__ = revisions
 
@@ -110,84 +101,25 @@ class PlanChange(Base):
     __table__ = changes
 
 
-# domain: the setting that selects it, the revision that adds its tables, and per public kind the switched model,
-# the model it takes over from, and the old tables that take no more writes once it has switched.
-ACTIVITY = {"lift_session": (ActivitySession, LiftSession, ("lift_session", "lift_set")),
-            "cardio_entry": (ActivityCardio, CardioEntry, ("cardio_entry",)),
-            "climb": (ActivityClimb, ContextClimb, ("context_climb",))}
-FOOD = {"saved_food": (FoodSaved, SavedFood, ("saved_food",)),
-        "food_entry": (FoodLog, FoodEntry, ("food_entry",))}
-PLAN = {"goal": (PlanGoal, Goal, ("goal",)), "routine": (PlanRoutine, Routine, ("routine",)),
-        "program": (PlanProgram, Program, ("program",))}
-# A note takes over from the pilot's record, and the pilot's four tables take no more writes; nothing is copied.
-MEMORY = {"note": (MemoryNote, ContextRecord, ("athlete_context_record", "athlete_context_version",
-                                               "athlete_context_receipt", "athlete_context_permission"))}
-DOMAINS = {"activity": ("activity_writer", "0025", ACTIVITY), "food": ("food_writer", "0026", FOOD),
-           "plan": ("plan_writer", "0027", PLAN), "memory": ("memory_writer", "0028", MEMORY)}
-ALLOCATED = {model: kind for _, _, kinds in DOMAINS.values() for kind, (model, _, _) in kinds.items()}
-FACTS = tuple(shape_store.MODELS.values())  # what a person says of a day, which takes over from no older table
+PLANS = (PlanGoal, PlanRoutine, PlanProgram)
+# The entries whose id comes from their kind's counter, and the kind. A weigh-in and a measurement take theirs where they
+# are written.
+ALLOCATED = {model: model.public_kind for model in (
+    ActivitySession, ActivityCardio, ActivityClimb, FoodSaved, FoodLog, *PLANS)} | {MemoryNote: "note"}
+FACTS = tuple(shape_store.MODELS.values())  # what a person says of a day
 # The entries the entry functions change, whose versions go in fitness_revision. Not a note: memory.py keeps its own.
 SWITCHED = (*(model for model in ALLOCATED if model is not MemoryNote), ActivitySet, *FACTS)
 TIMED = (ActivitySession, ActivityCardio, ActivityClimb, FoodLog, *FACTS)  # the entries that carry a zone
-# Either generation of each kind, for a type check that must hold on both.
-SESSIONS, CARDIO = (LiftSession, ActivitySession), (CardioEntry, ActivityCardio)
-SAVED, FOOD_ENTRIES = (SavedFood, FoodSaved), (FoodEntry, FoodLog)
-GOALS, ROUTINES, PROGRAMS = (Goal, PlanGoal), (Routine, PlanRoutine), (Program, PlanProgram)
-PLANS = (PlanGoal, PlanRoutine, PlanProgram)
-
-
-def active(domain):
-    return bool(weight_store.active() and getattr(get_settings(), DOMAINS[domain][0]))
 
 
 def kind_of(row_or_model):
-    """The kind an entry is known by: public_kind on a switched model, the table's name on an old one."""
-    model = row_or_model if isinstance(row_or_model, type) else type(row_or_model)
-    return getattr(model, "public_kind", None) or model.__tablename__
-
-
-def lifts():
-    """(session model, set model) for this process."""
-    return (ActivitySession, ActivitySet) if active("activity") else (LiftSession, LiftSet)
-
-
-def cardio_model():
-    return ActivityCardio if active("activity") else CardioEntry
-
-
-def climb_model():
-    return ActivityClimb if active("activity") else ContextClimb
-
-
-def foods():
-    """(saved food model, food entry model) for this process."""
-    return (FoodSaved, FoodLog) if active("food") else (SavedFood, FoodEntry)
-
-
-def plans():
-    """(goal model, routine model, program model) for this process."""
-    return PLANS if active("plan") else (Goal, Routine, Program)
-
-
-def pick(old):
-    """The model this process reads and writes in place of an old one: itself unless its domain has switched."""
-    for domain, (_, _, kinds) in DOMAINS.items():
-        for model, was, _ in kinds.values():
-            if was is old:
-                return model if active(domain) else old
-    if old is LiftSet:
-        return lifts()[1]
-    return old
-
-
-def versions(row):
-    """The model that keeps this entry's prior versions."""
-    return Revision if isinstance(row, SWITCHED) else EntryVersion
+    """The kind an entry is known by, whatever its table is called."""
+    return row_or_model.public_kind
 
 
 def _stale_word(row) -> str | None:
-    """What a stale caller is told has changed; None for an old table's row, which has no revision. Read at the call:
-    the stores import each other, so another store's model is not there yet while this module loads."""
+    """What a stale caller is told has changed; None for a note, which has words of its own. Read at the call: the stores
+    import each other, so another store's model is not there yet while this module loads."""
     if isinstance(row, weight_store.Weight):
         return "reading"
     if isinstance(row, measure_store.Event):
@@ -196,8 +128,8 @@ def _stale_word(row) -> str | None:
 
 
 def stale(row, revision):
-    """stale_revision when a caller's revision is not the switched row's own, for every store but the notes' (memory.py
-    has its own words). A call with none is not checked, and an old table's row is never stale."""
+    """stale_revision when a caller's revision is not the row's own, for every store but the notes' (memory.py has its own
+    words). A call with none is not checked."""
     word = _stale_word(row)
     if revision is None or word is None:
         return None
@@ -207,8 +139,9 @@ def stale(row, revision):
 
 
 def plan_facts(row) -> dict:
-    """What plan_change records of a switched goal or program, as the row stands: a goal's target_value,
-    target_date, status and limits (low and high, None for a goal to reach), the program's name, start_on and weeks (the total). {} for any other row."""
+    """What plan_change records of a goal or the program, as the row stands: a goal's target_value, target_date, status and
+    limits (low and high, None for a goal to reach), the program's name, start_on and weeks (the total). {} for any other
+    row."""
     if isinstance(row, PlanGoal):
         held = json.loads(row.details) if row.details else {}
         return {"target_value": row.target_value, "target_date": row.target_date, "status": row.status,
@@ -242,7 +175,7 @@ def note_changes(s, row, on, before: dict) -> None:
 
 @event.listens_for(OrmSession, "before_flush")
 def _complete(session, flush_context, instances):
-    """A new switched row takes its id from the writer, its times, revision 1 and, for an entry, the person's zone.
+    """A new row takes its id from its kind's counter, its times, revision 1 and, for an entry, the person's zone.
     A set takes its owner from its session. What a person says of a day takes the same but for its id, which is the
     database's own. The ids of each kind are taken at once (weight_store.allocate_many),
     ascending in the order the rows were added, and the person's zone is read once a flush (stage 9, T-C)."""
@@ -276,23 +209,3 @@ def _complete(session, flush_context, instances):
             row.zone = zones[row.user_id]
         if getattr(row, "notes", "") is None:
             row.notes = ""
-
-
-def area(domain):
-    """What a domain's switch needs to know (weight_store.Area), from DOMAINS."""
-    kinds = DOMAINS[domain][2]
-    return weight_store.Area(domain, {kind: old for kind, (_, old, _) in kinds.items()},
-                             {table: table for _, _, tables in kinds.values() for table in tables},
-                             weight_store.scrub_kept)
-
-
-def areas():
-    """All six in the order they switch: what app/move.py moves."""
-    return (weight_store.area(), measure_store.area(), *(area(domain) for domain in DOMAINS))
-
-
-def activate(engine, domain, *, writer, historical_max):
-    """For isolated rehearsals only. Weight switches first; the same writer takes this domain. historical_max is
-    {public kind: the highest id its old table ever gave out, deleted rows included}, attested by the caller. In the
-    switch's own transaction, every answer kept for a write key is scrubbed (weight_store.scrub_kept)."""
-    weight_store.switch_alone(engine, area(domain), writer, historical_max if isinstance(historical_max, dict) else {})

@@ -567,7 +567,7 @@ def test_the_meanings_say_the_volume_rule_and_no_lift_is_without_muscles():
     assert by_area["lift_sessions"]["volume_kg"] == "Its sets' volume added up: " + added_up
     assert by_area["days"]["volume_kg"] == "That day's sets' volume added up: " + added_up
     assert sets["weight_kg"] == "The weight lifted: one hand's for a pair, a minus weight for help, 0 for bodyweight work."
-    assert "time_s" not in fields.INTERNAL_COLUMNS["lift_set"]
+    assert "time_s" not in fields.INTERNAL_COLUMNS["activity_set"]
     clean(*(m for area in by_area.values() for m in area.values()), surface=tr.CLAUDE)
     for model in (NewBest, Best):
         clean(*(f.description for f in model.model_fields.values()), surface=tr.CLAUDE)

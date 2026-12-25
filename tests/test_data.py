@@ -214,10 +214,8 @@ def test_the_tie_test_every_table_and_every_column_is_read_or_named():
     copy = MetaData()
     for t in Base.metadata.sorted_tables:
         t.to_metadata(copy)
-    Table("food_entry", copy, Column("zz_new_column", Integer), extend_existing=True)  # protein_g is read since 0015
-    assert untied(copy) == ["column food_entry.zz_new_column"]
-    assert "lift_set" not in {"lift_set"} - {t for a in AREAS.values() for t in a.tables}  # read, though
-    # models.user_tables() misses it: it has no user_id
+    Table("food_log", copy, Column("zz_new_column", Integer), extend_existing=True)  # protein_g is read since 0015
+    assert untied(copy) == ["column food_log.zz_new_column"]
 
 
 def test_every_area_has_its_count_field_and_every_field_its_totals_among_the_seven():

@@ -322,10 +322,9 @@ def server(tmp_path_factory):
     previous = config.get_settings()
     url = "sqlite:///" + (folder / "evals.db").as_posix()
     new_database(url)
-    switched.activate(url)
 
     def use():
-        config.use_settings(settings(database_url=url, signups_per_day=100_000, **switched.SETTINGS))
+        config.use_settings(settings(database_url=url, signups_per_day=100_000))
     use()
     with db.session_scope() as s:
         exercises.sync(s)

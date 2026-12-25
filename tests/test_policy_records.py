@@ -241,14 +241,14 @@ def test_a_food_fetched_again_after_the_pick_stays(monkeypatch):
     assert foods() == [4242]
 
 
-def test_the_other_four_deletes_keep_their_one_statement_a_guard(monkeypatch):
-    """Guard: the call log, the entry versions, the feedback and the write keys are each deleted by one statement a
+def test_the_other_deletes_keep_their_one_statement_a_guard(monkeypatch):
+    """Guard: the call log, the feedback and the write keys are each deleted by one statement a
     batch, with no pick and no lock (only the two food caches changed)."""
     monkeypatch.setattr(calllog, "_swept", None)
     monkeypatch.setattr(calllog, "_swept_keys", None)
     with caught() as seen:
         calllog.sweep()
-    tables = ("call_log", "entry_version", "feedback", "write_key")
+    tables = ("call_log", "feedback", "write_key")
     for table in tables:
         mine = [st for st in seen if st.startswith(f"DELETE FROM {table} ")]
         assert len(mine) == 1 and f"WHERE {table}.id IN (SELECT {table}.id" in mine[0], (table, mine)

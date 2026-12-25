@@ -5,7 +5,6 @@ The provider is FakeSeam (tests/test_web.py): nothing touches the network. Its i
 point is an account with no yes makes its row with agreed=False and says so before it acts.
 """
 
-import hashlib
 import re
 import time
 from datetime import timedelta
@@ -24,7 +23,7 @@ from tests.live import Bodyweight, FoodEntry, SavedFood, weigh_in
 from app.services import account as account_checks, common, consent, owner as owner_service
 
 from . import text_rules as tr
-from .conftest import WRITER, claims, settings, sign, started
+from .conftest import claims, settings, sign, started
 from .test_mcp import failed, ok
 from .test_policy_pages import FILLED
 from .test_web import (  # noqa: F401 - fixtures
@@ -36,8 +35,7 @@ SUBJECT = "user_01WEB"  # FakeSeam's identity
 HELD_KEYS = {web.NEW_SUBJECT, web.NEW_EMAIL, web.NEW_NAME, web.PROVIDER_SESSION, web.SIGNED_IN_AT, "csrf"}
 SESSION_KEYS = {web.USER, "csrf", web.PROVIDER_SESSION, web.SIGNED_IN_AT}
 ALL = ("terms", "health", "assistant")
-# A form token as this site makes one: it ends with a mark of the stores its forms are drawn for (app/csrf.py).
-FORM_TOKEN = "t." + hashlib.sha256(WRITER.encode()).hexdigest()[:16]
+FORM_TOKEN = "t"
 
 
 @pytest.fixture(autouse=True)

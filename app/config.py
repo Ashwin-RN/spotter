@@ -44,12 +44,6 @@ DEFAULT_DB_POOL_SIZE = 5
 DEFAULT_DB_MAX_OVERFLOW = 5
 DB_POOL_SIZE_RANGE = (1, 50)
 DB_MAX_OVERFLOW_RANGE = (0, 50)
-# The new stores' settings (docs/rebirth.md): the flag, and the variable each area's writer is read from. Weight is the
-# first: every other area needs it.
-REBUILD_FLAG = "SPOTTER_REBUILD"
-WRITER_VARIABLES = {"weight_writer": "SPOTTER_WEIGHT_WRITER", "measure_writer": "SPOTTER_MEASURE_WRITER",
-                    "activity_writer": "SPOTTER_ACTIVITY_WRITER", "food_writer": "SPOTTER_FOOD_WRITER",
-                    "plan_writer": "SPOTTER_PLAN_WRITER", "memory_writer": "SPOTTER_MEMORY_WRITER"}
 # The fixed label for deriving the session key from WORKOS_API_KEY. Changing it signs everyone out.
 SESSION_KEY_LABEL = b"spotter session cookie v1"
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -85,22 +79,15 @@ class Settings:
     operator_name: str | None = None  # who runs Spotter, on the policy pages; unset: the pages answer 503
     operator_city: str | None = None
     operator_state: str | None = None
-    rebuild_enabled: bool = False
-    weight_writer: str | None = None
-    measure_writer: str | None = None  # the same writer, once measurements have switched too
-    activity_writer: str | None = None  # and sessions, cardio and climbs
-    food_writer: str | None = None  # and saved foods and food entries
-    plan_writer: str | None = None  # and goals, routines and the program
-    memory_writer: str | None = None  # and private notes
-    # Stage 8: allowlisted labels on a call's row (guide=, ctx=asked, q=, cursor=), on the surface with every store
-    # switched only. Off until their wording and retention are reviewed: SPOTTER_DIAGNOSTICS=1 turns them on.
+    # Stage 8: allowlisted labels on a call's row (guide=, ctx=asked, q=, cursor=). Off until their wording
+    # and retention are reviewed: SPOTTER_DIAGNOSTICS=1 turns them on.
     diagnostic_labels: bool = False
     # Stage 9: the import page's model slot for files it does not recognise (app/services/import_guess.py). Off, and
     # read from no variable: nothing turns it on, and on it would change nothing yet. docs/rebirth.md says what
     # switching it on needs (the owner's word, credits and a daily cap, a privacy sentence, an eval).
     import_model: bool = False
-    # Stage 9, P6: the runner that writes an accepted import in parts (app/services/import_parts.py), started only on
-    # the folded surface. False here, so an app built from these settings in a test has no runner; load_settings sets
+    # Stage 9, P6: the runner that writes an accepted import in parts (app/services/import_parts.py), started with
+    # the app. False here, so an app built from these settings in a test has no runner; load_settings sets
     # it unless IMPORT_RUNNER=0.
     import_runner: bool = False
 
@@ -129,26 +116,6 @@ class Settings:
         if parsed.scheme == "https" and (parsed.hostname or "") not in LOCAL_HOSTS:
             return NO_DATABASE
         return None
-
-    @property
-    def stores_problem(self) -> str | None:
-        """Why the flag and the six writers do not fit each other, whatever the database holds, or None when they do:
-        a writer without the flag, a later writer without weight's, or two different names. The flag alone fits, and
-        so do some of the writers with weight's among them. Names settings only, never a value."""
-        given = {name: getattr(self, setting) for setting, name in WRITER_VARIABLES.items() if getattr(self, setting)}
-        if not given:
-            return None
-        weight = WRITER_VARIABLES["weight_writer"]
-        first, *_ = given
-        others = [name for name, writer in given.items() if writer != given[first]]
-        wrong = []
-        if not self.rebuild_enabled:
-            wrong.append(f"{REBUILD_FLAG} must be 1 when any of these is set: {', '.join(given)}.")
-        if weight not in given:
-            wrong.append(f"{weight} must be set when any of these is: {', '.join(given)}.")
-        if others:
-            wrong.append(f"Every writer must give the same name. Not the same as {first}: {', '.join(others)}.")
-        return " ".join(wrong) or None
 
     @property
     def web_sign_in_configured(self) -> bool:
@@ -280,8 +247,6 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         operator_name=_text(env, "OPERATOR_NAME"),
         operator_city=_text(env, "OPERATOR_CITY"),
         operator_state=_text(env, "OPERATOR_STATE"),
-        rebuild_enabled=(env.get(REBUILD_FLAG) or "").strip() == "1",
-        **{setting: _text(env, name) for setting, name in WRITER_VARIABLES.items()},
         diagnostic_labels=(env.get("SPOTTER_DIAGNOSTICS") or "").strip() == "1",
         import_runner=(env.get("IMPORT_RUNNER") or "").strip() != "0",
     )

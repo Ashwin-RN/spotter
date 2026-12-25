@@ -1,7 +1,11 @@
 # The rebuild
 
-Built on branch `rebuild/spotter-rebirth`, in `main` and on at the live site since 2026-12-24. Spotter's records move onto new
-tables, with the old tables left in place until the end. This note says where that stands. Written 2026-12-19; how a database is moved, 2026-12-24.
+Built on branch `rebuild/spotter-rebirth`, in `main` and on at the live site since 2026-12-24. Spotter's records are on new
+tables. This note says what they are. Written 2026-12-19.
+
+**Note, 2026-12-26.** The move is done, and what made it is gone from the code: the mover, the settings that chose a writer, the
+old models and, with migration 0038, the 16 old tables. The last commit that has them is `4e4ba23`. Where a section below says
+"switched" or "folded", it is every database there is now; what it says of any other is how it was.
 
 ## What is built
 
@@ -21,25 +25,16 @@ tables, with the old tables left in place until the end. This note says where th
 | 9 | An import written in parts | 0034 | import_run, import_rows, import_part, import_run_exercise, and new columns on import_batch and import_item | none: used once every store has switched |
 | 10 | A note on every entry, and private notes with no kind or subject | 0035 | none: a notes column on weight_reading, measurement_event, food_log and activity_climb, and memory_note's kind and subject may be empty | none: used once every store has switched |
 
-## How a database switches
+## How a database stands
 
-- With no setting, every area runs on the old tables, as before.
-- `python -m app.move` switches all six areas in one transaction, or none, and names the seven variables the site then
-  starts with (`app/move.py`; the steps are in `docs/building.md`). Each area's own activation
-  (`app/weight_store.py`, `app/measure_store.py`, `app/fitness_store.py`) is what it calls, weight first, one writer
-  for all; tests still switch areas apart.
-- Activation is one way. It records a floor above every old id, so a new entry's id is never an old one, and it
-  retires the old table: any insert or update on it is refused. In the same transaction it empties every answer kept
-  for a write key, so a write sent again after the switch answers "already done", never with an old id.
-- A switch is a deploy: every process is stopped before the activation and started after it. A process started
-  before it can still read the old tables over a connection it already holds; its writes to them are refused. A
-  weigh-in held for a yes when any store switches has to be sent again.
-- Nothing is copied. Rows from before a switch are read only by the legacy export.
-- A process whose settings name a writer the database does not have does not start, and says which variable. One with no
-  writer set starts on a switched database too, and, like one already running, answers `/ready` with `settings`. One
-  whose database role may not read what the start asks starts, and answers `/ready` with `rights`.
-- A switched process starts only at migration 0035, the last.
-- On the live site every area is switched since 2026-12-24, on a new database (`BUILD_LOG.md`, "The rebuild: the live move").
+- A database at the last migration, 0038, has every store and a counter for each kind of entry (`fitness_writer`; on
+  PostgreSQL a sequence for each kind gives the numbers). A process starts only at that migration.
+- 0038 counts before it drops: a row of an old table that has none of its own in the new stores stops it, and nothing changes.
+  No row was ever copied by the move, so a database moved with entries in it is stopped too. The live one moved empty.
+- A new database needs no step of its own: the migrations make its counters.
+- The variables in the column Setting above are read by nothing. One left on a server is ignored.
+- A counter goes on after the old table's last number, so an old number never names a new entry.
+- One whose database role may not read what the start asks starts, and answers `/ready` with `rights`.
 
 ## What a switched entry has
 
@@ -237,7 +232,6 @@ are as before, byte for byte.
 | `edit_entry` takes no unit for a body size: one logged in inches is corrected in cm; the whole eval set not run on the switched surface | 8 |
 | Import: off the switched surface, a confirm can write a row its preview skipped; the model slot is built and off | 9 |
 | Pages: no pictures taken of the stage 3 to 5 changes; no length display setting; cards | 10 |
-| The old path is still in the code beside the new one; the old tables; the legacy export | after the live move |
 | The final clean-up: take out the old path once the new one is proven, merge functions that do one job twice, drop steps that do nothing, count the code | after the live move |
 | Real assistant hosts; an audit of stages 1 to 9 | after 11 |
 

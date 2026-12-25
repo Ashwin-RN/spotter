@@ -5,16 +5,13 @@ revision, and ids start above the old tables'."""
 
 from datetime import datetime, timezone
 
-from alembic import command
 import pytest
 from sqlalchemy import func, select
 
-from app import config, db, exercises, fitness_store, measure_store, services, weight_store
+from app import config, db, exercises, fitness_store, services
 from app.services import account, consent, export
-from tests.conftest import alembic_config, new_database, settings
-from tests.test_rebirth_plans import (
-    ACTIVITY, EVERY_WRITER as WRITERS, FOOD as FLOORS, PLAN, _switch_every as _switch,
-)
+from tests.conftest import new_database, settings
+from tests.test_rebirth_plans import FOOD as FLOORS, _switch
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
 DAY = "2026-12-17"
@@ -32,7 +29,7 @@ def switched(tmp_path, monkeypatch):
     previous = config.get_settings()
     url = _migrated(tmp_path)
     _switch(url)
-    options = dict(database_url=url, rebuild_enabled=True, **WRITERS)
+    options = dict(database_url=url)
     config.use_settings(settings(**options))
     clock = [NOW]
     monkeypatch.setattr(db, "utcnow", lambda: clock[0])
@@ -81,12 +78,6 @@ def test_an_entry_is_stored_above_the_old_ids_with_its_source_and_estimate(perso
     assert day(person)["total_kcal"] == 380
     with db.session_scope() as s:
         assert s.scalar(select(func.count()).select_from(fitness_store.eaten)) == 2
-        assert s.scalar(select(func.count()).select_from(db_table("food_entry"))) == 0
-
-
-def db_table(name):
-    from app.models import Base
-    return Base.metadata.tables[name]
 
 
 def test_a_saved_food_is_logged_by_servings_and_its_later_edit_rewrites_no_history(person):
@@ -193,7 +184,7 @@ def test_withdrawn_consent_refuses_and_purge_erases(person, make_user):
             assert s.scalar(select(func.count()).select_from(table).where(table.c.user_id == person)) == 0, table.name
     assert day(other)["total_kcal"] == 80
     for model in (fitness_store.FoodLog, fitness_store.FoodSaved):
-        assert model in account.ERASED or model in account.OWNED, model
+        assert model in account.ERASED, model
 
 
 def test_another_account_cannot_reach_a_food(person, make_user):
@@ -210,46 +201,3 @@ def test_another_account_cannot_reach_a_food(person, make_user):
 
 
 # ---------------------------------------------------------------- the switch itself
-
-def test_an_old_food_id_reaches_nothing_and_the_old_tables_take_no_writes(tmp_path):
-    previous = config.get_settings()
-    url = "sqlite:///" + (tmp_path / "populated.db").as_posix()
-    cfg = alembic_config(url)
-    command.upgrade(cfg, "0025")
-    engine = db.make_engine(url)
-    with engine.begin() as c:
-        c.exec_driver_sql("""INSERT INTO user (provider,subject,time_zone,created_at,updated_at,last_seen_at)
-            VALUES ('workos','before','UTC',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-        c.exec_driver_sql("""INSERT INTO food_entry(id,user_id,date,meal,description,kcal,source,estimated,dedupe_key,
-            logged_by,created_at,updated_at) VALUES (9,1,'2026-12-12','lunch','Old dal',180,'you_said',0,'old','web',
-            CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-    command.upgrade(cfg, "head")
-    engine.dispose()
-    with pytest.raises(weight_store.WrongWriter):
-        bad = db.make_engine(url)
-        try:
-            weight_store.activate(bad, writer="candidate", historical_max=500)
-            measure_store.activate(bad, writer="candidate", historical_max=600)
-            fitness_store.activate(bad, "activity", writer="candidate", historical_max=ACTIVITY)
-            fitness_store.activate(bad, "food", writer="candidate", historical_max={**FLOORS, "food_entry": 8})
-        finally:
-            bad.dispose()
-    engine = db.make_engine(url)
-    fitness_store.activate(engine, "food", writer="candidate", historical_max=FLOORS)
-    fitness_store.activate(engine, "plan", writer="candidate", historical_max=PLAN)
-    fitness_store.activate(engine, "memory", writer="candidate", historical_max={"note": 0})
-    with pytest.raises(Exception, match="retired"):
-        with engine.begin() as c:
-            c.exec_driver_sql("UPDATE food_entry SET kcal = 1 WHERE id = 9")
-    engine.dispose()
-    try:
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, **WRITERS))
-        consent.agree(1, consent.BOXES)
-        assert services.get_log(1, date="2026-12-12", any_date=True)["days"][0]["food"]["total_kcal"] == 0
-        assert services.edit_entry(1, "food_entry", 9, {"kcal": 1}, "web")["error"] == "not_found"
-        with db.new_session() as s:
-            assert s.scalar(select(db_table("food_entry").c.description)) == "Old dal"  # kept, read by no page
-        assert "Old dal" not in export.export_data(1)["files"]["food_entries.csv"]
-    finally:
-        db.dispose()
-        config.use_settings(previous)

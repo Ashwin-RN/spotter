@@ -70,7 +70,7 @@ def test_a_spreadsheet_shaped_file_counts_its_session_s_rows_and_writes_the_rest
     said = say_yes(page)
     assert ("Imported 3 rows were written, as 1 entry. 0 already there, 0 held on days Spotter already had, 0 "
             "changed, 0 refused, 1 left out.") in said, said
-    Session, Set = fitness_store.lifts()
+    Session, Set = fitness_store.ActivitySession, fitness_store.ActivitySet
     with db.new_session() as s:
         sessions = s.scalar(select(func.count()).select_from(Session).where(
             Session.user_id == uid, Session.deleted_at.is_(None)))

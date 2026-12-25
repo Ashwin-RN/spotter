@@ -18,11 +18,12 @@ from sqlalchemy import Engine, inspect
 from app import db
 from app.config import ROOT
 from app.db import make_engine
-from app.models import FoodEntry, SavedFood, UsdaFood, User
+from app.models import UsdaFood, User
+from tests.live import FoodEntry, SavedFood
 
 from .conftest import alembic_config
 from .test_hardening_schema import (  # noqa: F401 - in_use is a fixture
-    IN_USE, _agree, _ids, _insert, _key_check, _master, _plain, _refused, _sqlite_at, _taken, _version, before_0016,
+    IN_USE, _agree, _insert, _key_check, _master, _plain, _refused, _sqlite_at, _taken, _version, before_0016,
     in_use, write_everything,
 )
 
@@ -116,7 +117,7 @@ def test_0015_follows_0014_and_is_the_head():
     migration = _migration()
     assert migration.revision == UP and migration.down_revision == DOWN
     script = ScriptDirectory.from_config(alembic_config("sqlite://"))
-    assert script.get_current_head() == "0037" and script.get_revision(UP).down_revision == DOWN  # 0016 to 0018 follow it (0018: consent and policy); 0020, delete by link (2026-12-15); 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19); 0027, plans, and 0028, notes (2026-12-19); 0034, import parts (2026-12-21); 0035, notes (2026-12-22)
+    assert script.get_current_head() == "0038" and script.get_revision(UP).down_revision == DOWN  # 0016 to 0018 follow it (0018: consent and policy); 0020, delete by link (2026-12-15); 0023, weight storage (2026-12-18); 0026, measurements, activities and food (2026-12-19); 0027, plans, and 0028, notes (2026-12-19); 0034, import parts (2026-12-21); 0035, notes (2026-12-22)
 
 
 def test_the_migration_s_lists_are_the_contract_s():
@@ -161,18 +162,6 @@ def test_after_the_rebuild_the_tables_keep_every_key_unique_index_and_rule_they_
 
 # ---------------------------------------------------------------- the rules, on the shared test database
 
-@pytest.fixture
-def ids():
-    with db.get_engine().begin() as c:
-        return _ids(c)
-
-
-@pytest.mark.old_side
-@pytest.mark.parametrize("rule", RULES, ids=lambda r: f"{r[0]}.{r[1]}")
-def test_each_new_rule_takes_its_edges_and_null_and_refuses_a_negative_and_one_step_outside(ids, rule):
-    _macro_rule(ids, *rule)
-
-
 @pytest.mark.parametrize("rule", [(IN_USE[r[0]], *r[1:]) for r in RULES], ids=lambda r: f"{r[0]}.{r[1]}")
 def test_each_rule_of_a_table_in_use_takes_its_edges_and_null_and_refuses_one_step_outside(in_use, rule):  # noqa: F811
     _macro_rule(in_use, *rule)
@@ -191,21 +180,12 @@ def _macro_rule(ids, table, column, whole):
         _refused(engine, table, ids, {column: 0})
 
 
-@pytest.mark.old_side
-def test_a_food_entry_with_every_new_column_goes_in_and_a_negative_gram_on_it_is_refused(ids):
-    engine = db.get_engine()
-    row = {"protein_g": 32, "carbs_g": 48, "fat_g": 18, "macros_estimated": False, "portion": "1 wrap"}
-    _taken(engine, "food_entry", ids, row)
-    for column in ("protein_g", "carbs_g", "fat_g"):
-        _refused(engine, "food_entry", ids, {**row, column: -0.1})
-
-
 def test_the_built_database_holds_the_nine_new_rules():
     with db.get_engine().connect() as c:
         found = inspect(c)
-        names = {k["name"] for t in ("food_entry", "saved_food", "user") for k in found.get_check_constraints(t)}
+        names = {k["name"] for t in ("food_log", "food_saved", "user") for k in found.get_check_constraints(t)}
         assert found.get_check_constraints("usda_food") == []
-    assert CHECKS <= names and len(CHECKS) == 9
+    assert {f"ck_{IN_USE[t]}_{c}" for t, c, _ in RULES} <= names and len(CHECKS) == 9
 
 
 # ---------------------------------------------------------------- the models and the migration agree
@@ -213,7 +193,7 @@ def test_the_built_database_holds_the_nine_new_rules():
 def test_the_models_and_the_migration_agree_column_by_column():
     with db.get_engine().connect() as c:
         found = inspect(c)
-        built = {t: {col["name"]: col for col in found.get_columns(t)} for t in NEW_COLUMNS}
+        built = {t: {col["name"]: col for col in found.get_columns(MODELS[t].__tablename__)} for t in NEW_COLUMNS}
     for table, columns in NEW_COLUMNS.items():
         model = MODELS[table].__table__
         for name, (type_name, length) in columns.items():
@@ -228,7 +208,7 @@ def test_the_models_and_the_migration_agree_column_by_column():
                 assert column.server_default is not None and column.default.arg is False
             else:
                 assert db_column["default"] is None and column.server_default is None and column.default is None
-    assert not [c for t in MODELS.values() for c in t.__table__.constraints if c.__class__.__name__ == "CheckConstraint"]
+    assert not [c for t in (UsdaFood, User) for c in t.__table__.constraints if c.__class__.__name__ == "CheckConstraint"]
 
 
 def test_the_test_database_at_the_head_matches_the_models():

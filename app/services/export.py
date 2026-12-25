@@ -9,7 +9,7 @@ export_data(user_id)
       items as the JSON stored: a lift's, a hold's, a carry's or a cardio item's shape.
     - programs.csv: the person's program (routines-and-programs.md), one row at most, its blocks as the JSON
       stored: each block's weeks and days, a day a weekday and a routine's name.
-    - entry_versions.csv: what an entry held before each edit or undo still kept (contract
+    - fitness_revisions.csv: what an entry held before each edit or undo still kept (contract
       edit-history.md): its kind, the entry's id, when, who, why, and the values as JSON (_before): as stored,
       without LEFT_OUT, and with names as the other files give them. A set is {exercise, set_number,
       weight_kg, reps, time_s, distance_m}, null where a version kept before time and distance holds none
@@ -48,8 +48,9 @@ context_climbs.csv (and athlete_context.json) carries the climbs. lift_session_m
 climb_metadata.csv, food_entry_metadata.csv, weight_metadata.csv, goal_metadata.csv, routine_metadata.csv,
 program_metadata.csv and saved_food_metadata.csv carry what a row has beside its own file: its revision and, for an
 entry, the zone its date was taken in and the time when it is known. fitness_revisions.csv has the prior versions still
-kept of every kind but a weigh-in and a measurement, a goal's exercise by name, and entry_versions.csv those of the
-person's own exercises and names. plan_changes.csv has the dated changes of a goal or the program
+kept of every kind but a weigh-in and a measurement, the person's own exercises and names among them, a goal's exercise
+by name. entry_versions.csv, which had them before the move, has its header and no row (0038). plan_changes.csv has the dated
+changes of a goal or the program
 (fitness_store.PlanChange), which no sweep takes.
 
 own_exercises.csv has the person's own exercises and names, import_batches.csv each import batch: its id, times, source,
@@ -112,7 +113,7 @@ from sqlalchemy.orm import aliased
 from app import details, fitness_store, import_store, measure_store, memory_store, shape_store, shapes
 from app import weight_store as store
 from app import db, formatting
-from app.models import EntryVersion, Exercise, ExerciseAlias, Feedback, User
+from app.models import Exercise, ExerciseAlias, Feedback, User
 from app.services.common import VERSION_DAYS, no_account, version_sets
 
 # D11: where export_data writes its zip when set (web.export_page), and how many rows each read fetches at once.
@@ -604,10 +605,8 @@ def _files(s, user: User, names: dict, climbs, words: dict):
                     .where(sessions.user_id == user.id).order_by(parts.session_id, parts.id))
             yield _with_details(s, name, parts, user.id, words, list(SET_COLUMNS),
                                 ([x[0], exercises.get(x[1]), *x[2:]] for x in _batched(s, sets)))
-        elif name == "entry_versions.csv":  # fitness_revisions.csv has the others'
-            versions = select(EntryVersion).where(EntryVersion.user_id == user.id, EntryVersion.kind.in_(
-                OWN_VERSION_NAMES)).order_by(EntryVersion.id)
-            yield name, list(VERSION_COLUMNS), _versions(s, versions, exercises)
+        elif name == "entry_versions.csv":  # fitness_revisions.csv has every version: this file keeps its place, empty
+            yield name, list(VERSION_COLUMNS), iter(())
         elif name == "feedback.csv":
             notes = select(Feedback).where(Feedback.user_id == user.id).order_by(Feedback.id)
             yield name, list(FEEDBACK_COLUMNS), ([getattr(n, c) for c in FEEDBACK_COLUMNS]

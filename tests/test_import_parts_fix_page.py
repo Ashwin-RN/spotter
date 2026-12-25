@@ -54,7 +54,7 @@ def own_state(uid) -> dict:
 
 def sets_of(uid) -> list[tuple]:
     """(date, exercise, kg) of each live set of the person's."""
-    Session, Set = fitness_store.lifts()
+    Session, Set = fitness_store.ActivitySession, fitness_store.ActivitySet
     with db.new_session() as s:
         return [tuple(r) for r in s.execute(
             select(Session.date, Exercise.name, Set.weight_kg).join(Session, Set.session_id == Session.id)

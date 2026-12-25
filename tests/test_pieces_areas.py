@@ -12,7 +12,7 @@ from app import config, db, exercises, fitness_store, formatting, measure_store,
 from app.models import Exercise, User
 from app.services import areas, data, exercises_own as own_ex, lifts
 from tests.conftest import TEST_DIR
-from tests.test_rebirth_memory import DAY, NOW, _migrated, _switch, _switch_memory, _use, ok, person  # noqa: F401 - fixtures
+from tests.test_rebirth_memory import DAY, NOW, _migrated, _switch, _use, ok, person  # noqa: F401 - fixtures
 
 
 @cache
@@ -20,7 +20,6 @@ def switched_file():
     """A migrated database with every store switched and no account, built once a run: each test has a copy of its own."""
     url = _migrated(TEST_DIR, "pieces.db")
     _switch(url)
-    _switch_memory(url)
     return TEST_DIR / "pieces.db"
 
 

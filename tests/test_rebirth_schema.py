@@ -21,9 +21,7 @@ from .conftest import alembic_config
 from .test_hardening_schema import _entry, after_0028
 
 ADDS = {
-    "0021": {("add_table", "athlete_context_permission"), ("add_table", "athlete_context_record"),
-             ("add_table", "athlete_context_version"), ("add_table", "athlete_context_receipt")},
-    "0022": {("add_table", "context_climb"), ("add_index", "ix_context_climb_user_date")},
+    "0021": set(), "0022": set(),  # the pilot's notes and climbs, which 0038 dropped: the models have none
     "0023": {("add_table", "fitness_writer"), ("add_table", "weight_reading"), ("add_table", "weight_revision"),
              ("add_table", "fitness_receipt"), ("add_table", "weight_proposal"), ("add_index", "ix_weight_day"),
              ("add_index", "ix_weight_import"), ("add_index", "ix_weight_key"),
@@ -49,8 +47,7 @@ ADDS = {
              ("add_index", "ix_memory_note_family"), ("add_index", "ix_memory_revision_note"),
              ("add_index", "ix_memory_revision_at")},
 }
-RULES = {"context_climb": {"ck_context_climb_attempts_range"},
-         "fitness_writer": {"ck_fitness_writer_id_range"},
+RULES = {"fitness_writer": {"ck_fitness_writer_id_range"},
          "weight_reading": {"ck_weight_reading_identity", "ck_weight_reading_weight", "ck_weight_reading_source"}}
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc).isoformat()
 
@@ -72,7 +69,7 @@ def test_each_of_the_six_migrations_adds_exactly_its_own_tables_and_indexes(tmp_
     cfg = alembic_config(address)
     command.upgrade(cfg, "0020")
     left = set().union(*ADDS.values())
-    assert len(left) == 59 and _differences(address) == left
+    assert len(left) == 53 and _differences(address) == left
     for revision in ("0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"):
         command.upgrade(cfg, revision)
         left -= ADDS[revision]
@@ -85,7 +82,7 @@ def test_each_of_the_six_migrations_adds_exactly_its_own_tables_and_indexes(tmp_
         assert _differences(address) == left, back
 
 
-def test_the_rules_of_the_new_tables_are_these_five_and_no_other():
+def test_the_rules_of_the_new_tables_are_these_four_and_no_other():
     # The tables of 0021 to 0023. The 41 rules of 0024 to 0026 are named in tests/test_hardening_schema.py
     # (CHECKS_IN_0024 to CHECKS_IN_0026), which checks each is in the built database.
     new = {name for revision in ("0021", "0022", "0023") for _, name in ADDS[revision]}
@@ -106,9 +103,8 @@ READING = dict(id=501, date="2026-12-17", zone="UTC", kg=80.0, original_value="8
                logged_by="claude", dedupe_key="k", revision=1)
 WAIST = dict(id=503, date="2026-12-17", kind="waist", mode="total", value=80.0, unit="cm", original_value="80",
              original_unit="cm", zone="UTC", logged_by="claude", dedupe_key="k", revision=1)
-CLIMB = dict(on_date="2026-12-17", scale="V", grade="4", attempts=2, completed=1, request_key="k")
-CLIMB_IN_USE = dict(id=502, date="2026-12-17", scale="V", grade="4", attempts=2, completed=1, logged_by="web",
-                    dedupe_key="k", revision=1)
+CLIMB = dict(id=502, date="2026-12-17", scale="V", grade="4", attempts=2, completed=1, logged_by="web",
+             dedupe_key="k", revision=1)
 
 
 def _insert(c, table: str, values: dict) -> None:
@@ -120,8 +116,6 @@ def _insert(c, table: str, values: dict) -> None:
     ("weight_reading", {"id": 0}), ("weight_reading", {"revision": 0}),  # identity
     ("weight_reading", {"kg": 19.99}), ("weight_reading", {"kg": 400.01}), ("weight_reading", {"original_unit": "st"}),
     ("weight_reading", {"logged_by": "robot"}),  # source
-    pytest.param("context_climb", {"attempts": 0}, marks=pytest.mark.old_side),
-    pytest.param("context_climb", {"attempts": 1001}, marks=pytest.mark.old_side),
     ("activity_climb", {"attempts": 0}), ("activity_climb", {"attempts": 1001}),  # the climbs in use, of 0025
     ("measurement_event", {"value": 29.99}), ("measurement_event", {"value": 300.01}),  # a waist, in cm
     ("measurement_event", {"unit": "kg"}), ("measurement_event", {"mode": "increment"}),
@@ -134,8 +128,7 @@ def test_each_rule_refuses_what_it_names_and_takes_the_row_without_it(table, cha
         uid = _person(c)
         base = {"weight_reading": {**READING, "user_id": uid, "created_at": NOW, "updated_at": NOW},
                 "measurement_event": {**WAIST, "user_id": uid, "created_at": NOW, "updated_at": NOW},
-                "context_climb": {**CLIMB, "user_id": uid},
-                "activity_climb": {**CLIMB_IN_USE, "user_id": uid, "created_at": NOW, "updated_at": NOW},
+                "activity_climb": {**CLIMB, "user_id": uid, "created_at": NOW, "updated_at": NOW},
                 "fitness_writer": dict(kind="rules-test", generation=1, writer="w", last_id=0)}[table]
         base = {k: v for k, v in base.items() if k in columns} | {
             k: NOW for k in ("created_at",) if k in columns and k not in base}

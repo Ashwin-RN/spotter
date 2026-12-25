@@ -71,10 +71,7 @@ def records(text):
 def count(name, uid):
     t = Base.metadata.tables[name]
     with db.session_scope() as s:
-        if "user_id" in t.c:
-            return s.scalar(select(func.count()).select_from(t).where(t.c.user_id == uid))
-        sessions = Base.metadata.tables["lift_session"]
-        return s.scalar(select(func.count()).select_from(t).join(sessions).where(sessions.c.user_id == uid))
+        return s.scalar(select(func.count()).select_from(t).where(t.c.user_id == uid))
 
 
 def fill(uid):
@@ -261,8 +258,6 @@ def test_each_kind_imports_to_the_new_store_once(person, make_user):
         again = imp(person, row, dry=False)
         assert again["row_outcomes"]["already_there"] == 1 and len(stored(model, person)) == 1, row["kind"]
         assert stored(model, other) == []
-    for name in ("lift_session", "cardio_entry", "food_entry"):
-        assert count(name, person) == 0, name
     with db.session_scope() as s:
         assert len(imports._imported_since(s, person, db.utcnow() - timedelta(hours=1))) == 3
     assert services.get_log(person, date=YESTERDAY)["totals"] == {

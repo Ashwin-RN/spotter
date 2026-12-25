@@ -10,8 +10,8 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import Float, Integer, String, func, select
 
-from app import calllog, db, fitness_store, guide as guides, mcp_server, services, weight_store, web, web_auth
-from app.models import Bodyweight, CallLog, User
+from app import calllog, db, guide as guides, mcp_server, services, weight_store, web, web_auth
+from app.models import CallLog, User
 from app.services import body, common, consent, progress, usda, weight
 from tests import text_rules as tr
 from tests.conftest import claims, rpc, sign
@@ -78,19 +78,17 @@ def test_every_other_word_the_assistant_reads_is_within_the_length_too(site):
 
 # ---------------------------------------------------------------- 2: one kind, one line on Delete my account
 
-def test_a_kind_is_one_line_on_delete_my_account_whichever_store_holds_its_rows(site):
-    """For every kind the stores name: rows of the old table and of the new one, under the one label."""
+def test_a_kind_is_one_line_on_delete_my_account(site):
+    """For every kind the stores name."""
     client, _, uid, _ = site
     models = {t.__tablename__: t for t in (m.class_ for m in weight_store.Weight.registry.mappers)
               if hasattr(t, "__tablename__")}
     held = {}  # table -> rows, given to the page's own two readers
-    pairs = {weight_store.TABLES[kind]: old for area in fitness_store.areas() for kind, old in area.old.items()}
-    assert set(pairs) == set(weight_store.TABLES.values()) <= set(models)
+    assert set(weight_store.TABLES.values()) <= set(models)
     labels = web._delete_labels()
-    for new, old in pairs.items():
-        assert labels[new] == labels[old.__tablename__], new
-        assert labels[new] not in held, "two kinds under one label"
-        held[labels[new]] = (new, old.__tablename__)
+    for name in weight_store.TABLES.values():
+        assert labels[name] not in held, "two kinds under one label"
+        held[labels[name]] = name
     assert labels["weight_reading"] == "Weigh-ins" and not [w for w in labels.values() if w.startswith("New ")]
     page = client.get("/settings/delete").text
     said = re.findall(r'<li class="entry-line"><span>([^<]+)</span>', page)
@@ -105,19 +103,15 @@ def least(column, n):
     return {int: n, float: 1.0, bool: False, date: DAY - timedelta(days=n % 1000), object: db.utcnow()}[kind]  # object: the app's own moment type
 
 
-def test_every_kind_is_counted_over_both_its_stores(site):
-    """A row straight into both tables of every kind the stores name, the triggers, rules and links set aside: only the
+def test_every_kind_is_counted(site):
+    """A row straight into the table of every kind the stores name, the rules and links set aside: only the
     count is asked about."""
     client, _, uid, _ = site
-    pairs = [(weight_store.TABLES[kind], old.__tablename__) for area in fitness_store.areas()
-             for kind, old in area.old.items()]
     tables = {t.name: t for t in COUNTED}
     with db.get_engine().connect() as c:
         c.exec_driver_sql("PRAGMA foreign_keys=OFF")
         c.exec_driver_sql("PRAGMA ignore_check_constraints=ON")
-        for name in c.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='trigger'").scalars().all():
-            c.exec_driver_sql(f'DROP TRIGGER "{name}"')
-        for n, name in enumerate([name for pair in pairs for name in pair], start=900_000):
+        for n, name in enumerate(weight_store.TABLES.values(), start=900_000):
             c.execute(tables[name].insert().values({x.name: uid if x.name == "user_id" else least(x, n)
                                                     for x in tables[name].columns if not x.nullable}))
         c.commit()
@@ -125,25 +119,8 @@ def test_every_kind_is_counted_over_both_its_stores(site):
         c.exec_driver_sql("PRAGMA foreign_keys=ON")
     said = dict(re.findall(r'<li class="entry-line"><span>([^<]+)</span><strong>([\d,]+)</strong></li>',
                            client.get("/settings/delete").text))
-    kinds = [web._delete_labels()[old] for _, old in pairs]
-    assert len(set(kinds)) == len(pairs) >= 9 and {kind: said.get(kind) for kind in kinds} == dict.fromkeys(kinds, "2")
-
-
-def test_old_and_new_weigh_ins_are_counted_together(site):
-    client, token, uid, _ = site
-    with db.session_scope() as s:  # what the old table kept of the time before the move: its triggers set aside
-        connection = s.connection()
-        for name in connection.exec_driver_sql(
-                "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='bodyweight'").scalars().all():
-            connection.exec_driver_sql(f"DROP TRIGGER {name}")
-        s.add_all(Bodyweight(user_id=uid, date=DAY - timedelta(days=n), kg=80, logged_by="web", dedupe_key=f"old {n}")
-                  for n in range(1, 4))
-    ok(call(client, token, "log", kind="bodyweight", details={"kg": 80, "mode": "reading"}))
-    ok(call(client, token, "log", kind="measurement", details={"kind": "waist", "value": 84}))
-    said = dict(re.findall(r'<li class="entry-line"><span>([^<]+)</span><strong>(\d+)</strong></li>',
-                           client.get("/settings/delete").text))
-    assert (said["Weigh-ins"], said["Measurements"]) == ("4", "1")
-    assert not [label for label in said if label.startswith("New ")]
+    kinds = [web._delete_labels()[name] for name in weight_store.TABLES.values()]
+    assert len(set(kinds)) == len(weight_store.TABLES) and {kind: said.get(kind) for kind in kinds} == dict.fromkeys(kinds, "1")
 
 
 # ---------------------------------------------------------------- 3: the reason that holds now

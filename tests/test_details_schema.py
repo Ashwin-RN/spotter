@@ -253,7 +253,7 @@ def test_the_models_and_the_migration_agree(tmp_path):
     for table in details_v1.HISTORIES:
         column = Base.metadata.tables[table].c.request_id
         assert column.nullable and column.type.length == 16
-    assert weight_store.REVISIONS[-1] == "0037" and weight_store.heads_for() == ("0037",)
+    assert weight_store.REVISION == "0038"
 
 
 def _look(engine) -> list[str]:

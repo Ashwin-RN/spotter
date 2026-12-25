@@ -16,13 +16,13 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from sqlalchemy import func, select
 
-from app import calllog, config, db, exercises, fitness_store, services, weight_store
+from app import calllog, config, db, exercises, fitness_store, services
 from app.models import Base
-from app.services import account, consent, export, fields
+from app.services import account, export, fields
 from tests.conftest import claims, settings, sign
 from tests.test_rebirth_activity_surfaces import call, listed, page_of
 from tests.test_rebirth_plans import (
-    DAYS, NOW, PLAN, PULL, PUSH, WRITERS, _migrated, _switch, change_goal, ok, program, routine, weight_goal,
+    DAYS, NOW, PLAN, PULL, PUSH, _migrated, _switch, change_goal, ok, program, routine, weight_goal,
 )
 from tests.test_web import only_user, post, seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -42,7 +42,7 @@ def plans(tmp_path, monkeypatch):
     previous = config.get_settings()
     url = _migrated(tmp_path)
     _switch(url)
-    options = dict(database_url=url, rebuild_enabled=True, **WRITERS)
+    options = dict(database_url=url)
     config.use_settings(settings(**options))
     clock = [NOW]
     monkeypatch.setattr(db, "utcnow", lambda: clock[0])
@@ -186,65 +186,6 @@ def test_the_delete_page_counts_the_switched_plans_once(person):
     assert counts[web.EXTRA_DELETE_LABELS["plan_change"]] == held(person)["plan_change"]
     assert not {"plan_goal", "plan_routine", "plan_program", "plan_change"} & set(counts)
 
-
-OLD_ROWS = """INSERT INTO user (id,provider,subject,time_zone,created_at,updated_at,last_seen_at)
-    VALUES ({uid},'workos','before-{uid}','UTC',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
-INSERT INTO goal (id,user_id,kind,unit,start_value,start_date,direction,target_value,target_date,status,text,
-    created_at,updated_at) VALUES ({uid},{uid},'bodyweight','kg',80,'2026-12-01','down',75,'2027-03-31','open','',
-    CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
-INSERT INTO routine (id,user_id,name,name_key,lifts,saved_on,created_at,updated_at)
-    VALUES ({uid},{uid},'Push day','push day','[]','2026-12-01',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
-INSERT INTO program (id,user_id,name,start_on,blocks,created_at,updated_at)
-    VALUES ({uid},{uid},'Old','2026-12-01','[]',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"""
-
-
-def _old_count(name, uid):
-    table = Base.metadata.tables[name]
-    with db.session_scope() as s:
-        return s.scalar(select(func.count()).select_from(table).where(table.c.user_id == uid))
-
-
-def test_an_account_with_plans_from_before_the_switch_is_deleted_and_purged_cleanly(tmp_path, monkeypatch):
-    """The old goal, routine and program tables are retired at activation: no insert, no update. The delete and the
-    purge need neither, and the export does not read them."""
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "old-plans.db")
-    engine = db.make_engine(url)
-    with engine.begin() as c:
-        for uid in (1, 2, 3):
-            for statement in OLD_ROWS.format(uid=uid).split(";"):
-                c.exec_driver_sql(statement)
-    engine.dispose()
-    _switch(url)
-    try:
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, **WRITERS))
-        monkeypatch.setattr(db, "utcnow", lambda: NOW)
-        with db.session_scope() as s:
-            exercises.sync(s)
-        for uid in (1, 2):
-            consent.agree(uid, consent.BOXES)
-            ok(routine(uid, "Leg day", PULL))  # a switched row beside the old ones
-        current = services.export_data(1)["files"]
-        assert rows_of(current["goals.csv"])[1:] == [] and len(rows_of(current["routines.csv"])) == 2
-
-        done = account.delete_account(1)
-        assert done["deleted"], done
-        assert (done["rows"]["goal"], done["rows"]["routine"], done["rows"]["program"]) == (1, 1, 1)
-        assert done["rows"]["plan_routine"] == 1
-        purged = account.purge(2)
-        assert purged["purged"], purged
-        assert (purged["rows"]["goal"], purged["rows"]["routine"], purged["rows"]["program"]) == (1, 1, 1)
-        assert purged["rows"]["plan_routine"] == 1
-        for name in ("goal", "routine", "program"):
-            assert (_old_count(name, 1), _old_count(name, 2), _old_count(name, 3)) == (0, 0, 1), name
-        assert (_old_count("plan_routine", 1), _old_count("plan_routine", 2)) == (0, 0)
-        with pytest.raises(Exception, match="retired"):  # still retired after the deletes
-            with db.session_scope() as s:
-                table = Base.metadata.tables["goal"]
-                s.execute(table.update().where(table.c.id == 3).values(text="x"))
-    finally:
-        db.dispose()
-        config.use_settings(previous)
 
 
 # ---------------------------------------------------------------- 2. export
@@ -429,31 +370,3 @@ def test_the_sweep_takes_plan_versions_past_their_days_and_keeps_plan_change(per
     after = held(person)
     assert after["plan versions"] == 0
     assert {t: after[t] for t in PLAN_TABLES} == {t: before[t] for t in PLAN_TABLES}  # the dated record stays
-
-
-def test_with_plans_alone_switched_the_sweep_still_takes_their_versions(tmp_path, monkeypatch, make_user):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "plans-alone.db")
-    engine = db.make_engine(url)
-    try:
-        weight_store.activate(engine, writer="candidate", historical_max=500)
-        fitness_store.activate(engine, "plan", writer="candidate", historical_max=PLAN)
-    finally:
-        engine.dispose()
-    clock = [NOW]
-    try:
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, weight_writer="candidate",
-                                     plan_writer="candidate"))
-        monkeypatch.setattr(db, "utcnow", lambda: clock[0])
-        with db.session_scope() as s:
-            exercises.sync(s)
-        assert fitness_store.active("plan") and not fitness_store.active("activity")
-        uid = make_user(time_zone="UTC").id
-        ok(routine(uid))
-        ok(routine(uid, items=list(reversed(PUSH))))
-        assert held(uid)["plan versions"] == 1
-        _sweep_after_the_version_days(clock, monkeypatch)
-        assert held(uid)["plan versions"] == 0
-    finally:
-        db.dispose()
-        config.use_settings(previous)

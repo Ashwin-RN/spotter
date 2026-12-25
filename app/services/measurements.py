@@ -9,9 +9,6 @@ log_measurement(user_id, data, by)
     A write: lock_user first, then common.check_write_limit, then measure.record, which has the rules: what is a
     repeat, a kind with one value a day, and water and steps, which add up.
 
-measurements_for(s, user_id, today, kind=None)
-    The live values, one a kind a day (measure_store.days), of one kind or all, in the one order (metrics.order_key).
-
 KIND_WORDS, kind_word(kind)
     The words a person reads for each kind: "Water", "Resting heart rate". The table is
     rules.KIND_WORDS, defined once beside the units; these are its public names here. A kind's word
@@ -22,9 +19,7 @@ KIND_WORDS, kind_word(kind)
 
 from datetime import date
 
-from sqlalchemy.orm import Session
-
-from app import db, formatting, measure_store, metrics, rules
+from app import db, formatting, rules
 from app.services.common import (
     check_by, check_data, check_write_limit, dedupe_key, lock_user, no_account, pair,
 )
@@ -42,11 +37,6 @@ def kind_word(kind: str) -> str:
 def measurement_key(on: date, kind: str, value: float) -> str:
     """What makes two measurements the same: the date, the kind and the value."""
     return dedupe_key(on, kind, float(value))
-
-
-def measurements_for(s: Session, user_id: int, today: date, kind: str | None = None) -> list[measure_store.Day]:
-    found = measure_store.days(s, user_id, kinds=None if kind is None else (kind,), today=today)
-    return sorted(found, key=lambda m: metrics.order_key(m.date, m.id, today))
 
 
 def shown(kind: str, value: float) -> str:

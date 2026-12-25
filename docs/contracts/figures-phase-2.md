@@ -361,3 +361,4 @@ The rule, from the American College of Sports Medicine: add 2 to 10% when the we
 - **2j, a climb goal** goes by the hardest done in the last 28 days, else on the latest day, as every kind does, and says so. A goal to keep a grade (phase 3, 3h) needs days to look back over, and a best of years ago would keep it for good.
 - **2i, the next weight** is worked out in the unit the bar is loaded in, to 0.05 of it. A set keeps kg to 0.01, and 5 lb is 2.27 of them on one day and 2.26 on another.
 - **2c and 2i, hard sets and effort minutes** count a day off as 0, as sets do. A week nobody spoke for is in neither.
+- **S5, 2026-12-26:** the 16 tables are the 15 the move locked and `entry_version`. `write_key` stays: a form whose write can not keep its answer in the same commit (`apart` in `app/web.py`) still writes to it. The move copied no row, so 0038 stops at a database that was moved with entries in it.

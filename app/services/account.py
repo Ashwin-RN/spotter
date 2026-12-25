@@ -105,7 +105,7 @@ deleting(user_id), deleting_now(user_id), finish_at_sign_in(user_id)
 
 purge(user_id)
     Erases the person's health log and keeps the account (contract consent-and-policy.md): every row of the
-    OWNED tables and of ERASED, the targets cleared, the call-log rows unlinked. The user row, the other settings and
+    ERASED tables, the targets cleared, the call-log rows unlinked. The user row, the other settings and
     the record of the person's choices stay. Exempt from the write limit, as delete_account is. Security part 2: with
     the app's Admission in the context, the times of the imported rows and feedback notes it erases are carried into
     it before the commit, and dropped again if the commit fails (D5). With AFTER_TAKE_BACK set (web.stop_health), it
@@ -133,12 +133,9 @@ from sqlalchemy import delete, func, select, update
 from app import fitness_store, import_store, measure_store, memory_store, shape_store
 from app import weight_store as store
 from app.fitness_store import ActivityCardio, ActivitySession, ActivitySet, FoodLog, FoodSaved
-from app.context_models import ContextClimb, ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app import calllog, db, exercises as exercise_list, formatting, links, rules, users, web_auth
 from app.models import (
-    CLAUDE_CAN, EXERCISE_KINDS, IMPORTED, Bodyweight, CallLog, CardioEntry, EntryVersion, Exercise, ExerciseAlias,
-    Feedback, FoodEntry, Goal, LiftSession, LiftSet, Measurement, OwnerAction, Program, Routine, SavedFood, User,
-    WriteKey,
+    CLAUDE_CAN, EXERCISE_KINDS, IMPORTED, CallLog, Exercise, ExerciseAlias, Feedback, OwnerAction, User, WriteKey,
 )
 from app.rules import error, quote
 from app.services import asks, common, index, targets
@@ -236,12 +233,6 @@ def whoami(user_id: int, offered=()) -> dict:
 # The entries of the record: each kind the person knows one by, and the model that holds it.
 ENTRIES = {model.public_kind: model for model in (
     ActivitySession, store.Weight, measure_store.Event, FoodLog, ActivityCardio)}
-
-
-def live_model(original):
-    """The model that holds what an old table's rows are now: its own kind's."""
-    return next(model for model in (*ENTRIES.values(), FoodSaved, *fitness_store.PLANS)
-                if model.public_kind == original.__tablename__)
 
 
 def _questions(user_id: int) -> dict:
@@ -485,9 +476,6 @@ def set_delete_in_chat(user_id: int, value) -> dict:
 
 # ---------------------------------------------------------------- deleting the account
 
-# The stores of before the move, which nothing writes: a person may hold rows there, so an erasure and its counts name
-# them until the migration that drops them.
-OWNED = (LiftSession, Bodyweight, Measurement, Goal, SavedFood, FoodEntry, CardioEntry, Routine, Program)
 log = logging.getLogger("spotter.account")
 
 
@@ -522,7 +510,7 @@ def mark_delete(user_id: int) -> dict:
 def delete_account(user_id: int) -> dict:
     """Delete this person's account here and every row they own, and clear the reason on the owner's record of
     it. The provider's sign-in is deleted first, by the caller. Returns {deleted: true, rows: {table: rows
-    deleted}} (user, every owned table, and lift_set through its sessions) or {error, message, fix}. A write:
+    deleted}} (user, and each table of ADDED that held one) or {error, message, fix}. A write:
     lock_user first; never the write limit (see the module notes). D16: remembered in the app's Admission before the
     commit, forgotten when the commit fails."""
     admission, remembered = common.ADMISSION.get(), []
@@ -542,20 +530,12 @@ def _delete_account(user_id: int, admission, remembered: list) -> dict:
         if user is None:
             return no_account()
         rows = {"user": 1, **_extra_counts(s, user_id, closure=True)}
-        for model in OWNED:
-            rows[model.__tablename__] = s.scalar(select(func.count()).select_from(model)
-                                                 .where(model.user_id == user.id))
-        rows["lift_set"] = s.scalar(select(func.count()).select_from(LiftSet).join(LiftSession)
-                                    .where(LiftSession.user_id == user.id))
         # The call log keeps its rows, with no owner: they hold no content, only that calls happened.
         s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None)
                   .execution_options(synchronize_session=False))
         # The owner's record keeps the account number, the action and the date; the reason goes (decision 18).
         s.execute(update(OwnerAction).where(OwnerAction.account_id == user.id).values(reason=None)
                   .execution_options(synchronize_session=False))
-        # Food entries go first, by name. Left to the cascade, a saved food's delete sets its entries' link to null:
-        # an update, which the retired food_entry table refuses.
-        s.execute(delete(FoodEntry).where(FoodEntry.user_id == user.id).execution_options(synchronize_session=False))
         marks = _shape_marks(s, user.id)  # read before the cascade takes them: their locks come last (_forget_shapes)
         subject = user.subject
         s.expunge(user)
@@ -741,8 +721,7 @@ def finish_deletes(user_id: int | None = None, stop: threading.Event | None = No
     return {"finished": finished, "left": left}
 
 
-# What purge erases beside OWNED: an entry's versions, the write keys, the notes sent to Spotter's maker, and the
-# tables added after 0020 (a child before its parent): saved notes and their choices, climbs, the weight and
+# What purge erases, a child before its parent: the write keys, the notes sent to Spotter's maker, the weight and
 # measurement stores, and the activity, food and plan stores (a set before its session, an entry before its saved
 # food). Nothing points at a goal, a routine or the program, so the plan tables go in any order. Then the private
 # notes of the memory store (Stage 7): a note's versions before the note, and the two choices, which purge turns off
@@ -766,20 +745,18 @@ OWN_EXERCISES = (ExerciseAlias, Exercise)
 # What the person said of a day, the targets they had and what Spotter asked them (0036). The kept versions of the first
 # are fitness_store.Revision's, erased with FITNESS.
 FACTS = (shape_store.DayFact, shape_store.TargetChange, shape_store.QuestionAsked)
-ERASED = (EntryVersion, WriteKey, Feedback, ContextVersion, ContextRecord, ContextPermission, ContextReceipt,
-          ContextClimb, store.PriorWeight, store.Proposal, store.Weight, measure_store.PriorEvent,
+ERASED = (WriteKey, Feedback, store.PriorWeight, store.Proposal, store.Weight, measure_store.PriorEvent,
           measure_store.Event, *FITNESS, *FACTS, *MEMORY, *IMPORTS, *OWN_EXERCISES)
 # What purge empties and keeps: a weight receipt loses its answer and what binds it, and its key answers
 # "already done" until it expires (weight.invalidate; the sweep in calllog deletes it then).
 SCRUBBED = (store.Receipt,)
-# The tables added after 0020, as the delete page counts them.
-ADDED = (ContextClimb, ContextPermission, ContextRecord, ContextVersion, ContextReceipt, store.Weight,
-         store.PriorWeight, store.Proposal, store.Receipt, measure_store.Event, measure_store.PriorEvent, *FITNESS,
-         shape_store.DayFact, *MEMORY)
+# What a delete counts, on its page and in its answer: the entries and what is kept of them.
+ADDED = (store.Weight, store.PriorWeight, store.Proposal, store.Receipt, measure_store.Event, measure_store.PriorEvent,
+         *FITNESS, shape_store.DayFact, *MEMORY)
 # Not in ADDED: IMPORTS, TargetChange, QuestionAsked and QuestionChoice, which hold no entry and go with the account by
 # their keys. QuestionChoice is in no list of purge's: a setting, which it keeps.
-# Rows that are no health data by themselves: a key, a receipt, the choice to keep notes (either generation's).
-NOT_HEALTH = (WriteKey, ContextReceipt, ContextPermission, memory_store.MemoryChoice)
+# Rows that are no health data by themselves: a key, the choice to keep notes.
+NOT_HEALTH = (WriteKey, memory_store.MemoryChoice)
 # The targets purge clears (decision 13). The other settings stay: units, time zone, the add-back switch, the switch for
 # Spotter's questions.
 TARGETS = ("calorie_target_kcal", *MACRO_TARGETS, "target_sessions_per_week", "target_cardio_minutes_per_week")
@@ -794,8 +771,8 @@ AFTER_TAKE_BACK: ContextVar[bool] = ContextVar("spotter_after_take_back", defaul
 
 def purge(user_id: int) -> dict:
     """Erase this person's health log and keep the account (consent-and-policy.md, K1): shared by "Stop keeping my
-    health data" and the delete. In one transaction under the person's lock: every row of the OWNED tables (lift sets
-    through their sessions), of ERASED, the TARGETS cleared, and the person's call-log rows unlinked, as a delete
+    health data" and the delete. In one transaction under the person's lock: every row of ERASED, the TARGETS cleared, and
+    the person's call-log rows unlinked, as a delete
     leaves them. The user row, its other settings and the record of the person's choices (consent_event) stay. The
     two note choices are turned off, their row kept with its next revision (memory_choice is counted, not deleted).
 
@@ -840,16 +817,13 @@ def _purge(s, user_id: int, admission, carried: list) -> dict:
 
     erased = _counted_times(s, user.id) if admission is not None else {}
     rows = {model.__table__.name: s.scalar(select(func.count()).select_from(model).where(model.user_id == user.id))
-            for model in (*OWNED, *ERASED)}
+            for model in ERASED}
     # Count the reply payloads we actually erase, never count a marker twice.
     rows[store.receipts.name] = s.scalar(select(func.count()).select_from(store.receipts).where(
         store.receipts.c.user_id == user_id, store.receipts.c.answer.is_not(None)))
     weight.invalidate(s, user_id)  # SCRUBBED, and the proposals with it
-    rows["lift_set"] = s.scalar(select(func.count()).select_from(LiftSet).join(LiftSession)
-                                .where(LiftSession.user_id == user.id))
     marks = _shape_marks(s, user.id)  # the account's file shapes: their locks are taken last (_forget_shapes)
-    # A food entry goes before its saved food; a session's sets go with it (ON DELETE CASCADE).
-    for model in (FoodEntry, *(m for m in OWNED if m is not FoodEntry), *ERASED):
+    for model in ERASED:
         if model is memory_store.MemoryChoice:  # both off and the next revision: a row is kept, never deleted
             c = memory_store.choices.c
             s.execute(update(memory_store.choices).where(c.user_id == user.id)

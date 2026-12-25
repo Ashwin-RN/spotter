@@ -99,7 +99,7 @@ def test_a_spotter_export_with_an_edited_60_set_workout_opens_on_the_page(page, 
     sets = [{"exercise": "Back Squat", "exact": True, "weight_kg": 100 + k % 5, "reps": 5} for k in range(60)]
     session = ok(services.log_lifts(them, {"date": "2026-12-10", "new_session": True, "sets": sets}, "web"))["id"]
     with db.new_session() as s:
-        revision = s.get(fitness_store.lifts()[0], session).revision
+        revision = s.get(fitness_store.ActivitySession, session).revision
     ok(services.edit_entry(them, "lift_session", session, {"notes": "Edited", "revision": revision}, "web"))
     files = ok(export.export_data(them))["files"]
     longest = max(len(cell) for row in csv.reader(io.StringIO(files["fitness_revisions.csv"])) for cell in row)
@@ -161,13 +161,13 @@ def test_text_starting_with_a_formula_sign_comes_back_as_it_was_written(page, se
     send(page)
     confirm(page)
     uid = served.user_id
-    Session, _ = fitness_store.lifts()
-    Food = fitness_store.foods()[1]
+    Session = fitness_store.ActivitySession
+    Food = fitness_store.FoodLog
     with db.new_session() as s:
         got = {"own": sorted(e.name for e in s.scalars(select(Exercise).where(Exercise.user_id == uid))),
                "session": sorted(x.notes for x in s.scalars(select(Session).where(Session.user_id == uid))),
-               "cardio": sorted(x.notes for x in s.scalars(select(fitness_store.cardio_model()).where(
-                   fitness_store.cardio_model().user_id == uid))),
+               "cardio": sorted(x.notes for x in s.scalars(select(fitness_store.ActivityCardio).where(
+                   fitness_store.ActivityCardio.user_id == uid))),
                "food": sorted(x.description for x in s.scalars(select(Food).where(Food.user_id == uid)))}
     assert got == {"own": ["+10kg Dip"], "session": ["- tired"], "cardio": ["@coach"], "food": ["+Protein shake"]}, got
 

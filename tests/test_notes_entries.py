@@ -14,7 +14,7 @@ from app.services import log as log_service
 from tests.conftest import settings
 from tests.test_rebirth_import_batch import food as food_row, imported, items, lifts, run, waist, weigh
 from tests.test_rebirth_import_page import staged, yes
-from tests.test_rebirth_memory import DAY, WRITERS, ok, person, site, switched  # noqa: F401 - fixtures
+from tests.test_rebirth_memory import DAY, ok, person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 NOTE, OTHER = "slept badly", "felt strong"
@@ -365,8 +365,7 @@ def test_a_food_logs_note_goes_on_its_first_entry_and_joins_the_one_there(person
     ("x" * 1000, "y" * 1000, "2,001 characters"), ("x" * 2001, "y", "notes is 2001 characters; the most is 2000."),
     ("x", "y" * 2001, "Entry 1: notes is 2001 characters; the most is 2000.")])
 def test_a_food_note_past_the_limit_is_refused_and_usda_is_asked_nothing(person, monkeypatch, top, own, said):
-    config.use_settings(settings(**{"database_url": config.get_settings().database_url, "rebuild_enabled": True,
-                                    "usda_api_key": "test-key", **WRITERS}))
+    config.use_settings(settings(database_url=config.get_settings().database_url, usda_api_key="test-key"))
     asked = []
     monkeypatch.setattr(usda, "food", lambda fdc: asked.append(fdc) or (None, usda.unavailable()))
     foods = ({**RICE, "notes": own}, {"usda_fdc_id": 173944, "grams": 120, "meal": "snack"})

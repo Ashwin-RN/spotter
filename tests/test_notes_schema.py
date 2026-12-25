@@ -292,4 +292,4 @@ def test_the_models_and_0035_agree(tmp_path):
             other for other in Base.metadata.tables[table].c if other.name != "details"][-1] is column  # details: 0037
     note = Base.metadata.tables["memory_note"].c
     assert note.kind.nullable and note.subject.nullable and not note.text.nullable
-    assert weight_store.REVISIONS[-1] == "0037" and weight_store.heads_for() == ("0037",)
+    assert weight_store.REVISION == "0038"

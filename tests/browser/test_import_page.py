@@ -445,7 +445,7 @@ def test_a_spotter_export_read_back_brings_every_set_back_holds_and_carries_incl
 
 
 def every_set(uid) -> list[tuple]:
-    Session, Set = fitness_store.lifts()
+    Session, Set = fitness_store.ActivitySession, fitness_store.ActivitySet
     with db.new_session() as s:
         return [tuple(r) for r in s.execute(
             select(Session.date, Session.notes, Exercise.name, Set.set_number, Set.weight_kg, Set.reps, Set.time_s,

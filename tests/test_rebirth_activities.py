@@ -6,14 +6,13 @@ ids start above the old tables', and a climb is edited, deleted and restored lik
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 
-from alembic import command
 import pytest
 from sqlalchemy import func, select
 
-from app import config, db, exercises, fitness_store, services, weight_store
+from app import config, db, exercises, fitness_store, services
 from app.services import account, common, consent, context_activity, export
-from tests.conftest import alembic_config, new_database, settings
-from tests.test_rebirth_plans import ACTIVITY as FLOORS, EVERY_WRITER as WRITERS, _switch_every as _switch
+from tests.conftest import new_database, settings
+from tests.test_rebirth_plans import ACTIVITY as FLOORS, _switch
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
 DAY = "2026-12-17"
@@ -31,7 +30,7 @@ def switched(tmp_path, monkeypatch):
     previous = config.get_settings()
     url = _migrated(tmp_path)
     _switch(url)
-    options = dict(database_url=url, rebuild_enabled=True, **WRITERS)
+    options = dict(database_url=url)
     config.use_settings(settings(**options))
     clock = [NOW]
     monkeypatch.setattr(db, "utcnow", lambda: clock[0])
@@ -77,12 +76,6 @@ def test_a_session_is_stored_above_the_old_ids_and_takes_more_sets(person):
     assert log["totals"]["sessions"] == 1 and len(log["days"][0]["sessions"][0]["sets"]) == 3
     with db.session_scope() as s:
         assert s.scalar(select(func.count()).select_from(fitness_store.sessions)) == 1
-        assert s.scalar(select(func.count()).select_from(db_table("lift_session"))) == 0
-
-
-def db_table(name):
-    from app.models import Base
-    return Base.metadata.tables[name]
 
 
 def test_a_second_client_continues_the_session_and_a_resent_set_lands_once(person):
@@ -191,9 +184,6 @@ def test_a_climb_lives_like_any_other_entry(person):
                                              for_assistant=False)
     assert "V4" not in str(history)
     assert services.restore_entry(person, "climb", item, "web")["restored"]
-    with db.session_scope() as s:
-        assert s.scalar(select(func.count()).select_from(db_table("context_climb"))) == 0
-        assert s.scalar(select(func.count()).select_from(db_table("athlete_context_receipt"))) == 0  # one receipt store
 
 
 def test_the_climbs_of_the_last_minutes_count_against_the_write_limit_and_a_yes_taken_back_stops_one(person, monkeypatch):
@@ -247,7 +237,7 @@ def test_withdrawn_consent_refuses_and_purge_erases(person, make_user):
     assert services.get_log(other, date=DAY)["totals"]["sessions"] == 1
     for model in (fitness_store.ActivitySession, fitness_store.ActivityCardio, fitness_store.ActivityClimb,
                   fitness_store.Revision):
-        assert model in account.ERASED or model in account.OWNED, model
+        assert model in account.ERASED, model
 
 
 def test_another_account_cannot_reach_an_activity(person, make_user):
@@ -276,59 +266,3 @@ def test_the_export_carries_every_kind_of_activity(person):
 
 
 # ---------------------------------------------------------------- the switch itself
-
-def test_activation_needs_every_floor_and_retires_the_old_tables(tmp_path):
-    url = _migrated(tmp_path, "floors.db")
-    engine = db.make_engine(url)
-    try:
-        with pytest.raises(weight_store.WrongWriter):
-            fitness_store.activate(engine, "activity", writer="candidate", historical_max=FLOORS)  # weight first
-        weight_store.activate(engine, writer="candidate", historical_max=500)
-        with engine.begin() as c:
-            c.exec_driver_sql("""INSERT INTO user (provider,subject,time_zone,created_at,updated_at,last_seen_at)
-                VALUES ('workos','before','UTC',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-            c.exec_driver_sql("""INSERT INTO lift_session(id,user_id,date,notes,dedupe_key,logged_by,created_at,
-                updated_at) VALUES (40,1,'2026-12-12','','old','web',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-        with pytest.raises(weight_store.WrongWriter):
-            fitness_store.activate(engine, "activity", writer="candidate", historical_max={"lift_session": 900})
-        with pytest.raises(weight_store.WrongWriter):
-            fitness_store.activate(engine, "activity", writer="candidate",
-                                   historical_max={**FLOORS, "lift_session": 39})  # misses an allocated id
-        with pytest.raises(weight_store.WrongWriter):
-            fitness_store.activate(engine, "activity", writer="other", historical_max=FLOORS)
-        fitness_store.activate(engine, "activity", writer="candidate", historical_max=FLOORS)
-        with pytest.raises(weight_store.WrongWriter):
-            fitness_store.activate(engine, "activity", writer="candidate", historical_max=FLOORS)
-        with pytest.raises(Exception, match="retired"):
-            with engine.begin() as c:
-                c.exec_driver_sql("UPDATE lift_session SET notes = 'late' WHERE id = 40")
-    finally:
-        engine.dispose()
-
-
-def test_an_old_session_id_reaches_nothing(tmp_path):
-    previous = config.get_settings()
-    url = "sqlite:///" + (tmp_path / "populated.db").as_posix()
-    cfg = alembic_config(url)
-    command.upgrade(cfg, "0024")
-    engine = db.make_engine(url)
-    with engine.begin() as c:
-        c.exec_driver_sql("""INSERT INTO user (provider,subject,time_zone,created_at,updated_at,last_seen_at)
-            VALUES ('workos','before','UTC',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-        c.exec_driver_sql("""INSERT INTO lift_session(id,user_id,date,notes,dedupe_key,logged_by,created_at,
-            updated_at) VALUES (7,1,'2026-12-12','old notes','old','web',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-    command.upgrade(cfg, "head")
-    engine.dispose()
-    _switch(url)
-    try:
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, **WRITERS))
-        consent.agree(1, consent.BOXES)
-        assert services.get_log(1, date="2026-12-12", any_date=True)["totals"]["sessions"] == 0
-        assert services.edit_entry(1, "lift_session", 7, {"notes": "new"}, "web")["error"] == "not_found"
-        assert services.delete_entry(1, "lift_session", 7, "web")["error"] == "not_found"
-        with db.new_session() as s:
-            assert s.scalar(select(db_table("lift_session").c.notes)) == "old notes"  # kept, read by no page
-        assert "old notes" not in export.export_data(1)["files"]["lift_sessions.csv"]
-    finally:
-        db.dispose()
-        config.use_settings(previous)

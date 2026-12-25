@@ -977,13 +977,10 @@ def test_0006_adds_the_key_table_the_models_match_and_it_comes_down_again():
             assert [u["column_names"] for u in inspect(c).get_unique_constraints("write_key")] == [["user_id", "key"]]
             [owner] = inspect(c).get_foreign_keys("write_key")
             assert (owner["referred_table"], owner["options"]) == ("user", {"ondelete": "CASCADE"})
-            # The models match, but for the tables and indexes 0007 and 0008 add (tests/test_edit_history.py and
-            # tests/test_feedback.py hold them there).
+            # The models match, but for the table and index 0008 adds (tests/test_feedback.py holds them there).
             assert sorted((d[0], (d[3] if d[0] == "add_column" else d[1]).name) for d in before_0012(compare_metadata(MigrationContext.configure(c), Base.metadata))) \
                 == [("add_column", "distance_unit"), ("add_column", "weight_unit"),  # 0011's (units)
-                    ("add_index", "ix_entry_version_user_id_kind_entry_id_id"),
-                    ("add_index", "ix_feedback_user_id_created_at"), ("add_table", "entry_version"),
-                    ("add_table", "feedback"), ("add_table", "routine")]  # and 0010's (tests/test_routines.py)
+                    ("add_index", "ix_feedback_user_id_created_at"), ("add_table", "feedback")]
         with engine.begin() as c:
             for user, key in ((1, "one-key-01"), (1, "two-key-02"), (2, "one-key-01")):  # one row per person and key
                 c.exec_driver_sql(row, (user, key, now))

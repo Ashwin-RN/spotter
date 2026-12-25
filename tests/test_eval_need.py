@@ -107,13 +107,12 @@ def test_the_surface_is_the_one_the_site_serves(read):
 
 def test_a_tree_says_itself_how_it_is_put_on_its_stores_and_one_that_says_nothing_is_read_as_it_is(
         tmp_path, monkeypatch):
-    assert need.stores(ROOT) == (switched.SETTINGS, switched.activate)
-    settings, activate = need.stores(tmp_path)  # from before there were stores to switch
-    assert settings == {} and activate("sqlite:///nowhere.db") is None
-    monkeypatch.delattr(switched, "SETTINGS")
-    monkeypatch.delattr(switched, "activate")
-    settings, activate = need.stores(ROOT)  # from after the switch left the app
-    assert settings == {} and activate("sqlite:///nowhere.db") is None
+    for tree in (ROOT, tmp_path):  # from after the switch left the app, and from before there were stores to switch
+        settings, activate = need.stores(tree)
+        assert settings == {} and activate("sqlite:///nowhere.db") is None
+    monkeypatch.setattr(switched, "SETTINGS", {"a_writer": "x"}, raising=False)
+    monkeypatch.setattr(switched, "activate", print, raising=False)
+    assert need.stores(ROOT) == ({"a_writer": "x"}, print)
 
 
 def test_base_is_read_from_its_own_export_and_no_spotter_db_is_made(read):

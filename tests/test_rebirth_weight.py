@@ -3,16 +3,12 @@
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 
-from alembic import command
 import pytest
-from sqlalchemy import select
 
 from app import config, db, exercises, services
 from app.services import account, consent, export
-from app import weight_store as store
-from app.models import Bodyweight
-from tests.conftest import alembic_config, claims, new_database, sign, rpc, settings
-from tests.test_rebirth_plans import EVERY_WRITER, _switch_every
+from tests.conftest import claims, new_database, sign, rpc, settings
+from tests.test_rebirth_plans import _switch
 from tests.test_web import only_user, post, seam, sign_in, web_client
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
@@ -25,8 +21,8 @@ def switched(tmp_path, monkeypatch):
     previous = config.get_settings()
     url = "sqlite:///" + (tmp_path / "generation.db").as_posix()
     new_database(url)
-    _switch_every(url)
-    options = dict(database_url=url, rebuild_enabled=True, **EVERY_WRITER)
+    _switch(url)
+    options = dict(database_url=url)
     config.use_settings(settings(**options))
     clock = [NOW]
     monkeypatch.setattr(db, "utcnow", lambda: clock[0])
@@ -151,36 +147,6 @@ def test_zone_and_authority(switched, make_user):
     assert "error" in weigh(uid, 80)
     consent.agree(uid, consent.BOXES)
     assert "error" in resolve(uid, hold["proposal"], "confirm", "claude")
-
-
-def test_an_old_weigh_in_stays_in_its_table_and_a_stale_writer_is_refused(tmp_path, monkeypatch):
-    url = "sqlite:///" + (tmp_path / "populated.db").as_posix()
-    cfg = alembic_config(url)
-    command.upgrade(cfg, "0022")
-    engine = db.make_engine(url)
-    with engine.begin() as c:
-        c.exec_driver_sql("""INSERT INTO user (provider,subject,time_zone,created_at,updated_at,last_seen_at)
-            VALUES ('workos','before','UTC',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-        c.exec_driver_sql("""INSERT INTO bodyweight(user_id,date,kg,logged_by,dedupe_key,created_at,updated_at)
-            VALUES (1,'2026-12-12',75,'web','old',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-    command.upgrade(cfg, "head")
-    store.activate(engine, writer="first", historical_max=900)
-    with pytest.raises(store.WrongWriter):
-        store.activate(engine, writer="second", historical_max=900)
-    engine.dispose()
-    prev = config.get_settings()
-    try:
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, weight_writer="first"))
-        assert services.get_log(1)["totals"]["weigh_ins"] == 0
-        with db.new_session() as s:
-            assert s.scalar(select(Bodyweight.kg)) == 75
-        assert "75" not in export.export_data(1)["files"]["bodyweight.csv"]
-        config.use_settings(settings(database_url=url))
-        with pytest.raises(store.WrongWriter):
-            services.log_bodyweight(1, {"kg": 78}, "web")
-    finally:
-        db.dispose()
-        config.use_settings(prev)
 
 
 def test_protocol_and_page(switched, web_client):

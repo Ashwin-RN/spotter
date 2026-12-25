@@ -169,7 +169,7 @@ def test_the_yes_writes_exactly_the_staged_set_and_never_a_row_its_preview_skipp
     assert ok(yes(person, batch))["published"] is True
     assert count(store.Weight, person) == before[0] + 1 and len(items(person)) == before[1] + 1
     with db.new_session() as s:
-        Food = fitness_store.foods()[1]
+        Food = fitness_store.FoodLog
         kcal = s.scalars(select(Food.kcal).where(Food.user_id == person, Food.deleted_at.is_(None))).all()
     assert kcal == [400]  # the held day keeps Spotter's
     assert batches(person)[-1] == (batch, "published") and stages(person) == 0 and proposals(person) == 0
@@ -289,7 +289,7 @@ def test_keeping_both_writes_the_files_session_beside_spotters_and_never_merges_
     batch = staged(person, run("2026-12-14", 45))
     ok(import_file.choose(person, batch, shown(person, batch)["version"], "all", None, None, "both"))
     ok(yes(person, batch))
-    assert live(fitness_store.cardio_model(), person) == 2
+    assert live(fitness_store.ActivityCardio, person) == 2
 
 
 @pytest.mark.parametrize("row", [food("2026-12-14", 900), waist("2026-12-14", 90)])
@@ -527,7 +527,7 @@ def test_a_set_at_0_kg_is_bodyweight_and_never_a_heaviest_set_on_either_side(per
     examples = group(view, "ready")["examples"]
     assert any("1 set, no weighted set" in e for e in examples) and any("heaviest 10 kg" in e for e in examples)
     with db.new_session() as s:
-        Set = fitness_store.lifts()[1]
+        Set = fitness_store.ActivitySet
         assert 0.0 in s.scalars(select(Set.weight_kg)).all()  # stored as Spotter stores bodyweight
 
 
@@ -538,7 +538,7 @@ CARRY = {"exercise": "Farmer's Carry", "weight": 24, "distance": "0.04", "time_s
 
 
 def sets_of(uid) -> list[tuple]:
-    Session, Set = fitness_store.lifts()
+    Session, Set = fitness_store.ActivitySession, fitness_store.ActivitySet
     with db.new_session() as s:
         return [(str(on), name, w, r, t, d) for on, name, w, r, t, d in s.execute(
             select(Session.date, Exercise.name, Set.weight_kg, Set.reps, Set.time_s, Set.distance_m)
@@ -580,7 +580,7 @@ def test_taking_the_files_food_day_replaces_spotters_food_and_undo_puts_it_back(
     view = shown(person, batch, review=True)
     assert view["writes"] == 1 and [d["choice"] for d in view["review"]["days"]] == ["file"]
     ok(yes(person, batch))
-    Food = fitness_store.foods()[1]
+    Food = fitness_store.FoodLog
     with db.new_session() as s:
         assert s.scalars(select(Food.kcal).where(Food.user_id == person, Food.deleted_at.is_(None))).all() == [900]
     ok(import_undo.confirm(person, batch, ok(import_undo.preview(person, batch))["code"]))

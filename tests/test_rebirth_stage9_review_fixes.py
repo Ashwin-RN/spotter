@@ -89,7 +89,7 @@ def test_a_send_of_no_rows_and_nothing_to_keep_is_refused_in_words_that_fit():
 
 
 def _cardio_estimates(uid) -> list[tuple]:
-    model = fitness_store.cardio_model()
+    model = fitness_store.ActivityCardio
     with db.new_session() as s:
         return [(r.estimated_kcal, r.estimate_weight_kg) for r in s.scalars(select(model).where(model.user_id == uid))]
 

@@ -10,24 +10,21 @@ from datetime import date, timedelta
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import event, func, select, text
+from sqlalchemy import func, select, text
 
-from app import config, db, fitness_store, mcp_server, memory_store, services, weight_store, web
-from app.context_models import ContextPermission, ContextReceipt, ContextRecord, ContextVersion
+from app import db, fitness_store, mcp_server, memory_store, services, weight_store, web
 from app.mcp_schemas import GetDataResult, MemoryGuideResult, with_queries
 from app.services import account, common, consent, memory, weight
 from tests.conftest import settings
 from tests.test_rebirth_activity_surfaces import call, listed, page_of
 from tests.test_rebirth_memory import (  # noqa: F401 - fixtures
-    DAY, DETAILS, NOW, SHOULDER, WRITERS, _populated, _switch_memory, _use, choose, count, notes, ok, person, raw,
+    DAY, DETAILS, NOW, SHOULDER, choose, count, notes, ok, person, raw,
     save, site, switched, versions,
 )
 from tests.test_rebirth_memory_surfaces import PAGE, location, note_form
-from tests.test_rebirth_plans import WRITERS as PLAN_WRITERS, _migrated, _switch
 from tests.test_web import only_user, post, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 REFUSAL = json.dumps(memory.not_allowed(), separators=(",", ":"), ensure_ascii=False)
-PILOT = ("athlete_context_record", "athlete_context_version", "athlete_context_receipt", "athlete_context_permission")
 
 
 def choices_now(uid) -> dict:
@@ -164,28 +161,6 @@ def test_the_page_says_the_same_note_is_already_there_and_not_note_saved(site):
     assert "Note saved." not in shown and "already there" in shown and notes(uid) == 1
 
 
-# ---------------------------------------------------------------- 6. a cutover never replays an old id
-
-def test_a_keyed_write_kept_before_notes_switch_is_scrubbed_by_the_switch(tmp_path, monkeypatch, make_user):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "cutover-notes.db")
-    _switch(url)
-    try:
-        _use(url, monkeypatch, PLAN_WRITERS)
-        uid = make_user(time_zone="UTC").id
-        sent = {"kind": "bodyweight", "target_value": 75, "target_date": "2027-03-31", "start_value": 80}
-        work = lambda: services.set_goal(uid, dict(sent), "claude")  # noqa: E731
-        assert weight.atomic(uid, "set_goal", "goal-key-0002", sent, work)["id"]
-        db.dispose()
-        _switch_memory(url)
-        _use(url, monkeypatch)
-        assert kept_answers(uid) == [None]
-        assert weight.atomic(uid, "set_goal", "goal-key-0002", sent, work)["error"] == "already_done"
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
-
 # ---------------------------------------------------------------- 7. a malformed cursor
 
 def test_any_malformed_cursor_answers_stale_cursor(person):
@@ -240,27 +215,6 @@ def test_with_both_choices_on_a_note_write_still_answers_a_bad_key_as_invalid_ke
     for function, sent in calls:  # the wrapper leaves a note call's key to weight.atomic, after the gate
         assert '"error":"invalid_key"' in raw(client, token, function, key="bad key!", **sent), function
     assert notes(uid) == 1
-
-
-# ---------------------------------------------------------------- 9. the export
-
-def test_the_export_runs_no_query_on_the_retired_pilot_tables(site):
-    _, _, uid, _ = site
-    choose(uid, True, True)
-    ok(save(uid))
-    seen = []
-
-    def heard(conn, cursor, statement, parameters, context, executemany):
-        seen.append(statement)
-
-    engine = db.get_engine()
-    event.listen(engine, "before_cursor_execute", heard)
-    try:
-        services.export_data(uid)
-        services.export_data(uid, notes=True)
-    finally:
-        event.remove(engine, "before_cursor_execute", heard)
-    assert seen and not [s for s in seen if any(name in s for name in PILOT)]
 
 
 # ---------------------------------------------------------------- 10. corrections
@@ -400,35 +354,6 @@ def test_with_queries_still_needs_every_field_of_an_answer_that_is_not_about_not
 
 
 # ---------------------------------------------------------------- 13. the gaps the review named
-
-def test_after_the_switch_each_pilot_table_refuses_insert_and_update_and_allows_delete(tmp_path, monkeypatch):
-    previous = config.get_settings()
-    url = _populated(tmp_path)
-    try:
-        _use(url, monkeypatch)
-        changes = {"athlete_context_permission": ("INSERT INTO athlete_context_permission (user_id,retain,share) "
-                                                  "VALUES (2,1,1)", "UPDATE athlete_context_permission SET share=0"),
-                   "athlete_context_record": ("INSERT INTO athlete_context_record (user_id,id,kind,scope,text,"
-                                              "revision) VALUES (1,'2','fact','x','y',1)",
-                                              "UPDATE athlete_context_record SET text='z'"),
-                   "athlete_context_version": ("INSERT INTO athlete_context_version (user_id,record_id,revision,"
-                                               "payload) VALUES (1,'00000000000000000000000000000001',2,'{}')",
-                                               "UPDATE athlete_context_version SET payload='{}'"),
-                   "athlete_context_receipt": ("INSERT INTO athlete_context_receipt (user_id,operation,key_hash,"
-                                               "fingerprint,record_id,revision) VALUES (1,'create','x','y','z',1)",
-                                               "UPDATE athlete_context_receipt SET revision=2")}
-        for table, statements in changes.items():
-            for statement in statements:
-                with pytest.raises(Exception, match="retired"):
-                    with db.session_scope() as s:
-                        s.execute(text(statement))
-            with db.session_scope() as s:
-                s.execute(text(f"DELETE FROM {table}"))
-                assert s.scalar(text(f"SELECT count(*) FROM {table}")) == 0, table
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
 
 def test_keep_needs_the_health_box(person):
     assert "error" not in consent.take_back(person, "health")

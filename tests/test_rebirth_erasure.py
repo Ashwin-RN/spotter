@@ -1,27 +1,25 @@
-"""Erasure over the nine tables added after 0020, for two people, on the switched weight store.
+"""Erasure over the four tables of the weight store that hold a person's rows, for two people.
 
-tests/test_consent.py holds the purge of the tables the legacy writer fills. Here every one of the nine new tables
+tests/test_consent.py holds the purge of what one of everything fills. Here every one of the four
 holds rows for both people before the purge and before the account delete: the purge's list, its counts, what is left
 (a receipt with no content, until its key expires), the other person's rows, and the check Settings makes before it
 erases.
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import func, select
 
 from app import calllog, db, services, web
 from app import weight_store as store
-from app.context_models import ContextClimb, ContextPermission, ContextReceipt, ContextRecord, ContextVersion
 from app.models import Base, WriteKey, user_tables
-from app.services import account, common, consent
+from app.services import account, common, consent, memory
 from app.services.weight import atomic
-from tests.live import before_the_move
+from tests.test_rebirth_activities import climb
 from tests.test_rebirth_weight import NOW, person, switched, weigh  # noqa: F401 - fixtures
 
-NEW = ("athlete_context_permission", "athlete_context_record", "athlete_context_version", "athlete_context_receipt",
-       "context_climb", "weight_reading", "weight_revision", "weight_proposal", "fitness_receipt")
+NEW = ("weight_reading", "weight_revision", "weight_proposal", "fitness_receipt")
 MARKER = "fitness_receipt"  # scrubbed, not deleted: its key says "already done" until it expires
 # The nine tables of 0024 to 0026 (measurements, activities, food). tests/test_rebirth_activity_readers.py fills and
 # purges each for two people (test_a_purge_empties_the_nine_new_tables_and_leaves_another_account).
@@ -40,30 +38,13 @@ LATER = ("measurement_event", "measurement_revision", "activity_session", "activ
          "day_fact", "target_change", "question_asked")
 
 
-def pilot_note(uid: int, *, permission=True) -> None:
-    """A note of the pilot's, its earlier version and its key, and the two choices: nothing writes these today."""
-    rows = [ContextRecord(user_id=uid, id="0" * 32, kind="body", scope="Bench Press", text="Left shoulder, better.", revision=2),
-            ContextVersion(user_id=uid, record_id="0" * 32, revision=1, payload={"text": "Left shoulder."}),
-            ContextReceipt(user_id=uid, operation="edit", key_hash="edit", fingerprint="f", record_id="0" * 32, revision=2)]
-    with before_the_move() as s:
-        s.add_all([ContextPermission(user_id=uid, retain=True, share=True), *rows] if permission else rows)
-
-
-def pilot_climb(uid: int) -> None:
-    with before_the_move() as s:
-        s.add(ContextClimb(user_id=uid, on_date=date(2026, 12, 16), scale="V", grade="4", attempts=2, completed=True,
-                           request_key="climb"))
-
-
 def fill(uid: int, kg: float = 80) -> None:
-    """Rows in each of the nine tables: a weigh-in's through the services, the pilot's five put in as they were left."""
+    """Rows in each of the four tables, through the services."""
     first = atomic(uid, "log", f"weigh-key-{uid}", {"kg": kg}, lambda: weigh(uid, kg))  # a reading, a receipt with an answer
     assert "id" in first, first
     edited = services.edit_entry(uid, "bodyweight", first["id"], {"kg": kg + 0.5}, "web")  # a revision
     assert "error" not in edited, edited
     assert weigh(uid, kg + 15)["proposal"]  # held: a proposal
-    pilot_note(uid)
-    pilot_climb(uid)
 
 
 def counts(uid: int) -> dict[str, int]:
@@ -86,17 +67,16 @@ def two(person, make_user):
     return person, other
 
 
-def test_the_nine_are_every_table_added_after_0020_and_the_purge_names_each():
-    legacy = {m.__tablename__ for m in account.OWNED} | {"entry_version", "write_key", "feedback", "call_log",
-                                                         "consent_event",
-                                                         "question_choice"}  # a setting: the purge keeps it (0036)
-    assert set(user_tables()) - legacy == set(NEW) | set(LATER)
+def test_the_lists_are_every_table_added_after_0020_and_the_purge_names_each():
+    others = {"write_key", "feedback", "call_log", "consent_event",
+              "question_choice"}  # a setting: the purge keeps it (0036)
+    assert set(user_tables()) - others == set(NEW) | set(LATER)
     erased = {m.__tablename__ for m in account.ERASED}
     assert (set(NEW) | set(LATER)) - {MARKER} <= erased and MARKER not in erased
     assert [m.__tablename__ for m in account.SCRUBBED] == [MARKER]
 
 
-def test_a_purge_erases_all_nine_for_one_person_and_leaves_the_other(two):
+def test_a_purge_erases_all_four_for_one_person_and_leaves_the_other(two):
     me, other = two
     before, theirs = counts(me), rows(other)
     assert all(before[t] > 0 for t in NEW), before
@@ -130,14 +110,14 @@ def test_the_marker_goes_when_its_key_expires(two, switched, monkeypatch):
     monkeypatch.setattr(calllog, "_swept_keys", None)
     calllog.sweep()
     assert counts(me)[MARKER] == 0
-    assert counts(other)["weight_reading"] > 0 and counts(other)["athlete_context_record"] > 0
+    assert counts(other)["weight_reading"] > 0
 
 
 def test_a_purge_of_one_who_holds_nothing_new_counts_zero_for_each(person):
     assert {t: account.purge(person)["rows"][t] for t in NEW} == {t: 0 for t in NEW}
 
 
-def test_deleting_the_account_removes_all_nine_and_leaves_the_other(two):
+def test_deleting_the_account_removes_all_four_and_leaves_the_other(two):
     me, other = two
     before, theirs = counts(me), rows(other)
     done = account.delete_account(me)
@@ -159,25 +139,22 @@ def test_settings_sees_health_data_in_each_new_store(person, kind):
         with db.session_scope() as s:
             s.execute(store.readings.delete().where(store.readings.c.user_id == person))
     elif kind == "note":
-        with before_the_move() as s:
-            s.add(ContextRecord(user_id=person, id="0" * 32, kind="body", text="Left shoulder.", revision=1))
+        assert memory.set_choices(person, keep=True, share=False, revision=0)["keep"] is True
+        assert "error" not in memory.save(person, {"text": "Left shoulder.", "kind": "constraint", "subject": "body"}, "web")
     else:
-        pilot_climb(person)
+        assert "error" not in climb(person, "V4", key="climb-key-01")
     assert web.holds_health_data(person) is True
 
 
 def test_a_receipt_with_no_content_and_a_memory_choice_are_not_health_data(person):
     atomic(person, "log", "a-key-123", {"kg": 80}, lambda: weigh(person, 80))
     assert account.purge(person)["purged"]
-    with before_the_move() as s:
-        s.add(ContextPermission(user_id=person, retain=True, share=False))
-    assert counts(person)[MARKER] == 1 and counts(person)["athlete_context_permission"] == 1
+    assert memory.set_choices(person, keep=True, share=False, revision=0)["keep"] is True
+    assert counts(person)[MARKER] == 1
     assert web.holds_health_data(person) is False
     assert consent.can_share(person) is True  # the purge took no yes away
     with db.new_session() as s:
         assert s.scalar(select(func.count()).select_from(WriteKey).where(WriteKey.user_id == person)) == 0
-    assert ContextPermission.__tablename__ in {m.__tablename__ for m in account.ERASED}
-    assert ContextClimb.__tablename__ in {m.__tablename__ for m in account.ERASED}
 
 
 # ---------------------------------------------------------------- the review of 2026-12-19

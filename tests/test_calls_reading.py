@@ -425,8 +425,7 @@ def kg_of_log(weight, **beside) -> float:
     return rules.converted(details["lb"], rules.OTHER_FIELDS["lb"][1])
 
 
-def test_stones_through_log_and_through_an_import_row_are_the_same_kg(monkeypatch):
-    monkeypatch.setattr(imports.weight_store, "active", lambda: True)
+def test_stones_through_log_and_through_an_import_row_are_the_same_kg():
     for stones in range(4, 40):
         for pounds in ("0", "4", "6.5", "13.9"):
             said = f"{stones} st {pounds} lb"

@@ -9,14 +9,14 @@ from datetime import date
 from sqlalchemy import func, select
 
 from app import db, measure_store, services
-from app.models import IMPORTED, Measurement
+from app.models import IMPORTED
 from app.services import export
 from tests.live import brought_in
 from tests.test_rebirth_measures import DAY, FLOOR, YESTERDAY, drink, measure, person, switched  # noqa: F401 - fixtures
 
 EVENT_COLUMNS = ["id", "date", "kind", "mode", "value", "unit", "original_value", "original_unit", "occurred_at",
                  "original_time", "zone", "logged_by", "revision", "created_at", "updated_at", "deleted_at", "notes"]
-DAILY_COLUMNS = [c.name for c in Measurement.__table__.columns if c.name not in export.LEFT_OUT]
+DAILY_COLUMNS = ["id", "date", "kind", "value", "unit", "logged_by", "created_at", "updated_at", "deleted_at"]
 
 
 def plan_day(uid):
@@ -177,7 +177,6 @@ def test_an_import_previews_writes_repeats_and_finds_a_held_day(person, make_use
                                ("water_ml", "total", 2000, IMPORTED, "2000", "ml")]
     with db.session_scope() as s:
         assert all(e.id > FLOOR and e.revision == 1 for e in s.scalars(select(measure_store.Event)))
-        assert s.scalar(select(func.count()).select_from(Measurement)) == 0  # the old table takes nothing
     assert services.get_data(person, {"area": "measurements", "filters": {"kind": "water_ml"},
                                       "totals": {"value": ["sum"]}})["totals"]["values"] == [2800]
     again = brought_in(person, sent)

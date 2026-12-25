@@ -12,10 +12,11 @@ import pytest
 from markupsafe import escape
 from sqlalchemy import func, select, update
 
-from app import calllog, db, models, services, web
+from app import calllog, db, services, web
 from app.models import CallLog, Feedback, User
 from tests.live import Bodyweight
 from app.services import owner
+from app.services.entries import entry_kinds
 
 from .test_web import NO_WEB, only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -87,9 +88,8 @@ def cells(row: str) -> dict[str, str]:
 
 # ---------------------------------------------------------------- the service
 
-def test_the_five_entry_counts_are_the_five_entry_models():
-    assert sorted(model.__tablename__ for _, model in owner.ENTRY_COUNTS) == sorted(
-        m.__tablename__ for m in models.entry_models())
+def test_the_five_entry_counts_are_the_five_kinds_of_entry():
+    assert {model.public_kind: model for model in owner.ENTRY_COUNTS} == entry_kinds()
 
 
 def test_one_line_per_account_newest_first_with_its_fields(make_user, fixed):

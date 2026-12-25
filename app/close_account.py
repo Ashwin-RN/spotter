@@ -59,7 +59,7 @@ def _look(user: User) -> str:
     with new_session() as s:
         entries = sum(s.scalar(select(func.count()).select_from(model).where(model.user_id == user.id,
                                                                              model.deleted_at.is_(None)))
-                      for model in owner.entry_counted())
+                      for model in owner.ENTRY_COUNTS)
     seen = user.last_seen_at.date().isoformat() if user.last_seen_at else "never"
     return (f"Account {user.id}: joined {user.created_at.date().isoformat()}, last seen {seen}, {entries} entries, "
             f"{user.status}. Nothing done.\n"

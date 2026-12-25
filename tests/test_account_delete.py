@@ -392,8 +392,7 @@ def test_delete_account_s_rows_are_unchanged_and_the_reason_goes_in_the_same_tra
     other = make_user()
     services.set_account_status(owner, {"account_id": other.id, "action": "suspend", "reason": "Spam calls"})
     result = account.delete_account(other.id)
-    assert set(result["rows"]) == {"user", "lift_session", "bodyweight", "measurement", "goal", "saved_food",
-                                   "food_entry", "cardio_entry", "routine", "program", "lift_set"}
+    assert result["rows"] == {"user": 1}  # and each table of the person's that held a row: none here
     with db.session_scope() as s:
         assert s.scalar(select(OwnerAction.reason)) is None
     # A fault after the reason is cleared rolls the reason back with the rows.

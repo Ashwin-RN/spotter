@@ -23,7 +23,7 @@ KEY = "the-same-call"
 def sessions(uid) -> list[tuple]:
     """Every live session of the person, by day and then the order they were started: (its day, its notes, [(lift, set
     number, kg)] in the order of its sets)."""
-    Session, _ = fitness_store.lifts()
+    Session = fitness_store.ActivitySession
     with db.new_session() as s:
         rows = s.query(Session).filter(Session.user_id == uid, Session.deleted_at.is_(None)).order_by(Session.date, Session.id)
         return [(t.date.isoformat(), t.notes, [(x.exercise.name, x.set_number, x.weight_kg)

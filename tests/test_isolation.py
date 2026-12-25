@@ -15,7 +15,6 @@ from sqlalchemy import select
 
 from app import db, services, users, weight_store
 from app.models import Base, user_tables
-from app.move import RETIRED
 from app.services.context_activity import record_climb
 from tests.live import (
     ENTRIES, Bodyweight, CardioEntry, Climb, FoodEntry, Goal, LiftSession, LiftSet, Measurement, Program, Routine,
@@ -93,10 +92,6 @@ EXEMPT = {
     "write_key": "A write's own key (idempotency.md): no function reads it by id. services.common reads and deletes "
                  "it by the person's id and the key together, and tests/test_idempotency.py holds that one person's "
                  "key never reaches another person's row.",
-    "entry_version": "What an entry held before an edit (edit-history.md): no function takes a version's id. "
-                     "restore_entry reaches one only through the person's own entry, by owned(), and every read and "
-                     "delete names the person's id. tests/test_edit_history.py holds that one person can never "
-                     "undo, read or export another's version.",
     "feedback": "A note sent to Spotter's maker (feedback.md): no function takes a note's id but the owner's delete. "
                 "send_feedback reads and writes by the person's id, and tests/test_feedback.py holds that one person "
                 "never reads another's note.",
@@ -166,7 +161,7 @@ EXEMPT = {
 }
 
 # Tables with no user_id of their own, owned through a parent that has one.
-OWNED_THROUGH = {"lift_set": "lift_session"}  # both of before the move; a set of today has its own user_id
+OWNED_THROUGH = {}  # every table of a person's has a user_id of its own; one that has none is named here with its parent
 
 
 def snapshot(model, row_id) -> dict:
@@ -332,7 +327,7 @@ def test_a_sees_none_of_bs_data_in_reads(world):
 def test_every_table_with_a_user_id_is_covered_or_exempt():
     tables = set(user_tables())
     driven = {model.__tablename__ for model, _ in CASES.values()}
-    uncovered = tables - driven - set(EXEMPT) - set(RETIRED)  # RETIRED: no write reaches those of before the move
+    uncovered = tables - driven - set(EXEMPT)
     assert not uncovered, f"Add these tables to CASES (or, with a reason, to EXEMPT): {sorted(uncovered)}"
     assert set(EXEMPT) <= tables, "EXEMPT names a table that has no user_id: remove it"
     assert driven <= tables, "CASES names a table that has no user_id"
@@ -380,7 +375,7 @@ def test_the_guard_sees_real_measurement_rows(world):
     with db.new_session() as s:
         row = s.get(Measurement, ids["measurement"])
         assert row.user_id == b.id and row.deleted_at is None
-    assert "measurement" in user_tables() and "edit" in CASES["measurement"][1]
+    assert "measurement_event" in user_tables() and "edit" in CASES["measurement"][1]
 
 
 

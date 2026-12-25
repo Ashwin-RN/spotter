@@ -231,9 +231,7 @@ SWITCHED_PAGES = (
 )
 # A picked file goes into this input; the page is captured once this part shows.
 PICKS = ("#import-pick", "#import-map:not([hidden])")
-SWITCHED_WRITER = "ui-capture"
 SWITCHED_OWNER = "user_ui_owner"  # with --switched, a third account, the owner, for the owner's Accounts page
-SWITCHED_FLOOR = 100_000  # above every id the four weeks give out, far under the stores' limit
 
 
 # ---------------------------------------------------------------- the checks, run in the page
@@ -823,7 +821,8 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
     secret = secrets.token_hex(32)
     # Every setting named here, none read from the environment: a real DATABASE_URL or WorkOS key in the shell is
     # never used. The sign-in values are placeholders that only switch the web pages on.
-    settings = Settings(**switched_settings(), authkit_domain="example.authkit.app", mcp_resource_url=f"{base_url}/mcp",
+    settings = Settings(owner_user_id=SWITCHED_OWNER, authkit_domain="example.authkit.app",
+                        mcp_resource_url=f"{base_url}/mcp",
                         database_url=database_url, workos_client_id="client_ui_capture",
                         workos_api_key="ui-capture-placeholder", session_secret=secret, signups_per_day=0,
                         operator_name="Example Operator", operator_city="Example City",
@@ -835,7 +834,6 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
     alembic.attributes["database_url"] = database_url
     alembic.attributes["skip_logging"] = True
     command.upgrade(alembic, "head")
-    switch_all(database_url)
     app = create_app(settings, fetch=_no_fetch)
     with db.session_scope() as session:
         exercises.sync(session)
@@ -899,29 +897,6 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
         thread.join(timeout=15)
         db.dispose()
         shutil.rmtree(folder, ignore_errors=True)
-
-
-def switched_settings() -> dict:
-    """The rebuild on, and every area's writer named, as the live site has them."""
-    from app.fitness_store import DOMAINS
-
-    return dict(rebuild_enabled=True, weight_writer=SWITCHED_WRITER, measure_writer=SWITCHED_WRITER,
-                owner_user_id=SWITCHED_OWNER, **{setting: SWITCHED_WRITER for setting, _, _ in DOMAINS.values()})
-
-
-def switch_all(database_url: str) -> None:
-    """Activates every store on the capture's own database, weight first, each with SWITCHED_FLOOR as its floor."""
-    from app import db, fitness_store, measure_store, weight_store
-
-    engine = db.make_engine(database_url)
-    try:
-        weight_store.activate(engine, writer=SWITCHED_WRITER, historical_max=SWITCHED_FLOOR)
-        measure_store.activate(engine, writer=SWITCHED_WRITER, historical_max=SWITCHED_FLOOR)
-        for domain, (_, _, kinds) in fitness_store.DOMAINS.items():
-            fitness_store.activate(engine, domain, writer=SWITCHED_WRITER,
-                                   historical_max=dict.fromkeys(kinds, SWITCHED_FLOOR))
-    finally:
-        engine.dispose()
 
 
 def switched_notes(user_id: int) -> dict[str, int]:

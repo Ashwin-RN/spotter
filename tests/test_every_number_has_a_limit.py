@@ -1,5 +1,5 @@
 """The database holds a sign and a ceiling on every number a person's row holds, whatever wrote it (README, "Safety
-limits"), on the new stores as on the old: read from a database the migrations made, so a table or a column added later
+limits"): read from a database the migrations made, so a table or a column added later
 is looked at too. Synthetic rows; SQLite files of the test's own; no network."""
 
 import re
@@ -46,7 +46,7 @@ def test_every_number_of_a_persons_row_has_a_floor_and_a_ceiling_in_the_database
     seen, bare = 0, []
     look = sa.inspect(migrated)
     tables = persons(look)
-    assert {"lift_set", "activity_set", "goal", "plan_goal"} <= tables
+    assert {"activity_set", "plan_goal"} <= tables
     for table in sorted(tables - set(COUNTS)):
         columns = {c["name"]: c for c in look.get_columns(table)}
         keys = {name for key in look.get_foreign_keys(table) for name in key["constrained_columns"]}
@@ -57,7 +57,7 @@ def test_every_number_of_a_persons_row_has_a_floor_and_a_ceiling_in_the_database
                 for bound, sign in (("ceiling", "<"), ("floor", ">")):
                     if not re.search(rf"\b{name}\b\s*({sign}|BETWEEN\b|IN\b)", rules):
                         bare.append(f"{table}.{name}: no {bound}")
-    assert seen > 50 and bare == []
+    assert seen >= 37 and bare == []
 
 
 MADE = datetime(2026, 12, 1, 9)
@@ -71,8 +71,8 @@ RUN = dict(kind="cardio_best", unit="min", exercise_id=1, distance_km=5)
     dict(kind="lift"), dict(kind="measurement"), {**RUN, "exercise_id": None}, {**RUN, "distance_km": None},
     {**RUN, "distance_km": 0}, {**RUN, "distance_km": 10_001}],
     ids=lambda w: ",".join(f"{k}={v}" for k, v in w.items() if k != "unit"))
-@pytest.mark.parametrize("table", ["goal", "plan_goal"])
-def test_a_goal_no_service_would_write_is_refused_by_the_table_old_and_new(migrated, table, wrong):
+@pytest.mark.parametrize("table", ["plan_goal"])
+def test_a_goal_no_service_would_write_is_refused_by_the_table(migrated, table, wrong):
     held = sa.Table(table, sa.MetaData(), autoload_with=migrated)
     put = lambda c, **row: c.execute(sa.insert(held).values({k: v for k, v in row.items() if k in held.c}))  # noqa: E731
     with migrated.connect() as c:  # nothing is kept: each test ends in a rollback

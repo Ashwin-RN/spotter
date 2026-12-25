@@ -154,13 +154,12 @@ def test_0005_adds_seven_nullable_columns_and_an_index_and_comes_down_again():
             assert "ix_call_log_request_id" in {i["name"] for i in inspect(c).get_indexes("call_log")}
             old = c.exec_driver_sql(f"SELECT function, {', '.join(TRACE)} FROM call_log").one()
             assert tuple(old) == ("whoami", *[None] * len(TRACE))  # the row already there keeps nulls
-            # The models match, but for the table 0006 adds and the tables and indexes 0007 and 0008 add
-            # (tests/test_idempotency.py, tests/test_edit_history.py and tests/test_feedback.py hold them there).
+            # The models match, but for the table 0006 adds and the table and index 0008 adds
+            # (tests/test_idempotency.py and tests/test_feedback.py hold them there).
             assert sorted((d[0], (d[3] if d[0] == "add_column" else d[1]).name) for d in before_0012(compare_metadata(MigrationContext.configure(c), Base.metadata))) \
                 == [("add_column", "distance_unit"), ("add_column", "weight_unit"),  # 0011's (units)
-                    ("add_index", "ix_entry_version_user_id_kind_entry_id_id"),
-                    ("add_index", "ix_feedback_user_id_created_at"), ("add_table", "entry_version"),
-                    ("add_table", "feedback"), ("add_table", "routine"), ("add_table", "write_key")]  # and 0010's
+                    ("add_index", "ix_feedback_user_id_created_at"), ("add_table", "feedback"),
+                    ("add_table", "write_key")]
         command.downgrade(cfg, "0004")
         with engine.connect() as c:
             assert {col["name"] for col in inspect(c).get_columns("call_log")} == set(found) - set(TRACE)

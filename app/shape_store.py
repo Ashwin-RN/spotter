@@ -6,8 +6,7 @@ DayFact is one table with a model for each shape: MODELS["day"] reads and writes
 of one shape is never found as another's. public_kind is the kind the person and the assistant know it by, the shape's
 own name, and its prior versions are kept in fitness_revision under it.
 
-They take over from no older table, so they have no writer row and no switch of their own: they are read and written
-once every store has switched (active), and an account on the old stores has none."""
+Their ids are the database's own: they have no row in fitness_writer."""
 import sqlalchemy as sa
 from sqlalchemy.orm import synonym
 

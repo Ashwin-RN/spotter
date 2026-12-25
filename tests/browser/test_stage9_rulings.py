@@ -82,7 +82,7 @@ def test_a_spotter_export_gives_back_text_that_starts_with_apostrophes_exactly(p
     pick(page, "spotter-export.zip", zip_of(files), "application/zip")
     send(page)
     confirm(page)
-    Session, _ = fitness_store.lifts()
+    Session = fitness_store.ActivitySession
     with db.new_session() as s:
         got = sorted(x.notes for x in s.scalars(select(Session).where(Session.user_id == served.user_id)))
     assert got == sorted(written), got

@@ -28,7 +28,8 @@ from sqlalchemy.exc import OperationalError
 from app import agent_text, calllog, db, mcp_server, models, services, web
 from app.db import make_engine
 from app.log_shape import LOG_FUNCTIONS
-from app.models import FEEDBACK_TOPICS, Base, CallLog, EntryVersion, Feedback, WriteKey
+from app.fitness_store import Revision as EntryVersion
+from app.models import FEEDBACK_TOPICS, Base, CallLog, Feedback, WriteKey
 from app.weight_store import Receipt
 from app.services import common, feedback
 
@@ -191,9 +192,9 @@ def test_0008_adds_the_feedback_table_the_models_match_and_it_comes_down_again()
             [owner] = inspect(c).get_foreign_keys("feedback")
             assert (owner["constrained_columns"], owner["referred_table"], owner["options"]) == (
                 ["user_id"], "user", {"ondelete": "CASCADE"})
-            # The models match, but for the table 0010 adds (tests/test_routines.py holds it there).
+            # The models match, but for what 0011 adds.
             assert [(d[0], (d[3] if d[0] == "add_column" else d[1]).name) for d in before_0012(compare_metadata(MigrationContext.configure(c), Base.metadata))] == [
-                ("add_table", "routine"), ("add_column", "weight_unit"), ("add_column", "distance_unit")]  # 0011's
+                ("add_column", "weight_unit"), ("add_column", "distance_unit")]  # 0011's
         with engine.begin() as c:
             for user in (1, 1, 2):
                 c.exec_driver_sql(row, (user, now))
@@ -819,7 +820,7 @@ def test_the_sweep_deletes_a_note_366_days_old_and_keeps_one_364_days_old(make_u
 
 
 @pytest.mark.parametrize("failing, what", [("feedback", "feedback"), ("call_log", "call log"),
-                                           ("entry_version", "entry versions"), ("write_key", "write keys")])
+                                           ("fitness_revision", "switched entry versions"), ("write_key", "write keys")])
 def test_a_failed_delete_of_any_one_table_costs_the_others_nothing(make_user, monkeypatch, logs, failing, what):
     uid = make_user().id
     [note] = fill(uid, 1)
@@ -843,7 +844,7 @@ def test_a_failed_delete_of_any_one_table_costs_the_others_nothing(make_user, mo
         calllog.sweep()
     finally:
         event.remove(engine, "before_cursor_execute", fail)
-    left = {"feedback": count(Feedback), "call_log": count(CallLog), "entry_version": count(EntryVersion),
+    left = {"feedback": count(Feedback), "call_log": count(CallLog), "fitness_revision": count(EntryVersion),
             "write_key": count(WriteKey)}
     assert left == {name: int(name == failing) for name in left}
     assert [r.getMessage() for r in logs.records if "swept" in r.getMessage()] == [

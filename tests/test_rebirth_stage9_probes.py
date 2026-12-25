@@ -42,14 +42,14 @@ def undo(uid, batch):
 
 
 def kcal_on(uid, on):
-    Food = fitness_store.foods()[1]
+    Food = fitness_store.FoodLog
     with db.new_session() as s:
         return sorted(s.scalars(select(Food.kcal).where(Food.user_id == uid, Food.deleted_at.is_(None),
                                                         Food.date == on)).all())
 
 
 def cardio_on(uid, on):
-    Cardio = fitness_store.cardio_model()
+    Cardio = fitness_store.ActivityCardio
     with db.new_session() as s:
         return sorted((e.name, c.minutes) for c, e in s.execute(
             select(Cardio, Exercise).join(Exercise, Exercise.id == Cardio.exercise_id).where(
@@ -82,7 +82,7 @@ def test_taking_the_files_day_never_deletes_an_entry_whose_new_version_is_withhe
     ok(import_file.choose(person, batch, view["version"], "day", "2026-12-14", "cardio_entry", "file"))
     ok(yes(person, batch))
     with db.new_session() as s:
-        kept = s.get(fitness_store.cardio_model(), run_a)
+        kept = s.get(fitness_store.ActivityCardio, run_a)
     assert kept.deleted_at is None, (
         f"run A ({run_a}) was deleted by 'take the file's' though its new version was withheld as changed; "
         f"the day now holds {cardio_on(person, '2026-12-14')}")
@@ -99,7 +99,7 @@ def test_undo_after_editing_the_meal_that_replaced_spotters_never_leaves_both_me
     eaten = next(entry for kind, entry, outcome in batch_items(person, batch)
                  if kind == "food_entry" and outcome == "written")
     with db.new_session() as s:
-        revision = s.get(fitness_store.foods()[1], eaten).revision
+        revision = s.get(fitness_store.FoodLog, eaten).revision
     ok(services.edit_entry(person, "food_entry", eaten, {"kcal": 850, "revision": revision}, "claude"))
     ok(undo(person, batch))
     day = kcal_on(person, "2026-12-14")

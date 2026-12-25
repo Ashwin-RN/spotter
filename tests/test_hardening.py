@@ -993,7 +993,7 @@ def test_the_modules_own_delete_reaches_every_batch(fixed, monkeypatch):
     real = calllog.delete
     monkeypatch.setattr(calllog, "delete", lambda model: tables.append(model.__tablename__) or real(model))
     calllog.sweep()
-    assert tables == ["call_log"] * 3 + ["entry_version", "feedback"] and call_rows() == 0
+    assert tables == ["call_log"] * 3 + ["feedback"] and call_rows() == 0
 
 
 def test_a_retry_time_left_by_one_test_never_holds_back_the_next():

@@ -693,7 +693,7 @@ def test_the_streamed_zip_holds_the_same_bytes_as_the_texts(make_user, tmp_path)
 # The tables an export reads that grow with what a person logs, each behind a CSV of its own.
 LOGGED = ("activity_session", "activity_set", "activity_cardio", "activity_climb", "weight_reading", "weight_revision",
           "measurement_event", "measurement_revision", "food_log", "food_saved", "plan_goal", "plan_routine",
-          "plan_program", "plan_change", "fitness_revision", "entry_version", "feedback", "import_batch", "import_item",
+          "plan_program", "plan_change", "fitness_revision", "feedback", "import_batch", "import_item",
           "day_fact", "target_change")
 
 

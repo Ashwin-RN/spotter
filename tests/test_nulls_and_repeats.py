@@ -55,7 +55,7 @@ EGG = {"description": "Egg", "kcal": 70, "meal": "lunch"}
 
 
 def foods(uid) -> list:
-    model = fitness_store.foods()[1]
+    model = fitness_store.FoodLog
     with db.new_session() as s:
         return sorted(row.description for row in s.scalars(select(model).where(
             model.user_id == uid, model.deleted_at.is_(None))))

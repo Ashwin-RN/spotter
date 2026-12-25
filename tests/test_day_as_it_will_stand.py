@@ -16,7 +16,7 @@ from sqlalchemy import select, update
 from app import config, db, exercises, import_store, main, measure_store, rules, services, web, weight_store
 from app.models import User
 from app.services import consent, context_activity, import_file, import_parts, import_undo, memory
-from tests.conftest import LIVE, TEST_DIR, alembic_config, claims, live_database, rpc, settings, sign
+from tests.conftest import TEST_DIR, alembic_config, claims, new_database, rpc, settings, sign
 from tests.test_web import only_user, post, seam, sign_in, web_client  # noqa: F401 - fixtures among them
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
@@ -610,7 +610,7 @@ def back_at_an_older_revision(web_client, make_user, monkeypatch):
     path = TEST_DIR / "older.db"
     url = f"sqlite:///{path.as_posix()}"
     previous = config.get_settings()
-    live_database(url)
+    new_database(url)
     config.use_settings(settings(database_url=url))
     try:
         with db.session_scope() as s:
@@ -619,7 +619,7 @@ def back_at_an_older_revision(web_client, make_user, monkeypatch):
         weigh_in = ok(services.log_bodyweight(user.id, {"kg": 80, "date": ON}, "web"))["id"]
         run = ok(services.log_cardio(user.id, RUN, "web"))["id"]
         db.dispose()
-        command.downgrade(alembic_config(url), weight_store.REVISIONS[-2])
+        command.downgrade(alembic_config(url), "0037")
         away = path.rename(TEST_DIR / "away.db")
         client = web_client(database_url=url)  # starts, and says that the stores could not be checked
         away.rename(path)
@@ -637,7 +637,7 @@ def test_no_edit_reaches_a_database_the_start_would_refuse(back_at_an_older_revi
     client, uid, weigh_in, run = back_at_an_older_revision
     assert client.get("/ready").text == "Not ready: migration"
     with pytest.raises(weight_store.WrongWriter):
-        main._may_start(config.get_settings())
+        main._may_start()
     try:
         services.edit_entry(uid, kind, weigh_in if kind == "bodyweight" else run,
                             {"notes": "after the outage", "revision": 1}, "web")

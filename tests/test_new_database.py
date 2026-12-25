@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import pytest
 from alembic import command
 
-from app import config, db, weight_store
+from app import config, db
 from tests import conftest
 from tests.conftest import alembic_config, new_database, settings
 
@@ -52,9 +52,7 @@ def ran(monkeypatch):
 @pytest.mark.parametrize("revision", ["0011", "head"])
 def test_a_copy_is_what_the_migrations_build_whatever_the_settings_and_the_clock(tmp_path, monkeypatch, revision):
     new_database(_url(tmp_path / "copy.db"), revision)
-    writers = {setting: "candidate" for _, _, setting in weight_store.DOMAINS}
-    config.use_settings(settings(database_url="sqlite:///no.db", rebuild_enabled=True, import_runner=True,
-                                 auth_debug=True, **writers))
+    config.use_settings(settings(database_url="sqlite:///no.db", import_runner=True, auth_debug=True))
     monkeypatch.setattr(db, "utcnow", lambda: datetime(2030, 1, 1, tzinfo=timezone.utc))
     monkeypatch.setenv("SPOTTER_REBUILD", "1")
     command.upgrade(alembic_config(_url(tmp_path / "migrated.db")), revision)

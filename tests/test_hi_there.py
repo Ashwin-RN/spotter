@@ -1300,7 +1300,7 @@ def rows_of(user_id: int) -> list[tuple]:
     """Every stored column of every row the account owns, its user row first."""
     with db.session_scope() as session:
         out = [tuple(session.execute(select(User.__table__).where(User.id == user_id)).one())]
-        for model in map(account.live_model, account.OWNED):
+        for model, _ in web.DELETE_COUNTS:
             out += [tuple(r) for r in session.execute(select(model.__table__).where(model.user_id == user_id))]
         out += [tuple(r) for r in session.execute(select(LiftSet.__table__).join(LiftSession)
                                                   .where(LiftSession.user_id == user_id))]

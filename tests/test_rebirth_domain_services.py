@@ -8,7 +8,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 
 from app import calllog, config, db, fitness_store, metrics, services
-from app.models import Base, Exercise, UsdaFood, User
+from app.models import Exercise, UsdaFood, User
 from app.services import consent, context_activity, context_plan, usda
 from tests.conftest import settings
 from tests.test_rebirth_food import DAY, person, switched  # noqa: F401 - fixtures: every domain active
@@ -24,10 +24,6 @@ def count(table, uid=None):
         if uid is not None:
             query = query.where(table.c.user_id == uid)
         return s.scalar(query)
-
-
-def old(name):
-    return Base.metadata.tables[name]
 
 
 def run(uid, minutes=30, km=None, activity="Outdoor Run", **more):
@@ -59,7 +55,7 @@ def test_cardio_is_estimated_and_counted_on_the_new_store(person, make_user):
     assert out["estimate"]["kcal"] == int(metrics.cardio_kcal(met, 80.0, 30)) and out["estimate"]["weight_kg"] == 80
     assert out["week"]["minutes"] == 30
     assert run(person, 20)["week"]["minutes"] == 50
-    assert count(fitness_store.cardio, person) == 2 and count(old("cardio_entry")) == 0
+    assert count(fitness_store.cardio, person) == 2
     theirs = run(other, 10)
     assert theirs["week"]["minutes"] == 10 and theirs["estimate"] is None  # no weigh-in of their own
     assert services.get_cardio(other)["activities"][0]["sessions_28d"] == 1
@@ -122,7 +118,7 @@ def test_a_usda_entry_is_stored_on_the_new_store_and_holds_its_cached_food(perso
                                                                                      "Bananas, raw")
     assert entry["protein_g"] is None and entry["macros_estimated"] is None  # no figure: unknown, never 0
     assert entry["revision"] == 1 and entry["id"] > 300 and len(fake.requests) == 1
-    assert count(fitness_store.eaten, person) == 1 and count(old("food_entry")) == 0
+    assert count(fitness_store.eaten, person) == 1
     assert count(fitness_store.eaten, other) == 0
     assert services.edit_entry(other, "food_entry", entry["id"], {"kcal": 1}, "web")["error"] == "not_found"
     assert services.delete_entry(person, "food_entry", entry["id"], "web")["deleted"]
@@ -161,7 +157,6 @@ def test_a_changed_saved_food_turns_its_revision_and_keeps_the_version(person, m
         kept = s.execute(select(fitness_store.Revision.kind, fitness_store.Revision.entry_id)
                          .where(fitness_store.Revision.user_id == person)).all()
     assert [tuple(k) for k in kept] == [("saved_food", food_id)]
-    assert count(old("saved_food")) == 0 and count(old("entry_version")) == 0
     assert services.delete_entry(person, "saved_food", food_id, "web")["deleted"]
     gone = services.list_saved_foods(person)["foods"][0]
     back = roti(person, kcal=130, protein_g_per_serving=3)  # brought back unchanged: still a change of state

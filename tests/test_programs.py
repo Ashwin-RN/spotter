@@ -22,7 +22,7 @@ from alembic import command
 from sqlalchemy import inspect, select
 from sqlalchemy import text as sql_text
 
-from app import db, fitness_store, links, mcp_schemas, mcp_server, rules, services, web
+from app import db, links, mcp_schemas, mcp_server, rules, services, web
 from app.calllog import KNOWN_NAMES
 from app.db import make_engine
 from app.mcp_schemas import GetRoutinesResult, SaveProgramResult
@@ -695,7 +695,7 @@ def test_account_delete_takes_the_program_and_counts_it(client, make_user, clock
 
 
 def test_other_tables_names_the_program_for_get_routines():
-    assert fields.OTHER_TABLES["program"] == "get_routines reads it."
+    assert fields.OTHER_TABLES["plan_program"] == "get_routines reads it."
 
 
 def test_the_settings_lines_name_programs_where_they_list_what_an_assistant_saves_and_deletes():
@@ -705,7 +705,7 @@ def test_the_settings_lines_name_programs_where_they_list_what_an_assistant_save
     assert lines["log"] == ("Everything above except deleting. A second measurement of a kind with one value a day, such "
                             "as waist or sleep, still replaces the first, which is kept. Every weigh-in stays, and water "
                             "and steps add up.")
-    assert (Program, "Programs") in [(fitness_store.pick(model), name) for model, name in web.DELETE_COUNTS]
+    assert (Program, "Programs") in web.DELETE_COUNTS
 
 
 # ---------------------------------------------------------------- the function, as published (R11)

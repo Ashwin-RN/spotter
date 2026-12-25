@@ -23,7 +23,7 @@ LATER_SAID = ("1 entry you had before this import is not brought back: a later i
 
 def food_on(uid: int, batch: int, on: str) -> int:
     """The id of the food entry the batch wrote on this day."""
-    Food = fitness_store.foods()[1]
+    Food = fitness_store.FoodLog
     ids = written(uid, batch, "food_entry")
     with db.new_session() as s:
         return s.scalar(select(Food.id).where(Food.user_id == uid, Food.id.in_(ids), Food.date == date.fromisoformat(on)))

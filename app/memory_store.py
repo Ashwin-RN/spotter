@@ -1,6 +1,6 @@
-"""The switched store for private notes (Stage 7, "memory"): the person's notes, their prior versions and the two
-choices. Only with the memory store switched (fitness_store.active("memory")); app/services/memory.py is the one
-reader and writer. A note's id comes from fitness_writer, kind note, when it is first flushed (fitness_store)."""
+"""The store for private notes (Stage 7, "memory"): the person's notes, their prior versions and the two
+choices. app/services/memory.py is the one reader and writer. A note's id comes from fitness_writer, kind note, when it
+is first flushed (fitness_store)."""
 from app.models import Base, UtcDateTime
 from migrations.memory_v1 import tables
 from migrations.notes_v1 import loosen

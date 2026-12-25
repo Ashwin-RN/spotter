@@ -1,49 +1,44 @@
-"""The v1 schema: every table for stages 2 to 5, as the stage 2 contract lists them, and the one column
-stage 5 added (goal.measurement_kind, migration 0003). Migration 0004 dropped one column from seven tables.
-Migration 0005 added the call log's trace columns, 0006 the write keys (write_key), 0007 the values an
-entry held before each edit (entry_version), and 0008 the notes people send Spotter's maker (feedback). 0009
-changes data only: every account's claude_can becomes log_delete. 0010 adds the routines (routine). 0011 adds
-the person's units (user.weight_unit and user.distance_unit). 0012 (contract hardening.md) widens saved_food.name_key, adds
-the sweep's three created_at indexes, one set number per session and lift, a food entry's saved food tied to its owner,
-a 64-bit call-log id on Postgres, and the database's own rules. 0013 (contract exercise-list.md) gives each exercise a
-stable key and a retired mark, and a set its time_s and distance_m, with reps now nullable. 0015 (contract
-macros-and-asking.md) adds protein, carbs and fat in grams to a food entry, a saved food and the USDA cache, a food
-entry's macros_estimated mark and portion, a saved meal's items, the cache's macros_read mark, and the person's three
-daily amounts in grams. 0016 (contract routines-and-programs.md) adds the person's training program (program), one a
-person. 0017 (contract owner-accounts.md) adds an account's status (user.status, status_reason, status_at) and the
-owner's record of each suspend and lift (owner_action). 0018 (contract consent-and-policy.md) adds the record of each
-yes and take-back (consent_event), and the times of the last sign-out and of a delete not yet finished on user. 0019
-(contract security-part-2.md, D35) lets the owner's record hold a close and a note deleted too (OWNER_RECORDS), the
-close with no owner on it (owner_action.by_account_id may be empty). 0020 (BACKLOG DELETE-LINK) adds the person's
-choice of where a delete through the assistant is confirmed (user.delete_in_chat): false, the default, on a Spotter page.
+"""The account, the exercise list, the call log and what goes with them, as tables. What a person logs is in the stores:
+weight_store, measure_store, fitness_store, memory_store, shape_store and import_store, whose tables are frozen in
+migrations/*_v1.py. Migration 0038 dropped the tables the stores took over from, with the entry versions of before.
+
+0005 added the call log's trace columns, 0006 the write keys (write_key), and 0008 the notes people send Spotter's maker
+(feedback). 0009 changes data only: every account's claude_can becomes log_delete. 0011 adds the person's units
+(user.weight_unit and user.distance_unit). 0012 (contract hardening.md) adds the sweep's created_at indexes, a 64-bit
+call-log id on Postgres, and the database's own rules. 0013 (contract exercise-list.md) gives each exercise a stable key
+and a retired mark. 0015 (contract macros-and-asking.md) adds protein, carbs and fat in grams to the USDA cache, its
+macros_read mark, and the person's three daily amounts in grams. 0017 (contract owner-accounts.md) adds an account's
+status (user.status, status_reason, status_at) and the owner's record of each suspend and lift (owner_action). 0018
+(contract consent-and-policy.md) adds the record of each yes and take-back (consent_event), and the times of the last
+sign-out and of a delete not yet finished on user. 0019 (contract security-part-2.md, D35) lets the owner's record hold a
+close and a note deleted too (OWNER_RECORDS), the close with no owner on it (owner_action.by_account_id may be empty).
+0020 (BACKLOG DELETE-LINK) adds the person's choice of where a delete through the assistant is confirmed
+(user.delete_in_chat): false, the default, on a Spotter page.
 
 - Every table has an integer id, except the two shared caches, which are keyed on the provider's own id.
 - Times are timezone-aware UTC (UtcDateTime). Dates are the person's local date.
-- Entry tables take their four shared columns from EntryColumns and their two indexes from entry_indexes().
 - Deleting a user deletes everything they own, in the database (ON DELETE CASCADE).
 - Allowed values for the string columns are listed here as tuples, and the services check them. Since 0012 the
-  database also checks these closed lists: LOGGED_BY on the five entry tables, CLAUDE_CAN, the two units, GOAL_DIRECTIONS,
-  GOAL_STATUSES, and entry_version's by (CALLERS) and why; since 0017 STATUSES and OWNER_ACTIONS too (OWNER_RECORDS
+  database also checks CLAUDE_CAN and the two units; since 0017 STATUSES and OWNER_ACTIONS too (OWNER_RECORDS
   since 0019); since 0018 CONSENT_BOXES and CONSENT_ACTIONS. A new value in
   one of those needs a one-line migration. The lists meant to grow stay unchecked: goal and measurement kinds, a
   measurement's unit, meals, food sources, feedback topics, an exercise's kind and category.
-- Since 0012 the database also holds a sign rule and a wide ceiling on every number a person's row holds, and three
-  goal shape rules. The rules' text lives only in migrations/versions/0012_hardening.py and, for the rules 0013 changes
-  and adds on lift_set, in migrations/versions/0013_exercise_list.py, and for 0015's new numbers in
+- Since 0012 the database also holds a sign rule and a wide ceiling on every number of an account's row. The rules' text
+  lives only in migrations/versions/0012_hardening.py and, for 0015's new numbers, in
   migrations/versions/0015_macros.py: the models declare none, and compare_metadata does not read them.
 
-The migration in migrations/versions/ builds these tables. A test checks the two agree.
+The migrations in migrations/versions/ build these tables. A test checks the two agree.
 """
 
 import datetime as dt
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    BigInteger, Boolean, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, MetaData, String, Text,
-    UniqueConstraint, false, text,
+    BigInteger, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, MetaData, String, Text, UniqueConstraint,
+    false, text,
 )
 from sqlalchemy.engine import Dialect
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
 from app import db
@@ -118,21 +113,6 @@ class Base(DeclarativeBase):
 
 def _user_id(nullable: bool = False) -> Mapped:
     return mapped_column(Integer, ForeignKey("user.id", ondelete="CASCADE"), nullable=nullable)
-
-
-class EntryColumns:
-    """The four columns every entry table carries."""
-
-    logged_by: Mapped[str] = mapped_column(String(8))  # one of LOGGED_BY
-    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now, onupdate=_now)
-    deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
-
-
-def entry_indexes(table: str) -> tuple[Index, Index]:
-    """(user_id, date) and (user_id, created_at): on every entry table."""
-    return (Index(f"ix_{table}_user_id_date", "user_id", "date"),
-            Index(f"ix_{table}_user_id_created_at", "user_id", "created_at"))
 
 
 # ---------------------------------------------------------------- tables
@@ -257,89 +237,6 @@ class ExerciseAlias(Base):
     __tablename__ = __table__.name
 
 
-class LiftSession(EntryColumns, Base):
-    __tablename__ = "lift_session"
-    __table_args__ = (
-        *entry_indexes("lift_session"),
-        Index("ix_lift_session_user_id_dedupe_key_created_at", "user_id", "dedupe_key", "created_at"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = _user_id()
-    date: Mapped[dt.date] = mapped_column(Date)
-    notes: Mapped[str] = mapped_column(Text, default="")
-    dedupe_key: Mapped[str] = mapped_column(String(64))
-
-    sets: Mapped[list["LiftSet"]] = relationship(
-        back_populates="session", order_by="LiftSet.set_number",
-        cascade="all, delete-orphan", passive_deletes=True)
-
-
-class LiftSet(Base):
-    """One set in a session. Owned through its session; it has no user_id of its own."""
-
-    __tablename__ = "lift_set"
-    __table_args__ = (
-        Index("ix_lift_set_session_id", "session_id"),
-        Index("ix_lift_set_exercise_id", "exercise_id"),
-        UniqueConstraint("session_id", "exercise_id", "set_number"),  # one set number per session and lift (0012)
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    session_id: Mapped[int] = mapped_column(Integer, ForeignKey("lift_session.id", ondelete="CASCADE"))
-    exercise_id: Mapped[int] = mapped_column(Integer, ForeignKey("exercise.id"))
-    set_number: Mapped[int] = mapped_column(Integer)
-    weight_kg: Mapped[float] = mapped_column(Float)
-    reps: Mapped[int | None] = mapped_column(Integer, nullable=True)  # null for a hold or a carry (0013)
-    time_s: Mapped[int | None] = mapped_column(Integer, nullable=True)  # seconds
-    distance_m: Mapped[float | None] = mapped_column(Float, nullable=True)  # metres
-
-    session: Mapped[LiftSession] = relationship(back_populates="sets")
-    exercise: Mapped[Exercise] = relationship()
-
-
-class Bodyweight(EntryColumns, Base):
-    __tablename__ = "bodyweight"
-    __table_args__ = (
-        *entry_indexes("bodyweight"),
-        # One live weigh-in per person per day. A soft-deleted row does not count.
-        Index("uq_bodyweight_user_id_date_live", "user_id", "date", unique=True,
-              sqlite_where=text("deleted_at IS NULL"), postgresql_where=text("deleted_at IS NULL")),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = _user_id()
-    date: Mapped[dt.date] = mapped_column(Date)
-    kg: Mapped[float] = mapped_column(Float)
-    dedupe_key: Mapped[str] = mapped_column(String(64))
-
-
-class Goal(Base):
-    __tablename__ = "goal"
-    __table_args__ = (Index("ix_goal_user_id_status", "user_id", "status"),)
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = _user_id()
-    kind: Mapped[str] = mapped_column(String(16))  # one of GOAL_KINDS
-    exercise_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("exercise.id"), nullable=True)
-    distance_km: Mapped[float | None] = mapped_column(Float, nullable=True)
-    # A measurement goal's kind (one of MEASUREMENT_KINDS); null for every other kind. Migration 0003.
-    measurement_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    unit: Mapped[str] = mapped_column(String(8))
-    start_value: Mapped[float] = mapped_column(Float)
-    start_date: Mapped[dt.date] = mapped_column(Date)
-    direction: Mapped[str] = mapped_column(String(4))  # one of GOAL_DIRECTIONS
-    target_value: Mapped[float | None] = mapped_column(Float, nullable=True)
-    target_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
-    status: Mapped[str] = mapped_column(String(8), default="open")  # one of GOAL_STATUSES
-    text: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now, onupdate=_now)
-    closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
-
-    exercise: Mapped[Exercise | None] = relationship()
-
-
 class CallLog(Base):
     """One row per MCP call and web write: which function, how long, ok or an error code, the result size,
     and its trace (app/calllog.py). Never an argument's value and never a result."""
@@ -389,26 +286,6 @@ class WriteKey(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now, index=True)  # the sweep's (0012)
 
 
-class EntryVersion(Base):
-    """The values an entry held before an edit or an undo (migration 0007, contract edit-history.md): the row as it
-    stood, as JSON, a lift session's sets with it. Kept in the write's own transaction, before the row changes
-    (services.common.keep_version). kind is the entry's table and entry_id its id there, with no foreign key: the
-    kinds are six tables. Deleted with the account."""
-
-    __tablename__ = "entry_version"
-    __table_args__ = (Index("ix_entry_version_user_id_kind_entry_id_id", "user_id", "kind", "entry_id", "id"),)
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = _user_id()
-    kind: Mapped[str] = mapped_column(String(16))
-    entry_id: Mapped[int] = mapped_column(Integer)
-    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now, index=True)  # the sweep's (0012)
-    by: Mapped[str] = mapped_column("by", String(8), quote=True)  # one of CALLERS. Quoted: BY is SQL's own word
-    why: Mapped[str] = mapped_column(String(8))  # edit or undo
-    request_id: Mapped[str | None] = mapped_column(String(16), nullable=True)  # the call log's, null outside a request
-    before: Mapped[str] = mapped_column(Text)  # JSON
-
-
 class Feedback(Base):
     """A note a person sent Spotter's maker with send_feedback (migration 0008, contract feedback.md): their words,
     three optional parts and a topic. dedupe_key is a fingerprint of the five, for the 10-minute rule: never shown,
@@ -428,154 +305,6 @@ class Feedback(Base):
     topic: Mapped[str | None] = mapped_column(String(16), nullable=True)  # one of FEEDBACK_TOPICS
     request_id: Mapped[str | None] = mapped_column(String(16), nullable=True)  # the call log's, null outside a request
     dedupe_key: Mapped[str] = mapped_column(String(64))
-
-
-class Measurement(EntryColumns, Base):
-    __tablename__ = "measurement"
-    __table_args__ = (
-        *entry_indexes("measurement"),
-        Index("ix_measurement_user_id_kind_date", "user_id", "kind", "date"),
-        # One live value per person, kind and day (migration 0002). A soft-deleted row does not count.
-        Index("uq_measurement_user_id_kind_date_live", "user_id", "kind", "date", unique=True,
-              sqlite_where=text("deleted_at IS NULL"), postgresql_where=text("deleted_at IS NULL")),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = _user_id()
-    date: Mapped[dt.date] = mapped_column(Date)
-    kind: Mapped[str] = mapped_column(String(16))  # one of MEASUREMENT_KINDS
-    value: Mapped[float] = mapped_column(Float)
-    unit: Mapped[str] = mapped_column(String(8))
-    dedupe_key: Mapped[str] = mapped_column(String(64))
-
-
-class SavedFood(Base):
-    __tablename__ = "saved_food"
-    __table_args__ = (
-        UniqueConstraint("user_id", "name_key"),
-        UniqueConstraint("user_id", "id"),  # what a food entry's owner key points at (0012)
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = _user_id()
-    name: Mapped[str] = mapped_column(String(128))
-    # The name, casefolded: one character can fold to three, so 128 at 3 each (0012).
-    name_key: Mapped[str] = mapped_column(String(384))
-    serving_label: Mapped[str] = mapped_column(String(64))
-    kcal_per_serving: Mapped[float] = mapped_column(Float)
-    grams_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
-    # Grams a serving (0015); null = not logged, never 0 g. A meal's is null when any of its items lacks it.
-    protein_g_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
-    carbs_g_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
-    fat_g_per_serving: Mapped[float | None] = mapped_column(Float, nullable=True)
-    items: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON for a meal; null for a plain food (0015)
-    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now, onupdate=_now)
-    deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
-
-
-class Routine(Base):
-    """A workout saved by name (migration 0010, contract routines.md). Not an entry table: no entry kind, no duplicate
-    key, so the log, the import and the trends never see it. lifts is JSON text, each item {exercise, sets, reps,
-    weight_kg (null when none was given)}; saved_on is the person's date of the last save. Deleted with the account."""
-
-    __tablename__ = "routine"
-    __table_args__ = (UniqueConstraint("user_id", "name_key"),)  # the one index: every read is by user_id
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = _user_id()
-    name: Mapped[str] = mapped_column(String(64))
-    # The name, spaces folded, casefolded. Room to spare: one character can fold to three.
-    name_key: Mapped[str] = mapped_column(String(255))
-    lifts: Mapped[str] = mapped_column(Text)  # JSON
-    saved_on: Mapped[dt.date] = mapped_column(Date)
-    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now, onupdate=_now)
-    deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
-
-
-class Program(Base):
-    """The person's training program (migration 0016, contract routines-and-programs.md R8 and its note of 2026-11-23):
-    a weekday schedule in blocks of weeks, one row a person, deleted rows included. Not an entry table, as a routine.
-    start_on is the person's date week 1 starts; blocks is JSON text, [{weeks, days: [{weekday, routine}]}], each day
-    a lower-case weekday and a routine's stored name. No saved_on: nothing reads it. Deleted with the account."""
-
-    __tablename__ = "program"
-    __table_args__ = (UniqueConstraint("user_id"),)  # one a person, and the one index: every read is by user_id
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = _user_id()
-    name: Mapped[str] = mapped_column(String(64))
-    start_on: Mapped[dt.date] = mapped_column(Date)
-    blocks: Mapped[str] = mapped_column(Text)  # JSON
-    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=_now, onupdate=_now)
-    deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
-
-
-class FoodEntry(EntryColumns, Base):
-    """kcal is copied in when the entry is logged, so editing a saved food never rewrites history.
-
-    A saved food has the entry's own owner (0012): the key on (user_id, saved_food_id) to saved_food (user_id, id) is
-    checked at commit, after the key on saved_food_id alone has nulled a link to a saved food deleted for good."""
-
-    __tablename__ = "food_entry"
-    __table_args__ = (
-        *entry_indexes("food_entry"),
-        Index("ix_food_entry_user_id_saved_food_id", "user_id", "saved_food_id"),
-        ForeignKeyConstraint(["user_id", "saved_food_id"], ["saved_food.user_id", "saved_food.id"],
-                             deferrable=True, initially="DEFERRED"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = _user_id()
-    date: Mapped[dt.date] = mapped_column(Date)
-    meal: Mapped[str] = mapped_column(String(10))  # one of MEALS
-    description: Mapped[str] = mapped_column(String(200))
-    kcal: Mapped[float] = mapped_column(Float)
-    source: Mapped[str] = mapped_column(String(16))  # one of FOOD_SOURCES
-    estimated: Mapped[bool] = mapped_column(Boolean)
-    saved_food_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("saved_food.id", ondelete="SET NULL"), nullable=True)
-    servings: Mapped[float | None] = mapped_column(Float, nullable=True)
-    usda_fdc_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    grams: Mapped[float | None] = mapped_column(Float, nullable=True)
-    # Grams for what was eaten (0015); null = not logged, never 0 g.
-    protein_g: Mapped[float | None] = mapped_column(Float, nullable=True)
-    carbs_g: Mapped[float | None] = mapped_column(Float, nullable=True)
-    fat_g: Mapped[float | None] = mapped_column(Float, nullable=True)
-    # True: the macros are the assistant's estimate; false: the person's own. Null when no macro is held (0015).
-    macros_estimated: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    portion: Mapped[str | None] = mapped_column(String(64), nullable=True)  # how much was eaten, the person's words
-    dedupe_key: Mapped[str] = mapped_column(String(64))
-
-    # Two keys lead to saved_food: the relationship goes by saved_food_id alone, on saved_food.id.
-    saved_food: Mapped[SavedFood | None] = relationship(foreign_keys=[saved_food_id])
-
-
-class CardioEntry(EntryColumns, Base):
-    __tablename__ = "cardio_entry"
-    __table_args__ = (
-        *entry_indexes("cardio_entry"),
-        Index("ix_cardio_entry_user_id_exercise_id_date", "user_id", "exercise_id", "date"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = _user_id()
-    date: Mapped[dt.date] = mapped_column(Date)
-    exercise_id: Mapped[int] = mapped_column(Integer, ForeignKey("exercise.id"))
-    minutes: Mapped[float] = mapped_column(Float)
-    distance_km: Mapped[float | None] = mapped_column(Float, nullable=True)
-    incline_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
-    speed_kmh: Mapped[float | None] = mapped_column(Float, nullable=True)
-    avg_hr: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    machine_kcal: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    estimated_kcal: Mapped[float | None] = mapped_column(Float, nullable=True)
-    estimate_weight_kg: Mapped[float | None] = mapped_column(Float, nullable=True)  # the weigh-in the estimate used
-    notes: Mapped[str] = mapped_column(Text, default="")
-    dedupe_key: Mapped[str] = mapped_column(String(64))
-
-    exercise: Mapped[Exercise] = relationship()
 
 
 class UsdaFood(Base):
@@ -614,13 +343,7 @@ def user_tables() -> list[str]:
     return sorted(t.name for t in Base.metadata.sorted_tables if "user_id" in t.c)
 
 
-def entry_models() -> list[type[Base]]:
-    """Every model built from EntryColumns: the tables with the duplicate guard and soft delete."""
-    return sorted((m.class_ for m in Base.registry.mappers if issubclass(m.class_, EntryColumns)),
-                  key=lambda cls: cls.__tablename__)
-
-
-from app import context_models as _context_models
-from app import weight_store as _weight_store
-from app import measure_store as _measure_store
-from app import fitness_store as _fitness_store
+# The tables of the stores: imported last, as each of them reads Base here.
+from app import weight_store as _weight_store  # noqa: E402, F401
+from app import measure_store as _measure_store  # noqa: E402, F401
+from app import fitness_store as _fitness_store  # noqa: E402, F401

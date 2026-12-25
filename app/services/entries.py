@@ -1,7 +1,6 @@
 """Any entry by its id: read it, edit it, delete it, restore it.
 
-The kinds are the entry tables themselves (models.entry_models(), named by table), so a table a
-later stage adds is readable, deletable and restorable here with no new code. A goal can also be
+The kinds are the stores' own (_deletable), each by the name a person and an assistant know it by. A goal can also be
 read by id; it is never deleted, only closed with set_goal (status dropped).
 
 get_entry(user_id, kind, entry_id)       -> {kind, id, entry, links, updated_at}

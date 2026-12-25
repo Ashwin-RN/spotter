@@ -9,7 +9,7 @@ from alembic import command
 from sqlalchemy import func, select
 
 from app import calllog, db, fitness_store, services, weight_store
-from tests.conftest import alembic_config, settings
+from tests.conftest import alembic_config
 from tests.test_rebirth_activities import DAY, climb, lift
 from tests.test_rebirth_food import person, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_measures import YESTERDAY, day_value, measure
@@ -22,12 +22,6 @@ def test_each_store_imports_first_in_a_new_process(module):
     done = subprocess.run([sys.executable, "-c", f"import {module}"], cwd=ROOT, capture_output=True, text=True,
                           env={"DATABASE_URL": "sqlite://", "PYTHONUTF8": "1", "SYSTEMROOT": "C:\\Windows"})
     assert done.returncode == 0, done.stderr[-400:]
-
-
-def test_a_switched_process_starts_only_at_the_last_revision():
-    for chosen in (dict(weight_writer="a"), dict(weight_writer="a", measure_writer="a"),
-                   dict(weight_writer="a", measure_writer="a", activity_writer="a", food_writer="a")):
-        assert weight_store.heads_for(settings(rebuild_enabled=True, **chosen)) == ("0037",)  # 0028: notes; 0029 to 0033, Stage 9; 0034, import parts (2026-12-21); 0035, notes (2026-12-22)
 
 
 @pytest.mark.parametrize("revision, back", [("0026", "0025"), ("0025", "0024"), ("0024", "0023")])

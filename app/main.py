@@ -6,14 +6,14 @@ database, the user lookup and the link helper all read them). The two halves fai
   and the web pages say sign-in is not set up. /health and /ready still answer.
 - Without the WorkOS values, the web pages say sign-in is not set up and MCP still works.
 
-The app starts unless the settings and the database disagree (_may_start): with no database, or one that cannot be
+The app starts unless the database is not the one this code runs on (_may_start): with no database, or one that cannot be
 reached, it starts, says so once in the log and answers both of these.
 
 /health says OK without looking at anything. /ready (contract hardening.md, decision 14) also reads the database's
-revision, with alembic's own migration context in a worker thread: 200 OK when it is the code's head revision, the
-new stores' settings fit each other and the database, and, once a store has switched, the database's role has every
-right the code needs (Stage 11, B2). Else 503 and one word: database, migration, settings or rights, never an error's
-text. The log says which settings, or which objects and rights, by name. The head is read from migrations/ on the
+revision, with alembic's own migration context in a worker thread: 200 OK when it is the code's head revision, every
+kind of entry has its counter (weight_store.verify), and the database's role has every
+right the code needs (Stage 11, B2). Else 503 and one word: database, migration, stores or rights, never an error's
+text. The log says which kinds, or which objects and rights, by name. The head is read from migrations/ on the
 first /ready and then kept, so a missing folder answers 503 and never stops the app at start. Neither is behind the
 page limit, and neither writes a call-log row. Each app holds its /ready answer for READY_HOLD_SECONDS, and only one
 check runs at a time (security-edge.md, decision 3), so a flood of /ready costs one database check a hold.
@@ -294,7 +294,7 @@ async def health(request: Request) -> PlainTextResponse:
 
 
 MIGRATIONS = ROOT / "migrations"
-NOT_READY = "Not ready: "  # then what is not: database, migration, settings or rights
+NOT_READY = "Not ready: "  # then what is not: database, migration, stores or rights
 NO_RIGHT = "42501"  # PostgreSQL's insufficient_privilege
 _head: list[str] = []  # the code's head revision, once read
 
@@ -326,19 +326,15 @@ def _heads(connection) -> tuple[str, ...]:
     """The revisions the database says it is at, or LacksRights when this role may not use the schema that says it."""
     heads = tuple(MigrationContext.configure(connection).get_current_heads())
     if not heads:
-        from app import move
-        shut = move.shut_schema(connection)
+        shut = weight_store.shut_schema(connection)
         if shut is not None:
             raise LacksRights(f"missing USAGE on schema {shut}.")
     return heads
 
 
 def _right_revision(heads: tuple[str, ...]) -> bool:
-    """True at the code's head revision, and for a process on the new stores at the one they need as well: a
-    migration that weight_store.REVISIONS does not name yet is a migration's fault, not a setting's."""
-    chosen = config.get_settings()
-    return (heads == (_code_head(),)
-            and (not chosen.weight_writer or heads == weight_store.heads_for(chosen)))
+    """True at the code's head revision, which the stores name as well (weight_store.REVISION)."""
+    return heads == (_code_head(),) == (weight_store.REVISION,)
 
 
 class LacksRights(Exception):
@@ -346,7 +342,7 @@ class LacksRights(Exception):
 
 
 def _said(missing) -> str:
-    """What move.missing_rights found, in one line: each set of rights once, with the objects that lack it."""
+    """What weight_store.missing_rights found, in one line: each set of rights once, with the objects that lack it."""
     rights: dict[tuple[str, str], list[str]] = {}
     for what, name, right in missing:
         rights.setdefault((what, name), []).append(right)
@@ -359,42 +355,34 @@ def _said(missing) -> str:
 
 def _database_heads() -> tuple[str, ...]:
     """The one look /ready takes at the database, on one connection: the revisions it says it is at and, at the right
-    one, whether the settings fit what has switched (else weight_store.WrongWriter) and, once a store has switched,
-    whether the role has the rights the code needs (else LacksRights). Raises when the database cannot be read."""
+    one, whether every kind has its counter (else weight_store.WrongWriter) and whether the role has the rights the code
+    needs (else LacksRights). Raises when the database cannot be read."""
     with _engine().connect() as connection:
         try:
             heads = _heads(connection)
             if _right_revision(heads):
-                switched = weight_store.verify(connection)
-                if switched:
-                    from app import move
-                    missing = move.missing_rights(connection, switched=switched)
-                    if missing:
-                        raise LacksRights(_said(missing))
+                weight_store.verify(connection)
+                missing = weight_store.missing_rights(connection)
+                if missing:
+                    raise LacksRights(_said(missing))
             return heads
         except DBAPIError as exc:
-            # The role may not read even alembic_version or fitness_writer. PostgreSQL says so itself, and what has
-            # switched cannot be known, so the list is of what the new stores need.
+            # The role may not read even alembic_version or fitness_writer. PostgreSQL says so itself.
             if getattr(exc.orig, "sqlstate", None) != NO_RIGHT:
                 raise
-            from app import move
             connection.rollback()
-            missing = move.missing_rights(connection)
+            missing = weight_store.missing_rights(connection)
             raise LacksRights(_said(missing) if missing else "PostgreSQL refused a read to this role.") from None
 
 
 def _readiness() -> tuple[str | None, str | None]:
     """(None, None) when Spotter can serve, else the word for what is not ready and the line for the log: what is wrong
-    with the settings or the rights, or the type of the error that stopped the check. A database that reads as another
-    revision has no line: the word says it. The settings alone come first, then what _database_heads looks at, in its
-    order."""
-    problem = config.get_settings().stores_problem
-    if problem:
-        return "settings", f"{NOT_READY}settings. {problem}"
+    with the stores or the rights, or the type of the error that stopped the check. A database that reads as another
+    revision has no line: the word says it."""
     try:
         return (None, None) if _right_revision(_database_heads()) else ("migration", None)
     except weight_store.WrongWriter as wrong:
-        return "settings", f"{NOT_READY}settings. {wrong}"
+        return "stores", f"{NOT_READY}stores. {wrong}"
     except LacksRights as lacking:
         return "rights", f"{NOT_READY}rights. {lacking}"
     except CodeUnread as unread:
@@ -423,29 +411,23 @@ def _engine():
     return db.get_engine()
 
 
-def _stores_fit(chosen: Settings) -> None:
-    """The start's check, else weight_store.WrongWriter: the new stores' settings fit each other and, when a writer is
-    set, the database is at the revision the stores need and the settings fit what has switched. With no writer set the
-    database is not opened. LacksRights, or the database's own error, when it cannot be asked."""
-    if chosen.stores_problem:
-        raise weight_store.WrongWriter(chosen.stores_problem)
-    if not chosen.weight_writer:
-        return
+def _stores_fit() -> None:
+    """The start's check, else weight_store.WrongWriter: the database is at the revision the stores need, and every kind
+    has its counter. LacksRights, or the database's own error, when it cannot be asked."""
     with _engine().connect() as connection:
-        heads, wanted = _heads(connection), weight_store.heads_for(chosen)
-        if heads != wanted:
-            raise weight_store.WrongWriter(f"The selected storage needs a later revision: {', '.join(wanted)}. The "
-                                           f"database is at {', '.join(heads) or 'none'}.")
-        weight_store.verify(connection, chosen)
+        heads = _heads(connection)
+        if heads != (weight_store.REVISION,):  # one with no alembic_version among them, which verify could not read
+            raise weight_store.wrong_revision(*heads)
+        weight_store.verify(connection)
 
 
-def _may_start(chosen: Settings) -> None:
-    """A start stops for one thing: the settings and the database disagree (WrongWriter, _stores_fit). A database that
+def _may_start() -> None:
+    """A start stops for one thing: the database is not the one this code runs on (WrongWriter, _stores_fit). One that
     could not be asked says nothing of that, so the app starts, one line says why, and /ready says what is missing: a
     process that stopped could answer neither /health nor /ready. No write can reach a store that does not fit once
     the database is back: db.get_engine has weight_store.verify ask again before a connection's first read or write."""
     try:
-        _stores_fit(chosen)
+        _stores_fit()
     except weight_store.WrongWriter as wrong:
         logging.getLogger("spotter").error("Not starting: %s", wrong)
         raise
@@ -596,7 +578,7 @@ def lifespan_for(server=None, admission: common.Admission | None = None):
     @contextlib.asynccontextmanager
     async def lifespan(app):
         chosen = config.get_settings()
-        await asyncio.to_thread(_may_start, chosen)
+        await asyncio.to_thread(_may_start)
         web.clear_exports()  # security part 2, D11: an export file left by a process that stopped mid-send
         held = common.ADMISSION.set(admission)  # each task copies the context as it starts
         try:

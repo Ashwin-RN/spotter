@@ -757,14 +757,14 @@ def test_0029_comes_down_not_as_offline_sql(tmp_path, capsys):
 
 def test_a_switched_process_runs_at_the_migration_head_and_the_head_is_the_newest_revision_file(tmp_path):
     """The head follows the migrations: the newest revision file in migrations/versions is alembic's one head, a
-    database migrated to head is at it, and a switched process may run there (weight_store.REVISIONS, the last)."""
+    database migrated to head is at it, and a switched process may run there (weight_store.REVISION)."""
     from alembic.script import ScriptDirectory
 
     versions = Path(__file__).resolve().parent.parent / "migrations" / "versions"
     newest = max(p.name.split("_")[0] for p in versions.glob("[0-9][0-9][0-9][0-9]_*.py"))
     script = ScriptDirectory.from_config(alembic_config("sqlite://"))
     assert script.get_heads() == [newest]
-    assert store.REVISIONS[-1] == newest and newest in store.REVISIONS
+    assert store.REVISION == newest
     url = _migrated(tmp_path, "head.db")
     engine = db.make_engine(url)
     try:

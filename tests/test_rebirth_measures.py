@@ -8,16 +8,14 @@ the day's value from the one fold.
 
 from datetime import datetime, timedelta, timezone
 
-from alembic import command
 import pytest
 from sqlalchemy import func, select
 
 from app import config, db, exercises, services
 from app.services import account, consent, export
-from app import measure_store, weight_store
-from app.models import Measurement
-from tests.conftest import alembic_config, new_database, settings
-from tests.test_rebirth_plans import EVERY_WRITER, _switch_every
+from app import measure_store
+from tests.conftest import new_database, settings
+from tests.test_rebirth_plans import _switch
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
 DAY = "2026-12-17"
@@ -35,8 +33,8 @@ def _migrated(tmp_path, name="measures.db"):
 def switched(tmp_path, monkeypatch):
     previous = config.get_settings()
     url = _migrated(tmp_path)
-    _switch_every(url)
-    options = dict(database_url=url, rebuild_enabled=True, **EVERY_WRITER)
+    _switch(url)
+    options = dict(database_url=url)
     config.use_settings(settings(**options))
     clock = [NOW]
     monkeypatch.setattr(db, "utcnow", lambda: clock[0])
@@ -288,80 +286,6 @@ def test_another_account_cannot_reach_an_event(person, make_user):
 
 
 # ---------------------------------------------------------------- the switch itself
-
-def test_activation_needs_weight_first_a_proven_floor_and_happens_once(tmp_path):
-    url = _migrated(tmp_path, "order.db")
-    engine = db.make_engine(url)
-    try:
-        with pytest.raises(weight_store.WrongWriter):
-            measure_store.activate(engine, writer="candidate", historical_max=FLOOR)  # weight has not switched
-        weight_store.activate(engine, writer="candidate", historical_max=500)
-        with engine.begin() as c:
-            c.exec_driver_sql("""INSERT INTO user (provider,subject,time_zone,created_at,updated_at,last_seen_at)
-                VALUES ('workos','before','UTC',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-            c.exec_driver_sql("""INSERT INTO measurement(id,user_id,date,kind,value,unit,logged_by,dedupe_key,
-                created_at,updated_at) VALUES (40,1,'2026-12-12','waist',84,'cm','web','old',CURRENT_TIMESTAMP,
-                CURRENT_TIMESTAMP)""")
-        with pytest.raises(weight_store.WrongWriter):
-            measure_store.activate(engine, writer="other", historical_max=FLOOR)  # one writer for the process
-        with pytest.raises(weight_store.WrongWriter):
-            measure_store.activate(engine, writer="candidate", historical_max=39)  # misses an allocated id
-        measure_store.activate(engine, writer="candidate", historical_max=FLOOR)
-        with pytest.raises(weight_store.WrongWriter):
-            measure_store.activate(engine, writer="candidate", historical_max=FLOOR)
-        with pytest.raises(Exception, match="retired"):
-            with engine.begin() as c:  # the old table takes no more writes
-                c.exec_driver_sql("UPDATE measurement SET value = 85 WHERE id = 40")
-    finally:
-        engine.dispose()
-
-
-def test_a_process_without_the_row_is_refused(tmp_path):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "stale.db")
-    engine = db.make_engine(url)
-    weight_store.activate(engine, writer="candidate", historical_max=500)
-    engine.dispose()
-    try:
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, weight_writer="candidate",
-                                     measure_writer="candidate"))
-        with pytest.raises(weight_store.WrongWriter):
-            with db.session_scope() as s:
-                s.execute(select(func.count()).select_from(measure_store.events))
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
-
-def test_old_measurements_stay_out_of_reads_and_in_their_table(tmp_path):
-    previous = config.get_settings()
-    url = "sqlite:///" + (tmp_path / "populated.db").as_posix()
-    cfg = alembic_config(url)
-    command.upgrade(cfg, "0023")
-    engine = db.make_engine(url)
-    with engine.begin() as c:
-        c.exec_driver_sql("""INSERT INTO user (provider,subject,time_zone,created_at,updated_at,last_seen_at)
-            VALUES ('workos','before','UTC',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-        c.exec_driver_sql("""INSERT INTO measurement(user_id,date,kind,value,unit,logged_by,dedupe_key,created_at,
-            updated_at) VALUES (1,'2026-12-12','waist',84,'cm','web','old',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-    command.upgrade(cfg, "head")
-    weight_store.activate(engine, writer="first", historical_max=900)
-    measure_store.activate(engine, writer="first", historical_max=900)
-    engine.dispose()
-    try:
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, weight_writer="first",
-                                     measure_writer="first"))
-        consent.agree(1, consent.BOXES)
-        log = services.get_log(1, date="2026-12-12", any_date=True)
-        assert not any(d.get("measurements") for d in log["days"])
-        assert services.edit_entry(1, "measurement", 1, {"value": 80}, "web")["error"] == "not_found"  # an old id
-        assert "84" not in export.export_data(1)["files"]["measurements.csv"]
-        with db.new_session() as s:
-            assert s.scalar(select(Measurement.value)) == 84
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
 
 def test_no_edit_undo_or_restore_takes_a_day_past_its_range(person):
     """A day's total stays in its range whichever day the change is felt on: the one it comes to and the one it leaves."""

@@ -208,26 +208,21 @@ def test_the_purge_erases_the_health_log_and_keeps_the_account_its_settings_and_
     me, other = two_people
     erased = set(user_tables()) - {"call_log", "consent_event", "question_choice"}  # every table of the person's own but those three
     before, others = _counts(me.id), _counts(other.id)
-    # Something of every kind to erase, in the stores the site writes. Empty here: the tables of the old side, which
-    # nothing writes now (the tests of tests/test_account.py marked old_side erase those), and the tables other tests
+    # Something of every kind to erase, in the stores the site writes. Empty here: the tables other tests
     # fill and purge for two people: tests/test_rebirth_erasure.py, tests/test_rebirth_activity_readers.py,
     # tests/test_rebirth_plan_surfaces.py, tests/test_rebirth_memory_surfaces.py.
-    old = {"lift_session", "bodyweight", "measurement", "goal", "saved_food", "food_entry", "cardio_entry", "routine",
-           "program", "entry_version"}
-    elsewhere = {"athlete_context_permission", "athlete_context_record", "athlete_context_version",
-                 "athlete_context_receipt", "context_climb", "weight_proposal", "measurement_revision", "activity_climb",
-                 "plan_change", "memory_note", "memory_revision", "memory_choice", "import_batch", "import_item",
+    empty = {"weight_proposal", "measurement_revision", "activity_climb", "plan_change", "memory_note",
+             "memory_revision", "memory_choice", "import_batch", "import_item",
                  "import_stage", "import_mapping", "import_choice", "import_shape_seen", "import_undo", "exercise",
                  "exercise_alias", "import_run", "import_rows", "import_part", "import_run_exercise", "day_fact",
                  "question_asked"}
-    empty = old | elsewhere
     assert empty <= erased and all(before[t] > 0 for t in (erased - empty) | {"lift_set", "call_log"}), before
     kept = columns(user_row(me.id))
     with db.session_scope() as s:
         calls = s.scalar(select(func.count()).select_from(CallLog))
 
     done = account.purge(me.id)
-    assert done == {"purged": True, "rows": {**{t: before[t] for t in erased}, "lift_set": 0},
+    assert done == {"purged": True, "rows": {t: before[t] for t in erased},
                     "cleared": [field for field in account.TARGETS if kept[field] is not None]}
     after = _counts(me.id)
     # The receipt of a key stays until it expires, emptied, so a write sent again is not written again.
@@ -251,7 +246,7 @@ def test_the_purge_erases_the_health_log_and_keeps_the_account_its_settings_and_
 
 
 def test_the_purge_list_is_every_owned_table_and_the_three_erased(two_people):
-    assert {m.__tablename__ for m in (*account.OWNED, *account.ERASED, *account.SCRUBBED)} == set(user_tables()) - {
+    assert {m.__tablename__ for m in (*account.ERASED, *account.SCRUBBED)} == set(user_tables()) - {
         "call_log", "consent_event", "question_choice"}  # the last is a setting, which it keeps
     assert [m.__tablename__ for m in account.SCRUBBED] == ["fitness_receipt"]  # emptied and kept until its key expires
     assert set(account.TARGETS) == {"calorie_target_kcal", "protein_target_g", "carbs_target_g", "fat_target_g",
@@ -261,7 +256,7 @@ def test_the_purge_list_is_every_owned_table_and_the_three_erased(two_people):
 def test_a_purge_of_an_empty_account_or_none(make_user):
     user = make_user()
     assert account.purge(user.id) == {"purged": True, "rows": {t: 0 for t in (
-        set(user_tables()) - {"call_log", "consent_event", "question_choice"}) | {"lift_set"}}, "cleared": []}
+        set(user_tables()) - {"call_log", "consent_event", "question_choice"})}, "cleared": []}
     assert user_row(user.id).updated_at == user.updated_at  # nothing to clear: the row is not edited
     assert account.purge(987654)["error"] == "no_account"
 

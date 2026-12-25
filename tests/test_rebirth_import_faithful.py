@@ -20,7 +20,7 @@ FOOD_COLUMNS = ("description", "meal", "kcal", "source", "estimated", "saved_foo
 
 def foods(uid) -> dict[str, dict]:
     """Each live food entry of the account by its description, every column a food holds."""
-    FoodEntry = fitness_store.foods()[1]
+    FoodEntry = fitness_store.FoodLog
     with db.new_session() as s:
         return {e.description: {c: getattr(e, c) for c in FOOD_COLUMNS}
                 for e in s.scalars(select(FoodEntry).where(FoodEntry.user_id == uid, FoodEntry.deleted_at.is_(None)))}
@@ -129,7 +129,7 @@ def test_a_chat_import_keeps_a_foods_macros_and_portion(site):
 # ---------------------------------------------------------------- part 3: a chat import takes what the page takes
 
 def sets_of(uid) -> list[tuple]:
-    Session, Set = fitness_store.lifts()
+    Session, Set = fitness_store.ActivitySession, fitness_store.ActivitySet
     with db.new_session() as s:
         return [(name, w, r, t, d) for name, w, r, t, d in s.execute(
             select(Exercise.name, Set.weight_kg, Set.reps, Set.time_s, Set.distance_m)

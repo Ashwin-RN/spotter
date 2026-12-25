@@ -21,20 +21,15 @@ from sqlalchemy.exc import IntegrityError
 from app import config, db, exercises
 from app.config import DEFAULT_DATABASE_URL, NO_DATABASE, ROOT
 from app.db import make_engine
-from app.models import Base, Bodyweight as OldBodyweight, CallLog, Exercise, UtcDateTime, entry_models, user_tables
+from app.models import Base, CallLog, Exercise, UtcDateTime, user_tables
+from app.services.entries import entry_kinds
 from tests.live import Bodyweight, Goal, LiftSession, LiftSet, weigh_in
 
 from .conftest import TEST_DATABASE_URL, TEST_DIR, alembic_config
 
-ALL_TABLES = {"user", "exercise", "lift_session", "lift_set", "bodyweight", "goal", "call_log", "measurement",
-              "saved_food", "food_entry", "cardio_entry", "usda_food", "usda_search", "write_key",
-              "entry_version", "feedback", "routine",  # routine: routines.md, migration 0010
-              "program",  # program: routines-and-programs.md, migration 0016
+ALL_TABLES = {"user", "exercise", "call_log", "usda_food", "usda_search", "write_key", "feedback",
               "owner_action",  # owner_action: owner-accounts.md, migration 0017
               "consent_event",  # consent-and-policy.md, migration 0018
-              "athlete_context_permission", "athlete_context_record", "athlete_context_version",
-              "athlete_context_receipt",  # saved notes, migration 0021
-              "context_climb",  # climbs, migration 0022
               "fitness_writer", "weight_reading", "weight_revision", "fitness_receipt",
               "weight_proposal",  # weight storage, migration 0023 (2026-12-18)
               "measurement_event", "measurement_revision",  # measurements, migration 0024 (2026-12-19)
@@ -89,14 +84,14 @@ def test_the_postgres_sql_is_portable():
     cfg = alembic_config("postgresql+psycopg://spotter@db.invalid/spotter")  # offline: never connects
     out = io.StringIO()
     with redirect_stdout(out):
-        command.upgrade(cfg, "head", sql=True)
+        command.upgrade(cfg, "0037", sql=True)
     sql = out.getvalue()
     assert 'CREATE TABLE "user"' in sql
     assert "CREATE UNIQUE INDEX uq_bodyweight_user_id_date_live ON bodyweight (user_id, date) " \
            "WHERE deleted_at IS NULL" in sql
     assert "BOOLEAN DEFAULT false NOT NULL" in sql and "DEFAULT 0" not in sql
     assert "TIMESTAMP WITH TIME ZONE" in sql
-    assert sql.count("CREATE TABLE") == len(ALL_TABLES) + 1  # and alembic_version
+    assert sql.count("CREATE TABLE") == len(ALL_TABLES) + 16 + 1  # those 0038 drops, and alembic_version
 
 
 # ---------------------------------------------------------------- one live weigh-in a day
@@ -107,50 +102,12 @@ def _weigh_in(user_id: int, day: date, kg: float, deleted: bool = False) -> Body
                       deleted_at=now if deleted else None)
 
 
-def _old_weigh_in(user_id: int, day: date, kg: float, deleted: bool = False) -> OldBodyweight:
-    return OldBodyweight(user_id=user_id, date=day, kg=kg, dedupe_key=f"{day}:{kg}", logged_by="claude",
-                         deleted_at=db.utcnow() if deleted else None)
-
-
 def test_a_day_holds_every_live_weigh_in(make_user, db_session):
     user = make_user()
     db_session.add_all([_weigh_in(user.id, date(2026, 11, 9), 80.0), _weigh_in(user.id, date(2026, 11, 9), 80.5)])
     db_session.commit()
     rows = db_session.scalars(select(Bodyweight).where(Bodyweight.user_id == user.id)).all()
     assert sorted((r.kg, r.deleted_at) for r in rows) == [(80.0, None), (80.5, None)]
-
-
-@pytest.mark.old_side
-def test_a_second_live_weigh_in_the_same_day_is_blocked(make_user, db_session):
-    user = make_user()
-    db_session.add(_old_weigh_in(user.id, date(2026, 11, 9), 80.0))
-    db_session.commit()
-    db_session.add(_old_weigh_in(user.id, date(2026, 11, 9), 80.5))
-    with pytest.raises(IntegrityError):
-        db_session.commit()
-    db_session.rollback()
-
-
-@pytest.mark.old_side
-def test_a_weigh_in_is_allowed_again_after_a_soft_delete(make_user, db_session):
-    user = make_user()
-    first = _old_weigh_in(user.id, date(2026, 11, 9), 80.0)
-    db_session.add(first)
-    db_session.commit()
-    first.deleted_at = db.utcnow()
-    db_session.commit()
-    db_session.add(_old_weigh_in(user.id, date(2026, 11, 9), 80.5))
-    db_session.add(_old_weigh_in(user.id, date(2026, 11, 9), 79.0, deleted=True))  # deleted rows never count
-    db_session.commit()
-    rows = db_session.scalars(select(OldBodyweight).where(OldBodyweight.user_id == user.id)).all()
-    assert sorted(r.kg for r in rows) == [79.0, 80.0, 80.5]
-
-
-@pytest.mark.old_side
-def test_the_same_day_is_free_for_another_person(make_user, db_session):
-    a, b = make_user(), make_user()
-    db_session.add_all([_old_weigh_in(a.id, date(2026, 11, 9), 80.0), _old_weigh_in(b.id, date(2026, 11, 9), 60.0)])
-    db_session.commit()
 
 
 # ---------------------------------------------------------------- times, cascades, lists
@@ -197,31 +154,22 @@ def test_deleting_a_user_deletes_everything_they_own(make_user, db_session):
 def test_the_list_of_tables_with_a_user_id_comes_from_the_schema():
     assert user_tables() == sorted(t.name for t in Base.metadata.tables.values() if "user_id" in t.c)
     assert user_tables() == ["activity_cardio", "activity_climb", "activity_session", "activity_set",
-                             "athlete_context_permission", "athlete_context_receipt", "athlete_context_record",
-                             "athlete_context_version",
-                             "bodyweight", "call_log", "cardio_entry", "consent_event", "context_climb",
-                             "day_fact", "entry_version", "exercise", "exercise_alias", "feedback", "fitness_receipt",
-                             "fitness_revision",
-                             "food_entry", "food_log", "food_saved",
-                             "goal", "import_batch", "import_choice", "import_item", "import_mapping", "import_part",
-                             "import_rows", "import_run", "import_run_exercise", "import_shape_seen", "import_stage", "import_undo",
-                             "lift_session", "measurement", "measurement_event", "measurement_revision",
-                             "memory_choice", "memory_note", "memory_revision",
-                             "plan_change", "plan_goal", "plan_program", "plan_routine",
-                             "program", "question_asked", "question_choice", "routine", "saved_food", "target_change", "weight_proposal",
-                             "weight_reading", "weight_revision", "write_key"]
-    assert [m.__tablename__ for m in entry_models()] == ["bodyweight", "cardio_entry", "food_entry",
-                                                         "lift_session", "measurement"]
+                             "call_log", "consent_event", "day_fact", "exercise", "exercise_alias", "feedback",
+                             "fitness_receipt", "fitness_revision", "food_log", "food_saved", "import_batch",
+                             "import_choice", "import_item", "import_mapping", "import_part", "import_rows",
+                             "import_run", "import_run_exercise", "import_shape_seen", "import_stage",
+                             "import_undo", "measurement_event", "measurement_revision", "memory_choice",
+                             "memory_note", "memory_revision", "plan_change", "plan_goal", "plan_program",
+                             "plan_routine", "question_asked", "question_choice", "target_change",
+                             "weight_proposal", "weight_reading", "weight_revision", "write_key"]
 
 
-def test_every_entry_table_has_the_four_columns_and_two_indexes():
-    for model in entry_models():
+def test_every_entry_table_has_the_four_columns():
+    for model in entry_kinds().values():
         table = model.__table__
         assert {"logged_by", "created_at", "updated_at", "deleted_at"} <= set(table.c.keys())
         assert "is_sample" not in table.c
         assert table.c.deleted_at.nullable and not table.c.created_at.nullable
-        indexed = {tuple(c.name for c in index.columns) for index in table.indexes}
-        assert {("user_id", "date"), ("user_id", "created_at")} <= indexed
 
 
 # ---------------------------------------------------------------- the exercise list
@@ -279,7 +227,7 @@ def test_the_postgres_sql_carries_the_server_defaults():
     cfg = alembic_config("postgresql+psycopg://spotter@db.invalid/spotter")
     out = io.StringIO()
     with redirect_stdout(out):
-        command.upgrade(cfg, "head", sql=True)
+        command.upgrade(cfg, "0037", sql=True)
     sql = out.getvalue()
     assert "claude_can VARCHAR(16) DEFAULT 'log' NOT NULL" in sql
     assert "add_back_exercise_kcal BOOLEAN DEFAULT false NOT NULL" in sql
@@ -347,7 +295,6 @@ def _sqlite_at(name: str) -> str:
     return f"sqlite:///{(folder / name).as_posix()}"
 
 
-@pytest.mark.old_side
 def test_0002_applies_on_a_database_that_holds_rows():
     address = _sqlite_at("with-rows.db")
     cfg = alembic_config(address)
@@ -375,11 +322,6 @@ def test_0002_applies_on_a_database_that_holds_rows():
         assert "uq_measurement_user_id_kind_date_live" in names
         assert [tuple(r) for r in rows] == [("waist", 84, 0), ("waist", 85, 1), ("hips", 95, 1)]
         assert kept == 1
-        from sqlalchemy.orm import Session
-        from app.models import Measurement
-        with Session(engine) as s:  # the time 0002 wrote reads back through the model as UTC
-            gone = s.scalar(select(Measurement.deleted_at).where(Measurement.deleted_at.is_not(None)))
-            assert gone.tzinfo is not None and gone.utcoffset() == timedelta(0)
         with pytest.raises(IntegrityError), engine.begin() as c:
             c.exec_driver_sql("INSERT INTO measurement (user_id, date, kind, value, unit, dedupe_key, logged_by, "
                               "created_at, updated_at, is_sample) VALUES (1, '2026-11-09', 'waist', 86, 'cm', 'k', "
@@ -410,7 +352,7 @@ def test_the_postgres_sql_builds_the_measurement_index():
     cfg = alembic_config("postgresql+psycopg://spotter@db.invalid/spotter")
     out = io.StringIO()
     with redirect_stdout(out):
-        command.upgrade(cfg, "head", sql=True)
+        command.upgrade(cfg, "0037", sql=True)
     sql = out.getvalue()
     assert "CREATE UNIQUE INDEX uq_measurement_user_id_kind_date_live ON measurement (user_id, kind, date) " \
            "WHERE deleted_at IS NULL" in sql
@@ -500,7 +442,7 @@ def test_the_postgres_sql_adds_the_goal_column():
     cfg = alembic_config("postgresql+psycopg://spotter@db.invalid/spotter")
     out = io.StringIO()
     with redirect_stdout(out):
-        command.upgrade(cfg, "head", sql=True)
+        command.upgrade(cfg, "0037", sql=True)
     sql = out.getvalue()
     assert "ALTER TABLE goal ADD COLUMN measurement_kind VARCHAR(16)" in sql
     assert "measurement_kind VARCHAR(16) NOT NULL" not in sql
@@ -524,7 +466,7 @@ def test_the_models_and_the_migrations_agree_column_by_column():
                 assert type(got["type"]).__name__.upper() == SQLITE_TYPES[model_type], (table.name, column.name)
                 if getattr(column.type, "length", None):
                     assert got["type"].length == column.type.length, (table.name, column.name)
-    goal = Base.metadata.tables["goal"].c.measurement_kind
+    goal = Base.metadata.tables["plan_goal"].c.measurement_kind
     assert goal.nullable and goal.type.length == 16
 
 
@@ -624,7 +566,7 @@ def test_0004_deletes_every_marked_row_then_drops_the_column_and_comes_down_agai
             for table in MARKED_TABLES:
                 assert c.exec_driver_sql(f"SELECT DISTINCT is_sample FROM {table}").scalars().all() == [0], table
             assert _left(c) == left   # the deleted rows stay deleted
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, "0037")
         assert all("is_sample" not in _columns(engine, t) for t in MARKED_TABLES)
     finally:
         engine.dispose()
@@ -714,6 +656,6 @@ def test_the_full_postgres_sql_still_builds_call_log_as_serial_then_widens_it():
     cfg = alembic_config("postgresql+psycopg://spotter@db.invalid/spotter")
     out = io.StringIO()
     with redirect_stdout(out):
-        command.upgrade(cfg, "head", sql=True)
+        command.upgrade(cfg, "0037", sql=True)
     sql = out.getvalue()
     assert "id SERIAL NOT NULL" in sql and sql.index("CREATE TABLE call_log") < sql.index("TYPE BIGINT")

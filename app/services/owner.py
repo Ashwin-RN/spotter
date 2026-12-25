@@ -48,13 +48,12 @@ from datetime import timedelta
 from sqlalchemy import and_, case, func, null, select
 
 from app import weight_store as store
-from app import calllog, db, rules
+from app import calllog, db, measure_store, rules
 from app.config import get_settings
+from app.fitness_store import ActivityCardio, ActivitySession, FoodLog
 from app.models import (
-    CALLERS, OWNER_ACTIONS, STATUSES, Bodyweight, CallLog, CardioEntry, Feedback, FoodEntry, LiftSession, Measurement,
-    OwnerAction, User,
+    CALLERS, OWNER_ACTIONS, STATUSES, CallLog, Feedback, OwnerAction, User,
 )
-from app.services.account import live_model
 from app.services.common import entry_id, lock_user
 
 HOURS = (1, 2160, 24)  # lowest, highest, when left out
@@ -65,22 +64,15 @@ FAILED = CallLog.ok.is_(False) & CallLog.error_code.is_distinct_from(calllog.IN_
 # stays here, read by tests/test_inputs.py.
 TEXT_FILTERS = {"email": User.__table__.c.email.type.length, "request_id": CallLog.__table__.c.request_id.type.length,
                 "function": CallLog.__table__.c.function.type.length}
-# owner_accounts' entry counts: (a kind, the entry model). The five models of models.entry_models(), summed into a
-# line's entries: no kind's own count leaves owner_accounts (owner-pages.md C7).
-ENTRY_COUNTS = (("lift_sessions", LiftSession), ("bodyweights", Bodyweight), ("measurements", Measurement),
-                ("food_entries", FoodEntry), ("cardio_entries", CardioEntry))
+# owner_accounts' entry counts: the entry models, summed into a line's entries: no kind's own count leaves
+# owner_accounts (owner-pages.md C7). A measurement counts its raw live events, as weight counts raw readings.
+ENTRY_COUNTS = (ActivitySession, store.Weight, measure_store.Event, FoodLog, ActivityCardio)
 SEEN_DAYS = 7  # "seen in the last 7 days": a pick, a week (decision 23), not a number from data
 ACCOUNTS_SHOWN = 200  # security part 2, D30: the most account lines the page draws, newest first; a page size
 RECORD_ROWS = 20  # the record rows the page shows: a page size (decision 21), not a number from data
 REASON_MAX = OwnerAction.__table__.c.reason.type.length  # 200 (decision 9), the column's own length
 ACTIVE, SUSPENDED = STATUSES
 SUSPEND, LIFT = OWNER_ACTIONS
-
-
-def entry_counted() -> list:
-    """The model each of ENTRY_COUNTS is counted in now: the new store of its kind once that is active
-    (account.live_model). A measurement counts its raw live events, as weight counts raw readings."""
-    return [live_model(model) for _, model in ENTRY_COUNTS]
 
 
 def filters(data: dict, names: tuple) -> tuple[dict, dict | None]:
@@ -196,7 +188,7 @@ def owner_accounts(account_id: int | None = None) -> dict:
         total = s.scalar(select(func.count()).select_from(User))
         seen = s.scalar(select(func.count()).select_from(User).where(User.last_seen_at >= seen_since))
         entries: Counter = Counter()
-        for model in entry_counted():
+        for model in ENTRY_COUNTS:
             entries.update(_per_account(s, model.user_id, model.deleted_at.is_(None), model.user_id.in_(ids)))
         counts = {"entries": entries}
         counts["calls"] = _per_account(s, CallLog.user_id, CallLog.started_at >= call_since, CallLog.user_id.in_(ids))

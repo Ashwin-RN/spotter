@@ -1,15 +1,13 @@
-"""Selection and fencing of the measurement store, and the one fold every reader takes a day's value from.
+"""The measurement store, and the one fold every reader takes a day's value from.
 
 Body measurements, sleep and resting heart rate keep one live value a day. Water and steps (ADDING) are ordered
-events: a stated total replaces the running value at that point, an increment adds to it. The switch is explicit and
-irreversible, and follows the weight store's: one writer for the process."""
+events: a stated total replaces the running value at that point, an increment adds to it."""
 from decimal import Decimal
 
 from sqlalchemy import select
 
 from app import metrics, weight_store
-from app.config import get_settings
-from app.models import Base, Measurement, UtcDateTime
+from app.models import Base, UtcDateTime
 from migrations import details_v1
 from migrations.measure_v1 import ADDING, tables
 from migrations.notes_v1 import extend
@@ -32,28 +30,8 @@ class PriorEvent(Base):
     __table__ = history
 
 
-def active():
-    return bool(weight_store.active() and get_settings().measure_writer)
-
-
-def model():
-    return Event if active() else Measurement
-
-
 def allocate(s):
     return weight_store.allocate(s, DOMAIN)
-
-
-def area():
-    """What its switch needs to know (weight_store.Area)."""
-    table = Measurement.__tablename__
-    return weight_store.Area("measurement", {DOMAIN: Measurement}, {table: table}, weight_store.scrub_kept)
-
-
-def activate(engine, *, writer, historical_max):
-    """For isolated rehearsals only. Weight switches first; the same writer takes measurements. The caller attests
-    the historical allocation high water mark of the old measurement table, deleted rows included."""
-    weight_store.switch_alone(engine, area(), writer, {DOMAIN: historical_max})
 
 
 # ---------------------------------------------------------------- the day's value
@@ -75,8 +53,8 @@ def fold(day_events):
 
 
 class Day:
-    """One kind's value on one local day, with the live events behind it in their order. It reads as a row of the
-    old table does (id, date, kind, value, unit, logged_by, created_at, updated_at): the id, the source and the
+    """One kind's value on one local day, with the live events behind it in their order. It reads as one row
+    of the day (id, date, kind, value, unit, logged_by, created_at, updated_at): the id, the source and the
     revision are those of the event that last set or added to the value."""
     deleted_at = None
 

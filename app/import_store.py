@@ -2,10 +2,8 @@
 rows a file's preview stages, the mappings a person saved on the import page and the choices made for a staged
 import's held days (0030), the shapes of files the page did not recognise and the record of each undo (0032), and an
 import written in parts: its run, a large send's rows, its parts and the exercises its plan names (0034). An item also
-holds the moment and the time zone its row was read in (0037). Written only on the folded surface (folded: the rebuild on
-and every store switched), where an item can point at an entry's revision; with any store not switched nothing reads or
-writes them, and every answer is as it was. app/services/imports.py writes them, app/services/import_undo.py reads them
-back, and the delete, the purge and the sweep remove them."""
+holds the moment and the time zone its row was read in (0037). app/services/imports.py writes them,
+app/services/import_undo.py reads them back, and the delete, the purge and the sweep remove them."""
 import hashlib
 
 from sqlalchemy import text
@@ -29,7 +27,7 @@ runs, row_chunks, parts, run_exercises = part_tables(Base.metadata, UtcDateTime(
 __all__ = ("CHOICES", "COUNTS", "FILE_KINDS", "ITEM_UNDO", "MAPPING_CHARACTERS", "PART_REASONS", "PART_STATES",
            "RUN_BY", "RUN_COUNTS", "RUN_REASONS", "RUN_STATES", "SHAPE_ACCOUNTS", "SHAPE_CHARACTERS", "STATUSES",
            "UNDO_COUNTS", "Batch", "Choice", "Item", "Mapping", "Part", "Rows", "Run", "RunExercise", "Shape",
-           "ShapeSeen", "Stage", "Undo", "folded")
+           "ShapeSeen", "Stage", "Undo")
 
 
 class Batch(Base):

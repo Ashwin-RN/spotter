@@ -509,7 +509,7 @@ def kgs(uid) -> list[float]:
 
 
 def held(uid) -> int:
-    Session, _ = fitness_store.lifts()
+    Session = fitness_store.ActivitySession
     with db.new_session() as s:
         return s.scalar(select(func.count()).select_from(Session).where(Session.user_id == uid)) + len(kgs(uid))
 

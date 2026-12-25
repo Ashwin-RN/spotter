@@ -48,7 +48,7 @@ def own_count(uid) -> int:
 
 
 def live_sets(uid) -> int:
-    Session, Set = fitness_store.lifts()
+    Session, Set = fitness_store.ActivitySession, fitness_store.ActivitySet
     with db.new_session() as s:
         return s.scalar(select(func.count()).select_from(Set).join(Session, Set.session_id == Session.id)
                         .where(Session.user_id == uid, Session.deleted_at.is_(None)))
@@ -159,7 +159,7 @@ def undone_with_one_left_out(uid) -> int:
     batch = staged(uid, food("2026-12-14", 900), food("2026-12-13", 500))
     take_the_files(uid, batch, "2026-12-14", "food_entry")
     ok(yes(uid, batch))
-    Food = fitness_store.foods()[1]
+    Food = fitness_store.FoodLog
     with db.new_session() as s:
         nine = s.scalar(select(Food.id).where(Food.user_id == uid, Food.kcal == 900,
                                               Food.id.in_(written(uid, batch, "food_entry"))))
