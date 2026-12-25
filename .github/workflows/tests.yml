@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.12.7"  # as on the PC the tests are written on
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: pip install -q -r requirements.txt -r requirements-dev.txt
@@ -39,6 +39,7 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONUTF8: "1"
+          PYTHONTZPATH: ""  # the zones of the tzdata package, not the machine's own
         run: python "$GITHUB_WORKSPACE/.github/run_tests.py" ${{ matrix.shard }} 12 "$GITHUB_WORKSPACE/out" 4
       - if: always()
         uses: actions/upload-artifact@v4
