@@ -1021,18 +1021,23 @@ def own(s: Session, user_id: int | None) -> rules.Own:
 HIDDEN_COLUMNS = ("user_id", "dedupe_key")
 
 
+def _nothing_said(row) -> dict:
+    """{column: what it holds with nothing in it}, for the columns that a row's dict and a version have only when there is
+    something in them: the notes of a table that gained them with 0035, and of day_fact, and the details 0037 added."""
+    table = row.__table__
+    return {**({"notes": ""} if table.name in GAINED_NOTES else {}), **({"details": None} if "details" in table.c else {})}
+
+
 def row_dict(row, hidden=HIDDEN_COLUMNS) -> dict:
-    """Every column of a row as JSON-ready values, except the owner and the duplicate key. The notes of a table that
-    gained them with 0035, and of day_fact, and the details 0037 added are there only when there are any, so an entry with
-    none answers, and is kept as a version, as before. Works for any table, so a new entry kind needs no new code here."""
-    out = {}
+    """Every column of a row as JSON-ready values, except the owner and the duplicate key. Without the columns of
+    _nothing_said that are empty, so an entry with none answers, and is kept as a version, as before they were there. Works
+    for any table, so a new entry kind needs no new code here."""
+    out, empty = {}, _nothing_said(row)
     for column in row.__table__.columns:
         if column.name in hidden:
             continue
         value = getattr(row, column.key)
-        if column.name == "notes" and not value and row.__table__.name in GAINED_NOTES:
-            continue
-        if column.name == "details" and value is None:
+        if column.name in empty and value in (None, ""):
             continue
         out[column.name] = value.isoformat() if isinstance(value, (date, datetime)) else value
     return out
@@ -1182,11 +1187,9 @@ def put_back(s: Session, row, values: dict) -> None:
     """The row takes a version's values back (read_version): every column the version holds, and a lift session
     its sets, which are left as they are when the version's are the row's own. A version's set of four items, from
     before time and distance, reads as six (version_sets). updated_at is now. Never deleted_at: a version does not
-    hold it. A 0015 column a version does not hold (ADDED_IN_0015: one kept before it) is put back as null, and the
-    notes 0035 added as "": a version leaves out a note that was not there (row_dict)."""
-    values = {**dict.fromkeys(ADDED_IN_0015.get(fitness_store.kind_of(row), ())), **values}
-    if row.__table__.name in GAINED_NOTES:
-        values.setdefault("notes", "")
+    hold it. A 0015 column a version does not hold (ADDED_IN_0015: one kept before it) is put back as null, and what a
+    version leaves out when it is empty as empty (_nothing_said)."""
+    values = {**dict.fromkeys(ADDED_IN_0015.get(fitness_store.kind_of(row), ())), **_nothing_said(row), **values}
     for column in row.__table__.columns:
         if column.name in values and column.name not in ("updated_at", "revision"):
             setattr(row, column.key, values[column.name])

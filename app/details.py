@@ -62,8 +62,8 @@ def limits(row: Detail, way: Way | None = None) -> str:
     """What an amount, or a way of saying it, may be: "0 to 10, in steps of 0.5", "more than 0 and at most 600"."""
     low, high = (rules.as_sent(float(end)) for end in _ends(row, way))
     span = f"more than {low} and at most {high}" if row.above else f"{low} to {high}"
-    step = None if row.step is None else row.step * abs(way.by if way else 1)
-    return span + ("" if step is None else ", a whole number" if step == 1 else f", in steps of {step}")
+    step = None if row.step is None else row.step / abs(way.by if way else 1)
+    return span + ("" if step is None else ", a whole number" if step == 1 else f", in steps of {rules.as_sent(step)}")
 
 
 def _ends(row: Detail, way: Way | None) -> tuple[Decimal, Decimal]:
@@ -85,7 +85,7 @@ def _takes(level: str) -> str:
 
 
 def _blank(value) -> bool:
-    return value is None or value == [] or (isinstance(value, str) and not value.strip())
+    return value is None or (isinstance(value, list | tuple) and not value) or (isinstance(value, str) and not value.strip())
 
 
 def _in_order(details: dict) -> dict:
@@ -143,10 +143,11 @@ def _amount(row: Detail, way: Way | None, value, entry: dict) -> tuple:
             return None, _wrong(row, value, f"is not in its steps: {ends}", fix, name)
         most = _written(entry.get(row.at_most)) if row.at_most else None
         over = most is not None and kept > _kept(row, most)
-    if row.above and kept <= row.low:
+    if row.above and whole <= _decimal(row.low):
         return None, _wrong(row, value, f"is not in its range, {ends}", fix, name)
     if whole and not kept:
-        return None, _wrong(row, value, "is over 0 and too small to keep", f"Send {name} as 0 or as more.", name)
+        return None, _wrong(row, value, "is over 0 and too small to keep",
+                            f"Send {name} as {'more' if row.above else '0 or as more'}.", name)
     if over:
         return None, _wrong(row, value, f"is more than {row.at_most}, {rules.as_sent(entry[row.at_most])}",
                             f"Send {name} as at most {row.at_most}.", name)
@@ -252,7 +253,8 @@ def carried(had: Sequence, sent: Sequence) -> Carried:
     1. A set sent with its set_number is that set. A number said of two sets names neither.
     2. One with the very same numbers is the same set, then one shown the same, the nearest first: of those as near, first
        those in the same order, then those that moved.
-    3. One whose numbers changed is the old set it took the place of, by the fewest changes between the two lists.
+    3. One whose numbers changed is the old set it took the place of, by the fewest changes between the two lists. A set
+       that moved counts there as taken out and put in, so one that moved past many does not part them from what they were.
     4. An old set left over is gone, and its details with it. Of old sets with the very same numbers it is the last. A new
        one left over has none.
     5. A detail the edit names wins, and None clears it.
@@ -281,19 +283,20 @@ def _sources(old: list[Set], new: list[Set]) -> dict[int, int]:
     def free(i: int, j: int) -> bool:
         return j not in found and i not in found.values()
 
-    def in_order(far: Decimal | None) -> list[tuple[int, int]]:
+    def changes(i: int, j: int) -> int | None:
+        return 0 if found.get(j) == i else sum(a != b for a, b in zip(was[i], now[j])) if free(i, j) else None
+
+    def in_order(far: Decimal) -> list[tuple[int, int]]:
         """The pairs in order, when those found so far, and those this far apart, are the same sets."""
         same = set(found.items()) | {(j, i) for (i, j), at in apart.items() if at == far and free(i, j)}
-        used = set(found.values())
-        return _fewest(len(old), len(new), lambda i, j: (j, i) in same,
-                       lambda i, j: None if j in found or i in used else sum(a != b for a, b in zip(was[i], now[j])))
+        return _fewest(len(old), len(new), lambda i, j: (j, i) in same, changes)
 
     while (near := min((far for at, far in apart.items() if free(*at)), default=None)) is not None:
         found |= {j: i for i, j in in_order(near) if free(i, j) and apart.get((i, j)) == near}
         for (i, j), far in apart.items():  # those that moved
             if far == near and free(i, j):
                 found[j] = i
-    found |= {j: i for i, j in in_order(None)}  # those that changed, each between two that stand
+    found |= {j: i for i, j in _fewest(len(old), len(new), lambda i, j: False, changes)}  # those that changed
     return _last_left(old, found, named)
 
 
@@ -380,7 +383,7 @@ def _said(row: Detail, value, units) -> list[str]:
 
 def _in_unit(row: Detail, value, units) -> str:
     shows = row.miles if row.miles and units is not None and units.distance == "mi" else row.shows
-    unit, size = next((one for one in shows if value % one[1] == 0), shows[-1])
+    unit, size = next((one for one in shows if value and value % one[1] == 0), shows[-1])
     number = formatting.show(value / size, row.quantity)
     if 0 < value / size < formatting.STEP[row.quantity]:  # under the step it is shown at: said at its first place
         first = 10.0 ** _decimal(value / size).adjusted()

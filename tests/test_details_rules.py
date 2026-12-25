@@ -2,6 +2,7 @@
 every kind of set, for 0 to 60 sets, in kg and in lb, and for every row there is. The random ones run from a fixed seed.
 No network."""
 
+import json
 import random
 from collections import Counter
 from datetime import date
@@ -224,6 +225,34 @@ def unfinished(name):
     return SimpleNamespace(scale="V", grade="V4", attempts=2, completed=False, details={"climb": [name]})
 
 
+def test_a_set_that_moved_does_not_part_the_ones_that_changed_from_what_they_were():
+    """With 3 or more: of 2, one moved and one changed is no fewer changes than one taken out and one put in."""
+    for many in (3, 12, 60):
+        had = [Set("a", n, 40 + 5 * n, 5, details={"rest_s": n}) for n in range(1, many + 1)]
+        sent = [had[-1]._replace(number=None, details=None),
+                *(row._replace(number=None, weight_kg=row.weight_kg + 1, details=None) for row in had[:-1])]
+        got = carried(had, sent)
+        assert ([d.get("rest_s") for d in got.details], got.gone) == ([many, *range(1, many)], []), many
+
+
+def test_nought_and_an_amount_too_small_are_said_as_they_are():
+    assert words({"rest_s": 0}) == "0 s rest"
+    kept, wrong = check("cardio_entry", {"moving_min": .04}, {"minutes": 30})
+    assert kept == {} and "too small to keep" in wrong["message"] and wrong["fix"] == "Send moving_min as more."
+    assert "is not in its range" in check("cardio_entry", {"moving_min": 0})[1]["message"]
+
+
+@pytest.mark.parametrize("nothing", [None, "", "  ", [], ()])
+def test_no_words_at_all_are_nothing_to_keep(nothing):
+    assert check("set", {"technique": nothing}) == ({"technique": None}, None)
+
+
+def test_the_steps_of_another_way_are_the_row_s_own_turned_into_it():
+    row = next(one for one in shapes.DETAILS if one.name == "rest_s")
+    assert details.limits(row, shapes.Way("rest_min", by=60)).endswith(f"in steps of {rules.as_sent(1 / 60)}")
+    assert details.limits(row, shapes.Way("rest_ms", by=.001)) == "0 to 3600000, in steps of 1000"
+
+
 # ---------------------------------------------------------------- nothing said leaves nothing
 
 def test_a_row_and_a_version_have_the_name_only_when_something_was_said():
@@ -234,6 +263,17 @@ def test_a_row_and_a_version_have_the_name_only_when_something_was_said():
         assert "details" not in common.row_dict(row) and "details" not in common.version_of(row), model
         row.details = '{"effort":7}'
         assert common.row_dict(row)["details"] == common.version_of(row)["details"] == row.details
+
+
+def test_an_undo_takes_back_what_was_said_first_by_the_edit(make_user):
+    entry = services.log_cardio(make_user().id, {"exercise": "Outdoor Run", "minutes": 30}, "web")["id"]
+    with db.new_session() as s:
+        row = s.get(fitness_store.ActivityCardio, entry)
+        before = common.read_version(type(row), SimpleNamespace(before=json.dumps(common.version_of(row))))
+        row.details, row.notes = '{"effort":7}', "hard"
+        common.put_back(s, row, before)
+        assert (row.details, row.notes) == (None, before.get("notes", ""))
+        s.rollback()
 
 
 def test_every_history_row_holds_the_request_that_made_it(make_user):
