@@ -33,7 +33,7 @@ from app import charts, formatting
 MOST = 6            # marks on one chart
 GAP = 4             # the least between a word and another word, or another mark's line
 LINE = 1.25         # from one row of words to the next, in text sizes
-CUT = "..."         # after a word there is no room for: words() has all of it
+CUT = "-"           # after a word broken off where the room ends, as in print: words() has all of it
 NARROWEST = 288     # px of a page's column on the narrowest phone, 320 px wide
 # A character's width in ems where charts.text_width has not measured it, at least what a system font draws: a wide one
 # (Chinese, Japanese, an emoji), one that is written on the letter before it, and any other.

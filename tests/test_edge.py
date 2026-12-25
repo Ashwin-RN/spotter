@@ -90,7 +90,7 @@ def test_a_signed_out_visitor_mid_sign_in_holds_no_token_and_is_refused_unread(c
 
 
 def test_signed_in_a_wrong_token_is_403_as_before(client, form_reads):
-    sign_in(client)
+    sign_in(client, zone=None)
     assert set(form_reads) == {"/consent"}
     form_reads.clear()
     r = client.post("/settings", data={"time_zone": "UTC", "csrf_token": "wrong-token"})
