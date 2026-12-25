@@ -82,12 +82,12 @@ def slept(diary, n=60, low=5, high=8, less=300):
 def test_a_limit_parts_the_days_at_the_number_the_person_named(diary):
     slept(diary)
     held = one(diary.uid, "food by sleep under 6 hours")
-    assert held[0] == "Food: 2,002 kcal on 30 days after under 6 hours of sleep, 2,302 kcal on 30 days after 6 hours or more, 25 Sep to 17 Dec."
+    assert held[0] == "Food: 2,002 kcal on 30 days after under 6 hours of sleep, 2,302 kcal on 29 days after 6 hours or more, 25 Sep to 17 Dec."
     assert held[1] == "Food tends to be lower on days after under 6 hours of sleep. The record does not say why."
-    assert [(g["key"], g["days"]) for g in groups(diary.uid, "food by sleep under 6 hours").groups] == [("inside", 30), ("outside", 30)]
+    assert [(g["key"], g["days"]) for g in groups(diary.uid, "food by sleep under 6 hours").groups] == [("inside", 30), ("outside", 29)]
 
 
-@pytest.mark.parametrize("way, inside", [("under", 2), ("less than", 2), ("at most", 5), ("over", 4), ("at least", 7), ("8 or more", None)])
+@pytest.mark.parametrize("way, inside", [("under", 1), ("less than", 1), ("at most", 4), ("over", 4), ("at least", 7), ("8 or more", None)])
 def test_a_day_on_the_number_itself_is_on_the_side_its_word_says(diary, way, inside):
     for n, hours in enumerate((5, 5.5, 6, 6, 6, 7, 7, 8, 8)):
         diary.measure(ago(n), "sleep_hours", hours)
@@ -95,13 +95,13 @@ def test_a_day_on_the_number_itself_is_on_the_side_its_word_says(diary, way, ins
     diary.save()
     show = f"food by sleep {way} 6 hours" if inside else "food by sleep 8 or more hours"
     counted = {g["key"]: g["days"] for g in groups(diary.uid, show).groups}
-    assert counted["inside"] == (inside or 2) and sum(counted.values()) == 9
+    assert counted["inside"] == (inside or 2) and sum(counted.values()) == 8  # today's food is not over yet
 
 
 def test_a_figure_is_set_against_the_limit_as_it_is_shown(diary):
-    diary.measure(ago(0), "sleep_hours", 5.9999)  # shown as 6 hours
-    diary.measure(ago(1), "sleep_hours", 5.98)
-    for n in range(2):
+    diary.measure(ago(1), "sleep_hours", 5.9999)  # shown as 6 hours
+    diary.measure(ago(2), "sleep_hours", 5.98)
+    for n in (1, 2):
         diary.eat(ago(n), 2000)
     diary.save()
     assert {g["key"]: g["days"] for g in groups(diary.uid, "food by sleep under 6 hours").groups} == {"inside": 1, "outside": 1}
@@ -113,14 +113,14 @@ def test_a_limit_with_few_days_gives_no_average_and_with_ten_in_two_spells_no_cl
         diary.eat(ago(n), 2000 + 300 * (n < 4))
     diary.save()
     held = one(diary.uid, "food by sleep under 6 hours")
-    assert held == ["Food, too few days to average, which takes 5 a side: 4 days after under 6 hours of sleep, 16 days after 6 hours or "
-                    "more, 25 Sep to 17 Dec."]
+    assert held == ["Food, too few days to average, which takes 5 a side: 3 days after under 6 hours of sleep, 16 days after 6 hours or "
+                    "more, 25 Sep to 17 Dec.", "Food by sleep under 6 hours leaves out today, which is not over yet."]
     for n in range(20, 40):
         diary.measure(ago(n), "sleep_hours", 5)
         diary.eat(ago(n), 2300)
     diary.save()
     held = one(diary.uid, "food by sleep under 6 hours")
-    assert "24 days after under 6 hours" in held[0] and "too few days to tell. That takes 10 on each side, in 4 separate spells." in held[1]
+    assert "23 days after under 6 hours" in held[0] and "too few days to tell. That takes 10 on each side, in 4 separate spells." in held[1]
 
 
 def test_all_days_on_one_side_says_so_and_days_with_no_figure_are_named(diary):
@@ -131,7 +131,7 @@ def test_all_days_on_one_side_says_so_and_days_with_no_figure_are_named(diary):
     diary.save()
     held = one(diary.uid, "food by sleep under 6 hours")
     assert "Every night with sleep logged is on that side, so there is no other to compare." in held
-    assert "3 days with food have no sleep logged." in held
+    assert "2 days with food have no sleep logged." in held
 
 
 def test_part_logged_food_is_on_neither_side_of_a_limit(diary, said):
@@ -141,7 +141,7 @@ def test_part_logged_food_is_on_neither_side_of_a_limit(diary, said):
     diary.save()
     said(food={ago(1): "part", ago(2): "part"})
     held = one(diary.uid, "sleep by calories over 2500")
-    assert "on 11 days with over 2,500 kcal" in held[0] and "on 11 days with 2,500 kcal or less" in held[0]
+    assert "on 11 days with over 2,500 kcal" in held[0] and "on 10 days with 2,500 kcal or less" in held[0]
     assert any("leaves out 2 days of food that may not be whole" in x for x in held)
 
 
@@ -156,9 +156,10 @@ def test_this_month_against_last_has_the_days_of_both(diary):
     out = answered(diary.uid, "food this month vs last month")
     assert (out["from"], out["to"]) == ("2026-12-01", "2026-12-17") and out["links"]["view"].endswith("/view?show=food~on:2026-11-01.2026-11-30&over=2026-12-01")
     assert out["results"][0]["says"] == [
-        "Food: 2,000 kcal on 17 days from 1 to 17 Dec, 2,500 kcal on 20 of 30 days from 1 to 30 Nov.",
+        "Food: 2,000 kcal on 16 of 17 days from 1 to 17 Dec, 2,500 kcal on 20 of 30 days from 1 to 30 Nov.",
         "That is 500 kcal lower than from 1 to 30 Nov.",
-        "No claim is made of it: each time is 1 spell of days, and a claim takes 4 on each side."]
+        "No claim is made of it: each time is 1 spell of days, and a claim takes 4 on each side.",
+        "Food against 1 to 30 Nov leaves out today, which is not over yet: 2,000 kcal so far."]
 
 
 def test_a_change_under_the_least_that_matters_counts_as_none(diary):
@@ -166,7 +167,8 @@ def test_a_change_under_the_least_that_matters_counts_as_none(diary):
         diary.eat(ago(n), 2000 if n < 17 else 2100)  # 100 kcal is the least for food, and more than it is asked for
     diary.save()
     held = one(diary.uid, "food this month vs last month")
-    assert held[1:] == ["That is 100 kcal lower than from 1 to 30 Nov.", "A change this small counts as none for food."]
+    assert held[1:] == ["That is 100 kcal lower than from 1 to 30 Nov.", "A change this small counts as none for food.",
+                        "Food against 1 to 30 Nov leaves out today, which is not over yet: 2,000 kcal so far."]
 
 
 def test_a_side_of_a_time_with_fewer_than_five_days_gives_no_average(diary):
@@ -175,7 +177,8 @@ def test_a_side_of_a_time_with_fewer_than_five_days_gives_no_average(diary):
             diary.eat(ago(n), 2000)
     diary.save()
     assert one(diary.uid, "food this month vs last month") == [
-        "Food, too few days to average, which takes 5 a side: 4 of 17 days from 1 to 17 Dec, 30 days from 1 to 30 Nov."]
+        "Food, too few days to average, which takes 5 a side: 3 of 17 days from 1 to 17 Dec, 30 days from 1 to 30 Nov.",
+        "Food against 1 to 30 Nov leaves out today, which is not over yet: 2,000 kcal so far."]
 
 
 def test_a_day_against_a_day_is_the_two_figures(diary):
@@ -183,7 +186,8 @@ def test_a_day_against_a_day_is_the_two_figures(diary):
     diary.eat(ago(1), 2100)
     diary.save()
     assert one(diary.uid, "food today vs yesterday") == [
-        "Food: 1,800 kcal on 17 Dec, 2,100 kcal on 16 Dec.", "That is 300 kcal lower than on 16 Dec."]
+        "Food: 1,800 kcal so far on 17 Dec, 2,100 kcal on 16 Dec.", "That is 300 kcal lower than on 16 Dec.",
+        "Today is not over yet."]
 
 
 def test_what_is_done_is_a_week_over_the_weeks_somebody_spoke_for(diary, said):
@@ -227,8 +231,9 @@ def test_part_logged_food_is_in_neither_time(diary, said):
     diary.save()
     said(food={ago(2): "part", ago(20): "part"})
     held = one(diary.uid, "food this month vs last month")
-    assert held[0] == "Food: 2,000 kcal on 16 of 17 days from 1 to 17 Dec, 2,000 kcal on 29 of 30 days from 1 to 30 Nov."
-    assert held[1] == "That is the same as from 1 to 30 Nov." and "leaves out 2 days of food" in held[-1]
+    assert held[0] == "Food: 2,000 kcal on 15 of 17 days from 1 to 17 Dec, 2,000 kcal on 29 of 30 days from 1 to 30 Nov."
+    assert held[1] == "That is the same as from 1 to 30 Nov." and "leaves out 2 days of food" in held[-2]
+    assert held[-1] == "Food against 1 to 30 Nov leaves out today, which is not over yet: 2,000 kcal so far."
 
 
 def test_two_times_that_share_days_and_a_time_before_everything_are_not_compared(diary):

@@ -129,7 +129,7 @@
     {% if eaten_week %}
     {{ tile("calories", "Eaten a day: ", cal.avg_7d|show("kcal", unit=False), "kcal eaten a day", "last 7 days", sheet="sheet-calories", href=trends_href) }}
     {% else %}
-    {{ tile("calories", "Eaten a day: ", "No food in the last 7 days" if cal else "No food in the last 28 days", empty=true) }}
+    {{ tile("calories", "Eaten a day: ", "Only today has food so far" if glance.days.food_not_over else "No food in the last 7 days" if cal else "No food in the last 28 days", empty=true) }}
     {% endif %}
     {{ tile("training", "Training: ", ses.this_week|show("count"), "lift session" if ses.this_week == 1 else "lift sessions", "last 7 days", sheet="sheet-training", href=trends_href) }}
 {%- endmacro %}
@@ -172,7 +172,7 @@
   {% endif %}
   {% if eaten_week %}
   {% call sheet("sheet-calories", "Last 7 days", cal.avg_7d|show("kcal", unit=False), "Eaten a day, on average", unit="kcal", link=trends_link) %}
-  <p class="sentence">Over the last 28 days it is {{ cal.avg_28d|show("kcal") }} a day, and {{ cal.estimated_share_pct_28d|show("percent") }} of it is estimates. {% if cal.target_kcal is not none %}The calorie target is {{ cal.target_kcal|show("kcal") }} a day.{% else %}No calorie target is set.{% endif %}</p>
+  <p class="sentence">Over the last 28 days it is {{ cal.avg_28d|show("kcal") }} a day, and {{ cal.estimated_share_pct_28d|show("percent") }} of it is estimates. {% if cal.target_kcal is not none %}The calorie target is {{ cal.target_kcal|show("kcal") }} a day.{% else %}No calorie target is set.{% endif %}{% if grid.food_not_over %} Today is not over yet, so its food is in no average.{% endif %}</p>
   <div class="panel">
     <p class="panel-title">Each day</p>
     {% if glance.eaten_chart %}{{ glance.eaten_chart }}{% else %}<p class="muted">No food logged in the last 7 days.</p>{% endif %}

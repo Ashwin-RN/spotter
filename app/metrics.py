@@ -827,18 +827,19 @@ def maintenance(intake_by_day: list[tuple[date, float]], weigh_ins: list[tuple[d
 
 
 def maintenance_gap(intake_by_day: list[tuple[date, float]], weigh_ins: list[tuple[date, float]],
-                    today: date, left_out: str | None = None) -> str | None:
+                    today: date, left_out: str | None = None, growing: bool = False) -> str | None:
     """Why maintenance gives no estimate, in words; None when it gives one. Food first: it is the
     longer wait. left_out: for a person who said how much of a day's food they logged, the sentence of the days that do
     not count, "" for none. How many are short is then said of the days that count, since logging one more day can leave
-    another out (day_rules.food_days)."""
+    another out (day_rules.food_days). growing: whether today has food and is left out, as it is not over."""
     logged = len(_days_logged(intake_by_day, today))
     if logged < MAINTENANCE_MIN_LOGGED and left_out is not None:
         have = "1 does" if logged == 1 else f"{logged} do"
         return (f"Needs {MAINTENANCE_MIN_LOGGED} days of food that count in the last {MAINTENANCE_DAYS}, and {have}: "
                 f"{MAINTENANCE_MIN_LOGGED - logged} more. {left_out}").strip()
     if logged < MAINTENANCE_MIN_LOGGED:
-        return f"Needs food logged on {MAINTENANCE_MIN_LOGGED - logged} more of the last {MAINTENANCE_DAYS} days."
+        return (f"Needs food logged on {MAINTENANCE_MIN_LOGGED - logged} more of the last {MAINTENANCE_DAYS} days."
+                + (" Today counts once it is over." if growing else ""))
     if _weight_change(weigh_ins, today) is None:
         return f"Needs weigh-ins in the last 7 days and around {MAINTENANCE_DAYS} days ago."
     return None

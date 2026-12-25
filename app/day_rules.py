@@ -1,4 +1,5 @@
-"""Two rules every reader of days shares: where a record breaks off, and which days of food count as whole.
+"""Three rules every reader of days shares: where a record breaks off, which days of food count as whole, and that today is
+not over (contract figures-phase-1, 1m).
 
 Pure: no database, no clock. A caller hands over days and gets days back."""
 from collections.abc import Iterable, Mapping
@@ -39,18 +40,27 @@ def current_run(days: Iterable[date], today: date) -> list[date]:
     return runs(held)[-1]
 
 
-def food_days(logged: Iterable[date], said: Mapping[date, str]) -> set[date]:
+def not_over(today: date | None, said: Mapping[date, str]) -> set[date]:
+    """Today, while its sum can still grow, else no day. It is asked of what adds up through a day: food with everything in
+    it, water and steps. Any other entry is whole when it is logged. today: the person's own date, or None for a reader
+    that takes every day as over. said: what the person said of a day's food; nothing is ever said of water or steps.
+    Food said to be all is over. So is a day of nothing eaten, which food_days counts before it asks."""
+    return set() if today is None or said.get(today) == ALL else {today}
+
+
+def food_days(logged: Iterable[date], said: Mapping[date, str], today: date | None = None) -> set[date]:
     """The days whose food can be averaged. logged: days with food in the record. said: what the person said of a day.
+    today: as not_over takes it. The same rule gives the days of water and of steps, of which nothing is said.
 
     A day said to be part is never one. A day said to be all needs food logged on it: with none, its figure is not known.
     A day of nothing eaten counts, as 0, unless food is logged on it. A day nobody spoke of counts when food is logged,
-    but not in a week that holds WHOLE_DAYS or more days said to be whole."""
+    but not in a week that holds WHOLE_DAYS or more days said to be whole, and not while it is not over."""
     logged = set(logged)
     whole = {d for d in logged if said.get(d) == ALL} | {d for d, word in said.items() if word == NOTHING and d not in logged}
     weeks: dict[date, int] = {}
     for day in whole:
         weeks[_monday(day)] = weeks.get(_monday(day), 0) + 1
-    unsaid = {d for d in logged if said.get(d) not in (ALL, PART)}
+    unsaid = {d for d in logged if said.get(d) not in (ALL, PART)} - not_over(today, said)
     return whole | {d for d in unsaid if weeks.get(_monday(d), 0) < WHOLE_DAYS}
 
 

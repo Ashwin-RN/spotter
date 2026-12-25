@@ -48,7 +48,7 @@
 {% else %}
 {% set yet = " yet" if on_today else "" %}
 <section class="card hero" aria-labelledby="today-card-label">
-  <p class="eyebrow" id="today-card-label">{{ "Eaten today" if on_today else "Eaten" }}</p>
+  <p class="eyebrow" id="today-card-label">{{ ("Eaten today so far" if glance and glance.days.food_not_over else "Eaten today") if on_today else "Eaten" }}</p>
   {% if has_food %}
   <p class="big">{{ rolling(food.total_kcal|show("kcal", unit=False)) }}&nbsp;<span class="unit">kcal</span></p>
   {% else %}
@@ -126,10 +126,10 @@
                         "One weigh-in in the last 28 days. The chart starts from the second one." if bw and bw.weigh_ins_28d == 1
                         else bw.weigh_ins_28d|show("count") ~ " weigh-ins in the last 28 days, all on one day. The chart starts from the second day." if bw and bw.series|length == 1
                         else "No weigh-ins in the last 28 days.") }}
-    {{ parts.chart_card("calories", "eaten-card-title", "Eaten a day", "Average, 7 days",
+    {{ parts.chart_card("calories", "eaten-card-title", "Eaten a day", "Average, 7 days" ~ (", without today" if grid.food_not_over else ""),
                         glance.eaten_small if eaten_drawn else none,
                         cal.avg_7d|show("kcal", unit=False) if eaten_drawn else none, "kcal",
-                        "No food logged in the last 7 days.") }}
+                        "Only today has food so far, so there is no average yet." if grid.food_not_over else "No food logged in the last 7 days.") }}
   </div>
 </div>
 {% endif %}

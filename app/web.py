@@ -4967,7 +4967,7 @@ async def progress_lift_page(request: Request) -> Response:
                     "empty": None if chart or span["words"] is None else f"No sessions in {span['words']}."} \
         if lift["estimated_max_over_time"] else None
     return page(request, "progress_lift.html", lift=lift, chart=charts.chart_svg(chart, today=today, units=units),
-                chart_frames=chart_frames,
+                chart_frames=chart_frames, food_not_over=result.get("food_not_over"),
                 today=today, bare=bare, sessions=list(reversed(lift["estimated_max_over_time"])),
                 record=record, record_tile=record_tile(lift["exercise"], record, units) if record else None,
                 best_words=(result.get("best_words") or {}).get(lift["exercise"]),
