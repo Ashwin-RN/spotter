@@ -136,11 +136,11 @@ def week_blocks(trained: Collection[date], told: Collection[date], first: date, 
     return -(-((last - first).days + 1) // WEEK_DAYS), len(held), sum((b - a).days + 1 for a, b in held)
 
 
-def unknown_weeks(weeks: int, spoken: int, known: int) -> list[tuple[int, str]]:
+def unknown_weeks(weeks: int, spoken: int, known: int, silent: str = "training said with no details") -> list[tuple[int, str]]:
     """(how many, what they hold) of the weeks a thing is not known for. weeks: all of them. spoken: those training is known
     for. known: those the thing is."""
     return [(n, what) for n, what in ((weeks - spoken, "nothing logged or said of training"),
-                                      (spoken - known, "training said with no details")) if n]
+                                      (spoken - known, silent)) if n]
 
 
 def workout_dates(s, user_id: int, today: date | None = None) -> list:

@@ -60,7 +60,7 @@ from fractions import Fraction
 
 from markupsafe import Markup, escape
 
-from app import around, chance, day_rules, exercises, formatting, marks, pieces
+from app import around, chance, day_rules, exercises, formatting, inside, marks, pieces
 from app.services import fields, goals
 
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -1610,7 +1610,8 @@ def _bar_rows(groups, title: str, small) -> Markup:
 #   lines    its marks by week, with end, its name in two parts
 #   low      the low end of a usual range, with high and points
 #   points   (day, number, words) of each of its days
-FORMS = {"span": _around, "lines": _beside, "low": _band, "points": _dot_rows}
+# app/inside.py stands on this module, so it is asked for when it is drawn.
+FORMS = {"under": lambda *drawn: inside.svg(*drawn), "span": _around, "lines": _beside, "low": _band, "points": _dot_rows}
 
 
 def bars_svg(groups, title: str = "Figures by group", small=None) -> Markup:

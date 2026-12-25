@@ -98,7 +98,7 @@ def test_every_piece_has_its_source_its_empty_sentence_and_its_place():
     held = {p.name for p in pieces.PIECES}
     assert {"food", "protein", "carbs", "fat", "workouts", "sets", "volume", "cardio", "activity", "climbs", "weight", "lift",
             "goal", "muscles", "area", "notes", "days-said", "sleep", "water", "steps", "resting-heart-rate", "effort-minutes",
-            *exercises.TAPE} == held
+            "hard-sets", *exercises.TAPE} == held
     # A measurement kind of Spotter's is a piece by being one: none is listed by hand.
     assert sum("measurements" in p.source.split(" | ")[0] for p in pieces.PIECES) == len(rules.MEASUREMENTS)
 

@@ -24,6 +24,7 @@ A link's name for a thing is one text, used everywhere in this module and handed
     protein~per-kilo           an answer of its own about one thing: a row of ANSWERS adds one
     activity:run~gear          by the words said of its entries (shapes.DETAILS); gear:cardio-812, by those of one entry
     lift:bench-press~first-last:from-100kg   the first and the last time, by a limit with its unit after it
+    lift:bench-press~start:over-18:30   one of those by a limit on the clock, ~rest:under-90 on seconds of rest
     -food                      left out
 
 A lift or an activity goes by its key on Spotter's list, which never changes once it is there, or by its id when it is
@@ -62,7 +63,8 @@ class Piece:
     ahead: the unit of what is given of the days to come: a figure by a day and the days of a figure, or, in min, a time
     over a distance. None: they are not given.
     night: whether a day's figure is of the night before it. plural: whether its name is more than one, so that every verb
-    after it is: "steps tend", "carbs leave out"."""
+    after it is: "steps tend", "carbs leave out". silent: what a week holds of what is done, where the week is known and this is
+    not."""
     name: str
     about: str
     along: str
@@ -78,6 +80,7 @@ class Piece:
     ahead: str | None = None
     night: bool = False
     plural: bool = False
+    silent: str = "training said with no details"
 
 
 NO_DAY = "none"  # a source's first half: the piece has no figure of one day
@@ -108,6 +111,9 @@ PIECES: tuple[Piece, ...] = (
           unit="sets", by_unit=True, plural=True),
     Piece("volume", "person", "time", "none | get_data lift_sets volume_kg", "amount", ("lift_session",),
           "No sets with a weight logged yet.", unit="kg", part=0.1),
+    Piece("hard-sets", "person", "time", "none | reads_details.near_days", "amount", ("lift_session",),
+          "No sets logged yet.", unit="sets", least=2, plural=True,
+          silent="sets with no reps left said"),  # 3 reps left or fewer, of those it was said for
     Piece("lift", "lift", "time", "get_log sessions | lifts.moved", "level", ("lift_session",), "No sets of it logged yet.",
           part=0.04, least_of="estimated_max", ahead="kg"),
     Piece("cardio", "activity", "time", "get_log cardio | get_data cardio minutes", "amount", ("cardio_entry",),
@@ -213,6 +219,10 @@ ELSEWHERE: dict[str, tuple[str, ...]] = {
     "get_routines, and when a goal may be reached from get_goals.": (
         "tomorrow", "next week", "next month", "forecast", "prediction"),
     "Send what the question is about in show, and the time in over, such as 4w.": ("recently", "lately", "so far"),
+    "The next weight is of one lift: send next weight for bench, with the reps aimed for when they say them.": (
+        "next weight",),
+    "Left against right is of one lift: send bench left against right.": (
+        "left side", "right side", "weaker side", "stronger side", "left", "right"),
 }
 
 # A name that was renamed (to its name now) or dropped (None). Every link lives for good, so a row is never taken out, and
@@ -917,6 +927,122 @@ def _undone(what: str) -> tuple[str, ...]:
             r"(?: (?:in|for) (?:a while|the longest|ages)| lately| recently)?",
             rf"(?:most )?neglected (?:{what})s?")
 
+# ---------------- of what a person said of a set or a workout (services/reads_details.py)
+
+_WAY = rf"(?:{'|'.join(WAYS)})"
+_REST = re.compile(rf"rest(?::({_WAY})-(0|[1-9][0-9]{{0,3}}))?", re.ASCII)  # seconds
+_START = re.compile(rf"start(?::({_WAY})-(1?[0-9]|2[0-3])(?::(?!00)([0-5][0-9]))?)?", re.ASCII)  # the clock
+_LENGTH = re.compile(rf"length(?::((?!0$){_NUMBER}))?", re.ASCII)  # minutes to fill
+_NEXT = re.compile(r"next(?::(100|[1-9][0-9]?))?", re.ASCII)  # reps aimed for
+_NEAR_FAILURE = re.compile(r"near-failure(?::([a-z]+))?", re.ASCII)  # an area
+
+
+def _side_is(name: str, side: re.Pattern) -> Callable[[str, str], object]:
+    return lambda thing, by: thing == name and side.fullmatch(by)
+
+
+def rest_side(by: str) -> tuple[str, int] | None:
+    """The limit of a side that is the rest before a set, in seconds: a word of WAYS and the number. None: the middle."""
+    way, seconds = _REST.fullmatch(by).groups()
+    return (way, int(seconds)) if way else None
+
+
+def start_side(by: str) -> tuple[str, int] | None:
+    """The limit of a side that is the clock a workout began at, in minutes since midnight. None: the middle, or none asked."""
+    way, hour, minute = _START.fullmatch(by).groups()
+    return (way, int(hour) * 60 + int(minute or 0)) if way else None
+
+
+def length_side(by: str) -> float | None:
+    """The minutes of a side that asks how long workouts take, or what fits in so many. None: the first of the two."""
+    minutes = _LENGTH.fullmatch(by)[1]
+    return float(minutes) if minutes else None
+
+
+def next_side(by: str) -> int | None:
+    """The reps aimed for of a side that is the next weight, None with none said."""
+    reps = _NEXT.fullmatch(by)[1]
+    return int(reps) if reps else None
+
+
+def near_side(by: str) -> str | None:
+    """The area of a side that is sets by reps left, None for every muscle."""
+    return _NEAR_FAILURE.fullmatch(by)[1]
+
+
+_REST_WORD = r"rest(?:s|ed|ing)?(?: times?)?(?: (?:between|before)(?: (?:the|my|each|a))? (?:sets?|it))?"
+_RESTS = {**dict.fromkeys(("s", "sec", "secs", "second", "seconds"), 1),
+          **dict.fromkeys(("m", "min", "mins", "minute", "minutes"), 60)}
+
+
+def _rest_said(found: re.Match, reader: "_Reader") -> str | None:
+    """Rest, or rest under 90 seconds. A number with no unit could be either of two, and a rest day is no rest of a set."""
+    said = found["cut"]
+    cut = _LIMIT_FIRST.search(said) or _LIMIT_LAST.search(said)
+    left = " ".join((said[:cut.start()] + " " + said[cut.end():] if cut else said).split())
+    if not re.fullmatch(rf"(?:(?:a|the|my|of|with) )*{_REST_WORD}(?: of)?", left):
+        return None
+    if cut is None:
+        return "rest"
+    if _RESTS.get(cut["unit"]) is None or cut["k"]:
+        return None
+    held = cut.groupdict()
+    way = _WAY_OF[held["way"]] if held.get("way") else "from" if held.get("more") else "upto"
+    seconds = _kept(float(_NUMBERS.get(cut["n"]) or cut["n"].replace(",", "")), _RESTS[cut["unit"]])
+    return by if _REST.fullmatch(by := f"rest:{way}-{seconds}") else None
+
+
+_CLOCKS = {"under": "under", "before": "under", "earlier than": "under", "over": "over", "after": "over",
+           "later than": "over", "from": "from", "at or after": "from", "until": "upto", "at or before": "upto"}
+_CLOCK_SAID = (rf"(?P<way>{'|'.join(sorted(_CLOCKS, key=len, reverse=True))}) (?P<hour>[0-9]{{1,2}})(?::(?P<minute>[0-5][0-9]))?"
+               r" ?(?P<half>am|pm)?(?: ?(?:h|hours|o'?clock))?")
+_BEGAN = r"(?:start(?:s|ed|ing)?(?: times?)?|beg(?:in|ins|an|inning))"
+_TRAIN = r"(?:train|work ?out|lift|exercise|go to the gym)"
+
+
+def _start_said(found: re.Match, reader: "_Reader") -> str | None:
+    """The start of a workout, over 18, before 10 am, or in the morning, which is before noon."""
+    said = found.groupdict()
+    if not said.get("way"):
+        return "start:under-12" if said.get("morning") else "start"
+    hour, minute = int(said["hour"]), said["minute"]
+    if said["half"]:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + 12 * (said["half"] == "pm")
+    by = f"start:{_CLOCKS[said['way']]}-{hour}" + (f":{minute}" if minute and int(minute) else "")
+    return by if _START.fullmatch(by) else None
+
+
+def _length_of(found: re.Match, reader: "_Reader") -> str | None:
+    """How long workouts take, or what fits in 45 minutes."""
+    said = found.groupdict()
+    if not said.get("n"):
+        return "length"
+    minutes = _kept(_PARTS.get(said["n"]) or float(said["n"]), 60 if said["unit"].startswith("h") else 1)
+    return by if _LENGTH.fullmatch(by := f"length:{minutes}") else None
+
+
+def _next_said(found: re.Match, reader: "_Reader") -> str | None:
+    by = f"next:{int(found['reps'])}" if found["reps"] else "next"
+    return by if _NEXT.fullmatch(by) else None
+
+
+def _near_failure_said(found: re.Match, reader: "_Reader") -> str | None:
+    """Hard sets, of every muscle or of a place on the body: a bare "chest" is the place here, since a tape has no sets."""
+    place = found.groupdict().get("place")
+    if not place:
+        return "near-failure"
+    area = next(iter(_words().meant.get(_key(f"{place} area"), ())), "")
+    return f"near-failure:{area.removeprefix('area:')}" if area else None
+
+
+_REPS_AIMED = r"(?: (?:for|at|with|x) (?:[0-9]{1,2} ?(?:x|\u00d7|sets of) ?)?(?P<reps>[0-9]{1,3})(?: reps?)?)?"
+_FOR = r"(?:for|on|in|at|with|of)"
+_THE_WORKOUT = r"(?:inside|within|during|through|across|in) (?:my |the |a |one )?(?:last |latest )?(?:workout|session)"
+_A_WEEK_SAID = r"(?:,? (?:a|per|each|every) week)?"
+_HARD = r"(?:hard sets|sets (?:near|close to|taken (?:near|close) to|to(?: or near)?) failure)"
+_TRYING = r"(?:\w+ )?(?:closer to failure|near(?:er)? (?:to )?failure|(?:trying|pushing|training|working) harder)"
 
 ANSWERS: tuple[Answer, ...] = (
     # Other days: some that are named, or as long a time just before.
@@ -1019,6 +1145,52 @@ ANSWERS: tuple[Answer, ...] = (
             rf"{_SINCE}(?:i (?:last )?(?:did |went )?)?MY(?:last )?OF(?:{_AT})?")),
         r"when (?:was|is) MY(?:first|last|latest) OF", rf"(?:when (?:was|is) )?MY(?:first|last|latest) OF{_AT}"),
         _first_said, over="all"),
+    # Of what a person said of a set or a workout (services/reads_details.py). One workout, set by set: the latest there is.
+    Answer("inside", lambda name, by: name == "lift" and by == "inside", "{}, set by set", _phrases(
+        r"OF,? (?:from )?set (?:by|to) set", rf"OF(?: sets)?,? {_THE_WORKOUT}",
+        r"(?:inside|within) MY(?:last |latest )?OF (?:workout|session)",
+        rf"how (?:much|many reps) do i lose (?:from )?set (?:by|to) set {_FOR} OF"), "inside", over="all"),
+    Answer("left-right", lambda name, by: name == "lift" and by == "left-right", "{}, left against right", _phrases(
+        r"OF,? left (?:side )?(?:VS|or|to) (?:the |my )?right(?: side)?", r"OF,? right (?:side )?(?:VS|or|to) (?:the |my )?left(?: side)?",
+        rf"is MY(?:left|right)(?: \w+)? (?:weaker|stronger) than MY(?:left|right)(?: \w+)? {_FOR} OF",
+        rf"is MY(?:weaker|weak) side catching up {_FOR} OF", r"OF,? (?:by|each) side"), "left-right"),
+    Answer("reps-left", lambda name, by: name == "lift" and by == "reps-left", "{}, stronger or closer to failure", _phrases(
+        rf"(?:am i|have i got(?:ten)?|did i get) (?:getting )?stronger,? or (?:am i )?{_TRYING},? {_FOR} OF",
+        rf"(?:am i|have i got(?:ten)?|did i get) (?:getting )?stronger {_FOR} OF,? or (?:am i )?{_TRYING}",
+        rf"is OF (?:getting |going )?(?:stronger|up),? or (?:am i )?{_TRYING}",
+        rf"OF,? stronger,? or (?:am i )?{_TRYING}",
+        r"OF,? (?:strength )?(?:VS|by|with) (?:the |my )?reps (?:left|in reserve)(?: counted in)?"), "reps-left"),
+    Answer("rest", _side_is("lift", _REST), "{}, reps by rest", _phrases(
+        r"OF(?: reps)?,? (?:by|after|with|on) (?P<cut>.*\brest(?:s|ed|ing)?\b.*)"), _rest_said),
+    Answer("start", _side_is("lift", _START), "{} by when the workout began", _phrases(
+        rf"OF,? (?:by|when i|when it|if i) (?:the |my )?{_BEGAN}(?: (?:at )?{_CLOCK_SAID})?", rf"OF,? {_BEGAN} {_CLOCK_SAID}",
+        r"OF,? by (?:the )?(?:time of (?:the )?day|hour)",
+        r"(?:do i |am i |is MY)(?:lift |do )?OF (?:better|worse|stronger|weaker|more|less) in the (?P<morning>mornings?)",
+        r"(?:do i lift|am i) (?:better|worse|more|less|stronger|weaker) in the (?P<morning>mornings?),? (?:for|on|in|at|with) OF",
+        r"OF,? in the (?P<morning>mornings?)"), _start_said),
+    Answer("start-hours", lambda name, by: name == "workouts" and by == "start", "{}, by the hour they began", _phrases(
+        rf"OF,? by (?:the |my )?(?:{_BEGAN}|hour|time of (?:the )?day)", rf"(?:my )?workout {_BEGAN}",
+        rf"(?:at )?(?:what|which) (?:time|hour)(?: of (?:the )?day)? do i (?:usually |mostly |normally )?{_TRAIN}",
+        rf"when do i (?:usually|mostly|normally) {_TRAIN}"), "start", "workouts"),
+    Answer("length", _side_is("workouts", _LENGTH), "{}, how long they take", _phrases(
+        r"(?:the |my )?(?:average |usual )?(?:workout|session) (?:length|duration|time)s?", r"(?:length|duration) of MY(?:workouts|sessions)",
+        r"how long (?:do|are) MY(?:workouts|sessions)(?: take| last)?(?: me)?",
+        r"how long does (?:a|my) (?:workout|session) (?:usually )?(?:take|last)(?: me)?",
+        r"(?:how many sets|what)(?: can i(?: do| fit)?| do i get done| fits?| should i do)? (?:in|with) N ?(?P<unit>minutes?|mins?|hours?|h)"),
+        _length_of, "workouts"),
+    Answer("near-failure", lambda name, by: name == "sets" and (found := _NEAR_FAILURE.fullmatch(by)) and (
+        found[1] is None or _is("area", found[1])), "{} by reps left", _phrases(
+        rf"(?:how many )?(?:of )?(?:my )?{_HARD}(?: (?:do|did) i do)?(?: (?:by|per|for each) muscles?(?: groups?)?)?{_A_WEEK_SAID}",
+        rf"(?:how many )?(?:my )?{_HARD}(?: (?:do|did) i do)? (?:for|of|on) (?:my |the )?(?P<place>.+?){_A_WEEK_SAID}",
+        rf"(?:my )?(?P<place>.+?) {_HARD}{_A_WEEK_SAID}", rf"(?:my )?sets by reps (?:left|in reserve){_A_WEEK_SAID}"),
+        _near_failure_said, "sets"),
+    # What a rule of training says to lift next. The reps aimed for are said here, or are a routine's.
+    Answer("next", _side_is("lift", _NEXT), "{}, next weight", _phrases(
+        rf"(?:what is )?MY(?:next|new) weight {_FOR} OF{_REPS_AIMED}", rf"OF,? next weight{_REPS_AIMED}", rf"next OF weight{_REPS_AIMED}",
+        rf"what weight (?:is )?next {_FOR} OF{_REPS_AIMED}",
+        rf"(?:what|how much|how heavy)(?: weight)? (?:should i|do i|to) (?:lift|do|use) (?:next|next time) {_FOR} OF{_REPS_AIMED}",
+        rf"(?:should|can) i (?:add weight|go up|go heavier) {_FOR} OF{_REPS_AIMED}"), _next_said,
+        needs="Say the reps as 1 to 100: next weight for bench for 8 reps."),
 )
 
 

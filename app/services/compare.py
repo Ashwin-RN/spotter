@@ -151,6 +151,10 @@ def _daily(s, user, name: str, first: date | None, last: date, today: date, span
         history = lifts.once(s, user.id, today)
         out = {day: Decimal(str(value)) for lift in names(which)
                for day, value in lifts.by_day(history, lift, first, last, spans)["days"].items()}
+    elif thing == "hard-sets":
+        from app.services import reads_details  # which asks this module
+        out = {day: n for day, n in reads_details.near_days(s, user, today).near.items()
+               if (first is None or day >= first) and day <= last}
     elif thing == "climbs":
         out = {}
         for on, _, _, climbed, _ in context_activity.climbs_over_time(s, user.id, first, areas.until(last, today)):
@@ -204,8 +208,12 @@ def days_of(s, user, name: str, first: date | None, last: date, *, today: date) 
             if (first is None or on >= first) and on <= last}
 
 
-def unsure(name: str, trained: Mapping[date, Collection[str]]) -> set[date]:
-    return days.unsure(trained) if pieces.narrower(name) else set()
+def unsure(name: str, trained: Mapping[date, Collection[str]], s, user, *, today: date) -> set[date]:
+    held = days.unsure(trained) if pieces.narrower(name) else set()
+    if name != "hard-sets":
+        return held
+    from app.services import reads_details
+    return held | reads_details.near_days(s, user, today).silent
 
 
 def spoken(s, user, by: str, first: date | None, last: date, *,
@@ -213,7 +221,7 @@ def spoken(s, user, by: str, first: date | None, last: date, *,
     trained, told = days.trained(s, user.id, first, last, today), _told(s, user, days.TRAINING, first, last, today)
     happened = days_of(s, user, by, first, last, today=today)
     without = {day for day, word in told.items() if word in (days.REST, days.MISSED)} - trained.keys()
-    may = unsure(by, trained) - happened
+    may = unsure(by, trained, s, user, today=today) - happened
     other = trained.keys() - happened - may
     if by == "bests":
         lifted = {day for day in other if "lift" in trained[day]}
@@ -225,7 +233,7 @@ def spoken(s, user, by: str, first: date | None, last: date, *,
 def quantity(name: str, average: bool = False) -> str:
     thing = pieces.figure_of(name)
     source = thing and _source(thing)
-    if source is None:  # no field holds a figure of it, so it is counted: climbs, new bests
+    if source is None:  # no field holds a figure of it, so it is counted: climbs, new bests, hard sets
         kind = "count"
     elif source[0].name == MEASURES:
         kind = rules.UNIT_QUANTITIES[thing.unit]
@@ -397,7 +405,7 @@ def times(s, user, measure: str, spans: list[tuple[date, date]], *, today: date)
         held_ = [(day, Fraction(v)) for day, v in (left if so_far else figures).items() if a <= day <= b]
         values = [v for _, v in held_]
         weeks, spoken_, _ = trends.week_blocks(held, told, a, b) if done else (0, 0, 0)
-        _, known, spoken_days = trends.week_blocks(held, told, a, b, figures, unsure(measure, held)) if done else (0, 0, 0)
+        _, known, spoken_days = trends.week_blocks(held, told, a, b, figures, unsure(measure, held, s, user, today=today)) if done else (0, 0, 0)
         total = sum(values, Fraction(0))
         average = (total * trends.WEEK_DAYS / spoken_days if known else None) if by_week else None if done else (
             total / len(values) if values else None)

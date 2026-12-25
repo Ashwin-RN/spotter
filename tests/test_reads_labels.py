@@ -639,4 +639,4 @@ def test_effort_minutes_go_by_day_and_a_day_that_lacks_one_has_none(diary):
     ask, missed = page_reads.asked(uid, ["effort minutes by sleep"])
     assert not missed
     text = " ".join(page_reads.answer(uid, ask)["results"][0]["says"])
-    assert "360 effort-minutes" in text and "240 effort-minutes" in text and "on 13" in text, text
+    assert "360 effort minutes" in text and "240 effort minutes" in text and "on 13" in text, text

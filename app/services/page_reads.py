@@ -60,7 +60,7 @@ from app import chance, day_rules, db, exercises, finish, formatting, links, met
 from app.models import User
 from app.pieces import Ask, Piece, Read, Want
 from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, fields, goals, lifts, log,
-                          reads_around, reads_labels, reads_worked, spells, targets, trends)
+                          reads_around, reads_details, reads_labels, reads_worked, spells, targets, trends)
 from app.services.context_queries import _snapshot
 from app.services.days import Counted
 
@@ -409,7 +409,7 @@ class _Moment:
         """A figure of a thing, not a lift, with its unit or its noun."""
         thing = pieces.NUMBERS.get(name, name).partition(":")[0]
         text = self.number(value, compare.quantity(name, average))
-        return _noun(text, thing) if compare.quantity(name) == "count" else text  # workouts, sets, climbs
+        return _noun(text, thing.replace("-", " ")) if compare.quantity(name) == "count" else text  # workouts, sets, climbs
 
     def change(self, value, quantity: str) -> str:
         """no change, up 2 cm, down 0.3 kg."""
@@ -452,14 +452,14 @@ class _Moment:
     def tells_of(self, name: str, first: date, last: date) -> None:
         """Notes the workouts with no details that a sentence speaks of when it says in how many weeks from first to last a
         thing is not known (trends.unknown_weeks): those of the weeks training is known for and the thing is not."""
-        weeks, unsure = partial(trends.known, self.trained, self.told, first, last), compare.unsure(name, self.trained)
+        weeks, unsure = partial(trends.known, self.trained, self.told, first, last), compare.unsure(name, self.trained, self.s, self.user, today=self.today)
         for a, b in set(weeks()) - set(weeks(own=self.every(name), unsure=unsure)):
             self.told_of |= {day for day in unsure if a <= day <= b}
 
     def is_known(self, name: str, own: Collection[date], first: date, last: date) -> bool:
         """Whether how much of a thing was done from first to last is known: 0 is no guess there (trends.spoken_for, which has
         own, the days it was done)."""
-        return trends.spoken_for(self.trained, self.told, first, last, own, compare.unsure(name, self.trained))
+        return trends.spoken_for(self.trained, self.told, first, last, own, compare.unsure(name, self.trained, self.s, self.user, today=self.today))
 
     def cut(self, figures: int, total: bool = False) -> tuple[str, int] | None:
         """The marks a line of so many figures is cut in, as pieces.grain gives them, or None where each figure is its own
@@ -712,8 +712,8 @@ def _done_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
     week = ""
     if days > trends.WEEK_DAYS:
         weeks, spoken, _ = trends.week_blocks(m.trained, m.told, start, m.last)
-        _, known, over = trends.week_blocks(m.trained, m.told, start, m.last, held, compare.unsure(name, m.trained))
-        others = trends.unknown_weeks(weeks, spoken, known)
+        _, known, over = trends.week_blocks(m.trained, m.told, start, m.last, held, compare.unsure(name, m.trained, m.s, m.user, today=m.today))
+        others = trends.unknown_weeks(weeks, spoken, known, pieces.piece(name.partition(":")[0]).silent)
         m.tells_of(name, start, m.last)
         week = f", {m.shown(name, total * trends.WEEK_DAYS / over, True)} a week" + (
             f" over {known} of {weeks} weeks, with " + _list([
@@ -738,7 +738,8 @@ def _done_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
 def _noted(m: _Moment, reads: list[Read], page: bool) -> list[Read]:
     """The Reads of one thing asked for, each with what goes with its line: on how many of the days its target was met, and
     where the line has a hole."""
-    return [_with(m, read, (*_met_words(m, pieces.read_name(read)), *_hole_words(m, read)), page) if read.series else read
+    return [_with(m, read, (*_met_words(m, pieces.read_name(read)), *_hole_words(m, read),
+                                *reads_details.said_words(m, pieces.read_name(read))), page) if read.series else read
             for read in reads]
 
 
@@ -794,7 +795,7 @@ def _met_words(m: _Moment, name: str, *span: date, when: str = "") -> tuple[str,
     so_far = m.open_figure(name, first, last)
     figures = {**m.figures(name, first, last), **({} if so_far is None else {m.today: so_far})}
     trained, told, unsure = (m.trained, days.said(m.s, m.user.id, first, last, m.today).get(days.TRAINING, {}), compare.unsure(
-        name, m.trained)) if pieces.done(pieces.piece(name)) else (
+        name, m.trained, m.s, m.user, today=m.today)) if pieces.done(pieces.piece(name)) else (
         (), figures, ())  # who speaks for a day: the training on it, or its own figure
     totals: dict[int, Fraction] = {}
     for day, value in figures.items():
@@ -1451,7 +1452,7 @@ def _on_day(m: _Moment, name: str, on: date, *, named: bool, first: date | None 
         return _read(m, dated_name, (pieces.piece("food").empty,), said=m.said(name))
     if not named:
         return None
-    if on in compare.unsure(name, m.trained):
+    if on in compare.unsure(name, m.trained, m.s, m.user, today=m.today):
         m.told_of.add(on)
         known = f"not known on {formatting.day(on, m.today)}, a day of training said with no details."
     elif compare.days_of(m.s, m.user, name, None, m.today, today=m.today):
@@ -1727,7 +1728,7 @@ def _counts_words(m: _Moment, by: str, pair: _Pair, title: str, lag: pieces.Lag)
     parts += [f"{formatting.show(n['other'], 'count')} with other training"] if n["other"] else []
     unsure, first = pair.held.get("no_details", 0), pair.held.get("first", False)
     if unsure:
-        m.told_of |= {day for day in compare.unsure(by, m.trained) if m.start <= day <= m.last}
+        m.told_of |= {day for day in compare.unsure(by, m.trained, m.s, m.user, today=m.today) if m.start <= day <= m.last}
     for count, what in ((unsure, "with training said with no details"), (n["unknown"] - unsure - first, "nobody spoke for"),
                         (first, "with none before it")):
         parts += [f"{formatting.show(int(count), 'count')} {what}"] if count else []
@@ -1813,7 +1814,7 @@ def _times(m: _Moment, want: Want) -> list[Read]:
         if done:
             if not by_week:
                 return f" in {_count(g['days'], 'days')} {when(g)}"
-            others = trends.unknown_weeks(g["weeks"], g["spoken"], g["known"]) if g["known"] else []
+            others = trends.unknown_weeks(g["weeks"], g["spoken"], g["known"], pieces.piece(want.name).silent) if g["known"] else []
             return f" {when(g)}" + (f", {figure(g['total'], False)} in all" if g["known"] else "") + (
                 f", with {_list([f'{what} in {n}' for n, what in others])} of {g['weeks']} weeks" if others else "")
         return f" {when(g)}" if alone or g["so_far"] else f" on {rests(g)}"
@@ -1832,7 +1833,7 @@ def _times(m: _Moment, want: Want) -> list[Read]:
     for key, g in zip(keys, held):
         number = value(g) if averages else None
         if done:
-            said = _list([what for _, what in trends.unknown_weeks(g["weeks"], g["spoken"], g["known"])]) if (
+            said = _list([what for _, what in trends.unknown_weeks(g["weeks"], g["spoken"], g["known"], pieces.piece(want.name).silent)]) if (
                 number is None) else figure(number, by_week) + (" a week" if by_week else "")
         elif g["so_far"] or not g["days_with"] and g["today"] is not None:  # today alone: its own figure, and no average
             said = f"{figure(g['average'] if g['so_far'] else Fraction(g['today']), False)} so far"
@@ -1956,7 +1957,7 @@ def readers() -> dict[str, Callable[[_Moment, Want], list[Read]]]:
     its own table of them, and takes m as it is handed in. Asked for in an answer, never as this module is read, since
     those of them that use its words import it."""
     return {"times": _times, "break": _times, "ahead": _ahead, **reads_worked.READERS, **reads_around.READERS,
-            **reads_labels.READERS}
+            **reads_details.READERS, **reads_labels.READERS}
 
 
 def _no_break(m: _Moment, measure: str, off: dict) -> str:

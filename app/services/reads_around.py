@@ -131,7 +131,7 @@ def _worked_out(m, name: str, spans: Iterable[tuple[date, date]], since: date | 
     head, figure, quantity = page_reads._said_as(m, name, lift)
     piece = pieces.piece(name.partition(":")[0])
     done = pieces.done(piece)
-    by_day = _with_none(m, logged, compare.unsure(name, m.trained)) if done else logged
+    by_day = _with_none(m, logged, compare.unsure(name, m.trained, m.s, m.user, today=m.today)) if done else logged
     return _Thing(name, head, by_day, logged, left, frozenset({*every, *by_day}), quantity, figure,
                   lambda usual: chance.small(name, usual, lift and lift["measure"]), done, not lift, piece.daily == "level")
 

@@ -80,6 +80,7 @@
 # Weeks, climbs, labels and habits
 /view?show=workouts~load
 /view?show=effort-minutes~sleep
+/view?show=hard-sets~sleep
 /view?show=climbs~grade
 /view?show=climbs~grade&scale=V
 /view?show=climbs~never-done

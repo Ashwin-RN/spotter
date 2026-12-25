@@ -221,7 +221,7 @@ def _silent(m, name: str, first: date, last: date, own: Iterable[date] = ()) -> 
     """The days from first to last on which nobody can say whether a thing was done: none of it, no other training logged with
     its kind, and nothing said that there was none (services/days). Today is none of them: it is not over."""
     told, trained, held = reads_around._all_told(m), m.trained, set(own)
-    unsure = compare.unsure(name, trained)
+    unsure = compare.unsure(name, trained, m.s, m.user, today=m.today)
     return [day for day in (first + n * _DAY for n in range((last - first).days + 1)) if day != m.today and day not in held and (
         day in unsure or day not in trained and told.get(day) not in (days.REST, days.MISSED))]
 
