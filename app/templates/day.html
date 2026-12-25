@@ -113,7 +113,7 @@
     <ul class="legend" aria-label="Key">
       <li><span class="key is-lift" aria-hidden="true"></span>Lift session</li>
       <li><span class="key is-cardio" aria-hidden="true"></span>{{ "Cardio or climbs only" if grid.days|selectattr("climbs", "defined")|list else "Cardio only" }}{{ ", or no details" if grid.no_details_28d }}</li>
-      <li><span class="key is-none" aria-hidden="true"></span>Nothing trained</li>
+      <li><span class="key is-none" aria-hidden="true"></span>No training logged</li>
       <li><span class="key is-today" aria-hidden="true"></span>Today</li>
     </ul>
   </section>

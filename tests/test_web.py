@@ -5873,7 +5873,7 @@ def test_the_last_28_days_card_on_the_fixed_day(fixed_day):
     # The legend's four keys, each key hidden, its words beside it.
     assert grid["legend"].attrs == {"class": "legend", "aria-label": "Key"}
     assert grid["keys"] == [(["key", "is-lift"], "true", "Lift session"), (["key", "is-cardio"], "true", "Cardio only"),
-                            (["key", "is-none"], "true", "Nothing trained"), (["key", "is-today"], "true", "Today")]
+                            (["key", "is-none"], "true", "No training logged"), (["key", "is-today"], "true", "Today")]
     assert glued(grid["node"]) == []
     pieces = [p.text for p in tr.html_text(fixed_day[fixed_day.index('<section class="card daygrid"'):
                                                      fixed_day.index('<div class="col-main">')])]
