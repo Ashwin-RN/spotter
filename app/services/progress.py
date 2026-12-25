@@ -262,17 +262,16 @@ def _slope_per_week(points: list, today: date) -> float | None:
 
 
 def _lift_words(name: str, history: dict, today: date, units, whole: bool, records: dict | None = None,
-                same_weeks: dict | None = None, without: str = "", still: str = "") -> str:
-    """One lift's sentences for the summary. whole: the one-lift view, with the best set and the trend, then since when it
-    is level (still, reads_around.still_words), how it has moved and the same 12 weeks (_moved_words; same_weeks unrounded,
-    without); else its first sentence, its sessions and,
+                same_weeks: dict | None = None, without: str = "") -> str:
+    """One lift's sentences for the summary. whole: the one-lift view, with the best set and the trend, then how it
+    has moved and the same 12 weeks (_moved_words; same_weeks unrounded, without); else its first sentence, its sessions and,
     when that sentence gives an estimated max or most reps, the day of that measure's best, on one line: "Back Squat:
     estimated max now 101.2 kg, 30 sessions, best on Mon 7 Sep.". records: lifts.records. A lift of another kind than
     standard says its record: "Plank: longest hold 90 s. Best set 90 s at 10 kg on Sun 15 Nov. 3 sessions.", or on
     one line "Plank: longest hold 90 s, 3 sessions.", with no day of a best: its record can be a weighted set's."""
     text, measure = _today_words(name, history, today, units, whole, records)
     if whole:
-        return " ".join(filter(None, (text, still))) + _moved_words(name, history, today, units, same_weeks, without)
+        return text + _moved_words(name, history, today, units, same_weeks, without)
     return text[:-1] + _best_on(name, history, today, measure) + "."
 
 
@@ -398,11 +397,9 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
             one["same_weeks"] = None if raw is None else raw if exact else {
                 **raw, "bodyweight_change_kg": None if raw["bodyweight_change_kg"] is None
                 else formatting.rounded(raw["bodyweight_change_kg"], "bodyweight_derived")}
-            from app.services import reads_around  # at the call: it reads this module
-            still = "" if note else reads_around.still_words(s, user, only, today)
             out = {"today": today.isoformat(), "lift": one, "how": HOW + AHEAD_HOW + trends.food_how(left),
                    "summary": note or _lift_words(only, history, today, units, whole=True, records=records,
-                                                  same_weeks=raw, without=without, still=still),
+                                                  same_weeks=raw, without=without),
                    "links": {"progress_lift": links.lift_page(only)}}
             if not for_page:
                 return _with_note(_bounded(out), note)

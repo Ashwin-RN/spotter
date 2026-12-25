@@ -739,50 +739,6 @@ def _goes_on(stood: list[tuple[date, float]], today: date, days_: int, small: Fr
     return (days_, late, early) if late * early > 0 and 2 * abs(late) >= abs(early) and abs(late + early) > small else None
 
 
-class Still(NamedTuple):
-    """How long a thing has kept within its small change. since: the first day of that. low, high: of those days. now: its latest
-    figure. was: the day and the figure before since, None where its record begins there. head, least: its name and the small
-    change in words."""
-    since: date
-    low: Fraction
-    high: Fraction
-    now: Fraction
-    was: tuple[date, Fraction] | None
-    small: Fraction
-    head: str
-    least: str
-
-    def words(self, on: str, today: date) -> str:
-        return f"{self.head} has not moved{self.least} since {on}, {page_reads._count((today - self.since).days, 'days')} ago."
-
-
-def _still(thing: _Thing, kind: str, stood: list[tuple[date, float]]) -> Still:
-    """stood: as _stood has it, with a figure or more."""
-    now = low = high = Fraction(str(stood[-1][1]))
-    small = thing.least(now) or Fraction(0)
-    since, was = stood[-1][0], None
-    for day, value in reversed(stood):
-        value = Fraction(str(value))
-        if max(high, value) - min(low, value) > small:
-            was = day, value
-            break
-        since, low, high = day, min(low, value), max(high, value)
-    return Still(since, low, high, now, was, small, f"{thing.head}{STOOD[kind]}", f" by more than {thing.figure(small)}" if small else "")
-
-
-def still_words(s, user, exercise: str, today: date) -> str:
-    """For an answer about one lift (progress.get_progress): since when it is level, in the words of level. Nothing where that
-    is shorter than the days a before and an after take, or where it goes on as it did."""
-    m = page_reads.moment(s, user, today)
-    name = m.lift(exercise)
-    thing, kind, stood = _stood(m, name)
-    if not stood:
-        return ""
-    held = _still(thing, kind, stood)
-    apart = (today - held.since).days
-    return held.words(m.on(held.since), today) if apart >= around.LENGTH and not _goes_on(stood, today, apart, held.small) else ""
-
-
 def level(m, want) -> list:
     """Since when a thing is level, and what else is of the days around that: what changed, what did not, and which days
     nobody spoke for. It gives no reason. The answer names what changed, and the rest has the figures of it. One that goes on
@@ -801,15 +757,27 @@ def level(m, want) -> list:
     if not stood:
         return read(f"{m.said(name)}: none logged since {m.on(max(thing.every))}, so nothing can be said of it now." if thing.logged
                     else f"{m.said(name)}: no figure to go by.")
-    held = _still(thing, kind, stood)
-    since, now, was, small, head, least = held.since, held.now, held.was, held.small, held.head, held.least
+    now = Fraction(str(stood[-1][1]))
+    small = thing.least(now) or Fraction(0)
+    low = high = now
+    since, was = stood[-1][0], None
+    for day, value in reversed(stood):
+        value = Fraction(str(value))
+        low, high = min(low, value), max(high, value)
+        if high - low > small:
+            was = day, value
+            break
+        since = day
+    held = [Fraction(str(v)) for d, v in stood if d >= since]
+    head, least = f"{thing.head}{STOOD[kind]}", f" by more than {thing.figure(small)}" if small else ""
     if since == stood[-1][0]:
         return read(f"{head} moved{least} as late as {m.on(since)}, its latest figure: from {thing.figure(was[1])} to "
                     f"{thing.figure(now)}." if was else f"{head} has a figure on {m.on(since)} alone since its record last began, "
                     "so nothing can be said of it standing still.", around.NOT_WHY)
     apart = (m.today - since).days
-    answer, on = held.words(m.on(since), m.today), _goes_on(stood, m.today, apart, small)
-    rest = [f"In that time {thing.figure(held.low)} at the lowest, {thing.figure(held.high)} at the highest, "
+    n, on = page_reads._count(apart, "days"), _goes_on(stood, m.today, apart, small)
+    answer = f"{head} has not moved{least} since {m.on(since)}, {n} ago."
+    rest = [f"In that time {thing.figure(min(held))} at the lowest, {thing.figure(max(held))} at the highest, "
             f"{thing.figure(now)} now.",
             f"It stood at {thing.figure(was[1])} on {m.on(was[0])}, before that." if was else
             "That is as far back as its entries go without a break."]
