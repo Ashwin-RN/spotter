@@ -79,7 +79,7 @@ def test_a_line_that_is_flat_or_goes_away_is_never_on_track(lower, best):
         away += 1
         assert found.walk is None and ends(found) == ("away", None, None, None)
         for left in (0, 30, 300, 3000):
-            assert finish.status(found, on(99), on(99 + left), D0, 0.0, 1.0, kind="lift", arrives=True, lately=None) == "behind"
+            assert finish.status(found, on(99), on(99 + left), D0, True) == "behind"
     assert away > 60
 
 
@@ -98,7 +98,7 @@ def test_one_entry_two_entries_and_a_first_month_give_no_day_and_no_blame():
     for days in ([5], [4, 5], list(range(20))):
         found = finish.ahead(falling(days), on(max(days)), 70.0, True, since=D0)
         assert found.why == "few" and found.walk is None
-        word = finish.status(found, on(max(days)), on(200), on(-60), 0.0, 0.4, kind="bodyweight", arrives=False, lately=None)
+        word = finish.status(found, on(max(days)), on(200), on(-60), False)
         assert word == "not enough data"
 
 
@@ -185,8 +185,7 @@ def test_the_days_hold_the_true_one_and_few_on_pace_are_told_behind(kind):
         for sort in ("steady", "slowing", "stops", "drifts"):
             for points, target, there in made_up(kind, sort, asked, 100):
                 found = finish.ahead(points, on(asked), target, lower, best=best, since=D0)
-                word = lambda by: finish.status(found, on(asked), on(by), D0, 0.0, 1.0, kind=kind, arrives=True,  # noqa: E731,B023
-                                                lately=None)
+                word = lambda by: finish.status(found, on(asked), on(by), D0, True)  # noqa: E731,B023
                 if found.first:
                     first, early = first + 1, early + (there < (found.first - D0).days)
                 if found.last:

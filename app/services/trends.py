@@ -75,41 +75,43 @@ WEEKS = WINDOW_DAYS // WEEK_DAYS
 CARDIO_WEEK = "cardio.minutes_this_week"  # a name of not_known, as the two of the 4 weeks are
 SESSIONS_4W, CARDIO_4W = "sessions.per_week_4w", "cardio.minutes_per_week_4w"
 
-TRENDS_HOW = (
-    f"bodyweight.now is the 7-day average, else the latest weigh-in. smoothed is an exponentially weighted moving "
-    f"average over every weigh-in in date order (alpha {metrics.EWMA_ALPHA}: each step moves a tenth of the way "
-    f"to the new weigh-in), at the latest one. rate_per_week is the smoothed weight's change between the latest "
-    f"weigh-in, which must be in the last {metrics.RATE_LATEST_DAYS} days, and the last weigh-in "
-    f"{metrics.RATE_REFERENCE_DAYS[0]} to {metrics.RATE_REFERENCE_DAYS[1]} days ago, scaled to 7 days; "
-    "rate_window names them. Calories are averages over logged days (a day with at least one food entry) in the "
-    "last 7 and 28 days, whole kcal. Sessions and cardio count the 7 days ending today; the per-week figures are "
-    f"the last 28 days divided by 4. maintenance is the average intake over the logged days of the last "
-    f"{metrics.MAINTENANCE_DAYS} (at least {metrics.MAINTENANCE_MIN_LOGGED} needed), less the change in the 7-day "
-    f"average weight over those {metrics.MAINTENANCE_DAYS} days x {formatting.show(metrics.KCAL_PER_KG, 'kcal')} per "
-    "kg / "
-    f"{metrics.MAINTENANCE_DAYS}; it is an estimate for the person to weigh up and never changes their calorie "
-    "target. A workout is a lift session or a cardio entry, never food, a weigh-in or a measurement, and weeks "
-    "run Monday to Sunday: the run counts the weeks in a row with a workout, where a single empty week neither counts nor ends "
-    f"it, {metrics.STREAK_GRACE_WEEKS + 1} empty weeks in a row end it, and the current week is left out while it has "
-    "none. Beside it, the "
-    f"weeks with a workout of the last {metrics.STREAK_SHARE_WEEKS}. Quote these numbers; do not work out your own.")
 
 
-# The same with weight switched: now is the latest weigh-in as it was logged, and the line runs over each day's mean.
-SWITCHED_HOW = (TRENDS_HOW.replace("the 7-day average, else the latest weigh-in", "the latest weigh-in")
-                .replace("every weigh-in", "each daily mean"))
+def _how(now: str = "the latest weigh-in", over: str = "each daily mean", a_week: str = "the last 28 days divided by 4",
+         workout: str = "a lift session or a cardio entry", rate: str = "") -> str:
+    """get_trends' how, with what differs by the stores that have switched. now: what bodyweight.now is. over: what the
+    smoothed line runs over. a_week: what the per-week figures are. workout: what one is. rate: one more sentence on the
+    weight's rate."""
+    return (
+        f"bodyweight.now is {now}. smoothed is an exponentially weighted moving "
+        f"average over {over} in date order (alpha {metrics.EWMA_ALPHA}: each step moves a tenth of the way "
+        f"to the new weigh-in), at the latest one. rate_per_week is the smoothed weight's change between the latest "
+        f"weigh-in, which must be in the last {metrics.RATE_LATEST_DAYS} days, and the last weigh-in "
+        f"{metrics.RATE_REFERENCE_DAYS[0]} to {metrics.RATE_REFERENCE_DAYS[1]} days ago, scaled to 7 days; "
+        f"rate_window names them. {rate}Calories are averages over logged days (a day with at least one food entry) in the "
+        "last 7 and 28 days, whole kcal. Sessions and cardio count the 7 days ending today; the per-week figures are "
+        f"{a_week}. maintenance is the average intake over the logged days of the last "
+        f"{metrics.MAINTENANCE_DAYS} (at least {metrics.MAINTENANCE_MIN_LOGGED} needed), less the change in the 7-day "
+        f"average weight over those {metrics.MAINTENANCE_DAYS} days x {formatting.show(metrics.KCAL_PER_KG, 'kcal')} per "
+        "kg / "
+        f"{metrics.MAINTENANCE_DAYS}; it is an estimate for the person to weigh up and never changes their calorie "
+        f"target. A workout is {workout}, never food, a weigh-in or a measurement, and weeks "
+        "run Monday to Sunday: the run counts the weeks in a row with a workout, where a single empty week neither counts nor "
+        f"ends it, {metrics.STREAK_GRACE_WEEKS + 1} empty weeks in a row end it, and the current week is left out while it has "
+        "none. Beside it, the "
+        f"weeks with a workout of the last {metrics.STREAK_SHARE_WEEKS}. Quote these numbers; do not work out your own.")
 
 
+TRENDS_HOW = _how("the 7-day average, else the latest weigh-in", "every weigh-in")
+SWITCHED_HOW = _how()  # with weight switched: now is the latest weigh-in as it was logged, and the line is over daily means
 # And with everything switched, where a week that nobody spoke for is in no average, and every day of training counts.
-SPOKEN_HOW = SWITCHED_HOW.replace(
-    "the per-week figures are the last 28 days divided by 4",
-    "the per-week figures are averages over the last 4 stretches of 7 days, without a stretch that has no training logged "
-    "and a day the person said nothing of. A day said to be trained with nothing logged is a workout in sessions, and cardio "
-    "is not known for a stretch that holds one and no cardio").replace(
-    "A workout is a lift session or a cardio entry, never", "A workout is a lift session, a cardio entry, a climb or a day "
-    "said to be trained, never").replace(
-    "rate_window names them. ", "rate_window names them. The rate gives no day ahead: when a weight may be reached comes from "
-    "get_figures, with show weight to 78 kg, or from get_goals when it is a goal. ")
+SPOKEN_HOW = _how(
+    a_week="averages over the last 4 stretches of 7 days, without a stretch that has no training logged and a day the person "
+           "said nothing of. A day said to be trained with nothing logged is a workout in sessions, and cardio is not known for "
+           "a stretch that holds one and no cardio",
+    workout="a lift session, a cardio entry, a climb or a day said to be trained",
+    rate="The rate gives no day ahead: when a weight may be reached comes from get_figures, with show weight to 78 kg, or from "
+         "get_goals when it is a goal. ")
 
 
 def spoken_for(trained: Collection[date], told: Collection[date], first: date, last: date, own: Collection[date] = (),

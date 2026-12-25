@@ -17,14 +17,15 @@ ahead(points, today, target, lower, *, best=0, since=None) -> Ahead
       far       the middle day is further off than twice the history. first may still be given
     best: the measure is the best of 28 days (a lift, a time over a distance), so one good day reaches the target: the side
     of its line a best stands on, as BEST has it for a kind of goal. 0: no best.
-status(found, today, by, set_on, short, small, *, kind, arrives, lately) -> str
+status(found, today, by, set_on, arrives) -> str
     on track, behind or not enough data for a target not yet reached: behind when the chance to be there by the person's
     date is under 1 in 4. One rule for every kind of goal.
 tells_nothing(found, today) -> bool
     True for a first day alone that comes too near to narrow anything: no day is said.
-said(found, today, state=None, asked=None) -> str
+said(found, today, state=None, asked=None, what="day") -> str
     The answer in one sentence. A pace over more than 6 weeks is said with its weeks. asked: the day it is read on, when that
-    is later than today: the days are written as they are on that one.
+    is later than today: the days are written as they are on that one. what: what was asked for, a day or a figure by one: with
+    too few entries there is neither.
 lately(points, today, found, lower, small) -> str | None
     One more sentence, for a goal whose last 6 weeks tell another story than its pace: flat, away or towards the target.
 
@@ -224,15 +225,13 @@ def _bests_past(points: list[tuple[int, float]], per_day: float, long: int, side
     return out or [0.0]
 
 
-def status(found: Ahead, today: date, by: date, set_on: date, short: float | None, small: float, *,
-           kind: str, arrives: bool, lately: str | None) -> str:
+def status(found: Ahead, today: date, by: date, set_on: date, arrives: bool) -> str:
     """Where a target not yet reached stands against the person's own date: behind when the chance to be there by then is
     under 1 in 4. There is none once the date is past, nor for a pace that is flat or goes the other way.
 
     A goal in its first 4 weeks is never behind: the weeks before it are not held against it. Nor is one with too few
     entries for a day: it is on track where the line so far arrives by the date, else there is not enough data.
-    arrives: the line stands at the target, or past it, on the date. short, small, kind and lately are not read: they are
-    what the rules by kind of goal went by, and services/goals.py still hands them over."""
+    arrives: the line stands at the target, or past it, on the date."""
     if found.per_day is None:
         return "not enough data"
     left, walk = (by - today).days, found.walk
@@ -259,32 +258,32 @@ def tells_nothing(found: Ahead, today: date) -> bool:
     return (found.first - today).days < NEAR * middle
 
 
-def said(found: Ahead, today: date, state: str | None = None, asked: date | None = None) -> str:
+def said(found: Ahead, today: date, state: str | None = None, asked: date | None = None, what: str = "day") -> str:
     """The range in one sentence, or why there is none. state: status()'s word, for a goal. Where that is not enough data
     and there are days enough, the goal is in its first 4 weeks, and a second sentence says so."""
-    words = _said(found, today, state, asked or today)
+    words = _said(found, today, state, asked or today, what)
     if state == "not enough data" and found.why in (None, "far"):
         words += f" This goal is under {YOUNG_DAYS // 7} weeks old: too early to call it on track or behind."
     return words
 
 
-def _said(found: Ahead, today: date, state: str | None, asked: date) -> str:
+def _said(found: Ahead, today: date, state: str | None, asked: date, what: str) -> str:
     day = lambda d: formatting.day(d, asked)  # noqa: E731
     pace = "so far" if found.history <= LEAST_DAYS else f"of the last {_n(round(found.history / 7), 'week', 'weeks')}"
     if found.why == "nothing":
-        return "Nothing logged yet, so no day can be given."
+        return f"Nothing logged yet, so no {what} can be given."
     if found.why == "silent":
-        return f"Nothing logged since {day(found.latest)}, so no day can be given."
+        return f"Nothing logged since {day(found.latest)}, so no {what} can be given."
     if found.why == "few":
         weeks = found.over // 7
         have = f"{'is' if found.entry_days == 1 else 'are'} {_n(found.entry_days, 'day', 'days')}"
         have += f" over {_n(weeks, 'week', 'weeks')}" if weeks else ""
         since = f" Counted from {day(found.again)}, when logging started again." if found.again else \
             f" Counted over the last {found.back} weeks." if found.back else ""
-        return (f"Too early to give a day. It takes entries on {ENTRY_DAYS} days over {OVER_DAYS // 7} weeks: so far there "
+        return (f"Too early to give a {what}. It takes entries on {ENTRY_DAYS} days over {OVER_DAYS // 7} weeks: so far there "
                 f"{have}.{since}")
     if found.why == "bunched":
-        return "Too early to give a day. The entries stand too close together to show a pace over the weeks."
+        return f"Too early to give a {what}. The entries stand too close together to show a pace over the weeks."
     if found.why == "away":
         if state == "not enough data":
             return f"Too early to give a day. This goal is under {YOUNG_DAYS // 7} weeks old."

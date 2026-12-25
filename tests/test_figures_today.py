@@ -145,7 +145,8 @@ def test_a_comparison_has_today_on_no_side_and_says_so(diary, hour):
         measure = show.partition(" ")[0]
         average = {"food": "2,000 kcal", "protein": "150 g", "steps": "8,000 steps", "water": "2,500 ml"}[measure]
         assert held[0].startswith(f"{measure.capitalize()}: {average} on ") and f", {average} on " in held[0], held
-        assert sum("leaves out today, which is not over yet." in line for line in held) == 1
+        leaves = "leave" if measure == "steps" else "leaves"
+        assert sum(f"{leaves} out today, which is not over yet." in line for line in held) == 1
         assert not any("may not be whole" in line for line in held)
     assert all(g["average"] == 2000 for g in sides(uid, "food", "weekday")["groups"])
 

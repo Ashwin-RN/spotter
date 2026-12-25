@@ -281,7 +281,7 @@ def broke(diary, name="Bench Press"):
 def test_since_a_break_stands_against_as_long_before_it_and_against_all_before_it(diary):
     broke(diary)
     held = one(diary.uid, "bench since the break")
-    assert held[0] == ("Bench Press before and after a break. The break was 40 days, 17 Oct to 26 Nov, with no Bench Press logged between.")
+    assert held[0] == ("Bench Press before and after a break. The break was 39 days, 18 Oct to 25 Nov, with no Bench Press logged.")
     assert held[1] == ("Bench Press, estimated max: 70 kg on 8 days from 26 Nov to 17 Dec, 91.9 kg on 8 days from 26 Sep to 17 Oct, "
                        "84.4 kg on 30 days from 22 Jul to 17 Oct.")
     assert held[2] == "That is 21.9 kg lower than from 26 Sep to 17 Oct, and 14.4 kg lower than from 22 Jul to 17 Oct."
@@ -296,8 +296,8 @@ def test_a_record_with_no_break_says_its_longest_gap_and_how_to_ask_about_it(dia
         diary.lift(ago(n), ("Bench Press", 60, 5))
     diary.save()
     out = answered(diary.uid, "bench since my two weeks off")
-    assert out["results"][0]["says"][0] == ("Bench Press: no break. That takes more than 21 days with none logged, and its longest was 14 days, "
-                                            "6 to 20 Nov.")
+    assert out["results"][0]["says"][0] == ("Bench Press: no break. That takes 21 days or more with none logged, and its longest was 13 days, "
+                                            "7 to 19 Nov.")
     [text, first] = re.search(r"send (.+), with from_date (\S+)\.$", out["note"]).groups()
     told = answered(diary.uid, text, on=(date.fromisoformat(first), DAY))
     assert "Bench Press, estimated max: 70 kg on 10 days from 20 Nov to 17 Dec, 70 kg on" in told["results"][0]["says"][0]

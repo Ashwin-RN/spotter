@@ -68,10 +68,12 @@ def test_weeks_nobody_spoke_for_at_either_end_have_a_mark_too(diary):
     run_each_week(diary, range(3, 9))
     diary.save()
     read = reads(diary.uid, "cardio")["cardio"]
-    assert len(read.series[0][1]) == 6 and read.silent == tuple(FIRST + timedelta(days=7 * w) for w in (0, 1, 2, 9, 10, 11))
+    marks = read.series[0][1]
+    assert len(marks) == 12 and [m for m in marks if m[1] is None] == [
+        (FIRST + timedelta(days=7 * w), None, pieces.NOT_KNOWN) for w in (0, 1, 2, 9, 10, 11)]
     root = strips(read)
     assert len(by_class(root, "strip-none")) == len(by_class(root, "strip-hole")) == 6
-    assert "Nothing logged or said" in " ".join(root.itertext())
+    assert "Not known" in " ".join(root.itertext())
 
 
 # ================================================================ one count for every page
@@ -163,8 +165,10 @@ def test_a_line_stops_where_the_record_breaks_off_and_starts_again(diary, show, 
         log(diary, n)
     diary.save()
     [read] = [r for r in reads(diary.uid, show).values() if r.series]
-    new, old = (points for _, points in read.series)  # the newest part first, so the first line ends with the latest figure
-    assert len(old) == 4 and len(new) >= 5 and old[-1][0] < new[0][0] and new[-1][0] == DAY
+    [[_, marks]] = read.series  # one line, with a mark of no figure where the record breaks off
+    [stop, *_] = gaps = [n for n, m in enumerate(marks) if m[1] is None]
+    assert {marks[n][2] for n in gaps} == {pieces.NO_FIGURE} and ago(60) < marks[stop][0] < ago(8)
+    assert stop == 4 and len(marks) - len(gaps) >= 9 and marks[-1][0] == DAY
     root = strips(read)
     assert len(by_class(root, "strip-run")) == 2 and len(by_class(root, "strip-line")) == 1
     points = [x for x in says(diary.uid, show)[0] if ", from the day given: " in x]
@@ -209,4 +213,4 @@ def test_a_lift_that_goes_by_its_reps_has_no_least_change(diary):
         diary.lift(ago(n), ("Push-Up", 0, 20 + n))
     diary.save()
     [read] = [r for r in reads(diary.uid, "push up").values() if r.series]
-    assert read.small == 0 and max(heights(strips(read))) - min(heights(strips(read))) == charts.STRIP_BOTTOM - charts.STRIP_TOP
+    assert read.figure == "most_reps" and max(heights(strips(read))) - min(heights(strips(read))) == charts.STRIP_BOTTOM - charts.STRIP_TOP

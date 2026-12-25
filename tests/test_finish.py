@@ -113,10 +113,8 @@ def test_a_last_stretch_at_another_pace_moves_the_days_further_apart():
     assert slowed.last - slowed.first > same.last - same.first < faster.last - faster.first
 
 
-def status(points, today, target, by, set_on, best=False, short=0.0, small=0.4, arrives=False,
-           kind="bodyweight", lately=None):
-    return finish.status(finish.ahead(points, today, target, True, best=best, since=set_on), today, by, set_on, short, small,
-                         kind=kind, arrives=arrives, lately=lately)
+def status(points, today, target, by, set_on, best=False, arrives=False):
+    return finish.status(finish.ahead(points, today, target, True, best=best, since=set_on), today, by, set_on, arrives)
 
 
 def test_status_against_the_persons_own_date():
@@ -159,7 +157,7 @@ def test_a_middle_day_too_far_off_to_give_goes_by_the_same_chance(best):
     assert found.why == "far" and found.first and found.middle is None
     assert status(points, on(99), 75.0, found.first - timedelta(days=30), D0, best=best) == "behind"
     later = on(99) + timedelta(days=finish.TIMES_AHEAD * found.history + 30)      # further off than any day is given for
-    assert status(points, on(99), 75.0, later, D0, best=best, lately=finish.FLAT) == "on track"
+    assert status(points, on(99), 75.0, later, D0, best=best) == "on track"
 
 
 def test_a_first_day_alone_that_narrows_nothing_is_not_said():
@@ -264,10 +262,7 @@ def test_the_range_holds_the_true_day_as_often_as_it_says(kind, length, early, w
             inside += found.first <= on(there) <= found.last
         if sort == 0:
             steady += 1
-            small = 3.6 if kind == "lift" else 0.4
-            behind += finish.status(found, on(asked), on(length), D0, 0.0, small, arrives=True,
-                                    kind="lift" if kind == "lift" else "bodyweight",
-                                    lately=finish.lately(points, on(asked), found, False, small)) == "behind"
+            behind += finish.status(found, on(asked), on(length), D0, True) == "behind"
     assert first >= 30 and not_before / first >= early
     assert behind / steady <= (0.10 if kind == "weight" else 0.15)
     if within:

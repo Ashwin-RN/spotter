@@ -19,7 +19,11 @@ named(show, over, on, whole, *, today) -> (show, over, on, missed)
     over, and one that stands in show. A name with a time of its own, which is days it is set against, a day to come or one
     day it is asked of, is a pieces.Timed: what is left of the name, and those days. A call has one period: a name with
     another is a miss that says so. whole(text): whether a text is a name as it stands, which always wins ("Glute Bridge
-    March")."""
+    March").
+asked(show, over, on, find_for, *, today, pounds=False) -> (Ask, missed)
+    What an assistant sent as an ask, and what in it could not be read: named, then pieces.named with what named left. The one
+    reader of show, for the app and for whoever reads a call again. find_for(on) gives pieces.named's find for the days asked
+    about, or for None."""
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -427,3 +431,11 @@ def named(show, over, on: tuple[date, date] | None, whole: Callable[[str], bool]
         out, given, on = ["day"], (None, None), (shown.first or rules.EARLIEST, shown.last)
     over, days = given
     return (out if several or len(out) != 1 else out[0]), over, days if on is None else on, missed
+
+
+def asked(show, over, on: tuple[date, date] | None, find_for: Callable[[tuple[date, date] | None], pieces.Find], *,
+          today: date, pounds: bool = False) -> tuple[pieces.Ask, list[dict]]:
+    find = find_for(on)
+    names, period, days, unread = named(show, over, on, lambda text: bool(pieces.plain(text, find, today)), today=today)
+    ask, missed = pieces.named(names, period, days, find if days == on else find_for(days), today=today, pounds=pounds)
+    return ask, [*unread, *missed]
