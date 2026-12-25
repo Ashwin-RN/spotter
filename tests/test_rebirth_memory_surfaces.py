@@ -128,6 +128,8 @@ def test_with_keep_off_the_page_offers_the_choices_with_the_warning_and_no_note(
 
 def test_the_choices_form_sends_its_revision_and_a_stale_one_changes_nothing(site):
     client, _, uid, _ = site
+    never = post(client, PAGE, action="choices", keep="yes", share="yes")  # no revision, by a person who never chose
+    assert never.status_code != 303 and choices_now(uid)["revision"] == 0
     first = choices_form(page_of(client, PAGE))
     assert location(post(client, PAGE, action="choices", keep="yes", revision=str(drawn(first)))) == \
         PAGE + "?saved=choices"

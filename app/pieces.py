@@ -1462,12 +1462,16 @@ class _Reader:
             self.going_on[word] = tuple(self.looked(word)) if len(words) <= rules.NAME_MAX else ()
         return list(self.going_on[word])
 
+    def things(self, row: Answer, found: re.Match) -> list:
+        """What an answer is asked of: what the text names, or the one thing it is about when it names none."""
+        named = found.groupdict().get("of")
+        return self.each(named, self.plain) if named else [_want(row.of)] if row.of else []
+
     def asked_of(self, text: str) -> list:
         """An answer of its own (ANSWERS): of what the text names, or of the one thing it is about when it names none."""
         for row, found in _asked_for(text):
             by = row.side(found, self) if callable(row.side) else row.side
-            named = found.groupdict().get("of")
-            things = self.each(named, self.plain) if named else [_want(row.of)] if row.of else []
+            things = self.things(row, found)
             out = [replace(t, by=by) for t in things if isinstance(t, Want) and not (t.by or t.day or t.out)
                    and _by(link_name(t), by)] if by else []
             if out and len(out) == len(things):
@@ -1596,7 +1600,8 @@ class _Reader:
         if _AHEAD_SAID.fullmatch(text) or _TO_GET_TO.fullmatch(text) or _WHEN.match(text) or _OVER_A_DISTANCE.fullmatch(text):
             return ("What is ahead is given for one lift, body weight, a tape, or a time over a distance: bench to 120 kg, weight "
                     "in 8 weeks, running 5 km in 25 minutes.")
-        lacks = next((row.needs for row, found in _asked_for(text) if row.needs and row.side(found, self) is None), None)
+        lacks = next((row.needs for row, found in _asked_for(text)
+                      if row.needs and self.things(row, found) and row.side(found, self) is None), None)
         if lacks:
             return lacks
         if _BETWEEN_TWO.search(text):

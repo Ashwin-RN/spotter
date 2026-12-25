@@ -3518,7 +3518,7 @@ def carried(revision) -> dict:
     return {} if revision is None else {"revision": revision}
 
 
-NO_REVISION = 0  # an entry's first revision is 1: a form that says none is refused as any other old form is
+NO_REVISION = -1  # the revision of nothing: a form that says none is refused as any other old form is
 
 
 def sent_revision(form) -> int:
@@ -3526,7 +3526,7 @@ def sent_revision(form) -> int:
     says none sends NO_REVISION. A page never answers for a revision itself: every old form is refused in one place, and
     its row says so."""
     sent = str(form.get("revision") or "")
-    return int(sent) if plain_id(sent) else NO_REVISION
+    return int(sent) if sent == "0" or plain_id(sent) else NO_REVISION  # 0: choices nobody has made yet
 
 
 def save_drawn_food(user_id: int, data: dict, by: str, drawn_at, food_id, revision: int) -> dict:
