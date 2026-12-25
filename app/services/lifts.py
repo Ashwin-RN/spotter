@@ -27,7 +27,8 @@ log_lifts(user_id, data, by)
     true is taken as written.
     There is no duplicate guard: a set said again is added, and duplicate is false but for a numbered set sent again.
     That one is a repeat and writes nothing. What was said of it that the kept one lacks is named in the summary, with
-    the edit_entry that adds it (not_added).
+    the edit_entry that adds it (not_added). A label's word that is new to the person ends the summary with those of that
+    kind they held before (labels.new_words), and is in new_words for an answer of several.
     A set with no reps (a hold, a carry) has no estimated max and no heaviest weight: metrics.epley and
     metrics.max_weight count only sets of reps, so history and _prior read it and Epley skips it. A lift of another
     kind (best_kind: help, band, hold, carry) takes its own bests instead (contract exercise-list.md, "Bests";
@@ -89,7 +90,7 @@ from app import calllog, db, details, formatting, lifting, links, metrics, rules
 from app.exercises import BY_NAME as LISTED, FAMILIES
 from app.fitness_store import ActivitySession as LiftSession, ActivitySet as LiftSet, PlanGoal
 from app.models import IMPORTED, Exercise
-from app.services import slips, trends, weight
+from app.services import labels, slips, trends, weight
 from app.services.common import (
     SET_FIELDS, check_by, check_data, check_write_limit, dedupe_key, details_sent, exercises, keep_version, lacking,
     lock_user, new_set, no_account, own, row_dict, said_after, said_left_out, sent, set_row, set_said, stated_time, truthy,
@@ -1208,8 +1209,9 @@ def write_sets(s: Session, user, target: LiftSession | None, session_id: int | N
     by session_id when an id is kept for it. log_lifts' own, and the yes to sets that waited (slips). said: the workout's
     own details. start: when it began."""
     units = users.units_for(user)
+    new = labels.new_words(s, user.id, [said or {}, *(x.get("details") or {} for x in sets)])
     if target is not None:
-        return _add(s, target, sets, whole, notes, by_name, by, today, units, said, start)
+        return labels.told(_add(s, target, sets, whole, notes, by_name, by, today, units, said, start), new)
     key = session_key(on, notes, whole)
     lifts = list(dict.fromkeys(x["exercise"] for x in sets))
     prior = _prior(s, user.id, {k[0] for k in whole}, {e.id: name for name, e in by_name.items()}, on, today)
@@ -1234,5 +1236,6 @@ def write_sets(s: Session, user, target: LiftSession | None, session_id: int | N
     summary = said_after(f"{sets_text(text_rows(sets), units)} on {formatting.day(on, today)}.", said or {}, units, OF_ALL)
     firsts = [first_text(lift, lift_sets, units) for lift, lift_sets in grouped.items() if not prior.get(lift)]
     week = trends.first_workout_line(s, user.id, on, today) if first_of_week else ""
-    return {"kind": KIND, "id": session.id, "duplicate": False, "session": session_dict(session),
-            "new_bests": new_bests, "summary": summary + _tail(new_bests, firsts) + week, "links": _links(on, lifts)}
+    return labels.told({
+        "kind": KIND, "id": session.id, "duplicate": False, "session": session_dict(session),
+        "new_bests": new_bests, "summary": summary + _tail(new_bests, firsts) + week, "links": _links(on, lifts)}, new)

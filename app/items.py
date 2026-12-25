@@ -500,9 +500,12 @@ def _row(d: Done, held: list, today, units) -> dict:
         row["duplicate"] = True
     said = d.out.get("said") or []
     text = _said(d, held, today, units)
+    short, new = _in_short(d, held, today), d.out.get("new_words")
+    if new:  # an edit's summary ends with them already
+        text, short = text if d.edited else f"{text} {new}", _or(f"{short} {new}", short, SUMMARY_BYTES - 60)
     row["summary"] = _or(" ".join([*said, text]), " ".join(
         [*([f"{_n(len(said), 'name')} of the person's own can be used now."] if said else []),
-         _or(text, _in_short(d, held, today), SUMMARY_BYTES - 60)]))
+         _or(text, short, SUMMARY_BYTES - 60)]))
     if d.out.get("hand_check"):
         each = _n(d.out["hand_check"].count("Ask the person once"), "lift")
         row["note"] = _or(d.out["hand_check"], f"{each}: both hands together are above the bar lift's heaviest set. "

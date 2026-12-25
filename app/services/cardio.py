@@ -22,6 +22,7 @@ log_cardio(user_id, data, by)
       METs), so the person can correct it with edit_entry. A duplicate's note, and the no-weigh-in note, come first.
     - The duplicate guard: the same date, activity and numbers within 10 minutes is a duplicate. Details are no part of
       it: what a repeat says that the kept entry lacks is named in the summary, with the edit_entry that adds it.
+    - A label's word that is new to the person ends the summary with those they held before, as a lift's (labels.told).
     - An entry that is the current Monday-to-Sunday week's first workout ends its summary with the weeks in a row
       with a workout (contract workout-streak.md; trends.week_had_workout, then trends.first_workout_line). A
       duplicate wrote nothing, so it never does, and an entry dated in an earlier week reads neither.
@@ -70,7 +71,7 @@ from app import db, details, formatting, links, metrics, rules, users
 from app.exercises import ACTIVITY_WORDS, COMPENDIUM
 from app.fitness_store import ActivityCardio as CardioEntry
 from app.models import User
-from app.services import body, trends, weight
+from app.services import body, labels, trends, weight
 from app.services.common import (
     check_by, check_data, check_write_limit, dedupe_key, details_sent, duplicate_note, exercises, find_duplicate, lacking,
     lock_user, no_account, note_left_out, row_dict, said_after, said_left_out, sent, stated_time, truthy, with_details,
@@ -363,7 +364,7 @@ def log_cardio(user_id: int, data: dict | None, by: str, plain: bool = False) ->
         given = {f: data.get(f) for f in NUMBER_FIELDS}
         key = cardio_key(on, exercise.id, {f: values[f] if given[f] not in (None, "") else None for f in NUMBER_FIELDS})
         first = None if truthy(data.get("allow_repeat")) else find_duplicate(s, CardioEntry, user.id, on, key)
-        note, week = None, ""
+        note, week, new = None, "", ""
         if first is not None:
             row, note = first, duplicate_note("cardio session")
         else:
@@ -372,6 +373,7 @@ def log_cardio(user_id: int, data: dict | None, by: str, plain: bool = False) ->
             this_week = metrics.week_start(metrics.on_or_before(on, today)) == metrics.week_start(today)
             first_of_week = this_week and not trends.week_had_workout(s, user.id, today)
             est = estimate(s, user, exercise, values["minutes"], today)
+            new = labels.new_words(s, user.id, [said])
             row = CardioEntry(user_id=user.id, date=on, exercise_id=exercise.id, notes=notes or "", logged_by=by,
                               dedupe_key=key, estimated_kcal=est["kcal"] if est else None,
                               estimate_weight_kg=est["weight_kg"] if est else None, details=details.dump(said),
@@ -402,7 +404,7 @@ def log_cardio(user_id: int, data: dict | None, by: str, plain: bool = False) ->
                     "kind": KIND, "entry_id": row.id, "revision": row.revision, "details": lack})
         if note:
             out["note"] = note
-        return with_units_note(out, user, False, bool(sent_miles))
+        return with_units_note(labels.told(out, new), user, False, bool(sent_miles))
 
 
 # ---------------------------------------------------------------- reading an activity back

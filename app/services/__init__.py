@@ -18,6 +18,7 @@ One module per area, so each later stage adds its own:
   progress      get_progress
   log           get_log
   entries       get_entry, edit_entry, delete_entry, restore_entry, entry_to_delete (the delete page's read)
+  labels        the words a person said for a kind of label: those held before a new one, one word changed everywhere
   export        export_data (the Settings page's download)
   imports       import_entries (history from another app, many dated rows a call)
   owner         owner_calls (the call log: it reads every account, so it takes no user_id), owner_accounts (every

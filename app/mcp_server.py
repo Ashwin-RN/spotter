@@ -126,7 +126,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress
-from app.services import asks, common, consent, day_facts, food, happened, imports, memory, routines, weight
+from app.services import asks, common, consent, day_facts, food, happened, imports, labels, memory, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -1548,17 +1548,23 @@ def own_words(account: int, words: list[dict]) -> dict:
     return {"said": said}
 
 
+def alone(out: dict) -> dict:
+    """An answer of one entry's own, without what the service gives an answer of several beside the summary that holds it
+    (labels.told)."""
+    return {name: value for name, value in out.items() if name != "new_words"}
+
+
 def log_work(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
     """One log call's work, in the wrapper (the module notes): route's refusal, or the kind's own
     argument model's refusal, or the kind's own step. A refusal names each field as log was sent it. A lift or cardio
     call first makes the names in details.own (keep_own), and a name it then misses is offered to keep as the person's
     own (rules.OFFER)."""
     if "own" not in (routed.arguments or {}):
-        return log_entry_work(routed, account, foods)
+        return alone(log_entry_work(routed, account, foods))
     from app.services import exercises_own
 
     def work():
-        out = log_entry_work(routed, account)
+        out = alone(log_entry_work(routed, account))
         said = out.pop("said", [])
         return {**out, "summary": " ".join([*said, out["summary"]])} if said and isinstance(out.get("summary"), str) else out
     # The names and the log are one transaction under the account lock: a log refused for any reason (a second
@@ -1741,11 +1747,11 @@ def log_read(foods: dict | None, account: int, item: dict) -> dict:
     return log_entry_work(log_shape.route(item), account, foods)
 
 
-def typed(tool, item: dict) -> tuple[dict | None, dict | None]:
+def typed(tool, item: dict, needs: tuple = ("kind", "entry_id")) -> tuple[dict | None, dict | None]:
     """An edit_entry or restore_entry call, or one item of one, as the function's own argument model reads it: (its
-    arguments, None) or (None, the refusal). kind and entry_id are the function's to miss: with items they are left
+    arguments, None) or (None, the refusal). kind and entry_id (needs) are the function's to miss: with items they are left
     out, so its schema asks for neither."""
-    problems = [rules.error("missing_field", f"{name} is missing.", f"Give {name}.") for name in ("kind", "entry_id")
+    problems = [rules.error("missing_field", f"{name} is missing.", f"Give {name}.") for name in needs
                 if item.get(name) is None]
     found = misfit(tool, item)
     if found is not None:
@@ -1842,9 +1848,29 @@ def unit_missing(given: dict) -> dict | None:
         "distance_mi.", field=name) for name in bare]) if bare else None
 
 
+def is_label(kind) -> bool:
+    """Whether an edit is of a label's word, wherever it is said, and of no one entry (services/labels.py)."""
+    return reading.key(kind) == labels.KIND
+
+
+def label_read(tool, account: int, item: dict) -> dict:
+    """One word of a label changed in every entry, as read: details holds label, from and to, as sent. No one entry is
+    changed, so an entry's id, its revision or a field of it is refused by name."""
+    given, refused = typed(tool, item, ("kind",))
+    if refused is not None:
+        return refused
+    beside = [name for name, value in item.items() if name not in ("kind", "details", "key") and not reading.nothing(value)]
+    if beside:
+        return rules.error("invalid_field", f"{', '.join(beside)} cannot be sent with kind {labels.KIND}.",
+                           "Send kind and details alone. It changes the word in every entry.", field=beside[0])
+    return services.edit_entry(account, labels.KIND, None, given["details"], "claude")
+
+
 def edit_read(tool, account: int, item: dict) -> dict:
     """One edit as read, a call's own or one of several. Sent without its revision it
     changes nothing and answers the entry as it stands (revision_needed), and with an old one likewise."""
+    if is_label(item.get("kind")):
+        return label_read(tool, account, item)
     given, refused = typed(tool, item)
     refused = refused or unit_missing(given)
     if refused is not None:
@@ -2402,7 +2428,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             return await call_several("edit_entry", edit_result,
                                       lambda _foods, account, item: edit_read(tool, account, item))
         return await wrapper.call("edit_entry", edit_result,
-                                  lambda account, _foods=None: edit_read(tool, account, _READ.get()))
+                                  lambda account, _foods=None: alone(edit_read(tool, account, _READ.get())))
 
     @server.tool(
         name="restore_entry",

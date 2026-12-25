@@ -105,6 +105,8 @@ revision_asked(user_id, function, kind, entry_id[, undo_edit, may_delete])
   details of every set it does not name any for, by details.carried, whose set each is told by its set_number where that
   is sent, and what went with a set is said. set_details changes what was said of the sets it names and touches no number:
   [{exercise, set_number, details}], or the names beside those two.
+- A label's word (contract figures-phase-2.md, 2d; labels.py). An edit that brings a word new to the person ends its summary
+  with those of that kind they held before. Kind label, with no entry's id, changes one word in every entry that has it.
 - What a person says of a day (kind day, shapes.py) is changed, deleted, restored and undone here as every entry is.
   A day holds one live answer of each kind, by the rules of the one-a-day kinds above; day_facts.day_taken says which
   one is there. A day of measurements is judged as it will stand (measure.judged): its range and its one value.
@@ -118,6 +120,7 @@ from datetime import timezone
 from typing import NamedTuple
 
 from sqlalchemy import Index, or_, select
+from sqlalchemy.orm import selectinload
 
 from app import db, details, fitness_store, formatting, links, metrics, rules, shapes, users
 from app.fitness_store import (
@@ -129,7 +132,7 @@ from app.measure_store import Event
 from app.models import CLAUDE_CAN, IMPORTED, Exercise, User
 from app.rules import error, quote
 from app.services import (
-    body, cardio, context_activity, day_facts, food, goals, happened, lifts, measure, measurements, programs, routines, slips,
+    body, cardio, context_activity, day_facts, food, goals, happened, labels, lifts, measure, measurements, programs, routines, slips,
     usda, weight,
 )
 from app.services.common import (
@@ -469,7 +472,7 @@ def _opened(s, user_id: int, by, model, kind: str, entry_id, revision=None, draw
             first=None) -> tuple:
     """The one opening of a delete, a restore and an edit: (user, row, None) to go on, else (None, None, the refusal). The
     lock, then first(user) where the caller has a question of its own to ask the locked account (a delete's switch), the
-    write limit, the account's say and the row (_row_for)."""
+    write limit, the account's say and the row (_row_for). model None: a change of no one entry, whose row is None."""
     user = lock_user(s, user_id)
     if user is None:
         return None, None, no_account()
@@ -485,6 +488,8 @@ def _row_for(s, user: User, by, model, kind: str, entry_id, revision=None, drawn
     anything is looked up, then the entry, then whether the caller has it as it stands. deleted: a deleted one too."""
     if not weight._allowed(s, user, by):
         return None, weight._refused()
+    if model is None:
+        return None, None
     row = owned(s, model, user.id, entry_id, deleted=deleted)
     if row is None:
         return None, not_found(kind)
@@ -1045,17 +1050,21 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
     lift_session {date?, notes?, sets?, set_details?}, bodyweight {date?, kg?}, measurement {date?, value?}, notes for
     every kind and details for a session, a cardio entry and a climb (editable): null or a blank clears a note, a call
     without it leaves it.
+    kind label takes no id: {label, from, to} changes one word of a label in every entry that has it (_change_word).
     sets, when given, replace the whole set list, numbered per exercise in the order given. Each keeps the details of the
     set it was. set_details, sent without sets, changes what was said of the sets it names. See the module notes.
 
     Returns {kind, id, changed [fields whose stored value differs], before, after, summary,
-    links {day}[, note]} or {error, message, fix}. The same values again are a success with
-    changed []. A goal is edited with set_goal. drawn_at, from a web form only: the entry's updated_at as
+    links {day}[, note][, new_words]} or {error, message, fix}. new_words: the end of the summary, which names the words
+    the person held before a label's new one (labels.new_words), for an answer of several. The same values again are a
+    success with changed []. A goal is edited with set_goal. drawn_at, from a web form only: the entry's updated_at as
     its page drew it. An entry that changed since is entry_changed. An assistant's edit with a set far above everything
     lifted is held whole for the person's yes (slips), which makes it with approved.
     """
     if (note := _note(kind)) is not None:
         return note.edit(user_id, entry_id, changes, by)
+    if kind == labels.KIND:
+        return _change_word(user_id, changes, by)
     kind = table_word(kind)
     refused = _not_editable(kind)
     if refused is not None:
@@ -1067,6 +1076,40 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
     with db.session_scope() as s:
         user, row, refused = _opened(s, user_id, by, _deletable()[kind], kind, entry_id, changes.get("revision"), drawn_at)
         return refused or _edit(s, user, kind, row, changes, by, approved)
+
+
+def _change_word(user_id: int, changes: dict | None, by: str) -> dict:
+    """edit_entry with kind label: every live entry of the person that holds one word of a label gets the new one, each by
+    the one edit (_edit), with its version and its next revision. All of them or none. The answer is that of a call of
+    items with the one change in it, since no one entry is its own: {results [{item, kind, changed, summary}], summary}."""
+    changes, err = check_data(changes)
+    err = err or check_by(by)
+    change, err = (None, err) if err else labels.asked(changes)
+    if err:
+        return err
+    with db.session_scope() as s:
+        user, _, refused = _opened(s, user_id, by, None, labels.KIND, None)
+        if refused:
+            return refused
+        held, refused = labels.holding(s, user_id, change)
+        if refused:
+            return refused
+        whole, changed = s.begin_nested(), 0
+        for kind, ids in held.items():
+            model = _deletable()[kind]
+            query = select(model).where(model.user_id == user_id, model.id.in_(ids)).order_by(model.id)
+            query = query.options(selectinload(LiftSession.sets)) if model is LiftSession else query
+            for row in s.scalars(query).all():
+                out = _edit(s, user, kind, row, labels.changes(row, change), by, everywhere=True)
+                if "error" in out:
+                    whole.rollback()
+                    return out
+                changed += bool(out["changed"])
+        whole.commit()
+    summary = (f"{change.row.label} changed from {change.was} to {change.now} in {formatting.show(changed, 'count')} "
+               f"{'entry' if changed == 1 else 'entries'}." if changed else
+               f"{change.row.label}: nothing changed. Each entry that has {change.now} has it so already.")
+    return {"results": [{"item": 0, "kind": labels.KIND, "changed": bool(changed), "summary": summary}], "summary": summary}
 
 
 def approved_edit(s, user: User, kind: str, entry_id, changes: dict, by: str) -> dict:
@@ -1100,9 +1143,11 @@ def _misread(kind: str, changes: dict) -> dict | None:
     return rules.combine(unknown + alone)
 
 
-def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False) -> dict:
+def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False, everywhere=False) -> dict:
     """The one edit, of every kind: after _misread and the opening. What a kind has of its own is its row in EDITS and
-    its fields' checks. Nothing of the entry is set until every check has passed."""
+    its fields' checks. Nothing of the entry is set until every check has passed. everywhere: one of the entries that
+    _change_word gives a new word. Nothing else of it moves, a run's estimate from the body weight of now among it, and
+    what is new is said once for all of them."""
     asked = _asked(changes)
     stored, sent_in, _ = _stored_units(kind, asked)
     own, fields = EDITS[type(row)], editable(kind)
@@ -1133,9 +1178,11 @@ def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False)
         if refused:
             return refused
         parts, was = [_said(e, field) for field in e.changed], own.of_set(row)
+        new = "" if everywhere else labels.new_words(s, user.id, _all_said(e, e.new), _all_said(e, e.old))
         keep_version(s, row, by)  # every check has passed and something changes: the row as it stands is kept
         _set(e, times)
-        own.settle(e)
+        if not everywhere:
+            own.settle(e)
         s.flush()
         # The key it is found by when it is logged again. One an import wrote keeps the key it came under, which
         # app.services.imports reads on every re-run, and one that is still what it was in its set keeps the set's.
@@ -1143,11 +1190,18 @@ def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False)
             row.dedupe_key = own.key(row)
         s.flush()
         out["after"] = entry_dict(row)
-        summary = " ".join(filter(None, (f"{_label(kind)} changed: {'. '.join(parts)}.", e.ends)))
+        summary = " ".join(filter(None, (f"{_label(kind)} changed: {'. '.join(parts)}.", e.ends, new)))
+        out |= {"new_words": new} if new else {}
     out |= {"summary": summary, "links": {"day": links.page("day", date=row.date)}, **own.tells(s, row)}
     if note := e.note or own.note:
         out["note"] = note
     return with_units_note(out, user, e.pounds(), e.miles())
+
+
+def _all_said(e: Edit, values: dict) -> list[dict]:
+    """What is said beside the numbers in values, e.old or e.new: of the whole and of each set, where the edit changes it."""
+    return [*([values["details"]] if "details" in e.changed else []),
+            *(set_said(row) for field in ("sets", "set_details") if field in e.changed for row in values[field])]
 
 
 def _set(e: Edit, times: dict) -> None:

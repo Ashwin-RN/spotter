@@ -632,7 +632,8 @@ EDIT_WEIGHT_WORDS = ("A weigh-in's new weight with no unit, in the person's own 
                      "12 st 4 lb.")
 WHICH_SET = "This set's number in the last answer."
 SET_DETAILS_WORDS = "What was said of sets, by exercise, set_number and guide's names. null clears one."
-EDIT_DETAILS_WORDS = "What was said of all of it, by guide's names. null clears one."
+EDIT_DETAILS_WORDS = ("What was said of all of it, by guide's names. null clears one. To change one word of a label in every "
+                      'entry, send kind label and this alone: {"label": "gear", "from": "Pegasus", "to": "blue Pegasus"}.')
 EDIT_DISTANCE_WORDS = "A cardio entry's distance with no unit, in the person's own unit. null clears it."
 RESTORE_ITEMS_WORDS = (
     "Several in one call, 1 to 20, in place of the other fields: undo as edit_entry gave it, or each with its kind, "
