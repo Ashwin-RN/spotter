@@ -17,7 +17,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import event, func, select
 
-from app import db, exercises, formatting, links, mcp_schemas, mcp_server, metrics, models, rules, services, web
+from app import db, exercises, finish, formatting, links, mcp_schemas, mcp_server, metrics, models, rules, services, web
 from app import web_auth
 from app.mcp_schemas import SetIn, WhoamiResult
 from app.models import (
@@ -153,12 +153,21 @@ WORKS_PART = (
     f"Its rate a week needs a weigh-in in the last {count(M.RATE_LATEST_DAYS)} days and one from "
     f"{count(M.RATE_REFERENCE_DAYS[0])} to {count(M.RATE_REFERENCE_DAYS[1])} days ago.",
     "Goal pace. Each goal shows the pace a week it needs to make its date, and your pace so far.",
-    f"Your pace so far is a straight line fitted through the last {count(M.PROJECTION_DAYS // 7)} weeks, from at least "
+    "Your pace so far is a straight line through your entries since you set the goal, or since your last long break.",
+    f"It looks back {count(M.PROJECTION_DAYS // 7)} to {count(finish.MOST_DAYS // 7)} weeks, and needs at least "
     f"{count(M.PROJECTION_MIN_POINTS)} points on {count(2)} days.",  # the review's L2: on 2 days
-    "Where you land. That line gives the day you reach the target at this pace.",
-    "It says on track when the line reaches the target by your date, and behind when it does not.",
-    f"There is no day when the line is flat, points away, or gets there more than {count(M.PROJECTED_MAX_DAYS // 365)} "
-    "years out.",
+    "When you get there. That pace gives a first day you can reach the target and, once there is enough to go on, a last "
+    "day.",
+    f"They are meant to hold the true day {count(finish.HELD[0])} times in {count(finish.HELD[1])}.",
+    f"There is no day with entries on under {count(finish.ENTRY_DAYS)} days or over less than "
+    f"{count(finish.OVER_DAYS // 7)} weeks, or after a long silence.",
+    "There is none either when the line is flat, points away, or gets there further off than twice your history.",
+    "Nor is there one while the first day is all there is and it is too near to tell you anything.",
+    "On track or behind. On track means you can still reach the target by your date.",
+    "Behind means that even the first possible day is too late, or that your pace does not lead there.",
+    "For most goals it also means that your pace gets there far too late.",
+    "For a lift or a best time, getting there a little late is enough when you have stood still or slipped back lately.",
+    f"A goal in its first {count(finish.YOUNG_DAYS // 7)} weeks is never called behind.",
     "The plan line. A straight line from your start to your target, by their dates.",
     "It says how far ahead of it or behind it you are today.",
     f"Calories. Your average a day over the last {count(trends.WEEK_DAYS)} and {count(trends.WINDOW_DAYS)} days, "

@@ -16,8 +16,10 @@ ahead(points, today, target, lower, *, best=False, since=None) -> Ahead
       away      the pace is flat, or goes the other way
       far       the middle day is further off than twice the history. first may still be given
     best: the measure is the best of 28 days (a lift, a time over a distance), so one good day reaches the target.
-status(found, today, by, set_on, short, small, *, arrives, best=False) -> str
-    on track, behind or not enough data for a target not yet reached.
+status(found, today, by, set_on, short, small, *, kind, arrives, lately) -> str
+    on track, behind or not enough data for a target not yet reached. LATE holds which rules a kind of goal goes by.
+tells_nothing(found, today) -> bool
+    True for a first day alone that comes too near to narrow anything: no day is said. The status still reads it.
 said(found, today, state=None) -> str
     The answer in one sentence. A pace over more than 6 weeks is said with its weeks.
 lately(points, today, found, lower, small) -> str | None
@@ -47,9 +49,30 @@ SLOWER = 0.4                        # the last day's pace is this much slower
 TIMES_AHEAD = 2                     # no day is given further off than this many times the history
 BEST_LAST_DAYS = 84                 # a last day for the best of 28 days takes this much history
 YOUNG_DAYS = 28                     # a goal younger than this is never behind
+NEAR = 1 / 3                        # of the way to the middle day: a first day alone nearer than this is not said
 TELLS = 0.5                         # of a small change: the least the last 6 weeks must differ by to be said (lately)
+FLAT, AWAY, TOWARDS = (f"It has {did} the last {LEAST_DAYS // 7} weeks." for did in (  # what lately() says
+    "been flat for", "moved away from the target over", "moved towards the target over"))
 HELD = (8, 10)                      # the two days are meant to hold the true one 8 times in 10
 T90 = (3.078, 1.886, 1.638, 1.533, 1.476, 1.440, 1.415, 1.397, 1.383, 1.372, 1.363, 1.356)  # 8 in 10, by degrees of freedom
+
+
+@dataclass(frozen=True)
+class Late:
+    """Which late middle days make a kind of goal behind. A first day after the date, and a pace that is flat or goes the
+    other way, make every kind behind."""
+    far: bool    # later than the date by over half the time left
+    still: bool  # later than the date at all, or too far off to give, and the last 6 weeks were flat or went the other way
+
+
+# Beside each row: of people exactly on pace, how many were told behind where it was worst (24 and 25 December 2026, made-up
+# people at 5 points of goals of 2 months, 3 months and 1 year). The most is 10 in 100 for body weight, 15 for the rest.
+LATE = {
+    "lift": Late(far=True, still=True),           # 11.0% of 2,873. A smaller run, 290 people, gave 16.2% at the same point
+    "cardio_best": Late(far=True, still=True),    # 11.1% of 2,969
+    "bodyweight": Late(far=True, still=False),    # 7.3% of 3,000. With still: 12.2%
+    "measurement": Late(far=False, still=False),  # 7.5% of 3,000, a waist once a week. With far: 23.0%. With both: 27.9%
+}
 
 
 @dataclass(frozen=True)
@@ -230,29 +253,34 @@ def _bests_past(points: list[tuple[int, float]], long: int) -> list[float]:
 
 
 def status(found: Ahead, today: date, by: date, set_on: date, short: float | None, small: float, *,
-           arrives: bool, best: bool = False) -> str:
-    """Where a target not yet reached stands against the person's own date.
+           kind: str, arrives: bool, lately: str | None) -> str:
+    """Where a target not yet reached stands against the person's own date. behind when any of these holds:
 
-    behind when even the first day is after the date, or the pace is flat or goes the other way. For a best of 28 days one
-    good day is always near, so also when the middle day is later than the date by over half the time left. With no day,
-    and the date further off than one can be given: behind when the line is short of the plan line by more than a small
-    change. A goal in its first 4 weeks is never behind: the weeks before it are not held against it. Nor is one with too
-    few entries for a day: it is on track where the line so far arrives by the date, else there is not enough data.
+    - even the first day is after the date
+    - the pace is flat or goes the other way
+    - the middle day is late, by the rules LATE holds for the kind of goal
+    - no day at all can be given, the date is further off than one can be, and the line is short of the plan line by more
+      than a small change
+
+    A goal in its first 4 weeks is never behind: the weeks before it are not held against it. Nor is one with too few
+    entries for a day: it is on track where the line so far arrives by the date, else there is not enough data.
     short: how far found.now is from the plan line today, positive when it is short of it. small: the thing's small change.
-    arrives: the line stands at the target, or past it, on the date."""
+    arrives: the line stands at the target, or past it, on the date. lately: what lately() says, so that the status and
+    the sentence tell one story of the last 6 weeks."""
     if found.per_day is None:
         return "not enough data"
     if found.why in ("few", "bunched"):  # too little to call anyone behind
         return "on track" if arrives and by >= today else "not enough data"
     limit = today + timedelta(days=TIMES_AHEAD * found.history)
-    if found.why == "away":
+    past = limit + timedelta(days=1)  # a day that can not be given is at least this far off
+    first, middle = found.first or past, found.middle or past
+    late, still = LATE[kind], lately in (FLAT, AWAY)
+    if found.why == "away" or late.still and still and (found.middle is None or middle > by):
         behind = True
     elif found.first is None and by > limit:
         behind = short is not None and short > small
     else:
-        past = limit + timedelta(days=1)  # a day that can not be given is at least this far off
-        first, middle = found.first or past, found.middle or past
-        behind = first > by or (best and (middle - by).days > (by - today).days / 2)
+        behind = first > by or late.far and (middle - by).days > (by - today).days / 2
     if not behind:
         return "on track"
     return "not enough data" if (today - set_on).days < YOUNG_DAYS else "behind"
@@ -262,8 +290,27 @@ def _n(n: int, one: str, many: str) -> str:
     return f"{formatting.show(n, 'count')} {one if n == 1 else many}"
 
 
+def tells_nothing(found: Ahead, today: date) -> bool:
+    """A first day with no last day, nearer than a third of the way to the middle day (or, with no middle day, to the
+    furthest a day is given): it rules out next to nothing, and sounds like a hope. On made-up people the true day came
+    by twice as far off as such a first day for 5 in 100 body weights, 2 waists, 7 run times and 11 lifts. Of the first
+    days alone that are said it is 38 to 47 in 100."""
+    if found.first is None or found.last is not None:
+        return False
+    middle = (found.middle - today).days if found.middle else TIMES_AHEAD * found.history + 1
+    return (found.first - today).days < NEAR * middle
+
+
 def said(found: Ahead, today: date, state: str | None = None) -> str:
-    """The range in one sentence, or why there is none. state: status()'s word, for a goal."""
+    """The range in one sentence, or why there is none. state: status()'s word, for a goal. Where that is not enough data
+    and there are days enough, the goal is in its first 4 weeks, and a second sentence says so."""
+    words = _said(found, today, state)
+    if state == "not enough data" and found.why in (None, "far"):
+        words += f" This goal is under {YOUNG_DAYS // 7} weeks old: too early to call it on track or behind."
+    return words
+
+
+def _said(found: Ahead, today: date, state: str | None) -> str:
     day = lambda d: formatting.day(d, today)  # noqa: E731
     pace = "so far" if found.history <= LEAST_DAYS else f"of the last {_n(round(found.history / 7), 'week', 'weeks')}"
     if found.why == "nothing":
@@ -288,6 +335,9 @@ def said(found: Ahead, today: date, state: str | None = None) -> str:
         weeks = found.history // 7
         return (f"Too far off to give a day. There are {_n(weeks, 'week', 'weeks')} of entries, and a day is given at "
                 f"most {_n(TIMES_AHEAD * weeks, 'week', 'weeks')} ahead.")
+    if tells_nothing(found, today):
+        return (f"At the pace {pace} no day can be given yet: it could come soon or a long way off. A steady pace over more "
+                "weeks would narrow it down.")
     if found.last is None:
         soon = "it may be reached any day now" if found.first == today else \
             f"it is reached on {day(found.first)} at the soonest"
@@ -311,11 +361,8 @@ def lately(points: Sequence[tuple[date, float]], today: date, found: Ahead, lowe
     least = TELLS * small
     if abs(now - whole) <= least:
         return None
-    weeks = LEAST_DAYS // 7
     if abs(now) <= least:
-        return f"It has been flat for the last {weeks} weeks."
+        return FLAT
     if now < 0 < whole:
-        return f"It has moved away from the target over the last {weeks} weeks."
-    if whole <= 0 < now:
-        return f"It has moved towards the target over the last {weeks} weeks."
-    return None
+        return AWAY
+    return TOWARDS if whole <= 0 < now else None

@@ -738,7 +738,10 @@ class GoalNumbers(BaseModel):
                     "sessions at or over it, else the latest such time. Null with nothing logged.")
     status: str = Field(
         description="reached (latest is at or past the target), on track (the target can still be reached by the "
-                    "date), behind (even the first possible day is after it, or the pace does not lead there), or not "
+                    "date), behind (even the first possible day is after it; the pace does not lead there; for every "
+                    "kind but a measurement, the middle day is later than it by over half the time left; or, for a lift "
+                    "or a cardio_best, the middle day is later than it at all, or too far off to give, and the last 6 "
+                    "weeks were flat or went away from the target), or not "
                     "enough data (too few entries, or a goal under 4 weeks old that would read behind).")
     needed_per_week: float | None = Field(
         description="The steady change per week from latest that reaches the target by its date, in unit. Signed. "
