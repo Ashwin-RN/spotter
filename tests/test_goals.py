@@ -710,7 +710,8 @@ def test_points_on_one_day_get_a_note_that_says_so(user):
         squat(user, 0, kg, new_session=True)
     r = goal(user, kind="lift", exercise="Back Squat", target_value=100, target_date=day(user, 30))
     assert r["progress"]["projection"] is None
-    assert r["progress"]["note"] == "A projection needs points on at least 2 different days."
+    assert r["progress"]["note"] == (
+        "Too early to give a day. It takes entries on 6 days over 4 weeks: so far there is 1 day.")
 
 
 # ---------------------------------------------------------------- stage 6: the plan line (E1)

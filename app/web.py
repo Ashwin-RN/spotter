@@ -2152,7 +2152,7 @@ LANDING_PICTURE = {"src": "/static/landing-goals.svg", "width": 340, "height": 3
                    "alt": "The Goals card the assistant quoted, on an example account"}
 # The landing's Things to say first, which the hi there page says too: (what to say, what it does). The first is the
 # exchange's own question. Then the Everyday logging lines, a no-break space before each unit.
-SAY_FIRST = ((LANDING_EXCHANGE["question"], "Each goal against its plan line, and the date it is reached at this pace."),
+SAY_FIRST = ((LANDING_EXCHANGE["question"], "Each goal against its plan line, and when you could reach it at this pace."),
              ("How am I doing?", "Your weight trend, calories a day, lift sessions, cardio and maintenance."),
              ("Lunch was two rotis and dal.",
               "Asks how much dal, then logs the meal. Each number is tagged: you said, saved food, USDA or estimate."))

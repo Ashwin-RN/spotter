@@ -286,7 +286,7 @@ LANDING_WORDS = (
     FROM_ITS_DOCS,
     "Any other MCP client that supports remote servers with sign-in is added the same way.",
     "Things to say first",
-    "Am I on track for my goals?", "Each goal against its plan line, and the date it is reached at this pace.",
+    "Am I on track for my goals?", "Each goal against its plan line, and when you could reach it at this pace.",
     "How am I doing?", "Your weight trend, calories a day, lift sessions, cardio and maintenance.",
     "Lunch was two rotis and dal.",
     "Asks how much dal, then logs the meal. Each number is tagged: you said, saved food, USDA or estimate.",
