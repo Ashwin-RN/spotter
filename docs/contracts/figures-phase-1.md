@@ -109,6 +109,23 @@ Approved by the owner on 24 December 2026, with the plan's numbered list. The li
 - A limit the person names: "bench after nights under 6 hours". This week or month against the one before it, and any two periods. Now against before the last break. A day or a value ahead with no goal set, by the rule of 1g.
 - Each by the rules of 1c to 1e: counts, small changes, groups nobody spoke for.
 
+### 1m. Today is not over (added 2026-12-25, on the owner's yes that day)
+
+- Found on the pages' pictures: 2,000 kcal eaten every day and only breakfast logged today gave 1,771 for the last 7 days, and 1,924 as the calories that keep weight steady.
+- What adds up through a day is food with everything in it, water and steps. An average of one, a comparison, a week's mark in a line and the calories that keep weight steady leave today out until it is over by the person's own date. Food counts as soon as they say `all` or `nothing` of today. Nothing else is left out: a weigh-in, a night's sleep, a workout is whole when it is logged.
+- Today itself is always shown: asked for alone, against another day, in `get_log`, on the pages, against its target. Where one figure is of today alone, it says "so far".
+- The answer says it: today, not over yet, is left out. When today is all there is, there is no average: today's figure so far, and that it is today's.
+- The windows stay as they are: 7, 21 and 28 days ending today. The counts beside a figure are of the days it rests on.
+- On the switched stores alone, as 1h. No field goes; none is needed.
+- Proof: for a person who eats the same every day, each average and the steady-weight figure are the same number at breakfast, at noon and at night.
+
+### 1n. A switch for the questions (added 2026-12-25, on the owner's yes that day)
+
+- A setting of the account, on for everyone until they turn it off: "Let Spotter suggest a question". On Settings, with one line that says what it does. An assistant can set it too, when the person says so ("stop asking me that"), by `update_settings`.
+- Off: no question is offered and none is written down. What a person says of a day unasked is kept as before. Two skips in a row still stop a question of its own.
+- Turned on again, a question that skips had stopped may be asked again: the person asked for it.
+- It is a setting like the others: in the export and in what an assistant reads of the settings, gone with the account, kept by "stop keeping my health data". The column is in 0036, which is not live yet.
+
 ## C. The database: one change, 0036
 
 | Table | Columns |
