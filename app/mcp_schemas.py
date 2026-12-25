@@ -2731,13 +2731,24 @@ def with_earlier_targets(base: type[BaseModel], words: str) -> type[BaseModel]:
         list[dict] | None, Field(default=None, description=words)))
 
 
+class SwitchedCaloriesTrends(CaloriesTrends):
+    avg_7d: int | None = Field(description="Calories a day over the logged days of the 7 ending today, whole kcal, without "
+                                           "today until the day is over. Null with none.")
+    days_logged_7d: int = Field(description="Days of those 7 the average is over.")
+    avg_28d: int = Field(description="The same over the 28 days ending today.")
+    days_logged_28d: int = Field(description="Days of those 28 the average is over.")
+
+
 @functools.cache
 def with_left_out(base: type[BaseModel], words: str) -> type[BaseModel]:
-    """get_trends' result with every store switched: the days of food its maintenance estimate does not count."""
+    """get_trends' result with every store switched: the days of food its maintenance estimate does not count, and calories
+    without today while it is not over."""
     counted = create_model(f"Counted{Maintenance.__name__}", __base__=Maintenance, left_out=(
         list[dict] | None, Field(default=None, description=words)))
     return create_model(f"Counted{base.__name__}", __base__=base, maintenance=(
-        counted | None, copy.copy(base.model_fields["maintenance"])))
+        counted | None, copy.copy(base.model_fields["maintenance"])), calories=(SwitchedCaloriesTrends | None, Field(
+            description="Calories a day over the last 7 and 28 days, or null with no food logged in the last 28 but today's, "
+                        "which summary then gives.")))
 
 
 @functools.cache
@@ -3115,10 +3126,21 @@ class ClimbingProgress(BaseModel):
     comparison: str = Field(description="How to compare them.")
 
 
+class SwitchedSameWeeks(SameWeeks):
+    kcal_average: int | None = Field(description="The mean kcal of each day with food in the window, without today until the "
+                                                 "day is over, or null.")
+    kcal_days_logged: int = Field(description="Days the average is over.")
+
+
 def with_review(base: type[BaseModel]) -> type[BaseModel]:
-    """get_progress' result with every store switched: review with plan, climbing for exercise climbing."""
+    """get_progress' result with every store switched: review with plan, climbing for exercise climbing, and the food beside
+    a lift without today while it is not over."""
+    lift = base.model_fields["lift"]
+    detail = lift.annotation.__args__[0]
+    counted = create_model(f"Counted{detail.__name__}", __base__=detail, same_weeks=(
+        SwitchedSameWeeks | None, copy.copy(detail.model_fields["same_weeks"])))
     return create_model(
-        f"Reviewed{base.__name__}", __base__=base,
+        f"Reviewed{base.__name__}", __base__=base, lift=(counted | None, copy.copy(lift)),
         review=(ProgressReview | None, Field(default=None, description="With plan: the review of the one lift.")),
         climbing=(ClimbingProgress | None, Field(default=None, description="With exercise climbing: the climbs.")))
 

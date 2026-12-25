@@ -11,7 +11,9 @@ get_trends(user_id)
                    note says which end is missing.
       calories     the average a logged day over the last 7 and the last 28 days, whole kcal; a logged
                    day is a day with at least one live food entry. The share of the 28 days' kcal that
-                   is Claude's estimates. Null when no food is logged in the last 28 days.
+                   is Claude's estimates. Null when no food is logged in the last 28 days. With everything
+                   switched, today is in none of them until it is over (day_rules.not_over), nor in maintenance:
+                   null too when only today has food, whose figure so far the summary says.
       sessions     live lift sessions in the 7 days ending today, the weekly target, and the last 28
                    days / 4, 1 dp: a rolling week, as cardio's (decision 16). With everything switched, both are
                    over those of the 4 weeks that somebody spoke for (week_blocks), 0.0 with none.
@@ -61,6 +63,7 @@ from app import day_rules, db, formatting, import_store, links, metrics, users
 from app.models import CardioEntry, FoodEntry, LiftSession, User
 from app.services import body, days, targets
 from app.services.common import no_account
+from app.services.days import food_not_over
 
 WINDOW_DAYS = 28
 WEEK_DAYS = 7
@@ -258,52 +261,55 @@ def _unrounded_rate(smoothed: list, today, rate: dict | None) -> float | None:
     return (latest[1] - reference[1]) / rate["days"] * 7
 
 
-def _calories(user, eaten: list, today) -> tuple[dict | None, list]:
-    """The calories part, and (date, kcal) for each logged day, for the maintenance estimate."""
-    totals: dict = {}
+def _calories(user, eaten: list, today, growing: set) -> tuple[dict | None, list]:
+    """The calories part, and (date, kcal) for each logged day, for the maintenance estimate. growing: the days whose food
+    is not over, in the second and in no average."""
+    logged: dict = {}
     estimated = 0
     for f in eaten:
         d = metrics.on_or_before(f.date, today)
-        totals[d] = totals.get(d, 0) + int(f.kcal)
-        estimated += int(f.kcal) if f.source == "claude_estimate" else 0
+        logged[d] = logged.get(d, 0) + int(f.kcal)
+        estimated += int(f.kcal) if f.source == "claude_estimate" and d not in growing else 0
+    totals = {d: kcal for d, kcal in logged.items() if d not in growing}
     if not totals:
-        return None, []
+        return None, sorted(logged.items())
     week = [kcal for d, kcal in totals.items() if d >= today - timedelta(days=WEEK_DAYS - 1)]
     whole = sum(totals.values())
     return {"avg_7d": int(round(sum(week) / len(week))) if week else None, "days_logged_7d": len(week),
             "avg_28d": int(round(whole / len(totals))), "days_logged_28d": len(totals),
             "estimated_share_pct_28d": round(100 * estimated / whole) if whole else 0,
-            "target_kcal": user.calorie_target_kcal}, sorted(totals.items())
+            "target_kcal": user.calorie_target_kcal}, sorted(logged.items())
 
 
-# What how adds for a person who said how much of a day's food they logged.
+# What how adds, here and in get_progress, when today has food and is left out, as it is not over (day_rules.not_over).
+TODAY_HOW = (" Today is not over yet: its food is in no average until it is, or until the person says it is all they ate.")
+# And for a person who said how much of a day's food they logged.
 SAID_HOW = (" maintenance counts the days whose food is whole: never one said to be only part, and in a week with "
             f"{day_rules.WHOLE_DAYS} or more days said to be whole, only those. A day of nothing eaten counts as 0.")
 
 
-def _whole_days(said: dict[date, str], intake: list, today) -> tuple[list, dict | None]:
-    """(date, kcal) of each day whose food maintenance can count, and {why: the days of its window left out}: None when
-    the person never said how much of a day they logged. said: their words for it, by day. The rule is day_rules.food_days,
-    given every day of the weeks the window touches; what each left-out day is for is read from what was said of it."""
-    if not said:
-        return intake, None
+def _whole_days(said: dict[date, str], intake: list, today, growing: set) -> tuple[list, dict]:
+    """(date, kcal) of each day whose food maintenance can count, and {why: the days of its window left out}. said: what
+    the person said of how much of a day they logged, by day. The rule is day_rules.food_days, given every day of the weeks
+    the window touches; what each left-out day is for is read from what was said of it. growing: as _calories takes it."""
     logged = dict(intake)
-    counted = day_rules.food_days(logged, said)
+    counted = day_rules.food_days(logged, said, today if growing else None)
     first = today - timedelta(days=metrics.MAINTENANCE_DAYS - 1)
     left: dict[str, list] = {}
     for day in sorted({*logged, *(d for d, word in said.items() if word == day_rules.ALL)} - counted):
         if day >= first:
-            why = ("only part logged" if said.get(day) == day_rules.PART else "nothing logged" if day not in logged else
-                   "not said to be whole")
+            why = ("not over yet" if day in growing else "only part logged" if said.get(day) == day_rules.PART else
+                   "nothing logged" if day not in logged else "not said to be whole")
             left.setdefault(why, []).append(day)
     return [(day, logged.get(day, 0)) for day in sorted(counted)], left
 
 
-def _left_out_text(left: dict | None, today) -> str | None:
-    """'Left out: Sat 5 Dec and Sun 6 Dec, only part logged.', "" with none left out, None as _whole_days gives it."""
+def _left_out_text(left: dict, today) -> str:
+    """'Left out: Sat 5 Dec and Sun 6 Dec, only part logged; today, not over yet.', "" with none left out."""
     if not left:
-        return None if left is None else ""
-    whole = [f"{_and([formatting.day(day, today) for day in days])}, {why}" for why, days in left.items()]
+        return ""
+    whole = [f"{_and(['today' if day == today else formatting.day(day, today) for day in days])}, {why}"
+             for why, days in left.items()]
     return f"Left out: {'; '.join(whole)}."
 
 
@@ -312,10 +318,11 @@ def _and(names: list[str]) -> str:
 
 
 def _summary(weight, calories, sessions, moved, maintenance, maintenance_note, raw=None, units=None,
-             weeks_text=None, left_out=None) -> str:
+             weeks_text=None, left_out="", told=False, so_far=None) -> str:
     """raw: the unrounded now, smoothed and rate, so a lb figure is converted once from them; units: the person's.
     A kg rate is the result's own 2 dp figure. weeks_text: _weeks_text's sentence, after the cardio one. left_out:
-    _left_out_text's, for a person who said how much of a day's food they logged."""
+    _left_out_text's. told: whether the person said how much of a day's food they logged. so_far: today's kcal, where they
+    are in no average since the day is not over."""
     parts = []
     if weight is None:
         parts.append("No weigh-ins yet.")
@@ -330,7 +337,10 @@ def _summary(weight, calories, sessions, moved, maintenance, maintenance_note, r
             text += (f", {formatting.show(per_week, 'weight_rate', units=units)} "
                      f"{formatting.unit_word('weight', units)} a week")
         parts.append(text + ".")
-    if calories is None:
+    if calories is None and so_far is not None:
+        parts.append(f"Food: {formatting.show(so_far, 'kcal')} today so far, the one day logged in the last 28. There is no "
+                     "average until the day is over.")
+    elif calories is None:
         parts.append("No food logged in the last 28 days.")
     else:
         kcal = lambda n: formatting.show(n, "kcal", unit=False)  # noqa: E731
@@ -339,7 +349,8 @@ def _summary(weight, calories, sessions, moved, maintenance, maintenance_note, r
         if calories["avg_7d"] is not None:
             days = _plural(calories["days_logged_7d"], "logged day")
             text += f"{kcal(calories['avg_7d'])} a day over {days} of the last 7, "
-        parts.append(text + f"{kcal(calories['avg_28d'])} over {count(calories['days_logged_28d'])} of the last 28.")
+        parts.append(text + f"{kcal(calories['avg_28d'])} over {count(calories['days_logged_28d'])} of the last 28"
+                     + (", without today, which is not over yet" if so_far is not None else "") + ".")
     target = sessions["target_per_week"]
     parts.append(f"{_plural(sessions['this_week'], 'lift session')} in the last 7 days"
                  + (f", target {formatting.show(target, 'count')}" if target is not None else "") + ".")
@@ -352,7 +363,7 @@ def _summary(weight, calories, sessions, moved, maintenance, maintenance_note, r
     if maintenance is not None:
         parts.append(f"Maintenance about {formatting.show(maintenance['kcal'], 'maintenance')} a day, from "
                      f"{formatting.show(maintenance['days_logged'], 'count')} "
-                     f"{'logged days' if left_out is None else 'days of food that count'} of the last "
+                     f"{'days of food that count' if told else 'logged days'} of the last "
                      f"{formatting.show(maintenance['window_days'], 'count')}." + (f" {left_out}" if left_out else ""))
     else:
         parts.append(f"Maintenance: {maintenance_note[0].lower()}{maintenance_note[1:]}")
@@ -398,14 +409,16 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
         # What the person said of these days, read once for every figure. Like a row, one of a later day is today's.
         said = {of: {metrics.on_or_before(day, today): word for day, word in words.items()}
                 for of, words in days.said(s, user.id, start, date.max).items()}
+        said_food, growing = said.get(days.FOOD, {}), set()  # growing: today, while its food is in no average
         lifted = [metrics.on_or_before(t.date, today) for t in trained]
         if import_store.folded():
+            growing = day_rules.not_over(today, said_food)
             told = said.get(days.TRAINING, {})
             lifted += [day for day, word in told.items() if word == days.TRAINED and day not in lifted]
             weeks = _weeks_known(s, user.id, {*lifted, *(metrics.on_or_before(c.date, today) for c in moved)}, told,
                                  start, today)
         weight, rate_note, raw = _bodyweight(weighed, today, start)
-        calories, intake = _calories(user, eaten, today)
+        calories, intake = _calories(user, eaten, today, growing)
         sessions = {"this_week": sum(1 for day in lifted if day >= week),
                     "target_per_week": user.target_sessions_per_week,
                     "per_week_4w": round(len(lifted) / weeks, 1) if weeks else 0.0}
@@ -413,23 +426,25 @@ def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, 
         cardio = {"minutes_this_week": round(minutes_week, 1), "target_minutes": user.target_cardio_minutes_per_week,
                   "minutes_per_week_4w": round(sum(c.minutes for c in moved) / weeks, 1) if weeks else 0.0}
         points = body.series([(b.date, b.kg) for b in weighed], today)
-        intake, left = _whole_days(said.get(days.FOOD, {}), intake, today)
+        so_far = next((kcal for day, kcal in intake if day in growing), None)
+        intake, left = _whole_days(said_food, intake, today, growing)
         left_out = _left_out_text(left, today)
         maintenance = metrics.maintenance(intake, points, today)
-        maintenance_note = None if maintenance else metrics.maintenance_gap(intake, points, today, left_out)
+        maintenance_note = None if maintenance else metrics.maintenance_gap(
+            intake, points, today, left_out if said_food else None, so_far is not None)
         if maintenance and left:
             maintenance["left_out"] = [{"why": why, "days": [day.isoformat() for day in days]} for why, days in left.items()]
         out = {"today": today.isoformat(), "bodyweight": _unrounded(weight, raw) if exact else weight,
                "calories": calories, "sessions": sessions,
                "cardio": cardio, "maintenance": maintenance, "maintenance_note": maintenance_note,
                "how": (SPOKEN_HOW if import_store.folded() else SWITCHED_HOW if now_is_latest() else TRENDS_HOW)
-                      + ("" if left is None else SAID_HOW),
+                      + (SAID_HOW if said_food else "") + (TODAY_HOW if so_far is not None else ""),
                "summary": _summary(weight, calories, sessions, cardio, maintenance, maintenance_note, raw,
                                    users.units_for(user),
                                    " ".join(filter(None, (
                                        _weeks_text(metrics.workout_weeks(workout_dates(s, user.id), today), today),
                                        _left_out(weeks)))) or None,
-                                   left_out),
+                                   left_out, bool(said_food), so_far),
                "links": {"progress": links.page("progress"), "goals": links.page("goals"),
                          "settings": links.page("settings")}}
         if rate_note:
@@ -463,7 +478,8 @@ def _weight(weighed: list) -> dict | None:
 def get_days(user_id: int) -> dict:
     """The 28-day grid. See the module notes.
 
-    Returns {today, from, to, days [{date, lift_sessions, cardio_entries, cardio_minutes, food_entries,
+    Returns {today, from, to, food_not_over (true, only when today has food and is in no average of get_trends, as it is not
+    over), days [{date, lift_sessions, cardio_entries, cardio_minutes, food_entries,
     kcal | null, weighed, climbs only on a day that holds one, once activities have switched, target_kcal | null, the
     calorie target the day had, only when it changed in these days}]
     (28, oldest first), weeks [{to, lift_sessions, cardio_minutes}] (4, oldest first), weight {latest, high, low} | null (each {date, kg}), lift_sessions_28d, lift_days_28d,
@@ -515,5 +531,6 @@ def get_days(user_id: int) -> dict:
             weeks.append({"to": to.isoformat(), "lift_sessions": sum(1 for t in trained if inside(t)),
                           "cardio_minutes": round(sum((c.minutes for c in moved if inside(c)), 0.0), 1)})
         return {"today": today.isoformat(), "from": start.isoformat(), "to": today.isoformat(), "days": days,
+                **({"food_not_over": True} if days[-1]["kcal"] is not None and food_not_over(s, user.id, today) else {}),
                 "weeks": weeks, "weight": _weight(weighed), "lift_sessions_28d": len(trained),
                 "lift_days_28d": len({on(t) for t in trained}), "cardio_days_28d": len({on(c) for c in moved})}

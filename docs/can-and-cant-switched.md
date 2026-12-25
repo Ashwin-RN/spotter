@@ -154,6 +154,11 @@ Every goal has a start, a target, a date and a direction, and comes back in the 
   null, and a note says which is missing.
 - **Calories a day** are averaged over the days with food logged, in the last 7 and the last 28 days,
   with how much of it is Claude's estimates.
+- **Today is not over.** Food with its protein, carbs and fat, water and steps add up through a day. So no
+  average of them, no comparison by them and no maintenance estimate counts today until the day is over
+  by the person's own date, and the answer says that today is left out. Food counts sooner when the person
+  says that today is all logged, or that they ate nothing. Today's own figure is always given, as so far.
+  A weigh-in, a night's sleep and a workout count as soon as they are logged.
 - **Sessions and cardio** are the last 7 days against the weekly targets, and the weekly average over
   the last 4 weeks. A week with nothing logged and nothing said is left out of the average, and the
   answer says how many were: it can be a week off, or a week nobody logged.
@@ -583,7 +588,9 @@ Each answer holds after a change of time zone too.
 - **Areas:** lift sets, lift sessions, cardio, weigh-ins, measurements, food, saved foods, and days, one
   row a day across them. Goals and routines stay with `get_goals` and `get_routines`.
 - **Totals** are Spotter's: sum, avg, max, min, count, per_day and share. per_day divides by the days
-  with an entry in the area, or for a measurement by the days with that kind. A share is a whole percent,
+  with an entry in the area, or for a measurement by the days with that kind. Today's food, water and steps
+  are in no per_day, nor in the avg and min of a day's own figure, until the day is over. `days_logged`
+  beside those is without today too, and the note says so. A share is a whole percent,
   and the shares sum to 100. A pace over a range is total minutes over total distance.
 - **Ranges.** Left out, the last 28 days. Weeks run Monday to Sunday and months are calendar months.
 - **Size.** 100 rows by default, at most 300, and an answer of at most 30,000 characters. `more` gives

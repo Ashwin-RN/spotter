@@ -49,18 +49,19 @@ def test_maintenance_is_within_60_kcal_with_part_days_marked(diary, part_on):
     say(diary.uid, "part", *part)
     out = trends(diary.uid)
     assert abs(out["maintenance"]["kcal"] - 2500) <= 60
-    assert out["maintenance"]["days_logged"] == 21 - len([n for n in part if n in WINDOW])
-    [left] = out["maintenance"]["left_out"]
+    assert out["maintenance"]["days_logged"] == 20 - len([n for n in part if n in WINDOW])  # and today is not over
+    left, today = out["maintenance"]["left_out"]
+    assert today == {"why": "not over yet", "days": [DAY.isoformat()]}
     assert left["why"] == "only part logged" and left["days"] == sorted(ago(n).isoformat() for n in part if n in WINDOW)
-    assert "only part logged." in out["summary"] and "never one said to be only part" in out["how"]
+    assert "only part logged; today, not over yet." in out["summary"] and "never one said to be only part" in out["how"]
 
 
 def test_a_person_who_says_nothing_has_the_estimate_and_the_words_they_had(diary):
     eat(diary, range(20))
     steady(diary)
     out = trends(diary.uid)
-    assert out["maintenance"]["days_logged"] == 20 and "left_out" not in out["maintenance"]
-    assert "from 20 logged days of the last 21." in out["summary"] and "never one said" not in out["how"]
+    assert out["maintenance"]["days_logged"] == 19 and [x["why"] for x in out["maintenance"]["left_out"]] == ["not over yet"]
+    assert "from 19 logged days of the last 21." in out["summary"] and "never one said" not in out["how"]
 
 
 def test_under_14_there_is_no_figure_and_the_days_left_out_and_how_many_more_are_named(diary):
@@ -70,8 +71,8 @@ def test_under_14_there_is_no_figure_and_the_days_left_out_and_how_many_more_are
     out = trends(diary.uid)
     assert out["maintenance"] is None
     assert out["maintenance_note"] == (
-        "Needs 14 days of food that count in the last 21, and 13 do: 1 more. Left out: Tue 8 Dec, Sun 13 Dec and Wed 16 Dec, "
-        "only part logged.")
+        "Needs 14 days of food that count in the last 21, and 12 do: 2 more. Left out: Tue 8 Dec, Sun 13 Dec and Wed 16 Dec, "
+        "only part logged; today, not over yet.")
     assert "Maintenance: needs 14 days of food that count" in out["summary"]
 
 
@@ -80,18 +81,20 @@ def test_in_a_week_said_whole_the_unsaid_days_are_left_out_and_said(diary):
     steady(diary)
     say(diary.uid, "all", 4, 5, 6, 7, about="food")  # Thu 10 to Sun 13 Dec: 4 whole days of their week
     note = trends(diary.uid)["maintenance_note"]
-    assert note.endswith("and 13 do: 1 more. Left out: Mon 7 Dec, Tue 8 Dec and Wed 9 Dec, not said to be whole.")
+    assert note.endswith("and 12 do: 2 more. Left out: Mon 7 Dec, Tue 8 Dec and Wed 9 Dec, not said to be whole; today, not "
+                         "over yet.")
 
 
 def test_all_with_no_food_is_left_out_as_not_known_and_nothing_eaten_counts_as_0(diary):
     eat(diary, [n for n in range(17) if n not in (3, 5)])
     steady(diary)
-    assert trends(diary.uid)["maintenance"]["days_logged"] == 15
+    assert trends(diary.uid)["maintenance"]["days_logged"] == 14
     say(diary.uid, "nothing", 3)
     say(diary.uid, "all", 5, about="food")
     out = trends(diary.uid)["maintenance"]
-    assert out["days_logged"] == 16 and out["intake_avg_kcal"] == round(15 * 2500 / 16)
-    assert out["left_out"] == [{"why": "nothing logged", "days": [ago(5).isoformat()]}]
+    assert out["days_logged"] == 15 and out["intake_avg_kcal"] == round(14 * 2500 / 15)
+    assert out["left_out"] == [{"why": "nothing logged", "days": [ago(5).isoformat()]},
+                               {"why": "not over yet", "days": [DAY.isoformat()]}]
 
 
 def test_the_days_counted_are_the_shared_rules(diary):

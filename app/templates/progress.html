@@ -24,7 +24,7 @@
   {{ parts.glance_sheets(glance, today, units=units, weeks=training_weeks) }}
   {% if m %}
   {% call parts.sheet("sheet-maintenance", m.from|days(m.to, today), m.kcal|show("maintenance", unit=False), "Maintenance, a day", unit="kcal", tag=("estimate", "estimate")) %}
-  <p class="sentence">About {{ m.kcal|show("maintenance") }} a day, worked out from {{ m.days_logged|show("count") }} logged days. Over that window intake averaged {{ m.intake_avg_kcal|show("kcal") }} a day and the 7-day average weight moved {{ m.weight_change_kg|show("weight_change") }}.</p>
+  <p class="sentence">About {{ m.kcal|show("maintenance") }} a day, worked out from {{ m.days_logged|show("count") }} logged days{% if grid.food_not_over %}, without today, which is not over yet{% endif %}. Over that window intake averaged {{ m.intake_avg_kcal|show("kcal") }} a day and the 7-day average weight moved {{ m.weight_change_kg|show("weight_change") }}.</p>
   <p class="sentence">An estimate from your intake and weight change. Your calorie target stays yours to set.</p>
   {% endcall %}
   {% endif %}
@@ -87,6 +87,7 @@
 {% set bw, cal, ses, car, m = trends.bodyweight, trends.calories, trends.sessions, trends.cardio, trends.maintenance %}
 {# A weekly average of training is shown when at least one of the 4 weeks is spoken for; the note says what is left out. #}
 {% set averaged_weeks = not training_weeks or training_weeks.known %}
+{% set not_over = glance and glance.days.food_not_over %}
 {% set rated = bw and bw.rate_per_week is not none %}
 <section class="card trends" id="trends" aria-labelledby="trends-title">
   <h2 id="trends-title">Trends</h2>
@@ -105,19 +106,19 @@
         {% endfor %}
         {% endif %}
         {% if cal %}
-        <tr class="group"><td>Eaten a day</td><td class="num">{% if cal.avg_7d is not none %}{{ cal.avg_7d|show("kcal") }}{% endif %}</td><td class="remark">{% if cal.avg_7d is not none %}Last 7 days, {{ cal.days_logged_7d|show("count") }} logged{% else %}No food logged in the last 7 days.{% endif %}</td></tr>
-        <tr><td>Eaten a day</td><td class="num">{{ cal.avg_28d|show("kcal") }}</td><td class="remark">Last 28 days, {{ cal.days_logged_28d|show("count") }} logged</td></tr>
+        <tr class="group"><td>Eaten a day</td><td class="num">{% if cal.avg_7d is not none %}{{ cal.avg_7d|show("kcal") }}{% endif %}</td><td class="remark">{% if cal.avg_7d is not none %}Last 7 days, {{ cal.days_logged_7d|show("count") }} logged{% if not_over %}, without today, which is not over yet{% endif %}{% elif not_over %}Only today has food so far.{% else %}No food logged in the last 7 days.{% endif %}</td></tr>
+        <tr><td>Eaten a day</td><td class="num">{{ cal.avg_28d|show("kcal") }}</td><td class="remark">Last 28 days, {{ cal.days_logged_28d|show("count") }} logged{% if not_over %}, without today{% endif %}</td></tr>
         <tr><td>From estimates</td><td class="num">{{ cal.estimated_share_pct_28d|show("percent") }}</td><td class="remark">Last 28 days</td></tr>
         <tr><td>Calorie target</td><td class="num">{% if cal.target_kcal is not none %}{{ cal.target_kcal|show("kcal") }}{% endif %}</td><td class="remark">{% if cal.target_kcal is none %}Not set{% endif %}</td></tr>
         {% else %}
-        {% for quantity in ("Eaten a day", "Eaten a day", "From estimates", "Calorie target") %}<tr{% if loop.first %} class="group"{% endif %}><td>{{ quantity }}</td><td class="num"></td><td class="remark">No food logged in the last 28 days.</td></tr>
+        {% for quantity in ("Eaten a day", "Eaten a day", "From estimates", "Calorie target") %}<tr{% if loop.first %} class="group"{% endif %}><td>{{ quantity }}</td><td class="num"></td><td class="remark">{{ "Only today has food so far." if not_over else "No food logged in the last 28 days." }}</td></tr>
         {% endfor %}
         {% endif %}
         <tr class="group"><td>Lift sessions</td><td class="num">{{ ses.this_week|show("count") }}</td><td class="remark">Last 7 days{% if ses.target_per_week is not none %}, target {{ ses.target_per_week|show("count") }}{% endif %}</td></tr>
         <tr><td>Lift sessions a week</td><td class="num">{% if averaged_weeks %}{{ ses.per_week_4w|show("count_avg") }}&nbsp;a week{% endif %}</td><td class="remark">{% if averaged_weeks %}4-week average{% else %}No weekly average{% endif %}</td></tr>
         <tr><td>Cardio</td><td class="num">{{ car.minutes_this_week|show("week_minutes") }}</td><td class="remark">Last 7 days{% if car.target_minutes is not none %}, target {{ car.target_minutes|show("week_minutes") }}{% endif %}</td></tr>
         <tr><td>Cardio a week</td><td class="num">{% if averaged_weeks %}{{ car.minutes_per_week_4w|show("week_minutes") }}{% endif %}</td><td class="remark">{% if averaged_weeks %}4-week average{% else %}No weekly average{% endif %}</td></tr>
-        <tr class="group"><td>Maintenance</td><td class="num">{% if m %}{{ m.kcal|show("maintenance") }}{% endif %}</td><td class="remark">{% if m %}<span class="tag tag-estimate">estimate</span> {{ m.days_logged|show("count") }} logged days, {{ m.from|days(m.to, trends.today) }}{% else %}{{ trends.maintenance_note or "Not enough logged yet for an estimate." }}{% endif %}</td></tr>
+        <tr class="group"><td>Maintenance</td><td class="num">{% if m %}{{ m.kcal|show("maintenance") }}{% endif %}</td><td class="remark">{% if m %}<span class="tag tag-estimate">estimate</span> {{ m.days_logged|show("count") }} logged days, {{ m.from|days(m.to, trends.today) }}{% if not_over %}, without today{% endif %}{% else %}{{ trends.maintenance_note or "Not enough logged yet for an estimate." }}{% endif %}</td></tr>
       </tbody>
     </table>
   </div>

@@ -73,11 +73,11 @@ def test_a_day_is_with_known_to_be_without_other_training_or_nobody_spoke_for(di
     said(training={ago(3): "rest", ago(4): "missed", ago(5): "trained", ago(1): "rest"})
     week = ago(9)
     assert counts(diary.uid, "food", "workouts", week) == {
-        "with": (2, 2), "without": (3, 3), "other": (1, 1), "unknown": (4, 4)}  # trained is a workout; the run's day is a rest day
+        "with": (2, 1), "without": (3, 3), "other": (1, 1), "unknown": (4, 4)}  # trained is a workout; the run's day is a rest day
     assert counts(diary.uid, "food", "lift:bench-press", week) == {
-        "with": (1, 1), "without": (3, 3), "other": (1, 1), "unknown": (5, 5)}  # trained: not known whether it was the bench
+        "with": (1, 0), "without": (3, 3), "other": (1, 1), "unknown": (5, 5)}  # trained: not known whether it was the bench
     assert counts(diary.uid, "food", "activity:run", week) == {
-        "with": (1, 1), "without": (2, 2), "other": (3, 3), "unknown": (4, 4)}  # a run logged on a day said to be rest happened
+        "with": (1, 1), "without": (2, 2), "other": (3, 2), "unknown": (4, 4)}  # a run logged on a day said to be rest happened
 
 
 def test_a_new_best_is_known_not_to_be_on_a_day_of_lifting_with_none(diary):
@@ -103,7 +103,7 @@ def test_every_day_is_in_one_group_and_its_words_say_all_four(diary, said):
 def test_a_clear_difference_is_said_with_no_cause(diary, said):
     alternating(diary, said)
     [one] = says(diary.uid, "food by workouts")
-    assert one[0] == "Food: 2,302 kcal on 30 days with a workout, 2,002 kcal on 30 days without, 25 Sep to 17 Dec."
+    assert one[0] == "Food: 2,302 kcal on 29 days with a workout, 2,002 kcal on 30 days without, 25 Sep to 17 Dec."
     assert "Food tends to be higher on days with a workout. The record does not say why." in one[1]
     [other] = says(diary.uid, "workouts by food")
     assert sum("tends to be" in x for x in other) == 1  # one claim, whichever way it is asked
@@ -122,14 +122,15 @@ def test_a_difference_too_small_to_matter_is_none(diary, said):
     assert "No clear difference." in text and "tends" not in text
 
 
-@pytest.mark.parametrize("n, words, average", [(8, "too few days to average, which takes 5 a side: 4 days with a workout, 4 days without", False),
-                                               (12, "Too few days to tell.", True), (20, "tends to be higher", True)])
+@pytest.mark.parametrize("n, words, average", [(9, "too few days to average, which takes 5 a side: 4 days with a workout, 4 days without", False),
+                                               (13, "Too few days to tell.", True), (21, "tends to be higher", True)])
 def test_4_6_and_10_days_a_side(diary, said, n, words, average):
+    """Today is one of the n, and on no side: its food is not over yet."""
     alternating(diary, said, n)
     [one] = says(diary.uid, "food by workouts")
     text = " ".join(one)
     assert words in text and (" kcal on " in one[0]) == average
-    assert ("tends" in text) == (n == 20)
+    assert ("tends" in text) == (n == 21)
     assert all((g["value"] is not None) == average for g in groups(diary.uid, "food by workouts").groups)
 
 
@@ -152,7 +153,7 @@ def test_with_no_rest_day_named_there_is_no_claim_and_what_would_settle_it(diary
         diary.eat(ago(d), 2300 if d % 2 == 0 else 2000)
     diary.save()
     [one] = says(diary.uid, "food by workouts")
-    assert one[0].startswith("Food: 2,300 kcal on 30 days with a workout, 2,000 kcal on 30 days with none logged, ")
+    assert one[0].startswith("Food: 2,300 kcal on 29 days with a workout, 2,000 kcal on 30 days with none logged, ")
     assert "Naming the rest days would settle it." in one[1] and "tends" not in " ".join(one)
 
 
@@ -188,10 +189,10 @@ def test_food_leaves_out_the_days_that_may_not_be_whole_and_says_how_many(diary,
     diary.save()
     said(food={ago(0): "part", ago(41): "part", ago(43): "nothing"})
     whole = sides(diary.uid, "food", "workouts")
-    assert whole["left_out"] == 2 and sum(g["days_with"] for g in whole["groups"]) == 40  # 39 logged and one of nothing eaten
+    assert whole["left_out"] == 1 and whole["today"] is True and sum(g["days_with"] for g in whole["groups"]) == 40  # 39 logged and one of nothing eaten
     assert min(v for g in whole["groups"] for _, v in g["points"]) == 0
-    assert "Food by workouts leaves out 2 days of food that may not be whole." in says(diary.uid, "food by workouts")[0]
-    assert "Food leaves out 2 days of food that may not be whole." in says(diary.uid, "food")[0]
+    assert "Food by workouts leaves out 1 day of food that may not be whole." in says(diary.uid, "food by workouts")[0]
+    assert "Food leaves out 1 day of food that may not be whole." in says(diary.uid, "food")[0]
     assert "over 40 logged days" in says(diary.uid, "food")[0][0]
     other = says(diary.uid, "workouts by food")[0]
     assert sum("may not be whole" in x for x in other) == 1 and not any("no food logged" in x for x in other)
@@ -348,9 +349,10 @@ def test_a_small_wobble_is_not_drawn_wide():
 def test_the_page_draws_a_dot_a_day_and_the_answer_says_the_same_averages(diary, said):
     alternating(diary, said, 40)
     read = groups(diary.uid, "food by workouts")
-    assert [len(g["points"]) for g in read.groups] == [20, 20] == [g["days"] for g in read.groups]
+    assert [len(g["points"]) for g in read.groups] == [19, 20] == [g["days"] for g in read.groups]
     assert all(g["text"] in says(diary.uid, "food by workouts")[0][0] for g in read.groups)
-    assert [Fraction(sum(p[1] for p in g["points"]), 20) for g in read.groups] == pytest.approx([g["value"] for g in read.groups], abs=.5)
+    assert [Fraction(sum(p[1] for p in g["points"]), n) for g, n in zip(read.groups, (19, 20))] == pytest.approx(
+        [g["value"] for g in read.groups], abs=.5)
 
 
 def test_the_least_changes_are_the_contracts():
