@@ -94,7 +94,7 @@ def test_a_figure_says_its_lag(word, title, limited, group):
     m = SimpleNamespace(said=str.capitalize, inside=lambda name: name, shown=lambda name, value, *a: f"{value} hours")
     assert page_reads._compared(m, "food", f"workouts:{word}") == title
     assert page_reads._compared(m, "food", f"sleep:under-6:{word}") == limited
-    assert page_reads._days_words(m, "workouts", pieces.LAGS[word])["with"](3) == group
+    assert " ".join(("3", *page_reads._days_words(m, "workouts", pieces.LAGS[word])["with"])) == group
 
 
 def test_the_same_day_is_a_lag_too():

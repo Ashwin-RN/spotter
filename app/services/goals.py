@@ -173,10 +173,8 @@ GOALS_HOW = (
     f"on under {finish.ENTRY_DAYS} days or over under {finish.OVER_DAYS // 7} weeks, a long silence, a pace that is flat or "
     "points away, or a day further off than twice the history. So is a first day "
     "alone that comes too near to tell anything. status: reached; on track (the target can still be "
-    "reached by the date); behind (even the first possible day is after it; the pace does not lead there; for every "
-    "kind but a measurement, the middle day is later than it by over half the time left; or, for a lift or a cardio_best, "
-    "the middle day is later than it at all, or too far off to give, and the last "
-    f"{finish.LEAST_DAYS // 7} weeks were flat or went away from the target); or not "
+    f"reached by the date); behind (the chance to reach it by the date is under {finish.BEHIND[0]} in {finish.BEHIND[1]}, going "
+    "by the pace so far and how much it varies; a pace that is flat or points away has no chance); or not "
     f"enough data, which a goal in its first {finish.YOUNG_DAYS // 7} weeks says in place of behind. Quote these "
     "numbers; do not work out your own.")
 
@@ -599,11 +597,9 @@ def _ahead(g, points: list, now: float | None, should: float, today: date, units
     if reached(now, g.target_value, lower):
         status, said = "reached", _reached_by(g, points, now, today, units, asked)
     else:
-        short = None if found.now is None else found.now - should if lower else should - found.now
-        least = small(g.kind, g.measurement_kind, should)
-        lately = finish.lately(points, today, found, lower, least)
-        status = finish.status(found, today, g.target_date, g.start_date, short, least, kind=g.kind,
-                               arrives=metrics.reached(projected, g.target_value, lower), lately=lately)
+        lately = finish.lately(points, today, found, lower, small(g.kind, g.measurement_kind, should))
+        status = finish.status(found, today, g.target_date, g.start_date,
+                               metrics.reached(projected, g.target_value, lower))
         said = " ".join(s for s in (finish.said(found, today, status, asked), lately) if s)
         if asked > today:
             said = f"As of {formatting.day(today, asked)}: {said[0].lower()}{said[1:]}"

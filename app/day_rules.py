@@ -53,6 +53,11 @@ def parted(points: Iterable[tuple], ends: Iterable[date]) -> list[list[tuple]]:
     return list(out.values())
 
 
+def between(one: date, other: date) -> tuple[date, date]:
+    """The first and the last day of those between two: what a gap is named by, and counted by."""
+    return one + timedelta(days=1), other - timedelta(days=1)
+
+
 def current_run(days: Iterable[date], today: date) -> list[date]:
     """The days since the last break; none when the record has been silent for a break up to today."""
     held = sorted({d for d in days if d <= today})
@@ -67,7 +72,7 @@ def holes(days: Iterable[date], mark: int = 1) -> list[tuple[date, date]]:
     shorter stretch leaves none of them empty. It goes by the length and not by which marks are empty, so the stretches and
     their days are the same however a period cuts its weeks."""
     held = sorted(set(days))
-    gaps = [((b - a).days, a + timedelta(days=1), b - timedelta(days=1)) for a, b in zip(held, held[1:])]
+    gaps = [((b - a).days, *between(a, b)) for a, b in zip(held, held[1:])]
     usual = median_low([apart for apart, _, _ in gaps] or [0])
     return [(first, last) for apart, first, last in gaps if apart > max(HOLE_DAYS, mark) and apart >= HOLE_TIMES * usual]
 

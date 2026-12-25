@@ -57,7 +57,8 @@ class Piece:
     none, and nothing is claimed of it. least_of: the one figure that is of, for a thing that goes by several.
     ahead: the unit of what is given of the days to come: a figure by a day and the days of a figure, or, in min, a time
     over a distance. None: they are not given.
-    night: whether a day's figure is of the night before it. plural: whether its name is more than one: "steps tend"."""
+    night: whether a day's figure is of the night before it. plural: whether its name is more than one, so that every verb
+    after it is: "steps tend", "carbs leave out"."""
     name: str
     about: str
     along: str
@@ -94,7 +95,7 @@ PIECES: tuple[Piece, ...] = (
     Piece("protein", "person", "time", "get_log food | get_data food protein_g", "amount", ("food_entry",),
           "No protein logged yet.", unit="g", least=10),
     Piece("carbs", "person", "time", "get_log food | get_data food carbs_g", "amount", ("food_entry",), "No carbs logged yet.",
-          unit="g"),
+          unit="g", plural=True),
     Piece("fat", "person", "time", "get_log food | get_data food fat_g", "amount", ("food_entry",), "No fat logged yet.",
           unit="g"),
     Piece("workouts", "person", "time", "get_log sessions | get_data lift_sessions sessions", "happens", ("lift_session",),
@@ -340,10 +341,15 @@ def after(by: str) -> tuple[str, Lag]:
     return (held, LAGS[word]) if held and word in LAGS else (by, SAME_DAY)
 
 
+def in_sessions(thing: Piece) -> bool:
+    """Whether a thing is what a workout holds: lifting, cardio, climbs."""
+    return bool(thing.edits) and thing.edits[0] in SESSIONS
+
+
 def done(thing: Piece) -> bool:
-    """Whether a thing is what is done on some days: lifting, cardio, climbs. A time with none of it is a 0, not a gap,
-    when somebody spoke for that time."""
-    return thing.daily != "level" and bool(thing.edits) and thing.edits[0] in SESSIONS
+    """Whether a thing is what is done on some days. A time with none of it is a 0, not a gap, when somebody spoke for that
+    time. How well a lift goes is none of it: that is a level."""
+    return thing.daily != "level" and in_sessions(thing)
 
 
 def grows(thing: Piece) -> bool:
@@ -581,7 +587,7 @@ def _by(thing: str, by: str) -> str | None:
     if lag != SAME_DAY:  # a weekday and what a thing holds inside a day have no day after
         held = _by(thing, of)
         how = grouping(name, held) if held else None
-        fits = how in ("days", "number", "limit") if lag.days else how == "days" and piece(name).edits[0] in SESSIONS
+        fits = how in ("days", "number", "limit") if lag.days else how == "days" and in_sessions(piece(name))
         return held + by.removeprefix(of) if fits else None
     if by in GROUPS.get(name, {}):
         return by
@@ -1739,6 +1745,11 @@ NOT_SHOWN = "Something else was asked for that Spotter does not show."
 STATES = ("ready", "empty", "failed")
 
 
+# Why a mark of a line has no figure, in the words a picture says it in.
+NOT_KNOWN = "Not known"  # of what is done on some days: whether any of it was, since nobody spoke for these days
+NO_FIGURE = "No figure"  # nothing logged that gives one: the line stops, and starts again at the next figure
+
+
 @dataclass(frozen=True)
 class Read:
     """What one source gave for one thing.
@@ -1749,8 +1760,11 @@ class Read:
     comparison comes as its own Read, with groups, then a Read of each half with a line.
 
     says: its sentences, each printed once. For an empty or a failed one left out, compose gives the piece's own.
-    series: lines, each (label, points): "" for the thing's own, else what the line is, such as a grade or plan. A point is
-        (first day of its mark, number) with anything more after it, oldest first. Under 2 days in all: no line is drawn.
+    series: lines, each (label, marks), one line a label: "" for the thing's own, else what the line is, such as a grade or
+        plan. A mark is (its first day, number, the number in words), or (its first day, None, NOT_KNOWN or NO_FIGURE), oldest
+        first. A day that is not there is no gap. With figures on under 2 days in all, no line is drawn.
+    figure: which of its figures its lines and groups are of, for a thing with several, as a lift has (chance.small). None: the
+        thing's own.
     groups: bars or muscles, one item each; one with points, (day, number, words) of each of its days, is a row of dots. entries: a day's entries, a lift's last sessions, a question's rows.
     state: ready, empty (never logged) or failed.
     said: the thing's name as the person reads it, never blank. A lift or an activity: its name (Bench Press; a category's
@@ -1761,8 +1775,7 @@ class Read:
     of: the link name of the thing it is about when that is another: a goal's lift, activity, tape or weight, always; on
         the page of an area or the body, a tape's, a lift's or a sets line's area. None: itself.
     muscles: its groups are muscles, drawn on the body, though its name does not say so: a question's can be.
-    small: the least change of its figures that matters. None: chance.small's for the thing. 0: it has none.
-    silent: the marks, before the first figure of its line and after the last, whose days nobody spoke for."""
+    small: the least change of its figures that matters. None: chance.small's for the thing and its figure. 0: it has none."""
     piece: Piece
     which: str | None
     says: tuple[str, ...]
@@ -1774,7 +1787,7 @@ class Read:
     of: str | None = None
     muscles: bool = False
     small: float | None = None
-    silent: tuple[date, ...] = ()
+    figure: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1818,9 +1831,9 @@ def _day_of(read: Read) -> date | None:
 
 
 def _runs(read: Read) -> bool:
-    """Whether a Read has a line to draw: points on at least 2 days. One reading is a sentence."""
+    """Whether a Read has a line to draw: figures on at least 2 days. One reading is a sentence."""
     return bool(read.series) and _day_of(read) is None and not read.groups and (
-        len({point[0] for _, points in read.series for point in points}) > 1)
+        len({mark[0] for _, marks in read.series for mark in marks if mark[1] is not None}) > 1)
 
 
 def _picture(read: Read) -> str | None:

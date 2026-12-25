@@ -691,7 +691,7 @@ def _called(calls: list[dict]) -> str:
 def shown_names(show: Any, known: Any = None) -> tuple[list[str], list]:
     """(the things show names, each by its name in a link, what in it names nothing), as get_figures reads show. known
     finds the person's own exercises, goals and what they logged; without it Spotter's own list is all there is."""
-    from app import exercises, pieces, rules
+    from app import exercises, pieces, rules, times
     from app.services import common
     if show is None:
         return [], []
@@ -706,7 +706,7 @@ def shown_names(show: Any, known: Any = None) -> tuple[list[str], list]:
         except pieces.NoLink:
             return repr(want)
     show = common.listed(show)
-    ask, missed = known.named(show) if known is not None else pieces.named(show, None, None, find, today=dt.date.today())
+    ask, missed = known.named(show) if known is not None else times.asked(show, None, None, lambda on: find, today=dt.date.today())
     return [*map(name, ask.wants), *(json.dumps(q, sort_keys=True, default=str) for q in ask.questions), *ask.less], missed
 
 

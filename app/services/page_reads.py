@@ -16,13 +16,13 @@ answer(user_id, ask, missed=()) -> {results [{show, says}], from, to, summary[, 
     The same reads as sentences, at most MAX_BYTES. missed: asked's second half, said in note.
 
 A Read (pieces.Read) holds, beside its sentences:
-    series   (label, points): a point is (first day of its mark, number in the person's units, that number in words). On a
-             mark of several days: what is done on some days (lifting, cardio, climbs) is added up, none being 0, or
-             (day, None) when that is not known of its days (trends.spoken_for); an amount (food, sleep, steps, water) is
-             averaged over its logged days, and a mark with none is a gap, (day, None); today's own is so far, and is in no
-             mark of several days until the day is over (compare.amounts); a level (tape, a lift) is averaged,
-             and a mark with none is left out. Weight is its 7-day average, as it stood. Where the record of a thing breaks
-             off (day_rules.runs) its line does too: one label twice, the newest part first.
+    series   (label, marks): a mark is (its first day, number in the person's units, that number in words), or (its first
+             day, None, why it has none). On a mark of several days: what is done on some days (lifting, cardio, climbs) is
+             added up, none being 0, or not known when nobody spoke of its days (trends.spoken_for); an amount (food, sleep,
+             steps, water) is averaged over its logged days, and a mark with none has no figure; today's own is so far, and is
+             in no mark of several days until the day is over (compare.amounts); a level (tape, a lift) is averaged, and a
+             mark with none is left out. Weight is its 7-day average, as it stood. Where the record of a thing breaks off
+             (day_rules.breaks) there is a mark with no figure too.
     groups   {key, said, value, words, days, share, text}: words its figure, days those an average rests on, text all of it
              in a sentence's words; for the body figure muscle, area, step (0 none, then 1 to 3, thirds of the top muscle:
              shades) and unit too.
@@ -153,10 +153,10 @@ class _Moment:
         self.last = ask.on[1] if ask.on else today  # before period, which can ask what goals there are
         self.first, self.last = self.period(ask)
         self.under: dict[str, str] = {}  # Shown.under: _lift notes its own where the sentence is written, _gather the rest
-        self.silent: dict[str, tuple[date, ...]] = {}  # Read.silent, by the thing's name, noted where its line is made
-        self.holes: dict[str, list[tuple[date, date]]] = {}  # the stretches of its line with no figure, noted there too
+        self.holes: dict[str, list[tuple[date, date]]] = {}  # the stretches of a thing's line with no figure, and
+        self.began: dict[str, date] = {}  # the first day it has one of, by the thing's name, both noted where the line is made
         self.notes: dict[str, list[str]] = {}  # for a page, what goes with each strip's line (_with_notes)
-        self.other_figures: set[str] = set()  # the lifts whose line is no estimated max, so with no least change
+        self.told_of: set[date] = set()  # the workouts with no details that a sentence has spoken of, by their days
         self.pairs: dict[str, _Pair] = {}  # each comparison, worked out once
         self.hints: list[str] = []  # what to send for what could not be shown, for an answer's note and no page
 
@@ -318,7 +318,7 @@ class _Moment:
         one, nor is today's sum of what adds up through a day."""
         return self._amount(name, *span)[0]
 
-    def begins(self, held: dict[date, Decimal]) -> date:
+    def begins(self, held: Iterable[date]) -> date:
         """The first day that a figure a week of the period goes by: with no first day asked for, the first of its own."""
         return self.start if self.first is not None else min(held, default=self.start)
 
@@ -427,14 +427,14 @@ class _Moment:
             return "no change"
         return f"{'up' if value > 0 else 'down'} {self.number(abs(value), quantity)}"
 
-    def between(self, first, latest, quantity: str) -> str:
-        """The change between two weights said beside it: the difference of the two as they are said, in the person's unit,
-        so the three numbers agree."""
-        one, other = (Decimal(str(formatting.shown_number(v, quantity, units=self.units))) for v in (first, latest))
-        if one == other:
-            return "no change"
-        moved = formatting.show(abs(other - one), quantity, unit=False)  # already in the person's unit
-        return f"{'up' if other > one else 'down'} {moved} {formatting.unit_word('weight', self.units)}"
+    def plotted(self, value, quantity: str) -> int | float:
+        """A figure as it is said, as a number alone in the person's unit: where a drawing has it."""
+        return compare.hours(value) / 60 if quantity == "hours" else formatting.shown_number(
+            float(value), quantity, units=self.units)
+
+    def apart(self, one, other, quantity: str) -> float:
+        """How far one figure is over another, by the two as they are said beside it, so that the three numbers agree."""
+        return (self.plotted(one, quantity) - self.plotted(other, quantity)) / formatting.convert(1, quantity, self.units)
 
     # ------------------------------------------------ lines
 
@@ -458,6 +458,13 @@ class _Moment:
         """What every target was, on every day."""
         return targets.held(self.s, self.user, self.today)
 
+    def tells_of(self, name: str, first: date, last: date) -> None:
+        """Notes the workouts with no details that a sentence speaks of when it says in how many weeks from first to last a
+        thing is not known (trends.unknown_weeks): those of the weeks training is known for and the thing is not."""
+        weeks, unsure = partial(trends.known, self.trained, self.told, first, last), compare.unsure(name, self.trained)
+        for a, b in set(weeks()) - set(weeks(own=self.every(name), unsure=unsure)):
+            self.told_of |= {day for day in unsure if a <= day <= b}
+
     def is_known(self, name: str, own: Collection[date], first: date, last: date) -> bool:
         """Whether how much of a thing was done from first to last is known: 0 is no guess there (trends.spoken_for, which has
         own, the days it was done)."""
@@ -471,51 +478,46 @@ class _Moment:
             unit = "week"
         return None if figures <= pieces.MARKS and not (total and unit != "day") else (unit, size)
 
-    def seek(self, name: str, days: Iterable[date], cut: tuple[str, int] | None) -> None:
-        """Notes the holes of a thing's line, for the words that go with it. Every line has its points from marks or from
-        stood, and both come here. days: those the line has a figure of. cut: its marks."""
+    def seek(self, name: str, own: Collection[date], days: Iterable[date], cut: tuple[str, int] | None) -> None:
+        """Notes what the words that go with a thing's line are of: its holes, and the first day of its own. Every line has its
+        marks from marks or from stood, and both come here. own: the days with a figure logged. days: those the line has one
+        of. cut: its marks."""
         unit, size = cut or ("day", 1)
         self.holes[name] = day_rules.holes(days, MARK_DAYS[unit] * size)
+        self.began[name] = min((*own, self.began.get(name, self.last)))
 
     def marks(self, name: str, by_day: dict[date, Decimal], say: Callable, *, total: bool, gaps: bool = False,
-              so_far: tuple | None = None) -> tuple:
-        """The points of a line: each day's figure, or one a mark of pieces.grain when they are more than its MARKS, or are
-        added up over a span of weeks. say(value) gives (the number to plot, the figure in words). gaps: a mark with no
-        figure between two that have one breaks the line. total: of what is done on some days, so a mark with none is 0, or
-        has no figure when that is not known. so_far: today's own point, where by_day leaves today out: it is one of
-        them where each is a day, and in none of several days."""
+              so_far: tuple | None = None, breaks: Iterable[date] = ()) -> tuple:
+        """The marks of a line, each with its figure or why it has none: one a day, or one a mark of pieces.grain when they are
+        more than its MARKS, or are added up over a span of weeks. say(value) gives (the number to plot, the figure in words).
+        gaps: a mark with nothing logged has no figure, and is not simply left out. total: of what is done on some days, so a
+        mark with none is 0, or not known. so_far: today's own, where by_day leaves today out: it is one of them where each is
+        a day, and in none of several days. breaks: day_rules.breaks of its record."""
         cut = self.cut(len(by_day) + bool(so_far), total)
-        self.seek(name, self._spoken_days(name, by_day, cut) if total else (*by_day, *(so_far or ())[:1]), cut)
+        self.seek(name, by_day, self._spoken_days(name, by_day, cut) if total else (*by_day, *(so_far or ())[:1]), cut)
         if cut is None:
-            return (*((day, *say(value)) for day, value in by_day.items()), *([so_far] if so_far else ()))
+            return _one_line((*((day, *say(value)) for day, value in by_day.items()), *([so_far] if so_far else ())), breaks)
         out = []
         for first, last in self._spans(*cut):
             held = [Fraction(v) for day, v in by_day.items() if first <= day <= last]
             if held or total and self.is_known(name, by_day, first, last):
                 out.append((first, *say(sum(held, Fraction(0)) / (1 if total else len(held)))))
             elif gaps or total:
-                out.append((first, None))
-        return tuple(out) if total else _trimmed(out)
+                out.append((first, None, pieces.NOT_KNOWN if total else pieces.NO_FIGURE))
+        return tuple(out) if total else _one_line(out, breaks)
 
     def _spoken_days(self, name: str, own: Collection[date], cut: tuple[str, int] | None) -> Iterable[date]:
         """The days of the marks a line of what is done has a figure of, which can be 0."""
         return (first + timedelta(days=n) for first, last in self._spans(*(cut or ("day", 1)))
                 if self.is_known(name, own, first, last) for n in range((last - first).days + 1))
 
-    def spoken(self, name: str, points: tuple) -> tuple:
-        """A done thing's points without the marks that are not known before its first figure and after its last: those go
-        with the thing's Read, as Read.silent."""
-        kept = _trimmed(points)
-        self.silent[name] = tuple(p[0] for p in points if kept and not kept[0][0] <= p[0] <= kept[-1][0])
-        return kept
-
-    def stood(self, name: str, points: list[tuple]) -> tuple:
-        """The points of a line that says how a thing stood: when they are more than its MARKS, the last of each mark."""
-        cut = self.cut(len(points))
-        self.seek(name, (p[0] for p in points), cut)
-        if cut is None:
-            return tuple(points)
-        return tuple(held[-1] for lo, hi in self._spans(*cut) if (held := [p for p in points if lo <= p[0] <= hi]))
+    def stood(self, name: str, points: list[tuple], breaks: Iterable[date]) -> tuple:
+        """The marks of a line that says how a thing stood: when they are more than its MARKS, the last of each. breaks: as
+        marks has them."""
+        cut, on = self.cut(len(points)), [p[0] for p in points]
+        self.seek(name, on, on, cut)
+        return _one_line(points if cut is None else (
+            held[-1] for lo, hi in self._spans(*cut) if (held := [p for p in points if lo <= p[0] <= hi])), breaks)
 
     def _spans(self, unit: str, size: int) -> Iterable[tuple[date, date]]:
         at, n = self.start, 0
@@ -537,17 +539,14 @@ class _Moment:
         quantity = compare.quantity(name, True)
 
         def say(value):
-            plotted = compare.hours(value) / 60 if quantity == "hours" else formatting.shown_number(
-                float(value), quantity, units=self.units)
-            return plotted, self.shown(name, value, True)
+            return self.plotted(value, quantity), self.shown(name, value, True)
         piece = pieces.piece(thing)
         done = pieces.done(piece)
         today = self.open_figure(name)
-        points = self.marks(
+        return (("", self.marks(
             name, self.figures(name), say, total=done, gaps=piece.daily != "level" and not done,
-            so_far=None if today is None else (self.today, say(today)[0], self.shown(name, today) + " so far"))
-        return (("", self.spoken(name, points)),) if done else _broken(
-            points, day_rules.breaks(d for d in self.every(name) if d <= self.last))
+            so_far=None if today is None else (self.today, say(today)[0], self.shown(name, today) + " so far"),
+            breaks=() if done else day_rules.breaks(d for d in self.every(name) if d <= self.last))),)
 
     @cached_property
     def weighed(self) -> list[tuple[date, float]]:
@@ -581,30 +580,30 @@ class _Moment:
             quantity = "weigh_in" if d == alone else "bodyweight_derived"
             words = self.number(kg, quantity) + (", the last weigh-in" if d == alone and named else "")
             return d, formatting.shown_number(kg, quantity, units=self.units), words
-        return _broken(self.stood("weight", [point(d, kg) for d, kg in kept.items()]),
-                       day_rules.breaks(d for d in dates if d <= self.last))
+        return (("", self.stood("weight", [point(d, kg) for d, kg in kept.items()],
+                                day_rules.breaks(d for d in dates if d <= self.last))),)
 
-    def lift_line(self, exercise: str) -> tuple[dict, tuple]:
-        """(lifts.by_day's answer, the lift's line)."""
-        held = lifts.by_day(self.history, exercise, self.start, self.last)
-        if not held["estimated"]:
-            self.other_figures.add(self.lift(exercise))
+    def lifted(self, exercise: str) -> dict:
+        """A lift's figure on each day of the period (lifts.by_day), all in one of its measures."""
+        return lifts.by_day(self.history, exercise, self.start, self.last)
+
+    def lift_line(self, exercise: str) -> dict:
+        """What a Read of a lift takes: its line, and which of its figures that is of."""
+        held = self.lifted(exercise)
         quantity = MEASURE_QUANTITY[held["measure"]]
 
         def say(value):
-            return (formatting.shown_number(float(value), "count_avg" if quantity == "reps" else quantity, units=self.units),
-                    self.number(value, quantity))
-        points = self.marks(self.lift(exercise), {d: Decimal(str(v)) for d, v in held["days"].items()}, say, total=False)
-        return held, _broken(
-            points, day_rules.breaks(on for on, _, _ in self.history.sets.get(exercise, ()) if on <= self.last))
+            return self.plotted(value, "count_avg" if quantity == "reps" else quantity), self.number(value, quantity)
+        return {"figure": held["measure"], "series": (("", self.marks(
+            self.lift(exercise), {d: Decimal(str(v)) for d, v in held["days"].items()}, say, total=False,
+            breaks=day_rules.breaks(on for on, _, _ in self.history.sets.get(exercise, ()) if on <= self.last))),)}
 
 
-def _broken(points: tuple, breaks: Iterable[date]) -> tuple:
-    """A thing's line in as many as its record breaks into (day_rules.breaks), each under the same label and the newest
-    first, so the first of them holds the latest figure. A line with a gap of its own is whole: the gap says it. A mark that
-    holds both ends of a break is one mark."""
-    parts = day_rules.parted(points, () if any(p[1] is None for p in points) else breaks)
-    return tuple(("", tuple(part)) for part in reversed(parts)) or (("", ()),)
+def _one_line(points: Iterable[tuple], breaks: Iterable[date]) -> tuple:
+    """A line's marks with one more, of no figure, where its record breaks off (day_rules.breaks), so that the line stops there.
+    A mark that holds both ends of a break is one mark."""
+    ends = ((day + timedelta(days=1), None, pieces.NO_FIGURE) for day in breaks)
+    return _trimmed(sorted((*points, *ends), key=lambda p: (p[0], p[1] is not None)))
 
 
 def _trimmed(points: list[tuple]) -> tuple:
@@ -616,13 +615,12 @@ def _trimmed(points: list[tuple]) -> tuple:
 # ================================================================ Reads
 
 def _read(m: _Moment, name: str, says: Iterable[str] = (), *, series=None, groups=None, entries=None, state="ready",
-          said: str | None = None, of: str | None = None, muscles: bool = False, small=None) -> Read:
+          said: str | None = None, of: str | None = None, muscles: bool = False, small=None, figure: str | None = None) -> Read:
     thing, _, which = name.partition(":")
     thing, tilde, by = thing.partition("~")
     return Read(pieces.piece(thing), (which or None) if not tilde else f"~{by}" + (f":{which}" if which else ""),
                 tuple(x for x in says if x), series, tuple(groups) if groups else None, tuple(entries) if entries else None,
-                state, said or m.said(name), of, muscles,
-                0 if small is None and name in m.other_figures else small, m.silent.get(name, ()) if series else ())
+                state, said or m.said(name), of, muscles, small, figure)
 
 
 def _empty(m: _Moment, name: str, **more) -> Read:
@@ -691,16 +689,20 @@ def _daily_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
 def _left_out(m: _Moment, name: str) -> tuple[str, ...]:
     """The days an average leaves out: how many may not be whole, then today with its figure so far."""
     today = m.open_figure(name)
-    return _leaves_out(m.said(name), m.partly(name), today is not None, None if today is None else m.shown(name, today),
-                       "leave" if pieces.piece(name).plural else "leaves")
+    return _leaves_out(name, m.said(name), m.partly(name), today is not None, None if today is None else m.shown(name, today))
 
 
-def _leaves_out(said: str, partly: int, today: bool, figure: str | None = None, leaves: str = "leaves") -> tuple[str, ...]:
-    """What the averages of a thing leave out, by its name. partly: how many days of food may not be whole. today: whether
-    today is left out, as it is not over. figure: today's own, in words."""
-    so_far = f": {figure} so far" if figure else ""
-    return (*([f"{said} {leaves} out {_count(partly, 'days')} of food that may not be whole."] if partly else []),
-            *([f"{said} {leaves} out today, which is not over yet{so_far}."] if today else []))
+def _verb(name: str, one: str, more: str) -> str:
+    """What stands after a thing's name, or after a comparison that begins with it: food leaves, carbs leave."""
+    return more if pieces.piece(name.partition(":")[0]).plural else one
+
+
+def _leaves_out(name: str, said: str, partly: int, today: bool, figure: str | None = None) -> tuple[str, ...]:
+    """What the averages of a thing leave out. said: its name, or the comparison's. partly: how many days of food may not be
+    whole. today: whether today is left out, as it is not over. figure: today's own, in words."""
+    said, so_far = f"{said} {_verb(name, 'leaves', 'leave')} out", f": {figure} so far" if figure else ""
+    return (*([f"{said} {_count(partly, 'days')} of food that may not be whole."] if partly else []),
+            *([f"{said} today, which is not over yet{so_far}."] if today else []))
 
 
 def _none_whole(m: _Moment, name: str, days: int) -> str:
@@ -720,6 +722,7 @@ def _done_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
         weeks, spoken, _ = trends.week_blocks(m.trained, m.told, start, m.last)
         _, known, over = trends.week_blocks(m.trained, m.told, start, m.last, held, compare.unsure(name, m.trained))
         others = trends.unknown_weeks(weeks, spoken, known)
+        m.tells_of(name, start, m.last)
         week = f", {m.shown(name, total * trends.WEEK_DAYS / over, True)} a week" + (
             f" over {known} of {weeks} weeks, with " + _list([
                 f"{what} in {'' if len(others) > 1 else 'the other '}{n}" for n, what in others]) if others else "")
@@ -741,12 +744,12 @@ def _done_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
 # ------------------------------------------------ over a period: what goes with a line
 
 def _with_notes(m: _Moment, read: Read, page: bool) -> Read:
-    """A Read with what goes with its line: on how many of the days its target was met, and where the line has a hole. A page
-    has them under the line, as Shown.under."""
+    """A Read with what goes with its line: on how many of the days its target was met, where the line has a hole, and how
+    many workouts of its days have no details. A page has them under the line, as Shown.under."""
     name = pieces.read_name(read)
     if not read.series:
         return read
-    notes = (*_met_words(m, name), *_hole_words(m, read))
+    notes = (*_met_words(m, name), *_hole_words(m, read), *_vague_words(m, read))
     if page:
         m.notes.setdefault(pieces.strip_of(read), []).extend(notes)
         return read
@@ -796,10 +799,28 @@ def _hole_words(m: _Moment, read: Read) -> tuple[str, ...]:
     """The stretches of a Read's line with no figure between two that have one: "Back Squat: no figure for 17 days, 28 Sep to
     14 Oct." The longest are named and the others counted."""
     found = sorted(m.holes.get(pieces.read_name(read), ()), key=lambda hole: (hole[0] - hole[1], -hole[0].toordinal()))
-    said = [f"for {_count((b - a).days + 1, 'days')}, {formatting.days(a, b, m.today)}" for a, b in found[:HOLES_NAMED]]
+    said = [f"for {_stretch(m, *hole)}" for hole in found[:HOLES_NAMED]]
     others = len(found) - HOLES_NAMED
     said += [f"in {_count(others, 'other stretches')}"] if others > 0 else []
     return (f"{read.said}: no figure {', and '.join(said)}.",) if said else ()
+
+
+def _stretch(m: _Moment, first: date, last: date) -> str:
+    """Days with none of a thing, by how many they are and which: 17 days, 28 Sep to 14 Oct. A break is said as a hole is."""
+    return f"{_count((last - first).days + 1, 'days')}, {formatting.days(first, last, m.today)}"
+
+
+def _vague_words(m: _Moment, read: Read) -> tuple[str, ...]:
+    """How many workouts of a line's days have no details, for anything narrower than a workout (compare.unsure): there may have
+    been more of it than its figures say. One that has been spoken of already in the answer is not again (told_of)."""
+    began = m.began.get(pieces.read_name(read))
+    if began is None:  # a question's line is of no thing
+        return ()
+    first = m.begins((began,))
+    left = {day for day in compare.unsure(pieces.strip_of(read), m.trained) if first <= day <= m.last} - m.told_of
+    m.told_of |= left
+    have = "has" if len(left) == 1 else "have"
+    return (f"{_count(len(left), 'more workouts')} in that time {have} no details.",) if left else ()
 
 
 def _climbs(m: _Moment) -> Read:
@@ -830,10 +851,9 @@ def _climbs(m: _Moment) -> Read:
 
         def plain(value):
             return int(value), str(int(value))
-        points = zip(m.spoken("climbs", m.marks("climbs", done, plain, total=True)),
-                     _trimmed(m.marks("climbs", climbed, plain, total=True)))
-        series.append((label, tuple((a[0], None) if a[1] is None else (a[0], a[1], f"{a[1]} of {b[1]}" if b[1] else "none")
-                                    for a, b in points)))
+        both = zip(m.marks("climbs", done, plain, total=True), m.marks("climbs", climbed, plain, total=True))
+        series.append((label, tuple(a if a[1] is None else (a[0], a[1], f"{a[1]} of {b[1]}" if b[1] else "none")
+                                    for a, b in both)))
     more = len(ranked) - GROUPS_MOST
     says.append("Completed of climbed, by grade. " + " ".join(parts) + (f" And {_count(more, 'more grades')}." if more > 0 else ""))
     return _read(m, "climbs", says, series=tuple(series))
@@ -864,7 +884,7 @@ def _weight_words(m: _Moment) -> str:
                     f"{_count(len(readings), 'weigh-ins')}. There are no others {m.within}, so no change to show.")
         if first_day == last_day:
             return f"Weight {m.number(latest, 'weigh_in')} on {m.on(last_day)}. One weigh-in {m.within}, so no change to show."
-        change = m.between(first, latest, "weigh_in")
+        change = m.change(m.apart(latest, first, "weigh_in"), "weigh_in")
         return (f"Weight, 7-day average, {m.number(now, 'bodyweight_derived')} on {m.on(m.last)}. The first weigh-in was "
                 f"{m.number(first, 'weigh_in')} on {m.on(first_day)}, the latest {m.number(latest, 'weigh_in')} on "
                 f"{m.on(last_day)}: {change}.")
@@ -992,7 +1012,7 @@ def _lift(m: _Moment, name: str) -> Read:
         when = f"by {m.on(m.last)}" if m.past else "ever"
         says.append(f"Best set {when}: {lifts.record_words(exercise, record, m.units)} on "
                     f"{m.on(m.counts_for(record['date']))}.")
-    held, series = m.lift_line(exercise)
+    held = m.lifted(exercise)
     if held["days"] and held["others"]:
         says.append(f"The line is its {MEASURE_WORDS[held['measure']]}, which {_count(held['others'], 'days')} of it "
                     f"{'has' if held['others'] == 1 else 'have'} no figure for.")
@@ -1013,7 +1033,7 @@ def _lift(m: _Moment, name: str) -> Read:
                                   {"id": t.id, "revision": getattr(t, "revision", None), "date": on.isoformat()}))
         if len(entries) == SESSIONS:
             break
-    return _read(m, name, says, series=series, entries=entries)
+    return _read(m, name, says, entries=entries, **m.lift_line(exercise))
 
 
 def _muscle_weights(exercise: str) -> list[tuple[str, float]]:
@@ -1053,7 +1073,7 @@ def _goal(m: _Moment, name: str, *, line: str = "whole") -> list[Read]:
     series = []
     if line == "whole":
         actual = [p for p in points(g["path"]["actual"]) if m.start <= p[0] <= m.last]
-        series += _broken(m.stood(name, actual), map(date.fromisoformat, g["path"]["breaks"]))
+        series.append(("", m.stood(name, actual, map(date.fromisoformat, g["path"]["breaks"]))))
     if line != "none":
         series.append(("plan", points(_plan(m, g))))
     return [_read(m, name, says, series=tuple(series) or None, said=m.said(about) if about else g["label"], of=about)]
@@ -1098,7 +1118,7 @@ def _same_scale(m: _Moment, g: dict) -> bool:
     over a distance is not minutes in all, and an estimated max is not a heaviest set."""
     if g["kind"] == "cardio_best":
         return False
-    return g["kind"] != "lift" or lifts.by_day(m.history, g["exercise"], m.start, m.last)["estimated"]
+    return g["kind"] != "lift" or m.lifted(g["exercise"])["estimated"]
 
 
 def _beside(m: _Moment, name: str, reads: Callable[[], list[Read]]) -> list[Read]:
@@ -1253,10 +1273,10 @@ def _area(m: _Moment, name: str) -> list[Read]:
             return formatting.shown_number(float(value), "count_avg"), _sets_text(m, value)
         unit, size = pieces.grain(m.days)
         weeks = 0 if m.days < WEEKS_FROM else {"day": 1, "week": size}.get(unit, Fraction(size * 365, 84))
-        points = m.spoken(f"sets:{name}", m.marks(f"sets:{name}", dict(sorted(by_day.items())), say, total=True))
+        points = m.marks(f"sets:{name}", dict(sorted(by_day.items())), say, total=True)
         out.append(_read(m, f"sets:{name}", series=(("", points),), said="Sets", of=name, small=float(chance.SMALL_SETS * weeks)))
-    moved = [_read(m, m.lift(x["name"]), (_lift_sentence(m, x["name"]),), series=m.lift_line(x["name"])[1],
-                   said=m.called(x["name"]), of=name) for x in row["lifts"]]
+    moved = [_read(m, m.lift(x["name"]), (_lift_sentence(m, x["name"]),), said=m.called(x["name"]), of=name,
+                   **m.lift_line(x["name"])) for x in row["lifts"]]
     if any(x["moved"]["now"] and x["moved"]["then"] for x in row["lifts"]):
         out[0] = replace(out[0], says=(*out[0].says, _windows_words(m)))
     return out + moved
@@ -1516,22 +1536,26 @@ def _by_itself(thing: str) -> bool:
     return pieces.unit_of(thing) in (None, thing)
 
 
-# A limit's two sides in words, by pieces.WAYS: how the days that keep to it are said, and the others.
-_LIMITS = {"under": ("under {}", "{} or more"), "over": ("over {}", "{} or less"),
-           "from": ("{} or more", "under {}"), "upto": ("{} or less", "over {}")}
+# A limit's two sides, by pieces.WAYS: what stands before and after the figure for the days that keep to it, and the others.
+_LIMITS = {"under": (("under", ""), ("", "or more")), "over": (("over", ""), ("", "or less")),
+           "from": (("", "or more"), ("under", "")), "upto": (("", "or less"), ("over", ""))}
+
+
+def _sides(way: str, figure: str, at: str = "") -> tuple[str, str]:
+    """A limit's two sides in words: under 80 kg, and 80 kg or more. at: the word before a figure that has none of its own."""
+    inside, outside = (" ".join(filter(None, (before or at, figure, after))) for before, after in _LIMITS[way])
+    return inside, outside
 
 
 def _limit_words(m: _Moment, cut: tuple[str, str, str]) -> tuple[str, str, str]:
     """_side_words, for a limit the person named: after under 6 hours of sleep, after 6 hours or more."""
     thing = pieces.NUMBERS.get(cut[0], cut[0])
-    text, said = m.shown(thing, Decimal(cut[2])), m.inside(thing)
-    inside, outside = (words.format(text) for words in _LIMITS[cut[1]])
-    night = _day_word(thing)
+    said, night, level = m.inside(thing), _day_word(thing), pieces.piece(thing).daily == "level"
+    inside, outside = _sides(cut[1], m.shown(thing, Decimal(cut[2])), "at" if level else "")
     if night == "night":
         return f"after {inside} of {said}", f"after {outside}", night
-    if pieces.piece(thing).daily == "level":
-        return f"with {said} at {inside}".replace("at under", "under").replace("at over", "over"), (
-            f"with it at {outside}".replace("at under", "under").replace("at over", "over")), "day"
+    if level:
+        return f"with {said} {inside}", f"with it {outside}", "day"
     named = "" if _by_itself(thing) else f" of {said}"
     return f"with {inside}{named}", f"with {outside}", "day"
 
@@ -1564,7 +1588,7 @@ def _compared(m: _Moment, measure: str, by: str) -> str:
         return f"{m.said(measure)} {m.number(km, 'km')} in {said}" if km else f"{m.said(measure)} to {said}"
     cut, group = pieces.limit(by), how == "group"
     if cut:
-        inside = _LIMITS[cut[1]][0].format(m.shown(cut[0], Decimal(cut[2])))
+        inside, _ = _sides(cut[1], m.shown(cut[0], Decimal(cut[2])))
         of = m.inside(pieces.NUMBERS.get(cut[0], cut[0]))
         return f"{m.said(measure)} {lag.words} {of} {inside}"
     return f"{m.said(measure)} {lag.words} " + (
@@ -1629,7 +1653,7 @@ def _pair(m: _Moment, want: Want) -> _Pair:
     points = [(day, g is first, value) for g in two for day, value in g.get("points", ())]
     small = None
     if points:
-        of = lifts.by_day(m.history, m.exercise(measure), m.start, m.last)["measure"] if want.name == "lift" else None
+        of = m.lifted(m.exercise(measure))["measure"] if want.name == "lift" else None
         small = chance.small(measure, sum(value for _, _, value in points) / len(points), of)
     m.pairs[name] = _Pair(held, two, known, bool(two) and all(g["days_with"] >= chance.SHOWN for g in two),
                           chance.claim(points, small) if known and len(two) > 1 else None, small)
@@ -1646,24 +1670,26 @@ def _judged(m: _Moment, want: Want) -> bool:
     return next((w for w in ways if _pair(m, w).claim is not None), ways[0]) == want
 
 
-def _claim_words(m: _Moment, want: Want, pair: _Pair, title: str, head: str, side: str) -> str | None:
-    """What the days are enough to say. side: the days of the first group, in words."""
+def _claim_words(m: _Moment, want: Want, pair: _Pair, title: str, head: str, side: str, counts: str = "") -> str:
+    """What the days are enough to say, and the count of them (_counts_words). side: the days of the first group, in words.
+    What is no claim stands after the counts, which name the comparison, or after its name."""
+    def none(text: str) -> str:
+        return f"{counts} {_upper(text)}" if counts else f"{title}: {text}"
     if not pair.known:
-        return (f"{title}: no claim, since a day with none logged can be a day nobody logged. "
-                f"{pieces.after(want.by)[1].settles}")
+        return none(f"no claim, since a day with none logged can be a day nobody logged. {pieces.after(want.by)[1].settles}")
     if len(pair.two) < 2:
-        return None
+        return counts
     if pair.small is None:
-        return f"{title}: two averages and no claim, since Spotter has no least difference that matters for this."
+        return none("two averages and no claim, since Spotter has no least difference that matters for this.")
     if pair.claim is None:
-        return f"{title}: too few days to tell. That takes {chance.JUDGED} on each side, in {chance.SPELLS} separate spells."
+        return none(f"too few days to tell. That takes {chance.JUDGED} on each side, in {chance.SPELLS} separate spells.")
     if pair.claim == 0:
-        return f"{title}: no clear difference."
-    tend = "tend" if pieces.piece(want.name).plural else "tends"
-    return f"{head} {tend} to be {'higher' if pair.claim > 0 else 'lower'} on {side}. The record does not say why."
+        return none("no clear difference.")
+    return (f"{head} {_verb(want.name, 'tends', 'tend')} to be {'higher' if pair.claim > 0 else 'lower'} on {side}. The record "
+            f"does not say why. {counts}").rstrip()
 
 
-def _counts_words(m: _Moment, pair: _Pair, title: str, lag: pieces.Lag) -> str:
+def _counts_words(m: _Moment, by: str, pair: _Pair, title: str, lag: pieces.Lag) -> str:
     """Every day of the period, by what is known of the thing it is compared by."""
     n = {g["key"]: g["days"] for g in pair.held["groups"]}
     whole = _count(sum(n.values()), "days")
@@ -1671,31 +1697,32 @@ def _counts_words(m: _Moment, pair: _Pair, title: str, lag: pieces.Lag) -> str:
              f"{formatting.show(n['without'], 'count') if n['without'] else 'none'} known to be without"]
     parts += [f"{formatting.show(n['other'], 'count')} with other training"] if n["other"] else []
     unsure, first = pair.held.get("no_details", 0), pair.held.get("first", False)
+    if unsure:
+        m.told_of |= {day for day in compare.unsure(by, m.trained) if m.start <= day <= m.last}
     for count, what in ((unsure, "with training said with no details"), (n["unknown"] - unsure - first, "nobody spoke for"),
                         (first, "with none before it")):
         parts += [f"{formatting.show(int(count), 'count')} {what}"] if count else []
     return f"{title}{lag.by}, of {whole}: {', '.join(parts)}."
 
 
-def _days_words(m: _Moment, by: str, lag: pieces.Lag) -> dict[str, Callable[[int], str]]:
-    """The four groups of days with and without a thing, by their number."""
+def _days_words(m: _Moment, by: str, lag: pieces.Lag) -> dict[str, tuple[str, str]]:
+    """The four groups of days with and without a thing, each as what is counted and which of them."""
     what = {"bests": "a new best", "workouts": "a workout", "climbs": "climbs"}.get(by) or m.inside(by)
     tails = {"with": f"with {what}", "without": lag.none, "other": "with other training", "unknown": "with none logged"}
-    return {key: lambda n, tail=tail: f"{_count(n, 'days')} {lag.group.format(tail)}" for key, tail in tails.items()}
+    return {key: ("days", lag.group.format(tail)) for key, tail in tails.items()}
 
 
-def _said_as(m: _Moment, measure: str, lift: dict | None) -> tuple[str, Callable, Callable]:
+def _said_as(m: _Moment, measure: str, lift: dict | None) -> tuple[str, Callable, str]:
     """How the figures of a comparison's first thing are said: (its name, with what a lift goes by; a figure in words; the
-    number to plot). lift: lifts.by_day's answer, None for anything else."""
+    quantity it is shown at). lift: lifts.by_day's answer, None for anything else."""
     quantity = MEASURE_QUANTITY[lift["measure"]] if lift else compare.quantity(measure, True)
+    reps = quantity == "reps"
+    quantity = "count_avg" if reps else quantity
 
     def figure(value, average=True) -> str:
         if lift:
-            return _noun(m.number(value, "count_avg"), "reps") if quantity == "reps" else m.number(value, quantity)
+            return _noun(m.number(value, quantity), "reps") if reps else m.number(value, quantity)
         return m.shown(measure, value, average)
-
-    def plotted(value):
-        return formatting.shown_number(float(value), "count_avg" if quantity == "reps" else quantity, units=m.units)
 
     head = m.said(measure)
     if lift:
@@ -1703,7 +1730,7 @@ def _said_as(m: _Moment, measure: str, lift: dict | None) -> tuple[str, Callable
         at = [f"with {m.number(terms['weight_kg'], 'weight_kg')}"] if "weight_kg" in terms else [
             f"over {m.number(terms['distance_m'], 'metres')}"] if "distance_m" in terms else []
         head = ", ".join([head, " ".join([MEASURE_WORDS[lift["measure"]], *at])])
-    return head, figure, plotted
+    return head, figure, quantity
 
 
 ONE_SPELL = f"No claim is made of it: each time is 1 spell of days, and a claim takes {chance.SPELLS} on each side."
@@ -1729,8 +1756,8 @@ def _times(m: _Moment, want: Want, how: str) -> list[Read]:
         first, ended = (since[0], m.last), before[-1]
         as_long = ended - (first[1] - first[0])
         spans = [first, *([(as_long, ended)] if as_long > before[0] else []), (before[0], ended)]
-        says.append(f"{title}. The break was {_count((since[0] - ended).days, 'days')}, {formatting.days(ended, since[0], m.today)}, "
-                    f"with no {m.inside(measure)} logged between.")
+        says.append(f"{title}. The break was {_stretch(m, *day_rules.between(ended, since[0]))}, with no {m.inside(measure)} "
+                    "logged.")
     else:
         whole, days_ = [], m.days
         other = pieces.days_against(want.by) or (
@@ -1742,8 +1769,10 @@ def _times(m: _Moment, want: Want, how: str) -> list[Read]:
         spans = [first, other]
     held = compare.times(m.s, m.user, measure, spans, today=m.today)
     lift = lifts.by_day(m.whole_history, exercise, None, m.today, spans) if exercise and want.name == "lift" else None
-    head, figure, plotted = _said_as(m, measure, lift)
+    head, figure, quantity = _said_as(m, measure, lift)
     done, by_week = pieces.done(pieces.piece(want.name)), held[0]["by_week"]
+    for g in held if by_week else ():
+        m.tells_of(measure, g["first"], g["last"])
     alone = all(g["days"] == 1 for g in held)  # a day against a day: a figure of each, and no average
     averages = done or alone or all(g["days_with"] >= chance.SHOWN for g in held)
 
@@ -1758,12 +1787,13 @@ def _times(m: _Moment, want: Want, how: str) -> list[Read]:
             others = trends.unknown_weeks(g["weeks"], g["spoken"], g["known"]) if g["known"] else []
             return f" {when(g)}" + (f", {figure(g['total'], False)} in all" if g["known"] else "") + (
                 f", with {_list([f'{what} in {n}' for n, what in others])} of {g['weeks']} weeks" if others else "")
-        if alone or g["so_far"]:
-            return f" {when(g)}"
+        return f" {when(g)}" if alone or g["so_far"] else f" on {rests(g)}"
+
+    def rests(g) -> str:
         n = formatting.show(g["days_with"], "count")
         of = f" of {_count(g['days'], 'days')}" if want.name != "lift" and g["days_with"] < g["days"] else (
             f" {_word(n, 'days')}")
-        return f" on {n}{of} {when(g)}"
+        return f"{n}{of} {when(g)}"
 
     def value(g):
         return g["average"] if by_week or not done else g["total"] if g["known"] or g["total"] else None
@@ -1783,15 +1813,17 @@ def _times(m: _Moment, want: Want, how: str) -> list[Read]:
         label = {"since": "Since the break", "as-long": "As long a time before it", "before": "All of the time before it"}.get(key)
         span = formatting.days(g["first"], g["last"], m.today)
         groups.append({"key": key, "said": f"{label}, {span}" if label else span,
-                       "value": None if number is None else plotted(number), "words": said, "days": None if done else g["days_with"], "share": None,
-                       "text": f"{said}{words(g)}" if averages or g["so_far"] else words(g).removeprefix(" on "),
-                       "points": None if done else [(day, plotted(v), figure(v)) for day, v in g["points"]]})
+                       "value": None if number is None else m.plotted(number, quantity), "words": said,
+                       "days": None if done else g["days_with"], "share": None,
+                       "text": f"{said}{words(g)}" if averages or g["so_far"] else rests(g),
+                       "points": None if done else [(day, m.plotted(v, quantity), figure(v)) for day, v in g["points"]]})
     today = next((g["today"] for g in held if g["today"] is not None), None)
     if not any(g["days_with"] or g["left_out"] for g in held) and today is None and not done:
         return [_read(m, name, (f"{m.said(measure)}: none logged {' or '.join(when(g) for g in held)}.",), said=title), *whole]
     few = "" if averages else f", {FEW}, which takes {chance.SHOWN} a side"
     says.append(f"{head}{few}: {('; ' if by_week else ', ').join(g['text'] for g in groups)}.")
     small, gaps = None, []
+    more, less = ("more", "fewer" if compare.quantity(measure) == "count" else "less") if done else ("higher", "lower")
     if averages and value(held[0]) is not None:
         for g in held[1:]:
             if value(g) is None:
@@ -1799,9 +1831,9 @@ def _times(m: _Moment, want: Want, how: str) -> list[Read]:
             gap = Fraction(value(held[0])) - Fraction(value(g))
             if small is None and (by_week or not done) and not alone:
                 small = chance.small(measure, value(g), lift and lift["measure"])
-            apart = _apart(*(figure(value(x), not done or by_week) for x in (held[0], g)), done, by_week)
-            if apart:
-                gaps.append((gap, f"{apart} {when(g)}"))
+            apart = m.apart(value(held[0]), value(g), quantity)
+            gaps.append((gap, (f"{figure(abs(apart), not done or by_week)}{' a week' if by_week else ''} "
+                               f"{more if apart > 0 else less} than" if apart else "the same as") + f" {when(g)}"))
         if gaps:
             says.append(f"That is {', and '.join(text for _, text in gaps)}.")
             if small is not None and all(abs(gap) <= small for gap, _ in gaps):
@@ -1809,11 +1841,11 @@ def _times(m: _Moment, want: Want, how: str) -> list[Read]:
             elif not alone:
                 says.append(ONE_SPELL)
     says += [text for g in held for text in _met_words(m, measure, g["first"], g["last"], when=f" {when(g)}")]
-    says += _leaves_out(title, held[0]["left_out"] + held[-1]["left_out"], today is not None,
+    says += _leaves_out(measure, title, held[0]["left_out"] + held[-1]["left_out"], today is not None,
                         None if today is None else figure(Fraction(today), False))
     if any(g["so_far"] for g in held):
         says.append("Today is not over yet.")
-    return [_read(m, name, says, groups=groups, said=title, small=float(small or 0) * plotted(1)), *whole]
+    return [_read(m, name, says, groups=groups, said=title, small=float(small or 0) * m.plotted(1, quantity)), *whole]
 
 
 def _ahead(m: _Moment, want: Want) -> list[Read]:
@@ -1854,7 +1886,7 @@ def _by_then(m: _Moment, day: date, now: float, reach: Callable, points: list, q
         return "That day is no longer ahead: send the thing alone, with its period."
     found = reach(now, False)
     if found.why in ("silent", "few", "bunched"):
-        return finish.said(found, m.today).replace("give a day", "give a figure").replace("no day can", "no figure can")
+        return finish.said(found, m.today, what="figure")
     weeks = round(found.history / 7)
     pace = "At the pace so far" if found.history <= finish.LEAST_DAYS else f"At the pace of the last {_count(weeks, 'weeks')}"
     if round(found.per_day * 7, 2) == 0:
@@ -1890,33 +1922,6 @@ def _by_then(m: _Moment, day: date, now: float, reach: Callable, points: list, q
     return f"{pace} it most likely gets to " + (f"{low}." if low == high else f"between {low} and {high}.")
 
 
-def _apart(one: str, other: str, done: bool, by_week: bool) -> str | None:
-    """How far one figure is from another, by the two as they are said, so that the three agree: 2.5 kg higher than, 2
-    workouts fewer than. None for a figure that is no number and unit."""
-    if one == other:
-        return "the same as"
-    (a, rest), (b, _) = (_plain_figure(text) for text in (one, other))
-    if a is None or b is None:
-        return None
-    gap = abs(a - b)
-    said = formatting.show(gap, "goal_target", unit=False)
-    many = (rest or "").strip()
-    counted = many.removesuffix("s") in ("rep", "workout", "set", "climb")
-    text = _hours(Fraction(gap) / 60) if rest is None else (
-        _noun(said, f"{many.removesuffix('s')}s") if counted else f"{said}{rest}")
-    more, less = ("more", "fewer" if counted else "less") if done else ("higher", "lower")
-    return f"{text}{' a week' if by_week else ''} {more if a > b else less} than"
-
-
-def _plain_figure(text: str) -> tuple[Decimal | None, str | None]:
-    """A figure as it is said, as its number and what follows it. Hours and minutes are their minutes, with nothing after."""
-    clock = re.fullmatch(r"(?:(\d+) hours?)?(?: ?(\d+) minutes?)?", text)
-    if clock and text:
-        return Decimal(int(clock[1] or 0) * 60 + int(clock[2] or 0)), None
-    found = re.fullmatch(r"([\d,]+(?:\.\d+)?)(\D*)", text)
-    return (Decimal(found[1].replace(",", "")), found[2]) if found else (None, "")
-
-
 def _no_break(m: _Moment, measure: str, off: dict) -> str:
     """Why there is no before and after: the record broke off and has not begun again, or it never broke off."""
     said, silent = m.said(measure), off["latest"] and not off["runs"]
@@ -1925,8 +1930,9 @@ def _no_break(m: _Moment, measure: str, off: dict) -> str:
                 "not over and there is nothing after it to compare.")
     if off["gap"] is None:
         return f"{said}: logged on one day, so there is no break in it."
-    return (f"{said}: no break. That takes more than {_count(int(off['longest']), 'days')} with none logged, and its longest was "
-            f"{_count((off['gap'][1] - off['gap'][0]).days, 'days')}, {formatting.days(*off['gap'], m.today)}.")
+    first, last = day_rules.between(*off["gap"])
+    longest = f", and its longest was {_stretch(m, first, last)}" if first <= last else ""
+    return f"{said}: no break. That takes {_count(int(off['longest']), 'days')} or more with none logged{longest}."
 
 
 def _break_hint(m: _Moment, want: Want, off: dict) -> list[str]:
@@ -1947,23 +1953,23 @@ def _one_way(m: _Moment, want: Want, told: str | None = None) -> Read:
     thing, how = want.name, pieces.grouping(want.name, by)
     title = _compared(m, measure, want.by)
 
-    lift = lifts.by_day(m.history, m.exercise(measure), m.start, m.last) if thing == "lift" and m.exercise(measure) else None
+    lift = m.lifted(m.exercise(measure)) if thing == "lift" and m.exercise(measure) else None
     ever = m.exercise(measure) in m.whole_history.sets if thing == "lift" else bool(m.every(measure))
     if not ever:
         return _read(m, name, (pieces.piece(thing).empty,), state="empty", said=title)
     happens = pieces.piece(thing).daily == "happens"
-    head, figure, plotted = _said_as(m, measure, lift)
+    head, figure, quantity = _said_as(m, measure, lift)
     pair = _pair(m, want)
     held = pair.held
     if not held["groups"]:
         left, today = held.get("left_out", 0), held.get("today", False)
         if held["unmatched"]:
             none = f"No {_side_noun(m, by)} {'that counts' if left or today else 'logged'} {m.within}"
-            says = (f"{none}, so there is nothing to compare {m.inside(measure)} by.", *_leaves_out(title, left, today))
+            says = (f"{none}, so there is nothing to compare {m.inside(measure)} by.", *_leaves_out(measure, title, left, today))
         elif left:
-            says = (_none_whole(m, measure, left), *_leaves_out(title, 0, today))
+            says = (_none_whole(m, measure, left), *_leaves_out(measure, title, 0, today))
         elif today:
-            says = (*_leaves_out(title, 0, today), "There is no other day to compare yet.")
+            says = (*_leaves_out(measure, title, 0, today), "There is no other day to compare yet.")
         else:
             says = (f"{head}: none {m.within}.",)
         return _read(m, name, says, said=title)
@@ -1978,10 +1984,10 @@ def _one_way(m: _Moment, want: Want, told: str | None = None) -> Read:
 
     def side(g, label: str, text: str, averages: bool = True) -> dict:
         has = bool(g["days_with"]) and averages
-        return {"key": g["key"], "said": label, "value": plotted(g["average"]) if has else None,
+        return {"key": g["key"], "said": label, "value": m.plotted(g["average"], quantity) if has else None,
                 "words": figure(g["average"]) if has else FEW if g["days_with"] else "none",
                 "days": g["days_with"], "share": None, "text": text,
-                "points": [(day, plotted(value), figure(value)) for day, value in g["points"]]}
+                "points": [(day, m.plotted(value, quantity), figure(value)) for day, value in g["points"]]}
 
     groups, says, night_before = [], [], []
     if how == "group":
@@ -1989,8 +1995,8 @@ def _one_way(m: _Moment, want: Want, told: str | None = None) -> Read:
         for g in shown:
             label = "Not named" if g["key"] is None else str(g["key"])[:1].upper() + str(g["key"])[1:]
             words = figure(g["total"], False) + (f", {g['share']}%" if g["share"] is not None else "")
-            groups.append({"key": g["key"], "said": label, "value": plotted(g["total"]), "words": words, "days": None,
-                           "share": g["share"], "text": f"{label}: {words}"})
+            groups.append({"key": g["key"], "said": label, "value": m.plotted(g["total"], quantity), "words": words,
+                           "days": None, "share": g["share"], "text": f"{label}: {words}"})
         if by == "muscle":
             totals = {x: next((g["value"] for g in groups if g["key"] == x), 0) for x in exercises.MUSCLE_NAMES}
             steps = {g["key"]: g for g in _figure(m, totals).groups}
@@ -2019,17 +2025,19 @@ def _one_way(m: _Moment, want: Want, told: str | None = None) -> Read:
         cut = pieces.limit(by)
         if how in ("number", "limit"):
             up, down, night = _limit_words(m, cut) if cut else _side_words(m, by, held["middle"])
-            words = {"upper": lambda n: f"{_count(n, 'days')} {up}{lag.before}",
-                     "lower": lambda n: f"{_count(n, 'days')} {down}{lag.before}"}
+            words = {"upper": ("days", f"{up}{lag.before}"), "lower": ("days", f"{down}{lag.before}")}
             words |= {"inside": words["upper"], "outside": words["lower"]}
         elif how == "days":
             words = _days_words(m, by, lag)
         else:
-            those = "weekend days" if by == "weekend" else f"{by.capitalize()}s"
-            words = {"those": lambda n: _count(n, those), "others": lambda n: _count(n, "other days")}
+            words = {"those": ("weekend days" if by == "weekend" else f"{by.capitalize()}s", ""), "others": ("other days", "")}
         even = how == "number" and len(sides) == 1
         if even:
-            words = {"upper": lambda n: f"{_count(n, 'days')} with {_side_noun(m, by)} logged{lag.before}"}
+            words = {"upper": ("days", f"with {_side_noun(m, by)} logged{lag.before}")}
+
+        def counted(key: str, n: int) -> str:
+            what, which = words[key]
+            return f"{_count(n, what)} {which}".rstrip()
         if how != "days":
             shown = list(sides.values())
         elif pair.averages:
@@ -2038,21 +2046,18 @@ def _one_way(m: _Moment, want: Want, told: str | None = None) -> Read:
             shown = [g for g in sides.values() if g["days_with"] or happens and g["days"] and g["key"] != "unknown"]
         full = [g for g in shown if g["days_with"]]
         for g in shown:
-            text = on_days(g, words[g["key"]], pair.averages) if g["days_with"] else (
-                f"{words[g['key']](g['days'])}: none with {m.inside(measure)}")
-            label = words[g["key"]](2).removeprefix("2 ").removeprefix("days ")  # its number of days stands beside it
-            groups.append(side(g, label[:1].upper() + label[1:], text, pair.averages))
+            text = on_days(g, partial(counted, g["key"]), pair.averages) if g["days_with"] else (
+                f"{counted(g['key'], g['days'])}: none with {m.inside(measure)}")
+            what, which = words[g["key"]]
+            groups.append(side(g, _upper(which or what), text, pair.averages))  # its number of days stands beside it
         texts = {g["key"]: g["text"] for g in groups}
         if full:
             few = "" if pair.averages else f", {FEW}, which takes {chance.SHOWN} a side"
             says.append(f"{head}{few}: {', '.join(texts[g['key']] for g in full)}{dates}.")
         says += [f"{texts[g['key']]}." for g in shown if g not in full]
-        claims = _claim_words(m, want, pair, title, head, words[pair.two[0]["key"]](2).removeprefix("2 ")) if (
-            pair.averages and not even and _judged(m, want)) else None
-        counts = _counts_words(m, pair, title, lag) if how == "days" else None
-        if claims and counts and claims.startswith(f"{title}: "):  # the counts name it already
-            claims, counts = f"{counts} {_upper(claims.removeprefix(f'{title}: '))}", None
-        says.append(" ".join(filter(None, (claims, counts))))
+        counts = _counts_words(m, by, pair, title, lag) if how == "days" else ""
+        says.append(_claim_words(m, want, pair, title, head, " ".join(words[pair.two[0]["key"]]).rstrip(), counts) if (
+            pair.averages and not even and _judged(m, want)) else counts)
         if even:
             value = m.shown(pieces.NUMBERS.get(by, by), held["middle"])
             says.append(f"Every {night} was {value}, so there are no two sides.")
@@ -2068,11 +2073,11 @@ def _one_way(m: _Moment, want: Want, told: str | None = None) -> Read:
         n = held["unmatched"]
         says.append(f"{_count(n, 'days')} with {m.inside(measure)} "
                     f"{'has' if n == 1 else 'have'} no {_side_noun(m, by)} logged.")
-    left = _leaves_out(title, held.get("left_out", 0), held.get("today", False))
+    left = _leaves_out(measure, title, held.get("left_out", 0), held.get("today", False))
     if left and _judged(m, want):  # said with one way round alone
         says += left
     says += night_before
-    small = 0 if how == "group" or pair.small is None else float(pair.small) * plotted(1)
+    small = 0 if how == "group" or pair.small is None else float(pair.small) * m.plotted(1, quantity)
     return _read(m, name, says, groups=groups, said=title, small=small)
 
 
@@ -2085,7 +2090,7 @@ def _half(m: _Moment, name: str) -> Read | None:
     """One of the two things compared, as its strip alone: the sentence is the comparison's."""
     if name.startswith("lift:"):
         exercise = m.exercise(name)
-        return _read(m, name, series=m.lift_line(exercise)[1]) if exercise else None
+        return _read(m, name, **m.lift_line(exercise)) if exercise else None
     if name == "climbs":
         return replace(_climbs(m), says=())
     line = m.weight_line if name == "weight" else partial(m.line, name)
@@ -2124,7 +2129,7 @@ def _question(m: _Moment, n: int, sent: dict) -> Read:
                    and at[i] not in ("days", "days_logged")), None)
     if len(by) == 1 and number is not None:
         if by[0] in ("day", "week", "month"):
-            dated = sorted(((_first_of(r[0]), r[number], words(r, (0,))) if r[number] is not None else (_first_of(r[0]), None)
+            dated = sorted(((_first_of(r[0]), r[number], pieces.NO_FIGURE if r[number] is None else words(r, (0,)))
                             for r in rows), key=lambda p: p[0])
             return _read(m, name, says, series=((at[number].replace("_", " "), _trimmed(dated)),), said=said)
         groups = [{"key": r[0], "said": _cell(r[0]), "value": r[number], "unit": at[number].replace("_", " "), "days": None,
@@ -2236,7 +2241,7 @@ def _ready(m: _Moment, want: Want, page: bool) -> list[Read]:
         for at, name in enumerate(names):
             exercise = m.exercise(name)
             inside.append(_read(m, name, (_lift_sentence(m, exercise),), said=exercise,
-                                series=m.lift_line(exercise)[1] if at < pieces.PICKED else None))
+                                **(m.lift_line(exercise) if at < pieces.PICKED else {})))
     elif want.name == "goals":
         if names:
             lead = (f"{_count(len(names), 'open goals')}{f' on {m.on(m.last)}' if m.past else ''}, the nearest to being "
@@ -2473,11 +2478,10 @@ def lines(read: Read, today: date, *, points: bool, notes: bool = True) -> tuple
         if words:
             says.append((f"{e['heading']}: " if e["heading"] else "") + words.rstrip(".") + ".")
     if points and pieces._runs(read):
-        for label in dict.fromkeys(label for label, _ in read.series):  # a line that breaks off is one here, in its order
-            held = sorted((p for of, points in read.series for p in points if of == label), key=lambda p: p[0])
+        for label, marks in read.series:
             name = read.said + (f", {label}" if label else ", 7-day average" if read.piece.name == "weight" else "")
             says.append(f"{name}, from the day given: " + ", ".join(
-                f"{formatting.days(p[0], p[0], today)} {p[2]}" for p in held if p[1] is not None) + ".")
+                f"{formatting.days(p[0], p[0], today)} {p[2]}" for p in marks if p[1] is not None) + ".")
     return tuple(says)
 
 
@@ -2638,10 +2642,6 @@ def asked(user_id: int, show, over=None, on: tuple[date, date] | None = None) ->
     def work(s, user, today, on=on):
         if on is not None and on[0] <= today < on[1]:  # 1 to 31 December, asked on the 17th: up to today
             on = (on[0], today)
-        find = finder(s, user, today=today, on=on)
-        names, period, days_, unread = times.named(
-            show, over, on, lambda text: bool(pieces.plain(text, find, today)), today=today)
-        ask, missed = pieces.named(names, period, days_, find if days_ == on else finder(s, user, today=today, on=days_),
-                                   today=today, pounds=users.units_for(user).weight == "lb")
-        return ask, [*unread, *missed]
+        return times.asked(show, over, on, lambda days_: finder(s, user, today=today, on=days_), today=today,
+                           pounds=users.units_for(user).weight == "lb")
     return _open(user_id, work)

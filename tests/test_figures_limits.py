@@ -39,7 +39,7 @@ def test_a_line_that_is_flat_or_goes_away_has_no_day_and_is_behind(per_day, past
     target = 100 + 119 * per_day + past
     found = finish.ahead(points, today, target, False, best=1, since=D0)
     assert found.why == "away" and (found.first, found.middle, found.last) == (None,) * 3
-    assert finish.status(found, today, today + timedelta(days=200), D0, 1.0, 1.0, kind="lift", arrives=True, lately=None) == "behind"
+    assert finish.status(found, today, today + timedelta(days=200), D0, True) == "behind"
     assert "any day now" not in finish.said(found, today) and "it is not reached" in finish.said(found, today)
 
 

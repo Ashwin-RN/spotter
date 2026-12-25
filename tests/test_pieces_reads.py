@@ -659,7 +659,7 @@ def test_sixty_entries_are_sixty_dots_and_sixty_one_are_marks(diary):
     diary.measure(ago(1), "sleep_hours", 7)
     diary.save()
     held = points()
-    assert len(held) == 12 and held[0][0] == ago(83) and held[-2] == (ago(13), None)  # weeks from the period's first day
+    assert len(held) == 12 and held[0][0] == ago(83) and held[-2] == (ago(13), None, pieces.NO_FIGURE)  # weeks from the period's first day
 
 
 @pytest.mark.parametrize("days, unit, most", [(60, "day", 60), (61, "week", 9), (420, "week", 60), (421, "month", 14), (2192, "month", 60)])
@@ -679,15 +679,17 @@ def test_a_line_never_has_more_than_sixty_marks(diary, days, unit, most):
 
 
 def test_what_a_drawing_takes_is_whole(diary):
-    """A point is a day, a number and its words, or a gap; a bar has a name, a number and its words or its unit."""
+    """A mark is a day, a number and its words, or a day and why it has none; a bar has a name, a number and its words or its
+    unit."""
     full(diary)
     for show in ASKS:
         for over in (None, "all"):
             _, _, drawings = page_reads.read(diary.uid, ask(diary.uid, *show, over=over), page=True)
             for r in (r for d in drawings for r in d.data):
                 for label, points in r.series or ():
-                    assert all(len(p) == 3 and p[2] or p[1:] == (None,) for p in points), (show, r.said)
-                    assert not points or points[0][1] is not None and points[-1][1] is not None
+                    assert all(len(p) == 3 and p[2] for p in points), (show, r.said)
+                    assert all(p[2] in (pieces.NOT_KNOWN, pieces.NO_FIGURE) for p in points if p[1] is None), (show, r.said)
+                    assert pieces.NO_FIGURE not in [p[2] for p in points[:1] + points[-1:]], (show, r.said)
                     assert [p[0] for p in points] == sorted({p[0] for p in points})
                     assert r.piece.name != "goal" or label in ("", "plan")
                 for g in r.groups or ():
@@ -713,8 +715,8 @@ def test_a_week_with_nothing_done_is_none_and_one_with_nothing_logged_is_a_gap(d
         diary.measure(ago(400 + n), "waist", 90)
     diary.save()
     food, waist = points("food", "all"), points("waist", "all")
-    assert (None in {p[1] for p in food}) and all(len(p) == 2 for p in food if p[1] is None)
-    assert None not in {p[1] for p in waist}
+    assert {p[2] for p in food if p[1] is None} == {pieces.NO_FIGURE}
+    assert [p[2] for p in waist if p[1] is None] == [pieces.NO_FIGURE] * 3  # where it breaks off: a month with none has no mark
 
 
 @pytest.mark.parametrize("over", ["12w", "4w", "1y"])

@@ -998,9 +998,9 @@ def pace_svg(sessions: list | None, activity: str, today: date, element_id: str 
 # These three draw what a pieces.Read holds and read no record. A figure is written as it was handed over, in words
 # beside its number, so a drawing never says another figure than the sentence above it:
 #
-#   a point of a line   (day, number) or (day, number, words such as "84 cm"). A number of None is a gap: the line stops
-#                       there and starts again at the next number. A day that is simply not there is no gap.
-#                       For what is done on some days, a gap is a time nobody spoke for, and has a hollow mark.
+#   a mark of a line    (day, number) or (day, number, words such as "84 cm"). A number of None is a gap, and what stands
+#                       after it is why (pieces.NOT_KNOWN, pieces.NO_FIGURE): the line stops there and starts again at the
+#                       next number, and a time nobody spoke for has a hollow mark. A day that is simply not there is no gap.
 #   a group             a mapping: key (a muscle, a weekday, a food), said (its name as read; else key), its number under
 #                       value, average or total (the first that is not None), and words ("83.5 kg"), or unit alone.
 #                       days, when given, is how many days an average rests on.
@@ -1013,7 +1013,6 @@ STRIP_IN = 18                # room at each end for a dot, in stretched units: 4
 STRIP_TOP, STRIP_BOTTOM = 12, 52
 STRIP_NONE = 59              # the height of a hollow mark
 SILENT_MOST = 20             # past this many marks a hollow one is smaller, and a stretch of them is one
-NOBODY = "Nothing logged or said"
 KEY_SIZE, KEY_LINE = 12, 14  # a key's text and the least from one line of it to the next, px on screen
 KEY_MAX = 96                 # a key wider than this goes on to a second line
 FINE = 30                    # past this many dots they are drawn smaller, so they do not run together
@@ -1043,12 +1042,12 @@ def _in_id(text: str) -> str:
 
 
 def _strip_points(points, first: date, last: date) -> list[tuple[date, float | None, str]]:
-    """A line's points inside the dates, oldest first, each with its words."""
+    """A line's marks inside the dates, oldest first, each with its words, or with why it has no figure."""
     out = []
     for day, number, *more in points:
         if first <= _date(day) <= last:
-            out.append((_date(day), None if number is None else float(number),
-                        "" if number is None else str(more[0]) if more and more[0] else _plain(number)))
+            words = str(more[0]) if more and more[0] else pieces.NO_FIGURE if number is None else _plain(number)
+            out.append((_date(day), None if number is None else float(number), words))
     return sorted(out, key=lambda p: p[0])
 
 
@@ -1064,12 +1063,11 @@ def _strip_plan(points, first: date, last: date) -> list[tuple[date, float, str]
     return sorted(out, key=lambda p: p[0])
 
 
-
 def _silent(points: list) -> list[date]:
     """Where the hollow marks go: at each mark nobody spoke for, or, where they would run together, one for each stretch."""
     stretches: list[list[date]] = [[]]
-    for day, number, _ in points:
-        if number is None:
+    for day, _, words in points:
+        if words == pieces.NOT_KNOWN:
             stretches[-1].append(day)
         else:
             stretches.append([])
@@ -1136,9 +1134,9 @@ def _strip(element_id: str, title: str, row: dict, first: date, last: date, toda
         else:
             desc += [f"{word} {p[2]} on {formatting.day(p[0], today)}."
                      for word, p in (("Highest", most), ("Lowest", least), ("Latest", known[-1]))]
-    silent = sum(p[1] is None for p in row["points"]) if row["done"] else 0
+    silent = sum(p[2] == pieces.NOT_KNOWN for p in row["points"])
     if silent:
-        desc.append(f"{NOBODY} at {_count(silent, 'mark', 'marks')}.")
+        desc.append(f"{pieces.NOT_KNOWN} at {_count(silent, 'mark', 'marks')}.")
     elif len(runs) > 1:
         desc.append(f"{_count(len(runs) - 1, 'gap', 'gaps')} with no figure.")
     for whole in row["whole"]:
@@ -1153,7 +1151,7 @@ def _strip(element_id: str, title: str, row: dict, first: date, last: date, toda
     out += [f'<path class="strip-plan" d="{path(plan)}" />' for plan in row["plans"]]
     out += [f'<path class="strip-run" d="{path(run)}" />' for run in runs if len(run) > 1]
     fine = " is-fine" if len(row["points"]) > SILENT_MOST else ""
-    for day in _silent(row["points"]) if silent else ():  # under the scale, since it has no value
+    for day in _silent(row["points"]):  # under the scale, since it has no value
         at = f"M{_c(x(day))} {STRIP_NONE}h.01"
         out.append(f'<path class="strip-none{fine}" d="{at}" /><path class="strip-hole{fine}" d="{at}" />')
     # Up to MARKS, each figure is a dot. Past it the line alone shows them, with a dot for one that no line reaches.
@@ -1170,7 +1168,7 @@ def _small(read, points: list):
     """The least change of a line that matters, in the unit it is drawn in."""
     if read.small is not None or all(p[1] is None for p in points):
         return read.small
-    return chance.small(pieces.read_name(read), _usual(points))
+    return chance.small(pieces.read_name(read), _usual(points), read.figure)
 
 
 def _strip_rows(reads: list, first: date, last: date) -> list[dict]:
@@ -1178,18 +1176,13 @@ def _strip_rows(reads: list, first: date, last: date) -> list[dict]:
     such as a grade of climb. A row with no figure in the dates is not there."""
     rows: dict[str, dict] = {}
     for read in reads:
-        told = set()  # the labels of the read so far: a line it gives again under one of them goes on after a break
-        for label, points in sorted(read.series or (), key=lambda line: line[1][0][0] if line[1] else first):
+        for label, points in read.series or ():
             plan = bool(label) and read.piece.about == "goal"
-            row = rows.setdefault("" if plan else label, {"points": [], "plans": [], "whole": [], "keys": [], "small": None,
-                                                          "done": False})
+            row = rows.setdefault("" if plan else label, {"points": [], "plans": [], "whole": [], "keys": [], "small": None})
             if not plan:
-                held = _strip_points([*points, *((day, None) for day in read.silent)], first, last)
-                row["done"] = row["done"] or pieces.done(read.piece)
+                held = _strip_points(points, first, last)
                 row["small"] = _small(read, held) if row["small"] is None else row["small"]
-                gap = [(held[0][0], None, "")] if held and label in told else []
-                row["points"] = sorted([*row["points"], *gap, *held], key=lambda p: (p[0], p[1] is not None))
-                told.add(label)
+                row["points"] = sorted([*row["points"], *held], key=lambda p: (p[0], p[1] is not None))
             elif len(cut := _strip_plan(points, first, last)) > 1:
                 row["plans"].append(cut)
                 row["whole"].append(_strip_plan(points, date.min, date.max))
@@ -1232,9 +1225,9 @@ def strips_svg(strips, first, last, today=None, words=None) -> Markup:
             laid += [f'<p class="strip-key"><svg class="plan-key" viewBox="0 0 20 4" aria-hidden="true">'
                      f'<path class="strip-plan" d="M0 2H20" /></svg> {escape(_first_up(label))}</p>'
                      for label in dict.fromkeys(row["keys"])]
-            if row["done"] and any(p[1] is None for p in row["points"]):
+            if any(p[2] == pieces.NOT_KNOWN for p in row["points"]):
                 laid.append(f'<p class="strip-key"><svg class="none-key" viewBox="0 0 12 12" aria-hidden="true">'
-                            f'<circle cx="6" cy="6" r="3.75" /></svg> {NOBODY}</p>')
+                            f'<circle cx="6" cy="6" r="3.75" /></svg> {pieces.NOT_KNOWN}</p>')
         if under and name != next(reversed(held)):
             laid.append(escape(under))
     if not laid:

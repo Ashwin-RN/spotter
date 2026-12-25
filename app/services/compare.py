@@ -17,7 +17,7 @@ days_of(s, user, name, first, last, *, today) -> {day}
     The days a thing happened at all: for a lift, every day it was done, whatever could be measured.
 unsure(name, trained) -> {day}
     The days of training a thing may have been done on or not, given days.trained's: those of no known kind, for anything
-    narrower than a workout.
+    narrower than a workout, which is what one holds (pieces.in_sessions) and what is counted from it, as new bests are.
 spoken(s, user, by, first, last, *, today) -> (with, without, other, unsure)
     The days by happened; those it is known not to have: said to be rest or missed with no training logged, or, for a new
     best, a day of lifting with none; those with other training and none of it; and those it may have been on (unsure). Any
@@ -194,7 +194,8 @@ def days_of(s, user, name: str, first: date | None, last: date, *, today: date) 
 
 
 def unsure(name: str, trained: Mapping[date, Collection[str]]) -> set[date]:
-    return set() if pieces.NUMBERS.get(name, name) == "workouts" else days.unsure(trained)
+    thing = pieces.figure_of(name)
+    return set() if thing and (thing.name == "workouts" or not pieces.in_sessions(thing)) else days.unsure(trained)
 
 
 def spoken(s, user, by: str, first: date | None, last: date, *,
