@@ -17,7 +17,7 @@ from sqlalchemy.exc import OperationalError, ProgrammingError
 from starlette.testclient import TestClient
 
 from app import config, db, main, measure_store, move, weight_store
-from app.config import WRITER_VARIABLES, Settings, load_settings
+from app.config import DEFAULT_DATABASE_URL, WRITER_VARIABLES, Settings, load_settings
 from app.main import create_app
 from tests.conftest import BEFORE_THE_MOVE, new_database, settings
 
@@ -441,3 +441,52 @@ def test_the_rights_wanted_of_each_half_are_the_old_path_s_or_the_new_one_s():
                 assert (("table", table, None, "INSERT") in asked) is (other is not area), table
             for kind in other.old:
                 assert (("sequence", f"fitness_id_{kind}", None, "USAGE") in asked) is (other is area), kind
+
+
+# ---------------------------------------------------------------- a start with no database to ask
+
+def started(app):
+    """(/health, /ready) of an app that has started."""
+    with TestClient(app) as client:
+        found = [client.get(path) for path in ("/health", "/ready")]
+    return [(r.status_code, r.text) for r in found]
+
+
+NO_DATABASE = [(200, "OK"), (503, "Not ready: database")]
+
+
+def test_a_start_with_no_database_set_says_the_setting_once_and_answers(provider, logs):
+    assert started(create_app(settings(database_url=DEFAULT_DATABASE_URL, **ALL), fetch=provider.fetch)) == NO_DATABASE
+    [line] = said(logs, "Started, and")
+    assert "DATABASE_URL" in line and "retry" not in logs.text
+
+
+def test_a_start_on_a_sqlite_file_that_is_not_there_answers_and_makes_none(tmp_path, provider, logs):
+    absent = tmp_path / "absent.db"
+    app = create_app(settings(database_url=address(absent), import_runner=True, **ALL), fetch=provider.fetch)
+    assert started(app) == NO_DATABASE and not absent.exists()
+    [line] = said(logs, "Started, and")
+    assert "DATABASE_URL" in line and absent.name not in logs.text and app.state.import_runner is None
+    main._sweep_if_there()
+    assert not absent.exists()
+
+
+def test_a_database_that_is_there_with_nothing_in_it_is_still_refused(tmp_path, provider):
+    empty = tmp_path / "empty.db"
+    empty.touch()
+    with pytest.raises(weight_store.WrongWriter):
+        started(create_app(settings(database_url=address(empty), **ALL), fetch=provider.fetch))
+
+
+def test_a_store_that_does_not_fit_takes_no_write_once_the_database_answers_again(made, app_on, monkeypatch, logs):
+    """The start could not ask, so it went on. The first read or write of a connection asks again."""
+    real = main._heads
+    app = app_on("moved", **{**ALL, **{setting: "another-1" for setting in WRITER_VARIABLES}})
+    monkeypatch.setattr(main, "_heads", unreadable(OperationalError("SELECT", {}, refused("57014"))))
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        monkeypatch.setattr(main, "_heads", real)
+        with pytest.raises(weight_store.WrongWriter):
+            with db.session_scope() as s:
+                s.execute(weight_store.writer.update().values(writer="x"))
+    assert len(said(logs, "Started, and")) == 1 and "hunter2" not in logs.text

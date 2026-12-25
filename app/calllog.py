@@ -5,7 +5,7 @@ the result and whose account it was. Never an argument's value and never a resul
 data. Beside them, the trace (contract trace.md):
     request_id   the request's own id (REQUEST_ID), set by main.RequestId; the X-Request-Id header
     caller       web or claude (CALLERS)
-    tried        what was sent, as names and counts only (tried): only KNOWN_NAMES are written
+    tried        what was sent, as names and counts only (tried): only the published names are written (known_names)
     outcome      read, written, duplicate, preview, refused or failed, or repeat for a key sent again (outcome)
     step         where a failed call stopped, from its error code (step)
     frame        the innermost frame in app/ of a crash, as file:line function (frame_of)
@@ -49,6 +49,7 @@ person's data.
 """
 
 import contextvars
+import functools
 import logging
 import threading
 import traceback
@@ -61,10 +62,6 @@ from sqlalchemy import delete, exists, select, tuple_, update
 
 from app import db
 from app.log_shape import table_word
-from app.mcp_schemas import (
-    FoodEntryIn, ImportFoodIn, ImportRowIn, ImportSetIn, LogPartIn, LogSetIn, MealItemIn, ProgramBlockIn,
-    ProgramDayIn, RoutineLiftIn, SetIn,
-)
 from app.models import CallLog, EntryVersion, Feedback, FoodEntry, UsdaFood, UsdaSearch, User, WriteKey
 
 log = logging.getLogger("spotter.calllog")
@@ -89,38 +86,6 @@ TABLES = ("lift_session", "bodyweight", "measurement", "food_entry", "cardio_ent
 # read as its table word (log_shape.table_word, log-and-guide.md decision 52), as the service reads it: lifts is
 # written kind=lift_session.
 TABLE_KINDS = frozenset({"edit_entry", "delete_entry", "restore_entry"})
-# Every argument name of the MCP functions, and every field of their input models. tried writes no other name.
-# The owner's three left MCP (owner-pages.md), and their inputs' names with them, but limit, which list_exercises and
-# get_data take too.
-KNOWN_NAMES = frozenset({
-    "add_back_exercise_kcal", "allow_repeat", "avg_hr", "calorie_target_kcal", "category", "confirm",
-    "date", "days", "description", "distance_km", "distance_mi", "distance_unit", "doing", "dry_run",
-    "entries", "entry_id",
-    "exercise", "expected", "goal_id", "grams_per_serving", "happened", "include_closed",
-    "incline_pct", "kcal", "kcal_per_serving", "key", "kg", "kind", "lb", "length_unit", "lifts", "limit",
-    "machine_kcal",
-    "meal",
-    "measurement_kind", "minutes", "name", "new_session", "notes", "query", "rows",
-    "search",  # list_exercises' (exercise-list.md R8)
-    "serving_label", "sets", "speed_kmh", "speed_mph", "start_value", "status", "target_cardio_minutes_per_week",
-    "target_date",
-    "target_sessions_per_week", "target_value", "text", "time_zone", "topic", "undo_edit", "value", "weight_unit",
-    # get_data's (contract data-on-request.md, decision 21). The keys inside filters and totals are field names:
-    # the known ones are written in braces, the rest counted in other[n].
-    "area", "fields", "filters", "from_date", "to_date", "group_by", "totals", "order", "cursor",
-    # log's (contract log-and-guide.md): its parts, a part's movement (LogPartIn below), and its details, whose keys are
-    # the kinds' own field names, written in braces as get_data's filters are. guide's topic is send_feedback's.
-    "parts", "details", "movement",
-    # save_food's macros a serving and a meal's items (macros-and-asking.md). A food entry's macros and portion, which
-    # edit_entry takes too, are FoodEntryIn's; an item's fields are MealItemIn's, below.
-    "protein_g_per_serving", "carbs_g_per_serving", "fat_g_per_serving", "items",
-    # update_settings' three daily goals in grams (macros-and-asking.md, P3).
-    "protein_target_g", "carbs_target_g", "fat_target_g",
-    # save_program's (routines-and-programs.md): a block's and a day's fields are ProgramBlockIn's and ProgramDayIn's.
-    "start_on", "blocks",
-}) | {name for model in (SetIn, LogSetIn, FoodEntryIn, ImportSetIn, ImportFoodIn, ImportRowIn, RoutineLiftIn, LogPartIn,
-                         MealItemIn, ProgramBlockIn, ProgramDayIn)
-       for name in model.model_fields}
 # The step a failed call stopped at, by its error code. Any other code a service returns is the check.
 STEPS = {"no_subject": "account", "signups_closed": "account", "no_account": "account",
          "account_suspended": "account",  # owner-accounts.md decision 14
@@ -524,29 +489,43 @@ def unnote(key: str) -> None:
         notes.pop(key, None)
 
 
-def tried(function: str, sent, also=(), counted=(), inside=()) -> str:
+@functools.cache
+def known_names() -> frozenset[str]:
+    """The names a row may hold: every argument name and input field Spotter publishes, read from the schemas once a
+    process (mcp_server.published_names). Imported here, as the server's module reads this one."""
+    from app import mcp_server
+    return mcp_server.published_names()
+
+
+def __getattr__(name: str):
+    """KNOWN_NAMES: known_names() read as the module's own."""
+    if name == "KNOWN_NAMES":
+        return known_names()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def tried(function: str, sent, also=(), counted=(), page=False) -> str:
     """What a call sent, as names and counts: the known names sent, sorted. A list is name[n], a list of objects
     name[n]{fields any item sent}, an object name{fields}; one level deep. kind shows its value when it is a table
     name and the function's kind is one (TABLE_KINDS), read as its table word, and a list of objects with kinds
     counts them by table (rows.kind{food_entry=2}). Any other name is counted in other[n], never written. Cut at a
-    whole name past TRIED_MAX, ending " +more". also: top-level names known for this call only, beyond KNOWN_NAMES
-    (the published names of the default surface): get_data's queries once every store has switched
-    (mcp_server.Wrapper._tried), so its row carries the batch's count. counted: list names whose count a cut never
-    loses: past TRIED_MAX, each one's name[n] goes first as a word of its own, and its fields follow among the other
-    words as name{fields}, cut as they are. Within TRIED_MAX, and with counted empty, the words are as before. inside:
-    names known for this call only, at the top and one level in: the fields of a kind of day (app/shapes.py), which the
-    default surface does not publish."""
-    also = (*also, *inside)
+    whole name past TRIED_MAX, ending " +more". also: names known for this call only, at the top and one level in: the
+    fields of a kind of day (app/shapes.py), which no schema lists. counted: list names whose count a cut never loses:
+    past TRIED_MAX, each one's name[n] goes first as a word of its own, and its fields follow among the other words as
+    name{fields}, cut as they are. Within TRIED_MAX, and with counted empty, the words are as before. page: sent is what
+    a page hands a service. Its own code picks those names, so one that is published nowhere (mode) is the page's word
+    and was sent by nobody: it is neither written nor counted."""
+    names = known_names().union(also)
     other: set = set()
     heads: dict[str, tuple[str, str]] = {}  # a counted name: (its count word, its fields word or "")
 
     def known(item: dict) -> list[str]:
-        other.update(k for k in item if k not in KNOWN_NAMES and k not in inside)
-        return sorted(k for k in item if k in KNOWN_NAMES or k in inside)
+        other.update(k for k in item if k not in names)
+        return sorted(k for k in item if k in names)
 
     parts = []
     for name, value in (sent if isinstance(sent, dict) else {}).items():
-        if name not in KNOWN_NAMES and name not in also:
+        if name not in names:
             other.add(name)
         elif isinstance(value, list):
             items = [v for v in value if isinstance(v, dict)]
@@ -565,7 +544,7 @@ def tried(function: str, sent, also=(), counted=(), inside=()) -> str:
                 value = table_word(value)
             table = name == "kind" and function in TABLE_KINDS and value in TABLES
             parts.append((name, f"kind={value}" if table else name))
-    if other:
+    if other and not page:
         parts.append(("other", f"other[{len(other)}]"))
     words = [word for _, word in sorted(parts)]
     if len(" ".join(words)) <= TRIED_MAX:

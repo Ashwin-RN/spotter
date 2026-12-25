@@ -641,6 +641,10 @@ def _name_pattern(names) -> re.Pattern:
 
 
 _PATTERNS = {kind: (_name_pattern(sent_names(kind)), sent_names(kind)) for kind in KINDS}
+# Every other field of a kind's details is a plain word too, such as unit, mode and state: it is the field where a
+# sentence starts with it or asks for it.
+_DETAILS = {kind: re.compile(r"(?:^|(?<=\. )|(?<=Give )|(?<=Send )|(?<=Use ))"
+                             rf"(?:{'|'.join(folded_details(kind))})(?![\w.'])") for kind in FOLDED_KINDS}
 
 
 def said(text: str, kind: str) -> str:
@@ -651,8 +655,10 @@ def said(text: str, kind: str) -> str:
     if item:
         text = re.sub(rf"\b{item[0]} (\d+)\b", lambda m: f"{item[1]}[{int(m[1]) - 1}]", text, flags=re.I)
     text = _FUNCTION_NAME.sub("log", text)
-    pattern, names = _PATTERNS[kind]
-    return pattern.sub(lambda m: names[m[0]], text)
+    if kind in _PATTERNS:
+        pattern, names = _PATTERNS[kind]
+        text = pattern.sub(lambda m: names[m[0]], text)
+    return _DETAILS[kind].sub(lambda m: f"details.{m[0]}", text)
 
 
 def _limits(kind: str, column: str) -> tuple[Decimal, Decimal]:
@@ -745,7 +751,7 @@ def said_as_sent(answer: Any, kind: Any, converted=()) -> Any:
     and the same inside errors. The code, the numbers and every other word stay, but for a range refusal of a time or
     a distance route converted (converted, as Routed keeps it), which names the field and the value as sent and the
     range as out_of_range says it. Anything else as it came."""
-    if not isinstance(answer, dict) or not isinstance(kind, str) or kind not in KIND_FUNCTIONS:
+    if not isinstance(answer, dict) or not isinstance(kind, str) or kind not in FOLDED_KINDS:
         return answer
 
     def one(error: dict) -> dict:

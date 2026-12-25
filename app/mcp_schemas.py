@@ -90,8 +90,12 @@ def whole_in(lo: int, hi: int):
 # by where it was sent: a function's name for its top level, or set, lift or entry for an item. A key on no row
 # here gets difflib's nearest field taken, at NEAR_CUTOFF, or no sentence.
 NEAR_CUTOFF = 0.75
-_BODY_SIZE = ("value is in the kind's own unit: cm for waist, hips, chest, arm and thigh. Spotter takes no inches for "
-              "a body size.")
+_BODY_UNIT = "value is in the kind's own unit: cm for waist, hips, chest, arm and thigh."
+# unit is an unknown key of a measurement only where the stores of before are in use, which convert nothing.
+_BODY_SIZE_CM = _BODY_UNIT + " Spotter takes no inches for a body size."
+_BODY_SIZE = _BODY_UNIT + " Send unit in for a number said in inches."
+_BODY_SIZE_EDIT = _BODY_UNIT + (" For a number said in inches, send log for that day with details.unit in: it takes the "
+                                "place of the value there.")
 _SET_WEIGHT = "Send the weight in weight_kg or weight_lb, in the unit the person said."
 _BODY_WEIGHT = "Send the body weight in kg or lb, in the unit the person said."
 _CARDIO = {
@@ -105,11 +109,11 @@ _SERVINGS = "For a saved food, send servings. For a USDA food, send grams."
 _FOOD_KCAL = "For the calories, send kcal."
 _MACHINE_KCAL = "For the calories the machine or watch showed, send machine_kcal."
 NEAR_MISSES = {
-    "log_measurement": {"unit": _BODY_SIZE, "units": _BODY_SIZE},
+    "log_measurement": {"unit": _BODY_SIZE_CM, "units": _BODY_SIZE},
     "entry": {**dict.fromkeys(("serving", "serving_count", "qty", "quantity", "amount"), _SERVINGS),
               **dict.fromkeys(("calories", "cal", "kcals"), _FOOD_KCAL)},
     "log_cardio": {**dict.fromkeys(("calories", "cal", "kcal"), _MACHINE_KCAL), **_CARDIO},
-    "edit_entry": {"unit": _BODY_SIZE, "units": _BODY_SIZE,
+    "edit_entry": {"unit": _BODY_SIZE_EDIT, "units": _BODY_SIZE_EDIT,
                    **dict.fromkeys(("calories", "cal"), "For a food entry's calories, send kcal. For a cardio entry's "
                                                         "machine number, send machine_kcal."),
                    **_CARDIO, **dict.fromkeys(("weight", "weight_kg", "weight_lb", "lbs"), _BODY_WEIGHT)},

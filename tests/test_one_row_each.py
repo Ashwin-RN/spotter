@@ -10,11 +10,12 @@ import pytest
 from app import db, items, measure_store, reading, rules, services, shape_store, web
 from app.models import User
 from app.services import account, data, day_facts, entries, export, fields
+from tests.test_calllog import rows
 from tests.test_notes_entries import climb, log_waist, log_weight
 from tests.test_pieces_exits import EARLIER, made, now_at
 from tests.test_rebirth_activity_surfaces import call
 from tests.test_rebirth_memory import DAY, ok, raw, site, switched  # noqa: F401 - fixtures
-from tests.test_web import client, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401 - fixtures
+from tests.test_web import client, day_of, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401 - fixtures
 
 TODAY, YESTERDAY = DAY.isoformat(), (DAY - timedelta(days=1)).isoformat()
 # For every kind of entry a page brings back, one change of it.
@@ -335,3 +336,64 @@ def test_an_entry_moved_to_another_day_takes_its_zone_from_now_and_leaves_its_ti
     assert when() == (None, None, "Europe/London")
     ok(services.restore_entry(uid, kind, entry_id, "claude", undo_edit=True))
     assert when() == first
+
+
+# ---------------------------------------------------------------- a page's change, and the row it leaves
+
+def forms(uid, kind: str) -> dict:
+    """{what a page does: (its address, what its form sends)} for one kind of thing a person keeps, a revision aside."""
+    if kind == "food":
+        made_one = ok(services.save_food(uid, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120}, "claude"))["id"]
+        sent = {"serving_label": "1 roti", "kcal_per_serving": "130"}
+        return {"save_food": (f"/foods/{made_one}/edit", sent), "delete_entry": (f"/foods/{made_one}/delete", {})}
+    if kind == "goal":
+        goal = ok(services.set_goal(uid, {"kind": "bodyweight", "start_value": 80, "target_value": 75, "target_date": "2027-06-01"}, "claude"))
+        return {"set_goal": (f"/goals/{goal['goal']['id']}/status", {"status": "abandoned"})}
+    if kind in ("routine", "program"):
+        routine = ok(services.save_routine(uid, {"name": "Push", "lifts": [{"exercise": "Bench Press", "sets": 3, "reps": 8}]},
+                                           "claude"))["id"]
+        program = ok(services.save_program(uid, {"name": "PPL", "blocks": [{"weeks": 4, "days": [
+            {"weekday": "monday", "routine": "Push"}]}]}, "claude"))["id"]
+        at = f"/routines/{routine}" if kind == "routine" else f"/routines/program/{program}"
+        return {"delete_entry": (f"{at}/delete", {})}
+    entry_id = one(uid, kind)
+    edit = {"edit_entry": (f"/entries/{kind}/{entry_id}/edit", {k: str(v) for k, v in CHANGE[kind].items()})}
+    return {**(edit if kind in web.EDIT_FIELDS else {}), "delete_entry": (f"/entries/{kind}/{entry_id}/delete", {})}
+
+
+@pytest.mark.parametrize("kind", [*web.PAGE_KINDS, "food", "goal", "routine", "program"])
+def test_a_page_s_change_with_no_revision_or_an_old_one_is_refused_and_leaves_its_row(site, kind):  # noqa: F811
+    """As an assistant's does: the owner can see that a change was turned away, whichever page it came from."""
+    http, _, uid, _ = site
+    for function, (address, sent) in forms(uid, kind).items():
+        for old in ({}, {"revision": ""}, {"revision": "7"}):
+            before = len(rows())
+            refused = post(http, address, **sent, **old)
+            assert refused.status_code == 409, (address, old, refused.status_code)
+            [row] = rows()[before:]
+            assert (row.function, row.caller, row.outcome) == (function, "web", "refused"), (address, old)
+            assert "other[" not in row.tried and ("revision" in row.tried.split()) is (old == {"revision": "7"}), row.tried
+
+
+def test_a_page_s_row_names_what_was_sent_and_nothing_the_page_put_there_itself(site):  # noqa: F811
+    http, _, uid, _ = site
+    entry_id = one(uid, "bodyweight")
+    assert post(http, f"/entries/bodyweight/{entry_id}/delete", revision=str(revision(uid, "bodyweight", entry_id))).status_code == 303
+    assert rows()[-1].tried == "entry_id kind=bodyweight revision"
+
+
+def test_the_date_error_says_a_day_is_taken_only_where_it_is():
+    out_of_range = web.form_message("bodyweight", "date", None, "date_in_future")
+    assert out_of_range == "That date cannot be used: choose a day up to today, from the last two years."
+    assert web.form_message("measurement", "date", None, "day_taken").endswith(", with nothing else on it.")
+
+
+def test_a_week_of_cardio_nobody_spoke_of_is_not_known_in_the_sentence_as_in_the_table(site):  # noqa: F811
+    http, _, uid, _ = site
+    ok(services.log_cardio(uid, {"exercise": "Outdoor Walk", "minutes": 40, "date": (DAY - timedelta(days=10)).isoformat()}, "claude"))
+    page = day_of(http, TODAY)
+    sentence = "Cardio of the last 7 days is not known, as no training is logged, or said for all 7 days"
+    assert sentence in page and "Cardio came to" not in page
+    ok(services.log_cardio(uid, {"exercise": "Outdoor Walk", "minutes": 30, "date": TODAY}, "claude"))
+    page = day_of(http, TODAY)
+    assert "Cardio came to 30" in page and "is not known" not in page

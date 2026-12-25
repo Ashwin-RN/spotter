@@ -78,11 +78,11 @@ any call; then log_shape.route, on the arguments as sent,
 gives the kind's function and its arguments in that function's own shape; then Wrapper.call("log", ...), so the
 account, the row, the switch and the key come first. The wrapper counts the call in the account's write window in
 memory (D3), whatever happens to it next; each kind's service still runs the database count, so a log call that the
-routing or the kind's argument model refuses meets only the first. Inside the work, kind= and
-word= are noted, the kind's argument model checks the routed arguments (misfit_model) and the kind's own step
-(LOG_STEPS) runs its service. Every refusal names log and each field as sent (log_shape.said_as_sent). log
-publishes no output schema: each answer is still held to its kind's result model here. guide's answer is held to
-GuideResult, and its row notes topic=.
+routing or the kind's argument model refuses meets only the first. kind= and word= are noted as the row starts
+(own_notes), so a call refused before its work says them too. Inside the work, the kind's argument model checks the
+routed arguments (misfit_model) and the kind's own step (LOG_STEPS) runs its service. Every refusal names log and each
+field as sent (log_shape.said_as_sent). log publishes no output schema: each answer is still held to its kind's result
+model here. guide's answer is held to GuideResult, and its row notes topic=.
 """
 
 import dataclasses
@@ -145,7 +145,7 @@ from app.mcp_schemas import (
     EditEntryResult, ExercisesResult, FindFoodResult, FoodEntryIn, GetDataResult, GetLogResult,
     GetTrendsResult, GuideResult, ImportEntriesResult, ImportRowIn, Key,
     LogPartIn, LogSetIn, MealItemIn, Number, PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, ROUTINE_LIFTS,
-    ProgramBlockIn, ProgramDayIn, RestoreEntryResult, RoutineLiftIn, SaveFoodResult, SendFeedbackResult,
+    LOG_ARGUMENTS, ProgramBlockIn, ProgramDayIn, RestoreEntryResult, RoutineLiftIn, SaveFoodResult, SendFeedbackResult,
     SetIn, UpdateSettingsResult,
     WhatIsLoggedResult, Whole, WhoamiResult, whole_in,
 )
@@ -581,14 +581,46 @@ def _node(schema: dict, node: dict | None) -> dict | None:
     return node
 
 
+def _types(schema: dict, node: dict | None) -> list[dict]:
+    """Each type a field's schema node takes, null aside, in the order it lists them: one, for most."""
+    node = _node(schema, node)
+    if node is None:
+        return []
+    several = [_node(schema, o) or {} for o in node.get("anyOf", []) if o.get("type") != "null"]
+    return several or [node]
+
+
+def _inside(schema: dict, types: list[dict], part) -> list[dict]:
+    """The types of the item or the named field that part is, in whichever of a node's types holds one."""
+    held = [t.get("items") if isinstance(part, int) else t.get("properties", {}).get(part) for t in types]
+    return next((_types(schema, node) for node in held if node is not None), [])
+
+
 def _schema_at(schema: dict, loc: tuple) -> dict | None:
-    """The published schema of the field at loc, its $ref followed; None where the schema names no such field."""
-    node = _node(schema, schema)
+    """The published schema of the field at loc, its $ref followed; None where the schema names no such field. Of a
+    field of several types, the first one listed: what its refusal asks for."""
+    types = _types(schema, schema)
     for part in loc:
-        if node is None:
-            return None
-        node = _node(schema, node.get("items") if isinstance(part, int) else node.get("properties", {}).get(part))
-    return node
+        types = _inside(schema, types, part)
+    return types[0] if types else None
+
+
+def _once_a_field(schema: dict, errors: list[dict]) -> list[dict]:
+    """The failures, one for each field, each at the field's own place. Of a field of several types the library gives
+    one failure a type, with its own name for the type in the place: that name is left out here. Where the value had
+    the shape of one of the types and a field inside it is wrong, the one inside is said."""
+    found: dict[tuple, dict] = {}
+    for err in errors:
+        types, place, named = _types(schema, schema), [], False
+        for part in err.get("loc") or ():
+            if len(types) > 1 and not named:  # the library's name for one of the types
+                named = True
+                continue
+            types, named = _inside(schema, types, part), False
+            place.append(part)
+        found.setdefault(tuple(place), {**err, "loc": tuple(place)})
+    return [err for place, err in found.items()
+            if not any(len(other) > len(place) and other[:len(place)] == place for other in found)]
 
 
 def _sent_at(arguments, loc: tuple, fallback):
@@ -712,7 +744,7 @@ def schema_refusal(function: str, schema: dict, arguments: dict, unknown: list,
     taken = list(schema.get("properties", {}))
     shown = imports.PROBLEMS_SHOWN
     problems = [unknown_key(function, key, taken) for key in unknown[:shown]]
-    errors = failure.errors() if failure is not None and len(problems) < shown else []
+    errors = _once_a_field(schema, failure.errors()) if failure is not None and len(problems) < shown else []
     problems += [_problem(function, schema, arguments, err) for err in errors[:shown - len(problems)]]
     return rules.combine(problems)
 
@@ -942,7 +974,6 @@ class SpotterServer(MCPServer):
                 unknown = found[0] if found is not None else []
 
                 def refusal(_account):
-                    misfit_notes(name, read)
                     taken = list(tool.parameters.get("properties", {}))
                     return rules.combine([*unread, *(unknown_key(name, key, taken) for key in unknown)][
                         :imports.PROBLEMS_SHOWN])
@@ -952,7 +983,6 @@ class SpotterServer(MCPServer):
                 unknown, failure = found
 
                 def refusal(_account):
-                    misfit_notes(name, read)
                     return schema_refusal(name, tool.parameters, read, unknown, failure)
 
                 return await self.wrapper.call(name, BaseModel, refusal, refusal=True)
@@ -1133,13 +1163,10 @@ class Wrapper:
         written first, as a word of its own, and only the field names are cut (calllog.tried, counted). The list of
         every other call that holds one (common.COUNTED) likewise. Every other call's, and every other surface's, as
         before."""
-        lists = tuple(name for name in common.COUNTED.get(function, ()) if name in sent) if self.batched else ()
-        if function in REBUILD_READS or not lists:
-            return calllog.tried(function, sent, also=("over",) if function in FIGURES_READS else (),
-                                 inside=self._shape_names(function, sent))
+        lists = tuple(name for name in common.COUNTED.get(function, ()) if name in sent
+                      ) if self.batched and function not in REBUILD_READS else ()
         return calllog.tried(function, {**sent, **{name: common.listed(sent[name]) for name in lists}},
-                             also=(*lists, "over") if function in FIGURES_READS else lists, counted=lists,
-                             inside=self._shape_names(function, sent))
+                             also=self._shape_names(function, sent), counted=lists)
 
     def _shape_names(self, function: str, sent: dict) -> tuple[str, ...]:
         """The field names of what is said of a day (log_shape.SHAPE_DETAILS), for the row of a log or an edit_entry that
@@ -1259,6 +1286,8 @@ class Wrapper:
             # The row exists before the service runs, so the write limit counts this call from its start.
             row_id = await _start_row(function, started_at, None if function in REBUILD_READS else account_id, tried)
             started = True
+            if function in ("log", "guide"):  # what the call says of itself, before anything can refuse it
+                await anyio.to_thread.run_sync(own_notes, function, read, note_gate is not None)
             # A suspended account first, then the switch: before the service, so nothing is written. One the gate
             # found suspended got its answer above (D4); this is one suspended during the refresh.
             suspended = user.status == SUSPENDED
@@ -1622,20 +1651,19 @@ LOG_STEPS = {"log_lifts": log_lifts_step, "log_bodyweight": log_bodyweight_step,
 GUIDE_KIND_DESCRIPTION = "The same as topic: send one or the other."
 
 
-def log_notes(routed: log_shape.Routed) -> None:
-    """A log call's notes, first on its row: the kind it resolved to, or none, and the word sent as the row may keep
-    it (log_shape.note_word). Never the text sent."""
-    calllog.note("kind", routed.kind or "none")
-    calllog.note("word", routed.word)
-
-
-def misfit_notes(function: str, arguments: dict) -> None:
-    """The notes of a call misfit refused, as the function's own work would note them: a log call's kind and word,
-    read from the arguments as sent; a guide call's topic=none. Any other function notes nothing here."""
-    if function == "log":
-        log_notes(log_shape.route(arguments, shapes=import_store.folded()))
-    elif function == "guide":
+def own_notes(function: str, read: dict, context: bool) -> None:
+    """What a log or a guide call says of itself, first on its row and once, whatever becomes of the call
+    (Wrapper._call). A log call: the kind it resolved to, or none, and the word sent as the row may keep it
+    (log_shape.note_word); a private note (context) is kind=context alone. A call of items notes neither: each item has
+    its own kind, and tried counts them. A guide call: topic=none, until its work answers one. Never the text sent."""
+    if function == "guide":
         calllog.note("topic", "none")
+    elif context:
+        calllog.note("kind", "context")
+    elif not reading.several(read):
+        routed = log_shape.route(read, shapes=import_store.folded())
+        calllog.note("kind", routed.kind or "none")
+        calllog.note("word", routed.word)
 
 
 # Once activities have switched: a lift session takes session_id and numbered sets, a cardio session its time.
@@ -1673,11 +1701,10 @@ def keep_own(account: int, kind: str, arguments: dict, value) -> dict:
 
 
 def log_work(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
-    """One log call's work, in the wrapper (the module notes): its notes, then route's refusal, or the kind's own
+    """One log call's work, in the wrapper (the module notes): route's refusal, or the kind's own
     argument model's refusal, or the kind's own step. A refusal names each field as log was sent it. On the folded
     surface a lift or cardio call first makes the names in details.own (keep_own), and a name it then misses is
     offered to keep as the person's own (rules.OFFER)."""
-    log_notes(routed)
     if routed.refusal is not None:
         return routed.refusal
     if routed.kind not in log_shape.OWN_COMMANDS or not import_store.folded() or "own" not in routed.arguments:
@@ -1817,14 +1844,26 @@ def folded_data_work(data: dict, queries, account: int) -> dict:
     """get_data's work with every store switched: one query as before, or queries, read together in one snapshot
     (context_queries.get_data_batch, with notes): never both."""
     if queries is None:
-        return services.get_data(account, data) if "area" in data else rules.error(
+        return for_its_area(data, services.get_data(account, data)) if "area" in data else rules.error(
             "missing_field", "area is missing.", "Name an area, as its own words give them, or send queries.",
             field="area")
     if data:
         return rules.error("invalid_field", "Send area and its fields, or queries, not both.",
                            "Put each query's own fields inside queries.", field="queries")
     from app.services.context_queries import get_data_batch
-    return get_data_batch(account, queries, notes=True)
+    out = get_data_batch(account, queries, notes=True)
+    if "results" in out:
+        out["results"] = [for_its_area(*pair) for pair in zip(queries, out["results"], strict=True)]
+    return out
+
+
+def for_its_area(query: dict, answer: dict) -> dict:
+    """The answer to one query of get_data's, or the refusal of a view sent with an area that has none: a read would
+    go on as if it had not been sent. The area's own refusal comes first, every other fault being its to say."""
+    if "error" in answer or query.get("view") is None or memory.is_context(query["area"]):
+        return answer
+    return rules.error("invalid_field", f"area {rules.quote(query['area'])} does not take view.",
+                       "Leave view out: it is for area context.", field="view")
 
 
 # The pilot's reads folded in (Stage 8): new fields of get_data, get_progress, get_log and find_food, published only
@@ -1913,23 +1952,25 @@ def typed(tool, item: dict) -> tuple[dict | None, dict | None]:
     return dict(read_arguments(tool.fn_metadata.arg_model, item)), None
 
 
-# edit_entry's fields as its service takes them: those a null leaves as not sent, and those a null clears.
-EDIT_SENT = ("revision", "date", "sets", "kg", "lb", "value", "meal", "description", "kcal", "minutes", "scale", "grade",
-             "attempts", "completed", "text", "state")
+# edit_entry's fields that a null clears, an entry's and, beside them, a note's. Any other's null is not sent.
 EDIT_CLEARED = ("notes", "distance_km", "distance_mi", "incline_pct", "speed_kmh", "speed_mph", "avg_hr",
                 "machine_kcal", "protein_g", "carbs_g", "fat_g", "portion")
 NOTE_CLEARED = ("exercise", "note_kind", "subject", "until", "body_region", "for_date")
 
 
+EDIT_READ = ("kind", "entry_id", "items", "key", "weight", "distance")  # read before the changes: no field of an entry
+
+
 def edit_changes(given: dict) -> dict:
-    """What one edit changes, from its typed arguments, with every store switched: a null is not sent, but where it
-    clears a field (EDIT_CLEARED, and NOTE_CLEARED for a note)."""
-    note = memory.is_context(given["kind"])
-    cleared = EDIT_CLEARED + (NOTE_CLEARED if note else ())
-    plain = {name: given[name] for name in (*EDIT_SENT, *(() if note else ("exercise", "until")))}
-    if plain["sets"] is not None:
-        plain["sets"] = [x.model_dump(exclude_none=True) for x in plain["sets"]]
-    return {**_sent(**plain), **_nullable(**{name: given[name] for name in cleared})}
+    """What one edit changes, from its typed arguments, with every store switched: every field that was sent, whatever
+    the kind, so its service takes it or refuses it and none is dropped without a word. A null is not sent, but where
+    it clears a field (EDIT_CLEARED, and NOTE_CLEARED for a note)."""
+    cleared = EDIT_CLEARED + (NOTE_CLEARED if memory.is_context(given["kind"]) else ())
+    changes = {name: value for name, value in given.items() if name not in EDIT_READ and value is not NOT_SENT
+               and (value is not None or name in cleared)}
+    if "sets" in changes:
+        changes["sets"] = [x.model_dump(exclude_none=True) for x in changes["sets"]]
+    return changes
 
 
 def unit_missing(given: dict) -> dict | None:
@@ -2135,8 +2176,7 @@ def _guide_file(name: str) -> bytes:
 
 def context_log_work(account: int) -> dict:
     """log with kind context, once notes have switched: memory.py saves the note, from the call as read, with what of
-    it could not be. kind=context on the row, never the text sent."""
-    calllog.note("kind", "context")
+    it could not be."""
     return memory.from_log(account, dict(_READ.get() or {}), _UNREAD.get())
 
 
@@ -3272,6 +3312,19 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         for name in ("fields", "group_by", "totals"):  # area's own words name what what_is_logged did
             shown[name]["description"] = agent_text.by_area(shown[name]["description"])
     return server
+
+
+def published_names() -> frozenset[str]:
+    """Every argument name and input field Spotter publishes, for the call log's one list (calllog.known_names): of each
+    function of a server with every store switched, whatever this process's own settings, and of the five models log
+    routes to, whose names the web's rows still send. The addresses are no site's: nothing is asked of them."""
+    settings = Settings(authkit_domain="https://names.invalid", mcp_resource_url="https://names.invalid/mcp",
+                        rebuild_enabled=True, **{setting: "names" for _, _, setting in weight_store.DOMAINS})
+    server = build_server(settings, JwksTokenVerifier(settings), UserinfoClient(settings))
+    schemas = [*(tool.parameters for tool in server._tool_manager.list_tools()),
+               *(model.model_json_schema() for model in LOG_ARGUMENTS.values())]
+    return frozenset(name for schema in schemas for held in (schema, *schema.get("$defs", {}).values())
+                     for name in held.get("properties", {}))
 
 
 async def _resource(read: Callable[[], str]) -> str:

@@ -6,6 +6,9 @@ database, the user lookup and the link helper all read them). The two halves fai
   and the web pages say sign-in is not set up. /health and /ready still answer.
 - Without the WorkOS values, the web pages say sign-in is not set up and MCP still works.
 
+The app starts unless the settings and the database disagree (_may_start): with no database, or one that cannot be
+reached, it starts, says so once in the log and answers both of these.
+
 /health says OK without looking at anything. /ready (contract hardening.md, decision 14) also reads the database's
 revision, with alembic's own migration context in a worker thread: 200 OK when it is the code's head revision, the
 new stores' settings fit each other and the database, and, once a store has switched, the database's role has every
@@ -49,6 +52,7 @@ from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 
 from mcp.server.transport_security import TransportSecuritySettings
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -360,7 +364,7 @@ def _database_heads() -> tuple[str, ...]:
     """The one look /ready takes at the database, on one connection: the revisions it says it is at and, at the right
     one, whether the settings fit what has switched (else weight_store.WrongWriter) and, once a store has switched,
     whether the role has the rights the code needs (else LacksRights). Raises when the database cannot be read."""
-    with db.get_engine().connect() as connection:
+    with _engine().connect() as connection:
         try:
             heads = _heads(connection)
             if _right_revision(heads):
@@ -402,27 +406,55 @@ def _readiness() -> tuple[str | None, str | None]:
         return "database", f"The ready check could not read the database: {_named(exc)}."
 
 
+def _no_database() -> str | None:
+    """Why there is no database to open, with no value in it, or None: none is set, or it is a SQLite file that is not
+    there. Opening that one would make it, empty, and nothing the app runs by itself makes a database. Reads the
+    settings and the path's stat only: a database that does not answer is found out by asking it."""
+    problem = config.get_settings().database_problem
+    if problem:
+        return problem
+    url = make_url(config.get_settings().database_url)
+    if url.get_backend_name() != "sqlite" or not url.database or url.database == ":memory:":
+        return None
+    return None if Path(url.database).exists() else "the SQLite file DATABASE_URL names is not there."
+
+
+def _engine():
+    """The database's engine for what only looks: the start's check and /ready."""
+    if _no_database():
+        raise db.DatabaseNotConfigured(_no_database())
+    return db.get_engine()
+
+
 def _stores_fit(chosen: Settings) -> None:
     """The start's check, else weight_store.WrongWriter: the new stores' settings fit each other and, when a writer is
     set, the database is at the revision the stores need and the settings fit what has switched. With no writer set the
-    database is not opened. Rights are /ready's to say: a start that refused could not answer it, so a role that may
-    not read what is asked here starts."""
+    database is not opened. LacksRights, or the database's own error, when it cannot be asked."""
     if chosen.stores_problem:
         raise weight_store.WrongWriter(chosen.stores_problem)
     if not chosen.weight_writer:
         return
+    with _engine().connect() as connection:
+        heads, wanted = _heads(connection), weight_store.heads_for(chosen)
+        if heads != wanted:
+            raise weight_store.WrongWriter(f"The selected storage needs a later revision: {', '.join(wanted)}. The "
+                                           f"database is at {', '.join(heads) or 'none'}.")
+        weight_store.verify(connection, chosen)
+
+
+def _may_start(chosen: Settings) -> None:
+    """A start stops for one thing: the settings and the database disagree (WrongWriter, _stores_fit). A database that
+    could not be asked says nothing of that, so the app starts, one line says why, and /ready says what is missing: a
+    process that stopped could answer neither /health nor /ready. No write can reach a store that does not fit once
+    the database is back: db.get_engine has weight_store.verify ask again before a connection's first read or write."""
     try:
-        with db.get_engine().connect() as connection:
-            heads, wanted = _heads(connection), weight_store.heads_for(chosen)
-            if heads != wanted:
-                raise weight_store.WrongWriter(f"The selected storage needs a later revision: {', '.join(wanted)}. The "
-                                               f"database is at {', '.join(heads) or 'none'}.")
-            weight_store.verify(connection, chosen)
-    except LacksRights:
-        return
-    except DBAPIError as exc:
-        if getattr(exc.orig, "sqlstate", None) != NO_RIGHT:
-            raise
+        _stores_fit(chosen)
+    except weight_store.WrongWriter as wrong:
+        logging.getLogger("spotter").error("Not starting: %s", wrong)
+        raise
+    except Exception as exc:  # noqa: BLE001 - said by its type, or by the name of the setting to set
+        logging.getLogger("spotter").warning("Started, and the stores could not be checked: %s",
+                                             _no_database() or f"{_named(exc)}.")
 
 
 # How long one /ready answer is held, a cap named before any data (security-edge.md, decision 3): the platform calls
@@ -504,28 +536,23 @@ def _not_configured(problem: str):
     return handler
 
 
-def _sqlite_file_absent() -> bool:
-    """True when the database is a SQLite file that is not there. Opening it would make it, and a file that is not
-    there holds no marked account. Builds the engine, which connects to nothing; reads the path's stat only."""
-    url = db.get_engine().url
-    if url.get_backend_name() != "sqlite" or not url.database or url.database == ":memory:":
-        return False
-    return not Path(url.database).exists()
-
-
 def _finish_deletes_if_there(stop: threading.Event) -> dict | None:
-    """The start-up retry's thread: account.finish_deletes, unless the database is an absent SQLite file (a start
-    with no database set on a local site): the retry never makes a database."""
-    if _sqlite_file_absent():
-        return None
-    return account.finish_deletes(None, stop)
+    """The start-up retry's thread: account.finish_deletes, unless there is no database, which holds no marked account
+    (_may_start has said so)."""
+    return None if _no_database() else account.finish_deletes(None, stop)
+
+
+def _sweep_if_there() -> None:
+    """One turn of the clean-up's timer: calllog.start_sweep, unless there is no database to sweep."""
+    if not _no_database():
+        calllog.start_sweep()
 
 
 async def finish_deletes_at_start() -> None:
     """The start-up retry (consent-and-policy.md, decision 25): every account whose delete was marked and stopped,
     finished in a worker thread (account.finish_deletes runs the provider's delete with asyncio.run, which needs a
     thread with no loop). Every fault is caught here and logged by its type and frames, never its text: a start
-    with no usable database writes one such line. An absent SQLite file is left absent (_finish_deletes_if_there).
+    with no usable database writes one such line. With no database it does nothing (_finish_deletes_if_there).
 
     Cancelled, it tells the thread to stop before its next account and waits for it: the account in hand ends
     first, so no thread outlives its app and none reaches the provider after it."""
@@ -551,35 +578,30 @@ async def sweep_timer() -> None:
     while True:
         await asyncio.sleep(calllog.SWEEP_RETRY_MINUTES * 60)
         try:
-            await anyio.to_thread.run_sync(calllog.start_sweep)
+            await anyio.to_thread.run_sync(_sweep_if_there)
         except Exception as exc:  # noqa: BLE001 - the timer never stops the app
             logging.getLogger("spotter").warning("The clean-up timer: %s", calllog.crash_text(exc))
 
 
 def lifespan_for(server=None, admission: common.Admission | None = None):
-    """The one lifespan of both arms (decision 25). It starts the start-up retry as a task of its own and yields at
-    once, so start and /ready never wait on the provider; with MCP set up, it runs the library's session manager
-    around the yield, as before. The task is held on app.state.delete_retry, and at shutdown it is cancelled and
-    awaited (finish_deletes_at_start: the account in hand ends first). The clean-up's timer (sweep_timer, security
-    part 2, D32) is a second task, held on app.state.sweep_timer, cancelled and awaited at shutdown too. Both start
-    with the app's Admission in their context (common.ADMISSION, security part 2, D1), as a call's work has it.
+    """The one lifespan of both arms (decision 25). It refuses to start only as _may_start says. It starts the start-up
+    retry as a task of its own and yields at once, so start and /ready never wait on the provider; with MCP set up, it
+    runs the library's session manager around the yield, as before. The task is held on app.state.delete_retry, and at
+    shutdown it is cancelled and awaited (finish_deletes_at_start: the account in hand ends first). The clean-up's
+    timer (sweep_timer, security part 2, D32) is a second task, held on app.state.sweep_timer, cancelled and awaited
+    at shutdown too. Both start with the app's Admission in their context (common.ADMISSION, security part 2, D1), as
+    a call's work has it.
 
-    P6: with import_runner set and the folded surface on (import_store.folded), the import runner is started on its
-    own thread (import_parts.start, with the app's Admission), held on app.state.import_runner (None otherwise), and
-    closed at shutdown in a worker thread (Runner.close joins it for up to import_parts.JOIN_SECONDS)."""
+    P6: with import_runner set, the folded surface on (import_store.folded) and a database there (_no_database), the
+    import runner is started on its own thread (import_parts.start, with the app's Admission), held on
+    app.state.import_runner (None otherwise), and closed at shutdown in a worker thread (Runner.close joins it for up
+    to import_parts.JOIN_SECONDS)."""
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
         from app import import_store
         chosen = config.get_settings()
-        try:
-            await asyncio.to_thread(_stores_fit, chosen)
-        except weight_store.WrongWriter as wrong:
-            logging.getLogger("spotter").error("Not starting: %s", wrong)
-            raise
-        except Exception as exc:
-            logging.getLogger("spotter").error("Not starting: the database could not be checked: %s.", _named(exc))
-            raise
+        await asyncio.to_thread(_may_start, chosen)
         web.clear_exports()  # security part 2, D11: an export file left by a process that stopped mid-send
         held = common.ADMISSION.set(admission)  # each task copies the context as it starts
         try:
@@ -588,7 +610,7 @@ def lifespan_for(server=None, admission: common.Admission | None = None):
         finally:
             common.ADMISSION.reset(held)
         runner = None
-        if chosen.import_runner and import_store.folded():
+        if chosen.import_runner and import_store.folded() and not _no_database():
             from app.services import import_parts
             runner = import_parts.start(admission)
         app.state.delete_retry, app.state.sweep_timer, app.state.import_runner = task, timer, runner
@@ -615,6 +637,7 @@ def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
     """Build the app. `fetch` is how the server reaches the provider; tests pass their own."""
     config.use_settings(settings)
     _set_up_logging()
+    calllog.known_names()  # read once, here, so no call waits for it
     ready = ready_route(ReadyCheck())  # this app's own held answer
     up = up_routes(settings, health, ready)
     # The app's one Admission (security part 2, D1): its call slots from the pool, its overflow and the exports that

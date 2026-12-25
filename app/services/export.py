@@ -41,7 +41,7 @@ export_data(user_id)
 Returns {files: {name: text}, rows: {name: count} (every CSV, README.txt aside), summary}.
 
 With the new measurement store active (app.measure_store), and legacy False: measurements.csv keeps its header and
-carries one row a kind and day, the day's value from measure_store.days, in id order; measurement_events.csv carries
+carries one row a kind and day, the day's value from measure_store.Day, in id order; measurement_events.csv carries
 every event, deleted ones included, and measurement_revisions.csv the prior versions still kept; entry_versions.csv
 leaves out the old table's measurement versions; README.txt is MEASURED. legacy True reads the old table, as before.
 
@@ -94,7 +94,8 @@ versions are in fitness_revisions.csv. account.csv has a last column more, sugge
 Streamed (security part 2, D11). With SINK set to a path (web.export_page sets it), the same files are written into
 a zip at that path as their rows are read, and the answer is {rows, summary} with no files. Every table is read in
 batches of BATCH_ROWS (a server-side cursor on Postgres), inside the one transaction of one_moment, and written as
-read: nothing holds a whole table or a whole file in memory. The bytes of each file are the same either way.
+read: nothing holds a whole table or a whole file in memory. _batched is the one reader of a table that grows with the
+person's record. The bytes of each file are the same either way.
 """
 
 import csv
@@ -105,9 +106,11 @@ import math
 import zipfile
 from contextvars import ContextVar
 from datetime import date, datetime
+from itertools import chain, groupby
 from pathlib import Path
 
-from sqlalchemy import or_, select
+from sqlalchemy import exists, func, or_, select
+from sqlalchemy.orm import aliased
 
 from app import fitness_store, import_store, measure_store, memory_store, shape_store
 from app import weight_store as store
@@ -492,6 +495,28 @@ def _batched(s, statement):
     return s.execute(statement.execution_options(yield_per=BATCH_ROWS))
 
 
+class _Read(list):
+    """The rows of a statement as dicts, for what takes a list and only walks it (json, _rebuild_csv): read in batches
+    each time they are walked, and never held."""
+
+    def __init__(self, s, statement) -> None:
+        super().__init__()
+        self.s, self.statement = s, statement
+
+    def __bool__(self) -> bool:
+        return _batched(self.s, self.statement.limit(1)).first() is not None
+
+    def __iter__(self):
+        return (dict(row) for row in _batched(self.s, self.statement).mappings())
+
+
+def _some(rows):
+    """The rows, or None when there is none: for a file written only when it holds something."""
+    rows = iter(rows)
+    first = next(rows, None)
+    return None if first is None else chain([first], rows)
+
+
 def _table(s, model, renamed: dict, user_id: int, names: dict, noted: bool = False) -> tuple[list[str], object]:
     """(the header, the rows as lists), the rows read in batches as they are taken. noted: each entry's note last."""
     shape = SHAPES.get(model, model)
@@ -597,8 +622,7 @@ def _files(s, user: User, names: dict, legacy: bool, words: dict):
                                                  for (n,) in _batched(s, notes))
         elif name == "measurements.csv" and measured:  # one row a kind and day, the one fold's value
             header, columns = _daily()
-            found = sorted(measure_store.days(s, user.id), key=lambda d: d.id)
-            yield name, header, ([getattr(d, c) for c in columns] for d in found)
+            yield name, header, ([getattr(d, c) for c in columns] for d in _measured_days(s, user.id))
         else:
             model, renamed = TABLES[name]
             if model is Bodyweight and switched:
@@ -645,17 +669,27 @@ def _files(s, user: User, names: dict, legacy: bool, words: dict):
             yield (ASKED_FILE_NAME, *_table(s, shape_store.QuestionAsked, {"name": "question"}, user.id, names))
 
 
+def _measured_days(s, user_id: int):
+    """The person's measure_store.Days in id order, as measure_store.days gives them, one held at a time. A day's id
+    is its deciding event's, the last in measure_store.order, so the database hands each day's events over together
+    under it."""
+    event = measure_store.Event
+    decides = func.first_value(event.id).over(
+        partition_by=(event.kind, event.date),
+        order_by=(event.occurred_at.is_not(None), event.occurred_at.desc(), event.id.desc())).label("decides")
+    live = select(event, decides).where(event.user_id == user_id, event.deleted_at.is_(None)).order_by(decides, event.id)
+    for _, found in groupby(_batched(s, live), key=lambda row: row[1]):
+        yield measure_store.Day([row[0] for row in found])
+
+
 def _unwritten_rows(s, user_id: int):
     """import_unwritten.csv's rows (import_parts.unwritten), or None when there is none: no todo or review part of
     the account, or none that gives a row. An account with no part never reaches import_parts."""
-    from itertools import chain
     part = import_store.Part
     if s.scalar(select(part.id).where(part.user_id == user_id, part.state.in_(("todo", "review"))).limit(1)) is None:
         return None
     from app.services import import_parts  # here, not above: at load time it would import imports, a writer
-    rows = iter(import_parts.unwritten(s, user_id))
-    first = next(rows, None)
-    return None if first is None else chain([first], rows)
+    return _some(import_parts.unwritten(s, user_id))
 
 
 def _mapping_rows(s, user_id: int):
@@ -672,13 +706,13 @@ def _batch_rows(s, user_id: int, words: dict):
     on an item), are the import page's own (import_file.counts_said)."""
     from app.services import import_file  # here, not above: at load time it would import imports, a writer
     b, i, u, r = import_store.Batch, import_store.Item, import_store.Undo, import_store.Run
-    partly = {batch_id for batch_id, kept, expired in s.execute(
-        select(u.batch_id, u.kept, u.expired).where(u.user_id == user_id)) if kept or expired}
-    runs = dict(s.execute(select(r.batch_id, r.state).where(r.user_id == user_id, r.state.in_(RUN_SHOWN))).all())
-    for (batch,) in _batched(s, select(b).where(b.user_id == user_id).order_by(b.id)):
-        state = "partly_undone" if batch.status == "undone" and batch.id in partly else batch.status
-        if batch.id in runs:
-            state, words[BATCHES_FILE_NAME] = runs[batch.id], BATCHES_FILE_RUNS
+    partly = exists().where(u.user_id == user_id, u.batch_id == b.id, or_(u.kept > 0, u.expired > 0))
+    batches = select(b, partly, r.state).outerjoin(
+        r, (r.user_id == b.user_id) & (r.batch_id == b.id) & r.state.in_(RUN_SHOWN))
+    for batch, left, run in _batched(s, batches.where(b.user_id == user_id).order_by(b.id)):
+        state = "partly_undone" if batch.status == "undone" and left else batch.status
+        if run is not None:
+            state, words[BATCHES_FILE_NAME] = run, BATCHES_FILE_RUNS
         counts, counted_in = import_file.counts_said(batch)
         yield ["batch", batch.id, batch.created_at, batch.published_at, batch.namespace, state,
                *(counts[name] for name in ("ready", "duplicate", "changed", "held", "left_out", "invalid")),
@@ -696,15 +730,14 @@ def _manifest(names: list[str], rows: dict) -> list[list]:
 def _own_rows(s, user_id: int):
     """own_exercises.csv's rows: each of the person's own exercises, hidden ones too, in the order they were made,
     then each of their own names for an exercise, the exercise by name (Spotter's or their own)."""
-    exercises = list(s.scalars(select(Exercise).where(Exercise.user_id == user_id).order_by(Exercise.id)))
-    linked = dict(s.execute(select(Exercise.id, Exercise.name).where(
-        Exercise.id.in_({e.linked_id for e in exercises if e.linked_id is not None}))).all()) if exercises else {}
-    for e in exercises:
-        yield ["exercise", e.name, e.kind, e.records, linked.get(e.linked_id), bool(e.retired), None, e.revision,
+    linked = aliased(Exercise)
+    for e, link in _batched(s, select(Exercise, linked.name).outerjoin(linked, linked.id == Exercise.linked_id)
+                            .where(Exercise.user_id == user_id).order_by(Exercise.id)):
+        yield ["exercise", e.name, e.kind, e.records, link, bool(e.retired), None, e.revision,
                e.created_at, e.updated_at]
-    aliases = s.execute(select(ExerciseAlias, Exercise.name).join(Exercise, Exercise.id == ExerciseAlias.exercise_id)
-                        .where(ExerciseAlias.user_id == user_id).order_by(ExerciseAlias.id)).all()
-    for a, name in aliases:
+    for a, name in _batched(s, select(ExerciseAlias, Exercise.name)
+                            .join(Exercise, Exercise.id == ExerciseAlias.exercise_id)
+                            .where(ExerciseAlias.user_id == user_id).order_by(ExerciseAlias.id)):
         yield ["alias", a.words, None, None, None, None, name, a.revision, a.created_at, a.updated_at]
 
 
@@ -768,10 +801,10 @@ def _write(archive: zipfile.ZipFile, name: str, header: list[str], rows, quoted:
 
 
 def _private_json(private):
-
+    """athlete_context.json's text a piece at a time, or None when it would hold nothing."""
     if not any((private["records"], private["versions"], private["climbing"], private["permissions"]["retain"])):
         return None
-    return json.dumps(private, ensure_ascii=False, default=str, indent=2).encode("utf-8")
+    return json.JSONEncoder(ensure_ascii=False, default=str, indent=2).iterencode(private)
 
 
 def _rebuild_csv(s, user, private, switched=False):
@@ -783,15 +816,16 @@ def _rebuild_csv(s, user, private, switched=False):
         ("versions", "context_versions.csv", ("id", "revision", "kind", "scope", "text", "source_domain", "confirmed_at", "expires_at")),
         ("climbing", "context_climbs.csv", ("id", "on_date", "scale", "grade", "attempts", "completed")),
     ):
-        if private[key]:
-            yield name, fields, [tuple(row.get(field) for field in fields) for row in private[key]]
+        held = _some(private[key])
+        if held is not None:
+            yield name, fields, (tuple(row.get(field) for field in fields) for row in held)
     if switched:
         return
-    actions = list(s.execute(select(ContextReceipt.record_id, ContextReceipt.operation, ContextReceipt.revision)
+    actions = _some(_batched(s, select(ContextReceipt.record_id, ContextReceipt.operation, ContextReceipt.revision)
                              .where(ContextReceipt.user_id == user.id, ContextReceipt.fingerprint.is_not(None),
                                     ContextReceipt.operation != "erase")
                              .order_by(ContextReceipt.record_id, ContextReceipt.revision)))
-    if actions:
+    if actions is not None:
         yield "context_actions.csv", ("record_id", "operation", "revision"), actions
 
 
@@ -818,10 +852,8 @@ def export_data(user_id: int, *, legacy=False, notes=False) -> dict:
         c = fitness_store.climbs.c if fitness_store.active("activity") and not legacy else climbs.c
         day = c.date.label("on_date") if "date" in c else c.on_date  # the new store's climbs, under the file's names
         climb_columns = (c.id, day, c.scale, c.grade, c.attempts, c.completed)
-        private['climbing'] = [dict(row) for row in s.execute(select(*climb_columns).where(
-            c.user_id == user_id).order_by(day, c.id)).mappings()]
+        private["climbing"] = _Read(s, select(*climb_columns).where(c.user_id == user_id).order_by(day, c.id))
         extra = _private_json(private)
-        all_files = list(_rebuild_csv(s, user, private, switched))
         rows, files, words = {}, None, dict(FOLDED_WORDS)
         kept = None
         if switched and notes:
@@ -840,11 +872,12 @@ def export_data(user_id: int, *, legacy=False, notes=False) -> dict:
             for name, header, lines in _files(s, user, names, legacy, words):
                 lines = list(lines)
                 files[name], rows[name] = _csv(header, lines, quoted), len(lines)
-            for name, header, lines in all_files:
+            for name, header, lines in _rebuild_csv(s, user, private, switched):
+                lines = list(lines)
                 files[name], rows[name] = _csv(header, lines, quoted), len(lines)
             files["README.txt"] = about()
             if extra is not None:
-                files["athlete_context.json"] = extra
+                files["athlete_context.json"] = "".join(extra).encode("utf-8")
             if kept is not None:
                 files["context.json"] = kept
             if manifest:
@@ -854,11 +887,12 @@ def export_data(user_id: int, *, legacy=False, notes=False) -> dict:
             with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as archive:
                 for name, header, lines in _files(s, user, names, legacy, words):
                     rows[name] = _write(archive, name, header, lines, quoted)
-                for name, header, lines in all_files:
+                for name, header, lines in _rebuild_csv(s, user, private, switched):
                     rows[name] = _write(archive, name, header, lines, quoted)
                 archive.writestr("README.txt", about())
                 if extra is not None:
-                    archive.writestr("athlete_context.json", extra)
+                    with archive.open("athlete_context.json", "w", force_zip64=True) as raw:
+                        raw.writelines(piece.encode("utf-8") for piece in extra)
                 if kept is not None:
                     archive.writestr("context.json", kept)
                 if manifest:

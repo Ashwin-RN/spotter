@@ -1745,16 +1745,20 @@ def codes(result: dict) -> set[str]:
 
 def web_sent(write, args: tuple) -> dict:
     """The service's arguments as an assistant's call would send them: the form's fields at the top level, beside
-    the entry's kind and entry_id, each named by the service's own parameters. The user id, `by` and an edit
-    form's drawn_at are left out."""
+    the entry's kind and entry_id, each named by the service's own parameters. An argument handed over as the service
+    has it anyway, None or its own default, was not sent, nor was a revision the form did not say (NO_REVISION). The user
+    id, `by` and an edit form's drawn_at are left out."""
     try:
-        bound = list(inspect.signature(write).bind(*args).arguments.items())[1:]
+        signature = inspect.signature(write)
+        bound = list(signature.bind(*args).arguments.items())[1:]
     except (TypeError, ValueError):  # not a service's signature: nothing to name
         return {}
     sent: dict = {}
     for name, value in bound:
-        if name not in ("by", "drawn_at"):
+        if name not in ("by", "drawn_at") and value is not None and value != signature.parameters[name].default:
             sent.update(value if isinstance(value, dict) else {name: value})
+    if sent.get("revision") == NO_REVISION:
+        del sent["revision"]
     return sent
 
 
@@ -1865,7 +1869,7 @@ def _logged_write(user_id: int, function: str, write, *args, apart: bool = False
     if claim is not None:
         sent = {**sent, "key": True}  # for tried: the row says a key was sent, and never holds its value
     try:
-        row_id = calllog.start(function, started_at, user_id, "web", calllog.tried(function, sent))
+        row_id = calllog.start(function, started_at, user_id, "web", calllog.tried(function, sent, page=True))
     except Exception as exc:  # noqa: BLE001 - a lost log row never costs the person their write
         log.warning("Web %s: the call log could not be started: %s", function, type(exc).__name__)
     result, code, frame = None, "internal_error", None
@@ -3593,22 +3597,24 @@ def restore_arguments(undo: tuple, revision) -> tuple:
     return undo if revision is None else (bool(undo), revision)
 
 
-def sent_revision(form, needed: bool):
-    """(revision, missing) from a posted form: the whole number it sent, and whether one was needed and not sent."""
+NO_REVISION = 0  # an entry's first revision is 1: a form that says none is refused as any other old form is
+
+
+def sent_revision(form, needed: bool) -> int | None:
+    """The revision a posted form was drawn with, for the service to hold to the entry's own under the lock. needed: the
+    entry's store has switched, so a form that says none (drawn before the switch) sends NO_REVISION. A page never
+    answers for a revision itself: every old form is refused in one place, and its row says so."""
     sent = str(form.get("revision") or "")
-    if plain_id(sent):
-        return int(sent), False
-    return None, needed
+    return int(sent) if plain_id(sent) else NO_REVISION if needed else None
 
 
-def holds_entry(user_id: int, kind: str, entry_id) -> bool:
-    """Whether this person has this entry, deleted or live: a read, for a form that cannot be acted on."""
-    from app.services import entries
-    model = entries._model(entries._deletable(), kind)
-    if model is None:
-        return False
-    with db.new_session() as s:
-        return common.owned(s, model, user_id, entry_id, deleted=True) is not None
+def save_drawn_food(user_id: int, data: dict, by: str, drawn_at, food_id, revision: int | None) -> dict:
+    """services.save_food for the page that edits one saved food: save_food finds a food by its name and takes no
+    revision, so the food's own is held to the page's here, under the lock the write runs in (logged_write)."""
+    with db.session_scope() as s:
+        food = common.owned(s, fitness_store.foods()[0], user_id, food_id)
+        stale = None if food is None else fitness_store.stale(food, revision)
+    return stale or services.save_food(user_id, data, by, drawn_at)
 
 
 def edit_strip(params, words: dict) -> dict | None:
@@ -3709,10 +3715,11 @@ def plain_id(text: str) -> bool:
     return text.isascii() and text.isdigit() and len(text) <= 10 and not text.startswith("0")
 
 
-def form_message(kind: str, field: str, measured: str | None = None) -> str:
-    """What the page says beside a field the service refused, in its own words."""
-    if field == "date":
-        return "That date cannot be used: choose a day up to today, from the last two years, with nothing else on it."
+def form_message(kind: str, field: str, measured: str | None = None, code: str | None = None) -> str:
+    """What the page says beside a field the service refused, in its own words. code: the refusal's own."""
+    if field == "date":  # a day is only taken where the service says so: one may hold several weigh-ins
+        return ("That date cannot be used: choose a day up to today, from the last two years"
+                + (", with nothing else on it." if code == "day_taken" else "."))
     if field == "kind":
         return "Choose a kind from the list."
     if kind == "bodyweight":
@@ -3765,7 +3772,7 @@ def field_errors(kind: str, result: dict, measured: str | None = None, units=Non
             out[drawn] = own  # a refusal about the day's events (Stage 3), already in a person's words
             continue
         out[drawn] = (FIELD_HELP_IN_UNITS.get((kind, drawn)) or FIELD_HELP.get((kind, field))
-                      or form_message(kind, field, measured))
+                      or form_message(kind, field, measured, err.get("error")))
     return out
 
 
@@ -3946,10 +3953,7 @@ async def edit_page(request: Request) -> Response:
         if not changes:  # nothing differs: nothing to write
             return exits.go(entry["date"], UNCHANGED)
         if revised_kind(kind):
-            sent = str(form.get("revision") or "")
-            if not plain_id(sent):  # a form with no revision of its own: drawn before this one
-                return changed_page(request, where=exits.where, back_href=exits.href)
-            changes["revision"] = int(sent)
+            changes["revision"] = sent_revision(form, True)
         result = await write(user, "edit_entry", services.edit_entry, user.id, kind, entry_id, changes, "web",
                              drawn_at)
         if "too_many_writes" in codes(result):
@@ -4130,9 +4134,7 @@ async def confirm_page(request: Request) -> Response:
     if not confirmable(entry):  # nothing to confirm: already the person's or the app's numbers
         return exits.go(entry["date"], UNCHANGED)
     changes = confirmed_changes(entry)
-    revision, missing = sent_revision(await request.form(), revised_kind("food_entry"))
-    if missing:
-        return changed_page(request, where=exits.where, back_href=exits.href)
+    revision = sent_revision(await request.form(), revised_kind("food_entry"))
     if revision is not None:
         changes["revision"] = revision
     result = await write(user, "edit_entry", services.edit_entry, user.id, "food_entry", entry_id, changes, "web")
@@ -4162,13 +4164,7 @@ async def delete_page(request: Request) -> Response:
     exits = await exits_of(request, user, kind, entry_id)
     extra = ()
     if revised_kind(kind):
-        revision = (await request.form()).get("revision")
-        if revision is None or not plain_id(revision):
-            # A form drawn before the switch: nothing is deleted. Another person's id is still not found.
-            found = await _db(services.get_entry, user.id, kind, entry_id)
-            return (not_found_page(request) if failed(found)
-                    else changed_page(request, where=exits.where, back_href=exits.href))
-        extra = ("web", None, None, int(revision))
+        extra = ("web", None, None, sent_revision(await request.form(), True))
     result = await write(user, "delete_entry", services.delete_entry, user.id, kind, entry_id, *extra)
     if "stale_revision" in codes(result):
         return changed_page(request, where=exits.where, back_href=exits.href)
@@ -4191,11 +4187,7 @@ async def restore_page(request: Request) -> Response:
     form = await request.form()
     undo = undo_sent(form)
     # An entry of a switched store comes back, or loses its last edit, only as the strip that offered it saw it.
-    revision, missing = sent_revision(form, revised_kind(kind))
-    if missing:  # a strip drawn before the switch: nothing is written; another person's id is still not found
-        mine = await _db(holds_entry, user.id, kind, entry_id)
-        return (changed_page(request, where=exits.where, back_href=exits.href) if mine
-                else not_found_page(request))
+    revision = sent_revision(form, revised_kind(kind))
     result = await write(user, "restore_entry", services.restore_entry, user.id, kind, entry_id, "web",
                          *restore_arguments(undo, revision))
     if "stale_revision" in codes(result):
@@ -4418,13 +4410,12 @@ async def food_edit_page(request: Request) -> Response:
         if not changed_fields(FOOD_EDIT_FIELDS, food, form, values):
             return redirect(marked(links.page("foods"), *UNCHANGED))
         # Once food has switched (Stage 5) the page sends the food's revision: a form drawn before its last change,
-        # or before the switch, saves nothing. save_food takes no revision: updated_at still guards it under the lock.
-        if revision is not None and str(form.get("revision") or "") != str(revision):
-            return changed_page(request, "food", "Foods")
-        saved = await write(user, "save_food", services.save_food, user.id, food_edited(food, form), "web", drawn_at)
+        # or before the switch, saves nothing.
+        saved = await write(user, "save_food", save_drawn_food, user.id, food_edited(food, form), "web", drawn_at,
+                            food_id, sent_revision(form, revision is not None))
         if "too_many_writes" in codes(saved):
             return too_many(request, saved)
-        if "entry_changed" in codes(saved):
+        if codes(saved) & {"entry_changed", "stale_revision"}:
             return changed_page(request, "food", "Foods")
         if not failed(saved):
             mark = UNCHANGED if same_food(food, saved) else ("saved", entry_mark(SAVED_FOOD, saved))
@@ -4442,11 +4433,7 @@ async def food_delete_page(request: Request) -> Response:
         return redirect(links.page("sign_in"))
     extra = ()
     if fitness_store.active("food"):  # the food's revision, as Foods drew it (Stage 5)
-        revision = (await request.form()).get("revision")
-        if revision is None or not plain_id(revision):
-            found = await _db(services.get_entry, user.id, SAVED_FOOD, request.path_params["food_id"])
-            return not_found_page(request) if failed(found) else changed_page(request, "food", "Foods")
-        extra = ("web", None, None, int(revision))
+        extra = ("web", None, None, sent_revision(await request.form(), True))
     result = await write(user, "delete_entry", services.delete_entry, user.id, SAVED_FOOD,
                          request.path_params["food_id"], *extra)
     if "stale_revision" in codes(result):
@@ -4466,10 +4453,7 @@ async def food_restore_page(request: Request) -> Response:
         return redirect(links.page("sign_in"))
     form = await request.form()
     undo = undo_sent(form)
-    revision, missing = sent_revision(form, fitness_store.active("food"))  # as the strip that offered it saw it
-    if missing:
-        mine = await _db(holds_entry, user.id, SAVED_FOOD, request.path_params["food_id"])
-        return changed_page(request, "food", "Foods") if mine else not_found_page(request)
+    revision = sent_revision(form, fitness_store.active("food"))  # as the strip that offered it saw it
     result = await write(user, "restore_entry", services.restore_entry, user.id, SAVED_FOOD,
                          request.path_params["food_id"], "web", *restore_arguments(undo, revision))
     if "stale_revision" in codes(result):
@@ -4582,18 +4566,10 @@ async def routines_page(request: Request) -> Response:
     return page(request, "routines.html", routines=cards, program=program, strip=routine_strip(request.query_params))
 
 
-async def plan_revision(request: Request, user: User, kind: str, entry_id: str) -> tuple[tuple, Response | None]:
-    """What a Routines form adds to delete_entry's or restore_entry's arguments once plans have switched (Stage 6): the
-    revision the page drew, as Foods' forms send a saved food's. A form with none writes nothing: the routine or
-    program changed since (or the page was drawn before the switch), or it is not this person's. Before the switch:
-    nothing added, and the form goes on as it always did."""
-    if not fitness_store.active("plan"):
-        return (), None
-    revision, missing = sent_revision(await request.form(), True)
-    if missing:
-        mine = await _db(holds_entry, user.id, kind, entry_id)
-        return (), changed_page(request, kind, "Routines") if mine else not_found_page(request)
-    return (revision,), None
+async def plan_revision(request: Request) -> int | None:
+    """The revision a Routines form was drawn with, as Foods' forms send a saved food's: None before plans switch
+    (Stage 6), when the form goes on as it always did."""
+    return sent_revision(await request.form(), True) if fitness_store.active("plan") else None
 
 
 async def routine_delete_page(request: Request) -> Response:
@@ -4602,11 +4578,9 @@ async def routine_delete_page(request: Request) -> Response:
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    sent, refused = await plan_revision(request, user, ROUTINE, request.path_params["routine_id"])
-    if refused is not None:
-        return refused
+    revision = await plan_revision(request)
     result = await write(user, "delete_entry", services.delete_entry, user.id, ROUTINE,
-                         request.path_params["routine_id"], *(("web", None, None, *sent) if sent else ()))
+                         request.path_params["routine_id"], *(() if revision is None else ("web", None, None, revision)))
     if "stale_revision" in codes(result):
         return changed_page(request, ROUTINE, "Routines")
     if "too_many_writes" in codes(result):
@@ -4623,11 +4597,9 @@ async def routine_restore_page(request: Request) -> Response:
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    sent, refused = await plan_revision(request, user, ROUTINE, request.path_params["routine_id"])
-    if refused is not None:
-        return refused
+    revision = await plan_revision(request)
     result = await write(user, "restore_entry", services.restore_entry, user.id, ROUTINE,
-                         request.path_params["routine_id"], "web", *restore_arguments((), sent[0] if sent else None))
+                         request.path_params["routine_id"], "web", *restore_arguments((), revision))
     if "stale_revision" in codes(result):
         return changed_page(request, ROUTINE, "Routines")
     if "too_many_writes" in codes(result):
@@ -4650,11 +4622,9 @@ async def program_delete_page(request: Request) -> Response:
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    sent, refused = await plan_revision(request, user, PROGRAM, request.path_params["program_id"])
-    if refused is not None:
-        return refused
+    revision = await plan_revision(request)
     result = await write(user, "delete_entry", services.delete_entry, user.id, PROGRAM,
-                         request.path_params["program_id"], *(("web", None, None, *sent) if sent else ()))
+                         request.path_params["program_id"], *(() if revision is None else ("web", None, None, revision)))
     if "stale_revision" in codes(result):
         return changed_page(request, PROGRAM, "Routines")
     if "too_many_writes" in codes(result):
@@ -4671,11 +4641,9 @@ async def program_restore_page(request: Request) -> Response:
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    sent, refused = await plan_revision(request, user, PROGRAM, request.path_params["program_id"])
-    if refused is not None:
-        return refused
+    revision = await plan_revision(request)
     result = await write(user, "restore_entry", services.restore_entry, user.id, PROGRAM,
-                         request.path_params["program_id"], "web", *restore_arguments((), sent[0] if sent else None))
+                         request.path_params["program_id"], "web", *restore_arguments((), revision))
     if "stale_revision" in codes(result):
         return changed_page(request, PROGRAM, "Routines")
     if "too_many_writes" in codes(result):
@@ -5411,11 +5379,7 @@ async def goal_status_page(request: Request) -> Response:
     goal_id = request.path_params["goal_id"]
     data = {"goal_id": goal_id, "status": status}
     if fitness_store.active("plan"):  # the goal's revision, as Goals drew it (Stage 6): a form with none writes nothing
-        revision, _ = sent_revision(form, True)
-        if revision is None:
-            found = await _db(services.get_entry, user.id, "goal", goal_id)
-            return not_found_page(request) if failed(found) else changed_page(request, "goal", "Goals")
-        data["revision"] = revision
+        data["revision"] = sent_revision(form, True)
     # A goal set to the status it already has: nothing to change, so nothing is written and the page says nothing
     # was saved. set_goal answers such a post as a success, so the web reads the status first.
     if status and await goal_status_now(user.id, goal_id) == status:

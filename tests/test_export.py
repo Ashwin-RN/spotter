@@ -335,3 +335,32 @@ def test_dates_are_iso_and_times_are_utc_with_the_offset(make_user):
                     assert TIME.fullmatch(value), (name, column, value)
                     seen.add(column)
     assert {"date", "start_date", "target_date", "created_at", "updated_at", "deleted_at", "closed_at"} <= seen
+
+
+def test_the_days_measured_are_the_store_s_own_one_at_a_time_in_id_order(make_user):
+    """measurements.csv reads the days as the database hands them over: the same days, each by its deciding event."""
+    from app import measure_store
+    from app.services import export
+    uid = make_user(time_zone="UTC").id
+    for on, sent in (("2026-11-03", {"value": 500, "mode": "increment"}), ("2026-11-02", {"value": 900}),
+                     ("2026-11-03", {"value": 300, "mode": "increment", "occurred_at": "2026-11-03T09:00:00+00:00"}),
+                     ("2026-11-03", {"value": 1200, "occurred_at": "2026-11-03T08:00:00+00:00"}),
+                     ("2026-11-02", {"value": 700}), ("2026-11-03", {"value": 100, "mode": "increment"})):
+        assert "error" not in services.log_measurement(uid, {"kind": "water_ml", "date": on, **sent}, "claude")
+    assert "error" not in services.log_measurement(uid, {"kind": "steps", "value": 4000, "date": "2026-11-03"}, "claude")
+    with db.new_session() as s:
+        read = [(d.id, d.kind, d.date, d.value) for d in export._measured_days(s, uid)]
+        assert read == sorted((d.id, d.kind, d.date, d.value) for d in measure_store.days(s, uid)) and len(read) == 3
+
+
+def test_the_climbs_of_the_private_file_are_the_same_written_whole_or_a_piece_at_a_time(make_user, monkeypatch):
+    import json
+    from app.services import export
+    from tests.test_notes_entries import climb
+    uid = make_user(time_zone="UTC").id
+    for key in ("climb-key-one", "climb-key-two", "climb-key-three"):
+        climb(uid, key)
+    whole = json.loads(services.export_data(uid)["files"]["athlete_context.json"])
+    assert len(whole["climbing"]) == 3
+    monkeypatch.setattr(export, "BATCH", 2, raising=False)
+    assert json.loads(services.export_data(uid)["files"]["athlete_context.json"]) == whole

@@ -88,6 +88,7 @@
 {# A number of get_trends' not_known is never shown; the note says what a weekly average of training leaves out. #}
 {% set not_known = trends.not_known or [] %}
 {% set averaged_weeks, averaged_cardio = "sessions.per_week_4w" not in not_known, "cardio.minutes_per_week_4w" not in not_known %}
+{% set cardio_known = training_weeks.weeks[-1][1] if training_weeks else true %}{# the last week, as the sheet's table says it #}
 {% set without, only = (glance.days.food_without, glance.days.food_only) if glance else (none, none) %}
 {% set without, only = without or {}, only or {} %}
 {% set rated = bw and bw.rate_per_week is not none %}
@@ -118,7 +119,7 @@
         {% endif %}
         <tr class="group"><td>{{ parts.sessions_word(ses.no_details)|capitalize }}</td><td class="num">{{ ses.this_week|show("count") }}</td><td class="remark">Last 7 days{% if ses.no_details %}, {{ ses.no_details|show("count") }} with no details{% endif %}{% if ses.target_per_week is not none %}, target {{ ses.target_per_week|show("count") }}{% endif %}</td></tr>
         <tr><td>{{ parts.sessions_word(training_weeks and training_weeks.no_details)|capitalize }} a week</td><td class="num">{% if averaged_weeks %}{{ ses.per_week_4w|show("count_avg") }}&nbsp;a week{% endif %}</td><td class="remark">{% if averaged_weeks %}4-week average{% if ses.no_details_4w %}, {{ ses.no_details_4w|show("count") }} with no details{% endif %}{% else %}No weekly average{% endif %}</td></tr>
-        <tr><td>Cardio</td><td class="num">{% if "cardio.minutes_this_week" not in not_known %}{{ car.minutes_this_week|show("week_minutes") }}{% endif %}</td><td class="remark">Last 7 days{% if "cardio.minutes_this_week" in not_known %}, not known, as a workout has no details{% endif %}{% if car.target_minutes is not none %}, target {{ car.target_minutes|show("week_minutes") }}{% endif %}</td></tr>
+        <tr><td>Cardio</td><td class="num">{% if cardio_known %}{{ car.minutes_this_week|show("week_minutes") }}{% endif %}</td><td class="remark">Last 7 days{% if not cardio_known %}, not known, {{ parts.cardio_unsaid(ses) }}{% endif %}{% if car.target_minutes is not none %}, target {{ car.target_minutes|show("week_minutes") }}{% endif %}</td></tr>
         <tr><td>Cardio a week</td><td class="num">{% if averaged_cardio %}{{ car.minutes_per_week_4w|show("week_minutes") }}{% endif %}</td><td class="remark">{% if averaged_cardio %}4-week average{% else %}No weekly average{% endif %}</td></tr>
         <tr class="group"><td>Maintenance</td><td class="num">{% if m %}{{ m.kcal|show("maintenance") }}{% endif %}</td><td class="remark">{% if m %}<span class="tag tag-estimate">estimate</span> {{ m.days_logged|show("count") }} logged days, {{ m.from|days(m.to, trends.today) }}{% else %}{{ trends.maintenance_note or "Not enough logged yet for an estimate." }}{% endif %}</td></tr>
       </tbody>
