@@ -81,7 +81,7 @@ CHANGES = {
 
 def in_the_past(text: str) -> str:
     """What was said on the day itself, as it is said later."""
-    if text.startswith(("At the pace", "Too early", "Too far", "Nothing logged since")):  # when it may be reached: said of then
+    if text.startswith(("Going by", "Too early", "Too far", "Nothing logged since")):  # when it may be reached: said of then
         text = f"As of Tue 30 Jun: {text[0].lower()}{text[1:]}"
     return (text.replace("Reached.", "Reached by 30 Jun.").replace(" now against", " then against").replace(" now.", " on 30 Jun.")
             .replace("plan line today", "plan line that day").replace("Best set ever", "Best set by 30 Jun")

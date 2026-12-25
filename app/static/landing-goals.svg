@@ -12,6 +12,6 @@
 <text x="20" y="316.53" font-size="13" fill="#a6a6a6">Plan line today</text>
 <text x="320" y="316.53" font-size="15" fill="#f2f2f2" font-weight="600" text-anchor="end">78.96 kg</text>
 <line x1="20" x2="320" y1="328.53" y2="328.53" stroke="#343434" stroke-width="1"/>
-<text x="20" y="350.53" font-size="13" fill="#a6a6a6">Soonest at this pace</text>
-<text x="320" y="350.53" font-size="15" fill="#f2f2f2" font-weight="600" text-anchor="end">Fri 11 Dec</text>
+<text x="20" y="350.53" font-size="13" fill="#a6a6a6">Soonest it is reached</text>
+<text x="320" y="350.53" font-size="15" fill="#f2f2f2" font-weight="600" text-anchor="end">Sun 13 Dec</text>
 </svg>

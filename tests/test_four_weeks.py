@@ -183,7 +183,7 @@ def test_get_goals_numbers_for_the_fixed_day(user):
         "start_date": "2026-10-14", "direction": "down", "target_value": 77.0, "target_date": "2027-01-05",
         "latest": 79.0, "status": "on track", "needed_per_week": -0.25, "actual_per_week": -0.29,
         "projected_date": None}  # a first day alone has no middle day
-    assert weight["projection"]["projected"] == 76.53 and weight["projection"]["points_used"] == 28
+    assert weight["projection"]["projected"] == 76.6 and weight["projection"]["points_used"] == 28
     assert {k: squat[k] for k in ("label", "exercise", "start_value", "start_date", "target_date", "latest", "status",
                                   "needed_per_week", "actual_per_week", "projected_date")} == {
         "label": "Back Squat 120 kg", "exercise": "Back Squat", "start_value": 93.3, "start_date": "2026-10-14",

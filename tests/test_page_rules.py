@@ -2313,7 +2313,7 @@ def test_the_landing_picture_is_served_as_an_image_the_page_draws_at_its_own_siz
 def test_the_landing_picture_is_the_body_weight_goals_card_on_the_fixed_day(client, make_user, monkeypatch):
     """The card's words, read from the file in order: the label, the status tag, the date, then the rows, each label
     with its own value as the Goals page prints it: the now figure and Plan line today from goal_charts, the figures
-    the reply's plan_line says, then Soonest at this pace, the first day of its range. The only date under the chart is the goal's own."""
+    the reply's plan_line says, then Soonest it is reached, the first day of its range. The only date under the chart is the goal's own."""
     listed, read = fixed_day_goals(make_user, monkeypatch)
     goal, page_goal, today = listed["goals"][0], read["goals"][0], listed["today"]
     assert goal["kind"] == page_goal["kind"] == "bodyweight"
@@ -2321,7 +2321,7 @@ def test_the_landing_picture_is_the_body_weight_goals_card_on_the_fixed_day(clie
     q, widened, now = web.goal_quantity(page_goal), web.now_widened(page_goal), web.now_words(page_goal)
     rows = [now[0].upper() + now[1:], web.show_filter(page_goal["latest"], q, widened),
             "Plan line today", web.show_filter(page_goal["should_be_today"], q, widened),
-            "Soonest at this pace", formatting.day(goal["projected_range"]["from"], today)]
+            "Soonest it is reached", formatting.day(goal["projected_range"]["from"], today)]
     root = picture_root()
     [chart] = root.findall(f"{{{SVG_NS}}}svg")
     shown, charted = _texts(root), _texts(chart)

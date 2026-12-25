@@ -81,7 +81,7 @@ def moving(diary):
                                                 "target_value": 26})])
 def test_the_day_is_the_one_a_goal_as_old_as_its_history_says(moving, clock, sent, begins, goal):
     [text] = one(moving, sent)
-    assert text.startswith(begins) and "At the pace of the last 26 weeks it is most likely reached between" in text
+    assert text.startswith(begins) and "Going by the last 26 weeks it is most likely reached between" in text
     clock(ago(182))
     ok(goals.set_goal(moving, {**goal, "target_date": "2027-12-01"}, "web"))
     clock(DAY)
@@ -103,7 +103,7 @@ def test_the_figure_by_a_day_and_the_day_of_a_figure_are_one_answer(moving, what
 
 
 def test_what_is_not_moving_towards_it_and_what_is_there(moving):
-    assert "it is not reached: it is not moving towards the target" in one(moving, "weight to 90 kg")[0]
+    assert "no day can be given: it is not moving towards the target" in one(moving, "weight to 90 kg")[0]
     assert one(moving, "bench to 90 kg") == ["Bench Press to 90 kg: there already, in the last 28 days."]
 
 
@@ -141,7 +141,7 @@ def test_view_opens_each_of_them_with_the_line_it_is_worked_out_from(moving):
     for name in ("lift:bench-press~at:110", "weight~to-2027-02-01", "waist~at:82", "activity:run~at:26-over-5"):
         ask = pieces.read_link(f"show={name}", DAY)
         title, lead, drawings = page_reads.read(moving, ask, page=True)
-        assert "At the pace of the last 26 weeks" in lead, (title, lead)
+        assert "Going by the last 26 weeks" in lead, (title, lead)
         assert [d.picture for d in drawings] == ["strips"], name
 
 

@@ -70,36 +70,57 @@ Approved by the owner on 24 December 2026, with the plan's numbered list. The li
 
 ### 1g. The day a goal is reached
 
-- `app/finish.py`, pure. From the readings since the last break (`day_rules.current_run`), at most the last 26 weeks and at least 42 days where there are that many. The pace is the straight line through them. The days ahead are a random walk with drift ([Hyndman and Athanasopoulos, Forecasting: Principles and Practice, 3rd edition](https://otexts.com/fpp3/prediction-intervals.html), table 5.2): the history is cut into stretches of a quarter of it, at most 4 weeks, and the spread is how far each stretch lands from the pace. A range meant to hold 8 in 10, on Student's t, which that page does not name. Its slow end is at a pace 20% slower.
-- That rule was measured on 25 December 2026 and took the place of the one built the day before, which went by how much the pace of one stretch differs from the next, a slow end 40% slower, and the last stretch's own pace. The owner's yes, the same day: "a textbook way of giving goal dates is tried, and taken only if it wins". The textbook alone, on weekly means, did not win: it held 77 in 100 lifts and 60 in 100 times. With stretches in place of weeks, the pace of the card and the slower end it did.
+- `app/finish.py`, pure. From the readings since the last break (`day_rules.current_run`), at most the last 26 weeks and at least 42 days where there are that many.
+- The days and the status are one chance: how likely the person is to stand at the target by a day. The first day is where it is 1 in 10, the middle where it is even, the last where it is 9 in 10 at a pace 10% slower.
+- The chance comes from a local linear trend: a level that wanders, moved on by a pace that can itself move, each reading a swing off the level. The equations are on the page of [statsmodels' UnobservedComponents](https://www.statsmodels.org/stable/generated/statsmodels.tsa.statespace.structural.UnobservedComponents.html), opened 25 December 2026, which names Durbin and Koopman, Time Series Analysis by State Space Methods, 2nd edition, 2012.
+- It is told as two stories, one in which the pace holds and one in which it is free to move. Each counts by how well it told every reading from the ones before it. That is Spotter's own step: the page works out one size of move by fitting it. The two sizes were picked on made-up people, and the figures below are from others.
+- It took the place of a random walk over stretches of the history on 25 December 2026. That one held a pace that had changed, and stayed changed, for chance: a squat up from 81.7 to 116.7 kg in 9 weeks and flat for the 7 since was "on track" for 150 kg in 12 weeks (`tests/test_sixteen_weeks.py`).
 - For a lift the range aims at the best of 28 days, as "reached" does, and its first day at the furthest a best has stood above the line.
 - No day at all with fewer than 6 readings, or readings over less than 4 weeks, or when the record has gone silent. No day further off than twice the history. A last day for a lift only after 12 weeks.
 - New on each goal: `projected_range` {`from`, `to` (null: no last day can be given), `days_of_history`} and `projected_note`, the sentence. `projected_date` stays: the middle, or null.
-- `status`: `behind` when the chance to be there by the person's date is under 1 in 4, on the same walk. One rule for every kind of goal. A pace that is flat or moves away has no chance, nor has a date that is past. In a goal's first 4 weeks never `behind`: `not enough data`. No new word for `status`. It took the place of rules by kind of goal (`LATE`) on 25 December 2026.
+- `status`: `behind` when the chance to be there by the person's date is under 1 in 4, the same chance the days are read from. One rule for every kind of goal. A pace that is flat or moves away has no chance, nor has a date that is past. In a goal's first 4 weeks never `behind`: `not enough data`. No new word for `status`. It took the place of rules by kind of goal (`LATE`) on 25 December 2026.
 - A first day with no last day is not said when it is nearer than a third of the way to the middle day: it narrows nothing. The sentence says that no day can be given yet, and `projected_range` and `projected_date` are null. The status still reads that first day.
-- One pace on a card: the pace said is the pace the range uses.
+- The pace on a card is the straight line through the entries: what has been. The days do not rest on it, but for one thing: a line that is flat or goes away gives no day. So their sentence does not name a pace. It opens "Going by the entries so far", or "Going by the last 16 weeks" (`finish.going_by`).
 - "Reached" for a lift stays one session at the target, and the answer names that session and its day.
 - Words on the Goals page, the goal chart, `/hi`, the home page's example, both can-and-cant pages and the functions' own.
 - Marks: the true day before the first day in at most 10 in 100 (lifts 15); from halfway on, inside at least 80 in 100 of the ranges with both ends (lifts: goals of 1 year). People exactly on pace told `behind`: at most 10 in 100 for body weight, 15 for lifts, times and measurements. 3 years: the share that gets a day at all, as it is.
-- Proof, 25 December 2026, on made-up people who slow down, stall, stop for 3 weeks, start fast, change pace, log daily or once a week, or swing nearly twice as far: 1,800 at each point, and 1,000 exactly on pace for each way of logging. Goals of 2 months, 3 months, 1 year and 3 years, asked at a third, half and two thirds. Slowing is Hall 2011's and a lift's swing Halperin 2022's (phases 3 and 2 name them). How far a weight, a time and a waist swing is picked.
+- Proof, 25 December 2026, on made-up people who slow down, stall, stop for 3 weeks, start fast, change pace, log daily or once a week, or swing nearly twice as far: 1,350 at each point, and 400 exactly on pace for each way of logging. Goals of 2 months, 3 months, 1 year and 3 years, asked at a third, half and two thirds. Slowing is Hall 2011's and a lift's swing Halperin 2022's (phases 3 and 2 name them). How far a weight, a time and a waist swing is picked. Old is the rule of 24 December, stretches the one between, now the rule as built. All in 100:
 
-| | Weight | Lift | Time | Waist |
+| Old, stretches, now | Weight | Lift | Time | Waist |
 |---|---|---|---|---|
-| True day before the first, all | 3.0% | 2.0% | 1.5% | 2.2% |
-| at its worst point | 6.0% | 10.9% | 3.9% | 7.3% |
-| True day inside, both given | 84.6% | 92.2% | 84.4% | 89.6% |
-| at its worst point, from halfway | **67.5%** | 94.0% | 88.9% | 85.4% |
-| Both days given | 19.9% | 2.7% | 0.6% | 5.8% |
-| Any day given | 62.9% | 27.5% | 6.7% | 32.6% |
-| On pace, told `behind`, at its worst point | 10.0% | 9.2% | **21.1%** | 8.2% |
-| the same, whichever way they log | **10.9%** | **16.2%** | **22.6%** | 11.9% |
-| Late by half the time left, told so | 52.8% | 30.2% | 18.1% | 31.8% |
-| the same, by the rules before | 43.3% | 40.3% | 41.3% | 22.6% |
+| True day before the first, all | 5.0, 3.0, 2.6 | 5.9, 2.0, 1.4 | 4.7, 1.3, 0.4 | 5.5, 1.8, 1.3 |
+| True day inside, both given | 81.0, 83.9, 82.6 | 93.9, 91.2, 93.9 | 91.7, 81.3, 91.5 | 84.0, 87.5, 87.2 |
+| at its worst point, from halfway | 66.9, 67.3, **76.6** | 93.5, 89.6, 92.0 | 91.1, 90.3, 94.7 | 74.5, 73.2, 84.8 |
+| Both days given | 10.9, 19.7, 18.5 | 2.5, 2.7, 3.3 | 1.0, 0.5, 0.5 | 4.9, 6.0, 6.7 |
+| Any day given | 59.0, 63.3, 62.4 | 30.5, 26.7, 29.4 | 14.3, 6.5, 4.9 | 29.7, 33.4, 35.4 |
+| On pace, told `behind`, at its worst, whichever way they log | 26.8, 10.8, **13.8** | 45.0, 14.2, **16.2** | 54.0, 26.2, **26.5** | 12.0, 13.2, **15.2** |
 
-- What misses its mark is in bold. Weight inside: a goal of 2 months at halfway (71.9% before). On pace: a time in a goal of 3 months at halfway. The rules before told on pace people `behind` in up to 24% of weights, 47% of lifts and 53% of times, not the 7 to 11% this piece first gave: those were measured on fewer kinds of people. The price is that fewer people who will be late with a lift or a time are told so.
-- No mark covers these, and both days hold less: at a third of the way, 32 in 100 body weights in a goal of 3 months (141 people, 13 before) and 64 in a goal of 1 year (119, 63 before); in a goal of 3 years at half, 44 (41 people). Of the 141, 122 lost weight 3 times as fast in their first 3 weeks, and nothing yet showed it would end.
-- A second check, through `get_goals` itself, 300 made-up people a case, old rule and new: on pace, told `behind` at worst, weight 17 and 10 in 100, lift 49 and 18, time 49 and 23. Late by half the time left, told so: goals of 1 year, weight 78 and 100 at halfway, lift 72 and 87, time 65 and 75. In goals of 2 months it is told less often than before: weight 56 and 35, lift 57 and 27, time 60 and 28. The same goals call more people "on track" who have stood still for the last 10 days: weight 37 and 63. Weight goals of 1 year at halfway: both days for 51 in 100 people (32 before), and the true day inside for 78 of 102.
-- With 10 weeks of flat readings from before the goal was set, short goals miss more: on pace told `behind` in up to 23% of weights, 17% of lifts, 53% of times and 22% of waists (37%, 46%, 77% and 12% before), and the true day before the first in 12 to 15% of weights, lifts and waists in a goal of 2 months (20 to 21% before).
+- Told `behind` on straight made-up lines, 1,000 a case, asked at half and at two thirds of the goal. Late: late by half the time left. Still: no move in the last third.
+
+| Old, stretches, now | Weight | Lift | Time |
+|---|---|---|---|
+| 2 months, on pace, half | 19, 10, 10 | 18, 10, 10 | 18, 9, 10 |
+| two thirds | 15, 10, 10 | 45, 19, 20 | 45, 19, 21 |
+| 2 months, still, half | 61, 35, 39 | 22, 11, 12 | 24, 12, 13 |
+| two thirds | 82, 60, 70 | 60, 28, 32 | 61, 31, 35 |
+| 2 months, late, half | 48, 30, 30 | 21, 11, 11 | 22, 11, 12 |
+| two thirds | 51, 35, 39 | 54, 24, 28 | 54, 26, 28 |
+| 1 year, on pace, half | 5, 3, 2 | 15, 10, 11 | 17, 8, 11 |
+| two thirds | 4, 4, 2 | 16, 13, 15 | 19, 12, 14 |
+| 1 year, still, half | 100, 100, 95 | 94, 93, 94 | 89, 85, 89 |
+| two thirds | 100, 100, 98 | 99, 99, 96 | 99, 99, 97 |
+| 1 year, late, half | 82, 100, 100 | 71, 86, 88 | 68, 75, 77 |
+| two thirds | 80, 100, 100 | 69, 82, 86 | 68, 72, 77 |
+
+- The ceiling. In a goal of 2 months, at two thirds, no rule can tell late people with a lift or a time as often as the old one did, less 5 in 100, without telling 37 in 100 on pace with a lift that they are behind, and 39 with a time. For people who have stood still it is 28 and 35. That is for the best test there can be, one that is told the true start, the true swing and which two paces to choose between (Neyman and Pearson's). The old rule told so to 49 in 100 on pace.
+- Far readings. A reading that lands more than 1.5 swings from where it was looked for counts for less, the further the less, so one light day does not read as a new pace. The limit is Huber's (Robust Statistics, 1981), at the 1.5 that [huber() in R's MASS package](https://stat.ethz.ch/R-manual/R-devel/library/MASS/html/huber.html) has, opened 25 December 2026; statsmodels has 1.345, and 1.345 and 1.5 come within 3 in 100 of each other here. On pace in a goal of 1 year, the last reading 4 swings to the wrong side, told `behind` (stretches, now): weight 10 to 11, 4 to 6; lift 31 to 37, 20; time 30 to 35, 16 to 20; waist 32 to 34, 25 to 29. Without it a lift was 62 to 69. In a goal of 2 months at two thirds it does not help a lift or a time: 70 and 71, 70 and 68. Run times get both days in 0.5 in 100 cases, as with the stretches (goals of 1 year: 1.8, now 2.0), and any day in 4.9 (6.5 before).
+- What gets worse than with the stretches:
+  - A wild entry in the middle, 8 swings to the wrong side, in a goal of 1 year: on pace told `behind` 6 to 8 in 100 with a lift (1 to 2 before), 6 with a time (2), 4 to 6 with a waist (2 to 3). It counts for less now, so it no longer widens the days.
+  - On pace, told `behind`: at worst 3 in 100 more with a weight, 2 with a lift or a waist. In goals of 1 year 1 to 4 more with a lift and 2 to 4 with a time.
+  - Standing still in a goal of 1 year: 95 in 100 weights are told at halfway (100 before), 96 lifts at two thirds (99).
+  - A slow wave in the readings can read as a new pace, and the days then stand far from where the card's pace points.
+  - Flat readings from before the goal was set read as a pace that has changed. With 10 weeks of them, on pace told `behind` at worst: weight 40 (27 before), lift 22 (22), time 52 (55), waist 34 (27).
+- What is in bold misses its mark. No mark covers a goal at a third of the way or one of 3 years, and both days hold less there: 39 in 100 weights in a goal of 3 months (56 people), 44 in one of 1 year (109).
 
 ### 1h. Calories that keep weight steady
 
@@ -210,7 +231,7 @@ The code of phase 1 was read for branches, lists and second paths that stand for
 - The export has the same columns for everyone. (Read by people: `account.csv` says `suggest_questions` for all.)
 - The other names of a field stand in the one table of such names. (Read by assistants: a name taken before is still taken.)
 
-No general rule was found for four, and the owner kept them (25 December 2026). One has since been found for "behind" by kind of goal, which was `LATE` in `app/finish.py`: one chance for every kind (1g). Three are left: a very near first day with no last day held back (`tells_nothing`), the phrases that name nothing here with where to go (`ELSEWHERE` in `app/pieces.py`), and the patterns that judge the 16 questions (`evals/figures.py`). `tells_nothing` was tried again on the new days: it holds back 6 in 100 body weights, 42 lifts, 62 times and 14 waists, and in 96 to 99 of 100 of those the true day was over twice as far off.
+No general rule was found for four, and the owner kept them (25 December 2026). One has since been found for "behind" by kind of goal, which was `LATE` in `app/finish.py`: one chance for every kind (1g). Three are left: a very near first day with no last day held back (`tells_nothing`), the phrases that name nothing here with where to go (`ELSEWHERE` in `app/pieces.py`), and the patterns that judge the 16 questions (`evals/figures.py`). `tells_nothing` was tried again on the new days: it holds back 13 in 100 body weights, 43 lifts, 62 times and 16 waists, and in 91 to 99 of 100 of those the true day was over twice as far off.
 
 ## C. The database: one change, 0036
 
