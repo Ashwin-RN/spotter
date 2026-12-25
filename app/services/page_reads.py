@@ -2746,13 +2746,19 @@ def answer(user_id: int, ask: Ask, missed: Iterable[dict] = ()) -> dict:
 
 # ================================================================ the names of an ask
 
+def moment(s, user, today: date, on: tuple[date, date] | None = None) -> _Moment:
+    """One person's day and record, for what is worked out here and said elsewhere. It asks about nothing. on: today's, when
+    left out."""
+    return _Moment(s, user, Ask((), (), on or (today, today), None, (), False, None, False), today)
+
+
 def finder(s, user, *, today: date, on: tuple[date, date] | None = None) -> pieces.Find:
     """find for pieces.named, on an open session: the lift or activity a word names, as get_progress finds it, and after
     pieces.SPELL what was going on under that name (spells.named), the latest first. A plain word
     that fits several is each of them the person logged, or its first with none. pieces.FindFailed when the record that
     would say so cannot be read, which is that name's alone. on: the days asked about, whose goals are those that stood on
     the last of them."""
-    m = _Moment(s, user, Ask((), (), on or (today, today), None, (), False, None, False), today)
+    m = moment(s, user, today, on)
 
     def goal(text: str) -> list[str]:
         held = (*m.goal_numbers, *m.limits)
