@@ -216,9 +216,8 @@ def test_mixed_an_entry_answers_with_the_same_keys_and_its_edit_takes_no_note(mi
             "food_entry": FOOD_KEYS if fed else FOOD_KEYS - {"revision"}}
     assert set(weighed["weigh_in"]) == want["bodyweight"] and set(waisted["measurement"]) == want["measurement"]
     assert set(eaten["entries"][0]) == want["food_entry"]
-    said = {"bodyweight": ("A weight edit needs a date or weight.", "Use kg or lb."),
-            "measurement": ("A measurement edit needs a date or a value.", "A measurement can change: date, value.")
-            if measured else ("'notes' cannot be edited on a measurement.", "A measurement can change: date, value."),
+    said = {"bodyweight": ("'notes' cannot be edited on a weigh-in.", "A weigh-in can change: date, kg."),
+            "measurement": ("'notes' cannot be edited on a measurement.", "A measurement can change: date, value."),
             "food_entry": ("'notes' cannot be edited on a food entry.",
                            "A food entry can change: date, meal, description, kcal, protein_g, carbs_g, fat_g, "
                            "portion.")}
@@ -238,8 +237,8 @@ def test_mixed_an_entry_answers_with_the_same_keys_and_its_edit_takes_no_note(mi
     if fitness_store.active("activity"):
         climbed = climb(uid)
         out = edit(uid, "climb", climbed, notes=NOTE)
-        assert (out["message"], out["fix"]) == ("A climb can change: date, scale, grade, attempts, completed.",
-                                                "Send one or more of those fields.")
+        assert (out["message"], out["fix"]) == ("'notes' cannot be edited on a climb.",
+                                                "A climb can change: date, scale, grade, attempts, completed.")
         assert set(ok(edit(uid, "climb", climbed, attempts=5))["after"]) == CLIMB_KEYS
 
 

@@ -449,16 +449,18 @@ def test_a_deleted_wrong_unit_import_can_be_imported_again_with_the_right_unit(u
     assert again["row_outcomes"]["written"] == 1
 
 
-def test_a_hand_log_of_an_edited_import_row_soon_after_reads_the_import_time_key(user):
-    """What the 10-minute guard says once an imported row keeps its key: the weigh-in as imported is a
-    duplicate of the edited row, and the edited value is not."""
+def test_a_hand_log_of_an_edited_import_row_soon_after_is_a_weigh_in_of_its_own(user):
+    """What the 10-minute guard says once an imported row is edited: the row keeps the key it came under, and holds
+    another weight. So the weigh-in as imported is no repeat of it (tests/test_nulls_and_repeats.py, every kind), and
+    neither is the edited value. A day keeps each."""
     imp(user, weigh(TODAY.isoformat(), 80.5))
     [w] = rows_of(Bodyweight, user.id)
     services.edit_entry(user.id, "bodyweight", w.id, {"kg": 81}, "web")
-    same_as_imported = services.log_bodyweight(user.id, {"kg": 80.5}, "claude")
-    assert same_as_imported["duplicate"] is True and same_as_imported["id"] == w.id
+    as_imported = services.log_bodyweight(user.id, {"kg": 80.5}, "claude")
+    assert as_imported["duplicate"] is False and as_imported["id"] != w.id
     edited = services.log_bodyweight(user.id, {"kg": 81}, "claude")
-    assert edited["duplicate"] is False and edited["replaced"]["id"] == w.id
+    assert edited["duplicate"] is False and edited["id"] != w.id
+    assert sorted(r.kg for r in rows_of(Bodyweight, user.id)) == [80.5, 81, 81]
 
 
 def test_an_edit_of_a_hand_logged_row_still_works_its_key_out_again(user):
