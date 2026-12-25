@@ -2,6 +2,7 @@
 over (contract figures-phase-1, 1m), and where a line has a hole (1o).
 
 Pure: no database, no clock. A caller hands over days and gets days back."""
+from bisect import bisect_left
 from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
 from statistics import median, median_low
@@ -35,6 +36,21 @@ def runs(days: Iterable[date]) -> list[list[date]]:
         else:
             out.append([day])
     return out
+
+
+def breaks(days: Iterable[date]) -> list[date]:
+    """The last day before each time the record breaks off, in order. Of all the days a thing was logged, whichever of them a
+    line shows: from the shown days alone, a record would break off otherwise in every period."""
+    return [run[-1] for run in runs(days)[:-1]]
+
+
+def parted(points: Iterable[tuple], ends: Iterable[date]) -> list[list[tuple]]:
+    """A line in as many as its record breaks into. points: (day, ...) in order. ends: breaks'. A part with no point in it is
+    none."""
+    held, out = sorted(ends), {}
+    for point in points:
+        out.setdefault(bisect_left(held, point[0]), []).append(point)
+    return list(out.values())
 
 
 def current_run(days: Iterable[date], today: date) -> list[date]:

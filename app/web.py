@@ -3381,12 +3381,12 @@ async def glance_of(user_id: int, units=None) -> dict | None:
     else:
         return None
     today = date.fromisoformat(trends["today"])
-    series = (trends.get("bodyweight") or {}).get("series")
+    series, breaks = (trends.get("bodyweight") or {}).get("series"), days.get("weight_breaks", ())
     target = (trends.get("calories") or {}).get("target_kcal")
     return {"trends": trends, "days": days, "basis": weight_now_label(trends), "rate_words": rate_note(trends),
-            "weight_chart": charts.weight_sheet_svg(series, today, units=units),
+            "weight_chart": charts.weight_sheet_svg(series, today, units=units, breaks=breaks),
             "eaten_chart": charts.eaten_sheet_svg(days["days"], today),
-            "weight_small": charts.weight_small_svg(series, today, units=units),
+            "weight_small": charts.weight_small_svg(series, today, units=units, breaks=breaks),
             "eaten_small": charts.eaten_small_svg(days["days"], today, target)}
 
 
@@ -4855,10 +4855,9 @@ def frame_links(path: str, name: str, fragment: str, span: dict, default: str) -
 
 
 def _lift_points(lift: dict) -> dict:
-    """get_progress's lift as the history shape lift_chart reads: {points: {lift: [(date, value)]}}."""
-    return {"points": {lift["exercise"]: [(date.fromisoformat(p["date"]), p["estimated_max_kg"])
-                                          for p in lift["estimated_max_over_time"]]}} if lift[
-        "estimated_max_over_time"] else {"points": {}}
+    """get_progress's lift as the history shape lift_chart reads: {points: {lift: [(date, value)]}, breaks: {lift: [date]}}."""
+    points = [(date.fromisoformat(p["date"]), p["estimated_max_kg"]) for p in lift["estimated_max_over_time"]]
+    return {"points": {lift["exercise"]: points} if points else {}, "breaks": {lift["exercise"]: lift.get("breaks", [])}}
 
 
 async def progress_page(request: Request) -> Response:

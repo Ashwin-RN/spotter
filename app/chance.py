@@ -11,7 +11,7 @@ from datetime import date
 from fractions import Fraction
 from math import sqrt
 
-from app import exercises, pieces, rules
+from app import pieces
 
 SHOWN = 5     # days a side before an average is given
 JUDGED = 10   # days a side before a difference can be claimed
@@ -19,13 +19,6 @@ SPELLS = 4    # separate spells a side before a difference can be claimed: days 
 
 Point = tuple[date, bool, float]
 
-# The least change of a thing that matters: a number of its own unit, or a part of its usual figure. A smaller difference is
-# never claimed, and a chart's height covers at least 4 of them. A thing that is not here has none.
-SMALL: dict[str, Fraction | int] = {
-    "food": 100, "protein": 10, "sleep": Fraction(1, 2), "steps": 1000, "resting-heart-rate": 3,
-    **{rules.link_name(kind): 1 for kind in exercises.TAPE}}
-SMALL_PART: dict[str, Fraction] = {"lift": Fraction(4, 100), "weight": Fraction(5, 1000), "volume": Fraction(1, 10),
-                                   "cardio": Fraction(1, 10), "activity": Fraction(1, 10)}
 SMALL_SETS = 2  # sets a week, for one muscle or area
 
 _PAIRS = 5         # neighbours it takes to say how alike two of them are
@@ -34,13 +27,17 @@ _MOST_ALIKE = .95
 _NIL = 1e-9        # of the largest figure: anything smaller is only the computer's own rounding
 
 
-def small(name: str, usual) -> Fraction | None:
-    """The least change of a thing that matters, by its link name, in its own unit. usual: its usual figure, which some are a
-    part of. A lift's is its estimated max's alone: the caller knows which figure a lift goes by. None: it has none."""
-    thing = pieces.NUMBERS.get(name, name).partition(":")[0]
-    if thing in SMALL_PART:
-        return abs(Fraction(usual)) * SMALL_PART[thing]
-    return Fraction(SMALL[thing]) if thing in SMALL else None
+def small(name: str, usual, figure: str | None = None) -> Fraction | None:
+    """The least change of a thing that matters, by its link name, in its own unit, as its row in pieces.PIECES says it. A
+    smaller difference is never claimed, and a chart's height covers at least 4 of them. usual: its usual figure, which some
+    are a part of. figure: the one it goes by here, for a thing with several, as a lift has; left out, the one its least
+    change is of. None: it has none."""
+    thing = pieces.figure_of(name)
+    if thing is None or figure not in (None, thing.least_of):
+        return None
+    if thing.part:
+        return abs(Fraction(usual)) * Fraction(str(thing.part))
+    return Fraction(str(thing.least)) if thing.least else None
 
 
 def spells(points: Iterable[Point]) -> int:

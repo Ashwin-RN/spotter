@@ -334,14 +334,14 @@ def even(values: list[float]) -> float:
 
 
 PAPERED = {
-    "body weight, 2 keys": (bodyweight_svg, weighed([80, 80.3], [5, 0]), 2),
-    "body weight, 3 keys": (bodyweight_svg, weighed([80, 81.5], [5, 0]), 3),
+    "body weight, a small change": (bodyweight_svg, weighed([80, 80.3], [5, 0]), 3),  # charts.LEAST_CHANGES holds it small
+    "body weight, 3 keys": (bodyweight_svg, weighed([80, 82], [5, 0]), 3),
     "body weight, 4 keys": (bodyweight_svg, weighed([80, 82.5], [5, 0]), 4),
     "body weight, 5 keys": (bodyweight_svg, weighed([80, 83.5], [5, 0]), 5),
     "body weight, a goal": (bodyweight_svg, BODY, 5),
     "body weight, wide keys": (bodyweight_svg, weighed([80, 130], [5, 0]), 4),
     "lift, 4 keys": (chart_svg, lift([100, 106], [5, 0]), 4),
-    "lift, 5 keys": (chart_svg, lift([100, 110], [5, 0]), 5),
+    "lift, 5 keys": (chart_svg, lift([100, 120], [5, 0]), 5),
     "lift, one session": (chart_svg, lift([100], [0]), 5),
     "lift, a dated goal": (chart_svg, LIFT_LEFT, 5),
 }

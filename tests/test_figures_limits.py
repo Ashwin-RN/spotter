@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from app import chance, charts, db, finish, formatting, pieces, times
+from app import chance, charts, day_rules, db, finish, formatting, pieces, times
 from app.services import data, exercises_own, goals, page_reads
 from tests.test_figures_past import clock, says  # noqa: F401 - clock is a fixture
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
@@ -343,9 +343,11 @@ def test_the_weight_charts_break_at_a_silence_and_stand_on_4_small_changes(units
     units = units and formatting.Units(weight="lb", distance="mi")
     least = 4 * 80 * .005 * (1 if units is None else 1 / formatting.LB)
     for held, runs in ((BROKEN, 2), (STEADY, 1)):
-        drawn = [charts.weight_sheet_svg(weights(*held), DAY, units=units), charts.weight_small_svg(weights(*held), DAY, units=units),
-                 charts.bodyweight_svg({"points": weights(*held), "latest": {"date": DAY.isoformat(), "kg": 80.0}, "goal": None},
-                                       today=DAY, units=units)]
+        off = day_rules.breaks(ago(n) for n, _ in held)
+        drawn = [charts.weight_sheet_svg(weights(*held), DAY, units=units, breaks=off),
+                 charts.weight_small_svg(weights(*held), DAY, units=units, breaks=off),
+                 charts.bodyweight_svg({"points": weights(*held), "latest": {"date": DAY.isoformat(), "kg": 80.0}, "goal": None,
+                                        "breaks": off}, today=DAY, units=units)]
         for svg in drawn:
             assert len(polylines(svg)) == runs
             ends = shown_axis(svg)
@@ -363,11 +365,11 @@ def test_every_line_over_time_is_cut_by_one_rule(held, runs):
     """1 entry, 2, a break of 5 months, 10 years, and 10 years with days that stand alone, which keep a mark of their own."""
     points = [{"date": ago(n).isoformat(), "value": v} for n, v in held]
     paces = [{"date": p["date"], "pace_min_per_km": 5 + n % 2 / 60} for n, p in enumerate(points)][::-1]
-    sheets = weights(*held)
-    drawn = [charts.chart_svg({"lift": "Bench Press", "points": points, "latest": points[-1], "goal": None}, today=DAY),
-             charts.pace_svg(paces, "run", DAY),
-             charts.bodyweight_svg({"points": sheets, "latest": sheets[-1], "daily": True, "goal": None}, today=DAY),
-             charts.weight_small_svg(sheets, DAY), charts.weight_sheet_svg(sheets, DAY)]
+    sheets, off = weights(*held), day_rules.breaks(ago(n) for n, _ in held)
+    drawn = [charts.chart_svg({"lift": "Bench Press", "points": points, "latest": points[-1], "goal": None, "breaks": off}, today=DAY),
+             charts.pace_svg(paces, "run", DAY, breaks=off),
+             charts.bodyweight_svg({"points": sheets, "latest": sheets[-1], "daily": True, "goal": None, "breaks": off}, today=DAY),
+             charts.weight_small_svg(sheets, DAY, breaks=off), charts.weight_sheet_svg(sheets, DAY, breaks=off)]
     for svg in drawn:
         assert len(polylines(svg)) == runs
         alone = len([1 for line in polylines(svg) for _ in line.split()])

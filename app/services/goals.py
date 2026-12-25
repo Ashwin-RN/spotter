@@ -79,7 +79,7 @@ goal_numbers(goals, loaded, today, charts=False, units=None, asked=None, names=N
       days_ahead       ahead_by in days of the line's change, whole
       vs_plan          "ahead", "on the line" or "behind"
       plan_line        one sentence, built here from the unrounded figures through formatting.show
-    charts=True adds path {plan, actual}, now_basis and line_ended, for goal_charts only: no MCP result
+    charts=True adds path {plan, actual, breaks}, now_basis and line_ended, for goal_charts only: no MCP result
     carries them. The actual series (metrics.goal_now_series) is built only then. With charts and units in lb, a
     lift goal's actual_per_week is the pace before its 2 dp, converted once. It is the goal's own pace, since the goal
     was set: get_progress' trend is the last 6 weeks. projected_note says the goal's weeks where they are more than 6,
@@ -116,6 +116,7 @@ revision; an undo that would reopen a goal past GOALS_OPEN is too_many_goals. On
 
 import json
 from contextlib import nullcontext
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from fractions import Fraction
@@ -124,9 +125,9 @@ from types import SimpleNamespace
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from app import (calllog, chance, db, finish, fitness_store, formatting, import_store, links, measure_store, metrics, rules,
-                 users)
-from app.models import GOAL_STATUSES, CardioEntry, Goal, Measurement, User
+from app import (calllog, chance, day_rules, db, finish, fitness_store, formatting, import_store, links, measure_store,
+                 metrics, rules, users)
+from app.models import GOAL_STATUSES, CardioEntry, Exercise, Goal, Measurement, User
 from app.services import body, cardio, lifts, measurements
 from app.services.common import (
     DUPLICATE_MINUTES, check_by, check_data, check_write_limit, exercises, in_range, keep_version, lock_user,
@@ -146,6 +147,10 @@ DISTANCE_KM = (0.1, 300)
 UNITS = {"lift": "kg", "bodyweight": "kg", "cardio_best": "min"}  # a measurement: its kind's own unit
 UNIT = "kg"
 WITH_EXERCISE = ("lift", "cardio_best")
+# The kind of goal a thing can have, by the name of its piece: a lift's is of its estimated max, an activity's of a time over
+# a distance. A thing that is not here has none.
+KIND_OF = {"lift": "lift", "weight": "bodyweight", "activity": "cardio_best",
+           **{rules.link_name(kind): "measurement" for kind in GOAL_MEASUREMENTS}}
 # The quantity a kg goal's start, now and projection are rounded and shown at (section D of stage 6).
 ROUNDED = {"bodyweight": "bodyweight_derived", "lift": "estimated_max"}
 TIME_STEP = 0.01  # a cardio time goal's should_be_today and ahead_by: minutes at 2 dp, as its latest
@@ -319,8 +324,43 @@ def _value(value, field: str, kind: str, measurement_kind: str | None,
 NO_LIFTS = {"points": {}, "sessions": []}
 
 
+@dataclass(frozen=True)
+class About:
+    """What a goal's figures are of. A goal row says it in the same fields; a thing with no goal is asked for by it."""
+    kind: str
+    measurement_kind: str | None = None
+    exercise: Exercise | None = None
+    exercise_id: int | None = None
+    distance_km: float | None = None
+
+
+@dataclass(frozen=True)
+class Standing:
+    """Where a thing stands. points: its own, in the one order. now: None with none. best: the side of its line a best of 28
+    days stands on (finish.BEST), 0 for a thing that has none."""
+    points: list[tuple[date, float]]
+    now: float | None
+    best: int
+
+
+def standing(s, user_id: int, today: date, name: str, *, names=(), km: float | None = None,
+             lift_history: dict | None = None) -> Standing:
+    """Where a thing stands, by its link name, as a goal of it would read it: the same points and the same now, with a goal
+    or without. names: the exercises it is, more than one for an activity with several kinds, all read as one line. km: the
+    distance a time is over."""
+    kind = KIND_OF[name.partition(":")[0]]
+    if kind in WITH_EXERCISE:
+        about = [About(kind, exercise=e, exercise_id=e.id, distance_km=km)
+                 for e in exercises(s, None, user_id) if e.name in names]
+    else:
+        about = [About(kind, next((k for k in GOAL_MEASUREMENTS if rules.link_name(k) == name), None))]
+    loaded = load_numbers(s, user_id, today, about, lift_history)
+    points = metrics.in_order([p for a in about for p in _points(a, loaded, today)], today)
+    return Standing(points, _current(kind, points, loaded, today) if points else None, finish.BEST.get(kind, 0))
+
+
 def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict | None = None) -> dict:
-    """What the goals' kinds need, read once. goals: Goal rows, or unsaved ones (a goal being set).
+    """What the goals' kinds need, read once. goals: Goal rows, unsaved ones (a goal being set), or Abouts.
     lift_history: lifts.history when the caller has it already, so it is not read twice.
 
     Returns {lifts: lifts.history, weigh_ins: [Bodyweight], measurements: {kind: [Measurement, or a
@@ -623,7 +663,8 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
         }
         numbers.update(revision_of(g))
         if charts:
-            numbers["path"] = {"plan": path["plan"], "actual": path["actual"]}
+            numbers["path"] = {"plan": path["plan"], "actual": path["actual"], "breaks": [
+                day.isoformat() for day in day_rules.breaks(metrics.on_or_before(d, today) for d, _ in points)]}
             numbers["now_basis"] = now_basis(g.kind, points, today)
             numbers["line_ended"] = path["ended"]
             numbers["fit"] = to["fit"]
@@ -1241,7 +1282,8 @@ def goal_charts(user_id: int, units=None) -> dict:
     chart and plan-line statement. Web only: no MCP function returns it, and the series never reach a
     result. units: the person's, for label and plan_line, as get_goals words them; None is kg and km.
 
-    Returns {today, goals [goal numbers + path {plan [{date, value}], actual [{date, value}]},
+    Returns {today, goals [goal numbers + path {plan [{date, value}], actual [{date, value}], breaks [the last day before
+    each break in all its points (day_rules.breaks)]},
     now_basis, line_ended], closed [get_goals' closed goals, as include_closed gives them]} or {error, message, fix}:
     the Goals page's one read (hardening D6), so the page works a lift history out once. Read through
     load_numbers and goal_numbers, as get_goals is, so the two never disagree: rounded_numbers of these

@@ -540,10 +540,11 @@ def get_days(user_id: int) -> dict:
     (the same for those with no day to average, in days.only's), each only when one leaves a day with food out, days [{date,
     lift_sessions, cardio_entries, cardio_minutes, food_entries, kcal | null, weighed, climbs only on a day that holds one,
     once activities have switched, no_details, true, only on a day said to be trained with nothing logged, target_kcal |
-    null, the calorie target the day had, only when it changed in these days}] (28, oldest first), weeks [{to, lift_sessions, cardio_minutes[, no_details], how many such days}] (4, oldest first),
-    weight {latest, high, low} | null (each {date, kg}), lift_sessions_28d, lift_days_28d,
-    cardio_days_28d[, no_details_28d]} or {error, message, fix}. Web only: no MCP function returns it. A read: no lock, no
-    write limit."""
+    null, the calorie target the day had, only when it changed in these days}] (28, oldest first), weeks [{to, lift_sessions,
+    cardio_minutes[, no_details], how many such days}] (4, oldest first), weight {latest, high, low} | null (each {date, kg}),
+    weight_breaks, only when there is one [the last day before each break in all the weigh-ins there are (day_rules.breaks),
+    for the line of these days], lift_sessions_28d, lift_days_28d, cardio_days_28d[, no_details_28d]} or {error, message,
+    fix}. Web only: no MCP function returns it. A read: no lock, no write limit."""
     _, FoodEntry = fitness_store.foods()
     LiftSession, _ = fitness_store.lifts()
     CardioEntry = fitness_store.cardio_model()
@@ -554,7 +555,8 @@ def get_days(user_id: int) -> dict:
         today = users.today_for(user)
         start = today - timedelta(days=WINDOW_DAYS - 1)
         on = lambda row: metrics.on_or_before(row.date, today)  # noqa: E731
-        weighed = [b for b in body.weigh_ins(s, user.id, today) if on(b) >= start]
+        weigh_ins = body.weigh_ins(s, user.id, today)
+        weighed = [b for b in weigh_ins if on(b) >= start]
         eaten = list(s.scalars(select(FoodEntry).where(
             FoodEntry.user_id == user.id, FoodEntry.deleted_at.is_(None), FoodEntry.date >= start)))
         trained = list(s.scalars(select(LiftSession).where(
@@ -599,9 +601,11 @@ def get_days(user_id: int) -> dict:
             weeks.append({"to": to.isoformat(), "lift_sessions": sum(1 for t in trained if inside(t)),
                           "cardio_minutes": round(sum((c.minutes for c in moved if inside(c)), 0.0), 1),
                           **({"no_details": said} if said else {})})
+        broken = [d.isoformat() for d in day_rules.breaks(map(on, weigh_ins))]
         return {"today": today.isoformat(), "from": start.isoformat(), "to": today.isoformat(), "days": grid,
                 **({"food_not_over": True} if day_rules.NOT_OVER in {counts.left[day] for day in left} else {}),
                 **({"food_without": without} if without else {}), **({"food_only": only} if only else {}),
-                "weeks": weeks, "weight": _weight(weighed), "lift_sessions_28d": len(trained),
+                "weeks": weeks, "weight": _weight(weighed), **({"weight_breaks": broken} if broken else {}),
+                "lift_sessions_28d": len(trained),
                 "lift_days_28d": len({on(t) for t in trained}), "cardio_days_28d": len({on(c) for c in moved}),
                 **({"no_details_28d": len(unsure)} if unsure else {})}
