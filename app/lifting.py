@@ -32,7 +32,7 @@ from itertools import count
 from statistics import median
 from typing import NamedTuple
 
-from app import chance, day_rules, formatting, metrics, rules
+from app import chance, day_rules, details, formatting, metrics, rules
 
 NEAR = 3               # reps left or fewer: a set near failure. Spotter's own number
 ENDS = 3               # workouts at each end of a line, or on a side, whose middle one is its figure
@@ -427,8 +427,8 @@ def never_done(climbs: Iterable[tuple[date, object]]) -> tuple[list[Tried], Said
     every = sorted(climbs, key=lambda c: c[0])
     named: dict[str, list] = {}
     for day, x in every:
-        for name in _once(x.details.get("climb")).values():
-            named.setdefault(rules.name_key(name), []).append((day, name, x))
+        for key, name in _once(x.details.get("climb")).items():
+            named.setdefault(key, []).append((day, name, x))
     out = [Tried(some[-1][1], some[0][0], some[-1][0], len(some), sum(x.attempts for _, _, x in some))
            for some in named.values() if not any(x.completed for _, _, x in some)]
     return sorted(out, key=lambda t: (-t.last.toordinal(), t.name)), Said(
@@ -439,7 +439,7 @@ def never_done(climbs: Iterable[tuple[date, object]]) -> tuple[list[Tried], Said
 
 def _once(words: Iterable[str] | None) -> dict[str, str]:
     """The words said of one entry, each once, by the key that makes two spellings one."""
-    return {rules.name_key(word): word for word in words or ()}
+    return {details.label_key(word): word for word in words or ()}
 
 
 class Labelled(NamedTuple):

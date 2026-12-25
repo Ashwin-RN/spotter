@@ -7,13 +7,14 @@ there: it is never 0, never "no" and never worked out from another set.
   check(level, sent, entry, where)  what a call sent of one of shapes.LEVELS, as it is kept, or what is wrong with it
   load(text), dump(details)         the kept text and the dict of it
   carried(had, sent)                the details of each set of an edited list, by the one rule of whose they are
+  label_key(word)                   what two spellings of one label have in common: the one rule of when two are one
   words(details, units)             "2 reps left, paused"
 
 Pure: no database, no account, no clock."""
 import json
 from collections import Counter
 from collections.abc import Callable, Sequence
-from itertools import pairwise
+from decimal import MAX_EMAX, MIN_EMIN, ROUND_HALF_UP, Context, Decimal, localcontext
 from typing import NamedTuple
 
 from app import formatting, rules, shapes
@@ -25,7 +26,9 @@ from app.shapes import AMOUNT, CHOICE, FLAG, Detail, Way
 def check(level: str, sent, entry: dict | None = None, where: str = "") -> tuple[dict, dict | None]:
     """({name: value}, None) for the details a call sent of a level, in the rows' order, or ({}, the refusal, with every
     fault in it). A name sent as null, blank or an empty list is None: it clears what was there, and dump leaves it out.
-    entry: the entry's own values, for a detail that cannot pass one of them (at_most). where: "Set 3", for a refusal."""
+    entry: the entry's own values, in whatever form they came, for a detail that cannot pass one of them (at_most). With
+    no number there the detail is kept as it is, and the writer checks it again when the number comes. where: "Set 3", for
+    a refusal."""
     if sent is None:
         return {}, None
     at = f"{where}: " if where else ""
@@ -57,9 +60,22 @@ def check(level: str, sent, entry: dict | None = None, where: str = "") -> tuple
 
 def limits(row: Detail, way: Way | None = None) -> str:
     """What an amount, or a way of saying it, may be: "0 to 10, in steps of 0.5", "more than 0 and at most 600"."""
-    low, high = (rules.as_sent(float(end)) for end in ((way or row).low, (way or row).high))
-    span = f"more than {low} and at most {high}" if row.above and way is None else f"{low} to {high}"
-    return span + ("" if row.step is None else ", a whole number" if row.step == 1 else f", in steps of {row.step}")
+    low, high = (rules.as_sent(float(end)) for end in _ends(row, way))
+    span = f"more than {low} and at most {high}" if row.above else f"{low} to {high}"
+    step = None if row.step is None else row.step * abs(way.by if way else 1)
+    return span + ("" if step is None else ", a whole number" if step == 1 else f", in steps of {step}")
+
+
+def _ends(row: Detail, way: Way | None) -> tuple[Decimal, Decimal]:
+    """The least and the most an amount may be said as. In another way they are the row's own ends turned into it, as they
+    are or as they are shown, whichever reaches further, so that what is read back is taken: 20,000 m reads 65,617 ft."""
+    ends = [_decimal(row.low), _decimal(row.high)]
+    if way is None:
+        return ends[0], ends[1]
+    with localcontext(_EXACT):
+        ends = [(end - _decimal(way.zero)) / _decimal(way.by) for end in ends]
+        ends += [_decimal(formatting.rounded(end, row.quantity)) for end in ends]
+    return (min(ends) if way.least is None else max(min(ends), _decimal(way.least))), max(ends)
 
 
 def _takes(level: str) -> str:
@@ -93,26 +109,54 @@ def _wrong(row: Detail, value, why: str, fix: str, name: str = "") -> dict:
     return rules.error("invalid_field", f"{name or row.name} '{rules.as_sent(value)}' {why}.", fix)
 
 
+# Every sum on a number sent is done in decimals and in a copy of this, so that a caller's own never changes it.
+_EXACT = Context(prec=50, rounding=ROUND_HALF_UP, Emax=MAX_EMAX, Emin=MIN_EMIN)
+
+
+def _decimal(number) -> Decimal:
+    return Decimal(repr(number)) if isinstance(number, float) else Decimal(number)
+
+
+def _written(value) -> Decimal | None:
+    """A number as it was written, each of its places kept, or None for what rules.to_float takes for none."""
+    if not isinstance(value, str | int | float) or rules.to_float(value) is None:
+        return None
+    return _decimal(value.strip() if isinstance(value, str) else value)
+
+
 def _amount(row: Detail, way: Way | None, value, entry: dict) -> tuple:
-    """The number as it is kept: in its range as it was said and as it is kept, in its steps or at its places."""
+    """The number as it is kept. It is judged as it was written: in its range, in its steps or over 0. Only then is it put
+    at its places. What passes the row's end by no more than its way of being shown does (_ends) is that end."""
     name, ends = (way or row).name, limits(row, way)
     fix = (way.fix if way else "") or f"Send {name} as a number: {ends}."
-    said = rules.to_float(value)
+    said = _written(value)
     if said is None:
         return None, _wrong(row, value, "is not a number", fix, name)
-    kept = way.zero + way.by * said if way else said
-    if row.step is None:
-        kept = rules.keep(kept, row.places)
-    held = kept > row.low if row.above else kept >= row.low
-    if not ((way or row).low <= said <= (way or row).high and held and kept <= row.high):
+    low, high = _ends(row, way)
+    if not low <= said <= high:
         return None, _wrong(row, value, f"is not in its range, {ends}", fix, name)
-    if row.step is not None and kept % row.step:
-        return None, _wrong(row, value, f"is not in its steps: {ends}", fix, name)
-    most = entry.get(row.at_most) if row.at_most else None
-    if most is not None and kept > most:
-        return None, _wrong(row, value, f"is more than {row.at_most}, {rules.as_sent(most)}",
+    with localcontext(_EXACT) as exact:
+        exact.prec += len(said.as_tuple().digits)  # so no place of it is lost
+        whole = _decimal(way.zero) + _decimal(way.by) * said if way else said
+        kept = _kept(row, whole)
+        if row.step is not None and kept % _decimal(row.step):
+            return None, _wrong(row, value, f"is not in its steps: {ends}", fix, name)
+        most = _written(entry.get(row.at_most)) if row.at_most else None
+        over = most is not None and kept > _kept(row, most)
+    if row.above and kept <= row.low:
+        return None, _wrong(row, value, f"is not in its range, {ends}", fix, name)
+    if whole and not kept:
+        return None, _wrong(row, value, "is over 0 and too small to keep", f"Send {name} as 0 or as more.", name)
+    if over:
+        return None, _wrong(row, value, f"is more than {row.at_most}, {rules.as_sent(entry[row.at_most])}",
                             f"Send {name} as at most {row.at_most}.", name)
-    return int(kept) if kept == int(kept) else kept, None
+    return int(kept) if kept == int(kept) else float(kept), None
+
+
+def _kept(row: Detail, number: Decimal) -> Decimal:
+    """A number between the row's ends, at its places when it has no steps."""
+    number = min(max(number, _decimal(row.low)), _decimal(row.high))
+    return number if row.step is not None else number.quantize(Decimal(1).scaleb(-row.places))
 
 
 def _choice(row: Detail, value) -> tuple:
@@ -127,9 +171,15 @@ def _not_listed(row: Detail, value) -> dict:
     return _wrong(row, value, f"is not {words}", f"Send {row.name} as {words}.")
 
 
+def label_key(word: str) -> str:
+    """The one rule of when two labels are one: when this is the same of both. It is the key of a name (case, spaces,
+    hyphens, plurals), and for a word of marks alone, which has none, the word itself: "." and "/" are two."""
+    return rules.name_key(word) or " ".join(word.split())
+
+
 def _label(row: Detail, value) -> tuple:
-    """The person's own words, each spelling as said. Two spellings of one word (rules.name_key) are that word once, as
-    it was said last. One word may come as text."""
+    """The person's own words, each spelling as said. Two spellings of one word (label_key) are that word once, as it was
+    said last. One word may come as text."""
     said = [value] if isinstance(value, str) else value
     if not isinstance(said, list | tuple):
         return None, _wrong(row, value, "is not a list of words", f"Send {row.name} as a list of words.")
@@ -144,7 +194,7 @@ def _label(row: Detail, value) -> tuple:
             if found is None:
                 return None, _not_listed(row, word)
             word = found.word
-        held[rules.name_key(word) or word] = word
+        held[label_key(word)] = word
     if len(held) > shapes.WORDS:
         return None, _wrong(row, f"{len(held)} words", f"is over {shapes.WORDS}",
                             f"Send at most {shapes.WORDS} words for {row.name}.")
@@ -173,7 +223,8 @@ def dump(details: dict | None) -> str | None:
 
 class Set(NamedTuple):
     """A set as an edit compares it, in the order of lifts.number_sets' items, its details after them. In a sent list
-    number is the set_number the caller named, or None, and details are those it named, None for one to clear."""
+    number is the set_number the caller named, or None, and details are those it named, None for one to clear. A number is
+    a whole number from 1. Anything else there, true among it, names no set."""
     lift: int | str
     number: int | None
     weight_kg: float | None
@@ -189,9 +240,9 @@ class Carried(NamedTuple):
     gone: list[Set]
 
 
-# Two weights are one within half the step a weight is shown at in lb: a set read as 176.35 lb and sent back so is the
-# set of 80 kg it was.
-ONE_WEIGHT = 0.025 * formatting.LB + 1e-9
+# Two weights are shown the same when they read the same in lb, whose step is the widest a weight is shown at: a set read
+# as 176.35 lb and sent back so is the set of 80 kg it was, unless there is one nearer to it.
+POUNDS = formatting.Units("lb", "km")
 NUMBERS = 4  # a set's weight, reps, time and distance: what a set taken out or put in counts as, in numbers changed
 
 
@@ -199,9 +250,11 @@ def carried(had: Sequence, sent: Sequence) -> Carried:
     """Whose details each set of an edited list has: the one rule, for each lift by itself.
 
     1. A set sent with its set_number is that set. A number said of two sets names neither.
-    2. One with the same numbers is the same set: first those in the same order, then those that moved.
+    2. One with the very same numbers is the same set, then one shown the same, the nearest first: of those as near, first
+       those in the same order, then those that moved.
     3. One whose numbers changed is the old set it took the place of, by the fewest changes between the two lists.
-    4. An old set left over is gone, and its details with it. A new one left over has none.
+    4. An old set left over is gone, and its details with it. Of old sets with the very same numbers it is the last. A new
+       one left over has none.
     5. A detail the edit names wins, and None clears it.
 
     had: the sets as kept, in their order. sent: the whole new list, in its order. Each is a Set, or its items."""
@@ -218,54 +271,82 @@ def carried(had: Sequence, sent: Sequence) -> Carried:
 
 def _sources(old: list[Set], new: list[Set]) -> dict[int, int]:
     """{a new set of one lift: the old one it is}, by their places."""
-    places, said = {row.number: i for i, row in enumerate(old)}, Counter(row.number for row in new)
-    named = {j: places[row.number] for j, row in enumerate(new) if row.number in places and said[row.number] == 1}
-    settled = set(named.values())
+    places, said = _numbered(old), _numbered(new)
+    found = {j: places[number] for number, j in said.items() if number in places}
+    named = set(found)
+    was, now = [_as_shown(row) for row in old], [_as_shown(row) for row in new]
+    apart = {(i, j): _apart(old[i], new[j]) for i in range(len(old)) if i not in found.values()
+             for j in range(len(new)) if j not in found and was[i] == now[j]}  # the pairs shown the same, in order
 
-    def same(i: int, j: int) -> bool:
-        return named.get(j) == i if j in named or i in settled else _changes(old[i], new[j]) == 0
+    def free(i: int, j: int) -> bool:
+        return j not in found and i not in found.values()
 
-    def cost(i: int, j: int) -> int | None:
-        return None if j in named or i in settled else _changes(old[i], new[j])
+    def in_order(far: Decimal | None) -> list[tuple[int, int]]:
+        """The pairs in order, when those found so far, and those this far apart, are the same sets."""
+        same = set(found.items()) | {(j, i) for (i, j), at in apart.items() if at == far and free(i, j)}
+        used = set(found.values())
+        return _fewest(len(old), len(new), lambda i, j: (j, i) in same,
+                       lambda i, j: None if j in found or i in used else sum(a != b for a, b in zip(was[i], now[j])))
 
-    in_order = [(i, j) for i, j in _fewest(range(len(old)), range(len(new)), same, cost) if same(i, j)]
-    found = {j: i for i, j in in_order}
-    left = [i for i in range(len(old)) if i not in found.values()]
-    for j in [j for j in range(len(new)) if j not in found]:  # those that moved
-        moved = next((i for i in left if same(i, j)), None)
-        if moved is not None:
-            found[j] = moved
-            left.remove(moved)
-    for (i, j), (next_i, next_j) in pairwise([(-1, -1), *in_order, (len(old), len(new))]):  # changed, between two that stand
-        found |= {b: a for a, b in _fewest([a for a in left if i < a < next_i],
-                                           [b for b in range(j + 1, next_j) if b not in found], same, cost)}
-    return found
-
-
-def _changes(old: Set, new: Set) -> int:
-    """How many of a set's numbers differ."""
-    a, b = old.weight_kg, new.weight_kg
-    weight = a != b if a is None or b is None else abs(a - b) > ONE_WEIGHT
-    return weight + (old.reps != new.reps) + (old.time_s != new.time_s) + (old.distance_m != new.distance_m)
+    while (near := min((far for at, far in apart.items() if free(*at)), default=None)) is not None:
+        found |= {j: i for i, j in in_order(near) if free(i, j) and apart.get((i, j)) == near}
+        for (i, j), far in apart.items():  # those that moved
+            if far == near and free(i, j):
+                found[j] = i
+    found |= {j: i for i, j in in_order(None)}  # those that changed, each between two that stand
+    return _last_left(old, found, named)
 
 
-def _fewest(old: Sequence[int], new: Sequence[int], same: Callable, cost: Callable) -> list[tuple[int, int]]:
-    """The pairs that turn one list into the other in order: as many of the same set as can be, then by the fewest
-    changes. A set in one list alone counts as all its NUMBERS. Of lists that are alike in both, the earliest pairs, so
-    the last of some equal sets is the one left over."""
-    most = [[(0, 0)] * (len(new) + 1) for _ in range(len(old) + 1)]  # from here on: (- the same, changes)
+def _numbered(rows: list[Set]) -> dict[int, int]:
+    """{a set's number: its place}, for each number that one set alone has. A number is a whole number from 1."""
+    numbers = [row.number if type(row.number) in (int, float) and row.number >= 1 and row.number.is_integer() else None
+               for row in rows]
+    times = Counter(numbers)
+    return {number: place for place, number in enumerate(numbers) if number is not None and times[number] == 1}
+
+
+def _last_left(old: list[Set], found: dict[int, int], named: set[int]) -> dict[int, int]:
+    """found, with the old sets that have the very same numbers dealt again in their order, so that the last of them is the
+    one left over. The sets named by their number stay as they are."""
+    settled = {found[j] for j in named}
+    alike: dict[tuple, list[int]] = {}
+    for i, row in enumerate(old):
+        if i not in settled:
+            alike.setdefault(row[2:6], []).append(i)
+    taken: dict[tuple, list[int]] = {}
+    for j in sorted(found.keys() - named):
+        taken.setdefault(old[found[j]][2:6], []).append(j)
+    return found | {j: i for numbers, places in taken.items() for j, i in zip(places, alike[numbers])}
+
+
+def _as_shown(row: Set) -> tuple:
+    """A set's numbers as a person reads them back."""
+    weight = row.weight_kg
+    return (None if weight is None else formatting.shown_number(weight, "weight_kg", units=POUNDS), *row[3:6])
+
+
+def _apart(old: Set, new: Set) -> Decimal:
+    """How far the weights of two sets that are shown the same are apart: 0 when their numbers are the very same."""
+    return Decimal(0) if old.weight_kg is None else abs(_decimal(old.weight_kg) - _decimal(new.weight_kg))
+
+
+def _fewest(old: int, new: int, same: Callable, cost: Callable) -> list[tuple[int, int]]:
+    """The pairs of places that turn a list of old sets into one of new ones, in order: as many of the same set as can be,
+    then by the fewest changes. A set in one list alone counts as all its NUMBERS. Of ways that are alike in both, the
+    earliest pairs."""
+    most = [[(0, 0)] * (new + 1) for _ in range(old + 1)]  # from here on: (- the same, changes)
     ways: dict[tuple[int, int], int] = {}
-    for a in range(len(old), -1, -1):
-        for b in range(len(new), -1, -1):
+    for a in range(old, -1, -1):
+        for b in range(new, -1, -1):
             options = []  # (score, which way), the pair first
-            if a < len(old) and b < len(new):
-                equal, change = same(old[a], new[b]), cost(old[a], new[b])
+            if a < old and b < new:
+                equal, change = same(a, b), cost(a, b)
                 if equal or change is not None:
                     kept, moved = most[a + 1][b + 1]
                     options.append(((kept - equal, moved + (0 if equal else change)), 0))
-            if a < len(old):
+            if a < old:
                 options.append(((most[a + 1][b][0], most[a + 1][b][1] + NUMBERS), 1))
-            if b < len(new):
+            if b < new:
                 options.append(((most[a][b + 1][0], most[a][b + 1][1] + NUMBERS), 2))
             if options:
                 most[a][b], ways[a, b] = min(options)
@@ -274,7 +355,7 @@ def _fewest(old: Sequence[int], new: Sequence[int], same: Callable, cost: Callab
     while (a, b) in ways:
         way = ways[a, b]
         if way == 0:
-            pairs.append((old[a], new[b]))
+            pairs.append((a, b))
         a, b = a + (way != 2), b + (way != 1)
     return pairs
 
@@ -301,4 +382,7 @@ def _in_unit(row: Detail, value, units) -> str:
     shows = row.miles if row.miles and units is not None and units.distance == "mi" else row.shows
     unit, size = next((one for one in shows if value % one[1] == 0), shows[-1])
     number = formatting.show(value / size, row.quantity)
+    if 0 < value / size < formatting.STEP[row.quantity]:  # under the step it is shown at: said at its first place
+        first = 10.0 ** _decimal(value / size).adjusted()
+        number = rules.as_sent(formatting.rounded(value / size, row.quantity, step=first))
     return f"{number} {formatting.counted(number, unit)}".rstrip()

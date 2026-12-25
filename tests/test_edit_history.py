@@ -148,7 +148,7 @@ def versions(uid: int | None = None) -> list[Kept]:
                               (EntryVersion.__table__, v.id)))
         for kind, table in PRIOR.items():
             for v in s.execute(select(table).where(table.c.action.in_(("edit", "undo")))):
-                found.append(Kept(v.at, v.user_id, kind, v.entry_id, v.actor, v.action, v.snapshot, None,
+                found.append(Kept(v.at, v.user_id, kind, v.entry_id, v.actor, v.action, v.snapshot, v.request_id,
                                   (table, v.user_id, v.entry_id, v.revision)))
     return sorted((v for v in found if uid in (None, v.user_id)), key=lambda v: (v.created_at, v.id))
 
@@ -242,6 +242,8 @@ def test_a_version_holds_every_stored_column_but_four_the_hidden_one_too_and_a_s
     columns = {c.name for c in MODELS[kind].__table__.columns} - NOT_KEPT
     if first.get("notes") == "":  # an entry with no note keeps none (docs/rebirth.md, "Stage 10, notes")
         columns -= {"notes"}
+    if first.get("details") is None:  # nor any details, when nobody gave one (figures-phase-2.md, section C)
+        columns -= {"details"}
     assert set(held) == columns | ({"sets"} if kind == "lift_session" else set())
     assert {"dedupe_key"} <= set(held) or kind == "saved_food"  # the hidden column: an undo puts it back as it was
     for name in columns:
@@ -1449,7 +1451,7 @@ def test_the_export_has_a_file_of_the_versions_with_the_values_as_json_and_no_hi
     # A cardio entry's activity by name, under the name cardio_entries.csv gives its column, where the id was.
     ran, columns = first["cardio_entry"], [c.name for c in CardioEntry.__table__.columns]
     assert list(values[3]) == ["exercise" if name == "exercise_id" else name for name in columns
-                               if name not in NOT_KEPT | {"dedupe_key"}]
+                               if name not in NOT_KEPT | {"dedupe_key", "details"}]  # details only when there are any
     assert (values[3]["exercise"], values[3]["minutes"], values[3]["estimated_kcal"]) == (
         "Outdoor Run", ran["minutes"], ran["estimated_kcal"])
     assert "exercise" in table(exported["files"]["cardio_entries.csv"])[0]

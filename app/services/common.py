@@ -1023,14 +1023,16 @@ HIDDEN_COLUMNS = ("user_id", "dedupe_key")
 
 def row_dict(row, hidden=HIDDEN_COLUMNS) -> dict:
     """Every column of a row as JSON-ready values, except the owner and the duplicate key. The notes of a table that
-    gained them with 0035, and of day_fact, are there only when there is text, so an entry with none answers, and is kept
-    as a version, as before. Works for any table, so a new entry kind needs no new code here."""
+    gained them with 0035, and of day_fact, and the details 0037 added are there only when there are any, so an entry with
+    none answers, and is kept as a version, as before. Works for any table, so a new entry kind needs no new code here."""
     out = {}
     for column in row.__table__.columns:
         if column.name in hidden:
             continue
         value = getattr(row, column.key)
         if column.name == "notes" and not value and row.__table__.name in GAINED_NOTES:
+            continue
+        if column.name == "details" and value is None:
             continue
         out[column.name] = value.isoformat() if isinstance(value, (date, datetime)) else value
     return out
@@ -1093,7 +1095,7 @@ def version_sets(sets: list) -> list:
 
 
 # The two stores that keep their versions in a table of their own: one row for each revision an entry has left, whole,
-# with what moved it on. It has no place for the request's id.
+# with what moved it on and the request that did.
 OWN_HISTORY = {weight_store.Weight: weight_store.history, measure_store.Event: measure_store.history}
 
 
@@ -1131,6 +1133,7 @@ def _add_own(s: Session, own, row, by: str | None, why: str) -> None:
     now = db.utcnow()
     s.execute(own.insert().values(
         user_id=row.user_id, entry_id=row.id, revision=row.revision, at=now, actor=by or "web", action=why,
+        request_id=REQUEST_ID.get(),
         snapshot=json.dumps(row_dict(row), ensure_ascii=False, separators=(",", ":"), allow_nan=False)))
     row.revision += 1
     row.updated_at = max(now, row.updated_at + timedelta(microseconds=1))

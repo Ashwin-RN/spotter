@@ -205,6 +205,18 @@ def test_down_refuses_and_changes_nothing(at_0037, change):
     assert _dump(engine) == before
 
 
+def test_down_asks_what_is_held_and_not_whether_a_name_is_there(at_0037):
+    cfg, engine = at_0037
+    with engine.begin() as c:
+        for table in FIVE:
+            c.exec_driver_sql(f"UPDATE {table} SET details = '{{}}'")
+        for kind in KIND_OF.values():
+            for nothing in (None, "{}"):
+                _version(c, kind, {"details": nothing, "sets": [[1, 1, 60, 5, None, None]]})
+    command.downgrade(cfg, "0036")
+    assert "details" not in _columns(engine, "activity_set")
+
+
 def test_down_passes_with_what_has_ended_and_with_the_ids_of_requests(at_0037):
     cfg, engine = at_0037
     with engine.begin() as c:

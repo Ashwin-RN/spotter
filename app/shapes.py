@@ -148,13 +148,13 @@ WORDS, WORD_MAX = 5, 64  # the words a label holds, and the characters of each
 
 @dataclass(frozen=True)
 class Way:
-    """Another way an amount is said, under a name of its own. What is kept is zero + by x the number said, which is from
-    low to high. fix: what to do with a number outside them, when it is more than to send another."""
+    """Another way an amount is said, under a name of its own. What is kept is zero + by x the number said, so its range
+    is the detail's own, turned (details.limits). least: where a scale begins to be a count, when that is further in. fix:
+    what to do with a number outside the range, when it is more than to send another."""
     name: str
     by: float
-    low: float
-    high: float
     zero: float = 0
+    least: float | None = None
     fix: str = ""
 
 
@@ -171,7 +171,7 @@ class Detail:
 
     says: how it is read back, {} standing for its value. says_no: how false is. An amount is read back in the first of
     shows (a unit's word, how many of the kept unit it holds) that gives a whole number, else in the last. miles: the same
-    for a person who reads miles. quantity: how its number is rounded (formatting)."""
+    for a person who reads miles. quantity: how its number is rounded (formatting), one over 0 never to 0."""
     name: str
     of: tuple[str, ...]
     kept: str
@@ -200,7 +200,7 @@ DETAILS = (
            "no reps left said", "{} left", finds=("rir", "reps in reserve", "left in the tank", "reps in the tank"),
            high=10, step=0.5, shows=(("reps", 1),), ways=(
                # The scale is made so: 10 is none left, 9 is 1. Under 7 it gives a span and no count.
-               Way("rpe", by=-1, low=7, high=10, zero=10, fix="Ask how many reps were left, and send reps_left."),)),
+               Way("rpe", by=-1, zero=10, least=7, fix="Ask how many reps were left, and send reps_left."),)),
     Detail("warm_up", ("set",), FLAG, "Warm-up", "whether the set was a warm-up", "no warm-up said", "warm-up",
            "not a warm-up", finds=("warmup", "warm up set", "warmup set")),
     Detail("side", ("set",), CHOICE, "Side", "the one side it was done on: with both, send nothing", "no side said",
@@ -219,7 +219,7 @@ DETAILS = (
     Detail("climbed_m", ("cardio_entry",), AMOUNT, "Climbing", "the metres climbed", "no climbing said", "{} climbed",
            finds=("elevation", "elevation gain", "elevation gain m", "ascent"), high=20_000, places=2,
            shows=(("m", 1),), miles=(("ft", 0.3048),), quantity="count", ways=(
-               Way("climbed_ft", by=0.3048, low=0, high=65_616),)),
+               Way("climbed_ft", by=0.3048),)),
     Detail("technique", ("set",), LABEL, "Technique", "how the set was done, such as paused or close grip",
            "no technique said"),
     Detail("setup", ("set",), LABEL, "Setup", "how the equipment was set, such as seat 4 or blue band", "no setup said"),

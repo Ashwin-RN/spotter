@@ -7,7 +7,7 @@ import random
 
 import pytest
 
-from app import details, lifting, rules, shapes
+from app import lifting, rules, shapes
 from app.details import Set, carried, check, dump, load, words
 from app.formatting import KG_KM, Units
 from app.shapes import AMOUNT, CHOICE, DETAILS, FLAG, LABEL
@@ -117,7 +117,9 @@ def test_climbing_is_taken_in_feet_and_said_in_the_person_s_own():
     assert found == {"climbed_m": 304.8}
     assert words(found, MILES) == "1,000 ft climbed" and words(found, KG_KM) == words(found) == "305 m climbed"
     assert kept("cardio_entry", {"climbed_ft": 65_616})["climbed_m"] <= 20_000
-    refused("cardio_entry", {"climbed_ft": 65_617})
+    assert words({"climbed_m": 20_000}, MILES) == "65,617 ft climbed"  # as it is shown it is taken back, as the end
+    assert kept("cardio_entry", {"climbed_ft": 65_617}) == {"climbed_m": 20_000}
+    refused("cardio_entry", {"climbed_ft": 65_618})
 
 
 def test_time_moving_is_at_most_the_entry_s_minutes_as_both_are_kept():
@@ -297,7 +299,8 @@ def test_a_weight_read_in_pounds_and_sent_back_is_the_same_weight():
     lb = [round(w / 0.45359237 / 0.05) * 0.05 * 0.45359237 for w in (80, 60)]
     had = sets("100x5:a 80x5:b 60x5:c")
     assert tags(carried(had, [("bench", None, w, 5) for w in lb])) == ("b c", "a")
-    assert details.ONE_WEIGHT < 0.05  # far under the smallest plate
+    two = carried(had, [("bench", None, 60, 5), ("bench", None, 80.05, 5)])  # one shown as another is another
+    assert tags(two) == ("c -", "ab")
 
 
 def test_holds_and_carries_are_told_by_time_and_distance():

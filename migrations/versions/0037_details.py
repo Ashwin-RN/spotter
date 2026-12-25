@@ -8,8 +8,9 @@ read or changed by the upgrade, and it can be written out as SQL. Nothing writes
 does is there. Old code refuses this revision (its REVISIONS lack 0037).
 
 The downgrade refuses, before any change, with counts and no text, while a row or a kept version of one holds details, a
-lift waits for the person's yes, or an import is unfinished, since either may still write one. A staged import that has
-ended does not count. The index and the ids of requests go without a question: they hold nothing a person said.
+lift waits for the person's yes, or an import is unfinished, since either may still write one. It asks what is held: a
+name with nothing under it is no detail. A staged import that has ended does not count. The index and the ids of requests
+go without a question: they hold nothing a person said.
 
 Stop every process first, for the upgrade and for the downgrade: a connection admitted before skips the check of the
 revision. Never edit this file once it has run on the host."""
@@ -26,6 +27,7 @@ down_revision = "0036"
 KEPT = ("lift_session", "cardio_entry", "climb", "goal")  # the kinds whose versions may hold details
 SET_ITEMS = 6  # a set in a version, before its details
 OPEN = ("checking", "ready", "queued", "writing", "waiting", "paused", "undoing")  # an unfinished run, as in 0035
+NOTHING = (None, "", "{}", {})  # details with nothing said
 BATCH = 1000  # the versions read at a time
 
 
@@ -58,12 +60,13 @@ def _in_the_way(bind):
         return bind.scalar(sa.select(sa.func.count()).select_from(sa.table(name)).where(*where))
 
     def has_details(version):
-        return "details" in version or any(len(row) > SET_ITEMS for row in version.get("sets", ()))
+        # A set has no names: one of more items holds details, and the older code cannot read it.
+        return version.get("details") not in NOTHING or any(len(row) > SET_ITEMS for row in version.get("sets") or ())
 
     ahead = sa.column("expires_at", sa.DateTime(timezone=True)) > datetime.now(timezone.utc)
     state = sa.column("state", sa.String)
     for table in TABLES:
-        yield count(table, sa.column("details").is_not(None)), f"rows of {table} with details"
+        yield count(table, sa.column("details") != "{}"), f"rows of {table} with details"  # null is neither
     kept = bind.execute(sa.select(sa.column("before")).select_from(sa.table("fitness_revision")).where(
         sa.column("kind").in_(KEPT)).execution_options(yield_per=BATCH))  # on the query, never on bind (0035)
     yield sum(1 for text in kept.scalars() if has_details(json.loads(text))), "rows of fitness_revision with details"
