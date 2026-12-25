@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app import config, db, fitness_store, import_store, links, log_shape, measure_store, rules, services, weight_store
-from app.services import common, context_activity, entries, export, food as food_service, import_parts, imports, usda
+from app.services import common, context_activity, entries, food as food_service, import_parts, imports, usda
 from app.services import log as log_service
 from tests.conftest import settings
 from tests.test_rebirth_import_batch import food as food_row, imported, items, lifts, run, waist, weigh

@@ -17,6 +17,7 @@ from app.context_models import ContextClimb, ContextPermission, ContextReceipt, 
 from app.models import Base, WriteKey, user_tables
 from app.services import account, common, consent
 from app.services.weight import atomic
+from tests.live import before_the_move
 from tests.test_rebirth_weight import NOW, person, switched, weigh  # noqa: F401 - fixtures
 
 NEW = ("athlete_context_permission", "athlete_context_record", "athlete_context_version", "athlete_context_receipt",
@@ -44,12 +45,12 @@ def pilot_note(uid: int, *, permission=True) -> None:
     rows = [ContextRecord(user_id=uid, id="0" * 32, kind="body", scope="Bench Press", text="Left shoulder, better.", revision=2),
             ContextVersion(user_id=uid, record_id="0" * 32, revision=1, payload={"text": "Left shoulder."}),
             ContextReceipt(user_id=uid, operation="edit", key_hash="edit", fingerprint="f", record_id="0" * 32, revision=2)]
-    with db.session_scope() as s:
+    with before_the_move() as s:
         s.add_all([ContextPermission(user_id=uid, retain=True, share=True), *rows] if permission else rows)
 
 
 def pilot_climb(uid: int) -> None:
-    with db.session_scope() as s:
+    with before_the_move() as s:
         s.add(ContextClimb(user_id=uid, on_date=date(2026, 12, 16), scale="V", grade="4", attempts=2, completed=True,
                            request_key="climb"))
 
@@ -158,7 +159,7 @@ def test_settings_sees_health_data_in_each_new_store(person, kind):
         with db.session_scope() as s:
             s.execute(store.readings.delete().where(store.readings.c.user_id == person))
     elif kind == "note":
-        with db.session_scope() as s:
+        with before_the_move() as s:
             s.add(ContextRecord(user_id=person, id="0" * 32, kind="body", text="Left shoulder.", revision=1))
     else:
         pilot_climb(person)
@@ -168,7 +169,7 @@ def test_settings_sees_health_data_in_each_new_store(person, kind):
 def test_a_receipt_with_no_content_and_a_memory_choice_are_not_health_data(person):
     atomic(person, "log", "a-key-123", {"kg": 80}, lambda: weigh(person, 80))
     assert account.purge(person)["purged"]
-    with db.session_scope() as s:
+    with before_the_move() as s:
         s.add(ContextPermission(user_id=person, retain=True, share=False))
     assert counts(person)[MARKER] == 1 and counts(person)["athlete_context_permission"] == 1
     assert web.holds_health_data(person) is False

@@ -1,9 +1,9 @@
-"""A change over chat with no revision, on the surface with every store switched (Stage 8, pick 5): edit_entry,
-delete_entry and restore_entry sent with none change nothing and answer missing_field, field revision, with the entry
+"""A change over chat with no revision (Stage 8, pick 5): edit_entry, delete_entry and
+restore_entry sent with none change nothing and answer missing_field, field revision, with the entry
 as it stands and its revision, so the next call can carry it. The answer comes only after the checks the call itself
 makes: the delete switch, another account's id answered as an unknown one, and a note's two choices (keep off, or
 keep on and share off: the one fixed refusal, never the note). A share turned off before the reply leaves no note in
-it. With any store not switched, a call with none goes on as before. Synthetic data only; no network."""
+it. Synthetic data only; no network."""
 
 import json
 
@@ -11,16 +11,15 @@ import jsonschema
 import pytest
 from sqlalchemy import select
 
-from app import calllog, config, db, fitness_store, services
+from app import calllog, db, fitness_store, services
 from app.memory_store import MemoryNote
 from app.models import Base, User
 from app.services import context_activity, entries, memory
-from tests.conftest import claims, sign
 from tests.test_rebirth_activity_surfaces import call, lifted, listed
 from tests.test_rebirth_memory import (  # noqa: F401 - fixtures
     DAY, DETAILS, SHOULDER, _use, choose, ok, raw, save, site, switched,
 )
-from tests.test_rebirth_plans import DAYS, PULL, PUSH, WRITERS as PLAN_WRITERS, _migrated, _switch
+from tests.test_rebirth_plans import DAYS, PULL, PUSH
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 FUNCTIONS = ("edit_entry", "delete_entry", "restore_entry")
@@ -256,6 +255,3 @@ def test_a_share_turned_off_before_the_reply_leaves_no_note_text(site, monkeypat
         assert SHOULDER not in text and json.loads(text)["error"] == "consent_required", function
         with db.new_session() as s:
             assert memory.choices(s, uid)["share"] is False
-
-
-# ---------------------------------------------------------------- any store not switched

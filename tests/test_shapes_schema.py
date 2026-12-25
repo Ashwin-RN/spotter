@@ -14,11 +14,11 @@ from sqlalchemy import create_engine, inspect as sa_inspect
 from sqlalchemy.exc import IntegrityError
 
 import app.main  # noqa: F401 - every model of the app, before the metadata is compared
-from app import config, db, services, shape_store, shapes, weight_store
+from app import shape_store, shapes, weight_store
 from app.models import Base
 from app.services import account
 from migrations import shapes_v1
-from tests.conftest import alembic_config, new_database, settings
+from tests.conftest import alembic_config, new_database
 
 NOW = "2026-12-24 08:00:00.000000"
 NEW = {"day_fact", "target_change", "question_asked", "question_choice"}
@@ -113,24 +113,6 @@ def test_one_choice_a_person_with_both_its_parts_and_gone_with_them(made):
         c.exec_driver_sql("PRAGMA foreign_keys=ON")
         c.exec_driver_sql('DELETE FROM "user" WHERE id = 1')
         assert c.exec_driver_sql("SELECT count(*) FROM question_choice").scalar() == 0
-
-
-@pytest.mark.old_side
-def test_an_account_made_with_the_orm_on_a_database_at_0035_is_read_and_written(tmp_path, make_user):
-    """Every request reads User, so a column of it would ask this revision of every older database."""
-    previous, url = config.get_settings(), "sqlite:///" + (tmp_path / "at-0035.db").as_posix()
-    new_database(url, "0035")
-    try:
-        config.use_settings(settings(database_url=url))
-        uid = make_user(time_zone="UTC").id
-        assert services.whoami(uid)["account_id"] == uid
-        assert services.update_settings(uid, {"weight_unit": "lb"}, "web")["changed"] == ["weight_unit"]
-        assert services.whoami(uid)["units"]["weight"] == "lb"
-        with db.new_session() as s:
-            assert not NEW & set(sa_inspect(s.connection()).get_table_names())
-    finally:
-        db.dispose()
-        config.use_settings(previous)
 
 
 @pytest.mark.parametrize("held", ["live", "deleted", "version"])

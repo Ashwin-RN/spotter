@@ -11,7 +11,6 @@ there: it is never 0, never "no" and never worked out from another set.
 
 Pure: no database, no account, no clock."""
 import json
-import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 from itertools import pairwise

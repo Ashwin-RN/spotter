@@ -68,13 +68,9 @@ def test_only_a_page_that_ends_today_has_it(diary):
         assert "standing" not in ok(log.get_log_page(diary.uid, **sent))
 
 
-def test_a_surface_that_is_not_folded_has_none_and_get_log_itself_never(diary, monkeypatch):
+def test_get_log_itself_never_says_where_a_day_stands(diary):
     a_day(diary)
-    page = log.get_log_page(diary.uid)
-    assert "standing" not in log.get_log(diary.uid)
-    monkeypatch.setattr(import_store, "folded", lambda: False)
-    plain = log.get_log_page(diary.uid)
-    assert "standing" not in plain and plain == {k: v for k, v in page.items() if k != "standing"}
+    assert "standing" in log.get_log_page(diary.uid) and "standing" not in log.get_log(diary.uid)
 
 
 def test_one_person_never_sees_another(diary, make_user):

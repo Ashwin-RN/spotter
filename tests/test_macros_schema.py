@@ -129,44 +129,6 @@ def test_the_migration_s_lists_are_the_contract_s():
 
 # ---------------------------------------------------------------- 0015 up, down and up over rows of every kind
 
-@pytest.mark.old_side
-def test_0015_up_down_and_up_over_rows_of_every_kind_with_each_new_column_set(monkeypatch):
-    address = _sqlite_at("macros.db")
-    cfg = alembic_config(address)
-    # The rows are written by the head's models, which name columns later migrations add (0017's user.status), so they
-    # are written at the head and the database is then brought down to 0015.
-    command.upgrade(cfg, "head")
-    write_everything(address, monkeypatch)
-    command.downgrade(cfg, UP)
-    engine = make_engine(address)
-    try:
-        assert _version(engine) == UP
-        _set_every_new_column(engine)
-        at_head, master_head = _named(engine), _master(engine)
-        assert {t: len(rows) > 0 for t, rows in at_head.items()} == {t: True for t in at_head}  # every table
-        for table, values in SET.items():
-            assert [{k: r[k] for k in values} for r in at_head[table]] == [values] * len(at_head[table]), table
-        assert _key_check(engine) == [] and before_0016(_agree(engine)) == []
-        command.downgrade(cfg, DOWN)
-        assert _version(engine) == DOWN
-        at_0014 = _named(engine)
-        assert at_0014 == _without_0015(at_head)  # every row kept, less the new columns
-        assert _key_check(engine) == []
-        plain = _sqlite_at("plain-0014.db")
-        command.upgrade(alembic_config(plain), DOWN)
-        assert _shape(address) == _shape(plain)  # down leaves the four tables as 0014 built them
-        for _ in range(2):
-            command.upgrade(cfg, UP)
-            assert _version(engine) == UP
-            assert _named(engine) == _with(at_head, EMPTY)  # every row back, each new column empty, no macro read
-            assert _key_check(engine) == [] and before_0016(_agree(engine)) == []
-            assert _master(engine) == master_head  # the rebuilt tables come back word for word
-            command.downgrade(cfg, DOWN)
-            assert _named(engine) == at_0014 and _key_check(engine) == []
-    finally:
-        engine.dispose()
-
-
 def test_after_the_rebuild_the_tables_keep_every_key_unique_index_and_rule_they_had():
     """0015 on SQLite rebuilds food_entry, saved_food and user: each comes out with what it held at 0014, the deferred
     owner key among them, and the new rules beside."""

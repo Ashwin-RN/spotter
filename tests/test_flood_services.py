@@ -21,10 +21,10 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import event, func, select, update
+from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session
 
-from app import calllog, db, main, mcp_server, rules, services, web, web_auth
+from app import db, main, mcp_server, rules, services, web, web_auth
 from app.models import CallLog, Exercise, Feedback, WriteKey
 from tests.live import Bodyweight, FoodEntry, LiftSession, LiftSet, SavedFood, brought_in
 from app.services import account as account_checks, common, consent, data, export, feedback, fields, imports, usda

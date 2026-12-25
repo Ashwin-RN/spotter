@@ -14,7 +14,6 @@ from app.models import CallLog
 from tests.conftest import claims, sign
 from tests.test_rebirth_activity_surfaces import call
 from tests.test_rebirth_memory import SHOULDER, _use, choose, ok, save, switched  # noqa: F401 - fixtures
-from tests.test_rebirth_plans import WRITERS as PLAN_WRITERS, _migrated, _switch
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 LABEL = re.compile(r"^(guide=[0-9a-f]{8}|ctx=asked|q=[1-5]|cursor=(first|next))$")
@@ -78,22 +77,6 @@ def test_with_the_setting_off_no_label_is_written(switched, web_client):
     call(client, token, "get_log", days=7)
     with db.session_scope() as s:
         assert not [n for n in s.scalars(select(CallLog.notes)) if n and labels(n)]
-
-
-def test_with_five_stores_switched_the_setting_writes_no_label(tmp_path, monkeypatch, web_client):
-    previous = config.get_settings()
-    url = _migrated(tmp_path, "five-labels.db")
-    _switch(url)
-    try:
-        options, _ = _use(url, monkeypatch, PLAN_WRITERS)
-        client, token, _ = signed_in(web_client, options, diagnostic_labels=True)
-        call(client, token, "get_log", days=7)
-        call(client, token, "get_data", area="food")
-        with db.session_scope() as s:
-            assert not [n for n in s.scalars(select(CallLog.notes)) if n and labels(n)]
-    finally:
-        db.dispose()
-        config.use_settings(previous)
 
 
 @pytest.mark.parametrize("key, word", [("guide", "ABCDEF12"), ("guide", "abc"), ("ctx", "sent"),

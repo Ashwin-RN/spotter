@@ -478,7 +478,7 @@ def test_the_set_fields_say_one_side_s_reps_and_time(http):
     # published, which guide still gives.
     schemas = {"log_lifts": LOG_ARGUMENTS["log_lifts"].model_json_schema(),
                "edit_entry": registered_tools(http)["edit_entry"]["inputSchema"]}
-    for name, model in (("log_lifts", "LogSetIn"), ("edit_entry", "SaidSetIn")):
+    for name, model in (("log_lifts", "NumberedSetIn"), ("edit_entry", "SaidSetIn")):
         props = schemas[name]["$defs"][model]["properties"]
         assert "one side's reps" in props["reps"]["description"] and "one side's time" in props["time_s"]["description"]
         assert "one side's distance" in props["distance_m"]["description"]

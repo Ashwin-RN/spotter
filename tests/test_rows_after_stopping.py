@@ -1,6 +1,6 @@
 """After "Stop keeping my health data", or the delete, no row with the account's number is left by a call that was under
 way (consent-and-policy.md, K1). Every order of the two against a call's own log row, for a chat call and a web write,
-on the old tables and on the switched stores. Synthetic data only; no network; in-process clients only."""
+on the switched stores. Synthetic data only; no network; in-process clients only."""
 
 import contextvars
 import threading
@@ -25,19 +25,10 @@ SOON = timedelta(seconds=1)
 KEPT = {"consent_event", "memory_choice", "fitness_receipt"}
 
 
-STORES = [pytest.param("old", marks=pytest.mark.old_side), "switched"]
-
-
-@pytest.fixture(params=STORES)
-def account_id(request, monkeypatch):
-    """An account on the old tables, then one with every store switched, and a clock that moves."""
-    if request.param == "switched":
-        _, clock = request.getfixturevalue("switched")
-    else:
-        clock = [NOW]
-        monkeypatch.setattr(db, "utcnow", lambda: clock[0])
-    uid = request.getfixturevalue("make_user")(time_zone="UTC").id
-    return uid, clock
+@pytest.fixture
+def account_id(switched, make_user):
+    """An account and a clock that moves."""
+    return make_user(time_zone="UTC").id, switched[1]
 
 
 def held(uid) -> set:
@@ -236,13 +227,8 @@ def stop_at(monkeypatch, where, name, uid):
                                             ("save_routine", {"name": "Push", "lifts": [
                                                 {"exercise": "Bench Press", "sets": 3, "reps": 5}]})])
 @pytest.mark.parametrize("where, name", [(calllog, "start"), (calllog, "finish"), (common, "lock_user")])
-@pytest.mark.parametrize("stores", STORES)
-def test_a_whole_chat_call_caught_by_the_stop(request, monkeypatch, stores, function, sent, where, name):
-    if stores == "switched":
-        client, token, uid, _ = request.getfixturevalue("site")
-    else:
-        client, token = request.getfixturevalue("make_client")(), sign(claims())
-        uid = only_user().id
+def test_a_whole_chat_call_caught_by_the_stop(site, monkeypatch, function, sent, where, name):
+    client, token, uid, _ = site
     before = len(rows())
     done = stop_at(monkeypatch, where, name, uid)
     out = call(client, token, function, **sent)
@@ -256,15 +242,8 @@ def test_a_whole_chat_call_caught_by_the_stop(request, monkeypatch, stores, func
 
 
 @pytest.mark.parametrize("where, name", [(calllog, "start"), (calllog, "finish"), (common, "lock_user")])
-@pytest.mark.parametrize("stores", STORES)
-def test_a_whole_web_write_caught_by_the_stop(request, monkeypatch, stores, where, name):
-    if stores == "switched":
-        client, _, uid, _ = request.getfixturevalue("site")
-    else:
-        client = request.getfixturevalue("web_client")()
-        sign_in(client)
-        uid = only_user().id
-        where = body if name == "lock_user" else where  # the old weigh-in took the lock's name in at its import
+def test_a_whole_web_write_caught_by_the_stop(site, monkeypatch, where, name):
+    client, _, uid, _ = site
     done = stop_at(monkeypatch, where, name, uid)
     r = post(client, f"/day/{db.utcnow().date().isoformat()}/weigh-in", kg="80")
     assert done and r.status_code == 303

@@ -4,7 +4,9 @@ A test that puts a row in by hand gives what it is about, and the store gives th
 workout, cardio, food and plans, whoever makes the row. A weigh-in and a measurement are made whole by the function
 that writes them, so weigh_in and measured here make one whole for a test: its number, its first revision, the
 person's zone and the value as it was said."""
-from sqlalchemy import event, select
+from contextlib import contextmanager
+
+from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
 from app import db, weight_store
@@ -37,6 +39,21 @@ def weigh_in(**fields) -> Bodyweight:
 def measured(**fields) -> Measurement:
     row = Measurement(**fields)
     return _whole(row, mode="total", original_value=str(row.value), original_unit=row.unit)
+
+
+@contextmanager
+def before_the_move():
+    """A session that writes as the site did before the move: the locks of the old tables (triggers) are off for it alone,
+    in its own transaction, and back at its end."""
+    with db.session_scope() as s:
+        locks = s.execute(text("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%retired%'")).all()
+        assert locks, "the old tables have no locks here"
+        for name, _ in locks:
+            s.execute(text(f'DROP TRIGGER "{name}"'))
+        yield s
+        s.flush()
+        for _, made in locks:
+            s.connection().exec_driver_sql(made)
 
 
 @event.listens_for(Session, "before_flush")

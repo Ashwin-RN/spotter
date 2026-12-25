@@ -3,7 +3,6 @@ sentence, the sentence a log ends with when it is the week's first workout, the 
 the published words. Every test runs on a fixed clock: Thursday 19 November 2026, noon UTC, the same date in
 Asia/Kolkata, unless it sets its own."""
 
-import hashlib
 import re
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -17,7 +16,6 @@ from app.services import trends
 from evals.sixteen_weeks import sixteen_weeks
 
 from . import text_rules as tr
-from .test_feedback import compact
 from .test_gym_logging import count_queries
 from .test_mcp import call, registered_tools
 from .conftest import claims, sign
@@ -392,22 +390,15 @@ def test_the_sixteen_week_seed(make_user, monkeypatch, today):
 
 # ---------------------------------------------------------------- the words
 
-# get_trends' outputSchema as published, printed from the server: app/mcp_schemas.py is not touched by this item, so
-# it is the one the plateau read's head, 5a239cb, published, printed there too (decision 10: no field, no schema moves).
-OUTPUT_SCHEMA = "6f43e6dd7a656872dd45ade99a50f878ff568f69b0fe2cc18571738a82bdb9dd"
-
-
 def test_the_published_function_says_the_weeks(make_client):
     assert ("the Monday-to-Sunday weeks in a row with a workout and how many of the last 12 had one"
             in registered_tools(make_client())["get_trends"]["description"])
 
 
-@pytest.mark.old_side  # the live schema has more; test_rebirth_agent_surface.py pins the live list whole
-def test_the_published_function_says_the_weeks_and_its_output_schema_is_unmoved(make_client):
+def test_the_published_function_says_the_weeks(make_client):
     tool = registered_tools(make_client())["get_trends"]
     assert ("the Monday-to-Sunday weeks in a row with a workout and how many of the last 12 had one"
             in tool["description"])
-    assert hashlib.sha256(compact(tool["outputSchema"]).encode()).hexdigest() == OUTPUT_SCHEMA
 
 
 def test_how_says_what_a_workout_is_the_week_the_grace_and_the_share():

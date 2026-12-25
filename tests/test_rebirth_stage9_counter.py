@@ -14,7 +14,7 @@ import pytest
 from alembic.script import ScriptDirectory
 from sqlalchemy import event, func, select, text
 
-from app import db, fitness_store, import_store, measure_store, services
+from app import db, fitness_store, measure_store, services
 from app import weight_store as store
 from app.models import Base
 from app.services import import_file, import_undo, imports

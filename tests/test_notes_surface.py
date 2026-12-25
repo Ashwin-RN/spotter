@@ -321,7 +321,7 @@ def recorded(arguments, is_error=False):
 
 
 @pytest.mark.parametrize("function", FOLDED_CALLS)
-def test_a_folded_call_is_judged_as_sent_and_an_unswitched_case_judges_as_before(function):
+def test_a_call_is_judged_as_sent(function):
     sent = FOLDED_CALLS[function]
     [folded] = judge.routed([recorded(sent)], folded=True)
     assert (folded["name"], folded["is_error"]) == (function, False)
@@ -331,8 +331,6 @@ def test_a_folded_call_is_judged_as_sent_and_an_unswitched_case_judges_as_before
         assert given[name] == value, name
     assert judge.judge_calls({"function": function, "ok_calls": {function: 1}, "inputs_include": {"notes": NOTE}},
                              [folded], "") == []  # a routed call goes on as it is
-    [plain] = judge.routed([recorded(sent)])
-    assert plain == judge.routed([recorded(sent)], folded=False)[0] and plain["is_error"] is True
 
 
 def test_a_folded_call_the_surface_refuses_is_read_with_every_folded_field_it_takes():

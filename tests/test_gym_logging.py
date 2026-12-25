@@ -664,7 +664,7 @@ def test_the_description_arguments_and_result_fields_are_the_contract_s_words():
     had no constant and went with it."""
     assert LOG_LIFTS_DESCRIPTION == DESCRIPTION
     schema = LOG_ARGUMENTS["log_lifts"].model_json_schema()
-    assert list(schema["properties"]) == ["sets", "date", "notes", "allow_repeat", "new_session", "key"]
+    assert list(schema["properties"]) == ["sets", "date", "notes", "allow_repeat", "new_session", "key", "session_id"]
     assert {name: schema["properties"][name]["description"] for name in ARGUMENTS} == ARGUMENTS
     assert schema["required"] == ["sets"]  # new_session and allow_repeat are optional, false when left out
     for name in ("allow_repeat", "new_session"):

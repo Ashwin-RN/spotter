@@ -22,8 +22,7 @@ from app import config, db, exercises, fitness_store, measure_store, move, servi
 from app.config import ROOT, load_settings
 from app.models import Base
 from app.services import consent, context_activity
-from tests.conftest import alembic_config, claims, new_database, settings, sign
-from tests.test_rebirth_activity_surfaces import call
+from tests.conftest import alembic_config, new_database, settings
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
 WRITER = "stores-1"
@@ -320,32 +319,6 @@ def test_the_kept_answers_are_never_read_and_the_keys_are_carried_together(fille
     c = sqlite3.connect(filled.path)
     assert c.execute("SELECT count(*) FROM fitness_receipt").fetchone() == (6,)
     c.close()
-
-
-@pytest.mark.parametrize("function, sent", [("log", {"kind": "bodyweight", "details": {"kg": 77}}),
-                                            ("log", {"kind": "food", "details": {"entries": [
-                                                {"description": "Dal", "kcal": 310}]}}),
-                                            ("set_goal", {"kind": "bodyweight", "target_value": 70,
-                                                          "target_date": "2027-03-31", "start_value": 80})])
-def test_a_call_sent_again_after_the_move_writes_nothing(filled, make_client, function, sent):
-    """The assistant's own door, the same call with the same key: once on the site as it was, once on the moved one."""
-    token, sent = sign(claims(sub="before"), seed=False), {**sent, "key": "before-and-after-1"}
-    writers = {setting: WRITER for _, _, setting in weight_store.DOMAINS}
-    previous = config.get_settings()
-    try:
-        client = make_client(database_url=address(filled.path))
-        consent.agree(1, consent.BOXES)
-        assert "error" not in call(client, token, function, **sent)
-        db.dispose()
-        assert filled.move()[0] == 0
-        moved = {row for row in filled.dump() if not row.startswith(('INSERT INTO "call_log"', 'INSERT INTO "user"'))}
-        client = make_client(database_url=address(filled.path), rebuild_enabled=True, **writers)
-        assert call(client, token, function, **sent)["error"] == "already_done"
-        again = {row for row in filled.dump() if not row.startswith(('INSERT INTO "call_log"', 'INSERT INTO "user"'))}
-        assert again == moved
-    finally:
-        db.dispose()
-        config.use_settings(previous)
 
 
 def test_every_old_table_takes_no_insert_and_no_update_after_the_move(filled):

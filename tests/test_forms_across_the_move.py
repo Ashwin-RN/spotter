@@ -146,17 +146,6 @@ def test_the_page_drawn_again_works_for_every_form(sites, seam, no_account_is_de
     assert tuple(addresses[-2:]) == ENDS and no_account_is_deleted_at_the_provider
 
 
-def test_a_weigh_in_sent_before_the_move_and_again_after_it_replaces_nothing(sites):
-    client, session, uid = signed_in(sites)
-    address = f"/day/{today_of(only_user()).isoformat()}/weigh-in"
-    old = {"csrf_token": session["csrf"], "key": "a-form-key-0001", "kg": "77"}
-    assert client.post(address, data=old).status_code == 303
-    client = sites.moved(session)
-    assert "error" not in services.log_bodyweight(uid, {"kg": 78}, "web")
-    assert client.post(address, data=old).status_code == 403
-    assert readings() == [78]
-
-
 def test_a_weigh_in_from_the_page_drawn_again_is_saved(sites):
     _, session, _ = signed_in(sites)
     client = sites.moved(session)
@@ -216,13 +205,3 @@ def test_a_form_of_another_writer_is_refused_and_so_is_one_with_no_writer_left(s
         s.add(User(id=uid, provider="workos", subject="user_01WEB"))
     plant_session(plain, marked)
     assert plain.post("/sign-out", data={"csrf_token": marked["csrf"]}).status_code == 403
-
-
-def test_with_nothing_switched_the_session_holds_what_it_held(sites):
-    client, session, uid = signed_in(sites)
-    assert set(session) == {web.USER, web.PROVIDER_SESSION, web.SIGNED_IN_AT, "csrf"}
-    planted = {web.USER: uid, web.SIGNED_IN_AT: session[web.SIGNED_IN_AT], "csrf": "t"}
-    plant_session(client, planted)
-    assert token_of(client.get("/settings")) == "t" and session_of(client) == planted
-    r = client.post("/settings/targets", data={"csrf_token": "t", "calorie_target_kcal": "2200"})
-    assert r.status_code == 303 and session_of(client) == planted

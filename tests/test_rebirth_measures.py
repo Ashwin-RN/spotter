@@ -181,26 +181,6 @@ def test_a_delete_cannot_take_the_day_past_its_range(person):
     assert gone["error"] == "invalid_field" and day_value(person, "water_ml") == 15_500
 
 
-def test_the_sweep_finishes_with_weight_alone_at_0023(tmp_path, make_user, monkeypatch):
-    from app import calllog
-    previous = config.get_settings()
-    url = "sqlite:///" + (tmp_path / "at-0023.db").as_posix()
-    new_database(url, "0023")  # the measurement tables are not there yet
-    engine = db.make_engine(url)
-    weight_store.activate(engine, writer="candidate", historical_max=500)
-    engine.dispose()
-    try:
-        config.use_settings(settings(database_url=url, rebuild_enabled=True, weight_writer="candidate"))
-        make_user(time_zone="UTC")
-        monkeypatch.setattr(calllog, "_swept_keys", None)
-        monkeypatch.setattr(calllog, "_retry_keys", None)
-        calllog.sweep()
-        assert calllog._swept_keys is not None and calllog._retry_keys is None  # marked done: nothing failed
-    finally:
-        db.dispose()
-        config.use_settings(previous)
-
-
 # ---------------------------------------------------------------- the kinds that keep one value a day
 
 @pytest.mark.parametrize("kind, first, second", [("waist", 84, 83.5), ("sleep_hours", 7.5, 8),

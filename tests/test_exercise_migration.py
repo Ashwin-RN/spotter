@@ -18,16 +18,16 @@ from alembic import command
 from sqlalchemy import Engine, inspect, select
 from sqlalchemy.exc import IntegrityError
 
-from app import config, db, exercises, mcp_schemas, services
+from app import db, exercises, mcp_schemas, services
 from app.config import ROOT
 from app.db import make_engine
 from app.models import Exercise
 from tests.live import LiftSession, LiftSet
 from app.services import common, lifts
 
-from .conftest import alembic_config, new_database, settings
+from .conftest import alembic_config, new_database
 from .test_hardening_schema import (
-    HEAD, NOW, UQ_SET_NUMBER, _agree, _key_check, _master, _plain, _sqlite_at, _version, before_0013, before_0015,
+    HEAD, NOW, UQ_SET_NUMBER, _master, _plain, _sqlite_at, _version,
     write_everything,
 )
 
@@ -76,41 +76,6 @@ def _exec(engine: Engine, sql: str, *params) -> None:
 
 
 # ---------------------------------------------------------------- 0013 up, down and up over rows of every kind
-
-@pytest.mark.old_side
-def test_0013_up_down_and_up_over_rows_of_every_kind_for_two_people_keeps_every_row(monkeypatch):
-    address = _sqlite_at("exercise-list.db")
-    cfg = alembic_config(address)
-    command.upgrade(cfg, HEAD)
-    people = write_everything(address, monkeypatch)
-    command.downgrade(cfg, UP)
-    engine = make_engine(address)
-    try:
-        at_head, master_head = _named(engine), _master(engine)
-        assert {t: len(rows) > 0 for t, rows in at_head.items()} == {t: True for t in at_head}  # every table
-        assert {r["user_id"] for r in at_head["lift_session"]} == set(people) and len(at_head["lift_set"]) == 8
-        assert {r["name"]: r["key"] for r in at_head["exercise"]} == {r["name"]: r["key"] for r in exercises.rows()}
-        assert {r["retired"] for r in at_head["exercise"]} == {0}
-        assert all(r["time_s"] is None and r["distance_m"] is None for r in at_head["lift_set"])
-        command.downgrade(cfg, DOWN)
-        assert _version(engine) == DOWN
-        at_0012 = _named(engine)
-        assert at_0012 == _without_0013(at_head)  # every row and set kept, less the four columns
-        assert _key_check(engine) == [] and before_0013(_agree(engine)) == []
-        plain = _sqlite_at("plain-0012.db")
-        command.upgrade(alembic_config(plain), DOWN)
-        assert _shape(address) == _shape(plain)  # down leaves 0012's two tables as 0012 built them
-        for _ in range(2):
-            command.upgrade(cfg, UP)
-            assert _version(engine) == UP
-            assert _named(engine) == at_head  # the keys come back the same, nothing retired
-            assert _key_check(engine) == [] and before_0015(_agree(engine)) == []
-            assert _master(engine) == master_head  # the rebuilt tables come back word for word
-            command.downgrade(cfg, DOWN)
-            assert _named(engine) == at_0012 and _key_check(engine) == []
-    finally:
-        engine.dispose()
-
 
 def test_after_the_rebuild_lift_set_holds_every_rule_of_0012_its_unique_and_indexes_and_exercise_its_key():
     address = _sqlite_at("rebuilt.db")
@@ -566,71 +531,6 @@ def _at_0013_with_lifts_of_every_kind(address: str, monkeypatch) -> list[int]:
     finally:
         engine.dispose()
     return people
-
-
-@pytest.mark.old_side
-def test_0014_deletes_every_lift_set_session_version_and_log_lifts_key_for_both_people_and_keeps_every_other_row(
-        monkeypatch):
-    address = _sqlite_at("cleared.db")
-    people = _at_0013_with_lifts_of_every_kind(address, monkeypatch)
-    engine = make_engine(address)
-    try:
-        before = _named(engine)
-        for table in CLEARED:
-            assert {r.get("user_id") for r in before["lift_session"]} == set(people) and before[table], table
-        assert any(r["deleted_at"] is not None for r in before["lift_session"])  # a soft-deleted one too
-        versions = [r for r in before["entry_version"] if r["kind"] == "lift_session"]
-        keys = [r for r in before["write_key"] if r["function"] == "log_lifts"]
-        assert {r["user_id"] for r in versions} == {r["user_id"] for r in keys} == set(people)
-        assert [r for r in before["write_key"] if r["function"] != "log_lifts"]  # write_everything's log_food key
-        assert [r for r in before["entry_version"] if r["kind"] != "lift_session"]  # a weigh-in's edit
-        out = io.StringIO()
-        with redirect_stdout(out):
-            command.upgrade(alembic_config(address), DELETE_UP)
-        assert out.getvalue().splitlines() == [
-            f"0014 deleted: {len(before['lift_set'])} lift sets, {len(before['lift_session'])} lift sessions, "
-            f"{len(versions)} versions, {len(keys)} keys."]
-        assert (len(before["lift_set"]), len(before["lift_session"]), len(versions), len(keys)) == (9, 5, 4, 2)
-        assert _version(engine) == DELETE_UP
-        after = _named(engine)
-        assert after["lift_set"] == [] and after["lift_session"] == []
-        assert after["entry_version"] == [r for r in before["entry_version"] if r["kind"] != "lift_session"]
-        assert after["write_key"] == [r for r in before["write_key"] if r["function"] != "log_lifts"]
-        kept = {t for t in before if t not in (*CLEARED, "entry_version", "write_key")}
-        assert {"food_entry", "saved_food", "bodyweight", "measurement", "cardio_entry", "goal", "routine",
-                "feedback", "call_log", "exercise", "user"} <= kept
-        assert {t: after[t] for t in kept} == {t: before[t] for t in kept}  # every other row, as it was
-        assert any(r["kind"] == "lift" for r in after["goal"])  # a lift goal stays, with no set to read
-        assert _key_check(engine) == [] and before_0015(_agree(engine)) == []
-        # Its down changes nothing and brings nothing back; up again deletes nothing more and says so.
-        command.downgrade(alembic_config(address), DELETE_DOWN)
-        assert _version(engine) == DELETE_DOWN and _named(engine) == after
-        again = io.StringIO()
-        with redirect_stdout(again):
-            command.upgrade(alembic_config(address), DELETE_UP)
-        assert again.getvalue().splitlines() == ["0014 deleted: 0 lift sets, 0 lift sessions, 0 versions, 0 keys."]
-        assert _named(engine) == after
-    finally:
-        engine.dispose()
-
-
-@pytest.mark.old_side
-def test_after_0014_the_services_read_and_write_as_on_an_empty_account(monkeypatch):
-    address = _sqlite_at("cleared-then-logged.db")
-    people = _at_0013_with_lifts_of_every_kind(address, monkeypatch)
-    command.upgrade(alembic_config(address), HEAD)  # past 0014 to the head, where the services read and write
-    config.use_settings(settings(database_url=address))
-    try:
-        for uid in people:
-            assert all(day["sessions"] == [] for day in services.get_log(uid, "2026-11-10", 7)["days"])
-            for gone in range(1, 6):  # the five sessions, the soft-deleted one among them: none comes back
-                assert services.restore_entry(uid, "lift_session", gone, "claude")["error"] == "not_found"
-            r = services.log_lifts(uid, {"date": "2026-11-09", "sets": [
-                {"exercise": "Plank", "weight_kg": 0, "time_s": 60}]}, "claude")
-            assert "error" not in r and r["summary"].startswith("Plank 60 s on "), r
-    finally:
-        db.dispose()
-        config.use_settings(settings())
 
 
 def test_0014_is_data_only_and_its_offline_sql_is_the_four_deletes_in_order_with_no_read_and_no_line():

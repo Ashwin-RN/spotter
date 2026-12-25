@@ -506,11 +506,11 @@ def test_log_lifts_takes_its_own_set_model_and_edit_entry_takes_set_in_with_the_
     tools = registered_tools(http)
     logged = LOG_ARGUMENTS["log_lifts"].model_json_schema()
     edit = tools["edit_entry"]["inputSchema"]
-    assert "LogSetIn" in logged["$defs"] and "SetIn" not in logged["$defs"]
+    assert "NumberedSetIn" in logged["$defs"] and "SetIn" not in logged["$defs"]
     assert list(LogSetIn.model_fields) == [*SetIn.model_fields, "exact"] and list(SetIn.model_fields) == [
         "exercise", "weight_kg", "weight_lb", "reps", "time_s", "distance_m"]
-    props = logged["$defs"]["LogSetIn"]["properties"]
-    same = {k: v for k, v in props.items() if k not in ("exercise", "exact")}
+    props = logged["$defs"]["NumberedSetIn"]["properties"]
+    same = {k: v for k, v in props.items() if k not in ("exercise", "exact", "set_number")}
     # edit_entry's set takes one field more, a number with no unit (docs/rebirth.md, Stage 10).
     theirs = {k: v for k, v in edit["$defs"]["SaidSetIn"]["properties"].items() if k != "exercise"}
     assert theirs.pop("weight")["description"] == "A number with no unit, in the person's own unit."
@@ -519,7 +519,7 @@ def test_log_lifts_takes_its_own_set_model_and_edit_entry_takes_set_in_with_the_
         assert words != same[field]["description"]
         same[field] = {**same[field], "description": words}
     assert same == theirs
-    assert logged["$defs"]["LogSetIn"]["required"] == ["exercise"]
+    assert logged["$defs"]["NumberedSetIn"]["required"] == ["exercise"]
     assert props["reps"]["description"] == (  # one side's: exercise-list.md, note of 2026-11-19, C4f (z)
         "Reps in this set, a whole number from 1 to 100. Leave out for a hold or a carry. On a lift done one side at a "
         "time, one side's reps.")

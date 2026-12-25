@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from app import agent_text, config, db, fitness_store, guide as guides, mcp_server, measure_store, weight_store
+from app import agent_text, db, guide as guides, mcp_server
 from app.memory_store import MemoryChoice
 from app.services import memory
 from tests import text_rules as tr

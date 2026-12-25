@@ -689,53 +689,6 @@ def _agree(engine: Engine) -> list:
         return compare_metadata(MigrationContext.configure(c), Base.metadata)
 
 
-@pytest.mark.old_side
-def test_0012_up_down_and_up_over_rows_the_services_wrote_at_0011(monkeypatch):
-    address = _sqlite_at("hardening.db")
-    cfg = alembic_config(address)
-    command.upgrade(cfg, "0011")
-    _write_at_0011(address, monkeypatch)
-    engine = make_engine(address)
-    try:
-        at_0011, master_0011 = _rows(engine), _master(engine)
-        assert {t: len(rows) > 0 for t, rows in at_0011.items()} == {t: True for t in at_0011}  # every table
-        assert len(at_0011["goal"]) == 8 and len(at_0011["saved_food"]) == 4 and len(at_0011["user"]) == 2
-        linked = [r for r in at_0011["food_entry"] if r[8] is not None]
-        assert len(linked) == 2  # one a person, each on their own saved food
-        command.upgrade(cfg, HARDENING)
-        assert _version(engine) == HARDENING
-        assert _rows(engine) == at_0011  # every row, set and link kept
-        assert _key_check(engine) == []
-        assert before_0013(_agree(engine)) == []  # at 0012: less what 0013 adds
-        master_up = _master(engine)
-        assert {n for n in master_up if master_up[n] != master_0011.get(n)} == set(REBUILT) | set(
-            SWEEP_INDEXES.values())
-        # The two 130-character keys 0011 took (65 of the letter sharp s) fit 0012 and stop its downgrade.
-        with pytest.raises(SystemExit) as stopped:
-            command.downgrade(cfg, "0011")
-        assert stopped.value.code == "0012 down stopped: name_key 2 rows. Nothing was changed."
-        assert _version(engine) == HARDENING and _rows(engine) == at_0011 and _master(engine) == master_up
-        with engine.begin() as c:
-            c.exec_driver_sql("DELETE FROM saved_food WHERE length(name_key) > 128")
-        at_0011 = _rows(engine)
-        assert len(at_0011["saved_food"]) == 2
-        command.downgrade(cfg, "0011")
-        assert _version(engine) == "0011"
-        assert _rows(engine) == at_0011 and _key_check(engine) == []
-        assert _checks_of(engine) == {}
-        command.upgrade(cfg, HARDENING)
-        assert _rows(engine) == at_0011 and _key_check(engine) == [] and before_0013(_agree(engine)) == []
-        assert _master(engine) == master_up  # the rebuilt tables come back word for word
-        with pytest.raises(IntegrityError), engine.begin() as c:  # and refuse as the first upgrade did
-            c.exec_driver_sql("INSERT INTO bodyweight (user_id, date, kg, dedupe_key, logged_by, created_at, "
-                              "updated_at) VALUES (1, '2026-10-01', -5, 'k', 'web', '2026-11-10', '2026-11-10')")
-        with pytest.raises(IntegrityError), engine.begin() as c:
-            c.exec_driver_sql("INSERT INTO lift_set (session_id, exercise_id, set_number, weight_kg, reps) "
-                              "SELECT session_id, exercise_id, set_number, weight_kg, reps FROM lift_set LIMIT 1")
-    finally:
-        engine.dispose()
-
-
 def _checks_of(engine: Engine) -> dict:
     with engine.connect() as c:
         return _checks(c)
