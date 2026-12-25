@@ -179,6 +179,22 @@ def test_a_list_of_health_data_names_each_detail_a_person_can_say(name):
     assert "or a climb: " in page and "style" in said  # a climb's name is what the sentence starts with
 
 
+@pytest.mark.parametrize("name", ["privacy.html", "health_data.html"])
+def test_a_list_of_health_data_names_each_kind_of_event_and_each_number_a_person_can_give(name):
+    page = (config.ROOT / "app" / "templates" / name).read_text(encoding="utf-8")
+    [happened] = re.findall(r"What you say happened: ([^.]*)[.] Scores", page)
+    [given] = re.findall(r"Scores for ([^.]*)[.]", page)
+    # In the page's words, one for each row: a row more in the list wants its word here and on the pages.
+    events = {"ill": "an illness", "away": "a trip", "race": "a race", "block": "a training block",
+              "routine": "a change in your days"}
+    numbers = {"energy": "energy", "mood": "mood", "hunger": "hunger", "sleep-quality": "how well you slept",
+               "test": "tests you name"}
+    assert {kind.name for kind in shapes.of(shapes.EVENT)} == set(events)
+    assert {kind.name for kind in shapes.of(shapes.NUMBER)} == set(numbers)
+    assert re.split(r", | or ", happened) == list(events.values())
+    assert [word for word in numbers.values() if word not in given] == []
+
+
 def test_the_nevada_heading_carries_its_id(filled):
     page = filled.get("/privacy").text
     assert re.findall(r'<h2 id="nevada">([^<]*)</h2>', page) == ["If you live in Nevada"]

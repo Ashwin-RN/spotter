@@ -218,7 +218,7 @@ DETAILS = (
                Way("rpe", by=-1, zero=10, least=7, fix="Ask how many reps were left, and send reps_left."),)),
     Detail("warm_up", ("set",), FLAG, "Warm-up", "whether the set was a warm-up", "no warm-up said", "warm-up",
            "not a warm-up", finds=("warmup", "warm up set", "warmup set")),
-    Detail("side", ("set",), CHOICE, "Side", "the one side it was done on: with both, send nothing", "no side said",
+    Detail("side", ("set",), CHOICE, "Side", "the one side it was done on, when it was not both", "no side said",
            states=(State("left", "left", "10 on the left", ("l", "left side")),
                    State("right", "right", "8 on the right", ("r", "right side"))),
            nothing=("both", "both sides")),

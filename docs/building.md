@@ -9,7 +9,7 @@ or a migration.
 |---|---|---|
 | Docs only | README, a contract, BUILD_LOG | The tests that read docs: `test_docs`, `test_mcp`, `test_web`, `test_switch`, `test_text_rules` (README), `test_evals`, `test_switch` (`docs/evals.md`), `test_data` (`docs/contracts/data-on-request.md`), `test_policy_pages`, `test_web` (`docs/contracts/consent-and-policy.md`) |
 | Code | A service, a page | The test files for the code touched, plain and with `-W error`. The whole suite runs by hand before the push |
-| Model-read text | A function's description, the server's instructions, `docs/can-and-cant.md`, text inside a result such as a note or a fix line | As code, and `python -m evals.need main` says yes: an eval run is owed at the release. It does not read `docs/can-and-cant-switched.md`, `CONTEXT.md` or `playbooks/plateau.md`: a change to one of those is owed a `--switched` run whatever it says |
+| Model-read text | A function's description, the server's instructions, `docs/can-and-cant-switched.md`, text inside a result such as a note or a fix line | As code, and `python -m evals.need main` says yes: an eval run is owed at the release. It does not read `CONTEXT.md` or `playbooks/plateau.md`: a change to one of those is owed a `--switched` run whatever it says |
 | Migration | A new table or column | As code, and one run on a local Postgres: up, down, up, over a written row |
 
 Tests: `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider <files>`, then the same with `-W error`. Never

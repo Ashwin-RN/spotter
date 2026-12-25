@@ -1640,12 +1640,13 @@ def test_can_and_cant_says_an_edit_is_kept_that_its_undo_is_one_step_and_how_to_
     assert ("An edit keeps the values from before it: `restore_entry` with `undo_edit` brings them back. The newest "
             "10 are kept per entry, for 90 days. It undoes the last edit, once: sent again it changes nothing and "
             "comes back with `duplicate` true. To get an edit back, edit the entry again. A saved food that "
-            "`save_food` changed is undone the same way, with kind `saved_food`. An undo that would move a "
-            "weigh-in or a measurement onto a day that has another one is refused, as an edit is: nothing is "
-            "replaced.") in text
+            "`save_food` changed is undone the same way, with kind `saved_food`, and the last change of a goal, a "
+            "routine or the program with its own kind. An undo that would move a measurement onto a day that has "
+            "another of a kind kept once a day is refused, as an edit is: nothing is replaced.") in text
     edits = text[text.index("**Edits.**"):text.index("**Deletes.**")]
     assert not any(word in edits for word in ("allow_repeat", "redone", "10 minutes"))
-    assert "| `restore_entry` | Brings back a deleted or replaced entry, or undoes an entry's last edit. |" in text
+    assert ("| `restore_entry` | Brings back a deleted or replaced entry, or undoes an entry's last edit, with its revision. "
+            "Several with `items`. |") in text
     assert "keeps no old values" not in text and "cannot be undone, only edited again" not in text
     assert (common.VERSIONS_KEPT, common.VERSION_DAYS) == (10, 90)
 

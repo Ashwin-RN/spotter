@@ -272,3 +272,6 @@ Phase 2 alone owns the set and workout details, warm-ups, left and right, and la
 - **3d, a program that was deleted** and followed by another comes back as one that was on: `plan_change` holds no line for the delete.
 - **3f, a time off.** "Bench before and after my two weeks off" stays phase 1's answer, before and after the last break. "What did my two weeks off do to my bench" is 3f's.
 - **3g, before the record goes quiet, level and a time off** are read over the whole record, whatever time is asked for.
+- **3a, an event with no last day** is shown on its first day and on today, not on each day between.
+- **3c, a comparison goes by one line of a number:** the one with the most days in the 12 weeks up to its latest entry, and it names it.
+- **3e.7, what else was going on** is one sentence, each thing once with its dates. What covers the same days, or ran all through them, has its own.

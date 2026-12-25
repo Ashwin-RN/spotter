@@ -648,8 +648,8 @@ def test_can_and_cant_and_the_readme_say_the_two_calls_and_the_two_settings():
                  "Then a delete takes two calls: the first answers with a `confirm` code in place of the link,",
                  "When a person did not want an entry deleted, Claude restores it and says deleting can be turned off "
                  "there.",
-                 "| `delete_entry` | Deletes an entry: a preview with a link to the page where the person deletes it, "
-                 "or, if they chose the chat on Settings, a preview, then the delete once they say yes. |",
+                 "| `delete_entry` | Deletes an entry, with its revision: a preview with a link to the page where the person "
+                 "deletes it, or, if they chose the chat on Settings, a preview, then the delete once they say yes. |",
                  "| `log_delete` (the default) | Everything, `delete_entry` too. |",
                  "With `log`, `delete_entry` answers `not_allowed`, and nothing is deleted.",
                  "It is a write, allowed at both settings."):

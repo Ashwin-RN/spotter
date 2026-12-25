@@ -779,7 +779,7 @@ def test_these_files_write_every_banned_character_as_an_escape(name):
 
 
 # ================================================================ T1: the sweep over the app
-# Every template's text (every subfolder), every string constant in app/, docs/can-and-cant.md and
+# Every template's text (every subfolder), every string constant in app/, docs/can-and-cant-switched.md and
 # README.md: the character allowlist, the word lists and the sentence shapes; semicolons in templates too.
 # The two MCP files are text for Claude: the claude surface's characters. No numeric format spec in app/
 # outside app/formatting.py, and no number formatting in a template.
@@ -788,7 +788,7 @@ def test_these_files_write_every_banned_character_as_an_escape(name):
 
 APP = tr.ROOT / "app"
 FORMATTER = APP / "formatting.py"
-DOCS = [tr.ROOT / "README.md", tr.ROOT / "docs" / "can-and-cant.md"]
+DOCS = [tr.ROOT / "README.md", tr.ROOT / "docs" / "can-and-cant-switched.md"]
 
 
 def template_files(folder: Path) -> list[Path]:
@@ -948,7 +948,7 @@ def test_t1_sweeps_every_file_it_should():
     names = {tr.norm_path(p) for p in TEMPLATES + APP_SOURCES + DOCS}
     for expected in ("app/templates/base.html", "app/templates/day.html", "app/web.py", "app/charts.py",
                      "app/mcp_server.py", "app/services/goals.py", "app/formatting.py", "README.md",
-                     "docs/can-and-cant.md"):
+                     "docs/can-and-cant-switched.md"):
         assert expected in names
     assert len(TEMPLATES) >= 10 and len(APP_SOURCES) >= 30
     assert FORMATTER.exists()

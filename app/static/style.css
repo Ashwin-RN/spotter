@@ -601,6 +601,7 @@ button.tile:active, a.tile-link:active { scale: .97; }
   box-shadow: none;
   cursor: default;
 }
+button.tile.is-empty, a.tile-link.is-empty { cursor: pointer; }
 .tile.is-empty .tile-value { color: var(--text-2); font-size: 15px; line-height: 1.3; font-weight: 600; letter-spacing: 0; white-space: normal; }
 
 /* A tile inside a card sits on the raised colour, so it does not vanish into the card. Hovered, it

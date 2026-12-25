@@ -35,7 +35,7 @@ from .test_auth import hs256_with_public_key, unsigned
 from .test_docs import NUMBER
 
 METADATA_PATH = "/.well-known/oauth-protected-resource/mcp"
-CAN_AND_CANT = agent_text.ROOT / "docs" / "can-and-cant.md"
+CAN_AND_CANT = agent_text.CAN_AND_CANT
 SCOPE_PARAM = re.compile(r'(?:^Bearer |, )scope=')  # an RFC 6750 scope= parameter, not "insufficient_scope"
 
 
@@ -2422,7 +2422,7 @@ def test_can_and_cant_names_the_plan_line_its_fields_and_the_rounded_cardio_weig
     text = " ".join(CAN_AND_CANT.read_text(encoding="utf-8").split())
     for words in ("a straight line from the goal's start to its target",
                   "The plan line and the status answer different questions",
-                  "The status compares the trend's projection with the target",
+                  "The status asks if the target can still be reached by its date",
                   "`estimate_weight_kg` is rounded with `estimate.weight_kg`",
                   "A goal's `should_be_today` and `ahead_by` round at the goal unit's step: 1 decimal for kg and cm, "
                   "whole bpm, minutes to 2 decimals.",
@@ -2638,8 +2638,8 @@ def test_can_and_cant_states_the_goal_kinds_the_trends_and_the_settings_clicks()
                   "exponentially weighted moving average", "alpha 0.1",
                   "the latest, dated in the last 7 days, and the last one dated 14 to 42 days before today",
                   "food logged on at least 14 of the last 21 days", "7,700 kcal a kg",
-                  "it never sets the calorie target", "The projected date",
-                  "more than 2 years from today",
+                  "it never sets the calorie target", "When a goal may be reached",
+                  "a day further off than twice the history",
                   "the person's own clicks on Settings", "No function does either", "Claude never offers to do them",
                   "finds no account", "no account is made from it",
                   "`too_many_reads`", "`get_trends`", "`get_goals`"):
@@ -2663,8 +2663,8 @@ def test_can_and_cant_lists_every_function_once_in_order_and_counts_none():
     start = next(i for i, line in enumerate(section) if line.startswith("|"))
     table = list(itertools.takewhile(lambda line: line.startswith("|"), section[start:]))
     rows = [re.match(r"\| `([a-z_]+)` \| ", line).group(1) for line in table[2:]]
-    offered = list(mcp_server.NEEDS)
-    assert rows == FUNCTIONS and set(rows) == set(offered) and len(rows) == len(offered)
+    offered = [*mcp_server.NEEDS, *mcp_server.FIGURES_READS]
+    assert rows == LISTED and set(rows) == set(offered) and len(rows) == len(offered)
     sentence = " ".join(line for line in section[:start] if line.strip())
     assert sentence.endswith("nothing else:"), sentence
     assert not re.search(rf"\b{NUMBER}\b", sentence, re.IGNORECASE), sentence
@@ -3100,11 +3100,11 @@ def test_can_and_cant_states_the_import_as_built():
     text = " ".join(CAN_AND_CANT.read_text(encoding="utf-8").split())
     for words in ("`import_entries`", "marked `import` in `logged_by`", "With `dry_run` true or left out, nothing is "
                   "written", "`dry_run` is true, false or left out: any other value is refused",
-                  "lb x 0.45359237, mi x 1.609344, in x 2.54", "A row's `speed` is in the call's distance unit an hour",
+                  "lb x 0.45359237, st x 6.35029318 (14 lb), mi x 1.609344, in x 2.54", "A row's `speed` is in the call's distance unit an hour",
                   f"| Rows a call | {imports.ROWS[0]} to {imports.ROWS[1]} |",
                   "| Sets and food entries a call | 1,000 at most, together |",
-                  "| Imported rows in any 24 hours | 10,000, deleted ones counted.", "166 days",
-                  "They can be wrong. \"Squat (Barbell)\" is read as Back Squat.", "Version 1 has no undo",
+                  "| Imported rows in any 24 hours | 50,000 written, deleted ones counted,", "166 days",
+                  "They can be wrong. \"Squat (Barbell)\" is read as Back Squat.", "Claude cannot undo an import as a whole. The person can,",
                   "remembered by its own content and date", "it comes back on its first day",
                   "If they edit it, delete it, and the same file is sent again, it comes back too",
                   "a later export holds fewer entries for that first day",
@@ -3119,19 +3119,18 @@ def test_can_and_cant_states_the_import_as_built():
                   "The export does: `food_entries.csv` says `import`.",
                   # Fix round 2 on 9052e73: what the long rule said, kept here beside the function's description.
                   "The server instructions carry only the guards", "Rows go oldest first, with one day's rows of a "
-                  "kind in the same call", "Rows more than 2 years old are left out, and Claude says how many.",
-                  "Claude asks the person once per name which listed name it is, or whether to leave it out.",
+                  "kind in the same call", "none is left out for its age.",
+                  "Claude asks the person once per name which listed name it is, whether to keep it as their own "
+                  "exercise, or whether to leave it out.",
                   "It never leaves a lift out without saying so.", "From a phone's health store, one value a day",
                   "such as Breakfast from the old app",
                   # Fix round 3.
-                  "Each answer holds with the same time zone set at both runs. The last row is the exception.",
-                  "| Changed their time zone, and the rows carry timestamps in UTC | Can be written again, on another "
-                  "date: a known limit, below |",
-                  "With the same time zone set, the same file brings back no other imported entry",
-                  "If the person changes their time zone and the same rows are sent again, such a row can land on "
-                  # Was "... It is then written again there, beside the first copy." (N2, before the merge.)
-                  "another date. It can then be written again there, beside the first copy. If that date already "
-                  "holds an entry of its kind, it is left out instead, day taken.",
+                  "Each answer holds after a change of time zone too.",
+                  "| Changed their time zone, and the rows carry timestamps in UTC | Already there, on the date they were "
+                  "first written on |",
+                  "The same file brings back no other imported entry",
+                  "sent again after the person changed their time zone, it is known by its moment, and nothing is "
+                  "written twice",
                   "A timestamp with its own offset, such as +05:30, keeps its own date, and so does a plain date: "
                   "neither moves.",
                   "They also run out first for lifting sent with one item a set and more than 5 sets a session.",

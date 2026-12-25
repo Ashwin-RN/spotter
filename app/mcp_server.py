@@ -1031,17 +1031,7 @@ class Wrapper:
         are cut (calllog.tried, counted)."""
         lists = tuple(name for name in common.COUNTED.get(function, ()) if name in sent)
         return calllog.tried(function, {**sent, **{name: common.listed(sent[name]) for name in lists}},
-                             also=self._shape_names(function, sent), counted=lists)
-
-    def _shape_names(self, function: str, sent: dict) -> tuple[str, ...]:
-        """The field names of what is said of a day (log_shape.SHAPE_DETAILS), for the row of a log or an edit_entry that
-        sends one, in the call or an item. Names only, never what was said."""
-        if function not in ("log", "edit_entry"):
-            return ()
-        listed = common.listed(sent["items"]) if "items" in sent else ()
-        kinds = {log_shape.shape_of(one.get("kind")) for one in (sent, *(listed if isinstance(listed, list) else ()))
-                 if isinstance(one, dict)}
-        return tuple(dict.fromkeys(name for kind in kinds if kind for name in log_shape.SHAPE_DETAILS[kind]))
+                             counted=lists)
 
     async def _kept_over(self, function: str, account_id: int, sent: dict, read: dict) -> dict | None:
         """D3: a keyed write over a limit is looked up, read only: its kept answer, a refusal of its key (key_reused or

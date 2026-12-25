@@ -1302,14 +1302,15 @@ def test_a_cardio_time_goal_s_words_are_in_the_person_s_units(person):
 
 # Decisions 17 and 18: the descriptions (above) and the can-and-cant lines.
 CAN_AND_CANT_LINES = [
-    "- A date is sent as YYYY-MM-DD. No entry can be dated after today, or more than 2 years back. A goal's\n"
+    "No entry can be\n  dated after today, or, unless an import brings it, more than 2 years back. A goal's\n"
     "  target date is after today, and at most 5 years on.",
     "| Any other form of a date, such as 20261116 or 2026-W01-1 | Refused |",
     "## What a call can send",
     "- **Only the fields a function lists.** Any other field is refused with `invalid_field`, and nothing is\n"
     "  written. Its fix lists the fields the function takes, and names the nearest one when there is one.",
     "- **Numbers as numbers.** true and false are never a number. Text that holds a plain number, such as\n"
-    "  \"80\", is read as that number. Other text, such as 1_0, 8e1 or digits of another script, is refused.",
+    "  \"80\", is read as that number, and so is one with its unit, such as \"80 kg\", where it leaves no doubt.\n"
+    "  Other text, such as 1_0, 8e1 or digits of another script, is refused.",
     "- **A refused call writes nothing.** Its fix says what to send instead.",
 ]
 

@@ -170,7 +170,6 @@ Spotter never receives a photo. The assistant reads a photo of a meal and sends 
 | File | What it is |
 |---|---|
 | `docs/can-and-cant-switched.md` | What Spotter records, what its numbers mean, and what it cannot know. Served to the assistant as an MCP resource |
-| `docs/can-and-cant.md` | The same for a database not yet moved to the new stores |
 | `docs/rebirth.md` | The new stores: what is on them and how a database moves |
 | `docs/evals.md` | How the evals run and what they do not prove |
 | `docs/domain-move.md` | The steps that moved the site to spottermcp.com, and the checks after |

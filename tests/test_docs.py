@@ -1,6 +1,6 @@
 """T9: the README's facts match the code.
 
-- It states no MCP function count: the functions are listed in docs/can-and-cant.md, and the server's own
+- It states no MCP function count: the functions are listed in docs/can-and-cant-switched.md, and the server's own
   list is the one source.
 - Its page list names every top-level page: each parameterless links._PATHS name but home, hi_there and
   sign_in, the open pages. Once privacy is a links._PATHS name, Privacy is one of them, and the README must then name it.

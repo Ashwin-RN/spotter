@@ -9,7 +9,9 @@ it, and the notes they ask it to keep, and works out numbers from what they log.
   distance and time. For a pair of dumbbells, one hand's weight. Sets logged for a date go into that date's session, call by
   call. A second workout that day is a second
   session when the person says so. A set can carry its number in the session, so the same set sent twice
-  is written once.
+  is written once. Beside its numbers a set holds what was said of it: the reps left, whether it was a warm-up,
+  the one side it was done on, the rest before it, how it was done and how the equipment was set. The whole
+  workout: how hard it was, how long it took, when it began and the gear.
 - **Body weight:** every weigh-in, several a day, each with its time when the person gave one.
 - **Measurements:** nine kinds, each with its own unit: waist, hips, chest, arm and thigh in cm,
   steps, sleep_hours in hours, resting_hr in bpm, and water_ml in ml. Water and steps keep each event
@@ -24,14 +26,21 @@ it, and the notes they ask it to keep, and works out numbers from what they log.
 - **Program:** one a person: a saved routine for each training day of the week, in blocks of weeks that
   repeat the same days, from the day week 1 starts.
 - **Cardio:** the activity, minutes, and distance, incline, speed, heart rate and the machine's
-  calories when given.
+  calories when given. And when said: how hard it was, the time moving, the metres climbed, the gear, the
+  route, and of a match who or what kind it was and how it ended.
 - **Climbs:** the date, the scale, the grade, the attempts and whether it was completed. The person logs a
   climb on Spotter's own pages, under Settings. `log` and the import take none. Claude reads climbs, and
-  changes or deletes one by its id.
+  changes or deletes one by its id. An edit can add the climb's name and its style.
 - **What kind of day it was,** when the person says so, with `log` and kind `day`. Of the food: all of it
   is logged, only part of it, or nothing was eaten. Of the training: a rest day, a missed workout, or
   trained with no details. One answer a day for each. A day nobody spoke of is not a rest day.
-- **Goals:** a target to reach by a date, of four kinds (below).
+- **What happened,** with `log` and kind `event`: an illness, a trip, a race, a training block or a change in
+  the person's days, with its first day, its last day and their own words. With no last day said it goes on.
+  One to come is kept up to 1 year ahead, and is in no comparison until its day.
+- **The person's own numbers,** with `log` and kind `number`: energy, mood, hunger and sleep quality from 0 to 10,
+  and tests they do the same way each time, such as grip or balance, in a length, a weight, a time or a count. A
+  test keeps the unit of its first entry. Figures from before, during and after training are kept apart.
+- **Goals:** a target to reach by a date, of eight kinds (below).
 - **Targets:** calories a day, protein, carbs and fat in grams a day, lift sessions a week and cardio
   minutes a week. A daily or weekly amount is a target set with `update_settings`, not a goal: it has no
   start and no date. A past day keeps the target it had, from the first change made since 24 December 2026.
@@ -58,6 +67,10 @@ has at most 500, hidden ones included, and renames or hides them on Your exercis
 - **Logged facts:** sets, weights, reps, weigh-ins and dates are what the person logged. Nothing more.
 - **Estimated max is an estimate.** It comes from sets of 1 to 10 reps, with the Epley formula. It is
   not a tested one-rep max.
+- **What a set counts for.** A set counts 1. One said to be a warm-up is in no count of sets and no volume, and
+  the answer says how many were left out; its weight still counts for a best. A set of one side counts a half.
+- **Only what was said.** Nothing said of a set, a day or a workout is never read as a no. Answers that stand on
+  such words say how many of the sets or workouts have them.
 - **Current estimated max** is the best session in the last 28 days, or the latest session's when none
   is that recent.
 - **A new best** beats every earlier set of that lift: a higher estimated max or a heavier weight; on a
@@ -106,7 +119,7 @@ Quote these numbers. Do not work out your own.
 - **Stones** are read in `weight`, as said: 12 st 4 lb is 172 lb. They are kept and shown in lb or kg.
 - **Not offered:** showing weights in stones, a best mile (best times stay at 1, 5 and 10 km).
 
-## Goals: four kinds
+## Goals: eight kinds
 
 Every goal has a start, a target, a date and a direction, and comes back in the same shape from
 `set_goal`, `get_goals` and `get_progress`.
@@ -117,6 +130,10 @@ Every goal has a start, a target, a date and a direction, and comes back in the 
 | `bodyweight` | A body weight | kg | Body weight now: the 7-day average, else the latest weigh-in | From the target against the start |
 | `measurement` | waist, hips, chest, arm, thigh or resting_hr | cm or bpm | The latest value of that kind | From the target against the start |
 | `cardio_best` | A time for a distance in one cardio activity | minutes | The best time for the distance in the last 28 days, else the latest | Down: faster |
+| `reps` | Reps of a lift in one set, at a weight or more | reps | The most in a set at that weight in the last 28 days, else the latest | Up |
+| `distance` | A distance in one session of an activity | km | The longest session in the last 28 days, else the latest | Up |
+| `climb` | A grade in one scale | the grade | The hardest climb completed in that scale | Up |
+| `times_weight` | A lift's estimated max as a multiple of body weight | times | The estimated max over the 7-day average weight | Up |
 
 - **A goal starts from "now"** on the day it is set. With nothing logged, the person's own start value
   is needed, in the goal's unit. A target equal to the start is refused.
@@ -125,6 +142,9 @@ Every goal has a start, a target, a date and a direction, and comes back in the 
 - **A cardio_best time** counts a session at or over the goal's distance. Its time for the goal
   distance is the session's pace times that distance: a 10 km run says something about a 5 km time;
   a 3 km run does not.
+- **A climb goal** has no pace and no day worked out ahead, as a grade is a place in an order and no amount. No
+  grade is turned into another scale.
+- **A times_weight goal** moves when the body weight does, so it always says both parts.
 - **By the end of a month** means the last day of that month, the next one after today.
 - **Each open goal** shows the pace it needs per week against the pace so far, and one status:
   reached, on track, behind, or not enough data.
@@ -245,9 +265,10 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   in their words.
 - It gives no medical advice. A trend that looks bad is a number, not a diagnosis.
 - It does not know why a session was light, missed or skipped, unless a note of the person's says so.
-- It keeps no scores for pain, soreness, effort or stress, and no body fat, muscle mass, blood pressure or
-  heart rate variability. It does not keep the rest between sets, or the time of day of a lift session.
-- Of what a food holds it counts calories, protein, carbs and fat alone: not fibre, sugar or salt.
+- It keeps no scores for pain, soreness or stress, and no body fat, muscle mass, blood pressure, blood sugar,
+  heart rate variability, heart rate zones or menstrual cycle. A number like these is refused, and nothing is written.
+- Of what a food holds it counts calories, protein, carbs and fat alone: not fibre, sugar, salt, alcohol or
+  caffeine.
 - It sends no reminders and no email, and does not sync with a phone, a watch or another app: history comes
   in only through an import.
 
@@ -576,7 +597,7 @@ Each answer holds after a change of time zone too.
   one part of the body, or one thing by another, such as bench by sleep. `show` takes 1 to 10 names and
   `over` how far back. Spotter picks the figures and answers in sentences, with one link that draws them.
 - A name it cannot read is refused with what to send in its place: the nearest names, the function that has
-  the answer, or that Spotter does not keep it, such as mood. When others could be read, `note` names it. A
+  the answer, or that Spotter does not keep it, such as pain. When others could be read, `note` names it. A
   comparison says how two things went together, never that one caused the other.
 - **A comparison by what was done** sorts the days: with it, known to be without it, with other training, with
   training said with no details, and days nobody spoke for. A day said to be rest or missed with training
@@ -592,6 +613,20 @@ Each answer holds after a change of time zone too.
 - **What is ahead**, with no goal saved: bench to 120 kg, running 5 km in 25 minutes, or weight in 8 weeks.
   It gives two days, or two figures, that the true one most likely falls between, by the same rules as a
   goal. When it is too early, or too far off, it says so.
+- **What was said of the sets.** Of one lift: a workout set by set, reps left, rest, one side against the other,
+  the time of day it began, and the next weight by a rule of 2009. Of all of them: hard sets by muscle (3 reps
+  left or fewer), workout length and training load (effort times minutes).
+- **By a label:** kilometres by shoe, sets by technique, matches by result, climbs by grade. Also the first and the
+  last time, the days since each lift, the weeks kept up, and climbs tried and never done.
+- **Before, during and after** something that happened, such as bench around flu: up to 28 days each side, both
+  sides equally long, from 7 days a side. The answer names what else went on in those days. It says that one
+  side tends to be higher or lower only when the thing has happened 4 times or more, and never why.
+- **Two spells side by side,** such as this build against the last, week by week from the start of each.
+- **The usual range** of a figure is where it lay on most of the last 28 days, from 20 days. It says what was, and is
+  no sign of anything to come.
+- **More that is worked out:** calories for a rate, weekend against the week, protein per kilo of body weight, metres
+  per heartbeat, a race time from a run of 5 to 21.1 km, and the weeks before the record goes quiet. No figure is
+  given for under 1,200 kcal, or for a loss of over 1% of body weight a week.
 - **A period that ended before today** is read as it stood on its last day: its bests, its goals and
   their targets.
 - **`links.view`** in `get_figures`, `get_log`, `get_progress`, `get_trends` and `get_goals` is a page that
@@ -602,8 +637,10 @@ Each answer holds after a change of time zone too.
 
 - **Two reads.** `what_is_logged` names every area, its fields, what each means and the totals each
   takes, with how much the person has logged. `get_data` reads one area: rows, or groups with totals.
-- **Areas:** lift sets, lift sessions, cardio, weigh-ins, measurements, food, saved foods, days, one row a day
-  across them, and `days_said`, what the person said of a day. Goals and routines stay with `get_goals` and `get_routines`.
+- **Areas:** lift sets, lift sessions, cardio, climbs, weigh-ins, measurements, food, saved foods, days, one row a day
+  across them, `days_said`, what the person said of a day, `events` and `numbers`. Goals and routines stay with `get_goals` and `get_routines`.
+- **Filters.** A name, a word of a label, true or false, and for any number one figure or `from` and `to`, such as
+  sets of 5 reps at 100 kg or more.
 - **Totals** are Spotter's: sum, avg, max, min, count, per_day and share. per_day divides by the days
   with an entry in the area, or for a measurement by the days with that kind. Today's food, water and steps
   are in no per_day, nor in the avg and min of a day's own figure, until the day is over. A day whose food may
@@ -774,15 +811,15 @@ Claude may call these functions, and nothing else:
 
 | Function | What it does |
 |---|---|
-| `whoami` | Says whose account this is, today's date for them, and what Claude may do. |
+| `whoami` | Says whose account this is, today's date for them, what Claude may do, and where the record has something: each area's first and last day, the open goals and the routines. |
 | `list_exercises` | The exercise names, and a search. |
-| `log` | Records one entry of a kind: lifts, bodyweight, measurement, food or cardio, or what kind of day it was with kind day, or up to 20 of them with `items`. Or a note, with kind context. |
+| `log` | Records one entry of a kind: lifts, bodyweight, measurement, food or cardio, what kind of day it was with kind day, what happened with kind event, a number of their own with kind number, or up to 20 of them with `items`. Or a note, with kind context. |
 | `guide` | Says how to log a kind: what its parts take, and its fields with their units and rules. How a note is kept, and where each thing the person says belongs. The longer guides, such as plateau. |
-| `set_goal` | Sets a goal of any of the four kinds, or changes or closes one. |
+| `set_goal` | Sets a goal of any of the eight kinds, or changes or closes one. |
 | `get_progress` | Reads progress back: one lift over time, or every lift, a lift's plateau review, or the climbs. The notes that fit, with `context` true. |
 | `update_settings` | Sets the person's time zone, units and targets, and whether Spotter may suggest a question. |
 | `get_log` | What the person logged, day by day, for 1 to 14 days, and the days before with `before`. With today in it, where targets and goals stand. |
-| `edit_entry` | Changes a session, a weigh-in, a measurement, a food entry, a cardio entry, a climb, what was said of a day or a note in place, with its revision. Several with `items`. |
+| `edit_entry` | Changes a session, a weigh-in, a measurement, a food entry, a cardio entry, a climb, what was said of a day, an event, a number or a note in place, with its revision. Several with `items`. |
 | `restore_entry` | Brings back a deleted or replaced entry, or undoes an entry's last edit, with its revision. Several with `items`. |
 | `delete_entry` | Deletes an entry, with its revision: a preview with a link to the page where the person deletes it, or, if they chose the chat on Settings, a preview, then the delete once they say yes. |
 | `find_food` | Looks a food up: saved foods and recent entries first, then USDA when it is on. With `repeat`, whether a saved food was logged before, and on what serving. |
@@ -795,8 +832,8 @@ Claude may call these functions, and nothing else:
 | `save_program` | Saves the person's program: a saved routine for each training day of the week, in blocks of weeks. |
 | `get_routines` | The saved routines, each item with its plan, the weight to log and last time, and the program. |
 | `what_is_logged` | What Spotter can hold and what the person has logged, area by area, with the open goals. |
-| `get_figures` | How one thing or several are going, or go together, in sentences, with one link that draws them. |
 | `get_data` | One query over the person's entries: an area, its fields, filters, groups and totals, all worked out by Spotter. Up to 5 at once with `queries`. The person's notes, with area `context`. |
+| `get_figures` | How one thing or several are going, or go together, in sentences, with one link that draws them. |
 
 `whoami` reports `claude_can`, the person's setting for what Claude may do:
 
