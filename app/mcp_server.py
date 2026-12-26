@@ -112,7 +112,7 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 
 from app import (answer_shape, calllog, db, details as said_details, guide as guides, items, links, log_shape, pieces, reading, rules,
-                 services, shapes, users, wants)
+                 services, shapes, short_list, users, wants)
 from app.auth import JwksTokenVerifier, UserinfoClient
 from app.config import ROOT, Settings
 from app.mcp_schemas import (
@@ -148,7 +148,7 @@ DELETE_RULE = (
 )
 
 # Which read answers which question. get_goals carries the same text.
-GOALS_RULE = "To answer whether the person is on track, call get_goals."
+GOALS_RULE = "To answer whether the person is on track, call get_figures, with show goals."
 
 # A goal "by the end of March" names a month, not a day. set_goal's target_date carries the same text.
 MONTH_END_RULE = (
@@ -243,12 +243,12 @@ DELETE_KIND_DESCRIPTION = KIND_DESCRIPTION + " Or saved_food, routine or program
 # restore_entry's kind takes a goal's undo (Stage 6), and the three plan writes and the delete and restore of a routine
 # or the program take a revision.
 PLAN_RESTORE_KIND = (" With undo_edit, goal, routine or program too: it undoes the last change. A goal's id comes "
-                     "from set_goal or get_goals.")
+                     "from set_goal or get_figures, with show goals.")
 CLIMB_KIND = " Or climb."
-GOAL_REVISION = "With goal_id: the goal's revision, as set_goal or get_goals last gave it."
+GOAL_REVISION = "With goal_id: the goal's revision, as set_goal or get_figures, with show goals, last gave it."
 ROUTINE_REVISION = "When replacing a routine: its revision, as save_routine or get_routines last gave it."
 PROGRAM_REVISION = "When replacing the program: its revision, as save_program or get_routines last gave it."
-ENTRY_ID_DESCRIPTION = "The entry's id, from log or get_log, with the kind it came with."
+ENTRY_ID_DESCRIPTION = "The entry's id, from write_log or read_log, with the kind it came with."
 RESTORE_ID_DESCRIPTION = (ENTRY_ID_DESCRIPTION + " A saved food's id comes from save_food or find_food, a routine's "
                           "from save_routine or get_routines, the program's from save_program or get_routines.")
 
@@ -279,7 +279,7 @@ def _error(code: str, message: str, fix: str) -> dict:
 
 
 def internal_error(function: str) -> dict:
-    return _error("internal_error", f"{function} failed inside Spotter.",
+    return _error("internal_error", f"{short_list.said(function)} failed inside Spotter.",
                   "Retry once. If it fails again, tell the person Spotter had a problem.")
 
 
@@ -562,10 +562,18 @@ def key_shown(key) -> str:
     return rules.quote("".join(repr(ch)[1:-1] if unicodedata.category(ch)[0] == "C" else ch for ch in text))
 
 
+def said_twice(field: str) -> dict:
+    """invalid_field for an input sent beside the others and in details, with two values."""
+    shown = key_shown(field)
+    return rules.error("invalid_field", f"{shown} is sent twice, in details and beside it, with two values.",
+                       f"Send {shown} once.", field=shown)
+
+
 def unknown_key(function: str, key: str, taken) -> dict:
     """invalid_field for a key a function does not take, at its top level (decision 2)."""
-    takes = f"{function} takes: {', '.join(taken)}." if taken else f"{function} takes no fields: send none."
-    return rules.error("invalid_field", f"'{key_shown(key)}' is not a field of {function}.",
+    name = short_list.said(function)
+    takes = f"{name} takes: {', '.join(taken)}." if taken else f"{name} takes no fields: send none."
+    return rules.error("invalid_field", f"'{key_shown(key)}' is not a field of {name}.",
                        takes + _near(function, key, taken))
 
 
@@ -588,7 +596,7 @@ def _problem(function: str, schema: dict, arguments: dict, err: dict) -> dict:
     if kind == "extra_forbidden":  # a forbidding object with no words of its own: named as at the top
         key = str(loc[-1]) if loc else ""
         taken = (_schema_at(schema, loc[:-1]) or {}).get("properties", {})
-        return rules.error("invalid_field", f"{at}'{key_shown(key)}' is not a field of {function}.",
+        return rules.error("invalid_field", f"{at}'{key_shown(key)}' is not a field of {short_list.said(function)}.",
                            f"Use: {', '.join(taken)}.")
     node = _schema_at(schema, loc) or {}
     whole = _node(schema, schema.get("properties", {}).get(loc[0])) if loc else None
@@ -621,7 +629,7 @@ def _problem(function: str, schema: dict, arguments: dict, err: dict) -> dict:
         message, fix = TYPE_WORDS[shape]
         return rules.error("invalid_field", message.format(at=at, field=field, sent=rules.repeated(field, sent, _shown(sent))),
                            fix.format(field=field, on=on, range=ranged))
-    taken = TYPE_AS.get(shape, "what its description says")
+    taken = TYPE_AS.get(shape, "what its page says")
     return rules.error("invalid_field", f"{at}{field} {_shown(sent)} is not what {field} takes.",
                        f"Give {field}{on} as {taken}.")
 
@@ -794,6 +802,10 @@ class SpotterServer(MCPServer):
 
     wrapper: "Wrapper | None" = None  # build_server sets it: a schema refusal runs through it
 
+    async def list_tools(self) -> list:
+        """What an app reads at the start: the short list (short_list.listing), made from the functions as registered."""
+        return short_list.listing(await super().list_tools())
+
     async def call_tool(self, name: str, arguments: dict[str, Any], context=None):
         """The library's call, with the arguments as sent held for the wrapper (tried) while it runs. A call that
         does not fit its function (misfit) is Spotter's refusal instead, through the wrapper; its words are built in
@@ -805,12 +817,14 @@ class SpotterServer(MCPServer):
 
         D14: an error of the library's unexpected-error class, or one raised by these steps before the wrapper, is
         the existing internal_error, its type and frames logged, never its text."""
-        wrapper = self.wrapper
+        wrapper, asked, name = self.wrapper, name, short_list.registered(name)
         if wrapper is None:
             return await super().call_tool(name, arguments, context)
         if wrapper.admission is None:
             raise LookupError(name)  # built with no Admission: a wiring fault, never a fresh one
         try:
+            if short_list.shows_only_items(asked):
+                arguments = items.one_alone(arguments)
             return await self._slotted(wrapper.admission, name, arguments, context)
         except (MCPError, ToolError) as exc:
             if not isinstance(exc, UnexpectedToolError):
@@ -834,15 +848,17 @@ class SpotterServer(MCPServer):
             admission.free(key)
 
     async def _spotter_call_tool(self, name: str, arguments: dict[str, Any], context=None):
+        tool = self._tool_manager.get_tool(name)
+        arguments, twice = short_list.sent(name, tool.parameters if tool else {}, arguments)
         held = _SENT.set(arguments)
         was_read, was_unread = _READ.set(arguments), _UNREAD.set(())
         try:
-            tool = self._tool_manager.get_tool(name)
             if tool is None:
                 return await super().call_tool(name, arguments, context)  # the library's own answer
             read = await anyio.to_thread.run_sync(as_sent, tool, arguments)
             tidied = await anyio.to_thread.run_sync(reading.tidy, name, read)
-            read, unread = await anyio.to_thread.run_sync(as_meant, tool, tidied.arguments), tidied.problems
+            read, unread = await anyio.to_thread.run_sync(as_meant, tool, tidied.arguments), (
+                *(said_twice(field) for field in twice), *tidied.problems)
             _READ.set(read)
             _UNREAD.set(unread)
             # D8: the schema check runs in a worker thread, so a very long list never holds the event loop.
@@ -1178,7 +1194,7 @@ class Wrapper:
             if after is not None and "error" not in result:
                 result = await anyio.to_thread.run_sync(after, account_id, result)
             if "error" in result:
-                result = says_today(result, user)
+                result = short_list.with_page(function, says_today(result, user))
             done, reply = result, True
             is_error = "error" in result
             if not is_error and not atomic:
@@ -2076,11 +2092,14 @@ def context_log_work(account: int) -> dict:
     return memory.from_log(account, dict(_READ.get() or {}), _UNREAD.get())
 
 
-def guide_work(sent: dict, _account: int) -> dict:
+def guide_work(sent: dict, _account: int, find: Callable[[str], Any] | None = None) -> dict:
     """One guide call's work: the topic's answer, or its refusal, and topic= on the row: the topic answered, or
-    none."""
+    none. find(name): a function as it is registered, whose page is made from it (short_list.guide). The served function
+    always gives it; without it, guide has the pages of its own alone."""
     from app import agent_text
-    answer = agent_text.guide_answer(sent, _guide_file)
+    held = functools.partial(agent_text.guide_answer, read=_guide_file)
+    answer = held(sent) if find is None else short_list.guide(
+        sent, find, held, (*log_shape.FOLDED_KINDS, *agent_text.SAID_TOPICS, "context"), guides.LONGER)
     calllog.note("topic", "none" if "error" in answer else answer["topic"])
     return answer
 
@@ -2226,7 +2245,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
 
     @server.tool(
         name="guide",
-        title="How to log",
+        title="Guide",
         description=words["guide"],
         annotations=READ_ONLY,
     )
@@ -2234,7 +2253,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         topic: Annotated[str | None, Field(description=guides.GUIDE_TOPIC_DESCRIPTION)] = None,
         kind: Annotated[str | None, Field(description=GUIDE_KIND_DESCRIPTION)] = None,
     ) -> Annotated[CallToolResult, shaped(RESULTS["guide"], False)]:
-        return await wrapper.call("guide", RESULTS["guide"], functools.partial(guide_work, dict(_READ.get() or {})))
+        return await wrapper.call("guide", RESULTS["guide"], functools.partial(
+            guide_work, dict(_READ.get() or {}), find=server._tool_manager.get_tool))
 
     @server.tool(
         name="set_goal",
@@ -2288,8 +2308,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                         "person said it. Leave it out for the person's units.weight. Never convert a number "
                         "yourself.")] = None,
         goal_id: Annotated[Whole | None, Field(
-            description="To change a goal: its id, from set_goal, get_goals or get_progress. Leave out for a new "
-                        "goal.")] = None,
+            description="To change a goal: its id, from set_goal or get_figures, with show goals. Leave out for a "
+                        "new goal.")] = None,
         status: Annotated[str | None, Field(
             description="With goal_id: hit (reached), dropped, or open (reopen).")] = None,
         revision: Annotated[StrictInt | None, Field(description=GOAL_REVISION)] = None,
@@ -2838,6 +2858,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     expected = {*NEEDS, *FIGURES_READS}
     if registered != expected:
         raise RuntimeError(f"NEEDS does not match the functions: {sorted(registered ^ expected)}")
+    short_list.check(registered)
     for tool in server._tool_manager.list_tools():  # every function takes only the fields it lists (decision 1)
         tool.parameters["additionalProperties"] = False
     for tool in server._tool_manager.list_tools():  # the title in the annotations too; a copy, as the hints are shared

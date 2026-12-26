@@ -96,7 +96,7 @@ def whole_in(lo: int, hi: int):
 NEAR_CUTOFF = 0.75
 _BODY_UNIT = "value is in the kind's own unit: cm for waist, hips, chest, arm and thigh."
 _BODY_SIZE = _BODY_UNIT + " Send unit in for a number said in inches."
-_BODY_SIZE_EDIT = _BODY_UNIT + (" For a number said in inches, send log for that day with details.unit in: it takes the "
+_BODY_SIZE_EDIT = _BODY_UNIT + (" For a number said in inches, send write_log for that day with details.unit in: it takes the "
                                 "place of the value there.")
 _SET_WEIGHT = "Send the weight in weight_kg or weight_lb, in the unit the person said."
 _BODY_WEIGHT = "Send the body weight in kg or lb, in the unit the person said."
@@ -335,14 +335,14 @@ LIFTS_NEW_SESSION_DESCRIPTION = ("true starts a new session for that date, even 
                                  "the person says this is a separate workout.")
 SET_NUMBER_DESCRIPTION = ("With details.session_id: this set's number for the lift in that session, the lift's next "
                           "one. A set sent again with its number is written once.")
-SESSION_ID_DESCRIPTION = ("Today's session to add numbered sets to, by its id from log or get_log. Each part then "
+SESSION_ID_DESCRIPTION = ("Today's session to add numbered sets to, by its id from write_log or read_log. Each part then "
                           "needs set_number.")
 
 LOG_BODYWEIGHT_DESCRIPTION = (
     "Records one weigh-in and returns the latest weigh-ins and the trend. A weigh-in with no mode is a reading: every "
     "reading is kept, several a day, and none takes another's place. A weight more than 3% from the recent daily average "
     "is held, not written: the answer is ask_first, with the change and a proposal that lasts 5 minutes. Tell the person "
-    "the weight and its date, and ask if it is right. After their answer, send log, kind bodyweight, with only "
+    "the weight and its date, and ask if it is right. After their answer, send write_log, kind bodyweight, with only "
     "details.action confirm or cancel and details.proposal, and a new key: no weight, date or mode. When a number "
     "could be a lift or the body weight, send details.intent unclear: nothing is written, and the answer says to "
     "ask. A weigh-in that was wrong is corrected with edit_entry, by its id and revision. The same weight again "
@@ -1172,7 +1172,7 @@ class Goal(BaseModel):
     aim: str | None = Field(default=None, description=GOAL_AIM_TEXT)
     low: LimitOut | None = Field(default=None, description=GOAL_LOW_TEXT)
     high: LimitOut | None = Field(default=None, description=GOAL_HIGH_TEXT)
-    start_value: float = Field(description="Where the goal started, in unit. See get_goals for how it is measured.")
+    start_value: float = Field(description="Where the goal started, in unit. See get_figures, with show goals, for how it is measured.")
     start_date: str = Field(description="The date the goal was set, YYYY-MM-DD.")
     direction: str = Field(description="up or down. It never changes; to aim the other way, drop it and set a new one.")
     target_value: float | None = Field(
@@ -1637,7 +1637,7 @@ class EditEntryResult(BaseModel):
     links: DayLink = Field(description="Pages to offer the person. Put links last in a reply.")
     note: str | None = Field(
         default=None,
-        description="For a lift session: bests are worked out again from the whole history; get_progress shows "
+        description="For a lift session: bests are worked out again from the whole history; get_figures shows "
                     "them.")
     units_note: str | None = Field(default=None, description=UNITS_NOTE)
 
@@ -2142,7 +2142,7 @@ class LiftToLog(BaseModel):
     distance_km: float | None = Field(default=None, description=ROUTINE_DISTANCE_KM)
     incline_pct: float | None = Field(default=None, description=ROUTINE_INCLINE_PCT)
     speed_kmh: float | None = Field(default=None, description=ROUTINE_SPEED_KMH)
-    log_with: str | None = Field(default=None, description="The kind to send with log for this item: lifts or cardio.")
+    log_with: str | None = Field(default=None, description="The kind to send with write_log for this item: lifts or cardio.")
 
 
 class RoutineToLog(BaseModel):
@@ -2250,9 +2250,9 @@ Cell = str | int | float | bool | None
 
 
 class OpenGoal(BaseModel):
-    goal_id: int = Field(description="The goal's id, as get_goals gives it.")
-    label: str = Field(description="The goal in a few words, in the person's units, as get_goals gives it.")
-    status: str = Field(description="reached, on track, behind or not enough data, as get_goals gives it.")
+    goal_id: int = Field(description="The goal's id, as get_figures, with show goals, gives it.")
+    label: str = Field(description="The goal in a few words, in the person's units, as get_figures, with show goals, gives it.")
+    status: str = Field(description="reached, on track, behind or not enough data, as get_figures, with show goals, gives it.")
     target_date: str = Field(description="The date to reach it by, YYYY-MM-DD.")
     plan_line: str | None = Field(
         description="Where the goal stands against its plan line, ready to say as written. Null with nothing to "
@@ -2323,27 +2323,27 @@ class GetDataResult(BaseModel):
 
 # ---------------------------------------------------------------- guide (contract log-and-guide.md)
 # guide's answer, as app.guide builds it at import: for a kind, its own description, what its parts take, its details
-# as a schema and the words of its top fields; for topic log, every kind. The nested parts are plain objects.
+# as a schema and the words of its top fields; for topic write_log, every kind. The nested parts are plain objects.
 
 class GuideResult(BaseModel):
     model_config = TOP
 
-    topic: str = Field(description="The topic answered: log, or one of the kinds.")
-    how: str = Field(description="How the kind is logged, or with topic log, what log records.")
+    topic: str = Field(description="The topic answered: a function, index, or one of the kinds.")
+    how: str = Field(description="How the kind is logged, or with topic write_log, what it records.")
     parts: dict | None = Field(
         default=None, description="For a kind: what its parts take, and the words of each part field.")
     details: dict | None = Field(
         default=None, description="For a kind: the fields it takes in details, as a schema with their units and rules.")
     top: dict | None = Field(
-        default=None, description="For a kind: the words of the fields sent at the top of log, beside kind.")
+        default=None, description="For a kind: the words of the fields sent at the top of write_log, beside kind.")
     note: str | None = Field(default=None, description="Present for measurement: how its kind word is sent.")
     kinds: list[dict] | None = Field(
-        default=None, description="For topic log: every kind, its words, what it records, its parts and details.")
+        default=None, description="For topic write_log: every kind, its words, what it records, its parts and details.")
 
 
 class MemoryGuideResult(GuideResult):
-    topic: str = Field(description="The topic answered: log, one of the kinds, guides, or a guide such as plateau.")
-    how: str = Field(description="How the kind is logged, with topic log what log records, or a guide's own text. "
+    topic: str = Field(description="The topic answered: a function, index, one of the kinds, guides, or a guide such as plateau.")
+    how: str = Field(description="A function's full words and inputs, how the kind is logged, or a guide's own text. "
                                  "With topic guides: the guides there are.")
     note: str | None = Field(default=None, description="Present for measurement: how its kind word is sent. For a "
                                                        "guide such as plateau: its version, as sha256:<hex>.")
@@ -3480,8 +3480,8 @@ class HeldSets(BaseModel):  # built by services/slips.py
     what: str = Field(description="The sets that are not saved, and their day, ready to quote.")
     why: str = Field(description="Why they wait, ready to quote.")
     ask: str = Field(description="What to ask the person, and what to send after their answer.")
-    log_if_yes: dict = Field(description="The whole call of log to send when the person says it is right.")
-    log_if_no: dict = Field(description="The whole call of log to send when the person says it is wrong.")
+    log_if_yes: dict = Field(description="The whole call of write_log to send when the person says it is right.")
+    log_if_no: dict = Field(description="The whole call of write_log to send when the person says it is wrong.")
     note: str | None = Field(default=None, description="Present when all or some of it was waiting already.")
 
 
@@ -3503,7 +3503,7 @@ class AskAnswer(BaseModel):
     model_config = TOP
 
     when: str = Field(description="What the person says that means it.")
-    log: dict = Field(description="The whole call of log for that answer.")
+    log: dict = Field(description="The whole call of write_log for that answer.")
 
 
 class AskOut(BaseModel):  # built by services/asks.py

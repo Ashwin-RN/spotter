@@ -199,7 +199,7 @@ LOG_DESCRIPTION = (
 )
 LOG_KIND_DESCRIPTION = (
     "What is logged, in a word: lifts, bodyweight, measurement, food or cardio, or a measurement's own word, such as "
-    "waist, sleep, steps, resting heart rate or water. guide with topic log names every kind."
+    "waist, sleep, steps, resting heart rate or water. guide with topic write_log names every kind."
 )
 LOG_REPEAT_DESCRIPTION = (
     "true logs it even when it matches an entry of that kind from the last 10 minutes. Send it only when the "
@@ -302,8 +302,8 @@ def _part_problem(kind: str, i: int, key: Any) -> dict | None:
     if key in DETAIL_FIELDS[kind]:
         return _error("invalid_field", f"{at}: {key} goes in details.", f"Send it as details.{key}.", at)
     if key in TOP_FIELDS:
-        return _error("invalid_field", f"{at}: {key} goes at the top of log, beside kind.",
-                      f"Send {key} at the top of log, not in a part.", at)
+        return _error("invalid_field", f"{at}: {key} goes at the top of write_log, beside kind.",
+                      f"Send {key} at the top of write_log, not in a part.", at)
     row = "set" if kind == "lifts" else KIND_FUNCTIONS[kind]
     return _error("invalid_field", f"parts[{i}]: '{key_shown(key)}' is not a field of a {kind} part.",
                   f"A {kind} part takes: {_words(kind)}." + _near(kind, row, key, PART_TAKES[kind]), at)
@@ -400,8 +400,8 @@ def _detail_problem(kind: str, key: Any) -> dict | None:
             fix = f"Send it as parts[0].{'movement' if key == 'exercise' else key}."
         return _error("invalid_field", f"{at}: {'sets go' if key == 'sets' else key + ' goes'} in a part.", fix, at)
     if key in TOP_FIELDS:
-        return _error("invalid_field", f"{at}: {key} goes at the top of log, beside kind.",
-                      f"Send {key} at the top of log, not in details.", at)
+        return _error("invalid_field", f"{at}: {key} goes at the top of write_log, beside kind.",
+                      f"Send {key} at the top of write_log, not in details.", at)
     return _error("invalid_field", f"'{at}' is not a field {kind} takes in details.",
                   f"In details, {kind} takes: {_own(kind)}. guide with topic {kind} gives each."
                   + _near(kind, KIND_FUNCTIONS[kind], key, (*DETAIL_FIELDS[kind], *takes)), at)
@@ -514,9 +514,9 @@ def _route_shape(shape: str, arguments: dict, problems: list) -> Routed:
         if key not in takes:
             top = key in TOP_FIELDS
             at = f"details.{key_shown(key)}"
-            problems.append(_error("invalid_field", f"{at}: {key} goes at the top of log, beside kind." if top else
+            problems.append(_error("invalid_field", f"{at}: {key} goes at the top of write_log, beside kind." if top else
                                    f"'{at}' is not a field {shape} takes in details.",
-                                   f"Send {key} at the top of log, not in details." if top else fix, at))
+                                   f"Send {key} at the top of write_log, not in details." if top else fix, at))
     if problems:
         return Routed(shape, None, None, rules.combine(problems), shape)
     top = {k: arguments[k] for k in TOP_FIELDS if arguments.get(k) is not None}
@@ -539,11 +539,11 @@ def route(arguments: Any) -> Routed:
         if key not in LOG_FIELDS:
             where = ("A part's numbers go in parts, a list of parts." if key in PART_FIELDS or key in ("exercise", "sets")
                      else "A kind's own fields go in details, as guide gives them.")
-            problems.append(_error("invalid_field", f"'{key_shown(key)}' is not a field of log.",
-                                   f"log takes: {', '.join(LOG_FIELDS)}. {where}", key_shown(key)))
+            problems.append(_error("invalid_field", f"'{key_shown(key)}' is not a field of write_log.",
+                                   f"write_log takes: {', '.join(LOG_FIELDS)}. {where}", key_shown(key)))
     if "kind" not in arguments:
-        problems.append(_error("missing_field", "log needs kind: what is logged.",
-                               "Send kind, such as lifts or food. guide with topic log lists every kind.", "kind"))
+        problems.append(_error("missing_field", "write_log needs kind: what is logged.",
+                               "Send kind, such as lifts or food. guide with topic write_log lists every kind.", "kind"))
         return Routed(None, None, None, rules.combine(problems), "other")
     if (shape := shape_of(word)) is not None:
         return _route_shape(shape, arguments, problems)
@@ -552,7 +552,7 @@ def route(arguments: Any) -> Routed:
         shown = word if isinstance(word, str) else _json(word)
         near = closest_word(word)
         problems.append(_error("invalid_field", f"'{rules.quote(shown)}' is not a kind Spotter logs.",
-                               f"Use {', '.join(FOLDED_KINDS[:-1])} or {FOLDED_KINDS[-1]}. guide with topic log lists every "
+                               f"Use {', '.join(FOLDED_KINDS[:-1])} or {FOLDED_KINDS[-1]}. guide with topic write_log lists every "
                                "kind." + (f" The closest: {near}." if near else ""), "kind"))
         return Routed(None, None, None, rules.combine(problems), note_word(word))
     kind, measure = found
@@ -592,7 +592,7 @@ def route(arguments: Any) -> Routed:
         else:
             problems.append(_error("invalid_field", f"cardio takes exactly 1 part, the session: {len(parts)} were "
                                                     "sent.",
-                                   f"Send one part: {_words(kind)}. Another session takes its own log call.", "parts"))
+                                   f"Send one part: {_words(kind)}. Another session takes a call of its own.", "parts"))
     rows, converted = [], []
     for i, part in enumerate(parts if kind in PART_MAP and parts else []):
         if not isinstance(part, dict):

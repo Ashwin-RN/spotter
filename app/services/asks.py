@@ -48,7 +48,7 @@ SKIPS = 2
 BACK, WEEKS, FEWEST, OFTEN = 6, 8, 4, 0.6  # days back; weeks looked at, the fewest of them, and the share trained on
 KEPT_DAYS = 400
 HOW = ("An offer, not a step. If it fits the talk, ask it once at the end of your reply. If not, leave it out. Send "
-       "log only with what the person answers. No answer needs nothing. If they say not to ask such things, send "
+       "write_log only with what the person answers. No answer needs nothing. If they say not to ask such things, send "
        "update_settings with suggest_questions false.")
 AGAIN = "Spotter may ask again what was not answered."
 

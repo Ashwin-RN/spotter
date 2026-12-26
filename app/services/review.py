@@ -580,7 +580,7 @@ def told(user_id: int, answer: dict) -> dict:
 
 def workings() -> str:
     """What how says in full in get_trends, get_progress and get_goals, one after another."""
-    return "\n\n".join((f"get_trends: {trends.TRENDS_HOW}{trends.SAID_HOW}{trends.TODAY_HOW}",
-                        f"get_progress, of a lift: {progress.HOW}{progress.AHEAD_HOW}",
-                        f"get_progress, of a cardio activity: {progress.CARDIO_HOW}",
-                        f"get_progress, of climbing: {progress.CLIMB_HOW}", f"get_goals: {goals.how()}"))
+    return "\n\n".join((f"trends: {trends.TRENDS_HOW}{trends.SAID_HOW}{trends.TODAY_HOW}",
+                        f"A lift: {progress.HOW}{progress.AHEAD_HOW}",
+                        f"A cardio activity: {progress.CARDIO_HOW}",
+                        f"climbs: {progress.CLIMB_HOW}", f"goals: {goals.how()}"))

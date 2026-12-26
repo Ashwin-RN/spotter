@@ -58,8 +58,8 @@ BY = "claude"  # only what an assistant says is checked
 # What became of the sets, in the one sentence every answer says it with, so a kept answer is put right by it (answered).
 YET = "Not saved yet, until the person says it is right: "
 SINCE = {True: "Saved since, on the person's yes: ", False: "Not saved, after the person's answer: "}
-ASK = ("Tell the person what waits and why, and ask once: {is_} {weights} right? It could be {else_}. On their yes, call log "
-       "with exactly log_if_yes. On their no, or when only some of it is right, call log with exactly log_if_no, then {then}.")
+ASK = ("Tell the person what waits and why, and ask once: {is_} {weights} right? It could be {else_}. On their yes, call write_log "
+       "with exactly log_if_yes. On their no, or when only some of it is right, call write_log with exactly log_if_no, then {then}.")
 THEN = {"log": "log the right numbers", "edit": "send the edit again with the right numbers in those same sets"}
 NO = {"log": ("Not saved.", "If the person gave the right number, log it."),
       "edit": ("Not saved: the session is as it was.",
@@ -322,7 +322,7 @@ def settle(s, user, token, action: str, by: str) -> dict:
             out = asked(_shown(s, user, *now))
             return {**out, "message": f"{MOVED} {out['message']}"}
         return rules.error("proposal_expired", "This question was answered already, or there is no such question.",
-                           "Read the day with get_log: a set that still waits is there, with what to send.")
+                           "Read the day with read_log: a set that still waits is there, with what to send.")
     parts = json.loads(item.payload)["parts"]
     if action == "confirm":
         out = kept = _write(s, user, parts, by)

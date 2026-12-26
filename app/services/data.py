@@ -99,7 +99,7 @@ HOW = (
     "each set once. A pace's avg is total minutes over total distance. Weeks run Monday to Sunday and months are "
     "calendar months: a week or month group gives its days in range and its days logged. Totals are worked out from "
     "the stored numbers, then shown in the person's units. Deleted entries are never counted. with_time_of_day is how many of "
-    "an area's entries have the time they were at: get_log gives it with the entry, and get_figures splits workouts by it: "
+    "an area's entries have the time they were at: read_log gives it with the entry, and get_figures splits workouts by it: "
     "send workouts by start."
 )
 # What how adds: today is out of what goes by whole days until it is over.
@@ -1205,7 +1205,7 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
         goals = [_open_goal(n) for n in riding[:GOALS_MOST]]
         if len(riding) > GOALS_MOST:
             more = _plural(len(riding) - GOALS_MOST, "more open goal", "more open goals")
-            more_goals = f"{more} then." if query.end < query.today else f"{more}: get_goals has them all."
+            more_goals = f"{more} then." if query.end < query.today else f"{more}: get_figures, with show goals, has them all."
     head = {"area": area.name, "from": query.start.isoformat(), "to": query.end.isoformat()}
     note = _range_note(plan)
     if note:

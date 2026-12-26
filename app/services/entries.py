@@ -165,7 +165,7 @@ def editable(kind: str) -> tuple:
     return (*fields, *(name for name in more if name not in fields))
 
 
-SESSION_NOTE = "Bests are worked out from history: get_progress shows them."
+SESSION_NOTE = "Bests are worked out from history: get_figures shows them."
 KCAL_NOTE = "The number is now the person's own: tagged you_said."
 MACROS_NOTE = "The macros are now the person's own grams."
 CLEARABLE = ("distance_km", "incline_pct", "speed_kmh", "avg_hr", "machine_kcal", *rules.MACROS, "portion")
@@ -432,7 +432,7 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
         if row.deleted_at is None:
             return error("not_deleted", "This entry is not deleted, so there is nothing to restore.",
                          ROUTINE_LIVE if kind in ("routine", "program") else
-                         "Nothing to do: it is live. get_log shows it on its day. To undo its last edit, send "
+                         "Nothing to do: it is live. read_log shows it on its day. To undo its last edit, send "
                          "undo_edit true.")
         if model is Event:  # its day's total, or the one value its day holds
             return measure.restore(s, row, by, take_place=take_place)

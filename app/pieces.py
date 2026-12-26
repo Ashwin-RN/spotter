@@ -197,7 +197,7 @@ ELSEWHERE: dict[str, tuple[str, ...]] = {
     "Distance, pace and speed are of one activity: send it by name, such as running.": (
         "distance", "pace", "speed", "mileage", "miles", "kilometres", "kilometers", "km"),
     "Calories burned in cardio come from get_data, area cardio.": ("calories burned", "burned", "calorie burn"),
-    "What was said of a set, a workout or a climb, such as effort, rest or style, comes from get_log, and so does when it "
+    "What was said of a set, a workout or a climb, such as effort, rest or style, comes from read_log, and so does when it "
     "began.": (
         "effort", "rpe", "rir", "perceived effort", "rest between sets", "rest time", "rest times", "time of day",
         "time of workouts", "elevation", "elevation gain", "hold type", "grip type"),

@@ -100,7 +100,7 @@ from typing import NamedTuple
 from sqlalchemy import Date, case, delete, func, insert, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
-from app import db, details, fitness_store, formatting, measure_store, rules, users, weight_store
+from app import db, details, fitness_store, formatting, measure_store, rules, short_list, users, weight_store
 from app.calllog import KEY_HOURS, REQUEST_ID, VERSION_DAYS
 from app.fitness_store import ActivitySession as LiftSession, ActivitySet as LiftSet
 from app.models import CALLERS, STATUSES, CallLog, Exercise, ExerciseAlias, User, WriteKey
@@ -118,8 +118,8 @@ ANSWER_EVERY = 0.1  # seconds between its looks
 ANSWER_LOST = 60  # seconds: a kept row older than this with no answer lost it, so no send waits for it
 # The read that shows what a write did, named in already_done's fix. Any other write: get_log. A delete or a
 # restore takes a saved food, a routine and the program too, which get_log does not show.
-ENTRY_OR_FOOD = "get_log, find_food for a saved food, or get_routines for a routine or the program"
-READ_BACK = {"set_goal": "get_goals", "update_settings": "whoami", "save_food": "find_food",
+ENTRY_OR_FOOD = "read_log, find_food for a saved food, or get_routines for a routine or the program"
+READ_BACK = {"set_goal": "get_figures, with show goals", "update_settings": "whoami", "save_food": "find_food",
              "save_routine": "get_routines", "save_program": "get_routines", "delete_entry": ENTRY_OR_FOOD,
              "restore_entry": ENTRY_OR_FOOD}
 # No read shows a note (contract feedback.md), so already_done's fix for send_feedback names none.
@@ -133,19 +133,19 @@ KEPT = (WriteKey.function, WriteKey.fingerprint, WriteKey.answer, WriteKey.creat
 KIND_LABELS = {
     # The five log kinds name no function of their own: a chat holds log or the five, and both read this
     # (log-and-guide.md, row 11).
-    "lift_session": ("lift session", "the id that logging it returned, or one from get_log"),
-    "bodyweight": ("weigh-in", "the id that logging it returned, or one from get_log"),
-    "measurement": ("measurement", "the id that logging it returned, or one from get_log"),
-    "food_entry": ("food entry", "an id that logging it returned, or one from get_log"),
-    "cardio_entry": ("cardio entry", "the id that logging it returned, or one from get_log"),
+    "lift_session": ("lift session", "the id that logging it returned, or one from read_log"),
+    "bodyweight": ("weigh-in", "the id that logging it returned, or one from read_log"),
+    "measurement": ("measurement", "the id that logging it returned, or one from read_log"),
+    "food_entry": ("food entry", "an id that logging it returned, or one from read_log"),
+    "cardio_entry": ("cardio entry", "the id that logging it returned, or one from read_log"),
     "climb": ("climb", "the id that recording it returned"),
-    "day": ("kind of day", "the id that logging it returned, or one from get_log"),
-    "event": ("logged event", "the id that logging it returned, or one from get_log"),
-    "number": ("logged number", "the id that logging it returned, or one from get_log"),
+    "day": ("kind of day", "the id that logging it returned, or one from read_log"),
+    "event": ("logged event", "the id that logging it returned, or one from read_log"),
+    "number": ("logged number", "the id that logging it returned, or one from read_log"),
     "saved_food": ("saved food", "the id that save_food returned, or one from find_food"),
     "routine": ("routine", "the id that save_routine returned, or one from get_routines"),
     "program": ("program", "the id that save_program returned, or one from get_routines"),
-    "goal": ("goal", "the id that set_goal returned, or a goal_id from get_progress"),
+    "goal": ("goal", "the id that set_goal returned, or a goal_id from get_figures, with show goals"),
 }
 
 # Every write, by the name its call-log rows carry (the MCP name, which the web uses too).
@@ -635,7 +635,7 @@ def key_reused() -> dict:
 def already_done(function: str) -> dict:
     return error("already_done", "This call already ran. Its answer was not kept.",
                  SEND_AGAIN if function == "send_feedback" else
-                 f"Read it back with {READ_BACK.get(function, 'get_log')}. Send a new key for a new write.")
+                 f"Read it back with {READ_BACK.get(function, 'read_log')}. Send a new key for a new write.")
 
 
 def is_key(value) -> bool:
@@ -894,7 +894,7 @@ def check_read_limit(s: Session, user_id: int, function: str, limit: int = READ_
 def too_many_lookups(function: str, count: int, wait: int, limit: int = READ_LIMIT) -> dict:
     """check_read_limit's refusal, shared with the window in memory (D3)."""
     return error("too_many_reads",
-                 f"{count} {function} calls in the last {WRITE_WINDOW_MINUTES} minutes, this one included; "
+                 f"{count} {short_list.said(function)} calls in the last {WRITE_WINDOW_MINUTES} minutes, this one included; "
                  f"the most is {limit}.",
                  f"Wait {wait} minute{'s' if wait != 1 else ''}, then look it up again. A food already found can be "
                  "logged by its id meanwhile.", wait_minutes=wait)

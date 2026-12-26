@@ -188,7 +188,7 @@ from sqlalchemy import select
 
 from app import calllog, charts, csrf, db, details as said_details, exercises as exercise_list, formatting, links, mcp_server, rules, services
 from app import (
-    agent_text, day_rules, finish, fitness_store, grades, measure_store, metrics, pieces, shapes, users, web_auth,
+    agent_text, day_rules, finish, fitness_store, grades, measure_store, metrics, pieces, shapes, short_list, users, web_auth,
     weight_store,
 )
 from app.services import weight as weight_service
@@ -2235,14 +2235,12 @@ def eval_case_count(path: Path = CASES_FILE) -> int | None:
     return len(cases)
 
 
-# What a new chat lists: every function, the same for everyone since the owner's three left MCP (owner-pages.md).
-FUNCTION_COUNT = len(mcp_server.NEEDS)
 EVAL_CASES = eval_case_count()
 
 
 def function_count() -> int:
-    """The landing's count: FUNCTION_COUNT, and get_figures with it."""
-    return FUNCTION_COUNT + len(mcp_server.FIGURES_READS)
+    """The landing's count: the functions an app is given (short_list.LIST). An older name is not counted again."""
+    return len(short_list.NAMES)
 
 
 async def home(request: Request) -> Response:

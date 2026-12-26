@@ -489,8 +489,8 @@ def from_log(user_id: int, sent: dict, problems=()) -> dict:
     problems = list(problems)
     for name in sent:
         if name not in LOG_TOP:
-            problems.append(rules.error("invalid_field", f"'{rules.quote(name)}' is not a field of log.",
-                                        "log with kind context takes details, date, allow_repeat and key.",
+            problems.append(rules.error("invalid_field", f"'{rules.quote(name)}' is not a field of write_log.",
+                                        "write_log with kind context takes details, date, allow_repeat and key.",
                                         field=rules.quote(name)))
     if sent.get("parts") not in (None, []):
         problems.append(rules.error("invalid_field", "context takes no parts.",

@@ -1,0 +1,499 @@
+"""The short list (app/short_list.py): the 20 functions an app reads at the start, the page of each in guide, the names
+that left the list and still answer, and that nothing an assistant was told before was lost on the way. Through the app's
+own MCP endpoint, and through the server as it is built. Synthetic data only; no network; in-process clients only.
+
+fixtures/told_before_short_list.json is what an assistant was told on the day before the short list, kept once and never
+made again: every input of each of the 23 functions with its limits, and every sentence, by where it stood."""
+
+import ast
+import asyncio
+import json
+import re
+from pathlib import Path
+
+import pytest
+from mcp.server.mcpserver import MCPServer
+from sqlalchemy import select
+
+from app import agent_text, db, guide, log_shape, mcp_server, short_list
+from app.auth import JwksTokenVerifier, UserinfoClient
+from app.models import CallLog
+from app.services import common
+from tests.conftest import rpc, settings
+from tests.test_calls_runner import rows_of
+from tests.test_rebirth_memory import choose, notes, site as signed_in, switched  # noqa: F401 - fixtures
+from tests.test_web import seam, web_client  # noqa: F401 - fixtures
+
+ROOT = Path(__file__).resolve().parent.parent
+BEFORE = json.loads((ROOT / "tests" / "fixtures" / "told_before_short_list.json").read_text(encoding="utf-8"))
+THE_20 = ["write_log", "read_log", "get_data", "what_is_logged", "get_figures", "set_goal", "save_routine", "save_program",
+          "get_routines", "find_food", "save_food", "list_exercises", "edit_entry", "delete_entry", "restore_entry",
+          "import_entries", "whoami", "update_settings", "guide", "send_feedback"]
+FULL = ["write_log", "read_log", "get_figures", "guide"]
+NEW_NAME = {"log": "write_log", "get_log": "read_log", "get_trends": "get_figures", "get_progress": "get_figures",
+            "get_goals": "get_figures"}
+CATEGORIES = ["Write it down", "Read it back", "How it's going", "Plan", "Food and names", "Put it right",
+              "The person and Spotter"]
+TRIED = 7_873  # characters of the list that was tried with assistants: name, words and inputs of the 20
+
+# What was told in other words, or is told no more, each with the words that stand for it now.
+REWORDED = {
+    "For one thing or several, such as a lift, measurements, sleep or food, or how two go together, call get_figures.":
+        "For how they are doing, as a whole, in one thing or several together, or on a goal, use get_figures.",
+    "When advising, send context true to get_progress, get_trends or get_goals.":
+        "When advising, send context true to get_figures.",
+    "Read import_entries' description first.": "Read import_entries' page first.",
+    "Bodyweight and measurement.":  # the kinds that take details.mode, in a list's item: its words in a call of one say it
+        "mode (text): Bodyweight: leave out. Measurement: for water and steps alone.",
+    "How to log one kind of entry:": "A kind's page says how to log it:",
+    "Or log, for every kind.": "With topic write_log, every kind Spotter logs too.",
+    "log, one of the kinds, guides, or a guide such as plateau.":
+        "a function, index, one of the kinds, guides, or a guide such as plateau.",
+    "How the kind is logged, with topic log what log records, or a guide's own text.":
+        "A function's full words and inputs, how the kind is logged, or a guide's own text.",
+    "Records one entry of a kind:": "one entry of a kind (lifts, bodyweight, measurement, food, cardio, climb, day, event or number)",
+    "Lifts and cardio send their numbers in parts.": "Lifts and cardio take their numbers in parts.",
+    "A kind's own fields go in details, as guide gives them for that kind.":
+        "Every other field goes in details.",
+    "A message about several kinds takes one call for each, and each measurement its own call.":  # from before items
+        "or with items up to 20 entries of any of these kinds in one call.",
+    "Returns what the kind's own log returns.": "The answer gives each entry's id and revision",
+    "its id, from set_goal, get_goals or get_progress.": "To change a goal: its id, from set_goal or get_figures, with show goals.",
+    "Before advice about training, food or the body, the notes that fit also come with context true on get_progress, "
+    "get_trends and get_goals.":
+        "Before advice about training, food or the body, the notes that fit also come with context true on get_figures.",
+    "Before advice about training, food or the body, the notes that fit come with context true on get_progress, get_trends or "
+    "get_goals, when the person shares them; get_data with area context reads them, and finds an older loose one by query or "
+    "by dates.":
+        "the notes that fit come with context true on get_figures, when the person shares them; get_data with area context "
+        "reads them, and finds an older loose one by query or by dates.",
+    "when a weight may be reached comes from get_figures, with show weight to 78 kg, or from get_goals when it is a goal.":
+        "when a weight may be reached comes from get_figures, with show weight to 78 kg, or with show goals when it is a goal.",
+    "get_progress, of a lift:": "A lift:",
+    "get_progress, of a cardio activity:": "A cardio activity:",
+    "get_progress, of climbing:": "climbs:",
+    "A lift's trend in get_progress is the last 6 weeks only, so the two can differ:":
+        "A lift's trend is the last 6 weeks only, so the two can differ:",
+}
+
+
+@pytest.fixture(scope="module")
+def server():
+    made = settings()
+    return mcp_server.build_server(made, JwksTokenVerifier(made), UserinfoClient(made))
+
+
+@pytest.fixture(scope="module")
+def full(server) -> dict:
+    """Every function in full, as it is registered, by its registered name."""
+    return {tool.name: tool for tool in asyncio.run(MCPServer.list_tools(server))}
+
+
+@pytest.fixture(scope="module")
+def given(server) -> list[dict]:
+    """The list as an app is given it."""
+    return [tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in asyncio.run(server.list_tools())]
+
+
+@pytest.fixture(scope="module")
+def page(server):
+    """guide's answer for a topic, or with none."""
+    def read(topic=None) -> dict:
+        sent = {} if topic is None else {"topic": topic}
+        return mcp_server.guide_work(sent, 0, server._tool_manager.get_tool)
+    return read
+
+
+@pytest.fixture(scope="module")
+def told(given, page) -> dict[str, str]:
+    """Everything an assistant can be told now, by where: the opening text, the list and every page."""
+    topics = [*THE_20, *NEW_NAME]
+    topics += [f"{name} answer" for name in topics if name not in ("log", "write_log")]
+    topics += [*log_shape.FOLDED_KINDS, "context", *guide.LONGER]
+    return {"the opening text": agent_text.INSTRUCTIONS, "the index": page()["how"],
+            **{f"{tool['name']} in the list": "\n".join(texts(tool)) for tool in given},
+            **{f"page {topic}": "\n".join(texts(page(topic))) for topic in topics}}
+
+
+def texts(value):
+    """Every text inside a value."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict | list):
+        for held in value.values() if isinstance(value, dict) else value:
+            yield from texts(held)
+
+
+def inputs_on(page: dict) -> list[str]:
+    """The lines of a function's page that say its inputs."""
+    return page["how"].split("\n\nInputs:\n", 1)[1].split("\n\n", 1)[0].splitlines()
+
+
+def said(text: str) -> str:
+    """A sentence as it is compared: its names as they are now, its words alone."""
+    for old in ("get_trends", "get_progress", "get_goals"):
+        text = re.sub(rf"\b{old}\b", NEW_NAME[old], text)
+    text = re.sub(r"\b(write_|read_|get_)log\b", "log", text.replace("get_figures, with show goals", "get_figures"))
+    return " ".join(re.sub(r"\W+", " ", text).split()).lower()
+
+
+def size(tools) -> int:
+    return len(json.dumps([{key: tool[key] for key in ("name", "description", "inputSchema")} for tool in tools],
+                          separators=(",", ":"), ensure_ascii=False))
+
+
+@pytest.fixture
+def site(signed_in):  # noqa: F811
+    """A signed-in account on every new store, whose app has had its first answer."""
+    client, token, *_ = signed_in
+    assert "error" not in ask(client, token, "whoami")
+    return signed_in
+
+
+def ask(client, token, function, **arguments) -> dict:
+    """One call through the app's own endpoint: its answer."""
+    r = rpc(client, "tools/call", {"name": function, "arguments": arguments}, token=token)
+    assert r.status_code == 200, r.text[-400:]
+    result = r.json()["result"]
+    assert bool(result.get("isError")) == ("error" in result["structuredContent"])
+    return result["structuredContent"]
+
+
+def last_rows(n: int) -> list[CallLog]:
+    with db.new_session() as s:
+        return list(s.scalars(select(CallLog).order_by(CallLog.id.desc()).limit(n)))[::-1]
+
+
+# ---------------------------------------------------------------- the list
+
+def test_an_app_is_given_the_20_in_the_order_of_the_categories(site):
+    client, token, *_ = site
+    r = rpc(client, "tools/list", {}, token=token)
+    assert [tool["name"] for tool in r.json()["result"]["tools"]] == THE_20 == list(short_list.NAMES)
+    assert list(short_list.LIST) == CATEGORIES
+    assert [name for name, row in short_list.ROWS.items() if row.open] == FULL
+
+
+def test_the_list_is_about_the_size_of_the_one_that_was_tried(given, full):
+    assert size(given) <= TRIED + 500, size(given)
+    assert not any("outputSchema" in tool for tool in given)
+    before = sum(len(json.dumps(tool.model_dump(mode="json", by_alias=True, exclude_none=True))) for tool in full.values())
+    assert before > 20 * size(given)
+
+
+def test_a_line_shows_inputs_its_function_takes_and_says_where_the_others_are(given, full):
+    for tool in given:
+        name, whole = tool["name"], full[short_list.registered(tool["name"])]
+        takes, shows = whole.input_schema.get("properties", {}), dict(tool["inputSchema"].get("properties", {}))
+        hidden = set(takes) - set(shows)
+        if name not in FULL:
+            assert (hidden != set()) == ("Its page in guide gives the inputs." in tool["description"]), name
+            assert not hidden or shows.pop("details") == {"type": "object"}, name
+        assert set(shows) <= set(takes), name
+        for shown, node in shows.items():
+            types = {option.get("type", "object") for option in takes[shown].get("anyOf", [takes[shown]])} - {"null"}
+            assert node.get("type", "object") in types or node == takes[shown], (name, shown)
+        assert set(tool["inputSchema"].get("required", ())) <= {*whole.input_schema.get("required", ()), "items"}, name
+
+
+def test_the_notes_of_what_a_function_may_do_are_those_it_is_registered_with(given, full):
+    for tool in given:
+        whole = full[short_list.registered(tool["name"])].model_dump(mode="json", by_alias=True, exclude_none=True)
+        assert tool["annotations"] == whole["annotations"] and tool["title"] == whole["title"], tool["name"]
+
+
+def test_a_function_needs_one_line_in_the_table_and_a_line_needs_a_function(full):
+    short_list.check(full)
+    with pytest.raises(RuntimeError, match="a_new_one"):
+        short_list.check([*full, "a_new_one"])
+    with pytest.raises(RuntimeError, match="set_goal"):
+        short_list.check(set(full) - {"set_goal"})
+
+
+# ---------------------------------------------------------------- nothing that was told is lost
+
+def test_every_input_told_before_is_on_its_functions_page_with_its_limits(page):
+    for function, inputs in BEFORE["inputs"].items():
+        lines = inputs_on(page(function))
+        for name, limits in inputs.items():
+            at = " ".join(line for line in lines if re.search(rf"^\s*- ([\w, ]*\b)?{name}\b[\w, ]*[(:]", line))
+            assert at, (function, name)
+            assert not [limit for limit in limits if limit not in at], (function, name, at)
+
+
+def test_every_sentence_told_before_is_in_the_list_or_on_a_page(told):
+    now = said("\n".join(told.values()))
+    lost = [(where, sentence) for where, sentences in BEFORE["told"].items() for sentence in sentences
+            if said(sentence) not in now and sentence not in REWORDED]
+    assert not lost, lost
+    everything = "\n".join(told.values())
+    assert [sentence for sentence, stands in REWORDED.items() if stands not in everything] == []
+    before = {sentence for sentences in BEFORE["told"].values() for sentence in sentences}
+    assert set(REWORDED) <= before
+
+
+# ---------------------------------------------------------------- the pages
+
+def test_guide_with_no_topic_is_the_index_of_every_page(page):
+    out = page()
+    assert out["topic"] == "index"
+    rows = [line.split(": ", 1) for line in out["how"].splitlines()[1:]]
+    assert [row[0] for row in rows] == [*CATEGORIES, "Longer pages"]
+    pages = [name.strip(". ") for _, names in rows for name in re.split(r", |\. Kinds it takes, each a page too: ", names)]
+    assert [name for name in pages if name in THE_20] == THE_20
+    assert {*log_shape.FOLDED_KINDS, "context", *guide.LONGER} == set(pages) - set(THE_20)
+    for name in pages:
+        assert "error" not in page(name), name
+
+
+def test_every_function_has_its_page_by_one_rule(page, full):
+    for name in (*THE_20, *NEW_NAME):
+        registered = short_list.registered(name)
+        out = page(name)
+        assert out["topic"] == short_list.said(registered), name
+        assert out["how"].startswith(f"{full[registered].description}\n\nInputs:\n"), name
+        assert set(out) <= {"topic", "how", "kinds", "note"}  # an app may check it against the fields it was given before
+        for given_as in (name.upper(), name.replace("_", " "), f"  {name} "):
+            assert page(given_as) == out, given_as
+        for field in full[registered].input_schema.get("properties", {}):
+            assert re.search(rf"^- ([\w, ]*\b)?{field}\b", "\n".join(inputs_on(out)), re.M), (name, field)
+        if name != short_list.said(registered) or registered in short_list.REGISTERED:
+            assert "note" not in out
+        else:
+            assert "get_figures answers for it now" in out["note"]
+
+
+def test_the_page_of_write_log_has_its_words_its_inputs_and_every_kind(page):
+    out = page("write_log")
+    assert page("log") == page("kinds") == out
+    assert [kind["kind"] for kind in out["kinds"]][:5] == ["lifts", "bodyweight", "measurement", "food", "cardio"]
+    assert "One refused item means nothing was written" in out["how"] and "saved_food_id" in "\n".join(inputs_on(out))
+
+
+def test_a_kind_and_a_longer_page_are_what_they_were(page):
+    for topic in (*log_shape.FOLDED_KINDS, "context", *guide.LONGER):
+        assert page(topic) == agent_text.guide_answer({"topic": topic}, mcp_server._guide_file), topic
+
+
+def test_a_topic_that_is_no_page_is_refused_with_the_way_to_the_index(page):
+    out = page("nonsense")
+    assert out["error"] == "invalid_field" and "Leave topic out for the index of every page." in out["fix"]
+
+
+def test_the_page_of_an_answer_has_every_field_of_it(page, full):
+    for name, tool in full.items():
+        if tool.output_schema:
+            lines = page(f"{name} answer")["how"]
+            assert page(name)["how"].endswith(f"guide with topic {short_list.said(name)} answer.")
+            for field in tool.output_schema["properties"]:
+                assert re.search(rf"^- ([\w, ]*\b)?{field}\b", lines, re.M), (name, field)
+
+
+# ---------------------------------------------------------------- the names it uses
+
+def test_nobody_is_sent_to_a_name_that_is_not_on_the_list(told):
+    gone = re.compile(r"\b(get_log|get_trends|get_progress|get_goals)\b|\b(call|send|with|topic|function|from) log\b")
+    for where, text in told.items():
+        if where.startswith("page ") and where.split()[1] in ("get_trends", "get_progress", "get_goals"):
+            topic = where.split()[1]  # its own page: it names itself as its topic, and nowhere else
+            text = text.replace(f"guide with topic {topic} answer", "").replace(f"\n{topic} answer", "")
+            text = re.sub(rf"^{topic}( answer)?$", "", text, flags=re.M)
+        found = gone.search(text)
+        assert found is None, (where, text[max(0, found.start() - 60):found.end() + 40])
+
+
+def test_no_sentence_in_the_code_names_a_function_that_left_the_list():
+    """Answers, refusals and pages take their words from the code. A name alone is how the code tells its functions apart,
+    and pieces.py's sources ("get_log food | ...") are read by no one but it."""
+    gone = re.compile(r"\b(get_log|get_trends|get_progress|get_goals)\b")
+    for path in sorted((ROOT / "app").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        notes_ = {id(node.body[0].value) for node in ast.walk(tree)
+                  if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef) and node.body
+                  and isinstance(node.body[0], ast.Expr)}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in notes_:
+                text = node.value
+                if gone.fullmatch(text) or (path.name == "pieces.py" and text.startswith("get_log ")):
+                    continue
+                assert gone.search(text) is None, (path.name, node.lineno, text)
+
+
+# ---------------------------------------------------------------- the opening text and the one line
+
+def test_the_opening_text_fits_and_its_first_512_characters_stand_alone():
+    text = agent_text.INSTRUCTIONS
+    assert len(text) < 4_096
+    first = text[:512].rsplit(". ", 1)[0] + "."
+    for name in FULL:
+        assert name in first, name
+    assert first.startswith("Spotter is the person's own record")
+
+
+def test_the_one_line_is_in_the_opening_text_in_get_figures_and_on_the_two_pages(given, page):
+    line = short_list.PAST_RULE
+    assert "first find what happened the last times" in line and line.endswith("and answer in the same reply.")
+    listed = {tool["name"]: tool["description"] for tool in given}
+    for text in (agent_text.INSTRUCTIONS, listed["get_figures"], *(page(name)["how"] for name in (
+            "get_figures", "get_data", "what_is_logged"))):
+        assert text.count(line) == 1
+
+
+# ---------------------------------------------------------------- a call by an old name, and by the new one
+
+@pytest.fixture
+def filled(site):
+    """An account with a little of everything the reads answer from."""
+    client, token, uid, _ = site
+    for n, back in enumerate((21, 14, 7, 0)):
+        day = "today" if back == 0 else f"{back} days ago"
+        out = ask(client, token, "write_log", items=[
+            {"kind": "lifts", "date": day, "parts": [{"movement": "bench press", "weight_kg": 60 + n, "reps": 5}] * 3},
+            {"kind": "waist", "date": day, "details": {"value": 90 - n}},
+            {"kind": "cardio", "date": day, "parts": [{"movement": "walk", "minutes": 30 + n}]}])
+        assert "error" not in out, out
+    out = ask(client, token, "set_goal", kind="lift", exercise="Bench Press", target_value=100, target_date="2027-06-30")
+    assert "error" not in out, out
+    return client, token, uid
+
+
+def test_the_two_that_were_named_again_give_the_same_answer_by_either_name(filled):
+    client, token, uid = filled
+    assert ask(client, token, "get_log") == ask(client, token, "read_log")
+    ranged = dict(from_date="2026-11-20", to_date="2026-12-17")
+    assert ask(client, token, "get_log", **ranged) == ask(client, token, "read_log", **ranged)
+    old = ask(client, token, "log", kind="waist", details={"value": 80}, date="2 days ago")
+    new = ask(client, token, "write_log", kind="waist", details={"value": 81}, date="3 days ago")
+    assert "error" not in old and set(old) == set(new)
+    assert [row.function for row in last_rows(2)] == ["log", "log"]
+
+
+@pytest.mark.parametrize("function, sent, show", [
+    ("get_trends", {}, ["trends"]), ("get_progress", {"exercise": "Bench Press"}, ["bench press"]),
+    ("get_progress", {}, ["progress"]), ("get_goals", {}, ["goals"])])
+def test_the_three_that_left_answer_as_before_and_get_figures_beside_them(filled, function, sent, show):
+    client, token, uid = filled
+    old, new = ask(client, token, function, **sent), ask(client, token, "get_figures", show=show)
+    assert "error" not in old and "error" not in new
+    [answer] = new["results"]
+    assert old["summary"] and answer["says"]
+    if function == "get_goals":  # the figures a person acts on are the same in both
+        [goal] = old["goals"]
+        text = json.dumps(answer)
+        assert "100 kg" in old["summary"] and "100 kg" in text and str(goal["goal_id"]) in text
+    if sent:
+        assert "63 kg" in old["summary"] or "63" in json.dumps(old)
+        assert "63" in json.dumps(answer)
+    assert last_rows(2)[0].function == function
+    for text in texts([old, new]):
+        assert not re.search(r"\b(get_log|get_trends|get_progress|get_goals)\b", text), text
+
+
+def test_a_key_sent_again_under_the_other_name_writes_nothing_twice(site):
+    client, token, *_ = site
+    sent = {"items": [{"kind": "waist", "details": {"value": 84}}], "key": "one-waist-0001"}
+    assert ask(client, token, "log", **sent) == ask(client, token, "write_log", **sent)
+    assert len(ask(client, token, "read_log")["days"][0]["measurements"]) == 1
+
+
+def test_both_names_count_towards_one_limit(site):
+    client, token, uid, _ = site
+    rows_of(uid, common.WRITE_LIMIT, "log")
+    sent = {"kind": "waist", "details": {"value": 84}}
+    old, new = ask(client, token, "log", **sent), ask(client, token, "write_log", **sent)
+    assert old["error"] == new["error"] == "too_many_writes"
+    assert [int(out["message"].split()[0]) for out in (old, new)] == [common.WRITE_LIMIT + 1, common.WRITE_LIMIT + 2]
+
+
+# ---------------------------------------------------------------- a call as the list shows it
+
+def test_what_a_line_takes_in_details_is_read_as_if_it_stood_beside(site):
+    client, token, *_ = site
+    shown = dict(kind="lift", exercise="Bench Press", target_value=100, target_date="2027-06-30")
+    out = ask(client, token, "set_goal", **shown, details={"start_value": 80})
+    assert "error" not in out, out
+    row = last_rows(1)[0]
+    assert "start_value" in row.tried and "details" not in row.tried
+    beside = ask(client, token, "set_goal", **{**shown, "exercise": "Back Squat"}, start_value=80)
+    assert "error" not in beside and out["goal"]["start_value"] == beside["goal"]["start_value"] == 80
+
+
+def test_details_are_opened_for_every_line_by_one_rule(full):
+    for name, row in short_list.ROWS.items():
+        registered = short_list.registered(name)
+        schema = full[registered].input_schema
+        if not short_list.rest_of(row, schema):
+            assert short_list.sent(registered, schema, {"details": {"a": 1}}) == ({"details": {"a": 1}}, []), name
+            continue
+        whole = {field: n for n, field in enumerate(schema["properties"]) if field != "details"}
+        if "details" in schema["properties"]:  # its own: the reader shares them out by the entry's kind
+            own = {"minutes": 50, "effort": 6}
+            assert short_list.sent(registered, schema, {"kind": "lifts", "details": {**own, "key": "k", "items": []}}) == (
+                {"kind": "lifts", "details": own, "key": "k", "items": []}, []), name
+            continue
+        for held in (whole, json.dumps(whole)):
+            assert short_list.sent(registered, schema, {"details": held}) == (whole, []), name
+        shown = next(iter(whole))
+        assert short_list.sent(registered, schema, {shown: 1, "details": {shown: 1}}) == ({shown: 1}, []), name
+        assert short_list.sent(registered, schema, {shown: 1, "details": {shown: 2, "nonsense": 3}}) == (
+            {shown: 1, "nonsense": 3}, [shown]), name
+
+
+def test_a_value_sent_twice_is_refused_and_writes_nothing(site):
+    client, token, *_ = site
+    out = ask(client, token, "set_goal", kind="lift", exercise="Bench Press", target_value=100, target_date="2027-06-30",
+              details={"target_value": 120, "start_value": 80})
+    assert out["error"] == "invalid_field" and "target_value is sent twice" in out["message"]
+    assert "error" not in ask(client, token, "get_goals") and ask(client, token, "get_goals")["goals"] == []
+
+
+def test_edit_entry_takes_its_fields_and_what_was_said_of_the_entry_in_details(site):
+    client, token, *_ = site
+    [logged] = ask(client, token, "write_log", items=[
+        {"kind": "cardio", "parts": [{"movement": "walk", "minutes": 30}]}])["results"]
+    out = ask(client, token, "edit_entry", kind="cardio", entry_id=logged["id"], revision=logged["revision"],
+              details={"minutes": 35, "effort": 6})
+    assert "error" not in out, out
+    assert out["after"]["minutes"] == 35 and out["after"]["details"]["effort"] == 6
+    [squats] = ask(client, token, "write_log", items=[
+        {"kind": "lifts", "parts": [{"movement": "squat", "weight_kg": 100, "reps": 5}]}])["results"]
+    out = ask(client, token, "edit_entry", kind="lifts", entry_id=squats["id"], revision=squats["revision"],
+              details={"minutes": 50})  # a workout's length is said of it, and a cardio entry's is its own field
+    assert "error" not in out and out["after"]["details"]["minutes"] == 50
+
+
+def test_a_note_sent_as_the_one_item_is_that_note(site):
+    client, token, uid, _ = site
+    choose(uid, True, True)
+    note = {"kind": "context", "details": {"text": "Left knee is sore", "subject": "body"}}
+    out = ask(client, token, "write_log", items=[note])
+    assert "error" not in out and out["note"]["text"] == "Left knee is sore" and notes(uid) == 1
+    beside = ask(client, token, "write_log", items=[note, {"kind": "waist", "details": {"value": 84}}])
+    assert "error" in beside and notes(uid) == 1
+
+
+# ---------------------------------------------------------------- a refused call names its page
+
+def test_a_refused_call_names_the_page_of_its_function(site, page):
+    client, token, *_ = site
+    for name in (*THE_20, *NEW_NAME):
+        out = ask(client, token, name, nonsense=1)
+        now = short_list.said(short_list.registered(name))
+        assert out["error"] == "invalid_field" and out["page"] == f"guide with topic {now}", (name, out)
+        assert "error" not in page(out["page"].removeprefix("guide with topic "))
+        if name != "guide":
+            assert f"is not a field of {now}." in json.dumps(out), (name, out)
+    missing = ask(client, token, "write_log", items=[{"kind": "lifts", "parts": [{"movement": "squat"}]}])
+    assert "error" in missing and missing["page"] == "guide with topic write_log"
+
+
+def test_a_refusal_that_no_page_helps_with_names_none(site):
+    client, token, uid, _ = site
+    gone = ask(client, token, "edit_entry", kind="cardio", entry_id=999, revision=1, minutes=3)
+    assert gone["error"] == "not_found" and "page" not in gone
+    [logged] = ask(client, token, "write_log", items=[{"kind": "waist", "details": {"value": 84}}])["results"]
+    asked = ask(client, token, "edit_entry", kind="measurement", entry_id=logged["id"], value=85)
+    assert "error" in asked and asked["entry"]["id"] == logged["id"] and "page" not in asked  # it has what to send
+    choose(uid, False, False)
+    private = ask(client, token, "write_log", kind="context", details={"text": "Left knee is sore"})
+    assert private["error"] == "not_allowed" and "page" not in private

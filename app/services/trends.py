@@ -89,7 +89,7 @@ TRENDS_HOW = (
     "rate_per_week is the smoothed weight's change between the latest weigh-in, which must be in the last "
     f"{metrics.RATE_LATEST_DAYS} days, and the last weigh-in {metrics.RATE_REFERENCE_DAYS[0]} to "
     f"{metrics.RATE_REFERENCE_DAYS[1]} days ago, scaled to 7 days; rate_window names them. The rate gives no day ahead: when a "
-    "weight may be reached comes from get_figures, with show weight to 78 kg, or from get_goals when it is a goal. Calories "
+    "weight may be reached comes from get_figures, with show weight to 78 kg, or with show goals when it is a goal. Calories "
     "are averages over logged days (a day with at least one food entry) in the last 7 and 28 days, whole kcal. Sessions and "
     "cardio count the 7 days ending today; the per-week figures are averages over the last 4 stretches of 7 days, without a "
     "stretch that has no training logged and a day the person said nothing of. A day said to be trained with nothing logged "

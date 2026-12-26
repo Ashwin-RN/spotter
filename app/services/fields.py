@@ -1395,7 +1395,7 @@ MEASUREMENTS = Area(
         Field("date", "The day.", None, None, True, (), False, False, ("measurement_event.date",),
               _at("date")),
         Field("id", "The id of the day's last entry of this kind. edit_entry with kind measurement changes that entry "
-                    "alone, never the day's total: get_log gives each water and steps entry under events, with its own "
+                    "alone, never the day's total: read_log gives each water and steps entry under events, with its own "
                     "id and value.", None, None, True, (), False, False,
               ("measurement_event.id",), _at("id")),
         Field("kind", "waist, hips, chest, arm, thigh, steps, sleep_hours, resting_hr or water_ml.", None, None, True,
@@ -1600,7 +1600,7 @@ def _happened() -> tuple[Area, Area]:
                "narrow": lambda held, rows: frozenset(r["word"] for r in rows if r["word"] and rules.words_key(r["word"]) in held)}
     return Area(
         "events", "What the person said happened, by its days: one that touches the range is there, and one with no last day "
-                  "goes on. One to come is in get_log and get_figures.", ("event", "events"), "events", ("day_fact",),
+                  "goes on. One to come is in read_log and get_figures.", ("event", "events"), "events", ("day_fact",),
         lambda *asked: happened.load_events(*asked), (
             Field("date", "The first day.", None, None, True, (), False, False, ("day_fact.on_date",), _at("date")),
             an_id(shapes.EVENT), about(shapes.EVENT), text("word", "The person's own words.", "word", **by_name),
@@ -1656,7 +1656,7 @@ OTHER_TABLES: dict[str, str] = {
     "measurement_revision": "Prior values available in the personal export.",
     "fitness_revision": "Prior values available in the personal export.",
     "user": "The settings: whoami gives them.",
-    "plan_goal": "get_goals reads goals; the open ones ride along with the data.",
+    "plan_goal": "get_figures, with show goals, reads goals; the open ones ride along with the data.",
     "plan_routine": "get_routines reads them.",
     "plan_program": "get_routines reads it.",
     "plan_change": "Dated plan changes available in the personal export.",

@@ -286,9 +286,9 @@ def _cursor_end(s, user: User, cursor):
 
 
 def invalid_cursor() -> dict:
-    return rules.error("invalid_cursor", "That before is not from this account's last get_log answer, or what this "
+    return rules.error("invalid_cursor", "That before is not from this account's last read_log answer, or what this "
                                          "account lets Claude see changed since.",
-                       "Call get_log again without before.", field="before")
+                       "Call read_log again without before.", field="before")
 
 
 def standing(s, user: User, today: calendar_day, wants: wants_kept.Wants) -> dict:

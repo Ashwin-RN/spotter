@@ -30,7 +30,7 @@ from typing import Callable
 
 from sqlalchemy import func, select
 
-from app import db, details, fitness_store, formatting, log_shape, rules, shapes, users
+from app import db, details, fitness_store, formatting, log_shape, reading, rules, shapes, users
 from app.fitness_store import ActivitySet as Set
 from app.models import User
 from app.services import body, cardio, common, context_activity, day_facts, entries, food, happened, lifts, measure, measurements, memory, slips, targets
@@ -140,6 +140,20 @@ def _refusal(problems: list[dict]) -> dict:
                        errors=problems)
 
 
+def one_alone(arguments: dict) -> dict:
+    """A list of one entry that takes a call of its own, as that call: a note, or a yes or a no to what waits. For a
+    function whose line in the list shows items alone (short_list.shows_only_items), where such an entry comes as one."""
+    if not isinstance(arguments, dict) or set(arguments) - {"items", "key"}:
+        return arguments
+    held = common.listed(arguments.get("items"))
+    if not isinstance(held, list) or len(held) != 1 or not isinstance(held[0], dict) or {"items", "key"} & set(held[0]):
+        return arguments
+    [item] = held
+    if not (reading.key(item.get("kind")) in reading.NOTE_WORDS or _details(item).get("proposal") is not None):
+        return arguments
+    return {**item, **{name: value for name, value in arguments.items() if name == "key"}}
+
+
 def shape(function: str, items) -> dict | None:
     """What is wrong with the list itself, every fault in one refusal, or None: nothing is read and no lock is taken.
     items as sent, a list or its JSON text (common.listed gives the list to go on with). What is wrong inside an item
@@ -181,7 +195,7 @@ def shape(function: str, items) -> dict | None:
         else:
             if type(item.get("revision")) is not int:
                 refuse(i, "missing_field", "it needs the entry's revision, a whole number.",
-                       "Send each entry's revision as get_log, or the answer that wrote it, gives it.")
+                       "Send each entry's revision as read_log, or the answer that wrote it, gives it.")
             entry = common.entry_id(item.get("entry_id"))
             first = seen.setdefault((kind, entry), i) if entry is not None else i
             if first != i:
@@ -698,7 +712,7 @@ def _bests(s, user, logged: list[Done], sessions: dict, today, units) -> list[st
 
 def _joined(lines: list[str]) -> str:
     """The lines as one summary; as many as fit, in order, then where the rest is."""
-    rest = " get_log and get_progress have the rest."
+    rest = " read_log and get_figures have the rest."
     text = " ".join(lines)
     if _fits(text, SUMMARY_BYTES):
         return text

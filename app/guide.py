@@ -28,8 +28,9 @@ from app.mcp_schemas import (
     LOG_LIFTS_DESCRIPTION, LOG_MEASUREMENT_DESCRIPTION,
 )
 
-GUIDE_TOPIC_DESCRIPTION = ("A kind, as log takes it, such as lifts or food. Or log, for every kind. "
-                           "Or context, guides, plateau or workings.")
+GUIDE_TOPIC_DESCRIPTION = ("A function, such as set_goal. Or a kind, as write_log takes it, such as lifts or food. "
+                           "Or context, guides, plateau or workings. Leave out for the index of every page.")
+LONGER = ("plateau", "workings", "guides")  # the topics that are neither a function nor a kind
 
 TOPICS = ("log", *KINDS)
 # Each kind's function's own description, by the kind.
@@ -39,8 +40,8 @@ DESCRIPTIONS = {"lifts": LOG_LIFTS_DESCRIPTION, "bodyweight": LOG_BODYWEIGHT_DES
 PARTS_TAKEN = {"lifts": "One part a set.", "cardio": "Exactly 1 part: the session.",
                "bodyweight": "None: leave parts out.", "food": "None: leave parts out.",
                "measurement": "None: leave parts out."}
-MEASURE_NOTE = ("details.kind is required with log's kind measurement. A measurement's own word as log's kind, such "
-                "as waist or sleep_hours, fills in details.kind: it may then be left out, or sent as the same word.")
+MEASURE_NOTE = ("details.kind is required with write_log's kind measurement. A measurement's own word as "
+                "write_log's kind, such as waist or sleep_hours, fills in details.kind: it may then be left out, or sent as the same word.")
 LOG_TOPIC_WORDS = ("log", "kinds", "logging")  # what reads as topic log, after fold
 
 
@@ -111,8 +112,8 @@ WHERE_LINE = (
     "Where each thing the person says belongs. A number to reach by a date, such as bench 100 kg by June: a goal, "
     "with set_goal. A daily or weekly amount, such as 2,000 kcal a day or 3 sessions a week: a target, with "
     "update_settings. A time zone or units: a setting, with update_settings. Something done or measured, with its "
-    "numbers: an entry, with log and its kind. Something about the person that will shape later advice, such as a "
-    "sore shoulder, training at home or a race in May: a note, with log, kind context, once they ask for it to "
+    "numbers: an entry, with write_log and its kind. Something about the person that will shape later advice, such as a "
+    "sore shoulder, training at home or a race in May: a note, with write_log, kind context, once they ask for it to "
     "be remembered. One sentence can hold two: a goal to bench 100 kg for a meet in June is a goal, and the meet a note "
     "if they ask."
 )
@@ -125,7 +126,7 @@ CONTEXT_HOW = (
     "with that date, today's too, with no kind or subject. A lasting fact is a note with a subject, so it stays with "
     "advice after 14 days. "
     "With sharing off, the answer only says it was saved. Before advice about training, food or the body, the "
-    "notes that fit come with context true on get_progress, get_trends or get_goals, when the person shares them; "
+    "notes that fit come with context true on get_figures, when the person shares them; "
     "get_data with area context reads them, and finds an older loose one by query or by dates. If a note was wrong, change that note with "
     "edit_entry, with its revision. If something in the person's life changed, save a new note with supersedes, "
     "the old note's id: the old one goes to history. Set until only when the person states a last day. "
@@ -186,12 +187,12 @@ def answer(arguments: Any, read) -> dict:
     unknown = [k for k in arguments if k not in ("topic", "kind")]
     sent = [arguments[k] for k in ("topic", "kind") if k in arguments]
     if unknown or not sent or not all(isinstance(word, str) for word in sent):
-        return _refusal("guide takes topic or kind, as text: a kind, or log.",
-                        "Send topic, such as lifts or food, or log for every kind.")
+        return _refusal("guide takes topic or kind, as text: a function or a kind.",
+                        "Send topic, such as lifts or food, or write_log for every kind.")
     topic = sent[0]
     if fold(topic) != fold(sent[-1]):
         return _refusal(f"guide takes one topic: topic '{rules.quote(topic)}' and kind '{rules.quote(sent[-1])}' are "
-                        "not the same.", "Send topic alone, such as lifts or food, or log for every kind.")
+                        "not the same.", "Send topic alone, such as lifts or food, or write_log for every kind.")
     folded = fold(topic)
     if folded.startswith("log ") and folded != "log":
         folded = folded[4:]
@@ -202,5 +203,6 @@ def answer(arguments: Any, read) -> dict:
     found = resolve_kind(folded)
     if found is None:
         return _refusal(f"'{rules.quote(topic)}' is not a topic of guide.",
-                        "Send a kind: lifts, bodyweight, measurement, food or cardio. Or log, for every kind.")
+                        "Send a function, such as set_goal, or a kind, such as lifts or food. Leave topic out for the "
+                        "index of every page.")
     return copy.deepcopy(ANSWERS[found[0]])

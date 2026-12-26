@@ -596,10 +596,10 @@ def _left_out(out: dict, cut: dict) -> list[str]:
                     + call("cardio", "activity", out["cardio"]["exercise"], sessions))
     if rows := cut.get(("", "lifts")):
         says.append(f"Left out to keep this answer short: {some(len(rows), 'lift')}, trained longest ago. "
-                    "list_exercises has their names, and get_progress with exercise gives one.")
+                    "list_exercises has their names, and get_figures with a lift's name gives one.")
     goals = cut.get(("", "goals"), []) + cut.get(("lift", "goals"), [])
     if goals:
-        says.append(f"Left out to keep this answer short: {some(len(goals), 'open goal')}. get_goals gives them.")
+        says.append(f"Left out to keep this answer short: {some(len(goals), 'open goal')}. get_figures, with show goals, gives them.")
     return says
 
 
