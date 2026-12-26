@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pytest
 
-from app import db, items, measure_store, reading, rules, services, shape_store, web
+from app import db, items, measure_store, reading, rules, services, shape_store, wants, web
 from app.models import User
 from app.services import account, day_facts, entries, export, fields, happened
 from tests.test_calllog import rows
@@ -144,7 +144,8 @@ def test_a_page_deletes_brings_back_and_names_every_kind(site, kind):  # noqa: F
 
 SENT = {"time_zone": ("Asia/Kolkata", "Europe/London"), "calorie_target_kcal": (2000, None), "target_sessions_per_week": (4, None),
         "add_back_exercise_kcal": (True, False), "weight_unit": ("lb", "kg"),
-        "distance_unit": ("mi", "km"), "suggest_questions": (False, True)}
+        "distance_unit": ("mi", "km"), "suggest_questions": (False, True),
+        **{question.name: (question.choices[0].value, None) for question in wants.QUESTIONS}}
 
 
 def test_a_setting_is_checked_kept_read_and_said_by_its_row(site):  # noqa: F811

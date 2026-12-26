@@ -221,6 +221,7 @@ Only where a line above changed what the test checks. A test that is red for ano
 |---|---|
 | `test_schema.py`, `test_isolation.py`, `test_consent.py`, `test_export.py`, `test_rebirth_erasure.py` | their lists of every table and archive file gain one (2) |
 | `test_consent_schema.py`, `test_hardening_schema.py`, `test_macros_schema.py`, `test_details_schema.py`, `test_shapes_schema.py`, `test_notes_schema.py`, `test_import_parts_schema.py`, `test_rebirth_stage9_counter.py`, `test_old_tables_gone.py` | the number of the last migration, 0038 to 0039, which each names (2) |
+| `test_one_row_each.py` | the values it sends to each setting, for the 4 new ones (2) |
 | `test_hi_there.py`, `test_eval_need.py`, `test_notes_remember.py`, `test_rebirth_activity_readers.py`, `test_rebirth_plan_surfaces.py` | the 10 steps in `whoami`'s `setup`, and the memory rule it handed over (6) |
 | `test_calls_first_log.py`, `test_log_and_guide.py` | the words of `first_log` (6) |
 | `test_notes_pages.py`, `evals/switched.py` | the rule Private notes shows (5) |

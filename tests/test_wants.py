@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import db, wants
 from app.db import make_engine
-from app.services import wants as kept
+from app.services import account, wants as kept
 from app.want_store import PersonWant
 from tests.conftest import alembic_config, new_database
 
@@ -73,6 +73,25 @@ def test_an_answer_that_left_the_table_reads_as_a_skip(person):
         kept.keep(s, person, {"detail": "a word of before", "gone": "yes"})
         held = kept.of(s, person)
         assert held.held == {"detail": None} and held.acts("detail") == "full"
+
+
+def test_update_settings_keeps_an_answer_by_its_value_or_its_words_and_null_is_a_skip(person):
+    done = account.update_settings(person, {"focus": "lose weight", "next_step": "ALWAYS", "detail": None}, "claude")
+    assert done["changed"] == ["focus", "next_step", "detail"], done
+    assert "What matters most to you right now? Lose weight." in done["summary"] and "Skipped." in done["summary"]
+    again = account.update_settings(person, {"focus": "lose_weight", "detail": ""}, "web")
+    assert again["changed"] == []
+    with db.session_scope() as s:
+        held = kept.of(s, person)
+        assert held.unasked == ("missed",) and held.acts("next_step") == "always"
+
+
+@pytest.mark.parametrize("sent", ["quickly", 3, ["push"], True])
+def test_an_answer_that_is_none_of_them_is_refused_with_those_there_are_and_nothing_is_kept(person, sent):
+    refused = account.update_settings(person, {"focus": "lose_weight", "missed": sent}, "claude")
+    assert refused["error"] == "invalid_field" and "when_asked, briefly, straight, push" in refused["fix"]
+    with db.session_scope() as s:
+        assert kept.of(s, person).held == {}
 
 
 def _insert(c, table: str, **values) -> None:

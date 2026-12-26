@@ -138,9 +138,10 @@ from app.models import (
     CLAUDE_CAN, EXERCISE_KINDS, IMPORTED, CallLog, Exercise, ExerciseAlias, Feedback, OwnerAction, User, WriteKey,
 )
 from app.rules import error, quote
-from app.services import asks, common, index, targets
+from app.services import asks, common, index, targets, wants
 from app.services.common import check_by, check_data, check_write_limit, lock_user, no_account, truthy
 from app.services.common import exercises as common_exercises
+from app.wants import QUESTIONS, Question
 
 TIME_ZONE_NOTE = ("No time zone is set, so today is the UTC date. Set it now with update_settings: use the "
                   "person's time zone if you know it, otherwise ask once which city they are in. Set it "
@@ -351,6 +352,35 @@ def _target(name: str, words: str, shown: Callable) -> Setting:
     return _column(name, check, lambda v: f"{words} cleared" if v is None else f"{words} set to {shown(v)}")
 
 
+NOT_ASKED = object()
+
+
+def _want(question: Question) -> Setting:
+    """A person's answer to one question of app/wants.py: its value or its words, in any case, or null to skip it. One they
+    were never asked is no skip, so a skip of it is a change."""
+    known = {key.casefold(): choice.value for choice in question.choices for key in (choice.value, choice.words)}
+
+    def check(value):
+        key = value.strip().casefold() if isinstance(value, str) else value
+        if key is None or key == "":
+            return None, None
+        if isinstance(key, str) and key in known:
+            return known[key], None
+        return None, error("invalid_field", f"{question.name} '{quote(value)}' is not one of its answers.",
+                           f"Give {question.name} as one of: {', '.join(c.value for c in question.choices)}. Null skips it.")
+
+    def said(value):
+        choice = question.of(value)
+        return f"{question.asks} {choice.words if choice else 'Skipped'}"
+
+    def read(s, user):
+        held = wants.of(s, user.id).held
+        if question.name not in held:
+            return NOT_ASKED
+        return held[question.name].value if held[question.name] else None
+    return Setting(question.name, check, said, read, lambda s, user, value: wants.keep(s, user.id, {question.name: value}))
+
+
 SETTABLE = {row.name: row for row in (
     _column("time_zone", _time_zone, lambda v: f"Time zone set to {v}"),
     _target("calorie_target_kcal", "Calorie target", lambda v: f"{formatting.show(v, 'kcal')} a day"),
@@ -366,7 +396,8 @@ SETTABLE = {row.name: row for row in (
     Setting("suggest_questions", _switch("suggest_questions"),
             lambda v: "Spotter may suggest a question now and then" if v else "Spotter will not suggest questions",
             lambda s, user: asks.choice(s, user.id)[0],
-            lambda s, user, value: asks.choose(s, user.id, value) and asks.AGAIN))}
+            lambda s, user, value: asks.choose(s, user.id, value) and asks.AGAIN),
+    *map(_want, QUESTIONS))}
 
 
 def update_settings(user_id: int, data: dict | None, by: str) -> dict:
