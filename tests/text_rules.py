@@ -675,10 +675,11 @@ class _Stream:
                     self.literal(_literals(child))
             return
         if isinstance(node, nodes.Block) and node.name == "title":
-            self.write("<title>", node.lineno)
+            inside = "".join(self.parts).rstrip().endswith("<title>")  # base.html's block stands in a title of its own
+            self.write("" if inside else "<title>", node.lineno)
             for child in node.body:
                 self.walk(child)
-            self.write("</title>", self.line)
+            self.write("" if inside else "</title>", self.line)
             return
         if isinstance(node, nodes.For):
             self.literal(_literals(node.iter))

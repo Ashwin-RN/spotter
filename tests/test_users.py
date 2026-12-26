@@ -264,7 +264,8 @@ def test_the_override_table_is_exactly_the_reviewed_one():
     assert users.OLD_NAMES == OWN_COUNTRY
 
 
-def test_every_old_name_override_fixes_a_real_country_mistake():
+def test_every_old_name_override_fixes_a_real_country_mistake(monkeypatch):
+    monkeypatch.setattr(users.zoneinfo, "TZPATH", ())  # the pinned tzdata package's links: a machine's own files can differ
     countries = _countries()
     links = {parts[2]: parts[1] for parts in (line.split() for line in users._tz_file("tzdata.zi").splitlines())
              if len(parts) >= 3 and parts[0] == "L"}
