@@ -28,9 +28,10 @@ it, and the notes they ask it to keep, and works out numbers from what they log.
 - **Cardio:** the activity, minutes, and distance, incline, speed, heart rate and the machine's
   calories when given. And when said: how hard it was, the time moving, the metres climbed, the gear, the
   route, and of a match who or what kind it was and how it ended.
-- **Climbs:** the date, the scale, the grade, the attempts and whether it was completed. The person logs a
-  climb on Spotter's own pages, under Settings. `log` and the import take none. Claude reads climbs, and
-  changes or deletes one by its id. An edit can add the climb's name and its style.
+- **Climbs:** the date, the scale, the grade, the attempts and whether it was completed, and when said its name
+  and its style. Claude logs one with `log` and kind `climb`, or the person does on Spotter's own pages, under
+  Settings. What was not said is asked for, never filled in. The import takes none. Claude reads climbs, and
+  changes or deletes one by its id.
 - **What kind of day it was,** when the person says so, with `log` and kind `day`. Of the food: all of it
   is logged, only part of it, or nothing was eaten. Of the training: a rest day, a missed workout, or
   trained with no details. One answer a day for each. A day nobody spoke of is not a rest day.
@@ -605,7 +606,10 @@ Each answer holds after a change of time zone too.
 
 ## How one thing or several are going
 
-- **`get_figures`** answers for what the person names, in their words: a lift, measurements, sleep, food,
+- **`get_figures`** also answers how the person is doing, how one lift, one activity or the climbs are going, and
+  where every goal stands: what `get_trends`, `get_progress` and `get_goals` say, in sentences. With `context` true it
+  adds the notes that fit. The three stay, with the same numbers.
+- It answers for what the person names, in their words: a lift, measurements, sleep, food,
   one part of the body, or one thing by another, such as bench by sleep. `show` takes 1 to 10 names and
   `over` how far back. Spotter picks the figures and answers in sentences, with one link that draws them.
 - A name it cannot read is refused with what to send in its place: the nearest names, the function that has
@@ -665,6 +669,8 @@ Each answer holds after a change of time zone too.
 - **Ranges.** Left out, the last 28 days. Weeks run Monday to Sunday and months are calendar months.
 - **Size.** 100 rows by default, at most 300, and an answer of at most 30,000 characters. `more` gives
   the next rows.
+- **From before the first day.** A `from_date` before the oldest day the account can hold reads from that day, and
+  `range_note` says so. A `to_date` before it is refused, as nothing can be there.
 - **Units.** Every value is in the person's units, and each column's name says which.
 - **Body region** of a lift (upper, lower, core or full body) comes from its main muscles in
   free-exercise-db, save every carry and sled, which are full body.
@@ -833,7 +839,7 @@ Claude may call these functions, and nothing else:
 |---|---|
 | `whoami` | Says whose account this is, today's date for them, what Claude may do, and where the record has something: each area's first and last day, the open goals and the routines. |
 | `list_exercises` | The exercise names, and a search. |
-| `log` | Records one entry of a kind: lifts, bodyweight, measurement, food or cardio, what kind of day it was with kind day, what happened with kind event, a number of their own with kind number, or up to 20 of them with `items`. Or a note, with kind context. |
+| `log` | Records one entry of a kind: lifts, bodyweight, measurement, food, cardio or a climb, what kind of day it was with kind day, what happened with kind event, a number of their own with kind number, or up to 20 of them with `items`. Or a note, with kind context. |
 | `guide` | Says how to log a kind: what its parts take, and its fields with their units and rules. How a note is kept, and where each thing the person says belongs. The longer guides, such as plateau. |
 | `set_goal` | Sets a goal of any of the eight kinds, or changes or closes one. |
 | `get_progress` | Reads progress back: one lift over time, or every lift, a lift's plateau review, or the climbs. The notes that fit, with `context` true. |
@@ -853,7 +859,7 @@ Claude may call these functions, and nothing else:
 | `get_routines` | The saved routines, each item with its plan, the weight to log and last time, and the program. |
 | `what_is_logged` | What Spotter can hold and what the person has logged, area by area, with the open goals. |
 | `get_data` | One query over the person's entries: an area, its fields, filters, groups and totals, all worked out by Spotter. Up to 5 at once with `queries`. The person's notes, with area `context`. |
-| `get_figures` | How one thing or several are going, or go together, in sentences, with one link that draws them. |
+| `get_figures` | How one thing or several are going, or go together, in sentences, with one link that draws them. How the person is doing and every goal too. The notes that fit, with `context` true. |
 
 `whoami` reports `claude_can`, the person's setting for what Claude may do:
 

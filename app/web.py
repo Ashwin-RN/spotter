@@ -194,7 +194,7 @@ from app import (
 from app.services import weight as weight_service
 from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
 from app.models import CLAUDE_CAN, MEASUREMENT_KINDS, User
-from app.services import account as account_checks, asks, body, common, consent, lifts, measurements, slips
+from app.services import account as account_checks, asks, body, common, consent, context_activity, lifts, measurements, slips
 from app.services import days as days_
 from app.services import progress as progress_data
 from app.services import export as export_service
@@ -4762,12 +4762,7 @@ def delete_words(kind: str, found: dict, today, units) -> str:
     return f"{entry['name']}, {entry['serving_label']}: {formatting.show(entry['kcal_per_serving'], 'kcal')}."
 
 
-def climb_words(entry: dict, today) -> str:
-    """A climb in one line, as its delete page and the climbing page show it."""
-    attempts = int(entry["attempts"])
-    done = "completed" if entry.get("completed") else "not completed"
-    return (f"{entry['grade']} ({entry['scale']}), {attempts} {'attempt' if attempts == 1 else 'attempts'}, {done}, "
-            f"on {formatting.day(entry['date'], today)}.")
+climb_words = context_activity.climb_words
 
 
 async def delete_entry_page(request: Request) -> Response:

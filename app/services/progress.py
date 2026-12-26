@@ -174,6 +174,12 @@ def _moved(name: str, history: dict, today: date, exact: bool = False) -> list[d
     return out
 
 
+def same_weeks(s, user_id: int, today: date, units) -> str:
+    """Body weight and food over moved's 12 weeks, in the one-lift summary's sentence."""
+    held, left = _same_weeks(s, user_id, today)
+    return same_weeks_words(held, units, days.without(left))
+
+
 def _same_weeks(s, user_id: int, today: date) -> tuple[dict, dict]:
     """The same 12 weeks as moved's change (contract plateau-read.md): {days, bodyweight_change_kg, kcal_average,
     kcal_days_logged}, and {day: why} of the days with food that the last two leave out (days.food).
@@ -216,20 +222,53 @@ def _change_words(change: float, pct: float | None, quantity: str, units=None) -
     return text + (f" ({_signed(pct, 'percent')})" if pct is not None else "")
 
 
-def _moved_words(name: str, history: dict, today: date, units, same_weeks: dict | None, without: str = "") -> str:
-    """The one-lift summary's sentences on moved, from the unrounded figures: per entry, its measure's best with its
-    day and the sessions since, then the change over 12 weeks and over a year where each has both ends; then
-    same_weeks in one sentence when it has a figure. without: what that leaves out, in words (days.without)."""
-    named = {m: q for m, _, q, _ in MEASURES}
-    text = ""
+class Moves(NamedTuple):
+    """How one measure of a lift has moved, in words. measure: its name in moved. best: where its best stands. trend: its pace,
+    "" with too little to give one. changes: over 12 weeks and over a year, each where it has both ends."""
+    measure: str
+    best: str
+    trend: str
+    changes: tuple[str, ...]
+
+
+def moves(name: str, history: dict, today: date, units) -> list[Moves]:
+    """Each measure of a lift (MEASURES), from the unrounded figures: "Best estimated max 116.7 kg on Wed 16 Sep, 11 sessions
+    since.", "Trend +1.2 kg a week over 6 weeks." and "Over 12 weeks: +2.5 kg (+2%).". Reps and seconds the same way."""
+    out = []
     for entry in _moved(name, history, today, exact=True):
-        quantity, words = named[entry["measure"]], SUMMARY_BEST_WORDS[entry["measure"]]
+        series, quantity = next((s, q) for m, s, q, _ in MEASURES if m == entry["measure"])
         best = entry["best"]
-        text += (f" {words} {formatting.show(best['value'], quantity, units=units)} on "
-                 f"{formatting.day(best['date'], today)}, {_sessions(best['sessions_since'])} since.")
-        for span, key in (("12 weeks", "change_12_weeks"), ("a year", "change_1_year")):
-            if entry[key] is not None:
-                text += f" Over {span}: {_change_words(entry[key], entry[key + '_pct'], quantity, units)}."
+        out.append(Moves(entry["measure"], (
+            f"{SUMMARY_BEST_WORDS[entry['measure']]} {formatting.show(best['value'], quantity, units=units)} on "
+            f"{formatting.day(best['date'], today)}, {_sessions(best['sessions_since'])} since."),
+            _trend_words(history[series][name], today, quantity, units), tuple(
+                f"Over {span}: {_change_words(entry[key], entry[key + '_pct'], quantity, units)}."
+                for span, key in (("12 weeks", "change_12_weeks"), ("a year", "change_1_year")) if entry[key] is not None)))
+    return out
+
+
+def _trend_words(points: list, today: date, quantity: str, units) -> str:
+    """"Trend +1.2 kg a week over 6 weeks.", "" with too few points."""
+    per_week = _slope_per_week(points, today)
+    if per_week is None:
+        return ""
+    weight = quantity == "estimated_max"
+    if not weight or units is None or units.weight != "lb":
+        per_week = round(per_week, 2) + 0.0  # the result's own 2 dp figure
+    unit = formatting.unit_word("weight", units) if weight else "reps" if quantity == "reps" else "s"
+    return (f"Trend {formatting.show(per_week, 'weight_rate' if weight else 'rate', units=units)} {unit} a week over "
+            f"{metrics.PROJECTION_DAYS // 7} weeks.")
+
+
+def _moved_words(name: str, history: dict, today: date, units, same_weeks: dict | None, without: str = "") -> str:
+    """The one-lift summary's sentences on moved: per measure its best and its changes (moves), then same_weeks_words."""
+    text = "".join(f" {x}" for held in moves(name, history, today, units) for x in (held.best, *held.changes))
+    said = same_weeks_words(same_weeks, units, without)
+    return f"{text} {said}" if said else text
+
+
+def same_weeks_words(same_weeks: dict | None, units, without: str = "") -> str:
+    """same_weeks in one sentence, "" with no figure in it. without: what it leaves out, in words (days.without)."""
     if same_weeks is not None:
         parts = []
         if same_weeks["bodyweight_change_kg"] is not None:
@@ -242,8 +281,8 @@ def _moved_words(name: str, history: dict, today: date, units, same_weeks: dict 
         elif without:
             parts.append(f"no average of food, since that leaves out {without}")
         if parts:
-            text += f" In the same 12 weeks: {', '.join(parts)}."
-    return text
+            return f"In the same 12 weeks: {', '.join(parts)}."
+    return ""
 
 
 def _best_on(name: str, history: dict, today: date, measure: str | None) -> str:
@@ -350,14 +389,8 @@ def _today_words(name: str, history: dict, today: date, units, whole: bool,
         text += (f" Best set {formatting.show(best['weight_kg'], 'weight_kg', units=units)} \u00d7 "
                  f"{formatting.show(best['reps'], 'reps')} on {formatting.day(best['date'], today)}.")
     text += f" {sessions}."
-    trend = finish.pace(pts, today)
-    if trend is not None:
-        per_week = round(trend.per_week, 2) + 0.0  # kg: the result's own 2 dp figure
-        if units is not None and units.weight == "lb":
-            per_week = _slope_per_week(pts, today)
-        text += (f" Trend {formatting.show(per_week, 'weight_rate', units=units)} "
-                 f"{formatting.unit_word('weight', units)} a week over {metrics.PROJECTION_DAYS // 7} weeks.")
-    return text, "estimated_max_kg"
+    trend = _trend_words(pts, today, "estimated_max", units)
+    return f"{text} {trend}" if trend else text, "estimated_max_kg"
 
 
 def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = False, for_page: bool = False,

@@ -71,7 +71,7 @@ QUESTIONS: tuple[Question, ...] = (
     Question(MISSED, "If you miss a target, how should it come up?",
              "Where a missed target stands when you ask how you are doing.", (
                  Choice("when_asked", "Only when I ask", "It is left out until you ask about it.",
-                        "They want a missed target only when they ask, so one can be left out: whoami has targets, get_goals has goals."),
+                        "They want a missed target only when asked, so one can be left out: whoami has targets, get_figures has goals."),
                  Choice("briefly", "Briefly, at the end", "One sentence, last.",
                         "They want a missed target in one short sentence, at the end."),
                  Choice("straight", "Tell me straight", "It comes first, said plainly.",

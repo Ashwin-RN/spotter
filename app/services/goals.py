@@ -2077,6 +2077,32 @@ def said_line(g: dict) -> str:
     return g["plan_line"] or f"{g['label']}: {g['status']}."
 
 
+def pace_words(g: dict, day: date, units=None) -> str:
+    """How an open goal's pace stands on a day, after its status: "9 days behind the plan line, +2 kg a week needed, +1.13 kg
+    a week so far, 8.6 weeks left". "" for one that is reached, and each part only where Spotter has it. g: goal_numbers'."""
+    if g["status"] == "reached":
+        return ""
+    needed, so_far = (None if g[name] is None else rate_a_week(g, g[name], units) for name in ("needed_per_week", "actual_per_week"))
+    left = metrics.weeks_left(date.fromisoformat(g["target_date"]), day)
+    off = g["days_ahead"] and (f"{abs(g['days_ahead'])} {'day' if abs(g['days_ahead']) == 1 else 'days'} "
+                               f"{'ahead of' if g['days_ahead'] > 0 else 'behind'} the plan line")
+    return ", ".join(filter(None, (off or None, needed and f"{needed} needed", so_far and f"{so_far} so far",
+                                   f"{formatting.show(left, 'count_avg')} {'week' if left == 1 else 'weeks'} left")))
+
+
+def start_words(g: dict, day: date, units=None) -> str:
+    """Where and when a goal began: "It started at 80 kg on Sun 15 Nov." A climb's, and one with limits, has its day
+    alone."""
+    at = f" at {figure(g['start_value'], goal_quantity(g['kind'], g['unit']), units=units)}" if (
+        KINDS[g["kind"]].amount and "start_value" in g) else ""
+    return f"It started{at} on {formatting.day(g['start_date'], day)}."
+
+
+def to_change(g: dict) -> str:
+    """What set_goal takes to change a goal, for an assistant alone. "" for one as it stood on an earlier day."""
+    return f"To change it: goal_id {g['goal_id']}, revision {g['revision']}." if g.get("revision") is not None else ""
+
+
 def open_lifts(s, user) -> set[str]:
     """The lifts and activities the open goals are of."""
     return set(s.scalars(select(Exercise.name).join(Goal, Goal.exercise_id == Exercise.id).where(

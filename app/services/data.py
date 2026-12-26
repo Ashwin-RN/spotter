@@ -18,9 +18,9 @@ get_data(user_id, data)
     once (rules.combine) and nothing is read then. Each list is read once in the order sent, an exact repeat dropped,
     a repeated problem reported once, and a list stops checking once its bad items reach the number of values it can
     name; group_by stops at its first repeat too (security part 2, D8). The range is both ends taken, left out the
-    28 days ending today, never before log.oldest_day. Rows are lists under columns, in the person's units, the unit
-    in each column's name. A number field is filtered by one figure, or by from and to, held to the number as it is shown
-    in the unit of the name it was sent under; when nothing has it, the nearest there is is said. What a person said of an
+    28 days ending today, never before log.oldest_day: a from_date before that reads from it, and range_note says so.
+    Rows are lists under columns, in the person's units, the unit in each column's name. A number field is filtered by
+    one figure, or by from and to, held to the number as it is shown in the unit of the name it was sent under; when nothing has it, the nearest there is is said. What a person said of an
     entry is a column when a row here has it, and an answer that rests on it says for how many rows it was given. Warm-ups
     are in no count of sets and no volume, and the answer says how many it left out. With group_by, one row a
     group: its keys, a week's or month's days and days_logged, then each total. A day whose food may not be whole is in no
@@ -347,14 +347,14 @@ def _sent_day(name: str, raw, errors: list) -> date | None:
 
 
 def _dates(data: dict, today: date, floor: date, errors: list) -> tuple[date | None, date | None]:
-    """from_date and to_date as sent, each checked: a real day, not after today, not before the account's floor."""
+    """from_date and to_date as sent, each checked: a real day, not after today, and to_date not before the account's floor.
+    A from_date before the floor is taken as it is: nothing is there, so _plan reads from the floor and the answer says so."""
     start = _sent_day("from_date", data.get("from_date"), errors)
     end = _sent_day("to_date", data.get("to_date"), errors)
-    for name, day in (("from_date", start), ("to_date", end)):
-        if day is not None and day < floor:
-            errors.append(rules.error("date_too_old", f"{name} {day.isoformat()} is before {floor.isoformat()}, the "
-                                                      "oldest day this account can hold.",
-                                      f"Give a date from {floor.isoformat()} to today, or leave {name} out."))
+    if end is not None and end < floor:
+        errors.append(rules.error("date_too_old", f"to_date {end.isoformat()} is before {floor.isoformat()}, the oldest day "
+                                                  "this account can hold.",
+                                  f"Give a date from {floor.isoformat()} to today, or leave to_date out."))
     if end is not None and end > today:
         errors.append(rules.error("date_in_future", f"to_date {end.isoformat()} is after today ({today.isoformat()}).",
                                   "Give to_date as today or earlier, or leave it out for today."))
@@ -624,7 +624,8 @@ def _plan(data: dict, today: date, floor: date, units) -> "Plan | dict":
         area = AREAS.get(raw_area.strip()) if isinstance(raw_area, str) else None
         if area is None:
             errors.append(_no_area(raw_area))
-    start_sent, end_sent = _dates(data, today, floor, errors)
+    start_asked, end_sent = _dates(data, today, floor, errors)
+    start_sent = start_asked and max(start_asked, floor)
     raw_cursor = data.get("cursor")
     held = None if _blank(raw_cursor) else _cursor_of(raw_cursor)
     if held is not None and (held["f"] < floor or held["t"] > today):  # never a range Spotter gave
@@ -688,7 +689,8 @@ def _plan(data: dict, today: date, floor: date, units) -> "Plan | dict":
                   tuple((f.name, total) for f, total in totals), start, end, today, units)
     return Plan(area=area, query=query, shown=shown, groups=groups, totals=totals, columns=columns, order=order,
                 limit=limit, offset=0 if held is None else held["o"], digest=digest,
-                from_left_out=start_sent is None, to_left_out=end_sent is None, named=asked is not None)
+                from_left_out=start_sent is None, from_before=start_asked != start_sent, to_left_out=end_sent is None,
+                named=asked is not None)
 
 
 # ---------------------------------------------------------------- get_data: working it out
@@ -1106,6 +1108,9 @@ def _summary(plan: Plan, total: int, offset: int, n: int, more: bool) -> str:
 
 
 def _range_note(plan: Plan) -> str | None:
+    if plan.from_before:
+        return ("from_date is before the oldest day this account can hold, so this reads from "
+                f"{formatting.day(plan.query.start, plan.query.today)}.")
     if not plan.from_left_out:
         return None
     q = plan.query

@@ -31,7 +31,7 @@ CAN_CHANGE = ("date", "state", "notes")
 # The part of the record a kind of day speaks of (shapes.Kind.record): the models whose live rows are in it.
 RECORDS = {"food": (fitness_store.FoodLog,),
            "training": (fitness_store.ActivitySession, fitness_store.ActivityCardio, fitness_store.ActivityClimb)}
-LOGGED = {"food": "food", "lifts": "training", "cardio": "training"}  # log's kinds, by the part each writes
+LOGGED = {"food": "food", "lifts": "training", "cardio": "training", "climb": "training"}  # log's kinds, by the part each writes
 
 
 def said(s, user_id: int, first: calendar_day | None = None, last: calendar_day | None = None) -> dict[str, dict]:

@@ -156,6 +156,13 @@ def workout_dates(s, user_id: int, today: date | None = None) -> list:
     return list(days.trained(s, user_id, today=today))
 
 
+def starts_the_week(s, user, on: date, today: date) -> bool:
+    """Whether a workout about to be written on this day is the current week's first (workout-streak.md). One dated in an
+    earlier week reads neither the check nor the dates."""
+    return (metrics.week_start(metrics.on_or_before(on, today)) == metrics.week_start(today)
+            and not week_had_workout(s, user.id, today))
+
+
 def week_had_workout(s, user_id: int, today) -> bool:
     """Whether the current Monday-to-Sunday week holds a workout, logged or said. No upper bound: a row dated after today
     counts as today's (metrics.on_or_before). One statement for those logged, the dates of none read."""
@@ -177,9 +184,9 @@ def first_workout_line(s, user_id: int, on, today) -> str:
     return " First workout since Monday."
 
 
-def _weeks_text(weeks: dict, today) -> str | None:
+def _weeks_text(weeks: dict, today, thing: str = "a workout", first: str = "the first workout") -> str | None:
     """The summary's sentence on the Monday-to-Sunday weeks with a workout, or None with no workout at all. A run
-    of 0 or 1 says the share alone (S8)."""
+    of 0 or 1 says the share alone (S8). thing and first: of another thing that is done, its name and its first time."""
     if not weeks["of"]:
         return None
     count = lambda n: formatting.show(n, "count")  # noqa: E731
@@ -189,8 +196,8 @@ def _weeks_text(weeks: dict, today) -> str | None:
         share = f"{count(weeks['trained'])} of the last {count(weeks['of'])}"
     else:
         share = (f"{count(weeks['trained'])} of {count(weeks['of'])} week{'' if weeks['of'] == 1 else 's'} "
-                 "since the first workout")
-    return f"Weeks with a workout, Monday to Sunday: {run}{share}."
+                 f"since {first}")
+    return f"Weeks with {thing}, Monday to Sunday: {run}{share}."
 
 
 def _plural(n, word: str) -> str:

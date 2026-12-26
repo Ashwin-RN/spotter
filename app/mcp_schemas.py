@@ -2301,7 +2301,7 @@ class GetDataResult(BaseModel):
     from_: str = Field(alias="from", description="The range's first day, YYYY-MM-DD.")
     to: str = Field(description="The range's last day, YYYY-MM-DD.")
     range_note: str | None = Field(
-        default=None, description="Present when from_date was left out: say which range this is.")
+        default=None, description="Present when from_date was left out or is too early: say which range this is.")
     days_in_range: int = Field(description="Days from the first to the last, both counted.")
     days_logged: int = Field(description="Days in the range with an entry in the area, whatever the filters.")
     columns: list[str] = Field(description="What each row holds, in order. A name carries its unit, such as weight_lb.")
@@ -2774,6 +2774,24 @@ class NumberCommand(BaseModel):
 SHAPE_ARGUMENTS = {"day": DayCommand, "event": EventCommand, "number": NumberCommand}  # log's argument model for each shape log takes (log_shape.SHAPE_DETAILS)
 
 
+class ClimbCommand(BaseModel):
+    """log's arguments for kind climb. details: what was said of it beside these (shapes.DETAILS)."""
+    model_config = _arguments_of("log")
+
+    scale: str | None = Field(default=None, description="The grading system.")
+    grade: str | None = Field(default=None, description="The grade, in that system.")
+    attempts: Whole | None = Field(default=None, description="How many tries.")
+    completed: StrictBool | None = Field(default=None, description="Whether it was done.")
+    details: dict[str, Any] | None = Field(default=None, description="What was said of it.")
+    date: str | None = Field(default=None, description="The day. Leave out for today.")
+    notes: str | None = Field(default=None, description="What else they said of it.")
+    allow_repeat: StrictBool = Field(default=False, description="true for a second climb the same as the last.")
+    key: Key = None
+
+
+STEP_ARGUMENTS = {**SHAPE_ARGUMENTS, "climb": ClimbCommand}  # and for each of log_shape.STEP_DETAILS
+
+
 class DayFactOut(BaseModel):
     """One thing the person said of a day."""
     model_config = ConfigDict(extra="allow")
@@ -2861,6 +2879,26 @@ class LogNumberResult(LogEventResult):
 
 
 SHAPE_RESULTS = {"day": LogDayResult, "event": LogEventResult, "number": LogNumberResult}
+
+
+class ClimbLogged(BaseModel):
+    """One climb."""
+    model_config = ConfigDict(extra="allow")
+
+    id: int = Field(description="Its id, for edit_entry, delete_entry and restore_entry with kind climb.")
+    date: str = Field(description="The day, YYYY-MM-DD, on the person's own calendar.")
+    scale: str = Field(description="The grading system.")
+    grade: str = Field(description="The grade.")
+    attempts: int = Field(description="How many tries.")
+    completed: bool = Field(description="Whether it was done.")
+    revision: int = Field(description=REVISION_DESCRIPTION)
+    notes: str | None = Field(default=None, description="What else they said of it, when there is any.")
+
+
+class LogClimbResult(LogEventResult):
+    kind: str = Field(description="What was logged: climb.")
+    entry: ClimbLogged = Field(description="The entry as saved.")
+    new_words: str | None = Field(default=None, description="Present when it has a name or a style new to the record.")
 
 
 @functools.cache
@@ -3142,7 +3180,6 @@ SHAPE_FIELDS = {
         "The entry's current revision, the same as the entry's own in this answer: send it with the next change."))),
     "summary": (str | None, Field(default=None, description="What this call did or found, in one line, ready to "
                                                              "quote.")),
-    "first_use": (str | None, Field(default=None, description="Once: what to end this reply with.")),
 }
 SHAPED: set = set()  # every model shaped() made, so shaping one twice gives the same model
 
@@ -3150,14 +3187,14 @@ SHAPED: set = set()  # every model shaped() made, so shaping one twice gives the
 @functools.cache
 def shaped(base: type[BaseModel], write: bool) -> type[BaseModel]:
     """base with the one answer shape's fields it lacks, each optional: for a write, id where base has ids, revision
-    where it has a kind and id or ids (an entry), and summary; for a read, summary; and first_use for both. base itself
-    when it lacks none, or when shaped made it."""
+    where it has a kind and id or ids (an entry), and summary; for a read, summary. base itself when it lacks none, or
+    when shaped made it."""
     if base in SHAPED or base is BaseModel:
         return base
     have = base.model_fields
     entry = "kind" in have and bool({"id", "ids"} & set(have))
     wanted = (["id"] if "ids" in have else []) + (["revision"] if entry else []) if write else []
-    add = {name: SHAPE_FIELDS[name] for name in [*wanted, "summary", "first_use"] if name not in have}
+    add = {name: SHAPE_FIELDS[name] for name in [*wanted, "summary"] if name not in have}
     if not add:
         return base
     model = create_model(f"Shaped{base.__name__}", __base__=base, **add)

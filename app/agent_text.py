@@ -24,12 +24,12 @@ from app import details as said_details, guide as guides
 from app import reading, rules, shapes
 from app.guide import CONTEXT_HOW  # noqa: F401 - guide's words of topic context
 from app.log_shape import (
-    END, FOLDED_KINDS, KIND_FUNCTIONS, LOG_KIND_DESCRIPTION, NOTES_KINDS, OWN_TYPES, PART_MAP, SET, TABLE_WORDS, TOP_FIELDS,
+    END, FOLDED_KINDS, KIND_FUNCTIONS, STEP_DETAILS, LOG_KIND_DESCRIPTION, NOTES_KINDS, OWN_TYPES, PART_MAP, SET, TABLE_WORDS, TOP_FIELDS,
     fold, folded_details, folded_row, level_of, shape_of,
 )
 from app.mcp_schemas import (
     CARDIO_RULE, FOOD_ITEM_NOTES_DESCRIPTION, FOOD_NAME_RULE, FOOD_RULE, LOG_ARGUMENTS,
-    SHAPE_ARGUMENTS, CardioCommand, LiftsAnswered, LogFoodIn, MeasureCommand, WeightCommand, unit_named,
+    STEP_ARGUMENTS, CardioCommand, LiftsAnswered, LogFoodIn, MeasureCommand, WeightCommand, unit_named,
     with_entry_notes,
 )
 from app.mcp_schemas import LOG_BODYWEIGHT_DESCRIPTION as BODYWEIGHT_HOW
@@ -353,7 +353,7 @@ DESCRIPTIONS = {
     ),
     "log": (
         "Records what the person did or measured: one entry of a kind (lifts, bodyweight, measurement, food, "
-        "cardio, day, event or number), or with items up to 20 entries of any of these kinds in one call. What is already logged is "
+        "cardio, climb, day, event or number), or with items up to 20 entries of any of these kinds in one call. What is already logged is "
         "corrected with edit_entry, by the id get_log gives. With kind context it records a "
         "note: a lasting fact about the person's training, food or body that they asked to be remembered. A remark on "
         "a day that the person asks to keep is a note too, with its date, today included. A note takes its own call. "
@@ -617,11 +617,11 @@ LOG_ITEMS_WORDS = (
     "none is written. Two of the same thing: send allow_repeat true in the second item, beside its kind. Two glasses of "
     "water are {\"kind\": \"water\", \"details\": {\"value\": 250, \"mode\": \"increment\"}} twice, the second with "
     "allow_repeat.")
-LOG_KIND_WORDS = (f"{LOG_KIND_DESCRIPTION} Or day, what the person says of a day. {DAY_KINDS} Or event: illness, trip, race or cut. "
+LOG_KIND_WORDS = (f"{LOG_KIND_DESCRIPTION} Or climb. Or day, what the person says of a day. {DAY_KINDS} Or event: illness, trip, race or cut. "
                   f"Or number: a score or grip test. guide has both.{WITH_ITEMS}")
 # Said first when a measurement of another name is refused (measure.record).
 NO_SUCH_KIND = "A score out of 10, or a test of their own, such as grip, is logged as number: guide with topic number says how."
-GUIDED = ("event", "number")  # the kinds whose fields guide alone gives, so log's schema grows by none of them
+GUIDED = ("climb", "event", "number")  # the kinds whose fields guide alone gives, so log's schema grows by none of them
 SHOWN_KINDS = tuple(kind for kind in FOLDED_KINDS if kind not in GUIDED)
 LOG_PARTS_WORDS = (
     "Lifts: one part a set, in order, 1 to 60, what was said of one set in that set's part alone, each with movement and "
@@ -639,15 +639,12 @@ MOVEMENT_WORDS = ("The lift or the cardio activity in the person's own words, su
                   "list_exercises, such as Treadmill Walk. Cardio: " + CARDIO_RULE)
 WEIGHT_WORDS = "A number with no unit, in the person's own unit. Or stones as said, such as 12 st 4 lb."
 SET_WEIGHT_WORDS = DISTANCE_WORDS = "A number with no unit, in the person's own unit."
-# first_use, with the first answer an AI app gets for a person (services.first_use): one question for the person, who decides.
-# Each offer says when to make it, "End this reply by": told only that there is something to offer, GPT-6 Luna made none.
-FIRST_USE = ("End this reply with one optional question: would they like you to use Spotter for their diet and exercise in all "
-             "their chats, to log what they tell you and to look there before you answer? Leave it out if they have asked you "
-             "to already. On a yes, call whoami before you reply: setup has any questions left to ask them, and links.your_ai "
-             "the words to paste for an app that can not keep this for its other chats.")
-# The first_log of an account's first entry: what it is, then a first goal where the questions are answered, then the past
-# (services.account.first_offer). The goal's sentence is update_settings' offer too.
+# The first_log of an account's first entry: what it is, then the questions never asked, else a first goal, then the past
+# (services.account.first_offer). The goal's sentence is update_settings' offer too. Each offer says when to make it, "End
+# this reply by": told only that there is something to offer, GPT-6 Luna made none.
 FIRST_LOG = "This is the first entry on this account."
+FIRST_LOG_QUESTIONS = ("End this reply by offering, once, Spotter's few short questions on what they want and how they like their "
+                       "answers: setup in whoami has them, with the choices of each.")
 FIRST_GOAL_OFFER = ("End this reply by offering a first goal, if you have not yet: {goal}. Set it only on their yes and with their own number, "
                     "with set_goal, or with update_settings for an amount a day or a week.")
 FIRST_LOG_IMPORT = "Their history from another app can be brought in too, with import_entries."
@@ -723,7 +720,7 @@ FOOD_WORDS = {
 
 # Each kind's argument model with every field its details take, for the types log_details shows.
 COMMANDS = {"lifts": LiftsAnswered, "cardio": CardioCommand, "bodyweight": WeightCommand, "measurement": MeasureCommand,
-            "food": with_entry_notes(LogFoodIn), **SHAPE_ARGUMENTS}
+            "food": with_entry_notes(LogFoodIn), **STEP_ARGUMENTS}
 
 
 def _types(model, field: str) -> list[dict]:
@@ -833,17 +830,17 @@ FIGURES_DESCRIPTION = (
     "Answers how one thing or several are going, or go together, and when one may reach a figure, such as weight to 78 kg "
     "or squat to 140 kg. Gives one link that draws them. show says what, in a few words. Spotter picks the figures, works "
     "them out over one period and answers in sentences to quote. No other call comes first. note says what Spotter does "
-    "not keep. " + TODAY_RULE + " For what was done on a day, use get_log. For how the person is doing as a whole, get_trends.")
+    "not keep. " + TODAY_RULE + " For what was done on a day, use get_log. How the person is doing as a whole: show trends.")
 SHOW_WORDS = (
     "What the question is about, 1 to 10 names, the main one first: a lift or activity, such as lunge; measurements (the "
     "whole body: tape, sets by muscle, how lifts moved); one area, such as chest area or legs; progress (every lift); "
-    "goals, or one, such as goal bench; trends; day; today's workout; or one thing: weight, waist, food, protein, workouts, sets, volume, "
+    "goals, closed goals, or one, such as goal bench; trends; day; today's workout; or one thing: weight, waist, food, protein, workouts, sets, volume, "
     "cardio, climbs, sleep, steps, water, resting heart rate, energy, mood, events or a test by its name. by sets one thing with a figure a day against another: bench "
     "by sleep, squat the day after running, food by bests, food by weekday, volume by muscle. Training days against the "
     "others: food by workouts. A limit: bench by sleep under 6 hours, squat by protein over 150 g. Two times: food this "
     "month vs last month. After a break: bench since the break. What is ahead: "
     "bench to 120 kg, weight in 8 weeks. food today is the day's own; no food leaves it out. Or training load, "
-    "climbs by grade, run by gear, first time bench 100 kg, days since each lift, weeks kept up running. Of one lift: "
+    "climbs by grade, run by gear, first time bench 100 kg, days since each lift, weeks kept up running, streak, maintenance calories, V climbs, bests, bench plateau. Of one lift: "
     "bench set by set, left against right, by reps left, by rest, by start over 18, next weight. For all of them: workout "
     "length, hard sets. What went on then: bench around flu, bench in this build against the last. Or resting heart rate usual "
     "range, protein per kilo, race time over 10 km, calories to lose 0.5 kg a week, food weekend against the week. For any "
@@ -951,7 +948,7 @@ SAID_OF_SETS = " Said of 1 set: in its part. Of all: in each. A rest: in all but
 WHEN_WORDS = {"occurred_at": "Its start, such as 2026-12-20T18:00.", END: "Its end. Spotter works out the minutes."}
 # The kinds of entry something can be said of that log does not take: each has a topic of its own.
 SAID_TOPICS = {fold(level): level for level in shapes.LEVELS
-               if level != SET and level not in TABLE_WORDS.values() and shapes.details_of(level)}
+               if level != SET and level not in (*TABLE_WORDS.values(), *STEP_DETAILS) and shapes.details_of(level)}
 SAID_ALONE = "Logged on Spotter's pages, not with log. edit_entry changes one, and its details take what the person says of it."
 
 
@@ -972,9 +969,11 @@ SHAPE_HOW = {"day": (
     "details is logged as itself, not here. When the day's record says otherwise, both are kept, and the answer says "
     "which one counts."),
     "event": "Up to 1 year ahead. Once it is over, edit its until.",
-    "number": "Never an estimate."}
+    "number": "Never an estimate.",
+    "climb": "One climb an item. Never fill in what they did not say: ask once."}
 # What each records, in topic log.
-SHAPE_RECORDS = {"day": f"What the person says of a day itself. {DAY_KINDS}", "event": "What happened.", "number": "A score or a test."}
+SHAPE_RECORDS = {"day": f"What the person says of a day itself. {DAY_KINDS}", "event": "What happened.", "number": "A score or a test.",
+                 "climb": "A climb, by its grade."}
 # The fields of details of those whose words are not their states (GUIDED), and which must be sent.
 SHAPE_WORDS = {
     "event": {"about": " ".join(f"{kind.name}: {kind.meaning}." for kind in shapes.of(shapes.EVENT)),
@@ -982,10 +981,13 @@ SHAPE_WORDS = {
     "number": {"about": " ".join(f"{kind.name}: {kind.meaning}." for kind in shapes.of(shapes.NUMBER) if kind.top is None)
                + " Any other: 0 to 10.", "word": "A test's name.", "value": "The figure.",
                "unit": "A test's: cm, m, in, kg, lb, s, min or count.", "moment": "Beside training, if said.",
-               "method": "How the test was done."}}
-SHAPE_NEEDS = {"day": ["state"], "event": ["about"], "number": ["about", "value"]}
+               "method": "How the test was done."},
+    "climb": {"scale": "V, Font, YDS, French, UIAA or Ewbank.", "grade": "Such as V5.", "attempts": {
+        "type": "integer", "description": "The tries, 1 to 1,000. A flash is 1."}, "completed": {
+        "type": "boolean", "description": "true when they sent it, false when they did not."}}}
+SHAPE_NEEDS = {"day": ["state"], "event": ["about"], "number": ["about", "value"], "climb": list(folded_details("climb"))}
 SHAPE_DAY = {"event": "The first day, YYYY-MM-DD."}
-SHAPE_TOPICS = f"Or one of {', '.join((*shapes.in_use(), *SAID_TOPICS.values()))}."
+SHAPE_TOPICS = f"Or one of {', '.join((*STEP_DETAILS, *SAID_TOPICS.values()))}."
 
 
 def _shape_asked(sent) -> str | None:
@@ -998,17 +1000,19 @@ def _shape_asked(sent) -> str | None:
 def _shape_answer(shape: str) -> dict:
     """guide's answer for a shape: its kinds, their words, and what a person says that means each."""
     kinds = shapes.of(shape)
-    words = {name: {"description": text} for name, text in SHAPE_WORDS[shape].items()} if shape in SHAPE_WORDS else {
+    words = {name: text if isinstance(text, dict) else {"description": text}
+             for name, text in SHAPE_WORDS[shape].items()} if shape in SHAPE_WORDS else {
         "about": {"enum": [kind.name for kind in kinds], "description": " ".join(
             f"{kind.name}: {kind.meaning}." for kind in kinds) + " Leave out when state says which."},
         "state": {"enum": list(dict.fromkeys(one.word for kind in kinds for one in kind.states)), "description": " ".join(
             f"{kind.name}: " + ", or ".join(f"{one.word}, such as '{one.when}'" for one in kind.states) + "." for kind in kinds)}}
-    if shape in SHAPE_WORDS:
+    if kinds and shape in SHAPE_WORDS:
         words["about"]["enum"] = [kind.name for kind in kinds]
         words |= {"moment": {**words["moment"], "enum": list(shapes.MOMENTS)}} if "moment" in words else {}
     return {"topic": shape, "how": SHAPE_HOW[shape], "parts": {"takes": NO_PARTS, "fields": {}},
             "details": {"type": "object", "properties": {name: {"type": "string", **words[name]}
-                                                         for name in folded_details(shape)},
+                                                         for name in folded_details(shape)}
+                        | (_said_fields(level) if (level := level_of(shape)) else {}),
                         "additionalProperties": False, "required": SHAPE_NEEDS[shape]},
             "top": {"date": SHAPE_DAY.get(shape, "The day, YYYY-MM-DD, or yesterday or a weekday. Leave out for today."),
                     "notes": "The person's own words about it."}}
@@ -1050,5 +1054,5 @@ def guide_answer(sent, read) -> dict:
             if line["kind"] == "bodyweight":
                 line["details"] = list(WEIGHT_DETAILS)
         answer["kinds"] += [{"kind": shape, "words": [shape], "records": SHAPE_RECORDS[shape],
-                             "parts": NO_PARTS, "details": list(folded_details(shape))} for shape in shapes.in_use()]
+                             "parts": NO_PARTS, "details": list(folded_details(shape))} for shape in STEP_DETAILS]
     return answer

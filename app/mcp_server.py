@@ -117,7 +117,7 @@ from app.auth import JwksTokenVerifier, UserinfoClient
 from app.config import ROOT, Settings
 from app.mcp_schemas import (
     CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, GOAL_KINDS_TEXT, IMPORT_ROWS, KEY_DESCRIPTION, NEAR_CUTOFF, NEAR_MISSES,
-    PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SAID_ARGUMENTS, SHAPE_ARGUMENTS, SHAPE_RESULTS,
+    PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SAID_ARGUMENTS, SHAPE_RESULTS, STEP_ARGUMENTS, LogClimbResult,
     EditEntryResult, ExercisesResult, Figures, FoodEntryIn, ItemsResult, Key, LogSetIn, LooseNoteSaveResult, MealItemIn,
     LimitIn, Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn,
     UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, folded_import, folded_whoami, note_edit, note_entry,
@@ -126,8 +126,8 @@ from app.mcp_schemas import (
     with_next, with_older, with_queries, with_repeat, with_review, with_said, with_standing, with_told,
 )
 from app.models import CLAUDE_CAN, STATUSES, User
-from app.services import account as account_service, first_use as first_use_service, log as log_service, page_reads, progress, review
-from app.services import asks, common, consent, day_facts, due, food, happened, imports, labels, lifts, memory, routines, weight
+from app.services import account as account_service, log as log_service, page_reads, progress, review
+from app.services import asks, common, consent, context_activity, context_queries, day_facts, due, food, happened, imports, labels, lifts, memory, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -227,7 +227,6 @@ _SENT: ContextVar[dict | None] = ContextVar("spotter_sent_arguments", default=No
 # (tidy), and, once the account is known, its days as dates and its bare numbers in the person's units (fill). The schema
 # check, the note gate, the route and the work run on it. What was sent keeps the key's fingerprint and the call's row.
 _READ: ContextVar[dict | None] = ContextVar("spotter_read_arguments", default=None)
-_FIRST_USE: ContextVar[bool] = ContextVar("spotter_first_use", default=False)  # this answer carries first_use: no other offer in it
 _UNREAD: ContextVar[tuple] = ContextVar("spotter_unread_arguments", default=())  # what could not be read: refusals
 
 # A write's own key (mcp_schemas.Key, KEY_DESCRIPTION): each write function takes key, and the wrapper reads it from
@@ -372,7 +371,7 @@ class LookupMemo:
 
 # How an item of a list is named in a refusal, as the services name it: "Set 1", "Entry 2", "Lift 1", "Row 3, set 2".
 ITEM_WORDS = {"sets": "set", "set_details": "set_details row", "entries": "entry", "lifts": "lift", "rows": "row", "parts": "part", "items": "item",
-              "blocks": "block", "days": "day"}  # save_program's blocks and their days: "Block 1, day 2"
+              "blocks": "block", "days": "day", "queries": "query"}  # save_program's blocks and their days: "Block 1, day 2"
 # An unknown key in an item (decision 2): the services' own words, by the list it was sent in. Each is
 # (what the item is, the fix, NEAR_MISSES' row). The import's rows allow any key: its service refuses one.
 # A list whose items are another model in one function is named by (function, list): the sets of log's lifts, checked
@@ -386,6 +385,7 @@ ITEM_FIELDS = {
     # save_program's (routines-and-programs.md): a block, and a day inside one, named by the list the key was sent in
     "blocks": ("a block", f"Use: {', '.join(ProgramBlockIn.model_fields)}.", "block"),
     "days": ("a day", f"Use: {', '.join(ProgramDayIn.model_fields)}.", "day"),
+    "queries": ("a query", f"Use: {', '.join(context_queries.FIELDS)}.", "query"),  # get_data's, an open object
 }
 
 
@@ -596,7 +596,8 @@ def _problem(function: str, schema: dict, arguments: dict, err: dict) -> dict:
         if node.get("type") == "object" or not rest:
             taken = ", ".join(node.get("properties", {}))
             return rules.error("invalid_field", f"{at}it must be an object of named fields.",
-                               f"Send each item with its named fields: {taken}.")
+                               f"Send each item with its named fields: {taken}." if taken or not item else
+                               f"Send each item as an object of named fields. {item[1]}")
         field = f"{rest[-2]} item {rest[-1] + 1}" if len(rest) >= 2 else str(rest[-1])
     else:
         field = str(rest[-1])
@@ -1158,10 +1159,6 @@ class Wrapper:
                     _UNREAD.set((*_UNREAD.get(), *unread.get("errors", [unread])))  # said with the note's own problems
                 elif unread is not None:  # the work's answer, so a call sent again meets its kept answer first
                     work, refusal = (lambda *_: unread), True
-            app = (token.client_id if token is not None else None) or ""
-            # Never on a note's call, whose private answer is fixed bytes.
-            first_use = refused is None and note_gate is None and await anyio.to_thread.run_sync(first_use_service.new, account_id, app)
-            _FIRST_USE.set(first_use)
             atomic = function in common.WRITE_FUNCTIONS and refused is None
             if atomic:
                 check = dict(validate=functools.partial(_validate_write, function, model),
@@ -1178,8 +1175,6 @@ class Wrapper:
                 result = refused or await anyio.to_thread.run_sync(work, account_id)
             if add is not None and "error" not in result:
                 result = add(result, token)
-            if first_use and "error" not in result:
-                result = await anyio.to_thread.run_sync(with_first_use, account_id, app, result)
             if after is not None and "error" not in result:
                 result = await anyio.to_thread.run_sync(after, account_id, result)
             if "error" in result:
@@ -1227,17 +1222,6 @@ class Wrapper:
                 return withheld(closed, done if function not in ALL_READS else None)
         return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=result,
                               is_error=is_error)
-
-
-def with_first_use(account: int, app: str, result: dict) -> dict:
-    """The first answer this app gets for the person, with first_use (services.first_use). The work is done by now, so
-    nothing that fails here takes its answer away."""
-    try:
-        words = first_use_service.met(account, app)
-    except Exception as exc:  # noqa: BLE001 - what is offered never costs the person their answer
-        log.warning("MCP: first_use could not be kept: %s", type(exc).__name__)
-        return result
-    return {**result, "first_use": words} if words else result
 
 
 async def _closed(function: str, subject: str | None, account_id: int, authority: dict) -> dict | None:
@@ -1648,6 +1632,13 @@ def log_happened_step(shape: str, account: int, **sent) -> dict:
 SHAPE_STEPS = {"day": log_day_step, **{shape: functools.partial(log_happened_step, shape) for shape in happened.KINDS}}
 
 
+def log_climb_step(account: int, **sent) -> dict:
+    return context_activity.log_climb(account, _sent(**sent), "claude")
+
+
+STEPS = {**SHAPE_STEPS, "climb": log_climb_step}  # and for each of log_shape.STEP_DETAILS
+
+
 def says_more(routed: log_shape.Routed) -> bool:
     """Whether a routed call says something beside the numbers, of a set or of the whole, or when a workout began: with none
     of it, the kind's own model reads the call and its step is given nothing more."""
@@ -1662,7 +1653,7 @@ def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None)
     if routed.kind == "lifts" and set(log_shape.LIFT_ANSWER) & set(routed.arguments):  # the answer to a set that waits
         out = weight.resolve(account, routed.arguments.get("proposal"), routed.arguments.get("action"), "claude", "lifts")
         return with_clash(out, account, routed.kind, out["session"]["date"]) if "session" in out else out
-    model = with_entry_notes(routed.model or SHAPE_ARGUMENTS[routed.kind])  # every kind takes notes (Stage 10)
+    model = with_entry_notes(routed.model or STEP_ARGUMENTS[routed.kind])  # every kind takes notes (Stage 10)
     if says_more(routed):
         model = SAID_ARGUMENTS[routed.function]
     found = misfit_model(model, routed.arguments)
@@ -1680,7 +1671,7 @@ def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None)
         arguments["value"] = routed.arguments["value"]
     elif routed.kind == "bodyweight" and not any(arguments.get(f) for f in ("mode", "action", "proposal")):
         arguments["mode"] = "reading"  # each weigh-in is one of its own: none takes another's place
-    step = LOG_STEPS[routed.function] if routed.function else SHAPE_STEPS[routed.kind]
+    step = LOG_STEPS[routed.function] if routed.function else STEPS[routed.kind]
     out = step(account, **arguments)
     if "error" in out or "errors" in out:
         return log_shape.said_as_sent(out, routed.kind, routed.converted)
@@ -1713,13 +1704,13 @@ def data_work(data: dict, queries, account: int) -> dict:
     if data:
         return rules.error("invalid_field", "Send area and its fields, or queries, not both.",
                            "Put each query's own fields inside queries.", field="queries")
-    from app.services.context_queries import get_data_batch
-    return get_data_batch(account, queries)
+    return context_queries.get_data_batch(account, queries)
 
 
 # The reads that take context true (Stage 8, package B): the notes that fit ride on the answer (memory.fitting). Each
-# read's notes: get_progress the lift asked about (training without one), get_trends every subject, get_goals aims.
-CONTEXT_READS = ("get_progress", "get_trends", "get_goals")
+# read's notes: get_progress the lift asked about (training without one), get_trends every subject, get_goals aims, and
+# get_figures by what is asked for (page_reads.notes_of).
+CONTEXT_READS = ("get_progress", "get_trends", "get_goals", "get_figures")
 CONTEXT_WORDS = ("true adds context: the person's notes that fit this answer, whole, when the person shares notes. "
                  "Absent when none fit or notes are not shared.")
 PLAN_WORDS = ("With one lift: true adds review, the current program's coverage of the lift, the plateau guide's "
@@ -1972,8 +1963,7 @@ def with_first_offer(work: Callable[..., dict], account: int, *foods) -> dict:
     the write are one transaction, so a call sent again gets the same answer. Never on a note, whose private answer is
     fixed bytes. On any other entry, the one question there may be to ask (with_ask)."""
     s = db.transaction.get()
-    first = (account_service.first_offer(s, account, alone=not _FIRST_USE.get())
-             if s is not None and account_service.never_logged(s, account) else None)
+    first = account_service.first_offer(s, account) if s is not None and account_service.never_logged(s, account) else None
     out = work(account, *foods)
     if "cancelled" in out or "row_outcomes" in out or "written" not in calllog.did(out):
         return out
@@ -1982,14 +1972,14 @@ def with_first_offer(work: Callable[..., dict], account: int, *foods) -> dict:
     return {**out, "first_log": first}
 
 
-ASKING = ("held", "proposal", "units_note", "hand_check", "first_log", "first_use")  # an answer with one asks something already
+ASKING = ("held", "proposal", "units_note", "hand_check", "first_log")  # an answer with one asks something already
 
 
 def with_ask(s, out: dict) -> dict:
     """A log's answer with ask, the one question Spotter offers to ask the person (asks.offer), when there is one now.
     None beside another question, in the answer to a yes, when what was logged is itself something said of a day, or when it
     is of an earlier day: a person filling in the days gone by may be about to log the one it would ask of."""
-    if s is None or _FIRST_USE.get() or any(out.get(name) for name in ASKING):
+    if s is None or any(out.get(name) for name in ASKING):
         return out
     rows, read, user = out.get("results") or [out], _READ.get() or {}, s.info["locked_account"]
     answers = common.listed(read.get("details"))
@@ -2033,7 +2023,7 @@ def one_name(value):
 Show = Annotated[list[str | dict[str, Any]], BeforeValidator(one_name)]
 
 
-def figures_work(show, over, account: int, from_date=None, to_date=None) -> dict:
+def figures_work(show, over, account: int, from_date=None, to_date=None, context: bool = False) -> dict:
     """get_figures: the figures of what show names over one period, and the one link that draws them
     (page_reads.answer). A name that cannot be read is said beside the others, and refused when it is all there was."""
     days = as_read(from_date=from_date, to_date=to_date)
@@ -2062,7 +2052,8 @@ def figures_work(show, over, account: int, from_date=None, to_date=None) -> dict
         return rules.error(
             "invalid_field", " ".join(f"Not read: {miss['name']}." for miss in of_show) or "show names nothing.",
             " ".join([*whys, *again]) or f"Send show again with one of {', '.join(pieces.FALLBACK)}.", field="show")
-    return page_reads.answer(account, ask, missed)
+    answer = page_reads.answer(account, ask, missed)
+    return with_fitting(answer, account, context, **page_reads.notes_of(account, ask)) if context else answer
 
 
 def _today(account: int):
@@ -2126,7 +2117,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     log_results = {"lifts": with_next(with_held(RESULTS["log_lifts"], agent_text.HELD_WORDS), agent_text.NEXT_STEP_WORDS),
                    "cardio": RESULTS["log_cardio"]}
     log_results |= {kind: showing_notes(RESULTS[f"log_{kind}"], agent_text.ENTRY_NOTES_WORDS)
-                    for kind in ("bodyweight", "measurement", "food")}
+                    for kind in ("bodyweight", "measurement", "food")} | {"climb": LogClimbResult}
     log_results = {kind: with_ask_field(with_first_log(x, agent_text.FIRST_LOG_WORDS), agent_text.ASK_WORDS)
                    for kind, x in log_results.items()}
     log_results |= {shape: with_first_log(x, agent_text.FIRST_LOG_WORDS) for shape, x in SHAPE_RESULTS.items()}
@@ -2138,6 +2129,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     trends_result = with_context(shaped(with_left_out(RESULTS["get_trends"], agent_text.LEFT_OUT_WORDS), False))
     trends_result = viewed(with_import_note(trends_result, agent_text.IMPORT_NOTE_WORDS))
     goals_result = viewed(with_context(shaped(RESULTS["get_goals"], False)))
+    figures_result = with_context(Figures)
     import_row, import_result = folded_import(agent_text)
     part_model = part_said()
     revision_words = "Current revision of the entry, as its last answer gave it."
@@ -2325,7 +2317,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         to_date: Annotated[str | None, Field(description=CLIMB_TO_WORDS)] = None,
         scale: Annotated[str | None, Field(description=CLIMB_SCALE_WORDS)] = None,
         context: Annotated[StrictBool, Field(description=CONTEXT_WORDS)] = False,
-    ) -> Annotated[CallToolResult, shaped(progress_result, False)]:
+    ) -> Annotated[CallToolResult, progress_result]:
         climbing = isinstance(exercise, str) and " ".join(exercise.casefold().split()) in progress.CLIMB_WORDS
 
         def work(account: int) -> dict:
@@ -2399,7 +2391,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="How many days to show, ending on date: 1 to 14. Leave out for one day.",
             json_schema_extra={"minimum": LOG_DAYS[0], "maximum": LOG_DAYS[1]})] = None,
         before: Annotated[str | None, Field(description=BEFORE_WORDS)] = None,
-    ) -> Annotated[CallToolResult, shaped(log_result, False)]:
+    ) -> Annotated[CallToolResult, log_result]:
         def work(account: int) -> dict:
             asked = before_page(**as_read(date=date, before=before))
             answer = log_service.get_log_page(account, climbs=True, **_sent(days=days), **asked)
@@ -2554,7 +2546,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         repeat: Annotated[StrictBool, Field(description=REPEAT_WORDS)] = False,
         food_id: Annotated[Whole | None, Field(description=REPEAT_FOOD_WORDS)] = None,
         servings: Annotated[Number | None, Field(description=REPEAT_SERVINGS_WORDS)] = None,
-    ) -> Annotated[CallToolResult, shaped(find_result, False)]:
+    ) -> Annotated[CallToolResult, find_result]:
         sent = _sent(limit=limit)
         if repeat or food_id is not None or servings is not None:
             return await wrapper.call("find_food", find_result, lambda account: food.find_food_repeat(
@@ -2609,7 +2601,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     )
     async def get_trends(
         context: Annotated[StrictBool, Field(description=CONTEXT_WORDS)] = False,
-    ) -> Annotated[CallToolResult, shaped(trends_result, False)]:
+    ) -> Annotated[CallToolResult, trends_result]:
         return await wrapper.call("get_trends", trends_result, lambda account: with_fitting(
             with_view("get_trends", {}, review.get_trends(account)), account, context))
 
@@ -2623,7 +2615,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         include_closed: Annotated[StrictBool, Field(
             description="true also lists the goals marked hit or dropped. Leave out for open goals only.")] = False,
         context: Annotated[StrictBool, Field(description=CONTEXT_WORDS)] = False,
-    ) -> Annotated[CallToolResult, shaped(goals_result, False)]:
+    ) -> Annotated[CallToolResult, goals_result]:
         sent = _sent(include_closed=include_closed or None)
         return await wrapper.call("get_goals", goals_result, lambda account: with_fitting(
             with_view("get_goals", sent, review.told(account, services.get_goals(account, **sent))), account, context,
@@ -2734,7 +2726,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         description=words["get_routines"],
         annotations=READ_ONLY,
     )
-    async def get_routines() -> Annotated[CallToolResult, shaped(RESULTS["get_routines"], False)]:
+    async def get_routines() -> Annotated[CallToolResult, RESULTS["get_routines"]]:
         return await wrapper.call("get_routines", RESULTS["get_routines"],
                                   lambda account: services.get_routines(account))
 
@@ -2746,7 +2738,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         description=words["what_is_logged"],
         annotations=READ_ONLY,
     )
-    async def what_is_logged() -> Annotated[CallToolResult, shaped(WhatIsLoggedResult, False)]:
+    async def what_is_logged() -> Annotated[CallToolResult, WhatIsLoggedResult]:
         return await wrapper.call("what_is_logged", WhatIsLoggedResult,
                                   lambda account: services.what_is_logged(account))
 
@@ -2777,7 +2769,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="Area context only: markdown gives the notes as Markdown.")] = None,
         queries: Annotated[list[dict[str, Any]] | None, Field(
             description=QUERIES_WORDS, min_length=1, max_length=5)] = None,
-    ) -> Annotated[CallToolResult, shaped(data_result, False)]:
+    ) -> Annotated[CallToolResult, data_result]:
         # Null is taken as left out (R2): _sent drops every None.
         data = _sent(area=area, fields=fields, filters=filters, from_date=from_date, to_date=to_date,
                      group_by=group_by, totals=totals, order=order, limit=limit, cursor=cursor, view=view)
@@ -2794,9 +2786,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         over: Annotated[str | None, Field(description=agent_text.OVER_WORDS)] = None,
         from_date: Annotated[str | None, Field(description=agent_text.FIGURES_FROM_WORDS)] = None,
         to_date: Annotated[str | None, Field(description=agent_text.FIGURES_TO_WORDS)] = None,
-    ) -> Annotated[CallToolResult, shaped(Figures, False)]:
-        return await wrapper.call("get_figures", Figures, functools.partial(
-            figures_work, show, over, from_date=from_date, to_date=to_date))
+        context: Annotated[StrictBool, Field(description=CONTEXT_WORDS)] = False,
+    ) -> Annotated[CallToolResult, figures_result]:
+        return await wrapper.call("get_figures", figures_result, functools.partial(
+            figures_work, show, over, from_date=from_date, to_date=to_date, context=context))
 
     exercises: list[str] = []  # the exercise list's JSON, once read (D13)
     building = anyio.Lock()  # D13: one first load per server; a read landing during it waits and reads what it built

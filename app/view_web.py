@@ -324,7 +324,7 @@ class _Page:
 
         def tells(sentence: str) -> bool:
             return bool(shown) and all(text in sentence for text in shown)
-        ready = bool(self.wants) and self.wants[0].name in pieces.READY
+        ready = bool(self.wants) and self.wants[0].by is None and self.wants[0].name in pieces.READY
         said = [*filter(tells, (*(() if ready else (self.lead,)), *drawing.says, *(s for r in drawing.data for s in r.says)))]
         if not said:
             return drawing

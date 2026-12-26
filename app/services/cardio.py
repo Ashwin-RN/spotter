@@ -373,10 +373,7 @@ def log_cardio(user_id: int, data: dict | None, by: str, plain: bool = False) ->
         if first is not None:
             row, note = first, duplicate_note("cardio session")
         else:
-            # Before the write (workout-streak.md), and only for an entry in the current week: one dated in an
-            # earlier week reads neither the check nor the dates.
-            this_week = metrics.week_start(metrics.on_or_before(on, today)) == metrics.week_start(today)
-            first_of_week = this_week and not trends.week_had_workout(s, user.id, today)
+            first_of_week = trends.starts_the_week(s, user, on, today)  # before the write (workout-streak.md)
             est = estimate(s, user, exercise, values["minutes"], today)
             new = labels.new_words(s, user.id, [said])
             row = CardioEntry(user_id=user.id, date=on, exercise_id=exercise.id, notes=notes or "", logged_by=by,

@@ -191,15 +191,6 @@ ELSEWHERE: dict[str, tuple[str, ...]] = {
     "Saved foods and recipes come from find_food.": ("saved food", "recipe", "favourite food", "favorite food"),
     "The person's targets for a day or a week come from whoami.": (
         "target", "calorie target", "protein target", "macro target", "calorie goal", "protein goal", "macro goal"),
-    "Maintenance calories come from get_trends.": ("maintenance", "maintenance calories", "tdee", "bmr"),
-    "Weeks in a row with a workout come from get_trends.": ("streak", "weeks in a row", "consistency"),
-    "For how the person is doing as a whole, send trends.": (
-        "how am i doing", "how is it going", "how was my month", "summary", "recap", "overview", "what changed", "everything",
-        "am i on track"),
-    "Whether a lift has stopped going up comes from get_progress, with that lift as exercise.": (
-        "plateau", "plateaued", "stall", "stalled", "stuck"),
-    "Bests come from get_progress. For new bests in a comparison, send food by bests.": (
-        "best", "personal best", "personal record", "record", "pr", "new best"),
     "Send the lift by name, such as bench: its figure is the estimated max.": (
         "1rm", "one rep max", "max", "estimated max", "e1rm", "strength", "am i getting stronger"),
     "Reps are of one lift: send the lift by name, or get_data with area lift_sets.": ("reps", "rep", "rep range"),
@@ -220,7 +211,7 @@ ELSEWHERE: dict[str, tuple[str, ...]] = {
     "What is in the record, by kind and from when, comes from what_is_logged.": (
         "my data", "data", "statistics", "stats", "what is logged", "what have i logged"),
     "For what is ahead, send bench to 120 kg, running 5 km in 25 minutes or weight in 8 weeks. What is planned comes from "
-    "get_routines, and when a goal may be reached from get_goals.": (
+    "get_routines, and when a goal may be reached from goals.": (
         "tomorrow", "next week", "next month", "forecast", "prediction"),
     "Send what the question is about in show, and the time in over, such as 4w.": ("recently", "lately", "so far"),
 }
@@ -249,6 +240,7 @@ ALSO: dict[str, tuple[str, ...]] = {
     "day": ("today",),
     "progress": ("lifts", "every lift", "all lifts"),
     "goals": ("all goals", "every goal"),
+    "trends": ("summary", "recap", "overview", "review", "everything", "whole picture", "on track"),
     "food": ("calories", "calorie", "kcal", "meals", "eating", "nutrition", "diet", "food entries"),
     "cardio": ("cardio entries", "cardio sessions"), "sets": ("lift sets",),
     "carbs": ("carbohydrates",),
@@ -259,6 +251,10 @@ ALSO: dict[str, tuple[str, ...]] = {
     "notes": ("private notes",),
     **{kind.name: kind.finds for kind in shapes.of(shapes.NUMBER) if kind.top},
 }
+# A whole question that means a name. It is read as it is asked and is never what another text is near to: one more word in it
+# asks something else, as "how was today" is not of the month.
+AS_ASKED: dict[str, tuple[str, ...]] = {
+    "trends": ("how am i doing", "how is it going", "how have i been doing", "how was my month", "what changed", "am i on track")}
 # A word that folds onto another's: read as written, before the fold. "Weights" are lifted, "weight" is the person's.
 AS_WRITTEN = {"weights": "workouts"}
 SEVERAL = {"macros": ("protein", "carbs", "fat")}
@@ -421,7 +417,7 @@ def _built(rows: tuple[Piece, ...]) -> _Words:
         say(name, name)
     for kind in rules.KIND_WORDS:
         say(kind, rules.link_name(kind))
-    for name, words in ALSO.items():
+    for name, words in (*ALSO.items(), *AS_ASKED.items()):
         for word in words:
             say(word, name)
     for word, names in SEVERAL.items():
@@ -470,12 +466,17 @@ class Want:
     """One name of an ask. name: a piece's or a ready page's. which: for lift and activity a key with hyphens or own:<id>,
     or an activity's category; for area an area, or a word of exercises.WIDER, which is all its areas together; for goal its
     id; else None. by: the other side of a comparison (grouping says what kind). day: that day's own, whatever the ask's
-    time. out: left out of what a ready page picks, never of what is asked by name."""
+    time. out: left out of what a ready page picks, never of what is asked by name. told: what was said with the name that an
+    ask holds once for all of it, the grading scale of climbs, or CLOSED of goals. Only as a name is read: named takes it off."""
     name: str
     which: str | None
     by: str | None
     day: date | None
     out: bool
+    told: str | None = None
+
+
+CLOSED = "closed"
 
 
 @dataclass(frozen=True)
@@ -685,7 +686,7 @@ def link_name(want: Want) -> str:
     thing with no which."""
     text = ("-" if want.out else "") + want.name + (f":{want.which}" if want.which is not None else "") + (
         f":{want.day.isoformat()}" if want.day else "") + (f"~{want.by}" if want.by is not None else "")
-    if _want(text) != want:
+    if _want(text) != replace(want, told=None):
         raise NoLink("A link holds Spotter's own names, days and ids alone.")
     return text
 
@@ -806,8 +807,9 @@ def around_side(by: str) -> AroundSide | None:
     return AroundSide(found[1] or found[4] or found[6] or found[8], tuple(filter(None, refs.split("."))), length and int(length))
 
 
-def _around_is(name: str) -> Callable[[str, str], object]:
-    return lambda thing, by: (side := around_side(by)) and side.reader == name and _daily(thing)
+def _around_is(name: str, *also: str) -> Callable[[str, str], object]:
+    """also: the ready pages it can be asked of too."""
+    return lambda thing, by: (side := around_side(by)) and side.reader == name and (_daily(thing) or thing in also)
 
 
 def _length_said(found: re.Match) -> str:
@@ -839,6 +841,8 @@ _MOVING = r"(?:moving|moved|going up|coming down|going down|improving|improved)"
 _NEAR_ONE = r"(?:around|before,? during,? and after|before and after|since|after|before|during)"
 _IN_ONE = r"OF,? (?:(?:in|on|during|by|over|for|before),? |(?=(?:this|that|the|my) ))SPELL"
 _LEVEL = rf"(?:level|flat|stuck|the same|stall(?:ed|ing)?|plateau(?:ed|ing)?|stopped {_MOVING})"
+_STUCK = r"(?:stuck|stall(?:s|ed|ing)?|plateau(?:s|ed|ing)?)"
+_BESTS = r"(?:(?:the|my|any|new|all[- ]time|lifetime|personal) )*(?:bests?|pbs?|prs?|records?)"
 _NO_SPELL = "No event, program or target goes by that name in the record. To set one thing by another, send bench by sleep."
 
 # ---------------------------------------------------------------- by the words of an entry, and when it was done
@@ -1117,6 +1121,12 @@ ANSWERS: tuple[Answer, ...] = (
         r"(?:(?:calories|kcal|food|surplus|deficit|(?:how much|what) (?:to|should i|can i|do i) eat|eat|eating) (?:to|for) )"
         r"(?:a )?(?P<way>lose|drop|cut|gain|put on|add|bulk)(?: (?:body ?)?weight)?(?P<n>(?!))?"), _rate_said, "food",
         "Say how fast: calories to lose 0.5 kg a week, or to gain 0.25.", over="3w", own=True),
+    # What keeps body weight steady, as a review says it.
+    Answer("maintenance", lambda name, by: name == "food" and by == "maintenance", "Maintenance calories", _phrases(
+        r"(?:(?:what is|what's) )?MY(?:maintenance(?: (?:calories|kcal|intake|food))?|tdee|bmr)",
+        r"(?:calories|kcal|food|(?:how much|what) (?:to|should i|can i|do i) eat|eat|eating) (?:to|for) "
+        r"(?:maintain|maintenance|stay (?:the same|steady))(?: (?:my )?(?:body ?)?weight)?"), "maintenance", "food", over="3w",
+        own=True),
     Answer("weekend-and-week", lambda name, by: name == "food" and by == "weekend-and-week", "{}, weekend against the week",
            _phrases(r"(?:OF,? )??(?:at |on )?(?:the )?weekends? (?:against|vs\.?|versus|and|compared (?:to|with)) (?:the )?"
                     r"(?:week|weekdays?)", r"weekend (?:eating|overeating)"), "weekend-and-week", "food", over="3w", own=True),
@@ -1151,10 +1161,16 @@ ANSWERS: tuple[Answer, ...] = (
         r"(?:what happens to |how is )?OF,? before (?:the|my) (?:record|log|logging|training) (?:goes quiet|stops)",
         r"(?:what happens to |how is )?OF,? before i (?:stop|quit|fall off|drop off|go quiet|give up|disappear)"
         r"(?: (?:training|logging|lifting|working out))?"), "quiet", over="all", own=True),
-    Answer("level", _around_is("level"), "{}, since when it is level", _phrases(
+    Answer("level", _around_is("level", "progress"), "{}, since when it is level", _phrases(
         rf"why (?:has|have|is|are|did|does|do) OF {_LEVEL}", rf"why (?:is|are|has|have) OF not (?:be(?:en)? )?{_MOVING}",
         rf"(?:since when|how long) (?:is|has|have|are) OF (?:been )?{_LEVEL}", rf"(?:is|has|have|are) OF {_LEVEL}",
-        r"OF,? (?:plateau|stall|plateaued|stalled)"), "level", over="all"),
+        rf"(?:OF,? )??(?:(?:a|any) )?{_STUCK}", rf"(?:(?:why )?(?:am|have) i )?(?:hit a )?{_STUCK} (?:on|in|at|with|for) OF",
+        rf"(?:why )?(?:am|have) i (?:hit a )?{_STUCK}", rf"(?:which|what)(?: lifts?)? (?:is|are|has|have) {_LEVEL}"), "level",
+        "progress", over="all"),
+    # Each day a lift was better than on every day before it, of one lift or of all.
+    Answer("best-list", lambda name, by: by == "best-list" and name in ("lift", "progress"), "{}, new bests", _phrases(
+        rf"(?:OF,? )??{_BESTS}", rf"{_BESTS} (?:for|on|in|at|with|of) OF", rf"{_BESTS} OF",
+        rf"(?:what is|what's|what are|when was) {_BESTS}(?: (?:for|on|in|at|with|of) OF)?"), "best-list", "progress", over="all"),
     Answer("beside", _around_is("beside"), "{} side by side", _phrases(
         rf"{_IN_ONE} VS (?:in |on |during |before )?(?:the |my )?(?:last|previous)"
         r"(?: one| (?P=spell))?",
@@ -1195,7 +1211,8 @@ ANSWERS: tuple[Answer, ...] = (
         r"weeks (?:i )?(?:kept up|keeping up|with|held) OF", r"OF,? (?:weeks )?kept up",
         r"(?:have|did|do|am) i (?:kept|keep|keeping|stuck|stick|sticking) (?:up |to )?(?:with )?OF(?: up)?",
         r"how (?:consistent|regular|steady) (?:am i|have i been|i am) (?:with|at|in|on) OF",
-        r"(?:my )?OF (?:consistency|regularity|habit)"), "weeks-kept", over="all", own=True),
+        r"(?:my )?OF (?:consistency|regularity|habit)", r"(?:OF,? )??(?:my )?(?:streak|weeks in a row|consistency)",
+        r"how (?:consistent|regular|steady) (?:am i|have i been|i am)"), "weeks-kept", "workouts", over="all", own=True),
     # The words said are of the thing itself, so an ending of the past is taken off: benched, squatted, cycled.
     Answer(FIRST_LAST, _first_fits, "{}, first and last time", _phrases(*(
         text.replace("OF", f"OF(?:{end})") for end in ("", "ed", "ted", "d") for text in (
@@ -1595,6 +1612,13 @@ _AND = re.compile(r"\s*(?:,|&|\+|\band\b)\s*")
 _SAID_DAY = re.compile(r"(.+?) (?:on )?(today|yesterday|[0-9]{4}-[0-9]{2}-[0-9]{2})", re.ASCII)
 _GOAL = re.compile(r"goals? (?:for |of |on )?(.+)|(.+?) goals?")
 _OUT = re.compile(r"(?:no|without) (.+)")
+_IS_CLOSED = r"(?:closed|hit|dropped|reached|met|done|finished|completed|achieved|past|old)"
+_CLOSED_GOALS = re.compile(rf"(?:(?:all|the|my|which) )*(?:{_IS_CLOSED} goals|goals (?:that )?(?:(?:i|were|are) )?(?:have )?{_IS_CLOSED})"
+                           rf"(?: (?:and|or) {_IS_CLOSED})?")
+# A thing on one grading scale: "V climbs", "climbs by grade on the French scale".
+_ON_SCALE = tuple(map(re.compile, (r"(?P<of>.+),? (?:in|on|by|using) (?:the |my )?(?P<scale>.+?)(?: scale| grades?| system)?",
+                                   r"(?P<scale>.+?)(?:[- ]scale)? (?P<of>\S+(?: by .+)?)")))
+SCALE = "scale:"  # before what may be a grading scale's name: find gives Spotter's own name for it, or the person's
 # Words that add nothing after a thing that is measured: "water intake" is water.
 ADDS_NOTHING = ("intake", "amount", "level")
 # Words that only ask how a thing is going, after its name: "leg measurements" is legs, "bench progress" is bench. The list
@@ -1745,6 +1769,8 @@ class _Reader:
         word = _not_kept().get(key)
         if word:
             return [word]
+        if _CLOSED_GOALS.fullmatch(text):
+            return [replace(_want("goals"), told=CLOSED)]
         goal = _GOAL.fullmatch(text)
         return (self.goal(goal[1] or goal[2]) if goal else []) or self.found(text)
 
@@ -1974,6 +2000,16 @@ class _Reader:
             return self.dated(dated[1], self.day(dated[2]))
         if text == "yesterday" or _iso(text):
             return self.dated(ONE_DAY, self.day(text))
+        return self.on_scale(text)
+
+    def on_scale(self, text: str) -> list:
+        """Climbs, or an answer about them, on one grading scale: Spotter's name for it, or the person's own."""
+        for found in filter(None, (pattern.fullmatch(text) for pattern in _ON_SCALE)):
+            climbs = self.plain(found["of"]) or self.asked_of(found["of"])
+            if climbs and all(isinstance(w, Want) and w.name == "climbs" for w in climbs):
+                scale = next(iter(self.looked(SCALE + found["scale"])), None)
+                if scale:
+                    return [replace(w, told=scale) for w in climbs]
         return []
 
     def day(self, said: str) -> date | None:
@@ -1992,7 +2028,7 @@ class _Reader:
         said = said.strip()
         if by and not said:
             return f"It needs what is measured before it, such as bench {text}."
-        if by and said in {*READY, *OLD, *ALSO["progress"], *ALSO["body"]}:
+        if by and said in {*READY, *OLD, *(word for name in READY for held in (ALSO, AS_ASKED) for word in held.get(name, ()))}:
             return f"A comparison is of one thing with a figure a day: name it in place of {said}, such as bench by {side}."
         if sent and sent.to and self.to_come(sent.text):
             return f"Ask for one of the two: {sent.text}, or the same thing by {sent.to} with no figure."
@@ -2240,6 +2276,7 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, 
     wants: list[Want] = []
     questions: list[dict] = []
     less: list[str] = []
+    told: dict[str, set[str | None]] = {}  # what was said with each name of a thing, by the thing (Want.told)
 
     def miss(field: str, sent, nearest=(), **more) -> None:
         missed.append({"field": field, "name": rules.as_sent(sent), "nearest": list(nearest), **more})
@@ -2281,6 +2318,9 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, 
                 if why:
                     missed[-1]["why"] = why
                 continue
+        for want in (w for w in found if isinstance(w, Want)):
+            told.setdefault(want.name, set()).add(want.told)
+        found = [replace(w, told=None) if isinstance(w, Want) else w for w in found]
         room = NAMES_MAX - len(wants) - len(questions)
         new = [w for w in dict.fromkeys(found) if isinstance(w, Want) and w not in wants]
         less += [w for w in found if isinstance(w, str) and w not in less]
@@ -2306,7 +2346,9 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, 
     if on is not None and not (on[0] <= on[1] and all(_held_day(day, today) for day in on)):
         miss("on", " to ".join(day.isoformat() for day in on))
         on = None
-    return _settled(Ask(tuple(wants), tuple(questions), on, kept_over, tuple(less), False, None, False), today), missed
+    scales = told.get("climbs", set())  # climbs asked for on two scales, or on one and on all, are of every one
+    return _settled(Ask(tuple(wants), tuple(questions), on, kept_over, tuple(less), CLOSED in told.get("goals", ()),
+                        next(iter(scales)) if len(scales) == 1 else None, False), today), missed
 
 
 def plain(text: str, find: Find, today: date) -> list:
@@ -2347,18 +2389,24 @@ def _joined(show: Iterable, reader: _Reader) -> list:
 
 def _of_the_one(show: list, reader: _Reader) -> list:
     """show with each question that needs a thing (ANSWERS) and was sent by itself put to the one thing the rest of it names:
-    squat, and next weight, as squat and squat next weight. With two things named, or none, it stays as it was sent, and so
-    does a word that another function has (ELSEWHERE)."""
+    squat, and next weight, as squat and squat next weight. One that would be asked of a thing of its own (Answer.of), as
+    plateau is of every lift, names nothing either. With two things named, or none, it stays as it was sent, and so does a
+    word that another function has (ELSEWHERE)."""
     if not 1 < len(show) <= READ_MAX:
         return show
     texts = [_folded(sent.text if isinstance(sent, Timed) else sent) or "" for sent in show]
     read = [reader.timed(sent) if isinstance(sent, Timed) else reader.each(text, reader.one) if text else []
             for sent, text in zip(show, texts)]
 
+    def is_named(text: str) -> bool:
+        return bool(reader.plain(text)) or not any(
+            row.of and not found.groupdict().get("of") for row, found in _asked_for(text))
+    alone = [bool(text and wants) and not is_named(text) for text, wants in zip(texts, read)]
+
     def bare(wants: list) -> tuple[str, ...]:  # the things alone, and none of what is left out
         return tuple(dict.fromkeys(link_name(replace(w, by=None, day=None)) for w in wants if isinstance(w, Want) and not w.out))
     named: dict[tuple[str, ...], str] = {}  # each thing, by what it is read as, with a text that names it
-    for text, wants in zip(texts, read):
+    for text, wants in ((text, wants) for text, wants, by_itself in zip(texts, read, alone) if not by_itself):
         if things := bare(reader.plain(text)):  # one word, of one lift or of several
             named.setdefault(things, text if ":" not in text and "~" not in text else things[0])
         else:
@@ -2375,7 +2423,7 @@ def _of_the_one(show: list, reader: _Reader) -> list:
             if found and {*bare(found)} <= {*things}:
                 return replace(sent, words=said, text=said) if isinstance(sent, Timed) else said
         return sent
-    return [sent if wants else put(sent, text) for sent, text, wants in zip(show, texts, read)]
+    return [put(sent, text) if by_itself or not wants else sent for sent, text, wants, by_itself in zip(show, texts, read, alone)]
 
 
 NOTES_ASKED = {"area": "context"}
@@ -2564,7 +2612,7 @@ def _title(ask: Ask, reads: list[Read]) -> str:
         if want.name == ONE_DAY:
             days = ask.on if want.day is None else (want.day, want.day)
             text, proper = (_date_words(*days), True) if days else (TITLES[ONE_DAY], False)
-        elif want.name in READY:
+        elif want.name in READY and want.by is None:
             text = TITLES[want.name]
         else:
             text = read.said if read else _said(want)

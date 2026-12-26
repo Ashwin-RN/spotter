@@ -11,8 +11,7 @@ MAX_ROWS = 300
 MAX_BYTES = 30_000
 MAX_INPUT_BYTES = 12_000
 MAX_DAYS = 366
-_FIELDS = frozenset(("area", "fields", "filters", "from_date", "to_date", "group_by", "totals", "order", "limit",
-                     "cursor", "view"))  # each field of a single get_data call
+FIELDS = (*data.TAKES, "view")  # each field of a single get_data call
 _ROOM = 2_000  # bytes kept free beside a batched read of notes, for its own count, cursor and summary
 
 
@@ -40,9 +39,13 @@ def _asked(session, user, query, today, units):
     from app.services import memory
     if isinstance(query, dict) and memory.is_context(query.get("area")):
         return None
-    if not isinstance(query, dict) or not query.keys() <= _FIELDS:
-        return rules.error("invalid_query", "A batch query must use only documented get_data fields.",
-                           "Use the fields shown by what_is_logged.")
+    wrong = None
+    if not isinstance(query, dict):
+        wrong = f"A query must be an object of named fields, not {data.as_sent(query)}."
+    elif unknown := next((name for name in query if name not in FIELDS), None):
+        wrong = f"{data.as_sent(unknown)} is not a field of a query."
+    if wrong:
+        return rules.error("invalid_query", wrong, f"A query takes: {', '.join(FIELDS)}.")
     plan = data._plan(query, today, log.oldest_day(user, session), units)
     if isinstance(plan, dict):
         return plan

@@ -55,7 +55,10 @@ LOG_FUNCTIONS = tuple(KIND_FUNCTIONS.values())
 # shape's fields, so one more kind of a shape changes nothing here.
 SHAPE_DETAILS = {"day": ("about", "state"), "event": ("about", "word", "until"),
                  "number": ("about", "word", "value", "unit", "moment", "method")}
-FOLDED_KINDS = (*KINDS, *SHAPE_DETAILS)
+# And a climb, by its own name. None of these has a function of the five: each has a step of its own (mcp_server.STEPS).
+STEP_DETAILS = {**SHAPE_DETAILS, "climb": ("scale", "grade", "attempts", "completed")}
+STEP_WORDS = {**{kind: kind for kind in STEP_DETAILS}, "climbs": "climb", "climbing": "climb", "bouldering": "climb"}
+FOLDED_KINDS = (*KINDS, *STEP_DETAILS)
 
 # The word each kind's entries carry in Spotter's own answers and in edit_entry, delete_entry and restore_entry
 # (decision 52): log's five words map to these, and every other word goes on as it was sent.
@@ -133,8 +136,8 @@ def note_word(word: Any) -> str:
 
 
 def shape_of(word: Any) -> str | None:
-    """The shape of app/shapes.py a kind word names, or None."""
-    return next((shape for shape in SHAPE_DETAILS if isinstance(word, str) and fold(word) == shape), None)
+    """The kind of STEP_DETAILS a kind word names, or None."""
+    return STEP_WORDS.get(fold(word)) if isinstance(word, str) else None
 
 
 # ---------------------------------------------------------------- the fields
@@ -215,7 +218,7 @@ MOVEMENT_DESCRIPTION = PART_MOVEMENT_DESCRIPTION
 
 @dataclasses.dataclass(frozen=True)
 class Routed:
-    """One log call, routed. kind is one of KINDS, a shape of SHAPE_DETAILS (whose function is None), or None when the
+    """One log call, routed. kind is one of KINDS, one of STEP_DETAILS (whose function is None), or None when the
     word resolved to none. function is the kind's function, a key of LOG_ARGUMENTS. arguments are in that function's own
     shape, or None with a refusal. refusal is Spotter's answer for what the shape makes wrong, every problem at once, or
     None. word is the kind word as the call row may keep it (note_word). converted holds each time or distance route converted, as (the part's index, the
@@ -309,7 +312,7 @@ def _part_problem(kind: str, i: int, key: Any) -> dict | None:
 def folded_details(kind: str) -> tuple:
     """Every field of a kind's details, for app/reading.py: route's own, and the weight of a weigh-in with no unit in
     its name."""
-    return SHAPE_DETAILS[kind] if kind in SHAPE_DETAILS else (*DETAIL_FIELDS[kind], *MORE_DETAILS.get(kind, ()))
+    return STEP_DETAILS[kind] if kind in STEP_DETAILS else (*DETAIL_FIELDS[kind], *MORE_DETAILS.get(kind, ()))
 
 
 def folded_row(kind: str) -> tuple:
@@ -493,9 +496,9 @@ def _read(value: Any, shape: type) -> Any:
 
 
 def _route_shape(shape: str, arguments: dict, problems: list) -> Routed:
-    """route's half for a shape: no parts, the shape's own fields in details, and the date and notes of any kind. A null
-    says nothing, but the service asks for what is missing."""
-    takes = SHAPE_DETAILS[shape]
+    """route's half for a kind of STEP_DETAILS: no parts, its own fields in details with what may be said of it beside them
+    (shapes.DETAILS), and the date and notes of any kind. A null says nothing, but the service asks for what is missing."""
+    takes = STEP_DETAILS[shape]
     fix = f"In details, {shape} takes: {', '.join(takes)}. guide with topic {shape} gives each."
     details, parts = _read(arguments.get("details"), dict), _read(arguments.get("parts"), list)
     if parts not in (None, []):
@@ -504,6 +507,9 @@ def _route_shape(shape: str, arguments: dict, problems: list) -> Routed:
         problems.append(_error("invalid_field", "details must be an object of the kind's own fields.", fix, "details"))
         details = None
     details = {k: v for k, v in (details or {}).items() if not (v is None and k in KNOWN_DETAILS)}
+    entry_said, details = _apart(level_of(shape), details, takes)
+    entry_said, wrong = _checked(level_of(shape), entry_said, "details")
+    problems += wrong
     for key in details:
         if key not in takes:
             top = key in TOP_FIELDS
@@ -514,7 +520,7 @@ def _route_shape(shape: str, arguments: dict, problems: list) -> Routed:
     if problems:
         return Routed(shape, None, None, rules.combine(problems), shape)
     top = {k: arguments[k] for k in TOP_FIELDS if arguments.get(k) is not None}
-    return Routed(shape, None, {**details, **top}, None, shape)
+    return Routed(shape, None, {**details, **top, **({"details": entry_said} if entry_said else {})}, None, shape)
 
 
 def route(arguments: Any) -> Routed:
@@ -523,7 +529,7 @@ def route(arguments: Any) -> Routed:
     each time and distance in the kind's own column; details are the kind's own fields; date, notes, allow_repeat and
     key go on as sent, null included. A null on a part field or a detail field the kind does not take there is left
     out; any other name is refused, null or not. A measurement's own word as the kind fills in details.kind, a null
-    details.kind included; under kind measurement, details.kind takes the same words. A shape of SHAPE_DETAILS is a kind
+    details.kind included; under kind measurement, details.kind takes the same words. One of STEP_DETAILS is a kind
     too. What a part or details says beside the numbers (shapes.DETAILS) is checked here (details.check) and goes on under
     one name, details, in the set or beside the entry's own fields, there only when something was said. Never raises."""
     arguments = arguments if isinstance(arguments, dict) else {}

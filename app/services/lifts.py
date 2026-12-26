@@ -1221,10 +1221,7 @@ def write_sets(s: Session, user, target: LiftSession | None, session_id: int | N
     new_bests = [_best(lift, hit, units) for lift, lift_sets in grouped.items()
                  for hit in metrics.prs(prior.get(lift, []), lift_sets, best_kind(lift))]
 
-    # Before the write (workout-streak.md), and only for a session in the current week: one dated in an earlier
-    # week reads neither the check nor the dates.
-    this_week = metrics.week_start(metrics.on_or_before(on, today)) == metrics.week_start(today)
-    first_of_week = this_week and not trends.week_had_workout(s, user.id, today)
+    first_of_week = trends.starts_the_week(s, user, on, today)  # before the write (workout-streak.md)
     session = LiftSession(id=session_id, user_id=user.id, date=on, notes=notes, logged_by=by, dedupe_key=key,
                           details=details.dump(said))
     if start:

@@ -181,6 +181,23 @@ def calories_for_rate(m, want: Want) -> list[Read]:
         steady.left, f"Look again after {worked.LOOK_AGAIN} weeks{faster}."))
 
 
+def maintenance(m, want: Want) -> list[Read]:
+    """What keeps body weight steady, by get_trends' estimate, with the food and the change of weight it is made of."""
+    title = "Maintenance calories"
+    if not m.every("food"):
+        return _never(m, want, title)
+    steady, head = _steady(m), f"{title}{_as_of(m)}"
+    if steady.figure is None:
+        return _read(want, title, (f"{head}: no figure yet.", steady.gap))
+    held = steady.figure
+    return _read(want, title, (
+        f"{head}: about {formatting.show(held['kcal'], 'maintenance')} a day.",
+        f"It is made of {formatting.show(held['intake_avg_kcal'], 'kcal')} eaten a day, on "
+        f"{_count(held['days_logged'], 'days')} of the {formatting.show(held['window_days'], 'count')} from "
+        f"{formatting.days(steady.first, m.last, m.today)}, and of body weight's change over them, "
+        f"{m.number(held['weight_change_kg'], 'weight_change')}."), (steady.left,))
+
+
 def weekend_and_week(m, want: Want) -> list[Read]:
     """What was eaten on weekend days and on the others, over the 21 days the steady figure is of."""
     title = f"{m.said(_thing(want))}, weekend against the week"
@@ -373,5 +390,5 @@ def race_time(m, want: Want) -> list[Read]:
 
 
 # By the names of pieces.ANSWERS.
-READERS = {"usual-range": usual_range, "rate": calories_for_rate, "weekend-and-week": weekend_and_week, "per-kilo": per_kilo,
+READERS = {"usual-range": usual_range, "rate": calories_for_rate, "maintenance": maintenance, "weekend-and-week": weekend_and_week, "per-kilo": per_kilo,
            "per-beat": per_beat, "race": race_time}

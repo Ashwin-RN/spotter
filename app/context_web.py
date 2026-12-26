@@ -10,8 +10,6 @@ from app.fitness_store import ActivityClimb
 from app.services import common, context_activity, memory
 
 REVISION_MAX = 2**31 - 1
-ATTEMPTS = (1, 1000)  # context_activity.record_climb takes at most 1000
-CLIMB_TEXT = {"scale": 32, "grade": 24}  # the most characters record_climb takes, as the page's maxlength says
 
 
 def form_key(form) -> str:
@@ -260,11 +258,11 @@ async def change_climb(request: Request, user, form, today):
         else:
             # The house checks, as for a new climb: then the five fields as edit_entry takes them.
             on, err = rules.changed_date(form.get("date"), today)  # a blank is no date: the climb has its day
-            texts = {name: rules.required_text(form.get(name), name, limit=most) for name, most in CLIMB_TEXT.items()}
+            texts = {name: rules.required_text(form.get(name), name, limit=most) for name, most in context_activity.CLIMB_TEXT.items()}
             if err or any(bad for _, bad in texts.values()):
                 raise ValueError
             sent = dict(date=on.isoformat(), scale=texts["scale"][0], grade=texts["grade"][0],
-                        attempts=whole(form.get("attempts"), *ATTEMPTS), completed=form.get("completed") == "yes")
+                        attempts=whole(form.get("attempts"), *context_activity.ATTEMPTS), completed=form.get("completed") == "yes")
             current = await web._db(own_climb, user.id, ident)
             if current is None:
                 return web.not_found_page(request)
@@ -314,11 +312,11 @@ async def climbing_page(request: Request):
             # The house checks: an entry's date (YYYY-MM-DD, not after today, not over 2 years back), text with no
             # control character and within its limit, and a whole number of attempts.
             on, err = rules.entry_date(form.get("date"), today)
-            texts = {name: rules.required_text(form.get(name), name, limit=most) for name, most in CLIMB_TEXT.items()}
+            texts = {name: rules.required_text(form.get(name), name, limit=most) for name, most in context_activity.CLIMB_TEXT.items()}
             if err or any(bad for _, bad in texts.values()):
                 raise ValueError
             args = dict(on=on, scale=texts["scale"][0], grade=texts["grade"][0],
-                        attempts=whole(form.get("attempts"), *ATTEMPTS), completed=form.get("completed") == "yes",
+                        attempts=whole(form.get("attempts"), *context_activity.ATTEMPTS), completed=form.get("completed") == "yes",
                         key=form_key(form), approved=True)
             outcome = await web._db(partial(context_activity.record_climb, user.id, **args))
             if outcome.get("status") != "recorded":

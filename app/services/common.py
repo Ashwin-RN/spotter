@@ -953,15 +953,17 @@ def logged_under(s: Session, model, user_id: int, on: date, key: str) -> list:
 
 
 def holds(row, key: str) -> bool:
-    """Whether a weigh-in, a measurement or a cardio entry, as it stands now, is what this key was made from. A cardio
-    speed that equals distance over minutes counts either way: no column says whether it was given or worked out."""
+    """Whether a weigh-in, a measurement, a climb or a cardio entry, as it stands now, is what this key was made from. A
+    cardio speed that equals distance over minutes counts either way: no column says whether it was given or worked out."""
     from app import metrics  # here: the services import this module
-    from app.services import body, cardio, measure
+    from app.services import body, cardio, context_activity, measure
 
     if isinstance(row, weight_store.Weight):
         return key == body.weigh_in_key(row.date, row.kg)
     if isinstance(row, measure_store.Event):
         return key == measure.key(row.date, row.kind, row.value, row.mode, row.occurred_at)
+    if isinstance(row, fitness_store.ActivityClimb):
+        return key == context_activity.climb_key(row)
     numbers = {f: getattr(row, f) for f in cardio.NUMBER_FIELDS}
     said = [numbers]
     if row.speed_kmh is not None and row.speed_kmh == metrics.speed(row.distance_km, row.minutes):

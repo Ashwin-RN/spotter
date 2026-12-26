@@ -436,11 +436,14 @@ def aims(s, user, today: date, wants: Wants, figures: dict, by_day: Mapping[str,
 
 class Review(NamedTuple):
     """lines: its sentences in order. left: the parts it leaves out and names in one sentence. figures: get_trends' answer,
-    for this person. numbers: the goals to reach, by id, whatever it says of them."""
+    for this person. numbers: the goals to reach, by id, whatever it says of them. unsaid: the parts it says whose target is
+    theirs to be told and is in none of its sentences. every: whether it says every part (Detail.every)."""
     lines: tuple[Line, ...]
     left: tuple[str, ...]
     figures: dict
     numbers: list[dict]
+    unsaid: tuple[str, ...] = ()
+    every: bool = True
 
     @property
     def summary(self) -> str:
@@ -514,7 +517,9 @@ def build(s, user: User, today: date, wants: Wants, *, numbers: list[dict] | Non
         names = [*(PARTS[name].words for name in left), *beside_them[:OTHERS],
                  _others(len(beside_them) - OTHERS, "other", "others")]
         lines.append(Line(f"There is also {lifts._joined([name for name in names if name])}, when asked.", EXPLANATION))
-    return Review(tuple(lines if way.first else [*lines, *misses]), left, figures, numbers)
+    unsaid = tuple(name for name in shown if (aim := PARTS[name].aim) and figures[aim.block]
+                   and figures[aim.block][aim.field] is not None and not any(one.aim for one in says[name]))
+    return Review(tuple(lines if way.first else [*lines, *misses]), left, figures, numbers, unsaid, detail.every)
 
 
 def get_trends(user_id: int) -> dict:

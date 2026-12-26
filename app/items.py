@@ -33,7 +33,7 @@ from sqlalchemy import func, select
 from app import db, details, fitness_store, formatting, log_shape, rules, shapes, users
 from app.fitness_store import ActivitySet as Set
 from app.models import User
-from app.services import body, cardio, common, day_facts, entries, food, happened, lifts, measure, measurements, memory, slips, targets
+from app.services import body, cardio, common, context_activity, day_facts, entries, food, happened, lifts, measure, measurements, memory, slips, targets
 from app.services import trends
 from app.services import usda, weight
 
@@ -555,7 +555,7 @@ def _entry(e, today, units) -> str:
     if isinstance(e, happened.ROWS):
         return happened.sentence(e, today)
     if isinstance(e, fitness_store.ActivityClimb):
-        return common.said_after(f"{e.scale} {e.grade} on {on}, {_n(e.attempts, 'attempt')}.", details.load(e.details), units)
+        return common.said_after(context_activity.climb_words(common.row_dict(e), today), details.load(e.details), units)
     if isinstance(e, fitness_store.ActivityCardio):
         return common.said_after(cardio.summary(e, today, units), details.load(e.details), units)
     return _workout([_set(x) for x in sorted(e.sets, key=lambda x: x.id)], e, today, units)

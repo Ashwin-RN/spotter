@@ -39,7 +39,7 @@ from statistics import median
 from typing import NamedTuple
 
 from app import around, chance, day_rules, formatting, metrics, pieces, rules
-from app.services import areas, compare, days, fields, lifts, page_reads, spells, trends
+from app.services import areas, compare, context_plan, days, fields, lifts, page_reads, progress, spells, trends
 from app.services.spells import Spell
 
 WEEKS_LEAST = 3        # weeks with a figure in each, side by side
@@ -747,24 +747,22 @@ def _goes_on(stood: list[tuple[date, float]], today: date, days_: int, small: Fr
     return (days_, late, early) if late * early > 0 and 2 * abs(late) >= abs(early) and abs(late + early) > small else None
 
 
-def level(m, want) -> list:
-    """Since when a thing is level, and what else is of the days around that: what changed, what did not, and which days
-    nobody spoke for. It gives no reason. The answer names what changed, and the rest has the figures of it. One that goes on
-    as it did is not said to be level, nor is one with a single figure, or whose latest figure is a move."""
-    name, by = _measure(want), want.by
-    title = f"{m.said(name)}, since when it is level"
+class _Still(NamedTuple):
+    """How a thing stands still, or does not. says: that, in a sentence or two. rest: its figures. since: the day it is level
+    from, None for one that is not. cut: the days before and after that day, None where nothing is set beside them. thing: it."""
+    says: tuple[str, ...]
+    rest: tuple[str, ...] = ()
+    since: date | None = None
+    cut: around.Cut | None = None
+    thing: _Thing | None = None
 
-    def read(*says: str, **more) -> list:
-        return [page_reads._read(m, _name(name, by), says, said=title, **more)]
-    piece = pieces.piece(name.partition(":")[0])
-    if piece.daily != "level" or not piece.ahead:
-        return read(NO_LEVEL)
-    if not _logged_ever(m, name):
-        return [_nothing(m, name, by, title)]
+
+def _still(m, name: str) -> _Still:
+    """The one judgement of it, of a thing by itself and of each lift in turn."""
     thing, kind, stood = _stood(m, name)
     if not stood:
-        return read(f"{m.said(name)}: none logged since {m.on(max(thing.every))}, so nothing can be said of it now." if thing.logged
-                    else f"{m.said(name)}: no figure to go by.")
+        return _Still((f"{m.said(name)}: none logged since {m.on(max(thing.every))}, so nothing can be said of it now." if thing.logged
+                       else f"{m.said(name)}: no figure to go by.",))
     now = Fraction(str(stood[-1][1]))
     small = thing.least(now) or Fraction(0)
     low = high = now
@@ -779,9 +777,9 @@ def level(m, want) -> list:
     held = [Fraction(str(v)) for d, v in stood if d >= since]
     head, least = f"{thing.head}{STOOD[kind]}", f" by more than {thing.figure(small)}" if small else ""
     if since == stood[-1][0]:
-        return read(f"{head} moved{least} as late as {m.on(since)}, its latest figure: from {thing.figure(was[1])} to "
-                    f"{thing.figure(now)}." if was else f"{head} has a figure on {m.on(since)} alone since its record last began, "
-                    "so nothing can be said of it standing still.", around.NOT_WHY)
+        return _Still((f"{head} moved{least} as late as {m.on(since)}, its latest figure: from {thing.figure(was[1])} to "
+                       f"{thing.figure(now)}." if was else f"{head} has a figure on {m.on(since)} alone since its record last began, "
+                       "so nothing can be said of it standing still.", around.NOT_WHY))
     apart = (m.today - since).days
     n, on = page_reads._count(apart, "days"), _goes_on(stood, m.today, apart, small)
     answer = f"{head} has not moved{least} since {m.on(since)}, {n} ago."
@@ -791,13 +789,83 @@ def level(m, want) -> list:
             "That is as far back as its entries go without a break."]
     cut = around.cut(Spell("level", 0, since, None, "", ""), spells.compared(m.s, m.user, today=m.today), thing.every, m.today)
     if not cut.stretches:
-        return read(answer, *_why_none(m, cut), rest=[*rest, around.NOT_WHY])
+        return _Still((answer, *_why_none(m, cut)), (*rest, around.NOT_WHY), since)
     if on:
         many, *moves = on
         late, early = (f"{'up' if x > 0 else 'down'} {thing.figure(abs(x))}" for x in moves)
-        return [*read(f"{head} has not stalled: {late} in the last {page_reads._count(many, 'days')}, {early} in the "
-                      f"{formatting.show(many, 'count')} before.", rest=[answer, *rest]),
-                *(half for half in [page_reads._half(m, name)] if half)]
+        return _Still((f"{head} has not stalled: {late} in the last {page_reads._count(many, 'days')}, {early} in the "
+                       f"{formatting.show(many, 'count')} before.",), (answer, *rest), thing=thing)
+    return _Still((answer,), tuple(rest), since, cut, thing)
+
+
+def level(m, want) -> list:
+    """Since when a thing is level, and what else is of the days around that: what changed, what did not, and which days
+    nobody spoke for. It gives no reason. The answer names what changed, and the rest has the figures of it. One that goes on
+    as it did is not said to be level, nor is one with a single figure, or whose latest figure is a move."""
+    name, by = _measure(want), want.by
+    if name in pieces.READY:
+        return _every_lift(m, want)
+    title = f"{m.said(name)}, since when it is level"
+    piece = pieces.piece(name.partition(":")[0])
+    if piece.daily == "level" and piece.ahead and not _logged_ever(m, name):
+        return [_nothing(m, name, by, title)]
+    held = _still(m, name) if piece.daily == "level" and piece.ahead else _Still((NO_LEVEL,))
+    says, rest = (held.says, held.rest) if held.cut is None else _beside(m, name, held)
+    more = _before_advice(m, m.exercise(name)) if want.name == "lift" and not m.page else ()
+    return [page_reads._read(m, _name(name, by), says, said=title, rest=[*rest, *more]),
+            *(half for half in [held.thing and page_reads._half(m, name)] if half)]
+
+
+def _every_lift(m, want) -> list:
+    """The same for each lift logged: those that are level for long enough to be looked at, the longest first, then the others."""
+    names = [m.lift(exercise) for exercise in sorted(m.whole_history.sets)]
+    title = "Every lift, since when it is level"
+    if not names:
+        return [page_reads._read(m, _name(want.name, want.by), (pieces.NOTHING,), state="empty", said=title)]
+    held = {name: _still(m, name) for name in names}
+    order = sorted(names, key=lambda name: (held[name].cut is None, held[name].since or m.today))
+    still = [name for name in order if held[name].cut]
+    lead = (f"{formatting.show(len(still), 'count')} of {page_reads._count(len(names), 'lifts')} "
+            f"{'has' if len(still) == 1 else 'have'} not moved, the longest {m.said(still[0])}, since "
+            f"{m.on(held[still[0]].since)}." if still else f"None of {page_reads._count(len(names), 'lifts')} is at a standstill.")
+    return [page_reads._read(m, _name(want.name, want.by), (lead,), said=title, rest=[
+        *(held[name].says[0] for name in order), around.NOT_WHY])]
+
+
+def _before_advice(m, exercise: str) -> list[str]:
+    """What to go through before advice on a lift that has stopped, as get_progress' review has it: how much of the program was
+    done, how often it was trained, body weight and food of the same weeks, the one question to ask, and the limit."""
+    if m.past:
+        return []
+    out, plan = [], context_plan.compare_plan(m.s, m.user, exercise, m.today)
+    if plan:
+        first, last = (date.fromisoformat(plan[end]) for end in ("start", "end"))
+        out += [f"The program planned it on {page_reads._count(plan['planned'], 'days')}, {formatting.days(first, last, m.today)}, "
+                f"and it was logged on {formatting.show(plan['days_with_lift'], 'count')} of them.", plan["basis"]]
+    else:
+        out.append("No day of a program that is running had it.")
+    history = m.lifts_then(exercise)
+    trained = [on for on, _, _ in history.sets.get(exercise, ())]
+    recent, before = (sum(first <= on <= last for on in trained) for first, last in _twelve_weeks(m.today))
+    out.append(f"It was trained on {page_reads._count(recent, 'days')} of the last 12 weeks" + (
+        f", and on {formatting.show(before, 'count')} of the 12 before." if trained and min(trained) <= _twelve_weeks(m.today)[1][0]
+        else "."))
+    out.append(progress.same_weeks(m.s, m.user.id, m.today, m.units))
+    asleep = any(on >= _twelve_weeks(m.today)[0][0] for on in m.every("sleep"))
+    question = progress.plateau_question(exercise, history["logged"].get(exercise, 0), "sleep", asleep)
+    return [*filter(None, out), *([f"Ask first: {question}"] if question else []), progress.PLATEAU_LIMIT,
+            "How to go through it with them: guide, topic plateau."]
+
+
+def _twelve_weeks(today: date) -> tuple[tuple[date, date], tuple[date, date]]:
+    """The last 12 weeks, and the 12 before, as metrics.how_moved has them."""
+    first = today - (metrics.TWELVE_WEEKS_DAYS - 1) * _DAY
+    return (first, today), (first - metrics.TWELVE_WEEKS_DAYS * _DAY, first - _DAY)
+
+
+def _beside(m, name: str, held: _Still) -> tuple[list[str], list[str]]:
+    """What is of the days around the one a thing is level from: (its answer, the rest)."""
+    cut, rest = held.cut, list(held.rest)
     before, after = cut.stretches.values()
     rest.append(f"Before is {formatting.days(*before, m.today)}, since is {formatting.days(*after, m.today)}.")
     changed, through = ([b for b in cut.beside if b.throughout is on] for on in (False, True))
@@ -820,9 +888,8 @@ def level(m, want) -> list:
     rest += _beside_words(m, [cut._replace(beside=tuple(through))])
     rest += [f"Did not move by as much: {text}" for _, text in still]
     rest += [f"Of these {before.days + after.days} days, there is nothing to go by for {page_reads._list(silent)}."] if silent else []
-    return [*read(answer, f"Changed around that day: {named}." if named else
-                  "Nothing that Spotter holds changed around that day.", around.NOT_WHY, rest=rest),
-            *(half for half in [page_reads._half(m, name)] if half)]
+    return [*held.says, f"Changed around that day: {named}." if named else "Nothing that Spotter holds changed around that day.",
+            around.NOT_WHY], rest
 
 
 def _nearby(m, name: str, since: date) -> list[_Thing]:

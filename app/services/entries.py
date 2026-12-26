@@ -790,7 +790,7 @@ EDITS = {
     Weight: Own("weigh-ins", lambda row: body.weigh_in_key(row.date, row.kg), check=weight.waits, settle=weight.note_sent),
     Event: Own("measurements", lambda row: measure.key(row.date, row.kind, row.value, row.mode, row.occurred_at),
                beside=(("unit", "value"),), fits=measure.fits, settle=measure.note_sent, tells=measure.told),
-    Climb: Own("climbs", lambda row: dedupe_key(row.date, row.scale, row.grade, row.attempts, row.completed)),
+    Climb: Own("climbs", context_activity.climb_key),
     day_facts.Said: Own("days", lambda row: day_facts._key(row.date, row.name, row.word), settle=_day_said),
     **{happened.MODELS[shape]: Own(happened.NOUNS[shape], happened.key, beside=row.beside, check=row.check, settle=row.settle,
                                    checks=row.checks) for shape, row in happened.CHANGES.items()},
@@ -878,19 +878,6 @@ def _still_fits(e: Edit, kind: str) -> dict | None:
                           for one in err.get("errors", [err])]) if err else None
 
 
-def _attempts(e: Edit, value) -> tuple:
-    if type(value) is int and 1 <= value <= 1000:
-        return value, None
-    return None, error("invalid_field", f"attempts '{quote(value)}' is not a whole number from 1 to 1,000.",
-                       "Give attempts as a whole number from 1 to 1,000.")
-
-
-def _completed(e: Edit, value) -> tuple:
-    return (value, None) if type(value) is bool else (
-        None, error("invalid_field", f"completed '{quote(value)}' is not true or false.",
-                    "Give completed as true or false."))
-
-
 def _state(e: Edit, value) -> tuple:
     state, err = day_facts._state(shapes.named(e.row.name), value)
     return (state.word if state else None), err
@@ -914,10 +901,7 @@ CHECKS = {
     "description": lambda e, value: rules.required_text(value, "description"),
     "exercise": lambda e, value: cardio.match_cardio(e.s, value, e.row.user_id),
     "portion": lambda e, value: rules.portion(value),  # as a log reads it: no portion clears it (logic-audit.md, R6)
-    "scale": lambda e, value: rules.required_text(value, "scale", limit=32),
-    "grade": lambda e, value: rules.required_text(value, "grade", limit=24),
-    "attempts": _attempts,
-    "completed": _completed,
+    **{name: lambda e, value, check=check: check(value) for name, check in context_activity.CLIMB_CHECKS.items()},
     "state": _state,
 }
 

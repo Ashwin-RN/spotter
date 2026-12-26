@@ -19,9 +19,8 @@ setup_steps(offered=())
     among them.
 
 first_offer(s, user_id)
-    What the answer to an account's first entry says: that it is the first, that the past can be brought in from another
-    app, and a first goal by what matters most to them once the questions are answered, unless a goal is open or something
-    else is offered in that answer. The questions themselves come with first_use (services/first_use.py) and with setup.
+    What the answer to an account's first entry offers: the questions never asked, else a first goal by what matters most
+    to them, and with a goal open neither. Each names the import from another app.
 
 update_settings(user_id, data, by)
     Change the person's own settings (SETTABLE): time_zone; calorie_target_kcal (800 to 10,000), the daily goals
@@ -152,7 +151,7 @@ from app.rules import error, quote
 from app.services import asks, common, index, targets, wants
 from app.services.common import check_by, check_data, check_write_limit, lock_user, no_account, truthy
 from app.services.common import exercises as common_exercises
-from app.want_store import PersonApp, PersonWant
+from app.want_store import PersonWant
 from app.wants import BY_NAME, FIRST_GOAL, FOCUS, QUESTIONS, Question
 
 TIME_ZONE_NOTE = ("No time zone is set, so today is the UTC date. Set it now with update_settings: use the "
@@ -171,9 +170,10 @@ SETUP_NEEDS = {"routine": "save_routine"}
 # whoami's setup.how, a sentence or two for each thing that can be missing, and the end that both have.
 SETUP_ZONE = "time_zone: it is needed before anything is logged, so do as time_zone_note says."
 SETUP_ASK = ("questions: ask them once, and only when the person greets Spotter or asks to set it up, or when "
-             "new_account_note or first_use says to. Ask them all together, with your app's own buttons if it has "
+             "new_account_note or first_log says to offer it. Ask them all together, with your app's own buttons if it has "
              "them, and say that each can be skipped. Save them in one update_settings: under each name the value they "
              "pick, null for a skip.")
+SETUP_AI = "links.your_ai is how to set up their own AI for Spotter: offer it once, after that."
 TIME_ZONE_MAX = 64  # the column's length
 TIME_ZONE_FIX = ("Use an IANA name such as Asia/Kolkata, worked out from the city the person is in. An "
                  "abbreviation or an offset is not enough, because it does not say when the clocks change.")
@@ -192,7 +192,7 @@ def _setup(zoned: bool, unasked: tuple[str, ...]) -> dict | None:
     missing = [*(() if zoned else ("time_zone",)), *unasked]
     if not missing:
         return None
-    how = [*(() if zoned else (SETUP_ZONE,)), *((SETUP_ASK,) if unasked else ())]
+    how = [*(() if zoned else (SETUP_ZONE,)), *((SETUP_ASK,) if unasked else ()), SETUP_AI]
     asked = [{"name": question.name, "asks": question.asks,
               "choices": [{"value": choice.value, "words": choice.words} for choice in question.choices]}
              for question in map(BY_NAME.get, unasked)]
@@ -289,11 +289,14 @@ def _first_goal(said: wants.Wants) -> str:
     return agent_text.FIRST_GOAL_OFFER.format(goal=FIRST_GOAL[said.acts(FOCUS)])
 
 
-def first_offer(s, user_id: int, *, alone: bool = True) -> str:
-    """The first_log of an account's first entry. See the module notes. alone: whether nothing else is offered beside it."""
+def first_offer(s, user_id: int) -> str:
+    """The first_log of an account's first entry. See the module notes."""
     from app import agent_text
     said = wants.of(s, user_id)
-    offer = _first_goal(said) if alone and not said.unasked and not _goal_open(s, user_id) else None
+    if said.unasked:
+        offer = agent_text.FIRST_LOG_QUESTIONS
+    else:
+        offer = None if _goal_open(s, user_id) else _first_goal(said)
     return " ".join(filter(None, (agent_text.FIRST_LOG, offer, agent_text.FIRST_LOG_IMPORT)))
 
 
@@ -822,10 +825,9 @@ IMPORTS = (import_store.Item, import_store.Stage, import_store.Rows, import_stor
 # that points at one. Shared rows have no owner, so the delete by owner never reaches them.
 OWN_EXERCISES = (ExerciseAlias, Exercise)
 # What the person said of a day, the targets they had and what Spotter asked them (0036), and what they want of Spotter
-# (0039), and the apps that got an answer for them: losing weight says something of a person's health. With these gone, they
-# were never asked. The kept versions
+# (0039): losing weight says something of a person's health. With the last gone, they were never asked. The kept versions
 # of the first are fitness_store.Revision's, erased with FITNESS.
-FACTS = (shape_store.DayFact, shape_store.TargetChange, shape_store.QuestionAsked, PersonWant, PersonApp)
+FACTS = (shape_store.DayFact, shape_store.TargetChange, shape_store.QuestionAsked, PersonWant)
 ERASED = (WriteKey, Feedback, store.PriorWeight, store.Proposal, store.Weight, measure_store.PriorEvent,
           measure_store.Event, *FITNESS, *FACTS, *MEMORY, *IMPORTS, *OWN_EXERCISES)
 # What purge empties and keeps: a weight receipt loses its answer and what binds it, and its key answers

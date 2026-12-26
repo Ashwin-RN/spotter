@@ -343,7 +343,7 @@ def grade(m, want: Want) -> list[Read]:
         first = f"{_n(row.first_try)} at the first try" + (
             f", {_percent(row.first_share)}" if row.first_share is not None else "")
         tries = _many(row.tries, "tries") if row.tries_each is None else (
-            f"{_many(row.tries_each, 'tries')} for each done")
+            f"{_many(row.tries_each, 'tries')} for each done" + ("" if m.page else f", {_n(row.tries)} in all"))
         words = ", ".join((done, first, tries) if row.done else (done, tries))
         rows.append(_row(f"{row.scale} {row.grade}", name, row.done, words, f"{name}: {words}"))
     rows, more = _capped(rows, "more grades")
@@ -686,6 +686,8 @@ def weeks_kept(m, want: Want) -> list[Read]:
     texts = [of(last, "last")] + ([of(first, "first")] if enough and first.monday != last.monday else [])
     if not enough:
         says.append(f"That is all there is: the first {lifting.KEPT} weeks are set beside the last from {lifting.KEPT} weeks on.")
+    in_a_row = (m.inside(thing), "the first") if thing != "workouts" else ()  # and of workouts as a review says it
+    says.append(trends._weeks_text(metrics.workout_weeks(sorted(done), m.last), m.last, *in_a_row))
     return _read(m, want, title, (f"{title}: {', and '.join(texts)}.", *says), rest, groups=rows)
 
 

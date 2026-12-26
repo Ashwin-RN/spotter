@@ -93,7 +93,8 @@ LOG = {
     "cardio": Shape((*_TOP, "parts"), log_shape.folded_details("cardio"), log_shape.folded_row("cardio"), "parts", True,
                     log_shape.level_of("cardio")),
     "food": Shape(_TOP, log_shape.folded_details("food"), log_shape.folded_row("food"), "details.entries", True),
-    **{kind: Shape(_TOP, log_shape.folded_details(kind)) for kind in ("bodyweight", "measurement", *log_shape.SHAPE_DETAILS)},
+    **{kind: Shape(_TOP, log_shape.folded_details(kind), level=log_shape.level_of(kind))
+       for kind in ("bodyweight", "measurement", *log_shape.STEP_DETAILS)},
     "context": Shape(("kind", "date", "allow_repeat", "key"),
                      ("text", "kind", "subject", "exercise", "body_region", "for_date", "until", "supersedes")),
 }
