@@ -126,8 +126,9 @@ def own_steps(items) -> set[int]:
     every item of the entry. An item that changed it was one step, from its prior revision to the next. One that an undo
     took back (undo, reverted) was one more, and an undo takes nothing back past a change of the person's: so the steps of
     the undos follow what they took back with only other steps of imports between. An undo from before its items said so
-    counts as the person's: an entry is kept rather than lost."""
-    out, owed, at = set(), 0, 1
+    counts as the person's: an entry is kept rather than lost. The step before its first revision, 0, is there where an
+    import wrote it."""
+    out, owed, at = {0} if any(item.outcome == "written" for item in items) else set(), 0, 1
     for item in sorted(items, key=lambda item: (item.prior_revision or 0, item.id)):
         if item.prior_revision:
             while owed and at < item.prior_revision:

@@ -58,8 +58,9 @@ import logging
 from datetime import timedelta
 
 from sqlalchemy import func, or_, and_, select
+from sqlalchemy.orm import selectinload
 
-from app import db, details, fitness_store, import_store, metrics, users
+from app import db, details, import_store, metrics, users
 from app.models import User
 from app.rules import error
 from app.services import common, entries, measure, weight
@@ -190,10 +191,11 @@ def _decided(s, user_id: int, items: list, old: bool, later: set) -> dict:
     every = imports._items_of(s, user_id, {
         (item.kind, item.entry_id) for item in items
         if (row := rows.get((item.kind, item.entry_id))) is not None and row.revision != item.revision})
+    given = _given(s, user_id, [(item, rows.get((item.kind, item.entry_id))) for item in items])
     for item in items:
         row, others = rows.get((item.kind, item.entry_id)), every.get((item.kind, item.entry_id), ())
         name, why = _written_rule(item, row, old, others) if item.outcome == "written" else \
-            _updated_rule(s, item, row, old, others)
+            _updated_rule(s, item, row, old, others, given)
         out[name].append((item, row, why))
     # An entry the batch deleted in its day's place comes back only when what took its place goes: a live entry of
     # the batch on that day, of that kind and activity, kept because the person changed it since, still stands in
@@ -236,18 +238,23 @@ def _days_left(s, user_id: int, revert: list) -> dict:
 
 def _revert(s, user, members: list, by) -> tuple[list, list]:
     """(the members reverted, those their store's undo refused): what the batch wrote is deleted first, then what it took
-    the place of comes back, so no day holds both in between."""
-    reverted, refused = [], []
+    the place of comes back, so no day holds both in between. Then what it filled is taken out (_take_out)."""
+    reverted, refused, filled = [], [], []
     for item, row, _ in sorted(members, key=lambda m: m[0].outcome != "written"):
         if item.outcome == "written":
             entries.remove(s, row, by)
         elif row.deleted_at is not None:
             _restore(s, row, by)
-        elif not (_take_out(s, item, row, by) if _filled(item) else
-                  entries._undo_edit(s, user, row, by).get("undone") is True):
+        elif _filled(item):
+            filled.append((item, row))
+            continue
+        elif entries._undo_edit(s, user, row, by).get("undone") is not True:
             refused.append((item, row, "refused"))  # nothing was put back: left, and reported
             continue
         reverted.append((item, row, None))
+    taken = _take_out(s, user.id, filled, by)
+    for item, row in filled:
+        (reverted if item.id in taken else refused).append((item, row, None if item.id in taken else "refused"))
     return reverted, refused
 
 
@@ -260,9 +267,10 @@ def _rows(s, user_id: int, items) -> dict:
     out = {}
     for kind, ids in by_kind.items():
         model, ordered = models[kind], sorted(ids)
+        whole = [selectinload(model.sets)] if hasattr(model, "sets") else []  # a workout is deleted and kept with its sets
         for start in range(0, len(ordered), ROWS_AT_ONCE):
-            for row in s.scalars(select(model).where(model.user_id == user_id,
-                                                     model.id.in_(ordered[start:start + ROWS_AT_ONCE]))):
+            for row in s.scalars(select(model).options(*whole).where(
+                    model.user_id == user_id, model.id.in_(ordered[start:start + ROWS_AT_ONCE]))):
                 out[(kind, row.id)] = row
     return out
 
@@ -284,8 +292,9 @@ def _written_rule(item, row, old: bool, others) -> tuple:
     return "revert", None
 
 
-def _updated_rule(s, item, row, old: bool, others) -> tuple:
-    """(list, why) for an entry the batch changed (deleted in its day's place, or filled), before the standing check."""
+def _updated_rule(s, item, row, old: bool, others, given: dict) -> tuple:
+    """(list, why) for an entry the batch changed (deleted in its day's place, or filled), before the standing check.
+    given: what it gave each entry it filled (_given)."""
     if row is None:
         return "gone", None
     if old:
@@ -297,7 +306,7 @@ def _updated_rule(s, item, row, old: bool, others) -> tuple:
         return "gone", None  # filled, and taken away since by the undo of the import that wrote it
     if row.deleted_at is not None or not _untouched(item, row, others):
         return "kept", "changed"
-    if (_given(s, item, row) is None) if _filled(item) else not _version_kept(s, item, row):
+    if item.id not in given if _filled(item) else not _version_kept(s, item, row):
         return "expired", None
     return "revert", None
 
@@ -468,46 +477,54 @@ def _version_kept(s, item, row) -> bool:
             and json.loads(version.before).get("revision") == item.prior_revision)
 
 
-def _given(s, item, row) -> dict | None:
-    """What a batch gave an entry it filled (imports.fill), by name: {start, details, sets: the names of each set in its
-    order}, read from the version the fill kept and what the entry was next. None when it keeps that version no more.
-    Nobody but an import has changed the entry since, so its sets stand as they did."""
-    kept = fitness_store.Revision
-    held = [json.loads(before) for before in s.scalars(select(kept.before).where(
-        kept.user_id == row.user_id, kept.kind == item.kind, kept.entry_id == row.id).order_by(kept.id))]
-    at = next((k for k, version in enumerate(held) if version.get("revision") == item.prior_revision), None)
-    if at is None:
-        return None
-    was, now = held[at], held[at + 1] if at + 1 < len(held) else common.version_of(row)
+def _given(s, user_id: int, changed: list[tuple]) -> dict:
+    """{item id: what its batch gave the entry it filled (imports.fill), by name: {start, details, sets: the names of each
+    set in its order}}, read from the version the fill kept and what the entry was next. None of an item that filled
+    nothing, or whose entry keeps that version no more. Where nobody but an import has changed the entry since, its sets
+    stand as they did. changed: (item, its entry or None)."""
+    from app.services import imports  # here, not above, as the other services read the import's
+    filled = [(item, row) for item, row in changed if row is not None and _filled(item)]
+    states, out = imports._states(s, user_id, {(item.kind, item.entry_id): row for item, row in filled}), {}
 
     def more(a: dict, b: dict) -> set:
         return set(b) - set(a)
 
-    return {"start": bool(now.get("occurred_at")) and not was.get("occurred_at"),
-            "details": more(*(details.load(x.get("details")) for x in (was, now))),
-            "sets": [more(common.set_said(a), common.set_said(b)) for a, b in zip(
-                common.version_sets(was.get("sets", [])), common.version_sets(now.get("sets", [])))]}
+    for item, _ in filled:
+        stood = states[(item.kind, item.entry_id)]
+        for was, now in zip(stood, stood[1:]):
+            if was.get("revision") == item.prior_revision:
+                out[item.id] = {
+                    "start": bool(now.get("occurred_at")) and not was.get("occurred_at"),
+                    "details": more(*(details.load(x.get("details")) for x in (was, now))),
+                    "sets": [more(common.set_said(a), common.set_said(b)) for a, b in zip(
+                        common.version_sets(was.get("sets", [])), common.version_sets(now.get("sets", [])))]}
+                break
+    return out
 
 
-def _take_out(s, item, row, by) -> bool:
-    """What a batch gave an entry it filled, out of it again (_given), at its next revision, with its version kept as an
-    undo keeps it. Whatever else the entry holds stays, a later import's fill too."""
-    given = _given(s, item, row)
-    if given is None or not (given["start"] or given["details"] or any(given["sets"])):
-        return False
-    sets = sorted(row.sets, key=lambda x: x.id) if any(given["sets"]) else []
-    common.keep_version(s, row, by, "undo")
-    if given["start"]:
-        row.occurred_at = row.original_time = None
+def _take_out(s, user_id: int, filled: list[tuple], by) -> set:
+    """What a batch gave each entry it filled (item, entry), out of it again (_given), at the entry's next revision, with
+    its version kept as an undo keeps it: the ids of the items it was done for. Whatever else an entry holds stays, a later
+    import's fill too."""
+    done = set()
 
     def without(text, names):
         return details.dump({name: value for name, value in details.load(text).items() if name not in names})
 
-    row.details = without(row.details, given["details"])
-    for x, names in zip(sets, given["sets"]):
-        x.details = without(x.details, names)
-    s.flush()
-    return True
+    for start in range(0, len(filled), ROWS_AT_ONCE):
+        some = filled[start:start + ROWS_AT_ONCE]
+        given = {k: x for k, x in _given(s, user_id, some).items() if x["start"] or x["details"] or any(x["sets"])}
+        mine = [(row, given[item.id]) for item, row in some if item.id in given]
+        common.keep_versions(s, [row for row, _ in mine], by, "undo")
+        for row, its in mine:
+            if its["start"]:
+                row.occurred_at = row.original_time = None
+            row.details = without(row.details, its["details"])
+            for x, names in zip(sorted(row.sets, key=lambda x: x.id) if any(its["sets"]) else (), its["sets"]):
+                x.details = without(x.details, names)
+        s.flush()
+        done |= set(given)
+    return done
 
 
 def _restore(s, row, by) -> None:

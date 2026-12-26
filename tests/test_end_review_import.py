@@ -23,6 +23,7 @@ from tests.test_import_details import (  # noqa: F401 - fixtures among them
 )
 from tests.test_import_script_details import HEVY, KEEP_WARMUPS, Script, hevy, lift_fields, lifts, ride_fields, rides
 from tests.test_pieces_areas import Diary
+from tests.test_reads_grow import statements
 from tests.test_rebirth_import_page import shown, staged
 from tests.test_rebirth_memory import ok, person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
@@ -705,6 +706,40 @@ def test_records_imported_filled_changed_and_undone_at_random(person, seed, requ
     assert all(m["theirs"] or m["at"] > 0 for m in w.model.values() if m["live"])
     assert all(as_it_was(left[i])["details"] is None and not any(said_in(left[i]))
                for i, m in w.model.items() if m["live"] and m["theirs"] and m["at"] == 0)
+
+
+SPARE, PAUSE = [{"reps_left": n} for n in range(5)], [{"rest_s": 60}, {"rest_s": 180}]
+
+
+@pytest.mark.parametrize("said, file, now", [
+    ([{}, {}], [SPARE[2] | PAUSE[0], SPARE[1] | PAUSE[1]], [SPARE[2] | PAUSE[0], SPARE[1] | PAUSE[1]]),
+    ([SPARE[1]], [SPARE[2] | PAUSE[0]], [SPARE[1] | PAUSE[0]]),
+    ([SPARE[1], {}], [SPARE[2] | PAUSE[0], PAUSE[1]], [SPARE[1] | PAUSE[0], PAUSE[1]]),
+    ([SPARE[1], SPARE[3]], [SPARE[2] | PAUSE[0], SPARE[4] | PAUSE[1]], [SPARE[1] | PAUSE[0], SPARE[3] | PAUSE[1]]),
+    ([SPARE[1], SPARE[3]], [SPARE[3] | PAUSE[0], SPARE[1] | PAUSE[1]], [SPARE[1] | PAUSE[1], SPARE[3] | PAUSE[0]]),
+    ([SPARE[0], {"warm_up": True}], [{"warm_up": True} | PAUSE[0], SPARE[0] | PAUSE[1]], [SPARE[0], {"warm_up": True}]),
+], ids=["nothing said", "one set", "said otherwise of one", "said otherwise of both", "the other way round",
+        "the other way round, in other words"])
+def test_equal_sets_said_by_hand_go_by_their_place_unless_what_is_said_is_another_s(person, said, file, now):
+    ok(services.log_lifts(person, {"date": DAY, "sets": [
+        {"exercise": SQUAT, "weight_kg": 100, "reps": 5, **({"details": x} if x else {})} for x in said]}, "claude"))
+    imported(person, workout(*(one(**x) for x in file)))
+    [after] = entries(person)
+    assert said_in(after) == now
+
+
+def test_what_a_file_filled_is_taken_out_in_as_many_statements_for_many_workouts_as_for_a_few(person):
+    asked = []
+    for first, many in ((0, 6), (10, 30)):  # more than the 5 the undo's page names one by one
+        days = [(date.fromisoformat(DAY) - timedelta(days=first + n)).isoformat() for n in range(many)]
+        imported(person, *(workout(on=day) for day in days))
+        batch = imported(person, *(workout(one(reps_left=2), on=day, effort=7) for day in days))
+        assert sum(said_of(row) == {"effort": 7} and said_in(row) == [{"reps_left": 2}] for row in entries(person)) == many
+        with statements() as seen:
+            undone(person, batch)
+        asked.append(len(seen))
+        assert not any(said_of(row) or any(said_in(row)) for row in entries(person))
+    assert asked[0] == asked[1]
 
 
 def test_the_readme_names_every_file_beside_it(person):

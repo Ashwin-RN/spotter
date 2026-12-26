@@ -2638,7 +2638,7 @@ def _could_be(sent: list, stood: list, by_import: set) -> list[list[int]]:
     oldest the entry is known to have stood, and on through each change since (_whose). Then, of an entry the person has
     changed, by what it says now."""
     lists = [common.version_sets(x["sets"]) for x in stood]
-    could = _whose(sent, lists[0], set(range(1, stood[0]["revision"])) <= by_import)
+    could = _whose(sent, lists[0], set(range(stood[0]["revision"])) <= by_import)
     for was, now in zip(lists, lists[1:]):
         could = [sorted({n for k in before for n in could[k]}) for before in _whose(was, now, True)]
     if set(range(1, stood[-1]["revision"])) <= by_import:
@@ -2650,6 +2650,13 @@ def _fits(old, new) -> bool:
     """Whether a set as it is now says no other thing than an old one did."""
     said = common.set_said(new)
     return all(said.get(name, value) == value for name, value in common.set_said(old).items())
+
+
+def _of_another(old: list, k: int, could, new) -> bool:
+    """Whether a set says a thing that was not said of the old one in its place (k), and was of another it could be."""
+    its = common.set_said(old[k])
+    return any((name, value) in common.set_said(old[m]).items() for name, value in common.set_said(new).items()
+               if its.get(name) != value for m in could if m != k)
 
 
 def _by_words(old: list, could, new) -> list[int]:
@@ -2703,9 +2710,10 @@ def _whose(old: list, new: list, sure: bool) -> list[list[int]]:
             places[j] = k
         out.append(_by_words(old, could, new[j]))
     # Those whose place is known: by it, unless one of the same numbers says what is said of another of them
-    moved = set() if sure else {numbers[0][k] for j, k in places.items() if not _fits(old[k], new[j]) and out[j]}
+    alike = {x: [k for k, y in enumerate(numbers[0]) if y == x] for x in numbers[0]}
+    moved = set() if sure else {numbers[0][k] for j, k in places.items() if _of_another(old, k, alike[numbers[0][k]], new[j])}
     for j, k in places.items():
-        if sure or _fits(old[k], new[j]) and numbers[0][k] not in moved:
+        if sure or numbers[0][k] not in moved:
             out[j] = [k]
     return out
 
@@ -2750,7 +2758,7 @@ def _names(version: dict) -> set:
 
 
 def fill(s, user_id: int, batch_id: int, fills: list[dict], by: str) -> list[dict]:
-    """Each entry given what _fills found for it, its version kept first (common.keep_version), as an edit keeps it: the
+    """Each entry given what _fills found for it, its version kept first (common.keep_versions), as an edit keeps it: the
     items of the batch that say so. What an entry has stands, whatever a fill brings. The inline write's and a part's:
     either has just checked that every entry is at the revision its fill was decided on."""
     items = []
@@ -2759,12 +2767,12 @@ def fill(s, user_id: int, batch_id: int, fills: list[dict], by: str) -> list[dic
         for at in range(0, len(mine), IN_LIST):
             some = mine[at:at + IN_LIST]
             rows = _entries(s, user_id, kind, {f["id"] for f in some})
+            if any(f["id"] not in rows or rows[f["id"]].revision != f["revision"] for f in some):
+                raise RuntimeError("An entry to fill is not as it was read.")
+            common.keep_versions(s, list(rows.values()), by)
             for f in some:
-                row = rows.get(f["id"])
-                if row is None or row.revision != f["revision"]:
-                    raise RuntimeError("An entry to fill is not as it was read.")
+                row = rows[f["id"]]
                 sets = sorted(row.sets, key=lambda x: x.id) if f.get("sets") else []
-                common.keep_version(s, row, by)
                 if f.get(START) and row.occurred_at is None:
                     row.occurred_at, row.original_time = _began(f[START])
                 if f.get("details"):
