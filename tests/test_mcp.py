@@ -630,8 +630,8 @@ def import_rows(today: date) -> list[dict]:
 CONTEXT_FIELDS = {"context", "context_complete", "context_cursor", "context_filters"}
 GAINED = {
     "whoami": {"notes_note", "suggest_questions", "summary", "wants"}, "list_exercises": {"summary"}, "guide": {"summary"},
-    "set_goal": {"revision", "summary"}, "get_progress": {"review", "climbing", *CONTEXT_FIELDS},
-    "get_log": {"before", "complete", "import_note", "standing"},
+    "set_goal": {"revision", "summary"}, "get_progress": {"review", "climbing", "next_step", *CONTEXT_FIELDS},
+    "get_log": {"before", "complete", "import_note", "standing", "next_step"},
     "edit_entry": {"revision", "day", "undo", "proposal", "expires_at", "results", "held"},
     "restore_entry": {"revision", "day", "undo", "proposal", "expires_at", "results"},
     "delete_entry": {"revision"}, "find_food": {"repeat"}, "save_food": {"revision"}, "save_routine": {"revision"},
@@ -740,8 +740,8 @@ BIG_CHANGE = {"proposal", "expires_at"}  # a weigh-in that waits for a yes: test
 SEVERAL = {"results", "undo"}  # items: test_calls_items.py
 OFFERED_ONCE = {"ask"}  # test_asks.py
 MET_ELSEWHERE = {
-    "get_progress": {"climbing", "review", *NOTES_ASKED},  # test_rebirth_folded.py
-    "get_log": {"import_note"},  # an import still being written: test_import_parts_readers.py
+    "get_progress": {"climbing", "review", "next_step", *NOTES_ASKED},  # test_rebirth_folded.py, test_setup_next_step.py
+    "get_log": {"import_note", "next_step"},  # an import still being written: test_import_parts_readers.py; test_setup_next_step.py
     "get_trends": {"import_note", *NOTES_ASKED}, "get_goals": {"limits", *NOTES_ASKED},
     "set_goal": {"limit", "offer"},  # with limits, and a goal that is reached: test_goal_aims.py
     "edit_entry": {*BIG_CHANGE, *SEVERAL, "held"}, "restore_entry": {*BIG_CHANGE, *SEVERAL},  # held: test_asks.py

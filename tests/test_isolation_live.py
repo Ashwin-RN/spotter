@@ -562,7 +562,7 @@ def asked(b: Person) -> dict[str, str]:
         "inside": "squat set by set", "left-right": "dumbbell row left against right",
         "reps-left": "am I stronger on squat, or closer to failure", "rest": "squat by rest", "start": "squat by start time",
         "start-hours": "workout start times", "length": "workout length", "near-failure": "chest sets close to failure",
-        "next": "next weight for squat"}
+        "next": "next weight for squat", "due": "what should I lift today"}
 
 
 # a thing that a question names one of, beside the things that go by their own name

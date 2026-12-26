@@ -33,6 +33,7 @@ ASKED = {
     "break": [f"{name}~break" for name in OF],
     "ahead": ["weight~at:70", "weight~to-2027-03-01", f"{SQUAT}~at:200", f"{SQUAT}~to-2027-03-01"],
     "load": ["workouts~load"], "grade": ["climbs~grade"], "never-done": ["climbs~never-done"], "days-since": ["workouts~days-since"],
+    "due": ["workouts~due"],
     "by-label": ["activity:run~gear", "cardio~match", "cardio~result", "climbs~style", "workouts~gear", f"{SQUAT}~technique"],
     "first-last": [f"{SQUAT}~first-last", f"{SQUAT}~first-last:from-60kg", f"{SQUAT}~first-last:over-900kg", "workouts~first-last",
                    "sets~first-last", "activity:run~first-last:from-5km", "climbs~first-last", "food~first-last:over-2000kcal"],

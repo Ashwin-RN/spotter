@@ -116,7 +116,7 @@ LIFT_OF = "with that lift as a filter"
 WORDS = {  # what is sent: the link it reads as, or what the refusal says to do
     "1rm": "Send the lift by name", "bench 1rm": "show=lift:bench-press", "reps": "send the lift by name", "bench sets": LIFT_OF,
     "personal records": "get_progress", "plateau": "get_progress", "streak": "get_trends", "maintenance calories": "get_trends",
-    "how am i doing": "send trends", "my routine": "get_routines", "next workout": "get_routines", "program": "get_routines",
+    "how am i doing": "send trends", "my routine": "get_routines", "next workout": "show=workouts~due", "program": "get_routines",
     "saved foods": "find_food", "protein target": "whoami", "time zone": "whoami", "exercise list": "list_exercises",
     "calories burned": "get_data", "my data": "what_is_logged", "next week": "get_goals", "rest day": "food by workouts",
     "running pace": "send it by name", "recently": "the time in over",
