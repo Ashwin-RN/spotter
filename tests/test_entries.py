@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app import config, db, services, users
 from tests.live import Bodyweight, LiftSession, LiftSet, Measurement, measured
-from app.services import usda
+from app.services import exercises_own, usda
 from app.services.common import MAX_ID, entry_id
 from app.services.entries import EDITABLE, entry_kinds
 from tests.conftest import settings as make_settings
@@ -398,6 +398,19 @@ def test_editing_a_cardio_entry_re_estimates_it(user):
     assert r["after"]["pace"]["min_per_km"] == "15:00"
 
 
+@pytest.mark.parametrize("sent", [{"notes": "windy"}, {"date": 3}, {"avg_hr": 120}, {"distance_km": 4},
+                                  {"details": {"gear": "blue shoes"}}])
+def test_an_edit_that_leaves_the_activity_and_the_minutes_leaves_the_estimate(user, sent):
+    services.log_bodyweight(user.id, {"kg": 80}, "web")
+    walk = services.log_cardio(user.id, {"exercise": "Outdoor Walk", "minutes": 30, "distance_km": 3}, "claude")
+    services.log_bodyweight(user.id, {"kg": 82}, "web")
+    r = edit(user, "cardio_entry", walk["id"], **{f: back(user, v) if f == "date" else v for f, v in sent.items()})
+    assert set(sent) <= set(r["changed"]) and "worked out again" not in r.get("note", "")
+    assert r["after"]["estimate"] == walk["estimate"]
+    moved = edit(user, "cardio_entry", walk["id"], exercise="Treadmill Walk")  # another activity makes a new one
+    assert moved["after"]["estimate"]["weight_kg"] == 82 and "worked out again" in moved["note"]
+
+
 def test_a_speed_the_person_gave_stays_theirs(user):
     run = services.log_cardio(user.id, {"exercise": "Treadmill Run", "minutes": 30, "distance_km": 5,
                                         "speed_kmh": 10.5}, "claude")
@@ -417,12 +430,19 @@ def test_a_cardio_activity_can_change_within_cardio_names_only(user):
 
 def test_a_cardio_edit_without_a_weigh_in_clears_the_estimate_with_a_note(user):
     walk = services.log_cardio(user.id, {"exercise": "Outdoor Walk", "minutes": 30, "machine_kcal": 120}, "claude")
-    r = edit(user, "cardio_entry", walk["id"], machine_kcal=130, notes="windy")
-    assert r["changed"] == ["machine_kcal", "notes"] and r["after"]["estimate"] is None
+    r = edit(user, "cardio_entry", walk["id"], minutes=40, machine_kcal=130, notes="windy")
+    assert r["changed"] == ["minutes", "machine_kcal", "notes"] and r["after"]["estimate"] is None
     assert r["after"]["machine_kcal"] == 130 and "No weigh-in yet" in r["note"]
     assert edit(user, "cardio_entry", walk["id"], machine_kcal=None)["after"]["machine_kcal"] is None
     assert edit(user, "cardio_entry", walk["id"], minutes=0)["error"] == "invalid_field"
     assert edit(user, "cardio_entry", walk["id"], kcal=100)["error"] == "invalid_field"
+
+
+def test_an_edit_of_an_own_activity_says_why_it_has_no_estimate_as_logging_it_does(user):
+    services.log_bodyweight(user.id, {"kg": 80}, "web")
+    exercises_own.create(user.id, "Padel", kind="cardio")
+    padel = services.log_cardio(user.id, {"exercise": "Padel", "minutes": 60}, "claude")
+    assert padel["estimate"] is None and edit(user, "cardio_entry", padel["id"], minutes=70)["note"] == padel["note"]
 
 
 # ---------------------------------------------------------------- saved foods by id

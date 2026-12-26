@@ -109,6 +109,11 @@ def estimate(s, user, exercise, minutes: float, today: date) -> dict | None:
             "source": source(exercise.compendium_code)}
 
 
+def no_estimate(exercise) -> str:
+    """Why this activity's entry has none."""
+    return NO_WEIGH_IN if exercise.met is not None else OWN_NO_ESTIMATE
+
+
 def pace_of(entry: CardioEntry) -> dict | None:
     if not entry.distance_km:
         return None
@@ -385,7 +390,7 @@ def log_cardio(user_id: int, data: dict | None, by: str, plain: bool = False) ->
             s.flush()
             week = trends.first_workout_line(s, user.id, on, today) if first_of_week else ""
             if est is None:
-                note = NO_WEIGH_IN if exercise.met is not None else OWN_NO_ESTIMATE
+                note = no_estimate(exercise)
             sibling = sibling_note(s, exercise, est, values["minutes"], user.id)
             if sibling:
                 note = f"{note} {sibling}" if note else sibling

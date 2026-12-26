@@ -61,7 +61,7 @@
     {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<input type="hidden" name="key" value="{{ form_key() }}">
   </form>
   {% if estimate_kcal is not none %}
-  <p class="small">Calorie estimate now: {{ estimate_kcal|show("kcal") }}. It is worked out again when you save.</p>
+  <p class="small">Calorie estimate now: {{ estimate_kcal|show("kcal") }}. It is worked out again when the activity or the minutes change.</p>
   {% endif %}
 </div>
 {% if kind == "lift_session" %}

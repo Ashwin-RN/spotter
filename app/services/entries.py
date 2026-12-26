@@ -727,10 +727,14 @@ def _speed(e: Edit) -> dict | None:
 
 
 def _estimated(e: Edit) -> None:
+    """An estimate is of an activity and its minutes, from body weight when it was made. An edit of either makes a new one,
+    and any other leaves it as it is."""
+    if not {"exercise", "minutes"} & set(e.changed):
+        return
     est = cardio.estimate(e.s, e.user, e.row.exercise, e.row.minutes, e.today)
     e.row.estimated_kcal = est["kcal"] if est else None
     e.row.estimate_weight_kg = est["weight_kg"] if est else None
-    e.note = REESTIMATE_NOTE if est else cardio.NO_WEIGH_IN
+    e.note = REESTIMATE_NOTE if est else cardio.no_estimate(e.row.exercise)
 
 
 def _food_key(row) -> str:

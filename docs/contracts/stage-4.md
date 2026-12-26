@@ -175,3 +175,8 @@ Every form behind CSRF; every write through `logged_write`; no new script; CSP u
 - Decisions 1 and 11, a kcal sent at the number an entry already holds (the logic audit's ruling R8): on an estimate it still makes the entry the person's number, as decision 1 says. On an entry logged from a saved or USDA food it is no change: the link, the servings and the grams stay, and with nothing else sent the answer is "Food entry: nothing changed. Every value given is already stored." A changed kcal still makes the entry `you_said` and clears its link, as decision 11 says.
 - A cardio edit keys the entry as a log does (the logic audit's ruling R5): a speed that equals `metrics.speed(distance_km, minutes)` of the row as it now stands is left out of the key. So the same session sent again, as it now stands, is a duplicate within the 10 minutes the guard counts from when the entry was logged. An imported row keeps the key it was imported under.
 - Known limit: a speed the person stated that equals distance over minutes keys with the speed on a log and without it after an edit. No column says whether a speed was given, and a logged row's key is read only by the 10-minute guard. `tests/test_paths_agree.py` pins it.
+
+## Note, 2026-12-26: when a cardio estimate is worked out again
+
+- Decision 11 worked it out again on every edit of the entry. It is now worked out again only when the activity or the minutes change: a note, a date, shoes or a distance leaves the calories as they were, whatever the body weight is by then.
+- An edit that finds no estimate says why in the words a log does: no weigh-in, or an activity that is not on Spotter's list.

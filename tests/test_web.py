@@ -5136,7 +5136,7 @@ def test_no_other_edit_page_carries_a_source_tag(client, every_kind):
 def test_the_cardio_edit_card_ends_with_the_estimate_now_and_the_page_shows_the_footer(client, every_kind):
     run = every_kind["cardio_entry"]
     line = (f"Calorie estimate now: {formatting.show(every_kind['estimate']['kcal'], 'kcal', page=True)}. "
-            "It is worked out again when you save.")
+            "It is worked out again when the activity or the minutes change.")
     refused = post_as_drawn(client, f"/entries/cardio_entry/{run}/edit", exercise="Treadmill Run", minutes="0",
                    date=every_kind["today"])
     assert refused.status_code == 400

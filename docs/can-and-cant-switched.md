@@ -342,8 +342,8 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   set list, a weigh-in's weight or date, a measurement's value or date, a food entry's date, meal,
   description, kcal, macros or portion, a cardio entry's fields, a climb's date, scale, grade, attempts
   or completed, the notes of each of these, what was said of a day, and a note about the person (below).
-  Bests are worked out again from the whole history; a cardio estimate is worked out again; a food entry
-  given a kcal becomes `you_said`. A weigh-in can move onto a
+  Bests are worked out again from the whole history; a cardio estimate is worked out again when the
+  activity or the minutes change; a food entry given a kcal becomes `you_said`. A weigh-in can move onto a
   day that has others. Moving a measurement of a kind kept once a day onto a day that already has one
   is refused, never silently replaced. An empty date is refused. An edit keeps the values from before it: `restore_entry` with `undo_edit`
   brings them back. The newest 10 are kept per entry, for 90 days. It undoes the last edit, once:

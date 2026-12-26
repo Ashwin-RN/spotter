@@ -406,7 +406,7 @@ DESCRIPTIONS = {
         "field's own words name the kind it is for. Returns the entry before and after, and its new revision. A "
         "food entry given another kcal, or an estimate given its own kcal again, becomes the person's own number, "
         "tagged you_said, and its macros become their own grams when every one held is sent. A saved or USDA food sent "
-        "the kcal it already has keeps its source. A cardio estimate is worked out again. Several weigh-ins can share a "
+        "the kcal it already has keeps its source. A cardio estimate is worked out again when the activity or the minutes change. Several weigh-ins can share a "
         "day, and water and steps keep each event: change one by its own id. A wrong note is edited here. When "
         "something in the person's life changed, save a new note with supersedes instead. restore_entry with "
         "undo_edit undoes the last edit. undo in the answer to items holds what restore_entry takes to put them all "
