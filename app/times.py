@@ -360,8 +360,9 @@ _AS_GIVEN = re.compile(rf"(.+) (?:against (?:the time before|({_DATE}) to ({_DAT
 def _set_against(name: str, other: Span | str) -> pieces.Timed:
     """A name set against other days, or against as long a time before it. All there is is no other time than that one."""
     if other == BEFORE or other.first is None:
-        return pieces.Timed(f"{name} against the time before", name, against=BEFORE)
-    return pieces.Timed(f"{name} against {other.first} to {other.last}", name, against=(other.first, other.last))
+        other = BEFORE
+    against = other if other == BEFORE else (other.first, other.last)
+    return pieces.Timed(pieces.set_against(name, against), name, against=against)
 
 
 def _as_given(name: str, today: date) -> pieces.Timed | str:
@@ -376,6 +377,11 @@ def _as_given(name: str, today: date) -> pieces.Timed | str:
 
 
 def named(show, over, on: tuple[date, date] | None, whole: Callable[[str], bool], *, today: date):
+    return _named(show, over, on, whole, today)[:-1]
+
+
+def _named(show, over, on: tuple[date, date] | None, whole: Callable[[str], bool], today: date):
+    """named, and last what over sets every name against, as a pieces.Timed has it, or None."""
     missed: list[dict] = []
     several = isinstance(show, (list, tuple))
     names = list(show) if several else [show]
@@ -429,12 +435,13 @@ def named(show, over, on: tuple[date, date] | None, whole: Callable[[str], bool]
     if shown is not None and not out:  # a time alone: what was done in it
         out, given, on = ["day"], (None, None), (shown.first or rules.EARLIEST, shown.last)
     over, days = given
-    return (out if several or len(out) != 1 else out[0]), over, days if on is None else on, missed
+    return ((out if several or len(out) != 1 else out[0]), over, days if on is None else on, missed,
+            _set_against("", other).against if other else None)
 
 
 def asked(show, over, on: tuple[date, date] | None, find_for: Callable[[tuple[date, date] | None], pieces.Find], *,
           today: date, pounds: bool = False) -> tuple[pieces.Ask, list[dict]]:
     find = find_for(on)
-    names, period, days, unread = named(show, over, on, lambda text: bool(pieces.plain(text, find, today)), today=today)
-    ask, missed = pieces.named(names, period, days, find if days == on else find_for(days), today=today, pounds=pounds)
+    names, period, days, unread, other = _named(show, over, on, lambda text: bool(pieces.plain(text, find, today)), today)
+    ask, missed = pieces.named(names, period, days, find if days == on else find_for(days), today=today, pounds=pounds, against=other)
     return ask, [*unread, *missed]

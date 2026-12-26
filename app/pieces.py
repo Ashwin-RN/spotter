@@ -34,7 +34,7 @@ made up: query refuses to write one, and read_link reads none.
 
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from difflib import get_close_matches
 from functools import lru_cache, partial
@@ -499,7 +499,8 @@ class Ask:
     get_data takes once every "own:<id>" under a filter is put back as that exercise's name; one whose from_date and to_date
     are missing takes the ask's time. on: the first and last of certain days, today's when a ready day has none. over: how
     far back, up to today, None for the subject's own (period). less: words of NOT_KEPT. dropped: the link held something
-    that could not be read."""
+    that could not be read. unset: each thing that is read and is not set against the second time said for it, as a miss has
+    it (named): for the answer's note, and no part of what the ask is."""
     wants: tuple[Want, ...]
     questions: tuple[dict, ...]
     on: tuple[date, date] | None
@@ -508,6 +509,20 @@ class Ask:
     closed: bool
     scale: str | None
     dropped: bool
+    unset: tuple[dict, ...] = field(default=(), compare=False)
+
+
+ALONE = "The answer is without that time: ask for it in a call of its own."
+
+
+def side_of(against: tuple[date, date] | str) -> str:
+    """Days a thing is set against, or BEFORE, as a side (Want.by)."""
+    return BEFORE if against == BEFORE else "on:{}.{}".format(*against)
+
+
+def set_against(name: str, against: tuple[date, date] | str) -> str:
+    """The same in words, after the name of the thing."""
+    return f"{name} against the time before" if against == BEFORE else "{} against {} to {}".format(name, *against)
 
 
 class NoLink(ValueError):
@@ -1869,8 +1884,7 @@ class _Reader:
                 return self.gets_to(_WHAT_THEN.sub("", text, count=1), f"to-{sent.to}")
             if sent.on:
                 return self.dated(text, sent.on)
-            by = BEFORE if sent.against == BEFORE else "on:{}.{}".format(*sent.against)
-            return [replace(m, by=by) for m in self.measures(text)] or (
+            return [replace(m, by=side_of(sent.against)) for m in self.measures(text)] or (
                 self.one(text) if sent.shared and not self.plain(text) else [])
         return self.each(_folded(sent.text) or "", self.one, with_it)
 
@@ -2252,7 +2266,8 @@ def _close(text: str, among: dict[str, str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(among[n] for n in near))[:rules.CLOSE_SHOWN]
 
 
-def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, pounds: bool = False) -> tuple[Ask, list[dict]]:
+def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, pounds: bool = False,
+          against: tuple[date, date] | str | None = None) -> tuple[Ask, list[dict]]:
     """The ask in what an assistant sent, in its one form, and what in it could not be read.
 
     show: 1 to 10 names, the main one first, each a text or an object of get_data's fields; one alone may come outside a
@@ -2270,12 +2285,16 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, 
     is a miss with failed True and no nearest; when it was all there was, FindFailed is raised again. A miss is never silent
     and never read as something else. With no wants, questions or
     less in the ask there is nothing to answer: refuse, with the nearest. A miss of "over" or "on" leaves the subject's own
-    time, which is not what was asked: say so or refuse."""
+    time, which is not what was asked: say so or refuse.
+
+    against: the second time that the call says for every name, as Timed has it. Each thing that is read and is not set against
+    the second time said for it, its own name's or else the call's, is told in Ask.unset."""
     reader = _Reader(find, today, pounds)
     missed: list[dict] = []
     wants: list[Want] = []
     questions: list[dict] = []
     less: list[str] = []
+    unset: list[dict] = []
     told: dict[str, set[str | None]] = {}  # what was said with each name of a thing, by the thing (Want.told)
 
     def miss(field: str, sent, nearest=(), **more) -> None:
@@ -2291,6 +2310,7 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, 
     broken = None
     for sent in sent_all[:READ_MAX]:
         reader.failed = None
+        timed = sent if isinstance(sent, Timed) else None
         if isinstance(sent, dict):
             question, found = _asked(sent, reader.looked), []
             if reader.failed:
@@ -2303,7 +2323,7 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, 
                 unread(sent, lambda: FALLBACK)
                 continue
         else:
-            timed, sent = (sent, sent.words) if isinstance(sent, Timed) else (None, sent)
+            sent = timed.words if timed else sent
             text = _folded(sent)
             question, found = None, []
             if text:
@@ -2331,6 +2351,9 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, 
             wants += new[:room]
         if len(new) > room:
             miss("show", sent)
+        second = timed and timed.against or against
+        unset += [{"field": "show", "name": set_against(link_name(w) if w else rules.as_sent(sent), second), "nearest": [], "why": ALONE}
+                  for w in new[:room] if second and not (w and (w.out or w.by == side_of(second)))]
     if not any(not w.out for w in wants) and wants and not questions:  # left out of nothing
         for want in wants:
             unread("no " + (want.which or want.name).replace("-", " "), lambda: (ONE_DAY,))
@@ -2348,7 +2371,7 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, 
         on = None
     scales = told.get("climbs", set())  # climbs asked for on two scales, or on one and on all, are of every one
     return _settled(Ask(tuple(wants), tuple(questions), on, kept_over, tuple(less), CLOSED in told.get("goals", ()),
-                        next(iter(scales)) if len(scales) == 1 else None, False), today), missed
+                        next(iter(scales)) if len(scales) == 1 else None, False, tuple(unset)), today), missed
 
 
 def plain(text: str, find: Find, today: date) -> list:

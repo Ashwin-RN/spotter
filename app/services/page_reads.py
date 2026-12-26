@@ -13,7 +13,7 @@ read(user_id, ask, *, page) -> (title, lead, drawings)
     The same three alone. page False leaves out the person's private notes, as answer does, and keeps the sentence on a
     lift's two figures where an answer says it; the page has it under the lifts, one lift's own as Shown.under.
 answer(user_id, ask, missed=()) -> {results [{show, says}], from, to, summary[, note][, links {view}]}
-    The same reads as sentences, at most MAX_BYTES. missed: asked's second half, said in note.
+    The same reads as sentences, at most MAX_BYTES. missed: asked's second half, said in note with Ask.unset.
 
 A Read (pieces.Read) holds, beside its sentences:
     series   (label, marks): a mark is (its first day, number in the person's units, that number in words), or (its first
@@ -2957,7 +2957,7 @@ def answer(user_id: int, ask: Ask, missed: Iterable[dict] = ()) -> dict:
         held = _gather(m, False)
         none = {name for name, _, reads in held if all(r.state != "ready" for r in reads)}
         used = m.within if ask.on is None and ask.over is None else ""  # the subject's own period, that nobody sent
-        texts = " ".join(filter(None, (*(pieces.NOT_KEPT[w] for w in ask.less), missed_note(missed, used),
+        texts = " ".join(filter(None, (*(pieces.NOT_KEPT[w] for w in ask.less), missed_note((*missed, *ask.unset), used),
                                        _compare_note(ask, none))))
         room -= _size(texts)
         for at, (name, ready, reads) in enumerate(held):

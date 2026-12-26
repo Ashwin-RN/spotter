@@ -625,7 +625,8 @@ Each answer holds after a change of time zone too.
 - **A limit the person names** splits the days by it, with its number and unit: bench by sleep under 6
   hours, or squat by protein over 150 g. Without one, a figure splits at the person's own middle value.
 - **Two periods, or before and after a break**, are set side by side: food this month vs last month, or
-  bench since the break. The answer gives the difference and makes no claim, as each period is one spell.
+  bench since the break. The answer gives the difference and makes no claim, as each period is one spell. A thing
+  that is not set against the second period says so in `note`.
 - **What is ahead**, with no goal saved: bench to 120 kg, running 5 km in 25 minutes, or weight in 8 weeks.
   It gives two days, or two figures, that the true one most likely falls between, by the same rules as a
   goal. When it is too early, or too far off, it says so.

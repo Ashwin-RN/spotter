@@ -525,3 +525,40 @@ def test_the_new_answers_hold_the_asker_s_own_record_alone(full, make_user):
     for show in ("bench new bests", "personal records", "maintenance", "goals", "bench plateau", "streak"):
         out = answers(other, show)
         assert not re.search("[0-9]", " ".join(text for read in out["results"] for text in read["says"])), (show, out)
+
+
+# ================================================================ two times, and a thing that is read for one of them
+
+MONTHS = "this month vs last month"
+NOT_AGAINST = "Not read: {} against 2026-11-01 to 2026-11-30. The answer is without that time: ask for it in a call of its own."
+ROWS = {"area": "food", "group_by": ["day"], "totals": {"kcal": ["sum"]}}
+
+
+def test_each_thing_says_the_second_time_it_was_not_read_for(full):
+    """Every answer a person's words reach (ASKED), and a question of get_data's: refused, set against it, or said."""
+    for show in (*ASKED, "squat plateau", "food usual range", "squat by sleep", "squat since the break", "food 15 Dec", ROWS):
+        ask, missed = page_reads.asked(full, [show], MONTHS)
+        if not (ask.wants or ask.questions):
+            assert missed and "error" in answers(full, show, over=MONTHS), show
+            continue
+        note = answers(full, show, over=MONTHS).get("note", "")
+        alone = [pieces.link_name(w) for w in ask.wants if w.by != "on:2026-11-01.2026-11-30"] + [str(ROWS)] * len(ask.questions)
+        assert re.findall("Not read: (.+?) against 2026-11-01", note) == alone and all(NOT_AGAINST.format(x) in note for x in alone), (show, note)
+        assert "The answer is without that time" not in answers(full, show, over="this month").get("note", ""), show
+
+
+def test_a_second_time_is_told_beside_what_does_take_it(full):
+    note = answers(full, "x", over="4w")  # one name alone that is not read stays a refusal
+    assert note["error"] == "invalid_field"
+    out = ok(mcp_server.figures_work(["food", "bests", "sleep vs October"], MONTHS, full))
+    assert [r["show"] for r in out["results"]] == ["food~on:2026-11-01.2026-11-30", "progress~best-list", "sleep~on:2026-10-01.2026-10-31"]
+    assert out["note"].count("Not read") == 1 and NOT_AGAINST.format("progress~best-list") in out["note"]
+    both = ok(mcp_server.figures_work(["goals and food vs last month"], None, full))["note"]  # said in show, of the last alone
+    assert both.count("Not read") == 1 and NOT_AGAINST.format("goals") in both
+    before = ok(mcp_server.figures_work(["food usual range"], "4w vs the time before", full))["note"]
+    assert "Not read: food~usual-range against the time before." in before
+
+
+def test_names_with_nothing_to_compare_are_refused_with_two_times_as_before(full):
+    for show in ("trends", "goals", "every lift"):
+        assert answers(full, show, over=MONTHS)["message"] == f"Not read: {show} against 2026-11-01 to 2026-11-30."
