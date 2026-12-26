@@ -4,6 +4,8 @@ chart, before and after, side by side and the list beside a "why" read. Reads al
 of(s, user, first, last, page, *, today=None) -> [Spell], by first day
     Every spell with a day from first to last. One with no last day said goes on. page: True for the person's own page, False
     for an assistant, which is given a private note only when notes are kept and shared.
+happened(user_id, today) -> [Spell], by first day
+    Only what the person said happened, over the whole record, for the charts of Progress and of a lift's page.
 compared(s, user, *, today=None) -> [Spell], by first day
     Every spell of the record that a comparison may take or name. A private note is none of them: it is only drawn.
 named(held, text, *, today) -> [Spell], the latest first, and those yet to come after them, the next first
@@ -26,9 +28,10 @@ from typing import NamedTuple
 
 from sqlalchemy import select
 
-from app import day_rules, formatting, metrics, rules, shapes, users
+from app import day_rules, db, formatting, metrics, rules, shapes, users
 from app.fitness_store import PlanChange, PlanProgram, plan_facts
 from app.memory_store import MemoryNote
+from app.models import User
 from app.shape_store import MODELS, TargetChange
 from app.services import compare, days, fields, memory, targets, trends
 
@@ -175,6 +178,13 @@ def _held(s, user, today: date | None, page: bool, sources: Iterable[str]) -> li
 
 def of(s, user, first: date, last: date, page: bool, *, today: date | None = None) -> list[Spell]:
     return [x for x in _held(s, user, today, page, SOURCES) if x.first <= last and (x.last is None or x.last >= first)]
+
+
+def happened(user_id: int, today: date) -> list[Spell]:
+    """Only what the person said happened, for Progress and a lift's page: at most 6 are marked, and a long gap or a target
+    would take the place of an illness. A chart takes those that touch its own days (app/marks.py)."""
+    with db.new_session() as s:
+        return _held(s, s.get(User, user_id), today, True, ["event"])
 
 
 def compared(s, user, *, today: date | None = None) -> list[Spell]:

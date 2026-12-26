@@ -303,3 +303,4 @@ Phase 2 alone owns the set and workout details, warm-ups, left and right, and la
 - **3c, a figure too small to keep** is refused, and never kept as 0. A figure that is moved to another name has to fit that name's unit.
 - **3c, a repeat** is the same name, words, moment and figure of a day, the figure in the unit the first is kept in.
 - **3a, one event that is there twice** (one brought back beside the same, or one renamed to the same) is one time of it in every count.
+- **3g, marks on a chart, Progress and a lift's page.** Their charts mark only what the person said happened (`spells.happened`): at most 6 are marked, the longest first, and a gap in training or a target would take their place. The pages a link opens mark every source.

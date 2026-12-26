@@ -191,7 +191,7 @@ from app.services import progress as progress_data
 from app.services import export as export_service
 from app.services import feedback as feedback_service
 from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules, usda
-from app.services import import_parts
+from app.services import import_parts, spells
 from app.services.routines import page_read as routine_page_read
 
 log = logging.getLogger("spotter")
@@ -4768,11 +4768,12 @@ async def progress_page(request: Request) -> Response:
     if not failed(cardio) and cardio["today"] != today.isoformat():
         cardio = await _db(services.get_cardio, user.id)
     activities = None if failed(cardio) or cardio["today"] != today.isoformat() else cardio["activities"]
+    going_on = await _db(spells.happened, user.id, today)
     return page(request, "progress.html", lifts=result["lifts"], best_sets=result.get("best_sets") or {},
                 reps_only=result.get("reps_only") or {}, records=result.get("records") or {},
                 record_words=record_words, no_estimate=lifts.NO_ESTIMATE,
                 glance=glance, bodyweight=trend["bodyweight"],
-                chart=charts.bodyweight_svg(trend["bodyweight"], today=today, units=units), slug=links.slug,
+                chart=charts.bodyweight_svg(trend["bodyweight"], today=today, units=units, spells=going_on), slug=links.slug,
                 time_frame=span, framed=framed,
                 weight_frames=frame_links("/progress", "weight", "body-weight", span, WEIGHT_FRAME),
                 today=today, trends=None if failed(trends) else trends, activities=activities,
@@ -4872,7 +4873,8 @@ async def progress_lift_page(request: Request) -> Response:
     chart_frames = {"links": frame_links(f"/progress/{links.slug(name)}", "range", "max-title", span, LIFT_FRAME),
                     "empty": None if chart or span["words"] is None else f"No sessions in {span['words']}."} \
         if lift["estimated_max_over_time"] else None
-    return page(request, "progress_lift.html", lift=lift, chart=charts.chart_svg(chart, today=today, units=units),
+    going_on = await _db(spells.happened, user.id, today) if chart else ()
+    return page(request, "progress_lift.html", lift=lift, chart=charts.chart_svg(chart, today=today, units=units, spells=going_on),
                 chart_frames=chart_frames, food_without=result.get("food_without"),
                 today=today, bare=bare, sessions=list(reversed(lift["estimated_max_over_time"])),
                 record=record, record_tile=record_tile(lift["exercise"], record, units) if record else None,
