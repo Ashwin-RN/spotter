@@ -608,3 +608,55 @@ def test_the_last_workout_named_where_no_weight_is_given_is_one_with_work_in_it(
     diary.save()
     said = chat(diary.uid, "next weight for Bench Press for 8 reps")["results"][0]["says"][0]
     assert "on 14 Dec, with no weight that each side lifted for reps." in said, said
+
+
+@pytest.mark.parametrize("one, two, rule, weight, lack", [
+    ("30x9L 20x6R", "30x9L", None, None, None), ("30x9L", "30x9R", None, None, None),  # a side that lifted nothing that day
+    ("30x9L 30x9R", "0x9L 0x9R", None, None, None),
+    ("30x9L", "30x9L 30x9R", SAME, 30, lifting.ONE_SIDE), ("20x9L 20x9R", "30x9L 30x9R", SAME, 30, lifting.ONCE),
+    ("30x9L", "30x9L", UP, 32.5, None),  # one side alone, both times
+    ("30x9", "30x9L 30x9R", UP, 32.5, None), ("30x9L 20x9R", "20x9", UP, 22.5, None),  # no side said is both sides
+    ("20x5 30x9L 30x9R", "20x5 30x9L 30x9R", UP, 32.5, None),  # a lighter set of both hands beside each hand's own
+    ("30x9L 30x9R 40x9", "30x9L 30x9R 40x9", UP, 32.5, None), ("30x9L 30x9R 30x6", "30x9L 30x9R", SAME, 30, lifting.SHORT)])
+def test_a_weight_counts_when_each_side_that_either_workout_names_lifted_it(one, two, rule, weight, lack):
+    found = after(one, two)
+    assert (found.rule, found.weight_kg) == (rule, weight), found
+    assert (found.stop, found.day) == ((lifting.NO_WEIGHT, LAST) if rule is None else (None, None))
+    assert [x.what for x in found.lacks] == ([lack] if lack else [])
+
+
+def test_the_words_of_a_workout_of_one_side_alone(diary):  # noqa: F811
+    sided(diary, 6, (30, 9, "left"))
+    sided(diary, 3, (30, 9, "left"), (30, 9, "right"))
+    diary.save()
+    said = chat(diary.uid, "next weight for Bench Press for 8 reps")["results"][0]["says"][0]
+    assert "says 30 kg again: the workout on 11 Dec has no weight that each side lifted for reps." in said, said
+    sided(diary, 1, (30, 9, "right"))
+    diary.save()
+    said = chat(diary.uid, "next weight for Bench Press for 8 reps")["results"][0]["says"][0]
+    assert "The last workout of it was on 16 Dec, with no weight that each side lifted for reps." in said, said
+
+
+@pytest.mark.parametrize("heavy, weight", [
+    ((0, 181), None), ((0, 3, 181), None), ((0, 28), None), ((0, 28, 56), 102.5), ((0, 28, 56, 84, 181), None), ((0, 21), 102.5)])
+@pytest.mark.parametrize("light", [True, False])
+def test_a_silence_is_held_to_what_was_usual_before_it(heavy, weight, light):
+    """With 2 or 3 workouts for an aim, a gap of half a year was itself the usual one, so it was no break."""
+    held = heavy_then_light(*heavy)[0] if light else [(day(n), sets(HEAVY)) for n in heavy]
+    today = day(heavy[-1])
+    found = lifting.next_weight(held, 5, [], today, theirs=lifting.done_for(held, 5, [12]))
+    assert found.weight_kg == weight, found
+    assert found.stop == (None if weight else lifting.FEW if light else lifting.BREAK)
+
+
+def test_a_days_own_average_is_its_sum_so_the_days_left_out_are_named(diary):  # noqa: F811
+    for n in range(1, 12):
+        diary.eat(ago(n), 2000, protein=100)
+    diary.save()
+    say(diary.uid, "part", 3, 7, about="food")
+    asked = {"area": "food", "totals": {"kcal": ["per_day"]}}
+    for by in ({"group_by": ["day"]}, {"group_by": ["week"]}, {}):
+        note = ok(services.get_data(diary.uid, {**asked, **by}))["note"]
+        assert "leave out 2 days of food that may not be whole. They are 10 Dec, 14 Dec." in note, note
+    one = ok(services.get_data(diary.uid, {**asked, "from_date": ago(3).isoformat(), "to_date": ago(1).isoformat()}))["note"]
+    assert "leave out 1 day of food that may not be whole. It is 14 Dec." in one, one

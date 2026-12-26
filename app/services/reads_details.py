@@ -725,7 +725,7 @@ def next_weight(m, want: Want) -> list[Read]:
         if rule.stop == lifting.NO_AIM:
             m.hints.append(f"On their answer, send next weight for {page_reads._asked_as(want)} for {_count(min(held, default=8), 'reps')}, "
                            "with their number.")
-        return _read(want, title, (f"{title}: none is given. {_stopped(m, rule.stop, found, aim, held)}",))
+        return _read(want, title, (f"{title}: none is given. {_stopped(m, rule, found, aim, held)}",))
     source = "what you said" if said else f"from your routine {page_reads._list(held[aim])}"
     from_ = f"The {_count(aim, 'reps')} aimed for {'is' if aim == 1 else 'are'} {source}."
     if rule.rule == lifting.UP:
@@ -760,27 +760,29 @@ def lack_words(m, lack: lifting.Lack, aim: int) -> str:
     on = m.on(lack.day)
     if lack.what == lifting.ONCE:
         return f"the workout on {on} was at another weight"
+    if lack.what == lifting.ONE_SIDE:
+        return f"the workout on {on} has no weight that each side lifted for reps"
     if lack.what == lifting.SHORT:
         return f"set {lack.number} was {lack.reps} of {aim} on {on}"
     left = "with nothing said of the reps left" if lack.left is None else f"with {_count(lack.left, 'reps')} left"
     return f"set {lack.number} was {lack.reps} of {aim} on {on}, {left}"
 
 
-def _stopped(m, stop: str, found: list[Workout], aim: int | None, aims: Mapping[int, list[str]]) -> str:
+def _stopped(m, rule: lifting.Next, found: list[Workout], aim: int | None, aims: Mapping[int, list[str]]) -> str:
     """What stops a next weight, and what it takes. aims: the reps the lift has in the routines."""
-    if stop == lifting.NO_AIM and aims:
+    if rule.stop == lifting.NO_AIM and aims:
         named = [f"{_count(reps, 'reps')} in {page_reads._list(names)}" for reps, names in sorted(aims.items())]
         return f"How many reps are you aiming for? Your routines have {page_reads._list(named)}."
-    last = next((w for w in reversed(found) if any(map(lifting.share, w.sets))), found[-1])  # warm-ups alone are none
-    latest = f"The last workout of it was on {m.on(last.day)}"
+    latest = f"The last workout of it was on {m.on(rule.day)}" if rule.day else ""
+    lifted = any(any(lifting.heaviest(w.sets).values()) for w in found if w.day == rule.day)
     several = aim is not None and len({aim, *aims}) > 1
     return {lifting.NO_AIM: "How many reps are you aiming for?",
             lifting.WAITS: "A set of this lift waits for your yes or no.",
             lifting.BREAK: f"{latest}, and the record of it broke off. It takes 2 workouts since the break.",
-            lifting.NO_WEIGHT: f"{latest}, with no weight {'that each side ' if any(lifting.heaviest(last.sets).values()) else ''}"
+            lifting.NO_WEIGHT: f"{latest}, with no weight {'that each side ' if lifted else ''}"
                                "lifted for reps.",
             lifting.FEW: f"It takes 2 workouts for {_count(aim, 'reps')}, warm-ups left out, with no break since." if several
-            else "It takes 2 workouts of it, warm-ups left out."}[stop]
+            else "It takes 2 workouts of it, warm-ups left out."}[rule.stop]
 
 
 # By the names of pieces.ANSWERS.

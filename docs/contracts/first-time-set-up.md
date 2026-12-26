@@ -280,3 +280,8 @@ Each one changed is listed for the owner with its reason.
   - **"How late it can be is not clear yet." stands with the first and the likely day** (piece 9), and is never in the rest.
   - **A figure of `get_data` is marked exactly when a day that is not known in full is counted in it** (piece 9): food that may not be whole, in a sum of any stretch of days, and training said with no details, in any count or sum of workouts. The figures are the same.
   - **A count of no workouts says what it leaves out** (piece 9), whatever was asked of it.
+- The same day, from a second review, of those corrections:
+  - **The sides are those that either of the 2 workouts names** (piece 4). A workout that has nothing of one of them has no weight that counts, and the answer says so. Sets with no side said stand for each side their workout does not name, so a lighter set of both hands no longer pulls the weight down where each hand has sets of its own.
+  - **A silence between the 2 workouts, or since, is held to what was usual before it** (piece 4). With 2 or 3 workouts in all, a gap of half a year had been the usual one itself, so it was no break.
+  - **Days of food that a total leaves out are named by their dates** (piece 9), since a day's own row still shows its sum, by day too.
+  - **A review is never cut to nothing** (piece 3): one sentence always stands. The weekly minutes beside one cardio activity are judged by themselves, not by the average of 4 weeks that is not shown there.

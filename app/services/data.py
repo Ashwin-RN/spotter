@@ -958,9 +958,10 @@ def _range_totals(area: Area, plan: Plan, kept: list, logged: set[date], units, 
 
 
 def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Counted, units) -> tuple[str | None, set[date]]:
-    """(what an answer says of the days its totals leave out: of today while it is not over, and that a figure of today
-    alone is so far, then of those whose food may not be whole; None when no figure here goes by whole days of what adds up
-    through one. The days that days_logged counts, which are those its totals rest on, each of nothing eaten among them)."""
+    """(what an answer says of the days its totals leave out: of today while it is not over, and that a figure of today alone
+    is so far, then of those whose food may not be whole, by their dates, since a day's own row still has its sum; None when
+    no figure here goes by whole days of what adds up through one. The days that days_logged counts, which are those its
+    totals rest on, each of nothing eaten among them)."""
     if not kept:
         return None, logged | counts.nothing
     today = {day for day, why in counts.left.items() if why == day_rules.NOT_OVER}
@@ -985,7 +986,8 @@ def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Cou
         notes.append("There is no other day to average: ask for sum to have today so far.")
     if more := leaves(others):
         notes.append(f"{', '.join(more)}{' in totals' if DAY in plan.groups else ''} and days_logged leave out "
-                     f"{_plural(len(others), DAY, PERIOD_DAYS)} of food that may not be whole.")
+                     f"{_plural(len(others), DAY, PERIOD_DAYS)} of food that may not be whole. {'It is' if len(others) == 1 else 'They are'} "
+                     f"{_named_days(others, plan.query.today)}.")
     if left or more:
         logged = logged - counts.left.keys()
     return " ".join(notes) or None, logged | counts.nothing
