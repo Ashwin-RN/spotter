@@ -7,7 +7,7 @@ Three words used below. The **main measure** is the one number that says the goa
 ## What you need
 
 - The goal in the person's own words.
-- get_goals, for the goals they already have.
+- get_figures, with show goals, for the goals they already have.
 - One call to get_figures for the main measure, its actions and its guard. Use the last 12 weeks, or everything there is for a goal of a year or more.
 - If there was a break, the person's own note about it, if they share notes.
 - From `library/goals.md`: the table of 8 types, and the rows for this goal in the tables after it.

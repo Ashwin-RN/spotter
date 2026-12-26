@@ -9,13 +9,13 @@ needs. It runs no assistant of its own. So the assistant's words get better with
 
 | Layer | What is in it | Why it is apart | State |
 |---|---|---|---|
-| 1. Read at the start | The everyday functions in full, every other as one line | An app reads it in every chat, so each word costs every time | agreed |
-| 2. Opened when needed | One page a function and one a kind of entry, from `guide` | A rare job pays for its own words, and only then | built for kinds of entry; agreed for functions |
+| 1. Read at the start | The everyday functions in full, every other as one line | An app reads it in every chat, so each word costs every time | built |
+| 2. Opened when needed | One page a function and one a kind of entry, from `guide` | A rare job pays for its own words, and only then | built |
 | 3. Worked out | Every figure, in `app/services/`. Beside a read, a short brief: limits, goals, what the person said lately | Advice fits the person only when what they said travels with the answer | figures built; the brief agreed |
 | 4. Kept | The log, dated. The person's own words, dated. How they like to be answered | A new fact ends an old one and does not erase it | log built; one place for their words agreed |
 | 5. Traces | Which function, whether it worked, how long, which app. Never what was said or logged | They say what to build next | built; the app's name agreed |
 
-A new sport is a page in layer 2 and rows in layer 4, as climbs are: `log` takes one, and `guide` alone gives its fields. A new job is a line in layer 1. Neither makes the start much longer.
+A new sport is a page in layer 2 and rows in layer 4, as climbs are: `write_log` takes one, and `guide` alone gives its fields. A new job is a line in layer 1, in `app/short_list.py`, and its page is made from the function itself. Neither makes the start much longer.
 
 ## The functions, by what a person wants
 
@@ -30,15 +30,63 @@ A new sport is a page in layer 2 and rows in layer 4, as climbs are: `log` takes
 | The person and Spotter | `whoami`, `update_settings`, `guide`, `send_feedback` |
 
 - **In full at the start:** `write_log`, `read_log`, `get_figures`, `guide`. They are the everyday ones, and an extra step there is felt.
-  The other 16 are one line each. `log` is to become `write_log` and `get_log` is to become `read_log`: the name says which writes.
+  Every other one is a line, and its page in `guide` has its words and inputs in full. `log` is now `write_log` and `get_log` is now
+  `read_log`: the name says which writes.
 - **One parent for how it's going.** `get_figures` takes in `get_trends`, `get_progress` and `get_goals`. They were apart by age, not by job.
-  Built: it answers for all three, and `tests/test_one_parent.py` holds each field they give to it, or gives the reason it is left
-  out. Agreed: the three come off the list. Until then they stay, with the same numbers.
+  `tests/test_one_parent.py` holds each field they give to it, or gives the reason it is left out.
 - **Writing, reading and deleting are never one function.** An app asks a person before a write, and must not ask before a look.
-- **One `guide`.** Its topic is any function or kind of entry; with none, it gives the table above as an index.
-- **An old name still answers.** An open chat keeps the list it started with.
+- **One `guide`.** Its topic is any function or kind of entry; with none, it gives the table above as an index. A call that is refused
+  for what it sent names the page to open.
+- **An old name still answers.** An open chat keeps the list it started with. Limits and the call log go by the name a function was
+  first given, so both names count as one.
 - **Before a function leaves the list, two tests pass:** each field it gave is given by its new home, and each rule and input it told an
   assistant is told somewhere.
+
+## One message, from the assistant to the record and back
+
+| Step | What happens | Where |
+|---|---|---|
+| 1 | The app's token says whose account it is. Consent and limits are checked, the call is counted | `main.py`, `auth.py`, `mcp_server.py`, `calllog.py` |
+| 2 | What the assistant sent is read: a field under another name, or in the wrong place, is put right | `reading.py` |
+| 3 | An entry goes to its kind; a question goes to the answers that fit it | `log_shape.py` and `items.py`; `pieces.py` |
+| 4 | Every value passes the same checks, from a chat or from a page | `rules.py`, `details.py`, `shapes.py` |
+| 5 | One service does the work: it writes, or it reads and works out | `services/` |
+| 6 | The sums. They touch no database | `metrics.py`, `lifting.py`, `worked.py`, `usual.py`, `chance.py`, `finish.py`, `around.py` |
+| 7 | The figures become sentences, the same ones on a page and in a chat | `services/page_reads.py`, `formatting.py` |
+
+The pages (`web.py`, `view_web.py`, `context_web.py`, `charts.py`) join at step 4, so a page and a chat can not disagree.
+
+## What lets the functions work together
+
+- **An id and a revision.** Every write and every read of an entry gives both. Changing, deleting and bringing back need them, so an old
+  copy never overwrites a newer one.
+- **One name for a thing.** `lift:back-squat~sleep` is what a link opens, what a page draws and what `get_figures` answers. All of them come from
+  one list, `pieces.py`: a thing added there is known everywhere.
+- **One place for each word an assistant reads:** `agent_text.py`, with the fields' own words in `mcp_schemas.py`.
+- **What travels with a read:** where targets and goals stand, what comes next in training, and how the person likes to be answered.
+
+| First | Gives | Then |
+|---|---|---|
+| read the log, or the write's own answer | an entry's id and revision | edit, delete, restore |
+| `find_food` | a food's id | write it in the log, or save it as part of a meal |
+| `get_figures`, goals | a goal's id and revision | `set_goal`, to change it |
+| `get_routines` | a workout's or a program's revision | `save_routine`, `save_program` |
+| `save_routine` | a saved name | `save_program` puts it on a day |
+| `what_is_logged` | the areas and fields that hold something | `get_data` |
+| `import_entries`, a dry run | what would be written | the person's yes, then the same again to write it |
+| `delete_entry`, the first call | what would go, and a link | the person deletes it on the page |
+
+## Where things are
+
+| Folder or file | Holds |
+|---|---|
+| `app/short_list.py` | The list an app reads at the start, one line a function, and the names a function had before |
+| `app/services/` | One file a subject: `lifts`, `cardio`, `food`, `weight`, `measure`, `happened`, `goals`, `routines`, `programs`, `memory` (notes), `imports`, `data`, `review` |
+| `app/*_store.py`, `app/models.py` | The tables, one file a store. `migrations/` changes them |
+| `app/exercise_rows.py`, `app/services/fields.py`, `app/shapes.py`, `app/pieces.py` | Lists as data: lifts, fields, kinds of day, things that can be asked. Growing Spotter is mostly a row here |
+| `app/templates/`, `app/static/` | The pages |
+| `docs/contracts/` | What was agreed for each piece, and what changed since |
+| `evals/` | Test chats with real assistants. `tests/` is the suite, with no network |
 
 ## What never bends
 

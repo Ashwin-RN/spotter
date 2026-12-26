@@ -313,3 +313,8 @@ Each one changed is listed for the owner with its reason.
     why body weight has no weekly rate, with the number of weigh-ins, and that 0% of the calories is estimates.
   - **An answer says that an import is still being written for days it reads** (piece 3), wherever they were named: a day in `show`, the
     second of two times, the days of a question, and today for what reads the whole record. It had gone by the period alone.
+- The same day, on the same go: **the list an app reads at the start is short** (piece 7).
+  - 20 functions, by what a person wants: 4 in full (`write_log`, `read_log`, `get_figures`, `guide`) and 16 as a line. Everything else a function told an assistant is on its page in `guide`, made from the function's own registration. `tests/test_short_list.py` holds each sentence, input and limit that was told before to the list or a page.
+  - `log` is named `write_log` and `get_log` is named `read_log`. The old names, and `get_trends`, `get_progress` and `get_goals`, are not in the list and still answer.
+  - A refusal of what a call sent names the function's page.
+  - For advice, a forecast or a why, an assistant is told to look first at what happened the last times this person did it. It stands in the opening text, on `get_figures` and on the pages of `what_is_logged` and `get_data`.

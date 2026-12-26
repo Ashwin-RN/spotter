@@ -29,16 +29,16 @@ it, and the notes they ask it to keep, and works out numbers from what they log.
   calories when given. And when said: how hard it was, the time moving, the metres climbed, the gear, the
   route, and of a match who or what kind it was and how it ended.
 - **Climbs:** the date, the scale, the grade, the attempts and whether it was completed, and when said its name
-  and its style. Claude logs one with `log` and kind `climb`, or the person does on Spotter's own pages, under
+  and its style. Claude logs one with `write_log` and kind `climb`, or the person does on Spotter's own pages, under
   Settings. What was not said is asked for, never filled in. The import takes none. Claude reads climbs, and
   changes or deletes one by its id.
-- **What kind of day it was,** when the person says so, with `log` and kind `day`. Of the food: all of it
+- **What kind of day it was,** when the person says so, with `write_log` and kind `day`. Of the food: all of it
   is logged, only part of it, or nothing was eaten. Of the training: a rest day, a missed workout, or
   trained with no details. One answer a day for each. A day nobody spoke of is not a rest day.
-- **What happened,** with `log` and kind `event`: an illness, a trip, a race, a training block or a change in
+- **What happened,** with `write_log` and kind `event`: an illness, a trip, a race, a training block or a change in
   the person's days, with its first day, its last day and their own words. With no last day said it goes on.
   One to come is kept up to 1 year ahead, and is in no comparison until its day.
-- **The person's own numbers,** with `log` and kind `number`: energy, mood, hunger and sleep quality from 0 to 10,
+- **The person's own numbers,** with `write_log` and kind `number`: energy, mood, hunger and sleep quality from 0 to 10,
   and tests they do the same way each time, such as grip or balance, in a length, a weight, a time or a count. A
   test keeps the unit of its first entry. Figures from before, during and after training are kept apart.
 - **Goals:** a target to reach by a date, a limit not to pass, or a range to stay between, each of eight kinds
@@ -56,12 +56,12 @@ it, and the notes they ask it to keep, and works out numbers from what they log.
 
 Exercise and cardio activity names come from one shared list. A lift can be logged in the person's own
 words: Spotter takes the usual lift, or the one the person has logged that fits the set, and asks when two
-fit. `log` also takes a plain word for an activity: walk is Outdoor Walk, run and jog are Outdoor Run, swim is
+fit. `write_log` also takes a plain word for an activity: walk is Outdoor Walk, run and jog are Outdoor Run, swim is
 Swimming, row is Rowing Machine. The answer names the activity taken, and `edit_entry` changes it. A word that
 fits activities with different calories, such as bike or treadmill, is refused with the names. Every other
 function takes names as `list_exercises` gives them. The list also holds the person's own exercises. A name
 Spotter does not know is refused with the closest names. Only when the person says so, Claude keeps it as
-their own exercise: `details.own` on `log`, or `own` on `import_entries`. Its bests stay its own. A person
+their own exercise: `details.own` on `write_log`, or `own` on `import_entries`. Its bests stay its own. A person
 has at most 500, hidden ones included, and renames or hides them on Your exercises, under Settings.
 
 ## What its numbers are
@@ -80,8 +80,8 @@ has at most 500, hidden ones included, and renames or hides them on Your exercis
   its weight, and a carry's heavier load at its distance. A lift's first session has nothing to beat, so
   it sets the mark and is never a new best; the summary says so.
 - **Body weight now** is the 7-day average, each day's weigh-ins averaged first, or the latest weigh-in
-  when the last 7 days have none. Goals and calorie estimates use it. `get_trends` gives as `now` the
-  latest single weigh-in instead.
+  when the last 7 days have none. Goals and calorie estimates use it. How the person
+  is doing as a whole gives the latest single weigh-in instead.
 - **A lift's trend** is a straight line through the last 6 weeks. **A goal's pace** is the same line since
   the goal was set, over 6 to 26 weeks, so the two can differ. Both need 4 points. They say where the line
   goes, not whether that pace is realistic.
@@ -123,8 +123,8 @@ Quote these numbers. Do not work out your own.
 
 ## Goals: eight kinds
 
-A goal to reach has a start, a target, a date and a direction, and comes back in the same shape from
-`set_goal`, `get_goals` and `get_progress`. One to keep has limits, and comes back in `limits` of `get_goals`.
+A goal to reach has a start, a target, a date and a direction, and comes back in that shape from
+`set_goal`. One to keep has limits. `get_figures` says where each of them stands, in sentences, with `show` goals.
 
 | Kind | Target | Unit | "Now" | Direction |
 |---|---|---|---|---|
@@ -171,7 +171,7 @@ A goal to reach has a start, a target, a date and a direction, and comes back in
 
 ## Trends: how the person is doing
 
-`get_trends` answers "how am I doing?". `get_goals` answers "am I on track?".
+`get_figures` answers both: "how am I doing?" with `show` trends, and "am I on track?" with `show` goals.
 
 - **It is not the whole record.** Its last sentence names what else was logged in the last 28 days, such as
   sleep, waist or energy: ask for each with `get_figures`.
@@ -179,7 +179,7 @@ A goal to reach has a start, a target, a date and a direction, and comes back in
 - **The smoothed weight trend** is an exponentially weighted moving average with alpha 0.1, over one
   point a day: each day's weigh-ins are averaged first, and each day moves the line a tenth of the way
   from where it was. `series` gives each day's average and the line on that day. The chart on Progress
-  draws this line. `get_trends` gives as `now` the latest single weigh-in, not an average.
+  draws this line. How the person is doing starts from the latest single weigh-in, not an average.
 - **The rate per week** comes from the smoothed line between two days with weigh-ins: the latest, dated
   in the last 7 days, and the last one dated 14 to 42 days before today. Without both ends the rate is
   null, and a note says which is missing.
@@ -287,9 +287,9 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 
 ## Duplicates, replacements, edits and deletes
 
-- **Several at once.** `log`, `edit_entry` and `restore_entry` take `items`, 1 to 20 entries in one call,
+- **Several at once.** `write_log`, `edit_entry` and `restore_entry` take `items`, 1 to 20 entries in one call,
   each with its own fields. A `kind` said once beside `items` is every item's, and so is a `date` of
-  `log` and `edit_entry`; an item that says another is refused. All of them are written, or none: one refused item
+  `write_log` and `edit_entry`; an item that says another is refused. All of them are written, or none: one refused item
   refuses the call, and the answer names it. `results` gives each entry's id and revision, and the answer to
   edits gives `undo`, what `restore_entry` takes to put them all back. A note, a goal, a saved food, a
   routine and a delete each take a call of their own.
@@ -315,7 +315,7 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   One that was wrong is corrected with `edit_entry`.
 - **Unusual weights.** A weigh-in, or an edit of one, more than 3% from the recent daily average is held,
   not written: the answer is `ask_first`, with the change and a proposal that lasts 5 minutes. Claude
-  shows the person the change and sends their answer with `log`, kind bodyweight: `details.action`
+  shows the person the change and sends their answer with `write_log`, kind bodyweight: `details.action`
   confirm or cancel, `details.proposal`, and a new key. In `items` the rest is written, and all the
   weigh-ins held make one question with one answer.
 - **A lift far above the person's heaviest.** A set Claude sends, new or by an edit, waits when its weight is
@@ -326,7 +326,7 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   first. It waits until it is answered, here or on the page of its day, and no figure, best, goal, chart or
   export reads it before a yes. A first session of a lift, help on an assisted lift, reps, times, imports and
   the person's own pages are not checked.
-- **One question a day.** `ask` in the answer to `log` offers Claude one question about what is missing:
+- **One question a day.** `ask` in the answer to `write_log` offers Claude one question about what is missing:
   whether today's food is all logged, from 20:00 by the person's clock, or whether a usual training day with
   nothing logged was rest or missed. It is an offer: nothing waits for it. A question left without an answer
   2 times in a row is not offered again until the person says such a thing by themselves. The person turns
@@ -398,7 +398,8 @@ fields of that kind. Every row it writes is marked `import` in `logged_by`, whoe
 - **Written in parts.** A yes that would pass the imported rows in any 24 hours (Caps, below), or that
   comes while an earlier import is still being written, is accepted whole: nothing is written in the call, the
   answer has `accepted` true, and Spotter writes the rows itself, in parts, after it. Nothing more is
-  sent. While it is written, `get_log` and `get_trends` carry `import_note` for the days it covers.
+  sent. While it is written, `read_log` says so in `import_note` and `get_figures` in
+  `note`, for the days it covers.
 - **A file the person brings.** Spotter's import page reads an export on the person's own device and
   sends only the rows they map, with its own preview and yes. Its rows count toward the same 50,000
   imported rows in any 24 hours. A batch it writes is the person's: Claude sees its entries as any
@@ -430,7 +431,7 @@ fields of that kind. Every row it writes is marked `import` in `logged_by`, whoe
   "Squat (Barbell)" is read as Back Squat. A name the person says to keep as their own exercise goes in
   `own`: Spotter makes it, recording what its sets show (reps, a time, or a distance and a time), and its
   rows go in under it.
-- **Sets** go as `log` takes them: reps, a time in `time_s`, or a distance in the call's distance unit,
+- **Sets** go as `write_log` takes them: reps, a time in `time_s`, or a distance in the call's distance unit,
   as the lift records. The import page takes the same.
 - **Food** comes in as the other app's own numbers: tagged `you_said`, estimated false, with its
   protein, carbs, fat and portion as the export gives them, and never among the recent entries
@@ -446,7 +447,7 @@ fields of that kind. Every row it writes is marked `import` in `logged_by`, whoe
   person. Not yet brought back: an entry's earlier versions, a measurement's
   events (a day comes back as its value), climbs, what kind of day it was, earlier targets, and the time
   of day and time zone an entry was logged at.
-- **Bests** are worked out from the whole history at read time: `get_progress` shows them after an import.
+- **Bests** are worked out from the whole history at read time: `get_figures`, with `show` bests, has them after an import.
 - **Weigh-ins.** Several readings of one day in one call all go in, the timed ones first. A weigh-in more
   than 3% from the average of its 7 days, or more than 2 years old, needs the person's review: a preview
   lists them under `weight_review`, and Claude shows them. The person's yes to the preview covers them: the
@@ -581,7 +582,7 @@ Each answer holds after a change of time zone too.
 - Each item carries last time: every set of the lift in its latest session, or the activity's latest
   session, with its date. "Same as last time" logs those numbers.
 - Each item's `log_with` names the kind it is logged with: `lifts` for the lifts, holds and carries,
-  `cardio` for each cardio item. Claude logs them with `log`, with each change the person names. The sets
+  `cardio` for each cardio item. Claude logs them with `write_log`, with each change the person names. The sets
   go into that day's session, as any sets do. A heart rate or the machine's calories in a plan are said
   in its words and never logged unless the person gives them that day.
 - Saving the same name again replaces the routine, with its revision as `save_routine` or `get_routines`
@@ -607,8 +608,7 @@ Each answer holds after a change of time zone too.
 ## How one thing or several are going
 
 - **`get_figures`** also answers how the person is doing, how one lift, one activity or the climbs are going, and
-  where every goal stands: what `get_trends`, `get_progress` and `get_goals` say, in sentences. With `context` true it
-  adds the notes that fit. The three stay, with the same numbers.
+  where every goal stands, in sentences. With `context` true it adds the notes that fit.
 - It answers for what the person names, in their words: a lift, measurements, sleep, food,
   one part of the body, or one thing by another, such as bench by sleep. `show` takes 1 to 10 names and
   `over` how far back. Spotter picks the figures and answers in sentences, with one link that draws them.
@@ -649,8 +649,7 @@ Each answer holds after a change of time zone too.
   their targets.
 - **"What should I lift today?"** is asked of `get_figures` in those words: it gives what was done today, the
   program's workout for the day, and with no program running what the person did last and usually does.
-- **`links.view`** in `get_figures`, `get_log`, `get_progress`, `get_trends` and `get_goals` is a page that
-  shows the answer, for the person signed in. It shows the record as it stands when it is opened. An
+- **`links.view`** in `get_figures` and `read_log` is a page that shows the answer, for the person signed in. It shows the record as it stands when it is opened. An
   answer that no link can show in full has none.
 
 ## Data on request
@@ -658,7 +657,7 @@ Each answer holds after a change of time zone too.
 - **Two reads.** `what_is_logged` names every area, its fields, what each means and the totals each
   takes, with how much the person has logged. `get_data` reads one area: rows, or groups with totals.
 - **Areas:** lift sets, lift sessions, cardio, climbs, weigh-ins, measurements, food, saved foods, days, one row a day
-  across them, `days_said`, what the person said of a day, `events` and `numbers`. Goals and routines stay with `get_goals` and `get_routines`.
+  across them, `days_said`, what the person said of a day, `events` and `numbers`. Goals stay with `get_figures`, and routines with `get_routines`.
 - **Filters.** A name, a word of a label, true or false, and for any number one figure or `from` and `to`, such as
   sets of 5 reps at 100 kg or more.
 - **Totals** are Spotter's: sum, avg, max, min, count, per_day and share. per_day divides by the days
@@ -687,32 +686,31 @@ Each answer holds after a change of time zone too.
   and `to_date` keep to notes dated in those days. `view` markdown gives them as Markdown. It is not among
   the areas `what_is_logged` names.
 - **Notes on an entry.** The areas of lifts and cardio give theirs. A weigh-in's, a measurement's, a food
-  entry's and a climb's are read with `get_log`.
+  entry's and a climb's are read with `read_log`.
 - **Not offered:** joins across areas in one query, deleted entries, raw queries.
 
 ## More from the reads
 
-- **Older days.** `get_log` gives `before` with each answer: sent back as `before`, with the same days
+- **Older days.** `read_log` gives `before` with each answer: sent back as `before`, with the same days
   and no date, it gives the days before. `complete` true means no older day can hold an entry.
-- **Where today stands.** `get_log` whose days end today carries `standing`: sessions and cardio minutes
+- **Where today stands.** `read_log` whose days end today carries `standing`: sessions and cardio minutes
   against their targets, the trend, every open goal and the nearest one.
-- **A lift that has stopped going up.** `get_progress` with one lift and `plan` true adds `review`: the
-  current program's coverage of the lift, the plateau guide's version, the one question to ask before
-  advising, and what the figures cannot show. With fewer than 2 sessions the question asks for another
-  to compare; with `recovery_gap` sleep, it asks about sleep. `guide` with topic plateau gives the guide.
-- **Climbs.** `get_progress` with exercise climbing gives each scale and grade's climbs, attempts,
-  completions and first-try completions from `from_date` to `to_date`, the last 28 days when left out,
-  at most 366 days. No grade is converted to another scale. `what_is_logged` and `get_data` hold climbs in their
-  own area, `climbs`, the newest first, and `get_log` gives a day's.
+- **A lift that has stopped going up.** `get_figures` with the lift and plateau, such as bench plateau, says
+  since when it is level, how the current program covered it, the one question to ask before advising, and
+  what the figures cannot show. `guide` with topic plateau gives the guide.
+- **Climbs.** `get_figures` with climbs by grade gives each scale and grade's climbs, attempts, completions
+  and first-try completions, the last 12 weeks when no time is said. No grade is converted to another scale.
+  `what_is_logged` and `get_data` hold climbs in their own area, `climbs`, the newest first, and `read_log`
+  gives a day's.
 - **The same food again.** `find_food` with `repeat` true and the saved food's name says whether the
   person logged it in the last 366 days, the serving it was logged on, and the question to ask. With the
   `food_id` the person confirms and `servings`, it gives the kcal at that serving.
 
 ## Notes on an entry
 
-- `log` takes `notes` with every kind, beside `date`. For food they go on the first entry, and each of
+- `write_log` takes `notes` with every kind, beside `date`. For food they go on the first entry, and each of
   `details.entries` can carry its own. A climb's note is added with `edit_entry`.
-- `get_log` gives each entry's notes, and a day's climbs. `edit_entry` changes them, and null clears them.
+- `read_log` gives each entry's notes, and a day's climbs. `edit_entry` changes them, and null clears them.
 - A note changes no number. An entry with none carries no notes field, but for a session and cardio.
 
 ## Notes about the person
@@ -726,7 +724,7 @@ Each answer holds after a change of time zone too.
   call answers `not_allowed`. The person sees their notes on their own notes page.
 - **Keep and share on:** a save answers the note with its id and revision, and Claude reads the notes that
   fit.
-- **Saving.** `log` with kind `context` saves one, when the person asks for something about their
+- **Saving.** `write_log` with kind `context` saves one, when the person asks for something about their
   training, food or body to be remembered: its text, up to 1,024 characters, and, when the person's words
   give them, its kind (fact, constraint, preference or intention) and its subject (aims, body, food,
   training or gaps). `guide` with topic context gives each field.
@@ -737,8 +735,7 @@ Each answer holds after a change of time zone too.
 - **A loose note** has no subject, lift or body part, such as "felt strong, slept well". It comes with
   advice for 14 days, the day it is dated and the 13 after. Then only a search finds it: `filters.query`,
   or `from_date` and `to_date`. A subject sent with `edit_entry` keeps it with advice.
-- **Reading.** With `context` true, `get_progress`, `get_trends` and `get_goals` add the notes that fit
-  their answer, whole, when the person shares them. Otherwise the answer is the same as without it, with
+- **Reading.** With `context` true, `get_figures` adds the notes that fit its answer, whole, when the person shares them. Otherwise the answer is the same as without it, with
   no count and no sign of whether notes exist. `get_data` with area `context` reads them by themselves, and
   says when an older loose note was left out.
 - **Changing.** A wrong note is edited with `edit_entry`, kind `context`, with its revision. When
@@ -764,7 +761,7 @@ Each answer holds after a change of time zone too.
 ## What "today" means
 
 - Today is the person's own date, in their time zone. Leave the date out to log something done today.
-- Until a time zone is set, `log` is refused, since today would be a guess. Reads take the UTC date.
+- Until a time zone is set, `write_log` is refused, since today would be a guess. Reads take the UTC date.
 - Claude then sets it with `update_settings` and logs again. It uses the person's zone if it knows it,
   and otherwise asks once which city
   they are in. The zone is an IANA name such as Asia/Kolkata; an abbreviation or an offset is refused.
@@ -834,33 +831,34 @@ confusing, an idea.
 
 ## What Claude may do
 
-Claude may call these functions, and nothing else:
+Claude may call these functions, and nothing else. In the list it reads at the start, `write_log`, `read_log`,
+`get_figures` and `guide` stand in full, and every other one is a line, with its page in `guide`:
 
 | Function | What it does |
 |---|---|
-| `whoami` | Says whose account this is, today's date for them, what Claude may do, and where the record has something: each area's first and last day, the open goals and the routines. |
-| `list_exercises` | The exercise names, and a search. |
-| `log` | Records one entry of a kind: lifts, bodyweight, measurement, food, cardio or a climb, what kind of day it was with kind day, what happened with kind event, a number of their own with kind number, or up to 20 of them with `items`. Or a note, with kind context. |
-| `guide` | Says how to log a kind: what its parts take, and its fields with their units and rules. How a note is kept, and where each thing the person says belongs. The longer guides, such as plateau. |
+| `write_log` | Records one entry of a kind: lifts, bodyweight, measurement, food, cardio or a climb, what kind of day it was with kind day, what happened with kind event, a number of their own with kind number, or up to 20 of them with `items`. Or a note, with kind context. |
+| `read_log` | What the person logged, day by day, for 1 to 14 days, and the days before with `before`. With today in it, where targets and goals stand. |
+| `get_data` | One query over the person's entries: an area, its fields, filters, groups and totals, all worked out by Spotter. Up to 5 at once with `queries`. The person's notes, with area `context`. |
+| `what_is_logged` | What Spotter can hold and what the person has logged, area by area, with the open goals. |
+| `get_figures` | How one thing or several are going, or go together, in sentences, with one link that draws them. How the person is doing and every goal too. The notes that fit, with `context` true. |
 | `set_goal` | Sets a goal of any of the eight kinds, or changes or closes one. |
-| `get_progress` | Reads progress back: one lift over time, or every lift, a lift's plateau review, or the climbs. The notes that fit, with `context` true. |
-| `update_settings` | Sets the person's time zone, units and targets, what they want of Spotter, and whether Spotter may suggest a question. |
-| `get_log` | What the person logged, day by day, for 1 to 14 days, and the days before with `before`. With today in it, where targets and goals stand. |
-| `edit_entry` | Changes a session, a weigh-in, a measurement, a food entry, a cardio entry, a climb, what was said of a day, an event, a number or a note in place, with its revision. Several with `items`. |
-| `restore_entry` | Brings back a deleted or replaced entry, or undoes an entry's last edit, with its revision. Several with `items`. |
-| `delete_entry` | Deletes an entry, with its revision: a preview with a link to the page where the person deletes it, or, if they chose the chat on Settings, a preview, then the delete once they say yes. |
-| `find_food` | Looks a food up: saved foods and recent entries first, then USDA when it is on. With `repeat`, whether a saved food was logged before, and on what serving. |
-| `save_food` | Saves a food with its serving and calories, or a meal of several foods, or updates one. |
-| `get_trends` | How the person is doing: the weight trend and its rate, calories, sessions, cardio, maintenance. The notes that fit, with `context` true. |
-| `get_goals` | Whether the person is on track: every open goal, its pace and when it may be reached. The notes that fit, with `context` true. |
-| `import_entries` | Brings history over from another app's export, as dated rows: a preview first, then the rows. |
-| `send_feedback` | Sends a note to Spotter's maker, when the person asks or says yes to the offer. |
 | `save_routine` | Saves a workout by name: its lifts, holds, carries and cardio, in the order done. |
 | `save_program` | Saves the person's program: a saved routine for each training day of the week, in blocks of weeks. |
 | `get_routines` | The saved routines, each item with its plan, the weight to log and last time, and the program. |
-| `what_is_logged` | What Spotter can hold and what the person has logged, area by area, with the open goals. |
-| `get_data` | One query over the person's entries: an area, its fields, filters, groups and totals, all worked out by Spotter. Up to 5 at once with `queries`. The person's notes, with area `context`. |
-| `get_figures` | How one thing or several are going, or go together, in sentences, with one link that draws them. How the person is doing and every goal too. The notes that fit, with `context` true. |
+| `find_food` | Looks a food up: saved foods and recent entries first, then USDA when it is on. With `repeat`, whether a saved food was logged before, and on what serving. |
+| `save_food` | Saves a food with its serving and calories, or a meal of several foods, or updates one. |
+| `list_exercises` | The exercise names, and a search. |
+| `edit_entry` | Changes a session, a weigh-in, a measurement, a food entry, a cardio entry, a climb, what was said of a day, an event, a number or a note in place, with its revision. Several with `items`. |
+| `delete_entry` | Deletes an entry, with its revision: a preview with a link to the page where the person deletes it, or, if they chose the chat on Settings, a preview, then the delete once they say yes. |
+| `restore_entry` | Brings back a deleted or replaced entry, or undoes an entry's last edit, with its revision. Several with `items`. |
+| `import_entries` | Brings history over from another app's export, as dated rows: a preview first, then the rows. |
+| `whoami` | Says whose account this is, today's date for them, what Claude may do, and where the record has something: each area's first and last day, the open goals and the routines. |
+| `update_settings` | Sets the person's time zone, units and targets, what they want of Spotter, and whether Spotter may suggest a question. |
+| `guide` | The page of any function or kind, by its name, and with no topic the index of them all. How to log a kind: what its parts take, and its fields with their units and rules. How a note is kept, and where each thing the person says belongs. The longer guides, such as plateau. |
+| `send_feedback` | Sends a note to Spotter's maker, when the person asks or says yes to the offer. |
+
+Five older names are not in the list and still answer, for an app that connected before: `log` is `write_log`
+and `get_log` is `read_log`, and `get_figures` answers for `get_trends`, `get_progress` and `get_goals`.
 
 `whoami` reports `claude_can`, the person's setting for what Claude may do:
 
