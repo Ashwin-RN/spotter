@@ -334,7 +334,7 @@ def test_the_rule_its_line_and_the_word_on_entry_notes_show_whatever_is_chosen(s
     page = page_of(client, PRIVATE)
     dom = parse(page)
     [block] = dom.find_all("code", "link-box")
-    assert raw(block) == agent_text.REMEMBER_RULE  # word for word, nothing added inside what a click selects
+    assert raw(block) == agent_text.PASTE_RULE  # word for word, nothing added inside what a click selects
     assert not [n for n in block.ancestors() if n.tag == "form"]
     assert WHERE in dom.text()
     [choices] = [f for f in dom.find_all("form") if as_sent(f).get("action") == "choices"]

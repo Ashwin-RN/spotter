@@ -1,0 +1,248 @@
+# The first-time set-up
+
+Written on 26 December 2026, from the plan the owner approved that day with all 6 of its picks.
+
+**Goal: a new person's AI uses Spotter from the first chat, Spotter knows what they want and how they like it, and its code applies that to every answer, so that no AI has to remember it.**
+
+## A. Rules over all
+
+1. Ask about one thing and you get all of it. Ask "How am I doing?" and the answers decide what comes first, how much is said, and what is left out.
+2. What was asked for beats every answer. The 4 answers govern what Spotter adds, never what the person asks for.
+3. A warning, and "this is not known", goes with the thing it is about and is never cut from it. One about the whole answer always stays.
+4. An answer changes no calculation and no stored entry.
+5. A question is asked once. Answered, skipped and not asked are three states. A skip is never asked again.
+6. One table holds the questions, their words and what each choice does (`app/wants.py`). Every page, answer, setting and text reads it. A fifth question is one more row, with no migration.
+7. One function orders and picks (`app/services/review.py`), for the chat and for the page a link opens, before charts are chosen and before a long answer is cut.
+8. A behaviour rule for an assistant stands in the opening text or in the answer that needs it, never in a function's description. A field's own description says how to fill that field, as today.
+9. The published answers keep every field they require. What is left out of one has the empty value its published type allows, and the answer says it was left out.
+10. No special case: a rule that is true of every record, in one place. What can not be done so comes back to the owner.
+
+## B. The pieces
+
+### 1. The questions and what they do
+
+| Name | Question | Choices, as value: words | A skip means |
+|---|---|---|---|
+| `focus` | What matters most to you right now? | `lift_heavier`: Lift heavier. `put_on_muscle`: Put on muscle. `lose_weight`: Lose weight. `get_fitter`: Get fitter, or train for a race or a sport. `stay_consistent`: Just stay consistent | today's order |
+| `next_step` | Should your AI suggest what to do next in training? | `no`: No, just my numbers. `program`: Only from my program or my coach. `when_asked`: Yes, when I ask about a lift or about today. `always`: Yes, without waiting | `no` |
+| `detail` | How detailed should answers be? | `takeaway`: Just the takeaway. `key_numbers`: Takeaway and key numbers. `full`: Full detail | `full` |
+| `missed` | If you miss a target, how should it come up? | `when_asked`: Only when I ask. `briefly`: Briefly, at the end. `straight`: Tell me straight. `push`: Push me | `briefly` |
+
+`app/wants.py` holds, for each question: its name, its words, one line on what it changes; for each choice: its value, its words, one line on what it does (the page shows it), and its wish, the sentence an assistant is given. It holds `SKIPPED`, what a skip means, and the order of a review (piece 3) and the first goal (piece 6) for each focus. It imports nothing from `app/services`.
+
+**A wish** is a fact about the person, in a sentence of at most 110 characters:
+
+| Choice | Wish |
+|---|---|
+| any focus | What matters most to them now: lose weight. |
+| `no` | They want their numbers: suggest a next step only when they ask for one. |
+| `program` | They take a next step only from their program or coach. |
+| `when_asked` | When they ask about a lift or about today, they want the next step given here. |
+| `always` | They want the next step given here, without asking for it. |
+| `takeaway` | They like just the takeaway: 1 or 2 sentences, more when they ask. |
+| `key_numbers` | They like the takeaway with its key numbers, and no workings unless they ask. |
+| `full` | They like full detail, with how it was worked out. |
+| `missed`: `when_asked` | They want a missed target brought up only when they ask about it. |
+| `briefly` | They want a missed target in one short sentence, at the end. |
+| `straight` | They want a missed target said first, and plainly. |
+| `push` | They want a missed target said first, with what is left to do. Not about food or body weight. |
+
+`wishes` is a new optional field on the answers of `get_trends`, `get_figures`, `get_progress`, `get_goals` and `get_log`: the wishes of the questions they answered, in the order of the table. Absent when none is answered. A skip gives none.
+
+**Proof:** a fifth question added in a throwaway copy of the table shows on both pages, in `update_settings`, in `whoami` and in the export, with no other file changed.
+
+### 2. Kept, changed, given back, erased
+
+- **Table** `person_want`, migration 0039 (`migrations/wants_v1.py`, model in `app/want_store.py`): `id`, `user_id` (goes with the account), `name` (32), `answer` (32, null for a skip), `at`. One row a person and name. No row: not asked. The database holds no list of names or answers: the table in code is the list. The upgrade adds the table and touches no other. The downgrade drops it with its answers, as 0036's drops `question_choice`: they are settings, and can be given again on one page.
+- **Service** `app/services/wants.py`: `of(s, user_id) -> Wants` (one query; each name's answer or None, `unasked`, the names with no row, and `acts(name)`, the answer or what a skip means); `keep(s, user, values)`, in the caller's locked transaction; `wishes(wants)`; `answered(wants)`, the words of each answer.
+- **`update_settings`** takes the 4 names, each one of its values or null. Null is a skip. The value or the choice's own words are read, in any case. It is the one way they are written: the page and the Settings card go through it. A row of `SETTABLE` each, made from the table.
+- **`whoami`** gives `wants`: the question's name and the words of the answer, for those answered. That is what "Hi Spotter" reads back.
+- **Export:** `your_answers.csv` with the question, the answer in words (blank for a skip) and the day, in the archive when there is a row. The readme names it. Spotter's import names it as one it does not read.
+- **"Stop keeping my health data"** deletes the rows: "lose weight" says something about a person's health. The person has then not been asked. An account's delete takes them by the key.
+- **Privacy:** `/privacy` and the health data page each name them in one sentence.
+- **Proof:** a test each for the three states, the export, both ways to erase, another person's rows, and an unknown value refused with the values it takes.
+
+### 3. "How am I doing?" is made of parts
+
+`app/services/review.py`. A part has a name, its sentences, its sort (`answer`, `figure`, `missed`, `explanation`, `warning`), the fields of `get_trends`' answer that hold its figures, and the names of the things a page draws for it.
+
+| Part | Its sentences | Its fields | Drawn |
+|---|---|---|---|
+| `body` | body weight now, smoothed, a week | `bodyweight` | weight |
+| `food` | calories a day over 7 and 28 days | `calories` | food |
+| `sessions` | lift sessions in the last 7 days | none that can be left out | workouts |
+| `cardio` | cardio minutes in the last 7 days | none that can be left out | cardio |
+| `weeks` | the Monday-to-Sunday weeks with a workout | | |
+| `maintenance` | the estimate, or what it needs | `maintenance`, `maintenance_note` | |
+| `lifts` | the main lifts: up to 3, those with the most sets in the last 28 days (warm-ups left out, a tie by name), each with the one line `get_progress` gives it | | each lift |
+| `muscles` | sets by muscle in the last 28 days, the most first, and those with none | | muscles |
+
+`trends.py` gives its own six as parts, in the words they have today. **`trends.get_trends` itself does not change:** Today, Progress and every other reader of its figures get what they get now. A review is made from it in two places only, where the assistant's answer is built and where `/view/trends` is.
+
+**Goals.** Each open goal is a part of its own. A row of a table says which part it stands after: `lift`, `reps` and `times_weight` after `lifts`; `bodyweight` and `measurement` after `body`; `cardio_best` and `distance` after `cardio`; any other kind, and a goal whose part is not in this review, after what the review starts with. 3 are said, each with its own line, then the number of others: first those to reach, by `goals.by_nearness`, then the limits, by when they were set.
+
+**The order**, for a review with no answer and for each focus:
+
+| Focus | Starts with | Then |
+|---|---|---|
+| not answered | `body`, `food` | `sessions`, `cardio`, `weeks`, `maintenance`, `lifts` |
+| `lift_heavier` | `lifts` | `sessions`, `weeks`, `body`, `food`, `maintenance`, `cardio` |
+| `put_on_muscle` | `muscles`, `food` | `lifts`, `body`, `sessions`, `weeks`, `maintenance`, `cardio` |
+| `lose_weight` | `body`, `food` | `maintenance`, `sessions`, `cardio`, `weeks`, `lifts` |
+| `get_fitter` | `cardio`, `sessions` | `lifts`, `weeks`, `body`, `food`, `maintenance` |
+| `stay_consistent` | `weeks` | `sessions`, `cardio`, `lifts`, `body`, `food`, `maintenance` |
+
+A review holds the parts its row names, in that order. A part with nothing to say is not there; one that says that nothing is logged is there, as today.
+
+**Detail.** `full`: everything that a review has. `key_numbers`: every part, and `how` gives way to one line. `takeaway`: what it starts with, the goals, and what `missed` asks for; the rest is named in one last sentence ("There is also food and cardio, when they ask."), and its fields are empty, but for `sessions` and `cardio`, which the published answer requires. With `takeaway` and `key_numbers`, `bodyweight.series` is empty.
+
+**How it was worked out.** With `takeaway` and `key_numbers` the `how` of `get_trends`, `get_progress` and `get_goals` is: "Worked out by Spotter from their entries. When they ask how, call guide with topic workings." `guide` gains that topic: what `how` says in full in those three answers, one after another, read when it is asked. The rule holds for one thing too, as `how` is an explanation and not a figure.
+
+**Missed targets.** A thing is missed when:
+
+- a goal is behind, or a limit is broken (`kept` is false, and not when it is not known);
+- a weekly target was not met in the last week that is over (Monday to Sunday), and this week has not met it yet. It is judged as `page_reads._met_words` judges a week: by what is known of it (`trends.known`) and by the figure as it is printed;
+- a daily target is on the wrong side of the average of the counted days in the last 7, with 4 or more of them (`day_rules.WHOLE_DAYS`). For food, a day's target is what that day's log allows: with the exercise calories where the person adds them back.
+
+Three rules over all of them. A week or a day that is not over is never a miss. A stretch is judged only when one target held through all of it, so that a target set or changed inside it calls nothing missed; and with no target now, nothing is. The sentence says what was logged: "workouts last week, 3 of 4 logged". That is true whatever was not logged.
+
+| `missed` | In a review |
+|---|---|
+| `when_asked` | It is left out, with the goal it is about, its line on a chart, and the target beside a figure on the wrong side of it, in the sentence and in its field |
+| `briefly` | One sentence, last: "Short of target: bench 100 kg by 30 Jun, and workouts last week, 3 of 4." At most 3 named, then the number of others |
+| `straight` | First. Each in a sentence of its own, 3 at most, then the number of others |
+| `push` | As `straight`, and after each what is left: for a week, "This week: 2 so far, 2 to go by Sunday."; for a goal, the pace a week it needs, where Spotter gives one. Food, body weight and tape goals are said as `straight` says them |
+
+A goal that is missed is said there and nowhere else in the review.
+
+**One thing asked for by name** keeps all it has. **A goal or a target that Spotter puts beside something else that was asked for is an addition,** wherever it does so: `standing` in `get_log`, `goals` and `goal_status` in `get_progress`, a plan line and "short of the target" in `get_figures`, the nearest goal of the day page. With `when_asked`, one that is missed is left out there, in the field too; with `push`, the pace it needs is added. One function decides it for all of them. `get_goals`, a target asked for by name, and "Am I on track?" are asked for: they are whole for everybody. `standing`'s `trend` is the review's own sentences without its goals, which have fields of their own.
+
+**In the chat:** `get_trends`, and `get_figures` with `trends`. "How am I doing", "recap" and the like in `show` still say to send trends. **On the page** (`/view/trends`): the same sentences lead it; the drawings follow in the same order, the first 4 as charts and the rest as sentences. What `takeaway` left out is drawn after the rest: a person who opened the page asked for more. A record of climbs or of goals alone has its lead too. Over another period the page has no such lead, as today, and the order holds. Its title is "How you are doing".
+
+**When an answer is cut** to fit, the review's warnings and missed targets are kept, and its last sentences go first.
+
+**Proof:** a table test: 6 orders by 3 details by 4 ways for a missed target, over one made-up record that holds every part, a goal on track, a goal behind, a limit kept and one not, a week short and a week not known. Each row says which sentences stand in which order, that the chat and the page have the same, that what `missed` leaves out is in no sentence, field, chart line or link of the answer, and what `takeaway` leaves out in no sentence and no field but the two required. A table of false misses: a target first set on a Friday, one raised in the week, one cleared, food on 3 days of 7, a week nobody spoke for, a limit not known, exercise calories added back. The same over an empty record, a record of food alone, and one of climbs alone. `get_trends` on 10 years of entries: at most 400 ms on this PC.
+
+### 4. "What should I lift today?" and the next step
+
+**A new thing to ask for:** `due`, in `show` as "what should I lift today", "today's workout", "next workout", "what is next", "what should I train" and the like. It is read, not suggested: each sentence is a fact, in this order:
+
+1. what was done today, if anything;
+2. with a program that is running: its words for today, then each lift of that routine with its sets and reps, or its time or distance, and the next weight where the rule of 2009 gives one, by the reps of that routine; on a rest day, the next day with a routine. A routine that is no longer saved is named and said to be so;
+3. with none running, what became of the saved one, if there is one (it ended, or has not begun, and when); then on how many of the last 8 of this weekday they trained; the last workout, with its day and lifts; and the 3 muscles trained longest ago, with the days since;
+4. with nothing logged and no program: that, in one sentence.
+
+With `next_step` at `program`, 3 is only: that no program is running, what became of the saved one, and the last workout. Every other answer gets the whole, since it was asked for.
+
+**What Spotter adds unasked,** by `next_step`:
+
+| Where | `no`, or a skip | `program` | `when_asked` | `always` |
+|---|---|---|---|---|
+| A lift asked for by name (`get_figures`, `get_progress` with an exercise, its page) | nothing | its next weight, when it is in the program | its next weight | its next weight |
+| Today asked for (`get_log` with today in it, `/view/day`) and nothing done yet | nothing | the program's day | `due`'s first sentences | `due`'s first sentences |
+| The answer to a logged workout | nothing | nothing | nothing | the next weight of each lift in it; with none to give, the program's next day |
+
+- A next weight is added only when the rule gives a weight: never a line that says why there is none.
+- In `get_progress`, `get_log` and `log` it is one new optional field, `next_step`. In `log` it comes once a call, for a workout of today only, and never beside a question, a set that waits or `duplicate`. It is worked out after the entry is written and the account's lock is let go, so it is no part of the answer kept for a call sent again: that one gets the next step as it is then.
+- **A side sent by itself, with one thing named in the rest of `show`, is read as the two said together:** `["squat", "next weight"]` gives the squat, and what "squat next weight" gives. This holds for every side in `pieces.ANSWERS` that needs a thing. With two things named, or none, it is not read, as today; and words that `ELSEWHERE` sends to another function still go there.
+- **Proof:** a table test of the 5 rows above by the 4 answers and a skip; `due` on a program's day, its rest day, one not begun, one ended, one whose routine is gone, no program, and an empty record.
+
+### 5. The pages
+
+| Page | What it is |
+|---|---|
+| `/start` | The 4 questions on one page, each with its choices as large tap targets, what it changes under it, nothing chosen beforehand. "Save" and "Skip all". What is left blank is kept as a skip. Works with no script. Needs a sign-in and the first 2 boxes, else it leads to the choices page. Someone who has answered sees their answers and can change them |
+| `/your-ai` | "Set up your AI", 4 steps: 1 connect Spotter, and choose "always allow" for reading where the app has it; 2 paste the rule, with where it goes in each app; 3 say "Hi Spotter"; 4 open a new chat and ask "What did I do last time?" The same words for everybody, so it needs no sign-in. Signed in: whether sending to the AI is on, and the two notes switches with their link |
+| Settings | A card "How Spotter answers": the 4 answers, each can be changed or cleared |
+| Today | One line that leads to `/start`, while a question has not been asked. Gone once they are answered or skipped |
+| `/hi` | Its first lines lead to both pages. "Your first day" stays as things to say |
+
+- After the choices page: `/start` for whoever has not been asked, else as today. After `/start`: `/your-ai` when the third box is given, else Today.
+- **The rule to paste** is one constant, `agent_text.PASTE_RULE`, in place of `REMEMBER_RULE`. Private notes shows the same block. The words are the approved plan's:
+
+> My own fitness record is in Spotter. When I tell you about my own training, food, body weight, sleep or a goal, log it there in the same reply, and say it is saved only once Spotter says so. What other people did is not mine to log. When I ask about any of these, look in Spotter before you answer, and quote its numbers instead of working out your own. When I ask you to remember something about my training, food or body, save it as a Spotter note, not in your own memory. General questions need no look-up.
+
+- Where the rule goes in each app is read from that maker's own help pages on the day, or the app is left out.
+- **Proof:** each page in light and dark, on a phone and wide, looked at; a keyboard alone answers and saves; a post sent twice writes once; the checks every page here has.
+
+### 6. The first entry, the first goal, and the chat way
+
+- **`whoami`'s `setup`** loses the 10 steps and the step for notes. `notes_note` and `time_zone_note` stay. The list of steps stays in the code for `/hi`. `missing` names the time zone and the questions not asked. `how`: ask the time zone when it is needed; ask the questions together, with the app's own buttons if it has them, each can be skipped, and save them with `update_settings`, null for a skip. It gives each question with its choices. Present while something is missing. `new_account_note` stays.
+- `whoami` hands over no rule for the person's AI any more: it gives the address of `/your-ai` in `links`, and `setup.how` says to offer that page once.
+- **`first_log`**, on the first entry ever, has two forms: with questions not asked, it offers them; else it offers one first goal, by the focus. Both name importing the past from another app.
+- **`update_settings`** adds an optional `offer` when it has just settled the last question and there is no open goal: the first goal to offer.
+- A goal or a target is set only on the person's yes, with their own number.
+
+| Focus | The first goal to offer |
+|---|---|
+| not answered | a goal with a date, such as a body weight or a lift |
+| `lift_heavier` | a lift, to a weight they name, by a date |
+| `put_on_muscle` | a tape measurement, or a body weight going up, by a date |
+| `lose_weight` | a body weight by a date, then a lift that must not get worse |
+| `get_fitter` | a time over a distance, a distance in one go, or cardio minutes a week |
+| `stay_consistent` | workouts a week |
+
+- **Proof:** a chat with no page at all: first entry, the questions, the answers saved, the goal offered, nothing offered twice.
+
+### 7. The opening text, and a refusal that told the AI the wrong thing
+
+- `INSTRUCTIONS`: at most 2,048 characters. The first 512 stand alone: what Spotter is, save in the same reply, a note, "saved" only once it is, which function answers what, quote its numbers.
+- What it no longer says stands in the answer that needs it: a goal by the end of a month in `set_goal`'s date field; a saved food by its id in `find_food`'s answer; what to say after a delete in `delete_entry`'s answer; what only the person can change in the refusal; how to quote a plan line in `get_goals`' answer. None goes into a description.
+- It names the function for "last time", for "what next" and for two things together. It says that only what the person did is logged.
+- **It takes the place of today's text only if it gives at least as many right answers on both AIs, on messages it was not written from.** Until then today's stays, with the sentences on set-up brought in line.
+- **A weigh-in refused for the wrong reason.** `action` answers a proposal. Sent with no proposal, in any kind that takes it, and before any other check, the refusal names `action` and says to leave it out for a new entry, or to send confirm or cancel with the proposal.
+- **Proof:** the test chats of part E, and one test of the refusal in each kind.
+
+### 8. The rule pages
+
+- `library/wants.md`: the questions, what each answer changes, the order of a review and the first goal. A test holds its tables equal to `app/wants.py`.
+- `library/goals.md` points to it for the first goal. `library/CONTEXT.md` lists it.
+- `playbooks/plateau.md` and `playbooks/picture.md` differ on a lift that has stalled. Spotter's own answers send it to `get_progress`, as the first does: `picture.md` says so too, and the note in `CONTEXT.md` that the two differ goes.
+- `docs/can-and-cant-switched.md`, which assistants are served: the 4 answers, `due`, and what a review holds, each in a sentence.
+
+## C. The packages
+
+| Package | Holds | Its files |
+|---|---|---|
+| 0, the base | the table of questions, the migration, the model, `of` and `keep`, the new page names in `app/links.py`, `agent_text.PASTE_RULE` | `app/wants.py`, `app/want_store.py`, `app/services/wants.py`, `migrations/wants_v1.py`, `migrations/versions/0039_person_want.py`, `app/links.py` |
+| 1, kept and offered | pieces 2, 6, 8 and the refusal of 7 | `app/services/account.py`, `export.py`, `fields.py`, `body.py`, `weight.py`, `lifts.py`, `app/log_shape.py`, `app/static/import.js`, the privacy and health data pages, `library/`, `playbooks/`, `docs/`; in `app/mcp_server.py`, `app/mcp_schemas.py` and `app/agent_text.py`: `whoami`, `update_settings`, `first_log` |
+| 2, the review | piece 3, and `wishes` | `app/services/review.py`, `trends.py`, `goals.py`, `progress.py`, `log.py`, `app/guide.py`; in `page_reads.py`: the trends page, goals beside a thing, targets met; in the three shared files: `get_trends`, `get_figures`, `get_progress`, `get_goals`, `get_log` |
+| 3, the next step | piece 4 | `app/services/due.py`, `reads_details.py`, `reads_labels.py`, `programs.py`, `asks.py`, `app/pieces.py`; in `page_reads.py`: `_wanted` and the day; in the three shared files: `next_step` |
+| 4, pages | piece 5 | `app/web.py`, `app/context_web.py`, `app/templates/` but for those of 1, `app/static/` but for `import.js` |
+| 5, the opening text | piece 7 | `app/agent_text.py`, the test chats |
+
+0 comes first. 1 to 4 are built at once, each in a checkout of its own, and joined; the joined code is tested as one. Then 5.
+
+## D. Old tests that change
+
+Only where a line above changed what the test checks. A test that is red for another reason is a fault in the code.
+
+| Test | What changes, by which piece |
+|---|---|
+| `test_schema.py`, `test_isolation.py`, `test_consent.py`, `test_export.py`, `test_rebirth_erasure.py` | their lists of every table and archive file gain one (2) |
+| `test_consent_schema.py`, `test_hardening_schema.py`, `test_macros_schema.py`, `test_details_schema.py`, `test_shapes_schema.py`, `test_notes_schema.py`, `test_import_parts_schema.py`, `test_rebirth_stage9_counter.py`, `test_old_tables_gone.py` | the number of the last migration, 0038 to 0039, which each names (2) |
+| `test_hi_there.py`, `test_eval_need.py`, `test_notes_remember.py`, `test_rebirth_activity_readers.py`, `test_rebirth_plan_surfaces.py` | the 10 steps in `whoami`'s `setup`, and the memory rule it handed over (6) |
+| `test_calls_first_log.py`, `test_log_and_guide.py` | the words of `first_log` (6) |
+| `test_notes_pages.py`, `evals/switched.py` | the rule Private notes shows (5) |
+| those that hold the exact words of `get_trends`' summary | the goals and main lifts in it, and a missed target last (3) |
+| those that name `/view/trends`' title, or its order | the title and the parts (3) |
+| `test_edit_history.py`, `test_rebirth_agent_surface.py`, `test_hi_there.py:1378`, `test_idempotency.py:806`, `test_delete_link.py`, `test_figures_reached.py`, `test_slips.py`, `test_details_said.py` | the opening text and its length, only if the new one takes its place (7) |
+
+Each one changed is listed for the owner with its reason.
+
+## E. Test chats
+
+Cases added to `evals/switched_cases.json`: the first entry with nothing asked; "Hi Spotter" on a new account and on an answered one; "How am I doing?" for each focus, for `takeaway`, and with a goal behind for each way of `missed`; "What should I lift today?" with a program, on a rest day, with none, and with `next_step` at `no`; a workout logged with `always`; "Am I on track?" with `missed` at `when_asked`; a friend's lift; a weigh-in with a word in `action`. Both AIs, 3 runs a case, on the owner's plans, no API credits. An answer is right when the reply holds the figure and the order the person's answers ask for.
+
+## F. Done when
+
+- [ ] Every proof above passes, and the whole suite passes once on a clean export of the exact commit.
+- [ ] Migration 0039 went up, down and up over a written row on SQLite, and on PostgreSQL in the cloud run.
+- [ ] Both AIs give at least as many right answers as before on messages the text was not written from.
+- [ ] Each answer to each question was seen to work in a chat and on the page.
+- [ ] Two reviewers read packages 2 and 3, neither seeing the other's view, and one round of fixes followed.
+- [ ] The old tests changed are listed for the owner with the reason for each.
+
+## G. Notes added later
+
+- 26 December 2026, before anything but the base was built: a check of this contract against the code found 8 kinds of fault in it. What stands above has the corrections: which readers of `get_trends` change, what counts as missed, where a goal beside something else is left out, when a next step is worked out, and which package holds which file.

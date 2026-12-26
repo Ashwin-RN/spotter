@@ -1,6 +1,6 @@
 """The account, the exercise list, the call log and what goes with them, as tables. What a person logs is in the stores:
-weight_store, measure_store, fitness_store, memory_store, shape_store and import_store, whose tables are frozen in
-migrations/*_v1.py. Migration 0038 dropped the tables the stores took over from, with the entry versions of before.
+weight_store, measure_store, fitness_store, memory_store, shape_store, want_store and import_store, whose tables are
+frozen in migrations/*_v1.py. Migration 0038 dropped the tables the stores took over from, with the entry versions of before.
 
 0005 added the call log's trace columns, 0006 the write keys (write_key), and 0008 the notes people send Spotter's maker
 (feedback). 0009 changes data only: every account's claude_can becomes log_delete. 0011 adds the person's units
@@ -347,3 +347,4 @@ def user_tables() -> list[str]:
 from app import weight_store as _weight_store  # noqa: E402, F401
 from app import measure_store as _measure_store  # noqa: E402, F401
 from app import fitness_store as _fitness_store  # noqa: E402, F401
+from app import want_store as _want_store  # noqa: E402, F401

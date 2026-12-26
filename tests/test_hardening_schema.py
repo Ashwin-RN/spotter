@@ -50,7 +50,7 @@ def _old_tables() -> dict:
 OLD_TABLES = _old_tables()
 OLD_CHECKS = {rule.name for t in OLD_TABLES.values() for rule in t.constraints if isinstance(rule, CheckConstraint)}
 HARDENING = "0012"  # the revision this file's migration tests run to
-HEAD = "0038"  # 2026-12-19, measurements (0024), activities (0025), food (0026), plans (0027) and notes (0028); 2026-12-20, Stage 9 (0029 to 0033); 0034, import parts (2026-12-21); 0035, notes (2026-12-22).
+HEAD = "0039"  # 2026-12-19, measurements (0024), activities (0025), food (0026), plans (0027) and notes (0028); 2026-12-20, Stage 9 (0029 to 0033); 0034, import parts (2026-12-21); 0035, notes (2026-12-22).
 # /ready checks this head.
 
 # ---------------------------------------------------------------- the rules of D12, as the contract lists them

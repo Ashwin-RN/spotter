@@ -10,7 +10,7 @@ taken off before judge.py checks and judges the rest:
   each {text, kind, subject[, body_region, exercise, date]}. kind and subject may be null: a loose note. date is the
   day it became true, a placeholder such as {{days_ago:7}} among them; left out, today. Notes are saved with keep and
   share both on and the choices set after, so a case of share off still holds notes.
-- rule: true, the person's own AI holds the rule the Private notes page gives them (agent_text.REMEMBER_RULE), as the
+- rule: true, the person's own AI holds the rule the Private notes page gives them (agent_text.PASTE_RULE), as the
   instruction file of the run's own folder, the one the client reads there: CLAUDE.md for the Claude CLI, AGENTS.md for
   Codex (write_rule). Left out, the folder is empty.
 - after: what the run must leave, checked once it ends. {"notes": {"count": N or [N, ...], "has": [words], "lacks":
@@ -217,7 +217,7 @@ def write_rule(case: dict, folder: Path, name: str) -> None:
     it. Called with a folder just made for this one run, which the run deletes."""
     if case.get("rule") is True:
         from app import agent_text
-        (folder / name).write_text(agent_text.REMEMBER_RULE + "\n", encoding="utf-8")
+        (folder / name).write_text(agent_text.PASTE_RULE + "\n", encoding="utf-8")
 
 
 def seed_notes(user_id: int, notes: dict) -> None:

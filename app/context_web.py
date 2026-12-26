@@ -186,7 +186,7 @@ async def notes_view(request: Request, user, error: str | None = None, status_co
                     saved=saved, deleted=NOTE_DELETED if params.get("deleted") == "1" and not error else None,
                     keep_warning=KEEP_WARNING, kinds=KIND_WORDS, subjects=SUBJECT_WORDS,
                     regions=tuple((r, r) for r in memory.REGIONS), ends=memory.ENDS, current_tab="settings",
-                    remember_rule=agent_text.REMEMBER_RULE, status_code=status_code)
+                    paste_rule=agent_text.PASTE_RULE, status_code=status_code)
 
 
 def _choices_of(user_id: int) -> dict:

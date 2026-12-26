@@ -362,8 +362,8 @@ def _logs_everything(uid: int) -> dict[str, int]:
 
 @pytest.fixture
 def after(moved, use):
-    """The moved database at 0038, in use, and two people who then logged one of everything."""
-    up(moved)
+    """The moved database at the head, in use, and two people who then logged one of everything."""
+    up(moved, "head")
     use(moved)
     made = {}
     for uid in (1, 2):
@@ -420,7 +420,7 @@ SITE = {"AUTHKIT_DOMAIN": "example.authkit.app", "MCP_RESOURCE_URL": "https://sp
 @pytest.mark.parametrize("left", [LEFT_ON_THE_SERVER, {}, {"SPOTTER_FOOD_WRITER": "another"}, {"SPOTTER_REBUILD": "no"}],
                          ids=["all seven", "none", "one alone", "the flag, wrong"])
 def test_a_writer_s_setting_left_on_the_server_is_ignored(moved, use, provider, logs, left):
-    up(moved)
+    up(moved, "head")
     use(moved)
     db.dispose()
     environ = {**SITE, "DATABASE_URL": moved, **left}

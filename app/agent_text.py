@@ -10,7 +10,7 @@ adds the notes that fit when the person shares them and nothing otherwise (memor
 that did not ask. They never send a chat to a read that answers not_allowed.
 
 "Remember this" (Stage 10) is answered in four places that say one thing: NOTES_RULE, log's description, guide's topic
-context and whoami's notes_note. NOTES_RULE, notes_note, log's first sentence, guide's WHERE_LINE, REMEMBER_RULE and
+context and whoami's notes_note. NOTES_RULE, notes_note, log's first sentence, guide's WHERE_LINE, PASTE_RULE and
 the refusal NOTE_ABOUT are the words that were measured with real assistants: change none of them without measuring
 again, and give no example in one that asks before saving.
 
@@ -60,11 +60,14 @@ SETTINGS_RULE = (
     "Exporting data and deleting the account are the person's own clicks on Settings: never offer them. Only they turn "
     "notes on or off, on Private notes under Settings."
 )
-# The rule a person can give their assistant, word for word: the Private notes page shows it.
-REMEMBER_RULE = (
-    "Use Spotter as my fitness record, goals included. When I ask you to remember something about my training, food or "
-    "body, save it as a Spotter note, not in your own memory. If my words name none of those, ask me what it is about "
-    "before you save it. Tell me whether Spotter confirmed the save."
+# The rule a person can paste into their own AI, word for word (contract first-time-set-up.md, piece 5): the page Set up your
+# AI and Private notes show it. It has 509 characters, and the smallest of those apps has room for 1,500.
+PASTE_RULE = (
+    "My own fitness record is in Spotter. When I tell you about my own training, food, body weight, sleep or a goal, log it "
+    "there in the same reply, and say it is saved only once Spotter says so. What other people did is not mine to log. When "
+    "I ask about any of these, look in Spotter before you answer, and quote its numbers instead of working out your own. "
+    "When I ask you to remember something about my training, food or body, save it as a Spotter note, not in your own memory. "
+    "General questions need no look-up."
 )
 # whoami's notes_note, by the Keep choice alone (services.account.whoami).
 NOTES_NOTES = {
@@ -80,7 +83,7 @@ NOTES_NOTES = {
 SETUP_NOTES = (
     " For notes, ask if they want Spotter to keep their notes about training, food and body. On a yes, give them "
     "links.notes to turn on Keep my notes, and this rule to save in their own AI's instructions themselves: "
-    + REMEMBER_RULE
+    + PASTE_RULE
 )
 # A new note that does not say what it is about (memory.says_about): (message, fix). Code ask_first, nothing held.
 NOTE_ABOUT = ("Not saved: the note does not say what it is about.",
