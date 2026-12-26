@@ -268,3 +268,15 @@ Each one changed is listed for the owner with its reason.
 - The same day: piece 9 was added, from what the 260 questions showed, as the owner asked when he took the 6 picks.
 - The same day: three choices lost the word "just", which `docs/building.md` keeps off every page: "Stay consistent", "No, only my numbers" and "Only the takeaway".
 - The same day: **the next weight goes by the workouts done for the reps aimed at** (piece 4). A lift can be done for several numbers of reps, as on a heavy and a light day: a workout is for the nearest of those in the saved routines, and the one asked about, to its first set at its heaviest weight. The rule of 2009 reads the last 2 workouts of those, and the step it adds is one used between them. With one number of reps nothing changes. `figures-phase-2.md`, 2i, read any 2 workouts.
+- The same day, from a review of the built code and from the test chats:
+  - **A review ends by naming what else is logged** (piece 3): in the sentence for the parts left out, each kind of entry of its last 28 days that no part speaks of, for every answer to `detail`, 6 at most and then the number of others. An assistant took the review for the whole record in 6 chats.
+  - **A weight counts for a lift when every side in the workout lifted it** (piece 4), so where the sides differ the next weight goes by the lighter one, and says so.
+  - **What `takeaway` leaves out takes its warnings along only where its figures go too** (piece 3): the weekly averages stay in the answer, and so does what they leave out.
+  - **"To go by Sunday" is said only of a week that is known** (piece 3), by the check that the week before goes through.
+  - **The goals that come along in `get_data` are additions** too (piece 3), by the same rule as everywhere. So is the weekly target beside the minutes of `get_progress`, for a cardio activity.
+  - **One judgment of a target** (piece 3): a day's food is held against what that day allows, exercise added back, in the figures of `get_trends` as in what is missed.
+  - **What a review never cuts stands however little room there is** (piece 3), and the room for it is kept before what comes ahead of it is fitted.
+  - **The 2 workouts a next weight goes by have no break between them or since, by their own days** (piece 4). A lift done light every week went up from heavy workouts of 6 months before.
+  - **"How late it can be is not clear yet." stands with the first and the likely day** (piece 9), and is never in the rest.
+  - **A figure of `get_data` is marked exactly when a day that is not known in full is counted in it** (piece 9): food that may not be whole, in a sum of any stretch of days, and training said with no details, in any count or sum of workouts. The figures are the same.
+  - **A count of no workouts says what it leaves out** (piece 9), whatever was asked of it.

@@ -46,7 +46,8 @@ from typing import NamedTuple
 from sqlalchemy import BigInteger, Select, String, and_, case, cast, exists, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
 
-from app import day_rules, details, exercises, formatting, grades, lifting, measure_store, metrics, rules, shape_store, shapes, users
+from app import (day_rules, details, exercises, formatting, grades, lifting, measure_store, metrics, pieces, rules, shape_store, shapes,
+                 users)
 from app.fitness_store import (
     ActivityCardio as CardioEntry, ActivityClimb as Climb, ActivitySession as LiftSession, ActivitySet as LiftSet,
     FoodLog as FoodEntry, FoodSaved as SavedFood, PlanGoal as Goal,
@@ -121,6 +122,7 @@ class Field:
     # whether a row is of such a thing, for a field that holds several.
     by_day: tuple[str, ...] = ()
     grows: Callable[[Row], bool] = lambda row: True
+    of_training: bool = False  # what is done in workouts: a day of training said with no details may have held some
     # A filter's matched value narrowed by the person's own rows, all time, after the load (data._narrowed): a plain
     # word on family takes the families of the candidates this person logged (exercise-list.md R18).
     narrow: Callable[[object, list[Row]], object] | None = None
@@ -148,7 +150,8 @@ class Area:
     noun: tuple[str, str]     # the summary's words, one and many
     count_field: str          # the field that counts rows
     tables: tuple[str, ...]   # the tables it reads
-    load: Callable[[Session, User, date | None, date | None], Sequence[Row]]
+    load: Callable[..., Sequence[Row]]  # (session, user, first day or None, last or None); one that a review names what is
+    # logged by takes the answer's own today after them, so that no answer reads the clock twice
     fields: tuple[Field, ...]
     groups: tuple[str, ...] = TIME_GROUPS   # the time groups it takes
     ranged: bool = True       # False: every live row whatever the range; its loader counts in range
@@ -160,10 +163,13 @@ class Area:
     # The days out of the totals that go by whole days (Field.by_day), and those of nothing eaten: days.food's answer.
     counts: Callable[[Session, int, date, date, date], days.Counted] = lambda *_: days.Counted()
     shape: str | None = None   # the shape (shapes.py) its rows are of, where its table keeps several
+    of_training: bool = False  # its entries are done in workouts: a day of training said with no details may have held one
     to_come: bool = False      # an entry dated after today is one to come, and is not today's
     # Every live row there is, counted by the database, one of each sort. None: load gives few enough to count here.
     alike: "Callable[[Session, User, date], list[Alike]] | None" = None
     entry: Callable[[Row], bool] = lambda row: True   # whether a row is one of what_is_logged's entries
+    # What show calls the thing a row is of, where the area holds several. None: every row is of the one its noun says.
+    called: Callable[[Row], str] | None = None
     # The statement that counts those of its entries a time of day is kept for. None: a row of it is of no moment, as a set has
     # its workout's, and what is said of a day is of all of it.
     timed: "Callable[[User, date], Select] | None" = None
@@ -545,8 +551,8 @@ def load_cardio(s: Session, user: User, start, end) -> Sequence[Row]:
     return kept(s, user, today, ("cardio", start, end), read)
 
 
-def load_climbs(s: Session, user: User, start, end) -> Sequence[Row]:
-    today, c = users.today_for(user), Climb
+def load_climbs(s: Session, user: User, start, end, today: date | None = None) -> Sequence[Row]:
+    today, c = today or users.today_for(user), Climb
 
     def read():
         return [{"date": d, "id": i, "scale": scale, "grade": grade, "attempts": attempts, "completed": completed,
@@ -567,9 +573,9 @@ def load_weigh_ins(s: Session, user: User, start, end) -> Sequence[Row]:
     return kept(s, user, today, ("weigh_ins", start, end), read)
 
 
-def load_measurements(s: Session, user: User, start, end) -> Sequence[Row]:
+def load_measurements(s: Session, user: User, start, end, today: date | None = None) -> Sequence[Row]:
     """One row a kind a day, as measure_store.days has it, its value the one fold; id is the deciding event's."""
-    today = users.today_for(user)
+    today = today or users.today_for(user)
 
     def read():
         e, held = measure_store.Event, {}
@@ -1275,7 +1281,7 @@ LIFT_SETS = Area(
               ("sum", "per_day", "share"), False, False, (), _set_counted, weighted=True, total_quantity=SUM,
               warm_ups=_warm_up),
     ),
-    goals=lift_goals, goal_kinds=LIFT_GOALS, alike=alike_sets)
+    goals=lift_goals, goal_kinds=LIFT_GOALS, of_training=True, alike=alike_sets)
 
 LIFT_SESSIONS = Area(
     "lift_sessions", "One live lift session.", ("session", "sessions"), "sessions",
@@ -1300,7 +1306,7 @@ LIFT_SESSIONS = Area(
         Field("sessions", "One for each session: count it.", "count", None, False, ("share",), False, False, (), _one,
               total_quantity={"per_day": "count_avg"}),
     ),
-    goals=lift_goals, goal_kinds=LIFT_GOALS, alike=alike_sessions, timed=_clock(LiftSession))
+    goals=lift_goals, goal_kinds=LIFT_GOALS, of_training=True, alike=alike_sessions, timed=_clock(LiftSession))
 
 CARDIO = Area(
     "cardio", "One live cardio entry.", ("entry", "entries"), "entries",
@@ -1343,7 +1349,7 @@ CARDIO = Area(
         Field("entries", "One for each entry: count it.", "count", None, False, ("per_day", "share"), False, False, (),
               _one, total_quantity={"per_day": "count_avg"}),
     ),
-    goals=cardio_goals, goal_kinds=CARDIO_GOALS, alike=alike_cardio, timed=_clock(CardioEntry))
+    goals=cardio_goals, goal_kinds=CARDIO_GOALS, of_training=True, alike=alike_cardio, timed=_clock(CardioEntry))
 
 CLIMBS = Area(
     "climbs", "One live climb.", ("climb", "climbs"), "climbs", ("activity_climb",), load_climbs, (
@@ -1366,7 +1372,7 @@ CLIMBS = Area(
         *_said_of("climb", "activity_climb.details"),
         Field("climbs", "One for each climb: count it.", "count", None, False, ("per_day", "share"), False, False, (), _one,
               total_quantity={"per_day": "count_avg"}),
-    ), alike=alike_climbs, timed=_clock(Climb))
+    ), of_training=True, alike=alike_climbs, timed=_clock(Climb))
 
 WEIGH_INS = Area(
     "weigh_ins", "Individual readings, including repeats on one day.", ("weigh-in", "weigh-ins"), "weigh_ins",
@@ -1407,6 +1413,7 @@ MEASUREMENTS = Area(
         Field("values", "One for each measurement: count it.", "count", None, False, (), False, False, (), _one),
     ),
     goals=measurement_goals, goal_kinds=("measurement",), counts=days.growing, alike=alike_measurements,
+    called=lambda row: pieces.called(rules.link_name(row["kind"])),
     timed=timed_kind_days)
 
 FOOD = Area(
@@ -1492,15 +1499,16 @@ DAYS = Area(
     "days", "One row a day of the range, empty days included.", ("day", "days"), "days", (), load_days, (
         Field("date", "The day.", None, None, False, (), False, False, (), _at("date")),
         Field("lift_sessions", "Lift sessions that day.", "count", None, False, ("sum", "avg", "max"), False, False,
-              (), _at("lift_sessions"), total_quantity=AVG),
+              (), _at("lift_sessions"), total_quantity=AVG, of_training=True),
         Field("lift_sets", "Sets that day.", "count_avg", None, False, ("sum", "avg", "max"), False, False, (),
-              _at("lift_sets"), total_quantity=AVG, warm_ups=_at("warm_ups")),
+              _at("lift_sets"), total_quantity=AVG, warm_ups=_at("warm_ups"), of_training=True),
         Field("volume_kg", "That day's sets' volume added up: " + ADDED_UP, "volume", "weight", False,
-              ("sum", "avg", "max"), False, False, (), _at("volume_kg"), warm_ups=_at("warm_ups")),
+              ("sum", "avg", "max"), False, False, (), _at("volume_kg"), warm_ups=_at("warm_ups"),
+              of_training=True),
         Field("cardio_entries", "Cardio entries that day.", "count", None, False, ("sum", "avg", "max"), False, False,
-              (), _at("cardio_entries"), total_quantity=AVG),
+              (), _at("cardio_entries"), total_quantity=AVG, of_training=True),
         Field("cardio_minutes", "Cardio minutes that day.", "minutes", "min", False, ("sum", "avg", "max"), False,
-              False, (), _at("cardio_minutes")),
+              False, (), _at("cardio_minutes"), of_training=True),
         Field("food_entries", "Food entries that day.", "count", None, False, ("sum", "avg", "max"), False, False, (),
               _at("food_entries"), total_quantity=AVG, by_day=("avg",)),
         Field("kcal", "Calories that day, 0 when nothing was eaten, or null with no food.", "kcal", "kcal", False,
@@ -1609,7 +1617,7 @@ def _happened() -> tuple[Area, Area]:
                  match=one_of("moment", "moment", shapes.MOMENTS)),
             text("method", "How a test was done, or null.", "method"),
             Field("numbers", "One for each: count it.", "count", None, False, (), False, False, (), _one)), shape=shapes.NUMBER,
-        alike=alike_numbers)
+        alike=alike_numbers, called=lambda row: row["word"] or pieces.called(row["about"]))  # a test by its own name
 
 
 AREAS: dict[str, Area] = {a.name: a for a in (LIFT_SETS, LIFT_SESSIONS, CARDIO, CLIMBS, WEIGH_INS, MEASUREMENTS, FOOD,

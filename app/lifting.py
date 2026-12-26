@@ -548,14 +548,16 @@ class Lack(NamedTuple):
 
 class Next(NamedTuple):
     """rule: UP or SAME_AGAIN, with the weight. step_kg, large: of UP, and whether the step is over 10%. lacks: of
-    SAME_AGAIN, why it is not up. read: (day, the set's number, the set) of each it goes by. stop: with no weight, the
-    first of WAITS, BREAK, NO_WEIGHT, FEW and NO_AIM that holds."""
+    SAME_AGAIN, why it is not up. read: (day, the set's number, the set) of each it goes by. lighter: (day, the side, None
+    for no side said) of each side it goes by in a workout where another side lifted more. stop: with no weight, the first
+    of WAITS, BREAK, NO_WEIGHT, FEW and NO_AIM that holds."""
     rule: str | None = None
     weight_kg: float | None = None
     step_kg: float | None = None
     large: bool = False
     lacks: tuple[Lack, ...] = ()
     read: tuple = ()
+    lighter: tuple[tuple[date, str | None], ...] = ()
     stop: str | None = None
 
 
@@ -564,8 +566,25 @@ def _working(sets: Sequence) -> list[tuple[int, object]]:
     return [(n, x) for n, x in enumerate(sets, 1) if share(x) and (x.weight_kg or 0) > 0 and x.reps is not None]
 
 
+def heaviest(sets: Sequence) -> dict[str | None, float]:
+    """The heaviest weight each side lifted for reps in a workout, 0 for a side that was named and lifted none. Sets with no
+    side said are one more side, None, where they lifted one."""
+    most = {side: 0 for x in sets if share(x) and (side := x.details.get("side"))}
+    for _, x in _working(sets):
+        side = x.details.get("side")
+        most[side] = max(most.get(side, 0), x.weight_kg)
+    return most
+
+
 def _top(sets: Sequence) -> float | None:
-    return max((x.weight_kg for _, x in _working(sets)), default=None)
+    """The heaviest weight that counts for a workout: the most that every side in it lifted."""
+    return min(heaviest(sets).values(), default=None) or None
+
+
+def _at_top(sets: Sequence) -> list[tuple[int, object]]:
+    """The sets at that weight, each with its number, of the sides that lifted no more: to one that did they were lighter ones."""
+    top, most = _top(sets), heaviest(sets)
+    return [(n, x) for n, x in _working(sets) if x.weight_kg == top == most[x.details.get("side")]]
 
 
 def done_for(workouts: Iterable[Workout], aim: int | None, others: Collection[int] = ()) -> list[Workout]:
@@ -575,8 +594,7 @@ def done_for(workouts: Iterable[Workout], aim: int | None, others: Collection[in
     reps = {aim, *others}
 
     def far(sets: Sequence) -> dict[int, int]:
-        top = _top(sets)
-        first = next((x.reps for _, x in _working(sets) if x.weight_kg == top), None)
+        first = next((x.reps for _, x in _at_top(sets)), None)
         return {n: abs(n - first) for n in reps} if first is not None else {}
     if aim is None or len(reps) == 1:
         return list(workouts)
@@ -596,7 +614,7 @@ def _loaded(kg: float | Fraction, unit: str) -> Fraction:
 
 
 def steps_used(workouts: Iterable[Workout]) -> list[float]:
-    """Each step up in the heaviest weight, in kg, from one workout of a lift to the next, the smallest first."""
+    """Each step up in the heaviest weight that counts, in kg, from one workout of a lift to the next, the smallest first."""
     tops = [_top(sets) for _, sets in sorted(workouts, key=lambda w: w[0])]
     tops = [_exact(top) for top in tops if top is not None]
     return [float(step) for step in sorted({b - a for a, b in zip(tops, tops[1:]) if b > a})]
@@ -607,26 +625,35 @@ def next_weight(workouts: Iterable[Workout], aim: int | None, steps: Iterable[fl
     """The next weight of one lift by the rule of 2009: up when every set of the last 2 workouts done for the aim, both at
     the same heaviest weight, reached it, and each last set had 1 rep more than it or 1 left. workouts: every one of the
     lift, each with all its sets of it, so that a break is seen, which goes by them all. aim: the reps aimed for. theirs:
-    those of them done for it (done_for), None for all. steps: steps_used's, of the same ones. waits: whether a set of the
-    lift waits for a yes. The step is the smallest one used of 2% to 10%, which are the rule's own ends. With none, 2.5 kg
+    those of them done for it (done_for), None for all. It goes by the last 2 of these, so they have no break between them or
+    since either, by their own days. steps: steps_used's, of the same ones. waits: whether a set of the
+    lift waits for a yes. A weight counts where every side in the workout lifted it, so where the sides differ it goes by the
+    lighter one. The step is the smallest one used of 2% to 10%, which are the rule's own ends. With none, 2.5 kg
     or 5 lb by unit, as many times as makes 2%, or a smaller one used. So one jump of 20 kg is never taken as the step."""
     def worked(some: Iterable[Workout]) -> list[Workout]:
         return sorted(((day, sets) for day, sets in some if any(map(share, sets))), key=lambda w: w[0])
     held = worked(workouts)
     run = set(day_rules.current_run((day for day, _ in held), today))
     lately = [(day, sets) for day, sets in held if day in run]
-    theirs = lately if theirs is None else [(day, sets) for day, sets in worked(theirs) if day in run]
+    if theirs is None:
+        theirs = lately
+    else:
+        theirs = worked(theirs)
+        run &= set(day_rules.current_run((day for day, _ in theirs), today))
+        theirs = [(day, sets) for day, sets in theirs if day in run]
     top = _top(theirs[-1][1]) if theirs else None
     stop = (WAITS if waits else BREAK if len(lately) < min(2, len(held)) else NO_WEIGHT if lately and _top(lately[-1][1]) is None
             else FEW if len(theirs) < 2 else NO_AIM if aim is None else None)
     if stop:
         return Next(stop=stop)
 
-    read, lacks = [], []
+    read, lacks, lighter = [], [], []
     for day, sets in theirs[-2:]:
-        at_top = [(n, x) for n, x in _working(sets) if x.weight_kg == top] if _top(sets) == top else []
+        at_top, lifted = _at_top(sets) if _top(sets) == top else [], heaviest(sets)
         if not at_top:
             lacks.append(Lack(ONCE, day))
+        elif max(lifted.values()) > top:
+            lighter += [(day, side) for side, kg in lifted.items() if kg == top]
         read += [(day, n, x) for n, x in at_top]
         lacks += [Lack(SHORT, day, n, x.reps) for n, x in at_top if x.reps < aim]
         for n, x in {x.details.get("side"): (n, x) for n, x in at_top}.values():  # the last set, of each side
@@ -634,9 +661,10 @@ def next_weight(workouts: Iterable[Workout], aim: int | None, steps: Iterable[fl
             if x.reps == aim and (left is None or left < 1):
                 lacks.append(Lack(NOT_SPARE, day, n, x.reps, left))
     if lacks:
-        return Next(SAME_AGAIN, top, lacks=tuple(lacks), read=tuple(read))
+        return Next(SAME_AGAIN, top, lacks=tuple(lacks), read=tuple(read), lighter=tuple(lighter))
     weight = _loaded(top, unit)
     least, most = _kept(STEP * weight), _kept(LARGE * weight)
     plates = next(s for s in (_loaded(PLATES[unit], unit) * n for n in count(1)) if s >= least)
     step = min((s for s in (_loaded(kg, unit) for kg in steps) if least <= s <= max(most, plates)), default=plates)
-    return Next(UP, float(_kept((weight + step) * KG[unit])), float(_kept(step * KG[unit])), step > most, read=tuple(read))
+    return Next(UP, float(_kept((weight + step) * KG[unit])), float(_kept(step * KG[unit])), step > most, read=tuple(read),
+                lighter=tuple(lighter))

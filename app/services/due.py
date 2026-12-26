@@ -98,14 +98,17 @@ def _aim(m, exercise: str, rows: Iterable[PlanRoutine] | None = None) -> int | N
 
 
 def _short(m, exercise: str, aim: int | None) -> str:
-    """62.5 kg, or 60 kg again (set 3 was 7 of 8 on 22 Dec); nothing where the rule gives no weight."""
+    """62.5 kg, or 60 kg again (set 3 was 7 of 8 on 22 Dec), with the side it goes by where they differ; nothing where the rule
+    gives no weight."""
     rule = _rule(m, exercise, aim)
     if rule is None:
         return ""
     weight = reads_details.weight_words(m, exercise, rule)
     if rule.rule == lifting.UP:
-        return weight + (", a large step of over 10%" if rule.large else "")
-    return f"{weight} again ({reads_details.lack_words(m, rule.lacks[0], aim)})"
+        said = weight + (", a large step of over 10%" if rule.large else "")
+    else:
+        said = f"{weight} again ({reads_details.lack_words(m, rule.lacks[0], aim)})"
+    return ", ".join(filter(None, (said, reads_details.lighter_side(rule))))
 
 
 def _lines(m, row: PlanRoutine | None) -> tuple[list[str], bool]:

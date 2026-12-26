@@ -172,6 +172,9 @@ A goal to reach has a start, a target, a date and a direction, and comes back in
 
 `get_trends` answers "how am I doing?". `get_goals` answers "am I on track?".
 
+- **It is not the whole record.** Its last sentence names what else was logged in the last 28 days, such as
+  sleep, waist or energy: ask for each with `get_figures`.
+
 - **The smoothed weight trend** is an exponentially weighted moving average with alpha 0.1, over one
   point a day: each day's weigh-ins are averaged first, and each day moves the line a tenth of the way
   from where it was. `series` gives each day's average and the line on that day. The chart on Progress
@@ -623,8 +626,9 @@ Each answer holds after a change of time zone too.
   It gives two days, or two figures, that the true one most likely falls between, by the same rules as a
   goal. When it is too early, or too far off, it says so.
 - **What was said of the sets.** Of one lift: a workout set by set, reps left, rest, one side against the other,
-  the time of day it began, and the next weight by a rule of 2009. Of all of them: hard sets by muscle (3 reps
-  left or fewer), workout length and training load (effort times minutes).
+  the time of day it began, and the next weight by a rule of 2009, which goes by the side that lifted less.
+  Of all of them: hard sets by muscle (3 reps left or fewer), workout length and training load (effort times
+  minutes).
 - **By a label:** kilometres by shoe, sets by technique, matches by result, climbs by grade. Also the first and the
   last time, the days since each lift, the weeks kept up, and climbs tried and never done.
 - **Before, during and after** something that happened, such as bench around flu: 28 days each side, or as many

@@ -3,7 +3,8 @@
 of(s, user_id) -> Wants    their answers, in one read. Three states a question: not asked (no row), skipped (a row with no
                            answer) and answered. A skip is never asked again. An answer that is no longer in the table
                            reads as skipped, and a row of a question that is gone is not read.
-keep(s, user_id, values)   keep answers, None for a skip, in the caller's transaction and under the account's lock.
+keep(s, user_id, values)   keep answers, None for a skip, in the caller's transaction and under the account's lock. The
+                           day of an answer is that of its last change: the same one again moves nothing.
 wishes(wants)              what an assistant is told of them beside an answer, a sentence an answer, or None.
 answered(wants)            {name: the words of the answer}, for those they answered."""
 from collections.abc import Mapping
@@ -44,7 +45,8 @@ def keep(s, user_id: int, values: Mapping[str, str | None]) -> None:
     rows, now = _rows(s, user_id), db.utcnow()
     for name, answer in values.items():
         if name in rows:
-            rows[name].answer, rows[name].at = answer, now
+            if rows[name].answer != answer:
+                rows[name].answer, rows[name].at = answer, now
         else:
             s.add(PersonWant(user_id=user_id, name=name, answer=answer, at=now))
     s.flush()

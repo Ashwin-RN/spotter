@@ -13,17 +13,21 @@ missed(s, user, today, by_day, numbers, limits) -> [Miss]
     week is by the last week that is over, Monday to Sunday, while this one has not met it yet; one of a day by the average
     of the counted days of the last 7. Never one with no target now, nor one that did not hold through all of the days it is
     judged by, nor a week nobody spoke for.
-tells(wants, short), beside(wants, goal, units), aims(wants, figures)
+tells(wants, short), beside(wants, goal, units), aims(s, user, today, wants, figures, by_day)
     The one rule for an addition: a goal or a target that Spotter puts beside what was asked for. One that is missed is left
     out for a person who wants it only when they ask, and a goal that is has the pace it needs for one who wants a push.
+beside_these(s, user, first, today) -> [name]
+    What else is logged from a day to today that no part speaks of, by the record's own list of what is logged (fields.AREAS). A
+    review ends with it, so that nobody takes the review for the whole record.
 told(user_id, answer)
     get_goals' and get_progress' answer for this person: how it was worked out in one line where they do not want it in full,
-    what they want in wishes, and the goals beside a lift by the rule above.
+    what they want in wishes, and the goals beside a lift and the target beside a week of cardio by the rule above.
 workings()
     What how says in full in those three answers, for guide's topic workings.
 
 trends.get_trends, goals.get_goals and progress.get_progress are the pages' too and know nothing of this. A review makes no
 figure and no sentence of a figure: trends.read, progress.lift_lines and goals have them. A read: no lock, no write limit."""
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from datetime import date, timedelta
 from decimal import Decimal
@@ -39,11 +43,12 @@ from app import day_rules, db, details, exercises, formatting, metrics, users, w
 from app.fitness_store import ActivityCardio, ActivitySession as LiftSession, ActivitySet as LiftSet
 from app.models import Exercise, User
 from app.services import areas, compare, days, fields, food, goals, lifts, progress, targets, trends, wants as answers
-from app.services.common import no_account
+from app.services.common import no_account, own
 from app.services.trends import Said
 from app.services.wants import Wants
 
 MAIN = 3   # the main lifts of a review
+OTHERS = 6  # the kinds of entry it names that it says nothing about; the others are counted
 NAMED = 3  # the goals said in it, and the missed targets; the others are counted
 LIFTS = "lifts"  # what stands for each main lift in Part.draws
 HOW = "Worked out by Spotter from their entries. When they ask how, call guide with topic workings."
@@ -63,23 +68,25 @@ class Line(NamedTuple):
 
 class Aim(NamedTuple):
     """The target beside a part's figures. block, field: where get_trends' answer holds it. of: its name in targets.OF.
-    figures: those of the block it stands beside."""
+    figures: those of the block it stands beside, each with how many of the last days it is of."""
     block: str
     field: str
     of: str
-    figures: tuple[str, ...]
+    figures: Mapping[str, int]
 
 
 class Part(NamedTuple):
     """words: its name where it is left out. says: what it says, [] for nothing. fields: get_trends' that hold its figures
-    and can be empty. draws: the things a page draws for it. none: what it says with nothing to say, where a review starts
-    with it."""
+    and can be empty. With none, what its warnings are about stands in the answer whatever is left out. draws: the things a
+    page draws for it. areas: those of fields.AREAS whose entries it speaks of. none: what it says with nothing to say, where
+    a review starts with it."""
     name: str
     words: str
     says: "Callable[[_Record], list[Said]]"
     fields: tuple[str, ...] = ()
     draws: tuple[str, ...] = ()
     aim: Aim | None = None
+    areas: tuple[str, ...] = ()
     none: str = ""
 
 
@@ -88,13 +95,13 @@ def _of_trends(part: str) -> "Callable[[_Record], list[Said]]":
 
 
 PARTS = {part.name: part for part in (
-    Part("body", "body weight", _of_trends("body"), ("bodyweight", "note"), ("weight",)),
+    Part("body", "body weight", _of_trends("body"), ("bodyweight", "note"), ("weight",), areas=("weigh_ins",)),
     Part("food", "food", _of_trends("food"), ("calories",), ("food",),
-         Aim("calories", "target_kcal", "food", ("avg_7d", "avg_28d"))),
+         Aim("calories", "target_kcal", "food", {"avg_7d": 7, "avg_28d": 28}), ("food", "days_said")),
     Part("sessions", "workouts", _of_trends("sessions"), (), ("workouts",),
-         Aim("sessions", "target_per_week", "workouts", ("this_week", "per_week_4w"))),
+         Aim("sessions", "target_per_week", "workouts", {"this_week": 7, "per_week_4w": 28}), ("lift_sessions", "days_said")),
     Part("cardio", "cardio", _of_trends("cardio"), (), ("cardio",),
-         Aim("cardio", "target_minutes", "cardio", ("minutes_this_week", "minutes_per_week_4w"))),
+         Aim("cardio", "target_minutes", "cardio", {"minutes_this_week": 7, "minutes_per_week_4w": 28}), ("cardio",)),
     Part("weeks", "weeks in a row", _of_trends("weeks"), none="No week with a workout yet."),
     Part("maintenance", "maintenance calories", _of_trends("maintenance"), ("maintenance", "maintenance_note")),
     Part("lifts", "main lifts", lambda held: held.lifts, (), (LIFTS,), none="No lifts logged in the last 28 days."),
@@ -156,7 +163,9 @@ def drawn(wants: Wants) -> list[str]:
 
 
 def sets_by_lift(s, user, first: date | None, last: date, *, today: date) -> list[dict]:
-    """areas._by_lift of these days, from the sets of these days alone: each lift, the most sets first, then by name."""
+    """areas._by_lift of these days, from the sets of these days alone: each lift, the most sets first, then by name. The one
+    read here that goes by what a lift of the person's own is a kind of, so it loads theirs first (rules.OWN)."""
+    own(s, user.id)
     rows = s.execute(select(LiftSet.session_id, LiftSession.date, Exercise.name, LiftSet.details)
                      .join(LiftSession, LiftSession.id == LiftSet.session_id)
                      .join(Exercise, Exercise.id == LiftSet.exercise_id)
@@ -175,6 +184,15 @@ def sets_by_muscle(dates: str, sets: Mapping[str, float]) -> str:
     none = [muscle for muscle in ranked if not sets[muscle]]
     held = ", ".join(f"{muscle} {formatting.show(sets[muscle], 'count_avg')}" for muscle in ranked if sets[muscle])
     return f"Sets by muscle, {dates}: {held}." + (f" None for {lifts._joined(none)}." if none else "")
+
+
+def beside_these(s, user, first: date, today: date) -> list[str]:
+    """See the module notes. By the name show takes, the most entries first, then by name."""
+    spoken = {area for part in PARTS.values() for area in part.areas}
+    held: Counter[str] = Counter()
+    for area in (fields.AREAS[name] for name in fields.SUMMARY_AREAS if name not in spoken):
+        held.update(area.called(row) if area.called else area.noun[1] for row in area.load(s, user, first, today, today))
+    return sorted(held, key=lambda name: (-held[name], name))
 
 
 class _Record:
@@ -235,19 +253,22 @@ def _aim_through(held: targets.Held, name: str, first: date, last: date) -> floa
     return had.pop() if len(had) == 1 and held.now[column] is not None else None
 
 
-def _last_week(s, user, today: date, by_day: Mapping[date, Decimal], held: targets.Held, name: str) -> Miss | None:
+def _last_week(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal]], held: targets.Held, name: str) -> Miss | None:
     """A target of a week that the last week that is over did not meet and this one has not met yet. What is known of a week
-    is what page_reads says a target was met by: its figure as it is printed, where somebody spoke for it (trends.known)."""
+    is what page_reads says a target was met by: its figure as it is printed, where somebody spoke for it (trends.known). So
+    what is left of this one is said only where this one is known too."""
     monday, week = metrics.week_start(today), timedelta(days=7)
     first, last = monday - week, monday - timedelta(days=1)
     aim = _aim_through(held, name, first, last)
     if aim is None:
         return None
-    units, quantity, target = users.units_for(user), compare.quantity(name), targets.OF[name]
+    units, quantity, target, by_day = users.units_for(user), compare.quantity(name), targets.OF[name], by_days[name]
     trained = days.trained(s, user.id, first, today, today)
-    told = days.said(s, user.id, first, last, today).get(days.TRAINING, {})
-    if not trends.known(trained, told, first, last, target.days, by_day,
-                        compare.unsure(name, trained, s, user, today=today)):
+    told = days.said(s, user.id, first, today, today).get(days.TRAINING, {})
+    unsure = compare.unsure(name, trained, s, user, today=today)
+    was_known, is_known = (trends.known(trained, told, a, b, target.days, by_day, unsure)
+                           for a, b in ((first, last), (monday, today)))
+    if not was_known:
         return None
     done, now = (sum((Fraction(n) for day, n in by_day.items() if a <= day <= b), Fraction(0))
                  for a, b in ((first, last), (monday, today)))
@@ -256,7 +277,7 @@ def _last_week(s, user, today: date, by_day: Mapping[date, Decimal], held: targe
     number = lambda n, unit=True: formatting.show(float(n), quantity, unit=unit, units=units)  # noqa: E731
     logged, left = f"{number(done, False)} of {number(aim)} logged", held.now[target.column] - now
     return Miss(name, OFF[target.side], f"{name} last week, {logged}", f"{name.capitalize()} last week: {logged}.",
-                f"This week: {number(now, False)} so far, {number(left)} to go by Sunday.")
+                f"This week: {number(now, False)} so far, {number(left)} to go by Sunday." if is_known else "")
 
 
 def _exercise_kcal(s, user, first: date, today: date) -> dict[date, int]:
@@ -273,20 +294,32 @@ def _exercise_kcal(s, user, first: date, today: date) -> dict[date, int]:
 ALLOWS_MORE = {"food": _exercise_kcal}  # by a target's name: {day: what that day allows over it}
 
 
-def _last_days(s, user, today: date, by_day: Mapping[date, Decimal], held: targets.Held, name: str) -> Miss | None:
+def _allows(s, user, today: date, by_day: Mapping[str, Mapping[date, Decimal]], name: str, size: int) -> Fraction:
+    """What the counted days of the last so many allow over a target, on average. by_day: trends.Whole's."""
+    first = today - timedelta(days=size - 1)
+    counted = [day for day in by_day[name] if day >= first] if name in ALLOWS_MORE else []
+    more = ALLOWS_MORE[name](s, user, first, today) if counted else {}
+    return Fraction(sum(more.get(day, 0) for day in counted), len(counted) or 1)
+
+
+def _meets(name: str, figure: float | Fraction, allowed: float | Fraction, units) -> bool:
+    """Whether a figure is on the right side of what its target allows, both as they are printed. The one judgment of it."""
+    return targets.SIDES[targets.OF[name].side](*(compare.seen(name, float(n), units) for n in (figure, allowed)))
+
+
+def _last_days(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal]], held: targets.Held, name: str) -> Miss | None:
     """A target of a day that the average of the counted days of the last 7 is on the wrong side of."""
     first = today - timedelta(days=trends.WEEK_DAYS - 1)
     aim = _aim_through(held, name, first, today)
     if aim is None:
         return None
-    counted = {day: n for day, n in by_day.items() if day >= first}
+    counted = {day: n for day, n in by_days[name].items() if day >= first}
     if len(counted) < day_rules.WHOLE_DAYS:
         return None
     units, quantity, side = users.units_for(user), compare.quantity(name), targets.OF[name].side
-    more = ALLOWS_MORE[name](s, user, first, today) if name in ALLOWS_MORE else {}
-    added = sum(Fraction(more.get(day, 0)) for day in counted) / len(counted)
+    added = _allows(s, user, today, by_days, name, trends.WEEK_DAYS)
     average, allowed = sum(map(Fraction, counted.values()), Fraction(0)) / len(counted), Fraction(aim) + added
-    if targets.SIDES[side](*(compare.seen(name, float(n), units) for n in (average, allowed))):
+    if _meets(name, average, allowed, units):
         return None
     number = lambda n: formatting.show(float(n), quantity, units=units)  # noqa: E731
     figures = (f"{number(average)} a day over {formatting.show(len(counted), 'count')} logged days, "
@@ -323,7 +356,7 @@ def missed(s, user, today: date, by_day: Mapping[str, Mapping[date, Decimal]], n
     """by_day: trends.Whole's. The goals first, then the limits, as they are given; then the targets of a week and those of
     a day."""
     units, held = users.units_for(user), targets.held(s, user, today)
-    judged = (judge(s, user, today, by_day[name], held, name) for size, judge in BY_DAYS.items()
+    judged = (judge(s, user, today, by_day, held, name) for size, judge in BY_DAYS.items()
               for name, target in targets.OF.items() if target.days == size)
     return [*(_missed_goal(goal, today, units) for goal in (*numbers, *limits) if is_missed(goal)), *filter(None, judged)]
 
@@ -371,18 +404,20 @@ def beside(wants: Wants, goal: Mapping, units) -> dict | None:
     return {**goal, "plan_line": f"{goals.said_line(goal)} {pace}"} if pace else dict(goal)
 
 
-def aims(wants: Wants, figures: dict) -> dict:
-    """get_trends' figures, or some of them, each target left out (None) that tells says no to. A figure nobody can speak for
-    is on no side of it."""
-    out = dict(figures)
+def aims(s, user, today: date, wants: Wants, figures: dict, by_day: Mapping[str, Mapping[date, Decimal]]) -> dict:
+    """get_trends' figures, each target left out (None) that tells says no to. A figure nobody can speak for is on no side of
+    it. by_day: trends.Whole's."""
+    out, units = dict(figures), users.units_for(user)
+    if tells(wants, True):
+        return out
     for aim in (part.aim for part in PARTS.values() if part.aim):
         block = out.get(aim.block)
         if not block or block[aim.field] is None:
             continue
-        meets = targets.SIDES[targets.OF[aim.of].side]
-        known = [block[name] for name in aim.figures
+        known = [(block[name], size) for name, size in aim.figures.items()
                  if block[name] is not None and f"{aim.block}.{name}" not in out.get("not_known", ())]
-        if not tells(wants, not all(meets(figure, block[aim.field]) for figure in known)):
+        if not all(_meets(aim.of, figure, block[aim.field] + _allows(s, user, today, by_day, aim.of, size), units)
+                   for figure, size in known):
             out[aim.block] = {**block, aim.field: None}
     return out
 
@@ -411,7 +446,7 @@ class Review(NamedTuple):
         sentence that a warning is about stays with it."""
         held = list(self.lines)
         cut = [at for at, (line, then) in enumerate(zip(held, [*held[1:], None]))
-               if line.sort not in KEPT and not (then and then.sort == WARNING)]
+               if line.sort not in KEPT and not (then and then.sort == WARNING and then.of == line.of)]
         while cut and not fits(" ".join(line.text for line in held)):
             del held[cut.pop()]
         return " ".join(line.text for line in held)
@@ -425,13 +460,14 @@ def build(s, user: User, today: date, wants: Wants, *, numbers: list[dict] | Non
     wanted, detail, way = order(wants), _detail(wants), _way(wants)
     held = _Record(s, user, today, figures, said, (*wanted.starts, *wanted.then),
                    goals.open_lifts(s, user) if numbers is None else ())
-    figures = aims(wants, figures)
+    figures = aims(s, user, today, wants, figures, by_day)
     says = {}
     for name in (*wanted.starts, *wanted.then):
-        part = PARTS[name]
-        says[name] = part.says(held) or ([Said(part.none.removesuffix("."))] if name in wanted.starts else [])
+        said_of, none = PARTS[name].says(held), PARTS[name].none if name in wanted.starts else ""
+        something = any(one.text for one in said_of)  # what a warning is about can be another part's
+        says[name] = said_of if something or not none else [Said(none.removesuffix(".")), *said_of]
     shown = [name for name in says if says[name] and (detail.every or name in wanted.starts)]
-    left = tuple(name for name in says if says[name] and name not in shown)
+    left = tuple(name for name in says if name not in shown and any(one.text for one in says[name]))
 
     if numbers is None:
         numbers = goals.open_numbers(s, user, today, history=held.history)
@@ -456,9 +492,13 @@ def build(s, user: User, today: date, wants: Wants, *, numbers: list[dict] | Non
         for one in says[name]:
             lines += [Line(text, kind, name) for text, kind in ((one.figure(aimed), sort), (one.warning, WARNING)) if text]
         lines += after.get(name, ())
-    if left:
-        names = lifts._joined([PARTS[name].words for name in left])
-        lines.append(Line(f"There is also {names}, when asked.", EXPLANATION))
+    for name in (name for name in says if name not in shown):  # what its warnings are about can still be in the answer
+        lines += [Line(one.warning, WARNING, name) for one in says[name] if one.warning and not PARTS[name].fields]
+    beside_them = beside_these(s, user, held.start, today)
+    if left or beside_them:
+        names = [*(PARTS[name].words for name in left), *beside_them[:OTHERS],
+                 _others(len(beside_them) - OTHERS, "other", "others")]
+        lines.append(Line(f"There is also {lifts._joined([name for name in names if name])}, when asked.", EXPLANATION))
     return Review(tuple(lines if way.first else [*lines, *misses]), left, figures, numbers)
 
 
@@ -493,20 +533,26 @@ def told(user_id: int, answer: dict) -> dict:
     error is left as it is."""
     if "error" in answer or "errors" in answer:
         return answer
+    out = dict(answer)
     with db.new_session() as s:
         user, wants = s.get(User, user_id), answers.of(s, user_id)
         units = users.units_for(user)
+        if "cardio" in out and out["cardio"]["week"]["target_minutes"] is not None and not tells(wants, True):
+            today = date.fromisoformat(out["today"])
+            figures, _, by_day = trends.read(user_id, today=today, session=s)
+            target = aims(s, user, today, wants, figures, by_day)["cardio"]["target_minutes"]  # the same minutes, the same target
+            out["cardio"] = {**out["cardio"], "week": {**out["cardio"]["week"], "target_minutes": target}}
 
     def said(rows: list[dict]) -> list[dict]:
         return [kept for goal in rows if (kept := beside(wants, goal, units)) is not None]
-    out = _for(wants, answer)
+    out = _for(wants, out)
     if "lift" in out:
         held = said(out["lift"]["goals"])
         out["lift"] = {**out["lift"], "goals": held, "goal": held[0] if held else None}
     if "lifts" in out:
         out["goals"] = said(out["goals"])
-        out["lifts"] = [{**row, "goal_status": row["goal_status"] if tells(wants, is_missed({"status": row["goal_status"]}))
-                         else None} for row in out["lifts"]]
+        first = {goal["exercise"]: goal["status"] for goal in reversed(out["goals"])}  # of each lift, as lift.goal is
+        out["lifts"] = [{**row, "goal_status": first.get(row["exercise"])} for row in out["lifts"]]
     return out
 
 

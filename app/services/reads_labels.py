@@ -166,7 +166,7 @@ def _read(m, want: Want, title: str, says: Iterable[str], rest: Iterable[str] = 
 
 
 def _never(m, want: Want, title: str) -> list[Read]:
-    return _read(m, want, title, (pieces.piece(want.name).empty,), state="empty")
+    return [page_reads._empty(m, _name(want), said=title)]
 
 
 def _title(m, want: Want) -> str:

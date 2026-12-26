@@ -60,6 +60,7 @@ from app import day_rules, db, formatting, pieces, rules, users
 from app.fitness_store import PlanGoal as Goal
 from app.mcp_schemas import NEAR_CUTOFF
 from app.models import User
+from app.services import days as day_records
 from app.services import goals as goal_reads
 from app.services import lifts, log
 from app.services import targets as targets_held
@@ -187,6 +188,13 @@ def _open_goals(s, user: User, today: date, units, kinds=None, day: date | None 
 def _numbers_now(s, user: User, rows: list[Goal], today: date, units) -> list[dict]:
     return goal_reads.rounded_numbers(goal_reads.goal_numbers(
         rows, goal_reads.load_numbers(s, user.id, today, rows), today, units=units))
+
+
+def _told_beside(s, user: User, numbers: list[dict], units) -> list[dict]:
+    """Those of these goals that this person wants beside what they asked for, each as they want it (review.beside)."""
+    from app.services import review, wants  # here, not above: a review reads the record through this module
+    held = wants.of(s, user.id) if numbers else None
+    return [told for goal in numbers if (told := review.beside(held, goal, units)) is not None]
 
 
 def _open_goal(numbers: dict) -> dict:
@@ -983,24 +991,42 @@ def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Cou
     return " ".join(notes) or None, logged | counts.nothing
 
 
-def _not_whole(area: Area, plan: Plan, kept: list, table: list, counts: Counted) -> str | None:
-    """The days whose food may not be whole and whose own figure stands here all the same, with why: in a row of this page that
-    is one day's, or in the totals of a range of one day. Today while it is not over is _left_out's."""
-    query, of_days = plan.query, DAY in plan.groups or area.entries_are_days and not plan.groups
-    if of_days:
-        page = table[plan.offset:plan.offset + plan.limit]
-        rows = [r for row in page for r in (row["rows"] if plan.groups else [row["row"]])]
-        stand = {f.name: f for f in ([f for f, _ in plan.totals] if plan.groups else plan.shown) if f.by_day}
-    else:
-        rows = kept if query.start == query.end else []
-        stand = {f.name: f for f, total in plan.totals if f.by_day and total not in f.by_day}
-    held: dict[str, set[date]] = {}
-    for r in rows:
-        why = counts.left.get(on := counts_on(r, query.today), day_rules.NOT_OVER)
-        if why != day_rules.NOT_OVER and any(f.grows(r) and f.value(r) is not None for f in stand.values()):
-            held.setdefault(why, set()).add(on)
-    named = [f"{', '.join(formatting.days(day, day, query.today) for day in sorted(some))} ({why})" for why, some in held.items()]
-    return f"Food may not be whole, so its figure is only what was logged: {'; '.join(named)}." if named else None
+def _not_known(s, user: User, plan: Plan, kept: list, table: list, counts: Counted) -> str | None:
+    """The days that are not known in full and are counted in a figure here all the same: food that may not be whole, with
+    why, and training said with no details. A figure counts a day in its own row, or in a total of any stretch of days that
+    does not go by whole ones (Field.by_day). Today while it is not over is _left_out's."""
+    area, query = plan.area, plan.query
+    figures = [(kept, f, total) for f, total in plan.totals]
+    if area.entries_are_days and not plan.groups:
+        page = [row["row"] for row in table[plan.offset:plan.offset + plan.limit]]
+        figures += [(page, f, None) for f in plan.shown]
+    food: dict[str, set[date]] = {}
+    for rows, f, total in figures:
+        for r in rows if f.by_day and total not in f.by_day else ():
+            why = counts.left.get(on := counts_on(r, query.today), day_rules.NOT_OVER)
+            if why != day_rules.NOT_OVER and f.grows(r) and f.value(r) is not None:
+                food.setdefault(why, set()).add(on)
+    training = day_records.unsure(day_records.trained(s, user.id, query.start, query.end, query.today)) if (
+        area.of_training or any(f.of_training for _, f, _ in figures)) else set()
+    if not area.of_training:  # a row is a day: those that a filter leaves out are in no figure
+        training &= {r[DATE] for rows, f, _ in figures if f.of_training for r in rows}
+    named = [f"{_named_days(some, query.today)} ({why})" for why, some in food.items()]
+    says = [f"Food may not be whole, so its figure is only what was logged: {'; '.join(named)}."] if named else []
+    if training:
+        was, held = ("was", "it") if len(training) == 1 else ("were", "they")
+        says.append(f"{_plural(len(training), DAY, PERIOD_DAYS)} of training {was} said with no details, so what {held} held is in "
+                    f"no figure here: {_named_days(training, query.today)}.")
+    return " ".join(says) or None
+
+
+DAYS_NAMED = 10
+
+
+def _named_days(some: set[date], today: date) -> str:
+    """The latest of these days by their dates, in order, and how many stand before them."""
+    held, more = sorted(some)[-DAYS_NAMED:], len(some) - DAYS_NAMED
+    text = ", ".join(formatting.days(day, day, today) for day in held)
+    return f"{text}, and {_plural(more, DAY, PERIOD_DAYS)} before those" if more > 0 else text
 
 
 def _nothing(s, user: User, area: Area, query: Query, counts: Counted) -> str:
@@ -1095,7 +1121,7 @@ def get_data(user_id: int, data: dict, *, today: date | None = None, session=Non
 
 def get_page(user_id: int, data: dict, *, today: date, session) -> tuple[dict, str | None, int, str | None]:
     """(get_data's answer, how many rows there are in all, in words with the dates, how many of them it does not hold, and
-    what its note says of today and of days whose food may not be whole), for a reader that cannot send its cursor. (the
+    what its note says of today and of days that are not known in full), for a reader that cannot send its cursor. (the
     refusal, None, 0, None) for a call get_data refuses."""
     out, plan = _get(user_id, data, today, session)
     if plan is None:
@@ -1164,10 +1190,11 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
         by = (field_named(area, plan.groups[at]) if at < len(plan.groups) else None) if plan.groups else plan.shown[at]
         if by is not None and by.ranked:
             says.append(by.ranked(kept))
-    plan.of_today = " ".join(filter(None, (plan.of_today, _not_whole(area, plan, kept, table, counts)))) or None
+    plan.of_today = " ".join(filter(None, (plan.of_today, _not_known(s, user, plan, kept, table, counts)))) or None
     goals, more_goals = [], None
     if area.goal_kinds:
         riding = area.goals(_open_goals(s, user, query.today, units, area.goal_kinds, query.end), query)
+        riding = _told_beside(s, user, riding, units)
         goals = [_open_goal(n) for n in riding[:GOALS_MOST]]
         if len(riding) > GOALS_MOST:
             more = _plural(len(riding) - GOALS_MOST, "more open goal", "more open goals")

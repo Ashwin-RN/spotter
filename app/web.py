@@ -2719,8 +2719,8 @@ CARD_POSTS = {SETTINGS_CARDS["units"]: units_post, SETTINGS_CARDS["questions"]: 
 
 async def start_page(request: Request) -> Response:
     """The questions a person is asked once, on one page (contract first-time-set-up.md, piece 5). POST: all of them in one
-    update_settings, a blank as a skip. Skip all sends each question's kept answer, or a skip for one with none, so it
-    never takes an answer away. Then on: to Set up your AI while sending to the assistant is on, else to Today."""
+    update_settings, a blank as a skip. Skip all skips those never asked and no other (account.skip_questions), so it never
+    takes an answer away. Then on: to Set up your AI while sending to the assistant is on, else to Today."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
@@ -2728,9 +2728,8 @@ async def start_page(request: Request) -> Response:
     if request.method == "POST":
         form = await request.form()
         sent = answers_sent(form)
-        if SKIP_ALL in form:
-            sent = {name: (choice := held.held.get(name)) and choice.value for name in sent}
-        result = await write(user, "update_settings", services.update_settings, user.id, sent, "web")
+        service, args = (account_checks.skip_questions, ()) if SKIP_ALL in form else (services.update_settings, (sent, "web"))
+        result = await write(user, "update_settings", service, user.id, *args)
         if "too_many_writes" in codes(result):
             return too_many(request, result)
         if not failed(result):

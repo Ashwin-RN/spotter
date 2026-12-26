@@ -379,6 +379,11 @@ def answers_nothing(sent: dict, at: str = "action") -> dict | None:
                   "or cancel, with its proposal and a key.", at)
 
 
+def action_alone(kind: str, details: dict) -> dict | None:
+    """answers_nothing of the details log was sent for a kind that takes an action, or None."""
+    return answers_nothing(details, "details.action") if "action" in folded_details(kind) else None
+
+
 def _detail_problem(kind: str, key: Any) -> dict | None:
     """A details key the kind does not take, or None."""
     at = f"details.{key_shown(key)}"
@@ -548,8 +553,7 @@ def route(arguments: Any) -> Routed:
     function = KIND_FUNCTIONS[kind]
     # As the library reads a function's list or object sent as JSON text, before the checks.
     details, parts = _read(arguments.get("details"), dict), _read(arguments.get("parts"), list)
-    if isinstance(details, dict) and "action" in folded_details(kind) and (
-            refused := answers_nothing(details, "details.action")):
+    if isinstance(details, dict) and (refused := action_alone(kind, details)):
         return Routed(kind, function, None, rules.combine([refused]), note_word(word))
     if details is not None and not isinstance(details, dict):
         problems.append(_error("invalid_field", "details must be an object of the kind's own fields.",

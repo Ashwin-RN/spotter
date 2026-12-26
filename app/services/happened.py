@@ -886,16 +886,16 @@ def events(m, on: date | None) -> pieces.Read:
 
 # ================================================================ get_data's rows
 
-def load_events(s, user, first: date | None, last: date | None) -> Iterable[dict]:
+def load_events(s, user, first: date | None, last: date | None, today: date | None = None) -> Iterable[dict]:
     """fields.Area's loader of the events that touch a range: one that is to come is in none, and is there with no range. A row
     counts on its own first day, and never on today for want of it."""
-    return _once(s, user, users.today_for(user), ("events", first, last), lambda: [
+    return _once(s, user, today or users.today_for(user), ("events", first, last), lambda: [
         {"date": row.on_date, "id": row.id, "about": row.name, "word": row.word or None, "until": row.until,
          "as_dated": True} for row in over(s, user.id, first, last)])
 
 
-def load_numbers(s, user, first: date | None, last: date | None) -> Iterable[dict]:
-    today = users.today_for(user)
+def load_numbers(s, user, first: date | None, last: date | None, today: date | None = None) -> Iterable[dict]:
+    today = today or users.today_for(user)
     ends = last if last is not None and last < today else None  # one dated after today is today's
     return _once(s, user, today, ("numbers", first, last), lambda: [
         {"date": row.on_date, "id": row.id, "about": row.name, "word": row.word, "value": row.value, "unit": row.unit,

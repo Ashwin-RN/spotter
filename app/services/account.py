@@ -484,6 +484,25 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
         return out
 
 
+def skip_questions(user_id: int) -> dict:
+    """/start's Skip all: a skip for each question of app/wants.py that was never asked, and no answer touched. Which those are
+    is read under the account's lock, so an answer given in a chat while the page was open stays.
+
+    Returns {changed}, the questions this call skipped, or {error, message, fix}. A write: it locks the user row first."""
+    with db.session_scope() as s:
+        user = lock_user(s, user_id)
+        if user is None:
+            return no_account()
+        limited = check_write_limit(s, user.id)
+        if limited:
+            return limited
+        unasked = wants.of(s, user.id).unasked
+        wants.keep(s, user.id, dict.fromkeys(unasked))
+        if unasked:
+            user.updated_at = db.utcnow()
+        return {"changed": list(unasked)}
+
+
 def set_claude_can(user_id: int, value) -> dict:
     """What Claude may do: log_delete or log, nothing else. The Settings page calls this, and nothing else
     does: update_settings refuses the field, and no MCP function reaches it.

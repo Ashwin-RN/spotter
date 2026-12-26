@@ -87,4 +87,6 @@ A review answers "How am I doing?". It holds the parts its row names, in that or
 | `lifts` | The main lifts, 3 at most |
 | `muscles` | Sets by muscle in the last 28 days |
 
+A review is not the whole record. Its last sentence names the parts that the answers leave out, and what else was logged in the last 28 days that no part speaks of, such as sleep, waist, energy, climbs or events: at most 6 of these, then the number of others.
+
 Offer the first goal once, after the questions are settled and while no goal is open. Set it only on the person's yes, with their own number. An amount a day or a week, such as workouts a week, is a target and not a goal: `goals.md` says which is which.

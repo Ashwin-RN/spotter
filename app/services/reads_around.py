@@ -334,7 +334,7 @@ def _logged_ever(m, name: str) -> bool:
 
 
 def _nothing(m, name: str, by: str, title: str):
-    return page_reads._read(m, _name(name, by), (pieces.piece(name.partition(":")[0]).empty,), state="empty", said=title)
+    return page_reads._empty(m, _name(name, by), said=title)
 
 
 class _Around(NamedTuple):

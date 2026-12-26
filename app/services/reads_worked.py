@@ -56,8 +56,9 @@ def _read(want: Want, title: str, says: Iterable[str], rest: Iterable[str] = (),
                  tuple(groups) if groups else None, None, state, title, small=small and float(small), rest=tuple(filter(None, rest)))]
 
 
-def _never(want: Want, title: str) -> list[Read]:
-    return _read(want, title, (pieces.piece(want.name).empty,), state="empty")
+def _never(m, want: Want, title: str) -> list[Read]:
+    from app.services import page_reads  # here, not above: it imports the readers
+    return [page_reads._empty(m, f"{_thing(want)}~{want.by}", said=title)]
 
 
 def _count(n: int, many: str) -> str:
@@ -96,7 +97,7 @@ def usual_range(m, want: Want) -> list[Read]:
     title, quantity = f"{m.said(thing)}, usual range", compare.quantity(thing)
     every = m.every(thing)
     if not every:
-        return _never(want, title)
+        return _never(m, want, title)
     kept, so_far = {**m.figures(thing, None, m.last)}, m.open_figure(thing, None, m.last)
     if so_far is not None:
         kept[m.today] = so_far
@@ -164,7 +165,7 @@ def calories_for_rate(m, want: Want) -> list[Read]:
     a_week = float(want.by.partition(":")[2])
     title = f"Calories to {'lose' if a_week < 0 else 'gain'} {m.number(abs(a_week), 'weigh_in')} a week"
     if not m.every("food"):
-        return _never(want, title)
+        return _never(m, want, title)
     steady, head = _steady(m), f"{title}{_as_of(m)}"
     found = worked.for_rate(steady.figure, body.current(m.weighed, m.last), a_week)
     if isinstance(found, usual.Short):
@@ -184,7 +185,7 @@ def weekend_and_week(m, want: Want) -> list[Read]:
     """What was eaten on weekend days and on the others, over the 21 days the steady figure is of."""
     title = f"{m.said(_thing(want))}, weekend against the week"
     if not m.every("food"):
-        return _never(want, title)
+        return _never(m, want, title)
     steady = _steady(m)
     found, dates = worked.weekend(steady.eaten, steady.figure), formatting.days(steady.first, m.last, m.today)
     if isinstance(found, usual.Short):
@@ -237,7 +238,7 @@ def _food_per_kilo(m, want: Want) -> list[Read]:
     thing, meal = _thing(want), want.by.partition(":")[2]
     title = f"{m.said(thing)}{f' at {meal}' if meal else ''} per {formatting.unit_word('weight', m.units)} of body weight"
     if not m.every(thing):
-        return _never(want, title)
+        return _never(m, want, title)
     figures = {day: float(value) for day, value in m.figures(thing).items()}
     if meal:  # of the days that count, those with that meal logged: a day with none of it is no day of 0
         value_of, eaten = compare._field(thing).value, {}
@@ -265,7 +266,7 @@ def _lift_per_kilo(m, want: Want) -> list[Read]:
     exercise = m.exercise(_thing(want))
     title = f"{m.said(_thing(want))} by body weight"
     if exercise not in m.lifts_ever(exercise).sets:
-        return _never(want, title)
+        return _never(m, want, title)
     held = m.lifted(exercise)
     measure = held["measure"].replace("_", " ")
     if not held["days"]:
@@ -308,7 +309,7 @@ def _no_run(m, want: Want, title: str) -> list[Read] | None:
     """The answer for what is no run, or was never logged, else None."""
     if not compare.names(want.which) <= compare.names("run"):
         return _read(want, title, (f"{title}: Spotter works this out for running alone.",))
-    return None if m.every(_thing(want)) else _never(want, title)
+    return None if m.every(_thing(want)) else _never(m, want, title)
 
 
 def per_beat(m, want: Want) -> list[Read]:

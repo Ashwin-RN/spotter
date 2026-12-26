@@ -40,6 +40,7 @@ from app.services import compare, fields, lifts, page_reads, reads_worked, routi
 from app.services.reads_worked import _as_of, _group, _never, _thing
 
 WARM_UPS = "Warm-ups alone."
+NO_SIDE = "the sets with no side said"
 NO_CAUSE = around.NOT_WHY
 BEFORE_IT = {"under": ("before {}", "at {} or later"), "over": ("after {}", "at {} or earlier"),
              "from": ("at {} or later", "before {}"), "upto": ("at {} or earlier", "after {}")}  # the clock, by pieces.WAYS
@@ -155,7 +156,7 @@ def _asked(m, want: Want) -> tuple[str, str, list[Workout], list[Read] | None]:
         return exercise, title, found, None
     if m.past and exercise in m.lifts_ever(exercise).sets:
         return exercise, title, [], _read(want, title, (f"{title}: none by {m.on(m.last)}.",))
-    return exercise, title, [], _never(want, title)
+    return exercise, title, [], _never(m, want, title)
 
 
 def _within(m, found: list[Workout]) -> list[Workout]:
@@ -502,7 +503,7 @@ def _every(m, want: Want) -> tuple[str, list[Workout], list[Read] | None]:
     if held:
         return title, held, None
     every = m.every(_thing(want))
-    return title, [], _read(want, title, (f"{title}: none with sets {m.within}.",)) if every else _never(want, title)
+    return title, [], _read(want, title, (f"{title}: none with sets {m.within}.",)) if every else _never(m, want, title)
 
 
 def length(m, want: Want) -> list[Read]:
@@ -688,6 +689,21 @@ def weight_words(m, exercise: str, rule: lifting.Next) -> str:
     return m.number(rule.weight_kg, "weight_kg") + (" in each hand" if row is not None and row.load_type == "per_hand" else "")
 
 
+def lighter_side(rule: lifting.Next) -> str:
+    """The side a next weight goes by, where one lifted less than another, in a line of a list; "" where none did."""
+    sides = page_reads._list([side or NO_SIDE for side in dict.fromkeys(side for _, side in rule.lighter)])
+    return f"by the side that lifted less: {sides}" if sides else ""
+
+
+def _lighter_sides(m, rule: lifting.Next) -> tuple[str, ...]:
+    """The same as a sentence, with the days."""
+    held: dict[str | None, list[date]] = {}
+    for day, side in rule.lighter:
+        held.setdefault(side, []).append(day)
+    said = [f"{side or NO_SIDE} on {' and on '.join(map(m.on, on))}" for side, on in held.items()]
+    return (f"It goes by the side that lifted less: {page_reads._list(said)}.",) if said else ()
+
+
 def _waits(m, exercise: str) -> bool:
     """Whether a set of the lift waits for the person's yes, on a day by the period's last."""
     ids = set(m.s.scalars(select(Exercise.id).where(Exercise.name == exercise)))
@@ -723,9 +739,9 @@ def given(m, exercise: str, title: str, aim: int, rule: lifting.Next) -> tuple[s
     if rule.rule == lifting.UP:
         large = (f"The step of {m.number(rule.step_kg, 'weight_kg')} is a large one, over 10%.",) if rule.large else ()
         return (f"{title}: the usual rule, of 2009, says {weight} next: you did {_done(m, exercise, rule.read)}, and each last set "
-                f"had 1 rep more than {formatting.show(aim, 'reps')}, or 1 or more left.", *large)
+                f"had 1 rep more than {formatting.show(aim, 'reps')}, or 1 or more left.", *_lighter_sides(m, rule), *large)
     lacks = "; ".join(lack_words(m, lack, aim) for lack in rule.lacks)
-    return (f"{title}: the usual rule, of 2009, says {weight} again: {lacks}.",)
+    return (f"{title}: the usual rule, of 2009, says {weight} again: {lacks}.", *_lighter_sides(m, rule))
 
 
 def _done(m, exercise: str, read: Iterable[tuple[date, int, Set]]) -> str:
@@ -760,7 +776,8 @@ def _stopped(m, stop: str, found: list[Workout], aim: int | None, aims: Mapping[
     return {lifting.NO_AIM: "How many reps are you aiming for?",
             lifting.WAITS: "A set of this lift waits for your yes or no.",
             lifting.BREAK: f"{latest}, and the record of it broke off. It takes 2 workouts since the break.",
-            lifting.NO_WEIGHT: f"{latest}, with no weight lifted for reps.",
+            lifting.NO_WEIGHT: f"{latest}, with no weight {'that each side ' if any(lifting.heaviest(found[-1].sets).values()) else ''}"
+                               "lifted for reps.",
             lifting.FEW: f"It takes 2 workouts for {_count(aim, 'reps')}, warm-ups left out, with no break since." if several
             else "It takes 2 workouts of it, warm-ups left out."}[stop]
 

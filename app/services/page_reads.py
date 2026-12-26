@@ -309,8 +309,18 @@ class _Moment:
         return self._stood[1] if self.past else goals.get_goals(self.user.id, True, today=self.today, session=self.s)["closed"]
 
     @property
-    def trends(self) -> dict:
-        return self._once("trends", lambda: trends.get_trends(self.user.id, today=self.today, session=self.s))
+    def workout_week(self) -> tuple[Decimal, int | None]:
+        """(the workouts from Monday to today, the target of a week). None with no target, and for one that a review calls
+        missed where the person wants that only when they ask."""
+        done = sum(self.figures("workouts", metrics.week_start(self.today), self.today).values(), Decimal(0))
+        aim = self.held.now[targets.OF["workouts"].column]
+        return done, aim if aim and review.tells(self.wants, "workouts" in self.missed) else None
+
+    @property
+    def missed(self) -> set[str]:
+        """The targets that a review calls missed, by their names in targets.OF."""
+        return self._once("missed", lambda: {miss.about for miss in review.missed(
+            self.s, self.user, self.today, trends.read(self.user.id, today=self.today, session=self.s).by_day, (), ())})
 
     @property
     def wants(self) -> wants_kept.Wants:
@@ -669,7 +679,8 @@ def _read(m: _Moment, name: str, says: Iterable[str] = (), *, series=None, group
 
 def _first(title: str, says: Iterable[str]) -> tuple[list[str], list[str]]:
     """(what stands first in an answer, what is left for its rest). says: in the order they are needed. The first always
-    stands, and each other as long as all before it do and they are at most FIRST sentences and LETTERS characters."""
+    stands, and each other as long as all before it do and they are at most FIRST sentences and LETTERS characters. One of
+    NOT_CLEAR always does: without it, what stands before it reads as all that is known."""
     says = [x for x in says if x]
     at = 1
     while at < len(says):
@@ -677,9 +688,11 @@ def _first(title: str, says: Iterable[str]) -> tuple[list[str], list[str]]:
         if len(_SENTENCE.findall(text)) > FIRST or len(text) > LETTERS:
             break
         at += 1
-    return says[:at], says[at:]
+    return [*says[:at], *(x for x in says[at:] if x in NOT_CLEAR)], [x for x in says[at:] if x not in NOT_CLEAR]
 
 
+OTHER_END = "The other end is not clear yet."
+NOT_CLEAR = (finish.NO_LATEST, OTHER_END)  # the sentences that say an answer has one end of two
 _SENTENCE = re.compile(r"[.?](?= |$)")
 
 
@@ -702,7 +715,9 @@ def _told(read: Read) -> Read:
 
 
 def _empty(m: _Moment, name: str, **more) -> Read:
-    return _read(m, name, (pieces.piece(name.partition(":")[0]).empty,), state="empty", **more)
+    """Nothing of a thing in the whole record, whatever was asked of it, with what a number of workouts leaves out."""
+    thing = name.partition("~")[0].partition(":")[0]
+    return _read(m, name, (pieces.piece(thing).empty, *_holds_words(m, thing, rules.EARLIEST, m.today)), state="empty", **more)
 
 
 def _none_in(m: _Moment, name: str, last: str | None) -> tuple[str, ...]:
@@ -1605,8 +1620,8 @@ def _on_day(m: _Moment, name: str, on: date, *, named: bool, first: date | None 
     elif compare.days_of(m.s, m.user, name, None, m.today, today=m.today):
         known = f"none on {formatting.day(on, m.today)}."
     else:
-        return _read(m, dated_name, (pieces.piece(thing).empty,), state="empty", said=m.said(name))
-    return _read(m, dated_name, (f"{m.said(name)}: {known}",), said=m.said(name))
+        return _empty(m, dated_name, said=m.said(name))
+    return _read(m, dated_name, (f"{m.said(name)}: {known}", *_holds_words(m, name, on, on)), said=m.said(name))
 
 
 def _day_lead(m: _Moment, on: date) -> tuple[str, ...]:
@@ -1620,10 +1635,10 @@ def _day_lead(m: _Moment, on: date) -> tuple[str, ...]:
     if sessions and not m.left_out("workouts"):
         names = [*done[:SHOWN], *([f"{len(done) - SHOWN} more"] if len(done) > SHOWN else [])]
         text = f"{_list(names)} done" if names else "A workout done"
-        week = m.known("trends", {}).get("sessions") if on == m.today else None
+        week = m.known("workout_week", None) if on == m.today else None
         if week:
-            of = f" of {week['target_per_week']}" if week["target_per_week"] else ""
-            text += f": {week['this_week']}{of} {_word(str(week['target_per_week'] or week['this_week']), 'workouts')} this week"
+            n, of = formatting.show(week[0], "count"), formatting.show(week[1], "count") if week[1] else ""
+            text += f": {f'{n} of {of}' if of else n} {_word(of or n, 'workouts')} this week"
         says.append(text + ".")
     return (" ".join(says),) if says else ()
 
@@ -1940,7 +1955,7 @@ def _times(m: _Moment, want: Want) -> list[Read]:
     title, exercise = _compared(m, measure, want.by), m.exercise(measure)
     ever = exercise in m.lifts_ever(exercise).sets if want.name == "lift" else bool(m.every(measure))
     if not ever:
-        return [_read(m, name, (pieces.piece(want.name).empty,), state="empty", said=title)]
+        return [_empty(m, name, said=title)]
     first, rest = (m.start, m.last), []
     if want.by == pieces.BREAK:
         off = compare.around_break(m.s, m.user, measure, m.last, today=m.today)
@@ -2118,8 +2133,7 @@ def _by_then(m: _Moment, day: date, now: float, reach: Callable, points: list, q
     if most is None:
         return "No figure can be given for that day."
     if least is None:
-        return (f"{pace} it most likely gets no {'lower' if down else 'higher'} than {m.number(most, quantity)}. "
-                "The other end is not clear yet.")
+        return f"{pace} it most likely gets no {'lower' if down else 'higher'} than {m.number(most, quantity)}. {OTHER_END}"
     low, high = (m.number(n, quantity) for n in sorted((most, least)))
     return f"{pace} it most likely gets to " + (f"{low}." if low == high else f"between {low} and {high}.")
 
@@ -2167,7 +2181,7 @@ def _one_way(m: _Moment, want: Want, told: str | None = None) -> Read:
     lift = m.lifted(m.exercise(measure)) if thing == "lift" and m.exercise(measure) else None
     ever = m.exercise(measure) in m.lifts_ever(m.exercise(measure)).sets if thing == "lift" else bool(m.every(measure))
     if not ever:
-        return _read(m, name, (pieces.piece(thing).empty,), state="empty", said=title)
+        return _empty(m, name, said=title)
     happens = pieces.piece(thing).daily == "happens"
     head, figure, quantity = _said_as(m, measure, lift)
     pair = _pair(m, want)
@@ -2659,7 +2673,7 @@ class Shown:
     subject's own time when a link gave another and the subject's is none of pieces.PERIODS, else None. today and at: the
     person's day and clock. names: the link name of each lift and activity an entry's heading names, None for one no link
     can say. under: {the link name of a strip's thing: the sentences that go under what is drawn of it}. paragraphs: the lead
-    in its paragraphs, where it is a review; () for one of a few sentences."""
+    in its paragraphs, where it is a review; () for any other, which is printed as it is."""
     title: str
     lead: str
     drawings: list[pieces.Drawing]
@@ -2686,7 +2700,7 @@ def shown(user_id: int, ask: Ask) -> Shown | dict:
         headed = {e["heading"] for d in drawings for r in d.data for e in r.entries or () if e["kind"] in EXERCISED}
         return Shown(title, lead, drawings, m.start, m.last, own_first, today,
                      users.now_for(user).strftime("%H:%M"), {x: m.link(x) for x in headed if x}, m.under,
-                     m.whole.paragraphs if m.whole else ())
+                     m.whole.paragraphs if m.whole and lead == m.whole.summary else ())
     return _open(user_id, work)
 
 
@@ -2759,23 +2773,32 @@ def _all_lines(show: str, reads: list[Read], today: date, *, points: bool) -> li
     return list(dict.fromkeys(x for part in whole for x in part))
 
 
+CUT = "The rest of this does not fit in one answer. The page has it, and it can be asked for alone over a shorter time."
+ONE_SENTENCE = 250  # bytes
+
+
 def _fitting(show: str, reads: list[Read], today: date, ready: bool, room: int, whole: review.Review | None = None) -> dict:
     """One thing's result in the bytes there are: without its points when they do not fit, then as many whole sentences as
-    do, and one that says so. whole: the review these are of, which knows what of it is cut last."""
+    do, and one that says so. whole: the review these are of. What it never cuts stands, however little room there is."""
     for points in (True, False) if not ready else (False,):
         out = {"show": show, "says": _all_lines(show, reads, today, points=points)}
         if _size(out) <= room:
             return out
-    left = "The rest of this does not fit in one answer. The page has it, and it can be asked for alone over a shorter time."
-    kept, room = [], room - _size({"show": show, "says": [left]})
+    kept, room = [], room - _size({"show": show, "says": [CUT]})
     for text in out["says"]:
-        if whole and text == whole.summary:
+        if stays := bool(whole) and text == whole.summary:
             text = whole.within(lambda held, most=room: _size(held) < most)
         room -= _size(text) + 1
-        if room < 0:
+        if room < 0 and not stays:
             break
         kept.append(text)
-    return {"show": show, "says": [*kept, left]}
+    return {"show": show, "says": [*kept, CUT]}
+
+
+def _least(show: str, whole: review.Review | None) -> int:
+    """The bytes kept for a result before those ahead of it are fitted: one sentence of it, and of a review all that is never
+    cut from one."""
+    return max(ONE_SENTENCE, _size({"show": show, "says": [whole.within(lambda text: False), CUT]}) + 1 if whole else 0)
 
 
 def _compare_note(ask: Ask, none: set[str]) -> str | None:
@@ -2834,7 +2857,7 @@ def answer(user_id: int, ask: Ask, missed: Iterable[dict] = ()) -> dict:
             reads = [_named(m, name, r) for r in reads if r is not None]
             said.append(reads)
             show = reads[0].said if name.startswith(f"{pieces.QUESTION.name}:") and reads else name
-            later = 250 * (len(held) - at - 1)  # one sentence of each that follows always fits
+            later = sum(_least(after, m.whole if after == "trends" else None) for after, _, _ in held[at + 1:])
             result = _fitting(show, reads, today, ready, room - later, m.whole if name == "trends" else None)
             room -= _size(result) + 1
             results.append(result)

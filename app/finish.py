@@ -82,6 +82,7 @@ BEHIND = (1, 4)                     # a goal is behind when the chance to be the
 # The kinds that go by a best of 28 days, and the side of the level it stands on, whichever way the level goes: 1 the
 # highest, -1 the lowest.
 BEST = {"lift": 1, "cardio_best": -1}
+NO_LATEST = "How late it can be is not clear yet."
 
 
 @dataclass(frozen=True)
@@ -391,7 +392,7 @@ def _said(found: Ahead, today: date, state: str | None, asked: date, what: str, 
         soon = "it may be reached any day now" if found.first == today else \
             f"it is reached on {day(found.first)} at the soonest"
         likely = f" It is as likely as not by {day(found.middle)}." if found.middle else ""
-        return f"{begins} {soon}.{likely} How late it can be is not clear yet."
+        return f"{begins} {soon}.{likely} {NO_LATEST}"
     if found.first == today:
         return f"{begins} it may be reached any day now, and most likely by {day(found.last)}."
     if found.first == found.last:

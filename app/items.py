@@ -167,8 +167,10 @@ def shape(function: str, items) -> dict | None:
         if memory.is_context(item.get("kind")):
             refuse(i, "invalid_field", "a note does not go in items.", ALONE)
         elif function == "log":
-            details = _details(item)
-            if details.get("proposal") is not None:  # an action alone answers nothing (log_shape.answers_nothing)
+            details, found = _details(item), log_shape.resolve_kind(item.get("kind"))
+            if found and (alone := log_shape.action_alone(found[0], details)):  # before any other check of the item
+                refuse(i, alone["error"], alone["message"], alone["fix"])
+            elif details.get("proposal") is not None:
                 refuse(i, "invalid_field", "a yes or a no does not go in items.", ALONE)
             elif _kind(function, item) == WEIGH_IN and details.get("mode") not in (None, "reading"):
                 refuse(i, "invalid_field", "in items a weigh-in is a reading of its own: it replaces no other.",
