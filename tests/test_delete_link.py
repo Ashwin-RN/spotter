@@ -29,6 +29,7 @@ from .conftest import TEST_DIR, alembic_config
 from .live import revision_of
 from .test_idempotency import writer  # noqa: F401 - a fixture
 from .test_mcp import failed, ok, set_switch
+from .test_pieces_page import main_of
 from .test_switch import KINDS, PREVIEW_NOTE, ends, live, make, named, preview, stored
 from .test_web import SITE, client, location, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401
 
@@ -376,7 +377,7 @@ def test_another_persons_entry_and_a_deleted_one_are_the_one_404(client, make_us
     theirs = services.log_bodyweight(other.id, {"kg": 70}, "web")["id"]
     for entry_id in (theirs, mine):
         r = client.get(f"/entries/bodyweight/{entry_id}/delete")
-        assert r.status_code == 404 and "Page not found" in r.text and "70" not in r.text
+        assert r.status_code == 404 and "Page not found" in r.text and "70" not in main_of(r.text).text()
 
 
 def test_the_link_from_a_preview_opens_the_page_and_delete_then_undo_work(client):

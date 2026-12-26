@@ -140,6 +140,11 @@ Use Spotter's numbers, not your own. If a number is an estimate, say so.
 | "I'm starting an 8 week program: push day on Mondays, pull day on Wednesdays, legs day on Fridays" | The program is kept: a saved routine for each training day, in blocks of weeks. "What's my workout today?" then names this week's number and today's routine, or the next one on a rest day |
 | "Bring my weigh-ins over from my old app", with its export | A preview first, which writes no entries: what would go in, what is already there, what was refused. Only what that preview showed can be written, after your yes |
 | "Today is a rest day" or "that is everything I ate" | It is kept for the day. A day with nothing logged is then known to be rest, not a workout nobody logged, and an average knows which days of food are whole |
+| "Bench 100 for 5, 5 and 4. The last set had 1 left" | Each set keeps what you said of it: reps left, a warm-up, one side, the rest, paused or close grip. Warm-ups are left out of every count of sets |
+| "Ran 8 km in the blue Pegasus", and later "Which shoes have I run the furthest in?" | The shoes are kept on the run. Then the km in each pair, the most first |
+| "I had the flu from Monday to Thursday" | It is kept with its days. Asked about it, Spotter gives the days before, during and after, and never says why they differ |
+| "Grip test today: 52 kg" | A test or a score of your own is kept under the name you give it, with its history |
+| "Keep my body weight between 78 and 81 kg" | A goal to keep, beside the ones to reach. It says whether you are inside it |
 | "Put a note on today's session: bench felt heavy" | The note is kept with the entry, in your words. Any entry can carry one |
 | "Log 3 sets on the belt squat machine at my gym. Keep it as my own" | An exercise Spotter's list does not have is kept as yours, with its own bests. It is never guessed to be another one |
 | "Tell Spotter's maker the progress chart is confusing" | The note is kept for the person who runs Spotter. No reply comes back through Spotter |
@@ -171,6 +176,7 @@ Spotter never receives a photo. The assistant reads a photo of a meal and sends 
 |---|---|
 | `docs/can-and-cant-switched.md` | What Spotter records, what its numbers mean, and what it cannot know. Served to the assistant as an MCP resource |
 | `docs/rebirth.md` | The new stores: what is on them |
+| `library/CONTEXT.md` | The rules an answer, a picture and a goal go by, and which page holds which |
 | `docs/evals.md` | How the evals run and what they do not prove |
 | `docs/domain-move.md` | The steps that moved the site to spottermcp.com, and the checks after |
 | `BUILD_LOG.md` | How each stage was built, reviewed and checked live |

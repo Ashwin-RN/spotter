@@ -7,6 +7,7 @@ import pytest
 
 from app import services
 from app.services import context_activity
+from tests.test_pieces_page import main_of
 from tests.test_rebirth_activity_surfaces import call, climb_forms, edit_fields, page_of
 from tests.test_rebirth_memory import DAY as ON, site, switched  # noqa: F401 - fixtures
 from tests.test_web import post, seam, web_client  # noqa: F401 - fixtures
@@ -62,7 +63,7 @@ def test_a_climbs_delete_on_its_day_takes_it_away(site):
     held = services.get_log(uid, climbs=True)["days"][0]["climbs"][0]
     assert post(client, path, revision=held["revision"]).status_code == 303
     after = page_of(client, f"/day/{DAY}")
-    assert "V4" not in after and "Nothing logged yet" in after
+    assert "V4" not in main_of(after).text() and "Nothing logged yet" in after
 
 
 def test_the_grid_says_climbs_only_where_activities_have_switched(site):

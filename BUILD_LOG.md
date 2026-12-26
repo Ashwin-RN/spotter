@@ -2776,3 +2776,42 @@ Existing tests held each of these, and each edit was the owner's word on 2026-12
 ### Open
 
 - `what_is_logged` and `get_data` still hold no climbs. The entry above says it was to be put right before the move. It was not: the guide tells the assistant, and the fix is still to be made.
+
+## The figures rebuild, phases 0 to 3
+
+Written 2026-12-26. Built 24 to 26 December 2026 on the branch `rebuild/figures`. Not on the live site when this was written. Contracts: `docs/contracts/figures-phase-0.md` to `figures-phase-3.md`.
+
+| Phase | What it did |
+|---|---|
+| 0 | 16 questions with known answers, one for each kind in `library/questions.md`, asked to real assistants before and after |
+| 1 | What kind of day it was: food all or part logged, a rest day, a missed workout. Silence is no longer read as "it did not happen". Luck is not said as a difference, and a goal gets two days in place of one |
+| 2 | What a person says of a set, a workout, a run or a climb is kept on it, and answered from. The code of the old stores is gone, and migration 0038 drops their 16 tables. `what_is_logged` and `get_data` hold climbs, which the live move had left open |
+| 3 | What happened (an illness, a trip, a race, a training block), and scores and tests of a person's own. Before, during and after; two spells side by side; the usual range; what is ahead with no goal saved |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The whole suite, on `bdcafcf` | 18,565 passed, 0 failed, 1 skipped |
+| The browser tests, on `bdcafcf` | 324 passed, 5 skipped |
+| `047a939`, one commit later: the 136 test files that touch it | 11,582 passed, 0 failed |
+| PostgreSQL, a made-up database: every migration up and down, 1,800 pairs of calls at once, big imports and their undo, export, deleting an account | 62 checks, 0 failed |
+| The repo's own tests on PostgreSQL, just before the last fixes | 18,460 passed, 97 failed. None was laid to the app: 73 ask in a way only SQLite takes (16 of these judged by reading alone), 17 were the trial's own fault, 7 failed on SQLite on that machine too |
+| The 16 questions, right in 2 of 3 chats, before and after phase 1 | Sonnet 5.6: 10, then 16. Luna: 8, then 12 |
+
+### What the end review found
+
+90 faults in what is written, worked out, shown and deleted, by three reviewers, each apart from the others. 86 were put right. 1 is kept with a note in the contract, 2 are left with a reason, and 1 is a note. The last fixes were read once more: 2 of 5 points were put right, 1 was no fault, 2 are rare and left.
+
+### Found out
+
+- What a person mentions in passing is often not saved: "I was away in Goa last week" was saved in 0 of 3 chats by both models. "Log it" was not tried.
+- Asking by shoe or route worked for a few wordings alone. "Km by shoe" and "which shoes have I run the furthest in" got no answer until `047a939`: one rule for every label.
+- Two tests looked for "V4" and "70" in a whole page, its random hidden keys among it, and failed by chance. They read the words a person sees since.
+
+### Open
+
+- The live database has to be copied before 0038 runs on it: `docs/building.md`, "The stores, and what `/ready` says".
+- Not tried: a migration while people use the site, and a real person's record.
+- "Sets near failure a week" takes 0.4 to 1.9 seconds on 10 years of entries.
+- Climbs, goals, events and a person's own numbers are in the export and are not brought in by an import: `docs/rebirth.md`.
