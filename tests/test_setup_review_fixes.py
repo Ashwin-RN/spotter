@@ -571,3 +571,40 @@ def test_many_days_are_named_in_short(diary):  # noqa: F811
     assert "and 4 days before those" in note and "3 Dec" not in note.replace("13 Dec", "")
     one = ok(services.get_data(diary.uid, {"area": "days", "from_date": ago(1).isoformat(), "to_date": ago(1).isoformat()}))["note"]
     assert "1 day of training was said with no details, so what it held is in no figure here: 16 Dec." in one
+
+
+# ================================================================ what a second review found in these fixes
+
+def test_a_review_with_nothing_it_must_keep_is_never_cut_to_nothing(diary, monkeypatch):  # noqa: F811
+    for n in range(0, 28, 2):
+        diary.weigh(ago(n), 80)
+        diary.lift(ago(n), ("Bench Press", 80, 5), ("Back Squat", 100, 5))
+    diary.save()
+    with db.new_session() as s:
+        whole = review.build(s, s.get(User, diary.uid), DAY, wants.of(s, diary.uid))
+    assert not [line for line in whole.lines if line.sort in review.KEPT] and len(whole.lines) > 3
+    assert whole.within(lambda text: False) == whole.lines[0].text
+    for room in range(300, 1500, 100):
+        monkeypatch.setattr(page_reads, "MAX_BYTES", page_reads.KEEP_FREE + room)
+        says = chat(diary.uid, "next weight for Bench Press for 8 reps", "trends")["results"][-1]["says"]
+        assert says[0].startswith(whole.lines[0].text) and all(says), (room, says)
+
+
+@pytest.mark.parametrize("this_week, there", [(90, True), (40, False)])
+def test_the_weekly_minutes_beside_a_run_are_judged_by_themselves(diary, this_week, there):  # noqa: F811
+    for n, minutes in ((22, 10), (15, 10), (8, 60), (1, this_week)):  # the average of the 4 weeks is under the target either way
+        diary.cardio(ago(n), "Outdoor Run", minutes)
+    diary.save()
+    ok(services.update_settings(diary.uid, {"target_cardio_minutes_per_week": 60}, "web"))
+    keep(diary.uid, missed="when_asked")
+    week = review.told(diary.uid, progress.review(diary.uid, "Outdoor Run"))["cardio"]["week"]
+    assert week == {"minutes": this_week, "target_minutes": 60 if there else None}
+
+
+def test_the_last_workout_named_where_no_weight_is_given_is_one_with_work_in_it(diary):  # noqa: F811
+    sided(diary, 6, (30, 9, "left"), (30, 9, "right"))
+    sided(diary, 3, (30, 9, "left"), (0, 9, "right"))
+    diary.lift(ago(1), ("Bench Press", 20, 5)).sets[0].details = details.dump({"warm_up": True})
+    diary.save()
+    said = chat(diary.uid, "next weight for Bench Press for 8 reps")["results"][0]["says"][0]
+    assert "on 14 Dec, with no weight that each side lifted for reps." in said, said

@@ -443,11 +443,11 @@ class Review(NamedTuple):
 
     def within(self, fits: Callable[[str], bool]) -> str:
         """The summary, without its last sentences where the whole is too long: as many as fit. KEPT's stay, and the
-        sentence that a warning is about stays with it."""
+        sentence that a warning is about stays with it. One always stays."""
         held = list(self.lines)
         cut = [at for at, (line, then) in enumerate(zip(held, [*held[1:], None]))
                if line.sort not in KEPT and not (then and then.sort == WARNING and then.of == line.of)]
-        while cut and not fits(" ".join(line.text for line in held)):
+        while cut and len(held) > 1 and not fits(" ".join(line.text for line in held)):
             del held[cut.pop()]
         return " ".join(line.text for line in held)
 
@@ -540,7 +540,8 @@ def told(user_id: int, answer: dict) -> dict:
         if "cardio" in out and out["cardio"]["week"]["target_minutes"] is not None and not tells(wants, True):
             today = date.fromisoformat(out["today"])
             figures, _, by_day = trends.read(user_id, today=today, session=s)
-            target = aims(s, user, today, wants, figures, by_day)["cardio"]["target_minutes"]  # the same minutes, the same target
+            shown = {**figures, "cardio": {**figures["cardio"], "minutes_per_week_4w": None}}  # it stands beside this week's alone
+            target = aims(s, user, today, wants, shown, by_day)["cardio"]["target_minutes"]
             out["cardio"] = {**out["cardio"], "week": {**out["cardio"]["week"], "target_minutes": target}}
 
     def said(rows: list[dict]) -> list[dict]:

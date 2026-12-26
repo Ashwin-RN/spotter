@@ -771,12 +771,13 @@ def _stopped(m, stop: str, found: list[Workout], aim: int | None, aims: Mapping[
     if stop == lifting.NO_AIM and aims:
         named = [f"{_count(reps, 'reps')} in {page_reads._list(names)}" for reps, names in sorted(aims.items())]
         return f"How many reps are you aiming for? Your routines have {page_reads._list(named)}."
-    latest = f"The last workout of it was on {m.on(found[-1].day)}"
+    last = next((w for w in reversed(found) if any(map(lifting.share, w.sets))), found[-1])  # warm-ups alone are none
+    latest = f"The last workout of it was on {m.on(last.day)}"
     several = aim is not None and len({aim, *aims}) > 1
     return {lifting.NO_AIM: "How many reps are you aiming for?",
             lifting.WAITS: "A set of this lift waits for your yes or no.",
             lifting.BREAK: f"{latest}, and the record of it broke off. It takes 2 workouts since the break.",
-            lifting.NO_WEIGHT: f"{latest}, with no weight {'that each side ' if any(lifting.heaviest(found[-1].sets).values()) else ''}"
+            lifting.NO_WEIGHT: f"{latest}, with no weight {'that each side ' if any(lifting.heaviest(last.sets).values()) else ''}"
                                "lifted for reps.",
             lifting.FEW: f"It takes 2 workouts for {_count(aim, 'reps')}, warm-ups left out, with no break since." if several
             else "It takes 2 workouts of it, warm-ups left out."}[stop]
