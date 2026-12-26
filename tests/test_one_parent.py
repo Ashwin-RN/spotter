@@ -1,6 +1,7 @@
-"""One parent: get_figures gives everything get_trends, get_progress and get_goals give, field by field. One person with
-something in every feature, all arguments of the three used. Each field of an answer is met by a sentence worked out from its
-own value and row (SAID), or stands in LEFT with the reason it is left out. Made-up records, a set clock, no network."""
+"""One parent: get_figures gives everything get_trends, get_progress and get_goals give, field by field. Every field they
+publish is in SAID, and met by a sentence worked out from its own value and row, or in LEFT with the reason it is left out. The
+people between them have a value in every field of SAID, all arguments of the three used. Made-up records, a set clock, no
+network."""
 import json
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -8,10 +9,13 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from app import agent_text, db, formatting, mcp_server, pieces, services, wants
-from app.services import goals, memory, page_reads, progress, review
-from tests.test_pieces_areas import ago, diary, switched  # noqa: F401 - fixtures
-from tests.test_rebirth_memory import DAY, choose, ok, person, save  # noqa: F401 - fixtures
+from app.services import day_facts, due, goals, memory, page_reads, progress, review
+from tests.test_import_parts_readers import a_batch, a_part, a_run
+from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
+from tests.test_rebirth_activity_surfaces import listed
+from tests.test_rebirth_memory import DAY, choose, ok, person, save, site  # noqa: F401 - fixtures
 from tests.test_review import keep
+from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
 NOTE, AIM = "Left shoulder pain when pressing overhead.", "Aim: a 120 kg bench by the summer."
 
@@ -68,21 +72,76 @@ def full(diary, monkeypatch):
     ok(save(uid, AIM, kind="intention", subject="aims"))
     return uid
 
+
+def importing(uid, first=6, last=2):
+    """An import of the person's still being written, for the days from so many ago to so many ago."""
+    batch = a_batch(uid)
+    a_run(uid, batch, "writing")
+    a_part(uid, batch, 25, start=ago(first), end=ago(last))
+
+
+@pytest.fixture
+def held_back(full, make_user):
+    """Somebody who misses every target and is told so only when they ask, who wants the next step unasked, with limits of each
+    kind, workouts said with no details, and an import still being written."""
+    diary = Diary(make_user(time_zone="UTC").id)
+    for n in (20, 9, 2):
+        diary.lift(ago(n), ("Bench Press", 80, 5), ("Bench Press", 80, 5), ("Back Squat", 100, 5))
+        diary.cardio(ago(n), "Outdoor Run", 30, 5)
+        diary.measure(ago(n), "waist", 90)
+        diary.climb(ago(n), "V3")
+        diary.weigh(ago(n), 84 - n / 20)
+    for n in range(1, 11):
+        diary.eat(ago(n), 3000)
+    uid = diary.save().uid
+    for n in (1, 12):
+        ok(day_facts.log_day(uid, {"state": "trained", "date": ago(n).isoformat()}, "claude"))
+    ok(services.update_settings(uid, {"calorie_target_kcal": 2100, "target_sessions_per_week": 6, "target_cardio_minutes_per_week": 300}, "web"))
+    ok(services.save_routine(uid, {"name": "Push", "lifts": [{"exercise": "Bench Press", "sets": 2, "reps": 5, "weight_kg": 80}]}, "web"))
+    for sent in ({"kind": "bodyweight", "aim": "between", "low": 78, "high": 82, "target_date": (DAY + timedelta(days=70)).isoformat()},
+                 {"kind": "measurement", "measurement_kind": "waist", "aim": "hold", "high": 85},
+                 {"kind": "cardio_best", "exercise": "Outdoor Run", "distance_km": 5, "aim": "hold", "high": 28},
+                 {"kind": "climb", "scale": "V", "aim": "hold", "low": "V4"},
+                 {"kind": "reps", "exercise": "Bench Press", "at_weight": 80, "aim": "hold", "low": 6}):
+        ok(goals.set_goal(uid, sent, "web"))
+    keep(uid, missed="when_asked", next_step="always")
+    importing(uid)
+    return uid
+
+
+@pytest.fixture
+def gone_quiet(full, make_user):
+    """Somebody with nothing logged of late but one weigh-in, so that no figure of training is known and the weight has no rate."""
+    diary = Diary(make_user(time_zone="UTC").id)
+    for n in (64, 62, 60):
+        diary.lift(ago(n), ("Bench Press", 80, 5))
+    diary.weigh(ago(60), 80)
+    diary.weigh(ago(1), 84)
+    return diary.save().uid
+
+
 # ================================================================ what get_figures says
 
 class Said:
     """What get_figures says to one person. text(show, ...): its sentences, one a line, each asked once."""
 
     def __init__(self, uid):
-        self.uid, self._held, self.shows = uid, {}, set()
+        self.uid, self._held = uid, {}
 
-    def text(self, show, **when) -> str:
+    def out(self, show, **when) -> dict:
         key = (show, *sorted(when.items()))
         if key not in self._held:
             out = ok(mcp_server.figures_work([show], when.get("over"), self.uid, from_date=when.get("first"), to_date=when.get("last")))
             assert "Not read" not in out.get("note", ""), (show, out["note"])
-            self._held[key] = "\n".join(s for r in out["results"] for s in r["says"])
+            self._held[key] = out
         return self._held[key]
+
+    def text(self, show, **when) -> str:
+        return "\n".join(s for r in self.out(show, **when)["results"] for s in r["says"])
+
+    def asked_first(self) -> str:
+        """The end of the review, which names what it leaves out until they ask."""
+        return self.text("trends").partition("Left out until asked: ")[2]
 
     def line(self, show, starts, **when) -> str:
         """The sentences that begin with this, such as a lift's own among every lift."""
@@ -105,6 +164,11 @@ def figure(g, value) -> str:
     return goals.figure(value, goals.goal_quantity(g["kind"], g["unit"]))
 
 
+def edge(g, value) -> str:
+    """A limit, or where they are beside it: a figure with its unit, or a grade."""
+    return value if isinstance(value, str) else figure(g, value)
+
+
 UNITS = {measure: quantity for measure, _, quantity, _ in progress.MEASURES}
 
 
@@ -118,6 +182,9 @@ def shown(measure, value) -> str:
 # Each takes (said, value, row), row being the object that holds the field, and what is above it in order; it gives the text
 # that has to be there and where. A field in neither of the 2 lists fails the test.
 
+TRAINING = "No weekly average for training"
+NOT_KNOWN = {"sessions.this_week": "Lift sessions of the last 7 days not known", "sessions.per_week_4w": TRAINING,
+             "cardio.minutes_this_week": "Cardio minutes of the last 7 days not known", "cardio.minutes_per_week_4w": TRAINING}
 GOAL = {
     "goal_id": lambda a, v, g: (f"goal_id {v},", a.goal(g)),
     "revision": lambda a, v, g: (f"revision {v}.", a.goal(g)),
@@ -149,7 +216,8 @@ SAID = {
     "bodyweight.rate_window.from": lambda a, v, w, *_: (
         f"rate is from {formatting.days(date.fromisoformat(v), date.fromisoformat(w['to']), DAY)}", a.text("trends")),
     "bodyweight.rate_window.to": lambda a, v, *_: (f"to {on(v, False)}, with", a.text("trends")),
-    "bodyweight.weigh_ins_28d": lambda a, v, *_: (f"with {v} weigh-ins in the last 28 days", a.text("trends")),
+    "bodyweight.weigh_ins_28d": lambda a, v, *_: (
+        f" {v} weigh-in{'' if v == 1 else 's'} in the last 28 days", a.text("trends")),
     "bodyweight.series[].kg": lambda a, v, row, *_: (f"{v:.2f}", day_mean(a, row["date"])),
     "calories.avg_7d": lambda a, v, *_: (f"Calories {v:,} a day over ", a.text("trends")),
     "calories.days_logged_7d": lambda a, v, *_: (f"over {v} logged days of the last 7", a.text("trends")),
@@ -157,7 +225,17 @@ SAID = {
     "calories.days_logged_28d": lambda a, v, *_: (f"over {v} of the last 28", a.text("trends")),
     "calories.estimated_share_pct_28d": lambda a, v, *_: (f"{v}% is estimates", a.text("trends")),
     "calories.target_kcal": lambda a, v, *_: (f"Calorie target: {v:,} kcal or less a day.", a.text("trends")),
-    "sessions.this_week": lambda a, v, *_: (f"{v} lift session in the last 7 days", a.text("trends")),
+    "sessions.this_week": lambda a, v, s, *_: (f"{v - s.get('no_details', 0)} lift session", a.text("trends")),
+    "sessions.no_details": lambda a, v, *_: (f"{v} workout with no details in the last 7 days", a.text("trends")),
+    "sessions.no_details_4w": lambda a, v, *_: (f"Not counted: {v} workouts with no details.", a.text("trends")),
+    "sessions.target_left_out": lambda a, *_: ("workouts", a.asked_first()),
+    "calories.target_left_out": lambda a, *_: ("food", a.asked_first()),
+    "cardio.target_left_out": lambda a, *_: ("cardio", a.asked_first()),
+    "not_known[]": lambda a, v, *_: (NOT_KNOWN[v], a.text("trends")),
+    "note": lambda a, v, *_: (v, a.text("trends")),
+    "import_note": lambda a, v, *_: (v, a.out("trends")["note"]),
+    "next_step": lambda a, v, answer: (v, a.text(answer["lift"]["exercise"])),
+    "wishes": lambda a, v, *_: (v, a.out("trends")["wishes"]),
     "sessions.target_per_week": lambda a, v, *_: (f"lift session in the last 7 days, target {v}.", a.text("trends")),
     "sessions.per_week_4w": lambda a, v, *_: (f"{v} workouts a week", a.text("workouts", over="4w")),
     "cardio.minutes_this_week": lambda a, v, *_: (f"{round(v)} cardio minutes in the last 7 days", a.text("trends")),
@@ -178,8 +256,13 @@ SAID = {
     "limits[].revision": lambda a, v, g, *_: (f"revision {v}.", a.goal(g)),
     "limits[].label": lambda a, v, g, *_: (v, a.goal(g)),
     "limits[].exercise": lambda a, v, g, *_: (v, a.goal(g)),
-    "limits[].low": lambda a, v, g, *_: (f"under {formatting.show(v, 'weight_target')} kg", a.goal(g)),
-    "limits[].latest": lambda a, v, g, *_: (f"now {figure(g, v)},", a.goal(g)),
+    "limits[].low": lambda a, v, g, *_: (f"{'between' if g['aim'] == 'between' else 'under'} {edge(g, v)}", a.goal(g)),
+    "limits[].high": lambda a, v, g, *_: (f"{'and' if g['aim'] == 'between' else 'over'} {edge(g, v)}", a.goal(g)),
+    "limits[].at_weight_kg": lambda a, v, g, *_: (f"{v:g} kg", a.goal(g).split(":")[0]),
+    "limits[].distance_km": lambda a, v, g, *_: (formatting.show(v, "km"), a.goal(g).split(" must ")[0]),
+    "limits[].latest": lambda a, v, g, *_: (f"now {edge(g, v)},", a.goal(g)),
+    "limits[].since": lambda a, v, g, *_: (f"since {on(v)}", a.goal(g)),
+    "limits[].target_date": lambda a, v, g, *_: (f"until {on(v)}.", a.goal(g)),
     "limits[].line": lambda a, v, g, *_: (v, a.goal(g)),
     "limits[].start_date": lambda a, v, g, *_: (f"It started on {on(v)}.", a.goal(g)),
 
@@ -195,7 +278,7 @@ SAID = {
     "lifts[].sessions": lambda a, v, x, *_: (f", {v} sessions in all there is.", a.line(x["exercise"], x["exercise"], over="all")),
     "lifts[].last_trained": lambda a, v, x, *_: (f"{x['exercise']}: {(DAY - date.fromisoformat(v)).days} days, last on {on(v, False)}",
                                                 a.text("days since each lift")),
-    "lifts[].current_estimated_max_kg": lambda a, v, x, *_: (f"to {formatting.show(v, 'estimated_max')}", a.line("progress", x["exercise"])),
+    "lifts[].current_estimated_max_kg": lambda a, v, x, *_: (f" {formatting.show(v, 'estimated_max')}, ", a.line("progress", x["exercise"])),
     "lifts[].best_estimated_max_kg": lambda a, v, x, *_: (f"Best estimated max {formatting.show(v, 'estimated_max')} on",
                                                          a.line("personal bests", x["exercise"])),
     "lifts[].slope_per_week": lambda a, v, x, *_: (f"Trend {formatting.show(v, 'weight_rate')} kg a week.", a.line("progress", x["exercise"])),
@@ -206,7 +289,7 @@ SAID = {
     "lift.last_trained": lambda a, v, x, *_: (f"{on(v)}: ", a.text(x["exercise"])),
     "lift.estimated_max_over_time[].estimated_max_kg": lambda a, v, p, x, *_: (
         f"{on(p['date'], False)} {formatting.show(v, 'estimated_max')}", points(a, x["exercise"], p["date"])),
-    "lift.current_estimated_max_kg": lambda a, v, x, *_: (f"to {formatting.show(v, 'estimated_max')}", a.line(x["exercise"], x["exercise"])),
+    "lift.current_estimated_max_kg": lambda a, v, x, *_: (f" {formatting.show(v, 'estimated_max')}, ", a.line(x["exercise"], x["exercise"])),
     "lift.best_set.weight_kg": lambda a, v, _, x, *__: (f"reps at {v:g} kg on", a.line(x["exercise"], "Best set ever: ")),
     "lift.best_set.reps": lambda a, v, _, x, *__: (f"Best set ever: {v} reps at", a.text(x["exercise"])),
     "lift.best_set.date": lambda a, v, _, x, *__: (f"on {on(v, False)}.", a.line(x["exercise"], "Best set ever: ")),
@@ -250,7 +333,7 @@ for where in ("lifts[].", "lift."):  # how a lift moved, the same of each and of
     def of(says, name="progress"):
         return lambda a, v, m, x, *_: (says(v, m), a.line(name, x["exercise"]))
     SAID |= {f"{where}moved[].{field}": says for field, says in {
-        "now": of(lambda v, m: f"to {shown(m['measure'], v)}"),
+        "now": of(lambda v, m: f" {shown(m['measure'], v)}, "),
         "twelve_weeks_ago": of(lambda v, m: f": estimated max {formatting.show(v, 'estimated_max').split()[0]} to " if m["measure"] ==
                                "estimated_max_kg" else f": {shown(m['measure'], v).split()[0]} to "),
         "change_12_weeks": of(lambda v, m: f"Over 12 weeks: +{shown(m['measure'], v)} (+{m['change_12_weeks_pct']}%)."),
@@ -268,8 +351,9 @@ SAID |= {f"{at}{field}": (lambda says: lambda a, v, *rows: says(a, v, next(r for
 
 
 def points(a, exercise, day) -> str:
-    """The line of 11 weeks with a day in them, each day its own."""
-    last = min(date.fromisoformat(day) + timedelta(days=7), DAY)
+    """The line of 11 weeks with a day in them, each day its own: the last 11, or those to a week after it."""
+    on_ = date.fromisoformat(day)
+    last = DAY if on_ > DAY - timedelta(days=77) else on_ + timedelta(days=7)
     return a.text(exercise, first=(last - timedelta(days=77)).isoformat(), last=last.isoformat())
 
 
@@ -312,6 +396,8 @@ LEFT = {
     "lift.estimated_max_over_time[].date": DAY_OF, "lift.trend.points_used": "how many entries a pace rests on: guide, topic workings",
     "lift.bests[].date": DAY_OF, "lift.bests[].kind": "in its text", "lift.bests[].value": "in its text", "lift.bests[].previous": "in its text",
     "closed[].kind": WORDS, "limits[].kind": WORDS, "limits[].unit": WORDS, "limits[].aim": WORDS, "limits[].kept": "in its line",
+    "limits[].measurement_kind": WORDS, "limits[].scale": WORDS,
+    "get_progress note": "how much of that one answer had no room in it: get_figures says it of its own (page_reads.CUT)",
     "maintenance.left_out[].days[]": DAY_OF, "review.guide_version": "a fingerprint of the plateau guide's file, for a program",
     "cardio.sessions[].id": "to change an entry, get_log gives its id with its revision", "cardio.sessions[].date": DAY_OF,
     "cardio.sessions[].estimate.met": WORKING, "cardio.sessions[].estimate.source": WORKING, "cardio.sessions[].estimate.weight_kg": WORKING,
@@ -342,28 +428,86 @@ def leaves(x, path="", above=()):
         yield path, x, above
 
 
-def older(uid) -> dict[str, dict]:
-    """Every answer of the three, all their arguments used."""
-    of = lambda exercise=None, **more: review.told(uid, progress.review(uid, exercise, **more))  # noqa: E731 - as get_progress has it
-    return {"get_trends": review.get_trends(uid), "get_goals": review.told(uid, goals.get_goals(uid, include_closed=True)),
-            "every lift": of(), "a lift": of("Bench Press", plan=True, recovery_gap="sleep"), "a lift in reps": of("Pull-Up", plan=True),
-            "a hold": of("Plank"), "a cardio activity": of("Outdoor Run"), "one with a machine": of("Rowing Machine"),
-            "climbs": of("climbing", scale="V", from_date=ago(90).isoformat(), to_date=DAY.isoformat())}
+EVERYTHING = {"a lift": ("Bench Press", {"plan": True, "recovery_gap": "sleep"}), "a lift in reps": ("Pull-Up", {"plan": True}),
+              "a hold": ("Plank", {}), "a cardio activity": ("Outdoor Run", {}), "one with a machine": ("Rowing Machine", {}),
+              "climbs": ("climbing", {"scale": "V", "from_date": ago(90).isoformat(), "to_date": DAY.isoformat()})}
 
 
-def test_get_figures_says_every_field_of_the_three(full):
-    a, missing, used = Said(full), [], set()
-    for name, answer in older(full).items():
-        for path, value, above in leaves(ok(answer)):
-            if path.startswith("links.") or path in LEFT:
-                continue
-            used.add(path)
-            if path not in SAID:
-                missing.append(f"{name}: {path} = {value!r} is in neither list")
-                continue
-            wanted, text = SAID[path](a, value, *above)
-            if wanted not in text:
-                missing.append(f"{name}: {path} = {value!r}: {wanted!r} is not in {text[:300]!r}")
+def older(uid, *names) -> dict[tuple[str, str], dict]:
+    """Every answer of the three, by the function and what it is of, all their arguments used. names: of EVERYTHING, for
+    somebody who has not logged all of it."""
+    def of(exercise=None, more=None):  # as get_progress has it
+        out = review.told(uid, progress.review(uid, exercise, **(more or {})))
+        return out | (due.beside(uid, due.LIFT, [out["lift"]["exercise"]]) if out.get("lift") else {})
+    return {("get_trends", ""): review.get_trends(uid), ("get_goals", ""): review.told(uid, goals.get_goals(uid, include_closed=True)),
+            ("get_progress", "every lift"): of(), **{("get_progress", name): of(*EVERYTHING[name]) for name in names or EVERYTHING}}
+
+
+@pytest.fixture
+def everyone(full, held_back, gone_quiet) -> dict[int, dict]:
+    return {full: older(full), held_back: older(held_back, "a lift", "a cardio activity", "climbs"), gone_quiet: older(gone_quiet, "a lift")}
+
+
+KNOWN = SAID.keys() | LEFT.keys()
+ITSELF = ("links.", "context")  # get_figures has a link and the notes under the same names
+
+
+def named(tool, path) -> str:
+    """The name a field stands by in the 2 lists: its path, after its function's where that one means something else by it."""
+    own = f"{tool} {path}"
+    return own if own in KNOWN else path
+
+
+def published(schema, node=None, path="", inside=()):
+    """Each field of a published shape that holds a value: its path as leaves has it, whatever a person has in it."""
+    node = schema if node is None else node
+    while ref := node.get("$ref"):
+        if ref in inside:
+            return
+        inside, node = (*inside, ref), schema["$defs"][ref.rpartition("/")[2]]
+    if either := [part for kind in ("anyOf", "oneOf", "allOf") for part in node.get(kind, ())]:
+        for part in either:
+            yield from published(schema, part, path, inside)
+    elif node.get("properties"):
+        for name, part in node["properties"].items():
+            yield from published(schema, part, f"{path}.{name}" if path else name, inside)
+    elif node.get("items"):
+        yield from published(schema, node["items"], f"{path}[]", inside)
+    elif node.get("type") != "null":
+        yield path
+
+
+def test_every_field_the_three_publish_is_said_or_left_out_for_a_reason(site):
+    """Whatever anybody here has in it: a field added to one of the three fails this until get_figures says it. An object that
+    is published with no fields of its own is met by any that the lists have in it."""
+    client, token, *_ = site
+    shapes = {name: set(published(tool["outputSchema"])) for name, tool in listed(client, token).items()
+              if name in ("get_trends", "get_progress", "get_goals", "get_figures")}
+    of = {(tool, path) for tool, paths in shapes.items() if tool != "get_figures" for path in paths}
+    assert len(shapes) == 4 and len(of) > 200
+    itself = {path for _, path in of if path.startswith(ITSELF)}
+    assert itself <= shapes["get_figures"]
+    unmet = sorted(f"{tool}: {path}" for tool, path in of if path not in itself and named(tool, path) not in KNOWN
+                   and not any(known.startswith((f"{path}.", f"{path}[")) for known in KNOWN))
+    assert not unmet, "in neither list:\n" + "\n".join(unmet)
+
+
+def test_get_figures_says_every_field_of_the_three(everyone):
+    missing, used = [], set()
+    for uid, held in everyone.items():
+        a = Said(uid)
+        for (tool, name), answer in held.items():
+            for path, value, above in leaves(ok(answer)):
+                at = named(tool, path)
+                if path.startswith(ITSELF) or at in LEFT or path in answer.get("not_known", ()):  # that number stands for none
+                    continue
+                used.add(at)
+                if at not in SAID:
+                    missing.append(f"{tool} {name}: {path} = {value!r} is in neither list")
+                    continue
+                wanted, text = SAID[at](a, value, *above)
+                if wanted not in text:
+                    missing.append(f"{tool} {name}: {path} = {value!r}: {wanted!r} is not in {text[:300]!r}")
     assert not missing, f"{len(missing)}:\n" + "\n".join(dict.fromkeys(missing))
     assert not SAID.keys() - used - {f"{at}{x}" for at in ("lift.goal.", "lift.goals[].") for x in GOAL}, "never looked at"
     assert not SAID.keys() & LEFT.keys()
@@ -480,18 +624,37 @@ def nulls(x, path=""):
         yield path
 
 
-def test_no_field_of_the_three_was_looked_at_empty_alone(full):
-    """The fields nobody's figures fill here, so that none is taken for one that is said: both of a limit, both in its line."""
-    known = SAID.keys() | LEFT.keys()
-    empty = {path for answer in older(full).values() for path in nulls(answer)}
-    assert {path for path in empty if not any(k == path or k.startswith((f"{path}.", f"{path}["))
-                                              for k in known)} == {"limits[].since", "limits[].target_date"}
+def test_no_field_of_the_three_was_looked_at_empty_alone(everyone):
+    """No field that is empty for somebody here is in neither list."""
+    empty = {(tool, path) for held in everyone.values() for (tool, _), answer in held.items() for path in nulls(answer)}
+    assert empty and not {path for tool, path in empty if named(tool, path) not in KNOWN and not any(
+        known.startswith((f"{path}.", f"{path}[")) for known in KNOWN)}
 
 
 def test_an_import_still_being_written_is_said_as_in_the_older_reads(full, monkeypatch):
     seen = []
     monkeypatch.setattr("app.services.import_history.span_note", lambda s, uid, today, *span: seen.append(span) or "Still being written.")
     assert answers(full, "food")["note"].endswith("Still being written.") and seen == [(None, DAY)]
+
+
+OCTOBER = {"from_date": "2026-10-01", "to_date": "2026-10-31"}
+ROWS_OF = {"area": "food", "group_by": ["day"], "totals": {"kcal": ["sum"]}}
+
+
+@pytest.mark.parametrize("said, show, when", [
+    (True, "food", {}), (True, "trends", {}), (True, "bench", {}), (True, "goals", {}), (True, ROWS_OF, {}),
+    (True, "food 14 Dec", OCTOBER), (True, "food", {"over": "October vs December"}), (True, "food in October vs December", {}),
+    (True, "bench plateau", OCTOBER), (True, ROWS_OF | {"from_date": "2026-12-01", "to_date": "2026-12-12"}, OCTOBER),
+    (False, "food", OCTOBER), (False, "bench", OCTOBER), (False, "food 1 Dec", {}), (False, "food", {"over": "October vs November"}),
+    (False, ROWS_OF, OCTOBER), (False, ROWS_OF | {"from_date": "2026-11-01", "to_date": "2026-11-30"}, {})])
+def test_an_answer_read_to_a_day_of_an_unfinished_import_says_so(full, said, show, when):
+    """The days of the import, 11 to 15 December, count wherever they were named: as the period, in show, as the second of two
+    times, or in a question; and for what reads the whole record whatever period is said. An answer read to an earlier day alone
+    has nothing that may grow."""
+    importing(full)
+    note = review.get_trends(full)["import_note"]
+    assert note == "An import is still being written for 11 to 15 Dec: these totals may grow."
+    assert (note in ok(answers(full, show, **when)).get("note", "")) is said
 
 
 # ================================================================ what the review of 27 December 2026 put right

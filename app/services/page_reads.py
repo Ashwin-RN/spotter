@@ -13,7 +13,8 @@ read(user_id, ask, *, page) -> (title, lead, drawings)
     The same three alone. page False leaves out the person's private notes, as answer does, and keeps the sentence on a
     lift's two figures where an answer says it; the page has it under the lifts, one lift's own as Shown.under.
 answer(user_id, ask, missed=()) -> {results [{show, says}], from, to, summary[, note][, links {view}]}
-    The same reads as sentences, at most MAX_BYTES. missed: asked's second half, said in note with Ask.unset.
+    The same reads as sentences, at most MAX_BYTES. missed: asked's second half, said in note with Ask.unset. note also says
+    that an import is still being written, when a day it is for is one that anything here is read to (_read_to).
 
 A Read (pieces.Read) holds, beside its sentences:
     series   (label, marks): a mark is (its first day, number in the person's units, that number in words), or (its first
@@ -2586,17 +2587,20 @@ def _goal_stands(m: _Moment, exercise: str) -> list[str]:
 
 
 def _under_review(m: _Moment) -> list[str]:
-    """What a review rests on and its own sentences do not have: the days of the weight's rate, how much of its food is an
-    estimate, and each target that is unsaid (Review.unsaid). Only under one that says every part: somebody who wants the
+    """What a review rests on and its own sentences do not have: the days of the weight's rate, or why it has none, how much of
+    its food is an estimate, and each target that is unsaid (Review.unsaid). Only under one that says every part: somebody who wants the
     takeaway alone gets the review and nothing after it."""
     if not m.review.every:
         return []
     out, weight, food = [], m.review.figures["bodyweight"], m.review.figures["calories"]
-    if weight and weight["rate_window"]:
-        first, last = (date.fromisoformat(weight["rate_window"][end]) for end in ("from", "to"))
-        out.append(f"The weight's rate is from {formatting.days(first, last, m.today)}, with "
-                   f"{_count(weight['weigh_ins_28d'], 'weigh-ins')} in the last 28 days.")
-    if food and food["estimated_share_pct_28d"]:
+    if weight:
+        weighed = f"{_count(weight['weigh_ins_28d'], 'weigh-ins')} in the last 28 days."
+        if weight["rate_window"]:
+            first, last = (date.fromisoformat(weight["rate_window"][end]) for end in ("from", "to"))
+            out.append(f"The weight's rate is from {formatting.days(first, last, m.today)}, with {weighed}")
+        else:
+            out.append(f"{m.review.figures['note']} There {'is' if weight['weigh_ins_28d'] == 1 else 'are'} {weighed}")
+    if food and food["estimated_share_pct_28d"] is not None:
         out.append(f"Of the calories of the last 28 days, {formatting.show(food['estimated_share_pct_28d'], 'percent')} is estimates.")
     for aim in (review.PARTS[name].aim for name in m.review.unsaid):
         target = targets.OF[aim.of]
@@ -2950,6 +2954,21 @@ def missed_note(missed: Iterable[dict], used: str = "") -> str | None:
     return " ".join(out) or None
 
 
+def _read_to(m: _Moment) -> date:
+    """The last day that anything in an answer is read to: for each thing, its own day, that of the other days it is set
+    against, or the period's; for a question, the last day it names; and today for what is read of the whole record whatever
+    time is said."""
+    ever = {**reads_around.READERS, **due.READERS}
+
+    def of(want: Want) -> date:
+        by = want.by or ""
+        if other := pieces.days_against(by):
+            return max(m.last, other[1])
+        return m.today if by and pieces.grouping(want.name, by) in ever else want.day or m.last
+    return max([*(of(w) for w in m.ask.wants if not w.out),
+                *(rules.to_date(sent.get("to_date")) or m.last for sent in m.ask.questions)], default=m.last)
+
+
 def answer(user_id: int, ask: Ask, missed: Iterable[dict] = ()) -> dict:
     def work(s, user, today):
         m = _Moment(s, user, ask, today)
@@ -2983,7 +3002,7 @@ def answer(user_id: int, ask: Ask, missed: Iterable[dict] = ()) -> dict:
         except pieces.NoLink:
             texts = f"{texts} No link can show this in full.".strip()
         from app.services import import_history  # here, not above, as in trends: it would import imports, a writer
-        texts = " ".join(filter(None, (texts, *m.hints, import_history.span_note(s, user.id, today, None, m.last))))
+        texts = " ".join(filter(None, (texts, *m.hints, import_history.span_note(s, user.id, today, None, _read_to(m)))))
         if texts:
             out["note"] = texts
         if wishes := wants_kept.wishes(m.wants):

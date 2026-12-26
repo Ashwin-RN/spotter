@@ -26,8 +26,8 @@ and record carry progress, import_parts.progress as a dict (the page draws it), 
 undo_view is counts and the code, read from its items and run, never import_undo.preview's members: an undo of it stops
 the run and takes back what was written, in parts (import_parts.stop), and its undo answers {"batch": {"id", "status"},
 "state", "entries", "written"}, the shape the page reads. For a batch with no run nothing of import_parts is called.
-span_note(s, user_id, today, first, last) is the import_note get_log and get_trends carry while such an import is still
-being written for days they read.
+span_note(s, user_id, today, first, last) is the import_note get_log and get_trends carry, and get_figures has in its note,
+while such an import is still being written for days they read.
 """
 
 import json
@@ -137,7 +137,7 @@ def _state_words(batch, undone, run, progress: dict | None) -> str:
 # run of the account is queued, writing, waiting or paused (import_parts.UNFINISHED but undoing), its todo parts'
 # dates are writing_span's, and a read whose days meet them says so: get_log, get_log_page and the day page
 # (app/services/log.py) for the days they show, get_trends for every day, as its trend and weeks read every weigh-in
-# and workout. For an account with no such run, nothing is read or said.
+# and workout, and get_figures up to the last day anything in it is read to (page_reads.answer). For an account with no such run, nothing is read or said.
 
 def span_note(s, user_id: int, today, first=None, last=None) -> str | None:
     """agent_text.IMPORT_SPAN_NOTE when an import still being written holds a day from first to last (None: no bound

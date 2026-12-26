@@ -309,3 +309,7 @@ Each one changed is listed for the owner with its reason.
   - **`get_data` says what is wrong with each query it can not read**, and what to send in its place: an item of `queries` that is no object, by its number, and a field that a query does not take, by its name.
   - **A `from_date` before the oldest day the account can hold reads from that day**, and `range_note` says so. It was refused. A `to_date` before it still is.
   - **With two times asked for, `get_figures` says what was not set against the second one** (piece 3): each thing it reads is set against the second time said for it, or named in `note` with that time. "Bests this month vs last month" had answered for this month and been silent about the other.
+  - **Every field the three publish is held to `get_figures`** (piece 3), and not only those the made-up person had a value in. It now says
+    why body weight has no weekly rate, with the number of weigh-ins, and that 0% of the calories is estimates.
+  - **An answer says that an import is still being written for days it reads** (piece 3), wherever they were named: a day in `show`, the
+    second of two times, the days of a question, and today for what reads the whole record. It had gone by the period alone.
