@@ -751,7 +751,7 @@ MET_ELSEWHERE = {
     "get_data": {"results", "view", "markdown", "returned", "complete", "cursor", "exercises", "relevant",
                  "unread_constraints", "earlier_targets"},
     # first_log comes with an account's first entry alone: test_calls_first_log.py
-    "log_lifts": {"held", *OFFERED_ONCE}, "log_bodyweight": OFFERED_ONCE, "log_cardio": OFFERED_ONCE,
+    "log_lifts": {"held", "next_step", *OFFERED_ONCE}, "log_bodyweight": OFFERED_ONCE, "log_cardio": OFFERED_ONCE,
     "log_measurement": {"first_log", *OFFERED_ONCE}, "log_food": {"first_log", *OFFERED_ONCE},
 }
 
