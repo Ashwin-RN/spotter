@@ -8,8 +8,9 @@ and Settings.
                                    and does not do, and what stays the person's own. The same words for
                                    everyone, signed in or out, with no page limit (contracts hi-there.md
                                    and first-day.md)
-    /your-ai                       setting up the person's own AI in 4 steps: connect, the rule to paste and where it goes,
-                                   and the two things to say. The same words for everyone, signed in or out, with no page
+    /your-ai                       setting up the person's own AI in 4 steps: connect, the message that has it ask the
+                                   questions of app/wants.py, the rule to paste and where it goes, and a check. Where the
+                                   choices page leads whoever has not been asked. The same words for everyone, signed in or out, with no page
                                    limit; signed in, what is on for that person too (contract first-time-set-up.md)
     /privacy, /health-data, /terms the three policy pages, word for word, for everyone, with no page limit; 503
                                    until OPERATOR_NAME, OPERATOR_CITY, OPERATOR_STATE and CONTACT_EMAIL are set
@@ -23,8 +24,8 @@ and Settings.
                                    yeses in one transaction; an account gives the boxes it ticks
     /sign-out                      POST: ends the pages on every device (user.signed_out_at), then this session
     /start                         the questions of app/wants.py on one page (GET, POST), all of them kept by one post: a
-                                   blank is a skip. Where the choices page leads whoever has not been asked; it leads to
-                                   /your-ai, or to Today while sending to the assistant is off
+                                   blank is a skip. Where the choices page leads whoever has not been asked while sending to
+                                   the assistant is off; it leads to Today then, else to /your-ai
     /today                         on to /day/<today in the person's zone>
     /day/{date}                    one day: sessions with sets and bests, the weigh-in, measurements;
                                    prev and next; a weigh-in form and a measurement form (POST to
@@ -163,7 +164,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache, partial
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 from xml.sax.saxutils import escape as xml_escape
 from zoneinfo import ZoneInfo
 
@@ -2355,12 +2356,14 @@ RULE_PLACES = (
     ("Any other app", "Look for custom instructions or personalization in its settings. If it has none, paste the rule as "
                       "your first message."),
 )
-HELLO_SAY = "Hi Spotter"
+# The links that open a new chat with a message typed in it, which the person sends: (the app, the address before the
+# message). ChatGPT's other one, ?q=, may send it by itself. An app with no such link that was read about is not named.
+OPEN_IN = (("Claude", "https://claude.ai/new?q="), ("ChatGPT", "https://chatgpt.com/?prompt="))
 CHECK_SAY = "What did I do last time?"
 
 
 async def your_ai_page(request: Request) -> Response:
-    """Set up your AI: 4 steps, the same words for everyone. A visitor with no session reads no database. Signed in, what is
+    """Set up your AI: 4 steps, the same words for everyone, the second a message to their AI, which asks them the questions. A visitor with no session reads no database. Signed in, what is
     on for that person too: sending to the assistant, as consent.can_share judges it, and the two choices of their private
     notes, each with where it is changed."""
     from app import context_web
@@ -2370,7 +2373,9 @@ async def your_ai_page(request: Request) -> Response:
     switches = None if user is None else {"sending": all(at is not None for at in given.values()),
                                           **await _db(context_web._choices_of, user.id)}
     length = formatting.show(len(agent_text.PASTE_RULE), "count")
-    return page(request, "your_ai.html", paste_rule=agent_text.PASTE_RULE, hello_say=HELLO_SAY, check_say=CHECK_SAY,
+    return page(request, "your_ai.html", paste_rule=agent_text.PASTE_RULE, message=agent_text.SETUP_MESSAGE, check_say=CHECK_SAY,
+                open_in=[(app, start + quote(agent_text.SETUP_MESSAGE, safe="")) for app, start in OPEN_IN],
+                questions=len(QUESTIONS),
                 places=[(app, way.format(rule=length)) for app, way in RULE_PLACES], switches=switches,
                 notes_href=context_web.PAGE_PATH, choices_href="/settings#" + SETTINGS_CARDS["choices"],
                 readme_table=README_TABLE,
@@ -3146,11 +3151,20 @@ def _join(s, user_id: int, boxes: list[str], held_at: object, hold_gone) -> User
     return user
 
 
+def asked_on(given: dict) -> str:
+    """The page that leads a person to the questions: their own AI asks them, so Set up your AI; with sending to it off,
+    the page that asks them itself."""
+    return "your_ai" if given["assistant"] is not None else "start"
+
+
+ASKED_WORDS = {"your_ai": "Set up your AI", "start": "Choose how Spotter answers you"}  # Today's line, by asked_on's page
+
+
 async def after_choices(user: User, given: dict) -> str:
-    """Where a person goes once their choices are saved: with logging on, the questions while one was never asked, else
-    Today; with it off, Settings' choices card."""
+    """Where a person goes once their choices are saved: with logging on, on to the questions while one was never asked
+    (asked_on), else Today; with it off, Settings' choices card."""
     if given["terms"] is not None and given["health"] is not None:
-        return links.page("start" if (await _db(held_wants, user.id)).unasked else "today")
+        return links.page(asked_on(given) if (await _db(held_wants, user.id)).unasked else "today")
     return settings_landing("choices", UNCHANGED)
 
 
@@ -3409,6 +3423,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     food = day.get("food")
     # Both are for today's page alone, so no other day reads them.
     new_account, unasked = await _db(today_state, user.id) if on == today else (False, 0)
+    asking = asked_on(choices_of(request))
     said = {(row["about"], row["state"]) for row in day.get("kind_of_day") or ()}  # of the day, by the person
     # The glance block, on today's page only: "now" figures, which would mislead on a past day.
     glance = await glance_of(user.id, users.units_for(user)) if on == today else None
@@ -3441,7 +3456,8 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 meal_choices=MEAL_CHOICES, typed=typed or {}, adding=request.query_params.getlist("add"),
                 # The Today card's state: a new account (today's page, today_state), or the day's
                 # food, by whether any meal holds an entry (a day can total 0 kcal with food logged).
-                new_account=new_account, unasked=unasked,
+                new_account=new_account, unasked=unasked, asked_words=ASKED_WORDS[asking],
+                asked_href=page_path(asking),
                 has_food=bool(food) and any((food.get("meals") or {}).values()),
                 nothing_eaten=(days_.FOOD, day_rules.NOTHING) in said, no_details=(days_.TRAINING, days_.TRAINED) in said,
                 shows_estimate=any(c.get("estimate") for c in cardio))

@@ -16,8 +16,9 @@
     {% if next_day %}<a class="back" href="/day/{{ next_day.isoformat() }}" rel="next">Next day</a>{% endif %}
   </nav>
   {% endif %}
-  {# The questions a person is asked once (web.start_page), on today's page only, until each is answered or skipped. #}
-  {% if unasked %}<p class="lede"><a class="plain-link" href="/start">Choose how Spotter answers you: {{ unasked|show("count") }} question{{ "" if unasked == 1 else "s" }}</a></p>{% endif %}
+  {# The questions a person is asked once, on today's page only, until each is answered or skipped: the way to the page
+     that leads to them (web.asked_on). #}
+  {% if unasked %}<p class="lede"><a class="plain-link" href="{{ asked_href }}">{{ asked_words }}: {{ unasked|show("count") }} question{{ "" if unasked == 1 else "s" }}</a></p>{% endif %}
 </div>
 
 {# get_log's import_note (P6): an import still being written for this day, so its figures may grow. Absent

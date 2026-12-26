@@ -216,7 +216,7 @@ YOUR_DATA_WORDS = (SWITCH_LINE, "Export. Settings gives you everything you have 
                    "deleted.",
                    "Delete your account. On Settings. It removes every entry and your sign-in, and it cannot be undone.")
 HI_WORDS = ("Hi there", "A fitness log you keep by talking to your assistant.",
-            "Answer 4 short questions about how Spotter answers you, then set up your AI.",
+            "Set up your AI first: you send it one message, and it asks you 4 short questions.",
             "To start, say this to your assistant: Hi Spotter, help me set up.",
             "Your first day", "Things to say, in any order. Your assistant saves each one as you say it.",
             "Skip any of them, or say it another day.",

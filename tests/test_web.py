@@ -698,7 +698,7 @@ def test_sign_in_redirects_to_the_provider_and_stores_the_state(client, seam):
 
 def test_callback_creates_the_user_then_a_second_sign_in_finds_it(client, seam):
     r = sign_in(client)
-    assert r.status_code == 303 and r.headers["location"] == SITE + "/start"  # decision 1: sign-in lands on Today
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/your-ai"  # decision 1: sign-in lands on Today
     first = only_user()
     assert (first.subject, first.email, first.name) == ("user_01WEB", "asha@example.com", "Asha Web")
     assert session_of(client)[web.USER] == first.id

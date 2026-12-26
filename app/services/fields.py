@@ -1694,4 +1694,5 @@ OTHER_TABLES: dict[str, str] = {
     "question_choice": "whoami gives it as suggest_questions, and update_settings sets it.",
     # What a person wants of Spotter (0039).
     "person_want": "whoami gives the answers as wants, and update_settings sets them.",
+    "person_app": "Internal: the AI apps a person got an answer through, so first_use comes once in each.",
 }

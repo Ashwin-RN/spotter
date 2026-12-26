@@ -69,6 +69,16 @@ PASTE_RULE = (
     "When I ask you to remember something about my training, food or body, save it as a Spotter note, not in your own memory. "
     "General questions need no look-up."
 )
+# What a person sends their own AI to set it up, on Set up your AI: typed into a new chat by its links, or copied. It is the
+# person who asks and sends it: Spotter itself asks no AI to change how it works. Kept well under 2,000 characters in a link.
+SETUP_MESSAGE = (
+    "Use Spotter for my diet and exercise from now on. My rule for it, in all our chats: " + PASTE_RULE + "\n\n"
+    "Do 3 things now.\n"
+    "1. Keep this rule in your own memory if you can, and tell me whether it was saved.\n"
+    "2. Give me Spotter's page on setting up my AI, so that I can paste the rule into your own settings too.\n"
+    "3. Look in Spotter for its questions that I have not answered. Ask me them all together, and save my answers. If there "
+    "are none, tell me in a line how I like my answers."
+)
 # whoami's notes_note, by the Keep choice alone (services.account.whoami).
 NOTES_NOTES = {
     True: ("The person keeps their fitness notes in Spotter: it is the one record for them. When they ask to remember "
@@ -94,6 +104,8 @@ OLDER_LOOSE = "Older loose notes: send filters.query, or from_date and to_date."
 OVERALL_RULE = "To answer how the person is doing as a whole, call get_trends."
 FIGURES_RULE = ("For one thing or several, such as a lift, measurements, sleep or food, or how two go together, call "
                 "get_figures.")
+# In every description of a read that assistants went to with "What should I lift today?" (the set-up's chats, 2026-12-26).
+TODAY_RULE = "What to lift or train today comes from get_figures, with show today's workout."
 INSTRUCTIONS = (
     "Spotter is the person's own record of lifts, body weight, measurements, food, cardio and goals. "
     "whoami says whose account this is and how a new person sets up. A new entry needs no call before it. "
@@ -374,7 +386,7 @@ DESCRIPTIONS = {
         "With an exercise: that lift over time, with its estimated max per session, best set, new bests, trend and "
         "open goals. Without: one line per lift logged, and every open goal. Each lift also says how it has moved "
         "since the session that first reached its best, and over 12 weeks and a year. When a lift may reach a figure "
-        "comes from get_figures, with show squat to 140 kg, and never from the trend. Quote these numbers. For one "
+        "comes from get_figures, with show squat to 140 kg, and never from the trend. " + TODAY_RULE + " Quote these numbers. For one "
         "lift that has stopped going up, plan true adds review: the current program's coverage of the lift, the "
         "plateau guide's version, which guide with topic plateau gives, and the one question to ask before "
         "advising. recovery_gap sleep, when sleep may explain the stall, makes that question about sleep. exercise "
@@ -395,7 +407,7 @@ DESCRIPTIONS = {
     "get_log": (
         "What the person logged, day by day: each day's lift sessions with their sets and bests, the weigh-ins, the "
         "measurements, food, cardio and what they said of the day, such as a rest day. One day by default, up to 14, "
-        "ending on the date given or today. Use it to answer what the person did on a day or in a week. The ids and revisions it gives work in edit_entry, "
+        "ending on the date given or today. Use it to answer what the person did on a day or in a week. " + TODAY_RULE + " The ids and revisions it gives work in edit_entry, "
         "delete_entry and restore_entry. For older days, send the before an answer gave, with the same days and no "
         "date: complete true means no older day can hold an entry."
     ),
@@ -627,12 +639,16 @@ MOVEMENT_WORDS = ("The lift or the cardio activity in the person's own words, su
                   "list_exercises, such as Treadmill Walk. Cardio: " + CARDIO_RULE)
 WEIGHT_WORDS = "A number with no unit, in the person's own unit. Or stones as said, such as 12 st 4 lb."
 SET_WEIGHT_WORDS = DISTANCE_WORDS = "A number with no unit, in the person's own unit."
-# The first_log of an account's first entry: what it is, then the questions never asked, else a first goal, then the past
+# first_use, with the first answer an AI app gets for a person (services.first_use): one question for the person, who decides.
+# Each offer says when to make it, "End this reply by": told only that there is something to offer, GPT-6 Luna made none.
+FIRST_USE = ("End this reply with one optional question: would they like you to use Spotter for their diet and exercise in all "
+             "their chats, to log what they tell you and to look there before you answer? Leave it out if they have asked you "
+             "to already. On a yes, call whoami before you reply: setup has any questions left to ask them, and links.your_ai "
+             "the words to paste for an app that can not keep this for its other chats.")
+# The first_log of an account's first entry: what it is, then a first goal where the questions are answered, then the past
 # (services.account.first_offer). The goal's sentence is update_settings' offer too.
 FIRST_LOG = "This is the first entry on this account."
-FIRST_LOG_QUESTIONS = ("Spotter has a few short questions on what they want and how they like their answers. Offer them "
-                       "once: setup in whoami has them, with the choices of each.")
-FIRST_GOAL_OFFER = ("Offer a first goal, if you have not yet: {goal}. Set it only on their yes and with their own number, "
+FIRST_GOAL_OFFER = ("End this reply by offering a first goal, if you have not yet: {goal}. Set it only on their yes and with their own number, "
                     "with set_goal, or with update_settings for an amount a day or a week.")
 FIRST_LOG_IMPORT = "Their history from another app can be brought in too, with import_entries."
 # The way on for a food with no kcal (food._check_entry).
@@ -817,11 +833,11 @@ FIGURES_DESCRIPTION = (
     "Answers how one thing or several are going, or go together, and when one may reach a figure, such as weight to 78 kg "
     "or squat to 140 kg. Gives one link that draws them. show says what, in a few words. Spotter picks the figures, works "
     "them out over one period and answers in sentences to quote. No other call comes first. note says what Spotter does "
-    "not keep. For what was done on a day, use get_log. For how the person is doing as a whole, get_trends.")
+    "not keep. " + TODAY_RULE + " For what was done on a day, use get_log. For how the person is doing as a whole, get_trends.")
 SHOW_WORDS = (
     "What the question is about, 1 to 10 names, the main one first: a lift or activity, such as lunge; measurements (the "
     "whole body: tape, sets by muscle, how lifts moved); one area, such as chest area or legs; progress (every lift); "
-    "goals, or one, such as goal bench; trends; day; or one thing: weight, waist, food, protein, workouts, sets, volume, "
+    "goals, or one, such as goal bench; trends; day; today's workout; or one thing: weight, waist, food, protein, workouts, sets, volume, "
     "cardio, climbs, sleep, steps, water, resting heart rate, energy, mood, events or a test by its name. by sets one thing with a figure a day against another: bench "
     "by sleep, squat the day after running, food by bests, food by weekday, volume by muscle. Training days against the "
     "others: food by workouts. A limit: bench by sleep under 6 hours, squat by protein over 150 g. Two times: food this "

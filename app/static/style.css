@@ -1326,13 +1326,15 @@ code.link-box {
   -webkit-user-select: all;
   user-select: all;
 }
-/* The same box for sentences: they wrap. */
-code.link-box.wraps { white-space: normal; }
+/* The same box for sentences: they wrap, and a line of their own stays one. */
+code.link-box.wraps { white-space: pre-line; }
 /* The button that copies such a box, there only once its script has run, and the line that says what became of it. */
 .copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
 .copy button[hidden] { display: none; }
-ol.steps .copy ~ .list-label { margin-top: 16px; }
-ol.steps .list-label + ul { margin-top: 6px; }
+ol.steps .form-actions { margin-top: 10px; }
+ol.steps .behind { margin-top: 4px; }
+ol.steps .behind > .link-box { margin-top: 0; }
+ol.steps .behind[open] + p { margin-top: 14px; }
 
 ul.say { display: grid; gap: 8px; }
 ul.say li { padding: 12px 14px; border-radius: var(--r-box); background: var(--raised); }

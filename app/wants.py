@@ -36,20 +36,20 @@ class Question(NamedTuple):
 
 
 FOCUS, NEXT_STEP, DETAIL, MISSED = "focus", "next_step", "detail", "missed"
-_FOCUS_WISH = "What matters most to them now: {}."
+_FOCUS_WISH = "What matters most to them now: {}. In how they are doing, {} first."
 
 QUESTIONS: tuple[Question, ...] = (
     Question(FOCUS, "What matters most to you right now?",
              "What comes first when you ask how you are doing, and the first goal your AI offers.", (
-                 Choice("lift_heavier", "Lift heavier", "Starts with your main lifts.", _FOCUS_WISH.format("lift heavier")),
+                 Choice("lift_heavier", "Lift heavier", "Starts with your main lifts.", _FOCUS_WISH.format("lift heavier", "their main lifts come")),
                  Choice("put_on_muscle", "Put on muscle", "Starts with your sets for each muscle, then food.",
-                        _FOCUS_WISH.format("put on muscle")),
+                        _FOCUS_WISH.format("put on muscle", "their sets by muscle come")),
                  Choice("lose_weight", "Lose weight", "Starts with your body weight, then food.",
-                        _FOCUS_WISH.format("lose weight")),
+                        _FOCUS_WISH.format("lose weight", "their body weight comes")),
                  Choice("get_fitter", "Get fitter, or train for a race or a sport", "Starts with your cardio, then lifting.",
-                        _FOCUS_WISH.format("get fitter, or train for a race or a sport")),
+                        _FOCUS_WISH.format("get fitter, or a race or a sport", "cardio comes")),
                  Choice("stay_consistent", "Stay consistent", "Starts with your weeks in a row.",
-                        _FOCUS_WISH.format("stay consistent")))),
+                        _FOCUS_WISH.format("stay consistent", "their weeks in a row come")))),
     Question(NEXT_STEP, "Should your AI suggest what to do next in training?",
              "Whether a next step comes with an answer. You can always ask for one.", (
                  Choice("no", "No, only my numbers", "Adds no next step.",
@@ -71,7 +71,7 @@ QUESTIONS: tuple[Question, ...] = (
     Question(MISSED, "If you miss a target, how should it come up?",
              "Where a missed target stands when you ask how you are doing.", (
                  Choice("when_asked", "Only when I ask", "It is left out until you ask about it.",
-                        "They want a missed target brought up only when they ask about it."),
+                        "They want a missed target only when they ask, so one can be left out: whoami has targets, get_goals has goals."),
                  Choice("briefly", "Briefly, at the end", "One sentence, last.",
                         "They want a missed target in one short sentence, at the end."),
                  Choice("straight", "Tell me straight", "It comes first, said plainly.",

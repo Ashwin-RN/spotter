@@ -9,7 +9,7 @@ build(s, user, today, wants) -> Review
     The one place that orders and picks: for get_trends (get_trends here), for get_figures and /view with trends
     (page_reads) and for where a day's log says today stands (log.standing).
 missed(s, user, today, by_day, numbers, limits) -> [Miss]
-    What is missed, and the one place that says so. A goal is when it is behind and a limit when it is broken. A target of a
+    What is missed, and the one place that says so. A review says it as WAYS has it, or that it was left out until asked. A goal is when it is behind and a limit when it is broken. A target of a
     week is by the last week that is over, Monday to Sunday, while this one has not met it yet; one of a day by the average
     of the counted days of the last 7. Never one with no target now, nor one that did not hold through all of the days it is
     judged by, nor a week nobody spoke for.
@@ -55,6 +55,7 @@ HOW = "Worked out by Spotter from their entries. When they ask how, call guide w
 # What a sentence of a review is for. A long answer that is cut keeps KEPT and loses its last others first.
 ANSWER, FIGURE, MISSED, EXPLANATION, WARNING = "answer", "figure", "missed", "explanation", "warning"
 KEPT = (MISSED, WARNING)
+TARGET_LEFT_OUT = "A target is set, and is left out until they ask: whoami has it."  # beside its empty field
 
 
 class Line(NamedTuple):
@@ -382,6 +383,15 @@ def _missed_lines(misses: list[Miss], way: Way) -> list[Line]:
     return [Line(f"{text[0].upper()}{text[1:]}.", MISSED)]
 
 
+def _left_lines(misses: list[Miss], emptied: Iterable[str]) -> list[Line]:
+    """That something is left out of a review for a person who wants it only when they ask, by its kind and with no figure of
+    it: an empty target with nothing said reads as none set. emptied: the targets whose fields are empty for that."""
+    names = [name for name in targets.OF if name in {*emptied, *(miss.about for miss in misses)}]
+    said = [f"{'a target' if len(names) == 1 else 'targets'} for {lifts._joined(names)}"] if names else []
+    said += filter(None, [_others(sum(miss.about not in targets.OF for miss in misses), "goal", "goals")])
+    return [Line(f"Left out until asked: {_and(said)}.", MISSED)] if said else []
+
+
 def _and(names: list[str]) -> str:
     """'a', 'a, and b', 'a, b, and c': each may hold a comma of its own."""
     return ", ".join([*names[:-1], f"and {names[-1]}"]) if len(names) > 1 else names[0]
@@ -405,7 +415,7 @@ def beside(wants: Wants, goal: Mapping, units) -> dict | None:
 
 
 def aims(s, user, today: date, wants: Wants, figures: dict, by_day: Mapping[str, Mapping[date, Decimal]]) -> dict:
-    """get_trends' figures, each target left out (None) that tells says no to. A figure nobody can speak for is on no side of
+    """get_trends' figures, each target left out (None, with TARGET_LEFT_OUT beside it) that tells says no to. A figure nobody can speak for is on no side of
     it. by_day: trends.Whole's."""
     out, units = dict(figures), users.units_for(user)
     if tells(wants, True):
@@ -418,7 +428,7 @@ def aims(s, user, today: date, wants: Wants, figures: dict, by_day: Mapping[str,
                  if block[name] is not None and f"{aim.block}.{name}" not in out.get("not_known", ())]
         if not all(_meets(aim.of, figure, block[aim.field] + _allows(s, user, today, by_day, aim.of, size), units)
                    for figure, size in known):
-            out[aim.block] = {**block, aim.field: None}
+            out[aim.block] = {**block, aim.field: None, "target_left_out": TARGET_LEFT_OUT}
     return out
 
 
@@ -460,7 +470,9 @@ def build(s, user: User, today: date, wants: Wants, *, numbers: list[dict] | Non
     wanted, detail, way = order(wants), _detail(wants), _way(wants)
     held = _Record(s, user, today, figures, said, (*wanted.starts, *wanted.then),
                    goals.open_lifts(s, user) if numbers is None else ())
-    figures = aims(s, user, today, wants, figures, by_day)
+    figures, given = aims(s, user, today, wants, figures, by_day), figures
+    emptied = [aim.of for aim in (part.aim for part in PARTS.values() if part.aim)
+               if given[aim.block] and given[aim.block][aim.field] != figures[aim.block][aim.field]]
     says = {}
     for name in (*wanted.starts, *wanted.then):
         said_of, none = PARTS[name].says(held), PARTS[name].none if name in wanted.starts else ""
@@ -474,7 +486,10 @@ def build(s, user: User, today: date, wants: Wants, *, numbers: list[dict] | Non
     if limits is None and with_goals:
         limits = goals.open_limits(s, user, today, history=held.history)
     near, limits = (goals.by_nearness(numbers), limits) if with_goals else ([], [])
-    misses = _missed_lines(missed(s, user, today, by_day, near, limits), way)
+    if way.told:
+        misses = _missed_lines(missed(s, user, today, by_day, near, limits), way)
+    else:  # a goal is left out of the answer a review stands in, whether or not the review speaks of goals
+        misses = _left_lines(missed(s, user, today, by_day, numbers, limits or ()), emptied)
     kept = [goal for goal in (*near, *limits) if not is_missed(goal)]
     after: dict[str, list[Line]] = {}
     for goal in kept[:NAMED]:
@@ -541,8 +556,9 @@ def told(user_id: int, answer: dict) -> dict:
             today = date.fromisoformat(out["today"])
             figures, _, by_day = trends.read(user_id, today=today, session=s)
             shown = {**figures, "cardio": {**figures["cardio"], "minutes_per_week_4w": None}}  # it stands beside this week's alone
-            target = aims(s, user, today, wants, shown, by_day)["cardio"]["target_minutes"]
-            out["cardio"] = {**out["cardio"], "week": {**out["cardio"]["week"], "target_minutes": target}}
+            told = aims(s, user, today, wants, shown, by_day)["cardio"]
+            out["cardio"] = {**out["cardio"], "week": {**out["cardio"]["week"], "target_minutes": told["target_minutes"]},
+                             **{name: told[name] for name in ("target_left_out",) if name in told}}
 
     def said(rows: list[dict]) -> list[dict]:
         return [kept for goal in rows if (kept := beside(wants, goal, units)) is not None]

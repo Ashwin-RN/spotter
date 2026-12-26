@@ -3,6 +3,7 @@ Spotter answers, the line on Today, the first lines of /hi, and the way there fr
 no network."""
 import html
 import re
+from urllib.parse import unquote
 
 import pytest
 from sqlalchemy import event, func, select
@@ -72,7 +73,7 @@ def statements(fn) -> tuple[object, list[str]]:
 # ---------------------------------------------------------------- the way there
 
 @pytest.mark.parametrize("boxes, asked, to", [
-    (("terms", "health", "assistant"), False, START), (("terms", "health"), False, START),
+    (("terms", "health", "assistant"), False, YOUR_AI), (("terms", "health"), False, START),
     (("terms", "health", "assistant"), True, TODAY), (("terms",), False, SETTINGS + "?saved=unchanged#choices"),
 ])
 def test_the_choices_page_leads_to_the_questions_until_they_were_asked(client, boxes, asked, to):
@@ -84,9 +85,10 @@ def test_the_choices_page_leads_to_the_questions_until_they_were_asked(client, b
     assert send_boxes(client, boxes).headers["location"] == to
 
 
-def test_a_new_person_goes_from_the_choices_straight_to_the_questions(client):
+def test_a_new_person_goes_from_the_choices_to_their_own_ai_with_the_questions_a_link_away(client):
     assert callback(client).headers["location"] == SITE + "/consent"
-    assert send_boxes(client, ("terms", "health", "assistant")).headers["location"] == START
+    assert send_boxes(client, ("terms", "health", "assistant")).headers["location"] == YOUR_AI
+    assert 'href="/start"' in client.get("/your-ai").text
     page = client.get("/start")
     assert page.status_code == 200 and set(drawn(page.text)) == set(NAMES)
 
@@ -214,7 +216,7 @@ def test_a_fifth_question_shows_and_is_kept_with_no_change_to_a_page(client, mon
     sign_in(client)
     page = client.get("/start").text
     assert drawn(page)["tone"] == (["plain", "warm"], []) and "All 5 questions are optional" in page
-    assert "Answer 5 short questions" in tr.squash(re.sub(r"<[^>]+>", "", client.get("/hi").text))
+    assert "it asks you 5 short questions" in tr.squash(re.sub(r"<[^>]+>", "", client.get("/hi").text))
     post(client, "/start", tone="warm")
     settings_page = client.get("/settings").text
     assert drawn(settings_page, "/settings")["tone"] == (["plain", "warm", ""], ["warm"])
@@ -244,14 +246,19 @@ def test_the_settings_card_changes_an_answer_takes_one_back_and_says_what_a_skip
 
 # ---------------------------------------------------------------- Today
 
-def test_the_line_is_on_today_alone_while_a_question_was_not_asked(client):
+@pytest.mark.parametrize("sending, href, words", [
+    (True, "/your-ai", "Set up your AI"), (False, "/start", "Choose how Spotter answers you")])
+def test_the_line_is_on_today_alone_while_a_question_was_not_asked(client, sending, href, words):
     sign_in(client)
+    if not sending:
+        consent.take_back(only_user().id, "assistant")
     today = client.get("/today").headers["location"]
-    line = lambda address: [a.text() for a in parse(client.get(address).text).find_all("a") if a.attrs.get("href") == "/start"]  # noqa: E731
-    assert line(today) == ["Choose how Spotter answers you: 4 questions"]
+    line = lambda address: [(a.attrs["href"], a.text()) for a in parse(client.get(address).text).find_all("a")  # noqa: E731
+                            if a.attrs.get("href") in ("/start", "/your-ai")]
+    assert line(today) == [(href, f"{words}: 4 questions")]
     assert line("/day/2026-01-05") == []
     answer(focus="lose_weight", detail=None, missed=None)
-    assert line(today) == ["Choose how Spotter answers you: 1 question"]
+    assert line(today) == [(href, f"{words}: 1 question")]
     answer(next_step=None)
     assert line(today) == []
 
@@ -286,7 +293,8 @@ def test_the_steps_are_the_same_for_everyone_and_a_visitor_reads_no_database(cli
     r, seen = statements(lambda: client.get("/your-ai"))
     assert r.status_code == 200 and seen == [] and switches(r.text) == {}
     out = steps_of(r.text)
-    for words in (agent_text.PASTE_RULE, "Hi Spotter", "What did I do last time?", "choose always allow for reading",
+    for words in (agent_text.PASTE_RULE, tr.squash(agent_text.SETUP_MESSAGE), f"ask you {len(QUESTIONS)} short questions",
+                  "What did I do last time?", "choose always allow for reading",
                   f"this rule is {len(agent_text.PASTE_RULE)}.", SITE + "/mcp"):
         assert words in out, words
     sign_in(client)
@@ -316,6 +324,28 @@ def test_signed_in_it_says_what_is_on_for_that_person(client, taken, keep, share
     assert 'href="/settings#choices"' in page and 'href="/settings/context"' in page
 
 
+def test_the_message_is_typed_in_by_each_link_and_copied_whole_and_only_the_person_sends_it(client):
+    page = client.get("/your-ai").text
+    links = [a for a in parse(page).find_all("a") if a.text().startswith("Open in ")]
+    assert [a.text() for a in links] == [f"Open in {app}" for app, _ in web.OPEN_IN]
+    for a, (_, start) in zip(links, web.OPEN_IN):
+        address = a.attrs["href"]
+        assert address.startswith(start) and unquote(address.removeprefix(start)) == agent_text.SETUP_MESSAGE
+        assert len(address) < 2000 and re.fullmatch(r"[\x21-\x7e]+", address)  # longer ones were seen cut or refused
+        assert a.attrs["target"] == "_blank" and a.attrs["rel"] == "noopener"
+    held_words = re.search(r'id="setup-message">([^<]+)</code>', page)[1]
+    assert html.unescape(held_words) == agent_text.SETUP_MESSAGE
+    buttons = {b.attrs["data-copy-for"]: b for b in parse(page).find_all("button") if "data-copy-for" in b.attrs}
+    assert set(buttons) == {"setup-message", "paste-rule"} and all("hidden" in b.attrs for b in buttons.values())
+    assert page.index("copy.js") > page.index('data-copy-for="paste-rule"') > page.index('data-copy-for="setup-message"')
+
+
+def test_the_message_holds_the_rule_and_asks_for_what_the_set_up_needs():
+    said = agent_text.SETUP_MESSAGE
+    assert agent_text.PASTE_RULE in said and "tell me whether it was saved" in said
+    assert said.index("setting up my AI") < said.index("questions that I have not answered")  # its reply ends on them
+
+
 def test_the_rule_is_one_block_on_both_pages_whole_with_no_script_and_its_button_waits_for_one(client):
     sign_in(client)
     blocks = []
@@ -334,9 +364,9 @@ def test_the_rule_is_one_block_on_both_pages_whole_with_no_script_and_its_button
     assert client.get("/static/copy.js").status_code == 200
 
 
-def test_the_first_lines_of_the_hi_page_lead_to_both(client):
+def test_the_first_lines_of_the_hi_page_lead_to_setting_up_the_ai(client):
     [head] = parse(client.get("/hi").text).find_all(cls="page-head")
-    assert [a.attrs["href"] for a in head.find_all("a")] == ["/start", "/your-ai"]
+    assert [a.attrs["href"] for a in head.find_all("a")] == ["/your-ai"]
     assert "Your first day" in client.get("/hi").text
 
 

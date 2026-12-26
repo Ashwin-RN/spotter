@@ -271,3 +271,12 @@
     </tbody>
   </table>
 </div>{% endmacro %}
+
+{# Words a person copies, whole, into another app: a tap on them selects them all, so they can be copied with no script.
+   copy.js, which the page draws once below its last box, shows the button, and the line after it says what became of
+   the copy. #}
+{% macro copy_box(id, words, button) %}<code class="link-box wraps" id="{{ id }}">{{ words }}</code>
+<div class="copy">
+  <button type="button" class="secondary" data-copy-for="{{ id }}" data-copy-said="{{ id }}-said" hidden>{{ button }}</button>
+  <p class="small" id="{{ id }}-said" role="status"></p>
+</div>{% endmacro %}

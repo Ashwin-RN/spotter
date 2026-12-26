@@ -1535,10 +1535,15 @@ class CardioSession(BaseModel):
     machine_kcal: int | None = Field(description="The machine's or watch's number, or null.")
 
 
+TARGET_LEFT_OUT_WORDS = ("Present when a target is set and left out of this answer, so its field is null though one is set: "
+                         "where it is. Absent otherwise.")
+
+
 class CardioProgress(BaseModel):
     exercise: str = Field(description="The cardio activity.")
     sessions: list[CardioSession] = Field(description="Its sessions, newest first.")
     week: CardioWeek = Field(description="Its minutes in the 7 days ending today, against the weekly target.")
+    target_left_out: str | None = Field(default=None, description=TARGET_LEFT_OUT_WORDS)
 
 
 class GetProgressResult(BaseModel):
@@ -1813,17 +1818,20 @@ class CaloriesTrends(BaseModel):
     estimated_share_pct_28d: float = Field(
         description="How much of those 28 days' calories are your estimates, as a percentage.")
     target_kcal: int | None = Field(description="The daily calorie target, or null when none is set.")
+    target_left_out: str | None = Field(default=None, description=TARGET_LEFT_OUT_WORDS)
 
 
 class SessionsTrends(BaseModel):
     this_week: int = Field(description="Lift sessions in the 7 days ending today.")
     target_per_week: int | None = Field(description="The weekly sessions target, or null when none is set.")
+    target_left_out: str | None = Field(default=None, description=TARGET_LEFT_OUT_WORDS)
     per_week_4w: float = Field(description="Lift sessions a week over the last 28 days.")
 
 
 class CardioTrends(BaseModel):
     minutes_this_week: float = Field(description="Cardio minutes in the 7 days ending today.")
     target_minutes: int | None = Field(description="The weekly cardio target, or null when none is set.")
+    target_left_out: str | None = Field(default=None, description=TARGET_LEFT_OUT_WORDS)
     minutes_per_week_4w: float = Field(description="Cardio minutes a week over the last 28 days.")
 
 
@@ -3134,6 +3142,7 @@ SHAPE_FIELDS = {
         "The entry's current revision, the same as the entry's own in this answer: send it with the next change."))),
     "summary": (str | None, Field(default=None, description="What this call did or found, in one line, ready to "
                                                              "quote.")),
+    "first_use": (str | None, Field(default=None, description="Once: what to end this reply with.")),
 }
 SHAPED: set = set()  # every model shaped() made, so shaping one twice gives the same model
 
@@ -3141,14 +3150,14 @@ SHAPED: set = set()  # every model shaped() made, so shaping one twice gives the
 @functools.cache
 def shaped(base: type[BaseModel], write: bool) -> type[BaseModel]:
     """base with the one answer shape's fields it lacks, each optional: for a write, id where base has ids, revision
-    where it has a kind and id or ids (an entry), and summary; for a read, summary. base itself when it lacks none, or
-    when shaped made it."""
+    where it has a kind and id or ids (an entry), and summary; for a read, summary; and first_use for both. base itself
+    when it lacks none, or when shaped made it."""
     if base in SHAPED or base is BaseModel:
         return base
     have = base.model_fields
     entry = "kind" in have and bool({"id", "ids"} & set(have))
     wanted = (["id"] if "ids" in have else []) + (["revision"] if entry else []) if write else []
-    add = {name: SHAPE_FIELDS[name] for name in [*wanted, "summary"] if name not in have}
+    add = {name: SHAPE_FIELDS[name] for name in [*wanted, "summary", "first_use"] if name not in have}
     if not add:
         return base
     model = create_model(f"Shaped{base.__name__}", __base__=base, **add)

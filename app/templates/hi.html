@@ -3,14 +3,14 @@
 {% block main %}
 {# The hi there page (contracts hi-there.md and first-day.md): the same words for everyone, in six cards. The first
    line is the landing's (web.LANDING_LINES), every saying is a constant of web.py (SETUP_SAY, FIRST_DAY, SAY_GROUPS,
-   the landing's own SAY_FIRST and SAY_EVERYDAY among them), its first lines lead to /start and /your-ai, the first day's items are the setup steps on offer
+   the landing's own SAY_FIRST and SAY_EVERYDAY among them), its first lines lead to /your-ai, the first day's items are the setup steps on offer
    (account.setup_steps), every number of What Spotter works out comes from web.HI_WORKS, every count and list of
    What Spotter keeps from web.HI_KEEPS, and Your say is the landing's web.YOUR_DATA. Nothing here is a form or a
    step done on the page. #}
 <div class="page-head">
   <h1>Hi there</h1>
   <p class="lede">{{ landing_line }}</p>
-  <p class="lede"><a href="/start">Answer {{ questions|show("count") }} short questions</a> about how Spotter answers you, then <a href="/your-ai">set up your AI</a>.</p>
+  <p class="lede"><a href="/your-ai">Set up your AI</a> first: you send it one message, and it asks you {{ questions|show("count") }} short questions.</p>
   <p class="lede">To start, say this to your assistant: <q>{{ setup_say }}</q></p>
 </div>
 
