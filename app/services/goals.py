@@ -695,6 +695,15 @@ def rate(value: float, unit: str, units=None) -> str:
     return f"{formatting.show(value, 'rate', widened=fine)} {unit}"
 
 
+def rate_a_week(g: dict, value: float, units=None) -> str:
+    """A pace of a goal as goal_numbers gives it, signed: "-0.25 kg a week", "-19 seconds a week", "+1.2 reps a week"."""
+    if goal_quantity(g["kind"], g["unit"]) == "goal_time":
+        return formatting.show(value, "time_pace")
+    if g["unit"] == UNIT:
+        return f"{formatting.show(value, 'weight_rate', units=units)} {formatting.unit_word('weight', units)} a week"
+    return f"{rate(value, g['unit'], units)} a week"
+
+
 def _other(row: Kind, units) -> tuple[str, float] | None:
     """(lb, its kg) or (mi, its km) when this goal's values are said in that unit, else None."""
     if units is not None and row.sent_as in formatting.WEIGHT_QUANTITIES and units.weight == "lb":
@@ -2023,14 +2032,18 @@ def _summary(numbers: list[dict], closed: list[dict], today: date, limits: list[
         return f"{formatting.show(len(rows), 'count')} open {'goal' if len(rows) == 1 else 'goals'}"
     text = "No open goals."
     if numbers:
-        text = f"{many(numbers)}: " + " ".join(
-            f"{n['label']} by {formatting.day(n['target_date'], today)}, {n['status']}." for n in numbers)
+        text = f"{many(numbers)}: " + " ".join(headline(n, today) for n in numbers)
     if limits:
         kept = f"with limits: {' '.join(n['line'] for n in limits)}"
         text = f"{text} {formatting.show(len(limits), 'count')} {kept}" if numbers else f"{many(limits)} {kept}"
     if closed:
         text += f" {formatting.show(len(closed), 'count')} closed."
     return text
+
+
+def headline(g: dict, today: date) -> str:
+    """'Body weight 77 kg by Tue 5 Jan 2027, on track.'"""
+    return f"{g['label']} by {formatting.day(g['target_date'], today)}, {g['status']}."
 
 
 def _share(g: dict) -> Fraction | None:
@@ -2064,25 +2077,33 @@ def said_line(g: dict) -> str:
     return g["plan_line"] or f"{g['label']}: {g['status']}."
 
 
-def open_numbers(s, user, today: date, *, charts: bool = False) -> list[dict]:
+def open_lifts(s, user) -> set[str]:
+    """The lifts and activities the open goals are of."""
+    return set(s.scalars(select(Exercise.name).join(Goal, Goal.exercise_id == Exercise.id).where(
+        Goal.user_id == user.id, Goal.status == "open")))
+
+
+def open_numbers(s, user, today: date, *, charts: bool = False, history: dict | None = None) -> list[dict]:
     """Every open goal's numbers, unrounded, by id, for an answer that several sources make: goal_numbers', with the
-    lift history read once for them all (lifts.once). rounded_numbers of these is get_goals' goals."""
-    rows, loaded = _open(s, user, today, lambda g: aim_of(g) == REACH)
+    lift history read once for them all (lifts.once), or the caller's own of open_lifts. rounded_numbers of these is
+    get_goals' goals."""
+    rows, loaded = _open(s, user, today, lambda g: aim_of(g) == REACH, history)
     return goal_numbers(rows, loaded, today, charts, users.units_for(user))
 
 
-def open_limits(s, user, today: date) -> list[dict]:
+def open_limits(s, user, today: date, *, history: dict | None = None) -> list[dict]:
     """Every open goal with limits, by id, read as open_numbers reads the others: limit_numbers', unrounded."""
-    rows, loaded = _open(s, user, today, lambda g: aim_of(g) != REACH)
+    rows, loaded = _open(s, user, today, lambda g: aim_of(g) != REACH, history)
     return limit_numbers(rows, loaded, today, units=users.units_for(user))
 
 
-def _open(s, user, today: date, wanted: Callable) -> tuple[list[Goal], dict]:
+def _open(s, user, today: date, wanted: Callable, history: dict | None) -> tuple[list[Goal], dict]:
     """The open goals that are wanted, by id, and what they are worked out from. Nothing is read for the others."""
     rows = [g for g in s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)
                                  .options(selectinload(Goal.exercise))) if wanted(g)]
     named = _lifts_of(g for g in rows if g.kind in KINDS and "lifts" in KINDS[g.kind].reads)
-    return rows, load_numbers(s, user.id, today, rows, lifts.once(s, user.id, today, named) if named else None)
+    return rows, load_numbers(s, user.id, today, rows, None if not named else
+                              lifts.once(s, user.id, today, named) if history is None else history)
 
 
 # ---------------------------------------------------------------- the goals as they stood on an earlier day
@@ -2172,9 +2193,9 @@ def _day_of(moment, user) -> date:
 
 
 
-def _how(numbers: list[dict], limits: list[dict]) -> str:
-    """GOALS_HOW, what a kind says of itself when there is a goal of it, and LIMITS_HOW when one has limits."""
-    kinds = {n["kind"] for n in (*numbers, *limits)}
+def how(kinds: Iterable[str] = tuple(KINDS), limits: bool = True) -> str:
+    """GOALS_HOW, what a kind says of itself when there is a goal of it, and LIMITS_HOW when one has limits. Left out, all
+    there is to say."""
     return " ".join([GOALS_HOW, *(row.how for kind, row in KINDS.items() if kind in kinds and row.how),
                      *([LIMITS_HOW] if limits else [])])
 
@@ -2201,7 +2222,7 @@ def get_goals(user_id: int, include_closed=False, *, today: date | None = None, 
         limits = rounded_limits(limit_numbers(open_goals, loaded, today, units=units))
         closed = [_closed(g, units) for g in rows if g.status != "open"] if wanted else []
         return {"today": today.isoformat(), "goals": numbers, **({"limits": limits} if limits else {}), "closed": closed,
-                "how": _how(numbers, limits), "summary": _summary(numbers, closed, today, limits),
+                "how": how({n["kind"] for n in (*numbers, *limits)}, bool(limits)), "summary": _summary(numbers, closed, today, limits),
                 "links": {"goals": links.page("goals")}}
 
 

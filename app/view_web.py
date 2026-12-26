@@ -319,16 +319,17 @@ class _Page:
 
     def figure(self, drawing: Drawing) -> Drawing:
         """A figure without the sentence that says every muscle it shades, which is kept for the fold-out. On a page of the
-        muscles alone that sentence came as the lead."""
+        muscles alone that sentence came as the lead; a ready page's lead is its own and stays."""
         shown = [g["text"] for r in drawing.data for g in r.groups or () if g["value"]]
 
         def tells(sentence: str) -> bool:
             return bool(shown) and all(text in sentence for text in shown)
-        said = [*filter(tells, (self.lead, *drawing.says, *(s for r in drawing.data for s in r.says)))]
+        ready = bool(self.wants) and self.wants[0].name in pieces.READY
+        said = [*filter(tells, (*(() if ready else (self.lead,)), *drawing.says, *(s for r in drawing.data for s in r.says)))]
         if not said:
             return drawing
         self.told.append((f"{drawing.id}-words", " ".join(said)))
-        self.lead = "" if tells(self.lead) else self.lead
+        self.lead = "" if not ready and tells(self.lead) else self.lead
         return replace(drawing, says=tuple(s for s in drawing.says if not tells(s)),
                        data=tuple(replace(r, says=tuple(s for s in r.says if not tells(s))) for r in drawing.data))
 

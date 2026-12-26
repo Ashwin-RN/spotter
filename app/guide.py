@@ -6,7 +6,7 @@ the other forms Spotter converts; its details as a schema, with their words, uni
 fields at log's top. For topic log: every kind, its words, what it records, its parts and its details. app.agent_text
 adds to these the words an assistant is given beside them (agent_text.guide_answer).
 
-Three more topics are built when asked (memory_answer): context, guides and plateau.
+Four more topics are built when asked (memory_answer): context, guides, plateau and workings.
 
 kind, the field log takes the word by, is read as topic (decision 44); both sent with two words is refused.
 
@@ -29,7 +29,7 @@ from app.mcp_schemas import (
 )
 
 GUIDE_TOPIC_DESCRIPTION = ("A kind, as log takes it, such as lifts or food. Or log, for every kind. "
-                           "Or context, guides or plateau.")
+                           "Or context, guides, plateau or workings.")
 
 TOPICS = ("log", *KINDS)
 # Each kind's function's own description, by the kind.
@@ -102,10 +102,11 @@ def build() -> dict:
 ANSWERS = build()
 
 
-# The three topics built when asked (Stage 7): context, how a note is saved and when one is read, saved, edited or
+# The four topics built when asked (Stage 7): context, how a note is saved and when one is read, saved, edited or
 # replaced; guides, the text of CONTEXT.md, the longer guides there are; plateau, the plateau guide's own text
 # (playbooks/plateau.md, the file the plateau review reads), with its version in note. A changed file is a changed
-# answer and version.
+# answer and version. workings, how get_trends, get_progress and get_goals work their figures out, in full (contract
+# first-time-set-up.md): what their own how says to a person who wants no workings is that it is here.
 WHERE_LINE = (
     "Where each thing the person says belongs. A number to reach by a date, such as bench 100 kg by June: a goal, "
     "with set_goal. A daily or weekly amount, such as 2,000 kcal a day or 3 sessions a week: a target, with "
@@ -149,8 +150,8 @@ CONTEXT_TOP = {"date": "The day the note became true, YYYY-MM-DD. Send it with a
 
 
 def memory_answer(folded: str, read) -> dict | None:
-    """The answer of topic context, guides or plateau; None for any other topic. read(name): the bytes of guide name,
-    plateau or guides (CONTEXT.md), read by the caller when asked (this module reads no file of its own)."""
+    """The answer of topic context, guides, plateau or workings; None for any other topic. read(name): the bytes of guide
+    name, plateau, guides (CONTEXT.md) or workings, read by the caller when asked (this module reads no file of its own)."""
     if folded == "context":
         properties = {name: {"type": "integer" if name == "supersedes" else "string", "description": words}
                       for name, words in CONTEXT_FIELDS.items()}
@@ -169,6 +170,8 @@ def memory_answer(folded: str, read) -> dict | None:
         except OSError:
             return _refusal("The plateau guide cannot be read right now.", "Try again in a minute.")
         return {"topic": "plateau", "how": contract.decode("utf-8"), "note": "sha256:" + sha256(contract).hexdigest()}
+    if folded == "workings":
+        return {"topic": "workings", "how": read("workings").decode("utf-8")}
     return None
 
 

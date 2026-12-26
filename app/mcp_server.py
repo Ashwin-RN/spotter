@@ -126,7 +126,7 @@ from app.mcp_schemas import (
     with_next, with_older, with_queries, with_repeat, with_review, with_said, with_standing, with_told,
 )
 from app.models import CLAUDE_CAN, STATUSES, User
-from app.services import account as account_service, log as log_service, page_reads, progress
+from app.services import account as account_service, log as log_service, page_reads, progress, review
 from app.services import asks, common, consent, day_facts, due, food, happened, imports, labels, lifts, memory, routines, weight
 from app.services.common import check_reads
 
@@ -2053,8 +2053,11 @@ def _today(account: int):
 
 def _guide_file(name: str) -> bytes:
     """A guide's bytes for guide's topics: plateau, the file the plateau review reads; guides, CONTEXT.md. Read as
-    every guide file is (context_pilot.guide_bytes): its line endings LF whatever the checkout gave it."""
+    every guide file is (context_pilot.guide_bytes): its line endings LF whatever the checkout gave it. workings is no file
+    but the words of the services that work the figures out (review.workings)."""
     from app import context_pilot
+    if name == "workings":
+        return review.workings().encode("utf-8")
     return context_pilot.guide_bytes(context_pilot._CONTRACT if name == "plateau" else GUIDES_FILE)
 
 
@@ -2307,8 +2310,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         climbing = isinstance(exercise, str) and " ".join(exercise.casefold().split()) in progress.CLIMB_WORDS
 
         def work(account: int) -> dict:
-            answer = progress.review(account, exercise, plan=plan, recovery_gap=recovery_gap, scale=scale,
-                                     **as_read(from_date=from_date, to_date=to_date))
+            answer = review.told(account, progress.review(account, exercise, plan=plan, recovery_gap=recovery_gap,
+                                                          scale=scale, **as_read(from_date=from_date, to_date=to_date)))
             if answer.get("lift"):
                 answer |= due.beside(account, due.LIFT, [answer["lift"]["exercise"]])
             return with_fitting(with_view("get_progress", {"exercise": exercise}, answer), account, context,
@@ -2589,7 +2592,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         context: Annotated[StrictBool, Field(description=CONTEXT_WORDS)] = False,
     ) -> Annotated[CallToolResult, trends_result]:
         return await wrapper.call("get_trends", trends_result, lambda account: with_fitting(
-            with_view("get_trends", {}, services.get_trends(account)), account, context))
+            with_view("get_trends", {}, review.get_trends(account)), account, context))
 
     @server.tool(
         name="get_goals",
@@ -2604,7 +2607,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     ) -> Annotated[CallToolResult, goals_result]:
         sent = _sent(include_closed=include_closed or None)
         return await wrapper.call("get_goals", goals_result, lambda account: with_fitting(
-            with_view("get_goals", sent, services.get_goals(account, **sent)), account, context, subject="aims"))
+            with_view("get_goals", sent, review.told(account, services.get_goals(account, **sent))), account, context,
+            subject="aims"))
 
     @server.tool(
         name="import_entries",

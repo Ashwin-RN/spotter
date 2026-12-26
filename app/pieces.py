@@ -153,7 +153,7 @@ NAMED = ("lift", "activity", "goal", "area", "test")  # the pieces whose link na
 # The ready pages, each with its own period: day has its day, and goals run since each was set.
 READY: dict[str, str | None] = {"day": None, "body": "12w", "progress": "12w", "goals": None, "trends": "4w"}
 TITLES = {"day": "Today", "body": "Body", "progress": "Every lift", "goals": "Goals",
-          "trends": "Weight, food, workouts and cardio"}
+          "trends": "How you are doing"}
 # A read that no piece holds: a ready page's own sentences, which lead it, and a question of the assistant's own.
 LEADS = {name: Piece(name, "person", "nothing", "none | none", None, edits, "Nothing logged yet.") for name, edits in {
     "day": ("food_entry", "lift_session", "cardio_entry", "climb", "bodyweight", "measurement"),

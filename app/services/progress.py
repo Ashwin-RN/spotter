@@ -52,17 +52,19 @@ bodyweight_frame(user_id, today=None, days=None)
 """
 
 import json
+from collections.abc import Collection
 from contextlib import nullcontext
 from datetime import date, timedelta
+from typing import NamedTuple
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app import day_rules, db, finish, formatting, links, metrics, rules, users
-from app.fitness_store import FoodLog as FoodEntry, PlanGoal as Goal
+from app.fitness_store import ActivitySession as LiftSession, ActivitySet as LiftSet, FoodLog as FoodEntry, PlanGoal as Goal
 from app.models import Exercise, User
 from app.services import body, cardio, days, lifts, trends
-from app.services.common import exercises, no_account
+from app.services.common import exercises, no_account, own
 from app.services.goals import goal_numbers, load_numbers, rounded_numbers
 
 # HOW's sentences on moved and same_weeks (contract plateau-read.md), held apart so a test reads them alone.
@@ -273,6 +275,50 @@ def _lift_words(name: str, history: dict, today: date, units, whole: bool, recor
     if whole:
         return text + _moved_words(name, history, today, units, same_weeks, without)
     return text[:-1] + _best_on(name, history, today, measure) + "."
+
+
+class _Done(NamedTuple):
+    """What bests_history reads of a set, by the names lifts.SetRow has."""
+    id: int
+    weight_kg: float | None
+    reps: int | None
+    time_s: int | None
+    distance_m: float | None
+    exercise: lifts.Lift
+
+
+class _Trained(NamedTuple):
+    """And of a session, as lifts.SessionRow."""
+    id: int
+    date: date
+    sets: list[_Done]
+
+
+def bests_history(s, user_id: int, today: date, names: Collection[str]) -> lifts.History:
+    """lifts.history of these lifts for an answer that goes by bests and by days alone: sets of one lift in one session with
+    the same figures are read as one, the first of them, so 10 years are a fraction of the rows. A row holds no more than its
+    figures."""
+    if not names:
+        return lifts._worked([], today, frozenset())
+    own(s, user_id)  # the person's own lifts, as lifts.history has them
+    figures = (LiftSet.weight_kg, LiftSet.reps, LiftSet.time_s, LiftSet.distance_m)
+    first, of, held = func.min(LiftSet.id), {name: lifts.Lift(name) for name in names}, {}
+    for session_id, on, name, *done in s.execute(
+            select(LiftSession.id, LiftSession.date, Exercise.name, first, *figures)
+            .join(LiftSet, and_(LiftSet.session_id == LiftSession.id, LiftSet.user_id == LiftSession.user_id))
+            .join(Exercise, Exercise.id == LiftSet.exercise_id)
+            .where(LiftSession.user_id == user_id, LiftSession.deleted_at.is_(None), Exercise.name.in_(sorted(names)))
+            .group_by(LiftSession.id, LiftSession.date, Exercise.name, *figures).order_by(first)):
+        if session_id not in held:
+            held[session_id] = _Trained(session_id, on, [])
+        held[session_id].sets.append(_Done(*done, of[name]))
+    return lifts._worked(held.values(), today, frozenset(names))
+
+
+def lift_lines(user: User, today: date, names: list[str], history: lifts.History) -> dict[str, str]:
+    """{lift: the one line get_progress' summary has of it with no lift asked for}, of these, in their order."""
+    records = lifts.records(history["sessions"])
+    return {name: _lift_words(name, history, today, users.units_for(user), whole=False, records=records) for name in names}
 
 
 def _today_words(name: str, history: dict, today: date, units, whole: bool,

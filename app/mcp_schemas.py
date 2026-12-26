@@ -3537,8 +3537,8 @@ class Standing(BaseModel):
         description="Workouts of the last 7 days against the weekly target, those with no details too.")
     cardio: CardioTrends = Field(description="Cardio minutes of the last 7 days against the weekly target.")
     not_known: list[str] | None = Field(default=None, description=NOT_KNOWN_WORDS)
-    trend: str = Field(description="How the person is doing as a whole, in a few lines, ready to quote.")
-    goals: list[StandingGoal] = Field(description="Every open goal, one line each.")
+    trend: str = Field(description="How the person is doing as a whole without their goals, in a few lines, ready to quote.")
+    goals: list[StandingGoal] = Field(description="The open goals, one line each.")
     nearest: NearestGoal | None = Field(description="The open goal with the largest share done, or null.")
 
 
@@ -3558,10 +3558,15 @@ class ViewLinks(BaseModel):
 VIEW_LINKS = "The link to offer the person. Put it last in a reply."
 
 
+WISHES_WORDS = ("What the person said matters to them and how they like an answer. Absent where they said nothing. A figure, "
+                "a target or a goal left out for it is null, or not listed.")
+
+
 def viewed(base: type[BaseModel]) -> type[BaseModel]:
     """One of the four reads' results with the one link that draws the answer, absent when no link can say it in full
-    (mcp_server.with_view)."""
+    (mcp_server.with_view), and what the person wants of an answer (services/wants.py)."""
     return create_model(f"Viewed{base.__name__}", __base__=base,
+                        wishes=(str | None, Field(default=None, description=WISHES_WORDS)),
                         links=(ViewLinks | None, Field(default=None, description=VIEW_LINKS)))
 
 
@@ -3585,4 +3590,5 @@ class Figures(BaseModel):
     note: str | None = Field(
         default=None, description="Present when it applies: what Spotter does not keep, a name it could not read, how to "
                                   "compare two names, or why there is no link. Say it.")
+    wishes: str | None = Field(default=None, description=WISHES_WORDS)
     links: ViewLinks | None = Field(default=None, description=VIEW_LINKS)

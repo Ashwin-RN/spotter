@@ -66,7 +66,7 @@ from app.fitness_store import (
 )
 from app.models import MEALS, MEASUREMENT_KINDS, User
 from app.services import body, cardio, day_facts, food, goals, happened, lifts, slips, targets, trends, weight
-from app.services import days as days_
+from app.services import days as days_, wants as wants_kept
 from app.services.common import no_account, row_dict, said_after, with_details
 from app.weight_store import Weight
 
@@ -291,15 +291,18 @@ def invalid_cursor() -> dict:
                        "Call get_log again without before.", field="before")
 
 
-def standing(s, user: User, today: calendar_day) -> dict:
+def standing(s, user: User, today: calendar_day, wants: wants_kept.Wants) -> dict:
     """Where the person stands today, for the end of a day's log: {as_of, sessions, cardio[, not_known], trend, goals
-    [{goal_id, label, plan_line, status}], nearest {goal_id, line} or None}. sessions, cardio, not_known and trend (its
-    summary) are trends.get_trends' own, the goals get_goals' own, by id, and nearest goals.nearest's. No note, no series.
-    A read, in the caller's session."""
-    now = trends.get_trends(user.id, today=today, session=s)
-    numbers = goals.open_numbers(s, user, today)
-    return {"as_of": today.isoformat(), **{part: now[part] for part in ("sessions", "cardio", "not_known") if part in now},
-            "trend": now["summary"],
+    [{goal_id, label, plan_line, status}], nearest {goal_id, line} or None}. sessions, cardio and not_known are
+    trends.get_trends' own, trend the sentences of this person's review without its goals, the goals get_goals' own, by id,
+    and nearest goals.nearest's. Every target and goal here is beside the day that was asked for (review.tells). No note, no
+    series. A read, in the caller's session."""
+    from app.services import review  # here, not above: it reads the record through data, which imports this module
+    held = review.build(s, user, today, wants, with_goals=False)
+    numbers = [kept for goal in held.numbers if (kept := review.beside(wants, goal, users.units_for(user))) is not None]
+    return {"as_of": today.isoformat(),
+            **{part: held.figures[part] for part in ("sessions", "cardio", "not_known") if part in held.figures},
+            "trend": held.summary,
             "goals": [{k: g[k] for k in ("goal_id", "label", "plan_line", "status")} for g in numbers],
             "nearest": goals.nearest(numbers)}
 
@@ -307,7 +310,8 @@ def standing(s, user: User, today: calendar_day) -> dict:
 def get_log_page(user_id: int, date=None, days=None, before=None, climbs: bool = False) -> dict:
     """get_log's answer with before: the cursor of the next older page, or None when no older day can hold an entry
     (oldest_day), and complete, true then. before sent: the page ending on the day its cursor holds, with days as
-    sent. climbs as get_log's. A page that ends today carries standing too. One today and one transaction for all of it."""
+    sent. climbs as get_log's. A page that ends today carries standing too, and wishes says what the person wants of an
+    answer, where they said. One today and one transaction for all of it."""
     from app.services.context_queries import _snapshot  # here, not above: it imports this module
     sent = {} if days is None else {"days": days}
     if before is not None and date is not None:
@@ -330,6 +334,9 @@ def get_log_page(user_id: int, date=None, days=None, before=None, climbs: bool =
         older = rules.to_date(out["from"]) - timedelta(days=1)
         out["before"] = None if older < oldest_day(user, s) else _cursor(s, user, older)
         out["complete"] = out["before"] is None  # the one answer shape: a read that pages says when it is done
+        wants = wants_kept.of(s, user.id)
         if out["to"] == today.isoformat():
-            out["standing"] = standing(s, user, today)
+            out["standing"] = standing(s, user, today, wants)
+        if wishes := wants_kept.wishes(wants):
+            out["wishes"] = wishes
     return out

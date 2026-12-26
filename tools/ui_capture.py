@@ -186,6 +186,7 @@ SWITCHED_PAGES = (
     ("view-goal", "record", "/view?show=goal:{goal}", 200),
     ("view-goals", "record", "/view?show=goals", 200),
     ("view-lifts", "record", "/view?show=progress", 200),
+    ("view-trends", "record", "/view?show=trends", 200),
     ("view-tape", "record", "/view?show=waist", 200),
     ("view-by-number", "record", "/view?show=lift:bench-press~sleep", 200),
     ("view-by-weekday", "record", "/view?show=food~weekday", 200),
