@@ -30,7 +30,7 @@ from app.db import make_engine
 from app.main import MAX_BODY_BYTES
 from app.models import Base, CallLog, User
 from tests.live import revision_of
-from app.services import log as log_service, progress, usda
+from app.services import log as log_service, progress, review, usda
 
 from . import text_rules as tr
 from .conftest import HEADERS, RESOURCE, TEST_DIR, alembic_config, claims, rpc, sign
@@ -269,7 +269,7 @@ def test_each_outcome(http, monkeypatch):
     tools_call(http, token, "update_settings", {"time_zone": "UTC"})
     tools_call(http, token, "import_entries", {"rows": [{"kind": "bodyweight", "date": today(), "weight": 80}],
                                                "weight_unit": "kg"})  # a preview
-    monkeypatch.setattr(services, "get_trends", crash)
+    monkeypatch.setattr(review, "get_trends", crash)
     tools_call(http, token, "get_trends")
     assert [(r.function, r.outcome) for r in rows()] == [
         ("whoami", "read"), ("log", "written"), ("log", "duplicate"),
@@ -297,7 +297,7 @@ def test_each_step(make_client, monkeypatch, usda_reply):
     monkeypatch.setattr(log_service, "get_log_page", lambda *a, **k: (_ for _ in ()).throw(
         OperationalError("SELECT", {}, Exception("down"))))
     tools_call(http, token, "get_log")
-    monkeypatch.setattr(services, "get_trends", crash)
+    monkeypatch.setattr(review, "get_trends", crash)
     tools_call(http, token, "get_trends")
     assert [(r.error_code, r.step) for r in rows()] == [
         ("consent_required", "account"), (None, None), ("not_allowed", "permission"), ("invalid_date", "check"),
@@ -503,7 +503,7 @@ def test_the_owner_reads_lines_a_person_s_calls_and_one_request(make_client, mak
     make_user(subject="user_01BEN2", email="BEN@example.com", name="Ben again")
     ben = sign_for("user_01BEN")
     first, _ = tools_call(client, sign_for("user_01ASHA"), "log", WEIGH_IN)
-    monkeypatch.setattr(services, "get_trends", crash)
+    monkeypatch.setattr(review, "get_trends", crash)
     tools_call(client, sign_for("user_01ASHA"), "get_trends")
     tools_call(client, ben, "whoami")
     with db.session_scope() as s:

@@ -630,13 +630,13 @@ def import_rows(today: date) -> list[dict]:
 CONTEXT_FIELDS = {"context", "context_complete", "context_cursor", "context_filters"}
 GAINED = {
     "whoami": {"notes_note", "suggest_questions", "summary", "wants"}, "list_exercises": {"summary"}, "guide": {"summary"},
-    "set_goal": {"revision", "summary"}, "get_progress": {"review", "climbing", "next_step", *CONTEXT_FIELDS},
-    "get_log": {"before", "complete", "import_note", "standing", "next_step"},
+    "set_goal": {"revision", "summary"}, "get_progress": {"review", "climbing", "next_step", "wishes", *CONTEXT_FIELDS},
+    "get_log": {"before", "complete", "import_note", "standing", "next_step", "wishes"},
     "edit_entry": {"revision", "day", "undo", "proposal", "expires_at", "results", "held"},
     "restore_entry": {"revision", "day", "undo", "proposal", "expires_at", "results"},
     "delete_entry": {"revision"}, "find_food": {"repeat"}, "save_food": {"revision"}, "save_routine": {"revision"},
-    "save_program": {"revision"}, "get_trends": {"import_note", "not_known", *CONTEXT_FIELDS},
-    "get_goals": CONTEXT_FIELDS,
+    "save_program": {"revision"}, "get_trends": {"import_note", "not_known", "wishes", *CONTEXT_FIELDS},
+    "get_goals": {"wishes", *CONTEXT_FIELDS},
     "import_entries": {"token", "expires_at", "batch", "changed", "more_changed", "accepted", "weight_review"},
     "get_data": {"view", "markdown", "returned", "complete", "cursor", "exercises", "relevant", "unread_constraints",
                  "earlier_targets", "results"},
@@ -1213,6 +1213,11 @@ DATA_WRITES = {"log_lifts", "log_bodyweight", "set_goal", "update_settings", "lo
                "save_food", "log_cardio", "import_entries", "save_routine", "save_program"}
 
 
+# What the site's read runs, for a read that is not the service of its name (get_trends: first-time-set-up.md, piece 3).
+READ_BY = {"get_progress": (mcp_server.progress, "review"), "get_log": (mcp_server.log_service, "get_log_page"),
+           "get_trends": (mcp_server.review, "get_trends")}
+
+
 def spy_on_services(monkeypatch) -> dict[str, tuple]:
     """Replace each service with one that records what it was given and answers with an error."""
     received: dict[str, tuple] = {}
@@ -1222,9 +1227,8 @@ def spy_on_services(monkeypatch) -> dict[str, tuple]:
             return {"error": "spy", "message": "Recorded.", "fix": "None."}
 
         monkeypatch.setattr(services, name, spy, raising=False)
-        for module, function in ((mcp_server.progress, "review"), (mcp_server.log_service, "get_log_page")):
-            if name == {"review": "get_progress", "get_log_page": "get_log"}[function]:  # what the site's read runs
-                monkeypatch.setattr(module, function, spy)
+        if name in READ_BY:
+            monkeypatch.setattr(*READ_BY[name], spy)
     return received
 
 
@@ -2459,8 +2463,7 @@ def as_stored(result: dict) -> dict:
     ids=PLANNED_IDS[-3:])
 def test_a_goal_read_with_the_plan_line_answers_through_the_wrapper(http, monkeypatch, name, result, show):
     result = as_stored(result)
-    module, function = (mcp_server.progress, "review") if name == "get_progress" else (services, name)
-    monkeypatch.setattr(module, function, lambda *args, **kwargs: result)
+    monkeypatch.setattr(*READ_BY.get(name, (services, name)), lambda *args, **kwargs: result)
     arguments = {"exercise": "Back Squat"} if "lift" in result else None
     # the wrapper's check and the library's both pass it, and its links give way to the page that draws it (Stage 10)
     assert ok(http, sign(), name, arguments) == {**result, "links": drawn(show)}
@@ -2476,7 +2479,7 @@ def test_a_new_read_answers_through_the_wrapper_nulls_and_all(http, monkeypatch,
         received.append((args, kwargs))
         return result
 
-    monkeypatch.setattr(services, name, fake, raising=False)
+    monkeypatch.setattr(*READ_BY.get(name, (services, name)), fake, raising=False)
     token = sign()
     # the wrapper's check and the library's both pass it, and its links give way to the page that draws it (Stage 10)
     assert ok(http, token, name) == {**result, "links": drawn(name.removeprefix("get_"))}
@@ -2753,7 +2756,7 @@ def test_the_new_reads_are_the_services_own_dicts(http):
     ok(http, token, "set_goal", {"kind": "bodyweight", "target_value": 75, "target_date": a_year_on(http, token)})
     account = one_user().id
     # but for their links, which give way to the page that draws each (docs/rebirth.md, Stage 10, the page a link opens)
-    assert ok(http, token, "get_trends") == {**services.get_trends(account), "links": drawn("trends")}
+    assert ok(http, token, "get_trends") == {**mcp_server.review.get_trends(account), "links": drawn("trends")}
     assert ok(http, token, "get_goals") == {**services.get_goals(account), "links": drawn("goals")}
     assert ok(http, token, "get_goals", {"include_closed": True}) == {
         **services.get_goals(account, include_closed=True), "links": drawn("goals&closed=1")}

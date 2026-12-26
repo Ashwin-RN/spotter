@@ -9,7 +9,7 @@ import pytest
 
 from app import charts, db, exercises, fitness_store, pieces, rules, users
 from app.models import User
-from app.services import goals, lifts, log, page_reads, progress, trends
+from app.services import goals, lifts, log, page_reads, progress, review, trends
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_memory import DAY, NOW, ok, person  # noqa: F401 - fixtures
 
@@ -133,7 +133,8 @@ def test_the_pages_figures_are_the_other_reads_own(diary):
     assert f"{day['total_kcal']:,} kcal so far, {day['remaining_kcal']:,} kcal left." in said(page_reads.answer(uid, ask(uid, "day")))
     text = said(page_reads.answer(uid, ask(uid, "goals")))
     assert all(g["plan_line"] in text for g in goals.get_goals(uid)["goals"])
-    assert page_reads.answer(uid, ask(uid, "trends"))["summary"] == trends.get_trends(uid)["summary"]
+    out, whole = page_reads.answer(uid, ask(uid, "trends")), review.get_trends(uid)["summary"]
+    assert whole in said(out) and whole.startswith(out["summary"])  # whole in its result; its summary is as much as fits
     moved = progress.get_progress(uid, "Bench Press")["lift"]["moved"][0]
     assert f"estimated max {moved['twelve_weeks_ago']:g} to {moved['now']:g} kg" in said(page_reads.answer(uid, ask(uid, "bench")))
 
@@ -644,7 +645,8 @@ def test_pick_is_a_rule_run_on_the_record(diary):
     assert [w for name, w in body if name == "area"] == ["chest", "shoulders", "back", "arms", "waist", "hips", "thighs", "calves"]
     lines = [name for name, w in body if name not in ("area", "muscles", "sets")]
     assert lines[:3] == ["weight", "waist", "chest"] and len(lines) <= pieces.PICKED
-    assert [name for name, _ in picked("trends")] == ["weight", "food", "workouts", "cardio"]
+    # then the main lifts (first-time-set-up.md, piece 3)
+    assert [name for name, _ in picked("trends")] == ["weight", "food", "workouts", "cardio", "lift", "lift", "lift"]
     assert picked("progress")[0] == ("lift", "bench-press")
 
 
