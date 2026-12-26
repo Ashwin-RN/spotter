@@ -2612,7 +2612,8 @@ class Shown:
     """What /view prints, all read at one moment. first, last: the days it goes over. own_first: the first day of the
     subject's own time when a link gave another and the subject's is none of pieces.PERIODS, else None. today and at: the
     person's day and clock. names: the link name of each lift and activity an entry's heading names, None for one no link
-    can say. under: {the link name of a strip's thing: the sentences that go under what is drawn of it}."""
+    can say. under: {the link name of a strip's thing: the sentences that go under what is drawn of it}. paragraphs: the lead
+    in its paragraphs, where it is a review; () for one of a few sentences."""
     title: str
     lead: str
     drawings: list[pieces.Drawing]
@@ -2623,6 +2624,7 @@ class Shown:
     at: str
     names: dict[str, str | None]
     under: dict[str, str]
+    paragraphs: tuple[str, ...] = ()
 
 
 def _drawn(m: _Moment, page: bool) -> tuple[str, str, list[pieces.Drawing]]:
@@ -2637,7 +2639,8 @@ def shown(user_id: int, ask: Ask) -> Shown | dict:
         own_first = m.period(own)[0] if ask.over is not None and pieces.period(own) is None else None
         headed = {e["heading"] for d in drawings for r in d.data for e in r.entries or () if e["kind"] in EXERCISED}
         return Shown(title, lead, drawings, m.start, m.last, own_first, today,
-                     users.now_for(user).strftime("%H:%M"), {x: m.link(x) for x in headed if x}, m.under)
+                     users.now_for(user).strftime("%H:%M"), {x: m.link(x) for x in headed if x}, m.under,
+                     m.whole.paragraphs if m.whole else ())
     return _open(user_id, work)
 
 

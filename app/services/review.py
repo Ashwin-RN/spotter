@@ -29,6 +29,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from functools import cached_property
+from itertools import groupby
+from operator import attrgetter
 from typing import NamedTuple
 
 from sqlalchemy import select
@@ -51,8 +53,10 @@ KEPT = (MISSED, WARNING)
 
 
 class Line(NamedTuple):
+    """of: the part it is said with, whose sentences a page prints together; "" for what is missed and what is left out."""
     text: str
     sort: str
+    of: str = ""
 
 
 # ================================================================ the parts
@@ -397,6 +401,11 @@ class Review(NamedTuple):
     def summary(self) -> str:
         return " ".join(line.text for line in self.lines)
 
+    @property
+    def paragraphs(self) -> tuple[str, ...]:
+        """The summary as a page prints it: what is said with one part together."""
+        return tuple(" ".join(line.text for line in held) for _, held in groupby(self.lines, attrgetter("of")))
+
     def within(self, fits: Callable[[str], bool]) -> str:
         """The summary, without its last sentences where the whole is too long: as many as fit. KEPT's stay, and the
         sentence that a warning is about stays with it."""
@@ -435,16 +444,17 @@ def build(s, user: User, today: date, wants: Wants, *, numbers: list[dict] | Non
     for goal in kept[:NAMED]:
         where = _goes(goal).after
         after.setdefault(where if where in shown else wanted.starts[-1], []).append(
-            Line(f"Goal: {goal_line(goal, today)}", FIGURE))
+            Line(f"Goal: {goal_line(goal, today)}", FIGURE, where if where in shown else wanted.starts[-1]))
     if others := _others(len(kept) - NAMED, "other goal is open", "other goals are open"):
-        after[[name for name in shown if name in after][-1]].append(Line(f"{others}.", FIGURE))
+        last = [name for name in shown if name in after][-1]
+        after[last].append(Line(f"{others}.", FIGURE, last))
 
     lines = [] if not way.first else list(misses)
     for name in shown:
         aim, sort = PARTS[name].aim, ANSWER if name in wanted.starts else FIGURE
         aimed = aim is None or not figures[aim.block] or figures[aim.block][aim.field] is not None
         for one in says[name]:
-            lines += [Line(text, kind) for text, kind in ((one.figure(aimed), sort), (one.warning, WARNING)) if text]
+            lines += [Line(text, kind, name) for text, kind in ((one.figure(aimed), sort), (one.warning, WARNING)) if text]
         lines += after.get(name, ())
     if left:
         names = lifts._joined([PARTS[name].words for name in left])

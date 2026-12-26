@@ -1805,6 +1805,7 @@ p + .bar-rows { margin-top: 8px; }
 .brand.to-today { display: flex; width: max-content; margin: 4px var(--gutter) 0; }
 .view-head .when { margin-top: 4px; color: var(--text-2); font-size: 15px; }
 .view > .lead { font-size: 18px; line-height: 1.45; overflow-wrap: anywhere; }
+.view > .lead + .lead { margin-top: calc(12px - var(--pad)); }  /* one answer in several paragraphs */
 
 /* Words that lead somewhere, side by side: how far back, other days, the wider pages, the foot. The one in use is bold,
    in ink and with no line under it. */

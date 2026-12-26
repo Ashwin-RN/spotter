@@ -111,7 +111,7 @@ def test_every_focus_detail_and_way_of_missed(full, focus):
 
         # The chat and the page say the same, and neither says a thing this person wants left out.
         told, drawn = chat(full, "trends"), page(full, "trends")
-        assert told["results"][0]["says"][0] == out["summary"] == drawn["lead"], at
+        assert told["results"][0]["says"][0] == out["summary"] == drawn["lead"] == " ".join(drawn["paragraphs"]), at
         aims = [out["calories"] and out["calories"]["target_kcal"], out["sessions"]["target_per_week"], out["cardio"]["target_minutes"]]
         every = json.dumps([out, told]) + repr(drawn)
         if way == "when_asked":

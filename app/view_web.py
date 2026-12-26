@@ -366,7 +366,7 @@ def view(user_id: int, ask: Ask) -> dict:
     page = _Page(ask, held)
     parts, sources = page.parts(), page.sources()  # first: they say what the rest need not
     return {"title": page.title, "when": page.when(), "periods": page.periods(), "beside": page.beside(),
-            "lead": _unnamed(page.title, page.lead), "parts_shown": parts, "areas": page.areas(),
+            "lead": _unnamed(page.title, page.lead), "paragraphs": held.paragraphs, "parts_shown": parts, "areas": page.areas(),
             "spells": _then(user_id, held),
             "area": areas.places(page.wants[0].which) if page.wants and page.wants[0].name == "area" else (),
             "moves": page.moves(), "told": page.told, "lines": page.lines(), "first": page.first, "last": page.last,

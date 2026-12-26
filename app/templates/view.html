@@ -21,7 +21,8 @@
   {% if periods %}<nav class="ways periods" aria-label="How far back">{% for said, href in periods %}{% if href %}<a href="{{ href }}">{{ said|together }}</a>{% else %}<b aria-current="true">{{ said|together }}</b>{% endif %} {% endfor %}</nav>{% endif %}
   {% if beside %}<nav class="ways" aria-label="Other days">{% for said, href in beside %}<a href="{{ href }}">{{ said }}</a> {% endfor %}</nav>{% endif %}
 </div>
-{% if lead %}<p class="lead">{{ lead|together }}</p>{% endif %}
+{% for text in paragraphs or [lead] if text %}<p class="lead">{{ text|together }}</p>
+{% endfor %}
 {% for part in parts_shown %}
 {% if part.rows %}
 {{ body_drawn.areas(part.rows) }}
