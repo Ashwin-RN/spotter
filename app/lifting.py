@@ -23,7 +23,8 @@ Sums
   by_grade(climbs, place), never_done(climbs) climbs by grade, and those with a name and none done
   by_label(entries), first_last(entries, holds), days_since(done, today), weeks_kept(days, known, today)
 The next weight
-  next_weight(workouts, aim, steps, today)    what the rule of 2009 says, or what stops it. steps_used(workouts)"""
+  next_weight(workouts, aim, steps, today)    what the rule of 2009 says, or what stops it. steps_used(workouts),
+                                              done_for(workouts, aim, others)"""
 from collections import Counter
 from collections.abc import Callable, Collection, Hashable, Iterable, Mapping, Sequence
 from datetime import date, time, timedelta
@@ -555,6 +556,21 @@ def _top(sets: Sequence) -> float | None:
     return max((x.weight_kg for _, x in _working(sets)), default=None)
 
 
+def done_for(workouts: Iterable[Workout], aim: int | None, others: Collection[int] = ()) -> list[Workout]:
+    """The workouts of a lift that were done for the reps aimed at. others: the other numbers of reps it is done for. A
+    workout is for the nearest of them to its first set at its heaviest weight, both in a tie, and for none with no weight
+    lifted for reps. With one number of reps, or no aim, they are all of the workouts."""
+    reps = {aim, *others}
+
+    def far(sets: Sequence) -> dict[int, int]:
+        top = _top(sets)
+        first = next((x.reps for _, x in _working(sets) if x.weight_kg == top), None)
+        return {n: abs(n - first) for n in reps} if first is not None else {}
+    if aim is None or len(reps) == 1:
+        return list(workouts)
+    return [(day, sets) for day, sets in workouts if (away := far(sets)) and away[aim] == min(away.values())]
+
+
 def _kept(weight: Fraction) -> Fraction:
     """A weight at the 0.01 a set keeps it at."""
     return round(weight, 2)
@@ -575,24 +591,27 @@ def steps_used(workouts: Iterable[Workout]) -> list[float]:
 
 
 def next_weight(workouts: Iterable[Workout], aim: int | None, steps: Iterable[float], today: date, *,
-                waits: bool = False, unit: str = "kg") -> Next:
-    """The next weight of one lift by the rule of 2009: up when every set of the last 2 workouts, both at the same heaviest
-    weight, reached the aim, and each last set had 1 rep more than it or 1 left. workouts: every one of the lift, each
-    with all its sets of it, so that a break is seen. aim: the reps aimed for. steps: steps_used's. waits: whether a set
-    of the lift waits for a yes. The step is the smallest one used of 2% to 10%, which are the rule's own ends. With none,
-    2.5 kg or 5 lb by unit, as many times as makes 2%, or a smaller one used. So one jump of 20 kg is never taken as the
-    step."""
-    held = sorted(((day, sets) for day, sets in workouts if any(map(share, sets))), key=lambda w: w[0])
+                theirs: Iterable[Workout] | None = None, waits: bool = False, unit: str = "kg") -> Next:
+    """The next weight of one lift by the rule of 2009: up when every set of the last 2 workouts done for the aim, both at
+    the same heaviest weight, reached it, and each last set had 1 rep more than it or 1 left. workouts: every one of the
+    lift, each with all its sets of it, so that a break is seen, which goes by them all. aim: the reps aimed for. theirs:
+    those of them done for it (done_for), None for all. steps: steps_used's, of the same ones. waits: whether a set of the
+    lift waits for a yes. The step is the smallest one used of 2% to 10%, which are the rule's own ends. With none, 2.5 kg
+    or 5 lb by unit, as many times as makes 2%, or a smaller one used. So one jump of 20 kg is never taken as the step."""
+    def worked(some: Iterable[Workout]) -> list[Workout]:
+        return sorted(((day, sets) for day, sets in some if any(map(share, sets))), key=lambda w: w[0])
+    held = worked(workouts)
     run = set(day_rules.current_run((day for day, _ in held), today))
     lately = [(day, sets) for day, sets in held if day in run]
-    top = _top(lately[-1][1]) if lately else None
-    stop = (WAITS if waits else BREAK if len(lately) < min(2, len(held)) else NO_WEIGHT if lately and top is None
-            else FEW if len(lately) < 2 else NO_AIM if aim is None else None)
+    theirs = lately if theirs is None else [(day, sets) for day, sets in worked(theirs) if day in run]
+    top = _top(theirs[-1][1]) if theirs else None
+    stop = (WAITS if waits else BREAK if len(lately) < min(2, len(held)) else NO_WEIGHT if lately and _top(lately[-1][1]) is None
+            else FEW if len(theirs) < 2 else NO_AIM if aim is None else None)
     if stop:
         return Next(stop=stop)
 
     read, lacks = [], []
-    for day, sets in lately[-2:]:
+    for day, sets in theirs[-2:]:
         at_top = [(n, x) for n, x in _working(sets) if x.weight_kg == top] if _top(sets) == top else []
         if not at_top:
             lacks.append(Lack(ONCE, day))

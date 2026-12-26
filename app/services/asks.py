@@ -30,6 +30,7 @@ calls it suggest_questions. choice reads it and choose writes it, for every read
 
 Two logs at once offer one question: each runs under the account's lock, and the second sees the first one's row.
 Rows older than KEPT_DAYS are swept, but for the last SKIPS of each question: they are what keeps a stopped one stopped."""
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -70,13 +71,22 @@ def _food(s, user, now) -> date | None:
     return today if day_facts.holds(s, user.id, FOOD, {today}, today) else None
 
 
+def _lately(trained: Collection[date], today: date) -> tuple[int, date]:
+    """(the last WEEKS weeks, or those since their first workout when they are fewer, and the first day of them)."""
+    weeks = min(WEEKS, (today - min(trained)).days // 7) if trained else 0
+    return weeks, today - timedelta(days=7 * weeks)
+
+
+def on_this_weekday(trained: Collection[date], today: date) -> tuple[int, int]:
+    """(how many they trained on, how many there were) of the last WEEKS days before today with its weekday."""
+    weeks, first = _lately(trained, today)
+    return sum(first <= day < today and day.weekday() == today.weekday() for day in trained), weeks
+
+
 def _usual(trained: set[date], today: date) -> set[int]:
     """The weekdays they usually train on: at least OFTEN of the last WEEKS weeks, or of the weeks since their first
     workout when that is FEWEST or more."""
-    if not trained:
-        return set()
-    weeks = min(WEEKS, (today - min(trained)).days // 7)
-    first = today - timedelta(days=7 * weeks)
+    weeks, first = _lately(trained, today)
     return {day for day in range(7) if sum(t.weekday() == day and first <= t < today for t in trained) >= OFTEN * weeks
             } if weeks >= FEWEST else set()
 

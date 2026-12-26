@@ -187,7 +187,7 @@ NOT_KEPT_ALSO = {"hrv": "heart-rate-variability",
 # send, or that Spotter does not keep it. Only said beside a name that was not read, and never a way to read one.
 _ROUTINES = "Routines, the program and what is planned come from get_routines."
 ELSEWHERE: dict[str, tuple[str, ...]] = {
-    _ROUTINES: ("routine", "program", "programme", "plan", "next workout", "schedule", "planned"),
+    _ROUTINES: ("routine", "program", "programme", "plan", "schedule", "planned"),
     "Saved foods and recipes come from find_food.": ("saved food", "recipe", "favourite food", "favorite food"),
     "The person's targets for a day or a week come from whoami.": (
         "target", "calorie target", "protein target", "macro target", "calorie goal", "protein goal", "macro goal"),
@@ -223,6 +223,9 @@ ELSEWHERE: dict[str, tuple[str, ...]] = {
     "get_routines, and when a goal may be reached from get_goals.": (
         "tomorrow", "next week", "next month", "forecast", "prediction"),
     "Send what the question is about in show, and the time in over, such as 4w.": ("recently", "lately", "so far"),
+}
+# The same for what is read once it is said of one lift (ANSWERS): nothing else has it.
+OF_ONE_LIFT: dict[str, tuple[str, ...]] = {
     "The next weight is of one lift: send next weight for bench, with the reps aimed for when they say them.": (
         "next weight",),
     "Left against right is of one lift: send bench left against right.": (
@@ -1090,6 +1093,9 @@ _FOR = r"(?:for|on|in|at|with|of)"
 _THE_WORKOUT = r"(?:inside|within|during|through|across|in) (?:my |the |a |one )?(?:last |latest )?(?:workout|session)"
 _A_WEEK_SAID = r"(?:,? (?:a|per|each|every) week)?"
 _HARD = r"(?:hard sets|sets (?:near|close to|taken (?:near|close) to|to(?: or near)?) failure)"
+_BY_NOW_SAID = r"(?: (?:in the gym|at the gym))? (?:today|tonight|now|next|this (?:morning|afternoon|evening))"
+_BY_NOW = rf"(?:{_BY_NOW_SAID})?"
+_A_WORKOUT = r"(?:workout|session|training session|gym session|lifting session|training day|gym day|lift)"
 _TRYING = r"(?:\w+ )?(?:closer to failure|near(?:er)? (?:to )?failure|(?:trying|pushing|training|working) harder)"
 
 ANSWERS: tuple[Answer, ...] = (
@@ -1243,6 +1249,15 @@ ANSWERS: tuple[Answer, ...] = (
         rf"(?:what|how much|how heavy)(?: weight)? (?:should i|do i|to) (?:lift|do|use) (?:next|next time) {_FOR} OF{_REPS_AIMED}",
         rf"(?:should|can) i (?:add weight|go up|go heavier) {_FOR} OF{_REPS_AIMED}"), _next_said,
         needs="Say the reps as 1 to 100: next weight for bench for 8 reps.", over="all", own=True),
+    # What is due today, by the program or by what was done of late (services/due.py). It goes with nothing named.
+    Answer("due", lambda name, by: name == "workouts" and by == "due", "What is next", _phrases(
+        r"(?:what is |what's |what\u2019s |whats )?(?:due|up next|next)(?: today| for me)?",
+        rf"what (?:should|shall|do|can|must|will) i (?:lift|train|hit|work out|work on|do in the gym|do at the gym){_BY_NOW}",
+        rf"what should i do{_BY_NOW_SAID}", rf"what am i (?:lifting|training|doing){_BY_NOW_SAID}", rf"what to (?:lift|train){_BY_NOW}",
+        rf"(?:what is |what's |what\u2019s |whats )?(?:my |the )?(?:next|today(?:'s|\u2019s|s)) {_A_WORKOUT}(?: today)?",
+        rf"(?:what is |what's |what\u2019s |whats )(?:my |the ){_A_WORKOUT}{_BY_NOW_SAID}",
+        r"(?:do|should) i (?:lift|train|work out) (?:today|tonight)", r"is (?:today|it) (?:a |my )?(?:rest|training|gym|workout) day(?: today)?"),
+        "due", "workouts", over="8w", own=True),
 )
 
 
@@ -2085,7 +2100,14 @@ def _kept(number: float, times: float = 1) -> str:
 
 @lru_cache(maxsize=1)
 def _elsewhere() -> dict[tuple[str, ...], str]:
-    return {tuple(_key(w) for w in words.split()): says for says, several in ELSEWHERE.items() for words in several}
+    return {tuple(_key(w) for w in words.split()): says for says, several in (*ELSEWHERE.items(), *OF_ONE_LIFT.items())
+            for words in several}
+
+
+@lru_cache(maxsize=1)
+def _elsewhere_alone() -> frozenset[tuple[str, ...]]:
+    """The words of ELSEWHERE alone, each as _elsewhere has it."""
+    return frozenset(tuple(_key(w) for w in words.split()) for several in ELSEWHERE.values() for words in several)
 
 
 def elsewhere(text: str) -> str | None:
@@ -2226,7 +2248,7 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, 
         given = sum(bool(m["nearest"]) for m in missed)
         miss("show", sent, near() if given < NEAR_MISSES else ())
 
-    sent_all = _joined(show if isinstance(show, (list, tuple)) else [show], reader)
+    sent_all = _of_the_one(_joined(show if isinstance(show, (list, tuple)) else [show], reader), reader)
     if len(sent_all) > READ_MAX:  # never dropped in silence, and never 1,000 searches for a near name
         miss("show", f"{len(sent_all) - READ_MAX} more names")
     broken = None
@@ -2321,6 +2343,39 @@ def _joined(show: Iterable, reader: _Reader) -> list:
         else:
             out.append(sent)
     return out
+
+
+def _of_the_one(show: list, reader: _Reader) -> list:
+    """show with each question that needs a thing (ANSWERS) and was sent by itself put to the one thing the rest of it names:
+    squat, and next weight, as squat and squat next weight. With two things named, or none, it stays as it was sent, and so
+    does a word that another function has (ELSEWHERE)."""
+    if not 1 < len(show) <= READ_MAX:
+        return show
+    texts = [_folded(sent.text if isinstance(sent, Timed) else sent) or "" for sent in show]
+    read = [reader.timed(sent) if isinstance(sent, Timed) else reader.each(text, reader.one) if text else []
+            for sent, text in zip(show, texts)]
+
+    def bare(wants: list) -> tuple[str, ...]:  # the things alone, and none of what is left out
+        return tuple(dict.fromkeys(link_name(replace(w, by=None, day=None)) for w in wants if isinstance(w, Want) and not w.out))
+    named: dict[tuple[str, ...], str] = {}  # each thing, by what it is read as, with a text that names it
+    for text, wants in zip(texts, read):
+        if things := bare(reader.plain(text)):  # one word, of one lift or of several
+            named.setdefault(things, text if ":" not in text and "~" not in text else things[0])
+        else:
+            named.update({(thing,): thing for thing in bare(wants)})
+    if len(named) != 1:
+        return show
+    [(things, thing)] = named.items()
+
+    def put(sent, text: str):
+        if not text or tuple(map(_key, text.split())) in _elsewhere_alone():
+            return sent
+        for said in (f"{thing} {text}", f"{text} for {thing}", f"{text} {thing}"):
+            found = reader.asked_of(said)
+            if found and {*bare(found)} <= {*things}:
+                return replace(sent, words=said, text=said) if isinstance(sent, Timed) else said
+        return sent
+    return [sent if wants else put(sent, text) for sent, text, wants in zip(show, texts, read)]
 
 
 NOTES_ASKED = {"area": "context"}

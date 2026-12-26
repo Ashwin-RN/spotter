@@ -566,6 +566,8 @@ SUGGEST_QUESTIONS_WORDS = ("Whether Spotter may suggest a question, the ask in a
                            "not to ask such things, true when they say you can ask again. Leave it out otherwise.")
 ASK_WORDS = ("Present at most once a day: one question Spotter offers you to ask the person, with what to send for each "
              "answer. An offer, not a step.")
+NEXT_STEP_WORDS = ("What comes next in training, read from the record, ready to quote. Present when the person asked for it to "
+                   "come unasked.")
 KIND_OF_DAY_WORDS = ("What the person said of the day, each with its id and revision. Absent on a day they said nothing "
                      "of: then it is not known, and is never read as rest, or as all the food logged.")
 EARLIER_TARGETS_WORDS = ("The days of the range that had other targets, from the first to the last of each stretch, with "

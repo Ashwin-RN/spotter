@@ -64,7 +64,7 @@ from functools import cache, cached_property, partial
 from app import chance, day_rules, db, exercises, finish, formatting, links, metrics, pieces, rules, shapes, times, users
 from app.models import User
 from app.pieces import Ask, Piece, Read, Want
-from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, fields, goals, happened, lifts, log,
+from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, due, fields, goals, happened, lifts, log,
                           reads_around, reads_details, reads_labels, reads_worked, spells, targets, trends)
 from app.services.context_queries import _snapshot
 from app.services.days import Counted
@@ -2061,7 +2061,7 @@ def readers() -> dict[str, Callable[[_Moment, Want], list[Read]]]:
     its own table of them, and takes m as it is handed in. Asked for in an answer, never as this module is read, since
     those of them that use its words import it."""
     return {"times": _times, "break": _times, "ahead": _ahead, **reads_worked.READERS, **reads_around.READERS,
-            **reads_details.READERS, **reads_labels.READERS}
+            **reads_details.READERS, **reads_labels.READERS, **due.READERS}
 
 
 def _no_break(m: _Moment, measure: str, off: dict) -> str:
@@ -2451,7 +2451,7 @@ def _for_page(m: _Moment, reads: list[Read]) -> list[Read]:
 def _wanted(m: _Moment, want: Want, page: bool) -> list[Read]:
     """Every Read of one name, its own first."""
     if want.name in pieces.READY:
-        return _ready(m, want, page)
+        return [*_ready(m, want, page), *_next_step(m, want)]
     if want.by is not None:
         return _comparison(m, want)
     name = pieces.link_name(replace(want, day=None))
@@ -2470,7 +2470,20 @@ def _wanted(m: _Moment, want: Want, page: bool) -> list[Read]:
         return _area(m, name)
     if want.name == "muscles":
         return [_muscles(m, alone=True)]
-    return [_over_time(m, name), *_goals_about(m, name)]
+    return [_over_time(m, name), *_goals_about(m, name), *_next_step(m, want)]
+
+
+def _next_step(m: _Moment, want: Want) -> list[Read]:
+    """What Spotter adds unasked to a lift asked for by its name, and to today (due.UNASKED), unless it is asked for too."""
+    if (want.day or m.last) != m.today or want.name not in ("lift", pieces.ONE_DAY):
+        return []
+    thing, place = pieces.link_name(replace(want, day=None)), due.TODAY if want.name == pieces.ONE_DAY else due.LIFT
+    name = due.NAME if place == due.TODAY else f"{thing}~next"
+    if any(one == name or one.startswith(f"{name}:") for one in m.asked):
+        return []
+    held = due.step(m, place, [m.exercise(thing)] if place == due.LIFT else ())
+    title = due.TITLE if place == due.TODAY else pieces.answer("lift", "next").words.format(m.said(thing))
+    return [due.read_of(m, name, title, held)] if held else []
 
 
 def _failed(m: _Moment, name: str, error: Exception) -> list[Read]:

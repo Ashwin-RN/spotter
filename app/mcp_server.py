@@ -123,11 +123,11 @@ from app.mcp_schemas import (
     UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, folded_import, folded_whoami, note_edit, note_entry,
     revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_ask_field, with_climbs, with_context, with_day_facts,
     with_earlier_targets, with_entry_notes, with_first_log, with_held, with_import_note, with_items, with_left_out,
-    with_older, with_queries, with_repeat, with_review, with_said, with_standing, with_told,
+    with_next, with_older, with_queries, with_repeat, with_review, with_said, with_standing, with_told,
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress
-from app.services import asks, common, consent, day_facts, food, happened, imports, labels, memory, routines, weight
+from app.services import asks, common, consent, day_facts, due, food, happened, imports, labels, lifts, memory, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -307,8 +307,8 @@ def _validate_write(function, model, result):
 def several_logged() -> type[BaseModel]:
     """log's answer to items, and to the one yes for several weigh-ins."""
     from app import agent_text
-    return with_ask_field(with_first_log(with_held(ItemsResult, agent_text.HELD_WORDS), agent_text.FIRST_LOG_WORDS),
-                          agent_text.ASK_WORDS)
+    return with_next(with_ask_field(with_first_log(with_held(ItemsResult, agent_text.HELD_WORDS), agent_text.FIRST_LOG_WORDS),
+                                    agent_text.ASK_WORDS), agent_text.NEXT_STEP_WORDS)
 
 
 def _json_text(result: dict) -> tuple[str, int]:
@@ -1044,13 +1044,15 @@ class Wrapper:
             account_id, function, key, sent, None, lookup_only=True, gate=memory.gate_for(function, read)))
 
     async def call(self, function: str, model: type[BaseModel], work: Callable[..., dict],
-                   add: Callable[[dict, AccessToken], dict] | None = None, *, refusal: bool = False) -> CallToolResult:
+                   add: Callable[[dict, AccessToken], dict] | None = None, *, refusal: bool = False,
+                   after: Callable[[int, dict], dict] | None = None) -> CallToolResult:
         """Run `work(account_id)` in a worker thread and return its dict as the call's result. The app's Admission is
         held in the context for the services (common.ADMISSION) while it runs; the slot and the call context
         (common.CALL) the call takes are given back here however it ends. The answer is in the one answer shape
         (answer_shape). log's, edit_entry's and restore_entry's work also takes the USDA foods looked up before the lock
         (items.write), and refusal says that this work only refuses: nothing more of the call is read or looked up for
-        it."""
+        it. after gives the answer with what is read of the record once the work is done and its lock let go: no part of
+        the answer that is kept, so a call sent again is given it as it is then."""
         if self.admission is None:
             raise LookupError(function)  # built with no Admission: a wiring fault, never a fresh one
         write = function in common.WRITE_FUNCTIONS
@@ -1064,7 +1066,7 @@ class Wrapper:
             slot.append(key)
         held = common.ADMISSION.set(self.admission)
         try:
-            return await self._call(function, model, work, add, called, refusal)
+            return await self._call(function, model, work, add, called, refusal, after)
         finally:
             for token in called:
                 common.CALL.reset(token)
@@ -1073,7 +1075,8 @@ class Wrapper:
             common.ADMISSION.reset(held)
 
     async def _call(self, function: str, model: type[BaseModel], work: Callable[..., dict],
-                    add: Callable[[dict, AccessToken], dict] | None, called: list, refusal: bool) -> CallToolResult:
+                    add: Callable[[dict, AccessToken], dict] | None, called: list, refusal: bool,
+                    after: Callable[[int, dict], dict] | None = None) -> CallToolResult:
         started_at = db.utcnow()
         start = time.monotonic()
         authority = None
@@ -1170,6 +1173,8 @@ class Wrapper:
                 result = refused or await anyio.to_thread.run_sync(work, account_id)
             if add is not None and "error" not in result:
                 result = add(result, token)
+            if after is not None and "error" not in result:
+                result = await anyio.to_thread.run_sync(after, account_id, result)
             if "error" in result:
                 result = says_today(result, user)
             done, reply = result, True
@@ -1978,6 +1983,17 @@ def with_ask(s, out: dict) -> dict:
     return {**out, "ask": ask} if ask else out
 
 
+def with_next_step(account: int, out: dict) -> dict:
+    """A log's answer with next_step, for a workout of today, once a call: never beside a question, a set that waits or
+    something that was there already."""
+    rows = out.get("results") or [out]
+    if any(out.get(name) for name in (*ASKING, "ask")) or any(
+            row.get(name) for row in rows for name in ("duplicate", "waiting", "note")):
+        return out
+    ids = [row["id"] for row in rows if row.get("kind") == lifts.KIND and row.get("id")]
+    return {**out, **due.beside(account, due.LOGGED, lambda m: due.lifts_of(m, ids))} if ids else out
+
+
 def before_page(date, before) -> dict:
     """get_log's date and before: a before that says a day asks for the days before it, which is a page ending the
     day before. Any other before is the last answer's cursor, as it came. A day before the first an entry can have goes on
@@ -2078,14 +2094,15 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                              agent_text.ENTRY_NOTES_WORDS)
     log_result = with_day_facts(log_result, agent_text.KIND_OF_DAY_WORDS, agent_text.HELD_WORDS)
     log_result = with_import_note(with_older(log_result), agent_text.IMPORT_NOTE_WORDS)
-    log_result = viewed(with_standing(log_result))
+    log_result = viewed(with_next(with_standing(log_result), agent_text.NEXT_STEP_WORDS))
     # One entry's answer, a note's too, or the answer to items.
     edit_result = with_held(note_edit(revised(RESULTS["edit_entry"])), agent_text.HELD_WORDS)
     restore_result = note_entry(revised(RESULTS["restore_entry"]))
     edit_result, restore_result = (with_items(shaped(x, True)) for x in (edit_result, restore_result))
     delete_result = note_entry(revised(RESULTS["delete_entry"]))
     # log's own answers, by kind: it publishes no output schema, and each answer is held to one of these.
-    log_results = {"lifts": with_held(RESULTS["log_lifts"], agent_text.HELD_WORDS), "cardio": RESULTS["log_cardio"]}
+    log_results = {"lifts": with_next(with_held(RESULTS["log_lifts"], agent_text.HELD_WORDS), agent_text.NEXT_STEP_WORDS),
+                   "cardio": RESULTS["log_cardio"]}
     log_results |= {kind: showing_notes(RESULTS[f"log_{kind}"], agent_text.ENTRY_NOTES_WORDS)
                     for kind in ("bodyweight", "measurement", "food")}
     log_results = {kind: with_ask_field(with_first_log(x, agent_text.FIRST_LOG_WORDS), agent_text.ASK_WORDS)
@@ -2094,7 +2111,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     data_result = with_queries(with_earlier_targets(RESULTS["get_data"], agent_text.EARLIER_TARGETS_WORDS))
     find_result, save_result = with_repeat(RESULTS["find_food"]), RESULTS["save_food"]
     whoami_result = folded_whoami(agent_text)
-    progress_result = viewed(with_context(shaped(with_review(RESULTS["get_progress"]), False)))
+    progress_result = viewed(with_next(with_context(shaped(with_review(RESULTS["get_progress"]), False)),
+                                       agent_text.NEXT_STEP_WORDS))
     trends_result = with_context(shaped(with_left_out(RESULTS["get_trends"], agent_text.LEFT_OUT_WORDS), False))
     trends_result = viewed(with_import_note(trends_result, agent_text.IMPORT_NOTE_WORDS))
     goals_result = viewed(with_context(shaped(RESULTS["get_goals"], False)))
@@ -2177,19 +2195,20 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         if memory.is_context(read.get("kind")):  # a note: memory.py's own, before any kind is resolved
             return await wrapper.call("log", LooseNoteSaveResult, context_log_work)
         if reading.several(read):
-            return await call_several("log", several_logged(), log_read, with_first_offer)
+            return await call_several("log", several_logged(), log_read, with_first_offer, after=with_next_step)
         # The kind alone says which answer to hold it to. The work routes the call again, once fill has read its days.
         routed = await anyio.to_thread.run_sync(log_shape.route, read)
         return await wrapper.call("log", log_results.get(routed.kind, BaseModel),
-                                  functools.partial(with_first_offer, log_one))
+                                  functools.partial(with_first_offer, log_one), after=with_next_step)
 
-    async def call_several(function: str, model: type[BaseModel], step, around=lambda work, *given: work(*given)):
+    async def call_several(function: str, model: type[BaseModel], step, around=lambda work, *given: work(*given),
+                           after=None):
         """A call of items: what is wrong with the list refuses it before anything is read of the account."""
         refused = await anyio.to_thread.run_sync(several_refused, function, _READ.get())
         if refused is not None:
             return await wrapper.call(function, model, lambda _account: refused, refusal=True)
         return await wrapper.call(function, model, functools.partial(around, functools.partial(
-            several_work, function, step)))
+            several_work, function, step)), after=after)
 
     @server.tool(
         name="guide",
@@ -2290,6 +2309,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         def work(account: int) -> dict:
             answer = progress.review(account, exercise, plan=plan, recovery_gap=recovery_gap, scale=scale,
                                      **as_read(from_date=from_date, to_date=to_date))
+            if answer.get("lift"):
+                answer |= due.beside(account, due.LIFT, [answer["lift"]["exercise"]])
             return with_fitting(with_view("get_progress", {"exercise": exercise}, answer), account, context,
                                 exercise=None if climbing else exercise,
                                 subject="training" if climbing or exercise is None else None)
@@ -2359,8 +2380,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     ) -> Annotated[CallToolResult, log_result]:
         def work(account: int) -> dict:
             asked = before_page(**as_read(date=date, before=before))
-            return with_view("get_log", _sent(date=date, days=days), log_service.get_log_page(
-                account, climbs=True, **_sent(days=days), **asked))
+            answer = log_service.get_log_page(account, climbs=True, **_sent(days=days), **asked)
+            if "standing" in answer:  # its days end today
+                answer |= due.beside(account, due.TODAY)
+            return with_view("get_log", _sent(date=date, days=days), answer)
         return await wrapper.call("get_log", log_result, work)
 
     @server.tool(

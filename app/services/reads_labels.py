@@ -635,12 +635,17 @@ def _since(m, want: Want, done: list[tuple[date, str]], noun: str) -> list[Read]
     return _read(m, want, title, says, rest, groups=rows)
 
 
+def worked(lifted: Iterable[tuple[date, str]]) -> list[tuple[date, str]]:
+    """Each day a muscle was worked, once for each lift that works it. lifted: _lifted's."""
+    return [(day, muscle) for day, lift in lifted for muscle in exercises.MUSCLES.get(rules.linked_lift(lift), ())]
+
+
 def since(m, want: Want) -> list[Read]:
     """Each lift, and with it each muscle, the longest ago first. A muscle is worked by a lift as the sets by muscle have it."""
     lifted = _lifted(m)
-    worked = [(day, muscle) for day, lift in lifted for muscle in exercises.MUSCLES.get(rules.linked_lift(lift), ())]
-    muscles = _since(m, Want("muscles", None, want.by, None, False), worked, "muscle")
-    return muscles if want.name == "muscles" else [*_since(m, want, lifted, "lift"), *(muscles if worked else ())]
+    of_muscles = worked(lifted)
+    muscles = _since(m, Want("muscles", None, want.by, None, False), of_muscles, "muscle")
+    return muscles if want.name == "muscles" else [*_since(m, want, lifted, "lift"), *(muscles if of_muscles else ())]
 
 
 # ================================================================ the weeks a thing was kept up

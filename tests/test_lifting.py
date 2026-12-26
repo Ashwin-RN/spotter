@@ -566,6 +566,69 @@ def test_what_stops_a_next_weight(workouts, aim, today, waits, stop):
     assert (found.weight_kg, found.rule) == ((62.5, UP) if stop is None else (None, None))
 
 
+def of_reps(text, aim, *others, today=20):
+    """The rule on workouts one after another, day by day."""
+    held = [(day(n), sets(one)) for n, one in enumerate(text.split("; ")) if one != "-"]
+    return by_the_rule(held, aim, day(today), *others)
+
+
+def by_the_rule(held, aim, today, *others):
+    theirs = lifting.done_for(held, aim, others)
+    return lifting.next_weight(held, aim, lifting.steps_used(theirs), today, theirs=theirs)
+
+
+HEAVY, LIGHT = "100x5 100x6", "60x12 60x13"
+
+
+@pytest.mark.parametrize("text, aim, others, expected", [
+    # heavy and light by turns, both ready: each goes up from its own weight
+    (f"{HEAVY}; {LIGHT}; {HEAVY}; {LIGHT}", 5, (12,), (UP, 102.5)), (f"{HEAVY}; {LIGHT}; {HEAVY}; {LIGHT}", 12, (5,), (UP, 62.5)),
+    # heavy ready and light not
+    (f"{HEAVY}; {LIGHT}; {HEAVY}; 60x12 60x10", 5, (12,), (UP, 102.5)),
+    (f"{HEAVY}; {LIGHT}; {HEAVY}; 60x12 60x10", 12, (5,), (SAME, 60)),
+    # another weight, between those 2 alone
+    (f"57.5x12 57.5x13; {HEAVY}; {LIGHT}; {HEAVY}", 12, (5,), (SAME, 60)),
+    # 8 reps said, which neither routine has: what was done for about 8, or nothing
+    (f"{HEAVY}; 80x8 80x9; {LIGHT}; 80x7 80x8; {HEAVY}", 8, (5, 12), (SAME, 80)),
+    (f"{HEAVY}; 80x8 80x9; {LIGHT}; 80x8 80x9; {HEAVY}", 8, (5, 12), (UP, 82.5)),
+    (f"{HEAVY}; {LIGHT}; {HEAVY}; {LIGHT}", 8, (5, 12), (None, lifting.FEW)),
+    # 8 is as near to 6 as to 10: for both
+    ("80x8 80x11; 80x8 80x11", 6, (10,), (UP, 82.5)), ("80x8 80x11; 80x8 80x11", 10, (6,), (SAME, 80)),
+    # by the first set at the heaviest weight, whatever came before and after it
+    ("60x12 100x5 100x9 60x12; 60x12 100x5 100x9 60x12", 5, (9, 12), (UP, 102.5)),
+    # 1 workout alone for these reps
+    (f"{HEAVY}; {HEAVY}; {LIGHT}", 12, (5,), (None, lifting.FEW)), (f"{HEAVY}; {HEAVY}; {LIGHT}", 5, (12,), (UP, 102.5)),
+    # the last one with no weight lifted for reps, as with one number; one before it is for none of several
+    (f"{LIGHT}; {LIGHT}; 0x12", 12, (5,), (None, lifting.NO_WEIGHT)), (f"{LIGHT}; 0x12; {HEAVY}", 12, (5,), (None, lifting.FEW)),
+    (f"{LIGHT}; 0x12; {LIGHT}", 12, (5,), (UP, 62.5))])
+def test_a_lift_done_for_several_numbers_of_reps_goes_by_the_workouts_of_the_aim(text, aim, others, expected):
+    found = of_reps(text, aim, *others)
+    assert (found.rule, found.stop or found.weight_kg) == expected
+
+
+def test_a_break_is_judged_on_every_workout_of_the_lift():
+    assert of_reps(f"{LIGHT}; {LIGHT}; {HEAVY}; {HEAVY}", 12, 5, today=300).stop == lifting.BREAK
+    held = [(day(n), sets(LIGHT)) for n in (0, 3, 6, 9)] + [(day(n), sets(HEAVY)) for n in (200, 203)]
+    assert by_the_rule(held, 12, day(204), 5).stop == lifting.FEW  # it goes on, for 5 alone
+    assert by_the_rule(held, 5, day(204), 12).weight_kg == 102.5
+    assert by_the_rule(held[:5], 12, day(201), 5).stop == lifting.BREAK
+
+
+def test_a_step_is_one_between_workouts_done_for_the_same_reps():
+    turns = "60x12 60x13; 65x5 65x6; 60x12 60x13; 65x5 65x6"
+    assert of_reps(turns, 12, 5)[:4] == (UP, 62.5, 2.5, False) and of_reps(turns, 5, 12)[:4] == (UP, 67.5, 2.5, False)
+    own = "55x12 55x13; 62.5x5 62.5x6; 60x12 60x13; 65x5 65x6; 60x12 60x13; 65x5 65x6"  # 5 kg up on light days, 2.5 on heavy
+    assert of_reps(own, 12, 5)[:4] == (UP, 65, 5, False) and of_reps(own, 5, 12)[:4] == (UP, 67.5, 2.5, False)
+
+
+def test_with_one_number_of_reps_every_workout_is_for_it():
+    for before, last, aim, steps, unit, _ in PAIRS:
+        held = [(ONE, sets(before)), (TWO, sets(last))]
+        theirs = lifting.done_for(held, aim, [aim])
+        assert theirs == held and lifting.steps_used(theirs) == lifting.steps_used(held)
+        assert lifting.next_weight(held, aim, steps, TWO, theirs=theirs, unit=unit) == lifting.next_weight(held, aim, steps, TWO, unit=unit)
+
+
 def test_the_steps_used_are_those_up_from_one_workout_to_the_next():
     held = [(day(n), sets(text)) for n, text in enumerate(("w70x5 60x5", "62.5x5", "62.5x5", "60x5", "61.25x5 50x5", "0x20", "66.25x5"))]
     assert lifting.steps_used(held) == [1.25, 2.5, 5]

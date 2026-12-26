@@ -3475,6 +3475,12 @@ def with_ask_field(base: type[BaseModel], words: str) -> type[BaseModel]:
 
 
 @functools.cache
+def with_next(base: type[BaseModel], words: str) -> type[BaseModel]:
+    """A result with next_step: what comes next in training, for a person who wants it unasked."""
+    return create_model(f"Next{base.__name__}", __base__=base, next_step=(str | None, Field(default=None, description=words)))
+
+
+@functools.cache
 def with_items(base: type[BaseModel]) -> type[BaseModel]:
     """edit_entry's or restore_entry's result with items: today's answer to one entry, or an ItemsResult. The published
     schema holds every field at the top and the two whole forms as anyOf, and a validator holds each answer to one."""

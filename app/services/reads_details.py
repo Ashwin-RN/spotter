@@ -32,7 +32,7 @@ from typing import NamedTuple
 
 from sqlalchemy import select
 
-from app import chance, day_rules, details, exercises, formatting, lifting, metrics, pieces, users
+from app import chance, day_rules, details, exercises, formatting, lifting, metrics, pieces, rules, users
 from app.fitness_store import ActivitySession as Session, ActivitySet, PlanRoutine
 from app.models import Exercise
 from app.pieces import Read, Want
@@ -629,15 +629,55 @@ def _near_weeks(m) -> tuple[list[tuple[date, date]], int, int]:
 
 # ================================================================ the next weight
 
-def _aims(m, exercise: str) -> dict[int, list[str]]:
-    """{reps: the names of the routines that have them} for a lift, of the routines there are."""
-    out: dict[int, list[str]] = {}
-    for row in m.s.scalars(select(PlanRoutine).where(PlanRoutine.user_id == m.user.id, PlanRoutine.deleted_at.is_(None))
-                           .order_by(PlanRoutine.name_key, PlanRoutine.id)):
-        for item in map(routines.placed, routines._stored(row)):
-            if item and item["exercise"] == exercise and item.get("reps") and row.name not in out.setdefault(item["reps"], []):
+class Aims(dict):
+    """{the reps a lift is done for: the names of the routines that have them}."""
+
+    @property
+    def one(self) -> int | None:
+        """The reps, where every routine that has the lift has the same."""
+        return next(iter(self)) if len(self) == 1 else None
+
+
+def saved_routines(m) -> list[PlanRoutine]:
+    """The routines there are, in get_routines' order, read once in an answer."""
+    return m._once("routines", lambda: m.s.scalars(select(PlanRoutine).where(
+        PlanRoutine.user_id == m.user.id, PlanRoutine.deleted_at.is_(None)).order_by(PlanRoutine.name_key, PlanRoutine.id)).all())
+
+
+def items_of(m, row: PlanRoutine) -> list[dict]:
+    """A routine's items, each under the name its exercise has in the record now: Spotter's list may have renamed it since
+    the routine was saved, and the old name still finds it."""
+    def now(name: str) -> str:
+        if name in m.exercise_names:
+            return name
+        only, plain, _ = rules.find_exercise(name, m.exercise_names)
+        return only or plain or name
+    return [{**item, "exercise": now(item["exercise"])} for item in map(routines.placed, routines._stored(row)) if item]
+
+
+def aims(m, exercise: str, rows: Iterable[PlanRoutine] | None = None) -> Aims:
+    """The reps of a lift in some routines, or in all there are."""
+    out = Aims()
+    for row in saved_routines(m) if rows is None else rows:
+        for item in items_of(m, row):
+            if item["exercise"] == exercise and item.get("reps") and row.name not in out.setdefault(item["reps"], []):
                 out[item["reps"]].append(row.name)
     return out
+
+
+def rule_of(m, exercise: str, aim: int | None, found: list[Workout]) -> lifting.Next:
+    """The next weight of a lift by the rule of 2009, as it stood on the period's last day. found: every workout of it. The
+    reps it has in the saved routines, and the aim, are the ones its workouts were done for."""
+    rows = _rows(found)
+    theirs = lifting.done_for(rows, aim, aims(m, exercise))
+    return lifting.next_weight(rows, aim, lifting.steps_used(theirs), m.last, theirs=theirs, waits=_waits(m, exercise),
+                               unit=m.units.weight)
+
+
+def weight_words(m, exercise: str, rule: lifting.Next) -> str:
+    """The weight the rule gives, as it is loaded: 12.5 kg in each hand."""
+    row = exercises.BY_NAME.get(exercise)
+    return m.number(rule.weight_kg, "weight_kg") + (" in each hand" if row is not None and row.load_type == "per_hand" else "")
 
 
 def _waits(m, exercise: str) -> bool:
@@ -652,31 +692,32 @@ def next_weight(m, want: Want) -> list[Read]:
     exercise, title, found, none = _asked(m, want)
     if none:
         return none
-    said, aims = pieces.next_side(want.by), {}
-    if said is None:
-        aims = _aims(m, exercise)
-    aim = said or (next(iter(aims)) if len(aims) == 1 else None)
-    rows = _rows(found)
-    rule = lifting.next_weight(rows, aim, lifting.steps_used(rows), m.last, waits=_waits(m, exercise), unit=m.units.weight)
+    said = pieces.next_side(want.by)
+    held = aims(m, exercise)
+    aim = said or held.one
+    rule = rule_of(m, exercise, aim, found)
     title += _as_of(m)
     if rule.stop:
         if rule.stop == lifting.NO_AIM:
-            m.hints.append(f"On their answer, send next weight for {page_reads._asked_as(want)} for 8 reps, with their "
-                           "number.")
-        return _read(want, title, (f"{title}: none is given. {_stopped(m, rule.stop, found, aims)}",))
-    each = " in each hand" if (row := exercises.BY_NAME.get(exercise)) is not None and row.load_type == "per_hand" else ""
-    weight = m.number(rule.weight_kg, "weight_kg") + each
-    source = "what you said" if said else f"from your routine {page_reads._list(aims[aim])}"
+            m.hints.append(f"On their answer, send next weight for {page_reads._asked_as(want)} for {_count(min(held, default=8), 'reps')}, "
+                           "with their number.")
+        return _read(want, title, (f"{title}: none is given. {_stopped(m, rule.stop, found, aim, held)}",))
+    source = "what you said" if said else f"from your routine {page_reads._list(held[aim])}"
     from_ = f"The {_count(aim, 'reps')} aimed for {'is' if aim == 1 else 'are'} {source}."
-    done = _done(m, exercise, rule.read)
     if rule.rule == lifting.UP:
-        large = f"The step of {m.number(rule.step_kg, 'weight_kg')} is a large one, over 10%." if rule.large else ""
-        return _read(want, title, (
-            f"{title}: the usual rule, of 2009, says {weight} next: you did {done}, and each last set had 1 rep more than "
-            f"{formatting.show(aim, 'reps')}, or 1 or more left.", large), (from_,))
-    lacks = "; ".join(_lacks(m, lack, aim) for lack in rule.lacks)
-    return _read(want, title, (f"{title}: the usual rule, of 2009, says {weight} again: {lacks}.",),
-                 (f"It goes by {done}.", from_))
+        return _read(want, title, given(m, exercise, title, aim, rule), (from_,))
+    return _read(want, title, given(m, exercise, title, aim, rule), (f"It goes by {_done(m, exercise, rule.read)}.", from_))
+
+
+def given(m, exercise: str, title: str, aim: int, rule: lifting.Next) -> tuple[str, ...]:
+    """The weight the rule gives and why, with what a large step takes. rule: one with a weight (Next.stop is None)."""
+    weight = weight_words(m, exercise, rule)
+    if rule.rule == lifting.UP:
+        large = (f"The step of {m.number(rule.step_kg, 'weight_kg')} is a large one, over 10%.",) if rule.large else ()
+        return (f"{title}: the usual rule, of 2009, says {weight} next: you did {_done(m, exercise, rule.read)}, and each last set "
+                f"had 1 rep more than {formatting.show(aim, 'reps')}, or 1 or more left.", *large)
+    lacks = "; ".join(lack_words(m, lack, aim) for lack in rule.lacks)
+    return (f"{title}: the usual rule, of 2009, says {weight} again: {lacks}.",)
 
 
 def _done(m, exercise: str, read: Iterable[tuple[date, int, Set]]) -> str:
@@ -690,7 +731,8 @@ def _done(m, exercise: str, read: Iterable[tuple[date, int, Set]]) -> str:
     return " and ".join(f"{text} on {m.on(day)}" for day, text in words.items())
 
 
-def _lacks(m, lack: lifting.Lack, aim: int) -> str:
+def lack_words(m, lack: lifting.Lack, aim: int) -> str:
+    """Why the weight stays, of one thing the rule asks for."""
     on = m.on(lack.day)
     if lack.what == lifting.ONCE:
         return f"the workout on {on} was at another weight"
@@ -700,17 +742,19 @@ def _lacks(m, lack: lifting.Lack, aim: int) -> str:
     return f"set {lack.number} was {lack.reps} of {aim} on {on}, {left}"
 
 
-def _stopped(m, stop: str, found: list[Workout], aims: Mapping[int, list[str]]) -> str:
-    """What stops a next weight, and what it takes."""
+def _stopped(m, stop: str, found: list[Workout], aim: int | None, aims: Mapping[int, list[str]]) -> str:
+    """What stops a next weight, and what it takes. aims: the reps the lift has in the routines."""
     if stop == lifting.NO_AIM and aims:
         named = [f"{_count(reps, 'reps')} in {page_reads._list(names)}" for reps, names in sorted(aims.items())]
         return f"How many reps are you aiming for? Your routines have {page_reads._list(named)}."
     latest = f"The last workout of it was on {m.on(found[-1].day)}"
+    several = aim is not None and len({aim, *aims}) > 1
     return {lifting.NO_AIM: "How many reps are you aiming for?",
             lifting.WAITS: "A set of this lift waits for your yes or no.",
             lifting.BREAK: f"{latest}, and the record of it broke off. It takes 2 workouts since the break.",
             lifting.NO_WEIGHT: f"{latest}, with no weight lifted for reps.",
-            lifting.FEW: "It takes 2 workouts of it, warm-ups left out."}[stop]
+            lifting.FEW: f"It takes 2 workouts for {_count(aim, 'reps')}, warm-ups left out, with no break since." if several
+            else "It takes 2 workouts of it, warm-ups left out."}[stop]
 
 
 # By the names of pieces.ANSWERS.
