@@ -83,6 +83,8 @@ EXEMPT = {
                 "test_an_old_form_and_another_persons_entry_delete_nothing.",
     "target_change": "What a person's targets were, read by the person's id alone: no function takes a row's id. "
                      "tests/test_targets_held.py test_one_person_never_reads_or_erases_anothers_targets.",
+    "person_want": "What a person wants of Spotter, read by the person's id alone: no function takes its id. "
+                   "tests/test_wants.py test_nobody_reads_the_answers_of_another.",
     "question_asked": "What Spotter asked a person, read by the person's id alone, in the export: no function takes its "
                       "id. tests/test_day_facts.py test_a_question_asked_of_one_person_is_in_no_other_ones_export.",
     "question_choice": "Whether Spotter may suggest a person a question, read and written by the person's id alone: no "

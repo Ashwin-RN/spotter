@@ -171,11 +171,10 @@ def test_a_switched_routine_or_goal_is_what_the_account_holds(person):
     assert web.holds_health_data(person) is False and services.account_empty(person)["empty"] is True
     ok(routine(person))
     assert web.holds_health_data(person) is True
-    assert "routine" not in services.whoami(person, ("save_routine",)).get("setup", {}).get("missing", [])
     assert services.account_empty(person)["empty"] is True  # a routine is no entry, as before
     ok(weight_goal(person))
     assert services.account_empty(person)["empty"] is False  # an open goal is
-    assert "goal" not in services.whoami(person).get("setup", {}).get("missing", [])
+    assert "new_account_note" not in services.whoami(person)
 
 
 def test_the_delete_page_counts_the_switched_plans_once(person):

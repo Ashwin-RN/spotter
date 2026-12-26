@@ -4,8 +4,8 @@ Each result model is published as that function's result schema, and the MCP lib
 successful result against it. The top-level fields match the service's keys exactly, and a top-level
 model forbids anything else, so a field a service adds without a schema entry fails a test instead
 of passing silently. Fields that appear only sometimes default to None and are left out of the result
-when absent. Every field has a description: that text is what the calling model reads. whoami's setup
-names the setup steps on offer (account.setup_steps of the server's functions), and a test holds the two equal.
+when absent. Every field has a description: that text is what the calling model reads. whoami's wants
+and setup name the questions of app/wants.py as they are kept (services/wants.py), so one more question changes no model.
 
 An error result is not checked against these models. It is {error, message, fix}, sometimes with
 `errors` (every problem at once) or `closest` (the nearest exercise names).
@@ -919,11 +919,25 @@ class WhoamiLinks(BaseModel):
         description="A short read for the person: what to say, what Spotter keeps and how to bring history over "
                     "from another app. Give it when new_account_note is present, or when the person asks what "
                     "Spotter can do.")
+    your_ai: str = Field(description="How the person sets up their own AI for Spotter: what to paste, and where.")
+
+
+class SetupChoice(BaseModel):
+    value: str = Field(description="What to send to update_settings.")
+    words: str = Field(description="What to show the person.")
+
+
+class SetupQuestion(BaseModel):
+    name: str = Field(description="Its name in update_settings.")
+    asks: str = Field(description="The question, in the words to ask it.")
+    choices: list[SetupChoice] = Field(description="Its answers, in the order to show them.")
 
 
 class Setup(BaseModel):
-    missing: list[str] = Field(description="The setup steps not done yet, in the order to ask them.")
+    missing: list[str] = Field(description="What is missing: time_zone, and the name of each question never asked.")
     how: str = Field(description="When to bring setup up, and how to ask.")
+    questions: list[SetupQuestion] | None = Field(
+        default=None, description="The questions never asked. Absent when each was answered or skipped.")
 
 
 UNITS_NOTE = ("Present only when this call sent a weight in lb or a distance or speed in miles, and the person has not "
@@ -973,12 +987,14 @@ class WhoamiResult(BaseModel):
         default=None,
         description="Present only while nothing is logged on the account: no entry, no saved food, no open goal. "
                     "Give the person links.hi_there once, last in your reply.")
+    wants: dict[str, str] | None = Field(
+        default=None,
+        description="What the person said they want of Spotter: the name of each question they answered, and their "
+                    "answer in words. Absent when they answered none. update_settings changes one.")
     setup: Setup | None = Field(
         default=None,
-        description="Present while a setup step other than import is not done yet. missing: those steps, in the "
-                    "order to ask them: "
-                    "time_zone, weigh_in, lift_session, goal, calorie_target, sessions_target, cardio_target, "
-                    "saved_food, routine, import. how: when and how to ask.")
+        description="Present while the time zone is not set or a question was never asked: what is missing, and how to "
+                    "ask.")
     index: dict[str, str | list[str] | dict[str, list[str | int]]] | None = Field(
         default=None,
         description="What the person has, absent when nothing. areas: for each area of get_data with entries, its first "
@@ -1556,6 +1572,9 @@ class UpdateSettingsResult(BaseModel):
                                            "was already set.")
     summary: str = Field(description="What changed, in one line, ready to quote.")
     links: SettingsLinks = Field(description="Pages to offer the person. Put links last in a reply.")
+    offer: str | None = Field(
+        default=None, description="Present once, when this call settled the last of Spotter's questions and no goal is "
+                                  "open: a first goal to offer the person.")
 
 
 # ---------------------------------------------------------------- log_measurement

@@ -626,6 +626,11 @@
     { id: "spotter_targets", app: "Spotter", source: "spotter", verified: true, kind: "none",
       test: function (h) { return all(h, ["id", "target", "value", "from_date"]); },
       reason: "The daily targets you had, not imported", said: "Not imported: the daily targets you had, with their dates" },
+    // your_answers.csv (migration 0039): what the person said they want of Spotter. This account keeps its own.
+    { id: "spotter_answers", app: "Spotter", source: "spotter", verified: true, kind: "none",
+      test: function (h) { return all(h, ["question", "answer", "date"]); },
+      reason: "What you said you want of Spotter, not imported",
+      said: "Not imported: your answers to Spotter's questions on what you want" },
     // measurement_events.csv with its notes column: each measurement as logged. measurements.csv has one row a day and no
     // note, so a day's notes are read here and go back on its one entry (dayNotes, in build). An older export's file
     // has no such column, and is spotter_kept's.

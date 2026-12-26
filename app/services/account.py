@@ -1,17 +1,26 @@
 """The account, its settings, and the shared exercise list.
 
-whoami(user_id, offered=())
+whoami(user_id)
     The signed-in person's account: account_id (the row id), user_id (the sign-in provider's subject,
     the same value the token's sub and the Settings page show), email, name, time zone, today's date
     for them, their targets, their units (users.units_for: kg and km until chosen), what Claude may do,
-    and links, links.hi_there always. Until a time zone is
+    and links, links.hi_there and links.your_ai always. wants: what they answered to the questions of app/wants.py, in
+    words, absent while they answered none. Until a time zone is
     set, today is the UTC date and time_zone_note tells Claude to set it with update_settings. While the
-    account is empty, by account_empty's rule, new_account_note tells Claude to offer setup once and to
-    give the person links.hi_there once. While a setup step other than import is missing, setup carries
-    the missing steps in SETUP_STEPS' order and SETUP_HOW (contract first-day.md). offered: the function
-    names on offer (the server passes mcp_server.NEEDS); a step that needs a function (SETUP_NEEDS) is
-    on offer only while it is among them (setup_steps). A read: no lock, no write limit, no write, so
-    nothing records that the note was given or a step skipped.
+    account is empty, by account_empty's rule, new_account_note tells Claude to offer setup once, while there is
+    any, and to give the person links.hi_there once. While the time zone is not set or a question was never asked,
+    setup says so: missing names them, how says what to do and questions holds each question with its choices (contract
+    first-time-set-up.md, piece 6). A question answered or skipped is asked no more. A read: no lock, no write limit, no
+    write.
+
+setup_steps(offered=())
+    The steps of a first day the hi there page lists, in SETUP_STEPS' order (contract first-day.md). offered: the
+    function names on offer (mcp_server.NEEDS); a step that needs a function (SETUP_NEEDS) is on offer only while it is
+    among them.
+
+first_offer(s, user_id)
+    What the answer to an account's first entry offers: the questions never asked, else a first goal by what matters most
+    to them, and with a goal open neither. Each names the import from another app.
 
 update_settings(user_id, data, by)
     Change the person's own settings (SETTABLE): time_zone; calorie_target_kcal (800 to 10,000), the daily goals
@@ -21,7 +30,9 @@ update_settings(user_id, data, by)
     distance_unit (km or mi), case and outer spaces forgiven, which change how texts show numbers and no stored
     number (contract units.md). Saving either unit, kg and km too, ends units_note. The summary names each change.
     suggest_questions, true or false: whether Spotter may suggest a question. Each true starts the count of its skips
-    again, also when it was on (services/asks.py).
+    again, also when it was on (services/asks.py). And the answers to the questions of app/wants.py, a value of a
+    question or the words of its choice, null for a skip (services/wants.py). The call that settles the last question
+    carries offer, the first goal to offer, unless a goal is open.
     claude_can, what Claude may do, is never set here, whoever
     calls: only the person changes it, on the Settings page, through set_claude_can.
 
@@ -45,9 +56,8 @@ set_delete_in_chat(user_id, value)
 account_empty(user_id)
     Today's read for a new account: empty is true when the person has no live entry of any kind (ENTRIES), no live
     saved food, no open goal, no live climb and nothing said of a day. Deleted rows and closed goals (hit or dropped) do
-    not count. A read: no lock, no write limit. The page then shows what to do first. whoami asks the same
-    questions (_questions, through _has), so the two always agree: account_empty stops at the first
-    found, and whoami asks them all once (_held), since its setup steps read the same answers.
+    not count. A read: no lock, no write limit. The page then shows what to do first. whoami asks the same (_empty), so
+    the two always agree.
 
 list_exercises(user_id, kind=None, category=None, search=None)
     The exercise list for the function (contract exercise-list.md, R8 and decision 16). Each row gives its name, kind,
@@ -135,28 +145,35 @@ from app import weight_store as store
 from app.fitness_store import ActivityCardio, ActivitySession, ActivitySet, FoodLog, FoodSaved
 from app import calllog, db, exercises as exercise_list, formatting, links, rules, users, web_auth
 from app.models import (
-    CLAUDE_CAN, EXERCISE_KINDS, IMPORTED, CallLog, Exercise, ExerciseAlias, Feedback, OwnerAction, User, WriteKey,
+    CLAUDE_CAN, EXERCISE_KINDS, CallLog, Exercise, ExerciseAlias, Feedback, OwnerAction, User, WriteKey,
 )
 from app.rules import error, quote
 from app.services import asks, common, index, targets, wants
 from app.services.common import check_by, check_data, check_write_limit, lock_user, no_account, truthy
 from app.services.common import exercises as common_exercises
-from app.wants import QUESTIONS, Question
+from app.want_store import PersonWant
+from app.wants import BY_NAME, FIRST_GOAL, FOCUS, QUESTIONS, Question
 
 TIME_ZONE_NOTE = ("No time zone is set, so today is the UTC date. Set it now with update_settings: use the "
                   "person's time zone if you know it, otherwise ask once which city they are in. Set it "
                   "yourself; the person has nothing to do.")
-NEW_ACCOUNT_NOTE = ("Nothing is logged on this account yet. Offer once to set Spotter up together, as setup.how says. "
-                    "Give the person links.hi_there once, last in your reply: it is a short read on how to set up, "
-                    "what to say and what Spotter works out. It has nothing to fill in.")
-# The setup steps, in the order the assistant asks for them and the hi there page lists them (contract first-day.md).
+# new_account_note, in its parts: the offer to set up stands in it only beside setup.
+NOTHING_LOGGED = "Nothing is logged on this account yet."
+SETUP_OFFER = "Offer once to set Spotter up together, as setup.how says."
+HI_THERE = ("Give the person links.hi_there once, last in your reply: it is a short read on how to set up, "
+            "what to say and what Spotter works out. It has nothing to fill in.")
+# The steps of a first day, in the order the hi there page lists them (contract first-day.md).
 SETUP_STEPS = ("time_zone", "weigh_in", "lift_session", "goal", "calorie_target", "sessions_target", "cardio_target",
                "saved_food", "routine", "import")
 # A step that needs a function is on offer only while that function is (setup_steps).
 SETUP_NEEDS = {"routine": "save_routine"}
-SETUP_HOW = ("Bring setup up only when the person asks, or when new_account_note says to offer it. Ask for the first "
-             "step in missing, one question at a time, and save each answer with its function as soon as it is given. "
-             "The person may skip any step: go to the next. Ask for nothing that is not in missing.")
+# whoami's setup.how, a sentence or two for each thing that can be missing, and the end that both have.
+SETUP_ZONE = "time_zone: it is needed before anything is logged, so do as time_zone_note says."
+SETUP_ASK = ("questions: ask them once, and only when the person greets Spotter or asks to set it up, or when "
+             "new_account_note or first_log says to offer it. Ask them all together, with your app's own buttons if it has "
+             "them, and say that each can be skipped. Save them in one update_settings: under each name the value they "
+             "pick, null for a skip.")
+SETUP_AI = "links.your_ai is how to set up their own AI for Spotter: offer it once, after that."
 TIME_ZONE_MAX = 64  # the column's length
 TIME_ZONE_FIX = ("Use an IANA name such as Asia/Kolkata, worked out from the city the person is in. An "
                  "abbreviation or an offset is not enough, because it does not say when the clocks change.")
@@ -170,14 +187,25 @@ def setup_steps(offered=()) -> tuple[str, ...]:
     return tuple(step for step in SETUP_STEPS if step not in SETUP_NEEDS or SETUP_NEEDS[step] in offered)
 
 
-def whoami(user_id: int, offered=()) -> dict:
-    """Returns {account_id, user_id, email, name, time_zone, today, targets, units, claude_can, links[, notes_note][,
-    time_zone_note][, new_account_note][, setup][, index]} or {error, message, fix}. See the module notes.
+def _setup(zoned: bool, unasked: tuple[str, ...]) -> dict | None:
+    """whoami's setup: what is missing, how to put it right and the questions to ask, or None when nothing is missing."""
+    missing = [*(() if zoned else ("time_zone",)), *unasked]
+    if not missing:
+        return None
+    how = [*(() if zoned else (SETUP_ZONE,)), *((SETUP_ASK,) if unasked else ()), SETUP_AI]
+    asked = [{"name": question.name, "asks": question.asks,
+              "choices": [{"value": choice.value, "words": choice.words} for choice in question.choices]}
+             for question in map(BY_NAME.get, unasked)]
+    return {"missing": missing, "how": " ".join(how), **({"questions": asked} if asked else {})}
+
+
+def whoami(user_id: int) -> dict:
+    """Returns {account_id, user_id, email, name, time_zone, today, targets, units, claude_can, links,
+    suggest_questions[, wants], notes_note[, time_zone_note][, new_account_note][, setup][, index]} or {error, message,
+    fix}. See the module notes.
 
     suggest_questions: whether Spotter may suggest a question. links.notes: the Private notes page. notes_note: what to
-    do when the person asks for something to be remembered, by their Keep choice alone and never by what is stored.
-    While a core step is missing and Keep is off, setup has the step notes, before import: no step of SETUP_STEPS, as
-    the hi there page lists those. Its words, the rule for the person's own AI among them, end setup.how."""
+    do when the person asks for something to be remembered, by their Keep choice alone and never by what is stored."""
     from app import agent_text
     from app.services import memory
     with db.new_session() as s:
@@ -200,34 +228,23 @@ def whoami(user_id: int, offered=()) -> dict:
             "units": users.units_for(user)._asdict(),
             "claude_can": user.claude_can,
             "links": {"settings": links.page("settings"), "home": links.page("home"),
-                      "hi_there": links.page("hi_there")},
+                      "hi_there": links.page("hi_there"), "your_ai": links.page("your_ai")},
         }
         out["suggest_questions"] = asks.choice(s, user.id)[0]
+        said = wants.of(s, user.id)
+        if answered := wants.answered(said):
+            out["wants"] = answered
         keep = memory.choices(s, user.id)["keep"]
         out["links"]["notes"] = links.notes_page()
         out["notes_note"] = agent_text.NOTES_NOTES[keep]
         zoned = isinstance(users.zone_for(user.time_zone), ZoneInfo)
         if not zoned:
             out["time_zone_note"] = TIME_ZONE_NOTE
-        held = _held(s, user)
-        routine = fitness_store.PlanRoutine
-        if not any(held.values()):
-            out["new_account_note"] = NEW_ACCOUNT_NOTE
-        done = {"time_zone": zoned, "weigh_in": held["bodyweight"], "lift_session": held["lift_session"],
-                "goal": held["goal"], "calorie_target": user.calorie_target_kcal is not None,
-                "sessions_target": user.target_sessions_per_week is not None,
-                "cardio_target": user.target_cardio_minutes_per_week is not None,
-                "saved_food": held["saved_food"], "routine": s.scalar(select(routine.id).where(
-                    routine.user_id == user.id, routine.deleted_at.is_(None)).limit(1)) is not None}
-        missing = [step for step in setup_steps(offered) if step != "import" and not done[step]]
-        if missing:  # notes and import alone never keep setup alive, so they are asked only now
-            how = SETUP_HOW
-            if not keep:
-                missing.append("notes")
-                how += agent_text.SETUP_NOTES
-            if "import" in setup_steps(offered) and not _imported(s, user.id, held):
-                missing.append("import")
-            out["setup"] = {"missing": missing, "how": how}
+        setup = _setup(zoned, said.unasked)
+        if _empty(s, user.id):
+            out["new_account_note"] = " ".join((NOTHING_LOGGED, *((SETUP_OFFER,) if setup else ()), HI_THERE))
+        if setup:
+            out["setup"] = setup
         return out | index.of(s, user, users.today_for(user))
 
 
@@ -250,17 +267,6 @@ def _has(s, ask) -> bool:
     return s.scalar(ask.limit(1)) is not None
 
 
-def _held(s, user: User) -> dict[str, bool]:
-    """Each of the questions answered, every one whatever the others answer."""
-    return {name: _has(s, ask) for name, ask in _questions(user.id).items()}
-
-
-def _imported(s, user_id: int, held: dict[str, bool]) -> bool:
-    """A live imported row, asked only of the kinds that hold a live entry, stopping at the first found."""
-    return any(_has(s, select(m.id).where(m.user_id == user_id, m.deleted_at.is_(None), m.logged_by == IMPORTED))
-               for kind, m in ENTRIES.items() if held[kind])
-
-
 def _empty(s, user_id: int) -> bool:
     """True when the account holds nothing a page shows (_questions)."""
     return not any(_has(s, ask) for ask in _questions(user_id).values())
@@ -271,6 +277,27 @@ def never_logged(s, user_id: int) -> bool:
     included, or a climb. So what is said once to a new person is not said again after they delete their first entry."""
     return not any(_has(s, select(m.id).where(m.user_id == user_id))
                    for m in (*ENTRIES.values(), fitness_store.ActivityClimb, shape_store.DayFact))
+
+
+def _goal_open(s, user_id: int) -> bool:
+    return _has(s, _questions(user_id)["goal"])
+
+
+def _first_goal(said: wants.Wants) -> str:
+    """The first goal to offer, by what matters most to them now."""
+    from app import agent_text
+    return agent_text.FIRST_GOAL_OFFER.format(goal=FIRST_GOAL[said.acts(FOCUS)])
+
+
+def first_offer(s, user_id: int) -> str:
+    """The first_log of an account's first entry. See the module notes."""
+    from app import agent_text
+    said = wants.of(s, user_id)
+    if said.unasked:
+        offer = agent_text.FIRST_LOG_QUESTIONS
+    else:
+        offer = None if _goal_open(s, user_id) else _first_goal(said)
+    return " ".join(filter(None, (agent_text.FIRST_LOG, offer, agent_text.FIRST_LOG_IMPORT)))
 
 
 def account_empty(user_id: int) -> dict:
@@ -401,9 +428,10 @@ SETTABLE = {row.name: row for row in (
 
 
 def update_settings(user_id: int, data: dict | None, by: str) -> dict:
-    """Returns {time_zone, today, changed, summary, links} or {error, message, fix}.
+    """Returns {time_zone, today, changed, summary, links[, offer]} or {error, message, fix}.
 
-    changed: the fields this call changed; [] when every value given was already stored.
+    changed: the fields this call changed; [] when every value given was already stored. offer: the first goal to offer,
+    when this call settled the last of the questions and no goal is open.
     Empty or missing data is nothing_to_change. Every refusal comes back at once; on any refusal
     nothing is stored."""
     data, err = check_data(data)
@@ -434,6 +462,7 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
         if errors:
             return rules.combine(errors)
         changed = [field for field, value in values.items() if SETTABLE[field].read(s, user) != value]
+        unasked = set(wants.of(s, user.id).unasked)
         if "time_zone" in changed:
             store.revoke(s, user.id)
             # first of all: what follows is dated by the day in it
@@ -448,8 +477,11 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
         said = f"Today is {formatting.day(today, today)}."
         told = [f"{SETTABLE[field].said(values[field])}." for field in changed] + list(filter(None, more))
         summary = " ".join([*(told or ["Nothing changed: every value given is already set."]), said])
-        return {"time_zone": user.time_zone, "today": today.isoformat(), "changed": changed, "summary": summary,
-                "links": {"settings": links.page("settings")}}
+        out = {"time_zone": user.time_zone, "today": today.isoformat(), "changed": changed, "summary": summary,
+               "links": {"settings": links.page("settings")}}
+        if unasked and unasked <= values.keys() and not _goal_open(s, user.id):  # this call settled the last of them
+            out["offer"] = _first_goal(wants.of(s, user.id))
+        return out
 
 
 def set_claude_can(user_id: int, value) -> dict:
@@ -773,9 +805,10 @@ IMPORTS = (import_store.Item, import_store.Stage, import_store.Rows, import_stor
 # The person's own exercises and their own names for exercises (0031), last: after every set, entry, goal and version
 # that points at one. Shared rows have no owner, so the delete by owner never reaches them.
 OWN_EXERCISES = (ExerciseAlias, Exercise)
-# What the person said of a day, the targets they had and what Spotter asked them (0036). The kept versions of the first
-# are fitness_store.Revision's, erased with FITNESS.
-FACTS = (shape_store.DayFact, shape_store.TargetChange, shape_store.QuestionAsked)
+# What the person said of a day, the targets they had and what Spotter asked them (0036), and what they want of Spotter
+# (0039): losing weight says something of a person's health. With the last gone, they were never asked. The kept versions
+# of the first are fitness_store.Revision's, erased with FITNESS.
+FACTS = (shape_store.DayFact, shape_store.TargetChange, shape_store.QuestionAsked, PersonWant)
 ERASED = (WriteKey, Feedback, store.PriorWeight, store.Proposal, store.Weight, measure_store.PriorEvent,
           measure_store.Event, *FITNESS, *FACTS, *MEMORY, *IMPORTS, *OWN_EXERCISES)
 # What purge empties and keeps: a weight receipt loses its answer and what binds it, and its key answers
@@ -784,8 +817,8 @@ SCRUBBED = (store.Receipt,)
 # What a delete counts, on its page and in its answer: the entries and what is kept of them.
 ADDED = (store.Weight, store.PriorWeight, store.Proposal, store.Receipt, measure_store.Event, measure_store.PriorEvent,
          *FITNESS, shape_store.DayFact, *MEMORY)
-# Not in ADDED: IMPORTS, TargetChange, QuestionAsked and QuestionChoice, which hold no entry and go with the account by
-# their keys. QuestionChoice is in no list of purge's: a setting, which it keeps.
+# Not in ADDED: IMPORTS, TargetChange, QuestionAsked, PersonWant and QuestionChoice, which hold no entry and go with the
+# account by their keys. QuestionChoice is in no list of purge's: a setting, which it keeps.
 # Rows that are no health data by themselves: a key, the choice to keep notes.
 NOT_HEALTH = (WriteKey, memory_store.MemoryChoice)
 # The targets purge clears (decision 13). The other settings stay: units, time zone, the add-back switch, the switch for

@@ -17,6 +17,7 @@ from tests.test_rebirth_memory import DAY, choose, ok, raw, site, switched  # no
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 TODAY = DAY.isoformat()
+OFFER = f"{agent_text.FIRST_LOG} {agent_text.FIRST_LOG_QUESTIONS} {agent_text.FIRST_LOG_IMPORT}"  # nothing asked yet
 # A first message of each kind, a number with no unit where the kind has one: (the call, get_log's name for its entries).
 FIRST = {
     "lifts": ({"kind": "lifts", "parts": [{"movement": "bench press", "weight": 60, "reps": 8}]}, "sessions"),
@@ -121,7 +122,7 @@ def test_the_first_entry_offers_the_setup_once_and_again_never(site):
     client, token, uid, _ = site
     food = FIRST["food"][0]
     first = ok(call(client, token, "log", **food, key="the-first-entry-1"))
-    assert first["first_log"] == agent_text.FIRST_LOG
+    assert first["first_log"] == OFFER
     assert call(client, token, "log", **food, key="the-first-entry-1") == first  # the call sent again: its own answer
     assert "first_log" not in ok(call(client, token, "log", **food))  # a duplicate
     assert "first_log" not in ok(call(client, token, "log", **FIRST["bodyweight"][0]))
@@ -138,7 +139,7 @@ def test_the_offer_comes_with_items_too_and_only_when_something_was_written(site
     refused = call(client, token, "log", items=[FIRST["food"][0], {"kind": "food", "details": {}}])
     assert "error" in refused and "first_log" not in refused
     out = ok(call(client, token, "log", items=[FIRST["food"][0], FIRST["lifts"][0]]))
-    assert out["first_log"] == agent_text.FIRST_LOG and len(out["results"]) == 2
+    assert out["first_log"] == OFFER and len(out["results"]) == 2
     assert "first_log" not in ok(call(client, token, "log", items=[FIRST["bodyweight"][0]]))
 
 
@@ -151,7 +152,7 @@ def test_a_note_is_never_the_first_entry_and_never_carries_the_offer(site, share
     if not share:
         from app.services import memory
         assert out == memory.saved_privately()
-    assert ok(call(client, token, "log", **FIRST["food"][0]))["first_log"] == agent_text.FIRST_LOG
+    assert ok(call(client, token, "log", **FIRST["food"][0]))["first_log"] == OFFER
 
 
 # ---------------------------------------------------------------- a number with no unit, corrected (T12)

@@ -166,7 +166,7 @@ def test_a_lift_goal_and_the_list_of_logged_lifts_read_the_new_sessions(person):
     with db.session_scope() as s:
         deadlift = s.scalar(select(Exercise.id).where(Exercise.name == "Deadlift"))
         assert deadlift in account._logged(s, person)
-    assert services.whoami(person).get("setup", {}).get("missing", []).count("lift_session") == 0
+    assert "new_account_note" not in services.whoami(person)
 
 
 def test_the_28_day_grid_and_the_12_week_read_take_the_new_rows(person):

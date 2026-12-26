@@ -196,6 +196,9 @@ A goal to reach has a start, a target, a date and a direction, and comes back in
   with nothing logged and nothing said is left out of the average, and the answer says how many were: it can
   be a week off, or a week nobody logged. A number nobody can speak for is named in `not_known`, and the 0 in
   its place is not a figure.
+- **What comes first** in the answer to "how am I doing?" goes by what the person said matters most to them
+  now (Setting up, below), and it holds only the parts that go with it: body weight, food, workouts, cardio,
+  weeks in a row, maintenance, the main lifts, sets by muscle, and each open goal beside the part it is about.
 - **Days trained.** A day counts with a lift session, cardio or a climb logged on it, or when the person says
   they trained. The weeks in a row, the first workout of a week and the comparisons all read these same days.
   Trained with no details is one workout: what was done is not known, so neither are the cardio minutes of
@@ -635,6 +638,8 @@ Each answer holds after a change of time zone too.
   given for under 1,200 kcal, or for a loss of over 1% of body weight a week.
 - **A period that ended before today** is read as it stood on its last day: its bests, its goals and
   their targets.
+- **"What should I lift today?"** is asked of `get_figures` in those words: it gives what was done today, the
+  program's workout for the day, and with no program running what the person did last and usually does.
 - **`links.view`** in `get_figures`, `get_log`, `get_progress`, `get_trends` and `get_goals` is a page that
   shows the answer, for the person signed in. It shows the record as it stands when it is opened. An
   answer that no link can show in full has none.
@@ -770,7 +775,7 @@ Each answer holds after a change of time zone too.
   Other text, such as 1_0, 8e1 or digits of another script, is refused. Two fields are read as numbers
   alone: `revision`, and the `limit` of `get_data`. Sent as text, such as "1", they are refused.
 - **null is nothing sent.** In an edit, null clears a field that can be empty, such as `notes`. A target and
-  a saved food's macro are cleared by null too.
+  a saved food's macro are cleared by null too, and one of the 4 questions of setting up is skipped by it.
 - **A refused call writes nothing.** Its fix says what to send instead.
 
 ## Feedback
@@ -796,8 +801,8 @@ confusing, an idea.
 
 ## A new person
 
-- The answer to the first entry ever logged carries `first_log`, once: Spotter can also hold targets, a
-  goal and past history. Claude offers it once.
+- The answer to the first entry ever logged carries `first_log`, once: it offers the questions below, or a
+  first goal when they were already asked, and says that past history can be brought in from another app.
 - While nothing is logged, `whoami` carries `new_account_note`: no live entry, no saved food and no open goal.
 - Claude then gives the person `links.hi_there` once, last in the reply.
 - The link is a short read: what to say, what Spotter keeps and how to bring history over. It has nothing to fill in.
@@ -806,11 +811,15 @@ confusing, an idea.
 
 ## Setting up
 
-- While a setup step other than notes and the import is not done, `whoami` carries `setup`: `missing`, the steps not done yet in order, and `how`.
-- A step is done when the account holds it: a time zone, a live weigh-in, a live lift session, an open goal, each target set, a live saved food, a live routine, a live imported row.
-- While notes are off, notes are one of the steps, right before the import, only while another step is
-  missing. Claude asks if the person wants them, and gives them the link and a rule to save in their own AI.
-- Claude walks the steps only when the person asks to set up, or once on a new account. One question at a time. Any step can be skipped, and comes back the next time the person asks.
+- Spotter asks 4 questions, once, and the answers decide what it adds, never what the person asks for:
+  what matters most to them now (`focus`), whether a next step in training is suggested (`next_step`), how
+  detailed answers are (`detail`), and how a missed target comes up (`missed`).
+- While one was never asked, or no time zone is set, `whoami` carries `setup`: `missing`, `how`, and each
+  question with its choices. Claude asks them together. Each can be skipped, and a skip is not asked again.
+- `update_settings` saves the answers, null for a skip, and changes one at any time. `whoami` reads them back
+  as `wants`. The call that settles the last one carries `offer`, a first goal, while no goal is open.
+- A goal or a target is set only on the person's yes, with their own number.
+- `links.your_ai` is how the person sets up their own AI for Spotter. Claude offers it once.
 
 ## What Claude may do
 
@@ -824,7 +833,7 @@ Claude may call these functions, and nothing else:
 | `guide` | Says how to log a kind: what its parts take, and its fields with their units and rules. How a note is kept, and where each thing the person says belongs. The longer guides, such as plateau. |
 | `set_goal` | Sets a goal of any of the eight kinds, or changes or closes one. |
 | `get_progress` | Reads progress back: one lift over time, or every lift, a lift's plateau review, or the climbs. The notes that fit, with `context` true. |
-| `update_settings` | Sets the person's time zone, units and targets, and whether Spotter may suggest a question. |
+| `update_settings` | Sets the person's time zone, units and targets, what they want of Spotter, and whether Spotter may suggest a question. |
 | `get_log` | What the person logged, day by day, for 1 to 14 days, and the days before with `before`. With today in it, where targets and goals stand. |
 | `edit_entry` | Changes a session, a weigh-in, a measurement, a food entry, a cardio entry, a climb, what was said of a day, an event, a number or a note in place, with its revision. Several with `items`. |
 | `restore_entry` | Brings back a deleted or replaced entry, or undoes an entry's last edit, with its revision. Several with `items`. |

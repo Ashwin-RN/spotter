@@ -13,6 +13,7 @@ On 26 December 2026 no assistant can open these files through Spotter. They are 
 |---|---|---|
 | Answer a question about the record | `playbooks/picture.md`. For two things in one answer, `playbooks/together.md` after it. Then `today.md` | The rest of this folder, except the rows a playbook names |
 | Set a goal with a person, or say how one is going | `playbooks/goal.md`, then `today.md` | The rest of this folder, except the rows it names in `goals.md` |
+| Know what a person wants of Spotter, what their answers change, or which goal to offer first | `wants.md` | The rest |
 | Fix something that Spotter can not do yet | `today.md`, then the page that holds the rule | |
 | Build a page or card that follows a goal, or shows several years | `goals.md`, then `pictures.md` | `questions.md` |
 | Build or change any other picture | `pictures.md`, and the row of `data.md` for the thing drawn | `evidence.md`, unless you doubt a rule |
@@ -59,4 +60,3 @@ On 26 December 2026 no assistant can open these files through Spotter. They are 
 - Each rule stands in one file. Other files point to it.
 - Always quote the figure that Spotter's code gives. Never work one out yourself, even when a rule here would work it out in another way. There is one exception: the limit of a guard that Spotter can not keep as a goal (`goals.md`), and then you say how you got it. `today.md` lists the differences that are known. If you find a new one, report it: either the rule or the code is out of date, and a person decides which.
 - A page in `playbooks/` stays under 80 lines, and a page in this folder under 200.
-- `playbooks/plateau.md` is older and not part of this set. It is the guide that assistants can open today for a lift that has stopped going up. Until the two are joined, it wins for that question.

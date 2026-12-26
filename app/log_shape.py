@@ -6,7 +6,8 @@ cardio share go in parts, one part a set or the one cardio session (mcp_schemas.
 details; date, notes, allow_repeat and key go at the top. route gives the kind, its function's name (a key of
 mcp_schemas.LOG_ARGUMENTS) and the arguments in that function's own shape, so the kind's argument model, its step and
 its service judge them. route refuses only what the shape itself makes wrong:
-a field in the wrong place, a key the kind does not take, the part counts, and a time or a distance it cannot convert.
+a field in the wrong place, a key the kind does not take, the part counts, a time or a distance it cannot convert, and
+before all of them an action with no proposal (answers_nothing).
 
 A time goes as time_s or minutes and a distance as distance_m, distance_km or distance_mi, as the person said it
 (decision 51). route converts each to the kind's own column: a lift's time_s and distance_m, a cardio session's
@@ -365,6 +366,19 @@ def _lasted(details: dict, said: dict) -> list[dict]:
     return []
 
 
+def answers_nothing(sent: dict, at: str = "action") -> dict | None:
+    """The refusal of an action sent with no proposal, or None. An action is the person's yes or no to a question that
+    waits, and the proposal says to which, so by itself it answers none, whatever it holds and whatever came beside it. Asked
+    before any other check, for every kind that takes one: a new entry sent with an action is told what to leave out, and
+    never that a question has ended. at: the field as the caller sent it."""
+    action, proposal = (sent.get(name) not in (None, "") for name in ("action", "proposal"))
+    if proposal or not action:
+        return None
+    return _error("invalid_confirmation", f"{at} answers a question that waits, and no proposal came with it.",
+                  f"For a new entry, leave {at} out and send the rest again. To answer a question, send only {at}, confirm "
+                  "or cancel, with its proposal and a key.", at)
+
+
 def _detail_problem(kind: str, key: Any) -> dict | None:
     """A details key the kind does not take, or None."""
     at = f"details.{key_shown(key)}"
@@ -534,6 +548,9 @@ def route(arguments: Any) -> Routed:
     function = KIND_FUNCTIONS[kind]
     # As the library reads a function's list or object sent as JSON text, before the checks.
     details, parts = _read(arguments.get("details"), dict), _read(arguments.get("parts"), list)
+    if isinstance(details, dict) and "action" in folded_details(kind) and (
+            refused := answers_nothing(details, "details.action")):
+        return Routed(kind, function, None, rules.combine([refused]), note_word(word))
     if details is not None and not isinstance(details, dict):
         problems.append(_error("invalid_field", "details must be an object of the kind's own fields.",
                                f"Send the fields of {kind} in details, as an object: {_own(kind)}. guide with topic "

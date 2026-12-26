@@ -79,12 +79,6 @@ NOTES_NOTES = {
             "for this account. When they ask to remember such a thing, ask if they want Spotter to keep it. On a yes, "
             "they turn on Keep my notes on Private notes, under Settings (links.notes), then say it again."),
 }
-# What setup.how adds while the notes step is in missing: the switch, and the rule for the person's own AI.
-SETUP_NOTES = (
-    " For notes, ask if they want Spotter to keep their notes about training, food and body. On a yes, give them "
-    "links.notes to turn on Keep my notes, and this rule to save in their own AI's instructions themselves: "
-    + PASTE_RULE
-)
 # A new note that does not say what it is about (memory.says_about): (message, fix). Code ask_first, nothing held.
 NOTE_ABOUT = ("Not saved: the note does not say what it is about.",
               "Ask the person what this changes about their training, food or body, then send it with that subject. If it "
@@ -388,11 +382,13 @@ DESCRIPTIONS = {
         "one scale with scale." + CONTEXT_LINE
     ),
     "update_settings": (
-        "Sets the person's time zone, units and targets, and whether Spotter may suggest a question. The time zone "
+        "Sets the person's time zone, units and targets, their answers to Spotter's questions on what they want, and "
+        "whether Spotter may suggest a question. The time zone "
         "decides what today is for them: give an IANA name such as Asia/Kolkata or Europe/London, worked out from the "
         "city they are in. An abbreviation (IST) or an offset (+05:30) is refused. The targets: daily calories, daily "
         "grams of protein, carbs and fat, sessions a week, cardio minutes a week, and whether cardio calories are added "
-        "back to the day's food. Send only what the person asked to change. A target sent as null is cleared. Send "
+        "back to the day's food. Send only what the person asked to change. A target sent as null is cleared, "
+        "and a question sent as null is skipped. Send "
         "suggest_questions only when the person says so: false for 'stop asking me that', true for 'you can ask again'. "
         "It cannot change what Claude may do, or whether notes are kept or shared: only the person can, on Settings."
     ),
@@ -588,10 +584,15 @@ WHOAMI_WORDS = {
     "notes_note": "What to do when the person asks for something to be remembered, by whether they keep notes in Spotter.",
     "notes_link": "The Private notes page under Settings: where the person turns Keep my notes on or off, and the rule "
                   "for their own AI. Give it when they want Spotter to keep their notes.",
-    "setup": ("Present while a setup step other than notes and import is not done yet. missing: those steps, in the "
-              "order to ask them: time_zone, weigh_in, lift_session, goal, calorie_target, sessions_target, "
-              "cardio_target, saved_food, routine, notes, import. how: when and how to ask."),
+    "setup": ("Present while the time zone is not set or a question of Spotter's was never asked. missing: time_zone, or "
+              "the question's name. how: when and how to ask. questions: each one never asked, with its choices."),
 }
+
+
+def want_words(question) -> str:
+    """What a question of app/wants.py takes in update_settings: its words, and what to send for an answer."""
+    return f"The person's answer to: {question.asks} One of: {', '.join(c.value for c in question.choices)}. null skips it."
+
 
 # ---------------------------------------------------------------- fewer calls (Stage 10): a first log, and items
 
@@ -624,8 +625,14 @@ MOVEMENT_WORDS = ("The lift or the cardio activity in the person's own words, su
                   "list_exercises, such as Treadmill Walk. Cardio: " + CARDIO_RULE)
 WEIGHT_WORDS = "A number with no unit, in the person's own unit. Or stones as said, such as 12 st 4 lb."
 SET_WEIGHT_WORDS = DISTANCE_WORDS = "A number with no unit, in the person's own unit."
-FIRST_LOG = ("This is the first entry on this account. Spotter can also hold targets, a goal and past history from another "
-             "app: whoami says how to set them up. Offer it once.")
+# The first_log of an account's first entry: what it is, then the questions never asked, else a first goal, then the past
+# (services.account.first_offer). The goal's sentence is update_settings' offer too.
+FIRST_LOG = "This is the first entry on this account."
+FIRST_LOG_QUESTIONS = ("Spotter has a few short questions on what they want and how they like their answers. Offer them "
+                       "once: setup in whoami has them, with the choices of each.")
+FIRST_GOAL_OFFER = ("Offer a first goal, if you have not yet: {goal}. Set it only on their yes and with their own number, "
+                    "with set_goal, or with update_settings for an amount a day or a week.")
+FIRST_LOG_IMPORT = "Their history from another app can be brought in too, with import_entries."
 # The way on for a food with no kcal (food._check_entry).
 NO_KCAL = ("With no number from the person, send your own estimate as kcal, with estimated true and portion, and say in your "
            "reply that it is an estimate.")

@@ -432,7 +432,8 @@ def test_update_settings_sets_both_forgives_case_refuses_pounds_and_says_each_ch
         "Use kg or lb for weight_unit, km or mi for distance_unit.")
     assert one_user(fresh.id).weight_unit == "kg"
     listed = services.update_settings(fresh.id, {"colour": "red"}, "claude")
-    assert listed["fix"].endswith("add_back_exercise_kcal, weight_unit, distance_unit, suggest_questions.")
+    assert listed["fix"].endswith("add_back_exercise_kcal, weight_unit, distance_unit, suggest_questions, "
+                                  "focus, next_step, detail, missed.")
 
 
 @pytest.mark.parametrize("field", ["weight_unit", "distance_unit"])

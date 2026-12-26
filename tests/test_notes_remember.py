@@ -1,5 +1,6 @@
-"""What an assistant is told to do with "remember this", T13: whoami's notes_note by the Keep choice alone, the link to
-the page that holds the switch, and the setup step for notes. The rule for the person's own AI is one constant, read by the setup words and by the evals. Synthetic data only;
+"""What an assistant is told to do with "remember this", T13: whoami's notes_note by the Keep choice alone, and the link to
+the page that holds the switch. The rule for the person's own AI is one constant, read by the evals and handed over by no
+answer (first-time-set-up.md, piece 6). Synthetic data only;
 SQLite files of the test's own; no network; in-process clients only."""
 
 import re
@@ -23,28 +24,12 @@ ON = ("The person keeps their fitness notes in Spotter: it is the one record for
 OFF = ("Spotter can keep notes about the person's training, food and body, such as a sore shoulder. That is off for this "
        "account. When they ask to remember such a thing, ask if they want Spotter to keep it. On a yes, they turn on Keep "
        "my notes on Private notes, under Settings (links.notes), then say it again.")
-RULE = ("Use Spotter as my fitness record, goals included. When I ask you to remember something about my training, food or "
-        "body, save it as a Spotter note, not in your own memory. If my words name none of those, ask me what it is about "
-        "before you save it. Tell me whether Spotter confirmed the save.")
-ASK = (" For notes, ask if they want Spotter to keep their notes about training, food and body. On a yes, give them "
-       "links.notes to turn on Keep my notes, and this rule to save in their own AI's instructions themselves: ")
+RULE = ("My own fitness record is in Spotter. When I tell you about my own training, food, body weight, sleep or a goal, log "
+        "it there in the same reply, and say it is saved only once Spotter says so. What other people did is not mine to "
+        "log. When I ask about any of these, look in Spotter before you answer, and quote its numbers instead of working "
+        "out your own. When I ask you to remember something about my training, food or body, save it as a Spotter note, not "
+        "in your own memory. General questions need no look-up.")
 OFFERED = ("save_routine",)
-
-
-def who(uid) -> dict:
-    return ok(services.whoami(uid, OFFERED))
-
-
-def finish_setup(uid) -> None:
-    """Every setup step done but notes and import."""
-    ok(services.log_bodyweight(uid, {"kg": 80}, "claude"))
-    ok(services.log_lifts(uid, {"sets": [{"exercise": "Back Squat", "weight_kg": 100, "reps": 5}]}, "claude"))
-    ok(services.set_goal(uid, {"kind": "bodyweight", "target_value": 75, "target_date": "2027-06-30"}, "claude"))
-    ok(services.save_food(uid, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120}, "claude"))
-    ok(services.save_routine(uid, {"name": "Leg day", "lifts": [{"exercise": "Back Squat", "sets": 3, "reps": 5}]},
-                             "claude"))
-    ok(services.update_settings(uid, {"calorie_target_kcal": 2000, "target_sessions_per_week": 3,
-                                      "target_cardio_minutes_per_week": 90}, "web"))
 
 
 # ---------------------------------------------------------------- notes_note
@@ -76,27 +61,15 @@ def test_links_notes_opens_the_page_with_the_switch(site):
     assert re.search(r'<input[^>]*name="keep"', page)
 
 
-# ---------------------------------------------------------------- the setup step
-
-def test_with_keep_off_notes_is_a_step_just_before_import_and_its_words_end_how(person):
-    setup = who(person)["setup"]
-    assert setup["missing"][-2:] == ["notes", "import"] and setup["missing"].count("notes") == 1
-    assert setup["how"] == account.SETUP_HOW + ASK + RULE
-
-
-def test_with_keep_on_there_is_no_notes_step(person):
-    choose(person, True, False)
-    setup = who(person)["setup"]
-    assert "notes" not in setup["missing"] and setup["missing"][-1] == "import"
-    assert setup["how"] == account.SETUP_HOW
-
+# ---------------------------------------------------------------- setup
 
 @pytest.mark.parametrize("keep", [False, True])
-def test_notes_never_keeps_setup_alive(person, keep):
+def test_notes_are_no_step_of_setup_and_it_hands_over_the_page_and_not_the_rule(person, keep):
     if keep:
         choose(person, True, False)
-    finish_setup(person)
-    assert "setup" not in who(person)
+    me = ok(services.whoami(person))
+    assert "notes" not in me["setup"]["missing"] and RULE not in str(me)
+    assert me["links"]["your_ai"] == links.page("your_ai") and "links.your_ai" in me["setup"]["how"]
 
 
 def test_the_hi_there_pages_steps_do_not_name_notes(person):
@@ -105,8 +78,8 @@ def test_the_hi_there_pages_steps_do_not_name_notes(person):
 
 # ---------------------------------------------------------------- one rule, one home
 
-def test_the_rule_is_one_constant_read_by_setup_and_by_the_evals(person, tmp_path):
-    assert agent_text.REMEMBER_RULE == RULE and agent_text.SETUP_NOTES == ASK + RULE
+def test_the_rule_is_one_constant_read_by_the_evals(tmp_path):
+    assert agent_text.PASTE_RULE == RULE
     app = Path(agent_text.__file__).parent
     evals = Path(run.__file__).parent
     words = "save it as a Spotter note, not in your own memory"

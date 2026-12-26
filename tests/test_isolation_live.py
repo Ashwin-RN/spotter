@@ -209,7 +209,7 @@ def fill(p: Person, owner, monkeypatch) -> None:
     settle(p)
     for step in (0, 1):  # the second change leaves the first as what the target was
         p.say("update_settings", calorie_target_kcal=2711 + 100 * step + p.number, protein_target_g=141 + step + p.number,
-              suggest_questions=True)
+              suggest_questions=True, focus="lose_weight")
     for name, kind in ((f"{w}press", "lift"), (f"{w}glide", "cardio"), (f"{w}hidden", "lift")):
         p.send("/settings/exercises", action="make", name=name, kind=kind, records="reps")
     with db.new_session() as s:

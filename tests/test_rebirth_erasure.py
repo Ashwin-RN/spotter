@@ -35,7 +35,9 @@ LATER = ("measurement_event", "measurement_revision", "activity_session", "activ
          "import_undo", "exercise", "exercise_alias",
          "import_run", "import_rows", "import_part", "import_run_exercise",
          # 0036's three (days and targets): tests/test_day_page.py purges and deletes each for two people.
-         "day_fact", "target_change", "question_asked")
+         "day_fact", "target_change", "question_asked",
+         # 0039's one (what a person wants): tests/test_kept_and_offered.py purges and deletes it for two people.
+         "person_want")
 
 
 def fill(uid: int, kg: float = 80) -> None:

@@ -3,7 +3,8 @@
 log_bodyweight(user_id, data, by)
     data: kg (20 to 400) or lb (44.1 to 881.84), never both, kept as it was said; date (YYYY-MM-DD; blank = the person's
     today; never after today; at most two years back), mode, occurred_at, notes and allow_repeat (each optional); or
-    action and proposal alone, the answer to a weigh-in that waits. weight.record writes it and weight.resolve answers.
+    action and proposal alone, the answer to a weigh-in that waits: an action by itself is refused before anything else is read.
+    weight.record writes it and weight.resolve answers.
     The summary says the weigh-in in the person's units (contract units.md R14); a weight sent in lb while the
     person has not chosen carries units_note.
 
@@ -30,6 +31,7 @@ from sqlalchemy import Row, select
 from sqlalchemy.orm import Session
 
 from app import db, formatting, metrics, rules
+from app.log_shape import answers_nothing
 from app.services import weight
 from app.services.common import check_by, check_data, check_write_limit, dedupe_key, in_range, lock_user, no_account
 from app.weight_store import Weight
@@ -155,7 +157,7 @@ def log_bodyweight(user_id: int, data: dict | None, by: str) -> dict:
     None. The summary's 7-day average is the trend's now_avg, so it is there when the trend's is.
     """
     data, err = check_data(data)
-    err = err or check_by(by)
+    err = err or check_by(by) or answers_nothing(data)
     if err:
         return err
     if data.get("intent") == "unclear":

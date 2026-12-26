@@ -173,7 +173,8 @@ MARKED_CALLS = [
     ("set_goal", {"kind": "lift", "exercise": "Back Squat", "target_value": 150, "text": MARKER,
                   "target_date": LATER}),
     ("get_progress", {"exercise": MARKER}),
-    ("update_settings", {"time_zone": MARKER, "weight_unit": MARKER, "distance_unit": MARKER}),  # units.md
+    ("update_settings", {"time_zone": MARKER, "weight_unit": MARKER, "distance_unit": MARKER,
+                         "focus": MARKER, "next_step": MARKER, "detail": MARKER, "missed": MARKER}),  # units.md
     ("get_log", {"date": MARKER, "days": 3}),
     ("log", {"kind": "measurement", "details": {"kind": MARKER, "value": 84}, "date": MARKER}),
     ("edit_entry", {"kind": MARKER, "entry_id": 1, "date": MARKER, "notes": MARKER,

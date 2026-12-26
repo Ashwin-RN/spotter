@@ -38,7 +38,7 @@ In the last column, a word `like this` is the name of a form in `library/picture
 | Together | Does one go with the other, on days when | get_figures: one thing by the other | see together.md |
 | Rhythm | How regular, which days, how long are my gaps | get_figures: workouts, weeks kept up running, workouts by hour, or the thing by weekday | `days`: a calendar. Or `bars` |
 | Split | Which most, what share, what am I neglecting | get_figures: volume by muscle, food by food | `ranking`: bars from largest to smallest. Or `body` for muscles |
-| Trend | Going up, stalled, how fast, is it real | get_figures: the thing | `line` |
+| Trend | Going up, stalled, how fast, is it real | get_figures: the thing. For a lift that has stalled, get_progress with the lift | `line` |
 | Review | How am I doing, my month, something for my doctor | get_trends | One line of words for each subject, and a picture of the main one |
 | Look up | What, when did I last, how many, my best | get_log or get_data | Words |
 

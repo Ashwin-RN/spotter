@@ -438,6 +438,7 @@ def _every_result(client: TestClient, token: str, held: list[type]) -> dict[str,
         return result["structuredContent"]
 
     who = keep("whoami")  # no time zone yet: carries time_zone_note
+    keep("update_settings", dict.fromkeys(("next_step", "detail", "missed"), None) | {"focus": "lose_weight"})  # settled: offer
     keep("update_settings", {"time_zone": "UTC"})  # and nothing is logged before one is set
     today = date.fromisoformat(who["today"])
     keep("what_is_logged")  # data-on-request.md: nothing logged, its note
@@ -481,7 +482,7 @@ def _every_result(client: TestClient, token: str, held: list[type]) -> dict[str,
     keep("set_goal", {"goal_id": lift_goal["id"], "status": "hit"})  # closed: note
     keep("update_settings", {"time_zone": "Asia/Kolkata"})  # changed
     keep("update_settings", {"time_zone": "Asia/Kolkata"})  # already set: nothing changed
-    keep("whoami")  # a zone is set: no note
+    keep("whoami")  # a zone is set: no note; a question answered: wants
     first = keep("log", {"kind": "measurement", "details": {"kind": "waist", "value": 84}}, into="log_measurement")
     keep("log", {"kind": "measurement", "details": {"kind": "waist", "value": 84}},
          into="log_measurement")  # duplicate: note
@@ -628,7 +629,7 @@ def import_rows(today: date) -> list[dict]:
 # standing and the link (Stage 10), and the questions setting and earlier targets (figures-phase-1.md, 1n and 1b).
 CONTEXT_FIELDS = {"context", "context_complete", "context_cursor", "context_filters"}
 GAINED = {
-    "whoami": {"notes_note", "suggest_questions", "summary"}, "list_exercises": {"summary"}, "guide": {"summary"},
+    "whoami": {"notes_note", "suggest_questions", "summary", "wants"}, "list_exercises": {"summary"}, "guide": {"summary"},
     "set_goal": {"revision", "summary"}, "get_progress": {"review", "climbing", *CONTEXT_FIELDS},
     "get_log": {"before", "complete", "import_note", "standing"},
     "edit_entry": {"revision", "day", "undo", "proposal", "expires_at", "results", "held"},
@@ -711,7 +712,7 @@ def test_the_arguments_are_typed_parameters(http):
         "time_zone", "calorie_target_kcal", "protein_target_g", "carbs_target_g", "fat_target_g",
         "target_sessions_per_week", "target_cardio_minutes_per_week",
         "add_back_exercise_kcal", "weight_unit", "distance_unit",
-        "suggest_questions", "key"]  # macros-and-asking.md P3: the daily goals; figures-phase-1.md 1n: the questions
+        "suggest_questions", "focus", "next_step", "detail", "missed", "key"]  # first-time-set-up.md 2: the 4 answers. macros-and-asking.md P3: the daily goals; figures-phase-1.md 1n: the questions
     assert list(schemas["find_food"]["properties"]) == ["query", "limit", "repeat", "food_id", "servings"]
     assert list(schemas["log_food"]["properties"]) == ["entries", "date", "allow_repeat", "key"]
     assert list(schemas["log_food"]["$defs"]["FoodEntryIn"]["properties"]) == [
@@ -831,7 +832,7 @@ def test_results_are_the_services_own_dicts(http):
     assert ok(http, token, "get_progress") == {**services.get_progress(account), "links": drawn("progress")}
     assert ok(http, token, "get_progress", {"exercise": "back squat"}) == {
         **services.get_progress(account, "back squat"), "links": drawn("lift:back-squat")}
-    who, own = ok(http, token, "whoami"), services.whoami(account, mcp_server.NEEDS)
+    who, own = ok(http, token, "whoami"), services.whoami(account)
     assert {k: v for k, v in who.items() if k != "sign_in"} == {
         **own, "summary": f"Today for the person is {own['today']}."}
 
@@ -1147,7 +1148,8 @@ OPTIONAL_ARGUMENTS = {
     "update_settings": {"time_zone": "Asia/Kolkata", "calorie_target_kcal": 2200, "target_sessions_per_week": 4,
                         "protein_target_g": 150, "carbs_target_g": 250, "fat_target_g": 70,  # macros-and-asking.md
                         "target_cardio_minutes_per_week": 150, "add_back_exercise_kcal": True, "weight_unit": "lb",
-                        "distance_unit": "mi", "suggest_questions": False},
+                        "distance_unit": "mi", "suggest_questions": False,
+                        "focus": "lose_weight", "next_step": "no", "detail": "full", "missed": "briefly"},
     "get_log": {"date": "2026-01-02", "days": 7},
     "edit_entry": {"revision": 3, "date": "2026-01-02", "notes": "Notes", "sets": squat(105), "kg": 80.5, "lb": 177.5, "value": 84.5,
                    "word": "flu", "moment": "after", "method": "seated",
@@ -1264,8 +1266,6 @@ def service_input(name: str, account: int, arguments: dict) -> tuple:
                                                                              "may_delete": mcp_server.DELETE_CHECK}
     if name in ("send_feedback", "get_data"):  # no by: a note comes only through MCP (feedback.md R3); a read
         return (account, arguments), {}
-    if name == "whoami":  # what is offered, for its setup steps (first-day.md R9)
-        return (account, mcp_server.NEEDS), {}
     return (account,), {}
 
 
@@ -1577,7 +1577,8 @@ def test_the_permission_switch_cannot_be_set_through_update_settings(http, monke
         "time_zone", "calorie_target_kcal", "target_sessions_per_week", "target_cardio_minutes_per_week",
         "add_back_exercise_kcal", "weight_unit", "distance_unit", "key",  # units.md decision 3
         "protein_target_g", "carbs_target_g", "fat_target_g",  # macros-and-asking.md P3
-        "suggest_questions"}  # figures-phase-1.md 1n
+        "suggest_questions",  # figures-phase-1.md 1n
+        "focus", "next_step", "detail", "missed"}  # first-time-set-up.md 2
     assert not any("claude_can" in t["inputSchema"].get("properties", {}) for t in tool_list(http, sign()))
     # And in practice: an extra claude_can is refused before the service (inputs.md D1: was dropped); the stored
     # switch is unchanged.

@@ -1664,7 +1664,8 @@ def as_answered(account: int, answer: dict, own: dict, first: bool) -> dict:
         return [said(v) for v in value] if isinstance(value, list) else value
     ids = answer.get("ids", [answer.get("id")])
     revision = {"revision": revision_of(answer["kind"], ids[0])} if len(ids) == 1 else {}
-    return {**said(own), **revision, **({"first_log": agent_text.FIRST_LOG} if first else {})}
+    return {**said(own), **revision, **({"first_log": f"{agent_text.FIRST_LOG} {agent_text.FIRST_LOG_QUESTIONS} "
+                                                         f"{agent_text.FIRST_LOG_IMPORT}"} if first else {})}
 
 
 def the_same_through_both(client, seed: list, sent: dict, function: str, own: dict, n: int, writes: bool = True):

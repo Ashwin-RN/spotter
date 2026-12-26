@@ -29,6 +29,8 @@ Three sorts of question come up only with goals:
 
 Keep both the actions and the main measure. Tracking an action improves the action, and tracking a result improves the result [49]. Put how to do the next session above the far target [S]: in sport, goals about how to do the task helped more than goals about a personal best or about winning [50].
 
+Which goal to offer someone who has none yet goes by what they said matters most to them now: `wants.md`.
+
 Use the person's own words for the goal. When a goal changes, Spotter keeps the date, the old figure and the new one, but not the reason. Ask for the reason and quote it.
 
 ## The 8 types of goal

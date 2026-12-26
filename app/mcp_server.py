@@ -83,6 +83,7 @@ model here. guide's answer is held to RESULTS["guide"], and its row notes topic=
 import dataclasses
 import difflib
 import functools
+import inspect
 import json
 import logging
 import time
@@ -111,7 +112,7 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 
 from app import (answer_shape, calllog, db, details as said_details, guide as guides, items, links, log_shape, pieces, reading, rules,
-                 services, shapes, users)
+                 services, shapes, users, wants)
 from app.auth import JwksTokenVerifier, UserinfoClient
 from app.config import ROOT, Settings
 from app.mcp_schemas import (
@@ -203,7 +204,7 @@ NEEDS = {
 }
 # The read limit counts these together (services.common.check_reads): every function at the read level.
 READ_FUNCTIONS = tuple(name for name, level in NEEDS.items() if level == "read")
-# get_figures (Stage 10): a read beside those of NEEDS, which whoami is given and the Settings page lists.
+# get_figures (Stage 10): a read beside those of NEEDS, which the Settings page lists.
 FIGURES_READS = ("get_figures",)
 ALL_READS = READ_FUNCTIONS + FIGURES_READS
 # The writes that take several entries in one call, as items (app/items.py).
@@ -1401,6 +1402,18 @@ def not_sent():
     return Field(default_factory=lambda: NOT_SENT)
 
 
+def with_wants(function):
+    """update_settings with a field for each question of app/wants.py in place of its **answers, before key: the library
+    reads a function's fields from its signature, so one more question there is one more field here."""
+    from app import agent_text
+    signature = inspect.signature(function)
+    *own, key, _answers = signature.parameters.values()
+    fields = [inspect.Parameter(question.name, key.kind, default=not_sent(), annotation=Annotated[
+        str | None, Field(description=agent_text.want_words(question))]) for question in wants.QUESTIONS]
+    function.__signature__ = signature.replace(parameters=[*own, *fields, key])
+    return function
+
+
 # ---------------------------------------------------------------- the five log functions' steps
 
 # Each turns one of the five's validated arguments into its service's data and calls the service, by Claude: log runs
@@ -1932,18 +1945,17 @@ def listing(fields: dict) -> Callable[[dict], None]:
 
 def with_first_offer(work: Callable[..., dict], account: int, *foods) -> dict:
     """log's work with first_log on its answer when it wrote the first entry this account ever held: whoami is no
-    longer called first, so what a new person can set up is offered here, once. The look and the write are one
-    transaction, so a call sent again gets the same answer. Never on a note, whose private answer is fixed bytes. On any
-    other entry, the one question there may be to ask (with_ask)."""
+    longer called first, so what a new person can set up is offered here, once (account.first_offer). The look and
+    the write are one transaction, so a call sent again gets the same answer. Never on a note, whose private answer is
+    fixed bytes. On any other entry, the one question there may be to ask (with_ask)."""
     s = db.transaction.get()
-    first = s is not None and account_service.never_logged(s, account)
+    first = account_service.first_offer(s, account) if s is not None and account_service.never_logged(s, account) else None
     out = work(account, *foods)
     if "cancelled" in out or "row_outcomes" in out or "written" not in calllog.did(out):
         return out
     if not first:
         return with_ask(s, out)
-    from app import agent_text
-    return {**out, "first_log": agent_text.FIRST_LOG}
+    return {**out, "first_log": first}
 
 
 ASKING = ("held", "proposal", "units_note", "hand_check", "first_log")  # an answer with one asks something already
@@ -2120,8 +2132,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         annotations=READ_ONLY,
     )
     async def whoami() -> Annotated[CallToolResult, shaped(whoami_result, False)]:
-        return await wrapper.call("whoami", whoami_result, lambda account_id: services.whoami(account_id, NEEDS),
-                                  add=_sign_in)
+        return await wrapper.call("whoami", whoami_result, services.whoami, add=_sign_in)
 
     @server.tool(
         name="list_exercises",
@@ -2290,6 +2301,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         description=words["update_settings"],
         annotations=SETTING,
     )
+    @with_wants
     async def update_settings(
         time_zone: Annotated[str | None, Field(
             description="An IANA time zone name, such as Asia/Kolkata, from the city the person is in. "
@@ -2317,15 +2329,17 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                         "the person asks, or when they answer a units_note. No stored number changes.")] = None,
         suggest_questions: Annotated[StrictBool | None, Field(description=agent_text.SUGGEST_QUESTIONS_WORDS)] = None,
         key: Key = None,
+        **answers,
     ) -> Annotated[CallToolResult, shaped(UpdateSettingsResult, True)]:
-        # A target sent as null is passed on, so the service clears it; one left out is not passed at all.
+        # A target sent as null is passed on, so the service clears it, and so is an answer, a skip; one left out is not
+        # passed at all.
         data = {**_sent(time_zone=time_zone, weight_unit=weight_unit, distance_unit=distance_unit,
                         suggest_questions=suggest_questions),
                 **_nullable(calorie_target_kcal=calorie_target_kcal, protein_target_g=protein_target_g,
                             carbs_target_g=carbs_target_g, fat_target_g=fat_target_g,
                             target_sessions_per_week=target_sessions_per_week,
                             target_cardio_minutes_per_week=target_cardio_minutes_per_week,
-                            add_back_exercise_kcal=add_back_exercise_kcal)}
+                            add_back_exercise_kcal=add_back_exercise_kcal, **answers)}
         return await wrapper.call("update_settings", UpdateSettingsResult,
                                   lambda account: services.update_settings(account, data, "claude"))
 

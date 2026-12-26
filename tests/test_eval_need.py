@@ -167,8 +167,9 @@ def test_whoami_is_read_for_a_fresh_account_and_the_owner_and_steady(read):
     assert need.compact(work["results"]) == need.compact(again["results"])
     other, owner = work["results"]["whoami"]["structured"], work["owner_results"]["whoami"]["structured"]
     assert other["time_zone_note"] == account.TIME_ZONE_NOTE
-    assert other["new_account_note"] == account.NEW_ACCOUNT_NOTE
-    assert other["setup"]["how"] == account.SETUP_HOW + agent_text.SETUP_NOTES and other["setup"]["missing"][0] == "time_zone"
+    assert other["new_account_note"] == f"{account.NOTHING_LOGGED} {account.SETUP_OFFER} {account.HI_THERE}"
+    assert other["setup"]["how"] == f"{account.SETUP_ZONE} {account.SETUP_ASK} {account.SETUP_AI}"
+    assert other["setup"]["missing"][0] == "time_zone"
     assert other["user_id"] == need.OTHER and owner["user_id"] == need.OWNER
     assert other["today"] == "<date>" and other["sign_in"]["expires_at"] == "<varies>"
     assert account.TIME_ZONE_NOTE in work["results"]["whoami"]["text"][0]

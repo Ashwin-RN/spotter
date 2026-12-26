@@ -1661,4 +1661,6 @@ OTHER_TABLES: dict[str, str] = {
     "target_change": "get_data gives the targets a past day had beside its rows, never as an area.",
     "question_asked": "Internal: what Spotter offered to ask the person, and whether they answered.",
     "question_choice": "whoami gives it as suggest_questions, and update_settings sets it.",
+    # What a person wants of Spotter (0039).
+    "person_want": "whoami gives the answers as wants, and update_settings sets them.",
 }

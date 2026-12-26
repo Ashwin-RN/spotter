@@ -86,7 +86,8 @@ the entry's id, with original_time as it was said, each there always.
 
 What a person says of a day and the targets they had (migration 0036): day_facts.csv, deleted ones included, and
 target_changes.csv, always, and questions_asked.csv only when Spotter asked them something. A day's prior versions are in
-fitness_revisions.csv. account.csv's last column is suggest_questions.
+fitness_revisions.csv. account.csv's last column is suggest_questions. What they want of Spotter (migration 0039) is in
+your_answers.csv, in the words of app/wants.py, only when they were asked.
 
 Streamed (security part 2, D11). With SINK set to a path (web.export_page sets it), the same files are written into
 a zip at that path as their rows are read, and the answer is {rows, summary} with no files. Every table is read in
@@ -112,9 +113,10 @@ from sqlalchemy.orm import aliased
 
 from app import details, fitness_store, import_store, measure_store, memory_store, shape_store, shapes
 from app import weight_store as store
-from app import db, formatting
+from app import db, formatting, users, wants
 from app.models import Exercise, ExerciseAlias, Feedback, User
 from app.services.common import VERSION_DAYS, no_account, version_sets
+from app.want_store import PersonWant
 
 # D11: where export_data writes its zip when set (web.export_page), and how many rows each read fetches at once.
 SINK: ContextVar[Path | None] = ContextVar("spotter_export_sink", default=None)
@@ -375,10 +377,16 @@ ASKED_FILE = """  questions_asked.csv
                       each question Spotter offered to ask you: which one (question), about which
                       day, when, and whether you answered (blank: not yet)
 """
+# What the person wants of Spotter (migration 0039), only when they were asked.
+ANSWERS_FILE_NAME = "your_answers.csv"
+ANSWERS_COLUMNS = ("question", "answer", "date")
+ANSWERS_FILE = """  your_answers.csv    what you want of Spotter: each question you were asked, your answer (blank when
+                      you skipped it) and the day you gave it
+"""
 # README.txt's words for the files after README's own, in their order: a file's are there when the archive holds it.
 FILE_WORDS = {OWN_FILE_NAME: OWN_FILE, BATCHES_FILE_NAME: BATCHES_FILE, MAPPINGS_FILE_NAME: MAPPINGS_FILE,
               UNWRITTEN_FILE_NAME: UNWRITTEN_FILE, "day_facts.csv": SAID_WORDS, ASKED_FILE_NAME: ASKED_FILE,
-              MANIFEST_NAME: MANIFEST_FILE}
+              ANSWERS_FILE_NAME: ANSWERS_FILE, MANIFEST_NAME: MANIFEST_FILE}
 # context.json, when the person ticked Include my private notes.
 NOTES_FILE = """  context.json        your private notes, here because you ticked Include my private notes: choices
                       holds keep, share and their revision; notes each note, deleted ones included,
@@ -648,10 +656,19 @@ def _files(s, user: User, names: dict, climbs, words: dict):
     asked = shape_store.QuestionAsked
     if s.scalar(select(asked.id).where(asked.user_id == user.id).limit(1)) is not None:
         yield (ASKED_FILE_NAME, *_table(s, asked, {"name": "question"}, user.id, names))
+    if answers := list(s.scalars(select(PersonWant).where(PersonWant.user_id == user.id).order_by(PersonWant.id))):
+        yield ANSWERS_FILE_NAME, list(ANSWERS_COLUMNS), (_answer_row(user, row) for row in answers)
     if climbs:
         c = fitness_store.climbs.c
         yield _with_details(s, CLIMBS_FILE_NAME, fitness_store.ActivityClimb, user.id, words, list(CLIMB_COLUMNS),
                             _batched(s, _climbs_select(user.id, c[SAID])))
+
+
+def _answer_row(user: User, row: PersonWant) -> list:
+    """A row of your_answers.csv, in the words of app/wants.py: as it is kept where the table no longer has it."""
+    question = wants.BY_NAME.get(row.name)
+    choice = question.of(row.answer) if question else None
+    return [question.asks if question else row.name, choice.words if choice else row.answer, users.today_for(user, row.at)]
 
 
 def _columns(s, model, columns, user_id: int) -> tuple[list[str], object]:
