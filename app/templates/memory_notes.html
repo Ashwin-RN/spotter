@@ -96,7 +96,8 @@
 <section class="card" aria-labelledby="rule-title">
   <h2 id="rule-title">A rule for your assistant</h2>
   <p class="muted">Save this in your AI app's own instructions.</p>
-  <code class="link-box wraps">{{ paste_rule }}</code>
+  {% include "_rule.html" %}
+  <p><a class="plain-link" href="/your-ai">Where it goes in each app</a></p>
 </section>
 {% if notes is not none %}
 <section class="card" aria-labelledby="add-title">

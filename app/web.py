@@ -8,6 +8,9 @@ and Settings.
                                    and does not do, and what stays the person's own. The same words for
                                    everyone, signed in or out, with no page limit (contracts hi-there.md
                                    and first-day.md)
+    /your-ai                       setting up the person's own AI in 4 steps: connect, the rule to paste and where it goes,
+                                   and the two things to say. The same words for everyone, signed in or out, with no page
+                                   limit; signed in, what is on for that person too (contract first-time-set-up.md)
     /privacy, /health-data, /terms the three policy pages, word for word, for everyone, with no page limit; 503
                                    until OPERATOR_NAME, OPERATOR_CITY, OPERATOR_STATE and CONTACT_EMAIL are set
                                    (contract consent-and-policy.md)
@@ -19,6 +22,9 @@ and Settings.
     /consent                       the three boxes (GET, POST): box 1 makes a held new person's account with the
                                    yeses in one transaction; an account gives the boxes it ticks
     /sign-out                      POST: ends the pages on every device (user.signed_out_at), then this session
+    /start                         the questions of app/wants.py on one page (GET, POST), all of them kept by one post: a
+                                   blank is a skip. Where the choices page leads whoever has not been asked; it leads to
+                                   /your-ai, or to Today while sending to the assistant is off
     /today                         on to /day/<today in the person's zone>
     /day/{date}                    one day: sessions with sets and bests, the weigh-in, measurements;
                                    prev and next; a weigh-in form and a measurement form (POST to
@@ -48,11 +54,12 @@ and Settings.
                                    and /restore. The program's card above them, this week's days from
                                    get_routines' program; its delete and Undo POST to
                                    /routines/program/{id}/delete and /restore
-    /settings                      eight cards: the account, the time zone (POST), the units (POST, with its card
+    /settings                      nine cards: the account, the time zone (POST), the units (POST, with its card
                                    field), the targets (POST to /settings/targets), the switch for what Claude may
                                    do (POST to /settings/claude-can) with where a delete is confirmed beside it (POST
-                                   to /settings/delete-confirm), the person's choices, the person's data (export,
-                                   delete), and More (Saved foods, Saved routines, and Sign out for a phone). Each post
+                                   to /settings/delete-confirm), how Spotter answers (POST, with its card field:
+                                   /start's questions, each answer changed or taken back), the person's choices, the
+                                   person's data (export, delete), and More (Saved foods, Saved routines, and Sign out for a phone). Each post
                                    lands on its own card, and a GET of /settings/targets, /settings/claude-can or
                                    /settings/delete-confirm goes to that card. With the Terms given and not the health data, only the choices, the data
                                    and Sign out
@@ -87,7 +94,7 @@ after the mark and the status (consent_gated): with no box 1, only /consent, exp
 box 1 and not box 2, Settings by GET (restricted), export, delete and the two take-backs; boxes 1 and 2 open every
 page. The owner's pages need box 1. Logging off, the time zone form is not drawn.
 
-Every page but /, /hi, the three policy pages, /sign-in and /consent needs sign-in. Every web write calls the service Claude's function calls,
+Every page but /, /hi, /your-ai, the three policy pages, /sign-in and /consent needs sign-in. Every web write calls the service Claude's function calls,
 then writes a call-log row under the same function name (rule 9 of stage 3), so the write limit counts
 web and Claude together. The services' error texts are written for Claude; the pages say what went
 wrong in their own words.
@@ -180,7 +187,8 @@ from sqlalchemy import select
 
 from app import calllog, charts, csrf, db, details as said_details, exercises as exercise_list, formatting, links, mcp_server, rules, services
 from app import (
-    day_rules, finish, fitness_store, grades, measure_store, metrics, pieces, shapes, users, web_auth, weight_store,
+    agent_text, day_rules, finish, fitness_store, grades, measure_store, metrics, pieces, shapes, users, web_auth,
+    weight_store,
 )
 from app.services import weight as weight_service
 from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
@@ -192,7 +200,9 @@ from app.services import export as export_service
 from app.services import feedback as feedback_service
 from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules, usda
 from app.services import import_parts, spells
+from app.services import wants as kept_wants
 from app.services.routines import page_read as routine_page_read
+from app.wants import QUESTIONS, Question
 
 log = logging.getLogger("spotter")
 
@@ -517,6 +527,7 @@ SETTINGS_CARDS = {"time_zone": "zone", "targets": "targets", "claude_can": "assi
                   # BACKLOG DELETE-LINK: where a delete is confirmed, a second form in the assistant's card.
                   "delete_in_chat": "assistant",
                   "questions": "questions",  # whether Spotter may suggest one
+                  "answers": "answers",  # the questions a person is asked once, as /start asks them
                   # Your choices (consent-and-policy.md, K4): the choices page and both take-backs land on it.
                   "choices": "choices", "stop_assistant": "choices", "stop_health": "choices"}
 ZONE_CARD_FIELD = "card"
@@ -525,6 +536,7 @@ SETTINGS_SAVED = {"time_zone": "Time zone saved.", "targets": "Targets saved.",
                   "claude_can": "Your assistant's access saved.", "units": "Units saved.",
                   "delete_in_chat": "Where you confirm a delete saved.",
                   "questions": "Your choice about questions saved.",
+                  "answers": "Your answers saved.",
                   "stop_assistant": "Sending to your assistant stopped. It can no longer read or log for you.",
                   "stop_health": "Your health log is erased."}
 # Settings restricted (box 1, not box 2): the choices card says so once (appendix D, changed 2026-12-05).
@@ -541,6 +553,11 @@ UNIT_CHOICES = (("weight_unit", "Weights", (("kg", "kg"), ("lb", "lb"))),
 UNITS_ERROR_GENERAL = "The units were not saved. Choose one of each and try again."
 # The Questions card (contract figures-phase-1.md, 1n), as the Units card posts (questions_post).
 QUESTIONS_ERROR = "Your choice about questions was not saved. Tick the box or leave it empty, then save again."
+# The questions of app/wants.py, on /start and on Settings' card (contract first-time-set-up.md, piece 5): the line for a
+# refusal, a value no choice gives, and what a question already asked is offered beside its choices, to take an answer back.
+ANSWERS_ERROR = "Your answers were not saved. Choose from the answers shown, then save again."
+NO_ANSWER = "No answer"
+SKIP_ALL = "skip"  # the name of /start's Skip all button
 # What the cards say for a refusal, in the page's own words, by the refusal's code (update_settings and
 # set_claude_can give no field). Any other code takes its card's general line. The time zone and the switch say it
 # in the card, the targets under each field: their ranges are update_settings' own (rules.NUMBERS).
@@ -1037,6 +1054,8 @@ TABS = (("today", "/today", "Today"), ("progress", "/progress", "Progress"), ("g
 FRAMES = {
     "home.html": ("landing", None, None),
     "hi.html": (None, "privacy-page", None),  # the stylesheet's one-column 720 px width, no tab
+    "your_ai.html": (None, "privacy-page", None),
+    "start.html": (None, "form-page", None),
     "day.html": ("today", None, "today"),
     "edit.html": (None, "form-page", "today"),
     "progress.html": ("progress", None, "progress"),
@@ -2316,12 +2335,45 @@ async def hi_there(request: Request) -> Response:
     the feedback group, are read from mcp_server.NEEDS at each render."""
     await current_user(request)
     steps = account_checks.setup_steps(mcp_server.NEEDS)
-    return page(request, "hi.html", landing_line=LANDING_LINES[0], setup_say=SETUP_SAY,
+    return page(request, "hi.html", landing_line=LANDING_LINES[0], setup_say=SETUP_SAY, questions=len(QUESTIONS),
                 first_day=[item for item in FIRST_DAY if all(step in steps for step in item["steps"])],
                 say_groups=[(label, rows) for label, rows in SAY_GROUPS
                             if label not in SAY_GROUP_NEEDS or SAY_GROUP_NEEDS[label] in mcp_server.NEEDS],
                 works=HI_WORKS, ahead=HI_AHEAD, keeps=HI_KEEPS, routines="routine" in steps, your_data=your_data(),
                 readme_table=README_TABLE)
+
+
+# Setting up the person's own AI (contract first-time-set-up.md, piece 5). Where the rule goes: (the app, the way there), as
+# each maker's own help pages gave it on 26 December 2026. An app whose pages were not read is not named: the last row is
+# for every other one. {rule} is the rule's own length.
+RULE_PLACES = (
+    ("Claude", 'Settings, then "Your Claude", then the box "Instructions". In an older layout: Settings, then "Account", '
+               'then "Instructions for Claude".'),
+    ("ChatGPT", "Settings, then Personalization, then Custom instructions. The free plan takes 1,500 characters there, and "
+                "this rule is {rule}."),
+    ("Any other app", "Look for custom instructions or personalization in its settings. If it has none, paste the rule as "
+                      "your first message."),
+)
+HELLO_SAY = "Hi Spotter"
+CHECK_SAY = "What did I do last time?"
+
+
+async def your_ai_page(request: Request) -> Response:
+    """Set up your AI: 4 steps, the same words for everyone. A visitor with no session reads no database. Signed in, what is
+    on for that person too: sending to the assistant, as consent.can_share judges it, and the two choices of their private
+    notes, each with where it is changed."""
+    from app import context_web
+
+    user = await current_user(request)
+    given = choices_of(request)
+    switches = None if user is None else {"sending": all(at is not None for at in given.values()),
+                                          **await _db(context_web._choices_of, user.id)}
+    length = formatting.show(len(agent_text.PASTE_RULE), "count")
+    return page(request, "your_ai.html", paste_rule=agent_text.PASTE_RULE, hello_say=HELLO_SAY, check_say=CHECK_SAY,
+                places=[(app, way.format(rule=length)) for app, way in RULE_PLACES], switches=switches,
+                notes_href=context_web.PAGE_PATH, choices_href="/settings#" + SETTINGS_CARDS["choices"],
+                readme_table=README_TABLE,
+                saved=SETTINGS_SAVED["answers"] if user and request.query_params.get("saved") == "answers" else None)
 
 
 async def sign_in(request: Request) -> Response:
@@ -2556,10 +2608,9 @@ async def settings_page(request: Request) -> Response:
     zone_error = None
     if request.method == "POST":
         form = await request.form()
-        if form.get(ZONE_CARD_FIELD) == SETTINGS_CARDS["units"]:  # the Units card's own form
-            return await units_post(request, user, form)
-        if form.get(ZONE_CARD_FIELD) == SETTINGS_CARDS["questions"]:
-            return await questions_post(request, user, form)
+        card = CARD_POSTS.get(form.get(ZONE_CARD_FIELD))
+        if card is not None:
+            return await card(request, user, form)
         sent = str(form.get("time_zone") or "")
         # The one path that stores a zone, the same one Claude uses; it locks the user row first.
         result = await write(user, "update_settings", services.update_settings, user.id, {"time_zone": sent}, "web")
@@ -2618,6 +2669,77 @@ async def questions_post(request: Request, user: User, form) -> Response:
     return redirect(settings_landing("questions", mark))
 
 
+def held_wants(user_id: int) -> kept_wants.Wants:
+    with db.new_session() as s:
+        return kept_wants.of(s, user_id)
+
+
+def skipped_words(question: Question) -> str:
+    """What Spotter goes by with no answer to this question, said beside the choice that takes one back."""
+    goes_by = question.of(question.skipped)
+    return "Spotter keeps its usual order." if goes_by is None else f'Spotter goes by "{goes_by.words}".'
+
+
+def question_rows(held: kept_wants.Wants, typed: dict | None = None) -> list[dict]:
+    """The questions as _questions.html draws them, each with its answer: the one kept, or typed, what a refused form sent.
+    asked: it was asked before, so No answer stands beside its choices, chosen while there is none. One never asked has
+    nothing chosen."""
+    given = {name: choice and choice.value for name, choice in held.held.items()} if typed is None else typed
+    return [{"question": question, "given": given.get(question.name), "asked": question.name in held.held,
+             "no_answer": NO_ANSWER, "skipped": skipped_words(question)} for question in QUESTIONS]
+
+
+def answers_sent(form) -> dict[str, str | None]:
+    """Every question's answer as the form sent it: None, a skip, for one left blank."""
+    return {question.name: str(form.get(question.name) or "") or None for question in QUESTIONS}
+
+
+def answers_mark(result: dict) -> tuple[str, str]:
+    return UNCHANGED if result.get("changed") == [] else ("saved", "answers")
+
+
+async def answers_post(request: Request, user: User, form) -> Response:
+    """The How Spotter answers card's post: every question's answer through update_settings, as /start sends them. Back to
+    the card: saved, or marked as no change. A refusal keeps what was chosen and says the card's line."""
+    sent = answers_sent(form)
+    result = await write(user, "update_settings", services.update_settings, user.id, sent, "web")
+    if "too_many_writes" in codes(result):
+        return too_many(request, result)
+    if failed(result):
+        return await settings_view(request, user, answers_refused=sent, status_code=400)
+    return redirect(settings_landing("answers", answers_mark(result)))
+
+
+# The posts to /settings that name their card (ZONE_CARD_FIELD), by the card's id. One that names none, or the Time zone
+# card's, is a time zone.
+CARD_POSTS = {SETTINGS_CARDS["units"]: units_post, SETTINGS_CARDS["questions"]: questions_post,
+              SETTINGS_CARDS["answers"]: answers_post}
+
+
+async def start_page(request: Request) -> Response:
+    """The questions a person is asked once, on one page (contract first-time-set-up.md, piece 5). POST: all of them in one
+    update_settings, a blank as a skip. Skip all sends each question's kept answer, or a skip for one with none, so it
+    never takes an answer away. Then on: to Set up your AI while sending to the assistant is on, else to Today."""
+    user = await current_user(request)
+    if user is None:
+        return redirect(links.page("sign_in"))
+    held, refused = await _db(held_wants, user.id), None
+    if request.method == "POST":
+        form = await request.form()
+        sent = answers_sent(form)
+        if SKIP_ALL in form:
+            sent = {name: (choice := held.held.get(name)) and choice.value for name in sent}
+        result = await write(user, "update_settings", services.update_settings, user.id, sent, "web")
+        if "too_many_writes" in codes(result):
+            return too_many(request, result)
+        if not failed(result):
+            onward = "your_ai" if choices_of(request)["assistant"] is not None else "today"
+            return redirect(marked(links.page(onward), *answers_mark(result)))
+        refused = sent
+    return page(request, "start.html", rows=question_rows(held, refused), skip_all=SKIP_ALL if held.unasked else None,
+                error=ANSWERS_ERROR if refused is not None else None, status_code=200 if refused is None else 400)
+
+
 def page_path(name: str) -> str:
     """A named page's path for a link on a page: links.page's address without the site's origin."""
     return urlsplit(links.page(name)).path
@@ -2658,9 +2780,10 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                         targets_refused: dict | None = None, targets_loose: list | None = None,
                         typed: dict | None = None, add_back: bool | None = None, units_error: str | None = None,
                         choices_error: str | None = None, delete_confirm_error: str | None = None,
-                        questions_error: str | None = None, status_code: int = 200) -> Response:
-    """Settings' eight cards, Fitness context and Questions. A form sent back with its refusal keeps what was typed (the
-    targets and the add-back box) and shows no saved line. Each target's value is the stored one through
+                        questions_error: str | None = None, answers_refused: dict | None = None,
+                        status_code: int = 200) -> Response:
+    """Settings' nine cards, Fitness context and Questions. A form sent back with its refusal keeps what was typed (the
+    targets and the add-back box, and answers_refused, the answers chosen) and shows no saved line. Each target's value is the stored one through
     formatting.field. The Units card shows the units in use, kg and km while none is chosen (users.units_for). The Your
     choices card: each box with the date of its yes, the erase offered while anything it erases is there, and a failed
     erase's line. With the Terms given and not the health data, restricted: only Your choices, Your data and More's
@@ -2668,7 +2791,7 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
     groups, selected = zone_choices(user.time_zone)
     given = choices_of(request)
     refused = bool(zone_error or switch_error or targets_refused or targets_loose or units_error or choices_error
-                   or delete_confirm_error or questions_error)
+                   or delete_confirm_error or questions_error or answers_refused is not None)
     # The erase is offered while box 2 is given, and after it while anything it erases is still there.
     health_held = given["health"] is not None or await _db(holds_health_data, user.id)
     in_use = users.units_for(user)
@@ -2688,6 +2811,8 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 delete_confirm_error=delete_confirm_error,
                 questions_on=await _db(suggests_questions, user.id),
                 questions_error=questions_error,
+                rows=question_rows(await _db(held_wants, user.id), answers_refused),
+                answers_error=ANSWERS_ERROR if answers_refused is not None else None,
                 unit_choices=UNIT_CHOICES, units_error=units_error,
                 unit_values={"weight_unit": in_use.weight, "distance_unit": in_use.distance},
                 foods_href=page_path("foods"), routines_href=page_path("routines"),
@@ -3021,10 +3146,11 @@ def _join(s, user_id: int, boxes: list[str], held_at: object, hold_gone) -> User
     return user
 
 
-def after_choices(user: User, given: dict) -> str:
-    """Where a person goes once their choices are saved: Today when logging is on, else Settings' choices card."""
+async def after_choices(user: User, given: dict) -> str:
+    """Where a person goes once their choices are saved: with logging on, the questions while one was never asked, else
+    Today; with it off, Settings' choices card."""
     if given["terms"] is not None and given["health"] is not None:
-        return links.page("today")
+        return links.page("start" if (await _db(held_wants, user.id)).unasked else "today")
     return settings_landing("choices", UNCHANGED)
 
 
@@ -3035,7 +3161,7 @@ async def consent_page(request: Request) -> Response:
     box 1 is required, given now or before (400 with D35's words). For a new person: the cap again, then the account
     and the yeses in one transaction, then the held identity dropped and the session filled, with Max-Age when Keep me
     signed in rode along (decision 26). For an account: the boxes ticked now are given; nothing is taken back here.
-    Then Today when logging is on, else Settings. No form key: a new person has no account to key on yet, and a yes
+    Then on, by after_choices. No form key: a new person has no account to key on yet, and a yes
     sent twice writes once.
 
     Security part 2: a hold is used for HELD_SECONDS only, and a held post is counted by address first (D16, D19).
@@ -3089,9 +3215,9 @@ async def consent_page(request: Request) -> Response:
         fill_session(request, made, request.session.get(PROVIDER_SESSION), held_at)
         if keep:
             keep_signed_in(request)
-        return redirect(after_choices(made, await _db(consent.state, made.id)))
+        return redirect(await after_choices(made, await _db(consent.state, made.id)))
     if all(given[box] is not None for box in ticked):  # D12: nothing new to give: no lock and no write
-        return redirect(after_choices(user, given))
+        return redirect(await after_choices(user, given))
     # D12: a post that would give a box, a stale one of D24 included, counted per account in a window of its own with
     # the write limit's numbers, and refused past it; nothing is read or written then
     over = admission_of(request).count("consent", user.id, common.WRITE_LIMIT, common.WRITE_WINDOW_MINUTES * 60)
@@ -3107,7 +3233,7 @@ async def consent_page(request: Request) -> Response:
                             drawn=drawn_mark(newest))
     if failed(result):
         return redirect(links.page("sign_in"))  # the row went between the read and the write
-    return redirect(after_choices(user, await _db(consent.state, user.id)))
+    return redirect(await after_choices(user, await _db(consent.state, user.id)))
 
 
 def stop_health(user_id: int) -> dict:
@@ -3232,6 +3358,13 @@ def measurement_quantity(kind: str) -> str:
     return MEASUREMENT_QUANTITIES[rules.MEASUREMENTS[kind][0]]
 
 
+def today_state(user_id: int) -> tuple[bool, int]:
+    """What today's page asks of the account: whether it holds nothing yet, and how many questions of app/wants.py the person
+    was never asked."""
+    state = services.account_empty(user_id)
+    return not failed(state) and state["empty"], len(held_wants(user_id).unasked)
+
+
 async def day_page(request: Request, form_error: dict | None = None, status_code: int = 200,
                    typed: dict | None = None) -> Response:
     user = await current_user(request)
@@ -3274,7 +3407,8 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     activities = await cardio_names()
     cardio = day.get("cardio") or []
     food = day.get("food")
-    state = await _db(services.account_empty, user.id)
+    # Both are for today's page alone, so no other day reads them.
+    new_account, unasked = await _db(today_state, user.id) if on == today else (False, 0)
     said = {(row["about"], row["state"]) for row in day.get("kind_of_day") or ()}  # of the day, by the person
     # The glance block, on today's page only: "now" figures, which would mislead on a past day.
     glance = await glance_of(user.id, users.units_for(user)) if on == today else None
@@ -3305,9 +3439,9 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 macro_line=macro_line, day_holds_macros=holds_macros(food), macro_rows=macro_rows(food),
                 confirmable=confirmable, portion_limit=rules.TEXT_LIMITS["portion"],
                 meal_choices=MEAL_CHOICES, typed=typed or {}, adding=request.query_params.getlist("add"),
-                # The Today card's state: a new account (today's page, account_empty), or the day's
+                # The Today card's state: a new account (today's page, today_state), or the day's
                 # food, by whether any meal holds an entry (a day can total 0 kcal with food logged).
-                new_account=not failed(state) and state["empty"] and on == today,
+                new_account=new_account, unasked=unasked,
                 has_food=bool(food) and any((food.get("meals") or {}).values()),
                 nothing_eaten=(days_.FOOD, day_rules.NOTHING) in said, no_details=(days_.TRAINING, days_.TRAINED) in said,
                 shows_estimate=any(c.get("estimate") for c in cardio))
@@ -3494,6 +3628,7 @@ def written_strips(words: dict) -> dict:
 # here shows no strip: saved=unchanged and saved=time_zone only make the page calm, and so does any value
 # the table does not name. deleted={kind}:{id} is the Undo strip, read by undo_target.
 DAY_STRIPS = {("saved", "confirmed"): "Estimate confirmed.", ("saved", "sets"): "Sets saved.",
+              ("saved", "answers"): SETTINGS_SAVED["answers"],  # /start, on to Today
               ("deleted", "sets"): "Those sets are not saved.", **written_strips(PAGE_WORDS)}
 
 
@@ -5871,6 +6006,7 @@ PAGES = [
     ("/routines/{routine_id}/restore", routine_restore_page, ["POST"]),
     ("/routines/program/{program_id}/delete", program_delete_page, ["POST"]),  # routines-and-programs.md decision 19
     ("/routines/program/{program_id}/restore", program_restore_page, ["POST"]),
+    ("/start", start_page, ["GET", "POST"]),  # contract first-time-set-up.md, piece 5
     ("/settings/targets", targets_page, ["POST"]),
     ("/entries/{kind}/{entry_id}/edit", edit_page, ["GET", "POST"]),
     ("/entries/food_entry/{entry_id}/confirm", confirm_page, ["POST"]),
@@ -6007,7 +6143,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
              ("/settings/exercises", own_exercises_page, ["GET", "POST"]),
              ("/settings/weigh-in-confirm", weight_page, ["GET", "POST"]), *VIEW_PAGES]
     stack = [Middleware(SecurityHeaders, headers=headers_for(settings)), Middleware(PageErrors)]
-    # The three policy pages, straight after /hi, in both arms, never behind the page limit (the route table).
+    # The three policy pages, straight after /hi and /your-ai, in both arms, never behind the page limit (the route table).
     policies = [("/privacy", privacy_page, ["GET"]), ("/health-data", health_data_page, ["GET"]),
                 ("/terms", terms_page, ["GET"])]
     if reason is None:
@@ -6019,6 +6155,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
         exports = ExportGate()  # and its export count, the same way
         table = [("/", home, ["GET"]),
                  ("/hi", hi_there, ["GET"]),
+                 ("/your-ai", your_ai_page, ["GET"]),
                  *policies,
                  ("/sign-in", sign_in, ["GET"]),
                  ("/sign-in/go", sign_in_go, ["GET"]),
@@ -6050,6 +6187,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
         off = _off(reason)
         table = [("/", home, ["GET"]),
                  ("/hi", hi_there, ["GET"]),
+                 ("/your-ai", your_ai_page, ["GET"]),
                  *policies,
                  ("/sign-in", off, ["GET"]),
                  ("/sign-in/go", off, ["GET"]),
@@ -6095,7 +6233,7 @@ async def root_favicon(request: Request) -> FileResponse:
 
 # The pages anyone may read with no sign-in, in the sitemap's order. Every crawler may read them, search and AI bots
 # alike (the owner's pick, 2026-12-15).
-PUBLIC_PAGES = ("/", "/hi", "/privacy", "/health-data", "/terms")
+PUBLIC_PAGES = ("/", "/hi", "/your-ai", "/privacy", "/health-data", "/terms")
 # The sign-in steps: no page worth listing, and /sign-in/go writes the sign-in state into the session.
 SIGN_IN_PATHS = ("/sign-in", "/sign-in/go", "/auth/callback", "/consent", "/sign-out")
 SITEMAP_NAMESPACE = "http://www.sitemaps.org/schemas/sitemap/0.9"

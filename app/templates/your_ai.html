@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Set up your AI · Spotter{% endblock %}
+{% block main %}
+{% import "_parts.html" as parts %}
+{# Set up your AI (contract first-time-set-up.md, piece 5): the same 4 steps for everyone, signed in or out. The rule is
+   agent_text.PASTE_RULE, drawn by the part Private notes draws; where it goes is web.RULE_PLACES. switches: signed in, what
+   is on for that person. #}
+<div class="page-head">
+  <h1>Set up your AI</h1>
+  <p class="lede">Do this once in each AI app you use.</p>
+</div>
+{% if saved %}{{ parts.saved_line(saved) }}{% endif %}
+<section class="card" aria-label="What to do">
+  <ol class="steps">
+    <li>
+      <p class="step-title">Connect Spotter.</p>
+      {% if mcp_url %}
+      <p class="muted">Add it to your AI as a custom connector. Some apps call it a remote MCP server. Its address:</p>
+      <code class="link-box">{{ mcp_url }}</code>
+      {% else %}
+      <p class="notice">This server's address is not set up yet, so it cannot be connected.</p>
+      {% endif %}
+      <p class="muted">How to do it in each app: <a href="{{ readme_table }}">the README's table</a>.</p>
+      <p class="muted">If your AI asks each time before it reads Spotter, choose always allow for reading. Keep it asking before it deletes.</p>
+    </li>
+    <li>
+      <p class="step-title">Paste this rule into your AI's own instructions.</p>
+      {% include "_rule.html" %}
+      <p class="list-label">Where it goes</p>
+      <ul class="plain-list">
+        {%- for app, way in places %}
+        <li><b>{{ app }}.</b> {{ way }}</li>
+        {%- endfor %}
+      </ul>
+    </li>
+    <li>
+      <p class="step-title">Open a new chat and say <q>{{ hello_say }}</q>.</p>
+      <p class="muted">Your AI reads back what Spotter knows of how you want your answers, and asks for what is still missing.</p>
+    </li>
+    <li>
+      <p class="step-title">Open another new chat and ask <q>{{ check_say }}</q></p>
+      <p class="muted">Your AI looks in Spotter before it answers. If it does not, check that the rule is saved.</p>
+    </li>
+  </ol>
+</section>
+{% if switches %}
+<section class="card" aria-labelledby="on-title">
+  <h2 id="on-title">What is on for you</h2>
+  <ul class="entries">
+    <li class="entry-line"><span>Sending to your assistant</span><strong>{{ "On" if switches.sending else "Off" }}</strong></li>
+    <li class="entry-line"><span>Keep my notes</span><strong>{{ "On" if switches.keep else "Off" }}</strong></li>
+    <li class="entry-line"><span>Share them with my assistant</span><strong>{{ "On" if switches.share else "Off" }}</strong></li>
+  </ul>
+  {% if not switches.sending %}<p class="muted">With sending off, your AI cannot read or log for you.</p>{% endif %}
+  <p><a class="plain-link" href="{{ choices_href }}">Change sending</a></p>
+  <p><a class="plain-link" href="{{ notes_href }}">Change what happens to my notes</a></p>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,9 @@
+{# The rule a person pastes into their own AI (paste_rule, agent_text.PASTE_RULE), on Set up your AI and Private notes. A
+   tap on it selects it whole, so it can be copied with no script. copy.js shows the button, and the line after it says
+   what became of the copy. #}
+<code class="link-box wraps" id="paste-rule">{{ paste_rule }}</code>
+<div class="copy">
+  <button type="button" class="secondary" data-copy-for="paste-rule" data-copy-said="paste-rule-said" hidden>Copy the rule</button>
+  <p class="small" id="paste-rule-said" role="status"></p>
+</div>
+<script src="/static/copy.js"></script>

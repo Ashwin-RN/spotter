@@ -1,0 +1,25 @@
+{# The questions a person is asked once (app/wants.py, contract first-time-set-up.md, piece 5), on /start and on Settings.
+   rows: web.question_rows, one a question: its words, what it changes, then a radio card a choice with what it does. A
+   question asked before has No answer after its choices. error: the line for a refused form, tied to every radio. #}
+{% macro choice(name, value, words, line, chosen, error=none) %}<label class="choice">
+    <input type="radio" name="{{ name }}" value="{{ value }}"{% if chosen %} checked{% endif %}{% if error %} aria-invalid="true" aria-describedby="answers-error"{% endif %}>
+    <span><strong>{{ words }}<br></strong> {{ line }}</span>
+  </label>{% endmacro %}
+{% macro questions(rows, error=none) %}
+{% if error %}<div class="error"><p class="error" id="answers-error">{{ error }}</p></div>{% endif %}
+<div class="asked">
+{% for row in rows %}
+{% set name = row.question.name %}
+<fieldset class="choices" aria-describedby="{{ name }}-changes">
+  <legend>{{ row.question.asks }}</legend>
+  <p class="small" id="{{ name }}-changes">{{ row.question.changes }}</p>
+  {% for one in row.question.choices %}
+  {{ choice(name, one.value, one.words, one.does, row.given == one.value, error) }}
+  {% endfor %}
+  {% if row.asked %}
+  {{ choice(name, "", row.no_answer, row.skipped, row.given is none, error) }}
+  {% endif %}
+</fieldset>
+{% endfor %}
+</div>
+{% endmacro %}

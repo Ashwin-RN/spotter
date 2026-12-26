@@ -2,9 +2,10 @@
 {% block title %}Settings · Spotter{% endblock %}
 {% block main %}
 {% import "_parts.html" as parts %}
-{# Settings (section L): the page head, then eight titled cards in this order, which is the markup
-   order: Your account, Time zone, Units, Targets, What your assistant may do, Your choices, Your data, More.
-   Questions stands after What your assistant may do, whose first line is not true of it. On a laptop they sit two to a row (.settings-page > .card). Each of the forms posts to its own card's anchor (web.SETTINGS_CARDS),
+{# Settings (section L): the page head, then nine titled cards in this order, which is the markup
+   order: Your account, Time zone, Units, Targets, What your assistant may do, How Spotter answers, Your choices, Your data, More.
+   Questions stands apart from What your assistant may do, whose first line is not true of it. On a laptop they sit two to a row
+   (.settings-page > .card), and How Spotter answers across both, its questions two to a row. Each of the forms posts to its own card's anchor (web.SETTINGS_CARDS),
    and its saved line sits in that card alone, one at most on the page. A refusal is said in the page's own words: in the
    card for the time zone and the switch, under its field for a target, or at the top of the targets form for one tied to
    none of its fields. What was typed stays. No field is required: the page speaks, not the browser.
@@ -160,6 +161,21 @@
     </fieldset>
     <p class="muted" id="delete-confirm-warning">{{ delete_confirm_warning }}</p>
     <div class="form-actions"><button class="primary">Save</button></div>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+</section>
+
+{# How Spotter answers (contract first-time-set-up.md, piece 5): /start's questions, drawn by the part /start draws, with
+   the answers kept. One already asked can be put back to No answer. #}
+<section class="card" id="{{ cards.answers }}" aria-labelledby="answers-title">
+  {% import "_questions.html" as asked %}
+  <h2 id="answers-title">How Spotter answers</h2>
+  {% if saved_card == cards.answers %}{{ parts.saved_line(saved_words) }}{% endif %}
+  <form class="stack" method="post" action="/settings#{{ cards.answers }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="{{ card_field }}" value="{{ cards.answers }}">
+    {{ asked.questions(rows, answers_error) }}
+    <div class="form-actions"><button class="primary">Save answers</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
 </section>

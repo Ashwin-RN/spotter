@@ -1026,6 +1026,12 @@ fieldset.choices label.choice strong, fieldset.choices label.choice b { color: v
 /* The chosen card: by day its outline is the same ink as the others', so it also takes the raised-2 fill. */
 fieldset.choices label.choice:has(input:checked) { border-color: var(--text); background: var(--raised-2); }
 
+/* The questions a person is asked once: each its own heading, over what it changes, and under a choice what it does. */
+.asked { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 28px 24px; }
+.asked fieldset.choices legend { margin-bottom: 2px; color: var(--text); font-size: 17px; font-weight: 600; line-height: 1.3; }
+.asked label.choice span { font-size: 14px; line-height: 1.4; }
+.asked fieldset.choices label.choice strong { font-size: 16px; }
+
 .segments { display: flex; flex-wrap: wrap; gap: 8px; }
 .segments a {
   display: inline-flex;
@@ -1322,6 +1328,11 @@ code.link-box {
 }
 /* The same box for sentences: they wrap. */
 code.link-box.wraps { white-space: normal; }
+/* The button that copies such a box, there only once its script has run, and the line that says what became of it. */
+.copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.copy button[hidden] { display: none; }
+ol.steps .copy ~ .list-label { margin-top: 16px; }
+ol.steps .list-label + ul { margin-top: 6px; }
 
 ul.say { display: grid; gap: 8px; }
 ul.say li { padding: 12px 14px; border-radius: var(--r-box); background: var(--raised); }
@@ -1470,6 +1481,8 @@ dl.facts-list dd { padding-left: 16px; color: var(--text-2); }
 
   /* Settings: two columns of 6, the cards placed row by row. */
   .settings-page > .card { grid-column: span 6; }
+  .settings-page > #answers { grid-column: 1 / -1; }
+  .settings-page .asked { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
   /* The landing page. */
   .landing .landing-hero { grid-column: 1 / span 5; padding-top: 48px; }

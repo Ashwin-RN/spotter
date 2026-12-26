@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}How Spotter answers · Spotter{% endblock %}
+{% block main %}
+{% import "_questions.html" as asked %}
+{# The questions a person is asked once (contract first-time-set-up.md, piece 5), all on one page in one form. Every word of
+   them is app/wants.py's. skip_all: the name of Skip all, there while a question was never asked. #}
+<div class="page-head">
+  <h1>How Spotter answers</h1>
+  <p class="lede">All {{ rows|length|show("count") }} questions are optional, and you can change your answers in Settings.</p>
+</div>
+<div class="card">
+  <form class="stack" method="post" action="/start">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {{ asked.questions(rows, error) }}
+    <div class="form-actions">
+      <button class="primary">Save</button>
+      {% if skip_all %}<button class="secondary" name="{{ skip_all }}" value="all">Skip all</button>{% endif %}
+    </div>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+</div>
+{% endblock %}
