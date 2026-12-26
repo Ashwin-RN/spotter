@@ -112,11 +112,13 @@ class Two(NamedTuple):
 
 class Cut(NamedTuple):
     """Two sides told apart by a number. on: those that keep to the limit, or stand at the middle or over. at: where the
-    middle cuts them, None for a limit or when all stand at one figure. said: how many had the number."""
+    middle cuts them, None for a limit or when all stand at one figure. said: how many had the number. slight: the small
+    difference there is where nothing is claimed, as chance.slight has it."""
     two: Two
     at: Fraction | None
     said: Said
     weight_kg: float | None = None
+    slight: chance.Slight | None = None
 
 
 def _two(points: Iterable[tuple[date, bool, float, Fraction]], least) -> Two:
@@ -132,6 +134,12 @@ def _two(points: Iterable[tuple[date, bool, float, Fraction]], least) -> Two:
     return Two(*halves, chance.claim([(day, on, _exact(v)) for day, on, v, _ in held], least) if enough else None)
 
 
+def _slight(points: Iterable[tuple[date, bool, float, Fraction]], least, claim: int | None,
+            shown: Fraction | None = None) -> chance.Slight | None:
+    """chance.slight of _two's points, of which nothing is said with too few of them for a claim. shown: as it has it."""
+    return None if claim is None else chance.slight([(day, on, _exact(v)) for day, on, v, _ in points], least, shown)
+
+
 def _cut(points: list[tuple[date, Fraction, float, Fraction]], least, limit: Limit | None, said: Said, **more) -> Cut:
     """points: (day, the number that tells the sides apart, figure, what it counts for). With no limit named the middle one
     cuts them, by phase 1's rule: one on it is on the upper side, and with none under it the next higher number cuts."""
@@ -140,7 +148,9 @@ def _cut(points: list[tuple[date, Fraction, float, Fraction]], least, limit: Lim
         ranked = sorted(number for _, number, _, _ in points)
         at = next((n for n in ranked[len(ranked) // 2:] if n > ranked[0]), None)
     keeps = limit or (lambda number: at is None or number >= at)
-    return Cut(_two([(day, keeps(number), v, part) for day, number, v, part in points], least), at, said, **more)
+    held = [(day, keeps(number), v, part) for day, number, v, part in points]
+    two = _two(held, least)
+    return Cut(two, at, said, slight=_slight(held, least, two.claim), **more)
 
 
 class Side(NamedTuple):
@@ -154,13 +164,14 @@ class Side(NamedTuple):
 class LeftRight(NamedTuple):
     """gap: how far the weaker side is under the stronger one, a part of it, None without both figures. same: whether that
     is about the same. claim: 1 the left tends to be stronger, -1 the right, 0 no clear difference, None too few to tell.
-    said: the sets with a side, of all in the weeks read."""
+    said: the sets with a side, of all in the weeks read. slight: a small difference where the claim is 0, as Cut has it."""
     left: Side
     right: Side
     gap: Fraction | None
     same: bool | None
     claim: int | None
     said: Said
+    slight: chance.Slight | None = None
 
 
 def left_right(workouts: Iterable[Workout], today: date, of: Callable = estimated_max) -> LeftRight:
@@ -184,7 +195,8 @@ def left_right(workouts: Iterable[Workout], today: date, of: Callable = estimate
     strong = _exact(max(left, right))
     gap = abs(_exact(left) - _exact(right)) / strong if strong else Fraction(0)
     claim, shown = _two(points, SAME * strong).claim, 0 if gap < SAME else 1 if left > right else -1
-    return LeftRight(*sides, gap, gap < SAME, claim if claim in (None, shown) else 0, said)
+    return LeftRight(*sides, gap, gap < SAME, claim if claim in (None, shown) else 0, said,
+                     _slight(points, SAME * strong, claim, _exact(left) - _exact(right)))
 
 
 def _middle(points: Iterable[tuple[date, float]]) -> float:

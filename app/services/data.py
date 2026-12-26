@@ -7,6 +7,8 @@ what_is_logged(user_id)
     group, and the rows that hold a value, all time), and the names logged by field, most used first, at most
     NAMES_MOST a field (a fanned field's keys; for muscle, by weighted sets). What a person may say of an entry
     (Field.missing) is listed for one who has said it. The database counts the rows, and none is read (fields.every).
+    An area whose entries can hold a time of day says how many do (Area.timed). never_kept is what Spotter has no place for,
+    in one line, from the sentences get_figures refuses it by (pieces.NOT_KEPT and ELSEWHERE).
     Then every open goal (OpenGoal: as get_goals works it), the daily and weekly amounts as whoami gives them (targets), how get_data works out each
     total (HOW), and a summary over fields.SUMMARY_AREAS.
 
@@ -21,7 +23,8 @@ get_data(user_id, data)
     in the unit of the name it was sent under; when nothing has it, the nearest there is is said. What a person said of an
     entry is a column when a row here has it, and an answer that rests on it says for how many rows it was given. Warm-ups
     are in no count of sets and no volume, and the answer says how many it left out. With group_by, one row a
-    group: its keys, a week's or month's days and days_logged, then each total.
+    group: its keys, a week's or month's days and days_logged, then each total. A day whose food may not be whole is in no
+    average, and the note says how many: where its own figure stands, in a row or in totals of that day alone, it names the day.
     Totals are worked from the stored numbers (exact fractions), then converted once to the person's units and
     rounded once at the quantity's shown step (formatting.shown_number). Shares are a group's whole percent of the
     sum over every group, by largest remainder, before order and paging (R8). Under a fanned group (muscle), a
@@ -42,16 +45,18 @@ import dataclasses
 import difflib
 import hashlib
 import json
+import re
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from datetime import date, timedelta
 from decimal import Context, Decimal, Inexact, localcontext
 from fractions import Fraction
+from functools import cache
 
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app import day_rules, db, formatting, rules, users
+from app import day_rules, db, formatting, pieces, rules, users
 from app.fitness_store import PlanGoal as Goal
 from app.mcp_schemas import NEAR_CUTOFF
 from app.models import User
@@ -63,6 +68,7 @@ from app.services.days import Counted
 from app.services.fields import (
     AREAS, FIELD_COLUMNS, PERIOD_CELLS, ROW_KEYS, SUMMARY_AREAS, TIME_GROUPS, TOTALS, WINDOW, Area, Field, Last, Query, Span,
     as_sent, column, counts_on, every, field_named, filter_value, is_number, names_of, number, outside, passes, said_in, unit_word,
+    with_times,
 )
 from app.services.imports import PROBLEMS_SHOWN
 
@@ -91,7 +97,9 @@ HOW = (
     "share, and count counts the sets that work it, so the groups add up to more than the range totals, which count "
     "each set once. A pace's avg is total minutes over total distance. Weeks run Monday to Sunday and months are "
     "calendar months: a week or month group gives its days in range and its days logged. Totals are worked out from "
-    "the stored numbers, then shown in the person's units. Deleted entries are never counted."
+    "the stored numbers, then shown in the person's units. Deleted entries are never counted. with_time_of_day is how many of "
+    "an area's entries have the time they were at: get_log gives it with the entry, and get_figures splits workouts by it: "
+    "send workouts by start."
 )
 # What how adds: today is out of what goes by whole days until it is over.
 TODAY_HOW = (" Today's food, water and steps can still grow: until the day is over they are in no per_day, nor in the avg and "
@@ -199,19 +207,30 @@ def what_is_logged(user_id: int) -> dict:
             return no_account()
         today = users.today_for(user)
         units = users.units_for(user)
-        areas = [_logged(s, user, area, today, units) for area in AREAS.values()]
+        timed = with_times(s, user, today)
+        areas = [_logged(s, user, area, today, units, timed.get(area.name)) for area in AREAS.values()]
         open_rows = _open_rows(s, user)
         goals = [_open_goal(n) for n in _numbers_now(s, user, open_rows, today, units)]
         out = {"today": today.isoformat(), "field_columns": list(FIELD_COLUMNS), "areas": areas, "goals": goals,
-               "targets": _targets(user), "how": HOW + TODAY_HOW,
+               "targets": _targets(user), "how": HOW + TODAY_HOW, "never_kept": never_kept(),
                "summary": _logged_summary(areas, sum(map(goal_reads.stands, open_rows)), today)}
         if all(a["entries"] == 0 for a in areas):
             out["note"] = EMPTY_NOTE
         return out
 
 
-def _logged(s, user: User, area: Area, today: date, units) -> dict:
-    """One area as what_is_logged gives it."""
+_NO = re.compile(r"^Spotter keeps (?:[^.]* )?no ([^.]+)\.")  # how a sentence says that a thing is not kept
+
+
+@cache
+def never_kept() -> str:
+    """What Spotter never keeps, in one line: each thing that a sentence of pieces says so of, in their order."""
+    *some, last = dict.fromkeys(held[1] for text in (*pieces.NOT_KEPT.values(), *pieces.ELSEWHERE) if (held := _NO.match(text)))
+    return f"Spotter keeps no {', '.join(some)} or {last}."
+
+
+def _logged(s, user: User, area: Area, today: date, units, timed: int | None) -> dict:
+    """One area as what_is_logged gives it. timed: how many of its entries have a time of day, None where none can."""
     rows = every(s, user, area, today)
     held = [one for one in rows if area.entry(one.row)]
     listed = []
@@ -224,6 +243,8 @@ def _logged(s, user: User, area: Area, today: date, units) -> dict:
            "first": min(one.first for one in held).isoformat() if held else None,
            "last": max(one.last for one in held).isoformat() if held else None,
            "last_28d": sum(one.recent for one in held), "prior_28d": sum(one.prior for one in held), "fields": listed}
+    if timed is not None:
+        out["with_time_of_day"] = timed
     counted = [(one.row, one.n) for one in rows]
     names = {f.name: _names(f, f.named(s, user) if f.named else counted) for f in area.fields
              if (f.filter or f.group) and not is_number(f)}
@@ -962,6 +983,26 @@ def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Cou
     return " ".join(notes) or None, logged | counts.nothing
 
 
+def _not_whole(area: Area, plan: Plan, kept: list, table: list, counts: Counted) -> str | None:
+    """The days whose food may not be whole and whose own figure stands here all the same, with why: in a row of this page that
+    is one day's, or in the totals of a range of one day. Today while it is not over is _left_out's."""
+    query, of_days = plan.query, DAY in plan.groups or area.entries_are_days and not plan.groups
+    if of_days:
+        page = table[plan.offset:plan.offset + plan.limit]
+        rows = [r for row in page for r in (row["rows"] if plan.groups else [row["row"]])]
+        stand = {f.name: f for f in ([f for f, _ in plan.totals] if plan.groups else plan.shown) if f.by_day}
+    else:
+        rows = kept if query.start == query.end else []
+        stand = {f.name: f for f, total in plan.totals if f.by_day and total not in f.by_day}
+    held: dict[str, set[date]] = {}
+    for r in rows:
+        why = counts.left.get(on := counts_on(r, query.today), day_rules.NOT_OVER)
+        if why != day_rules.NOT_OVER and any(f.grows(r) and f.value(r) is not None for f in stand.values()):
+            held.setdefault(why, set()).add(on)
+    named = [f"{', '.join(formatting.days(day, day, query.today) for day in sorted(some))} ({why})" for why, some in held.items()]
+    return f"Food may not be whole, so its figure is only what was logged: {'; '.join(named)}." if named else None
+
+
 def _nothing(s, user: User, area: Area, query: Query, counts: Counted) -> str:
     """The note when no entry in range matches: that nothing was eaten there, the last one's date, or that nothing is logged.
     A day of nothing eaten is as good as an entry of it."""
@@ -1054,8 +1095,8 @@ def get_data(user_id: int, data: dict, *, today: date | None = None, session=Non
 
 def get_page(user_id: int, data: dict, *, today: date, session) -> tuple[dict, str | None, int, str | None]:
     """(get_data's answer, how many rows there are in all, in words with the dates, how many of them it does not hold, and
-    what its note says of today), for a reader that cannot send its cursor. (the refusal, None, 0, None) for a call get_data
-    refuses."""
+    what its note says of today and of days whose food may not be whole), for a reader that cannot send its cursor. (the
+    refusal, None, 0, None) for a call get_data refuses."""
     out, plan = _get(user_id, data, today, session)
     if plan is None:
         return out, None, 0, None
@@ -1123,6 +1164,7 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
         by = (field_named(area, plan.groups[at]) if at < len(plan.groups) else None) if plan.groups else plan.shown[at]
         if by is not None and by.ranked:
             says.append(by.ranked(kept))
+    plan.of_today = " ".join(filter(None, (plan.of_today, _not_whole(area, plan, kept, table, counts)))) or None
     goals, more_goals = [], None
     if area.goal_kinds:
         riding = area.goals(_open_goals(s, user, query.today, units, area.goal_kinds, query.end), query)

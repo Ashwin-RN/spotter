@@ -2152,7 +2152,7 @@ LANDING_EXCHANGE = {
     "goals": (
         {"label": "Body weight 77\u00a0kg", "by": "Tue 5 Jan 2027",
          "plan_line": "79.01 kg now against 78.96 kg on the plan line today: 0.05 kg behind.",
-         "ahead": "Going by the entries so far it is reached on Sun 13 Dec at the soonest. How late it can be is not clear yet."},
+         "ahead": "Going by the entries so far it is reached on Sun 13 Dec at the soonest. It is as likely as not by Mon 28 Dec. How late it can be is not clear yet."},
         {"label": "Back Squat 120\u00a0kg", "by": "Tue 2 Feb 2027",
          "plan_line": "107.9 kg now against 99.8 kg on the plan line today: 8.1 kg ahead.",
          "ahead": "Too early to give a day. It takes entries on 6 days over 4 weeks: so far there are 6 days over 3 weeks."},

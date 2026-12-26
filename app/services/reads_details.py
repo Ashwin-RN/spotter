@@ -32,7 +32,7 @@ from typing import NamedTuple
 
 from sqlalchemy import select
 
-from app import chance, day_rules, details, exercises, formatting, lifting, metrics, pieces, rules, users
+from app import around, chance, day_rules, details, exercises, formatting, lifting, metrics, pieces, rules, users
 from app.fitness_store import ActivitySession as Session, ActivitySet, PlanRoutine
 from app.models import Exercise
 from app.pieces import Read, Want
@@ -40,7 +40,7 @@ from app.services import compare, fields, lifts, page_reads, reads_worked, routi
 from app.services.reads_worked import _as_of, _group, _never, _thing
 
 WARM_UPS = "Warm-ups alone."
-NO_CAUSE = "The record does not say why."
+NO_CAUSE = around.NOT_WHY
 BEFORE_IT = {"under": ("before {}", "at {} or later"), "over": ("after {}", "at {} or earlier"),
              "from": ("at {} or later", "before {}"), "upto": ("at {} or earlier", "after {}")}  # the clock, by pieces.WAYS
 
@@ -188,13 +188,18 @@ def _measured(m, thing: str, exercise: str, found: list[Workout]) -> tuple[dict,
     return held, of
 
 
-def _claimed(claim: int | None, small, less: str, more: str, many: str) -> str:
-    """What may be said of two sides, by phase 1's rule. more, less: the whole sentence of either."""
+def _claimed(claim: int | None, small, less: str, more: str, many: str, slight: str) -> str:
+    """What may be said of two sides, by phase 1's rule. more, less: the whole sentence of either. slight: what is said where
+    neither is claimed (page_reads._slight_words)."""
     if small is None:
         return "Two averages and no claim, since Spotter has no least difference that matters for this."
     if claim is None:
         return f"Too few {many} to tell. That takes {chance.JUDGED} on each side, in {chance.SPELLS} separate spells."
-    return "No clear difference." if claim == 0 else f"{more if claim > 0 else less} {NO_CAUSE}"
+    return page_reads._upper(slight) if claim == 0 else f"{more if claim > 0 else less} {NO_CAUSE}"
+
+
+def _slight(m, cut: lifting.Cut, small, figure: Callable, quantity: str) -> str:
+    return page_reads._slight_words(m, cut.slight, cut.two.on.average, cut.two.off.average, small, figure, quantity)
 
 
 def _dots(m, points: Iterable[tuple[date, bool, float]], figure: Callable, quantity: str) -> dict[bool, list[tuple]]:
@@ -316,7 +321,9 @@ def left_right(m, want: Want) -> list[Read]:
     share = formatting.show(float(two.gap) * 100, "count_avg")
     says = [f"{title}: the {weaker} is {figure(abs(apart))} under the {stronger}, "
             f"{'about the same' if two.same else f'{share}% less'}." if apart else f"{title}: the two sides are the same.",
-            _claimed(two.claim, 1, "The right tends to be stronger.", "The left tends to be stronger.", "workouts")]
+            _claimed(two.claim, 1, "The right tends to be stronger.", "The left tends to be stronger.", "workouts",
+                     page_reads._slight_words(m, two.slight, two.left.now, two.right.now, lifting.SAME * Fraction(
+                         max(two.left.now, two.right.now)), figure, quantity))]
     rest = [f"{head}: left {figure(two.left.now)}, right {figure(two.right.now)}, each the middle of its last "
             f"{lifting.ENDS} workouts, {span}."]
     rest += [f"{name} was {figure(side.start)} in its first {lifting.ENDS} workouts, and is "
@@ -417,7 +424,8 @@ def by_rest(m, want: Want) -> list[Read]:
     dots = _dots(m, [(day, first(seconds), x.reps) for day, x, seconds in told], figure, "count_avg")
     more, less = (f"Reps tend to be {way} {words[0]}." for way in ("higher", "lower"))
     answer, sides, groups = _two(m, cut, title, head, words, figure, "count_avg", dots, "sets",
-                                 _claimed(cut.two.claim, lifting.LEAST_REPS, less, more, "sets"))
+                                 _claimed(cut.two.claim, lifting.LEAST_REPS, less, more, "sets",
+                                          _slight(m, cut, lifting.LEAST_REPS, figure, "count_avg")))
     return _drawn(want, title, (answer, said), (*sides, _middle_words(cut, [s for *_, s in told], "rest", limit),
                                                 _left_out(x for _, x in sets)), groups, lifting.LEAST_REPS)
 
@@ -468,7 +476,7 @@ def by_start(m, want: Want) -> list[Read]:
     of_it = head.removeprefix(f"{m.said(thing)}, ")  # the title has the name
     more, less = (f"{of_it} tends to be {side} in workouts {words[0]}." for side in ("higher", "lower"))
     answer, sides, groups = _two(m, cut, title, head, words, figure, quantity, dots, "workouts",
-                                 _claimed(cut.two.claim, small, less, more, "workouts"))
+                                 _claimed(cut.two.claim, small, less, more, "workouts", _slight(m, cut, small, figure, quantity)))
     return _drawn(want, title, (answer, said), (*sides, _middle_words(cut, [hour for _, hour, _ in told], "start", limit)), groups,
                   float(small or 0) * formatting.convert(1, quantity, m.units))
 

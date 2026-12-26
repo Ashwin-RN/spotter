@@ -22,6 +22,8 @@ spoken(s, user, by, first, last, *, today) -> (with, without, other, unsure)
     The days by happened; those it is known not to have: said to be rest or missed with no training logged, or, for a new
     best, a day of lifting with none; those with other training and none of it; and those it may have been on (unsure). Any
     other day nobody spoke for, and it is in none of the four.
+entries(s, user, first, last, *, today) -> {kind: how many}
+    The live entries of training of each kind of days.RECORDS, counted by the database in one statement.
 sides(s, user, measure, by, first, last, *, today) -> {middle, true_middle, groups, unmatched[, left_out][, today]
                                                        [, no_details][, first]}
     How pieces.grouping tells the days apart decides the groups, each {key, days, days_with, average, total, share, points}:
@@ -74,6 +76,8 @@ from decimal import Decimal
 from fractions import Fraction
 from functools import lru_cache
 from operator import ge, gt, le, lt
+
+from sqlalchemy import func, literal, select, union_all
 
 from app import day_rules, exercises, formatting, measure_store, metrics, pieces, rules, users
 from app.services import areas, context_activity, days, fields, happened, lifts, trends
@@ -267,6 +271,12 @@ def unsure(name: str, trained: Mapping[date, Collection[str]], s, user, *, today
     if name == "effort-minutes" and trained:
         return held | (trained.keys() - _effort(s, user, min(trained), max(trained), today).keys())
     return held
+
+
+def entries(s, user, first: date, last: date, *, today: date) -> dict[str, int]:
+    return {kind: n for kind, n in s.execute(union_all(*(select(literal(kind), func.count()).where(
+        model.user_id == user.id, model.deleted_at.is_(None), model.date >= first,
+        *([model.date <= last] if last < today else [])) for kind, model in days.RECORDS.items())))}
 
 
 def spoken(s, user, by: str, first: date | None, last: date, *,

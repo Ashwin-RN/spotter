@@ -43,7 +43,7 @@ from functools import partial
 from types import MappingProxyType, SimpleNamespace
 from typing import NamedTuple
 
-from sqlalchemy import BigInteger, String, and_, case, cast, exists, func, literal, or_, select, union_all
+from sqlalchemy import BigInteger, Select, String, and_, case, cast, exists, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
 
 from app import day_rules, details, exercises, formatting, grades, lifting, measure_store, metrics, rules, shape_store, shapes, users
@@ -164,6 +164,9 @@ class Area:
     # Every live row there is, counted by the database, one of each sort. None: load gives few enough to count here.
     alike: "Callable[[Session, User, date], list[Alike]] | None" = None
     entry: Callable[[Row], bool] = lambda row: True   # whether a row is one of what_is_logged's entries
+    # The statement that counts those of its entries a time of day is kept for. None: a row of it is of no moment, as a set has
+    # its workout's, and what is said of a day is of all of it.
+    timed: "Callable[[User, date], Select] | None" = None
 
 
 # ---------------------------------------------------------------- names and units
@@ -704,6 +707,24 @@ class Alike(NamedTuple):
     last: date
     recent: int
     prior: int
+
+
+def _clock(model) -> Callable[[User, date], Select]:
+    """An area's timed, where each row of the table is an entry of it."""
+    return lambda user, today: select(func.count(model.occurred_at)).where(*_live(model, user))
+
+
+def timed_kind_days(user: User, today: date) -> Select:
+    """timed of the measurements: one a kind a day, as alike_measurements has them, where any of its entries has a time."""
+    e = measure_store.Event
+    return select(func.count()).select_from(select(e.kind, case((e.date > today, today), else_=e.date).label("on")).where(
+        *_live(e, user), e.occurred_at.is_not(None)).distinct().subquery())
+
+
+def with_times(s: Session, user: User, today: date) -> dict[str, int]:
+    """{area: how many of its entries have a time of day}, of every area that can hold one, in one statement."""
+    return {name: n for name, n in s.execute(union_all(*(
+        select(literal(area.name), area.timed(user, today).scalar_subquery()) for area in AREAS.values() if area.timed)))}
 
 
 def every(s: Session, user: User, area: Area, today: date) -> list[Alike]:
@@ -1279,7 +1300,7 @@ LIFT_SESSIONS = Area(
         Field("sessions", "One for each session: count it.", "count", None, False, ("share",), False, False, (), _one,
               total_quantity={"per_day": "count_avg"}),
     ),
-    goals=lift_goals, goal_kinds=LIFT_GOALS, alike=alike_sessions)
+    goals=lift_goals, goal_kinds=LIFT_GOALS, alike=alike_sessions, timed=_clock(LiftSession))
 
 CARDIO = Area(
     "cardio", "One live cardio entry.", ("entry", "entries"), "entries",
@@ -1322,7 +1343,7 @@ CARDIO = Area(
         Field("entries", "One for each entry: count it.", "count", None, False, ("per_day", "share"), False, False, (),
               _one, total_quantity={"per_day": "count_avg"}),
     ),
-    goals=cardio_goals, goal_kinds=CARDIO_GOALS, alike=alike_cardio)
+    goals=cardio_goals, goal_kinds=CARDIO_GOALS, alike=alike_cardio, timed=_clock(CardioEntry))
 
 CLIMBS = Area(
     "climbs", "One live climb.", ("climb", "climbs"), "climbs", ("activity_climb",), load_climbs, (
@@ -1345,7 +1366,7 @@ CLIMBS = Area(
         *_said_of("climb", "activity_climb.details"),
         Field("climbs", "One for each climb: count it.", "count", None, False, ("per_day", "share"), False, False, (), _one,
               total_quantity={"per_day": "count_avg"}),
-    ), alike=alike_climbs)
+    ), alike=alike_climbs, timed=_clock(Climb))
 
 WEIGH_INS = Area(
     "weigh_ins", "Individual readings, including repeats on one day.", ("weigh-in", "weigh-ins"), "weigh_ins",
@@ -1358,7 +1379,8 @@ WEIGH_INS = Area(
               ("weight_reading.kg",), _at("kg")),
         Field("weigh_ins", "One for each weigh-in: count it.", "count", None, False, (), False, False, (), _one),
     ),
-    goals=weight_goals, goal_kinds=("bodyweight",), order=("-date", "-occurrence", "-id"), alike=alike_weigh_ins)
+    goals=weight_goals, goal_kinds=("bodyweight",), order=("-date", "-occurrence", "-id"), alike=alike_weigh_ins,
+    timed=_clock(Weight))
 
 MEASUREMENTS = Area(
     "measurements", "One kind's value on one day: water and steps can come from several entries.",
@@ -1384,7 +1406,8 @@ MEASUREMENTS = Area(
               ("measurement_event.unit",), _at("unit")),
         Field("values", "One for each measurement: count it.", "count", None, False, (), False, False, (), _one),
     ),
-    goals=measurement_goals, goal_kinds=("measurement",), counts=days.growing, alike=alike_measurements)
+    goals=measurement_goals, goal_kinds=("measurement",), counts=days.growing, alike=alike_measurements,
+    timed=timed_kind_days)
 
 FOOD = Area(
     "food", "One live food entry.", ("entry", "entries"), "entries",
@@ -1433,7 +1456,7 @@ FOOD = Area(
         Field("entries", "One for each entry: count it.", "count", None, False, ("per_day", "share"), False, False, (),
               _one, total_quantity={"per_day": "count_avg"}, by_day=("per_day",)),
     ),
-    counts=food_days, alike=alike_food)
+    counts=food_days, alike=alike_food, timed=_clock(FoodEntry))
 
 SAVED_FOODS = Area(
     "saved_foods", "One live saved food. The range counts its use.", ("saved food", "saved foods"), "foods",

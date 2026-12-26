@@ -37,7 +37,7 @@ NO_LAST = "no last day said"
 OFTEN = {1: "once", 2: "twice"}
 CAN_NOT_SAY = "It has happened {}, so the record can not say whether it was this."
 ANYTHING_ELSE = "Anything else that changed in those days would look the same."
-CLAIMS = {1: "tends to be higher after", -1: "tends to be lower after", 0: "no clear difference"}
+CLAIMS = {1: "tends to be higher after", -1: "tends to be lower after", 0: chance.NONE}
 NOT_WHY = "The record does not say why."
 
 _DAY = timedelta(days=1)
@@ -120,7 +120,8 @@ class Around(NamedTuple):
 class Told(NamedTuple):
     """times: how often it has happened. each: those that can be compared, in order. before, after, difference, over: over
     all of them, from chance.SPELLS times on, else None. left_out: the days with a figure that are in no average, as they
-    are just before a start. claim: chance.claim's, None when nothing can be told. words: what is said after the figures."""
+    are just before a start. claim: chance.claim's, None when nothing can be told. words: what is said after the figures.
+    slight: chance.slight's, where the claim is none: its words want its size, which the reader has in the thing's unit."""
     times: int
     each: tuple[Around, ...]
     before: Side | None
@@ -130,6 +131,7 @@ class Told(NamedTuple):
     left_out: tuple[date, ...]
     claim: int | None
     words: tuple[str, ...]
+    slight: chance.Slight | None = None
 
 
 def times(spells: Iterable) -> list[Time]:
@@ -225,7 +227,8 @@ def told(cuts: Iterable[Cut], figures: Mapping[date, object], small: float | Fra
     before, after = (_side([v for _, side, v in points if side is on]) for on in (False, True))
     claim = chance.claim(points, small)
     words = () if claim is None else (CLAIMS[claim], NOT_WHY)
-    return Told(len(happened), each, before, after, *_differ(before, after, small), tuple(sorted(left_out)), claim, words)
+    return Told(len(happened), each, before, after, *_differ(before, after, small), tuple(sorted(left_out)), claim, words,
+                chance.slight(points, small))
 
 
 def _later(c: Cut) -> Stretch:

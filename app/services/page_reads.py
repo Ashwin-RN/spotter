@@ -64,7 +64,7 @@ from decimal import Decimal
 from fractions import Fraction
 from functools import cache, cached_property, partial
 
-from app import chance, day_rules, db, exercises, finish, formatting, links, metrics, pieces, rules, shapes, times, users
+from app import around, chance, day_rules, db, exercises, finish, formatting, links, metrics, pieces, rules, shapes, times, users
 from app.models import User
 from app.pieces import Ask, Piece, Read, Want
 from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, due, fields, goals, happened, lifts, log,
@@ -735,7 +735,8 @@ def _over_time(m: _Moment, name: str) -> Read:
                                "There is no average until the day is over."), series=m.line(name))
     if not held:
         before = [d for d in every if d < m.start]
-        return _read(m, name, _none_in(m, name, before and f"{m.shown(name, every[before[-1]])} on {m.on(before[-1])}"))
+        return _read(m, name, (*_none_in(m, name, before and f"{m.shown(name, every[before[-1]])} on {m.on(before[-1])}"),
+                               *_holds_words(m, name, m.start, m.last)))
     if thing in _TAPES:
         return _read(m, name, (f"{m.said(name)} {_tape_words(m, _TAPES[thing])}",), series=m.line(name))
     done = pieces.done(pieces.piece(thing))
@@ -791,6 +792,27 @@ def _none_whole(m: _Moment, name: str, days: int) -> str:
             "is no average.")
 
 
+# A thing that is a number of workouts, by the kind of days.RECORDS whose entries it counts. A day said to be trained with
+# none of any kind logged is one more (days.unsure). What each kind's entries are called, for what is in it and what is not.
+HOLDS = {"workouts": "lift"}
+ENTRIES = {"lift": "lift sessions", "cardio": "cardio entries", "climb": "climbs"}
+
+
+def _holds_words(m: _Moment, name: str, first: date, last: date, when: str = "") -> tuple[str, ...]:
+    """What a number of workouts is of, where it is not lift sessions alone, and how much other training of the same days is not
+    in it. when: the days in words, where a sentence is of more than one stretch of them."""
+    kind = HOLDS.get(name)
+    there = {day: kinds for day, kinds in m.trained.items() if first <= day <= last} if kind else {}
+    marked = len(days.unsure(there))
+    if not marked and all(kinds == {kind} for kinds in there.values()):
+        return ()
+    n = compare.entries(m.s, m.user, first, last, today=m.today)
+    parts = [_count(n[kind], ENTRIES[kind])] * bool(n[kind]) + [f"{_count(marked, 'days')} said to be trained"]
+    beside = [_count(n[other], what) for other, what in ENTRIES.items() if other != kind and n[other]]
+    return (*([f"{_upper(f'{when} that is'.strip())} {_list(parts)}."] if marked else []),
+            *([f"Not counted{when}: {_list(beside)}."] if beside else []))
+
+
 def _done_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
     """What is done on some days: how much in all, and a week."""
     total = sum(map(Fraction, held.values()), Fraction(0))
@@ -807,7 +829,8 @@ def _done_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
             f" over {known} of {weeks} weeks, with " + _list([
                 f"{what} in {'' if len(others) > 1 else 'the other '}{n}" for n, what in others]) if others else "")
     if pieces.piece(name.partition(":")[0]).edits[0] != "cardio_entry":
-        return (f"{m.said(name)}: {m.shown(name, total)}{week}, on {_count(len(held), 'days')}, {span}.",)
+        return (f"{m.said(name)}: {m.shown(name, total)}{week}, on {_count(len(held), 'days')}, {span}.",
+                *_holds_words(m, name, start, m.last))
     rows = compare.rows(m.s, m.user, name, m.start, m.last, today=m.today)
     out = [f"{m.said(name)}: {_count(len(rows), 'sessions')}, {m.shown(name, total)}{week}, {span}."]
     far = [r for r in rows if r["distance_km"]]
@@ -1783,13 +1806,15 @@ class _Pair:
     """X by Y as it is worked out, once for its sentences, its picture and its claim. held: compare.sides. two: the groups
     set against each other, the second None with one alone. known: whether the days of the second are known to be without
     Y, or are of the other side of a number or a weekday; False when nobody spoke for them. averages: whether there are
-    days enough for them. claim: chance.claim, None where nothing can be claimed. small: the least change that matters."""
+    days enough for them. claim: chance.claim, None where nothing can be claimed. small: the least change that matters.
+    slight: chance.slight, the small difference there is where nothing is claimed."""
     held: dict
     two: tuple[dict, ...]
     known: bool
     averages: bool
     claim: int | None
     small: Fraction | None
+    slight: chance.Slight | None = None
 
 
 def _pair(m: _Moment, want: Want) -> _Pair:
@@ -1809,8 +1834,10 @@ def _pair(m: _Moment, want: Want) -> _Pair:
     if points:
         of = m.lifted(m.exercise(measure))["measure"] if want.name == "lift" else None
         small = chance.small(measure, sum(value for _, _, value in points) / len(points), of)
+    judged = known and len(two) > 1
     m.pairs[name] = _Pair(held, two, known, bool(two) and all(g["days_with"] >= chance.SHOWN for g in two),
-                          chance.claim(points, small) if known and len(two) > 1 else None, small)
+                          chance.claim(points, small) if judged else None, small,
+                          chance.slight(points, small) if judged else None)
     return m.pairs[name]
 
 
@@ -1824,9 +1851,25 @@ def _judged(m: _Moment, want: Want) -> bool:
     return next((w for w in ways if _pair(m, w).claim is not None), ways[0]) == want
 
 
-def _claim_words(m: _Moment, want: Want, pair: _Pair, title: str, head: str, side: str, counts: str = "") -> str:
+def _small(m: _Moment, slight: chance.Slight, one, other, small, figure: Callable, quantity: str) -> str:
+    """That a difference is there and small, and its size, in chance's words. one, other: the two figures that are shown. What
+    they are apart is by them as they are said, so that the three agree, and is never more than the least it is under."""
+    size = min(abs(m.apart(one, other, quantity)), small) if slight.of == "shown" else slight.size
+    return chance.small_words(figure(size) if m.plotted(size, quantity) else None, slight.of)
+
+
+def _slight_words(m: _Moment, slight: chance.Slight | None, one, other, small, figure: Callable, quantity: str) -> str:
+    """What is said of two sides with nothing claimed: that no difference is clear, or that one is there and small (_small),
+    with the least that counts. One for every comparison here and of reads_details."""
+    if slight is None:
+        return f"{chance.NONE}."
+    return f"{_small(m, slight, one, other, small, figure, quantity)}, under the {figure(small)} that counts. {around.NOT_WHY}"
+
+
+def _claim_words(m: _Moment, want: Want, pair: _Pair, title: str, head: str, side: str, counts: str = "",
+                 slight: str = "") -> str:
     """What the days are enough to say, and the count of them (_counts_words). side: the days of the first group, in words.
-    What is no claim stands after the counts, which name the comparison, or after its name."""
+    What is no claim stands after the counts, which name the comparison, or after its name. slight: _slight_words'."""
     def none(text: str) -> str:
         return f"{counts} {_upper(text)}" if counts else f"{title}: {text}"
     if not pair.known:
@@ -1838,7 +1881,7 @@ def _claim_words(m: _Moment, want: Want, pair: _Pair, title: str, head: str, sid
     if pair.claim is None:
         return none(f"too few days to tell. That takes {chance.JUDGED} on each side, in {chance.SPELLS} separate spells.")
     if pair.claim == 0:
-        return none("no clear difference.")
+        return none(slight)
     return (f"{head} {_verb(want.name, 'tends', 'tend')} to be {'higher' if pair.claim > 0 else 'lower'} on {side}. The record "
             f"does not say why. {counts}").rstrip()
 
@@ -1997,7 +2040,8 @@ def _times(m: _Moment, want: Want) -> list[Read]:
                 says.append(ONE_SPELL)
     if any(g["so_far"] for g in held):
         says.append("Today is not over yet.")
-    rest += [text for g in held for text in _met_words(m, measure, g["first"], g["last"], when=f" {when(g)}")]
+    rest += [text for g in held for of in (_holds_words, _met_words) for text in of(
+        m, measure, g["first"], g["last"], when=f" {when(g)}")]
     rest += _leaves_out(measure, title, held[0]["left_out"] + held[-1]["left_out"], today is not None,
                         None if today is None else figure(Fraction(today), False))
     return [_read(m, name, says, groups=groups, said=title, small=float(small or 0) * m.plotted(1, quantity), rest=rest), *whole]
@@ -2223,7 +2267,9 @@ def _one_way(m: _Moment, want: Want, told: str | None = None) -> Read:
             says.append(f"{head}{few}: {', '.join(texts[g['key']] for g in full)}{dates}.")
         says += [f"{texts[g['key']]}." for g in shown if g not in full]
         counts = _counts_words(m, by, pair, title, lag) if how == "days" else ""
-        says.append(_claim_words(m, want, pair, title, head, " ".join(words[pair.two[0]["key"]]).rstrip(), counts) if (
+        slight = _slight_words(m, pair.slight, *(g["average"] for g in pair.two), pair.small, figure, quantity) if (
+            pair.claim == 0) else ""
+        says.append(_claim_words(m, want, pair, title, head, " ".join(words[pair.two[0]["key"]]).rstrip(), counts, slight) if (
             pair.averages and not even and _judged(m, want)) else counts)
         if even:
             value = m.shown(pieces.NUMBERS.get(by, by), held["middle"])

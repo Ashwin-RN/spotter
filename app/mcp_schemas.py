@@ -2263,6 +2263,8 @@ class AreaLogged(BaseModel):
     names: dict[str, list[str]] | None = Field(
         default=None,
         description="The names logged in the area, by field, most used first: every exercise logged, say.")
+    with_time_of_day: int | None = Field(
+        default=None, description="Of its entries, those that have the time of day they were at. Left out where a row has no time.")
 
 
 class WhatIsLoggedResult(BaseModel):
@@ -2274,6 +2276,7 @@ class WhatIsLoggedResult(BaseModel):
     goals: list[OpenGoal] = Field(description="Every open goal, with its plan line.")
     targets: Targets = Field(description="The person's targets.")
     how: str = Field(description="How get_data works out each total.")
+    never_kept: str | None = Field(default=None, description="What Spotter never keeps, in one line, ready to quote.")
     summary: str = Field(description="What is logged, in one line, ready to quote.")
     note: str | None = Field(default=None, description="Present when nothing is logged yet.")
 
@@ -2306,8 +2309,8 @@ class GetDataResult(BaseModel):
     summary: str = Field(description="What came back, in one line, ready to quote.")
     note: str | None = Field(
         default=None,
-        description="Present when nothing is in range, the rows stop at the size limit, or more open goals match than "
-                    "ride along.")
+        description="Present when nothing is in range, the rows stop at the size limit, a day's food may not be whole, "
+                    "or more open goals match than ride along.")
 
 
 # ---------------------------------------------------------------- guide (contract log-and-guide.md)

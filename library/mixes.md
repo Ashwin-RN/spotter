@@ -94,7 +94,7 @@ Spotter works out whether a difference is more than luck, and allows for the fac
 |---|---|---|
 | Under 5 | Nothing | How many days there are, and that each side needs 5 |
 | 5 or more | sides | The middle and the number of days for each side, then "too few days to tell" |
-| 10 or more, in 4 separate spells | sides, or points from 20 dots | "Tends to be", but only if the difference is more than luck and more than the thing's small change (`data.md`). If it is not: "no clear difference" P |
+| 10 or more, in 4 separate spells | sides, or points from 20 dots | "Tends to be", but only if the difference is more than luck and more than the thing's small change (`data.md`). If it is more than luck and under the small change: "a clear difference, but a small one", with its size. If it could be luck: "no clear difference" P |
 | Not yet allowed: 30 or more, and the same again in the next 4 weeks | the same | "It has held" P |
 
 Say "on days with" and "goes with". Never say "because", "causes", "helps" or "hurts". Always name one other thing that could explain the difference.

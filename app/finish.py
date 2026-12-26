@@ -35,7 +35,8 @@ going_by(history) -> str
 said(found, today, state=None, asked=None, what="day") -> str
     The answer in one sentence, opened by going_by. A history over more than 6 weeks is said with its weeks. asked: the day
     it is read on, when that is later than today: the days are written as they are on that one. what: what was asked for, a
-    day or a figure by one: with too few entries there is neither.
+    day or a figure by one: with too few entries there is neither. Of a first day with no last one the middle day is said
+    too, where there is one: the day by which the chance is 1 in 2.
 lately(points, today, found, lower, small) -> str | None
     One more sentence, for a goal whose last 6 weeks tell another story than its pace: flat, away or towards the target.
 
@@ -389,7 +390,8 @@ def _said(found: Ahead, today: date, state: str | None, asked: date, what: str, 
     if found.last is None:
         soon = "it may be reached any day now" if found.first == today else \
             f"it is reached on {day(found.first)} at the soonest"
-        return f"{begins} {soon}. How late it can be is not clear yet."
+        likely = f" It is as likely as not by {day(found.middle)}." if found.middle else ""
+        return f"{begins} {soon}.{likely} How late it can be is not clear yet."
     if found.first == today:
         return f"{begins} it may be reached any day now, and most likely by {day(found.last)}."
     if found.first == found.last:

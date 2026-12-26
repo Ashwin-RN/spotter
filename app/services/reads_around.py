@@ -228,6 +228,12 @@ def _against(m, thing: _Thing, sides: Iterable[tuple[str, Fraction | None]]) -> 
     return ", and ".join(out)
 
 
+def _small(m, thing: _Thing, slight: chance.Slight, one: Fraction, other: Fraction, small: Fraction) -> str:
+    """That a difference is there and small, as every comparison says it (page_reads._small), a week's of what is done."""
+    return page_reads._small(m, slight._replace(size=thing.rate(slight.size)), thing.rate(one), thing.rate(other), thing.rate(small),
+                             lambda value: thing.figure(value) + (" a week" if thing.weekly else ""), thing.quantity)
+
+
 def _counts(thing: _Thing, gaps: list[Fraction], small: Fraction | None) -> list[str]:
     """Whether a difference, or how many of several, is more than the least change that matters."""
     if small is None or not gaps:
@@ -443,9 +449,9 @@ def _counted(m, held: _Around, key: str, stretches: list[around.Stretch]) -> _Su
     return _sum(m, held.thing, {day: held.thing.by_day[day] for day in every if day in held.thing.by_day}, len(every))
 
 
-def _claimed(held: _Around, gaps: list[Fraction]) -> tuple[list[str], list[str]]:
+def _claimed(m, held: _Around, gaps: list[Fraction]) -> tuple[list[str], list[str]]:
     """What may be said of all the times, and what stands beside that. Up to 3 times: whether the differences count, and that
-    the record can not say. From 4 the words of phase 1, which go by the least change themselves."""
+    the record can not say. From 4 the words of phase 1, which go by the least change themselves, and of a small one its size."""
     told, times, counts = held.told, f"Over all {held.told.times} times: ", _counts(held.thing, gaps, held.small)
     if told.times < chance.SPELLS:
         can_not_say, *more = told.words
@@ -456,6 +462,8 @@ def _claimed(held: _Around, gaps: list[Fraction]) -> tuple[list[str], list[str]]
         return [times + page_reads._lower(NO_LEAST if held.small is None else RATHER_FEW.format(
             chance.JUDGED, chance.SPELLS))], [*counts, *late]
     says, *more = told.words
+    if told.slight:
+        says = _small(m, held.thing, told.slight, told.after.average, told.before.average, held.small)
     return [f"{times}{'the figure ' if told.claim else ''}{says}.", *more], [*counts, *late]
 
 
@@ -501,7 +509,7 @@ def _one(m, name: str, by: str, spell: Spell | None, length: int, also: Iterable
         rest.append("The last one before was {} on {}, the first one {} {} on {}.".format(
             thing.figure(was[ends[0]], False), m.on(ends[0]), "since" if held.own.last is None else "after",
             thing.figure(then[ends[1]], False), m.on(ends[1])))
-    claim, more = _claimed(held, [told.difference] if told.difference is not None else [])
+    claim, more = _claimed(m, held, [told.difference] if told.difference is not None else [])
     says = [f"{head}: {_against(m, thing, _sides(told))}.", *claim]
     rest += [*more, *_beside_words(m, [cut]), *_leaves_out(m, thing, cut.stretches.values())]
     return [page_reads._read(m, _name(name, by), says, groups=groups, said=title,
@@ -566,7 +574,7 @@ def every_time(m, want) -> list:
             f"{later} against before, " + page_reads._list([
                 _apart(m, thing, *(average for _, average in _sides(x))) or "the same" for x in whole]))
         answer = f"{len(whole)} of the {told.times} times, {answer}" if 0 < len(whole) < told.times else answer
-    claim, more = _claimed(held, gaps)
+    claim, more = _claimed(m, held, gaps)
     rest += [*more, *_beside_words(m, reversed(some)), *_leaves_out(m, thing, [s for c in some for s in c.stretches.values()])]
     return [page_reads._read(m, _name(name, want.by), [f"{title}: {answer}.", *claim], groups=groups, said=title,
                              small=_least(m, thing, held.small), rest=rest)]
@@ -872,9 +880,10 @@ def quiet(m, want) -> list:
         small = thing.least(sum(value for *_, value in points) / len(points))
         rest += _counts(thing, [a - b], small)
         claim = chance.claim(points, small)
+        slight = chance.slight(points, small)
         says += [NO_LEAST] if small is None else [RATHER_FEW.format(chance.JUDGED, chance.SPELLS)] if claim is None else [
             f"The figure tends to be {'higher' if claim > 0 else 'lower'} before the record goes quiet." if claim else
-            "There is no clear difference.", around.NOT_WHY]
+            f"There is {_small(m, thing, slight, a, b, small) if slight else chance.NONE}.", around.NOT_WHY]
     rest += _leaves_out(m, thing, [(min(thing.every), m.today)])
     return [page_reads._read(m, _name(name, by), says, groups=groups, said=title,
                              small=_least(m, thing, small), rest=rest)]

@@ -5,11 +5,15 @@ Pure: no database, no clock. A point is (day, side, value): one day's figure, an
 Days next to each other are alike: a person eats today much as they ate yesterday. So a run of days on one side is worth
 less than as many days spread out, and a difference between two such runs is often luck. clear allows for that. The rule
 was measured on made-up records of 168 kinds, with 10, 20 and 30 days a side: where nothing was going on, a claim was made
-in at most 8 of 100 in any kind."""
+in at most 8 of 100 in any kind.
+
+claim says a difference that is more than luck and more than the least that matters for the thing. One that is more than luck
+alone is slight's: it is there, and it is small. What is left could be luck, and that alone is NONE."""
 from collections.abc import Iterable
 from datetime import date
 from fractions import Fraction
 from math import sqrt
+from typing import NamedTuple
 
 from app import pieces
 
@@ -20,6 +24,12 @@ SPELLS = 4    # separate spells a side before a difference can be claimed: days 
 Point = tuple[date, bool, float]
 
 SMALL_SETS = 2  # sets a week, for one muscle or area
+
+# What is said of two sides with no claim: the first of a difference that could be luck, the other of a small one.
+NONE, SMALL = "no clear difference", "a clear difference, but a small one"
+# How big a small difference is, by what its size is of (Slight). The size by itself is of the two figures that are shown.
+SIZES = {"shown": "{}", "average": "{} on average over all of them",
+         "step": "{} once a slow change over all the days is taken out"}
 
 _PAIRS = 5         # neighbours it takes to say how alike two of them are
 _PRIOR = 4         # how much a short record's likeness is raised, since a short record reads as less alike than it is
@@ -59,27 +69,33 @@ def enough(points: Iterable[Point]) -> bool:
 
 def clear(points: Iterable[Point], least: float | Fraction = 0) -> int:
     """1 when the first side is higher by more than luck and by more than least, -1 when it is lower, 0 when that can not be
-    told.
+    told."""
+    step = _over_luck(points)
+    return 0 if abs(step) <= least else 1 if step > 0 else -1
+
+
+def _over_luck(points: Iterable[Point]) -> float:
+    """How far the first side is over the other, once a drift is out, where that is more than luck, else 0.
 
     A straight line through time and one step between the sides are fitted by least squares, so a slow drift is not taken
     for a difference. How alike neighbouring days are is read from what is left over, at whatever gap they stand. The step
     is clear when it is outside its 95% limit on Student's t, counted as no surer than the number of separate spells."""
     held = sorted(points, key=lambda p: p[0])
     if spells(held) < SPELLS:
-        return 0
+        return 0.0
     at = [(day - held[0][0]).days for day, _, _ in held]
     values = [float(value) for _, _, value in held]
     step = _step([float(side) for _, side, _ in held], [day / (at[-1] + 1) for day in at])
     if step is None:
-        return 0
+        return 0.0
     weights, left = step
     gap, rest = sum(w * v for w, v in zip(weights, values)), left(values)
     size = _NIL * max(map(abs, values))
-    if abs(gap) <= max(size, least):
-        return 0
+    if abs(gap) <= size:
+        return 0.0
     free, squares = len(held) - 3, sum(e * e for e in rest)
     if squares <= len(held) * size * size:  # each side is the same to the last figure: there is no luck in it
-        return 1 if gap > 0 else -1
+        return gap
 
     alike = _alike(at, rest, squares)
     gaps = [b - a for a, b in zip(at, at[1:])]
@@ -94,7 +110,7 @@ def clear(points: Iterable[Point], least: float | Fraction = 0) -> int:
         free *= (1 - usual) / (1 + usual)
     changes = sum(a[1] != b[1] for a, b in zip(held, held[1:]))
     free = max(2.0, min(free, changes - 1))
-    return 0 if abs(gap) <= _limit(free) * sqrt(error) else 1 if gap > 0 else -1
+    return 0.0 if abs(gap) <= _limit(free) * sqrt(error) else gap
 
 
 def _step(side: list[float], time: list[float]):
@@ -141,16 +157,48 @@ def _limit(free: float) -> float:
 
 
 def claim(points: Iterable[Point], small: float | Fraction | None) -> int | None:
-    """What may be said of the difference: 1 the first side tends to be higher, -1 lower, 0 no clear difference, None too
-    few days or spells to tell. small: the least difference that matters for the thing. With none there is no claim. The two
-    averages, which a person is shown, and the step once a drift is out both have to pass it, on the same side."""
+    """What may be said of the difference: 1 the first side tends to be higher, -1 lower, 0 neither, None too few days or
+    spells to tell. Of 0 slight says whether there is one all the same. small: the least difference that matters for the thing.
+    With none there is no claim. The two averages, which a person is shown, and the step once a drift is out both have to pass
+    it, on the same side."""
     held = list(points)
     if small is None or not enough(held):
         return None
-    sides = {side: [Fraction(value) for _, on, value in held if on is side] for side in (True, False)}
-    gap = sum(sides[True]) / len(sides[True]) - sum(sides[False]) / len(sides[False])
     side = clear(_by_day(held), small)
-    return side if side * gap > small else 0
+    return side if side * _gap(held) > small else 0
+
+
+class Slight(NamedTuple):
+    """A difference that is there and small. size: how big, in the thing's own unit, more than 0 and never over the least that
+    matters. of: what it is the size of, a name of SIZES."""
+    size: float | Fraction
+    of: str
+
+
+def slight(points: Iterable[Point], small: float | Fraction | None, shown: float | Fraction | None = None) -> Slight | None:
+    """The difference claim says nothing of because it is small, None where there is none that is more than luck, or where it
+    is no small one. claim takes the averages and the step once a drift is out, both over small on the same side. So of two on
+    the same side one at least is small here, and the first that is says how big the difference is. shown: how far the first
+    side is over the other by the two figures a person is shown, where those are not the averages of the points."""
+    held = list(points)
+    if small is None or not enough(held):
+        return None
+    gap, step = _gap(held), _over_luck(_by_day(held))
+    sizes = {"shown": gap if shown is None else shown, "average": gap, "step": step}
+    if any(size * step <= 0 for size in sizes.values()):
+        return None
+    return next((Slight(abs(size), of) for of, size in sizes.items() if abs(size) <= small), None)
+
+
+def small_words(size: str | None, of: str) -> str:
+    """What is said of a small difference, by its size in words, None for one that is under what the figures are shown to."""
+    return f"{SMALL}: {SIZES[of].format(size or 'less than these figures show')}"
+
+
+def _gap(held: list[Point]) -> Fraction:
+    """How far the average of the first side is over that of the other."""
+    sides = {side: [Fraction(value) for _, on, value in held if on is side] for side in (True, False)}
+    return sum(sides[True]) / len(sides[True]) - sum(sides[False]) / len(sides[False])
 
 
 def _by_day(points: Iterable[Point]) -> list[Point]:
