@@ -31,7 +31,8 @@ def test_every_page_builds(name, params, path):
 
 def test_every_name_is_covered():
     assert set(NAMES) == {"home", "hi_there", "sign_in", "consent", "privacy", "health_data", "terms", "settings",
-                          "today", "day", "progress", "progress_lift", "goals", "foods", "routines"}
+                          "today", "day", "progress", "progress_lift", "goals", "foods", "routines",
+                          "start", "your_ai"}  # first-time-set-up.md, piece 5
 
 
 @pytest.mark.parametrize("lift, expected", [

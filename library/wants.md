@@ -21,7 +21,7 @@ What comes first when you ask how you are doing, and the first goal your AI offe
 | Put on muscle | `put_on_muscle` | Starts with your sets for each muscle, then food. |
 | Lose weight | `lose_weight` | Starts with your body weight, then food. |
 | Get fitter, or train for a race or a sport | `get_fitter` | Starts with your cardio, then lifting. |
-| Just stay consistent | `stay_consistent` | Starts with your weeks in a row. |
+| Stay consistent | `stay_consistent` | Starts with your weeks in a row. |
 
 A skip means: nothing is put in another order.
 
@@ -31,7 +31,7 @@ Whether a next step comes with an answer. You can always ask for one.
 
 | Answer | Kept as | What Spotter then does |
 |---|---|---|
-| No, just my numbers | `no` | Adds no next step. |
+| No, only my numbers | `no` | Adds no next step. |
 | Only from my program or my coach | `program` | Goes by the program you saved, and nothing else. |
 | Yes, when I ask about a lift or about today | `when_asked` | The answer brings the next step with it. |
 | Yes, without waiting | `always` | Also after each workout you log. |
@@ -44,7 +44,7 @@ How much Spotter hands your AI when you ask how you are doing.
 
 | Answer | Kept as | What Spotter then does |
 |---|---|---|
-| Just the takeaway | `takeaway` | The few sentences that answer you. |
+| Only the takeaway | `takeaway` | The few sentences that answer you. |
 | Takeaway and key numbers | `key_numbers` | Those, and the figures behind them. |
 | Full detail | `full` | Also how each number was worked out. |
 

@@ -698,7 +698,7 @@ def test_sign_in_redirects_to_the_provider_and_stores_the_state(client, seam):
 
 def test_callback_creates_the_user_then_a_second_sign_in_finds_it(client, seam):
     r = sign_in(client)
-    assert r.status_code == 303 and r.headers["location"] == SITE + "/today"  # decision 1: sign-in lands on Today
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/start"  # decision 1: sign-in lands on Today
     first = only_user()
     assert (first.subject, first.email, first.name) == ("user_01WEB", "asha@example.com", "Asha Web")
     assert session_of(client)[web.USER] == first.id
@@ -1002,6 +1002,7 @@ def test_every_non_get_web_route_checks_the_token(client):
     posting = [r for r in web.routes(settings(**WEB)) if getattr(r, "methods", None) and "POST" in r.methods]
     assert {r.path for r in posting} == {
         "/sign-out", "/settings", "/settings/claude-can", "/settings/delete-confirm",  # 2026-12-15, delete by link
+        "/start",  # first-time-set-up.md, piece 5
         "/day/{date}/weigh-in", "/day/{date}/measurement",
         "/entries/{kind}/{entry_id}/edit", "/entries/{kind}/{entry_id}/delete", "/entries/{kind}/{entry_id}/restore",
         "/day/{date}/food", "/day/{date}/cardio", "/foods", "/foods/{food_id}/edit", "/foods/{food_id}/delete",
@@ -1422,7 +1423,7 @@ def test_every_link_spotter_hands_out_has_a_page(web_client):
     assert set(paths) == set(links.NAMES)
     for name, path in paths.items():  # signed out
         r = client.get(path)
-        if name in ("home", "hi_there", "sign_in", "privacy", "health_data", "terms"):
+        if name in ("home", "hi_there", "your_ai", "sign_in", "privacy", "health_data", "terms"):
             assert r.status_code == 200, name
         else:  # consent too: with no one held and no one signed in, it signs in first
             assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in", name

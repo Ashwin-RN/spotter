@@ -61,6 +61,7 @@ FRAME = {
     "/routines": ("settings", {"foods-page"}),  # contract routines.md, R15: the frame class of Foods
     "/settings": ("settings", {"settings-page"}),
     "/settings/delete": ("settings", {"notice-page"}),
+    "/start": (None, {"form-page"}),  # first-time-set-up.md, piece 5
     "/settings/stop-health": ("settings", {"notice-page"}),  # consent-and-policy.md, K4: as Delete my account
     "/entries/{kind}/{entry_id}/delete": ("today", {"notice-page"}),  # 2026-12-15, delete by link: an entry's
 }
@@ -2090,6 +2091,7 @@ SETTINGS_CARD_SHAPES = [("section", ["card"], card_id, f"{name}-title") for card
                         [(None, "context"),  # spotter-rebuild.md: the private notes' card
                          ("account", "account"), ("zone", "zone"), ("units", "units"),  # units.md R16: the new card
                          ("targets", "targets"), ("assistant", "assistant"),
+                         ("answers", "answers"),  # first-time-set-up.md, piece 5
                          ("questions", "questions"),  # figures-phase-1.md, 1n: the switch for the questions
                          ("choices", "choices"),  # consent-and-policy.md, K4: Your choices
                          (None, "data"), (None, "more")]]

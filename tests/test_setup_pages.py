@@ -230,7 +230,7 @@ def test_the_settings_card_changes_an_answer_takes_one_back_and_says_what_a_skip
     page = client.get("/settings").text
     offered = drawn(page, "/settings")
     assert (offered["focus"][1], offered["missed"][1], offered["detail"][1]) == (["lose_weight"], ["push"], [""])
-    for line in ("Spotter keeps its usual order.", 'Spotter goes by "No, just my numbers".', 'Spotter goes by "Full detail".',
+    for line in ("Spotter keeps its usual order.", 'Spotter goes by "No, only my numbers".', 'Spotter goes by "Full detail".',
                  'Spotter goes by "Briefly, at the end".'):
         assert line in html.unescape(page)
     r = post(client, "/settings", card="answers", focus="", missed="straight", next_step="always")

@@ -258,7 +258,7 @@ def test_a_new_person_s_link_is_dropped(door, seam):
         r = client.post("/consent", data={"csrf_token": token, "terms": "yes", "health": "yes"})
     finally:
         config.use_settings(before)
-    assert r.headers["location"] == TODAY and user_count() == 2
+    assert r.headers["location"] == SITE + "/start" and user_count() == 2
 
 
 @pytest.mark.parametrize("boxes", [("terms", "health", "assistant"), ("health", "assistant")])

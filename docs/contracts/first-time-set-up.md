@@ -23,9 +23,9 @@ Written on 26 December 2026, from the plan the owner approved that day with all 
 
 | Name | Question | Choices, as value: words | A skip means |
 |---|---|---|---|
-| `focus` | What matters most to you right now? | `lift_heavier`: Lift heavier. `put_on_muscle`: Put on muscle. `lose_weight`: Lose weight. `get_fitter`: Get fitter, or train for a race or a sport. `stay_consistent`: Just stay consistent | today's order |
-| `next_step` | Should your AI suggest what to do next in training? | `no`: No, just my numbers. `program`: Only from my program or my coach. `when_asked`: Yes, when I ask about a lift or about today. `always`: Yes, without waiting | `no` |
-| `detail` | How detailed should answers be? | `takeaway`: Just the takeaway. `key_numbers`: Takeaway and key numbers. `full`: Full detail | `full` |
+| `focus` | What matters most to you right now? | `lift_heavier`: Lift heavier. `put_on_muscle`: Put on muscle. `lose_weight`: Lose weight. `get_fitter`: Get fitter, or train for a race or a sport. `stay_consistent`: Stay consistent | today's order |
+| `next_step` | Should your AI suggest what to do next in training? | `no`: No, only my numbers. `program`: Only from my program or my coach. `when_asked`: Yes, when I ask about a lift or about today. `always`: Yes, without waiting | `no` |
+| `detail` | How detailed should answers be? | `takeaway`: Only the takeaway. `key_numbers`: Takeaway and key numbers. `full`: Full detail | `full` |
 | `missed` | If you miss a target, how should it come up? | `when_asked`: Only when I ask. `briefly`: Briefly, at the end. `straight`: Tell me straight. `push`: Push me | `briefly` |
 
 `app/wants.py` holds, for each question: its name, its words, one line on what it changes; for each choice: its value, its words, one line on what it does (the page shows it), and its wish, the sentence an assistant is given. It holds `SKIPPED`, what a skip means, and the order of a review (piece 3) and the first goal (piece 6) for each focus. It imports nothing from `app/services`.
@@ -39,7 +39,7 @@ Written on 26 December 2026, from the plan the owner approved that day with all 
 | `program` | They take a next step only from their program or coach. |
 | `when_asked` | When they ask about a lift or about today, they want the next step given here. |
 | `always` | They want the next step given here, without asking for it. |
-| `takeaway` | They like just the takeaway: 1 or 2 sentences, more when they ask. |
+| `takeaway` | They like only the takeaway: 1 or 2 sentences, more when they ask. |
 | `key_numbers` | They like the takeaway with its key numbers, and no workings unless they ask. |
 | `full` | They like full detail, with how it was worked out. |
 | `missed`: `when_asked` | They want a missed target brought up only when they ask about it. |
@@ -170,7 +170,7 @@ With `next_step` at `program`, 3 is only: that no program is running, what becam
 - **`whoami`'s `setup`** loses the 10 steps and the step for notes. `notes_note` and `time_zone_note` stay. The list of steps stays in the code for `/hi`. `missing` names the time zone and the questions not asked. `how`: ask the time zone when it is needed; ask the questions together, with the app's own buttons if it has them, each can be skipped, and save them with `update_settings`, null for a skip. It gives each question with its choices. Present while something is missing. `new_account_note` stays.
 - `whoami` hands over no rule for the person's AI any more: it gives the address of `/your-ai` in `links`, and `setup.how` says to offer that page once.
 - **`first_log`**, on the first entry ever, has two forms: with questions not asked, it offers them; else it offers one first goal, by the focus. Both name importing the past from another app.
-- **`update_settings`** adds an optional `offer` when it has just settled the last question and there is no open goal: the first goal to offer.
+- **`update_settings`** adds an optional `offer` when it has settled the last question and there is no open goal: the first goal to offer.
 - A goal or a target is set only on the person's yes, with their own number.
 
 | Focus | The first goal to offer |
@@ -266,3 +266,5 @@ Cases added to `evals/switched_cases.json`: the first entry with nothing asked; 
 
 - 26 December 2026, before anything but the base was built: a check of this contract against the code found 8 kinds of fault in it. What stands above has the corrections: which readers of `get_trends` change, what counts as missed, where a goal beside something else is left out, when a next step is worked out, and which package holds which file.
 - The same day: piece 9 was added, from what the 260 questions showed, as the owner asked when he took the 6 picks.
+- The same day: three choices lost the word "just", which `docs/building.md` keeps off every page: "Stay consistent", "No, only my numbers" and "Only the takeaway".
+- The same day: **the next weight goes by the workouts done for the reps aimed at** (piece 4). A lift can be done for several numbers of reps, as on a heavy and a light day: a workout is for the nearest of those in the saved routines, and the one asked about, to its first set at its heaviest weight. The rule of 2009 reads the last 2 workouts of those, and the step it adds is one used between them. With one number of reps nothing changes. `figures-phase-2.md`, 2i, read any 2 workouts.

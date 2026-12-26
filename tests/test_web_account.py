@@ -1072,6 +1072,7 @@ SETTINGS_CARDS = [(None, "context-title", "Fitness context"),  # rebirth.md: not
                   ("units", "units-title", "Units"),  # units.md R16: the new card, after the time zone
                   ("targets", "targets-title", "Targets"),
                   ("assistant", "assistant-title", "What your assistant may do"),
+                  ("answers", "answers-title", "How Spotter answers"),  # first-time-set-up.md, piece 5
                   ("questions", "questions-title", "Questions"),  # figures-phase-1.md, 1n
                   ("choices", "choices-title", "Your choices"),  # consent-and-policy.md, K4
                   (None, "data-title", "Your data"), (None, "more-title", "More")]
@@ -1210,6 +1211,7 @@ def test_each_form_posts_to_its_cards_anchor_and_each_redirect_names_it(signed):
     assert actions == ["/sign-out", "/settings#zone", "/settings#units", "/settings/targets#targets",
                        "/settings/claude-can#assistant",
                        "/settings/delete-confirm#assistant",  # 2026-12-15, delete by link: a second form in the card
+                       "/settings#answers",  # first-time-set-up.md, piece 5
                        "/settings#questions",  # figures-phase-1.md, 1n
                        "/settings/stop-assistant#choices",  # consent-and-policy.md
                        "/settings/export", "/sign-out", "/settings"]

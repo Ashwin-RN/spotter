@@ -216,9 +216,10 @@ YOUR_DATA_WORDS = (SWITCH_LINE, "Export. Settings gives you everything you have 
                    "deleted.",
                    "Delete your account. On Settings. It removes every entry and your sign-in, and it cannot be undone.")
 HI_WORDS = ("Hi there", "A fitness log you keep by talking to your assistant.",
+            "Answer 4 short questions about how Spotter answers you, then set up your AI.",
             "To start, say this to your assistant: Hi Spotter, help me set up.",
-            "Your first day", "Your assistant asks one thing at a time, and saves each answer as you give it.",
-            "Skip any step. Say it again another day, and it asks only for what is still missing.",
+            "Your first day", "Things to say, in any order. Your assistant saves each one as you say it.",
+            "Skip any of them, or say it another day.",
             "{first_day}",
             "If your assistant does not know your time zone, it asks once which city you are in.",
             *SAY_PART, *WORKS_PART, *KEEPS_PART, "Your say", *YOUR_DATA_WORDS,
@@ -896,8 +897,10 @@ def test_the_route_tables_differ_from_before_by_hi_alone(state):
                        (("/settings/claude-can", "GET HEAD", False), ("/settings/delete-confirm", "GET HEAD", False))):
         at = joined.index(after) + 1
         joined = joined[:at] + [row] + joined[at:]
+    start_at = joined.index(("/settings/targets", "POST", True))
+    joined = joined[:start_at] + [("/start", "GET HEAD POST", True)] + joined[start_at:]  # first-time-set-up.md, piece 5
     before = joined if state == "signed out" else [(p, m, False) for p, m, _ in joined]
-    assert route_rows(OVERRIDES[state]) == before[:1] + [("/hi", "GET HEAD", False)] + POLICY_ROUTES + before[1:]
+    assert route_rows(OVERRIDES[state]) == before[:1] + [("/hi", "GET HEAD", False), ("/your-ai", "GET HEAD", False)] + POLICY_ROUTES + before[1:]
 
 
 def test_a_load_of_the_page_writes_nothing(client):

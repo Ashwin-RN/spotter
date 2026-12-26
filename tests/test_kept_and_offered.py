@@ -26,7 +26,7 @@ from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 ROOT = Path(__file__).resolve().parent.parent
 NAMES = tuple(question.name for question in wants.QUESTIONS)
 ANSWERS = {"focus": "lose_weight", "next_step": None, "detail": "takeaway", "missed": "push"}
-WORDS = {"focus": "Lose weight", "detail": "Just the takeaway", "missed": "Push me"}
+WORDS = {"focus": "Lose weight", "detail": "Only the takeaway", "missed": "Push me"}
 GOAL = {"kind": "bodyweight", "start_value": 80, "target_value": 75, "target_date": DAY.replace(year=DAY.year + 1).isoformat()}
 
 
@@ -60,7 +60,7 @@ def test_a_chat_from_the_first_entry_to_the_first_goal_offers_each_thing_once(si
     assert me["wants"] == {"focus": "Lose weight"} and me["setup"]["missing"] == ["detail", "missed"]
     assert [q["name"] for q in me["setup"]["questions"]] == ["detail", "missed"]
 
-    last = ok(call(client, token, "update_settings", detail="Just the takeaway", missed="push"))
+    last = ok(call(client, token, "update_settings", detail="Only the takeaway", missed="push"))
     assert wants.FIRST_GOAL["lose_weight"] in last["offer"] and "yes" in last["offer"]
     assert held(uid) == ANSWERS
     me = ok(call(client, token, "whoami"))

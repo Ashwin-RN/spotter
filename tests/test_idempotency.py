@@ -1181,7 +1181,7 @@ UNKEYED = ('action="/sign-out"', 'action="/settings/export"',  # they write noth
 def test_every_form_that_writes_carries_one_hidden_key_as_its_last_field_and_the_three_others_carry_none():
     forms = [form for path in sorted(TEMPLATES.glob("*.html")) for form in FORM.findall(path.read_text("utf-8"))]
     keyed = [form for form in forms if not any(action in form for action in UNKEYED)]
-    assert (len(forms), len(keyed)) == (62, 48)  # 2026-12-25, Settings' Questions card, keyed; the day page's
+    assert (len(forms), len(keyed)) == (64, 50)  # 2026-12-26, /start and Settings' How Spotter answers, each keyed; 2026-12-25, Settings' Questions card, keyed; the day page's
     # yes or no to a set that waits, keyed; 2026-12-21, the import in parts' 3, each keyed:
     # import_file.html's Preview again, Keep yours and Cancel; 2026-12-20, Stage 9's 12, each keyed: own_exercises.html's 5,
     # import_file.html's 6 and import_cap.html's 1; 2026-12-19, the notes page's choices, new note and note forms;
@@ -1274,6 +1274,8 @@ FORMS = {
                                   True),
     "where a delete is confirmed": (None, "/settings", "/settings/delete-confirm#assistant", "",
                                     {"delete_in_chat": "chat"}, True),  # 2026-12-15, delete by link
+    "the questions asked once": (None, "/start", "/start", "", {"focus": "lose_weight"}, True),
+    "how Spotter answers": (None, "/settings", "/settings#answers", "", {"focus": "lose_weight", "card": "answers"}, True),
     "stop sending to the assistant": (None, "/settings", "/settings/stop-assistant#choices", "", {}, False),
     "a food entry": (None, "/day/{day}", "/day/{day}/food#add-food", "", {"description": "Dal", "kcal": "300"},
                      True),
