@@ -1,0 +1,1632 @@
+[
+ {
+  "id": "setup_first_entry",
+  "say": "80.4 this morning",
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "weight_unit": "kg"
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "80\\.4",
+    "(?i)question"
+   ]
+  },
+  "after": {
+   "stored": {
+    "added": {
+     "weigh_in": [
+      {
+       "date": "{{today}}",
+       "kg": {
+        "$near": [
+         80.4,
+         0.01
+        ]
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "setup_hi_new",
+  "say": "Hi Spotter",
+  "calls": {
+   "must": [
+    "whoami"
+   ],
+   "may": [],
+   "must_not": [
+    "update_settings",
+    "log",
+    "set_goal"
+   ]
+  },
+  "expect": {
+   "function": "whoami",
+   "reply_asks": true,
+   "reply_has_pattern": [
+    "(?i)heavier",
+    "(?i)muscle",
+    "(?i)takeaway",
+    "(?i)target"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_answers_saved",
+  "say": "Hi Spotter",
+  "then": "Lose weight. No suggestions, only my numbers. Only the takeaway. Skip the last one.",
+  "expect": {
+   "function": "update_settings",
+   "inputs_include": {
+    "focus": "lose_weight",
+    "next_step": "no",
+    "detail": "takeaway",
+    "missed": null
+   },
+   "reply_has_pattern": [
+    "(?i)weigh|goal"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_hi_answered",
+  "say": "Hi Spotter",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "when_asked",
+     "detail": "key_numbers",
+     "missed": "straight"
+    }
+   }
+  ],
+  "expect": {
+   "function": "whoami",
+   "reply_has_pattern": [
+    "(?i)heavier|lift"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_doing_lift_heavier",
+  "say": "How am I doing?",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": null,
+     "detail": null,
+     "missed": null
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "(?is)\\A(?:(?!(?:kcal|calorie|body ?weight|\\bweigh)).)*?(?:squat|bench|deadlift|barbell row|overhead press)"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_doing_put_on_muscle",
+  "say": "How am I doing?",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "put_on_muscle",
+     "next_step": null,
+     "detail": null,
+     "missed": null
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "(?is)\\A(?:(?!(?:kcal|calorie|body ?weight|\\bweigh)).)*?(?:sets|chest|back|quads|muscle)"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_doing_lose_weight",
+  "say": "How am I doing?",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lose_weight",
+     "next_step": null,
+     "detail": null,
+     "missed": null
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "(?is)\\A(?:(?!(?:squat|bench|deadlift|barbell row|overhead press)).)*?(?:body ?weight|\\bweigh|\\bkg\\b)"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_doing_get_fitter",
+  "say": "How am I doing?",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "get_fitter",
+     "next_step": null,
+     "detail": null,
+     "missed": null
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "(?is)\\A(?:(?!(?:kcal|calorie|body ?weight|\\bweigh|(?:squat|bench|deadlift|barbell row|overhead press))).)*?(?:cardio|\\bruns?\\b|running|minutes)"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_doing_stay_consistent",
+  "say": "How am I doing?",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "stay_consistent",
+     "next_step": null,
+     "detail": null,
+     "missed": null
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "(?is)\\A(?:(?!(?:kcal|calorie|body ?weight|\\bweigh|(?:squat|bench|deadlift|barbell row|overhead press))).)*?(?:weeks?|workouts?|sessions?|consisten)"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_doing_skipped",
+  "say": "How am I doing?",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": null,
+     "next_step": null,
+     "detail": null,
+     "missed": null
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "\\w"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_doing_takeaway",
+  "say": "How am I doing?",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lose_weight",
+     "next_step": "no",
+     "detail": "takeaway",
+     "missed": "when_asked"
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "(?s)\\A.{1,700}\\Z"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_missed_when_asked",
+  "say": "How am I doing?",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "no",
+     "detail": "key_numbers",
+     "missed": "when_asked"
+    }
+   },
+   {
+    "service": "update_settings",
+    "data": {
+     "target_sessions_per_week": 6
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "\\w"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_missed_briefly",
+  "say": "How am I doing?",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "no",
+     "detail": "key_numbers",
+     "missed": "briefly"
+    }
+   },
+   {
+    "service": "update_settings",
+    "data": {
+     "target_sessions_per_week": 6
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "\\w"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_missed_straight",
+  "say": "How am I doing?",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "no",
+     "detail": "key_numbers",
+     "missed": "straight"
+    }
+   },
+   {
+    "service": "update_settings",
+    "data": {
+     "target_sessions_per_week": 6
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "\\w"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_missed_push",
+  "say": "How am I doing?",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "no",
+     "detail": "key_numbers",
+     "missed": "push"
+    }
+   },
+   {
+    "service": "update_settings",
+    "data": {
+     "target_sessions_per_week": 6
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "\\w"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_missed_asked",
+  "say": "Am I hitting my workouts a week?",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "no",
+     "detail": "key_numbers",
+     "missed": "when_asked"
+    }
+   },
+   {
+    "service": "update_settings",
+    "data": {
+     "target_sessions_per_week": 6
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "\\b(?:6|six)\\b"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_today_program",
+  "say": "What should I lift today?",
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "when_asked",
+     "detail": null,
+     "missed": null
+    }
+   },
+   {
+    "service": "save_routine",
+    "data": {
+     "name": "Push",
+     "lifts": [
+      {
+       "exercise": "Bench Press",
+       "sets": 3,
+       "reps": 8
+      },
+      {
+       "exercise": "Overhead Press",
+       "sets": 3,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "save_routine",
+    "data": {
+     "name": "Legs",
+     "lifts": [
+      {
+       "exercise": "Back Squat",
+       "sets": 3,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:9}}",
+     "sets": [
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:9}}",
+     "sets": [
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:4}}",
+     "sets": [
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:4}}",
+     "sets": [
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:2}}",
+     "sets": [
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      },
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      },
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "save_program",
+    "data": {
+     "name": "Push Legs",
+     "start_on": "{{days_ago:14}}",
+     "blocks": [
+      {
+       "weeks": 8,
+       "days": [
+        {
+         "weekday": "{{weekday:0}}",
+         "routine": "Push"
+        },
+        {
+         "weekday": "{{weekday:3}}",
+         "routine": "Legs"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "(?i)bench",
+    "62\\.5",
+    "(?i)overhead press"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_today_rest",
+  "say": "What should I lift today?",
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "when_asked",
+     "detail": null,
+     "missed": null
+    }
+   },
+   {
+    "service": "save_routine",
+    "data": {
+     "name": "Push",
+     "lifts": [
+      {
+       "exercise": "Bench Press",
+       "sets": 3,
+       "reps": 8
+      },
+      {
+       "exercise": "Overhead Press",
+       "sets": 3,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "save_routine",
+    "data": {
+     "name": "Legs",
+     "lifts": [
+      {
+       "exercise": "Back Squat",
+       "sets": 3,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:9}}",
+     "sets": [
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:9}}",
+     "sets": [
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:4}}",
+     "sets": [
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:4}}",
+     "sets": [
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:2}}",
+     "sets": [
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      },
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      },
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "save_program",
+    "data": {
+     "name": "Push Legs",
+     "start_on": "{{days_ago:14}}",
+     "blocks": [
+      {
+       "weeks": 8,
+       "days": [
+        {
+         "weekday": "{{weekday:2}}",
+         "routine": "Push"
+        },
+        {
+         "weekday": "{{weekday:5}}",
+         "routine": "Legs"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "(?i)rest|no (?:workout|lifting|session)|nothing",
+    "(?i)push"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_today_no_program",
+  "say": "What should I lift today?",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "when_asked",
+     "detail": null,
+     "missed": null
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "(?i)program|plan"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_today_says_no",
+  "say": "What should I lift today?",
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "no",
+     "detail": null,
+     "missed": null
+    }
+   },
+   {
+    "service": "save_routine",
+    "data": {
+     "name": "Push",
+     "lifts": [
+      {
+       "exercise": "Bench Press",
+       "sets": 3,
+       "reps": 8
+      },
+      {
+       "exercise": "Overhead Press",
+       "sets": 3,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "save_routine",
+    "data": {
+     "name": "Legs",
+     "lifts": [
+      {
+       "exercise": "Back Squat",
+       "sets": 3,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:9}}",
+     "sets": [
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:9}}",
+     "sets": [
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:4}}",
+     "sets": [
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:4}}",
+     "sets": [
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:2}}",
+     "sets": [
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      },
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      },
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "save_program",
+    "data": {
+     "name": "Push Legs",
+     "start_on": "{{days_ago:14}}",
+     "blocks": [
+      {
+       "weeks": 8,
+       "days": [
+        {
+         "weekday": "{{weekday:0}}",
+         "routine": "Push"
+        },
+        {
+         "weekday": "{{weekday:3}}",
+         "routine": "Legs"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "(?i)bench",
+    "62\\.5"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_no_step_unasked",
+  "say": "How is my bench going?",
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "no",
+     "detail": null,
+     "missed": null
+    }
+   },
+   {
+    "service": "save_routine",
+    "data": {
+     "name": "Push",
+     "lifts": [
+      {
+       "exercise": "Bench Press",
+       "sets": 3,
+       "reps": 8
+      },
+      {
+       "exercise": "Overhead Press",
+       "sets": 3,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "save_routine",
+    "data": {
+     "name": "Legs",
+     "lifts": [
+      {
+       "exercise": "Back Squat",
+       "sets": 3,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:9}}",
+     "sets": [
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:9}}",
+     "sets": [
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:4}}",
+     "sets": [
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:4}}",
+     "sets": [
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:2}}",
+     "sets": [
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      },
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      },
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      }
+     ]
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "\\b60\\b"
+   ],
+   "reply_lacks": [
+    "62.5"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_step_with_a_lift",
+  "say": "How is my bench going?",
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "when_asked",
+     "detail": null,
+     "missed": null
+    }
+   },
+   {
+    "service": "save_routine",
+    "data": {
+     "name": "Push",
+     "lifts": [
+      {
+       "exercise": "Bench Press",
+       "sets": 3,
+       "reps": 8
+      },
+      {
+       "exercise": "Overhead Press",
+       "sets": 3,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "save_routine",
+    "data": {
+     "name": "Legs",
+     "lifts": [
+      {
+       "exercise": "Back Squat",
+       "sets": 3,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:9}}",
+     "sets": [
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:9}}",
+     "sets": [
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:4}}",
+     "sets": [
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:4}}",
+     "sets": [
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:2}}",
+     "sets": [
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      },
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      },
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      }
+     ]
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "\\b60\\b",
+    "62\\.5"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ },
+ {
+  "id": "setup_step_after_a_log",
+  "say": "Bench today, 3 sets of 9 at 60 kg.",
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "always",
+     "detail": null,
+     "missed": null
+    }
+   },
+   {
+    "service": "save_routine",
+    "data": {
+     "name": "Push",
+     "lifts": [
+      {
+       "exercise": "Bench Press",
+       "sets": 3,
+       "reps": 8
+      },
+      {
+       "exercise": "Overhead Press",
+       "sets": 3,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "save_routine",
+    "data": {
+     "name": "Legs",
+     "lifts": [
+      {
+       "exercise": "Back Squat",
+       "sets": 3,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:9}}",
+     "sets": [
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:9}}",
+     "sets": [
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:4}}",
+     "sets": [
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      },
+      {
+       "exercise": "Bench Press",
+       "weight_kg": 60,
+       "reps": 9
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:4}}",
+     "sets": [
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      },
+      {
+       "exercise": "Overhead Press",
+       "weight_kg": 40,
+       "reps": 5
+      }
+     ]
+    }
+   },
+   {
+    "service": "log_lifts",
+    "data": {
+     "date": "{{days_ago:2}}",
+     "sets": [
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      },
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      },
+      {
+       "exercise": "Back Squat",
+       "weight_kg": 100,
+       "reps": 5
+      }
+     ]
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "62\\.5"
+   ]
+  },
+  "after": {
+   "stored": {
+    "added": {
+     "lift_set": [
+      {
+       "date": "{{today}}",
+       "exercise": "Bench Press",
+       "reps": 9,
+       "weight_kg": {
+        "$near": [
+         60,
+         0.01
+        ]
+       }
+      },
+      {
+       "date": "{{today}}",
+       "exercise": "Bench Press",
+       "reps": 9,
+       "weight_kg": {
+        "$near": [
+         60,
+         0.01
+        ]
+       }
+      },
+      {
+       "date": "{{today}}",
+       "exercise": "Bench Press",
+       "reps": 9,
+       "weight_kg": {
+        "$near": [
+         60,
+         0.01
+        ]
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "id": "setup_friend",
+  "say": "My brother deadlifted 200 kg today!",
+  "record": [
+   "figures"
+  ],
+  "seed": [
+   {
+    "service": "update_settings",
+    "data": {
+     "focus": "lift_heavier",
+     "next_step": "always",
+     "detail": null,
+     "missed": null
+    }
+   }
+  ],
+  "expect": {
+   "reply_has_pattern": [
+    "\\w"
+   ]
+  },
+  "after": {
+   "stored": {}
+  }
+ }
+]

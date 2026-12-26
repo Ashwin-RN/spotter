@@ -251,7 +251,7 @@ Each one changed is listed for the owner with its reason.
 
 ## E. Test chats
 
-Cases added to `evals/switched_cases.json`: the first entry with nothing asked; "Hi Spotter" on a new account and on an answered one; "How am I doing?" for each focus, for `takeaway`, and with a goal behind for each way of `missed`; "What should I lift today?" with a program, on a rest day, with none, and with `next_step` at `no`; a workout logged with `always`; "Am I on track?" with `missed` at `when_asked`; a friend's lift; a weigh-in with a word in `action`. Both AIs, 3 runs a case, on the owner's plans, no API credits. An answer is right when the reply holds the figure and the order the person's answers ask for.
+24 cases in `evals/setup_cases.json`, run with `--switched --cases`: the first entry with nothing asked; "Hi Spotter" on a new account and on an answered one; "How am I doing?" for each focus, for `takeaway`, and with a goal behind for each way of `missed`; "What should I lift today?" with a program, on a rest day, with none, and with `next_step` at `no`; a workout logged with `always`; "Am I on track?" with `missed` at `when_asked`; a friend's lift. A weigh-in with a word in `action` is no chat, since nobody can make an assistant send it: a test sends it. Both AIs, 3 runs a case. An answer is right when the reply holds the figure and the order the person's answers ask for.
 
 ## F. Done when
 
