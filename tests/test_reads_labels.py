@@ -90,6 +90,12 @@ WORDS = {
     "matches against Sam: won, lost": "cardio~match", "how often did I beat Sam": "cardio~match", "matches won": "cardio~result",
     "climbs by style": "climbs~style", "climbs by name": "climbs~climb", "bench by technique": "lift:bench-press~technique",
     "workouts by gear": "workouts~gear", "my setups": "sets~setup",
+    "km by shoe": "cardio~gear", "kilometres by shoe": "cardio~gear", "distance by route": "cardio~route",
+    "running km by shoe": "activity:run~gear", "which shoes have the most miles": "cardio~gear",
+    "shoes with the most km": "cardio~gear", "which shoes do I use the most": "cardio~gear", "my most used shoes": "cardio~gear",
+    "which shoes have I run the furthest in": "activity:run~gear", "how far have I run in each pair of shoes": "activity:run~gear",
+    "which bike have I ridden the furthest": "activity:cycle~gear", "which route have I run the most": "activity:run~route",
+    "which technique do I use the most": "sets~technique", "which style do I climb the most": "climbs~style",
     "first time I benched 100 kg": "lift:bench-press~first-last:from-100kg",
     "when was the last time I ran 10 km": "activity:run~first-last:from-10km", "last time I ran 10k": "activity:run~first-last:from-10km",
     "first time running over 2 hours": "activity:run~first-last:over-2h", "last time steps at 10,000 steps": "steps~first-last:from-10000steps",
@@ -285,6 +291,23 @@ def test_the_words_of_one_entry_are_asked_for_by_its_id_and_never_by_the_word(di
         "Running by gear: none said yet, for 1 entry, 5 to 9 Dec."]
     assert says(uid, f"cardio~{_named(uid, 'gear:boots')[0]}", on=(ago(30), ago(8)))[-1] == "None of them has that gear."
     assert _named(uid, "gear:pegasus") == _named(uid, "gear:") == _named(uid, "colour:blue") == _named(uid, "effort:7") == []
+
+
+def test_a_word_with_nothing_that_names_its_label_is_asked_for_when_the_record_has_it(diary):
+    """Blue pegasus with no "shoes" after it, of what was done in them. A word nobody said is left as it was."""
+    uid = shoes(diary)
+    run(diary, 2, 4, 25, route=["River loop"])
+    diary.save()
+
+    def links(text):
+        ask, missed = page_reads.asked(uid, [text])
+        return [re.sub(r"[0-9]+$", "N", pieces.link_name(want)) for want in ask.wants], bool(missed)
+    assert links("how many km are on my blue pegasus") == (["cardio~gear:cardio-N"], False)
+    assert links("how far have I run in the blue pegasus") == (["activity:run~gear:cardio-N"], False)
+    assert links("how far did I walk in the boots") == (["activity:walk~gear:cardio-N"], False)
+    assert links("minutes at river loop") == (["cardio~route:cardio-N"], False)
+    for text in ("how far have I run in the rain", "how many km are on my red pegasus", "miles on treadmill"):
+        assert links(text) == ([], True)
 
 
 def test_another_persons_entry_is_not_in_the_record(diary, make_user):

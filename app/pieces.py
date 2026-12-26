@@ -260,9 +260,9 @@ ALSO: dict[str, tuple[str, ...]] = {
 AS_WRITTEN = {"weights": "workouts"}
 SEVERAL = {"macros": ("protein", "carbs", "fat")}
 # A plain word for every activity of one of the list's categories.
-CATEGORIES = {"run": ("run", "running", "jog", "jogging", "ran"), "walk": ("walk", "walking"),
-              "cycle": ("cycle", "cycling", "bike", "biking", "bike ride", "bike rides", "rode"),
-              "swim": ("swim", "swam")}
+CATEGORIES = {"run": ("run", "running", "jog", "jogging", "ran"), "walk": ("walk", "walking", "walked"),
+              "cycle": ("cycle", "cycling", "bike", "biking", "bike ride", "bike rides", "ride", "riding", "rode", "ridden"),
+              "swim": ("swim", "swam", "swum")}
 # Places people name, beside the areas and the 17 muscles.
 PLACES = {"quads": "thighs", "hams": "thighs", "abs": "waist", "core": "waist", "calf": "calves"}
 
@@ -842,6 +842,12 @@ _NO_SPELL = "No event, program or target goes by that name in the record. To set
 
 LABEL = "label:"  # before a label's name and a word said of it, asked of the record as an entry that has that word
 LABEL_ALSO = {"gear": ("shoe", "bike"), "route": ("course", "loop")}  # other words for a label
+_MEASURED = (r"(?:(?:how (?:many|much|far|often|long)|kms?|kilomet(?:re|er)s|miles|mileage|distance|times?|minutes|hours)"
+             r"(?: |$))+")
+# What was done with it: an activity is what the question is of, and any other word says nothing of it.
+_DONE = r"(?:(?:do|did|have) i )?(?:(?:is|are|go|gone|been|do|done|put|use|used|wear|worn|had) |(?P<of>[a-z]+) )?"
+_MOST = r"(?:the )?(?:most|least|furthest|farthest|longest|shortest)"
+_ON_IT = "(?:in|on|with|per|for|along|at|by)"
 _AND_LOST = r"(?:[:,]? (?:won|wins|lost|losses|drew|draws|and|or),?)*"
 LABEL_ASKED = {  # and other ways to ask by one
     "gear": (r"(?:my |which )?shoes",),
@@ -875,9 +881,12 @@ def _by_label(row: shapes.Detail) -> Answer:
     asked = [rf"OF,? by (?:my |the |which )?{noun}"]
     if row.name not in shapes.LEVELS and not row.states:  # "climb" by itself is the entries, and "result" could be of any
         asked += [rf"(?:my |which )?(?P<noun>{row.name})(?:e?s)?",
-                  r"(?:(?:how (?:many|much|far|often|long)|kms?|kilomet(?:re|er)s|miles|mileage|distance|times?|minutes|hours) )+"
-                  r"(?:(?:do|did|have) i )?(?:(?:run|ran|ride|ridden|go|gone|been|do|done|put) )?(?:in|on|with|per|for|along) "
-                  rf"(?:each |my |the )?(?:(?P<word>.+?) )?{noun}"]
+                  rf"{_MEASURED}{_DONE}{_ON_IT} (?:each (?:pair of )?|my |the |which )?(?:(?P<word>.+?) )?{noun}",
+                  rf"OF {_MEASURED}by (?:my |the |which )?{noun}",
+                  rf"(?:which|what)(?: of my)? {noun} {_DONE}{_MOST}(?: {_MEASURED})?(?: ?{_ON_IT})?",
+                  rf"(?:(?:which|what|my|the) )?{noun} (?:with|has|have|had) {_MOST} {_MEASURED}(?: ?on (?:it|them))?",
+                  rf"(?:my |the )?(?:most|least) (?:used|worn|(?P<of>[a-z]+)) {noun}",
+                  rf"{_MEASURED}{_DONE}{_ON_IT} (?:my |the )?(?P<alone>.+)"]  # when the record has that word
 
     def fits(name: str, by: str) -> bool:
         level, (label, colon, ref) = entry_of(name), by.partition(":")
@@ -886,10 +895,12 @@ def _by_label(row: shapes.Detail) -> Answer:
             not colon or bool(entry) and entry == label_ref(level) and _id(number))
 
     def with_it(found: re.Match, reader: "_Reader") -> dict[str, str]:
-        """{an entry's level: the latest of them with the word that was said, or, with none, with any word of the label}."""
+        """{an entry's level: the latest of them with the word that was said, or, with none, with any word of the label}. A
+        word said alone, with nothing that names the label, is of it only when the record has it."""
         said = found.groupdict()
-        word, noun_ = said.get("word"), said.get("noun")
-        texts = (*(f":{text}" for text in (word and noun_ and f"{word} {noun_}", word) if text), "")
+        word, noun_, alone = (said.get(name) for name in ("word", "noun", "alone"))
+        texts = (f":{alone}",) if alone else (
+            *(f":{text}" for text in (word and noun_ and f"{word} {noun_}", word) if text), "")
         for text in texts:
             refs = reader.looked(f"{LABEL}{row.name}{text}") if len(text) <= shapes.WORD_MAX + 1 else ()
             held = {level: ref if text else row.name for ref in refs for level in row.of
@@ -898,14 +909,14 @@ def _by_label(row: shapes.Detail) -> Answer:
                 return held
         return {}
 
-    def side(found: re.Match, reader: "_Reader", name: str) -> str:
-        return with_it(found, reader).get(entry_of(name), row.name)
+    def side(found: re.Match, reader: "_Reader", name: str) -> str | None:
+        return with_it(found, reader).get(entry_of(name), None if found.groupdict().get("alone") else row.name)
 
     def of(found: re.Match, reader: "_Reader") -> list[str]:
         """The things whose entries have it, or, when none has, the one whose entries would."""
         levels = with_it(found, reader)
         return [next(p.name for p in PIECES if entry_of(p.name) == level) for level in reversed(row.of) if level in (
-            levels or row.of[-1:])]
+            levels or (() if found.groupdict().get("alone") else row.of[-1:]))]
     return Answer("by-label", fits, f"{{}} by {label_word(row)}", _phrases(*asked, *LABEL_ASKED.get(row.name, ())), side, of,
                   over="all")
 
