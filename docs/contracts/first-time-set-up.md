@@ -200,6 +200,22 @@ With `next_step` at `program`, 3 is only: that no program is running, what becam
 - `playbooks/plateau.md` and `playbooks/picture.md` differ on a lift that has stalled. Spotter's own answers send it to `get_progress`, as the first does: `picture.md` says so too, and the note in `CONTEXT.md` that the two differ goes.
 - `docs/can-and-cant-switched.md`, which assistants are served: the 4 answers, `due`, and what a review holds, each in a sentence.
 
+### 9. What the 260 questions showed
+
+On 26 December 2026 the 260 questions people ask were put to one assistant on the code of phases 0 to 3 (`fbec286`): 124 of the 147 it covers were answered right, and 107 of the other 113. In 7 of the 29 others Spotter's own answer was unclear. Five rules, each true of every record:
+
+| Rule | Seen in |
+|---|---|
+| **A day ahead says the likely day.** Where a first day is given and the last is not clear, the middle day (`finish.Ahead.middle`) is said too: "as likely as not by Tue 10 Mar". No new day is worked out | "When will I be under 90 kg?": only 7 February at the soonest was said |
+| **A small difference is not called no difference.** Where the test for luck finds a difference and it is only smaller than the least change that matters for the thing, the answer says that: it is there, how big it is, and that it is small. "No clear difference" stays for one that could be luck | "Do my high-carb days make leg day better?" |
+| **A count says what it counts.** A number of workouts says how many were lift sessions and how many were days said to be trained, and names the other training of the same days that is not in it, with its number | "How many times did I work out in the spring?": 5 runs were left out and not named |
+| **What is logged is said in full.** `what_is_logged` says for how many entries of a kind a time of day is kept, and in one line what Spotter never keeps, from the list `get_figures` refuses by | "Do I train more before the kids wake?"; 10 replies offered to log a pain score |
+| **A day that is only part logged is marked wherever its total stands,** in `get_data` too | "Which weeks have enough food entries to trust?" |
+
+Two more go into the opening text (piece 7): before advice, read the thing it is about over the whole record (15 of the 29); and the last message holds the whole answer (3).
+
+**Proof:** a test for each rule on more than the record it was seen in; and the 7 questions asked again.
+
 ## C. The packages
 
 | Package | Holds | Its files |
@@ -210,8 +226,9 @@ With `next_step` at `program`, 3 is only: that no program is running, what becam
 | 3, the next step | piece 4 | `app/services/due.py`, `reads_details.py`, `reads_labels.py`, `programs.py`, `asks.py`, `app/pieces.py`; in `page_reads.py`: `_wanted` and the day; in the three shared files: `next_step` |
 | 4, pages | piece 5 | `app/web.py`, `app/context_web.py`, `app/templates/` but for those of 1, `app/static/` but for `import.js` |
 | 5, the opening text | piece 7 | `app/agent_text.py`, the test chats |
+| 6, clearer answers | piece 9 | `app/finish.py`, `app/chance.py`, `app/around.py`, `app/services/reads_around.py`, `compare.py`, `data.py`; in `page_reads.py`, `reads_labels.py`, `reads_details.py`, `fields.py` and `app/lifting.py` only the sentences named in piece 9 |
 
-0 comes first. 1 to 4 are built at once, each in a checkout of its own, and joined; the joined code is tested as one. Then 5.
+0 comes first. 1 to 4 and 6 are built at once, each in a checkout of its own, and joined; the joined code is tested as one. Then 5.
 
 ## D. Old tests that change
 
@@ -227,6 +244,7 @@ Only where a line above changed what the test checks. A test that is red for ano
 | `test_notes_pages.py`, `evals/switched.py` | the rule Private notes shows (5) |
 | those that hold the exact words of `get_trends`' summary | the goals and main lifts in it, and a missed target last (3) |
 | those that name `/view/trends`' title, or its order | the title and the parts (3) |
+| those that hold the words of a day ahead with no last day, of a difference that is clear and small, or of a number of workouts; those that hold the whole answer of `what_is_logged` | the words of piece 9 (9) |
 | `test_edit_history.py`, `test_rebirth_agent_surface.py`, `test_hi_there.py:1378`, `test_idempotency.py:806`, `test_delete_link.py`, `test_figures_reached.py`, `test_slips.py`, `test_details_said.py` | the opening text and its length, only if the new one takes its place (7) |
 
 Each one changed is listed for the owner with its reason.
@@ -247,3 +265,4 @@ Cases added to `evals/switched_cases.json`: the first entry with nothing asked; 
 ## G. Notes added later
 
 - 26 December 2026, before anything but the base was built: a check of this contract against the code found 8 kinds of fault in it. What stands above has the corrections: which readers of `get_trends` change, what counts as missed, where a goal beside something else is left out, when a next step is worked out, and which package holds which file.
+- The same day: piece 9 was added, from what the 260 questions showed, as the owner asked when he took the 6 picks.
