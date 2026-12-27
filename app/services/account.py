@@ -675,7 +675,7 @@ def _delete_account(user_id: int, admission, remembered: list) -> dict:
             return no_account()
         rows = {"user": 1, **_extra_counts(s, user_id, closure=True)}
         # The call log keeps its rows, with no owner: they hold no content, only that calls happened.
-        s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None)
+        s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None, app=None)
                   .execution_options(synchronize_session=False))
         # The owner's record keeps the account number, the action and the date; the reason goes (decision 18).
         s.execute(update(OwnerAction).where(OwnerAction.account_id == user.id).values(reason=None)
@@ -976,7 +976,7 @@ def _purge(s, user_id: int, admission, carried: list) -> dict:
                       .values(keep=False, share=False, revision=c.revision + 1, updated_at=db.utcnow()))
             continue
         s.execute(delete(model).where(model.user_id == user.id).execution_options(synchronize_session=False))
-    s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None)
+    s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None, app=None)
               .execution_options(synchronize_session=False))
     cleared = [field for field in TARGETS if getattr(user, field) is not None]
     for field in cleared:

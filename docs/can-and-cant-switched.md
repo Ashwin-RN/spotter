@@ -28,7 +28,7 @@ it, and the notes they ask it to keep, and works out numbers from what they log.
 - **Cardio:** the activity, minutes, and distance, incline, speed, heart rate and the machine's
   calories when given. And when said: how hard it was, the time moving, the metres climbed, the gear, the
   route, and of a match who or what kind it was and how it ended.
-- **Climbs:** the date, the scale, the grade, the attempts and whether it was completed, and when said its name
+- **Climbs:** the date, the scale, the grade and whether it was completed, and when said the attempts, its name
   and its style. Claude logs one with `write_log` and kind `climb`, or the person does on Spotter's own pages, under
   Settings. What was not said is asked for, never filled in. The import takes none. Claude reads climbs, and
   changes or deletes one by its id.

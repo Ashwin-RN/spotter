@@ -153,7 +153,7 @@ Use Spotter's numbers, not your own. If a number is an estimate, say so.
 Some things are done on the site:
 
 - **Import a file.** The Import page reads a CSV, text, JSON or zip export from another app in your browser, and sends only the rows it matched. You see the preview, then say yes. A long history is written in parts, so you can leave the page. An import can be undone for 90 days; an entry you have changed since stays.
-- **Climbs.** Tell the assistant the grade, how many tries it took and whether you finished it, or add one from Settings. The assistant can read, change and delete one, and say how your climbing is going.
+- **Climbs.** Tell the assistant the grade and whether you finished it, and how many tries it took if you counted, or add one from Settings. The assistant can read, change and delete one, and say how your climbing is going.
 - **Private notes.** What you tell the assistant about yourself: what you work towards, what to keep in mind, your usual week. The boxes you tick when you join turn them on. In Settings you can stop Spotter keeping them or the assistant reading them, and erase them all.
 
 Spotter never receives a photo. The assistant reads a photo of a meal and sends its foods as words and numbers, as estimates with their portions.

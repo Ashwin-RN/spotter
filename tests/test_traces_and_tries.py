@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from app import calllog, db, services, short_list
 from app.models import CallLog
-from app.services import context_activity, owner
+from app.services import account, consent, context_activity, owner
 from tests.conftest import HEADERS
 from tests.test_climbs_said import rows
 from tests.test_day_facts import send  # noqa: F401 - a fixture
@@ -77,6 +77,20 @@ def test_a_page_and_a_row_with_no_account_name_no_app(send):
         assert s.get(CallLog, nobody).app is None
         page = list(s.scalars(select(CallLog).where(CallLog.caller == "web")))
     assert page and {row.app for row in page} == {None}
+
+
+@pytest.mark.parametrize("way", ["their health data erased", "their account deleted"])
+def test_the_name_goes_with_the_account(send, way):
+    row = called(send, "madeup/1")
+    assert row.app == "madeup"
+    if way == "their account deleted":
+        assert services.delete_account(row.user_id)["deleted"] is True
+    else:
+        consent.take_back(row.user_id, "health")
+        assert "error" not in account.purge(row.user_id)
+    with db.new_session() as s:
+        left = s.get(CallLog, row.id)
+        assert left.user_id is None and left.app is None
 
 
 def test_the_name_goes_with_its_row_after_the_same_days(send):
