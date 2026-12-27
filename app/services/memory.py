@@ -53,7 +53,7 @@ from sqlalchemy import delete as erase, select, update
 
 from app import db, exercises, reading, rules, users
 from app.memory_store import MemoryChoice, MemoryNote, PersonOrder, revisions
-from app.models import User
+from app.models import ConsentEvent, User
 from app.services import common, consent, subjects
 from migrations.notebook_v1 import GENERAL, KIND_NOW, KINDS, SUBJECT_NOW, fold, names, written
 
@@ -116,10 +116,14 @@ def _no_revision() -> dict:
 
 def choices(s, user_id: int) -> dict:
     """The two choices as every reader takes them: {keep, share, revision}; share counts only with keep. Until the person
-    chooses on Settings there is no row, and the boxes they ticked say it (consent.notes)."""
-    row = s.get(MemoryChoice, user_id, populate_existing=True)
+    chooses on Settings there is no row, and the boxes they ticked say it (consent.notes). One read."""
+    rows = s.execute(select(MemoryChoice, ConsentEvent).select_from(User)
+                     .outerjoin(MemoryChoice, MemoryChoice.user_id == User.id)
+                     .outerjoin(ConsentEvent, ConsentEvent.user_id == User.id)
+                     .where(User.id == user_id).order_by(ConsentEvent.id).execution_options(populate_existing=True)).all()
+    row = rows[0][0] if rows else None
     if row is None:
-        return {**consent.notes(user_id, s), "revision": 0}
+        return {**consent.notes([event for _, event in rows if event is not None]), "revision": 0}
     return {"keep": bool(row.keep), "share": bool(row.keep and row.share), "revision": row.revision}
 
 

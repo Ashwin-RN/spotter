@@ -17,7 +17,7 @@ state(user)
 can_log(user), can_share(user)
     Boxes 1 and 2 given; boxes 1, 2 and 3 given.
 
-notes(user_id, s)
+notes(events)
     What boxes 2 and 3 say of the person's notes (contract first-chat.md, A10): {keep, share}. The boxes name notes since
     NOTES_SINCE, so a yes stored against an older version says nothing of them. memory.choices goes by it until the person
     chooses on Settings.
@@ -135,9 +135,9 @@ def can_share(user: User | int, s: Session | None = None) -> bool:
     return all(at is not None for at in state(user, s).values())
 
 
-def notes(user_id: int, s: Session) -> dict[str, bool]:
-    """{keep, share}: whether the boxes given say yes to notes, kept and sent. See the module notes."""
-    events = _events(s, user_id)
+def notes(events: list[ConsentEvent]) -> dict[str, bool]:
+    """{keep, share}: whether the boxes given say yes to notes, kept and sent, by the person's events in order. See the module
+    notes."""
     named = _given(events, NOTES_SINCE)
     keep = _given(events)["terms"] is not None and named["health"] is not None
     return {"keep": keep, "share": keep and named["assistant"] is not None}
