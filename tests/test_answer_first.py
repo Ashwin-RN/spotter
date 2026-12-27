@@ -174,7 +174,8 @@ def test_how_many_are_not_known_stands_first_and_which_in_the_rest(diary):
     uid = diary.save().uid
     [(_, _, [kept])] = answers(uid, "activity:run~weeks-kept")[1]
     assert kept.says[1] == "Of the last 4, none without it and 1 not known."
-    assert kept.rest == ("Of the last 4, nobody spoke for 7 days of the week not known: 23 to 29 Nov.",)
+    assert kept.rest == ("Weeks with running, Monday to Sunday: 3 in a row since Mon 16 Nov, 3 of 4 weeks since the first.",
+                         "Of the last 4, nobody spoke for 7 days of the week not known: 23 to 29 Nov.")
     [(_, _, [last])] = answers(uid, "activity:run~first-last")[1]
     assert last.says[1:] == ("Nobody said what was done on 9 days of the 10 since.",)
     assert last.rest == ("Nobody spoke for 8 to 16 Dec.",)

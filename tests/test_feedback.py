@@ -256,14 +256,14 @@ def test_a_note_counts_toward_the_write_limit_and_at_the_limit_nothing_is_saved(
 
 
 def test_send_feedback_is_published_after_the_nineteen_with_its_words_and_a_key(http):
-    tools = tool_list(http, sign())
+    tools = registered_tools(http)
     # routines.md: save_routine and get_routines follow it, before the owner's three; data-on-request.md: its two
     # after them.
     listed = list(PUBLISHED)
-    assert [t["name"] for t in tools] == listed[:16] + ["send_feedback", "save_routine", "save_program",
-                                                        "get_routines", "what_is_logged", "get_data",
-                                                        "get_figures"] == OFFERED
-    tool = tools[16]
+    assert list(tools) == listed[:16] + ["send_feedback", "save_routine", "save_program", "get_routines",
+                                         "what_is_logged", "get_data", "get_figures"]
+    assert [t["name"] for t in tool_list(http, sign())] == OFFERED  # last in the list (first-time-set-up.md, 2026-12-27)
+    tool = tools["send_feedback"]
     assert (tool["title"], tool["description"]) == ("Send feedback", described(CAP))
     assert tool["annotations"] == {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
                                    "openWorldHint": False, "title": "Send feedback"}
@@ -323,7 +323,7 @@ def test_changing_the_dial_moves_the_cap_in_the_refusal_and_in_the_published_des
     assert len(fill(uid, dial)) == dial and len(notes()) == dial  # the one at the new number is saved
     refused = send(uid, "One more")
     assert refused["error"] == "too_much_feedback" and f"the most is {dial}." in refused["message"]
-    [tool] = [t for t in tool_list(make_client(), sign()) if t["name"] == "send_feedback"]  # a server built now
+    tool = registered_tools(make_client())["send_feedback"]  # a server built now
     assert f"At most {dial} notes in any 24 hours." in tool["description"]
     assert tool["description"] == described(dial)
 
@@ -334,7 +334,7 @@ def test_at_a_dial_of_1_the_refusal_and_the_description_say_1_note(make_user, ma
     fill(uid, 1)
     assert send(uid, "One more")["message"] == ("1 note was sent in the last 24 hours, and the most is 1. "
                                                 "Nothing was saved.")
-    [tool] = [t for t in tool_list(make_client(), sign()) if t["name"] == "send_feedback"]
+    tool = registered_tools(make_client())["send_feedback"]
     assert "At most 1 note in any 24 hours." in tool["description"] and tool["description"] == described(1)
     assert (feedback.n_notes(1), feedback.n_notes(2)) == ("1 note", "2 notes")
 

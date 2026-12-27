@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from app import config, db, exercises, formatting, measure_store, services, weight_store
 from tests.conftest import claims, new_database, rpc, settings, sign
+from tests.test_mcp import registered_tools
 from tests.test_rebirth_measures import DAY, FLOOR, drink, live, measure, person, switched  # noqa: F401 - fixtures
 from tests.test_web import only_user, post, seam, session_of, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -249,7 +250,7 @@ def test_guide_says_the_modes(site):
 
 def test_the_switched_schemas_publish_the_new_fields(site):
     client, token, _ = site
-    listed = {t["name"]: t for t in json.loads(tools(client, token))}
+    listed = registered_tools(client)
     assert "increment: an amount to add, such as each drink" in json.dumps(listed["log"]["inputSchema"])
     assert "water and steps keep each event" in listed["edit_entry"]["description"]
     assert "with the revision it gave" in listed["edit_entry"]["description"]

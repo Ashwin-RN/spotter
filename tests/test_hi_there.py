@@ -1236,7 +1236,7 @@ def test_whoami_writes_nothing_the_same_account_before_and_after_three_calls(mak
 
 def test_the_new_texts_are_the_contracts_and_none_says_page_or_form(http):
     token = sign()
-    [tool] = [t for t in tool_list(http, token) if t["name"] == "whoami"]
+    tool = registered_tools(http)["whoami"]
     schema = tool["outputSchema"]
     doc = read_resource(http, token, "spotter://can-and-cant")["text"]
     section = doc[doc.index("## A new person"):doc.index("## Setting up")].rstrip() + "\n"
@@ -1287,13 +1287,13 @@ def test_the_page_sending_test_reads_the_note_and_keeps_its_one_exception(http, 
     # switch decision 18, unchanged here (decision 11); DATA_RULE; C4c
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(agent_text.INSTRUCTIONS) == 4020  # rebirth.md, Stage 8: one text for the switched stores
+    assert len(agent_text.INSTRUCTIONS) == 4094  # first-time-set-up.md, the note of 2026-12-27: the new order, the past first
 
 
 def test_the_new_names_are_in_whoami_alone_in_the_published_list(http):
-    tools = tool_list(http, sign())
-    assert tools and "whoami" in [tool["name"] for tool in tools]
-    for tool in tools:
+    tools = registered_tools(http)
+    assert tools and "whoami" in tools
+    for tool in tools.values():
         text = json.dumps(tool)
         assert ("hi_there" in text and "new_account_note" in text) is (tool["name"] == "whoami"), tool["name"]
         # 2026-12-15: whoami's description no longer names setup.missing (the directory policy, 2F); the note does.

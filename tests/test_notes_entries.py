@@ -520,8 +520,8 @@ def test_takes_notes_and_route_agree_on_every_kind_folded(person):
         assert routed.refusal is None and routed.arguments["notes"] == NOTE, kind
         details = {**call.get("details", {}), "notes": NOTE}
         inside = log_shape.route({"kind": kind, **call, "details": details}).refusal
-        assert inside["message"] == "details.notes: notes goes at the top of log, beside kind."
-        assert inside["fix"] == "Send notes at the top of log, not in details."
+        assert inside["message"] == "details.notes: notes goes at the top of write_log, beside kind."
+        assert inside["fix"] == "Send notes at the top of write_log, not in details."
 
 
 def test_the_page_of_notes_has_a_link_and_is_no_named_page():

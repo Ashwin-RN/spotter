@@ -38,7 +38,7 @@ from .conftest import TEST_DIR, alembic_config, lock_sql, sign
 from .test_calllog import rows
 from .test_evals import _lift_case, _lift_server, call as recorded
 from .test_idempotency import K, keys, writer  # noqa: F401 - writer is a fixture
-from .test_mcp import call, failed, ok, set_switch, tool_list
+from .test_mcp import call, failed, ok, registered_tools, set_switch
 from .test_page_rules import Seen, built_findings, follow, frame_findings, page_rule_findings, titled_card_findings
 from .test_pages_text import entered_notes, entered_text, names_of, page_findings, step_4_findings
 from .test_trace import sign_for
@@ -67,14 +67,14 @@ SAVE_DESCRIPTION = (
     "distance, incline, speed, heart rate or machine calories only when the person gave one. Send only what the "
     "person said: never add an item, a set or a number of your own. Saving the same name again replaces the routine: "
     "send its revision, as save_routine or get_routines last gave it, and an old one changes nothing. restore_entry "
-    "with undo_edit undoes the last change. To save a session already logged, read it with get_log and send each lift with its number of sets, its reps, "
+    "with undo_edit undoes the last change. To save a session already logged, read it with read_log and send each lift with its number of sets, its reps, "
     "time or distance, and its heaviest weight.")  # rebirth.md, stage 8: a revision with each change, and the undo
 GET_DESCRIPTION = (
     "The person's saved routines and their program, each item with its plan, the weight to log for a lift and last "
     "time, and each routine and the program with its revision, for a change. Call it when the person names a routine, such as log my push day, or asks what today's workout is. To log "
     "one, send the sets of its lifts, holds and carries "
-    "with log, kind lifts, one part a set, the lift as movement, with exact true, with each change the person names, "
-    "and leave the date out for today. Send each cardio item with log, kind cardio, as its log_with says, with a heart "
+    "with write_log, kind lifts, one part a set, the lift as movement, with exact true, with each change the person names, "
+    "and leave the date out for today. Send each cardio item with write_log, kind cardio, as its log_with says, with a heart "
     "rate or the machine's calories only when the person gives them today. Send each weight_kg as given, in "
     "weight_kg, whatever the person's units. Where weight_kg is null, ask the person, and send the answer in the field "
     "of its unit. Say in your reply what was logged. When the person says same as last time, send last's sets as "
@@ -787,7 +787,7 @@ def test_the_write_limit_counts_a_save_and_a_save_is_refused_past_it(writer, mon
 # ---------------------------------------------------------------- through MCP (decisions 7, 16, 18, 19, R10, R13)
 
 def test_the_published_words_arguments_results_and_annotations_are_the_contract_s(http):
-    tools = {t["name"]: t for t in tool_list(http, sign())}
+    tools = registered_tools(http)
     saving, getting = tools["save_routine"], tools["get_routines"]
     assert (saving["title"], saving["description"]) == ("Save a routine", SAVE_DESCRIPTION)
     assert (getting["title"], getting["description"]) == ("Get routines", GET_DESCRIPTION)
@@ -858,7 +858,7 @@ def test_the_published_words_arguments_results_and_annotations_are_the_contract_
         "weight_from": "Where weight_kg came from: last_session, routine, or null.",
         "last_date": "The date of this lift's latest session, or null when it was never logged.",
         "last": LAST_WORDS,  # routines-and-programs.md decision 11
-        **ITEM_NUMBERS, "log_with": "The kind to send with log for this item: lifts or cardio."}  # C5b: R7
+        **ITEM_NUMBERS, "log_with": "The kind to send with write_log for this item: lifts or cardio."}  # C5b: R7
     assert got["$defs"]["LiftToLog"]["required"] == ["exercise", "weight_kg", "weight_from", "last_date"]
     # The note of 2026-11-22: a plan's heart rate and machine calories are never a field of an item or of last time
     for model in ("LiftToLog", "LastTime"):
@@ -870,9 +870,9 @@ def test_the_published_words_arguments_results_and_annotations_are_the_contract_
 
 
 def test_the_kind_and_id_words_and_delete_entry_s_first_sentence_are_the_contract_s(http):
-    tools = {t["name"]: t for t in tool_list(http, sign())}
+    tools = registered_tools(http)
     # log-and-guide.md rows 3 and 52: the id comes from log, and the kind words name log's five too
-    entry_id = ("The entry's id, from log or get_log, with the kind it came with. A saved food's id comes from save_food "
+    entry_id = ("The entry's id, from write_log or read_log, with the kind it came with. A saved food's id comes from save_food "
                 "or find_food, a routine's from save_routine or get_routines, the program's from save_program or "
                 "get_routines.")  # routines-and-programs.md, "Texts that change (C5c)"
     deleting, restoring = tools["delete_entry"]["inputSchema"], tools["restore_entry"]["inputSchema"]
@@ -882,8 +882,8 @@ def test_the_kind_and_id_words_and_delete_entry_s_first_sentence_are_the_contrac
     assert restoring["properties"]["kind"]["description"] == (
         "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio. With undo_edit, "
         "saved_food too. Or routine or program, to bring back a deleted one. Or climb. Or day or event or number. With undo_edit, goal, "
-        "routine or program too: it undoes the last change. A goal's id comes from set_goal or get_goals. Leave out "
-        "with items.")
+        "routine or program too: it undoes the last change. A goal's id comes from set_goal or get_figures, with "
+        "show goals. Leave out with items.")
     assert deleting["properties"]["entry_id"]["description"] == entry_id
     assert restoring["properties"]["entry_id"]["description"] == entry_id + " Leave out with items."
     assert tools["delete_entry"]["description"].startswith(  # 2026-12-15, delete by link: no "in two calls"

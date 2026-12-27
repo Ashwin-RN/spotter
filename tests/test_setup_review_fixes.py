@@ -163,7 +163,8 @@ def test_a_goal_left_out_takes_no_place_and_is_in_no_count(full, monkeypatch):
     out = ok(services.get_data(full, {"area": "lift_sets"}))
     assert [goal["label"] for goal in out["goals"]] == ["Bench Press 107 kg"] and "more open goal" not in out.get("note", "")
     keep(full, missed="briefly")
-    assert "1 more open goal: get_goals has them all." in ok(services.get_data(full, {"area": "lift_sets"}))["note"]
+    assert "1 more open goal: get_figures, with show goals, has them all." in ok(
+        services.get_data(full, {"area": "lift_sets"}))["note"]
 
 
 # ================================================================ 5 and 6. this week

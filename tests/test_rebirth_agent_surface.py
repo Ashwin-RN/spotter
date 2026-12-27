@@ -14,41 +14,44 @@ from app.services import memory
 from tests import text_rules as tr
 from tests.conftest import claims, rpc, sign
 from tests.test_feedback import compact
-from tests.test_mcp import PAGE_SEND_EXCEPTION, model_texts, read_resource, sends_to_a_page, sentences
+from tests.test_mcp import PAGE_SEND_EXCEPTION, model_texts, read_resource, sends_to_a_page, sentences, tool_list
 from tests.test_rebirth_activity_surfaces import call, listed
 from tests.test_rebirth_memory import _use, ok, raw, site, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_plans import ACTIVITY, FOOD, PLAN, _migrated
 from tests.test_text_rules import doc_findings, report
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
-# The tools list with every store switched: the SHA-256 of each tool as compact JSON with sorted keys, as PUBLISHED
-# hashes the list with the flag off. Stage 8, package C: agent_text's words.
+# Every registered function in full, with every store switched: the SHA-256 of each tool as compact JSON with sorted keys,
+# as PUBLISHED hashes the list with the flag off. Stage 8, package C: agent_text's words. Taken again on 2026-12-27
+# (first-time-set-up.md): the functions' newer names, climbs, what get_figures answers for, guide's pages.
 SWITCHED_TOOLS = {
-    "whoami": "4c054206d37aeca865d002cd842b21439d58fbb4cbab4e5e9d7b9cc347f3d336",
-    "list_exercises": "2673763294c2704161be69fb13b207e75585eb78b9ac0a82a3620a2b766fe0a4",
-    "log": "3498f7db75d9bcefcf4be7ac98bf7e595096d7a7ebc8b33ec0bbf5c150c7fea5",
-    "guide": "f76a5325c006795ec8e4554ac02fe6f3bdcf6f924c25ea6d44d31a5a3a7f9d24",
-    "set_goal": "ea4cd74060e56a0e846f117ad5de4b2d81858cbb2a854b3222be3939e911d8c3",
-    "get_progress": "efc7b51faec73af8c9cca7591d77e002caba1f3ec18c8a346f3303637faba088",
-    "update_settings": "5520aa738a8aefedd2793211bdb5c37b7a07795bd612c5e8aeb5ed5c63204089",
-    "get_log": "9f9f48334d68f8f93637892a3df8e45e1fb37e62dbf0615b4287598d6b97c0b3",
-    "edit_entry": "99eab60555c1f1ddc58d5876539e6df78f38733304174ee06e0044912490b8b1",
-    "restore_entry": "4dd8b0c57a17fa83c867a871bfb585ca013174478d26512800f9eb0cc058a203",
-    "delete_entry": "8f54f15d1d347f70b6a7b1e096b42329eef8ca7549595811dd25cec8e10af76b",
+    "whoami": "8c05b4f5bd0a42159512f65aad2716eb65f084e03b2eff35adbce361efe0d3f4",
+    "list_exercises": "97d2a9635acd8a78538b32f8e9e4116680df2f7488397cb53139f31137ccbb45",
+    "log": "794885b5287ff883b47d49091036809c1654b70168d2efcf25fceb42a76ce4a9",
+    "guide": "3e8349b4451db1421649e1d1bd367115d5cd09636f75378ebbeb061b6ffd86e2",
+    "set_goal": "4b65f76b871103f0fe3f8bfa33b79b90218dc0ec35a3c3229290b7f0c7a78c78",
+    "get_progress": "11b4d91a7ad8b3ff62686608e1a36de874afc9f6d5f78cecf0af212246e5052d",
+    "update_settings": "66680917321c23a2ca4d50dca51f70034f1e315940b626dd3fe047d3bb3b76ff",
+    "get_log": "f3270afcd81effc9178005fdd2ec820f70c15f954c10e06b0211e105e930f878",
+    "edit_entry": "32977c48a525b28ea852905dabbe595d645fbc6504ea12195813b7ca257f7dfd",
+    "restore_entry": "ca94513b458c1b3dc64b3bbe1b2367825d8637206cc2189b244d1b9ede927a76",
+    "delete_entry": "6a95e860f9f3edee3941dbff4d66ec3555a3e212d9a5eafbe8ada6c5772b3de0",
     "find_food": "ef7b6c4de0f011d6f24fdc129ba031dc9676e7ee281d45c2df28ac7490fcc3cf",
     "save_food": "52c2d0fd3bcd98b25ac02912a674195d392c9aeba12589e4f8845c1421e3a1f7",
-    "get_trends": "5e26cb01f66dc1481b4a9c1bf8170bf73b6c0582f2e41018569e212f0de459df",
-    "get_figures": "160ee9198c63a1742a3831682ee6bc5b83db5fa906a5f2f7111f769f30e52049",
-    "get_goals": "917ed2a2e1eb102e0a136d77a012efb49c901f372db55a452d2f4d907cae42b3",
-    "import_entries": "9f37f8d5ab303cf55874b0a817c4ee8dc781590fc8568d2530159f38a8a58a50",
+    "get_trends": "40ddc0487097b30893d216d00e5d50f4355d27b189aaf2e1cb67ce1af5ac7bf0",
+    "get_figures": "68591b6025d1bfa6777958a10f4df451698b66f11eac4fcc41b9852cb3a0e7a2",
+    "get_goals": "6eab0fdc548b1ab12c9247796b982e8c7f46fd5981f1d94b09720ef6d72fdaf1",
+    "import_entries": "cde2c1d0f294c8a412b180cab38cbf28852094b92edacb04db7b04312fb618a9",
     "send_feedback": "1f6ddad12fa712924928c62513df7895713ebe6b511ac6bbf7eb4a2c85cb86f1",
-    "save_routine": "1af234307de566ce81b20eb19d84dbceb4c34df7efb0c63af1493bf411db362f",
+    "save_routine": "b2bc0ed9fa271eea20f23a3deb692ac183c9a46ae2fc1f336576c8d6df53ddea",
     "save_program": "a65b1b4c72b393fa0b29515097ad73bd05548a2ea018e4f6226d0ad0482c1e0e",
-    "get_routines": "9a25fa77eabb181d903df23b964e1038cf0800a94c1df17e463997437c3422ef",
-    "what_is_logged": "b759f887eaf855c206cafbfd2b1165ef34e491dfbcd3bcb50baa6274249bd4cc",
-    "get_data": "599c1c5bf1fe8d0dac8853e5cdf918e50d7d9ba02c245389bd54ec1aacaca45f",
+    "get_routines": "03e46b53e19f60608bfa56dc01b43c4928d47e1da25e30a21f6865cc8eccb8a9",
+    "what_is_logged": "6f01366790790efadd0d6d20c5f05a379c07a729465e992d06f3bed64eb9d4e2",
+    "get_data": "3c5913bcf7d354dc532ea2c753727708ff78971217c604a1b91e89fccd1f7b6a",
 }
-SWITCHED_INSTRUCTIONS = "b8323c7aa4376644c78043a648e9b63ea153766addf587d53a93278e4c3b4864"
+SWITCHED_INSTRUCTIONS = "1c9645ee40fe8aca519c0a855cd3481f8760536825a360f9a20d55d2e74feb10"
+# The list an app is given, whole: 20 functions, most of them as one line (app/short_list.py).
+GIVEN_LIST = "bfb610089300344d5f75ebda1e73a8f77152d554edd3613acc59e4fef7718c92"
 
 # The mixed states: some stores switched, not all six. Each keeps the old words.
 SIZES = {"activity": ACTIVITY, "food": FOOD, "plan": PLAN, "memory": {"note": 0}}
@@ -87,6 +90,7 @@ def test_the_switched_tools_list_and_instructions_are_as_pinned(site):
     tools = listed(client, token)
     hashes = {name: sha(compact(tool)) for name, tool in tools.items()}
     assert hashes == SWITCHED_TOOLS
+    assert sha(compact(tool_list(client, token))) == GIVEN_LIST
     assert sha(initialized(client, token)["instructions"]) == SWITCHED_INSTRUCTIONS
 
 
@@ -197,7 +201,7 @@ def test_the_context_guide_places_a_sentence_and_draws_the_line_on_notes(site):
     how = call(client, token, "guide", topic="context")["how"]
     assert how == agent_text.CONTEXT_HOW
     for words in ("a goal, with set_goal", "a target, with update_settings", "a setting, with update_settings",
-                  "an entry, with log", "a note, with log, kind context", "A joke, a passing remark or a friend's "
+                  "an entry, with write_log", "a note, with write_log, kind context", "A joke, a passing remark or a friend's "
                   "injury stays out", "change that note with edit_entry", "save a new note with supersedes",
                   "Set until only when the person states a last day"):
         assert words in how, words
@@ -228,7 +232,7 @@ def test_context_true_on_an_account_that_never_turned_notes_on_is_the_same_bytes
 def test_the_instructions_point_at_context_true_never_at_a_read_that_refuses():
     words = agent_text.INSTRUCTIONS
     assert "context true" in words and "area context" not in words
-    assert "get_progress, get_trends or get_goals" in words
+    assert "When advising, send context true to get_figures." in words
 
 
 # ---------------------------------------------------------------- what the switched can-and-cant says, as built

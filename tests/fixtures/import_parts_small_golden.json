@@ -69,7 +69,7 @@
   "more_changed": 0,
   "more_day_taken": 0,
   "more_failed": 0,
-  "note": "Bests are worked out from history: get_progress shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
+  "note": "Bests are worked out from history: get_figures shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
   "ranges": {
    "body_size_cm": {
     "highest": 84.5,
@@ -171,7 +171,7 @@
   "more_changed": 0,
   "more_day_taken": 0,
   "more_failed": 0,
-  "note": "Bests are worked out from history: get_progress shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
+  "note": "Bests are worked out from history: get_figures shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
   "ranges": {
    "body_size_cm": {
     "highest": 84.5,
@@ -217,7 +217,7 @@
    "status": "published"
   },
   "error": "already_done",
-  "fix": "Read them with get_log. batch is the import as it was written.",
+  "fix": "Read them with read_log. batch is the import as it was written.",
   "message": "This token's rows were written already. Nothing was written again."
  },
  {
@@ -436,7 +436,7 @@
    "status": "published"
   },
   "error": "already_done",
-  "fix": "Read them with get_log. batch is the import as it was written.",
+  "fix": "Read them with read_log. batch is the import as it was written.",
   "message": "This token's rows were written already. Nothing was written again."
  },
  {
@@ -500,7 +500,7 @@
   "more_changed": 0,
   "more_day_taken": 0,
   "more_failed": 0,
-  "note": "Bests are worked out from history: get_progress shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
+  "note": "Bests are worked out from history: get_figures shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
   "ranges": {
    "body_size_cm": null,
    "bodyweight_kg": null,
@@ -587,7 +587,7 @@
   "more_changed": 0,
   "more_day_taken": 0,
   "more_failed": 0,
-  "note": "Bests are worked out from history: get_progress shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
+  "note": "Bests are worked out from history: get_figures shows them. Calorie estimates for imported cardio use body weight now, as every earlier-dated entry's does.",
   "ranges": {
    "body_size_cm": null,
    "bodyweight_kg": null,
@@ -627,7 +627,7 @@
    "status": "published"
   },
   "error": "already_done",
-  "fix": "Read them with get_log. batch is the import as it was written.",
+  "fix": "Read them with read_log. batch is the import as it was written.",
   "message": "This token's rows were written already. Nothing was written again."
  },
  {
@@ -838,7 +838,7 @@
    "status": "published"
   },
   "error": "already_done",
-  "fix": "Read them with get_log. batch is the import as it was written.",
+  "fix": "Read them with read_log. batch is the import as it was written.",
   "message": "This token's rows were written already. Nothing was written again."
  },
  {
@@ -1059,7 +1059,7 @@
    "status": "published"
   },
   "error": "already_done",
-  "fix": "Read them with get_log. batch is the import as it was written.",
+  "fix": "Read them with read_log. batch is the import as it was written.",
   "message": "This token's rows were written already. Nothing was written again."
  },
  {
@@ -1366,7 +1366,7 @@
    "status": "published"
   },
   "error": "already_done",
-  "fix": "Read them with get_log. batch is the import as it was written.",
+  "fix": "Read them with read_log. batch is the import as it was written.",
   "message": "This token's rows were written already. Nothing was written again."
  }
 ]

@@ -34,7 +34,7 @@ from . import text_rules as tr
 from .conftest import TEST_DIR, alembic_config, lock_sql, sign
 from .test_calllog import MARKER, rows
 from .test_idempotency import K, kept_as, keys, writer  # noqa: F401 - writer is a fixture
-from .test_mcp import CAN_AND_CANT, call, failed, model_texts, ok, one_user, set_switch, squat, tool_list
+from .test_mcp import CAN_AND_CANT, call, failed, model_texts, ok, one_user, registered_tools, set_switch, squat
 from .test_trace import sign_for
 from .test_web import client, location, only_user, post, seam, sign_in, web_client  # noqa: F401
 from .test_hardening_schema import before_0012
@@ -339,7 +339,7 @@ def test_an_unknown_kind_answers_as_before_on_both_calls(writer):
     http, token, account = writer
     for sent in ({}, {"confirm": "0123456789ab"}):
         assert failed(http, token, "delete_entry", {"kind": "goal", "entry_id": 1, **sent}) == \
-            services.delete_entry(account, "goal", 1)
+            {**services.delete_entry(account, "goal", 1), "page": "guide with topic delete_entry"}
 
 
 # ---------------------------------------------------------------- decision 12: the trace
@@ -573,7 +573,7 @@ def test_the_rule_is_in_the_words_the_site_serves_and_delete_entry_asks_for_the_
     """The words of the stores the site uses (app/agent_text.py): the same rule, the same two calls, and the entry's
     revision with each (docs/rebirth.md, The switched surface)."""
     assert "Deleting: " + RULE + " " in agent_text.INSTRUCTIONS
-    tools = {t["name"]: t for t in tool_list(http, sign())}
+    tools = registered_tools(http)
     tool = tools["delete_entry"]
     said = tool["description"]
     assert RULE in said and tr.check(CONFIRM_WORDS, tr.CLAUDE) == []

@@ -9,7 +9,8 @@ of B's is changed, and the very same call from B goes through, so that a refusal
 else's.
 C, who has logged nothing, sends each call too: a reader that falls back on the latest row of anybody is caught there.
 
-What is tested is read from the app, never from a list here: the functions tools/list publishes, the routes the app is
+What is tested is read from the app, never from a list here: the functions tools/list publishes and every one registered
+beside them, which an app that connected before may still call, the routes the app is
 built of and the tables of the database. A new function or page with no row in CALLS or PAGES fails, and so does a new table
 B has no row in, until it is named here with its reason."""
 
@@ -34,6 +35,7 @@ from app.models import Base
 from app.services import common, exercises_own, import_file, import_history, import_parts, page_reads
 from app.services.fields import AREAS
 from tests.conftest import TEST_DIR, claims, rpc, sign
+from tests.test_mcp import registered_tools
 from tests.test_web import seam, session_of, sign_in, web_client  # noqa: F401 - seam and web_client are fixtures
 
 NOW = datetime(2026, 12, 17, 21, 30, tzinfo=timezone.utc)  # an evening, when Spotter may ask of the day's food
@@ -562,7 +564,8 @@ def asked(b: Person) -> dict[str, str]:
         "inside": "squat set by set", "left-right": "dumbbell row left against right",
         "reps-left": "am I stronger on squat, or closer to failure", "rest": "squat by rest", "start": "squat by start time",
         "start-hours": "workout start times", "length": "workout length", "near-failure": "chest sets close to failure",
-        "next": "next weight for squat", "due": "what should I lift today"}
+        "next": "next weight for squat", "due": "what should I lift today", "maintenance": "maintenance calories",
+        "best-list": "squat personal best"}
 
 
 # a thing that a question names one of, beside the things that go by their own name
@@ -635,7 +638,8 @@ CALLS = {
         "progress", "trends", "day", *(name for piece in pieces.PIECES for name in ONE_OF.get(piece.name, (piece.name,))),
         *asked(b).values())],
 }
-WRITES = "log set_goal update_settings edit_entry restore_entry delete_entry save_food import_entries send_feedback " \
+CALLS |= {"write_log": CALLS["log"], "read_log": CALLS["get_log"]}  # their names in the list; the older ones still answer
+WRITES = "log write_log set_goal update_settings edit_entry restore_entry delete_entry save_food import_entries send_feedback " \
          "save_routine save_program".split()
 
 
@@ -791,7 +795,8 @@ def listed(person: Person, what: str) -> list[dict]:
 
 def test_every_function_and_every_page_has_a_row(world):
     world.stand("beside")
-    assert sorted(tool["name"] for tool in listed(world.a, "tools")) == sorted(CALLS)
+    names = {tool["name"] for tool in listed(world.a, "tools")} | set(registered_tools(world.a.client))
+    assert sorted(names) == sorted(CALLS)
     routes = [route for route in world.a.client.app.routes if not isinstance(route, Mount)]
     assert sorted({f"{method} {route.path}" for route in routes for method in route.methods - {"HEAD"}}) == sorted(PAGES)
     # the files that ship with the site, and the door the functions stand behind

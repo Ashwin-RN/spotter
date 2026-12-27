@@ -27,8 +27,8 @@ from app.services.fields import AREAS, Area, Field
 
 from . import text_rules as tr
 from .conftest import claims, rpc, sign
-from .test_mcp import call, failed, ok, tool_list
-from .test_trace import OWNER, sign_for
+from .test_mcp import call, failed, ok, registered_tools
+from .test_trace import OWNER
 
 NOW = datetime(2026, 11, 16, 9, 0, tzinfo=timezone.utc)
 TODAY = NOW.date()  # a Monday
@@ -339,7 +339,7 @@ TEST_PARTS = Area(
 def test_a_new_area_and_a_new_field_are_entries_only(make_client, person, monkeypatch):
     def published() -> tuple[list, str]:
         """The list, with the words of get_data's area taken out: those name every area from the field list."""
-        tools = tool_list(make_client(owner_user_id=OWNER), sign_for(OWNER))
+        tools = list(registered_tools(make_client(owner_user_id=OWNER)).values())
         area = next(t for t in tools if t["name"] == "get_data")["inputSchema"]["properties"]["area"]
         return tools, area.pop("description")
 
@@ -1287,7 +1287,7 @@ def test_at_most_ten_goals_ride_and_a_page_always_moves_on(person):
     assert len(mcp_server._json_text(first)[0]) < data_service.CEILING and len(first["rows"]) == 1
     assert len(first["goals"]) == 10
     assert [g["goal_id"] for g in first["goals"]] == [g["goal_id"] for g in services.get_goals(person)["goals"][:10]]
-    assert first["note"] == "190 more open goals: get_goals has them all."
+    assert first["note"] == "190 more open goals: get_figures, with show goals, has them all."
     second = data(person, area="lift_sets", limit=1, cursor=first["more"])
     assert len(second["rows"]) == 1 and second["rows"] != first["rows"] and "more" not in second
     assert second["summary"] == "2 sets from 20 Oct to 16 Nov, rows 2 to 2 here."

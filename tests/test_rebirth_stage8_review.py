@@ -241,5 +241,5 @@ def test_get_trends_gives_the_latest_reading_as_now_and_smooths_each_days_mean_a
     assert weight["smoothed"] == 80.2  # 80.2, then 80.22, then 80.228: alpha 0.1 over the daily means
     text = " ".join(agent_text.CAN_AND_CANT.read_text(encoding="utf-8").split())
     assert '"Body weight now" stays the 7-day average' not in text
-    assert "`get_trends` gives as `now` the latest single weigh-in" in text
+    assert "How the person is doing starts from the latest single weigh-in, not an average." in text
     assert "each day's weigh-ins are averaged first" in text

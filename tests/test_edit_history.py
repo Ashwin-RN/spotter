@@ -37,7 +37,7 @@ from . import text_rules as tr
 from .conftest import TEST_DIR, alembic_config, sign
 from .test_calllog import MARKER, rows
 from .test_idempotency import K, count, day, drawn_key, writer  # noqa: F401
-from .test_mcp import CAN_AND_CANT, call, failed, ok, tool_list
+from .test_mcp import CAN_AND_CANT, call, failed, ok, registered_tools, tool_list
 from .test_pages_text import Rendered, entered_text, error_page_findings, page_findings
 from .test_trace import tools_call
 from .test_web import SITE, client, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401
@@ -605,7 +605,7 @@ def test_a_plain_restore_answers_with_the_fields_it_always_had_and_no_others(mak
     session = make("lift_session", uid)
     assert services.restore_entry(uid, "lift_session", session) == {
         "error": "not_deleted", "message": "This entry is not deleted, so there is nothing to restore.",
-        "fix": "Nothing to do: it is live. get_log shows it on its day. To undo its last edit, send undo_edit true."}
+        "fix": "Nothing to do: it is live. read_log shows it on its day. To undo its last edit, send undo_edit true."}
     assert services.restore_entry(uid, "measurement", first)["error"] == "not_deleted"
     for result in (alone, swapped):
         MeasureRestoreResult.model_validate(result)
@@ -809,7 +809,8 @@ def test_one_delete_of_the_sweep_that_fails_never_costs_the_other_two(make_user,
 # ---------------------------------------------------------------- decisions 3 and 13: through MCP
 
 def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructions_do_not_change(http):
-    [tool] = [t for t in tool_list(http, sign()) if t["name"] == "restore_entry"]
+    tools = registered_tools(http)
+    tool = tools["restore_entry"]
     schema = tool["inputSchema"]
     assert list(schema["properties"]) == ["kind", "entry_id", "items", "undo_edit", "revision", "key"]  # one undo, no way back
     assert "required" not in schema  # with items, each carries its own kind and entry_id
@@ -819,7 +820,7 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
         "true undoes the last edit of this entry, which must be live: the values from before it come back. An edit "
         "can be undone for 90 days.")
     # Its entry_id has words of its own too: where a saved food's id comes from.
-    ids = {t["name"]: t["inputSchema"]["properties"]["entry_id"]["description"] for t in tool_list(http, sign())
+    ids = {t["name"]: t["inputSchema"]["properties"]["entry_id"]["description"] for t in tools.values()
            if "entry_id" in t["inputSchema"]["properties"]}
     itself = mcp_server.ENTRY_ID_DESCRIPTION
     more = itself + (" A saved food's id comes from save_food or find_food, a routine's from save_routine or "
@@ -829,7 +830,7 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
                    "delete_entry": more}
     # restore_entry's kind has words of its own: an undo takes a saved food too. The other two keep the shared ones,
     # which name log's five kind words beside the table words (log-and-guide.md, decision 52).
-    kinds = {t["name"]: t["inputSchema"]["properties"]["kind"]["description"] for t in tool_list(http, sign())
+    kinds = {t["name"]: t["inputSchema"]["properties"]["kind"]["description"] for t in tools.values()
              if "kind" in t["inputSchema"]["properties"] and t["name"].endswith("_entry")}
     shared = "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio."
     # A climb and what was said of a day are entries like any other, and a goal's last change can be undone.
@@ -838,7 +839,7 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
                      "restore_entry": shared + " With undo_edit, saved_food too. Or routine or program, to bring back "
                                                "a deleted one. Or climb. Or day or event or number. With undo_edit, goal, routine or "
                                                "program too: it undoes the last change. A goal's id comes from set_goal "
-                                               "or get_goals. Leave out with items."}
+                                               "or get_figures, with show goals. Leave out with items."}
     assert tool["description"] == (
         "Brings back a deleted or replaced entry, saved food, routine, program or note. If that would put two of a "
         "kind on a day that keeps one, the two swap: the live one is set aside and can itself be restored. With "
@@ -861,7 +862,7 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
     assert len(agent_text.INSTRUCTIONS) <= agent_text.INSTRUCTIONS_LIMIT == 4096  # those of today
     assert "undo" not in agent_text.INSTRUCTIONS
     # No other function's arguments changed: the stale form's field is the web's alone.
-    names = {name for t in tool_list(http, sign()) for name in t["inputSchema"]["properties"]}
+    names = {name for t in tools.values() for name in t["inputSchema"]["properties"]}
     assert "undo_edit" in names and not {"updated_at", "drawn_at", "by"} & names
     assert "undo_edit" in calllog.KNOWN_NAMES and not {"updated_at", "drawn_at"} & calllog.KNOWN_NAMES
 

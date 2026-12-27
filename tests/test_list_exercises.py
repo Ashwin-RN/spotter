@@ -26,7 +26,7 @@ from . import text_rules as tr
 from .conftest import rpc
 from .test_calllog import MARKER, rows as call_rows
 from .test_idempotency import writer  # noqa: F401 - a fixture
-from .test_mcp import failed, ok, read_resource, tool_list
+from .test_mcp import failed, ok, read_resource, registered_tools
 
 NOW = datetime(2026, 11, 20, 8, 30, tzinfo=timezone.utc)
 ORDER = [m.name for m in exercises.MOVEMENTS]  # the list's own order
@@ -385,10 +385,10 @@ def test_the_pages_slugs_reach_a_lift_never_logged_and_a_retired_one(uid):
 
 def test_through_mcp_the_function_takes_search_and_answers_as_the_service_does(writer):
     http, token, account_id = writer
-    tool = {t["name"]: t for t in tool_list(http, token)}["list_exercises"]
+    tool = registered_tools(http)["list_exercises"]
     assert tool["description"] == (
         "Exercise names, with each lift's equipment and how its weight is logged. Left bare: the person's own, the "
-        "usual lifts and every cardio activity, and how many Spotter knows. search finds the rest. log also "
+        "usual lifts and every cardio activity, and how many Spotter knows. search finds the rest. write_log also "
         "takes the person's own words for a lift, and a plain word such as walk or run for an activity. Every other "
         "function takes a name as written here. A name not here is refused, and its fix says how to keep it as the "
         "person's own when they say so.")  # docs/rebirth.md, Stage 9, package PX-B, and Stage 10, fewer calls

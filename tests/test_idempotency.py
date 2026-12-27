@@ -24,7 +24,7 @@ from alembic.migration import MigrationContext
 from sqlalchemy import event, inspect, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from app import agent_text, calllog, db, log_shape, mcp_server, rules, services, web, web_auth
+from app import agent_text, calllog, db, log_shape, mcp_server, rules, services, short_list, web, web_auth
 from app.db import make_engine
 from app.mcp_schemas import SetGoalResult
 from app.models import Base, CallLog, UsdaFood, User, WriteKey
@@ -449,7 +449,7 @@ def test_a_kept_key_whose_answer_was_not_kept_is_already_done_and_writes_nothing
     lose_the_answer()
     lost = failed(http, token, "log", arguments)
     assert lost == {"error": "already_done", "message": "This call already ran. Its answer was not kept.",
-                    "fix": "Read it back with get_log. Send a new key for a new write."}
+                    "fix": "Read it back with read_log. Send a new key for a new write."}
     row = rows()[-1]
     assert (row.ok, row.error_code, row.outcome, row.step) == (False, "already_done", "refused", "key")
     assert count(LiftSession) == 1 and common.ANSWER_EVERY == 0.1 and common.ANSWER_MAX == 65_536
@@ -472,13 +472,13 @@ def looks(statements: list[str]) -> list[str]:
     return [s for s in statements if Receipt.__tablename__ in s and s.lstrip().upper().startswith("SELECT")]
 
 
-# The read already_done names for each write: get_log for any other. A delete or a restore takes a saved food too,
-# and get_log shows no saved food.
+# The read already_done names for each write: read_log for any other. A delete or a restore takes a saved food too,
+# and read_log shows no saved food.
 READS = {"set_goal": "get_goals", "update_settings": "whoami", "save_food": "find_food",
          "save_routine": "get_routines",  # routines.md R11, and a routine to delete or restore
          "save_program": "get_routines",  # routines-and-programs.md R11, and the program to delete or restore
-         "delete_entry": "get_log, find_food for a saved food, or get_routines for a routine or the program",
-         "restore_entry": "get_log, find_food for a saved food, or get_routines for a routine or the program"}
+         "delete_entry": "read_log, find_food for a saved food, or get_routines for a routine or the program",
+         "restore_entry": "read_log, find_food for a saved food, or get_routines for a routine or the program"}
 
 
 # send_feedback has no read to name: tests/test_feedback.py holds its own fix (feedback.md decision 7).
@@ -491,14 +491,14 @@ def test_already_done_names_the_read_that_shows_what_the_write_did(writer, name)
     arguments = {**CALLS[name](account), "key": K}
     assert call(http, token, sent_as(name), arguments)["isError"] is False
     lose_the_answer()
-    read = READS.get(name, "get_log")
+    read = READS.get(name, "read_log")
     assert failed(http, token, sent_as(name), arguments) == {
         "error": "already_done", "message": "This call already ran. Its answer was not kept.",
         "fix": f"Read it back with {read}. Send a new key for a new write."}
     named = re.findall(r"whoami|[a-z]+_[a-z]+", read)  # each a function there is, which a read-only assistant may call
-    assert named and all(mcp_server.NEEDS[function] == "read" for function in named)
-    # log takes the default, get_log, as the five do (log-and-guide.md, model-read row 12): 8, was 7.
-    assert sum(common.READ_BACK.get(write, "get_log") == "get_log" for write in READ_BACKED) == 8
+    assert named and all(mcp_server.NEEDS[short_list.registered(function)] == "read" for function in named)
+    # log takes the default, read_log, as the five do (log-and-guide.md, model-read row 12): 8, was 7.
+    assert sum(common.READ_BACK.get(write, "read_log") == "read_log" for write in READ_BACKED) == 8
 
 
 def test_a_send_stopped_twice_by_a_row_that_goes_each_time_is_already_done_and_names_its_own_read(
@@ -803,7 +803,7 @@ def test_each_write_function_publishes_key_with_the_contract_s_words_and_no_othe
         assert properties["key"] == {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None,
                                      "description": words}, tool["name"]
     assert mcp_server.KEY_DESCRIPTION == words and tr.check(words, tr.CLAUDE) == []
-    assert len(agent_text.INSTRUCTIONS) == 4020 and " key" not in agent_text.INSTRUCTIONS
+    assert len(agent_text.INSTRUCTIONS) == 4094 and " key" not in agent_text.INSTRUCTIONS
 
 
 # Every argument each of the five's services takes, as log sends it with that kind (log-and-guide.md): the five are
@@ -915,7 +915,7 @@ def test_a_key_sent_to_a_read_is_not_looked_at(writer):
     still never looked at."""
     http, token, _ = writer
     refused = call(http, token, "get_log", {"key": "bad"})
-    assert refused["isError"] is True and refused["structuredContent"]["message"] == "'key' is not a field of get_log."
+    assert refused["isError"] is True and refused["structuredContent"]["message"] == "'key' is not a field of read_log."
     assert keys() == []
 
 

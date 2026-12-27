@@ -313,8 +313,9 @@ def test_wishes_come_with_all_five_answers_and_only_where_they_answered(full):
     assert not any("wishes" in answer for answer in answers())
     keep(full, focus="lose_weight", missed="push")
     for answer in answers():
-        assert answer["wishes"] == ("What matters most to them now: lose weight. They want a missed target said first, with what "
-                                    "is left to do. Not about food or body weight.")
+        assert answer["wishes"] == ("What matters most to them now: lose weight. In how they are doing, their body weight comes "
+                                    "first. They want a missed target said first, with what is left to do. Not about food or body "
+                                    "weight.")
 
 
 def test_what_was_left_out_of_how_is_in_the_guide(full):

@@ -438,4 +438,4 @@ def test_what_can_be_said_now_is_no_longer_named_as_not_kept(site, asked):
     client, token, *_ = site
     assert asked.replace(" ", "-") not in pieces.NOT_KEPT and asked not in pieces.NOT_KEPT_ALSO
     out = call(client, token, "get_figures", show=[asked])
-    assert "keeps no" not in json.dumps(out) and "get_log" in out["fix"], out
+    assert "keeps no" not in json.dumps(out) and "read_log" in out["fix"], out

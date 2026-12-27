@@ -404,10 +404,15 @@ def test_with_two_things_or_none_it_is_not_read(person):
     assert not out[0].wants and out[1][0]["why"].startswith("The next weight is of one lift")
 
 
-@pytest.mark.parametrize("word", ["plateau", "stuck", "consistency", "routine", "best"])
+@pytest.mark.parametrize("word", ["routine"])
 def test_a_word_that_another_function_has_still_goes_there(person, word):
     ask, [miss] = page_reads.asked(person, ["squat", word])
     assert [pieces.link_name(w) for w in ask.wants] == ["lift:back-squat"] and "get_" in miss["why"]
+
+
+@pytest.mark.parametrize("word, by", [("plateau", "level"), ("stuck", "level"), ("consistency", "weeks-kept"), ("best", "best-list")])
+def test_a_word_that_get_figures_answers_now_is_of_the_lift_beside_it(person, word, by):
+    assert links(person, "squat", word) == (["lift:back-squat", f"lift:back-squat~{by}"], [])
 
 
 def test_squat_and_next_weight_is_what_squat_next_weight_gives(diary):

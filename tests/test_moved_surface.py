@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 
-from app import mcp_server, web
+from app import mcp_server, short_list, web
 from app.services import import_file, import_parts, import_shapes
 from tests.conftest import rpc
 from tests.test_rebirth_activity_surfaces import listed
@@ -38,8 +38,8 @@ def test_the_pilots_three_are_neither_listed_nor_answered(site):
 
 def test_the_home_page_counts_the_functions_offered(site, monkeypatch):
     client, token, _, _ = site
-    offered = len(listed(client, token))
-    assert web.function_count() == offered == web.FUNCTION_COUNT + 1
+    offered = len(rpc(client, "tools/list", {}, token=token).json()["result"]["tools"])
+    assert web.function_count() == offered == len(short_list.NAMES)
     assert f"{offered} functions your assistant can call" in words(client.get("/").text)
 
 

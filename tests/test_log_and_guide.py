@@ -31,7 +31,7 @@ import sys
 import pytest
 from sqlalchemy import select
 
-from app import agent_text, db, guide, log_shape, mcp_schemas, mcp_server, models, rules, services, web
+from app import agent_text, db, guide, log_shape, mcp_schemas, mcp_server, models, rules, services, short_list, web
 from app.auth import JwksTokenVerifier, UserinfoClient
 from app.config import ROOT
 from app.log_shape import KINDS, route, said_as_sent
@@ -95,10 +95,24 @@ WORDS = {
 def test_registered_tools_is_the_owner_s_list_entry_for_entry(make_client):
     client = make_client(owner_user_id=OWNER)
     listed = tool_list(client, sign(claims(sub=OWNER)))
-    # L1b: the owner's list is every registered function, entry for entry; since L6 the five are not among them.
+    # L1b: the owner's list is everybody's, entry for entry; since L6 the five are not among them. The list is the short
+    # one (app/short_list.py): each entry is a registered function under its name now, and the three it leaves out are the
+    # older reads that get_figures answers for.
     # get_figures came with the page a link opens (docs/rebirth.md, Stage 10): a read that needs no level.
-    assert list(registered_tools(client).values()) == listed
-    assert set(registered_tools(client)) == {*mcp_server.NEEDS, "get_figures"}  # every registered function
+    every = registered_tools(client)
+    assert tool_list(client, sign()) == listed
+    assert [short_list.registered(tool["name"]) for tool in listed] == [
+        "log", "get_log", "get_data", "what_is_logged", "get_figures", "set_goal", "save_routine", "save_program",
+        "get_routines", "find_food", "save_food", "list_exercises", "edit_entry", "delete_entry", "restore_entry",
+        "import_entries", "whoami", "update_settings", "guide", "send_feedback"]
+    for tool in listed:
+        own = every[short_list.registered(tool["name"])]
+        assert (tool["title"], tool["annotations"]) == (own["title"], own["annotations"]), tool["name"]
+    read = next(tool for tool in listed if tool["name"] == "read_log")  # one the list gives in full
+    assert (read["description"], read["inputSchema"]) == (every["get_log"]["description"], every["get_log"]["inputSchema"])
+    assert set(every) - {short_list.registered(tool["name"]) for tool in listed} == {
+        "get_trends", "get_progress", "get_goals"}
+    assert set(every) == {*mcp_server.NEEDS, "get_figures"}  # every registered function
 
 
 def test_each_of_the_five_s_argument_models_carries_its_named_constants():
@@ -585,8 +599,8 @@ def test_an_unknown_word_is_refused_with_the_closest(word, closest):
     answer = routed.refusal
     assert answer["error"] == "invalid_field" and answer["field"] == "kind"
     assert answer["message"] == f"'{word}' is not a kind Spotter logs."
-    assert answer["fix"] == ("Use lifts, bodyweight, measurement, food, cardio, day, event or number. guide with topic log lists "
-                             f"every kind. The closest: {closest}.")
+    assert answer["fix"] == ("Use lifts, bodyweight, measurement, food, cardio, day, event, number or climb. guide with topic "
+                             f"write_log lists every kind. The closest: {closest}.")
 
 
 @pytest.mark.parametrize("word", ["yoga", 5, None, [1], {"kind": 2}, True, ""])
@@ -599,13 +613,13 @@ def test_a_word_with_no_close_kind_and_a_kind_that_is_not_text_are_refused(word)
 def test_a_call_with_no_kind_is_refused_and_a_field_log_does_not_take_too():
     answer = refused({"details": {"kg": 80}})
     assert (answer["error"], answer["field"], answer["message"]) == ("missing_field", "kind",
-                                                                    "log needs kind: what is logged.")
+                                                                    "write_log needs kind: what is logged.")
     both = route({"kind": "bodyweight", "kg": 80, "sets": []})
     assert both.kind == "bodyweight" and both.function == "log_bodyweight"  # the kind is carried with the refusal
-    assert [e["message"] for e in both.refusal["errors"]] == ["'kg' is not a field of log.",
-                                                              "'sets' is not a field of log."]
-    assert both.refusal["errors"][0]["fix"] == ("log takes: kind, parts, details, date, notes, allow_repeat, key. A "
-                                                "kind's own fields go in details, as guide gives them.")
+    assert [e["message"] for e in both.refusal["errors"]] == ["'kg' is not a field of write_log.",
+                                                              "'sets' is not a field of write_log."]
+    assert both.refusal["errors"][0]["fix"] == ("write_log takes: kind, parts, details, date, notes, allow_repeat, key. "
+                                                "A kind's own fields go in details, as guide gives them.")
     assert both.refusal["errors"][1]["fix"].endswith("A part's numbers go in parts, a list of parts.")
 
 
@@ -816,7 +830,7 @@ def test_a_null_on_a_known_field_the_kind_does_not_take_there_is_left_out(sent, 
     ({"kind": "cardio", "parts": [{**WALK, "foo": None}]}, "parts[0]: 'foo' is not a field of a cardio part."),
     ({"kind": "cardio", "parts": [{**WALK, "exercise": None}]},
      "parts[0].exercise: a part names its lift or activity in movement."),
-    ({"kind": "cardio", "parts": [{**WALK, "notes": None}]}, "parts[0].notes: notes goes at the top of log, beside kind."),
+    ({"kind": "cardio", "parts": [{**WALK, "notes": None}]}, "parts[0].notes: notes goes at the top of write_log, beside kind."),
     ({"kind": "bodyweight", "details": {"kg": 80, "weight": None}}, "'details.weight' is not a field bodyweight takes "
                                                                     "in details."),
     ({"kind": "cardio", "parts": [WALK], "details": {"minutes": None}}, "details.minutes: minutes goes in a part."),
@@ -966,7 +980,7 @@ SHAPE_REFUSALS = [
     ({"kind": "cardio", "details": {"avg_hr": 120}}, "parts", "cardio needs parts: one part, the session.",
      f"Send one part: {CARDIO_PART}."),
     ({"kind": "cardio", "parts": [WALK, WALK]}, "parts", "cardio takes exactly 1 part, the session: 2 were sent.",
-     f"Send one part: {CARDIO_PART}. Another session takes its own log call."),
+     f"Send one part: {CARDIO_PART}. Another session takes a call of its own."),
     ({"kind": "cardio", "parts": [{**WALK, "reps": 5}]}, "parts[0].reps", "parts[0].reps: a cardio part takes no reps.",
      f"A cardio part takes: {CARDIO_PART}. reps is a lifts part's field. To log lifts, send kind lifts."),
     ({"kind": "cardio", "parts": [{**WALK, "weight_kg": 5}]}, "parts[0].weight_kg",
@@ -990,13 +1004,13 @@ SHAPE_REFUSALS = [
     ({"kind": "lifts", "parts": [{**SET, "new_session": True}]}, "parts[0].new_session",
      "parts[0].new_session: new_session goes in details.", "Send it as details.new_session."),
     ({"kind": "cardio", "parts": [{**WALK, "date": DAY}]}, "parts[0].date",
-     "parts[0].date: date goes at the top of log, beside kind.", "Send date at the top of log, not in a part."),
+     "parts[0].date: date goes at the top of write_log, beside kind.", "Send date at the top of write_log, not in a part."),
     ({"kind": "lifts", "parts": [{**SET, "notes": "easy"}]}, "parts[0].notes",
-     "parts[0].notes: notes goes at the top of log, beside kind.", "Send notes at the top of log, not in a part."),
+     "parts[0].notes: notes goes at the top of write_log, beside kind.", "Send notes at the top of write_log, not in a part."),
     ({"kind": "bodyweight", "details": {"kg": 80, "date": DAY}}, "details.date",
-     "details.date: date goes at the top of log, beside kind.", "Send date at the top of log, not in details."),
+     "details.date: date goes at the top of write_log, beside kind.", "Send date at the top of write_log, not in details."),
     ({"kind": "cardio", "parts": [WALK], "details": {"notes": "easy"}}, "details.notes",
-     "details.notes: notes goes at the top of log, beside kind.", "Send notes at the top of log, not in details."),
+     "details.notes: notes goes at the top of write_log, beside kind.", "Send notes at the top of write_log, not in details."),
     ({"kind": "lifts", "parts": [SET], "details": {"warmup": True}}, "details.warmup",
      "'details.warmup' is not a field lifts takes in details.",
      "In details, lifts takes: new_session. guide with topic lifts gives each."),
@@ -1022,7 +1036,7 @@ SHAPE_REFUSALS = [
      "details.meal", "'details.meal' is not a field food takes in details.",
      "In details, food takes: entries. guide with topic food gives each."),
     ({"kind": "bodyweight", "details": {"kg": 80, "notes": "after breakfast"}}, "details.notes",
-     "details.notes: notes goes at the top of log, beside kind.", "Send notes at the top of log, not in details."),
+     "details.notes: notes goes at the top of write_log, beside kind.", "Send notes at the top of write_log, not in details."),
     ({"kind": "lifts", "parts": [{**SET, "tempo": 3}]}, "parts[0].tempo",
      "parts[0]: 'tempo' is not a field of a lifts part.", f"A lifts part takes: {LIFT_PART}."),
     ({"kind": "lifts", "parts": [{"movement": "Back Squat", "kg": 100, "reps": 5}]}, "parts[0].kg",
@@ -1273,7 +1287,7 @@ def test_key_shown_is_mcp_server_s_own():
 def test_log_s_words_are_the_contract_s():
     assert log_shape.LOG_KIND_DESCRIPTION == (
         "What is logged, in a word: lifts, bodyweight, measurement, food or cardio, or a measurement's own word, such "
-        "as waist, sleep, steps, resting heart rate or water. guide with topic log names every kind.")
+        "as waist, sleep, steps, resting heart rate or water. guide with topic write_log names every kind.")
     assert log_shape.MOVEMENT_DESCRIPTION == (
         "The lift in the person's own words, such as squat, or a name from list_exercises. Cardio: the activity "
         "exactly as list_exercises gives it, such as Outdoor Walk or Treadmill Walk. " + mcp_schemas.CARDIO_RULE)
@@ -1348,12 +1362,12 @@ def guided(sent):
 
 
 # What guide gives on the site for each topic (agent_text.guide_answer): its size, and its words.
-GUIDE_SIZES = {"log": 2585, "lifts": 4776, "bodyweight": 3206, "measurement": 2275, "food": 5227, "cardio": 3631}
+GUIDE_SIZES = {"log": 2739, "lifts": 4783, "bodyweight": 3212, "measurement": 2287, "food": 5227, "cardio": 3631}
 GUIDE_HASHES = {
-    "log": "3eec6994b30db8487623114ccd3d84c02f54fddb027df1016a5dfb8472e9a1e2",
-    "lifts": "9c680f05474854c865caad51b38fa959208aff852156c1846fcac612990e8d1e",
-    "bodyweight": "f0d320f10668ac3a5d01152632d348a0d4a2ffc3c3097a0ea25a270fdb52a6c4",
-    "measurement": "95e7f5218c45a6484a5c845ab395ee02a3b46edc68c10cade8c6aa04c42ebfa5",
+    "log": "db3024b02071a5f6ac1b4349ddf351c2e44551321d7b1d9d51947db3800846ad",
+    "lifts": "cd835851139ac63f37adb6d1ed15ab2688bd06b5f9ad8b9e19995daa3c82712e",
+    "bodyweight": "ac66b978990fbff5a9b3d6f6fb5ab3a4b27d650c1b1d763800a859086db9cc73",
+    "measurement": "76be6aa19f13a939c98e811d0b10bdb1d6b0009abfd5ca15d21d4ce8d2aaaf0e",
     "food": "baf9c7c4b379892faacab4bd20e40264665b56f26a37820d6755fa0f4bdb5fef",
     "cardio": "4aa8088c05e9bf48563f5768676de77cf12362af11445212ad99874b390afb8c",
 }
@@ -1506,15 +1520,16 @@ def test_guide_reads_a_topic_as_log_reads_a_kind_and_kind_as_topic(topic):
 def test_guide_refuses_two_topics_an_unknown_topic_and_any_other_field():
     differ = guided({"topic": "food", "kind": "cardio"})
     one = {"error": "invalid_field", "message": "guide takes one topic: topic 'food' and kind 'cardio' are not the same.",
-           "fix": "Send topic alone, such as lifts or food, or log for every kind.", "field": "topic"}
+           "fix": "Send topic alone, such as lifts or food, or write_log for every kind.", "field": "topic"}
     assert differ == {**one, "errors": [one]}
     assert guided({"topic": "food"})["topic"] == "food"  # the fix goes through
     unknown = guided({"kind": "yoga"})
     assert unknown["message"] == "'yoga' is not a topic of guide." and unknown["field"] == "topic"
-    assert unknown["fix"] == "Send a kind: lifts, bodyweight, measurement, food or cardio. Or log, for every kind."
+    assert unknown["fix"] == ("Send a function, such as set_goal, or a kind, such as lifts or food. Leave topic out for "
+                              "the index of every page.")
     for bad in ({}, {"kind": 3}, {"topic": "food", "kind": None}, {"kind": "food", "sets": 1},
                 {"topic": "food", "kinds": "food"}, None, "food"):
-        assert guided(bad)["message"] == "guide takes topic or kind, as text: a kind, or log.", bad
+        assert guided(bad)["message"] == "guide takes topic or kind, as text: a function or a kind.", bad
 
 
 def test_a_guide_answer_is_a_copy():
@@ -1778,51 +1793,53 @@ def test_a_write_through_log_and_through_its_kind_s_function_gives_the_same_rows
         assert through_log["duplicate"] is True
 
 
-# A refusal of the kind's own: the same through log as through the function, but for said_as_sent.
+# A refusal of the kind's own: the same through log as through the function, but for said_as_sent, and for the page to open
+# beside one that says what was sent is not what log takes (app/short_list.py).
+PAGE, NO_PAGE = {"page": "guide with topic write_log"}, {}
 REFUSED_BOTH = [
     # A USDA food, with the table off as in every test: its refusal, the same both ways (no lookup reaches the network).
     ("a USDA food, the table off", {"kind": "food", "details": {"entries": [{"usda_fdc_id": 1234, "grams": 80}]}},
-     "log_food", {"entries": [{"usda_fdc_id": 1234, "grams": 80}]}),
+     "log_food", {"entries": [{"usda_fdc_id": 1234, "grams": 80}]}, NO_PAGE),
     ("an unknown lift", {"kind": "lifts", "parts": [{"movement": "Zorbinator Press", "weight_kg": 20, "reps": 8}]},
-     "log_lifts", {"sets": [{"exercise": "Zorbinator Press", "weight_kg": 20, "reps": 8}]}),
+     "log_lifts", {"sets": [{"exercise": "Zorbinator Press", "weight_kg": 20, "reps": 8}]}, NO_PAGE),
     ("reps out of range", {"kind": "lifts", "parts": [SET, {"movement": "Back Squat", "weight_kg": 100, "reps": 0}]},
-     "log_lifts", {"sets": [SQUAT_SET, {"exercise": "Back Squat", "weight_kg": 100, "reps": 0}]}),
+     "log_lifts", {"sets": [SQUAT_SET, {"exercise": "Back Squat", "weight_kg": 100, "reps": 0}]}, NO_PAGE),
     ("kg and lb both", {"kind": "bodyweight", "details": {"kg": 80, "lb": 176}}, "log_bodyweight",
-     {"kg": 80, "lb": 176}),
-    ("a weight out of range", {"kind": "bodyweight", "details": {"kg": 900}}, "log_bodyweight", {"kg": 900}),
+     {"kg": 80, "lb": 176}, PAGE),
+    ("a weight out of range", {"kind": "bodyweight", "details": {"kg": 900}}, "log_bodyweight", {"kg": 900}, PAGE),
     ("no measurement value", {"kind": "measurement", "details": {"kind": "waist"}}, "log_measurement",
-     {"kind": "waist"}),
+     {"kind": "waist"}, PAGE),
     ("a food with kcal and a saved food", {"kind": "food", "details": {"entries": [
         {"description": "Dal", "kcal": 180}, {"saved_food_id": 99, "servings": 1, "kcal": 5}]}},
-     "log_food", {"entries": [{"description": "Dal", "kcal": 180}, {"saved_food_id": 99, "servings": 1, "kcal": 5}]}),
+     "log_food", {"entries": [{"description": "Dal", "kcal": 180}, {"saved_food_id": 99, "servings": 1, "kcal": 5}]}, PAGE),
     ("an activity that is no activity", {"kind": "cardio", "parts": [{"movement": "Moonwalk", "minutes": 30}]},
-     "log_cardio", {"exercise": "Moonwalk", "minutes": 30}),
+     "log_cardio", {"exercise": "Moonwalk", "minutes": 30}, NO_PAGE),
     ("both speeds", {"kind": "cardio", "parts": [{"movement": "Treadmill Run", "minutes": 30}],
                      "details": {"speed_kmh": 10, "speed_mph": 6}},
-     "log_cardio", {"exercise": "Treadmill Run", "minutes": 30, "speed_kmh": 10, "speed_mph": 6}),
+     "log_cardio", {"exercise": "Treadmill Run", "minutes": 30, "speed_kmh": 10, "speed_mph": 6}, PAGE),
     ("a date in the future", {"kind": "bodyweight", "details": {"kg": 80}, "date": "2999-01-01"}, "log_bodyweight",
-     {"kg": 80, "date": "2999-01-01"}),
+     {"kg": 80, "date": "2999-01-01"}, NO_PAGE),
     # macros-and-asking.md: an estimate with no portion, "Entry 2" through log_food and details.entries[1] through log.
     ("an estimate with no portion", {"kind": "food", "details": {"entries": [
         {"description": "Dal", "kcal": 180}, {"description": "Rice", "kcal": 200, "estimated": True}]}},
      "log_food", {"entries": [{"description": "Dal", "kcal": 180},
-                              {"description": "Rice", "kcal": 200, "estimated": True}]}),
+                              {"description": "Rice", "kcal": 200, "estimated": True}]}, PAGE),
     ("a macro sent with a saved food", {"kind": "food", "details": {"entries": [
         {"saved_food_id": 99, "servings": 1, "protein_g": 5}]}},
-     "log_food", {"entries": [{"saved_food_id": 99, "servings": 1, "protein_g": 5}]}),
+     "log_food", {"entries": [{"saved_food_id": 99, "servings": 1, "protein_g": 5}]}, PAGE),
 ]
 
 
-@pytest.mark.parametrize(("n", "sent", "function", "own"), [(100 + i, *r[1:]) for i, r in enumerate(REFUSED_BOTH)],
+@pytest.mark.parametrize(("n", "sent", "function", "own", "page"), [(100 + i, *r[1:]) for i, r in enumerate(REFUSED_BOTH)],
                          ids=[r[0] for r in REFUSED_BOTH])
-def test_a_refusal_through_log_is_the_function_s_own_said_as_sent(http, noon, n, sent, function, own):
+def test_a_refusal_through_log_is_the_function_s_own_said_as_sent(http, noon, n, sent, function, own, page):
     through_log, through_own = the_same_through_both(http, [], sent, function, own, n, writes=False)
     kind = log_shape.resolve_kind(sent["kind"])[0]
     said = said_as_sent(through_own, kind)
     if through_own["error"] == "date_in_future":  # log says the person's day with it (docs/rebirth.md, Stage 10)
         today = " Today is Tuesday 2026-11-17 for the person."
         said = {**said, "fix": said["fix"] + today, "errors": [{**e, "fix": e["fix"] + today} for e in said["errors"]]}
-    assert "error" in through_own and through_log == said
+    assert "error" in through_own and through_log == {**said, **page}
     assert not FIVE_NAMES.search(json.dumps(through_log))
 
 
@@ -1882,8 +1899,8 @@ def test_a_field_log_does_not_take_is_refused_by_misfit_as_log_and_its_row_is_lo
     read = answer_of(http, token, "log", {"kind": "bodyweight", "kg": 80})
     assert read["weigh_in"]["kg"] == 80 and rows()[-1].tried == "kg kind"
     top = answer_of(http, token, "log", {"kind": "bodyweight", "colour": 80})
-    assert top["error"] == "invalid_field" and top["message"] == "'colour' is not a field of log."
-    assert top["fix"] == "log takes: kind, items, parts, details, date, notes, allow_repeat, key."
+    assert top["error"] == "invalid_field" and top["message"] == "'colour' is not a field of write_log."
+    assert top["fix"] == "write_log takes: kind, items, parts, details, date, notes, allow_repeat, key."
     row = rows()[-1]
     assert (row.function, row.outcome, row.notes, row.tried) == ("log", "refused", "kind=bodyweight word=bodyweight",
                                                                  "kind other[1]")
@@ -1944,13 +1961,15 @@ def test_the_list_holds_log_and_guide_where_log_lifts_stood_and_none_of_the_five
     client = make_client(owner_user_id=OWNER)
     everyone = [t["name"] for t in tool_list(client, sign())]
     owner = [t["name"] for t in tool_list(client, sign(claims(sub=OWNER)))]
-    assert everyone[:4] == ["whoami", "list_exercises", "log", "guide"] and everyone[4] == "set_goal"
+    # The short list (app/short_list.py): what is written first, then the reads, and guide near the end.
+    assert everyone[:4] == ["write_log", "read_log", "get_data", "what_is_logged"] and everyone[4] == "get_figures"
+    assert everyone[-2:] == ["guide", "send_feedback"]
     assert owner == everyone and not set(FIVE) & set(owner)
     # L6: RETIRING went with the five, which are now neither registered nor in NEEDS.
     assert not hasattr(mcp_server, "RETIRING") and FIVE == log_shape.LOG_FUNCTIONS
     assert not set(FIVE) & set(registered_tools(client)) and not set(FIVE) & set(mcp_server.NEEDS)
-    # routines-and-programs.md: save_program is the 22nd. get_figures is offered with them (docs/rebirth.md, Stage 11).
-    assert len(everyone) == 23 == web.FUNCTION_COUNT + 1 and "get_figures" in everyone
+    # 20 since the short list, which the landing counts: get_figures answers for three older reads it leaves out.
+    assert len(everyone) == 20 == web.function_count() and "get_figures" in everyone
 
 
 # log's and guide's published entries, as compact JSON: name, title, description, schemas and annotations.
@@ -1963,19 +1982,22 @@ def test_guide_kind_s_words_keep_the_text_rules():
 
 # ---------------------------------------------------------------- guide through /mcp
 
-@pytest.mark.parametrize(("sent", "topic"), [({"topic": "food"}, "food"), ({"kind": "lift_session"}, "lifts"),
-                                             ({"topic": "Log"}, "log"), ({"topic": "sleep", "kind": "sleep"},
-                                                                         "measurement")])
-def test_guide_answers_each_topic_its_row_noting_the_topic(http, sent, topic):
+@pytest.mark.parametrize(("sent", "topic", "said"), [
+    ({"topic": "food"}, "food", "food"), ({"kind": "lift_session"}, "lifts", "lifts"), ({"topic": "Log"}, "log", "write_log"),
+    ({"topic": "sleep", "kind": "sleep"}, "measurement", "measurement")])
+def test_guide_answers_each_topic_its_row_noting_the_topic(http, server, sent, topic, said):
     token = person(330)
     answer = answer_of(http, token, "guide", sent)
     # The site's own words, app/agent_text.py (docs/rebirth.md, Stage 8), with a summary as every answer there has.
-    assert answer.pop("summary") == f"How to use {topic}, as this answer gives it."
-    assert answer == json.loads(json.dumps(agent_text.guide_answer({"topic": topic}, mcp_server._guide_file)))
-    assert answer["topic"] == topic and set(guide.ANSWERS[topic]) <= set(answer)  # nothing of the old answer is gone
+    assert answer.pop("summary") == f"How to use {said}, as this answer gives it."
+    # A topic that is a function's name too gives that function's page, with what guide holds under the name beside it.
+    own, function = agent_text.guide_answer({"topic": topic}, mcp_server._guide_file), server._tool_manager.get_tool(topic)
+    page = short_list.page(topic, function, own) if function else own
+    assert answer == json.loads(json.dumps(page))
+    assert answer["topic"] == said and set(guide.ANSWERS[topic]) <= set(answer)  # nothing of the old answer is gone
     mcp_schemas.GuideResult.model_validate(answer)
     row = rows()[-1]
-    assert (row.function, row.outcome, row.notes) == ("guide", "read", f"topic={topic}")
+    assert (row.function, row.outcome, row.notes) == ("guide", "read", f"topic={said}")
 
 
 @pytest.mark.parametrize("sent", [{}, {"topic": "yoga"}, {"topic": "food", "kind": "lifts"}, {"topic": 5},
@@ -2152,8 +2174,8 @@ def test_the_answers_both_lists_read_name_none_of_the_five(make_user, noon):
         assert "error" in answer, (name, answer)
     found = {name: fixes_of(answer) for name, answer in answers.items()}
     for kind in ("lift_session", "bodyweight", "measurement", "cardio_entry"):
-        assert found[kind] == ["Check the id and the kind: use the id that logging it returned, or one from get_log."]
-    assert found["food_entry"] == ["Check the id and the kind: use an id that logging it returned, or one from get_log."]
+        assert found[kind] == ["Check the id and the kind: use the id that logging it returned, or one from read_log."]
+    assert found["food_entry"] == ["Check the id and the kind: use an id that logging it returned, or one from read_log."]
     assert found["lift"] == ["Log a session with Deadlift first, or give start_value: the person's current one-rep "
                              "max in kg."]
     assert found["bodyweight_goal"] == ["Log a weigh-in first, or give start_value: today's body weight in kg."]

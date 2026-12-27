@@ -132,8 +132,8 @@ def test_a_yes_with_no_key_is_told_to_send_one_and_no_other_refusal_moves(person
 # ---------------------------------------------------------------- the question of the weigh-ins that wait (T9)
 
 HELD = ("Nothing is written yet. Tell the person the weight and its date, and ask if it is right. After their answer, "
-        "send log with kind bodyweight, details.action confirm or cancel, and details.proposal as given.")
-CLOSED = "The question about the weigh-ins is closed: read the day with get_log."
+        "send write_log with kind bodyweight, details.action confirm or cancel, and details.proposal as given.")
+CLOSED = "The question about the weigh-ins is closed: read the day with read_log."
 
 
 def send(uid, function, sent, work, key=KEY, **options):

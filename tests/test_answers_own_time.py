@@ -14,7 +14,7 @@ from tools import ui_capture
 OWN = ("sleep~usual-range", "food~rate:-0.25", "food~weekend-and-week", "activity:run~race:10", "food~each:event-{trip}",
        "lift:bench-press~off", "lift:bench-press~quiet", "weight~beside:event-{cut}.event-{cut_before}",
        "sleep~around:event-{flu}", "workouts~days-since", "workouts~due", "muscles~days-since", "workouts~weeks-kept",
-       "lift:bench-press~inside", "lift:barbell-row~left-right", "lift:bench-press~next:5")
+       "lift:bench-press~inside", "lift:barbell-row~left-right", "lift:bench-press~next:5", "food~maintenance")
 ASKED = ("lift:bench-press~rest", "sets~near-failure", "workouts~length", "workouts~start", "workouts~load",
          "activity:run~gear", "climbs~grade", "lift:bench-press~first-last", "protein~per-kilo", "activity:run~per-beat")
 

@@ -54,7 +54,8 @@ def test_not_asked_skipped_and_answered_are_three_states(person):
         assert held.unasked == ("next_step", "detail")
         assert kept.answered(held) == {"focus": "Lose weight"}
         assert (held.acts("focus"), held.acts("missed"), held.acts("detail")) == ("lose_weight", "briefly", "full")
-        assert kept.wishes(held) == "What matters most to them now: lose weight."
+        assert kept.wishes(held) == ("What matters most to them now: lose weight. In how they are doing, their body weight comes "
+                                     "first.")
         kept.keep(s, person, {"focus": None, "next_step": "always"})
     with db.session_scope() as s:
         held = kept.of(s, person)

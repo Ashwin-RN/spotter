@@ -742,8 +742,8 @@ def fields_taken(person, function: str) -> str:
 
 BODY_SIZE = "value is in the kind's own unit: cm for waist, hips, chest, arm and thigh."
 BODY_SIZE_LOG = f"{BODY_SIZE} Send unit in for a number said in inches."
-BODY_SIZE_EDIT = (f"{BODY_SIZE} For a number said in inches, send log for that day with details.unit in: it takes the "
-                  "place of the value there.")
+BODY_SIZE_EDIT = (f"{BODY_SIZE} For a number said in inches, send write_log for that day with details.unit in: it takes "
+                  "the place of the value there.")
 SERVINGS = "For a saved food, send servings. For a USDA food, send grams."
 FOOD_KCAL = "For the calories, send kcal."
 MACHINE = "For the calories the machine or watch showed, send machine_kcal."
@@ -1119,7 +1119,7 @@ def test_a_kind_s_own_model_keeps_decision_11_s_words_where_log_refuses_first(pe
 def test_anything_else_pydantic_refuses_is_named_by_its_type():
     schema = {"properties": {"odd": {"description": "No type."}, "n": {"type": "number"}}}
     out = mcp_server._problem("f", schema, {"odd": 1}, {"type": "weird", "loc": ("odd",), "input": 1})
-    assert (out["message"], out["fix"]) == ("odd 1 is not what odd takes.", "Give odd as what its description says.")
+    assert (out["message"], out["fix"]) == ("odd 1 is not what odd takes.", "Give odd as what its page says.")
     out = mcp_server._problem("f", schema, {"n": "x"}, {"type": "weird", "loc": ("n",), "input": "x"})
     assert out["message"] == "n must be a number, not 'x'."  # a known type has its own words, whatever pydantic says
 
@@ -1128,7 +1128,7 @@ def test_two_problems_and_an_unknown_key_come_back_as_one_refusal(person):
     # Through /mcp both at log's own level (log-and-guide.md, L6): an unknown key at log's top is refused by log's own
     # schema before the kind's model runs, and an unknown key in details by route, so the model's two are held below.
     out = refused(person, "log", {"kind": "lifts", "parts": "x", "zz": 1})
-    assert out["message"] == "2 problems. 'zz' is not a field of log. parts must be a list, not 'x'."
+    assert out["message"] == "2 problems. 'zz' is not a field of write_log. parts must be a list, not 'x'."
     assert [e["error"] for e in out["errors"]] == ["invalid_field", "invalid_field"]
     out = model_refusal("log_bodyweight", {"kg": True, "zz": 1})
     assert out["message"] == "2 problems. 'zz' is not a field of log_bodyweight. kg must be a number, not true."
@@ -1497,7 +1497,7 @@ def test_days_out_of_range_says_the_range(person, days):
 def test_an_unknown_key_s_control_characters_are_shown_escaped(person):
     # Through log since L6 (log-and-guide.md): at its top, in its details, and in a part.
     out = refused(person, "log", {"kind": "bodyweight", "details": {"kg": 80}, "a\nb\u200bc": 1})
-    assert out["message"] == "'a\\nb\\u200bc' is not a field of log."
+    assert out["message"] == "'a\\nb\\u200bc' is not a field of write_log."
     inner = refused(person, "log", {"kind": "bodyweight", "details": {"kg": 80, "a\nb\u200bc": 1}})
     assert inner["message"] == "'details.a\\nb\\u200bc' is not a field bodyweight takes in details."
     nested = refused(person, "log", {"kind": "lifts", "parts": [{"movement": "Back Squat", "weight_kg": 60, "reps": 5,

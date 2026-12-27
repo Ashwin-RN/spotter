@@ -7,7 +7,7 @@ import pytest
 
 from app import agent_text, db, services, wants as questions
 from app.models import User
-from app.services import goals, log as log_service, progress, review, wants
+from app.services import log as log_service, progress, review, wants
 from tests.test_figures_targets import sets  # noqa: F401 - a fixture
 from tests.test_pieces_areas import ago, diary, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_memory import DAY, ok, person, site  # noqa: F401 - fixtures
@@ -77,9 +77,9 @@ def test_the_wish_says_where_a_target_and_a_goal_are_and_both_are_there(site):  
     ok(services.update_settings(uid, {"target_sessions_per_week": 6}, "web"))
     wish = questions.BY_NAME[questions.MISSED].of("when_asked").wish
     tools = listed(client, token)
-    assert re.findall(r"\b(\w+) has (targets|goals)", wish) == [("whoami", "targets"), ("get_goals", "goals")]
-    assert {"whoami", "get_goals"} <= set(tools)
-    assert services.whoami(uid)["targets"]["target_sessions_per_week"] == 6 and "goals" in goals.get_goals(uid)
+    assert re.findall(r"\b(\w+) has (targets|goals)", wish) == [("whoami", "targets"), ("get_figures", "goals")]
+    assert {"whoami", "get_figures"} <= set(tools)
+    assert services.whoami(uid)["targets"]["target_sessions_per_week"] == 6 and chat(uid, "goals")["results"][0]["show"] == "goals"
 
 
 # ================================================================ what comes first

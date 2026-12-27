@@ -11,7 +11,7 @@ from app.models import CallLog
 from app.services import data, entries, fields
 from tests.test_days_that_count import send  # noqa: F401 - a fixture
 from tests.test_pieces_areas import ago, switched  # noqa: F401 - a fixture among them
-from tests.test_rebirth_activity_surfaces import call
+from tests.test_rebirth_activity_surfaces import call, listed
 from tests.test_rebirth_memory import site  # noqa: F401 - a fixture
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
@@ -95,9 +95,8 @@ def every_name(schema):
 
 
 def test_every_name_a_function_publishes_is_one_a_row_may_hold_and_no_other_is(site):  # noqa: F811
-    from tests.conftest import rpc
     client, token, *_ = site
-    tools = rpc(client, "tools/list", token=token).json()["result"]["tools"]
+    tools = listed(client, token).values()
     assert calllog.known_names() == {name for tool in tools for name in every_name(tool["inputSchema"])}
 
 

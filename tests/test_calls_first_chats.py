@@ -339,7 +339,7 @@ def test_one_that_holds_something_is_refused_as_before(send, value):
     out = send("get_figures", show=["sleep"], nonsense=value)
     assert out["message"] == "'nonsense' is not a field of get_figures."
     out = send("log", **{**tape(84), "nonsense": value})
-    assert "'nonsense' is not a field of log." in out["message"] and "measurements" not in str(send.day()["measurements"])
+    assert "'nonsense' is not a field of write_log." in out["message"] and "measurements" not in str(send.day()["measurements"])
 
 
 def test_a_field_that_holds_nothing_is_left_out_of_a_part_a_food_and_an_item(send):

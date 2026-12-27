@@ -453,7 +453,7 @@ def test_every_published_field_of_every_kind_is_in_the_tables(site):
     client, token, _, _ = site
     parts = set(mcp_schemas.NumberedPartIn.model_fields)
     shapes = reading.LOG
-    assert set(shapes) == {*log_shape.KINDS, "day", "event", "number", "context"}
+    assert set(shapes) == {*log_shape.KINDS, "climb", "day", "event", "number", "context"}
     for kind in log_shape.PART_MAP:
         takes = set(log_shape.PART_TAKES[kind]) | {n for n in reading.BARE if n in shapes[kind].row}
         assert set(shapes[kind].row) == takes | ({"set_number"} if kind == "lifts" else set())

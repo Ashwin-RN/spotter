@@ -314,9 +314,15 @@ OWN_SERVICE = [name for name in CALLABLE if name not in ("log", "guide")]
 SERVED = [*OWN_SERVICE, *LOG_FUNCTIONS]
 READS = {"whoami", "list_exercises", "guide", "get_progress", "get_log", "find_food", "get_trends", "get_goals",
          "get_routines", "what_is_logged", "get_data", "get_figures"}
-# What the site lists: those, and get_figures after them (docs/rebirth.md, Stage 10 and Stage 11). FUNCTIONS stays the
-# 22 of mcp_server.NEEDS and web.FUNCTION_COUNT; tests/test_calls_surface.py holds get_figures itself.
-LISTED = [*FUNCTIONS, "get_figures"]
+# What the server registers: those, and get_figures after them (docs/rebirth.md, Stage 10 and Stage 11). FUNCTIONS stays
+# the 22 of mcp_server.NEEDS; tests/test_calls_surface.py holds get_figures itself.
+REGISTERED = [*FUNCTIONS, "get_figures"]
+# What the site lists, in the order of the list (first-time-set-up.md, the note of 2026-12-27): 20 of them, two under a
+# newer name. The three that left the list, and the two older names, still answer (tests/test_short_list.py).
+LISTED = ["write_log", "read_log", "get_data", "what_is_logged", "get_figures", "set_goal", "save_routine",
+          "save_program", "get_routines", "find_food", "save_food", "list_exercises", "edit_entry", "delete_entry",
+          "restore_entry", "import_entries", "whoami", "update_settings", "guide", "send_feedback"]
+NAMED_AGAIN = {"write_log": "log", "read_log": "get_log"}  # {the name in the list: the name it is registered under}
 READ_HINTS = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 WRITE_HINTS = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}
 SETTING_HINTS = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
@@ -636,7 +642,7 @@ GAINED = {
     "restore_entry": {"revision", "day", "undo", "proposal", "expires_at", "results"},
     "delete_entry": {"revision"}, "find_food": {"repeat"}, "save_food": {"revision"}, "save_routine": {"revision"},
     "save_program": {"revision"}, "get_trends": {"import_note", "not_known", "wishes", *CONTEXT_FIELDS},
-    "get_goals": {"wishes", *CONTEXT_FIELDS},
+    "get_goals": {"wishes", *CONTEXT_FIELDS}, "get_figures": CONTEXT_FIELDS,  # first-time-set-up.md: the notes with it
     "import_entries": {"token", "expires_at", "batch", "changed", "more_changed", "accepted", "weight_review"},
     "get_data": {"view", "markdown", "returned", "complete", "cursor", "exercises", "relevant", "unread_constraints",
                  "earlier_targets", "results"},
@@ -644,9 +650,12 @@ GAINED = {
 
 
 def test_the_function_list_is_exactly_the_twelve(http):
-    tools = tool_list(http, sign())
-    assert [t["name"] for t in tools] == LISTED
-    for tool in tools:
+    given, tools = tool_list(http, sign()), registered_tools(http)
+    assert [t["name"] for t in given] == LISTED and list(tools) == REGISTERED
+    for tool in given:  # as it is registered, whose title and hints are held below
+        whole = tools[NAMED_AGAIN.get(tool["name"], tool["name"])]
+        assert tool["description"] and (tool["title"], tool["annotations"]) == (whole["title"], whole["annotations"])
+    for tool in tools.values():
         assert tool["title"] and tool["description"], tool["name"]
         hints = (READ_HINTS if tool["name"] in READS else SETTING_HINTS if tool["name"] in SETTINGS
                  else DELETE_HINTS if tool["name"] in DELETES else WRITE_HINTS)
@@ -661,7 +670,7 @@ def test_the_function_list_is_exactly_the_twelve(http):
         out = tool["outputSchema"]
         assert out["type"] == "object" and out["properties"] and out["additionalProperties"] is False, tool["name"]
         if tool["name"] == "get_figures":  # new with the switch, so in no RESULTS: its own fields
-            assert set(out["properties"]) == wire_fields(mcp_schemas.Figures)
+            assert set(out["properties"]) == wire_fields(mcp_schemas.Figures) | GAINED["get_figures"]
             continue
         assert set(out["properties"]) == wire_fields(RESULTS[tool["name"]]) | GAINED.get(tool["name"], set())
 
@@ -1282,7 +1291,7 @@ def test_the_argument_table_lists_every_optional_argument(http):
         keyed = {"key"} if tool["name"] in services.WRITE_FUNCTIONS else set()
         name = tool["name"]
         if name == "get_figures":  # its one service takes them as they are named: tests/test_calls_surface.py
-            assert (optional, schema["required"]) == ({"over", "from_date", "to_date"}, ["show"])
+            assert (optional, schema["required"]) == ({"over", "from_date", "to_date", "context"}, ["show"])
             continue
         assert not set(OPTIONAL_ARGUMENTS[name]) & OF_ANOTHER_CALL.get(name, set()), name
         # With items or queries in their place, a kind, an entry_id or an area is asked for by the answer, not the
@@ -1633,6 +1642,10 @@ def model_texts(client: TestClient, token: str) -> dict[str, str]:
                                       "clientInfo": {"name": "test", "version": "0"}}, token=token)
     texts = {"instructions": init.json()["result"]["instructions"]}
     for tool in tool_list(client, token):
+        texts[f"list {tool['name']} description"] = tool["description"]
+        for prop, spec in tool["inputSchema"].get("properties", {}).items():
+            texts[f"list {tool['name']} inputSchema .{prop}"] = spec.get("description", "")
+    for tool in registered_tools(client).values():  # in full, as its page in guide gives it
         texts[f"{tool['name']} description"] = tool["description"]
         for kind in ("inputSchema", "outputSchema"):
             schema = tool.get(kind) or {}  # log publishes no output schema (log-and-guide.md N6)
@@ -1778,7 +1791,7 @@ def test_delete_carries_the_destructive_hint_and_no_other_function_does(http):
 
 
 def test_whoami_explains_the_two_switch_values(http):  # switch decisions 1 and 17: was three
-    schema = {t["name"]: t.get("outputSchema") for t in tool_list(http, sign())}["whoami"]
+    schema = registered_tools(http)["whoami"]["outputSchema"]
     text = schema["properties"]["claude_can"]["description"]
     for word in ("log_delete (the default)", "log:", "delete_entry"):
         assert word in text
@@ -1787,7 +1800,7 @@ def test_whoami_explains_the_two_switch_values(http):  # switch decisions 1 and 
 
 def test_the_instructions_say_what_to_do_on_not_allowed_and_how_to_look_back():
     text = agent_text.INSTRUCTIONS
-    assert "not_allowed" in text and "do not retry" in text and "get_log" in text
+    assert "not_allowed" in text and "do not retry" in text and "read_log" in text
 
 
 # ---------------------------------------------------------------- the write limit reaches Claude
@@ -1806,7 +1819,7 @@ def test_too_many_writes_reaches_claude_as_an_error_with_the_wait(http, monkeypa
 # ---------------------------------------------------------------- get_log's days are published with their range
 
 def test_get_log_publishes_the_days_range(http):
-    days = {t["name"]: t["inputSchema"] for t in tool_list(http, sign())}["get_log"]["properties"]["days"]
+    days = {t["name"]: t["inputSchema"] for t in tool_list(http, sign())}["read_log"]["properties"]["days"]
     assert (days["minimum"], days["maximum"]) == (1, 14)
 
 
@@ -2050,7 +2063,7 @@ def test_a_null_add_back_is_refused_by_the_service_with_its_fix(http):
 
 
 def test_the_targets_say_null_clears_them_and_publish_no_default(http):
-    schema = {t["name"]: t["inputSchema"] for t in tool_list(http, sign())}["update_settings"]
+    schema = registered_tools(http)["update_settings"]["inputSchema"]
     for field in TARGETS:
         assert "null clears it" in schema["properties"][field]["description"]
         assert "default" not in schema["properties"][field]
@@ -2155,7 +2168,7 @@ def test_edit_nulls_reach_the_service_only_for_the_cardio_extras_and_notes(http,
 
 
 def test_the_cardio_extras_say_what_null_does_and_publish_no_default(http):
-    props = {t["name"]: t["inputSchema"] for t in tool_list(http, sign())}["edit_entry"]["properties"]
+    props = registered_tools(http)["edit_entry"]["inputSchema"]["properties"]
     for name in ("distance_km", "incline_pct", "avg_hr", "machine_kcal"):
         assert "null clears it" in props[name]["description"] and "default" not in props[name], name
     assert "null works it out from distance and minutes" in props["speed_kmh"]["description"]
@@ -2183,17 +2196,18 @@ CONTRACT_KEYS = {
     "RateWindow": {"from", "to", "days"},
     "SmoothedPoint": {"date", "kg", "smoothed"},
     "CaloriesTrends": {"avg_7d", "days_logged_7d", "avg_28d", "days_logged_28d", "estimated_share_pct_28d",
-                       "target_kcal"},
-    "SessionsTrends": {"this_week", "target_per_week", "per_week_4w"},
-    "CardioTrends": {"minutes_this_week", "target_minutes", "minutes_per_week_4w"},
+                       "target_kcal", "target_left_out"},  # first-time-set-up.md: a target said only when asked for
+    "SessionsTrends": {"this_week", "target_per_week", "per_week_4w", "target_left_out"},
+    "CardioTrends": {"minutes_this_week", "target_minutes", "minutes_per_week_4w", "target_left_out"},
     "Maintenance": {"kcal", "intake_avg_kcal", "weight_change_kg", "days_logged", "window_days", "from", "to"},
     "TrendsLinks": {"progress", "goals", "settings"},
     "GetGoalsResult": {"today", "goals", "limits", "closed", "how", "summary", "links"},
     "ClosedGoal": {"goal_id", "label", "kind", "status", "closed_at", "target_value", "target_date"},
     "GoalNumbers": GOAL_NUMBER_KEYS | KIND_KEYS,
 }
-# Of the new shapes, only the top-level note is ever left out.
-OPTIONAL_KEYS = {"GetTrendsResult": {"note"}, "GetGoalsResult": {"limits"}, "GoalNumbers": PLAN_LINE_KEYS | KIND_KEYS | {"projected_range", "projected_note"}}
+# Of the new shapes, only the top-level note is ever left out, and what says a target was.
+OPTIONAL_KEYS = {"GetTrendsResult": {"note"}, "GetGoalsResult": {"limits"}, "GoalNumbers": PLAN_LINE_KEYS | KIND_KEYS | {"projected_range", "projected_note"},
+                 **dict.fromkeys(("CaloriesTrends", "SessionsTrends", "CardioTrends"), {"target_left_out"})}
 
 
 def numbers(goal_id: int, kind: str, label: str, unit: str, line: bool = True, **which) -> dict:
@@ -2320,7 +2334,7 @@ def test_a_read_refuses_the_old_sample_fields(name, result):
 
 
 def test_the_new_fields_are_published(http):
-    out = {t["name"]: t.get("outputSchema") for t in tool_list(http, sign())}
+    out = {name: t.get("outputSchema") for name, t in registered_tools(http).items()}
     for name in ("get_progress", "get_trends"):
         assert "note" in out[name]["properties"] and "note" not in out[name]["required"], name
     for name in ("get_log", "get_goals"):
@@ -2398,7 +2412,7 @@ def test_goal_numbers_without_the_plan_line_still_validate_and_a_wrong_type_does
 
 
 def test_the_plan_line_fields_are_published_optional_and_described(http):
-    out = {t["name"]: t.get("outputSchema") for t in tool_list(http, sign())}
+    out = {name: t.get("outputSchema") for name, t in registered_tools(http).items()}
     for name in ("set_goal", "get_goals", "get_progress"):
         goal = out[name]["$defs"]["RevisedGoalNumbers"]
         assert PLAN_LINE_KEYS <= set(goal["properties"]), name
@@ -2514,12 +2528,16 @@ def test_the_new_reads_run_at_both_settings(http, monkeypatch, level):  # switch
 # word for word. log's kind words name sleep, steps, resting heart rate and water.
 GOALS_SENTENCE = ("Goals: a goal by the end of a month takes that month's last day as target_date, the next such day "
                   "after today.")
-ROUTING_SENTENCE = "Record entries with log: what one message holds goes in one call, as items."
+# first-time-set-up.md, the note of 2026-12-27: one function for how it is going, in one sentence of the opening text.
+# OVERALL_RULE and GOALS_RULE stay in the descriptions of get_trends and get_goals.
+GOING_SENTENCE = ("For how they are doing, as a whole, in one thing or several together, or on a goal, use get_figures.")
+OPENING_SENTENCE = "Spotter is the person's own record of lifts, body weight, measurements, food, cardio and goals."
+ROUTING_SENTENCE = "Record entries with write_log: what one message holds goes in one call, as items."
 
 
 def test_every_stage_5_sentence_is_in_the_instructions():
     text = agent_text.INSTRUCTIONS
-    for rule in (agent_text.OVERALL_RULE, mcp_server.GOALS_RULE, agent_text.SETTINGS_RULE, mcp_server.FOOD_NAME_RULE):
+    for rule in (GOING_SENTENCE, agent_text.SETTINGS_RULE, mcp_server.FOOD_NAME_RULE):
         assert rule in text, rule
     assert mcp_server.GOALS_MONTH_END == GOALS_SENTENCE
     assert " " + GOALS_SENTENCE + " Food: " in text  # where the long rule sat
@@ -2529,7 +2547,8 @@ def test_every_stage_5_sentence_is_in_the_instructions():
 def test_the_instructions_send_every_entry_to_log_after_the_sentence_on_lift_names_and_name_none_of_the_five():
     text = agent_text.INSTRUCTIONS
     lift = "Name a lift or activity in the person's own words, such as squat or walk: Spotter picks it."
-    assert lift + " " + ROUTING_SENTENCE in text
+    # Since 2026-12-27 it stands second, before the sentence on lift names: some apps show the first 512 characters alone.
+    assert text.startswith(OPENING_SENTENCE + " " + ROUTING_SENTENCE + " ") and lift in text
     assert not [name for name in LOG_FUNCTIONS if name in text]
     assert len(text) < 4096 and text.endswith(PLAN_LINE_SENTENCE)
     assert text.count("Goals: ") == 1 and mcp_server.GOALS_MONTH_END in text and mcp_server.MONTH_END_RULE not in text
@@ -2652,15 +2671,15 @@ def test_can_and_cant_states_the_goal_kinds_the_trends_and_the_settings_clicks()
         assert words in text, words
     lines = CAN_AND_CANT.read_text(encoding="utf-8").splitlines()
     rows = [m.group(1) for line in lines if (m := re.match(r"\| `([a-z_]+)` \| ", line))]
-    # The function table: one row each, in order; then the claude_can table's setting log, a word log shares.
-    assert [r for r in rows if r in FUNCTIONS] == [*FUNCTIONS, "log"]
+    # The function table: one row each, in order, and none for an older name; then the claude_can table's setting log.
+    assert [r for r in rows if r in {*FUNCTIONS, *LISTED}] == [*LISTED, "log"]
     # switch decision 1: two settings, the default first, and no row for read
     settings = lines[lines.index("`whoami` reports `claude_can`, the person's setting for what Claude may do:"):]
     assert [line for line in settings if re.match(r"\| `(read|log|log_delete)`", line)] == [
         "| `log_delete` (the default) | Everything, `delete_entry` too. |", "| `log` | Everything except `delete_entry`. |"]
 
 
-def test_can_and_cant_lists_every_function_once_in_order_and_counts_none():
+def test_can_and_cant_lists_every_function_once_in_order_and_counts_none(http):
     """The first table under "What Claude may do" has one row a function, in the published order, and the sentence
     above it holds no number (tidy.md item 4). It stops at that table: the claude_can table after it has rows of the
     same shape."""
@@ -2669,10 +2688,12 @@ def test_can_and_cant_lists_every_function_once_in_order_and_counts_none():
     start = next(i for i, line in enumerate(section) if line.startswith("|"))
     table = list(itertools.takewhile(lambda line: line.startswith("|"), section[start:]))
     rows = [re.match(r"\| `([a-z_]+)` \| ", line).group(1) for line in table[2:]]
-    offered = [*mcp_server.NEEDS, *mcp_server.FIGURES_READS]
+    offered = [t["name"] for t in tool_list(http, sign())]
     assert rows == LISTED and set(rows) == set(offered) and len(rows) == len(offered)
     sentence = " ".join(line for line in section[:start] if line.strip())
-    assert sentence.endswith("nothing else:"), sentence
+    assert sentence == ("Claude may call these functions, and nothing else. In the list it reads at the start, `write_log`, "
+                        "`read_log`, `get_figures` and `guide` stand in full, and each of the others is a line, with its "
+                        "page in `guide`:"), sentence
     assert not re.search(rf"\b{NUMBER}\b", sentence, re.IGNORECASE), sentence
 
 
@@ -2803,7 +2824,8 @@ def logged_by_values(value: Any) -> list[str]:
 def test_import_entries_publishes_named_fields_and_a_strict_dry_run_with_no_default(http):
     from app.services import imports
 
-    schema = {t["name"]: t["inputSchema"] for t in tool_list(http, sign())}["import_entries"]
+    tool = registered_tools(http)["import_entries"]
+    schema = tool["inputSchema"]
     # docs/rebirth.md, Stage 9: the token a preview gives and the app the rows came from (P1), own names (PX-B).
     assert list(schema["properties"]) == ["rows", "dry_run", "weight_unit", "distance_unit", "length_unit", "key",
                                           "token", "source", "own"]
@@ -2833,7 +2855,7 @@ def test_import_entries_publishes_named_fields_and_a_strict_dry_run_with_no_defa
         spec = schema["properties"][unit]
         assert "a call without it is refused" in spec["description"] and "Leave out" not in spec["description"], unit
         assert spec["default"] is None  # left out is not sent: the service refuses a quantity without it
-    description = {t["name"]: t["description"] for t in tool_list(http, sign())}["import_entries"]
+    description = tool["description"]
     assert "never assumes a unit" in description
     assert "a call without one its rows need is refused, a preview too" in description
 
@@ -3006,7 +3028,7 @@ def test_the_import_rule_is_in_the_instructions_after_the_cardio_rule():
     assert "Importing: " + rule + " Deleting: " in text
     assert text.index(mcp_server.CARDIO_RULE) < text.index(rule) < text.index(mcp_server.DELETE_RULE)
     assert len(rule) <= IMPORT_RULE_MOST, len(rule)
-    for words in ("Read import_entries' description first", "Its first call is a preview: show it",
+    for words in ("Read import_entries' page first", "Its first call is a preview: show it",
                   "write, with dry_run false, only on the person's yes"):
         assert words in rule, words
     for words in ("send the same rows with dry_run false and that token", "never converted, and name the unit",
@@ -3153,7 +3175,7 @@ def test_can_and_cant_states_the_import_as_built():
 
 def test_the_row_date_says_what_a_timestamp_takes(http):
     """V1: "A timestamp keeps its own date." was false for one in UTC, which takes the person's own date."""
-    row = {t["name"]: t["inputSchema"] for t in tool_list(http, sign())}["import_entries"]["$defs"]["BoundImportRow"]
+    row = registered_tools(http)["import_entries"]["inputSchema"]["$defs"]["BoundImportRow"]
     date_text = row["properties"]["date"]["description"]
     for words in ("A timestamp with a non-zero offset keeps its own date.",
                   "One in UTC, ending Z or +00:00, is moved to the person's own date in their time zone.",

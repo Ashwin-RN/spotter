@@ -71,6 +71,12 @@ def test_every_published_description_is_read_whole_and_holds_to_the_text_rules(s
 def test_every_other_word_the_assistant_reads_is_within_the_length_too(site):
     client, token, _, _ = site
     texts = model_texts(client, token)
+    for name, tool in listed(client, token).items():  # and every field of each function in full, which guide's pages say
+        for kind in ("inputSchema", "outputSchema"):
+            schema = tool.get(kind) or {}
+            for owner, held in [("", schema), *schema.get("$defs", {}).items()]:
+                texts |= {f"{name} in full {kind} {owner}.{field}": spec.get("description", "")
+                          for field, spec in held.get("properties", {}).items()}
     assert len(texts) > 200
     assert not {where: len(text) for where, text in texts.items()
                 if len(text) > LIMIT and not where.startswith("spotter://")}  # a resource is a file, read whole

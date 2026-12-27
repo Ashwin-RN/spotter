@@ -35,7 +35,7 @@ from app.services import log as log_service, progress, review, usda
 from . import text_rules as tr
 from .conftest import HEADERS, RESOURCE, TEST_DIR, alembic_config, claims, rpc, sign
 from .test_calllog import MARKED_CALLS, MARKER, rows
-from .test_mcp import FUNCTIONS, set_switch
+from .test_mcp import LISTED, REGISTERED, registered_tools, set_switch
 from .test_usda import KEY, Fake, banana
 from .test_web import client, post, seam, sign_in, web_client  # noqa: F401 - fixtures
 from .test_hardening_schema import before_0012
@@ -44,7 +44,7 @@ ID = re.compile(r"[0-9a-f]{16}")
 TRACE = ("request_id", "caller", "tried", "outcome", "step", "frame", "notes")
 WEB_SUBJECT = "user_01WEB"  # the person tests/test_web.py's seam signs in
 OWNER = "user_01OWNER"
-OFFERED = list(dict.fromkeys([*FUNCTIONS, "get_figures"]))  # what the site lists (docs/rebirth.md, Stage 11)
+OFFERED = LISTED  # what the site lists (first-time-set-up.md, the note of 2026-12-27)
 
 
 def sign_for(subject: str) -> str:
@@ -244,15 +244,17 @@ def test_the_known_names_are_every_name_in_the_published_tool_schemas(make_clien
     # log-and-guide.md: the published names, and the five's own argument schemas, which log routes to and the web's
     # rows under the five's names still send. Since L6 no function publishes those: they are read from the models.
     # Each schema is read to its end: what log takes in details is published there (trace.md, the note of 2026-12-25).
+    # The list shows some of a function's names, and its page in guide every one (first-time-set-up.md, 2026-12-27).
+    full = registered_tools(client)
     five = [LOG_ARGUMENTS[function].model_json_schema() for function in log_shape.KIND_FUNCTIONS.values()]
-    published, left = set(), [*(tool["inputSchema"] for tool in tools), *five]
+    published, left = set(), [*(tool["inputSchema"] for tool in [*tools, *full.values()]), *five]
     while left:
         held = left.pop()
         if isinstance(held, dict) and isinstance(held.get("properties"), dict):
             published |= set(held["properties"])
         left += held.values() if isinstance(held, dict) else held if isinstance(held, list) else []
-    assert len(tools) == len(OFFERED) and published == calllog.KNOWN_NAMES
-    assert not {t["name"] for t in tools} & set(LOG_FUNCTIONS)
+    assert len(tools) == len(OFFERED) and list(full) == REGISTERED and published == calllog.KNOWN_NAMES
+    assert not {*full, *(t["name"] for t in tools)} & set(LOG_FUNCTIONS)
 
 
 # ---------------------------------------------------------------- decisions 7 to 9: outcome, step, frame

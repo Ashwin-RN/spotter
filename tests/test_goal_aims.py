@@ -19,8 +19,7 @@ from app.services import entries, goals, lifts, page_reads
 from tests.test_figures_past import clock  # noqa: F401 - fixture
 from tests.test_goal_kinds import SHAPES, ask, one, problems
 from tests.test_import_parts_fix_page import own, own_state, parts, pressed, staged, undo_all, yes  # noqa: F401 - fixture
-from tests.conftest import sign
-from tests.test_mcp import tool_list
+from tests.test_mcp import registered_tools
 from tests.test_pieces_areas import Diary, ago, diary  # noqa: F401 - fixtures
 from tests.test_rebirth_memory import DAY, ok, person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
@@ -650,7 +649,7 @@ def test_the_figures_of_the_chart_are_those_of_the_record(person, diary):
 # ================================================================ an assistant's function
 
 def test_the_function_takes_it_in_200_characters_and_its_answers_are_published(http):
-    tools = {t["name"]: t for t in tool_list(http, sign())}
+    tools = registered_tools(http)
     sent = tools["set_goal"]["inputSchema"]["properties"]
     added = json.dumps({name: sent[name] for name in ("aim", "low", "high")}, separators=(",", ":"))
     assert len(added) - 2 + 1 <= 200                                 # without its braces, with the comma that joins it

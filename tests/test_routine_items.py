@@ -25,10 +25,9 @@ from app.services import cardio, routines
 from evals import judge
 
 from . import text_rules as tr
-from .conftest import sign
 from .test_golden_cases import C5B_RUNS, player  # noqa: F401 - player is a fixture
 from .test_idempotency import writer  # noqa: F401 - a fixture
-from .test_mcp import failed, ok, tool_list
+from .test_mcp import failed, ok, registered_tools
 from .test_routines import (  # noqa: F401 - clock and user are fixtures
     GET_DESCRIPTION, NB, ON_ROUTINE, SAVE_DESCRIPTION, START, X, clock, day, given, read, routine_rows, save,
     statements_of, table, user,
@@ -514,7 +513,7 @@ def test_the_page_shows_each_kind_s_plan_and_last_time_with_a_plan_s_heart_rate(
 # ---------------------------------------------------------------- the published words (the note of 2026-11-22)
 
 def test_the_published_words_name_log_and_no_function_of_the_five_and_keep_the_text_rules(http):
-    tools = {t["name"]: t for t in tool_list(http, sign())}
+    tools = registered_tools(http)
     saving, getting = tools["save_routine"], tools["get_routines"]
     assert (saving["description"], getting["description"]) == (SAVE_DESCRIPTION, GET_DESCRIPTION)
     texts = [saving["description"], getting["description"],
@@ -531,7 +530,7 @@ def test_the_published_words_name_log_and_no_function_of_the_five_and_keep_the_t
                          ("speed_mph", mcp_schemas.CARDIO_SPEED_MPH_DESCRIPTION)):
         assert props[field]["description"] == words  # imported, never copied
     log_with = getting["outputSchema"]["$defs"]["LiftToLog"]["properties"]["log_with"]["description"]
-    assert log_with == "The kind to send with log for this item: lifts or cardio."
+    assert log_with == "The kind to send with write_log for this item: lifts or cardio."
     for text in ("Lift 2: Rowing Machine is cardio: it takes minutes, not sets.",
                  "Send minutes on lift 2, with distance, incline or speed when the person gave them.", LEGS_SAID):
         assert tr.check(text, tr.SUMMARY) == [], text

@@ -23,7 +23,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import InterfaceError, OperationalError
 from starlette.testclient import TestClient
 
-from app import config, db, formatting, links, mcp_server, rules, services, users, web, web_auth
+from app import config, db, formatting, links, rules, services, short_list, users, web, web_auth
 from app.config import Settings
 from app.main import create_app
 from app.models import CallLog, User
@@ -43,7 +43,7 @@ PROVIDER = "https://provider.example/authorize"
 CODE = "code-one-time-5e2c"
 METADATA_PATH = "/.well-known/oauth-protected-resource/mcp"
 # The functions the landing counts: every function, what a new chat lists (log-and-guide.md, N7; owner-pages.md).
-OFFERED = len(mcp_server.NEEDS) + 1  # and get_figures, offered beside them (docs/rebirth.md: 23 functions)
+OFFERED = len(short_list.NAMES)  # the functions an app is given (first-time-set-up.md, the note of 2026-12-27: 20)
 
 
 class FakeSeam:
@@ -539,7 +539,7 @@ def handed_to_home(client, monkeypatch) -> dict:
 def test_the_two_start_time_counts_equal_their_sources(client, monkeypatch):
     cases = json.loads(CASES.read_text(encoding="utf-8"))
     assert isinstance(cases, list) and cases
-    assert web.function_count() == OFFERED == 23
+    assert web.function_count() == OFFERED == 20
     assert web.EVAL_CASES == len(cases) == web.eval_case_count()
     # Read once at start: a render reads neither again.
     def read_again(*args):

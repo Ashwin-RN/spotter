@@ -50,7 +50,9 @@ SAID = {
     "bench stronger, or closer to failure": "lift:bench-press~reps-left", "bench by rest over 2 minutes": "lift:bench-press~rest:over-120",
     "bench by start over 18": "lift:bench-press~start:over-18", "at what time of day do I train": "workouts~start",
     "what fits in 45 minutes": "workouts~length:45", "hard sets for chest": "sets~near-failure:chest",
-    "next weight for bench for 8 reps": "lift:bench-press~next:8"}
+    "next weight for bench for 8 reps": "lift:bench-press~next:8", "maintenance calories": "food~maintenance",
+    "personal records": "progress~best-list", "record": "progress~best-list", "my best": "progress~best-list",
+    "bench personal records": "lift:bench-press~best-list"}
 
 
 def asked(text: str, pounds: bool = False) -> tuple[list[str], list[dict]]:

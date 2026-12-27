@@ -42,7 +42,11 @@ def test_standing_is_get_trends_and_get_goals_own_figures(diary):
     now, aims = ok(trends.get_trends(diary.uid)), ok(goals.get_goals(diary.uid))
     assert list(got) == ["as_of", "sessions", "cardio", "trend", "goals", "nearest"]
     assert got["as_of"] == now["today"] == DAY.isoformat()
-    assert (got["sessions"], got["cardio"], got["trend"]) == (now["sessions"], now["cardio"], now["summary"])
+    # The review adds its main lifts, what else is logged and the targets of last week to the summary of the figures.
+    more = (" Back Squat: estimated max now 116.7 kg, 4 sessions, best on Thu 17 Dec. Bench Press: estimated max now 93.3 kg, "
+            "4 sessions, best on Thu 17 Dec. There is also waist, when asked. Short of target: workouts last week, 1 of 3 logged, "
+            "and cardio last week, 0 of 90 min logged.")
+    assert (got["sessions"], got["cardio"], got["trend"]) == (now["sessions"], now["cardio"], now["summary"] + more)
     assert got["sessions"]["this_week"] == 2 and got["cardio"]["minutes_this_week"] == 30
     assert got["goals"] == [{k: g[k] for k in ("goal_id", "label", "plan_line", "status")} for g in aims["goals"]]
     assert len(got["goals"]) == 3 and got["nearest"] in [{"goal_id": g["goal_id"], "line": g["plan_line"]}

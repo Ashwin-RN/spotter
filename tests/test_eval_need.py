@@ -130,8 +130,9 @@ def test_a_changed_tool_description_is_yes_with_its_line_once(read, surface):
 def test_a_changed_input_or_output_is_named(read, surface):
     # save_food: log_food is in no list now (log-and-guide.md), so the surface holds it no more.
     tool(surface, "save_food")["inputSchema"]["description"] = "Changed."
-    tool(surface, "get_log")["outputSchema"]["description"] = "Changed."
-    assert sorted(need.differences(read[0], surface)) == ["tool get_log: output", "tool save_food: input"]
+    # The list gives no output schema since 2026-12-27 (first-time-set-up.md): one that comes is named.
+    tool(surface, "read_log")["outputSchema"] = {"description": "Changed."}
+    assert sorted(need.differences(read[0], surface)) == ["tool read_log: output", "tool save_food: input"]
 
 
 def test_a_changed_instruction_is_yes(read, surface):

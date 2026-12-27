@@ -213,7 +213,7 @@ def test_sets_replace_the_whole_list_renumbered_per_exercise(user):
             {"exercise": "Back Squat", "weight_kg": 65, "reps": 3}]
     r = edit(user, "lift_session", s["id"], sets=sets, notes="moved the bar")
     assert r["changed"] == ["notes", "sets"]
-    assert r["note"] == "Bests are worked out from history: get_progress shows them."
+    assert r["note"] == "Bests are worked out from history: get_figures shows them."
     assert [(x["exercise"], x["set_number"], x["weight_kg"]) for x in r["after"]["sets"]] == [
         ("Back Squat", 1, 60), ("Deadlift", 1, 100), ("Back Squat", 2, 65)]
     assert r["summary"] == ("Lift session changed: notes changed. sets from Deadlift 100 kg × 5, 100 kg × 4 to "

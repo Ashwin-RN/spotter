@@ -682,7 +682,7 @@ def test_through_mcp_a_word_is_logged_pick_lift_reaches_the_client_and_exact_ans
         "Send the person's own word for a lift; Spotter picks it and the summary names it. pick_lift means two lifts "
         "fit: ask which.")
     # log-and-guide.md row 4: a routine's sets go to log; routines-and-programs.md C5b: its holds' and carries' too
-    assert ("send the sets of its lifts, holds and carries with log, kind lifts, one part a set, the lift as movement, "
+    assert ("send the sets of its lifts, holds and carries with write_log, kind lifts, one part a set, the lift as movement, "
             "with exact true, with each change") in routines["description"]
     props = LOG_ARGUMENTS["log_lifts"].model_json_schema()["$defs"]["NumberedSetIn"]["properties"]
     assert set(props) == {"exercise", "weight_kg", "weight_lb", "reps", "time_s", "distance_m", "exact", "set_number"}

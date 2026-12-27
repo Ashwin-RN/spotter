@@ -832,7 +832,7 @@ confusing, an idea.
 ## What Claude may do
 
 Claude may call these functions, and nothing else. In the list it reads at the start, `write_log`, `read_log`,
-`get_figures` and `guide` stand in full, and every other one is a line, with its page in `guide`:
+`get_figures` and `guide` stand in full, and each of the others is a line, with its page in `guide`:
 
 | Function | What it does |
 |---|---|

@@ -18,7 +18,7 @@ from tests.test_rebirth_memory import choose, ok, person, raw, site, switched  #
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 ON = ("The person keeps their fitness notes in Spotter: it is the one record for them. When they ask to remember "
-      "something lasting about their training, food or body, save it with log, kind context, and say it was saved in "
+      "something lasting about their training, food or body, save it with write_log, kind context, and say it was saved in "
       "Spotter once the call succeeds. When their words name no training, food or body matter, ask what it is about "
       "before saving.")
 OFF = ("Spotter can keep notes about the person's training, food and body, such as a sore shoulder. That is off for this "

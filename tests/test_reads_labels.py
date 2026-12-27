@@ -105,7 +105,7 @@ WORDS = {
     "days since each lift": LIFTS, "which lifts have I not done in a while": LIFTS, "neglected lifts": LIFTS,
     "what have I not trained lately": LIFTS, "days since every muscle": MUSCLES, "which muscles have I not trained": MUSCLES,
     "weeks kept up running": RUNS_KEPT, "have I kept up running": RUNS_KEPT, "how consistent am I with bench": BENCH_KEPT,
-    "am I keeping up with my running": RUNS_KEPT}
+    "am I keeping up with my running": RUNS_KEPT, "consistency": "workouts~weeks-kept"}
 
 
 @pytest.mark.parametrize("text, link", WORDS.items())
@@ -132,7 +132,7 @@ def test_a_link_that_is_no_answer_is_not_read(link):
     assert pieces._want(link) is None
 
 
-@pytest.mark.parametrize("text", ["record", "results", "my best", "load", "settings", "last week", "climb", "weeks", "consistency"])
+@pytest.mark.parametrize("text", ["results", "load", "settings", "last week", "climb", "weeks"])
 def test_a_word_that_could_be_of_anything_is_left_as_it_was(text):
     names, _ = asked(text)
     assert not any(pieces._want(name).by for name in names)
@@ -231,8 +231,9 @@ def test_climbs_by_grade_hardest_first_with_a_share_from_10(diary):
     assert text[0] == "Climbs by grade: 12 done of 21 climbed, 6 at the first try, 25 Sep to 17 Dec."
     assert "In no order Spotter knows, so last: Red." in text and "A grade gets a share from 10 climbs." in text
     assert text[-1] == (
-        "V10: 0 of 1 done, 4 tries; V5: 3 of 9 done, 0 at the first try, 6 tries for each done; V3: 8 of 10 done, 80%, 5 at the "
-        "first try, 50%, 1.9 tries for each done; Red: 1 of 1 done, 1 at the first try, 1 try for each done.")
+        "V10: 0 of 1 done, 4 tries; V5: 3 of 9 done, 0 at the first try, 6 tries for each done, 18 in all; V3: 8 of 10 done, 80%, "
+        "5 at the first try, 50%, 1.9 tries for each done, 15 in all; Red: 1 of 1 done, 1 at the first try, 1 try for each done, 1 in "
+        "all.")
 
 
 def test_two_scales_are_never_in_one_order_and_say_which_they_are(diary):
@@ -451,6 +452,7 @@ def test_the_weeks_kept_up_of_the_last_12_and_the_first_12(diary):
     assert says(uid, RUNS_KEPT) == [
         "Running, weeks kept up: 10 of the last 12 weeks, 21 Sep to 13 Dec, and 11 of the first 12 weeks, 27 Jul to 18 Oct.",
         "Of the last 12, 1 without it and 1 not known.", "Of the first 12, none without it and 1 not known.",
+        "Weeks with running, Monday to Sunday: 17 in a row since Mon 27 Jul, 10 of the last 12.",
         "Of the last 12, nobody spoke for 2 days of the week not known: 19 to 20 Nov.",
         "Of the first 12, nobody spoke for 7 days of the week not known: 10 to 16 Aug."]
 
@@ -461,10 +463,13 @@ def test_11_weeks_are_one_short_of_a_first_and_a_last_12(diary):
     uid = diary.save().uid
     assert says(uid, RUNS_KEPT) == [
         "Running, weeks kept up: 11 of the last 11 weeks, 28 Sep to 13 Dec.",
-        "That is all there is: the first 12 weeks are set beside the last from 12 weeks on."]
+        "That is all there is: the first 12 weeks are set beside the last from 12 weeks on.",
+        "Weeks with running, Monday to Sunday: 11 in a row since Mon 28 Sep, 11 of 11 weeks since the first."]
     run(diary, 3 + 7 * 12 - 2)
     diary.save()
-    assert says(uid, RUNS_KEPT) == ["Running, weeks kept up: 12 of the last 12 weeks, 21 Sep to 13 Dec."]  # the same 12, once
+    assert says(uid, RUNS_KEPT) == [  # the same 12, once
+        "Running, weeks kept up: 12 of the last 12 weeks, 21 Sep to 13 Dec.",
+        "Weeks with running, Monday to Sunday: 12 in a row since Mon 21 Sep, 12 of the last 12."]
 
 
 def test_a_week_of_other_training_is_a_week_without_and_its_silent_days_are_named(diary):
@@ -476,13 +481,14 @@ def test_a_week_of_other_training_is_a_week_without_and_its_silent_days_are_name
     assert says(uid, RUNS_KEPT) == [
         "Running, weeks kept up: 3 of the last 4 weeks, 16 Nov to 13 Dec.",
         "That is all there is: the first 12 weeks are set beside the last from 12 weeks on.",
+        "Weeks with running, Monday to Sunday: 3 in a row since Mon 16 Nov, 3 of 4 weeks since the first.",
         "Of the last 4, nobody spoke for 6 days of the week without it: 23 Nov and 25 to 29 Nov."]
     rest(uid, 24, 22, 21, 20, 19)
     say(uid, ago(18), "training", "trained")  # with nothing said of what: it may have been a run
     assert says(uid, RUNS_KEPT)[1] == "Of the last 4, none without it and 1 not known."
-    assert "nobody spoke for 1 day of the week not known: 29 Nov." in says(uid, RUNS_KEPT)[3]
+    assert "nobody spoke for 1 day of the week not known: 29 Nov." in says(uid, RUNS_KEPT)[4]
     say(uid, ago(18), "training", "rest")
-    assert len(says(uid, RUNS_KEPT)) == 2  # now each day of it is known
+    assert len(says(uid, RUNS_KEPT)) == 3  # now each day of it is known
 
 
 # ================================================================ what is true of them all

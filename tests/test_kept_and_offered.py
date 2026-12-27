@@ -18,7 +18,7 @@ from app import agent_text, db, links, log_shape, services, wants, web_auth
 from app.services import account, export
 from app.want_store import PersonWant
 from tests.test_calls_first_log import FIRST
-from tests.test_mcp import tool_list
+from tests.test_mcp import registered_tools
 from tests.test_rebirth_activity_surfaces import call
 from tests.test_rebirth_memory import DAY, ok, person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
@@ -102,7 +102,7 @@ def test_the_time_zone_is_missing_by_itself_and_beside_the_questions(site):  # n
 
 def test_each_question_is_a_field_that_says_what_to_send_and_only_a_null_is_a_skip(site):  # noqa: F811
     client, token, uid, _ = site
-    fields = {t["name"]: t for t in tool_list(client, token)}["update_settings"]["inputSchema"]["properties"]
+    fields = registered_tools(client)["update_settings"]["inputSchema"]["properties"]
     assert list(fields)[-len(NAMES) - 1:] == [*NAMES, "key"]
     for question in wants.QUESTIONS:
         said = fields[question.name]["description"]

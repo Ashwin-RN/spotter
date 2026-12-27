@@ -880,7 +880,7 @@ def test_a_consent_post_with_nothing_new_takes_no_lock_and_writes_nothing(client
     monkeypatch.setattr(consent, "agree", lambda *a, **k: calls.append(a) or {"changed": []})
     monkeypatch.setattr(common, "lock_user", lambda *a, **k: calls.append(a))
     r = send_boxes(client, ["terms", "health"])
-    assert r.status_code == 303 and r.headers["location"] == SITE + "/start" and calls == [] and events() == before
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/your-ai" and calls == [] and events() == before
 
 
 def test_choices_posts_that_give_a_box_are_counted_and_refused_past_the_limit(client, monkeypatch):
@@ -1226,7 +1226,7 @@ def test_box_1_given_past_the_fresh_window_keeps_the_callback_s_time_so_export_a
     held_at = int(time.time()) - BOX_1_LATE
     held_as(client, SUBJECT, held_at)
     r = client.post("/consent", data={"csrf_token": FORM_TOKEN, **{box: "yes" for box in ALL}})
-    assert r.status_code == 303 and r.headers["location"] == SITE + "/start"
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/your-ai"
     assert session_of(client)[web.SIGNED_IN_AT] == held_at and session_of(client)[web.USER] == only_user().id
     assert is_asked_again(post(client, "/settings/export"))
 

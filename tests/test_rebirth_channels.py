@@ -29,7 +29,7 @@ async def connection(app, subject, modern):
                 else:
                     await session.initialize()
                 tools = await session.list_tools()
-                assert {"log", "edit_entry", "get_log"} <= {tool.name for tool in tools.tools}
+                assert {"write_log", "edit_entry", "read_log"} <= {tool.name for tool in tools.tools}
                 yield session
 
 

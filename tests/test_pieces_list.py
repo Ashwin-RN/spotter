@@ -430,11 +430,18 @@ def test_a_near_name_is_found(said, near):
 
 
 @pytest.mark.parametrize("said", [
-    "how am i doing", "tomorrow", "last month", "am i getting stronger", "how is it going", "what should i do", "everything",
-    "am i on track", "what changed", "recovery", "morning", "exercise", "strength", "rest day", "how was today", "recently",
-    "is it working", "the", "all of it", "my data", "statistics", "october", "1rm", "reps", "streak", "anything", "hello"])
+    "tomorrow", "last month", "am i getting stronger", "what should i do", "recovery", "morning", "exercise", "strength",
+    "rest day", "how was today", "recently", "is it working", "the", "all of it", "my data", "statistics", "october", "1rm",
+    "reps", "anything", "hello"])
 def test_words_with_no_thing_in_them_find_no_lift(said):
     assert missed(said)[0]["nearest"] == ["measurements", "trends", "day"]
+
+
+@pytest.mark.parametrize("said, link", [
+    ("how am i doing", "trends"), ("how is it going", "trends"), ("everything", "trends"), ("am i on track", "trends"),
+    ("what changed", "trends"), ("streak", "workouts~weeks-kept")])
+def test_a_question_about_all_of_it_is_answered_and_finds_no_lift(said, link):
+    assert names(said) == [link]
 
 
 def test_one_slip_in_any_name_of_five_letters_or_more_still_finds_it():

@@ -105,7 +105,8 @@ def test_every_lift_drops_the_ones_trained_longest_ago_with_their_lines(user):
     lines = out["summary"].split("\n")
     assert [line.split(": estimated")[0] for line in lines[:-1]] == kept
     assert lines[-1] == f"And {NAMES - len(kept)} more lifts, trained longer ago."
-    assert f"{NAMES - len(kept)} lifts, trained longest ago" in out["note"] and "get_progress with exercise" in out["note"]
+    assert f"{NAMES - len(kept)} lifts, trained longest ago" in out["note"]
+    assert "get_figures with a lift's name gives one." in out["note"]
 
 
 def test_many_open_goals_are_cut_too(user, small):
@@ -117,7 +118,7 @@ def test_many_open_goals_are_cut_too(user, small):
     for out in (services.get_progress(user.id), services.get_progress(user.id, "Deadlift")):
         goals = out["goals"] if "goals" in out else out["lift"]["goals"]
         assert size(out) <= 7_000 and 0 < len(goals) < 30
-        assert f"{30 - len(goals)} open goals. get_goals gives them." in out["note"]
+        assert f"{30 - len(goals)} open goals. get_figures, with show goals, gives them." in out["note"]
 
 
 def test_a_year_of_one_lift_comes_whole(user):
@@ -135,5 +136,5 @@ def test_what_was_left_out_is_said_beside_a_lift_with_no_sets(user, small):
                                                  "summary": "No lift sessions logged yet."}),
                               "No lift sessions logged yet.")
     left = 200 - len(out["goals"])
-    assert left and out["note"] == (f"Left out to keep this answer short: {left} open goals. get_goals gives them. "
-                                    "No lift sessions logged yet.")
+    assert left and out["note"] == (f"Left out to keep this answer short: {left} open goals. get_figures, with show goals, "
+                                    "gives them. No lift sessions logged yet.")

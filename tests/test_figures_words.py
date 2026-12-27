@@ -115,14 +115,16 @@ def test_a_second_period_is_said_and_never_taken_in_silence():
 LIFT_OF = "with that lift as a filter"
 WORDS = {  # what is sent: the link it reads as, or what the refusal says to do
     "1rm": "Send the lift by name", "bench 1rm": "show=lift:bench-press", "reps": "send the lift by name", "bench sets": LIFT_OF,
-    "personal records": "get_progress", "plateau": "get_progress", "streak": "get_trends", "maintenance calories": "get_trends",
-    "how am i doing": "send trends", "my routine": "get_routines", "next workout": "show=workouts~due", "program": "get_routines",
+    "personal records": "show=progress~best-list", "plateau": "show=progress~level", "streak": "show=workouts~weeks-kept",
+    "maintenance calories": "show=food~maintenance", "how am i doing": "show=trends",
+    "my routine": "get_routines", "next workout": "show=workouts~due", "program": "get_routines",
     "saved foods": "find_food", "protein target": "whoami", "time zone": "whoami", "exercise list": "list_exercises",
-    "calories burned": "get_data", "my data": "what_is_logged", "next week": "get_goals", "rest day": "food by workouts",
+    "calories burned": "get_data", "my data": "what_is_logged", "next week": "when a goal may be reached from goals.",
+    "rest day": "food by workouts",
     "running pace": "send it by name", "recently": "the time in over",
     "mood": "show=mood", "recovery": "Spotter keeps no recovery score.", "vo2 max": "Spotter keeps no vo2 max.",
     "energy": "show=energy", "fibre": "less=fibre", "sodium": "less=salt", "body fat": "less=body-fat", "HRV": "less=heart-rate-variability",
-    "sleep quality": "show=sleep-quality", "rpe": "comes from get_log", "blood sugar": "less=blood-sugar", "photos": "less=photos",
+    "sleep quality": "show=sleep-quality", "rpe": "comes from read_log", "blood sugar": "less=blood-sugar", "photos": "less=photos",
     "heart rate": "show=resting-heart-rate", "calories": "show=food", "lift_session": "show=workouts", "weigh-ins": "show=weight",
     "by sleep": "such as bench by sleep", "progress by sleep": "in place of progress, such as bench by sleep",  # real, both
     "nights under 6 hours": "bench by sleep under 6 hours",
@@ -148,12 +150,13 @@ def test_a_word_spotter_does_not_know_has_its_nearest_names(word, near):
 
 
 def test_every_place_a_refusal_names_is_there():
-    from app import agent_text
+    from app import short_list
     text = " ".join(pieces.ELSEWHERE)
-    held = {*agent_text.DESCRIPTIONS, "get_figures", "what_is_logged", "get_data"}
-    for name in ("get_routines", "find_food", "whoami", "get_trends", "get_progress", "get_data", "list_exercises", "what_is_logged",
-                 "get_goals"):
+    held = set(short_list.NAMES)  # the functions an app is given
+    for name in ("get_routines", "find_food", "whoami", "read_log", "get_data", "list_exercises", "what_is_logged"):
         assert name in text and name in held, name
+    for name in ("get_trends", "get_progress", "get_goals"):  # get_figures answers what they did, so it sends nobody there
+        assert name not in text, name
     for words in pieces.ELSEWHERE.values():
         for word in words:
             link, missed = read(word)

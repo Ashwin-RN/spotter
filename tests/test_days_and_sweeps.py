@@ -87,7 +87,7 @@ def test_the_id_beside_a_total_says_what_it_edits(person):
     ok(services.log_measurement(person, {"kind": "water_ml", "value": 200, "mode": "increment"}, "claude"))
     [area] = [a for a in services.what_is_logged(person)["areas"] if a["area"] == "measurements"]
     said = {f[0]: f for f in area["fields"]}
-    assert "changes that entry alone, never the day's total" in said["id"][1] and "get_log" in said["id"][1]
+    assert "changes that entry alone, never the day's total" in said["id"][1] and "read_log" in said["id"][1]
     assert said["value"][3] == "derived" and "several entries" in area["meaning"]
     [row] = rows_of(data(person))
     [line] = ok(services.get_log(person, date=TODAY))["days"][0]["measurements"]

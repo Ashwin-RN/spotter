@@ -106,7 +106,7 @@ def test_a_body_size_in_inches_goes_in_as_its_refusal_says(send):
     out = send("log", kind="measurement", details={"kind": "waist", "value": 33, "unit": "in"})
     assert services.get_entry(send.uid, "measurement", out["id"])["entry"]["value"] == 83.82
     edit = send("edit_entry", kind="measurement", entry_id=out["id"], revision=1, value=34, unit="in")
-    assert "send log for that day with details.unit in: it takes the place of the value there" in edit["fix"]
+    assert "send write_log for that day with details.unit in: it takes the place of the value there" in edit["fix"]
     again = send("log", kind="measurement", details={"kind": "waist", "value": 34, "unit": "in"})
     assert again["replaced"]
 
