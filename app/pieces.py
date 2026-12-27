@@ -2505,6 +2505,8 @@ class Read:
         of its own (ANSWERS) they are the answer alone: at most 3 short sentences, about 200 characters without the title.
     rest: what stands beside an answer: each time by itself, what is left out and why, what else was going on, how it was
         counted. A page has it folded under the picture. An answer in words has it after says.
+    aside: what an assistant alone is given of it, such as what changes a goal. No page has it, and it is the first to go,
+        after the points of a line, when an answer is too long.
     series: lines, each (label, marks), one line a label: "" for the thing's own, else what the line is, such as a grade or
         plan. A mark is (its first day, number, the number in words), or (its first day, None, NOT_KNOWN or NO_FIGURE), oldest
         first. A day that is not there is no gap. With figures on under 2 days in all, no line is drawn.
@@ -2534,6 +2536,7 @@ class Read:
     small: float | None = None
     figure: str | None = None
     rest: tuple[str, ...] = ()
+    aside: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

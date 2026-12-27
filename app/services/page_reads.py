@@ -671,12 +671,13 @@ def _trimmed(points: list[tuple]) -> tuple:
 
 def _read(m: _Moment, name: str, says: Iterable[str] = (), *, series=None, groups=None, entries=None, state="ready",
           said: str | None = None, of: str | None = None, muscles: bool = False, small=None, figure: str | None = None,
-          rest: Iterable[str] = ()) -> Read:
+          rest: Iterable[str] = (), aside: Iterable[str] = ()) -> Read:
     thing, _, which = name.partition(":")
     thing, tilde, by = thing.partition("~")
     return Read(pieces.piece(thing), (which or None) if not tilde else f"~{by}" + (f":{which}" if which else ""),
                 tuple(x for x in says if x), series, tuple(groups) if groups else None, tuple(entries) if entries else None,
-                state, said or m.said(name), of, muscles, small, figure, tuple(x for x in rest if x))
+                state, said or m.said(name), of, muscles, small, figure, tuple(x for x in rest if x),
+                tuple(x for x in aside if x))
 
 
 def _first(title: str, says: Iterable[str]) -> tuple[list[str], list[str]]:
@@ -1299,11 +1300,12 @@ def _goal(m: _Moment, name: str, *, line: str = "whole", beside: bool = False) -
     if g["projected_note"]:  # when it may be reached, or the session that reached it: of the period's last day, as all here is
         says.append(g["projected_note"])
     stands = (f"Where it stood on {m.on(m.last)}" if m.past else "Where it stands") + f": {g['status']}"
+    aside = ()
     if m.page or beside:
         says.append(g["plan_line"] or f"{stands}.")
     else:  # by itself, or among the goals, an assistant has the pace too, and what changes it
-        says += filter(None, (g["plan_line"], f"{', '.join(filter(None, (stands, goals.pace_words(g, m.last, m.units))))}.",
-                              goals.start_words(g, m.today, m.units), goals.to_change(g)))
+        says += filter(None, (g["plan_line"], f"{', '.join(filter(None, (stands, goals.pace_words(g, m.last, m.units))))}."))
+        aside = goals.start_words(g, m.today, m.units), goals.to_change(g)
 
     def points(rows):
         out = []
@@ -1321,7 +1323,7 @@ def _goal(m: _Moment, name: str, *, line: str = "whole", beside: bool = False) -
         series = []
     elif line != "none":
         series.append(("plan", points(_plan(m, g))))
-    return [_read(m, name, says, series=tuple(series) or None, said=m.said(about) if about else g["label"], of=about)]
+    return [_read(m, name, says, series=tuple(series) or None, said=m.said(about) if about else g["label"], of=about, aside=aside)]
 
 
 def _plan(m: _Moment, g: dict) -> list[dict]:
@@ -1347,7 +1349,7 @@ def _closed_goal(m: _Moment, name: str, beside: bool = False) -> Read:
     g = next((g for g in m.closed_goals if str(g["goal_id"]) == name.partition(":")[2]), None)
     if g is None and (kept := next((n for n in m.limits if str(n["goal_id"]) == name.partition(":")[2]), None)):
         more = () if m.page or beside else (goals.start_words(kept, m.today, m.units), goals.to_change(kept))
-        return _read(m, name, (kept["line"], *more), said=kept["label"])
+        return _read(m, name, (kept["line"],), said=kept["label"], aside=more)
     if g is None and m.past and name.partition(":")[2] in goals.ids(m.s, m.user):
         return _read(m, name, (f"This goal was set after {m.on(m.last)}.",), said="A goal")
     if g is None:
@@ -2844,11 +2846,11 @@ def _summary(m: _Moment, name: str, reads: list[Read], first: str) -> str:
     return f"{_thing(m, name)}: Nothing logged yet." if first == pieces.NOTHING else first
 
 
-def lines(read: Read, today: date, *, points: bool, notes: bool = True) -> tuple[str, ...]:
-    """Everything a Read prints, as sentences: what it says, then the rest of an answer. points: those of its line too, for a thing named by itself. notes: its
-    entries' own, in the person's words."""
+def lines(read: Read, today: date, *, points: bool, notes: bool = True, aside: bool = False) -> tuple[str, ...]:
+    """Everything a Read prints, as sentences: what it says, then the rest of an answer. points: those of its line too, for a
+    thing named by itself. notes: its entries' own, in the person's words. aside: what an assistant alone is given too."""
     says = list(read.says) or ([pieces.FAILED if read.state == "failed" else read.piece.empty] if read.state != "ready" else [])
-    says += read.rest
+    says += (*read.rest, *(read.aside if aside else ()))
     if rows := _rows_said(" ".join(says), read.groups):
         says.append(rows)
     for e in read.entries or ():
@@ -2872,12 +2874,12 @@ def _first_words(reads: list[Read], today: date) -> str | None:
     return next((x for r in reads for x in lines(r, today, points=False, notes=False)), None)
 
 
-def _all_lines(show: str, reads: list[Read], today: date, *, points: bool) -> list[str]:
+def _all_lines(show: str, reads: list[Read], today: date, *, points: bool, aside: bool) -> list[str]:
     """What the Reads of one thing say, each text once, and once for each goal: its sentences do not name it, so two goals that
     are both reached both say so. A comparison's sentences all come before the points of its lines."""
-    whole = [lines(r, today, points=points) for r in reads]
+    whole = [lines(r, today, points=points, aside=aside) for r in reads]
     if "~" in show:
-        firsts = [len(lines(r, today, points=False)) for r in reads]
+        firsts = [len(lines(r, today, points=False, aside=aside)) for r in reads]
         whole = [*(x[:n] for x, n in zip(whole, firsts)), *(x[n:] for x, n in zip(whole, firsts))]
         return list(dict.fromkeys(x for part in whole for x in part))
     whose = [pieces.read_name(r) if r.piece.name == "goal" else "" for r in reads]
@@ -2885,14 +2887,17 @@ def _all_lines(show: str, reads: list[Read], today: date, *, points: bool) -> li
 
 
 CUT = "The rest of this does not fit in one answer. The page has it, and it can be asked for alone over a shorter time."
+LEFT_OUT = "Where each began, and what changes it, is left out so that the rest fits: it comes with one asked for by its name."
 ONE_SENTENCE = 250  # bytes
 
 
 def _fitting(show: str, reads: list[Read], today: date, ready: bool, room: int, whole: review.Review | None = None) -> dict:
-    """One thing's result in the bytes there are: without its points when they do not fit, then as many whole sentences as
-    do, and one that says so. whole: the review these are of. What it never cuts stands, however little room there is."""
-    for points in (True, False) if not ready else (False,):
-        out = {"show": show, "says": _all_lines(show, reads, today, points=points)}
+    """One thing's result in the bytes there are: without its points when they do not fit, then without what stands aside, then
+    as many whole sentences as do. The last two say so. whole: the review these are of. What it never cuts stands, however
+    little room there is."""
+    for points, aside in ((True, True), (False, True), (False, False))[ready:]:
+        left = [LEFT_OUT] if not aside and any(r.aside for r in reads) else []
+        out = {"show": show, "says": [*_all_lines(show, reads, today, points=points, aside=aside), *left]}
         if _size(out) <= room:
             return out
     kept, room = [], room - _size({"show": show, "says": [CUT]})

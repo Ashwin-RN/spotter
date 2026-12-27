@@ -308,6 +308,9 @@ Each one changed is listed for the owner with its reason.
   - **How many weeks are not known is said before the weeks in a row** (piece 9), which stand last.
   - **`get_data` says what is wrong with each query it can not read**, and what to send in its place: an item of `queries` that is no object, by its number, and a field that a query does not take, by its name.
   - **A `from_date` before the oldest day the account can hold reads from that day**, and `range_note` says so. It was refused. A `to_date` before it still is.
+  - **100 open goals come in one answer** (piece 3; measured on lifts). Where each began and what changes it are for an assistant
+    alone, and go first when an answer is too long, after the points of a line. The answer says so, and one goal asked for by its
+    name has them.
   - **With two times asked for, `get_figures` says what was not set against the second one** (piece 3): each thing it reads is set against the second time said for it, or named in `note` with that time. "Bests this month vs last month" had answered for this month and been silent about the other.
   - **Every field the three publish is held to `get_figures`** (piece 3), and not only those the made-up person had a value in. It now says
     why body weight has no weekly rate, with the number of weigh-ins, and that 0% of the calories is estimates.

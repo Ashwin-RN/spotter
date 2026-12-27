@@ -580,6 +580,29 @@ def test_two_goals_with_the_same_news_both_have_it(diary):
     assert Said(diary.uid).text("goals").split("\n").count("Reached.") == 2
 
 
+def test_every_goal_there_may_be_is_said_and_when_they_are_many_what_changes_one_comes_with_it_alone(diary):
+    """100 may be open. What an assistant alone is given goes before a goal does, the answer says so, and no page has it."""
+    diary.lift(ago(1), ("Bench Press", 80, 5), ("Back Squat", 80, 5))
+    diary.save()
+
+    def add(lift, targets):
+        return [ok(goals.set_goal(diary.uid, {"kind": "lift", "exercise": lift, "target_value": target,
+                                              "target_date": (DAY + timedelta(days=60)).isoformat()}, "claude"))["goal"]["id"]
+                for target in targets]
+    [squat], few = add("Back Squat", [150]), add("Bench Press", range(101, 110))
+    says = ok(answers(diary.uid, "goals"))["results"][0]["says"]
+    assert [int(re.search(r"goal_id (\d+)", x)[1]) for x in says if x.startswith("To change it: ")] == [squat, *few]
+    assert page_reads.LEFT_OUT not in says
+    add("Bench Press", range(110, 200))
+    says = ok(answers(diary.uid, "goals"))["results"][0]["says"]
+    assert [x for x in says if re.match(r"(Bench Press|Back Squat) \d+ kg by ", x)] == [
+        f"{lift} {target} kg by Mon 15 Feb 2027." for lift, targets in (("Back Squat", [150]), ("Bench Press", range(101, 200)))
+        for target in targets]
+    assert says[-1] == page_reads.LEFT_OUT and not any(x.startswith(("To change it", "It started")) for x in says[:-1])
+    alone = ok(answers(diary.uid, "goal squat"))["results"][0]["says"]
+    assert f"To change it: goal_id {squat}, revision 1." in alone and page_reads.LEFT_OUT not in alone
+
+
 def test_the_new_answers_open_as_the_link_says(full):
     """A link of each is read back as the ask it was made of, and the page's own reads draw it."""
     for show in ASKED:
