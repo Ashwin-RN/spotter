@@ -5,15 +5,16 @@ body (part), kit (kit), a figure Spotter works out (figure), a sort of activity 
 for one of the person's own) or a family of lifts (family). Any other is the person's own word (word), its case and spaces
 folded. No name is unknown, and none is refused but for its length.
 
-near says how near two names are: the same thing, then a lift and its family or an activity and its sort, then a part of the
-body and what works it. nearness adds that up over two lists, and meets, whether there is any, is the one rule every reader
-of notes asks. same is the narrower one a drop asks. The words of a note are never read here.
+near says how near two names are: the same thing, then a lift and its family, an activity and its sort or a part of the
+body and its tape, then a part of the body and what works it. nearness adds that up over two lists, and meets, whether there
+is any, is the one rule every reader of notes asks. same is the narrower one a drop asks. The words of a note are never read
+here.
 
 A limit can also hold figures the person never wants brought up (contract one-read, E), each as a name of its own sort
 (unsaid): unsaid:food. It is no subject: of takes them off, and unsaid gives them.
 
-spoken finds the names Spotter knows in a sentence, and without is what is left of an answer once its sentences and fields
-about some figures are out: a sentence of Spotter's is about the figures it names.
+spoken finds the names Spotter knows in a question, asked_for the figures it asks for by name, and without is what is left of
+an answer once its sentences and fields about some figures are out: a sentence of Spotter's is about the figures it names.
 
 The person's own exercises are read from rules.OWN, which whoever holds the account loads (common.own)."""
 import functools
@@ -28,15 +29,25 @@ REGIONS = {**{m: (m,) for m in exercises.MUSCLE_NAMES}, "knee": ("quadriceps", "
 PARTS = {**exercises.AREAS, **REGIONS,
          **{word: tuple(m for area in areas for m in exercises.AREAS[area]) for word, areas in exercises.WIDER.items()}}
 OF_BODY = ("lift", "family", "part")
+TAPES = {f"part:{area}": f"figure:{rules.link_name(kind)}" for kind, area in exercises.TAPE.items()}  # a part: what is measured of it
 _NO_FIGURE = ("lift", "activity", "area", "muscles", "events", "days-said", "test")  # pieces that are no figure of one thing
 _FIGURE_WORDS = {"calories": "food", "kcal": "food", "meals": "food", "diet": "food", "eat": "food", "eating": "food",
-                 "training": "workouts", "body weight": "weight", "bodyweight": "weight", "climbing": "climbs"}
+                 "cals": "food", "training": "workouts", "body weight": "weight", "bodyweight": "weight", "weigh": "weight",
+                 "weighed": "weight", "heavy am i": "weight", "climbing": "climbs", "sleeping": "sleep", "slept": "sleep",
+                 "hydration": "water", "rhr": "resting-heart-rate", "resting hr": "resting-heart-rate",
+                 "resting pulse": "resting-heart-rate"}
 # The words of a figure that say what a person does or has, and do not ask for the figure itself.
 _DONE = frozenset(("food", "foods", "meal", "meals", "diet", "diets", "eat", "eats", "eating", "training", "trainings", "workout",
                    "workouts", "climbing", "climbings"))
 _SIDES = frozenset(("left", "right", "both", "side", "sides"))
-# Words that hold a figure's name and are about something else: what is on the bar is no body weight.
-_NOT_IT = frozenset(("heaviest weight", "weight kg", "weight lb", "start weight", "weight to log", "next weight"))
+# Words that hold a figure's name and are about something else: nothing here, or these. What is on the bar is no body weight, and
+# the fat a person loses is not the fat they eat.
+_BODY_FAT = ("word:body fat", "figure:weight")
+_NOT_IT = {**dict.fromkeys(("heaviest weight", "weight kg", "weight lb", "start weight", "weight to log", "next weight",
+                            "next step", "next steps"), ()),
+           **dict.fromkeys(("body fat", "bodyfat", "belly fat", "fat loss", *(f"{verb} fat" for verb in (
+               "lose", "losing", "lost", "burn", "burning", "burned", "drop", "dropping", "dropped"))), _BODY_FAT)}
+_ON_THE_BAR = frozenset(("weight", "weights"))  # said with a lift, this is the lift's
 OWN_WORDS = frozenset(("description", "notes", "name"))  # fields of an answer that hold what the person typed
 WORDS_MAX = 4  # the most words of a sentence that are read as one name
 UNSAID = "unsaid:"  # a figure a limit keeps quiet, before its key
@@ -127,9 +138,9 @@ def side_not_said(said, text) -> str | None:
 
 def unsaid_read(said, errors: list, field: str = "unsaid") -> list[str]:
     """The figures a limit keeps quiet, as sent, stored. A name that is no figure of Spotter's is said in errors."""
-    found = read(said, errors, field)
+    found = [TAPES.get(name, name) for name in read(said, errors, field)]
     if wrong := [name for name in split(said) if isinstance(name, str) and not all(
-            one.startswith("figure:") for one in stored(name))]:
+            TAPES.get(one, one).startswith("figure:") for one in stored(name))]:
         errors.append(rules.error("invalid_field", f"'{rules.quote(wrong[0])}' in {field} is no figure Spotter works out.",
                                   f"Send figures by name: {', '.join(figures())}.", field=field))
     return [UNSAID + name.partition(":")[2] for name in found if name.startswith("figure:")]
@@ -138,7 +149,8 @@ def unsaid_read(said, errors: list, field: str = "unsaid") -> list[str]:
 @functools.cache
 def figures() -> tuple[str, ...]:
     """Every figure a note can be about, by its first name in words."""
-    return tuple(dict.fromkeys(name.partition(":")[2].replace("-", " ") for name in _known().values() if name.startswith("figure:")))
+    return tuple(dict.fromkeys(name.partition(":")[2].replace("-", " ") for name in (*_known().values(), *TAPES.values())
+                               if name.startswith("figure:")))
 
 
 def of(held) -> list[str]:
@@ -168,18 +180,35 @@ def _in_words(text: str, look) -> list[tuple[str, list[str]]]:
     return out
 
 
+def _in_question(text: str) -> list[tuple[str, tuple[str, ...]]]:
+    """[(the words, folded, the names)] Spotter knows in what a person asks, stored: no word of their own is one. The weight
+    said with a lift is what is on the bar."""
+    def look(said: str) -> list[tuple[str, ...]]:
+        if (other := _NOT_IT.get(reading.key(said))) is not None:
+            return [other]
+        names = tuple(name for name in stored(said) if not name.startswith("word:"))
+        return [names] if names else []
+    found = [(reading.key(said), names) for said, [names] in _in_words(text, look)]
+    lifts = any(_is_lift(name) for _, names in found for name in names)
+    return [(said, names) for said, names in found if not (lifts and said in _ON_THE_BAR)]
+
+
 def spoken(text: str) -> list[str]:
-    """The names Spotter knows that stand in a text, stored: no word of the person's own is one."""
-    def look(said: str) -> list[str]:
-        return [name for name in stored(said) if not name.startswith("word:")]
-    return list(dict.fromkeys(name for _, names in _in_words(text, look) for name in names))
+    """The names Spotter knows in what a person asks, stored."""
+    return list(dict.fromkeys(name for _, names in _in_question(text) for name in names))
+
+
+def asked_for(text: str) -> set[str]:
+    """The figures a question asks for by name: How many calories, and not What should I eat."""
+    return {figure.partition(":")[2] for said, names in _in_question(text) if said not in _DONE and said not in _NOT_IT
+            for name in names if (figure := TAPES.get(name, name)).startswith("figure:")}
 
 
 def _figures_in(text: str) -> list[tuple[str, str]]:
-    """[(the words, the figure's key)] of the figures a text names."""
+    """[(the words, the figure's key)] of the figures a text of Spotter's names."""
     def look(said: str) -> list[str]:
         name = "" if reading.key(said) in _NOT_IT else _known().get(reading.key(said))
-        return [name] if name is not None else []
+        return [TAPES.get(name, name)] if name is not None else []
     return [(said, name.partition(":")[2]) for said, [name] in _in_words(text, look) if name.startswith("figure:")]
 
 
@@ -188,9 +217,9 @@ def figures_in(text: str) -> set[str]:
     return {key for _, key in _figures_in(text)}
 
 
-def asked_for(text: str) -> set[str]:
-    """The figures a question asks for by name: How many calories, and not What should I eat."""
-    return {key for said, key in _figures_in(text) if reading.key(said) not in _DONE}
+def _tells(text: str, unsaid_) -> bool:
+    """Whether a field's name or a fact is one of these figures, and not only what a person did."""
+    return any(key in unsaid_ and reading.key(said) not in _DONE for said, key in _figures_in(text))
 
 
 def quiet(text: str, unsaid_) -> bool:
@@ -198,7 +227,9 @@ def quiet(text: str, unsaid_) -> bool:
     return bool(unsaid_) and any(key in unsaid_ for _, key in _figures_in(text))
 
 
-_SENTENCE = re.compile(r"(?<=[.!?]) +(?=[^a-z ])")
+def sentences(text: str) -> list[str]:
+    """The sentences of a text of Spotter's."""
+    return re.split(r"(?<=[.?]) +(?=[^a-z ])", text)
 
 
 def without(value, unsaid_):
@@ -207,10 +238,10 @@ def without(value, unsaid_):
     if not unsaid_:
         return value
     if isinstance(value, str):  # one word is a name or a kind, and no sentence
-        return " ".join(x for x in _SENTENCE.split(value) if not quiet(x, unsaid_)) if " " in value.strip() else value
+        return " ".join(x for x in sentences(value) if not quiet(x, unsaid_)) if " " in value.strip() else value
     if isinstance(value, dict):
         return {name: held if name in OWN_WORDS else without(held, unsaid_) for name, held in value.items()
-                if not asked_for(name) & set(unsaid_)}
+                if not _tells(name, unsaid_)}
     if isinstance(value, list | tuple):
         kept = [without(held, unsaid_) for held in value]
         return [x for x, was in zip(kept, value) if x or not was]
@@ -219,7 +250,7 @@ def without(value, unsaid_):
 
 def facts_without(line: str, unsaid_) -> str:
     """A saved entry's own line, facts with a comma between, without those that name these figures: 1 food, on Sun 27 Dec."""
-    kept = [fact for fact in line.rstrip(".").split(", ") if not asked_for(fact) & set(unsaid_)]
+    kept = [fact for fact in line.rstrip(".").split(", ") if not _tells(fact, unsaid_)]
     return f"{', '.join(kept)}." if kept else ""
 
 
@@ -232,6 +263,16 @@ def _move(key: str):
         return exercises.BY_KEY.get(key)
     own = rules.OWN.get().by_id(own_id)
     return exercises.BY_NAME.get(own.linked) if own and own.linked else None
+
+
+def _is_lift(name: str) -> bool:
+    """Whether a stored name is one lift, or a family of them, and no activity."""
+    sort, _, key = name.partition(":")
+    if sort != "lift":
+        return sort == "family"
+    own_id = exercises_own.note_id(key)
+    row = _move(key) if own_id is None else rules.OWN.get().by_id(own_id)
+    return row is not None and row.kind == "lift"
 
 
 def kit_of(exercise: str) -> list[str]:
@@ -265,8 +306,10 @@ def _same(name: str) -> str:
 
 
 def _kin(name: str) -> set[str]:
-    """A name with what it is one of: a lift's family, an activity's sort."""
+    """A name with what it is one of: a lift's family, an activity's sort. A part of the body, with its tape."""
     sort, _, key = name.partition(":")
+    if name in TAPES:
+        return {name, TAPES[name]}
     move = _move(key) if sort == "lift" else None
     if move is None:
         return {name}
@@ -279,15 +322,17 @@ def _muscles(name: str) -> set[str]:
     sort, _, key = name.partition(":")
     if sort == "part":
         return set(PARTS.get(key, ()))
-    moves = [_move(key)] if sort == "lift" else exercises.FAMILIES.get(key, ()) if sort == "family" else ()
-    return {muscle for m in moves if m for muscle in (*m.primary_muscles, *m.secondary_muscles)}
+    moves = [_move(key)] if sort == "lift" else exercises.FAMILIES.get(key, ()) if sort == "family" else [
+        m for m in exercises.MOVEMENTS if m.kind == "cardio" and m.category == key] if sort == "sort" else ()
+    return {muscle for m in moves if m for muscle in (*m.primary_muscles, *m.secondary_muscles, *m.works)}
 
 
 SAME = 3
 
 
 def near(one: str, other: str) -> int:
-    """SAME for the same thing, 2 for one of the same family or sort, 1 for a part of the body and what works it, else 0."""
+    """SAME for the same thing, 2 for one of the same family or sort or its tape, 1 for a part of the body and what works it,
+    else 0."""
     if _same(one) == _same(other):
         return SAME
     if _kin(one) & _kin(other):

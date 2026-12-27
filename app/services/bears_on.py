@@ -10,13 +10,12 @@ one snapshot of the figures it stands beside.
 
 Every part quotes a service or the person: a figure that a service works out is worked out nowhere else, and nothing here
 says why a thing is so. A note is found by what it is about and never by its words, and changes no number. A part that cannot
-be read is left out and logged by its name alone: a read never fails for what stands beside it.
+be read is named in the answer's note and logged by its name alone (UNREAD), with nothing of what it holds: a read never fails
+for what stands beside it, and an assistant that got no limits knows whether there are any.
 
 What the person never wants brought up (memory.unsaid) is left out of all of it and of the figures, and nothing says so. A
 figure asked for by its name is given."""
 import logging
-import textwrap
-from collections import Counter
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -30,12 +29,13 @@ from sqlalchemy import select
 from app import around, chance, db, formatting, pieces, rules, times, users
 from app.fitness_store import ActivityCardio, ActivitySession, ActivitySet
 from app.measure_store import Event
-from app.memory_store import PersonOrder
 from app.models import Exercise, User
 from app.services import (asks, common, compare, fields, food, lifts, memory, page_reads, reads_around, review, routines,
-                          spells, subjects, targets)
+                          spells, subjects, targets, towards)
 
 log_ = logging.getLogger("spotter.bears_on")
+
+UNREAD = "Could not be read this time: {}."
 
 NOTES_ROOM = 5_000   # bytes of notes other than limits in one answer: to be set again by the trial of the 200 notes
 QUESTION_MOST = 4_000  # characters of a question: a long message, word for word
@@ -46,7 +46,7 @@ WEEK = 7
 LATELY = memory.LOOSE_DAYS  # days that are given as they were done
 MEALS_MOST, MEALS_LEAST = 3, 2  # foods named of a meal, and the days one was logged on to be usual
 LIFTS_MOST = 12      # lifts in then and now
-STORY_MOST, SAID_MOST, SAID_LENGTH = 16, 8, 160  # lines of so_far, those of them that are words, and the characters of one
+STORY_MOST, SAID_MOST = 16, 8  # lines of so_far, and those of them that are words
 EATEN_LEAST = 7      # whole days of food before the higher ones are looked at
 
 _DAY = timedelta(days=1)
@@ -54,7 +54,7 @@ _WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
 
 # What a part is about: names as they are stored, or every name of a sort, with nothing after its colon.
 FOOD = ("figure:food", "figure:weight", "figure:protein", "figure:carbs", "figure:fat", *(f"word:{meal}" for meal in rules.MEALS))
-DONE = ("lift:", "family:", "part:", "sort:")  # what can be done, and has days it was done on
+DONE = towards.DONE
 TRAINING = (*DONE, "kit:", "figure:workouts", "figure:cardio", "figure:climbs", "figure:sets", "figure:volume",
             "figure:hard-sets", "figure:effort-minutes")
 
@@ -63,8 +63,9 @@ TRAINING = (*DONE, "kit:", "figure:workouts", "figure:cardio", "figure:climbs", 
 
 @dataclass(frozen=True)
 class Asked:
-    """names: the subjects, stored; none for a broad question. by_name: the figures that are asked for by name. then: the
-    earlier time, as sent. show: what to show when nothing was sent in show."""
+    """names: the subjects, stored, the person's own words among them. by_name: the figures that are asked for by name: by the
+    question, for what an assistant picks to show is no asking, and with no question by show. then: the earlier time, as sent.
+    show: what to show when nothing was sent in show."""
     names: tuple[str, ...]
     by_name: frozenset[str]
     then: str | None
@@ -85,10 +86,11 @@ def asked(user_id: int, question=None, about=None, show=None, then=None) -> Aske
             return rules.combine(errors)
         texts = [name for name in common.listed(show) or () if isinstance(name, str)]
         names = dict.fromkeys([*named, *(name for text in (*texts, question) for name in subjects.spoken(text))])
-        by_name = frozenset().union(subjects.asked_for(question), *map(subjects.figures_in, texts))
-        unsaid = _unsaid(memory.shared(s, user_id, users.today_for(user)), by_name)
-        shows = [subjects.called(name, user_id) for name in named if name.startswith(("lift:", "family:", "sort:", "figure:"))
-                 and name.removeprefix("figure:") not in unsaid]
+        by_name = frozenset(subjects.asked_for(question) if question else set().union(*map(subjects.figures_in, texts)))
+        notes = _guarded("a question", user_id, lambda _, __, notes: notes) or ()  # begin says that they could not be read
+        unsaid = _unsaid(notes, by_name)
+        shows = [subjects.called(name, user_id) for name in (subjects.TAPES.get(name, name) for name in named)
+                 if name.startswith(("lift:", "family:", "sort:", "figure:")) and name.removeprefix("figure:") not in unsaid]
     return Asked(tuple(names), by_name, then or None, tuple(filter(None, dict.fromkeys(shows)))[:SHOWN_MOST] or ("trends",))
 
 
@@ -128,25 +130,28 @@ class _Notes(NamedTuple):
     left: list
 
 
+def _live(notes: Iterable, day: date) -> list:
+    return [note for note in notes if memory.is_live(note, day)]
+
+
 class _Beside:
-    """One question, with the moment its figures are read in."""
+    """One question, with the moment its figures are read in. broad: about nothing that a part or a figure is about, so that a
+    word Spotter does not know finds the notes about it and takes nothing away."""
 
     def __init__(self, asked_: Asked, m: page_reads._Moment):
-        self.asked, self.m, self.names, self.broad = asked_, m, asked_.names, not asked_.names
-        self.told = memory.told(m.s, m.user.id)  # every note, those that ended too
-        self.live = [note for note in self.told if memory.is_live(note, m.today)]
-        self.unsaid = _unsaid(self.live, asked_.by_name)
+        self.asked, self.m, self.names = asked_, m, asked_.names
+        self.broad = not _known(self.names)
+        self.unsaid = _unsaid(_live(m.known("notes_kept", ()), m.today), asked_.by_name)
+        self.out: dict = {}  # the figures' own answer, once there is one
+
+    @property
+    def told(self) -> list:
+        """Every note, those that ended too. Raises where they cannot be read, for each part that needs them."""
+        return self.m.notes_kept
 
     @cached_property
-    def places(self) -> dict[tuple[str, int], int]:
-        """The place the person gave a goal or a note."""
-        return {(row.kind, row.ref_id): row.place for row in self.m.s.scalars(
-            select(PersonOrder).where(PersonOrder.user_id == self.m.user.id))}
-
-    def place(self, kind: str, ref: int) -> tuple:
-        """In the person's order, and after it whatever they gave no place."""
-        at = self.places.get((kind, ref))
-        return at is None, at or 0
+    def live(self) -> list:
+        return _live(self.told, self.m.today)
 
     @cached_property
     def now(self) -> tuple[date, date]:
@@ -158,9 +163,11 @@ class _Beside:
 
     @cached_property
     def trying(self) -> list:
-        """What they try or tried that the question is about: the nearest first, then the latest."""
-        held = [(subjects.nearness(memory.subjects_of(n), self.names), n) for n in self.told if n.kind == spells.TRYING]
-        return [n for near, n in sorted(held, key=lambda x: (-x[0], *_newest(x[1]))) if near]
+        """What they tried in the days asked about that the question is about: the nearest first, then the latest."""
+        first, last = self.now
+        held = [(subjects.nearness(memory.subjects_of(n), self.names), n) for n in self.told if n.kind == spells.TRYING
+                and n.effective_on <= last and (spells.tried(n).last or last) >= first]
+        return [n for near, n in sorted(held, key=lambda x: (-x[0], *towards.newest(x[1]))) if near]
 
     # ------------------------------------------------ what was done
 
@@ -204,10 +211,10 @@ class _Beside:
 
         def order(note) -> tuple:
             group = 0 if note.kind == spells.TRYING else 1 if near[note.id] else 2 if note.lasts == memory.PASSING else 3
-            return group, -near[note.id], self.place("note", note.id), _newest(note)
+            return group, -near[note.id], towards.newest(note)
         kept = [n for n in self.live if n.kind != "limit"]
-        aims = sorted((n for n in kept if n.kind == "aim"), key=lambda n: (self.place("note", n.id), _newest(n)))
-        others = sorted((n for n in kept if n.kind != "aim"), key=order)
+        aims = [one.held for one in self.m.towards if one.kind == towards.NOTE]
+        others = sorted((n for n in kept if n not in aims), key=order)
         rest = [n for n in others if order(n)[0] == 3]
         room, taken, said = _Room(NOTES_ROOM), set(), []
         if room.takes(*map(note_line, kept)):
@@ -237,10 +244,10 @@ class _Beside:
         they said with an entry of it. As much as there is room for."""
         out = []
         for n in self.of_subject:
-            out.append((n.effective_on, 0, f"said {_quoted(n.text)}"))
+            out.append((n.effective_on, 0, f"said {review.quoted(n.text)}"))
             if n.state != "active" and n.ended_on:
-                out.append((n.ended_on, 2, f"no longer so: {_quoted(n.text)}"))
-        out += [(on, 1, f"said with it {_quoted(text)}") for on, text in self._remarks()]
+                out.append((n.ended_on, 2, f"no longer so: {review.quoted(n.text)}"))
+        out += [(on, 1, f"said with it {review.quoted(text)}") for on, text in self._remarks()]
         return [x for x in sorted(out, reverse=True)[:SAID_MOST] if room.takes(x[2])]
 
     def _remarks(self) -> Iterable[tuple[date, str]]:
@@ -268,17 +275,14 @@ def _things(names: Iterable[str]) -> list[str]:
     return [name for name in names if _matches(DONE, name)]
 
 
+def _known(names: Iterable[str]) -> list[str]:
+    """Those of some names that a part or a figure is about."""
+    return [name for name in names if name.startswith("figure:") or any(_matches(part.about or (), name) for part in PARTS)]
+
+
 def _matches(about: Iterable[str], name: str) -> bool:
     """Whether a stored name is one of these: a name near it, or a sort with nothing after its colon."""
     return any(name.startswith(one) if one.endswith(":") else subjects.near(one, name) for one in about)
-
-
-def _newest(note) -> tuple[int, int]:
-    return -note.effective_on.toordinal(), -note.id
-
-
-def _quoted(text: str) -> str:
-    return f'"{textwrap.shorten(text, SAID_LENGTH, placeholder="...")}"'
 
 
 def note_line(note) -> str:
@@ -292,36 +296,23 @@ def note_line(note) -> str:
 
 def _limits(b: _Beside) -> list[str]:
     held = [n for n in b.live if n.kind == "limit"]
-    return [note_line(n) for n in sorted(held, key=lambda n: (b.place("note", n.id), _newest(n)))]
-
-
-def _goal_words(b: _Beside, goal: dict) -> str:
-    """A goal with its day, and where it stands unless the person wants a missed one only when they ask about it."""
-    m, about = b.m, page_reads._about(b.m, goal)
-    kept = review.beside(m.wants, goal, m.units)
-    if kept is None and not subjects.meets(_stored(m, about), b.names):
-        return goal["label"] + (f" by {formatting.day(goal['target_date'], m.today)}." if goal.get("target_date") else ".")
-    return review.goal_line(kept or goal, m.today)
-
-
-def _stored(m, link: str | None) -> list[str]:
-    """The names a thing's link name is stored as."""
-    if not link:
-        return []
-    thing, _, which = link.partition(":")
-    if thing not in ("lift", "activity"):
-        return [f"figure:{thing}"]
-    exercise = m.exercise(link)
-    return subjects.stored(exercise) if exercise else [f"sort:{which}"]
+    return [note_line(n) for n in sorted(held, key=towards.newest)]
 
 
 def _working_towards(b: _Beside) -> list[str]:
-    """The goals and the aims in the person's order; those with no place after it, goals first, the nearest to its end first."""
-    m = b.m
-    held = [(b.place("goal", g["goal_id"]), _goal_words(b, g)) for g in (*m.goal_numbers, *m.limits)
-            if page_reads._about(m, g) not in b.unsaid]
-    held += [(b.place("note", n.id), note_line(n)) for n in b.notes.aims]
-    return [words for _, words in sorted(held, key=lambda x: x[0])]
+    """The goals and the aims in the person's order, less those that the figures' own answer starts with already. A goal is with
+    its day and where it stands, or, missed and wanted only when they ask about it, its name alone."""
+    lead, aims, out = b.m.led, {note.id for note in b.notes.aims}, []
+    told = " ".join((b.out.get("summary", ""), *(text for row in b.out.get("results", ()) for text in row["says"])))
+    for one in b.m.towards:
+        said = lead and lead.whole(one) and lead.said_of(one) in told
+        if one.kind == towards.NOTE:
+            out += [note_line(one.held)] if one.ref in aims and not said else []
+        elif (kept := review.beside(b.m.wants, one.held, b.m.units)) is None and subjects.meets(one.about, b.names):
+            out.append(review.goal_line(one.held, b.m.today))  # they ask now, and nothing before this says it
+        elif not said:
+            out.append(review.goal_line(kept, b.m.today) if kept else f"{review.called(one.held, b.m.today)}.")
+    return out
 
 
 def _more_notes(b: _Beside) -> str | None:
@@ -426,12 +417,13 @@ def _saved(s, user, rows: Iterable[dict]) -> list[str]:
 ROWS = {**dict.fromkeys(("weight", "food", "protein", "carbs", "fat"), FOOD), "workouts": TRAINING}
 # Worked out from what other rows say already: shown when it is asked about, and with no broad question.
 WITHIN = ("sets", "volume", "hard-sets", "effort-minutes", "cardio")
+TOO_EARLY = "They began to try {} on {}. It takes {} days of it to compare with before."
 WENT_WITH = f"What differs went with these days. {around.NOT_WHY}"
 
 
 def _figures(b: _Beside, names: Collection[str]) -> list[str]:
     """The figures that go with these names, or, with none, all but those of WITHIN."""
-    every = [name.replace(" ", "-") for name in subjects.figures()]
+    every, names = [name.replace(" ", "-") for name in subjects.figures()], _known(names)
     return [x for x in every if x not in b.unsaid and (
         any(_matches(ROWS.get(x, (f"figure:{x}",)), name) for name in names) if names else x not in WITHIN)]
 
@@ -439,6 +431,7 @@ def _figures(b: _Beside, names: Collection[str]) -> list[str]:
 def _doings(b: _Beside, names: Collection[str], of: Iterable[str], spans: Collection[tuple[date, date]]) -> list[str]:
     """Of some lifts or activities, those done in these stretches that go with these names, or with none all: the most often
     first."""
+    names = _known(names)
     whole = not names or any(_matches(("figure:workouts",), name) for name in names)
     counts = {x: sum(first <= day <= last for day in _days(b, x) for first, last in spans)
               for x in of if whole or subjects.meets(b.stored[x], names)}
@@ -452,7 +445,13 @@ def _days(b: _Beside, name: str) -> list[date]:
 def _then_and_now(b: _Beside) -> list[str]:
     said = None if b.asked.then else next(iter(b.trying), None)
     spell = said and spells.back(spells.compared(b.m.s, b.m.user, today=b.m.today), spells.tried(said).ref)
-    lines = _around_it(b, said, spell) if spell else _side_by_side(b)
+    n = (b.m.today - spell.first).days + 1 if spell else 0
+    if n >= WEEK:
+        lines = _around_it(b, said, spell)
+    else:
+        lines = _side_by_side(b)
+        if spell:
+            lines.insert(0, TOO_EARLY.format(review.quoted(said.text), b.m.on(spell.first), WEEK))
     return [x for x in map(lambda text: subjects.without(text, b.unsaid), lines) if x]
 
 
@@ -463,7 +462,7 @@ def _around_it(b: _Beside, note, spell) -> list[str]:
     spans = [(spell.first - STRETCH * _DAY, spell.last or m.today)]
     done = [m.lift(x) for x in _doings(b, names, b.lifted, spans)] + [m.link(x) for x in _doings(b, names, b.cardio, spans)]
     things = [*_figures(b, names), *done[:LIFTS_MOST]] or _figures(b, ())
-    out = [f"Before and since they began to try {_quoted(note.text)} on {m.on(spell.first)}."]
+    out = [f"Before and since they began to try {review.quoted(note.text)} on {m.on(spell.first)}."]
     for thing in things:
         if ":" not in thing and not m.every(thing):
             continue
@@ -490,7 +489,7 @@ def _side_by_side(b: _Beside) -> list[str]:
     spans = [now, (first, last)]
     other = page_reads._Moment(m.s, m.user, replace(m.ask, wants=(), questions=(), on=now, over=None), m.today)
     side = pieces.side_of((first, last))
-    things = [x for x in _figures(b, b.names) if any(a <= day <= z for day in m.every(x) for a, z in spans)]
+    things = [x for x in _figures(b, b.names) if m.every(x) and any(m.figures(x, *span) for span in spans)]
     moved = [m.link(x) for x in _doings(b, b.names, b.cardio, spans)]
     rows = [_too_few(b, x, spans) or _compared(page_reads._times(other, pieces._want(f"{x}~{side}"))[0]) for x in (*things, *moved)]
     rows += filter(None, (_far(b, x, spans) for x in moved))
@@ -580,7 +579,7 @@ def _earlier(b: _Beside) -> tuple[date, date, str]:
     if began := _told_of(b, then):
         day, said = began
         return day - STRETCH * _DAY, day - _DAY, f" It is the 4 weeks before {said}."
-    return *_before(b.now), f" Nothing kept is about {_quoted(then)}, so it is the time before."
+    return *_before(b.now), f" Nothing kept is about {review.quoted(then)}, so it is the time before."
 
 
 def _told_of(b: _Beside, then: str) -> tuple[date, str] | None:
@@ -591,32 +590,36 @@ def _told_of(b: _Beside, then: str) -> tuple[date, str] | None:
         return past[0].first, past[0].called
     names = subjects.read(then, [])
     found = [(subjects.nearness(names, memory.subjects_of(n)), n) for n in b.told if n.effective_on <= m.today]
-    best = min((x for x in found if x[0]), key=lambda x: (-x[0], *_newest(x[1])), default=None)
-    return best and (best[1].effective_on, f"they said {_quoted(best[1].text)}")
+    best = min((x for x in found if x[0]), key=lambda x: (-x[0], *towards.newest(x[1])), default=None)
+    return best and (best[1].effective_on, f"they said {review.quoted(best[1].text)}")
 
 
 def _strongest(b: _Beside) -> date | None:
     """The day the lifts asked about stood highest together: each one's figure (lifts.by_day) at its last time in the STRETCH
-    days up to a day, added up, of the lifts that go by the measure most of them do. With none asked about, those done in at
-    least a quarter of the weeks there are."""
+    days up to a day, as a share of its own best, averaged over the lifts there are in them, so that one more lift makes nobody
+    stronger. With none asked about, those done in at least a quarter of the weeks there are."""
     m, met = b.m, [x for x in b.lifted if subjects.meets(b.stored[x], _things(b.names))]
     if not met:
         weeks = {x: {day.isocalendar()[:2] for day in _days(b, x)} for x in b.lifted}
         every = len(set().union(*weeks.values()))
         met = [x for x, held in weeks.items() if len(held) * 4 >= every]
-    held = [x for lift in met if (x := lifts.by_day(m.whole_history, lift, None, m.today))["days"]]
-    if not held:
-        return None
-    by, _ = Counter(x["measure"] for x in held).most_common(1)[0]
-    held = [{day: 1 / v if x["better"] == "down" and v else v for day, v in x["days"].items()} for x in held if x["measure"] == by]
-    ends, total = sorted({day for days_ in held for day in days_}), Counter()
+    shares: dict[date, list[float]] = {}
+    held = [_of_best(lifts.by_day(m.whole_history, lift, None, m.today)) for lift in met]
     for days_ in held:
         on = None
-        for end in ends:
+        for end in sorted({day for some in held for day in some}):
             on = end if end in days_ else on
             if on and (end - on).days < STRETCH:
-                total[end] += days_[on]
-    return max(ends, key=lambda day: (round(total[day], 4), day))
+                shares.setdefault(end, []).append(days_[on])
+    return max(shares, key=lambda day: (round(sum(shares[day]) / len(shares[day]), 4), day), default=None)
+
+
+def _of_best(held: dict) -> dict[date, float]:
+    """{a day: a lift's figure of it, as a share of its best}, of lifts.by_day's. None for one with no figure above 0."""
+    days_ = {day: v for day, v in held["days"].items() if v > 0}
+    if held["better"] == "down":
+        return {day: min(days_.values()) / v for day, v in days_.items()}
+    return {day: v / max(days_.values()) for day, v in days_.items()}
 
 
 # ================================================================ food
@@ -697,11 +700,12 @@ def _last_2_weeks(b: _Beside) -> list[str]:
 
 
 def _usual_week(b: _Beside) -> list[str]:
-    """The weekdays they train on in at least half of the last weeks, and what they do on them in at least half of those."""
+    """The weekdays they train on in at least half of the last weeks, of asks.FEWEST or more, and what they do on them in at
+    least half of those."""
     m, out = b.m, []
     for day in sorted((m.today + n * _DAY for n in range(WEEK)), key=lambda day: day.weekday()):
         n, of = asks.on_this_weekday(m.trained, day)
-        if not n or n * 2 < of:
+        if of < asks.FEWEST or n * 2 < of:
             continue
         done = [set(b.did.get(on, ())) for k in range(1, of + 1) if (on := day - k * WEEK * _DAY) in m.trained]
         often = sorted({x for some in done for x in some if sum(x in other for other in done) * 2 >= len(done)})
@@ -734,18 +738,19 @@ def _so_far(b: _Beside) -> list[str]:
 class Part(NamedTuple):
     """field: its name in the answer. read: what gives it, None or empty for nothing to say. about: what it is about, None for
     a part that always goes. broad: whether a broad question gets it. of: the figure all of it is about, so that with that one
-    unsaid there is none of it. lead: whether it stands before the figures."""
+    unsaid there is none of it. lead: whether it stands before the figures, for a broad question and for one that is about
+    something."""
     field: str
     read: Callable[[_Beside], object]
     about: tuple[str, ...] | None = None
     broad: bool = True
     of: str | None = None
-    lead: bool = False
+    lead: tuple[bool, bool] = (False, False)
 
 
 PARTS = (
-    Part("limits", _limits, lead=True),
-    Part("working_towards", _working_towards),
+    Part("limits", _limits, lead=(True, True)),
+    Part("working_towards", _working_towards, lead=(True, False)),
     Part("then_and_now", _then_and_now),
     Part("notes", lambda b: b.notes.lines),
     Part("more_notes", _more_notes),
@@ -765,13 +770,15 @@ def _goes(b: _Beside, part: Part) -> bool:
     return part.about is None or (part.broad if b.broad else any(_matches(part.about, name) for name in b.names))
 
 
-def _read(b: _Beside, part: Part):
-    """A part, or None where there is nothing to say or it cannot be read: that is logged with no word of what it holds."""
+def _read(b: _Beside, part: Part, unread: list[str]):
+    """A part, or None where there is nothing to say. One that cannot be read goes in unread, by its name, and is logged with no
+    word of what it holds."""
     try:
         with b.m.s.begin_nested():
             return part.read(b) or None
     except Exception as error:  # noqa: BLE001 - whatever it was, the figures and the other parts are still given
-        log_.error("A part beside the figures was left out: %s, %s.", part.field, type(error).__name__)
+        log_.error("A part beside the figures could not be read: %s, %s.", part.field, type(error).__name__)
+        unread.append(part.field.replace("_", " "))
         return None
 
 
@@ -782,7 +789,11 @@ def begin(asked_: Asked, m: page_reads._Moment) -> Callable[[dict], dict]:
     m.unsaid = b.unsaid
 
     def beside(out: dict) -> dict:
-        found = [(part, value) for part in PARTS if _goes(b, part) and (value := _read(b, part)) is not None]
-        return {**{part.field: value for part, value in found if part.lead}, **out,
-                **{part.field: value for part, value in found if not part.lead}}
+        b.out, unread = out, []
+        found = [(part, value) for part in PARTS if _goes(b, part) and (value := _read(b, part, unread)) is not None]
+        first = {part.field: value for part, value in found if part.lead[not b.broad]}
+        if unread:  # before all else, so that nobody takes what is missing for none
+            first = {"note": " ".join(filter(None, (UNREAD.format(", ".join(unread)), out.get("note")))), **first}
+        return {**first, **{name: held for name, held in out.items() if name not in first},
+                **{part.field: value for part, value in found if part.field not in first}}
     return beside

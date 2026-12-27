@@ -19,8 +19,8 @@ setup_steps(offered=())
     among them.
 
 first_offer(s, user_id)
-    What the answer to an account's first entry offers: the questions never asked, else a first goal by what matters most
-    to them, and with a goal open neither. Each names the import from another app.
+    What the answer to an account's first entry offers: the questions never asked, else a first goal, any with a
+    date, and with a goal open neither. Each names the import from another app.
 
 update_settings(user_id, data, by)
     Change the person's own settings (SETTABLE): time_zone; calorie_target_kcal (800 to 10,000), the daily goals
@@ -152,7 +152,7 @@ from app.services import asks, common, index, targets, wants
 from app.services.common import check_by, check_data, check_write_limit, lock_user, no_account, truthy
 from app.services.common import exercises as common_exercises
 from app.want_store import PersonWant
-from app.wants import BY_NAME, FIRST_GOAL, FOCUS, QUESTIONS, Question
+from app.wants import BY_NAME, QUESTIONS, Question
 
 TIME_ZONE_NOTE = ("No time zone is set, so today is the UTC date. Set it now with update_settings: use the "
                   "person's time zone if you know it, otherwise ask once which city they are in. Set it "
@@ -283,10 +283,10 @@ def _goal_open(s, user_id: int) -> bool:
     return _has(s, _questions(user_id)["goal"])
 
 
-def _first_goal(said: wants.Wants) -> str:
-    """The first goal to offer, by what matters most to them now."""
+def _first_goal() -> str:
+    """The first goal to offer: any there is."""
     from app import agent_text
-    return agent_text.FIRST_GOAL_OFFER.format(goal=FIRST_GOAL[said.acts(FOCUS)])
+    return agent_text.FIRST_GOAL_OFFER.format(goal="any goal with a date, in their own words")
 
 
 def first_offer(s, user_id: int) -> str:
@@ -296,7 +296,7 @@ def first_offer(s, user_id: int) -> str:
     if said.unasked:
         offer = agent_text.FIRST_LOG_QUESTIONS
     else:
-        offer = None if _goal_open(s, user_id) else _first_goal(said)
+        offer = None if _goal_open(s, user_id) else _first_goal()
     return " ".join(filter(None, (agent_text.FIRST_LOG, offer, agent_text.FIRST_LOG_IMPORT)))
 
 
@@ -480,7 +480,7 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
         out = {"time_zone": user.time_zone, "today": today.isoformat(), "changed": changed, "summary": summary,
                "links": {"settings": links.page("settings")}}
         if unasked and unasked <= values.keys() and not _goal_open(s, user.id):  # this call settled the last of them
-            out["offer"] = _first_goal(wants.of(s, user.id))
+            out["offer"] = _first_goal()
         return out
 
 

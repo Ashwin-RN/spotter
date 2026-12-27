@@ -2185,6 +2185,13 @@ def ids(s, user) -> set[str]:
     return {str(n) for n in s.scalars(select(Goal.id).where(Goal.user_id == user.id))}
 
 
+def things(s, user) -> dict[int, dict]:
+    """{goal id: its kind, and the exercise or the measurement it is of} of every goal, open or closed."""
+    return {id_: {"kind": kind, "exercise": exercise, "measurement_kind": measured} for id_, kind, exercise, measured in s.execute(
+        select(Goal.id, Goal.kind, Exercise.name, Goal.measurement_kind).outerjoin(Exercise, Exercise.id == Goal.exercise_id)
+        .where(Goal.user_id == user.id))}
+
+
 def _stood(g, changes: list, day: date, user) -> SimpleNamespace:
     """A goal's row as it was at the end of day. changes: its own, the newest first."""
     held = {column.key: getattr(g, column.key) for column in g.__table__.columns}
