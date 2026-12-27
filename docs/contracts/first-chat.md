@@ -1,0 +1,69 @@
+# The first chat, what leads, and what a trace holds
+
+Written 2026-12-28, agreed by the owner's decisions of 27 and 28 December. It follows `notebook.md` and `one-read.md`. 3 parts, built side by side: A by one builder, B by another, C by a third. Each lists the files it owns.
+
+What a person gets:
+
+- They send their AI one line: "Set up Spotter with me, and use it for my diet and exercise in all our chats." The AI asks what they work towards, in their own words, and it is all kept, in their order.
+- "How am I doing?", "how was my week?" and "how did my month go?" start with what they work towards.
+- A climb can be logged when nobody counted the tries.
+
+## Rules over all
+
+1. What Spotter works out, a service works out, once. An aim gets the person's words and what the log holds on it, never a score.
+2. Every question can be skipped. A skip is kept, and it is never asked again, by any AI.
+3. Never asked: an injury, a medicine, age, sex. Today's weight only for a weight goal.
+4. No special case where a rule true of every record does it. One table for the questions, one order for goals and aims.
+5. Text: no em dashes, plain words, numbers as numbers (`docs/building.md`).
+
+## A. The first chat
+
+**Owns:** `app/services/account.py`, `app/services/wants.py`, `app/agent_text.py` (the set-up's words, `PASTE_RULE`, `SETUP_MESSAGE`), `app/mcp_schemas.py` (`Setup`, `whoami`'s links, `update_settings`), `app/mcp_server.py` (`update_settings`, `whoami`, the first offer), `app/links.py`, `app/reading.py` and `app/guide.py` where a field of `update_settings` needs them, `docs/can-and-cant-switched.md`, `docs/contracts/first-time-set-up.md` (a dated note). New: `tests/test_first_chat.py`.
+
+1. **`whoami`'s `setup` holds two steps,** for a person who was not asked yet.
+   - `first`: the 3 open questions, word for word:
+     1. "What are you working towards? Say it your way, as many things as you like, the most important first. Getting better at a sport, a first 10k, a stronger squat, a lighter body, more energy, keeping up with the kids, or only keeping a record: anything goes."
+     2. "Is there anything I should always keep in mind? The time you have, what you train with, a coach's plan, or something you would rather I never bring up."
+     3. "If you like, what does your usual week look like?"
+   - `questions`: the 3 picks as they are today (`next_step`, `detail`, `missed`).
+   - `how` says it in this order: ask `first` in one message, say each can be skipped; keep what they say; then one message with what was kept, line by line, one follow-up that fits, and `questions`.
+2. **How it is kept, said in `how`:** a number and a date is a goal (`set_goal`). Any other thing they work towards is a note of kind aim. What to keep in mind is a limit. The usual week is a fact. "By summer" stays "by summer", somebody else's wish stays theirs, "maybe" stays maybe. The one follow-up is a missing date or number, or two goals that pull apart: pointed out, never forced.
+3. **`update_settings` takes `towards`:** a list of what they work towards, the most important first, each as `goal:3` or `note:12`, or null for a skip. The names sent go first, in that order; those that had a place keep their order after them. So "the marathon matters most now" is a list of one. It is kept in `person_order`. A goal or a note that is not theirs, is closed, or is not an aim, is refused by name, and nothing is written.
+4. **Asked or not:** a row `towards` in `person_want`, as for the picks: no row, never asked; no answer, skipped. `setup` holds `first` while there is none, and each pick while it has none. The three open questions are asked together, so one row is enough.
+5. **When it is offered:** when the person greets Spotter or asks to set it up, and once with the first entry the account ever holds (`first_log`). `new_account_note` no longer tells every AI to offer it.
+6. **With notes off** the aims, limits and the week cannot be kept: the AI is told so by the save, as today, and goals are kept. `towards` takes goals alone then.
+7. **The rule to paste.** In `PASTE_RULE` the sentence "When I ask you to remember something about my training, food or body, save it as a Spotter note, not in your own memory." becomes "What I say about myself that matters for my training, food or body goes in Spotter as a note too; if notes are off there, tell me." Nothing else in it changes. Its length in the comment is counted again.
+8. **The offer of it goes:** `SETUP_AI`, `links.your_ai` and its line in `mcp_schemas.py`. The page itself stays: another branch takes it out. `SETUP_MESSAGE` becomes the one line above.
+9. **The usual week, asked once.** When the week was not given and the log shows a pattern (`asks.on_this_weekday`, as `one-read`'s `usual_week` finds it), one question goes with an answer: is this your usual week? A yes is kept as a fact, a no is kept as asked. Only if `app/services/asks.py` takes it as one more row of its table; if not, leave it out and say so.
+
+## B. What leads
+
+**Owns:** `app/wants.py`, `app/services/review.py`, `app/services/bears_on.py`, `app/services/page_reads.py`, `app/services/goals.py`, `app/services/log.py`, `library/wants.md`, and the first goal in `app/services/account.py` (`_first_goal`, its line in `first_offer`; nothing else there). New: `app/services/towards.py`, `tests/test_what_leads.py`.
+
+1. **The question `focus` goes,** with `ORDER` and `FIRST_GOAL` and all that goes by them. A stored answer to it is not read. The first offer of a goal: any goal with a date, in their words.
+2. **`app/services/towards.py` is the one reader of what they work towards:** open goals, goals to stay inside of, and live aims, in the person's order (`person_order`); then those with no place: goals by the nearest end, then aims, the newest first. `bears_on` and `review` both read it, and `bears_on` has no order of its own.
+3. **A review starts with up to 3 of them,** and counts the rest. Then the parts, those their goals and aims are about first, in that order, then the others by how many entries they had in the last 28 days, the most first. A part with nothing to say is left out as today.
+4. **No goal and no aim:** what they log, the most-logged first.
+5. **A goal with nothing logged for it:** "I can't tell yet" in Spotter's own words, and what to log.
+6. **An aim:** the person's words in quotes, and what the log holds on what it is about: the times in these days and the last one, or the line of the part it belongs to. Nothing logged on it: said, with what to log.
+7. **One that is behind stays in its place.** Their pick on missed targets says how it comes up. `when_asked`: its name alone, and "left out until asked" as today. `briefly`: its name in its place, and where it stands in the one sentence at the end. `straight`: where it stands, plainly, in its place. `push`: with what is left to do. A missed target that is no goal is said as today, after what they work towards.
+8. **The same for a week and for a month,** and for the page that draws it: what is drawn goes in the same order.
+9. **A figure they never want to hear** stays out as `one-read.md`, E, has it: a goal about it too.
+10. **`working_towards` stands before the figures** for a broad question, and says nothing the summary said already: one of the two carries it, whichever is shorter for the assistant to read.
+
+## C. A trace, a climb, a word of feedback
+
+**Owns:** `app/calllog.py`, `app/models.py` (`CallLog`), `migrations/notebook_v1.py`, `migrations/versions/0040_notebook.py`, `app/fitness_store.py`, `app/services/context_activity.py`, `app/services/shape_*` and `app/log_shape.py` where a climb's tries are asked for, the climb's page and form, the climb's rows in `app/mcp_schemas.py`, `app/short_list.py` (its line on climbs, and `send_feedback`'s). New: `tests/test_traces_and_tries.py`.
+
+1. **The app's name in the call log.** `call_log` gains `app`, text up to 40 characters, null where it is not known. It is the client's own name where the connection gave one, else the product name that opens its User-Agent, up to the first slash or space; letters, digits, dot, dash and underscore alone, in small letters. Nothing else of either is kept: no version, no device, no system. It goes with the row after the same days, and with the account. The owner's page shows calls by app. It is added in 0040, which has never run on a real database.
+2. **A climb with no number of tries.** The chat and the page take one, and say nothing of tries where none were given. Nothing is made up: no "1 try", no "first try". A sum of tries counts those that were given, and says of how many climbs it is when that is not all of them. The person is not asked for it.
+3. **Feedback is offered when they are unhappy.** `send_feedback`'s line says: when the person is unhappy with Spotter, offer once to send it to its maker, and send it only on their yes.
+
+## Proof
+
+1. Each new rule has a test that is seen to fail with the rule taken out.
+2. A: one test plays the whole first chat through the calls: what is asked, kept, put in order, said to be asked; a second AI finds nothing left to ask. A skip of everything too.
+3. B: a review for: 2 goals and 2 aims in an order given; none; a goal with nothing logged; one behind, for each of the 4 picks; a week; a month. The words are read by eye and put in the hand-over.
+4. C: 0040 up, down and up over written rows, on SQLite; a climb without tries in the chat, on the page, in the export, in a read and beside climbs with tries.
+5. The function list stays within its cap (`tests/test_short_list.py`), the opening text under 4,096 characters.
+6. Old tests that go red are listed by group with the reason and the line of this contract, and none is edited in the build.
