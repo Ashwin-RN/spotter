@@ -722,7 +722,8 @@ Each answer holds after a change of time zone too.
 
 ## Notes about the person
 
-- **Two choices, keep and share,** are the person's own, on Private notes, under Settings. Both start off.
+- **Two choices, keep and share,** are the person's own, on Private notes, under Settings. Until they
+  choose there, both are on where the boxes they ticked when they joined name notes (since 2026-12-28), and else off.
   `whoami` gives that page as `links.notes`, and `notes_note`, what Claude does when the person asks for
   something to be remembered.
 - **Keep off:** every note call through Claude answers `not_allowed`, and a note sent in `items` beside entries is

@@ -6,10 +6,10 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
-from app import agent_text, db, services, wants
+from app import agent_text, db, services, users, wants, web
 from app.memory_store import MemoryNote, PersonOrder
 from app.models import User
-from app.services import account
+from app.services import account, consent, memory
 from app.want_store import PersonWant
 from tests.conftest import claims, sign
 from tests.test_calls_first_log import FIRST, no_zone
@@ -252,3 +252,55 @@ def test_the_page_of_update_settings_says_what_towards_takes(chat):
     ask, _ = chat
     page = json.dumps(ok(ask("guide", topic="update_settings")))
     assert "what matters most now, send towards" in page and "goal:3" in page and "note:12" in page
+
+# ---------------------------------------------------------------- notes from the day they join (A10)
+
+@pytest.fixture
+def joiner(site):  # noqa: F811
+    """Someone who has ticked no box yet, by id."""
+    return users.create_user("user_who_joins", "joins@example.com", None).id
+
+
+def said(uid) -> tuple[bool, bool, int]:
+    with db.new_session() as s:
+        held = memory.choices(s, uid)
+    return held["keep"], held["share"], held["revision"]
+
+
+@pytest.mark.parametrize("boxes, keep, share", [
+    (["terms"], False, False), (["terms", "health"], True, False), (["terms", "health", "assistant"], True, True)])
+def test_notes_are_as_the_boxes_they_ticked_until_they_choose(joiner, boxes, keep, share):
+    assert said(joiner) == (False, False, 0)
+    consent.agree(joiner, boxes)
+    assert said(joiner) == (keep, share, 0)
+
+
+def test_a_yes_to_the_older_words_turns_no_notes_on(joiner, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(consent, "POLICY_DATE", consent.NOTES_SINCE - timedelta(days=1))
+        consent.agree(joiner, consent.BOXES)
+    with db.new_session() as s:
+        assert consent.can_share(joiner, s)  # the yes itself still stands
+    assert said(joiner) == (False, False, 0)
+
+
+def test_what_they_choose_on_settings_stands_over_the_boxes(joiner):
+    consent.agree(joiner, consent.BOXES)
+    assert memory.set_choices(joiner, keep=False, share=False, revision=0)["revision"] == 1
+    assert said(joiner) == (False, False, 1)
+    consent.take_back(joiner, "assistant")
+    consent.agree(joiner, ["assistant"])
+    assert said(joiner) == (False, False, 1)
+
+
+def test_a_box_taken_back_takes_its_notes_with_it(joiner):
+    consent.agree(joiner, consent.BOXES)
+    consent.take_back(joiner, "assistant")
+    assert said(joiner) == (True, False, 0)
+    consent.take_back(joiner, "health")
+    assert said(joiner) == (False, False, 0)
+
+
+def test_the_boxes_name_what_they_turn_on():
+    words = {box["name"]: "".join(text for text, _ in box["line"]) for box in web.CONSENT_BOXES}
+    assert "and what I tell it about myself: aims and notes" in words["health"] and "notes" in words["assistant"]

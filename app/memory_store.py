@@ -24,7 +24,7 @@ class MemoryRevision(Base):
 
 
 class MemoryChoice(Base):
-    """The person's two choices, keep and share, and their revision. No row: both off."""
+    """The person's two choices, keep and share, and their revision. No row: the boxes they ticked say it."""
     __tablename__ = choices.name
     __table__ = choices
 

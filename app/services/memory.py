@@ -115,11 +115,12 @@ def _no_revision() -> dict:
 # ---------------------------------------------------------------- the choices
 
 def choices(s, user_id: int) -> dict:
-    """The two choices as every reader takes them: {keep, share, revision}; share counts only with keep, and
-    with no row both are off."""
+    """The two choices as every reader takes them: {keep, share, revision}; share counts only with keep. Until the person
+    chooses on Settings there is no row, and the boxes they ticked say it (consent.notes)."""
     row = s.get(MemoryChoice, user_id, populate_existing=True)
-    keep = bool(row is not None and row.keep)
-    return {"keep": keep, "share": bool(keep and row.share), "revision": row.revision if row is not None else 0}
+    if row is None:
+        return {**consent.notes(user_id, s), "revision": 0}
+    return {"keep": bool(row.keep), "share": bool(row.keep and row.share), "revision": row.revision}
 
 
 def choice_key(s, user_id: int) -> list:
@@ -1120,8 +1121,7 @@ def export(s, user_id: int) -> dict:
         return {**held, "about": list(dict.fromkeys(filter(None, about)))}
 
     row = s.get(MemoryChoice, user_id)
-    kept = None if row is None else {"keep": row.keep, "share": row.share, "revision": row.revision,
-                                     "updated_at": _iso(row.updated_at)}
+    kept = {**choices(s, user_id), "updated_at": None if row is None else _iso(row.updated_at)}
     columns = [c for c in MemoryNote.__table__.c if c.name != "user_id"]
     notes = [named({c.name: _iso(v) if hasattr(v, "isoformat") else v for c, v in zip(columns, line)})
              for line in s.execute(select(*columns).where(MemoryNote.user_id == user_id).order_by(MemoryNote.id))]

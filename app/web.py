@@ -2902,15 +2902,16 @@ CONSENT_BOXES = (
     {"name": "terms", "line": (("I am 18 or over and I agree to the ", None), ("Terms", "/terms"), (".", None)),
      "under": None, "link": None},
     {"name": "health",
-     "line": (("I agree that Spotter keeps and uses the health data I log for these purposes. It keeps my fitness log, "
-               "shows it to me, works out my progress, stops double entries and fixes faults.", None),),
+     "line": (("I agree that Spotter keeps and uses the health data I log, and what I tell it about myself: aims and notes. It uses "
+               "them to keep my fitness log, show it to me, make answers fit me, work out my progress, stop double entries and "
+               "fix faults.", None),),
      "under": "This covers weight, measurements, steps, sleep, water, heart rate, food, lifts, cardio and climbs. It covers "
               "what I say of a day, of a workout and of what happened, and goals, targets, routines and a program. It also covers the results Spotter works out from "
               "them, and health details in my notes, imports and feedback. Spotter's hosting provider stores it for "
-              "Spotter. I can take this back on Settings, which erases my log.",
+              "Spotter. Settings turns notes off. I can take this back on Settings, which erases my log.",
      "link": ("/health-data", "Consumer health data privacy policy")},
     {"name": "assistant",
-     "line": (("I agree that Spotter sends my entries, totals, goals, settings and the results it works out to the AI "
+     "line": (("I agree that Spotter sends my entries, totals, goals, aims, notes, settings and the results it works out to the AI "
                "assistant I connect, when it asks. I agree to this so the assistant can log, change and hide entries "
                "for me and answer me.", None),),
      "under": "When it asks who I am, it also gets my name, my email and my account's ids. Its maker handles what it "
