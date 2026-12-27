@@ -474,7 +474,7 @@ def looks(statements: list[str]) -> list[str]:
 
 # The read already_done names for each write: read_log for any other. A delete or a restore takes a saved food too,
 # and read_log shows no saved food.
-READS = {"set_goal": "get_goals", "update_settings": "whoami", "save_food": "find_food",
+READS = {"set_goal": "get_figures, with show goals", "update_settings": "whoami", "save_food": "find_food",
          "save_routine": "get_routines",  # routines.md R11, and a routine to delete or restore
          "save_program": "get_routines",  # routines-and-programs.md R11, and the program to delete or restore
          "delete_entry": "read_log, find_food for a saved food, or get_routines for a routine or the program",
@@ -496,7 +496,8 @@ def test_already_done_names_the_read_that_shows_what_the_write_did(writer, name)
         "error": "already_done", "message": "This call already ran. Its answer was not kept.",
         "fix": f"Read it back with {read}. Send a new key for a new write."}
     named = re.findall(r"whoami|[a-z]+_[a-z]+", read)  # each a function there is, which a read-only assistant may call
-    assert named and all(mcp_server.NEEDS[short_list.registered(function)] == "read" for function in named)
+    # get_figures is a read beside those of NEEDS, at the same level (mcp_server.ALL_READS).
+    assert named and {short_list.registered(function) for function in named} <= set(mcp_server.ALL_READS)
     # log takes the default, read_log, as the five do (log-and-guide.md, model-read row 12): 8, was 7.
     assert sum(common.READ_BACK.get(write, "read_log") == "read_log" for write in READ_BACKED) == 8
 

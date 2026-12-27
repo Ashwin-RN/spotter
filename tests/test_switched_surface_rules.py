@@ -525,15 +525,18 @@ def values_held() -> dict:
 
 
 def test_hostile_values_through_every_function_get_a_typed_answer_and_write_nothing_refused(site, monkeypatch):
-    """Every field of every published function, nested ones too, and every detail of every kind log takes: each hostile
-    value is answered by Spotter itself (a refusal with a code and a fix, or an answer of the function's own shape), a
-    refusal writes nothing, and nothing taken stops a read afterwards."""
+    """Every field of every function, as the list gives it and in full, nested ones too, and every detail of every
+    kind log takes: each hostile value is answered by Spotter itself (a refusal with a code and a fix, or an answer of the
+    function's own shape), a refusal writes nothing, and nothing taken stops a read afterwards."""
     client, token, uid, clock = site
     for limit in ("WRITE_LIMIT", "READS_LIMIT", "READ_LIMIT"):
         monkeypatch.setattr(common, limit, 10 ** 6)
     calls = base_calls(uid, client, token)
-    tools = {t["name"]: t["inputSchema"] for t in rpc(client, "tools/list", {}, token=token).json()["result"]["tools"]}
-    sweep = [(name, calls.get(name, {}), path, value) for name, schema in tools.items()
+    calls["write_log"] = {"items": [calls["log"]]}  # the one the list shows with other inputs than its full ones
+    given = {t["name"]: t["inputSchema"] for t in rpc(client, "tools/list", {}, token=token).json()["result"]["tools"]}
+    full = {name: tool["inputSchema"] for name, tool in listed(client, token).items()}
+    tools = {**full, **given}
+    sweep = [(name, calls.get(name, {}), path, value) for name, schema in (*full.items(), *given.items())
              for path, spec in fields_of(schema) for value in SENT[kind_of(spec)]]
     for kind in (*guides.KINDS, "context"):
         details = call(client, token, "guide", topic=kind).get("details") or {}

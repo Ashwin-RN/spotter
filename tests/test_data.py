@@ -655,9 +655,9 @@ ERRORS = [
                                                  "Give to_date as today or earlier, or leave it out for today.")),
     ({"area": "food", "from_date": "2026-11-10", "to_date": "2026-11-01"}, (
         "invalid_field", "from_date 2026-11-10 is after to_date 2026-11-01.", "Give from_date on or before to_date.")),
-    ({"area": "food", "from_date": "2020-01-01"}, (
-        "date_too_old", f"from_date 2020-01-01 is before {FLOOR}, the oldest day this account can hold.",
-        f"Give a date from {FLOOR} to today, or leave from_date out.")),
+    ({"area": "food", "to_date": "2020-01-01"}, (
+        "date_too_old", f"to_date 2020-01-01 is before {FLOOR}, the oldest day this account can hold.",
+        f"Give a date from {FLOOR} to today, or leave to_date out.")),
     ({"area": "food", "cursor": "nope"}, (
         "invalid_field", "cursor is not one Spotter gave.",
         "Send more from the last get_data answer as it came, or leave cursor out to start from the first rows.")),
@@ -667,6 +667,12 @@ ERRORS = [
 @pytest.mark.parametrize("sent, expected", ERRORS, ids=[str(i) for i in range(len(ERRORS))])
 def test_every_refusal_of_the_table_word_for_word(person, sent, expected):
     assert one_refusal(services.get_data(person, sent)) == expected
+
+
+def test_a_from_date_before_the_oldest_day_reads_from_that_day_and_says_so(person):
+    out = data(person, area="food", from_date="2020-01-01")
+    assert (out["from"], out["to"]) == (FLOOR, "2026-11-16")
+    assert out["range_note"] == "from_date is before the oldest day this account can hold, so this reads from Thu 14 Nov 2024."
 
 
 def test_the_name_refusals_are_their_own_functions_words(person):

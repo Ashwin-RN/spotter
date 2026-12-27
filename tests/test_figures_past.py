@@ -2,6 +2,7 @@
 for each kind of goal and for one renamed, given another target, closed, opened again and made since. The answer of the past is
 set against the answer that was given on that day itself. Made-up records in the switched stores. No network."""
 import json
+import re
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -88,6 +89,11 @@ def in_the_past(text: str) -> str:
             .replace("open goals, the", "open goals on 30 Jun, the").replace("Where it stands", "Where it stood on 30 Jun"))
 
 
+def later(was: list[str]) -> list[str]:
+    """All that was said on the day itself, as it is said later: without what a goal is changed by, which only today has."""
+    return [in_the_past(x) for x in was if not re.fullmatch(r"To change it: goal_id [0-9]+, revision [0-9]+\.", x)]
+
+
 @pytest.mark.parametrize("change", CHANGES)
 def test_june_is_said_in_december_as_it_was_said_in_june(diary, clock, change):
     ids = set_goals(diary, clock)
@@ -97,7 +103,7 @@ def test_june_is_said_in_december_as_it_was_said_in_june(diary, clock, change):
     then = [says(diary.uid, *show, on=PERIOD) for show in shows]
     since(diary, clock, lambda: CHANGES[change](diary.uid, ids))
     for show, was in zip(shows, then):
-        assert says(diary.uid, *show, on=PERIOD) == [in_the_past(x) for x in was], show
+        assert says(diary.uid, *show, on=PERIOD) == later(was), show
 
 
 def test_a_goal_reached_since_was_not_reached_then_and_one_reached_by_then_was(diary, clock):
@@ -182,4 +188,4 @@ def test_a_goal_undone_since_is_put_back_through_both_changes(diary, clock):
         ok(goals.set_goal(diary.uid, {"goal_id": ids["weight"], "target_value": 79}, "web"))
         ok(goals.set_goal(diary.uid, {"goal_id": ids["weight"], "target_value": 78}, "web"))
     since(diary, clock, change)
-    assert says(diary.uid, f"goal:{ids['weight']}", on=PERIOD) == [in_the_past(x) for x in was]
+    assert says(diary.uid, f"goal:{ids['weight']}", on=PERIOD) == later(was)

@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from app import agent_text, db, guide as guides, mcp_server
+from app import agent_text, db, guide as guides, mcp_server, short_list
 from app.memory_store import MemoryChoice
 from app.services import memory
 from tests import text_rules as tr
@@ -157,6 +157,7 @@ def test_no_description_names_a_field_its_function_lacks(site):
     for topic in guides.KINDS:
         details |= set(call(client, token, "guide", topic=topic)["details"]["properties"])
     details |= set(guides.CONTEXT_FIELDS)
+    said_of = {short_list.said(name): tool for name, tool in tools.items()}  # each by the name an assistant reads it by
     problems = []
     for name, tool in tools.items():
         if name not in agent_text.DESCRIPTIONS:
@@ -166,12 +167,12 @@ def test_no_description_names_a_field_its_function_lacks(site):
         if name == "log":  # no published answer schema: each kind's own, in the one answer shape
             own |= {"id", "revision", "summary"}
         text = tool["description"]
-        for other in set(TOKEN.findall(text)) & set(tools):  # a field of a function the description names
-            schemas += [tools[other]["inputSchema"], tools[other].get("outputSchema") or {}]
+        for other in set(TOKEN.findall(text)) & set(said_of):  # a field of a function the description names
+            schemas += [said_of[other]["inputSchema"], said_of[other].get("outputSchema") or {}]
         own |= set().union(*(property_names(s) for s in schemas))
         said = json.dumps(schemas)
         for token_ in TOKEN.findall(text):
-            if token_ in tools or token_ in own or token_ in said or token_ in VALUES:
+            if token_ in said_of or token_ in own or token_ in said or token_ in VALUES:
                 continue
             if token_.startswith("details.") and token_[len("details."):] in details:
                 continue

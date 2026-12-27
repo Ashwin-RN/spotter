@@ -319,7 +319,8 @@ def test_a_score_has_a_least_change_of_1_and_a_test_has_none(person, make_user):
     assert "Energy tends to be higher on" in " ".join(says(person, "energy by sleep")[0])
     other = make_user(time_zone="UTC").id
     nights(other, 6, 6.6, "energy")
-    assert "no clear difference" in " ".join(says(other, "energy by sleep")[0])
+    small = " ".join(says(other, "energy by sleep")[0])
+    assert "a clear difference, but a small one: 0.6, under the 1 that counts." in small and "tends" not in small
     nights(other, 50, 70, "test", word="grip", unit="kg")
     told = " ".join(says(other, "grip by sleep")[0])
     assert "tends" not in told and "no least difference that matters" in told and "grip in kg" in told

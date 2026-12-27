@@ -284,7 +284,7 @@ def test_an_entry_dated_after_today_reads_as_one_logged_today(diary, make_user):
     two_days(other, DAY)
 
     def without_ids(value):
-        return re.sub(r"(goal|own):[0-9]+", r"\1:n", json.dumps(value))
+        return re.sub(r"(goal:|own:|goal_id )[0-9]+", r"\1n", json.dumps(value))
     for show in (*(a for a in ASKS if QUESTIONS[3] not in a and "Sandbag Walk" not in a), ["Zorb Press"], ["bench today"],
                  ["waist today"], ["weight today"], ["sleep today"], ["water today"], ["running today"], ["climbs today"]):
         for more in ({}, {"over": "1w"}, {"over": "all"}, {"on": (ago(3), DAY)}, {"on": (ago(20), DAY)}):

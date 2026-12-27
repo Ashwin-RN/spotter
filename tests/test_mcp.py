@@ -1585,14 +1585,16 @@ def test_an_abbreviation_or_an_offset_is_refused_with_a_fix(http, zoneless, zone
 
 def test_the_permission_switch_cannot_be_set_through_update_settings(http, monkeypatch):
     # By the schema: the only argument is time_zone.
-    schema = {t["name"]: t["inputSchema"] for t in tool_list(http, sign())}["update_settings"]
+    tools = registered_tools(http)
+    schema = tools["update_settings"]["inputSchema"]
     assert "claude_can" not in schema["properties"] and set(schema["properties"]) == {
         "time_zone", "calorie_target_kcal", "target_sessions_per_week", "target_cardio_minutes_per_week",
         "add_back_exercise_kcal", "weight_unit", "distance_unit", "key",  # units.md decision 3
         "protein_target_g", "carbs_target_g", "fat_target_g",  # macros-and-asking.md P3
         "suggest_questions",  # figures-phase-1.md 1n
         "focus", "next_step", "detail", "missed"}  # first-time-set-up.md 2
-    assert not any("claude_can" in t["inputSchema"].get("properties", {}) for t in tool_list(http, sign()))
+    assert not any("claude_can" in t["inputSchema"].get("properties", {})
+                   for t in [*tools.values(), *tool_list(http, sign())])
     # And in practice: an extra claude_can is refused before the service (inputs.md D1: was dropped); the stored
     # switch is unchanged.
     token = sign()
@@ -1706,15 +1708,17 @@ ALLOWS = {"log": {"read", "log"}, "log_delete": {"read", "log", "log_delete"}}  
 
 
 def test_every_registered_function_has_a_level_and_every_level_a_function(http):
-    registered = {t["name"] for t in tool_list(http, sign())}
+    registered = set(registered_tools(http))
     # OWNER_FUNCTIONS, the owner's three, are the owner's alone, at read, in no one else's list (trace.md 16,
     # feedback.md 8).
     # The five are no longer registered (log-and-guide.md, L6): in no list and with no level.
     # get_figures, a read, is the one function besides (docs/rebirth.md, Stage 10, the page a link opens).
     assert registered == set(mcp_server.NEEDS) | set(mcp_server.FIGURES_READS)
     assert mcp_server.FIGURES_READS == ("get_figures",) and "get_figures" in mcp_server.ALL_READS
-    assert set(registered_tools(http)) == {*CONTRACT_NEEDS, "get_figures"} == {*CALLABLE, "get_figures"}
-    assert registered == set(LISTED) and not set(LOG_FUNCTIONS) & set(mcp_server.NEEDS)
+    assert registered == {*CONTRACT_NEEDS, "get_figures"} == {*CALLABLE, "get_figures"}
+    assert registered == set(REGISTERED) and not set(LOG_FUNCTIONS) & set(mcp_server.NEEDS)
+    # And every name in the list is one of them, so none is offered without a level.
+    assert {NAMED_AGAIN.get(t["name"], t["name"]) for t in tool_list(http, sign())} <= registered
     assert not hasattr(mcp_server, "RETIRING")
     assert mcp_server.NEEDS == CONTRACT_NEEDS
 
@@ -1850,7 +1854,7 @@ def all_properties(schema: dict) -> set[str]:
 def test_source_is_an_argument_nowhere(http):
     """But for import_entries', which names the app the rows came from (docs/rebirth.md, Stage 9, package P1): it is no
     food's tag."""
-    for tool in tool_list(http, sign()):
+    for tool in registered_tools(http).values():
         assert ("source" in all_properties(tool["inputSchema"])) is (tool["name"] == "import_entries"), tool["name"]
 
 
@@ -1885,7 +1889,7 @@ def test_a_source_sent_by_the_caller_never_reaches_the_service(http, monkeypatch
                                       "source": "you_said"})
     inner = failed(http, token, "log", {"kind": "food", "details": entries})
     assert [p["message"] for p in top["errors"] + inner["errors"]] == [
-        "'source' is not a field of log.", "details.entries[0]: 'source' is not a field of a food entry."]
+        "'source' is not a field of write_log.", "details.entries[0]: 'source' is not a field of a food entry."]
     assert "log_food" not in received
 
 
@@ -2560,7 +2564,8 @@ def test_the_instructions_send_every_entry_to_log_after_the_sentence_on_lift_nam
 
 def test_no_entry_a_new_chat_lists_names_one_of_the_five(http):
     # log-and-guide.md L2, rows 2 to 4 and 6 to 8: a new chat lists log and guide, so its text names log, never the five.
-    named = {t["name"]: [f for f in LOG_FUNCTIONS if f in json.dumps(t)] for t in tool_list(http, sign())}
+    named = {t["name"]: [f for f in LOG_FUNCTIONS if f in json.dumps(t)]
+             for t in [*registered_tools(http).values(), *tool_list(http, sign())]}
     assert {name: five for name, five in named.items() if five} == {}
 
 

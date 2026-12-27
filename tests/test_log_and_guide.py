@@ -2000,7 +2000,15 @@ def test_guide_answers_each_topic_its_row_noting_the_topic(http, server, sent, t
     assert (row.function, row.outcome, row.notes) == ("guide", "read", f"topic={said}")
 
 
-@pytest.mark.parametrize("sent", [{}, {"topic": "yoga"}, {"topic": "food", "kind": "lifts"}, {"topic": 5},
+def test_guide_with_no_topic_gives_the_index_and_its_row_notes_it(http):
+    """Was: refused, as a call that named no topic. It is every page there is, by name (app/short_list.py)."""
+    answer = answer_of(http, person(331), "guide", {})
+    assert "error" not in answer and answer["topic"] == "index"
+    assert answer["how"].startswith("Every page, by what the person wants. Send one name as topic.\n")
+    assert (rows()[-1].function, rows()[-1].outcome, rows()[-1].notes) == ("guide", "read", "topic=index")
+
+
+@pytest.mark.parametrize("sent", [{"topic": "yoga"}, {"topic": "food", "kind": "lifts"}, {"topic": 5},
                                   {"topic": "food", "level": 2}])
 def test_guide_refuses_and_its_row_notes_topic_none(http, sent):
     token = person(331)

@@ -202,7 +202,7 @@ def test_the_page_has_the_sentence_once_under_the_line(site):
             log(diary, n)
     diary.save()
     squat = "lift:back-squat"
-    for query, things in ((f"show={squat}", 1), ("show=weight", 1), ("show=body", 2), ("show=progress", 1), ("show=trends&over=12w", 2),
+    for query, things in ((f"show={squat}", 1), ("show=weight", 1), ("show=body", 2), ("show=progress", 1), ("show=trends&over=12w", 3),
                           (f"show={squat}~sleep", 2), (f"show=weight,{squat},sleep", 3), (f"show={squat},progress", 1)):
         main = main_of(opened(client, f"/view?{query}"))
         found = re.findall(r"[A-Z][a-zA-Z ]+: no figure for 23 days, 19 Oct to 10 Nov, and for 20 days, 18 Nov to 7 Dec\.",

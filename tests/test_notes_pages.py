@@ -345,7 +345,7 @@ def test_the_rule_its_line_and_the_word_on_entry_notes_show_whatever_is_chosen(s
 def test_a_click_on_the_rule_selects_it_whole_and_it_wraps():
     css = Sheet(CSS_PATH.read_text(encoding="utf-8"))
     assert css.value("code.link-box", "user-select") == css.value("code.link-box", "-webkit-user-select") == "all"
-    assert css.value("code.link-box.wraps", "white-space") == "normal"
+    assert css.value("code.link-box.wraps", "white-space") == "pre-line"
 
 
 def _heard(monkeypatch, name) -> list:

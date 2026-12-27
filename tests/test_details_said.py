@@ -20,7 +20,6 @@ from app.config import ROOT
 from app.fitness_store import ActivityCardio, ActivityClimb, ActivitySession
 from app.models import CallLog
 from app.services import exercises_own
-from tests.conftest import rpc
 from tests.test_day_climbs import climb
 from tests.test_rebirth_activity_surfaces import call, listed, page_of
 from tests.test_rebirth_memory import DAY, ok, site, switched  # noqa: F401 - fixtures
@@ -375,7 +374,8 @@ def test_a_log_that_is_refused_keeps_no_word(site):
 
 # In characters, before 2e and 2l: the list of functions as compact JSON, the first instructions, and guide's answer of a
 # topic. Phase 3's rows may add 700 more to the first and 700 a topic of its own.
-TOOLS_BEFORE, INSTRUCTIONS_BEFORE = 302_501, 4_020
+# The first instructions are 4,094 since the short list, which put them in a new order (docs/contracts/first-time-set-up.md).
+TOOLS_BEFORE, INSTRUCTIONS_BEFORE = 302_501, 4_094
 GUIDE_BEFORE = {"lifts": 3_883, "cardio": 3_042, "climb": 0}
 
 
@@ -385,7 +385,7 @@ def size(value) -> int:
 
 def test_the_functions_grow_by_at_most_1100_characters_and_the_instructions_by_none(site):
     client, token, *_ = site
-    tools = rpc(client, "tools/list", {}, token=token).json()["result"]["tools"]
+    tools = [*listed(client, token).values()]  # every function in full: the list an app is given is a short one
     assert sum(map(size, tools)) - TOOLS_BEFORE <= 1_100
     assert len(agent_text.INSTRUCTIONS) == INSTRUCTIONS_BEFORE
     part = next(schema for name, schema in next(t for t in tools if t["name"] == "log")["inputSchema"]["$defs"].items()

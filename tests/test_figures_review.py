@@ -308,11 +308,19 @@ def test_a_name_with_a_time_of_its_own_keeps_it(diary, show, names):
     assert missed == [] and [pieces.link_name(w) for w in wanted.wants] == [f"steps~{LAST}", *names]
 
 
-@pytest.mark.parametrize("show", ["trends", "goals", "days said", "bests", "every lift", "water and trends"])
+@pytest.mark.parametrize("show", ["trends", "goals", "days said", "every lift", "water and trends"])
 def test_a_plain_name_with_nothing_to_set_against_the_other_time_is_said_and_not_read_without_it(diary, show):
     wanted, [miss] = page_reads.asked(diary.uid, ["steps", show], MONTHS, None)
     assert [pieces.link_name(w) for w in wanted.wants] == [f"steps~{LAST}"]
     assert miss["name"] == f"{show} against 2026-11-01 to 2026-11-30"
+
+
+def test_the_bests_are_read_for_the_first_time_and_say_the_other_was_not(diary):
+    wanted, missed = page_reads.asked(diary.uid, ["steps", "bests"], MONTHS, None)
+    assert missed == [] and [pieces.link_name(w) for w in wanted.wants] == [f"steps~{LAST}", "progress~best-list"]
+    assert page_reads.answer(diary.uid, wanted)["note"] == (
+        "Not read: progress~best-list against 2026-11-01 to 2026-11-30. The answer is without that time: ask for it in a call of "
+        "its own.")
 
 
 def test_the_period_a_name_brings_takes_the_place_of_both_times(diary):

@@ -42,7 +42,7 @@ ASKED = {
     "rest": [f"{SQUAT}~{by}" for by in ("rest", "rest:over-120", "rest:under-61")],
     "start": [f"{SQUAT}~{by}" for by in ("start", "start:over-12", "start:over-18:30")], "start-hours": ["workouts~start"],
     "length": ["workouts~length", "workouts~length:45"], "near-failure": ["sets~near-failure", "sets~near-failure:chest"],
-    "next": [f"{SQUAT}~next", f"{SQUAT}~next:5"]}
+    "next": [f"{SQUAT}~next", f"{SQUAT}~next:5"], "maintenance": ["food~maintenance"], "best-list": [f"{SQUAT}~best-list"]}
 
 
 def lived(diary):

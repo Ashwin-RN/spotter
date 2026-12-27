@@ -470,7 +470,7 @@ def test_everything_at_once_in_its_order_and_a_past_day_without_a_goal(diary):
     diary.save()
     says, lead, names = day(diary.uid)
     assert names == ["food", "workouts", "cardio", "climbs", "weight", "steps", "sleep", "goal"]
-    assert "Workout note: Felt slow." in says and "5 of 3 workouts this week" in lead
+    assert "Workout note: Felt slow." in says and "4 of 3 workouts this week" in lead
     says, lead, names = day(diary.uid, on=(ago(3), ago(3)))
     assert "goal" not in names and "this week" not in lead and "Bench Press, Back Squat, Pull-Up and 1 more done." in lead
     says, lead, names = day(diary.uid, on=(ago(4), ago(4)))

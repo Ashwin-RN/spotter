@@ -115,11 +115,11 @@ def test_a_lower_one_and_none_at_all(diary, said):
     assert "tends" not in " ".join(says(diary.uid, "food by weekend")[0])
 
 
-def test_a_difference_too_small_to_matter_is_none(diary, said):
+def test_a_difference_too_small_to_matter_is_said_to_be_small(diary, said):
     """90 kcal apart on every day, so by the arithmetic it is clear; the least that matters is 100."""
     alternating(diary, said, gap=90)
     text = " ".join(says(diary.uid, "food by workouts")[0])
-    assert "No clear difference." in text and "tends" not in text
+    assert "A clear difference, but a small one: 90 kcal, under the 100 kcal that counts." in text and "tends" not in text
 
 
 @pytest.mark.parametrize("n, words, average", [(9, "too few days to average, which takes 5 a side: 4 days with a workout, 4 days without", False),

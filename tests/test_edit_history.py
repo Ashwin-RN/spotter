@@ -440,7 +440,7 @@ def test_restore_entry_takes_no_allow_repeat_and_one_sent_anyway_is_refused(writ
     argument the schema does not name is refused, and nothing is undone. The call's row still says the name was sent.
     The service takes none."""
     http, token, account = writer
-    [tool] = [t for t in tool_list(http, sign()) if t["name"] == "restore_entry"]
+    tool = registered_tools(http)["restore_entry"]
     assert "allow_repeat" not in tool["inputSchema"]["properties"]
     entry = make("bodyweight", account)
     edit("bodyweight", account, entry)  # 80 to 81.5
