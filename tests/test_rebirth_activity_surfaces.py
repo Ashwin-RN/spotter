@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from app import db, fitness_store, guide as guides, services
 from app.services import context_activity
 from tests.conftest import claims, rpc, sign
+from tests.test_mcp import registered_tools
 from tests.test_rebirth_food import DAY, FLOORS, YESTERDAY, _migrated, _switch, switched  # noqa: F401
 from tests.test_web import only_user, post, seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -41,9 +42,8 @@ def site(switched, web_client):
 
 
 def listed(client, token) -> dict:
-    r = rpc(client, "tools/list", {}, token=token)
-    assert r.status_code == 200
-    return {t["name"]: t for t in r.json()["result"]["tools"]}
+    """Every registered function by its registered name, in full, listed or not."""
+    return registered_tools(client)
 
 
 def call(client, token, function, **arguments):
