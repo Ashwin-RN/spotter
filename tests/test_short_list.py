@@ -21,6 +21,7 @@ from app.models import CallLog
 from app.services import common
 from tests.conftest import rpc, settings
 from tests.test_calls_runner import rows_of
+from tests.test_mcp import set_switch
 from tests.test_rebirth_memory import choose, notes, site as signed_in, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
@@ -445,6 +446,24 @@ def test_a_value_sent_twice_is_refused_and_writes_nothing(site):
               details={"target_value": 120, "start_value": 80})
     assert out["error"] == "invalid_field" and "target_value is sent twice" in out["message"]
     assert "error" not in ask(client, token, "get_goals") and ask(client, token, "get_goals")["goals"] == []
+
+
+def test_what_no_function_takes_is_not_taken_in_details_either(site):
+    """What an account lets an assistant do is set on its Settings page alone, and who logged an entry is never sent."""
+    client, token, uid, *_ = site
+    set_switch(uid, "log")
+    asked = {"time_zone": "Asia/Tokyo", "claude_can": "log_delete"}
+    for held in ({"claude_can": "log_delete"}, asked, json.dumps(asked)):
+        out = ask(client, token, "update_settings", details=held)
+        assert (out["error"], out["message"]) == ("invalid_field", "'claude_can' is not a field of update_settings."), held
+    who = ask(client, token, "whoami")
+    assert who["claude_can"] == "log" and who["time_zone"] != "Asia/Tokyo"
+    [logged] = ask(client, token, "write_log", items=[{"kind": "bodyweight", "details": {"kg": 80}}])["results"]
+    sent = {"kind": "bodyweight", "entry_id": logged["id"], "revision": logged["revision"], "confirm": True}
+    assert ask(client, token, "delete_entry", details=sent)["error"] == "not_allowed"
+    out = ask(client, token, "write_log", items=[{"kind": "bodyweight", "details": {"kg": 81, "source": "web"}}])
+    assert out["message"] == "items[0]: 'details.source' is not a field bodyweight takes in details."
+    assert [x["kg"] for day in ask(client, token, "read_log")["days"] for x in day["readings"]] == [80]
 
 
 def test_edit_entry_takes_its_fields_and_what_was_said_of_the_entry_in_details(site):
