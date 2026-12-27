@@ -49,7 +49,7 @@ from contextlib import nullcontext
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete as erase, select
+from sqlalchemy import delete as erase, select, update
 
 from app import db, exercises, reading, rules, users
 from app.memory_store import MemoryChoice, MemoryNote, PersonOrder, revisions
@@ -613,7 +613,8 @@ def _to_save(s, user, data, by: str, private: bool, problems) -> tuple[dict, dic
 
 def save(user_id: int, data, by: str = "claude", problems=()) -> dict:
     """A new note. See the module notes for what each pair of choices answers. supersedes: the id of the person's
-    active note this one replaces, which goes to history with its end, today (sharing on, or the person's page)."""
+    active note this one replaces, which goes to history with its end, today (sharing on, or the person's page). The new one
+    takes its place in the person's order."""
     with db.session_scope() as s:
         user, refused = _open(s, user_id, "save", by)
         if user is None or refused is not None:
@@ -634,6 +635,8 @@ def save(user_id: int, data, by: str = "claude", problems=()) -> dict:
         if old is not None:
             _keep_version(s, old, by, "supersede")
             old.state, old.ended_on, old.superseded_by = "superseded", today, note.id
+            s.execute(update(PersonOrder).where(PersonOrder.user_id == user_id, PersonOrder.kind == "note",
+                                                PersonOrder.ref_id == old.id).values(ref_id=note.id))
             s.flush()
         if private:
             return saved_privately()

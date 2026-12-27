@@ -117,7 +117,7 @@ LIST = {
                ("rows",))),
     "The person and Spotter": (
         Listed("whoami", "Whose account this is, with its units, time zone and targets."),
-        Listed("update_settings", "Changes units, time zone, daily targets, or how they like to be answered."),
+        Listed("update_settings", "Changes units, time zone, daily targets, what matters most to them, or how they like to be answered."),
         Listed("guide", "The page of any one function or kind of entry, by its name as topic: its inputs, rules and units. "
                         "Read a function's page before its first use, when its description says so. With no topic: the index "
                         "of every page.", ("topic",), open=True),

@@ -919,7 +919,6 @@ class WhoamiLinks(BaseModel):
         description="A short read for the person: what to say, what Spotter keeps and how to bring history over "
                     "from another app. Give it when new_account_note is present, or when the person asks what "
                     "Spotter can do.")
-    your_ai: str = Field(description="How the person sets up their own AI for Spotter: what to paste, and where.")
 
 
 class SetupChoice(BaseModel):
@@ -936,6 +935,8 @@ class SetupQuestion(BaseModel):
 class Setup(BaseModel):
     missing: list[str] = Field(description="What is missing: time_zone, and the name of each question never asked.")
     how: str = Field(description="When to bring setup up, and how to ask.")
+    first: list[str] | None = Field(
+        default=None, description="The open questions, word for word. Absent when they were answered or skipped.")
     questions: list[SetupQuestion] | None = Field(
         default=None, description="The questions never asked. Absent when each was answered or skipped.")
 

@@ -793,7 +793,7 @@ Each answer holds after a change of time zone too.
   Other text, such as 1_0, 8e1 or digits of another script, is refused. Two fields are read as numbers
   alone: `revision`, and the `limit` of `get_data`. Sent as text, such as "1", they are refused.
 - **null is nothing sent.** In an edit, null clears a field that can be empty, such as `notes`. A target and
-  a saved food's macro are cleared by null too, and one of the 4 questions of setting up is skipped by it.
+  a saved food's macro are cleared by null too, and a question of setting up is skipped by it.
 - **A refused call writes nothing.** Its fix says what to send instead.
 
 ## Feedback
@@ -819,8 +819,8 @@ confusing, an idea.
 
 ## A new person
 
-- The answer to the first entry ever logged carries `first_log`, once: it offers the questions below, or a
-  first goal when they were already asked, and says that past history can be brought in from another app.
+- The answer to the first entry ever logged carries `first_log`, once: it offers to set Spotter up, or a
+  first goal when every question was already asked, and says that past history can be brought in from another app.
 - While nothing is logged, `whoami` carries `new_account_note`: no live entry, no saved food and no open goal.
 - Claude then gives the person `links.hi_there` once, last in the reply.
 - The link is a short read: what to say, what Spotter keeps and how to bring history over. It has nothing to fill in.
@@ -829,15 +829,26 @@ confusing, an idea.
 
 ## Setting up
 
-- Spotter asks 4 questions, once, and the answers decide what it adds, never what the person asks for:
-  what matters most to them now (`focus`), whether a next step in training is suggested (`next_step`), how
-  detailed answers are (`detail`), and how a missed target comes up (`missed`).
-- While one was never asked, or no time zone is set, `whoami` carries `setup`: `missing`, `how`, and each
-  question with its choices. Claude asks them together. Each can be skipped, and a skip is not asked again.
-- `update_settings` saves the answers, null for a skip, and changes one at any time. `whoami` reads them back
-  as `wants`. The call that settles the last one carries `offer`, a first goal, while no goal is open.
+- It takes one line to any AI that has Spotter: "Set up Spotter with me, and use it for my diet and exercise in
+  all our chats."
+- Claude asks 3 open questions in one message: what they work towards, what to always keep in mind, and what
+  their usual week looks like. A number and a date is kept as a goal, any other thing they work towards as a
+  note of kind aim, what to keep in mind as a limit, their week as a fact.
+- `update_settings` takes `towards`: their goals and aims as `goal:3` or `note:12`, the most important first.
+  Those named go first, and the rest keep their order after them, so one name puts it first at any time. One
+  that is not theirs, is closed or is no aim is refused by name, and nothing is written. With notes off or
+  private it takes goals alone.
+- Then Claude says what was kept, and asks the picks, which decide what Spotter adds and never what the person
+  asks for: whether a next step in training is suggested (`next_step`), how detailed answers are (`detail`),
+  and how a missed target comes up (`missed`).
+- While one was never asked, or no time zone is set, `whoami` carries `setup`: `missing`, `how`, the open
+  questions in `first`, and each pick with its choices in `questions`. Each can be skipped, and a skip is not
+  asked again, by any AI. A skip takes back no order they gave.
+- Claude asks when the person greets Spotter or asks to set it up, and offers it once with the first entry.
+- Never asked: an injury, a medicine, age or sex. Today's weight only for a weight goal.
+- `update_settings` saves the answers, null for a skip, and changes one at any time. `whoami` reads the picks
+  back as `wants`. The call that settles the last one carries `offer`, a first goal, while no goal is open.
 - A goal or a target is set only on the person's yes, with their own number.
-- `links.your_ai` is how the person sets up their own AI for Spotter. Claude offers it once.
 
 ## What Claude may do
 
@@ -863,7 +874,7 @@ Claude may call these functions, and nothing else. In the list it reads at the s
 | `restore_entry` | Brings back a deleted or replaced entry, or undoes an entry's last edit, with its revision. Several with `items`. |
 | `import_entries` | Brings history over from another app's export, as dated rows: a preview first, then the rows. |
 | `whoami` | Says whose account this is, today's date for them, what Claude may do, and where the record has something: each area's first and last day, the open goals and the routines. |
-| `update_settings` | Sets the person's time zone, units and targets, what they want of Spotter, and whether Spotter may suggest a question. |
+| `update_settings` | Sets the person's time zone, units and targets, what they want of Spotter, the order of what they work towards, and whether Spotter may suggest a question. |
 | `guide` | The page of any function or kind, by its name, and with no topic the index of them all. How to log a kind: what its parts take, and its fields with their units and rules. How a note is kept, and where each thing the person says belongs. The longer guides, such as plateau. |
 | `send_feedback` | Sends a note to Spotter's maker, when the person asks or says yes to the offer. |
 

@@ -30,6 +30,6 @@ class MemoryChoice(Base):
 
 
 class PersonOrder(Base):
-    """The place a person gives one of their goals or notes. Nothing writes one yet."""
+    """The place a person gives one of their goals or notes (services/wants.py)."""
     __tablename__ = orders.name
     __table__ = orders

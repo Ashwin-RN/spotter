@@ -13,7 +13,7 @@ that did not ask. They never send a chat to a read that answers not_allowed.
 context and whoami's notes_note. NOTES_RULE, notes_note, log's first sentence, guide's WHERE_LINE, PASTE_RULE and
 the refusal NOTE_ABOUT are the words that were measured with real assistants: change none of them without measuring
 again. They were set anew on 2026-12-27, from chats in which the assistant saves a note without being asked (contract
-notebook, D).
+notebook, D). PASTE_RULE's sentence on notes is of 2026-12-28 (contract first-chat, A7), and not measured yet.
 
 Imported by mcp_server where it uses them, never at its top: this module takes the rules a description there
 repeats (DELETE_RULE and the others) from it."""
@@ -61,24 +61,18 @@ SETTINGS_RULE = (
     "notes on or off, on Private notes under Settings."
 )
 # The rule a person can paste into their own AI, word for word (contract first-time-set-up.md, piece 5): the page Set up your
-# AI and Private notes show it. It has 509 characters, and the smallest of those apps has room for 1,500.
+# AI and Private notes show it. It has 519 characters, and the smallest of those apps has room for 1,500.
 PASTE_RULE = (
     "My own fitness record is in Spotter. When I tell you about my own training, food, body weight, sleep or a goal, log it "
     "there in the same reply, and say it is saved only once Spotter says so. What other people did is not mine to log. When "
     "I ask about any of these, look in Spotter before you answer, and quote its numbers instead of working out your own. "
-    "When I ask you to remember something about my training, food or body, save it as a Spotter note, not in your own memory. "
+    "What I say about myself that matters for my training, food or body goes in Spotter as a note too; if notes are off there, "
+    "tell me. "
     "General questions need no look-up."
 )
-# What a person sends their own AI to set it up, on Set up your AI: typed into a new chat by its links, or copied. It is the
-# person who asks and sends it: Spotter itself asks no AI to change how it works. Kept well under 2,000 characters in a link.
-SETUP_MESSAGE = (
-    "Use Spotter for my diet and exercise from now on. My rule for it, in all our chats: " + PASTE_RULE + "\n\n"
-    "Do 3 things now.\n"
-    "1. Keep this rule in your own memory if you can, and tell me whether it was saved.\n"
-    "2. Give me Spotter's page on setting up my AI, so that I can paste the rule into your own settings too.\n"
-    "3. Look in Spotter for its questions that I have not answered. Ask me them all together, and save my answers. If there "
-    "are none, tell me in a line how I like my answers."
-)
+# The one line a person sends their own AI to set it up (contract first-chat.md, A8). It is the person who asks and sends it:
+# Spotter itself asks no AI to change how it works.
+SETUP_MESSAGE = "Set up Spotter with me, and use it for my diet and exercise in all our chats."
 # whoami's notes_note, by the Keep choice alone (services.account.whoami).
 NOTES_NOTES = {
     True: ("The person keeps their fitness notes in Spotter: it is the one record for them. What they say of themselves "
@@ -411,7 +405,7 @@ DESCRIPTIONS = {
         "city they are in. An abbreviation (IST) or an offset (+05:30) is refused. The targets: daily calories, daily "
         "grams of protein, carbs and fat, sessions a week, cardio minutes a week, and whether cardio calories are added "
         "back to the day's food. Send only what the person asked to change. A target sent as null is cleared, "
-        "and a question sent as null is skipped. Send "
+        "and a question sent as null is skipped. When they say what matters most now, send towards. Send "
         "suggest_questions only when the person says so: false for 'stop asking me that', true for 'you can ask again'. "
         "It cannot change what Claude may do, or whether notes are kept or shared: only the person can, on Settings."
     ),
@@ -598,6 +592,8 @@ SUGGEST_QUESTIONS_WORDS = ("Whether Spotter may suggest a question, the ask in a
                            "not to ask such things, true when they say you can ask again. Leave it out otherwise.")
 ASK_WORDS = ("Present at most once a day: one question Spotter offers you to ask the person, with what to send for each "
              "answer. An offer, not a step.")
+TOWARDS_WORDS = ("What they work towards, the most important first: open goals as goal:3, aims as note:12, by id. Those named go "
+                 "first and the rest keep their order, so one name puts it first. null skips setup's open questions.")
 NEXT_STEP_WORDS = ("What comes next in training, read from the record, ready to quote. Present when the person asked for it to "
                    "come unasked.")
 KIND_OF_DAY_WORDS = ("What the person said of the day, each with its id and revision. Absent on a day they said nothing "
@@ -619,7 +615,8 @@ WHOAMI_WORDS = {
     "notes_link": "The Private notes page under Settings: where the person turns Keep my notes on or off, and the rule "
                   "for their own AI. Give it when they want Spotter to keep their notes.",
     "setup": ("Present while the time zone is not set or a question of Spotter's was never asked. missing: time_zone, or "
-              "the question's name. how: when and how to ask. questions: each one never asked, with its choices."),
+              "the question's name. how: when and how to ask. first: the open questions, towards in missing. "
+              "questions: each one never asked, with its choices."),
 }
 
 
@@ -663,8 +660,8 @@ SET_WEIGHT_WORDS = DISTANCE_WORDS = "A number with no unit, in the person's own 
 # (services.account.first_offer). The goal's sentence is update_settings' offer too. Each offer says when to make it, "End
 # this reply by": told only that there is something to offer, GPT-6 Luna made none.
 FIRST_LOG = "This is the first entry on this account."
-FIRST_LOG_QUESTIONS = ("End this reply by offering, once, Spotter's few short questions on what they want and how they like their "
-                       "answers: setup in whoami has them, with the choices of each.")
+FIRST_LOG_QUESTIONS = ("End this reply by offering, once, to set Spotter up with them: a few short questions on what they work "
+                       "towards and how they like their answers. setup in whoami has them, and how to keep what they say.")
 FIRST_GOAL_OFFER = ("End this reply by offering a first goal, if you have not yet: {goal}. Set it only on their yes and with their own number, "
                     "with set_goal, or with update_settings for an amount a day or a week.")
 FIRST_LOG_IMPORT = "Their history from another app can be brought in too, with import_entries."

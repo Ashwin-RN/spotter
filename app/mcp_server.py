@@ -2475,6 +2475,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="km or mi: how every page and every summary shows distances, paces and speeds. Set it when "
                         "the person asks, or when they answer a units_note. No stored number changes.")] = None,
         suggest_questions: Annotated[StrictBool | None, Field(description=agent_text.SUGGEST_QUESTIONS_WORDS)] = None,
+        towards: Annotated[list[str] | str | None, Field(description=agent_text.TOWARDS_WORDS)] = not_sent(),
         key: Key = None,
         **answers,
     ) -> Annotated[CallToolResult, shaped(UpdateSettingsResult, True)]:
@@ -2486,7 +2487,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                             carbs_target_g=carbs_target_g, fat_target_g=fat_target_g,
                             target_sessions_per_week=target_sessions_per_week,
                             target_cardio_minutes_per_week=target_cardio_minutes_per_week,
-                            add_back_exercise_kcal=add_back_exercise_kcal, **answers)}
+                            add_back_exercise_kcal=add_back_exercise_kcal, towards=towards, **answers)}
         return await wrapper.call("update_settings", UpdateSettingsResult,
                                   lambda account: services.update_settings(account, data, "claude"))
 
