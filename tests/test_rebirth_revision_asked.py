@@ -124,7 +124,7 @@ def test_an_edit_with_no_revision_gets_the_entry_and_its_revision_and_that_revis
     assert done["changed"] and done["revision"] == answer["revision"] + 1 == stored(kind, item).revision
 
 
-@pytest.mark.parametrize("kind", DELETES)
+@pytest.mark.parametrize("kind", [kind for kind in DELETES if kind != "context"])
 def test_a_delete_with_no_revision_gets_the_entry_and_its_revision_and_that_revision_previews(site, kind):
     client, token, uid, _ = site
     item = make(client, token, uid, kind)
@@ -132,6 +132,19 @@ def test_a_delete_with_no_revision_gets_the_entry_and_its_revision_and_that_revi
     preview = ok(call(client, token, "delete_entry", kind=kind, entry_id=item, revision=answer["revision"]))
     assert preview["dry_run"] is True and preview["links"]["delete"] and preview["entry"] == answer["entry"]
     assert stored(kind, item).deleted_at is None
+
+
+def test_a_note_s_delete_with_no_revision_gets_the_note_and_its_revision_and_that_revision_alone_drops_it(site):
+    """A note has no preview (notebook.md, E5): asked holds that no revision, and a wrong one, drop nothing."""
+    client, token, uid, _ = site
+    item = make(client, token, uid, "context")
+    answer = asked(client, token, uid, "delete_entry", "context", item)
+    assert stored("context", item).deleted_at is None
+    gone = ok(call(client, token, "delete_entry", kind="context", entry_id=item, revision=answer["revision"]))
+    assert gone["deleted"] is True and gone["dry_run"] is False and (gone["kind"], gone["id"]) == ("context", item)
+    assert "confirm" not in gone and "links" not in gone and stored("context", item).deleted_at is not None
+    back = ok(call(client, token, "restore_entry", kind="context", entry_id=item, revision=gone["revision"]))
+    assert back["restored"] is True and stored("context", item).deleted_at is None
 
 
 @pytest.mark.parametrize("kind", DELETES)

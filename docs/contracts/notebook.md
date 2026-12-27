@@ -59,7 +59,7 @@ PostgreSQL is not run in this package. Its run waits for the owner's yes, and th
 
 ## E. Taking back
 
-1. `delete_entry` takes `about` in place of `entry_id`, with kind `context` or no kind. It looks at the person's live notes and at their events (a trip, an illness, a race).
+1. `delete_entry` takes `about` in place of `entry_id`, with kind `context` or no kind. It looks at the person's live notes and at their events (a trip, an illness, a race) that are not over. One that is over is part of the record of its days: it goes by its id.
 2. **A match for a drop is the same thing for every name sent,** never something near it: a shoulder is not the lift that works it, and Dubai is not every trip. One match: it is dropped by that call, on any setting for deletes, with no page and no code. The answer says what was dropped, its kind and id, and that `restore_entry` brings it back.
 3. More than one, or only near ones: nothing is dropped. Each is listed with its kind, id, revision, day and words.
 4. None: said so, with the names their live notes are about.
@@ -71,7 +71,7 @@ PostgreSQL is not run in this package. Its run waits for the owner's yes, and th
 
 1. Turning notes off saves nothing more and sends nothing more. **It erases nothing.** The person still sees every note on their page. Turned on again, the notes go along again.
 2. **Erase all my notes** is a button of its own on that page, with a page to confirm. It does what turning off did (`purge_notes`), and it works with notes on or off.
-3. The page, its form and the download show and take `about` and `lasts`. No import reads a note back in, before this package or after it.
+3. The page, its form and the download show and take `about` and `lasts`. The ticked download also holds the person's order (`person_order`), as it holds every table a person owns. No import reads a note back in, before this package or after it.
 
 ## G. What does not change
 

@@ -18,7 +18,7 @@ from app.services import account, common, consent, memory, weight
 from tests.conftest import settings
 from tests.test_rebirth_activity_surfaces import call, listed, page_of
 from tests.test_rebirth_memory import (  # noqa: F401 - fixtures
-    DAY, DETAILS, NOW, SHOULDER, choose, count, notes, ok, person, raw,
+    DAY, DETAILS, NOW, SHOULDER, choose, count, notes, ok, person, raw, read,
     save, site, switched, versions,
 )
 from tests.test_rebirth_memory_surfaces import PAGE, location, note_form
@@ -153,7 +153,7 @@ def test_a_note_that_differs_in_any_field_a_save_sets_is_not_a_duplicate(person)
 def test_the_page_says_the_same_note_is_already_there_and_not_note_saved(site):
     client, _, uid, _ = site
     choose(uid, True, False)
-    fields = dict(text=SHOULDER, kind="constraint", subject="body", body_region="shoulders")
+    fields = dict(text=SHOULDER, kind="limit", about="body, shoulders", lasts="until changed")
     assert location(post(client, PAGE, action="add", **fields)) == PAGE + "?saved=note"
     again = location(post(client, PAGE, action="add", **fields))
     assert again != PAGE + "?saved=note"
@@ -225,15 +225,16 @@ def test_an_edit_changes_kind_subject_exercise_region_and_an_intentions_day_with
     edited = ok(memory.edit(person, note["id"], {"note_kind": "constraint", "subject": "body",
                                                  "exercise": "Back Squat", "body_region": "knee", "revision": 1}))
     after = edited["after"]
-    assert (after["kind"], after["subject"], after["exercise"], after["body_region"]) == (
-        "constraint", "body", "Back Squat", "knee")
-    assert after["family"] is not None and after["family"] != note["note"]["family"]  # the family follows
-    assert set(edited["changed"]) == {"note_kind", "subject", "exercise", "body_region"}
+    assert (note["note"]["kind"], after["kind"]) == ("fact", "limit")
+    assert set(note["note"]["about"]) == {"Bench Press", "workouts"}
+    assert sorted(after["about"]) == ["Back Squat", "body", "knee"]  # each older name takes the place of its own sort
+    found = lambda name: [n["id"] for n in read(person, about=name)["relevant"]]  # noqa: E731
+    assert (found("Smith Squat"), found("Smith Bench Press")) == ([note["id"]], [])  # the family follows
+    assert set(edited["changed"]) == {"note_kind", "about"}
     cleared = ok(memory.edit(person, note["id"], {"exercise": None, "body_region": None, "revision": 2}))
-    assert (cleared["after"]["exercise"], cleared["after"]["family"], cleared["after"]["body_region"]) == (
-        None, None, None)
+    assert cleared["after"]["about"] == ["body"] and found("Smith Squat") == []
     back = ok(memory.restore(person, note["id"], "claude", undo_edit=True, revision=3))
-    assert back["entry"]["exercise"] == "Back Squat"
+    assert sorted(back["entry"]["about"]) == ["Back Squat", "body", "knee"]
 
     plan = ok(save(person, "Deload.", kind="intention", subject="training", for_date=DAY.isoformat()))["id"]
     moved = ok(memory.edit(person, plan, {"for_date": (DAY + timedelta(days=2)).isoformat(), "revision": 1}))
@@ -250,7 +251,7 @@ def test_an_edit_changes_kind_subject_exercise_region_and_an_intentions_day_with
     gone = ok(save(person, "Old note.", kind="fact", subject="life", date=(DAY - timedelta(days=5)).isoformat(),
                    until=(DAY - timedelta(days=3)).isoformat()))["id"]
     past = memory.edit(person, gone, {"date": (DAY - timedelta(days=1)).isoformat(), "revision": 1})
-    assert "until" in json.dumps(past) and ("error" in past or "errors" in past)  # only the date moved
+    assert "last day" in json.dumps(past) and ("error" in past or "errors" in past)  # only the date moved
     ended = ok(save(person, "Sore wrist.", subject="body"))["id"]
     ok(memory.edit(person, ended, {"state": "resolved", "revision": 1}))
     wrong = memory.edit(person, ended, {"note_kind": "intention", "revision": 2})  # resolved is not an intention's
@@ -274,13 +275,13 @@ def test_edit_entry_takes_a_notes_fields_only_once_notes_have_switched(site, tmp
     choose(uid, True, True)
     tools = listed(client, token)
     shown = tools["edit_entry"]["inputSchema"]["properties"]
-    assert {"note_kind", "subject", "body_region", "for_date", "text", "state", "until"} <= set(shown)
+    assert {"note_kind", "about", "lasts", "subject", "body_region", "for_date", "text", "state", "until"} <= set(shown)
     saved = call(client, token, "log", kind="context", details={**DETAILS, "kind": "intention",
                                                                  "for_date": DAY.isoformat()})
     edited = call(client, token, "edit_entry", kind="context", entry_id=saved["id"], revision=1,
                   note_kind="constraint", subject="training", for_date=None, body_region="knee")
-    assert (edited["after"]["kind"], edited["after"]["subject"], edited["after"]["for_date"],
-            edited["after"]["body_region"]) == ("constraint", "training", None, "knee")
+    assert (edited["after"]["kind"], sorted(edited["after"]["about"]), edited["after"]["for_date"]) == (
+        "limit", ["knee", "workouts"], None)
 
 
 def test_the_page_edits_a_notes_labels_and_a_replaced_notes_text(site):
@@ -288,15 +289,14 @@ def test_the_page_edits_a_notes_labels_and_a_replaced_notes_text(site):
     choose(uid, True, False)
     shoulder = ok(save(uid, by="web", body_region="shoulders"))["id"]
     form = note_form(page_of(client, PAGE), shoulder)
-    for name in ('name="kind"', 'name="subject"', 'name="exercise"', 'name="body_region"', 'name="date"'):
+    for name in ('name="kind"', 'name="about"', 'name="lasts"', 'name="date"'):
         assert name in form, name
-    edited = post(client, PAGE, action="edit", id=str(shoulder), revision="1", text=SHOULDER, kind="constraint",
-                  subject="training", exercise="", body_region="shoulders", date=DAY.isoformat(), for_date="",
-                  until="")
+    edited = post(client, PAGE, action="edit", id=str(shoulder), revision="1", text=SHOULDER, kind="limit",
+                  about="training, shoulders", lasts="until changed", date=DAY.isoformat(), for_date="", until="")
     assert location(edited) == PAGE + "?saved=edited"
     with db.session_scope() as s:
         row = s.execute(select(memory_store.notes).where(memory_store.notes.c.id == shoulder)).one()
-    assert (row.subject, row.body_region, row.revision) == ("training", "shoulders", 2)
+    assert (json.loads(row.about), row.revision) == (["figure:workouts", "part:shoulders"], 2)
     home = ok(save(uid, "Trains at home.", by="web", kind="fact", subject="training"))["id"]
     ok(save(uid, "Joined a gym.", by="web", kind="fact", subject="training", supersedes=home))
     replaced = note_form(page_of(client, PAGE), home)
@@ -320,9 +320,10 @@ def test_with_notes_switched_the_purges_answer_names_the_notes_tables(person):
 def test_the_context_guide_and_get_data_say_when_to_read_save_edit_and_supersede_a_note(site):
     client, token, uid, _ = site
     how = call(client, token, "guide", topic="context")["how"]
-    for words in ("Before advice about training, food or the body", "only when the person asks",
-                  "edit_entry", "supersedes", "until"):
+    for words in ("Before advice about training, food or the body", "without being asked",
+                  "never a joke, a mood, somebody else's business, or your own guess", "edit_entry", "supersedes"):
         assert words in how, words
+    assert "until changed" in call(client, token, "guide", topic="context")["details"]["properties"]["lasts"]["description"]
     data = listed(client, token)["get_data"]["description"]
     assert "Before advice about training, food or the body" in data
 
@@ -337,8 +338,8 @@ def test_topic_guides_gives_the_text_of_context_md(person):
 def test_a_note_has_a_typed_shape_in_the_published_answers(site):
     client, token, uid, _ = site
     schema = json.dumps(listed(client, token)["get_data"]["outputSchema"])
-    for name in ("superseded_by", "effective_on", "body_region", "ended_on"):
-        assert name in schema, name
+    for name in ("superseded_by", "effective_on", "about", "lasts", "ended_on"):
+        assert f'"{name}": {{' in schema, name
     choose(uid, True, True)
     saved = call(client, token, "log", kind="context", details=DETAILS)
     call(client, token, "get_data", area="context")

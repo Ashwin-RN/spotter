@@ -68,7 +68,7 @@ def test_the_two_forms_of_a_change_are_published_and_neither_is_both(site):
 
 # ---------------------------------------------------------------- a note, with Keep off (T6, T11)
 
-NOTE = {"kind": "context", "details": {"text": SECRET, "subject": "body"}}
+NOTE = {"kind": "context", "details": {"text": SECRET, "about": ["body"], "lasts": "until changed"}}
 SHAPES = [
     NOTE, {**NOTE, "kind": "note"}, {**NOTE, "kind": "Context"}, {**NOTE, "date": "yesterday"}, {**NOTE, "date": "last week"},
     {"kind": "note", "text": SECRET}, {"kind": "note", "notes": SECRET}, {"kind": "context", "details": SECRET},
@@ -99,19 +99,20 @@ def test_with_share_off_each_shape_answers_as_context_and_its_key_goes_with_what
     client, token, uid, _ = site
     choose(uid, True, False)
     private = json.dumps(memory.saved_privately(), separators=(",", ":"))
-    shapes = ({**NOTE, "kind": "note"}, NOTE, {"kind": "note", "text": "Knee again", "subject": "body"})
+    shapes = ({**NOTE, "kind": "note"}, NOTE, {"kind": "note", "text": "Knee again", "about": ["body"], "lasts": "until changed"})
     for n, sent in enumerate(shapes):
         for _ in range(2):  # the second is the call sent again
             assert json.loads(raw(client, token, "log", **sent, key=f"private-note-{n}")) == json.loads(private)
         assert notes(uid) == n + 1
 
 
-def test_a_note_whose_text_is_in_notes_needs_one_thing_more_and_with_it_is_saved(site):
+def test_a_note_whose_text_is_in_notes_needs_two_things_more_and_with_them_is_saved(site):
     client, token, uid, _ = site
     choose(uid, True, True)
     out = call(client, token, "log", kind="note", notes="Left knee is sore")
-    assert out["error"] == "ask_first" and len(out.get("errors", [out])) == 1 and notes(uid) == 0
-    out = ok(call(client, token, "log", kind="note", notes="Left knee is sore", subject="body"))
+    assert [(e["error"], e["field"]) for e in out["errors"]] == [("missing_field", "about"), ("missing_field", "lasts")]
+    assert notes(uid) == 0
+    out = ok(call(client, token, "log", kind="note", notes="Left knee is sore", about="body", lasts="until changed"))
     assert out["note"]["text"] == "Left knee is sore" and "first_log" not in out
 
 
@@ -122,7 +123,9 @@ def test_a_note_in_a_list_says_nothing_of_what_the_account_keeps(site):
     for keep, share in ((False, False), (True, False), (True, True)):
         choose(uid, keep, share)
         said.add(raw(client, token, "log", items=sent))
-    assert len(said) == 1 and "a note does not go in items" in said.pop()
+        assert notes(uid) == 0  # the food is refused, so the note beside it is not written either
+    [only] = said
+    assert "items[1]" in only and "items[0]" not in only and "qxsecret" not in only
 
 
 def test_the_call_log_holds_names_and_counts_and_no_value(site):

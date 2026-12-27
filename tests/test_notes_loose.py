@@ -1,7 +1,7 @@
-"""Loose notes, T6, T7 and T15: a note may have no kind and no subject on the surface with every store switched; one on
-nothing rides with advice for 14 days, then a word or a date finds it; a new note from an assistant says what it is
-about, or it is not kept (N9). A surface with a store not switched answers as before. Synthetic data only; SQLite files
-of the test's own; no network; in-process clients only."""
+"""Loose notes, T6, T7 and T15, as the notebook has them (docs/contracts/notebook.md): a note may have no kind; a passing
+one rides with advice for 14 days, then what it is about, a word, a date or its history finds it; a new note from an
+assistant says what it is about and how long it lasts, or it is not kept. Synthetic data only; SQLite files of the test's
+own; no network; in-process clients only."""
 
 import json
 from datetime import timedelta
@@ -20,13 +20,16 @@ from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - 
 FLAT = "Felt flat all week, new job."
 MILK = "No milk with breakfast."
 TODAY = DAY.isoformat()
-RIDES = "It comes with advice through {}, then only a search finds it. To keep it with advice, send subject with edit_entry."
-PAST = ("It is past its 14 days, so only a search finds it. To bring it with advice, send subject with "
-        "edit_entry.")
-OLDER = "Older loose notes: send filters.query, or from_date and to_date."
-SHORT = {"code": "ask_first", "message": "Not saved: the note does not say what it is about.",
-         "fix": "Ask the person what this changes about their training, food or body, then send it with that subject. "
-                "If it changes none of them, do not save it. A remark on a day goes with its date, today's too."}
+RIDES = "Kept{}, about {}. It goes along with answers about that through {}, and is found by a search after."
+STAYS = "Kept{}, about {}. It goes along with answers about that until they change it."
+PAST = "Its last day, {}, is past, so it goes along with no answer. A search by filters.about finds it."
+TELL = "Say in your reply, in a few words, that you kept it and that they can tell you to drop it. Ask nothing more about it."
+OLDER = "Notes past their last day were left out: filters.about, filters.query or from_date and to_date find them."
+NO_ABOUT = ("missing_field", "A note says what it is about.",
+            "Send details.about: a list of names, such as shoulder, bench, sleep or travel.", "about")
+NO_LASTS = ("missing_field", "A note says how long it holds.",
+            "Send details.lasts, one of three: 'until changed' (an aim, a rule, a habit), 'passing' (a sore knee, a cold: "
+            "gone in 2 weeks), or its last day as YYYY-MM-DD.", "lasts")
 
 
 def day(back: int) -> str:
@@ -67,54 +70,64 @@ def edit(uid, out, by="claude", **changes):
     return memory.edit(uid, out["id"], {**changes, "revision": revision}, by)
 
 
+def saved(out) -> str:
+    """The answer to a save, with what comes before the earlier notes it names."""
+    return ok(out)["summary"].split(" They also said:")[0]
+
+
 def zone(uid, name):
     ok(services.update_settings(uid, {"time_zone": name}, "web"))
 
 
 # ---------------------------------------------------------------- T6: kept with no kind and no subject
 
-def test_a_note_is_kept_with_no_kind_and_no_subject(shared):
+def test_a_note_is_kept_with_no_kind_and_one_on_nothing_is_general_and_passing(shared):
     for i, nothing in enumerate(({}, {"kind": None, "subject": None}, {"kind": " ", "subject": ""})):
         out = ok(save(shared, f"{FLAT} {i}", **nothing))
-        assert out["note"]["kind"] is None and out["note"]["subject"] is None, nothing
-    assert ok(save(shared, MILK, kind="Fact", subject="Food"))["note"]["kind"] == "fact"
+        assert (out["note"]["kind"], out["note"]["about"], out["note"]["lasts"]) == (None, ["general"], "passing"), nothing
+    milk = ok(save(shared, MILK, kind="Fact", subject="Food"))["note"]
+    assert (milk["kind"], milk["about"], milk["lasts"]) == ("fact", ["food"], "until changed")
 
 
-@pytest.mark.parametrize("sent, field", [({"kind": "wish"}, "kind"), ({"subject": "money"}, "subject"),
-                                         ({"kind": 5}, "kind"), ({"subject": ["food"]}, "subject")])
+@pytest.mark.parametrize("sent, field", [({"kind": "wish"}, "kind"), ({"kind": 5}, "kind"), ({"lasts": "soon"}, "lasts"),
+                                         ({"lasts": 5}, "lasts"), ({"about": [5]}, "about"), ({"subject": 5}, "subject")])
 def test_a_word_spotter_does_not_take_is_still_refused(shared, sent, field):
     out = save(shared, **sent)
     assert out["error"] == "invalid_field" and out["field"] == field
     assert stored_notes(shared) == 0
 
 
-def test_for_date_still_needs_an_intention(shared):
+def test_for_date_still_needs_an_aim(shared):
     out = save(shared, for_date=TODAY)
-    assert out["error"] == "invalid_field" and out["message"] == "for_date is for an intention."
+    assert out["error"] == "invalid_field" and out["message"] == "for_date is for an aim."
 
 
 # ---------------------------------------------------------------- the 14 days
 
 @pytest.mark.parametrize("back, rides", [(0, True), (13, True), (14, False), (200, False)])
 def test_a_loose_note_rides_through_its_14th_day(shared, back, rides):
-    ok(save(shared, date=day(back)))
+    ok(save(shared, date=day(back), about="general, new job", lasts="passing"))
     want = [FLAT] if rides else []
-    for filters in ({}, {"exercise": "Bench Press"}, {"subject": "food"}, {"history": True}, {"on": day(back)}):
+    for filters in ({}, {"exercise": "Bench Press"}, {"subject": "food"}):
         assert texts(ok(read(shared, filters))) == want, filters
+    for filters in ({"about": "new job"}, {"history": True}, {"on": day(back)}, {"on": day(back - 13)}):
+        assert texts(ok(read(shared, filters))) == [FLAT], filters  # still found, and live on each of its own days
+    assert texts(ok(read(shared, {"on": day(back - 14)}))) == []
     assert [n["text"] for n in memory.fitting(shared, exercise="Bench Press").get("context", [])] == want
     assert [n["text"] for n in memory.fitting(shared, subject="food").get("context", [])] == want
 
 
-def test_the_days_are_counted_from_now_whatever_the_question_is_about(person, switched):
-    """A read about an old day does not wake an old note, and one about a day to come does not end a new one."""
+def test_the_days_are_counted_to_the_day_the_question_is_about(person, switched):
+    """One end for every note: it goes along with a question about a day up to it, and with none about a day after it."""
     _, clock = switched
     choose(person, True, True)
     ok(save(person))
-    assert texts(ok(read(person, {"on": "2027-03-01"}))) == [FLAT]
+    assert texts(ok(read(person, {"on": "2027-03-01"}))) == []
+    assert (texts(ok(read(person, {"on": day(-13)}))), texts(ok(read(person, {"on": day(-14)})))) == ([FLAT], [])
     clock[0] += timedelta(days=13)
     assert texts(ok(read(person))) == [FLAT]
     clock[0] += timedelta(days=1)
-    assert texts(ok(read(person))) == [] and texts(ok(read(person, {"on": TODAY}))) == []
+    assert texts(ok(read(person))) == [] and texts(ok(read(person, {"on": TODAY}))) == [FLAT]
 
 
 def test_a_note_dated_tomorrow_by_a_flight_west_rides(shared):
@@ -130,7 +143,7 @@ def test_a_note_dated_tomorrow_by_a_flight_west_rides(shared):
 def test_a_note_on_something_does_not_stop_after_14_days(shared, about):
     ok(save(shared, date=day(14), **about))
     assert texts(ok(read(shared, {"exercise": "Bench Press"}))) == [FLAT]
-    assert "Older loose notes" not in ok(read(shared))["summary"]
+    assert OLDER not in ok(read(shared))["summary"]
 
 
 # ---------------------------------------------------------------- found by a word or a date
@@ -181,18 +194,21 @@ def test_a_read_that_leaves_an_older_loose_note_out_says_how_to_find_it(shared):
     ok(save(shared, MILK, subject="food"))
     assert not ok(read(shared))["summary"].endswith(OLDER)
     ok(save(shared, date=day(20)))
-    for filters in ({}, {"subject": "food"}, {"exercise": "Squat"}, {"history": True}):
+    for filters in ({}, {"subject": "food"}, {"exercise": "Squat"}):
         assert ok(read(shared, filters))["summary"].endswith(" " + OLDER), filters
+    history = ok(read(shared, {"history": True}))  # there it is, so nothing was left out
+    assert sorted(texts(history)) == [FLAT, MILK] and OLDER not in history["summary"]
     assert ok(read(shared, view="markdown"))["summary"].endswith(OLDER)
-    for asked in ({"filters": {"query": "milk"}}, {"from_date": day(3)}, {"to_date": TODAY}):
+    for asked in ({"filters": {"query": "milk"}}, {"filters": {"about": "food"}}, {"from_date": day(3)}, {"to_date": TODAY}):
         assert OLDER not in ok(memory.read(shared, {"area": "context", **asked}))["summary"], asked
 
 
-def test_an_ended_older_note_is_named_only_where_history_is_asked(shared):
+def test_an_ended_older_note_is_given_only_where_history_is_asked(shared):
     out = ok(save(shared, date=day(20)))
     ok(edit(shared, out, state="resolved"))
     assert OLDER not in ok(read(shared))["summary"]
-    assert ok(read(shared, {"history": True}))["summary"].endswith(OLDER)
+    history = ok(read(shared, {"history": True}))
+    assert texts(history) == [FLAT] and OLDER not in history["summary"]
     assert texts(ok(read(shared, {"query": "job"}))) == []
     assert texts(ok(read(shared, {"query": "job", "history": True}))) == [FLAT]
 
@@ -219,8 +235,8 @@ def test_the_cursor_holds_to_its_words_its_dates_and_the_day(person, switched):
 # ---------------------------------------------------------------- through MCP
 
 def test_an_old_note_is_found_through_get_data_alone_and_among_queries(talk):
-    ok(talk("log", kind="context", details={"text": FLAT}, date=day(21)))
-    for asked in ({"filters": {"query": "job"}}, {"from_date": day(28), "to_date": day(14)},
+    ok(talk("log", kind="context", details={"text": FLAT, "about": "new job", "lasts": "passing"}, date=day(21)))
+    for asked in ({"filters": {"about": "new job"}}, {"filters": {"query": "job"}}, {"from_date": day(28), "to_date": day(14)},
                   {"filters": {"query": "job"}, "from_date": day(28), "to_date": day(14)}):
         assert texts(ok(talk("get_data", area="context", **asked))) == [FLAT], asked
         several = ok(talk("get_data", queries=[{"area": "context", **asked}, {"area": "context"}]))
@@ -229,44 +245,48 @@ def test_an_old_note_is_found_through_get_data_alone_and_among_queries(talk):
 
 
 def test_null_clears_a_kind_and_a_subject_and_an_omitted_key_does_not(talk):
-    out = ok(talk("log", kind="context", details={"text": MILK, "kind": "constraint", "subject": "food"}))
+    out = ok(talk("log", kind="context", details={"text": MILK, "kind": "constraint", "subject": "food",
+                                                  "lasts": "until changed"}))
     out = ok(talk("edit_entry", kind="context", entry_id=out["id"], revision=out["note"]["revision"], text="No milk."))
-    assert (out["after"]["kind"], out["after"]["subject"]) == ("constraint", "food") and out["changed"] == ["text"]
+    assert (out["after"]["kind"], out["after"]["about"]) == ("limit", ["food"]) and out["changed"] == ["text"]
     out = ok(talk("edit_entry", kind="context", entry_id=out["id"], revision=out["after"]["revision"], subject=None))
-    assert out["changed"] == ["subject"] and out["after"]["subject"] is None and out["after"]["kind"] == "constraint"
+    assert out["changed"] == ["about"] and out["after"]["about"] == ["general"] and out["after"]["kind"] == "limit"
     out = ok(talk("edit_entry", kind="context", entry_id=out["id"], revision=out["after"]["revision"], note_kind=None))
     assert out["changed"] == ["note_kind"] and out["after"]["kind"] is None
     # text and state sent as null have no meaning, and change nothing
     out = ok(talk("edit_entry", kind="context", entry_id=out["id"], revision=out["after"]["revision"], subject="food",
                   text=None, state=None))
-    assert out["changed"] == ["subject"]
+    assert out["changed"] == ["about"] and out["after"]["about"] == ["food"]
 
 
 # ---------------------------------------------------------------- what a save and an edit answer
 
 def test_a_save_of_a_loose_note_says_how_long_it_rides(shared):
-    assert ok(save(shared))["summary"] == "Note saved. " + RIDES.format((DAY + timedelta(days=13)).isoformat())
-    assert ok(save(shared, "Until sooner", until=(DAY + timedelta(days=5)).isoformat()))["summary"].endswith(
-        RIDES.format((DAY + timedelta(days=5)).isoformat()))
-    assert ok(save(shared, "Until later", until=(DAY + timedelta(days=50)).isoformat()))["summary"].endswith(
-        RIDES.format((DAY + timedelta(days=13)).isoformat()))
-    assert ok(save(shared, "Three days old", date=day(3)))["summary"].endswith(RIDES.format(
-        (DAY + timedelta(days=10)).isoformat()))
-    assert ok(save(shared, "Its last day", date=day(13)))["summary"].endswith(RIDES.format(TODAY))
-    assert ok(save(shared, "Past its days", date=day(14)))["summary"] == "Note saved. " + PAST
+    def rides(last) -> str:
+        return f"Note saved. {RIDES.format('', 'general', last)} {TELL}"
+    assert ok(save(shared))["summary"] == rides(day(-13))
+    assert saved(save(shared, "Until sooner", until=day(-5))) == rides(day(-5))
+    assert saved(save(shared, "Until later", until=day(-50))) == rides(day(-50))  # a last day given is its last
+    assert saved(save(shared, "Three days old", date=day(3))) == rides(day(-10))
+    assert saved(save(shared, "Its last day", date=day(13))) == rides(TODAY)
+    assert saved(save(shared, "Past its days", date=day(14))) == f"Note saved. {PAST.format(day(1))} {TELL}"
 
 
 def test_an_intention_for_a_day_rides_no_longer_than_that_day(shared):
-    """An intention leaves the advice after its day, so the line may not promise 14."""
+    """An aim leaves the advice after its day, so the line may not promise 14."""
     soon = (DAY + timedelta(days=2)).isoformat()
-    assert ok(save(shared, kind="intention", for_date=soon))["summary"].endswith(RIDES.format(soon))
-    assert ok(save(shared, "Gone by", kind="intention", for_date=day(1), date=day(2)))["summary"] == "Note saved."
+    assert saved(save(shared, kind="intention", for_date=soon)) == f"Note saved. {RIDES.format(' as an aim', 'general', soon)} {TELL}"
+    assert saved(save(shared, "Gone by", kind="intention", for_date=day(1), date=day(2))) == \
+        f"Note saved. {PAST.format(day(1))} {TELL}"
 
 
-def test_neither_line_is_given_for_a_note_that_does_not_come_with_advice_or_is_about_something(shared):
-    for text, more in (("a", {"subject": "food"}), ("b", {"exercise": "Squat"}), ("c", {"body_region": "knee"}),
-                       ("d", {"date": day(5), "until": day(1)}), ("e", {"date": day(30), "until": day(20)})):
-        assert ok(save(shared, text, **more))["summary"] == "Note saved.", more
+def test_every_save_says_what_the_note_will_do_and_until_when_and_an_edit_of_an_ended_note_says_nothing(shared):
+    for text, more, says in (("a", {"subject": "food"}, STAYS.format("", "food")),
+                             ("b", {"exercise": "Squat"}, STAYS.format("", "Back Squat")),
+                             ("c", {"body_region": "knee"}, STAYS.format("", "knee")),
+                             ("d", {"date": day(5), "until": day(1)}, PAST.format(day(1))),
+                             ("e", {"date": day(30), "until": day(20)}, PAST.format(day(20)))):
+        assert saved(save(shared, text, **more)) == f"Note saved. {says} {TELL}", more
     out = ok(save(shared, "f"))
     assert ok(edit(shared, out, state="resolved"))["summary"] == "Note updated."
     assert ok(edit(shared, out, text="still ended"))["summary"] == "Note updated."
@@ -274,11 +294,12 @@ def test_neither_line_is_given_for_a_note_that_does_not_come_with_advice_or_is_a
 
 def test_an_edit_says_what_it_left_the_note_with(shared):
     out = ok(save(shared, subject="food"))
-    assert ok(edit(shared, out, subject=None))["summary"].endswith(RIDES.format((DAY + timedelta(days=13)).isoformat()))
-    assert ok(edit(shared, out, date=day(20)))["summary"] == "Note updated. " + PAST
-    assert ok(edit(shared, out, subject="food"))["summary"] == "Note updated."
-    out = ok(edit(shared, out, subject=None))
-    assert out["after"]["effective_on"] == day(20) and out["summary"].endswith(PAST)
+    assert ok(edit(shared, out, lasts="passing"))["summary"] == "Note updated. " + RIDES.format("", "food", day(-13))
+    assert ok(edit(shared, out, date=day(20)))["summary"] == "Note updated. " + PAST.format(day(7))
+    assert ok(edit(shared, out, lasts="until changed"))["summary"] == "Note updated. " + STAYS.format("", "food")
+    assert ok(edit(shared, out, subject=None))["summary"] == "Note updated. " + STAYS.format("", "general")
+    out = ok(edit(shared, out, lasts="passing"))
+    assert out["after"]["effective_on"] == day(20) and out["summary"].endswith(PAST.format(day(7)))
 
 
 def test_the_persons_own_page_is_told_nothing_of_the_days(shared):
@@ -291,26 +312,27 @@ def test_the_persons_own_page_is_told_nothing_of_the_days(shared):
 
 def test_a_note_with_no_kind_comes_last_and_under_its_own_heading(shared):
     ok(save(shared, "loose"))
-    for kind in ("preference", "fact", "intention", "constraint"):
+    for kind in ("preference", "fact", "trying", "intention", "constraint"):
         ok(save(shared, kind, kind=kind, subject="food", date=day(1)))
-    order = ["constraint", "intention", "fact", "preference", "loose"]
+    order = ["constraint", "intention", "trying", "preference", "fact", "loose"]  # a preference is a fact now: the older id first
     assert texts(ok(read(shared))) == order
     assert [n["text"] for n in memory.own_notes(shared)["active"]] == order
     text = ok(read(shared, view="markdown"))["markdown"]
     assert text == memory.own_markdown(shared)
     assert [x for x in text.splitlines() if x.startswith("## ")] == [
-        "## Constraints", "## Intentions", "## Facts", "## Preferences", "## Other notes"]
+        "## Limits", "## Aims", "## Trying", "## Facts", "## Other notes"]
 
 
 def test_the_first_heading_is_there_when_every_note_has_no_kind(shared):
     out = ok(save(shared))
-    line = f"- {FLAT} (since {TODAY}; id {out['id']}, revision 1)"
+    line = f"- {FLAT} (general; since {TODAY}, until {day(-13)}; id {out['id']}, revision 1)"
     assert memory.own_markdown(shared) == f"# Notes\n\n## Other notes\n\n{line}\n"
 
 
 def test_the_persons_page_and_download_show_an_old_loose_note(shared):
     ok(save(shared, date=day(300)))
-    assert [n["text"] for n in memory.own_notes(shared)["active"]] == [FLAT]
+    found = memory.own_notes(shared)
+    assert [n["text"] for n in found["history"]] == [FLAT] and found["active"] == []  # past its last day
     assert FLAT in memory.own_markdown(shared)
     with db.new_session() as s:
         assert [n["kind"] for n in memory.export(s, shared)["notes"]] == [None]
@@ -333,10 +355,10 @@ def test_an_undo_brings_back_a_cleared_kind_and_subject_and_a_note_with_neither(
     out = ok(save(shared, subject="food", kind="fact"))
     ok(edit(shared, out, subject=None, note_kind=None))
     back = ok(memory.restore(shared, out["id"], undo_edit=True, revision=2))
-    assert (back["entry"]["kind"], back["entry"]["subject"]) == ("fact", "food")
+    assert (back["entry"]["kind"], back["entry"]["about"]) == ("fact", ["food"])
     loose = ok(save(shared, MILK))
     ok(edit(shared, loose, subject="food"))
-    assert ok(memory.restore(shared, loose["id"], undo_edit=True, revision=2))["entry"]["subject"] is None
+    assert ok(memory.restore(shared, loose["id"], undo_edit=True, revision=2))["entry"]["about"] == ["general"]
 
 
 def test_the_same_loose_note_sent_twice_is_one(shared):
@@ -349,14 +371,19 @@ def test_the_same_loose_note_sent_twice_is_one(shared):
 
 # ---------------------------------------------------------------- T7: the two choices
 
-def test_keep_off_erases_the_loose_notes_and_leaves_every_entrys_note(talk):
-    ok(talk("log", kind="context", details={"text": FLAT}, date=TODAY))
+def test_keep_off_leaves_every_note_and_erase_all_takes_the_loose_ones_and_leaves_every_entrys_note(talk):
+    out = ok(talk("log", kind="context", details={"text": MILK, "about": "new job", "lasts": "passing"}, date=TODAY))
+    ok(talk("edit_entry", kind="context", entry_id=out["id"], revision=1, text=FLAT))
     ok(talk("log", kind="bodyweight", details={"kg": 80}, notes="after a flight"))
     ok(talk("log", kind="cardio", parts=[{"movement": "Treadmill run", "minutes": 30}], notes="easy"))
     choose(talk.uid, False, False)
-    assert stored_notes(talk.uid) == 0 and versions(talk.uid) == 0
+    assert stored_notes(talk.uid) == 1 and versions(talk.uid) == 1
+    assert talk("get_data", area="context") == memory.not_allowed()
     text = json.dumps(ok(talk("get_log")))
     assert "after a flight" in text and "easy" in text and FLAT not in text
+    ok(memory.erase_all(talk.uid))
+    assert stored_notes(talk.uid) == 0 and versions(talk.uid) == 0
+    assert json.dumps(ok(talk("get_log"))) == text
 
 
 READS = (("get_data", {"area": "context"}), ("get_data", {"area": "context", "filters": {"query": "job"}}),
@@ -367,48 +394,51 @@ READS = (("get_data", {"area": "context"}), ("get_data", {"area": "context", "fi
 def test_share_off_answers_the_same_with_and_without_loose_notes(talk):
     choose(talk.uid, True, False)
     before = [raw(talk.client, talk.token, f, **a) for f, a in READS]
-    saved = [raw(talk.client, talk.token, "log", kind="context", details={"text": text}, date=on)
+    saved = [raw(talk.client, talk.token, "log", kind="context", date=on,
+                 details={"text": text, "about": "new job", "lasts": "passing"})
              for text, on in ((FLAT, day(20)), (MILK, TODAY))]
     assert stored_notes(talk.uid) == 2
-    assert set(saved) == {raw(talk.client, talk.token, "log", kind="context", details={"text": "x", "subject": "food"})}
+    assert set(saved) == {raw(talk.client, talk.token, "log", kind="context", date=TODAY,
+                              details={"text": "x", "about": "food", "lasts": "until changed"})}
     assert "advice" not in saved[0]
     assert [raw(talk.client, talk.token, f, **a) for f, a in READS] == before
 
 
-# ---------------------------------------------------------------- T15: N9, what a new note from an assistant is about
-
-ABOUT = ("aims", "body", "food", "training", "gaps")
-SAYS = {"exercise": "Squat", "body_region": "knee", "date": TODAY, "for_date": TODAY}
+# ---------------------------------------------------------------- T15: what a new note from an assistant is about, and lasts
 
 
 def log_note(talk, **details):
-    """log with kind context; date goes at the top of log, every other field in details."""
+    """log with kind context; date goes at the top of log, every other field in details. It lasts until it is changed, unless
+    the caller says how long."""
     on = {"date": details.pop("date")} if "date" in details else {}
     if "for_date" in details:
         details["kind"] = "intention"
-    return talk("log", kind="context", details={"text": FLAT, **details}, **on)
+    lasts = {} if "until" in details else {"lasts": "until changed"}
+    return talk("log", kind="context", details={"text": FLAT, **lasts, **details}, **on)
 
 
 @pytest.mark.parametrize("sent", [
-    {"subject": "life"}, {"subject": " LIFE "}, *({"subject": "life", k: v} for k, v in SAYS.items()), {},
-    {"subject": None}, {"subject": "  "}, {"exercise": None}, {"exercise": " "}, {"body_region": None},
-    {"kind": "fact"}, {"until": TODAY}], ids=str)
-def test_a_new_note_that_does_not_say_what_it_is_about_is_refused(talk, sent):
+    {}, {"about": None}, {"about": " "}, {"about": []}, {"subject": None}, {"subject": "  "}, {"exercise": None},
+    {"exercise": " "}, {"body_region": None}, {"kind": "fact"}, {"until": TODAY}, {"date": TODAY}, {"for_date": TODAY},
+    {"subject": None, "date": TODAY}, {"about": "food", "lasts": None}, {"about": "food", "lasts": " "}], ids=str)
+def test_a_new_note_that_does_not_say_what_it_is_about_or_how_long_it_lasts_is_refused(talk, sent):
     out = log_note(talk, **sent)
-    assert (out["error"], out["message"], out["fix"], out["field"]) == (
-        SHORT["code"], SHORT["message"], SHORT["fix"], "subject"), out
-    assert "proposal" not in out and stored_notes(talk.uid) == 0
+    assert (out["error"], out["message"], out["fix"], out["field"]) == (NO_LASTS if "lasts" in sent else NO_ABOUT), out
+    assert len(out["errors"]) == 1 and "proposal" not in out and stored_notes(talk.uid) == 0
 
 
-@pytest.mark.parametrize("sent", [*({"subject": s} for s in ABOUT), *({k: v} for k, v in SAYS.items()),
-                                  {"subject": None, "date": TODAY}, {"subject": "", "date": TODAY}], ids=str)
-def test_a_subject_or_one_of_the_four_says_it(talk, sent):
+@pytest.mark.parametrize("sent, about", [
+    *(({"subject": word}, [word]) for word in ("aims", "body", "food", "gaps", "life")), ({"subject": "training"}, ["workouts"]),
+    ({"subject": " LIFE "}, ["life"]), ({"exercise": "Squat"}, ["Back Squat"]), ({"body_region": "knee"}, ["knee"]),
+    ({"about": "sleep, Dubai"}, ["sleep", "dubai"]), ({"about": ["bench press"]}, ["Bench Press"]),
+    ({"subject": "life", "exercise": "bench press"}, ["Bench Press", "life"])], ids=str)
+def test_about_or_one_of_its_older_names_says_it(talk, sent, about):
     out = ok(log_note(talk, **sent))
-    assert out["note"]["subject"] == (sent.get("subject") or None) and stored_notes(talk.uid) == 1
+    assert out["note"]["about"] == about and stored_notes(talk.uid) == 1
 
 
-def test_the_refusal_is_the_same_bytes_for_both_faults_and_whatever_is_stored(talk):
-    faults = [{"text": FLAT}, {"text": FLAT, "subject": "life"}]
+def test_the_refusal_is_the_same_bytes_however_about_is_left_out_and_whatever_is_stored(talk):
+    faults = [{"text": FLAT, "lasts": "passing", **nothing} for nothing in ({}, {"about": ""}, {"subject": " "})]
 
     def answers():
         return {raw(talk.client, talk.token, "log", kind="context", details=d) for d in faults}
@@ -423,14 +453,16 @@ def test_the_refusal_is_the_same_bytes_for_both_faults_and_whatever_is_stored(ta
     assert [json.loads(a)["error"] for a in answers()] == ["not_allowed"]
 
 
-def test_a_word_spotter_does_not_take_is_left_to_its_own_refusal(talk):
-    out = log_note(talk, subject="money")
-    assert out["error"] == "invalid_field" and len(out["errors"]) == 1
+def test_a_word_spotter_does_not_know_is_the_persons_own_and_a_kind_it_does_not_take_is_refused(talk):
+    assert ok(log_note(talk, subject="money"))["note"]["about"] == ["money"]
+    out = log_note(talk, about="money", kind="wish")
+    assert out["error"] == "invalid_field" and len(out["errors"]) == 1 and stored_notes(talk.uid) == 1
 
 
 def test_a_replacement_says_it_too_and_the_old_note_stands_until_it_does(talk):
     old = ok(log_note(talk, subject="food"))
-    assert log_note(talk, supersedes=old["id"])["error"] == "ask_first"
+    refused = log_note(talk, supersedes=old["id"])
+    assert (refused["error"], refused["field"]) == ("missing_field", "about")
     with db.new_session() as s:
         assert s.scalar(select(memory_store.MemoryNote.state).where(
             memory_store.MemoryNote.id == old["id"])) == "active"
@@ -440,17 +472,19 @@ def test_nothing_else_is_asked_what_it_is_about(talk):
     """The person's page, an edit, a restore and an undo."""
     ok(memory.save(talk.uid, {"text": MILK}, "web"))
     life = ok(memory.save(talk.uid, {"text": FLAT, "subject": "life"}, "web"))
-    out = ok(talk("log", kind="context", details={"text": "Trains at home", "subject": "training"}))
+    out = ok(talk("log", kind="context", details={"text": "Trains at home", "subject": "training",
+                                                  "lasts": "until changed"}))
     out = ok(talk("edit_entry", kind="context", entry_id=out["id"], revision=1, subject="life"))
     out = ok(talk("edit_entry", kind="context", entry_id=out["id"], revision=2, subject="training"))
     assert ok(talk("restore_entry", kind="context", entry_id=out["id"], revision=3, undo_edit=True))["entry"][
-        "subject"] == "life"
+        "about"] == ["life"]
     ok(memory.delete(talk.uid, life["id"], "web", revision=1))
-    assert ok(talk("restore_entry", kind="context", entry_id=life["id"], revision=2))["entry"]["subject"] == "life"
+    assert ok(talk("restore_entry", kind="context", entry_id=life["id"], revision=2))["entry"]["about"] == ["life"]
 
 
-@pytest.mark.parametrize("sent, says", [({}, False), ({"subject": "life", "date": TODAY}, False),
-                                        ({"subject": "money"}, True), ({"subject": 5}, True), ({"for_date": ""}, False),
-                                        ({"date": TODAY}, True), ({"text": "life and training"}, False)])
-def test_says_about_judges_the_fields_and_never_the_text(sent, says):
-    assert memory.says_about(sent) is says
+@pytest.mark.parametrize("sent, error", [({}, "missing_field"), ({"subject": "life", "date": TODAY}, None),
+                                         ({"subject": "money"}, None), ({"subject": 5}, "invalid_field"),
+                                         ({"for_date": ""}, "missing_field"), ({"date": TODAY}, "missing_field"),
+                                         ({"text": "life and training"}, "missing_field")])
+def test_what_a_note_is_about_is_judged_by_the_fields_and_never_by_the_text(talk, sent, error):
+    assert log_note(talk, **sent).get("error") == error and stored_notes(talk.uid) == (error is None)

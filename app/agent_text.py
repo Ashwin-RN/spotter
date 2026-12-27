@@ -442,10 +442,10 @@ DESCRIPTIONS = {
     ),
     "delete_entry": (
         "Deletes one of the person's entries, saved foods, routines, their program or a note. " + CHANGE_LINE + " "
-        "With no confirm, nothing is deleted: the answer is a preview, with dry_run true and the entry as it "
-        "stands. A note or an event is dropped by the first call, by its id and revision, or by about, what it is about, "
-        "in place of entry_id: when more than one fits, none is dropped and each is listed. Of anything else, the preview "
-        "by default carries links.delete, a Spotter page where the person deletes the entry, and a "
+        "A note or an event is dropped by the first call, by its id and revision, or by about, what it is about, "
+        "in place of entry_id: when more than one fits, none is dropped and each is listed. Anything else is previewed "
+        "first. With no confirm, nothing is deleted: the answer is a preview, with dry_run true and the entry as it "
+        "stands. By default it carries links.delete, a Spotter page where the person deletes the entry, and a "
         "confirm deletes nothing. When the person chose on Settings to confirm in the chat, the preview has a "
         "confirm code instead: send the same kind and id with that confirm to delete. A confirm that does not match "
         "the entry as it stands deletes nothing and returns the preview again. restore_entry brings a deleted entry "
@@ -835,7 +835,7 @@ def show_items(schema: dict) -> None:
     item = {name: _brief(field, IN_AN_ITEM) for name, field in fields.items() if name not in NOT_IN_AN_ITEM}
     if of_log:
         item["details"]["properties"] = {
-            name: _brief(field, f"{_kinds_said([k for k in SHOWN_KINDS if name in folded_details(k)] or ['a note'])}.")
+            name: _brief(field, f"{_kinds_said([k for k in SHOWN_KINDS if name in folded_details(k)] + ['a note'] * (name in NOTE_DETAILS))}.")
             for name, field in inner.items() if name not in NOT_IN_AN_ITEM or name in NOTE_DETAILS}
     for field in fields.values():
         if field.get("type") in ("array", "object"):  # shown shortly (mcp_schemas.shortly)

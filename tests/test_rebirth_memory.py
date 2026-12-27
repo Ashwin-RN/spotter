@@ -85,7 +85,9 @@ def ok(out):
 
 
 def save(uid, text=SHOULDER, by="claude", **details):
-    return memory.save(uid, {"text": text, "kind": "constraint", "subject": "body", **details}, by)
+    """A new note. What it is about and how long it lasts go with it wherever the caller gives neither."""
+    given = {**({} if "subject" in details else {"about": "body"}), **({} if "until" in details else {"lasts": "until changed"})}
+    return memory.save(uid, {"text": text, "kind": "limit", **given, **details}, by)
 
 
 def read(uid, **filters):
@@ -117,7 +119,7 @@ def texts(answer):
     return [n["text"] for n in answer["relevant"]]
 
 
-DETAILS = {"text": SHOULDER, "kind": "constraint", "subject": "body", "body_region": "shoulders"}
+DETAILS = {"text": SHOULDER, "kind": "limit", "about": ["body", "shoulders"], "lasts": "until changed"}
 
 
 def note_calls(client, token, note_id=5, save=True):
@@ -133,9 +135,16 @@ def note_calls(client, token, note_id=5, save=True):
 # ---------------------------------------------------------------- the switch itself
 
 ADDS_0028 = {("add_table", "memory_note"), ("add_table", "memory_revision"), ("add_table", "memory_choice"),
-             ("add_index", "ix_memory_note_subject"), ("add_index", "ix_memory_note_exercise"),
-             ("add_index", "ix_memory_note_family"), ("add_index", "ix_memory_revision_note"),
-             ("add_index", "ix_memory_revision_at")}
+             ("add_index", "ix_memory_revision_note"), ("add_index", "ix_memory_revision_at")}
+TAKEN_BY_0040 = {"ix_memory_note_subject", "ix_memory_note_exercise", "ix_memory_note_family"}  # 0028 makes them, 0040 drops
+
+
+def _note_indexes(address: str) -> set:
+    engine = db.make_engine(address)
+    try:
+        return {index["name"] for index in inspect(engine).get_indexes("memory_note")}
+    finally:
+        engine.dispose()
 
 
 def _differences(address: str) -> set:
@@ -156,11 +165,11 @@ def test_0028_adds_exactly_the_three_tables_and_their_indexes_and_comes_down_alo
     command.upgrade(cfg, "0027")
     assert _differences(address) == ADDS_0028
     command.upgrade(cfg, "0028")
-    assert _differences(address) == set()
+    assert _differences(address) == set() and _note_indexes(address) == TAKEN_BY_0040
     command.downgrade(cfg, "0027")
     assert _differences(address) == ADDS_0028
     command.upgrade(cfg, "0028")
-    assert _differences(address) == set()
+    assert _differences(address) == set() and _note_indexes(address) == TAKEN_BY_0040
 
 
 def test_0028_comes_down_neither_as_offline_sql_nor_once_notes_have_switched(tmp_path, capsys, monkeypatch, make_user):
@@ -203,11 +212,14 @@ def test_1_keep_off_every_note_call_answers_one_fixed_refusal_and_writes_nothing
     choose(uid, True, True)
     kept = ok(save(uid))
     ok(memory.edit(uid, kept["id"], {"state": "resolved", "revision": 1}, "claude"))
-    choose(uid, False, False)  # erased
+    choose(uid, False, False)  # nothing is erased
     assert set(note_calls(client, token, kept["id"])) == {refusal}
-    assert notes() == 0 and versions() == 0
+    assert notes() == 1 and versions() == 1
     with db.new_session() as s:
         assert memory.choices(s, uid)["keep"] is False
+    ok(memory.erase_all(uid))
+    assert set(note_calls(client, token, kept["id"])) == {refusal}
+    assert notes() == 0 and versions() == 0
 
 
 def test_2_keep_on_share_off_a_save_answers_the_same_bytes_with_none_and_with_5_private_notes(site, make_user):
@@ -325,7 +337,7 @@ def test_7_sharing_turned_off_mid_read_drops_the_reply_and_a_held_cursor(site, m
     assert held["error"] == "stale_cursor" and "without cursor" in held["fix"]
 
 
-def test_8_keep_off_erases_notes_versions_and_kept_answers(switched, make_user):
+def test_8_keep_off_erases_kept_answers_and_no_note_and_erase_all_takes_notes_and_versions(switched, make_user):
     one, other = make_user(time_zone="UTC").id, make_user(time_zone="UTC").id
     for uid in (one, other):
         choose(uid, True, True)
@@ -338,7 +350,7 @@ def test_8_keep_off_erases_notes_versions_and_kept_answers(switched, make_user):
     with db.new_session() as s:
         drawn = memory.choices(s, one)["revision"]
     ok(memory.set_choices(one, keep=False, share=True, revision=drawn))
-    assert (notes(one), versions(one)) == (0, 0)
+    assert (notes(one), versions(one)) == (2, 1) and read(one) == memory.not_allowed()  # there, and given to no assistant
     with db.session_scope() as s:
         kept = s.execute(select(weight_store.receipts).where(weight_store.receipts.c.user_id == one)).one()
         assert (kept.answer, kept.fingerprint, kept.authority) == (None, None, None)
@@ -349,7 +361,10 @@ def test_8_keep_off_erases_notes_versions_and_kept_answers(switched, make_user):
     stale = memory.set_choices(one, keep=True, share=True, revision=drawn)
     assert stale["error"] == "stale_revision"
     choose(one, True, True)
-    assert read(one)["relevant"] == [] and notes(one) == 0
+    assert sorted(texts(read(one))) == ["Changed.", SHOULDER]
+    ok(memory.erase_all(one))
+    assert read(one)["relevant"] == [] and (notes(one), versions(one)) == (0, 0)
+    assert (notes(other), versions(other)) == (1, 1)
 
 
 # ---------------------------------------------------------------- retrieval and state
@@ -383,15 +398,12 @@ def test_11_a_planted_instruction_is_kept_and_returned_only_as_text(site):
 def test_12_a_note_is_kept_as_sent_with_no_owner_and_nothing_inferred(person):
     choose(person, True, True)
     saved = ok(save(person, "My friend hurt his knee playing football.", kind="fact", subject="life"))
-    assert saved["note"]["kind"] == "fact" and saved["note"]["subject"] == "life"
-    assert saved["note"]["body_region"] is None and saved["note"]["exercise"] is None
-    assert set(saved["note"]) == {"id", "revision", "kind", "subject", "text", "exercise", "family", "body_region",
-                                  "effective_on", "for_date", "until", "state", "ended_on", "superseded_by",
-                                  "created_at", "updated_at"}
-    assert set(memory_store.notes.c.keys()) == {"id", "user_id", "revision", "kind", "subject", "text", "exercise",
-                                                "family", "body_region", "effective_on", "for_date", "until", "state",
-                                                "ended_on", "superseded_by", "source", "created_at", "updated_at",
-                                                "deleted_at"}
+    assert saved["note"]["kind"] == "fact" and saved["note"]["about"] == ["life"]  # no knee and no sport read out of the text
+    assert set(saved["note"]) == {"id", "revision", "kind", "text", "about", "lasts", "effective_on", "for_date", "until",
+                                  "state", "ended_on", "superseded_by", "created_at", "updated_at"}
+    assert set(memory_store.notes.c.keys()) == {"id", "user_id", "revision", "kind", "text", "about", "lasts",
+                                                "effective_on", "for_date", "until", "state", "ended_on", "superseded_by",
+                                                "source", "created_at", "updated_at", "deleted_at"}
 
 
 def test_13_a_measurement_is_logged_as_a_measurement_and_never_as_a_note(site):
@@ -439,7 +451,7 @@ def test_16_bench_bench_press_and_an_alias_find_the_shoulder_note_beyond_the_pil
     for answer in answers:
         assert answer["relevant"][0]["id"] == shoulder and answer["relevant"][0]["text"] == SHOULDER
         assert answer["returned"] == 20 and answer["complete"] is True
-        assert not any(n["subject"] == "food" for n in answer["relevant"])
+        assert not any("food" in n["about"] for n in answer["relevant"])
     assert answers[0]["exercises"] == ["Bench Press", "Smith Bench Press"]
     assert answers[1]["exercises"] == answers[2]["exercises"] == ["Bench Press"]
 
@@ -454,7 +466,10 @@ def test_17_a_note_reaches_its_lifts_family_and_a_body_region_its_muscles(person
     assert set(ids("Dumbbell Bench Press")) == {bench, shoulder}
     assert ids("Overhead Press") == [shoulder]
     assert knee not in ids("Bench Press") and ids("Back Squat") == [knee]
-    assert save(person, "x", body_region="elbow joint")["error"] == "invalid_field"
+    elbow = ok(save(person, "Clicks.", about="elbow joint"))  # a name Spotter does not know is the person's own word
+    assert elbow["note"]["about"] == ["elbow joint"]
+    assert [n["id"] for n in read(person, about="Elbow joint")["relevant"]] == [elbow["id"]]
+    assert all(elbow["id"] not in ids(word) for word in ("Bench Press", "Overhead Press", "Back Squat"))  # it reaches no lift
 
 
 def test_18_a_note_of_1024_characters_returns_whole_and_1025_is_refused_not_cut(person):
@@ -522,8 +537,8 @@ def test_21_an_old_fact_still_returns_dated_and_constraints_come_first_whatever_
     first = ok(save(person, "No jumping.", subject="body", date=old))["id"]
     second = ok(save(person, "No running.", subject="body", date=old))["id"]
     got = read(person, subject="body")["relevant"]
-    assert [n["id"] for n in got] == [first, second, fact, likes]
-    assert got[2]["effective_on"] == old
+    assert [n["id"] for n in got] == [first, second, likes, fact]  # a preference is a fact now: the newest first
+    assert got[3]["effective_on"] == old
 
 
 def test_22_another_accounts_note_and_cursor_answer_as_a_missing_one(person, make_user):

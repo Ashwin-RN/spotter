@@ -579,6 +579,11 @@ def _every_result(client: TestClient, token: str, held: list[type]) -> dict[str,
     keep("save_routine", {"name": "Pull day", "lifts": [{"exercise": "Barbell Row", "sets": 3, "reps": 8,
                                                          "weight_lb": 135}]}, as_token=lb_token)
     keep("delete_entry", as_it_is("bodyweight", weighed["id"]), as_token=lb_token)
+    for word in ("Lisbon work", "Lisbon rest"):  # notebook.md, E: two fit, so each is listed, then one, which is dropped
+        assert "error" not in call(client, lb_token, "log", {"kind": "event", "details": {"about": "away", "word": word}})[
+            "structuredContent"]
+    assert len(keep("delete_entry", {"about": "Lisbon"}, as_token=lb_token)["matches"]) == 2
+    assert keep("delete_entry", {"about": "Lisbon rest"}, as_token=lb_token)["deleted"] is True
     # log and guide (log-and-guide.md), for a fifth person: each kind through log, its answer held to its kind's
     # model; guide's topic log, a kind with parts and measurement's note, so every GuideResult field is used.
     log_token = sign(claims(sub="user_01LOG", email="log@example.com", name="Log"))
@@ -640,7 +645,7 @@ GAINED = {
     "get_log": {"before", "complete", "import_note", "standing", "next_step", "wishes"},
     "edit_entry": {"revision", "day", "undo", "proposal", "expires_at", "results", "held"},
     "restore_entry": {"revision", "day", "undo", "proposal", "expires_at", "results"},
-    "delete_entry": {"revision"}, "find_food": {"repeat"}, "save_food": {"revision"}, "save_routine": {"revision"},
+    "delete_entry": {"revision", "matches"}, "find_food": {"repeat"}, "save_food": {"revision"}, "save_routine": {"revision"},
     "save_program": {"revision"}, "get_trends": {"import_note", "not_known", "wishes", *CONTEXT_FIELDS},
     "get_goals": {"wishes", *CONTEXT_FIELDS}, "get_figures": CONTEXT_FIELDS,  # first-time-set-up.md: the notes with it
     "import_entries": {"token", "expires_at", "batch", "changed", "more_changed", "accepted", "weight_review"},
@@ -1194,8 +1199,9 @@ OF_ANOTHER_CALL = {
                    "weight", "distance",  # in place of kg, lb, distance_km and distance_mi: tests/test_calls_reading.py
                    "details", "set_details",  # what was said beside the numbers: tests/test_details_said.py
                    "text", "state", "until", "note_kind", "subject", "body_region",
-                   "for_date"},  # a note's alone, taken only with notes on: tests/test_notes_surface.py
+                   "about", "lasts", "for_date"},  # a note's alone, taken only with notes on: tests/test_notes_surface.py
     "restore_entry": {"items"},  # tests/test_calls_items.py
+    "delete_entry": {"about"},  # in place of kind and entry_id: tests/test_notebook.py
     "get_log": {"before"},  # in place of date: tests/test_rebirth_folded.py
     "find_food": {"repeat", "food_id", "servings"},  # another service's: tests/test_rebirth_folded.py
     "get_data": {"queries", "view"},  # in place of area, and of area context alone: tests/test_rebirth_folded.py
@@ -1294,9 +1300,9 @@ def test_the_argument_table_lists_every_optional_argument(http):
             assert (optional, schema["required"]) == ({"over", "from_date", "to_date", "context"}, ["show"])
             continue
         assert not set(OPTIONAL_ARGUMENTS[name]) & OF_ANOTHER_CALL.get(name, set()), name
-        # With items or queries in their place, a kind, an entry_id or an area is asked for by the answer, not the
+        # With items, queries or a delete's about in their place, a kind, an entry_id or an area is asked for by the answer, not the
         # schema (docs/rebirth.md, Stage 10, fewer calls).
-        asked = set(REQUIRED.get(name, {})) if {"items", "queries"} & OF_ANOTHER_CALL.get(name, set()) else set()
+        asked = set(REQUIRED.get(name, {})) if {"items", "queries", "about"} & OF_ANOTHER_CALL.get(name, set()) else set()
         assert optional == set(OPTIONAL_ARGUMENTS[name]) | OF_ANOTHER_CALL.get(name, set()) | asked | keyed, name
         assert set(schema.get("required", [])) == set(REQUIRED.get(name, {})) - asked, name
 
@@ -2080,7 +2086,8 @@ CARDIO_WORDS = ("When the person's words fit more than one activity", "more than
                 "with nothing to go on, the walk", "Say in your reply which one was taken", "edit_entry",
                 "Never ask first")
 DELETE_WORDS = ("Delete only the entry the person named", "ask which first", "never call delete_entry on a guess",
-                "The first delete_entry call deletes nothing: show the person the entry and its link",
+                "Notes and events go at once, by about. Else a first delete_entry call deletes nothing: show the person the entry "
+                "and its link",
                 "say what was deleted and that restore_entry brings it back")  # switch decision 15: the new rule
 # 2026-12-15, the owner's yes (delete by link): the first call shows the entry and its link, not "returns the entry".
 

@@ -538,7 +538,8 @@ def test_the_shape_of_the_list_is_refused_before_anything_is_read(function, swit
     assert items.shape(function, twenty) is None and items.shape(function, json.dumps(twenty)) is None
     out = items.shape(function, [5, fine, {"kind": "context", "text": "x"}, {**fine, "entry_id": 7, "key": KEY},
                                  {"kind": "Context "}])
-    assert refused_items(out) == [0, 2, 3, 4]
+    # A new note is an item of write_log's. A change of one is no item of the other two.
+    assert refused_items(out) == ([0, 3] if function == "log" else [0, 2, 3, 4])
 
 
 def test_the_shape_of_a_logged_item(switched):

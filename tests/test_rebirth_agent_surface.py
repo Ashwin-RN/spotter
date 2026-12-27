@@ -23,35 +23,36 @@ from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - 
 
 # Every registered function in full, with every store switched: the SHA-256 of each tool as compact JSON with sorted keys,
 # as PUBLISHED hashes the list with the flag off. Stage 8, package C: agent_text's words. Taken again on 2026-12-27
-# (first-time-set-up.md): the functions' newer names, climbs, what get_figures answers for, guide's pages.
+# (first-time-set-up.md): the functions' newer names, climbs, what get_figures answers for, guide's pages; and again
+# (notebook.md): what a note is about and how long it lasts, its kinds, and one kept or dropped in one call.
 SWITCHED_TOOLS = {
     "whoami": "8c05b4f5bd0a42159512f65aad2716eb65f084e03b2eff35adbce361efe0d3f4",
     "list_exercises": "97d2a9635acd8a78538b32f8e9e4116680df2f7488397cb53139f31137ccbb45",
-    "log": "794885b5287ff883b47d49091036809c1654b70168d2efcf25fceb42a76ce4a9",
+    "log": "20d71dedd11ef30698d000f7bbae8daf62c91b978c5f9a6f3de27c51f593af55",
     "guide": "3e8349b4451db1421649e1d1bd367115d5cd09636f75378ebbeb061b6ffd86e2",
     "set_goal": "4b65f76b871103f0fe3f8bfa33b79b90218dc0ec35a3c3229290b7f0c7a78c78",
-    "get_progress": "11b4d91a7ad8b3ff62686608e1a36de874afc9f6d5f78cecf0af212246e5052d",
+    "get_progress": "e5c0772b4f4ddac47d32bc0150db173358f98b9e4d8bba39ad17345e6c05a551",
     "update_settings": "66680917321c23a2ca4d50dca51f70034f1e315940b626dd3fe047d3bb3b76ff",
     "get_log": "f3270afcd81effc9178005fdd2ec820f70c15f954c10e06b0211e105e930f878",
-    "edit_entry": "32977c48a525b28ea852905dabbe595d645fbc6504ea12195813b7ca257f7dfd",
-    "restore_entry": "ca94513b458c1b3dc64b3bbe1b2367825d8637206cc2189b244d1b9ede927a76",
-    "delete_entry": "6a95e860f9f3edee3941dbff4d66ec3555a3e212d9a5eafbe8ada6c5772b3de0",
+    "edit_entry": "402f47f91587ac874f0cee53bbf0a8572f1e8d442354085866d66a779925bed4",
+    "restore_entry": "b872acf2c323e6889eb89c633ffeb88ecf0cb8d45446da495586e316d0af3f8c",
+    "delete_entry": "51f76ccacced193ea46144cee63db33f02ed994f4f18bd990187ad2c8d9cb07e",
     "find_food": "ef7b6c4de0f011d6f24fdc129ba031dc9676e7ee281d45c2df28ac7490fcc3cf",
     "save_food": "52c2d0fd3bcd98b25ac02912a674195d392c9aeba12589e4f8845c1421e3a1f7",
-    "get_trends": "40ddc0487097b30893d216d00e5d50f4355d27b189aaf2e1cb67ce1af5ac7bf0",
-    "get_figures": "68591b6025d1bfa6777958a10f4df451698b66f11eac4fcc41b9852cb3a0e7a2",
-    "get_goals": "6eab0fdc548b1ab12c9247796b982e8c7f46fd5981f1d94b09720ef6d72fdaf1",
+    "get_trends": "cbd9c384709c31e1e641b088060cde201a4eb7ab3a624a24ac58982769b27a0d",
+    "get_figures": "e54c976a0c556f5db0d365829665d523eee49637c4ac24c932006e0a89462725",
+    "get_goals": "5f19504145914023dce8c9165a5200bec23c5f43bffaa8e4071cf14a77944e73",
     "import_entries": "cde2c1d0f294c8a412b180cab38cbf28852094b92edacb04db7b04312fb618a9",
     "send_feedback": "1f6ddad12fa712924928c62513df7895713ebe6b511ac6bbf7eb4a2c85cb86f1",
     "save_routine": "b2bc0ed9fa271eea20f23a3deb692ac183c9a46ae2fc1f336576c8d6df53ddea",
     "save_program": "a65b1b4c72b393fa0b29515097ad73bd05548a2ea018e4f6226d0ad0482c1e0e",
     "get_routines": "03e46b53e19f60608bfa56dc01b43c4928d47e1da25e30a21f6865cc8eccb8a9",
     "what_is_logged": "6f01366790790efadd0d6d20c5f05a379c07a729465e992d06f3bed64eb9d4e2",
-    "get_data": "3c5913bcf7d354dc532ea2c753727708ff78971217c604a1b91e89fccd1f7b6a",
+    "get_data": "90aa3b021d4988e55bad26b6d289a9010e22d748a83f92d0197cd22bbd1e6a56",
 }
-SWITCHED_INSTRUCTIONS = "1c9645ee40fe8aca519c0a855cd3481f8760536825a360f9a20d55d2e74feb10"
+SWITCHED_INSTRUCTIONS = "601f331ec8133a72602391109453b58248991ef08d7291d566a58005ab7c9521"
 # The list an app is given, whole: 20 functions, most of them as one line (app/short_list.py).
-GIVEN_LIST = "bfb610089300344d5f75ebda1e73a8f77152d554edd3613acc59e4fef7718c92"
+GIVEN_LIST = "4c63528e6422a1e05301f3d9ad7375fbafdc52b311251cf88a78854df5b5c084"
 
 # The mixed states: some stores switched, not all six. Each keeps the old words.
 SIZES = {"activity": ACTIVITY, "food": FOOD, "plan": PLAN, "memory": {"note": 0}}
@@ -202,9 +203,10 @@ def test_the_context_guide_places_a_sentence_and_draws_the_line_on_notes(site):
     how = call(client, token, "guide", topic="context")["how"]
     assert how == agent_text.CONTEXT_HOW
     for words in ("a goal, with set_goal", "a target, with update_settings", "a setting, with update_settings",
-                  "an entry, with write_log", "a note, with write_log, kind context", "A joke, a passing remark or a friend's "
-                  "injury stays out", "change that note with edit_entry", "save a new note with supersedes",
-                  "Set until only when the person states a last day"):
+                  "an entry, with write_log", "a note, with write_log, kind context, without being asked",
+                  "Unless they ask for it, never a joke, a mood, somebody else's business, or your own guess.",
+                  "change it with edit_entry", "save a new note with supersedes",
+                  "delete_entry with about, what it is about, drops it in one call"):
         assert words in how, words
 
 

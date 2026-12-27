@@ -13,7 +13,7 @@ from app import agent_text, exercises, log_shape, mcp_server, reading, rules, se
 from app.services import common, exercises_own, memory
 from tests.test_calls_runner import everything, meal, rice, tape
 from tests.test_rebirth_activity_surfaces import call, listed
-from tests.test_rebirth_memory import DAY, choose, ok, raw, site, switched  # noqa: F401 - fixtures
+from tests.test_rebirth_memory import DAY, choose, notes, ok, raw, site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
 ITEMS = ("log", "edit_entry", "restore_entry")
@@ -69,13 +69,15 @@ def test_every_field_of_an_item_its_parts_and_its_details_has_a_type_with_the_wo
         [item] = shown["items"]
         held = {name: field for name, field in shown.items() if name not in agent_text.NOT_IN_AN_ITEM}
         if "details" in held:
-            held["details"] = {name: field for name, field in held["details"].items() if name not in agent_text.NOT_IN_AN_ITEM}
+            held["details"] = {name: field for name, field in held["details"].items()
+                               if name not in agent_text.NOT_IN_AN_ITEM or name in agent_text.NOTE_DETAILS}
         assert item == held, function
     log = bare(tools["log"]["inputSchema"])
     [item] = log["items"]
     assert set(item) == set(log_shape.LOG_FIELDS) - {"key"}
     assert set(item["parts"][0]) == {*log_shape.folded_row("lifts"), *log_shape.folded_row("cardio"), *agent_text.TOLD_IN_LOG}
-    assert set(item["details"]) == {f for kind in agent_text.SHOWN_KINDS for f in log_shape.folded_details(kind)} - {"action", "proposal"}
+    assert set(item["details"]) == {f for kind in agent_text.SHOWN_KINDS for f in log_shape.folded_details(kind)} - {"action", "proposal"} | {
+        "text", "about", "lasts"}  # a note's, which an item takes too
     assert set(item["details"]["entries"][0]) == set(log_shape.folded_row("food"))
     [change] = bare(tools["edit_entry"]["inputSchema"])["items"]
     assert {"kind", "entry_id", "revision", "sets", "kcal", "minutes"} <= set(change) and change["sets"][0]["reps"]
@@ -83,8 +85,8 @@ def test_every_field_of_an_item_its_parts_and_its_details_has_a_type_with_the_wo
 
 def test_what_an_item_does_not_show_no_item_takes(send):
     choose(send.uid, True, True)
-    for sent in ({"kind": "bodyweight", "details": {"action": "confirm", "proposal": "x"}}, {"kind": "note", "details": {"text": "a"}}):
-        assert "not go in items" in send("log", items=[sent])["message"]
+    answer = {"kind": "bodyweight", "details": {"action": "confirm", "proposal": "x"}}
+    assert "not go in items" in send("log", items=[answer])["message"]
     note = {"kind": "context", "entry_id": 1, "revision": 1, "text": "a"}
     assert "not go in items" in send("edit_entry", items=[note])["message"]
     assert set(agent_text.NOT_IN_AN_ITEM) == {"items", "key", "action", "proposal", *mcp_server.NOTE_FIELDS}
@@ -299,12 +301,16 @@ def test_a_kind_an_item_says_under_another_name_is_not_overridden(send):
     assert everything() == before
 
 
-def test_a_note_is_never_made_of_items(send):
+def test_a_note_is_an_item_and_is_never_made_of_what_does_not_say_what_and_how_long(send):
     choose(send.uid, True, True)
     for sent in ({"kind": "note", "items": [{"text": "a"}, {"text": "b"}]}, {"date": "yesterday", "items": [{"kind": "note"}]}):
-        assert "error" in send("log", **sent)
-    kept = {"kind": "note", "date": "yesterday", "items": [{"details": {"text": "a"}}]}
-    assert reading.tidy("log", kept).arguments["items"] == kept["items"]
+        assert "error" in send("log", **sent) and notes(send.uid) == 0
+    details = {"text": "a", "about": ["sleep"], "lasts": "passing"}
+    shared = {"kind": "note", "date": "yesterday", "items": [{"details": details}, {"details": {**details, "text": "b"}}]}
+    assert reading.tidy("log", shared).arguments == {"items": [
+        {"kind": "context", "date": "yesterday", "details": {**details, "text": text}} for text in "ab"]}
+    rows = ok(send("log", **shared))["results"]
+    assert [row["kind"] for row in rows] == ["context", "context"] and notes(send.uid) == 2
 
 
 def test_a_kind_is_never_made_up(send):
@@ -372,22 +378,28 @@ def test_a_note_keeps_its_own_empty_fields_words(send):
     assert "text" in out["message"] and "error" in out
 
 
-def test_log_shows_a_notes_fields_and_the_subjects_a_new_note_may_have(send):
+def test_log_shows_a_notes_fields_and_takes_each_sort_of_name_its_words_give(send):
     [details] = [x for x in listed(send.client, send.token)["log"]["inputSchema"]["properties"]["details"]["anyOf"] if "properties" in x]
     shown = details["properties"]
-    assert set(agent_text.NOTE_DETAILS) <= set(shown) and all(shown[name]["type"] == "string" for name in agent_text.NOTE_DETAILS)
-    assert set(shown["subject"]["enum"]) == set(memory.SUBJECTS) - {"life"} and "A note:" in shown["kind"]["description"]
+    assert set(agent_text.NOTE_DETAILS) == {"text", "about", "lasts"} <= set(shown) and "subject" not in shown
+    assert [bare(shown[name]) for name in ("text", "lasts")] == ["string", "string"] and ["string"] in bare(shown["about"])
+    assert all("A note:" in shown[name]["description"] for name in ("text", "about", "lasts", "kind"))
+    assert all(kind in shown["kind"]["description"].split("A note:")[1] for kind in memory.KINDS)
     assert set(agent_text.NOTE_DETAILS) <= set(reading.details_of("note"))
     choose(send.uid, True, True)
-    for i, subject in enumerate(shown["subject"]["enum"]):
-        assert ok(send("log", kind="note", details={"text": f"Note {i}", "subject": subject}))["note"]["subject"] == subject
+    names = {"Back Squat": "Back Squat", "Outdoor Run": "Outdoor Run", "shoulder": "shoulders", "dumbbell": "dumbbell",
+             "sleep": "sleep", "food": "food", "weight": "weight", "wedding": "wedding", "new job": "new job"}
+    assert all(name in shown["about"]["description"] for name in list(names)[3:])
+    for name, held in names.items():
+        details = {"text": f"About {name}", "about": [name], "lasts": "until changed"}
+        assert ok(send("log", kind="note", details=details))["note"]["about"] == [held]
 
 
 @pytest.mark.parametrize("kind, details", [("lifts", {"subject": None, "text": "", "avg_hr": None}), ("note", {"avg_hr": None, "entries": []})])
 def test_an_empty_field_of_another_kinds_is_left_out(send, kind, details):
     choose(send.uid, True, True)
     own = {"parts": [{"movement": "squat", "weight": 100, "reps": 5}]} if kind == "lifts" else {}
-    details = details if own else {**details, "text": "Left knee is sore", "subject": "body"}
+    details = details if own else {**details, "text": "Left knee is sore", "about": ["body"], "lasts": "until changed"}
     ok(send("log", kind=kind, details=details, **own))
     assert "is not a field" in send("log", kind="lifts", details={"subject": "body"}, **own)["message"]
 

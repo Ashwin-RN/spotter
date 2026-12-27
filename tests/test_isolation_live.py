@@ -30,7 +30,7 @@ import pytest
 from sqlalchemy import Engine, MetaData, event, select
 from starlette.routing import Mount
 
-from app import db, fitness_store, pieces, services, shapes, web, web_auth, weight_store
+from app import db, fitness_store, memory_store, pieces, services, shapes, web, web_auth, weight_store
 from app.models import Base
 from app.services import common, exercises_own, import_file, import_history, import_parts, page_reads
 from app.services.fields import AREAS
@@ -42,6 +42,8 @@ NOW = datetime(2026, 12, 17, 21, 30, tzinfo=timezone.utc)  # an evening, when Sp
 STEM = {"A": "wkmja", "B": "qzvxb", "C": "vhgjc"}  # each word a person types begins with theirs, and no other word does
 KINDS = ("bodyweight", "lift_session", "cardio_entry", "measurement", "food_entry", *shapes.SHAPES, "context")  # what log takes
 STATES = ("live", "edited", "gone")
+AT_ONCE = ("event", "context")  # what a delete through an assistant takes with no preview: notebook.md, E5
+PREVIEWED = (*(kind for kind in KINDS if kind not in AT_ONCE), "climb", "saved_food", "routine")
 PAGE = "/settings/import"
 
 
@@ -158,8 +160,8 @@ def said(p: Person, kind: str, state: str) -> dict:
         "day": lambda: {"details": {"about": "training", "state": "rest"}},
         "event": lambda: {"details": {"about": "ill", "word": f"{w}flu{state}", "until": ago(days)}},
         "number": lambda: {"details": {"about": "test", "word": f"{w}grip", "value": n(151 + k), "unit": "kg"}},
-        "context": lambda: {"details": {"text": f"{w}note{state} of a shoulder", "kind": "fact", "subject": "body",
-                                        "exercise": f"{w}press"}},
+        "context": lambda: {"details": {"text": f"{w}note{state} of a shoulder", "kind": "fact",
+                                        "about": [f"{w}press", "body", f"{w}trip{state}"], "lasts": "until changed"}},
     }[kind]()
     noted = {} if kind in ("context", "food_entry") else {"notes": f"{w}{kind.replace('_', '')}{state}"}
     dated = {} if kind == "context" else {"date": ago(days)}
@@ -203,7 +205,8 @@ def settle(p: Person) -> None:
 
 def fill(p: Person, owner, monkeypatch) -> None:
     """One of everything a person can own, each made as a person makes it: said to the assistant or sent by a page. The two
-    of the owner's record alone are the owner's act, so they go in by the service the owner's page calls."""
+    of the owner's record alone are the owner's act, so they go in by the service the owner's page calls. The order of their
+    goals and notes, which no function or page writes yet, goes in as its rows."""
     w, n = p.word, p.number_of
     for action in ("suspend", "lift"):
         done = services.set_account_status(owner, {"account_id": p.id, "action": action, "reason": f"{w}{action}"})
@@ -222,6 +225,7 @@ def fill(p: Person, owner, monkeypatch) -> None:
         for state in STATES:
             p.keep(kind, state, p.say("log", **said(p, kind, state)))
         p.keep(kind, "edited", p.say("edit_entry", **p.entry(kind, "edited"), **changed(p, kind)))
+    p.say("log", kind="event", date=ago(-40), details={"about": "travel", "word": f"{w}island"})  # to come: a delete by about finds it
     p.send("/settings/exercises", action="hide", exercise=str(p.held["exercise_hidden"]))
     p.say("log", items=[one for k in range(4) for on in [ago(40 + 3 * k)] for one in (  # what two people both do and call the same
         {"kind": "cardio_entry", "date": on, "parts": [{"movement": "run", "minutes": 50 + k, "distance_km": 10}],
@@ -255,10 +259,17 @@ def fill(p: Person, owner, monkeypatch) -> None:
     p.say("log", kind="food_entry", details={"entries": [{"saved_food_id": p.at("saved_food"), "servings": 2,
                                                           "notes": f"{w}eaten"}]})
     p.say("send_feedback", text=f"{w}feedback", doing=f"{w}doing")
-    for kind in (*KINDS, "climb", "saved_food", "routine"):
+    for kind in AT_ONCE:
+        dropped = p.say("delete_entry", **p.entry(kind, "gone"))
+        assert dropped["deleted"] is True, dropped
+        p.keep(kind, "gone", dropped)
+    for kind in PREVIEWED:
         code = p.say("delete_entry", **p.entry(kind, "gone"))["confirm"]
         p.keep(kind, "gone", p.say("delete_entry", **p.entry(kind, "gone"), confirm=code))
         p.held[f"code_{kind}"] = p.say("delete_entry", **p.entry(kind))["confirm"]
+    with db.session_scope() as s:
+        s.add_all(memory_store.PersonOrder(user_id=p.id, place=place, kind=kind, ref_id=p.at(of)) for place, (kind, of) in
+                  enumerate((("goal", "goal"), ("note", "context")), start=1))
     p.held["code_program"] = p.say("delete_entry", **p.entry("program"))["confirm"]
     p.held["cursor"] = p.say("get_data", area="weigh_ins", limit=1)["more"]
     p.held["view"] = p.say("get_figures", show=[f"{w}press"], over="all")["links"]["view"]
@@ -590,7 +601,8 @@ CALLS = {
         {"kind": "number", "details": {"about": "test", "word": f"{b.word}Grip", "value": 100, "unit": "lb"}},
         *({"kind": kind, "details": {"action": action, "proposal": b.held[name]}, "key": f"answer-{action}"}
           for action in ("confirm", "cancel") for kind, name in (("lift_session", "chat_sets"), ("bodyweight", "chat_weight"))),
-        {"kind": "context", "details": {"text": f"{b.word}notelive of a shoulder", "kind": "fact", "subject": "training"}}],
+        {"kind": "context", "details": {"text": f"{b.word}notelive of a shoulder", "kind": "fact",
+                                        "about": ["workouts", f"{b.word}press", f"{b.word}triplive"], "lasts": "passing"}}],
     "set_goal": lambda b: [
         {"goal_id": b.at("goal", state), "revision": b.revision("goal", state), **change} for state, change in
         (("live", {"status": "hit"}), ("edited", {"target_value": 158.5}), ("gone", {"status": "open"}))]
@@ -603,12 +615,16 @@ CALLS = {
     "edit_entry": lambda b: [
         *({**one, "notes": "moved"} for one in every(b, "live", "edited", kinds=(*KINDS[:4], "climb", "day"))),
         {**b.entry("food_entry"), "kcal": 90}, {**b.entry("context"), "text": "moved"},
+        {**b.entry("context"), "about": [f"{b.word}press", f"{b.word}tripmoved"], "lasts": "passing"},
         {"items": [{**b.entry("bodyweight"), "notes": "moved"}, {**b.entry("measurement"), "notes": "moved"}]}],
     "restore_entry": lambda b: [
         *every(b, "gone", kinds=(*KINDS, "climb", "saved_food", "routine")), {"items": every(b, "gone", kinds=KINDS[:3])},
         *({**one, "undo_edit": True} for one in every(b, "edited"))],
-    "delete_entry": lambda b: [{**b.entry(kind), "confirm": b.held[f"code_{kind}"]} for kind in
-                               (*KINDS, "climb", "saved_food", "routine", "program")]
+    "delete_entry": lambda b: [{**b.entry(kind), "confirm": b.held[f"code_{kind}"]} for kind in (*PREVIEWED, "program")]
+        + [b.entry(kind) for kind in AT_ONCE]
+        + [{"about": f"{b.word}triplive"}, {"about": [f"{b.word}press", f"{b.word}tripedited"], "kind": "context"},
+           {"about": f"{b.word}island"}]
+        + [also({"about": f"{b.word}press"}, "answers")]  # two notes of B's are about it: each is listed, none dropped
         + [also(b.entry("bodyweight", "edited"), "answers")],  # the first call asks, and says what the entry is
     "find_food": lambda b: [{"query": f"{b.word}roti"}, {"query": f"{b.word}dal", "repeat": True},
                             {"query": f"{b.word}rotilive", "repeat": True, "food_id": b.at("saved_food"), "servings": 2}],
@@ -633,7 +649,8 @@ CALLS = {
     "what_is_logged": lambda b: [{}],
     "get_data": lambda b: [{"area": area} for area in AREAS]
         + [{"area": "weigh_ins", "limit": 1, "cursor": b.held["cursor"]},
-           {"area": "lift_sets", "filters": {"exercise": f"{b.word}press"}, "from_date": ago(300)}],
+           {"area": "lift_sets", "filters": {"exercise": f"{b.word}press"}, "from_date": ago(300)}]
+        + [{"area": "context", "filters": {"about": about}} for about in (f"{b.word}press", f"{b.word}triplive")],
     "get_figures": lambda b: [{"show": [name.format(b.word)], "over": "all"} for name in (
         "progress", "trends", "day", *(name for piece in pieces.PIECES for name in ONE_OF.get(piece.name, (piece.name,))),
         *asked(b).values())],
@@ -665,7 +682,8 @@ PAGES = {
         "/settings/weigh-in-confirm", "/settings/targets", "/settings/claude-can", "/settings/delete-confirm", "/health", "/ready",
         "/favicon.ico", "/robots.txt", "/sitemap.xml", "/consent")},
     "GET /auth/callback": lambda b: [go("/auth/callback", "refused", query={"code": "code-1", "state": b.held["cursor"]})],
-    "GET /settings/context": lambda b: [go("/settings/context"), go("/settings/context", query={"view": "markdown"})],
+    "GET /settings/context": lambda b: [go("/settings/context"), go("/settings/context", query={"view": "markdown"}),
+                                      go("/settings/context", query={"erase": "1"})],
     "GET /day/{date}": lambda b: [go(f"/day/{ago(days)}") for days in (1, 5, 8, 50, 110, *map(days_ago, shapes.SHAPES))] + [
         go(f"/day/{ago(1)}", query={"deleted": f"{kind}-{b.at(kind, 'gone')}", "saved": f"{kind}-{b.at(kind)}"})
         for kind in OWN],
@@ -730,11 +748,14 @@ PAGES = {
         go(f"/goals/{b.at('goal', state)}/status", **revised(b, "goal", state, status=status))
         for state, status in (("live", "hit"), ("edited", "dropped"), ("gone", "open"))],
     "POST /settings/context": lambda b: [
-        go("/settings/context", action="edit", id=str(b.at("context")), text="moved", kind="fact", subject="body",
+        go("/settings/context", action="edit", id=str(b.at("context")), text="moved", kind="fact",
+           about=f"{b.word}press, {b.word}triplive", lasts="passing",
            **revised(b, "context")),
         *(go("/settings/context", action=action, id=str(b.at("context", state)), **revised(b, "context", state))
           for action, state in (("resolved", "live"), ("delete", "live"), ("restore", "gone"))),
-        go("/settings/context", action="add", text=f"{b.word}notelive again", kind="fact", subject="training"),
+        go("/settings/context", action="add", text=f"{b.word}notelive again", kind="fact",
+           about=f"workouts, {b.word}triplive", lasts="passing"),
+        go("/settings/context", action="erase"),
         go("/settings/context", action="choices", keep="yes", revision="1")],
     "POST /settings/climbing": lambda b: [
         go("/settings/climbing", action="edit", id=str(b.at("climb")), date=ago(71), scale="V", grade="V4", attempts="2",
