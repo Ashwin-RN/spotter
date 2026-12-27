@@ -8,6 +8,7 @@ published tool list carries none of the switched words. Synthetic data only; no 
 
 import json
 import re
+import threading
 from datetime import date
 
 import jsonschema
@@ -41,9 +42,14 @@ def site(switched, web_client):
     return client, sign(claims(sub=user.subject), seed=False), user.id, options
 
 
+ONE_AT_A_TIME = threading.Lock()
+
+
 def listed(client, token) -> dict:
-    """Every registered function by its registered name, in full, listed or not."""
-    return registered_tools(client)
+    """Every registered function by its registered name, in full, listed or not. One at a time: registered_tools sets the
+    server's list aside while it reads, and calls sent in the same moment would set it aside under each other."""
+    with ONE_AT_A_TIME:
+        return registered_tools(client)
 
 
 def call(client, token, function, **arguments):
