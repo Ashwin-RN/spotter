@@ -4,7 +4,7 @@
 {# The owner's calls (contract owner-pages.md): services.owner_calls in its default window, moved by links alone, no
    form (C3). view is lines (one line per account with calls, and the line for the calls with no account), account
    (?account=ID) or no_account (?no_account=1). The lines and the calls are row tables (table.rows) in the accounts
-   page's cards; the calls table is table.rows.many-cols, as the accounts table, so it scrolls sideways in its own
+   page's cards, and under the lines stand the assistants' calls by app; the calls table is table.rows.many-cols, as the accounts table, so it scrolls sideways in its own
    box on a laptop. Every figure goes through the count filter, every date through day_utc and time_utc in the owner's
    zone, and each outcome through web.OWNER_OUTCOME_WORDS. What a call sent is its names only (calllog.tried). #}
 {% macro calls_table(calls) %}<div class="table-wrap">
@@ -41,4 +41,18 @@
   <p class="empty-line">No calls in this window.</p>
   {% endif %}
 </section>
+{% if apps %}
+<section class="card" aria-label="Assistants' calls by app">
+  <div class="table-wrap">
+    <table class="rows" aria-label="Assistants' calls by app">
+      <thead><tr><th scope="col">App</th><th scope="col" class="num">Calls</th><th scope="col" class="num">Failed</th><th scope="col">Last call</th></tr></thead>
+      <tbody>
+        {% for line in apps %}
+        <tr><td class="lead">{{ line.app or "Not known" }}</td><td class="num" data-label="Calls">{{ line.calls|show("count") }}</td><td class="num" data-label="Failed">{{ line.failed_calls|show("count") }}</td><td data-label="Last call">{{ line.last_call|day_utc(zone, today) }} {{ line.last_call|time_utc(zone) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
 {% endblock %}
