@@ -20,7 +20,7 @@ from app.services import account
 
 from . import site_frame, text_rules as tr
 from .test_pages_text import ERROR_PAGES, Node, page_findings, parse, render_error_page
-from .test_web import CSP, NO_WEB, SITE, client, only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
+from .test_web import CSP, NO_WEB, PRIVACY_LINE, SITE, client, only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 STATIC = Path(web.HERE) / "static"
 FOLDER = STATIC / "site"
@@ -304,6 +304,27 @@ def test_nothing_stands_between_the_storys_place_and_its_first_tag(web_client, s
     """The script takes the story over as it finds it: a line break there and it throws the page's story away and draws its own."""
     markup = in_state(web_client, state, "/").markup
     assert re.search(r'<div class="story" id="story" data-address="[^"]*"><div class="stage">', markup)
+
+
+@pytest.mark.parametrize("state", sorted(STATES))
+def test_home_says_privacy_only_in_its_foot_and_its_one_line_and_whoami_nowhere(web_client, state):
+    """consent-and-policy.md, K4: "privacy" is said in the foot's links, and in the one privacy line, which stands there
+    signed out with web sign-in on, and nowhere else on the page."""
+    page = in_state(web_client, state, "/")
+    [foot] = re.findall(r'<footer class="site-foot">.*?</footer>', page.markup, re.S)
+    assert [(h, w) for h, w in re.findall(r'<a href="([^"]*)">([^<]*)</a>', foot) if "privacy" in (h + w).casefold()] \
+        == [("/privacy", "Privacy"), ("/health-data", "Consumer health data privacy policy"),
+            ("/privacy#nevada", "Nevada health data")]
+    assert "privacy" not in re.sub(r'<a href="[^"]*">[^<]*</a>', "", foot).casefold()
+    outside = page.markup.replace(foot, "")
+    lines = [p for p in re.findall(r"<p>.*?</p>", outside, re.S) if "privacy" in p.casefold()]
+    said = PRIVACY_LINE.replace("the assistant you connect", "the AI you connect")
+    assert [tr.squash(html.unescape(re.sub(r"<[^>]+>", "", p))) for p in lines] \
+        == ([said] if page.web_ready and not page.signed_in else [])
+    assert all('<a class="in-line" href="/privacy">Privacy policy</a>' in p for p in lines)
+    for line in lines:
+        outside = outside.replace(line, "", 1)
+    assert "privacy" not in outside.casefold() and "whoami" not in page.markup.casefold()
 
 
 def test_the_line_to_say_first_is_one_line_on_both_pages(client):
