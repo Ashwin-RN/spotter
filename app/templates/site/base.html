@@ -1,0 +1,69 @@
+{# The frame of every page a visitor meets: Home, Set up, First day, Questions, sign-in, the choices, the policies and every
+   message. Signed in, its bar holds the 4 tabs and Sign out, as base.html's does. A page says what it opens on with
+   {% set paint = "lifter" %}, one of static/site/img/paint, and app-pages.css is for the ones drawn on base.html's class
+   names. Every hook and hidden form of base.html is here too. #}
+{% import "site/parts.html" as site %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#07080b">
+  {% block search %}<title>{% block title %}Spotter{% endblock %}</title>{% endblock %}
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/favicon.ico" sizes="32x32">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  {# The 2 fonts are asked for at once, so that a heading does not move when its own arrives. #}
+  <link rel="preload" href="/static/site/fonts/bebas-neue.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/site/fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ site_files["base.css"] }}">
+  {% block sheets %}<link rel="stylesheet" href="{{ site_files["pages.css"] }}">
+  <link rel="stylesheet" href="{{ site_files["app-pages.css"] }}">{% endblock %}
+  {% block head %}{% endblock %}
+</head>
+<body{% if calm %} class="calm"{% endif %}{% if time_zone_missing %} data-time-zone="missing"{% endif %} id="top">
+  {% block bar %}<a class="skip" href="#main">Skip to the page</a>
+  {% if signed_in %}
+  <header class="top">
+    {% block brand %}<a class="brand" href="/">Spotter</a>{% endblock %}
+    {% block tab_bar %}<nav class="tabs" aria-label="Main">
+      {% for tab, path, label in tabs %}
+      <a class="tab tab-{{ tab }}" href="{{ path }}"{% if tab == current_tab %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>{% endblock %}
+    <form class="sign-out" method="post" action="/sign-out">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="link">Sign out</button>
+    </form>
+  </header>
+  {% else %}
+  <header class="top-out">
+    <a class="brand" href="/">Spotter</a>
+    <nav aria-label="Site">{% if web_ready %}<a href="/sign-in">Sign in</a>{% endif %}<a class="line" href="/setup">Add Spotter</a></nav>
+  </header>
+  {% endif %}{% endblock %}
+  <div id="main" tabindex="-1"></div>
+  <main class="{{ main_class }}">{% if paint %}{{ site.paint(paint) }}{% endif %}{% block main %}{% endblock %}</main>
+  <div class="foot">
+    <p class="links">{% for href, words in site_pages %}<a href="{{ href }}"{% if href == request.url.path %} aria-current="page"{% endif %}>{{ words }}</a>{% endfor %}</p>
+    <footer class="site-foot">
+    <p class="links">{% for href, words in site_foot.links %}<a href="{{ href }}">{{ words }}</a>{% endfor %}</p>
+    {% block foot_first %}{% endblock %}
+    <p>Spotter is an open project, run by one person.</p>
+    </footer>
+    {% block foot_last %}{% endblock %}
+    {% if attribution %}<p>{{ attribution }}</p>{% endif %}
+  </div>
+  {% if time_zone_missing %}
+  <form id="auto-time-zone" method="post" action="/settings" hidden>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="time_zone" value="">
+    {% if next_path %}<input type="hidden" name="next" value="{{ next_path }}">{% endif %}
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+  <script src="/static/time-zone.js"></script>
+  {% endif %}
+</body>
+</html>

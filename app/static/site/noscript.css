@@ -1,0 +1,3 @@
+/* With scripts off: the words, one part after another. */
+html .story, html .stage { height: auto; } html .stage { position: static; display: block; } html .scene { opacity: 1; pointer-events: auto; margin-bottom: 72px; } html .kept div { opacity: 1; } html canvas, html .figure, html header button { display: none; } html .sea p { position: static; translate: none; text-align: left; margin-left: 40px; }
+html .screen, html .copy button, html .apps { display: none; } html .setup, html .frames, html .frames li { display: block; } html .frames p { opacity: 1; min-height: 0; margin-bottom: 12px; }

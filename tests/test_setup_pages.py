@@ -216,7 +216,6 @@ def test_a_fifth_question_shows_and_is_kept_with_no_change_to_a_page(client, mon
     sign_in(client)
     page = client.get("/start").text
     assert drawn(page)["tone"] == (["plain", "warm"], []) and "All 5 questions are optional" in page
-    assert "it asks you 5 short questions" in tr.squash(re.sub(r"<[^>]+>", "", client.get("/hi").text))
     post(client, "/start", tone="warm")
     settings_page = client.get("/settings").text
     assert drawn(settings_page, "/settings")["tone"] == (["plain", "warm", ""], ["warm"])
@@ -364,10 +363,13 @@ def test_the_rule_is_one_block_on_both_pages_whole_with_no_script_and_its_button
     assert client.get("/static/copy.js").status_code == 200
 
 
-def test_the_first_lines_of_the_hi_page_lead_to_setting_up_the_ai(client):
-    [head] = parse(client.get("/hi").text).find_all(cls="page-head")
-    assert [a.attrs["href"] for a in head.find_all("a")] == ["/your-ai"]
-    assert "Your first day" in client.get("/hi").text
+def test_the_first_lines_of_the_hi_page_say_the_line_that_sets_the_ai_up(client):
+    """2026-12-27: First day opens on the one line to say. The rule to paste stands on Set up, where its last lines lead."""
+    page = parse(client.get("/hi").text)
+    [head] = page.find_all(cls="opening")
+    assert [n.text() for n in head.find_all("code")] == ["Set up Spotter with me, and use it for my diet and exercise in all our chats."]
+    [on] = page.find_all("p", "next")
+    assert [a.attrs["href"] for a in on.find_all("a")] == ["/setup"] and 'id="paste-rule"' in client.get("/setup").text
 
 
 # ---------------------------------------------------------------- the checks every page here has

@@ -288,9 +288,10 @@ def test_the_homepage_line_sits_above_sign_in_to_start_only_where_it_shows(web_c
     line = ("Spotter uses your Google name, email and sign-in id to make and protect your account. It shows them to "
             "you and to the assistant you connect. Privacy policy.")
     out = web_client().get("/").text
-    hero = out[out.index('<div class="landing-hero">'):out.index('<div class="cta">')]
-    assert plain_words(hero).endswith(line)
-    assert '<a class="plain-link" href="/privacy">Privacy policy</a>.</p>' in hero
+    said = line.replace("the assistant you connect", "the AI you connect")  # Home's words, 2026-12-27: your AI
+    hello = out[out.index('aria-labelledby="h-hello"'):out.index('aria-labelledby="h-more"')]
+    assert said in plain_words(hello) and '<a class="in-line" href="/privacy">Privacy policy</a>.</p>' in hello
+    line = said
     assert line not in plain_words(web_client(**NO_WEB).get("/").text)
     signed = web_client()
     sign_in(signed)

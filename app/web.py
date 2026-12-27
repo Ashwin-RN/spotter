@@ -1,13 +1,16 @@
 """The web pages: the home page, sign-in, Today and every day, editing and deleting entries, Progress,
 and Settings.
 
-    /                              the landing: what Spotter is, an example exchange and its picture, what you
-                                   need, the MCP address and how to connect it
+    /                              Home: what Spotter is, told as one scroll, and how each app adds it at this server's own
+                                   address (app/site.py, app/site_apps.py, templates/site)
+    /setup                         Set up: every app's steps, the line that starts it, and the rule to paste into the
+                                   person's own AI, with where it goes. The same words for everyone, with no page limit
     /hi                            the hi there page whoami hands a new person's assistant: how to set up,
                                    in setup's own order, what to say, what Spotter works out, what it keeps
                                    and does not do, and what stays the person's own. The same words for
                                    everyone, signed in or out, with no page limit (contracts hi-there.md
                                    and first-day.md)
+    /faq                           Questions: 9 doubts and their answers, the same for everyone, with no page limit
     /your-ai                       setting up the person's own AI in 4 steps: connect, the message that has it ask the
                                    questions of app/wants.py, the rule to paste and where it goes, and a check. Where the
                                    choices page leads whoever has not been asked. The same words for everyone, signed in or out, with no page
@@ -95,7 +98,7 @@ after the mark and the status (consent_gated): with no box 1, only /consent, exp
 box 1 and not box 2, Settings by GET (restricted), export, delete and the two take-backs; boxes 1 and 2 open every
 page. The owner's pages need box 1. Logging off, the time zone form is not drawn.
 
-Every page but /, /hi, /your-ai, the three policy pages, /sign-in and /consent needs sign-in. Every web write calls the service Claude's function calls,
+Every page but /, /setup, /hi, /faq, /your-ai, the three policy pages, /sign-in and /consent needs sign-in. Every web write calls the service Claude's function calls,
 then writes a call-log row under the same function name (rule 9 of stage 3), so the write limit counts
 web and Claude together. The services' error texts are written for Claude; the pages say what went
 wrong in their own words.
@@ -186,7 +189,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from sqlalchemy import select
 
-from app import calllog, charts, csrf, db, details as said_details, exercises as exercise_list, formatting, links, mcp_server, rules, services
+from app import calllog, charts, csrf, db, details as said_details, exercises as exercise_list, formatting, links, mcp_server, rules, services, site
 from app import (
     agent_text, day_rules, finish, fitness_store, grades, measure_store, metrics, pieces, shapes, short_list, users, web_auth,
     weight_store,
@@ -309,6 +312,9 @@ def _environment() -> Environment:
     env.filters.update(FILTERS)
     env.globals["style_href"] = style_href()
     env.globals["form_key"] = form_key
+    # The public pages' own (templates/site).
+    env.globals.update(site_files=site.FILES, site_pages=site.PAGES, site_questions=site.QUESTIONS, site_answers=site.ANSWERS)
+    env.filters.update(yours=site.yours, quoted=site.quoted)
     env.globals["unit_word"] = formatting.unit_word  # "Weight ({{ unit_word('weight', units) }})"
     env.globals["form_field"] = form_field  # the name a form field is drawn and posted under, in units
     # The drawings of a link's page, and the filter that holds each number to its unit there.
@@ -1117,6 +1123,7 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
         "signed_in": user is not None,
         "web_ready": problem(settings) is None,
         "mcp_url": settings.mcp_resource_url if settings.configured else None,
+        "origin": settings.site_origin,
         "csrf_token": csrf.token(request) if user is not None else "",
         # Signed in with no zone yet: the page carries the hidden form and the script that saves the
         # browser's own zone, once. Never for a suspended account: Settings, where it posts, is closed to it
@@ -2243,16 +2250,28 @@ def function_count() -> int:
     return len(short_list.NAMES)
 
 
+def on_this_server() -> dict:
+    """What Home and Set up say of this server: how each app adds it, at its own address, and whether new accounts are open."""
+    settings = get_settings()
+    return {**site.apps(settings.mcp_resource_url if settings.configured else None), "signups_per_day": settings.signups_per_day}
+
+
 async def home(request: Request) -> Response:
     await current_user(request)
-    settings = get_settings()
-    return page(request, "home.html", landing_lines=LANDING_LINES, preview=LANDING_PREVIEW,
-                site_address=links.page("home") if settings.site_origin else None,
-                source_link=links.REPOSITORY, readme_table=README_TABLE, exchange=LANDING_EXCHANGE,
-                answer=exchange_answer(), picture=LANDING_PICTURE, signups_per_day=settings.signups_per_day,
-                function_count=function_count(), eval_cases=EVAL_CASES, assistants=ASSISTANTS,
-                assistant_notes=ASSISTANT_NOTES, your_data=your_data(), say_first=SAY_FIRST, say_everyday=SAY_EVERYDAY,
-                privacy_line=PRIVACY_LINE)
+    return page(request, "home.html", **on_this_server(), privacy_line=PRIVACY_LINE)
+
+
+async def setup_page(request: Request) -> Response:
+    """Set up: every app's steps, the same for everyone, and the rule a person can paste into their own AI."""
+    await current_user(request)
+    return page(request, "setup.html", **on_this_server(), setup_say=SETUP_SAY, paste_rule=agent_text.PASTE_RULE,
+                places=rule_places())
+
+
+async def questions_page(request: Request) -> Response:
+    """Questions: 9 doubts and their answers, the same for everyone."""
+    await current_user(request)
+    return page(request, "faq.html")
 
 
 def in_words(items) -> str:
@@ -2272,7 +2291,7 @@ HI_KEEPS = {"lifts": len(exercise_list.LIFTS), "cardio": len(exercise_list.CARDI
 FEEDBACK_FUNCTION = "send_feedback"
 
 # The hi there page's words (contract first-day.md, section 4). Each saying is here, a no-break space before each unit.
-SETUP_SAY = "Hi Spotter, help me set up."
+SETUP_SAY = "Set up Spotter with me, and use it for my diet and exercise in all our chats."
 # Your first day: one item each, with the setup steps it stands for (account.SETUP_STEPS). An item is drawn while
 # every one of its steps is on offer. does: the line under the saying, a saying of its own at every second piece.
 FIRST_DAY = (
@@ -2311,6 +2330,8 @@ SAY_GROUPS = (
     ("Tell the maker", (("Send feedback: the weight chart confuses me.", "It reaches the person who runs Spotter."),)),
 )
 SAY_GROUP_NEEDS = {"Tell the maker": FEEDBACK_FUNCTION}
+# The one line to say of each kind that First day shows at once: the others fold under their groups.
+SAY_SHOWN = {"Log": SAY_EVERYDAY[0], "Ask": SAY_FIRST[0][0], "Fix": SAY_GROUPS[2][1][0][0]}
 # What Spotter works out: each number read from the constant the code uses. Two have none: the Epley line's lower
 # end, as metrics.epley gives a value from 1 rep, and the 2 days the fitted line needs its points on, as
 # metrics.projection asks for 2 different dates. A test holds each against the function.
@@ -2329,18 +2350,18 @@ HI_AHEAD = {"most_weeks": finish.MOST_DAYS // 7, "entry_days": finish.ENTRY_DAYS
 
 
 async def hi_there(request: Request) -> Response:
-    """The hi there page: the same words for everyone. A visitor with no session reads no database. A session naming a
+    """First day: the same words for everyone. A visitor with no session reads no database. A session naming a
     person who is gone costs one read and is cleared, as on the landing. It builds no link with links.page, so it
     draws with no site address too. The setup steps on offer, and so the first day's items and the Routines line, and
     the feedback group, are read from mcp_server.NEEDS at each render."""
     await current_user(request)
     steps = account_checks.setup_steps(mcp_server.NEEDS)
-    return page(request, "hi.html", landing_line=LANDING_LINES[0], setup_say=SETUP_SAY, questions=len(QUESTIONS),
-                first_day=[item for item in FIRST_DAY if all(step in steps for step in item["steps"])],
-                say_groups=[(label, rows) for label, rows in SAY_GROUPS
-                            if label not in SAY_GROUP_NEEDS or SAY_GROUP_NEEDS[label] in mcp_server.NEEDS],
-                works=HI_WORKS, ahead=HI_AHEAD, keeps=HI_KEEPS, routines="routine" in steps, your_data=your_data(),
-                readme_table=README_TABLE)
+    groups = [(label, rows) for label, rows in SAY_GROUPS
+              if label not in SAY_GROUP_NEEDS or SAY_GROUP_NEEDS[label] in mcp_server.NEEDS]
+    laid_out = site.first_day([item for item in FIRST_DAY if all(step in steps for step in item["steps"])], groups, SAY_SHOWN,
+                              capped=bool(get_settings().signups_per_day))
+    return page(request, "hi.html", setup_say=SETUP_SAY, works=HI_WORKS, ahead=HI_AHEAD, keeps=HI_KEEPS,
+                routines="routine" in steps, your_data=your_data(), **laid_out)
 
 
 # Setting up the person's own AI (contract first-time-set-up.md, piece 5). Where the rule goes: (the app, the way there), as
@@ -2360,6 +2381,12 @@ OPEN_IN = (("Claude", "https://claude.ai/new?q="), ("ChatGPT", "https://chatgpt.
 CHECK_SAY = "What did I do last time?"
 
 
+def rule_places() -> list[tuple[str, str]]:
+    """RULE_PLACES with the rule's own length written in."""
+    length = formatting.show(len(agent_text.PASTE_RULE), "count")
+    return [(app, way.format(rule=length)) for app, way in RULE_PLACES]
+
+
 async def your_ai_page(request: Request) -> Response:
     """Set up your AI: 4 steps, the same words for everyone, the second a message to their AI, which asks them the questions. A visitor with no session reads no database. Signed in, what is
     on for that person too: sending to the assistant, as consent.can_share judges it, and the two choices of their private
@@ -2370,11 +2397,10 @@ async def your_ai_page(request: Request) -> Response:
     given = choices_of(request)
     switches = None if user is None else {"sending": all(at is not None for at in given.values()),
                                           **await _db(context_web._choices_of, user.id)}
-    length = formatting.show(len(agent_text.PASTE_RULE), "count")
     return page(request, "your_ai.html", paste_rule=agent_text.PASTE_RULE, message=agent_text.SETUP_MESSAGE, check_say=CHECK_SAY,
                 open_in=[(app, start + quote(agent_text.SETUP_MESSAGE, safe="")) for app, start in OPEN_IN],
                 questions=len(QUESTIONS),
-                places=[(app, way.format(rule=length)) for app, way in RULE_PLACES], switches=switches,
+                places=rule_places(), switches=switches,
                 notes_href=context_web.PAGE_PATH, choices_href="/settings#" + SETTINGS_CARDS["choices"],
                 readme_table=README_TABLE,
                 saved=SETTINGS_SAVED["answers"] if user and request.query_params.get("saved") == "answers" else None)
@@ -6163,7 +6189,9 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
         loads = PageLoads()  # this app's page-load count: one app a process, so one count
         exports = ExportGate()  # and its export count, the same way
         table = [("/", home, ["GET"]),
+                 ("/setup", setup_page, ["GET"]),
                  ("/hi", hi_there, ["GET"]),
+                 ("/faq", questions_page, ["GET"]),
                  ("/your-ai", your_ai_page, ["GET"]),
                  *policies,
                  ("/sign-in", sign_in, ["GET"]),
@@ -6195,7 +6223,9 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
     else:
         off = _off(reason)
         table = [("/", home, ["GET"]),
+                 ("/setup", setup_page, ["GET"]),
                  ("/hi", hi_there, ["GET"]),
+                 ("/faq", questions_page, ["GET"]),
                  ("/your-ai", your_ai_page, ["GET"]),
                  *policies,
                  ("/sign-in", off, ["GET"]),
@@ -6242,7 +6272,7 @@ async def root_favicon(request: Request) -> FileResponse:
 
 # The pages anyone may read with no sign-in, in the sitemap's order. Every crawler may read them, search and AI bots
 # alike (the owner's pick, 2026-12-15).
-PUBLIC_PAGES = ("/", "/hi", "/your-ai", "/privacy", "/health-data", "/terms")
+PUBLIC_PAGES = ("/", "/setup", "/hi", "/faq", "/your-ai", "/privacy", "/health-data", "/terms")
 # The sign-in steps: no page worth listing, and /sign-in/go writes the sign-in state into the session.
 SIGN_IN_PATHS = ("/sign-in", "/sign-in/go", "/auth/callback", "/consent", "/sign-out")
 SITEMAP_NAMESPACE = "http://www.sitemaps.org/schemas/sitemap/0.9"

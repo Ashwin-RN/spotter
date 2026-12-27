@@ -1,0 +1,14 @@
+{% extends "site/base.html" %}
+{% block search %}{{ site.search("Spotter questions: price, privacy, phones, plans", "What Spotter costs, which phones and AI plans it works with, who can see your log, which numbers are estimates, and who runs it. " ~ (site_answers|show("count")) ~ " short answers.", "/faq", origin) }}{% endblock %}
+{% block sheets %}<link rel="stylesheet" href="{{ site_files["pages.css"] }}">
+  <script src="{{ site_files["page.js"] }}" defer></script>{% endblock %}
+{% block main %}
+<section class="opening" aria-labelledby="title">{{ site.paint("plate") }}<div class="intro"><h1 id="title">Questions</h1><p class="lead">{{ site_answers|show("count") }} short answers on your second brain for fitness.</p></div></section>
+{% for id, title, pairs in site_questions %}
+<section class="room" aria-labelledby="{{ id }}">
+  <h2 id="{{ id }}">{{ title }}</h2>
+  <dl class="rows">{% for asked, answer in pairs %}<div><dt>{{ asked }}</dt><dd>{{ answer }}</dd></div>{% endfor %}</dl>
+</section>
+{% endfor %}
+{{ site.onward("wave", "Give your AI the address", "/setup", "Add Spotter to your AI") }}
+{% endblock %}

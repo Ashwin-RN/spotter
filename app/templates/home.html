@@ -1,153 +1,39 @@
-{% extends "base.html" %}
-{% block title %}A fitness log you keep by talking to your assistant · Spotter{% endblock %}
-{% block head %}
-  <meta name="description" content="{{ landing_lines|join(' ') }}">
-  <meta property="og:title" content="{{ preview.title }}">
-  <meta property="og:description" content="{{ landing_lines|join(' ') }}">
-  <meta property="og:type" content="{{ preview.type }}">
-  {% if site_address %}<meta property="og:url" content="{{ site_address }}">{% endif %}
-{% endblock %}
+{% extends "site/base.html" %}
+{# Home: the story (site/story.html, played by story.js as the page is scrolled), then plain words. With scripts off the story
+   is its words, one part after another. The bar's Pause and Add Spotter are worked by story.js. #}
+{% block search %}{{ site.search("Spotter: free AI fitness tracker for Claude and ChatGPT", "A free AI fitness tracker and a second brain for fitness, outside your AI. Log workouts, food, weight and runs by chatting with Claude, ChatGPT or Antigravity.", "/", origin) }}{% endblock %}
+{% block sheets %}<link rel="stylesheet" href="{{ site_files["home.css"] }}">
+  <noscript><link rel="stylesheet" href="{{ site_files["noscript.css"] }}"></noscript>
+  <script type="module" src="{{ site_files["story.js"] }}"></script>
+  <script src="{{ site_files["page.js"] }}" defer></script>{% endblock %}
+{% block bar %}<a class="skip" href="#more">Skip to every app, step by step</a>
+  <header class="{{ "top" if signed_in else "top-out" }}"><span>Spotter</span><nav aria-label="Page"><button type="button" id="pause" aria-pressed="false">Pause</button>{% if signed_in %}<a href="/today">Today</a>{% elif web_ready %}<a href="/sign-in">Sign in</a>{% endif %}<a class="line" href="#set-it-up">Add Spotter</a></nav></header>{% endblock %}
 {% block main %}
-{# The landing (section L, Landing page), in the contract's order. The words of the first screen and the exchange
-   come from web.py (LANDING_LINES, LANDING_EXCHANGE, exchange_answer), the list of assistants from ASSISTANTS, the
-   switch's from CLAUDE_CAN_LABELS, every repository link from links.REPOSITORY, the counts and the cap from the view. #}
-<div class="landing-hero">
-  <h1>Spotter</h1>
-  <p class="one-line">{{ landing_lines[0] }}</p>
-  <p class="second">{{ landing_lines[1] }}</p>
-  {# The privacy line (consent-and-policy.md, appendix D): only where Sign in to start shows, web.PRIVACY_LINE. #}
-  {% if not signed_in and web_ready %}<p class="small">{% for words, href in privacy_line %}{% if href %}<a class="plain-link" href="{{ href }}">{{ words }}</a>{% else %}{{ words }}{% endif %}{% endfor %}</p>{% endif %}
-  <div class="cta">
-    {% if signed_in %}
-    <a class="button primary" href="/today">Open Today</a>
-    {% elif web_ready %}
-    <a class="button primary" href="/sign-in">Sign in to start</a>
-    {% else %}
-    <p class="notice">Sign-in on the web is not set up on this server yet.</p>
-    {% endif %}
-    <a class="plain-link" href="{{ source_link }}">Source code on GitHub</a>
-  </div>
-</div>
-
-<section class="card showcase" aria-labelledby="looks-title">
-  <div class="card-head">
-    <h2 id="looks-title">What it looks like</h2>
-  </div>
-  <div class="exchange">
-    <div class="said you"><span class="who">{{ exchange.you }}</span><p>{{ exchange.question }}</p></div>
-    <div class="said claude"><span class="who">{{ exchange.assistant }}</span>
-      {% for lines in answer %}<p>{% for line in lines %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>
-      {% endfor %}
-    </div>
-  </div>
-  <img src="{{ picture.src }}" width="{{ picture.width }}" height="{{ picture.height }}" alt="{{ picture.alt }}">
-  <p class="caption">An example. The assistant asked Spotter for the goals and quoted them. The Goals page shows the same numbers.</p>
+<div class="story" id="story" data-address="{{ address }}">{% include "site/story.html" %}</div>
+<section class="after" aria-labelledby="h-hello">
+  <h2 id="h-hello">Say hello</h2>
+  <div>{{ site.copy("hello", "Hey Spotter, what can you do for me?", "the greeting") }}
+    <p>If your AI asks to use Spotter, allow it. Your record is yours. Export it or delete it any time. It is never sold.</p>
+    {% if web_ready and not signed_in %}<p>{% for words, href in privacy_line %}{% if href %}<a class="in-line" href="{{ href }}">{{ words }}</a>{% else %}{{ words|yours }}{% endif %}{% endfor %}</p>{% endif %}
+    <p><a href="/hi">What to say on your first day</a></p></div>
 </section>
-
-<section class="card before" aria-labelledby="before-title">
-  <h2 id="before-title">Before you start</h2>
-  <ul class="plain-list">
-    <li>You need an AI assistant that can add a remote MCP server with sign-in.</li>
-    <li>Some assistants need a paid plan or have other limits. Each one's limits are under its name below, from <a href="{{ readme_table }}">the README's table</a>.</li>
-    {% if signups_per_day is none %}{# no cap: no line #}
-    {% elif signups_per_day %}
-    <li>New accounts are capped at {{ signups_per_day|show("count") }} a day.</li>
-    {% else %}
-    <li>Spotter is not taking new accounts right now.</li>
-    {% endif %}
-  </ul>
-</section>
-
-<section class="card start" aria-labelledby="start-title">
-  <h2 id="start-title">How to start</h2>
-  <ol class="steps">
-    <li>
-      <p class="step-title">Sign in.</p>
-      {% if signed_in %}
-      <p class="muted">You are signed in.</p>
-      {% else %}
-      <p class="muted">Your account is made when you first sign in here and agree to the Terms.</p>
-      {% if web_ready %}<p><a class="plain-link" href="/sign-in">Sign in</a></p>{% endif %}
-      {% endif %}
-    </li>
-    <li>
-      <p class="step-title">Add Spotter to your assistant.</p>
-      {% if mcp_url %}
-      <p class="muted">Add Spotter to your assistant as a remote MCP server. Some call it a custom connector. Its address:</p>
-      <code class="link-box">{{ mcp_url }}</code>
-      <p class="muted">There is no key to paste: your assistant opens the sign-in page. Sign in with the same account you use here.</p>
-      {% else %}
-      <p class="notice">This server's address is not set up yet, so it cannot be connected.</p>
-      {% endif %}
-    </li>
-    <li>
-      <p class="step-title">Say what you did.</p>
-      <p class="muted">Start a new chat and say what you did, or one of the sentences below.</p>
-      <p class="small">The first time, your assistant may ask you to allow each call. Allow it.</p>
-    </li>
-  </ol>
-  <p class="list-label">How to add Spotter in each assistant</p>
-  {# The README table's rows (web.ASSISTANTS), each a link to that table: the one place the page names products. #}
-  <ul class="assistants">
-    {% for name in assistants %}
-    <li><a href="{{ readme_table }}">{{ name }}</a>
-      <p class="muted">{{ assistant_notes[name] }}</p>{% if name == "Claude Code" and mcp_url %}
-      <p class="muted">Run this once, then type <code>/mcp</code> and pick spotter to sign in.</p>
-      <code class="link-box" id="claude-code-command">claude mcp add --transport http --scope user spotter {{ mcp_url }}</code>
-    {% endif %}</li>
-    {% endfor %}
-  </ul>
-  <p class="muted">"From its docs" means the steps follow that assistant's own docs and have not been tried with Spotter yet.</p>
-  <p class="muted">Any other MCP client that supports remote servers with sign-in is added the same way.</p>
-</section>
-
-<section class="card say-first" aria-labelledby="say-title">
-  <h2 id="say-title">Things to say first</h2>
-  {#- web.SAY_FIRST and web.SAY_EVERYDAY, which the hi there page draws from too. #}
-  <ul class="say">
-    {%- for said, does in say_first %}
-    <li><q>{{ said }}</q> <span class="does">{{ does }}</span></li>
+<section class="after" id="more" tabindex="-1" aria-labelledby="h-more">
+  <div><h2 id="h-more">Every app, step by step</h2><p><a href="/setup">See each step with pictures</a></p></div>
+  <ul class="all">
+    {%- for app in apps %}
+    <li><details><summary>{{ site.mark(app.key) }}<span>{{ app.label }}</span>{% if app.early %}<small>{{ app.early }}</small>{% endif %}</summary><div>
+      {% if app.needs %}<p>{{ app.needs }}</p>{% endif %}
+      {% if app.key not in ("cursor", "zed") %}{{ site.copy("addr-" ~ app.key, address, "the address for " ~ app.label) }}{% endif %}
+      <ol>{% for step in app.long %}<li>{{ step|quoted }}</li>{% endfor %}</ol>
+      {% if app.code %}{{ site.copy("lines-" ~ app.key, app.code, "the " ~ app.label ~ " lines") }}{% endif %}
+      {% if app.after %}<p class="sub">{{ app.after }}</p>{% endif %}
+      {% if app.filled %}<p><a href="{{ app.filled }}" target="_blank" rel="noreferrer">Or open {{ app.label }} with the link filled in</a></p>{% endif %}
+      {% if app.link %}<p class="sub">{{ {"yes": "Tried with Spotter. ", "web": "Tried with Spotter on the website. ", "no": "Not tried with Spotter yet. "}[app.tried] }}<a href="{{ app.link }}" target="_blank" rel="noreferrer">{{ app.label }}'s own guide</a></p>{% endif %}
+      {% if app.tool %}<h3>{{ "An app that only takes local tools" if app.key == "other" else app.tool.label }}</h3><p>{{ app.tool.before|quoted }}</p>{{ site.copy("tool-" ~ app.key, app.tool.code, "the " ~ app.tool.label ~ " command") }}{% if app.tool.after %}<p>{{ app.tool.after|quoted }}</p>{% endif %}{% endif %}
+    </div></details></li>
     {%- endfor %}
   </ul>
-  <p class="list-label">Everyday logging</p>
-  <ul class="plain-list">
-    {%- for line in say_everyday %}
-    <li>{{ line }}</li>
-    {%- endfor %}
-  </ul>
-</section>
-
-{% if signed_in %}
-<section class="card web-pages" aria-labelledby="pages-title">
-  <h2 id="pages-title">Your pages</h2>
-  <dl class="facts">
-    {% for path, name, line in [("/today", "Today", "Everything you logged, by day."),
-                                ("/progress", "Progress", "Your bests, the weight trend, and how you are doing against your targets."),
-                                ("/goals", "Goals", "Each goal with the pace it needs and the pace so far."),
-                                ("/foods", "Foods", "Your saved foods."),
-                                ("/routines", "Routines", "Your saved routines."),
-                                ("/settings", "Settings", "Your targets, what your assistant may do, export and delete.")] %}
-    <dt><a href="{{ path }}">{{ name }}</a></dt><dd>{{ line }}</dd>
-    {% endfor %}
-  </dl>
-</section>
-{% endif %}
-
-<section class="card your-data" aria-labelledby="data-title">
-  <h2 id="data-title">Your data</h2>
-  <ul class="plain-list">
-    {%- for bold, line in your_data %}
-    <li><b>{{ bold }}</b> {{ line }}</li>
-    {%- endfor %}
-  </ul>
-</section>
-
-<section class="card built" aria-labelledby="built-title">
-  <h2 id="built-title">How it is built</h2>
-  <dl class="facts-list">
-    <dt>{{ function_count|show("count") }}</dt><dd>functions your assistant can call, over MCP.</dd>
-    {% if eval_cases is not none %}<dt>{{ eval_cases|show("count") }}</dt><dd>eval cases. Each checks the calls the server received, not what the assistant says it did.</dd>{% endif %}
-  </dl>
-  <p><a class="plain-link" href="{{ source_link }}">Read the README</a></p>
 </section>
 {% endblock %}
+{% block foot_first %}<p>For AI agents and developers: Spotter is a remote fitness MCP server. Streamable HTTP, OAuth sign-in, no API key. The address: {{ address }}</p>{% endblock %}
+{% block foot_last %}<p>The numbers are a made-up person's.</p>{% endblock %}

@@ -622,7 +622,7 @@ def test_read_only_is_a_label_on_no_page(client):
     pages = {path: client.get(path).text for path in ("/", "/settings", "/privacy", "/hi")}
     for path, page in pages.items():
         assert "Read only" not in page and "read only" not in page, path
-    words = " ".join(re.sub(r"<[^>]+>", "", pages["/"]).replace("&#34;", '"').split())
+    words = " ".join(re.sub(r"<[^>]+>", "", pages["/hi"]).replace("&#34;", '"').split())
     assert 'A switch on Settings has two settings: "Read, log and delete" and "Read and log". It starts at ' \
            '"Read, log and delete".' in words
 

@@ -115,43 +115,63 @@ SAY = ("Am I on track for my goals?", "Each goal against its plan line, and when
        "Asks how much dal, then logs the meal. Each number is tagged: you said, saved food, USDA or estimate.")
 EVERYDAY = (f"Back squat, 3 sets of 5 at 60{NO_BREAK}kg", f"I weighed 72.5{NO_BREAK}kg this morning",
             f"30{NO_BREAK}minutes on the treadmill")
-# Part 1, item by item: the setup steps each stands for, and its words as the page reads them.
-FIRST_DAY = (
-    (("weigh_in", "lift_session"), f"Where you stand. I weigh 82{NO_BREAK}kg. Yesterday I squatted 3 sets of 5 at "
-                                   f"80{NO_BREAK}kg. Spotter keeps the weigh-in, and the session's best becomes the "
-                                   "mark to beat."),
-    (("goal",), f"A goal with a date. I want to weigh 78{NO_BREAK}kg by the end of March. Spotter keeps where you start, "
-                "and works out the pace a week the goal needs."),
+def yours(line: str) -> str:
+    """A line as the public pages say it since 2026-12-27: your AI, one name for one thing."""
+    return line.replace("Your assistant", "Your AI").replace("your assistant", "your AI")
+
+
+# Part 1: the setup steps each item stands for, in FIRST_DAY's own order.
+FIRST_DAY_STEPS = (("weigh_in", "lift_session"), ("goal",), ("calorie_target", "sessions_target", "cardio_target"),
+                   ("saved_food",), ("routine",), ("import",))
+# The 3 to say first, each under its own name, and the ones that fold: the steps, and the words as the page reads them.
+HEAD_START = (
+    (("weigh_in", "lift_session"), f'Where you are "I weigh 82{NO_BREAK}kg. Yesterday I squatted 3 sets of 5 at 80{NO_BREAK}kg."'),
+    (("goal",), f'Where you\'re going "I want to weigh 78{NO_BREAK}kg by the end of March."'),
+    (("import",), 'What you\'ve done "Here is the export file from my old app."'),
+)
+FOLDED = (
     (("calorie_target", "sessions_target", "cardio_target"),
-     f"Your targets. 2,200{NO_BREAK}kcal a day, 4 lift sessions a week, 150{NO_BREAK}minutes of cardio a week. Each "
+     f'Your targets. "2,200{NO_BREAK}kcal a day, 4 lift sessions a week, 150{NO_BREAK}minutes of cardio a week." Each '
      "day's food is shown against the calories, and each week against the other two."),
-    (("saved_food",), f"Foods you eat often. Save roti: one roti is 120{NO_BREAK}kcal. After that, two rotis are logged "
+    (("saved_food",), f'Foods you eat often. "Save roti: one roti is 120{NO_BREAK}kcal." After that, two rotis are logged '
                       "from the saved food, not from a guess."),
-    (("routine",), f"Your fixed routines. Save my push day: bench press 3 sets of 8 at 60{NO_BREAK}kg, then dips 3 sets "
-                   "of 10. After that, log my push day logs those sets."),
-    (("import",), "Your old data. Here is the export file from my old app. Your assistant shows a preview first, and is "
-                  "told to write only when you say yes."),
+    (("routine",), f'Your fixed routines. "Save my push day: bench press 3 sets of 8 at 60{NO_BREAK}kg, then dips 3 sets '
+                   'of 10." After that, "log my push day" logs those sets.'),
 )
 SAY_PART = (
-    "What you can say", "Log it",
-    EVERYDAY[0], "Sets said one by one go into that day's session.", EVERYDAY[1],
-    SAY[4], SAY[5], EVERYDAY[2], "Its calories are estimated from your own body weight.",
-    "Ask", *SAY[:4], "How is my bench press going?", "Its best each session, its new bests and its trend.",
-    "What did I do this week?",
+    "Log it, ask it, fix it", "Your second brain for fitness. Log it once, and any AI you connect can read it.",
+    f'Log "{EVERYDAY[0]}"', f'Ask "{SAY[0]}"', f'Fix "That was 85{NO_BREAK}kg, not 80."',
+    "What you can say", "Log it", f'"{EVERYDAY[1]}"',
+    f'"{SAY[4]}"', SAY[5], f'"{EVERYDAY[2]}"', "Its calories are estimated from your own body weight.",
+    "Ask", f'"{SAY[2]}"', SAY[3], '"How is my bench press going?"', "Its best each session, its new bests and its trend.",
+    '"What did I do this week?"',
     f"Each day's lifts, food, weigh-in, measurements and cardio, up to {count(mcp_server.LOG_DAYS[1])} days at a time.",
-    "Fix or undo", f"That was 85{NO_BREAK}kg, not 80.", "The entry is changed where it stands.",
-    "Undo that change.", "The entry's last change is put back, once.",
-    "Delete yesterday's lunch.", "Your assistant shows you the entry and a link to delete it, or asks first if you chose that on Settings.",
-    "Bring back the lunch I deleted.", "A deleted entry is hidden, so Undo brings it back.",
-    "Goals", f"I want to bench 100{NO_BREAK}kg by the end of June.", "A lift goal is an estimated one-rep max.",
-    "I hit my squat goal.", "The goal is closed as reached.",
+    "Fix or undo", '"Undo that change."', "The entry's last change is put back, once.",
+    '"Delete yesterday\'s lunch."', "Your AI shows you the entry and a link to delete it, or asks first if you chose that on Settings.",
+    '"Bring back the lunch I deleted."', "A deleted entry is hidden, so Undo brings it back.",
+    "Goals", f'"I want to bench 100{NO_BREAK}kg by the end of June."', "A lift goal is an estimated one-rep max.",
+    '"I hit my squat goal."', "The goal is closed as reached.",
     "{feedback}")
-FEEDBACK = "Tell the maker Send feedback: the weight chart confuses me. It reaches the person who runs Spotter."
-ESTIMATE_LINE = ("Your assistant is told to quote them. The numbers it may estimate are a food's calories, protein, carbs "
-                 "and fat, and it must say so.")  # macros-and-asking.md: a macro may be an estimate too
+FEEDBACK = 'Tell the maker "Send feedback: the weight chart confuses me." It reaches the person who runs Spotter.'
+HELP_PART = (
+    "When something looks wrong",
+    "Your AI does not know Spotter. Check that Spotter is connected and switched on in your AI's settings. Then start a new "
+    "chat: one that was open before does not see it.",
+    "It cannot connect, or asks you to sign in again. Disconnect Spotter in your AI's settings, then connect it again with the "
+    "same Google account. Your log is kept on Spotter, so nothing is lost.",
+    "It gives you a link before it logs anything. Spotter needs your choices first. Open the link, sign in and tick the boxes. "
+    "Then ask again in the chat.",
+    "Your log looks empty. You are likely signed in with another Google account. Settings shows the email of the one you are "
+    "using.",
+    "The day is wrong. Tell your AI which city you are in. Spotter counts today by it.",
+    "Something was logged wrong, or deleted. Say so in the chat. Fix or undo, under What you can say, has the words.",
+    "It says to wait. A lot was asked for in a short time. Wait as long as it says, then ask again.",
+    "Still stuck? Use Contact at the foot of this page. Say which AI you use and what it answered.")
+QUOTE_LINE = "Your AI is told to quote them."
 M = metrics
 WORKS_PART = (
-    "What Spotter works out", "Spotter works out every number in code, from what you logged.", ESTIMATE_LINE,
+    "How each number is worked out", "Spotter works out every number in code, from what you logged.",
+    QUOTE_LINE,
     f"Bests. Each weighted set of {count(1)} to {count(M.EPLEY_MAX_REPS)} reps gives an estimated one-rep max. "
     "A single rep is its own weight, and more reps go by the Epley formula.",
     "A new best beats every earlier set of that lift, by that estimate or by weight.",
@@ -194,18 +214,18 @@ WORKS_PART = (
     "It is an estimate, and it never changes your target.")
 ROUTINES = "Routines. Your fixed workouts by name, each with what you usually do in it."
 KEEPS_PART = (
-    "What Spotter keeps", *KEEPS,
+    "What Spotter keeps, and your say over it", "What it keeps", *KEEPS,
     "Targets. Calories, protein, carbs and fat a day, lift sessions a week and cardio minutes a week.",
     "{routines}", "Climbs. Each with its grade and tries. You add them from Settings.",
     "Notes. Any entry can carry one. Private notes about you are kept only once you turn them on in Settings.",
-    "What it does not do",
+    "What it leaves out",
     "It gives no medical advice, and knows nothing of injury, pain, form or recovery but what your notes say.",
     # units.md, the hi page's line: a person picks kg or lb and km or miles.
     "It shows weights in kg or lb, body sizes in cm and distances in km or miles: say which you use. A weight said in "
     "stones and a body size said in inches are taken and converted.",
     "It counts calories, protein, carbs and fat, and no other nutrient such as fibre or salt.",  # macros-and-asking.md
     f"It knows lifts by its own list of {count(len(exercises.LIFTS))} names. A plain word such as squat takes the "
-    "usual lift, or the one you have logged. A name Spotter does not know is never guessed: your assistant can keep it "
+    "usual lift, or the one you have logged. A name Spotter does not know is never guessed: your AI can keep it "
     "as your own exercise when you say so.",
     "It sends no reminders and no email, and does not sync with a phone or a watch.")
 SWITCH_LINE = ('You decide what your assistant may do. A switch on Settings has two settings: "Read, log and delete" and '
@@ -215,26 +235,19 @@ YOUR_DATA_WORDS = (SWITCH_LINE, "Export. Settings gives you everything you have 
                    "Undo. Right after a delete, Undo brings the entry back. Your assistant can restore an entry it "
                    "deleted.",
                    "Delete your account. On Settings. It removes every entry and your sign-in, and it cannot be undone.")
-HI_WORDS = ("Hi there", "A fitness log you keep by talking to your assistant.",
-            "Set up your AI first: you send it one message, and it asks you 4 short questions.",
-            "To start, say this to your assistant: Hi Spotter, help me set up.",
-            "Your first day", "Things to say, in any order. Your assistant saves each one as you say it.",
-            "Skip any of them, or say it another day.",
-            "{first_day}",
-            "If your assistant does not know your time zone, it asks once which city you are in.",
-            *SAY_PART, *WORKS_PART, *KEEPS_PART, "Your say", *YOUR_DATA_WORDS,
-            "More", "Not connected yet? The steps are on the home page.",
-            "Each assistant's own steps are in the README's table.", "{state}",
-            "Source code", "Privacy", "Consumer health data privacy policy", "Nevada health data", "Terms", "Contact",
+HI_WORDS = ("Say one line to start", "Set up Spotter with me, and use it for my diet and exercise in all our chats.", "Copy",
+            "Your AI asks one question at a time. Skip any of them.",
+            "Give your AI a head start", *(words for _, words in HEAD_START),
+            "{more} more, any time", "{folded}",
+            "If your AI does not know your time zone, it asks once which city you are in.",
+            *SAY_PART, "The details, when you need them", *HELP_PART, *WORKS_PART, *KEEPS_PART, "Your say",
+            *map(yours, YOUR_DATA_WORDS),
+            "Not connected yet? Add Spotter to your AI", "What does it cost?", "9 short answers",
+            "HomeSet upFirst dayQuestions",  # each foot's links stand apart by their style
+            "Source codePrivacyConsumer health data privacy policyNevada health dataTermsContact",
             "Spotter is an open project, run by one person.")
-STATE_WORDS = {"signed out": "Sign in to see what you logged. Sign in", "signed in": "Your pages start at Today. Open Today",
-               "no web sign-in": "", "no server address": ""}
 OVERRIDES = {"signed out": {}, "signed in": {}, "no web sign-in": NO_WEB,
              "no server address": {"authkit_domain": None, "mcp_resource_url": None}}
-# The one line and link of More that differ, signed in and signed out, as the template draws them (R7: a.plain-link).
-IN_LINES = '<p>Your pages start at Today.</p>\n  <p><a class="plain-link" href="/today">Open Today</a></p>'
-OUT_LINES = '<p>Sign in to see what you logged.</p>\n  <p><a class="plain-link" href="/sign-in">Sign in</a></p>'
-CARDS = ["hi-first-day", "hi-say", "hi-works", "hi-keeps", "hi-yours", "hi-more"]
 
 
 def offer(monkeypatch, routine: bool = False, feedback: bool = False) -> None:
@@ -265,14 +278,17 @@ def main_of(page: str) -> str:
 
 
 def card(page: str, name: str) -> str:
-    return re.search(rf'<section class="card" aria-labelledby="{name}">.*?</section>', page, re.S).group(0)
+    """A part of the page: a section by its heading, or a fold by its line's id."""
+    return re.search(rf'<section class="room" aria-labelledby="{name}">.*?</section>|<details><summary id="{name}">.*?</details>',
+                     page, re.S).group(0)
 
 
 def want_words(state: str, feedback: bool = False, routine: bool = False) -> str:
-    first_day = " ".join(words for steps, words in FIRST_DAY if routine or "routine" not in steps)
+    """The page's words, the same in every state."""
+    folded = [words for steps, words in FOLDED if routine or "routine" not in steps]
     return re.sub(" +", " ", " ".join(HI_WORDS).format(
-        state=STATE_WORDS[state], feedback=FEEDBACK if feedback else "", routines=ROUTINES if routine else "",
-        first_day=first_day))
+        feedback=FEEDBACK if feedback else "", routines=ROUTINES if routine else "", more=count(len(folded)),
+        folded=" ".join(folded)))
 
 
 def shown(page: str) -> str:
@@ -294,7 +310,7 @@ def test_the_page_says_the_contracts_words_in_each_state(web_client, monkeypatch
         page = hi_in(web_client, state, lambda: offer(monkeypatch))
     assert shown(page) == want_words(state, feedback=on, routine=on)
     assert (ROUTINES in shown(page), "Your fixed routines." in shown(page)) == (on, on)
-    assert re.search(r'</main>\s*<footer class="site-foot">', page) and page.count("<footer") == 1
+    assert page.index("</main>") < page.index('<footer class="site-foot">') and page.count("<footer") == 1
 
 
 @pytest.mark.parametrize("routine", [False, True], ids=["no routines", "routines"])
@@ -319,15 +335,20 @@ def test_the_first_days_items_are_the_setup_steps_on_offer_in_their_order(client
     """Decision 6, R12: each item's steps, joined in the page's order, are the steps on offer less time_zone, whose line
     is the small one under the list."""
     offer(monkeypatch, routine=routine)
-    part = card(client.get("/hi").text, "hi-first-day")
-    titles = [plain_words(t) for t in re.findall(r'<p class="step-title">(.*?)</p>', part)]
+    part = card(client.get("/hi").text, "head-start")
+    # 2026-12-27: 3 are said first, each under a name of its own, and the rest fold under their titles.
+    names = {title: name for name, title in (("Where you are", "Where you stand."), ("Where you're going", "A goal with a date."),
+                                             ("What you've done", "Your old data."))}
+    first = [plain_words(t) for t in re.findall(r"<dt>(.*?)</dt>", part)]
+    folded = [plain_words(t) for t in re.findall(r"<li><p><b>(.*?)</b>", part)]
     by_title = {item["title"]: item["steps"] for item in web.FIRST_DAY}
-    drawn = [step for title in titles for step in by_title[title]]
-    assert drawn == [s for s in account.setup_steps(mcp_server.NEEDS) if s != "time_zone"]
-    assert drawn == [s for s in STEPS if s != "time_zone" and (routine or s != "routine")]
-    assert [steps for steps, _ in FIRST_DAY] == [item["steps"] for item in web.FIRST_DAY]
-    assert '<p class="small">If your assistant does not know your time zone' in part
-    assert part.index("</ol>") < part.index('<p class="small">')
+    shown_first = [next(title for title, name in names.items() if name == one) for one in first]
+    drawn = [step for title in shown_first + folded for step in by_title[title]]
+    assert drawn == [step for steps, _ in HEAD_START + FOLDED for step in steps if routine or step != "routine"]
+    assert sorted(drawn) == sorted(s for s in account.setup_steps(mcp_server.NEEDS) if s != "time_zone")
+    assert sorted(drawn) == sorted(s for s in STEPS if s != "time_zone" and (routine or s != "routine"))
+    assert list(FIRST_DAY_STEPS) == [item["steps"] for item in web.FIRST_DAY]
+    assert part.index("</ul>") < part.index("<p>If your AI does not know your time zone")
 
 
 @pytest.mark.parametrize("on", [False, True], ids=["as offered", "routines and feedback"])
@@ -381,8 +402,8 @@ def test_the_page_links_to_no_signed_in_page_signed_out_and_names_nothing_it_mus
     assert "privacy" not in re.sub(r'<a href="[^"]*">[^<]*</a>', "", foot).casefold()
     assert [h for h in hrefs if "privacy" in h.casefold()] == ["/privacy", "/privacy#nevada"]
     assert "privacy" not in plain_words(page.replace(foot, "")).casefold() and "privacy" not in words.casefold()
-    assert words.count(SWITCH_LINE) == 1 and words.count(ESTIMATE_LINE) == 1
-    rest = words.replace(SWITCH_LINE, "").replace(ESTIMATE_LINE, "")
+    assert words.count(yours(SWITCH_LINE)) == 1 and words.count(QUOTE_LINE) == 1
+    rest = words.replace(yours(SWITCH_LINE), "").replace(QUOTE_LINE, "")
     assert not re.search(r"\b(may|allow|allowed|permission)\b", rest, re.I)
     assert "Asha" not in main and "@" not in main  # no account data
 
@@ -458,7 +479,7 @@ def test_each_count_and_list_is_what_the_assistant_can_use(client):
     """R6 of hi there: the counts are what list_exercises gives on a fresh database, the goal kinds set_goal's own, the
     meals models.MEALS, the measurements every one of MEASUREMENT_KINDS."""
     page = client.get("/hi").text
-    keeps = card(page, "hi-keeps")
+    keeps = card(page, "keeps")
     items = [plain_words(li) for li in re.findall(r"<li>(.*?)</li>", keeps, re.S)]
     lifts_count, cardio = (len(services.all_exercises(kind)["exercises"]) for kind in ("lift", "cardio"))
     assert items[0] == f"Lifts. {count(lifts_count)} lifts by name, each session with its sets."
@@ -550,16 +571,15 @@ def test_the_landings_your_data_card_is_the_parents_once_its_quote_marks_are_rea
         assert [plain_words(li) for li in re.findall(r"<li>(.*?)</li>", part, re.S)] == list(YOUR_DATA_WORDS)
 
 
-def test_your_say_is_the_landings_your_data_from_one_constant(client, monkeypatch):
-    """Decision 10: both pages draw web.YOUR_DATA, and the switch's sentence is read from its labels at each render."""
+def test_your_say_is_drawn_from_one_constant(client, monkeypatch):
+    """Decision 10: the page draws web.YOUR_DATA, and the switch's sentence is read from its labels at each render."""
     assert len(web.YOUR_DATA) == 4 and [bold for bold, _ in web.your_data()] == [bold for bold, _ in web.YOUR_DATA]
     assert [f"{bold} {line}" for bold, line in web.your_data()] == list(YOUR_DATA_WORDS)
     for value in web.CLAUDE_CAN:
         monkeypatch.setitem(web.CLAUDE_CAN_LABELS, value, f"Setting {len(value)}")
-    landing = re.search(r'<section class="card your-data".*?</section>', client.get("/").text, re.S).group(0)
-    hi = card(client.get("/hi").text, "hi-yours")
-    items = [[plain_words(li) for li in re.findall(r"<li>(.*?)</li>", part, re.S)] for part in (landing, hi)]
-    assert items[0] == items[1] and 'two settings: "Setting 10" and "Setting 3". It starts at "Setting 10".' in items[1][0]
+    kept = card(client.get("/hi").text, "keeps")
+    say = [plain_words(li) for li in re.findall(r"<li>(.*?)</li>", kept[kept.index("<h3>Your say</h3>"):], re.S)]
+    assert len(say) == 4 and 'two settings: "Setting 10" and "Setting 3". It starts at "Setting 10".' in say[0]
     assert models.CLAUDE_CAN[0] == User.__table__.c.claude_can.default.arg  # the default is named first
 
 
@@ -777,7 +797,7 @@ def test_the_page_builds_no_link_with_links_page(client, monkeypatch):
     assert client.get("/hi").status_code == 200
 
 
-def test_main_is_the_same_for_everyone_and_differs_signed_out_by_one_line_and_link(web_client, seam):
+def test_main_is_the_same_for_everyone_signed_in_or_out(web_client, seam):
     """R13: one person with nothing logged, one with four weeks of entries, and a signed-out visitor."""
     empty = web_client()
     sign_in(empty)
@@ -792,8 +812,7 @@ def test_main_is_the_same_for_everyone_and_differs_signed_out_by_one_line_and_li
     full_main = main_of(full.get("/hi").text)
     assert full_main == new_main and "Ben" not in full_main
     out_main = main_of(web_client().get("/hi").text)
-    assert IN_LINES in new_main and OUT_LINES in out_main and out_main != new_main
-    assert new_main.replace(IN_LINES, OUT_LINES) == out_main
+    assert out_main == new_main  # 2026-12-27: the bar alone says who is signed in
 
 
 def test_loads_of_the_page_use_up_none_of_the_page_limit(client, monkeypatch):
@@ -900,7 +919,8 @@ def test_the_route_tables_differ_from_before_by_hi_alone(state):
     start_at = joined.index(("/settings/targets", "POST", True))
     joined = joined[:start_at] + [("/start", "GET HEAD POST", True)] + joined[start_at:]  # first-time-set-up.md, piece 5
     before = joined if state == "signed out" else [(p, m, False) for p, m, _ in joined]
-    assert route_rows(OVERRIDES[state]) == before[:1] + [("/hi", "GET HEAD", False), ("/your-ai", "GET HEAD", False)] + POLICY_ROUTES + before[1:]
+    assert route_rows(OVERRIDES[state]) == before[:1] + [
+        (path, "GET HEAD", False) for path in ("/setup", "/hi", "/faq", "/your-ai")] + POLICY_ROUTES + before[1:]
 
 
 def test_a_load_of_the_page_writes_nothing(client):
@@ -924,7 +944,8 @@ def test_the_link_name_builds_and_has_a_page_signed_in_and_out(client):
 def test_the_footer_and_the_notes_say_what_is_now_so(client):
     hi, landing = client.get("/hi").text, client.get("/").text
     foot = re.compile(r'<footer class="site-foot">.*?</footer>', re.S)
-    assert foot.search(hi).group(0) == foot.search(landing).group(0)
+    links_of = [re.findall(r'<a href="([^"]*)">([^<]*)</a>', foot.search(page).group(0)) for page in (hi, landing)]
+    assert links_of[0] == links_of[1] and len(links_of[0]) == 6
     assert "/hi" in web.__doc__ and "first-day.md" in web.__doc__ and "hi_there" in links.__doc__
     assert "new_account_note" in account.__doc__ and "SETUP_STEPS" in account.__doc__
     assert "first-day.md" in TEMPLATE.read_text(encoding="utf-8") and "whoami's wants" in mcp_schemas.__doc__

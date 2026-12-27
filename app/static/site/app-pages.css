@@ -1,0 +1,35 @@
+/* Sign in, Your choices, the 3 policies and every message, on base.html's own class names. Read after pages.css. Nothing moves here. */
+.page { position: relative; isolation: isolate; padding: 96px var(--edge) clamp(56px, 10svh, 110px); }
+.page h1 { font-size: clamp(44px, min(6.4vw, 13svh), 112px); } .page .lede { margin-top: 16px; color: var(--ink-2); }
+.card { display: grid; gap: 20px; justify-items: start; } .card > *, .stack > * { max-width: 100%; }
+.stack { display: grid; gap: 22px; justify-items: start; } .form-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+.small, .muted { color: var(--ink-2); font-size: 16px; line-height: 1.5; max-width: 62ch; text-wrap: pretty; } .muted { font-size: 18px; }
+.plain-link { color: var(--ink); text-underline-offset: 4px; display: inline-block; padding: 11px 0; margin: -11px 0; } .page p { text-wrap: pretty; overflow-wrap: break-word; }
+.page button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding: 0 28px; border-radius: 8px; font-size: 19px; font-weight: 580; text-decoration: none; }
+.page .primary { background: #20252f; box-shadow: inset 0 0 0 1px #434a58; } .page .primary:hover { background: #2b313d; } .page .secondary { box-shadow: inset 0 0 0 1px #4a505d; } .page .secondary:hover { box-shadow: inset 0 0 0 1px var(--ink); }
+.action { color: var(--ink); display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 4px; } .is-danger, div.error p { color: #ff8a70; } div.error { border-left: 3px solid #ff5a36; padding: 4px 0 4px 16px; font-weight: 560; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); font-size: 1px; line-height: 1px; }
+
+/* A box to tick: the whole row takes the tap. */
+.choices { border: 0; display: grid; width: 100%; } .choice { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 16px; align-items: start; min-height: 48px; padding: 10px 0; cursor: pointer; }
+.choices .choice { border-top: 1px solid var(--line); padding: 22px 0 24px; } .choice input { width: 26px; height: 26px; margin: 0; cursor: inherit; appearance: none; -webkit-appearance: none; border: 2px solid #949bab; border-radius: 6px; display: grid; place-content: center; } .choice:hover input:enabled { border-color: var(--ink); }
+.choice input::before { content: ""; width: 14px; height: 14px; background: var(--dark); clip-path: polygon(14% 44%, 0 65%, 43% 100%, 100% 16%, 80% 0, 39% 62%); opacity: 0; } .choice input:checked { background: var(--lead); border-color: var(--lead); } .choice input:checked::before { opacity: 1; } .choice input:disabled { background: #6b7280; border-color: #6b7280; }
+@media (forced-colors: active) { .choice input { appearance: auto; } .choice input::before { content: none; } } .choice span { max-width: 62ch; }
+.choice span .small { display: block; margin-top: 10px; } .choice br { display: none; } .choice br ~ .plain-link { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; }
+
+/* One thing to do, beside a painting: Sign in, and every message. */
+.notice-page { min-height: min(100svh, 58vw); display: grid; align-content: center; gap: 28px; } .notice-page > :not(.paint) { width: min(100%, 41vw); }
+/* A form or a policy: its name on the left, its words on the right, as on the other pages. */
+.form-page { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 28px clamp(40px, 7vw, 120px); align-items: start; padding-top: 128px; } .form-page .page-head { position: sticky; top: 112px; }
+.privacy-page { padding-inline: 0; padding-top: 0; } .privacy-page .page-head { min-height: min(56svh, 34vw); padding: 128px var(--edge) 40px; display: grid; align-content: center; } .privacy-page h1 { max-width: 9em; }
+.privacy-page .card { display: flow-root; border-top: 1px solid var(--line); padding: clamp(40px, 7svh, 72px) var(--edge); scroll-margin-top: 56px; }
+.privacy-page h2 { font-size: clamp(32px, min(3.7vw, 8svh), 60px); scroll-margin-top: 104px; float: left; width: 38%; position: sticky; top: 96px; } .privacy-page .card > :not(h2) { margin-left: 46%; } .privacy-page .card > * + :not(h2) { margin-top: 14px; } .privacy-page .card > h2 + * { margin-top: 0; }
+.plain-list { display: grid; gap: 14px; } .plain-list li { position: relative; padding-left: 22px; } .plain-list li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: #5b6270; } .privacy-page .card p, .plain-list li { max-width: 62ch; color: var(--ink-2); font-size: 18px; } .privacy-page b { color: var(--ink); font-weight: 600; }
+.privacy-page .paint { inset: 0 0 auto; height: min(62svh, 40vw); }
+
+@media (max-width: 900px) {
+  .page { padding-block: 72px 48px; } .notice-page { min-height: 0; padding-top: 52px; gap: 18px; } .notice-page > :not(.paint) { width: auto; }
+  .form-page { grid-template-columns: minmax(0, 1fr); padding-top: 96px; } .form-page .page-head { position: static; }
+  .privacy-page { padding-top: 0; } .privacy-page .page-head { min-height: 0; padding: 104px var(--edge) 36px; } .privacy-page h2 { float: none; width: auto; position: static; margin-bottom: 18px; } .privacy-page .card > :not(h2) { margin-left: 0; }
+  .privacy-page .paint { position: absolute; margin: 0; height: 260px; } .privacy-page .paint img { height: 100%; }
+}

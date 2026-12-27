@@ -119,7 +119,9 @@ FAULTS = ("overflow", "contrast", "console", "csp", "requests", "fonts", "status
 # The public pages, then each signed-in page as each account: (name, account or None, address, expected status).
 APP_PAGES = (
     ("home", None, "/", 200),
+    ("setup", None, "/setup", 200),
     ("hi", None, "/hi", 200),
+    ("faq", None, "/faq", 200),
     ("your-ai", None, "/your-ai", 200),
     ("sign-in", None, "/sign-in", 200),
     ("privacy", None, "/privacy", 200),

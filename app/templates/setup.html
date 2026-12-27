@@ -1,0 +1,111 @@
+{% extends "site/base.html" %}
+{% block search %}{{ site.search("Add Spotter to Claude, ChatGPT and more: fitness MCP server", "How to add Spotter to Claude, ChatGPT, Antigravity, Grok, Mistral, Perplexity, VS Code, Cursor and Zed, with pictures. A second brain for fitness and a free fitness MCP server. One address or one line in a terminal, Google sign-in, no key to paste.", "/setup", origin) }}{% endblock %}
+{% block sheets %}<link rel="stylesheet" href="{{ site_files["pages.css"] }}">
+  <script src="{{ site_files["page.js"] }}" defer></script>{% endblock %}
+{# Set up: every app's steps, all open, from app/site_apps.py. The apps with pictures of their screens (seen) keep their name and
+   the address in view while the steps go by. The rule is agent_text.PASTE_RULE and its places web.rule_places, as on Set up
+   your AI. #}
+{% macro guide(app) %}<p class="sub">{{ {"yes": "Tried with Spotter.", "web": ""}.get(app.tried, "Not tried yet. From") }} <a href="{{ app.link }}" target="_blank" rel="noreferrer">{{ app.name }}'s guide</a></p>{% endmacro %}
+{% macro picture(name) %}{% set alt, size, small = pictures[name] %}<picture>{% if small %}<source media="(max-width: 700px)" srcset="/static/site/img/steps/{{ name }}-small.webp" width="{{ small[0] }}" height="{{ small[1] }}">{% endif %}<img src="/static/site/img/steps/{{ name }}.webp" alt="{{ alt }}" width="{{ size[0] }}" height="{{ size[1] }}"></picture>{% endmacro %}
+{% block main %}
+<section class="opening" aria-labelledby="title">
+  {{ site.paint("wave") }}
+  <div class="intro">
+    <h1 id="title">Add Spotter to your AI</h1>
+    <p class="lead">A free fitness log you talk to.</p>
+    <ol class="steps"><li>Give your AI the address.</li><li>Sign in with Google, tick 3 boxes.</li><li>Say "{{ setup_say }}"</li></ol>
+    {% if mcp_url %}{{ site.copy("address", address, "the address", true) }}{% endif %}
+    {{ site.notice(web_ready, mcp_url, signups_per_day, signed_in) }}
+    <details><summary>Which 3 boxes?</summary>
+      <ul class="facts"><li>You are 18 or over and agree to the Terms.</li><li>Spotter keeps the health data you log.</li><li>Spotter shares it with your AI.</li></ul>
+      <p>You tick them once, on Spotter's own page. Your AI needs all 3.</p></details>
+  </div>
+</section>
+<section class="room" id="apps" aria-labelledby="pick">
+  <h2 id="pick">Pick your app</h2>
+  <nav class="names" aria-label="Each app, step by step"><ul>
+    {% for app in apps %}<li><a href="#how-{{ app.key }}">{{ site.mark(app.key) }}<span>{{ app.name }}{% if app.early %}<small>{{ app.early }}</small>{% endif %}</span></a></li>
+    {% if app.key == "antigravity" %}<li><a href="#how-terminal">{{ site.mark("terminal") }}<span>Terminal</span></a></li>
+    <li><a href="#how-helpers">{{ site.mark("helper") }}<span>Duet, Dot, Grok Bot</span></a></li>
+    {% endif %}{% endfor %}</ul></nav>
+</section>
+{% for app in apps if app.key != "other" %}{% set seen = app.steps[0]|length > 1 %}
+<section class="room app{{ ' seen' if seen }}" id="how-{{ app.key }}" aria-labelledby="name-{{ app.key }}">
+  <div class="intro">
+    {{ site.mark(app.key) }}
+    <h2 id="name-{{ app.key }}">{{ app.name }}</h2>
+    {% if app.limit %}<p class="lead">{{ app.limit }}</p>{% endif %}
+    {% if app.open %}<a class="btn" href="{{ app.open[1] }}" target="_blank" rel="noreferrer">{{ app.open[0] }}</a>{% endif %}
+    {% if seen %}{% if app.key != "antigravity" %}{{ site.copy("address-" ~ app.key, address, "the address for " ~ app.name) }}{% endif %}
+    {{ guide(app) }}{% endif %}
+  </div>
+  <div class="do">
+    <ol class="steps">{% for step in app.steps %}<li><span>{{ step[0] }}</span>
+      {% for name in step[1:] if name in pictures %}{{ picture(name) }}{% endfor %}
+      {% if "lines" in step[1:] %}{{ site.copy("lines-" ~ app.key, app.code, "the " ~ app.name ~ " lines") }}{% endif %}</li>{% endfor %}</ol>
+    {% if app.code and not seen %}{{ site.copy("lines-" ~ app.key, app.code, "the " ~ app.name ~ " lines") }}{% endif %}
+    {% if not seen %}{% if app.key not in ("cursor", "zed") %}{{ site.copy("address-" ~ app.key, address, "the address for " ~ app.name) }}{% endif %}
+    {{ guide(app) }}{% endif %}
+    {% if app.key == "claude" %}<details><summary>Work plans</summary><p>On Team and Enterprise, an owner adds Spotter. Then each person connects it.</p></details>{% endif %}
+    {% if app.key == "antigravity" %}<details><summary>Stuck? On a phone?</summary>
+      <h3>On a phone</h3><p>Antigravity's phone app, where Google offers it, works through your computer while that is on. Spotter is not tried that way yet.</p>
+      <h3>The file isn't empty</h3><p>Keep what is there. Put only the "spotter" part inside "mcpServers", with a comma between servers.</p>
+      <h3>Opening it</h3><p>In Notepad, choose File, then Open, and paste the path as the name. On a Mac, open TextEdit, choose File, then Open, press Shift, Command and G together, and paste the path.</p>
+      <h3>Rather not?</h3><p><a href="#how-terminal">One line in a terminal</a> writes the same file for you.</p>
+      <h3>A "+ Custom" button</h3><p>Google's guide shows one behind the plus on that row. Version 2.43.1 did not have it for us. The guide says to set Settings, General, "Interface Layout" to "Software Engineering" first. If yours has it, paste the address there.</p></details>{% endif %}
+  </div>
+</section>
+{% if app.key == "antigravity" %}
+<section class="room app" id="how-terminal" aria-labelledby="name-terminal">
+  <div class="intro">{{ site.mark("terminal") }}<h2 id="name-terminal">One line in a terminal</h2>
+    <p class="lead">If you already use one of these tools, paste its line and sign in.</p></div>
+  <div class="do">
+    <dl class="rows">{% for key, label, line in lines %}<div><dt>{{ label }}</dt><dd>{{ site.copy("line-" ~ key, line, "the line for " ~ label) }}</dd></div>{% endfor %}</dl>
+    <details><summary>No sign-in page?</summary>
+      <h3>Claude</h3><p>That line needs a paid plan and Claude Code 2.1.330 or later. This one works in Claude Code only. Then type <code>/mcp</code>, pick spotter and sign in.</p>
+      {{ site.copy("line-claude-code", apps[0].tool.code, "the Claude Code line") }}
+      <h3>Codex</h3>{{ site.copy("line-codex-in", "codex mcp login spotter", "the Codex sign-in line") }}
+      <h3>Antigravity</h3><p>Type <code>/mcp</code>, pick spotter and choose Authenticate. Paste the code it gives you.</p>
+      <p class="sub">These lines come from each tool's own help. We have not signed in with them yet.</p></details>
+  </div>
+</section>
+<section class="room app" id="how-helpers" aria-labelledby="name-helpers">
+  <div class="intro">{{ site.mark("helper") }}<h2 id="name-helpers">Duet, Dot and Grok Bot</h2>
+    <p class="lead">We have not tried these yet.</p>
+    {{ site.copy("address-helpers", address, "the address for Grok Bot") }}</div>
+  <div class="do">
+    <dl class="rows">
+      <div><dt>Claude Duet</dt><dd>Uses the connectors you add in Claude.</dd></div>
+      <div><dt>ChatGPT's Dot</dt><dd>Shares ChatGPT's plugins. OpenAI doesn't say if ones you add yourself count.</dd></div>
+      <div><dt>Grok Bot</dt><dd>Open "Connect apps", then "Add a custom connector". Pick "Remote HTTPS", paste the address and press "Add plugin".</dd></div>
+    </dl>
+  </div>
+</section>
+{% endif %}
+{% endfor %}
+{% with app = apps[-1] %}
+<section class="room app" id="how-other" aria-labelledby="name-other">
+  <div class="intro"><h2 id="name-other">Using something else?</h2></div>
+  <div class="do">
+    <dl class="rows">
+      <div><dt>Other apps</dt><dd>If yours adds custom connectors with sign-in, paste the same address.</dd></div>
+      <div><dt>Can't add it yet</dt><dd>Microsoft Copilot and ChatGPT's phone app.</dd></div>
+    </dl>
+    <details><summary>Does your app only take local tools?</summary><p>{{ app.tool.before }}</p>
+      {{ site.copy("tool-other", app.tool.code, "the command") }}
+      <p class="sub"><a href="{{ app.tool.link }}" target="_blank" rel="noreferrer">mcp-remote's guide</a></p></details>
+    <p class="sub">Last changed {{ changed }}. <a href="/hi#help">Stuck?</a></p>
+  </div>
+</section>
+{% endwith %}
+<section class="room app" id="rule" aria-labelledby="name-rule">
+  <div class="intro"><h2 id="name-rule">One rule for every chat</h2>
+    <p class="lead">Paste this rule into your AI's settings, so that it holds in every chat.</p></div>
+  <div class="do">
+    {{ site.copy("paste-rule", paste_rule, "the rule") }}
+    <details><summary>Where it goes in each app</summary>
+      <ul class="facts">{% for app, way in places %}<li><b>{{ app }}.</b> {{ way|yours }}</li>{% endfor %}</ul></details>
+  </div>
+</section>
+{{ site.onward("runner", "Connected? Say hello", "/hi", "Your first day") }}
+{% endblock %}

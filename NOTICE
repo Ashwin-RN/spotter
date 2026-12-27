@@ -8,3 +8,10 @@ app/exercises.py, and the few of them repeated in tests and docs, are rows
 of the 2024 Adult Compendium of Physical Activities (Herrmann SD et al.,
 pacompendium.com), published under CC BY-NC-ND 4.0. They are not covered
 by the MIT License. Their own terms apply.
+
+app/static/site/story.js, a built file, holds React, React DOM and
+Scheduler, Copyright (c) Meta Platforms, Inc. and affiliates, under the
+MIT License, whose words are those in LICENSE.
+
+The fonts in app/static/site/fonts are under the SIL Open Font License
+1.1. Its words, and whose each font is, stand beside them.
