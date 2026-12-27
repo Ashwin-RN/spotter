@@ -165,7 +165,7 @@ def _notes(s, user, today: date, page: bool) -> Iterable[Spell]:
 def tried(note) -> Spell:
     """A note of what the person tries, as a spell: from its day to its end, or to the day it was ended on."""
     last = min(filter(None, (memory.end(note), note.ended_on)), default=None)
-    word = textwrap.shorten(note.text, TITLE_MOST, placeholder="...")
+    word = textwrap.shorten(note.text, TITLE_MOST, placeholder="")
     return Spell(TRYING, note.id, note.effective_on, last and max(last, note.effective_on), "Trying", word, kind=TRYING,
                  names=(note.text,))
 
