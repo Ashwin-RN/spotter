@@ -998,7 +998,7 @@ SHAPE_HOW = {"day": (
     "which one counts."),
     "event": "Up to 1 year ahead. Once it is over, edit its until.",
     "number": "Never an estimate.",
-    "climb": "One climb an item. Never fill in what they did not say: ask once."}
+    "climb": "One climb an item. Never fill in what they did not say: ask once, but never for the tries."}
 # What each records, in topic log.
 SHAPE_RECORDS = {"day": f"What the person says of a day itself. {DAY_KINDS}", "event": "What happened.", "number": "A score or a test.",
                  "climb": "A climb, by its grade."}
@@ -1011,9 +1011,9 @@ SHAPE_WORDS = {
                "unit": "A test's: cm, m, in, kg, lb, s, min or count.", "moment": "Beside training, if said.",
                "method": "How the test was done."},
     "climb": {"scale": "V, Font, YDS, French, UIAA or Ewbank.", "grade": "Such as V5.", "attempts": {
-        "type": "integer", "description": "The tries, 1 to 1,000. A flash is 1."}, "completed": {
+        "type": "integer", "description": "The tries, 1 to 1,000, if said. A flash is 1."}, "completed": {
         "type": "boolean", "description": "true when they sent it, false when they did not."}}}
-SHAPE_NEEDS = {"day": ["state"], "event": ["about"], "number": ["about", "value"], "climb": list(folded_details("climb"))}
+SHAPE_NEEDS = {"day": ["state"], "event": ["about"], "number": ["about", "value"], "climb": ["scale", "grade", "completed"]}
 SHAPE_DAY = {"event": "The first day, YYYY-MM-DD."}
 SHAPE_TOPICS = f"Or one of {', '.join((*STEP_DETAILS, *SAID_TOPICS.values()))}."
 

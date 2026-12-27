@@ -24,6 +24,9 @@ The filters are checked first (filters, contract inputs.md decisions 9 and 10): 
 common.entry_id, request_id and function through rules.text with their column's length as the limit, caller
 against models.CALLERS. owner_feedback checks its account_id the same way.
 
+calls_by_app() -> the assistants' calls in the same window (HOURS' own), a line an app: {app, calls, failed_calls, last_call},
+the most calls first. app is the name a call's row holds (calllog.app_name), null for the calls that named none.
+
 owner_accounts(account_id=None) -> {accounts, total, seen, drawn, seen_days, call_days, feedback_days}: the owner's
 page /owner/accounts reads it (contract owner-accounts.md, decisions 1 and 5). One line per account, newest first by
 created_at, at most ACCOUNTS_SHOWN of them, or the one account_id names (security part 2, D30): its id,
@@ -72,6 +75,7 @@ ACCOUNTS_SHOWN = 200  # security part 2, D30: the most account lines the page dr
 RECORD_ROWS = 20  # the record rows the page shows: a page size (decision 21), not a number from data
 REASON_MAX = OwnerAction.__table__.c.reason.type.length  # 200 (decision 9), the column's own length
 ACTIVE, SUSPENDED = STATUSES
+PAGE, ASSISTANT = CALLERS
 SUSPEND, LIFT = OWNER_ACTIONS
 
 
@@ -146,6 +150,15 @@ def _lines(s, since, failed_only: bool, limit: int, narrow: list) -> list[dict]:
     found.sort(key=lambda line: (line[5] is None, -(line[5].timestamp() if line[5] else 0)))
     return [{"account_id": i, "email": email, "name": name, "calls": n, "failed_calls": bad,
              "last_call": utc(at)} for i, email, name, n, bad, at in found[:limit]]
+
+
+def calls_by_app() -> list[dict]:
+    n, failed = func.count(CallLog.id), func.sum(case((FAILED, 1), else_=0))
+    lines = select(CallLog.app, n, failed, func.max(CallLog.started_at)).where(
+        CallLog.caller == ASSISTANT, CallLog.started_at >= db.utcnow() - timedelta(hours=HOURS[2])
+    ).group_by(CallLog.app).order_by(n.desc(), CallLog.app)
+    with db.new_session() as s:
+        return [{"app": app, "calls": calls, "failed_calls": bad, "last_call": utc(at)} for app, calls, bad, at in s.execute(lines)]
 
 
 def _answer(hours: int | None, accounts: list | None, calls, whose: bool = False) -> dict:

@@ -1,6 +1,7 @@
 """Eighteenth: the notebook (migrations/notebook_v1.py). memory_note says what a note is about in about, a list of names,
 and how long it holds in lasts; kind takes limit, aim, trying, fact or none; and exercise, family, body_region and subject go
-with their three indexes. person_order is new and empty. activity_climb's attempts may be null. A later package writes both.
+with their three indexes. person_order is new and empty. activity_climb's attempts may be null.
+call_log gains app, the name of the app that made a call: null on every row before it, and gone with the way down.
 
 The upgrade reads every note and writes it in the new form (notebook_v1.fold), a note taken off among them. A kept version
 is left as it was kept: memory.py folds it when it is read. A preference becomes a fact, and so stays one on the way back.
@@ -72,6 +73,7 @@ def upgrade():
     for index in table.indexes:
         op.execute(sa.schema.CreateIndex(index))
     _need_attempts(False)
+    op.add_column("call_log", sa.Column("app", sa.String(notebook_v1.APP_MOST)))
 
 
 def downgrade():
@@ -81,6 +83,7 @@ def downgrade():
     held = [f"{count} {what}" for what, count in _in_the_way(bind) if count]
     if held:
         raise RuntimeError("Cannot downgrade: something would be lost. Found " + "; ".join(held) + ". Nothing was changed.")
+    op.drop_column("call_log", "app")
     _need_attempts(True)
     op.drop_table("person_order")
     with op.batch_alter_table("memory_note") as batch:

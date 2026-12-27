@@ -5862,7 +5862,8 @@ async def owner_calls_page(request: Request) -> Response:
         sent["account_id"] = account_id
     found = await _db(services.owner_calls, sent)
     view = "no_account" if no_account else "lines" if account_id is None else "account"
-    return page(request, "owner_calls.html", **found, view=view, account_id=account_id, zone=user.time_zone,
+    apps = await _db(owner_service.calls_by_app) if view == "lines" else []
+    return page(request, "owner_calls.html", **found, apps=apps, view=view, account_id=account_id, zone=user.time_zone,
                 outcomes=OWNER_OUTCOME_WORDS, owner_links=OWNER_LINKS, owner_here=OWNER_LINKS[1][1])
 
 
