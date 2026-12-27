@@ -98,12 +98,13 @@
   </div>
 </section>
 {% endwith %}
+{# A backup, so it is one closed line. /setup#forgets opens it, by page.js or, with scripts off, by the browser itself:
+   it points inside the fold, not at it. #}
 <section class="room app" id="rule" aria-labelledby="name-rule">
-  <div class="intro"><h2 id="name-rule">One rule for every chat</h2>
-    <p class="lead">Paste this rule into your AI's settings, so that it holds in every chat.</p></div>
   <div class="do">
-    {{ site.copy("paste-rule", paste_rule, "the rule") }}
-    <details><summary>Where it goes in each app</summary>
+    <details><summary><h2 id="name-rule">Does your AI forget to use Spotter?</h2></summary>
+      <p id="forgets">Paste this rule into your AI's settings, so that it holds in every chat.</p>
+      {{ site.copy("paste-rule", paste_rule, "the rule") }}
       <ul class="facts">{% for app, way in places %}<li><b>{{ app }}.</b> {{ way|yours }}</li>{% endfor %}</ul></details>
   </div>
 </section>

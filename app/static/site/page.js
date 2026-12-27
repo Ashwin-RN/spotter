@@ -1,4 +1,4 @@
-// The public pages' one script: copy buttons, and opening the fold an address points into.
+// The public pages' one script: copy buttons, and opening the fold an address points into. The browser does the scrolling.
 for (const button of document.querySelectorAll('[data-copy-for]')) {
   const code = document.getElementById(button.dataset.copyFor), label = button.getAttribute('aria-label').replace('Copy ', '');
   let timer;
@@ -11,5 +11,5 @@ for (const button of document.querySelectorAll('[data-copy-for]')) {
     timer = setTimeout(say, 2000, 'Copy');
   });
 }
-const open = () => { const fold = location.hash && document.getElementById(location.hash.slice(1))?.closest('details'); if (fold) { fold.open = true; fold.scrollIntoView(); } };
+const open = () => { const fold = location.hash && document.getElementById(location.hash.slice(1))?.closest('details'); if (fold) fold.open = true; };
 addEventListener('hashchange', open); open();

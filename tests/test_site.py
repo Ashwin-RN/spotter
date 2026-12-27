@@ -343,6 +343,18 @@ def test_set_up_holds_the_rule_to_paste_whole_and_where_it_goes(client):
     assert shown == [tr.squash(f"{app}. {site.yours(way)}") for app, way in web.rule_places()] and len(shown) == len(web.RULE_PLACES)
 
 
+def test_the_rule_is_one_closed_line_and_its_address_points_inside_it(client):
+    """The rule is a backup, so nothing of it shows until it is asked for. /setup#forgets opens it: a browser opens a fold by
+    itself for an address inside it, and not for one on the fold's own line."""
+    page = Page("/setup", client.get("/setup").text)
+    [section] = [n for n in page.dom.find_all("section") if n.attrs.get("id") == "rule"]
+    [fold] = section.find_all("details")
+    [line] = fold.find_all("summary")
+    assert "open" not in fold.attrs and section.text() == fold.text() and line.text() == "Does your AI forget to use Spotter?"
+    [first] = [n for n in fold.iter() if n.attrs.get("id") == "forgets"]
+    assert first.tag == "p" and "forgets" not in [n.attrs.get("id") for n in line.iter()]
+
+
 def test_what_is_counted_is_counted(client):
     rows = Page("/faq", client.get("/faq").text).dom.find_all("dl", "rows")
     drawn = sum(len(dl.find_all("dt")) for dl in rows)
