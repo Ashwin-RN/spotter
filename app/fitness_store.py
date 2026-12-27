@@ -18,6 +18,7 @@ from app.models import Base, Exercise, User, UtcDateTime
 from migrations import details_v1
 from migrations.activity_v1 import tables as activity_tables
 from migrations.food_v1 import tables as food_tables
+from migrations.notebook_v1 import loosen
 from migrations.notes_v1 import extend
 from migrations.plan_v1 import tables as plan_tables
 
@@ -27,6 +28,7 @@ extend(climbs, eaten)  # their notes (0035); sessions and cardio have had one fr
 goals, routines, programs, changes = plan_tables(Base.metadata, UtcDateTime())
 details_v1.extend(sessions, parts, cardio, climbs, goals)  # what a person said of one beside its numbers (0037)
 details_v1.named_foods(eaten)
+loosen(climbs)  # a climb may have no tries (0040)
 
 
 class ActivitySession(Base):

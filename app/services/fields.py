@@ -1665,6 +1665,7 @@ OTHER_TABLES: dict[str, str] = {
     "memory_note": "get_data with area context reads notes, only under the person's two choices.",
     "memory_revision": "Prior notes are private; the export carries them when the person ticks the box.",
     "memory_choice": "Private memory choices.",
+    "person_order": "The order the person gave their goals and notes; the export carries it with the notes.",
     # The record of imports (Stage 9): no read takes it; a batch's undo and the import itself do.
     "import_batch": "Internal: the record of an import, for its token and its undo.",
     "import_item": "Internal: what an import wrote, for its undo and the next import of the same file.",

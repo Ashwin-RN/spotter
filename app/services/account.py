@@ -806,12 +806,13 @@ def finish_deletes(user_id: int | None = None, stop: threading.Event | None = No
 # What purge erases, a child before its parent: the write keys, the notes sent to Spotter's maker, the weight and
 # measurement stores, and the activity, food and plan stores (a set before its session, an entry before its saved
 # food). Nothing points at a goal, a routine or the program, so the plan tables go in any order. Then the private
-# notes of the memory store (Stage 7): a note's versions before the note, and the two choices, which purge turns off
+# notes of the memory store (Stage 7): the order the person gave their goals and notes (0040), a note's versions before the
+# note, and the two choices, which purge turns off
 # and never deletes, so their revision goes on and a Settings form drawn before the purge stays stale (_purge).
 FITNESS = (fitness_store.Revision, fitness_store.ActivitySet, fitness_store.ActivitySession,
            fitness_store.ActivityCardio, fitness_store.ActivityClimb, fitness_store.FoodLog, fitness_store.FoodSaved,
            fitness_store.PlanGoal, fitness_store.PlanRoutine, fitness_store.PlanProgram, fitness_store.PlanChange)
-MEMORY = (memory_store.MemoryRevision, memory_store.MemoryNote, memory_store.MemoryChoice)
+MEMORY = (memory_store.PersonOrder, memory_store.MemoryRevision, memory_store.MemoryNote, memory_store.MemoryChoice)
 # The record of imports (Stage 9): a batch's items, staged rows, held-day choices and undo record (0032) before the
 # batch, the import page's saved mappings (0030), and the account's counts of unrecognised file shapes (0032), whose
 # readable names go too when the accounts left fall under 3 (_forget_shapes, called last). Erasure wins over

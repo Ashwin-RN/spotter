@@ -1,0 +1,243 @@
+"""Frozen tables and names of the notebook, used by 0040 and app/memory_store.py: a private note that says what it is about
+and how long it holds, and the order a person puts their goals and notes in. It imports nothing of the app.
+
+What a note is about is a JSON list of names in about, each "<sort>:<name>": lift (a lift's key, or own:<id> for one of the
+person's own), family, part (of the body), kit, figure, sort (of activity) and word, the person's own word. lasts says how
+long it holds as it was said, and until is its last day when it was given one.
+
+fold reads what a note held before 0040 into this form, and unfold reads this form back. Both go over the dict of a note's
+fields, so a row and a kept version (memory_revision.snapshot, JSON) are read by the one rule: 0040 folds the rows on the way
+up and unfolds both on the way down, and memory.py folds a version that was kept before. Never edit this file once 0040 has
+run on the host."""
+import json
+from datetime import date, timedelta
+
+import sqlalchemy as sa
+
+from migrations.activity_v1 import owner
+from migrations.memory_v1 import SOURCES, STATES
+
+KINDS = ("limit", "aim", "trying", "fact")
+LASTS = ("until changed", "until day", "passing")
+PASSING_DAYS = 14  # how many days a passing note goes along, its own day the first, as LOOSE_DAYS had it before 0040
+ORDERED = ("goal", "note")
+OLD_COLUMNS = ("exercise", "family", "body_region", "subject")
+OLD_INDEXES = {"ix_memory_note_subject": ("user_id", "state", "subject"), "ix_memory_note_exercise": ("user_id", "exercise"),
+               "ix_memory_note_family": ("user_id", "family")}
+
+KIND_NOW = {"constraint": "limit", "intention": "aim", "preference": "fact", "fact": "fact"}
+KIND_BEFORE = {"limit": "constraint", "aim": "intention", "fact": "fact"}  # trying had no word
+# A subject of before by the name it is now. Food and training are figures, and the other four a word.
+SUBJECT_NOW = {"food": "figure:food", "training": "figure:workouts", "aims": "word:aims", "body": "word:body",
+               "life": "word:life", "gaps": "word:gaps"}
+SUBJECT_BEFORE = {name: subject for subject, name in SUBJECT_NOW.items()}
+GENERAL = "word:general"  # what a note that was on nothing is about
+# The parts of the body the older form took. Those made since have no place in it.
+PARTS_BEFORE = frozenset(("abdominals", "abductors", "adductors", "biceps", "calves", "chest", "forearms", "glutes",
+                          "hamstrings", "lats", "lower back", "middle back", "neck", "quadriceps", "shoulders", "traps",
+                          "triceps", "knee"))
+
+# A family of one lift, whose key is that lift's.
+_ALONE = (
+    "goblet_squat box_squat overhead_squat single_leg_leg_press hack_squat pendulum_squat belt_squat "
+    "bodyweight_squat wall_sit sumo_deadlift rack_pull stiff_leg_deadlift good_morning glute_bridge "
+    "single_leg_glute_bridge kettlebell_swing single_arm_kettlebell_swing cable_pull_through back_extension "
+    "machine_back_extension reverse_hyperextension power_clean clean hang_clean clean_and_jerk snatch "
+    "power_snatch kettlebell_clean kettlebell_snatch kettlebell_sumo_high_pull dumbbell_arnold_press push_press "
+    "push_jerk split_jerk landmine_press push_up incline_push_up decline_push_up close_grip_push_up "
+    "handstand_push_up bench_dip machine_dip chin_up neutral_grip_pull_up muscle_up dead_hang "
+    "close_grip_lat_pulldown reverse_grip_lat_pulldown single_arm_lat_pulldown straight_arm_pulldown "
+    "reverse_grip_barbell_row seated_cable_row plate_loaded_high_row t_bar_row chest_supported_t_bar_row "
+    "inverted_row suspension_row face_pull farmers_carry suitcase_carry sled_push sled_pull sled_drag plank "
+    "side_plank dead_bug hanging_knee_raise hanging_leg_raise captains_chair_knee_raise lying_leg_raise "
+    "decline_crunch sit_up reverse_crunch bicycle_crunch v_up russian_twist ab_wheel_rollout pallof_press "
+    "cable_woodchop dumbbell_side_bend machine_torso_rotation medicine_ball_slam low_cable_crossover "
+    "dumbbell_pullover band_pull_apart cable_external_rotation incline_dumbbell_curl dumbbell_concentration_curl "
+    "triceps_pushdown rope_pushdown dumbbell_triceps_kickback machine_triceps_extension leg_extension "
+    "single_leg_leg_extension leg_curl seated_leg_curl standing_leg_curl nordic_hamstring_curl glute_ham_raise "
+    "seated_calf_raise leg_press_calf_raise machine_calf_press band_lateral_walk kettlebell_turkish_get_up "
+    "kettlebell_windmill kettlebell_halo wall_ball burpee_broad_jump box_jump burpee "
+)
+# {a family: the keys of its lifts}, for a family of more.
+_FAMILIES = {
+    "bench_press": "bench_press dumbbell_bench_press smith_bench_press machine_chest_press "
+                   "plate_loaded_chest_press cable_chest_press",
+    "incline_bench_press": "incline_bench_press incline_dumbbell_press incline_smith_press "
+                           "incline_machine_press incline_plate_loaded_press",
+    "decline_bench_press": "decline_bench_press decline_dumbbell_press decline_smith_press "
+                           "decline_plate_loaded_press",
+    "close_grip_bench_press": "close_grip_bench_press close_grip_dumbbell_bench_press close_grip_smith_bench_press",
+    "barbell_floor_press": "barbell_floor_press dumbbell_floor_press",
+    "back_squat": "back_squat smith_squat dumbbell_squat",
+    "front_squat": "front_squat kettlebell_front_squat",
+    "leg_press": "leg_press machine_leg_press",
+    "bulgarian_split_squat": "bulgarian_split_squat smith_bulgarian_split_squat barbell_bulgarian_split_squat",
+    "walking_lunge": "walking_lunge dumbbell_walking_lunge barbell_walking_lunge sandbag_lunge",
+    "dumbbell_lunge": "dumbbell_lunge barbell_lunge",
+    "dumbbell_reverse_lunge": "dumbbell_reverse_lunge barbell_reverse_lunge",
+    "step_up": "step_up barbell_step_up",
+    "thruster": "thruster dumbbell_thruster kettlebell_thruster",
+    "deadlift": "deadlift trap_bar_deadlift dumbbell_deadlift kettlebell_deadlift",
+    "romanian_deadlift": "romanian_deadlift dumbbell_romanian_deadlift smith_romanian_deadlift "
+                         "kettlebell_romanian_deadlift",
+    "single_leg_dumbbell_romanian_deadlift": "single_leg_dumbbell_romanian_deadlift "
+                                             "single_leg_kettlebell_romanian_deadlift",
+    "hip_thrust": "hip_thrust smith_hip_thrust plate_loaded_hip_thrust dumbbell_hip_thrust",
+    "overhead_press": "overhead_press dumbbell_shoulder_press smith_shoulder_press machine_shoulder_press "
+                      "plate_loaded_shoulder_press kettlebell_overhead_press",
+    "dip": "dip assisted_dip",
+    "pull_up": "pull_up assisted_pull_up band_assisted_pull_up",
+    "lat_pulldown": "lat_pulldown plate_loaded_lat_pulldown",
+    "barbell_row": "barbell_row bent_over_dumbbell_row smith_row",
+    "dumbbell_row": "dumbbell_row kettlebell_row single_arm_cable_row",
+    "chest_supported_dumbbell_row": "chest_supported_dumbbell_row machine_row plate_loaded_row",
+    "barbell_upright_row": "barbell_upright_row dumbbell_upright_row cable_upright_row smith_upright_row",
+    "crunch": "crunch cable_crunch machine_crunch",
+    "dumbbell_fly": "dumbbell_fly pec_deck cable_crossover",
+    "incline_dumbbell_fly": "incline_dumbbell_fly incline_cable_fly",
+    "lateral_raise": "lateral_raise cable_lateral_raise machine_lateral_raise",
+    "dumbbell_front_raise": "dumbbell_front_raise cable_front_raise plate_front_raise",
+    "dumbbell_rear_delt_fly": "dumbbell_rear_delt_fly reverse_pec_deck cable_rear_delt_fly",
+    "barbell_shrug": "barbell_shrug dumbbell_shrug trap_bar_shrug smith_shrug cable_shrug",
+    "dumbbell_curl": "dumbbell_curl barbell_curl ez_bar_curl cable_curl machine_curl",
+    "ez_bar_preacher_curl": "ez_bar_preacher_curl dumbbell_preacher_curl machine_preacher_curl cable_preacher_curl",
+    "dumbbell_hammer_curl": "dumbbell_hammer_curl cable_hammer_curl",
+    "overhead_cable_triceps_extension": "overhead_cable_triceps_extension overhead_dumbbell_triceps_extension "
+                                        "overhead_ez_bar_triceps_extension",
+    "ez_bar_skull_crusher": "ez_bar_skull_crusher dumbbell_skull_crusher",
+    "barbell_wrist_curl": "barbell_wrist_curl dumbbell_wrist_curl",
+    "calf_raise": "calf_raise smith_calf_raise dumbbell_calf_raise",
+    "machine_hip_abduction": "machine_hip_abduction cable_hip_abduction",
+    "machine_hip_adduction": "machine_hip_adduction cable_hip_adduction",
+    "cable_glute_kickback": "cable_glute_kickback machine_glute_kickback",
+}
+FAMILY = {**{key: key for key in _ALONE.split()},
+          **{key: family for family, keys in _FAMILIES.items() for key in keys.split()}}  # {a lift's key: its family's}
+
+
+def note_rules() -> dict:
+    """{a CHECK's name: its condition} of memory_note that 0040 makes or changes."""
+    def one_of(column, values):
+        return f"{column} IN ({', '.join(repr(value) for value in values)})"
+    return {"kind": one_of("kind", KINDS), "lasts": one_of("lasts", LASTS),
+            "until": "(lasts = 'until day' AND until IS NOT NULL) OR (lasts <> 'until day' AND until IS NULL)"}
+
+
+def tables(metadata, instant):
+    """(memory_note as 0040 leaves it, person_order)."""
+    note = sa.Table("memory_note", metadata,
+        sa.Column("id", sa.Integer, primary_key=True, autoincrement=False), owner(),
+        sa.Column("revision", sa.Integer, nullable=False),
+        sa.Column("kind", sa.String(12)),
+        sa.Column("text", sa.Text, nullable=False),
+        sa.Column("effective_on", sa.Date, nullable=False),  # the person's own day it became true
+        sa.Column("for_date", sa.Date),  # an aim's day
+        sa.Column("until", sa.Date),  # its last day, when it was given one
+        sa.Column("state", sa.String(12), nullable=False),
+        sa.Column("ended_on", sa.Date),
+        sa.Column("superseded_by", sa.Integer),
+        sa.Column("source", sa.String(8), nullable=False),
+        sa.Column("created_at", instant, nullable=False),
+        sa.Column("updated_at", instant, nullable=False),
+        sa.Column("deleted_at", instant),
+        sa.Column("about", sa.Text, nullable=False),
+        sa.Column("lasts", sa.String(16), nullable=False),
+        sa.CheckConstraint("id > 0 AND revision > 0", name="identity"),
+        sa.CheckConstraint("length(text) BETWEEN 1 AND 1024", name="text"),
+        sa.CheckConstraint(f"state IN ({', '.join(repr(value) for value in STATES)})", name="state"),
+        sa.CheckConstraint(f"source IN ({', '.join(repr(value) for value in SOURCES)})", name="source"),
+        *(sa.CheckConstraint(condition, name=name) for name, condition in note_rules().items()),
+        sa.UniqueConstraint("user_id", "id"))
+    return note, order(metadata)
+
+
+def order(metadata):
+    """person_order: the place a person gives one of their goals or notes, one row a person and thing."""
+    return sa.Table("person_order", metadata,
+        sa.Column("id", sa.Integer, primary_key=True), owner(),
+        sa.Column("place", sa.Integer, nullable=False),
+        sa.Column("kind", sa.String(4), nullable=False),
+        sa.Column("ref_id", sa.Integer, nullable=False),
+        sa.CheckConstraint(f"kind IN ({', '.join(repr(value) for value in ORDERED)})", name="kind"),
+        sa.CheckConstraint("place > 0", name="place"),
+        sa.Index("uq_person_order_thing", "user_id", "kind", "ref_id", unique=True))
+
+
+def loosen(climb) -> None:
+    """The mapped activity_climb, whose attempts may be null."""
+    climb.c.attempts.nullable = True
+
+
+# ---------------------------------------------------------------- a note's fields, before and now
+
+def names(about: str) -> list[str]:
+    """The names of an about column."""
+    return json.loads(about)
+
+
+def written(found) -> str:
+    """Names as the about column holds them: each once, in the order said, with no space between."""
+    return json.dumps(list(dict.fromkeys(found)), ensure_ascii=False, separators=(",", ":"))
+
+
+def fold(held: dict) -> dict:
+    """A note's fields in this form, whichever form they are in: those kept since 0040 as they are."""
+    if "about" in held:
+        return held
+    exercise, family, region, subject = (held.get(name) for name in OLD_COLUMNS)
+    found = [f"lift:{exercise}"] if exercise else []
+    if family and family != FAMILY.get(exercise):  # a lift's own family is known by the lift
+        found.append(f"family:{family}")
+    found += [f"part:{region}"] if region else []
+    found += [SUBJECT_NOW[subject]] if subject else []
+    until = held.get("until")
+    return {**{name: value for name, value in held.items() if name not in OLD_COLUMNS},
+            "kind": KIND_NOW.get(held.get("kind")), "about": written(found or [GENERAL]),
+            "lasts": "until day" if until else "until changed" if found else "passing"}
+
+
+def unfold(held: dict) -> dict | None:
+    """A note's fields as they were held before 0040, or None for one that form cannot hold (barred says why)."""
+    if "about" not in held:
+        return held
+    if barred(held):
+        return None
+    about = names(held["about"])
+    of = dict(name.split(":", 1) for name in about if name not in SUBJECT_BEFORE)
+    subject = next((SUBJECT_BEFORE[name] for name in about if name in SUBJECT_BEFORE), None)
+    out = {name: value for name, value in held.items() if name not in ("about", "lasts")}
+    if held["lasts"] == "passing" and about != [GENERAL]:  # one on something had a last day, or none
+        out["until"] = (date.fromisoformat(held["effective_on"]) + timedelta(days=PASSING_DAYS - 1)).isoformat()
+    return {**out, "kind": KIND_BEFORE.get(held["kind"]), "exercise": of.get("lift"),
+            "family": FAMILY.get(of.get("lift")) or of.get("family"), "body_region": of.get("part"),
+            "subject": subject}
+
+
+OWN_WORD, MANY, NO_PLACE, TRYING, LASTING = (
+    "about a word of the person's own", "about more than one thing of a sort", "about something with no field before 0040",
+    "of kind trying", "about nothing in particular, with no end")
+
+
+def barred(held: dict) -> tuple:
+    """Why the form of before 0040 cannot hold a note, () when it can. No word of the note's is in it."""
+    if "about" not in held:
+        return ()
+    about = names(held["about"])
+    rest = [name for name in about if name not in SUBJECT_BEFORE]
+    sorts = [name.partition(":")[0] for name in rest]
+    lifts = [name.partition(":")[2] for name in rest if name.startswith("lift:")]
+    # A lift and the family it is of are one thing: they had a column each.
+    of_lifts = {name.partition(":")[2] for name in rest if name.startswith("family:")} - {FAMILY.get(key) for key in lifts}
+    out = []
+    if "word" in sorts and about != [GENERAL]:
+        out.append(OWN_WORD)
+    if len(lifts) + len(of_lifts) > 1 or sorts.count("part") > 1 or len(about) - len(rest) > 1:
+        out.append(MANY)
+    if {"kit", "figure", "sort"} & set(sorts) or any(
+            name.startswith("part:") and name.partition(":")[2] not in PARTS_BEFORE for name in rest):
+        out.append(NO_PLACE)
+    if held["kind"] == "trying":
+        out.append(TRYING)
+    if about == [GENERAL] and held["lasts"] == "until changed":
+        out.append(LASTING)
+    return tuple(out)

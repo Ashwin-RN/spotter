@@ -565,14 +565,14 @@ def tried(function: str, sent, also=(), counted=(), page=False) -> str:
 
 def did(result: dict | None) -> set[str]:
     """What a write's own answer says became of what it asked for: written, duplicate (there already), waiting (it
-    waits for the person's answer, so nothing of it is written) or preview (dry_run). A call that holds items has one
+    waits for the person's answer, so nothing of it is written), preview (dry_run) or off (a note, with notes off). A call that holds items has one
     for each kind of row in it. Nothing for a refusal, or for work that did not finish. The one reading of an answer:
     the call's outcome, what a withheld answer says instead, and the first entry's offer all take it from here."""
     if result is None or "error" in result or "errors" in result:
         return set()
     rows = result["results"] if isinstance(result.get("results"), list) else [result]
     return {"waiting" if row.get("waiting") else "duplicate" if row.get("duplicate") is True
-            else "preview" if row.get("dry_run") is True else "written" for row in rows}
+            else "preview" if row.get("dry_run") is True else "off" if row.get("saved") is False else "written" for row in rows}
 
 
 def outcome(result: dict | None, write: bool, repeat: bool = False) -> str:
@@ -592,7 +592,7 @@ def outcome(result: dict | None, write: bool, repeat: bool = False) -> str:
     done = did(result)
     if done & {"waiting", "preview"} and "written" not in done:
         return "preview"  # shown to the person, and nothing written until they answer
-    return "duplicate" if done == {"duplicate"} else "written"
+    return "written" if "written" in done else "duplicate" if "duplicate" in done else "refused" if done else "written"
 
 
 def step(error_code: str | None, reply: bool = False) -> str | None:

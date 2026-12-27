@@ -5593,6 +5593,7 @@ EXTRA_DELETE_LABELS = {
     # The activity, food and plan stores: what is no kind of its own.
     "fitness_revision": "Activity, food and plan revisions", "plan_change": "Goal and program changes",
     "memory_note": "Saved notes", "memory_revision": "Note revisions", "memory_choice": "Memory choices",
+    "person_order": "The order of your goals and notes",
 }
 
 

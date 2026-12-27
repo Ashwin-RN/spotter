@@ -13,6 +13,9 @@ delete_entry(user_id, kind, entry_id[, by, confirm])
                                             {kind, id, deleted: false, dry_run: true, entry, confirm, note}
                                             by claude on a page-confirm account: only the preview
                                             {kind, id, deleted: false, dry_run: true, entry, note, links}
+drop_about(user_id, about[, kind, entry_id, may_delete])
+                                         -> delete_entry's answer for the one note or event that fits, or
+                                            {deleted: false, dry_run: true, matches, note}
 restore_entry(user_id, kind, entry_id[, by, undo_edit])
                                          -> {kind, id, restored: true, entry, replaced [entries][, note]}
                                             with undo_edit, also {undone, duplicate, summary[, before]}
@@ -36,6 +39,9 @@ revision_asked(user_id, function, kind, entry_id[, undo_edit, may_delete])
   page: a call by claude never deletes. With no confirm it is the preview, with no confirm code and with links.delete,
   the page (links.delete_page) where the person presses Delete. With any confirm it is confirm_on_page, which carries
   the same link: no code, a right one included, lets an assistant delete with no person there.
+- What the person says of themselves (a private note, and an event such as a trip) is dropped at once through an assistant
+  too, on their word in the chat, with no page and no code (contract notebook, E): it holds no figure, and restore_entry
+  brings it back. By its id with its revision, or by what it is about (drop_about).
 - One live entry per day: a measurement of a kind with one value a day, and each kind of thing said of a day.
   Restoring one soft-deletes the live one in its place, and the result names it under "replaced", so the swap
   can itself be undone with another restore. Where a partial unique index on live rows holds it (day_fact), the live
@@ -187,6 +193,19 @@ MISMATCH_NOTE = ("That confirm does not match this entry as it stands, so nothin
 # refusal of any confirm.
 LINK_NOTE = ("Nothing was deleted. Show the person this entry and give them links.delete: they delete it on that page. "
              "Send no confirm: it deletes nothing on this account.")
+DROPPED_NOTE = ("Dropped: it is hidden and goes along with no answer. Say so in a few words, and that they can have it back: "
+                "restore_entry with the same kind and id brings it back.")
+DELETED_NOTE = "Deleted. restore_entry with the same kind and id brings it back."
+# drop_about with no one thing that fits.
+WHICH_NOTE = ("More than one fits, so nothing was dropped. Drop the one the person means by its kind, entry_id and revision. "
+              "Ask only when their words do not say which.")
+NEAR_NOTE = ("Nothing is about exactly that, so nothing was dropped. These are near it. Drop the one the person means by its kind, "
+             "entry_id and revision. Ask when their words do not say which.")
+NONE_NOTE = "Nothing of the person's that holds now is about that, so nothing was dropped."
+# The same where the choices keep notes from an assistant: the same words whatever is stored.
+NO_EVENT_NOTE = "No event of the person's that holds now is about that, so nothing was dropped."
+NOT_LOOKED_NOTE = "Notes were not looked at: on this account they are off or not shared with you."
+NAMES_NOTE = "Their notes are about: {names}."
 ON_PAGE = ("confirm_on_page", "This account confirms each delete on a Spotter page, so nothing was deleted.",
            "Send no confirm. Give the person links.delete: they delete the entry on that page.")
 ROUTINE_LIVE = "Nothing to do: it is live. get_routines shows it."  # not_deleted's fix for a routine or the program
@@ -339,13 +358,14 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
             return refused
         if model is Event and (conflict := measure.removable(s, row)):
             return conflict
-        if by == "claude" and not user.delete_in_chat:  # confirmed on a page: this call never deletes
+        at_once = by == "claude" and _said_of_themselves(model)
+        if by == "claude" and not at_once and not user.delete_in_chat:  # confirmed on a page: this call never deletes
             page = {"delete": links.delete_page(kind, row.id)}
             if confirm is not None:
                 return {**error(*ON_PAGE), "links": page}
             return _with_summary({"kind": kind, "id": row.id, "deleted": False, "dry_run": True,
                                   "entry": entry_dict(row), "note": LINK_NOTE, "links": page}, row, user)
-        if by == "claude":
+        if by == "claude" and not at_once:
             code = f"{confirm_code(user_id, kind, row)}|{weight._authority(s, user)}|{row.revision}"
             code = hashlib.sha256(code.encode()).hexdigest()[:12]
             if confirm != code:  # a preview: nothing of the row is set
@@ -354,8 +374,71 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
                                       "note": PREVIEW_NOTE if confirm is None else MISMATCH_NOTE}, row, user)
         remove(s, row, by)
         out = {"kind": kind, "id": row.id, "deleted": True, "entry": entry_dict(row),
-               "note": "Deleted. restore_entry with the same kind and id brings it back."}
+               "note": DROPPED_NOTE if at_once else DELETED_NOTE}
         return _with_summary({**out, "dry_run": False} if by == "claude" else out, row, user)
+
+
+def _said_of_themselves(model) -> bool:
+    """Whether an entry is what the person said happened, with no figure in it: an event."""
+    return model is happened.MODELS[shapes.EVENT]
+
+
+def drop_about(user_id: int, about, kind=None, entry_id=None, may_delete=None) -> dict:
+    """delete_entry through an assistant by what a note or an event is about, in place of an id. The person's live notes and
+    their events that are not over are looked at. One that is about every name sent, the same thing and nothing near it, is a
+    match (subjects.same, happened.is_about), and the one match is dropped. With more than one, each is listed; with none,
+    those near it are (subjects.meets, or one name of several), and nothing is dropped. Notes are looked at only where the
+    person's choices let an assistant change one: with kind context their refusal is the answer, with no kind the events are
+    left, and it is said that notes were not looked at."""
+    from app.services import memory, subjects
+    if entry_id is not None or not (kind is None or memory.is_context(kind)):
+        return error("invalid_field", "about goes with kind context, or no kind, and with no entry_id.",
+                     "Send about alone, or kind, entry_id and revision.", field="about")
+    with db.session_scope() as s:
+        user = lock_user(s, user_id)
+        if user is None:
+            return no_account()
+        closed = memory.gate(s, user_id, "change")
+        refused = (closed if kind is not None else None) or (may_delete(user.claude_can) if may_delete else None) or (
+            None if weight._allowed(s, user, "claude") else weight._refused()) or check_write_limit(s, user_id)
+        if refused:
+            return refused
+        own_lifts(s, user_id)
+        asked = subjects.read(about, errors := [])
+        if not asked and not errors:
+            errors.append(error("missing_field", "about names nothing.", "Send what the note or event is about.", field="about"))
+        if errors:
+            return rules.combine(errors)
+        today = users.today_for(user)
+        notes = [] if closed else memory.live(s, user_id, today)
+        ahead = happened.over(s, user_id, today, None)
+
+        def fit(note_fits, how):
+            """The notes, and the events, that fit. how: all for every name sent, any for one of them."""
+            return ([note for note in notes if note_fits(asked, memory.names(note.about))],
+                    [row for row in ahead if how(happened.is_about(row, name) for name in subjects.split(about))])
+        found, events = fit(subjects.same, all)
+        if len(found) + len(events) == 1:
+            if found:
+                return memory.dropped(s, found[0], "claude")
+            [row] = events
+            remove(s, row, "claude")
+            return _with_summary({"kind": shapes.EVENT, "id": row.id, "deleted": True, "entry": entry_dict(row),
+                                  "note": DROPPED_NOTE, "dry_run": False}, row, user)
+        several = bool(found or events)
+        if not several:
+            found, events = fit(subjects.meets, any)
+        matches = [{"kind": "context", "entry_id": note.id, "revision": note.revision, "date": note.effective_on.isoformat(),
+                    "words": note.text} for note in found]
+        matches += [{"kind": shapes.EVENT, "entry_id": row.id, "revision": row.revision, "date": row.on_date.isoformat(),
+                     "words": happened.sentence(row, today)} for row in events]
+        names = dict.fromkeys(name for note in notes for name in memory.shown_about(note))
+        says = [WHICH_NOTE if several else NEAR_NOTE if matches else NO_EVENT_NOTE if closed else NONE_NOTE]
+        if names and not matches:
+            says.append(NAMES_NOTE.format(names=", ".join(names)))
+        if closed:
+            says.append(NOT_LOOKED_NOTE)
+        return {"deleted": False, "dry_run": True, "matches": matches, "note": " ".join(says)}
 
 
 def remove(s, row, by) -> None:
@@ -961,11 +1044,11 @@ def revision_asked(user_id: int, function: str, kind, entry_id, *, undo_edit=Fal
     It is reached through the same checks as the call itself, in its order, before anything of the entry is shown:
     the MCP wrapper's (a note's choices, the delete switch, the write limit, under weight.atomic's lock), then the
     call's own opening. delete_entry's is its own preview (delete_entry with no confirm, which sets nothing), the
-    delete switch again on the locked row among it. A note's delete (whose own path refuses a call with no revision
-    before its preview), edit_entry's and restore_entry's is _as_it_stands. A refusal on the way is answered as the
+    delete switch again on the locked row among it. The delete of what goes at once, a note or an event, has no preview: its,
+    edit_entry's and restore_entry's is _as_it_stands. A refusal on the way is answered as the
     call answers it: not_allowed, the same not_found for another account's id as for an unknown one, and for a note
     the one memory.not_allowed() unless keep and share are both on."""
-    if function == "delete_entry" and _note(kind) is None:
+    if function == "delete_entry" and _note(kind) is None and not _said_of_themselves(_model(_deletable(), table_word(kind))):
         found = delete_entry(user_id, kind, entry_id, "claude", may_delete=may_delete)
     else:
         found = _as_it_stands(user_id, function, kind, entry_id, truthy(undo_edit), may_delete)
@@ -1000,7 +1083,7 @@ def as_it_stands(refused: dict, user_id: int, function: str, kind, entry_id, *, 
 
 
 def _as_it_stands(user_id: int, function: str, kind, entry_id, undo: bool, may_delete=None) -> dict:
-    """edit_entry's or restore_entry's opening, or a note's delete, run as the call runs it up to the lookup and no
+    """edit_entry's or restore_entry's opening, or the delete of a note or an event, run as the call runs it up to the lookup and no
     further: the kind, the lock, the write limit, the person's consent and the row, a note's through memory's own gate
     and, for its delete, the delete switch (may_delete) after it, as memory.delete has them. {kind, id, entry} or the
     refusal. A read: nothing is set. Live rows only, but for restore_entry without undo_edit, which looks at a deleted
@@ -1028,7 +1111,8 @@ def _as_it_stands(user_id: int, function: str, kind, entry_id, undo: bool, may_d
     if model is None:
         return _unknown(kind, kinds)
     with db.session_scope() as s:
-        _, row, refused = _opened(s, user_id, "claude", model, kind, entry_id, deleted=deleted)
+        may = (lambda user: may_delete(user.claude_can)) if function == "delete_entry" and may_delete is not None else None
+        _, row, refused = _opened(s, user_id, "claude", model, kind, entry_id, deleted=deleted, first=may)
         return refused or {"kind": kind, "id": row.id, "entry": entry_dict(row)}
 
 

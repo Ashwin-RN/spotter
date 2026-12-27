@@ -1747,7 +1747,7 @@ def _notes(m: _Moment, on: date | None, page: bool) -> Read:
     if not page:
         return _read(m, name, (NOTES_LINE,), said="Notes")
     from app.services import memory
-    held = memory.own_notes(m.user.id, today=m.today, session=m.s)
+    held = memory.own_notes(m.user.id, today=m.today, session=m.s) if memory.choices(m.s, m.user.id)["keep"] else None
     rows = [] if held is None else held["active"] if on is None else [
         n for part in ("active", "history") for n in held[part] if on.isoformat() in (n["for_date"], n["effective_on"])]
     if not rows:

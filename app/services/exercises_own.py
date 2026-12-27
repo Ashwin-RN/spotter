@@ -58,6 +58,7 @@ from app.services.common import (
     turn,
 )
 from migrations.exercise_v2 import NAME_LENGTH, RECORDS, WORDS_LENGTH
+from migrations.notebook_v1 import names, written
 
 log = logging.getLogger(__name__)
 
@@ -72,6 +73,11 @@ REVISION_KIND, ALIAS_KIND = "exercise", "exercise_alias"
 
 def note_key(exercise_id: int) -> str:
     return NOTE_KEY.format(exercise_id)
+
+
+def _about_own(exercise_id: int):
+    """The SQL of a note that is about this own exercise: its name among those the note is about."""
+    return MemoryNote.about.contains(f'"lift:{note_key(exercise_id)}"', autoescape=True)
 
 
 def note_id(key) -> int | None:
@@ -426,8 +432,7 @@ def _in_use(s, user_id: int, row: Exercise, besides: int | None = None, but: dic
         return True
     if any(row.name in _names_in(r) for r in _routines(s, user_id)):
         return True
-    if s.scalar(select(func.count()).select_from(MemoryNote).where(MemoryNote.user_id == user_id,
-                                                                    MemoryNote.exercise == note_key(row.id))):
+    if s.scalar(select(func.count()).select_from(MemoryNote).where(MemoryNote.user_id == user_id, _about_own(row.id))):
         return True
     text = or_(R.before.like(f"%{_VERSION_ID.format(row.id)},%"), R.before.like(f"%{_VERSION_ID.format(row.id)}}}%"),
                R.before.like(f"%{_VERSION_SET.format(row.id)}%"))
@@ -646,12 +651,11 @@ def _move(s, user_id: int, row: Exercise, target: Exercise, by: str) -> dict:
     shared_key = None if target.user_id is not None else next(
         (m for m in exercise_list.MOVEMENTS if m.name == target.name), None)
     to_key = note_key(target.id) if target.user_id is not None else (shared_key.key if shared_key else None)
-    to_family = shared_key.family if shared_key is not None else None
     from app.services import memory
-    for note in s.scalars(select(MemoryNote).where(MemoryNote.user_id == user_id,
-                                                   MemoryNote.exercise == note_key(row.id))):
+    for note in s.scalars(select(MemoryNote).where(MemoryNote.user_id == user_id, _about_own(row.id))):
         memory._keep_version(s, note, by, "edit")
-        note.exercise, note.family = to_key, to_family
+        old, new = (f"lift:{key}" for key in (note_key(row.id), to_key))
+        note.about = written([new if name == old else name for name in names(note.about)])
         moved["notes"].append(note.id)
     for name in s.scalars(select(ExerciseAlias).where(ExerciseAlias.user_id == user_id,
                                                       ExerciseAlias.exercise_id == row.id)):

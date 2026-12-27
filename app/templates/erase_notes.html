@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Erase all my notes · Spotter{% endblock %}
+{% block main %}
+{# Erase all my notes, asked once more (context_web.notes_page, action erase): what goes, then Erase and Keep them. It works
+   with notes on or off, and leaves the two choices as they are. #}
+<div class="page-head">
+  <h1>Erase all your notes?</h1>
+</div>
+<div class="card">
+  <p class="small">Every note goes for good, with its history and the deleted ones. Nothing brings them back. What you logged stays.</p>
+  <form method="post" action="/settings/context">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="erase">
+    <div class="form-actions">
+      <button class="danger">Erase all my notes</button>
+      <a class="action" href="{{ back_href }}">Keep them</a>
+    </div>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+</div>
+{% endblock %}

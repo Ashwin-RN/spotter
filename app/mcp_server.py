@@ -118,10 +118,10 @@ from app.config import ROOT, Settings
 from app.mcp_schemas import (
     CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, GOAL_KINDS_TEXT, IMPORT_ROWS, KEY_DESCRIPTION, NEAR_CUTOFF, NEAR_MISSES,
     PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SAID_ARGUMENTS, SHAPE_RESULTS, STEP_ARGUMENTS, LogClimbResult,
-    EditEntryResult, ExercisesResult, Figures, FoodEntryIn, ItemsResult, Key, LogSetIn, LooseNoteSaveResult, MealItemIn,
+    EditEntryResult, ExercisesResult, Figures, FoodEntryIn, Key, LogSetIn, LoggedItemsResult, LooseNoteSaveResult, MealItemIn,
     LimitIn, Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn,
     UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, folded_import, folded_whoami, note_edit, note_entry,
-    revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_ask_field, with_climbs, with_context, with_day_facts,
+    revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_about, with_ask_field, with_climbs, with_context, with_day_facts,
     with_earlier_targets, with_entry_notes, with_first_log, with_held, with_import_note, with_items, with_left_out,
     with_next, with_older, with_queries, with_repeat, with_review, with_said, with_standing, with_told,
 )
@@ -141,7 +141,8 @@ log = logging.getLogger("spotter.mcp")
 # call deletes; with the Settings switch on, the two calls stand. One text for both, keyed on the link.
 DELETE_RULE = (
     "Delete only the entry the person named. When their words fit more than one, ask which first: never call "
-    "delete_entry on a guess. The first delete_entry call deletes nothing: show the person the entry and its link, "
+    "delete_entry on a guess. Notes and events go at once, by about. Else a first delete_entry call deletes nothing: "
+    "show the person the entry and its link, "
     "where they delete it. No link: ask, and delete only on a yes. After a delete, say what was deleted and that "
     "restore_entry brings it back. If the person did not want it deleted, restore it, and say they can turn deleting "
     "off on Settings."
@@ -307,7 +308,7 @@ def _validate_write(function, model, result):
 def several_logged() -> type[BaseModel]:
     """log's answer to items, and to the one yes for several weigh-ins."""
     from app import agent_text
-    return with_next(with_ask_field(with_first_log(with_held(ItemsResult, agent_text.HELD_WORDS), agent_text.FIRST_LOG_WORDS),
+    return with_next(with_ask_field(with_first_log(with_held(LoggedItemsResult, agent_text.HELD_WORDS), agent_text.FIRST_LOG_WORDS),
                                     agent_text.ASK_WORDS), agent_text.NEXT_STEP_WORDS)
 
 
@@ -859,19 +860,21 @@ class SpotterServer(MCPServer):
             tidied = await anyio.to_thread.run_sync(reading.tidy, name, read)
             read, unread = await anyio.to_thread.run_sync(as_meant, tool, tidied.arguments), (
                 *(said_twice(field) for field in twice), *tidied.problems)
+            rest = of_the_rest(name, read, unread)
             _READ.set(read)
-            _UNREAD.set(unread)
+            _UNREAD.set(tuple(p for p in unread if p not in rest))
             # D8: the schema check runs in a worker thread, so a very long list never holds the event loop.
             found = await anyio.to_thread.run_sync(misfit, tool, read)
-            if unread and not (name == "log" and found is None and memory.is_context(read.get("kind"))):
+            if rest or (unread and found is not None):
                 # What could not be read, and every name the function does not take. What is left of an unread value
                 # would fail its type too: said once.
                 unknown = found[0] if found is not None else []
 
-                def refusal(_account):
+                def refusal(account):
                     taken = list(tool.parameters.get("properties", {}))
-                    return rules.combine([*unread, *(unknown_key(name, key, taken) for key in unknown)][
-                        :imports.PROBLEMS_SHOWN])
+                    problems = [*unread_refused(account, unread, rest), *(unknown_key(name, key, taken) for key in unknown)]
+                    return rules.combine(problems[:imports.PROBLEMS_SHOWN]) or schema_refusal(
+                        name, tool.parameters, read, *found)
 
                 return await self.wrapper.call(name, BaseModel, refusal, refusal=True)
             if found is not None:
@@ -1171,10 +1174,13 @@ class Wrapper:
             if refused is None and not refusal:
                 read, unread = await anyio.to_thread.run_sync(filled, function, read, user)
                 _READ.set(read)
-                if unread is not None and function == "log" and memory.is_context(read.get("kind")):
-                    _UNREAD.set((*_UNREAD.get(), *unread.get("errors", [unread])))  # said with the note's own problems
-                elif unread is not None:  # the work's answer, so a call sent again meets its kept answer first
-                    work, refusal = (lambda *_: unread), True
+                if unread is not None:
+                    problems = [*_UNREAD.get(), *unread.get("errors", [unread])]
+                    rest = of_the_rest(function, read, problems)
+                    _UNREAD.set(tuple(p for p in problems if p not in rest))  # said with each note's own problems
+                    if rest:  # the work's answer, so a call sent again meets its kept answer first
+                        said = await anyio.to_thread.run_sync(unread_refused, found.id, problems, rest)
+                        work, refusal = (lambda *_: unread if said == [unread] else rules.combine(said)), True
             atomic = function in common.WRITE_FUNCTIONS and refused is None
             if atomic:
                 check = dict(validate=functools.partial(_validate_write, function, model),
@@ -1182,7 +1188,8 @@ class Wrapper:
                 if not refusal and function in WITH_ITEMS and not memory.is_context(read.get("kind")):
                     held = common.listed(read["items"]) if reading.several(read) else [read]
                     result = await anyio.to_thread.run_sync(lambda: items.write(
-                        account_id, function, key, sent, held, functools.partial(work, account_id), **check))
+                        account_id, function, key, sent, held, functools.partial(work, account_id), unread=unread_notes(),
+                        **check))
                 else:
                     result = await anyio.to_thread.run_sync(lambda: weight.atomic(
                         account_id, function, key, sent, functools.partial(work, account_id), **check))
@@ -1270,6 +1277,33 @@ def filled(function: str, read: dict, user) -> tuple[dict, dict | None]:
 
 
 DATE_REFUSALS = ("invalid_date", "date_in_future", "date_too_old")
+
+
+def of_the_rest(function: str, read: dict, problems) -> list[dict]:
+    """What the reader refused of a call, less what it refused of a note: a note's own step says that, once the person's
+    choices let it (memory.from_log, memory.beside). A note is log's one entry, or one of its items."""
+    if function != "log":
+        return list(problems)
+    if memory.is_context(read.get("kind")):
+        return []
+    held = common.listed(read["items"]) if reading.several(read) else []
+    notes = {i for i, item in enumerate(held if isinstance(held, list) else ())
+             if isinstance(item, dict) and memory.is_context(item.get("kind"))}
+    return [p for p in problems if p.get("item") not in notes]
+
+
+def unread_notes() -> dict[int, list[dict]]:
+    """What the reader refused of each note among the items of the call running, by its item, as the note's step says it."""
+    found = {}
+    for problem in _UNREAD.get():
+        if "item" in problem:
+            found.setdefault(problem["item"], []).append(reading.of_its_item(problem))
+    return found
+
+
+def unread_refused(account: int, problems, rest: list[dict]) -> list[dict]:
+    """The problems a refusal of the whole call names: with notes off, nothing of a note is judged."""
+    return list(problems) if len(rest) == len(problems) or memory.kept(account) else rest
 
 
 def says_today(result: dict, user) -> dict:
@@ -1702,9 +1736,10 @@ def with_clash(out: dict, account: int, kind: str, on) -> dict:
 
 # edit_entry's fields of a private note (Stage 7). state is a note's too, and what a person said of a day
 # (app/shapes.py).
-NOTE_FIELDS = ("text", "until", "note_kind", "subject", "body_region", "for_date")
-MEMORY_STATE_WORDS = ("A note's state: resolved when it is no longer true, done or cancelled for an intention, active "
-                      "to open it again.")
+NOTE_FIELDS = ("text", "about", "lasts", "note_kind", "until", "subject", "body_region", "for_date")
+MEMORY_STATE_WORDS = ("A note's state: resolved when it is no longer true, done or cancelled for an aim or something they "
+                      "tried, active to open it again.")
+BEFORE_ABOUT = "An older name for part of about: send about."  # subject and body_region, still read
 
 
 GUIDES_FILE = ROOT / "CONTEXT.md"  # the list of the longer guides
@@ -1785,8 +1820,10 @@ def log_one(account: int, foods: dict | None = None) -> dict:
     return log_work(log_shape.route(_READ.get()), account, foods)
 
 
-def log_read(foods: dict | None, account: int, item: dict) -> dict:
-    """One of several entries of log's, as read."""
+def log_read(foods: dict | None, account: int, item: dict, unread=()) -> dict:
+    """One of several entries of log's, as read, or a note beside them, with what the reader refused of it."""
+    if memory.is_context(item.get("kind")):
+        return memory.beside(account, item, unread)
     return log_entry_work(log_shape.route(item), account, foods)
 
 
@@ -1954,7 +1991,7 @@ def several_work(function: str, step: Callable[[dict | None, int, dict], dict], 
     """The work of a call of items, inside weight.atomic: every item by step(foods, account, item), all or none."""
     s = db.transaction.get()
     return items.run(s, s.info["locked_account"], function, common.listed(_READ.get()["items"]),
-                     functools.partial(step, foods, account), foods)
+                     functools.partial(step, foods, account), foods, unread_notes())
 
 
 # The items of a call as its schema shows them: a list of objects, whose fields agent_text.show_items adds. What is wrong
@@ -1976,12 +2013,14 @@ def listing(fields: dict) -> Callable[[dict], None]:
 def with_first_offer(work: Callable[..., dict], account: int, *foods) -> dict:
     """log's work with first_log on its answer when it wrote the first entry this account ever held: whoami is no
     longer called first, so what a new person can set up is offered here, once (account.first_offer). The look and
-    the write are one transaction, so a call sent again gets the same answer. Never on a note, whose private answer is
+    the write are one transaction, so a call sent again gets the same answer. Never on notes alone, whose private answer is
     fixed bytes. On any other entry, the one question there may be to ask (with_ask)."""
     s = db.transaction.get()
     first = account_service.first_offer(s, account) if s is not None and account_service.never_logged(s, account) else None
     out = work(account, *foods)
-    if "cancelled" in out or "row_outcomes" in out or "written" not in calllog.did(out):
+    entries = [row for row in out.get("results") or () if not memory.is_context(row["kind"])]
+    if "cancelled" in out or "row_outcomes" in out or "results" in out and not entries or "written" not in calllog.did(
+            {**out, "results": entries} if entries else out):
         return out
     if not first:
         return with_ask(s, out)
@@ -2131,7 +2170,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     edit_result = with_held(note_edit(revised(RESULTS["edit_entry"])), agent_text.HELD_WORDS)
     restore_result = note_entry(revised(RESULTS["restore_entry"]))
     edit_result, restore_result = (with_items(shaped(x, True)) for x in (edit_result, restore_result))
-    delete_result = note_entry(revised(RESULTS["delete_entry"]))
+    delete_result = with_about(note_entry(revised(RESULTS["delete_entry"])))
     # log's own answers, by kind: it publishes no output schema, and each answer is held to one of these.
     log_results = {"lifts": with_next(with_held(RESULTS["log_lifts"], agent_text.HELD_WORDS), agent_text.NEXT_STEP_WORDS),
                    "cardio": RESULTS["log_cardio"]}
@@ -2490,13 +2529,15 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         state: Annotated[str | None, Field(
             description=MEMORY_STATE_WORDS + agent_text.EDIT_STATE_WORDS)] = None,
         until: Annotated[str | None, Field(
-            description="A note's or an event's last day, YYYY-MM-DD, only when the person gave one. null clears it.")] = not_sent(),
+            description="An event's last day, YYYY-MM-DD, only when the person gave one. null clears it. For a note, "
+                        "send lasts.")] = not_sent(),
+        about: Annotated[list[str] | str | None, Field(description=agent_text.NOTE_ABOUT_WORDS)] = None,
+        lasts: Annotated[str | None, Field(description=agent_text.NOTE_LASTS_WORDS)] = None,
         note_kind: Annotated[str | None, Field(description=agent_text.NOTE_KIND_WORDS)] = not_sent(),
-        subject: Annotated[str | None, Field(description=agent_text.NOTE_SUBJECT_WORDS)] = not_sent(),
-        body_region: Annotated[str | None, Field(
-            description="A note's part of the body, such as shoulders or knee. null clears it.")] = not_sent(),
+        subject: Annotated[str | None, Field(description=BEFORE_ABOUT)] = not_sent(),
+        body_region: Annotated[str | None, Field(description=BEFORE_ABOUT)] = not_sent(),
         for_date: Annotated[str | None, Field(
-            description="An intention's day, YYYY-MM-DD. null clears it.")] = not_sent(),
+            description="An aim's own day, YYYY-MM-DD. null clears it.")] = not_sent(),
         key: Key = None,
     ) -> Annotated[CallToolResult, shaped(edit_result, True)]:
         tool = server._tool_manager.get_tool("edit_entry")
@@ -2537,8 +2578,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         annotations=DELETE,
     )
     async def delete_entry(
-        kind: Annotated[str, Field(description=DELETE_KIND_DESCRIPTION + more_kinds)],
-        entry_id: Annotated[Whole, Field(description=RESTORE_ID_DESCRIPTION)],
+        kind: Annotated[str | None, Field(
+            description=DELETE_KIND_DESCRIPTION + more_kinds + " With about: context, or leave it out.")] = None,
+        entry_id: Annotated[Whole | None, Field(description=RESTORE_ID_DESCRIPTION + " Or send about.")] = None,
+        about: Annotated[list[str] | str | None, Field(description=agent_text.DROP_ABOUT_WORDS)] = None,
         confirm: Annotated[str | None, Field(
             description="The confirm code from this entry's preview, when it gave one. Leave it out on the first "
                         "call. Send it only after the person has seen the entry and said yes.")] = None,
@@ -2546,6 +2589,12 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         key: Key = None,
     ) -> Annotated[CallToolResult, shaped(delete_result, True)]:
         def work(account: int) -> dict:
+            if about is not None:
+                return services.entries.drop_about(account, about, kind, entry_id, may_delete=DELETE_CHECK)
+            missing = [rules.error("missing_field", f"{name} is missing.", f"Give {name}. {agent_text.DROP_ABOUT_FIX}", field=name)
+                       for name, value in (("kind", kind), ("entry_id", entry_id)) if value is None]
+            if missing:
+                return rules.combine(missing)
             if revision is None:
                 return revision_needed(account, "delete_entry", kind, entry_id, may_delete=DELETE_CHECK)
             out = services.delete_entry(account, kind, entry_id, "claude", **_sent(confirm=confirm, revision=revision),

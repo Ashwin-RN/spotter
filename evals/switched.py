@@ -635,7 +635,7 @@ def entries(user_id: int) -> dict[str, list[dict]]:
                          "fat_g"),
             "saved_food": kind(fitness_store.FoodSaved.__table__, "name", "kcal_per_serving"),
             "goal": kind(fitness_store.PlanGoal.__table__, "kind", "target_value", "target_date", "status"),
-            "note": kind(memory_store.notes, "text", "kind", "subject", "body_region", "effective_on"),
+            "note": kind(memory_store.notes, "text", "kind", "about", "lasts", "effective_on"),
         }
 
 
