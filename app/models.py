@@ -42,6 +42,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
 from app import db
+from migrations import notebook_v1
 from migrations.exercise_v2 import UNIQUES as EXERCISE_UNIQUES, UQ_SCOPE, alias_table as exercise_alias_table
 
 # ---------------------------------------------------------------- allowed values
@@ -267,6 +268,7 @@ class CallLog(Base):
     step: Mapped[str | None] = mapped_column(String(16), nullable=True)
     frame: Mapped[str | None] = mapped_column(String(128), nullable=True)
     notes: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    app: Mapped[str | None] = mapped_column(String(notebook_v1.APP_MOST), nullable=True)  # which app made the call (0040)
 
 
 class WriteKey(Base):

@@ -1,5 +1,6 @@
 """Frozen tables and names of the notebook, used by 0040 and app/memory_store.py: a private note that says what it is about
-and how long it holds, and the order a person puts their goals and notes in. It imports nothing of the app.
+and how long it holds, and the order a person puts their goals and notes in. With them, two things more that 0040 does: a
+climb may have no tries, and a call's row names the app that made it. It imports nothing of the app.
 
 What a note is about is a JSON list of names in about, each "<sort>:<name>": lift (a lift's key, or own:<id> for one of the
 person's own), family, part (of the body), kit, figure, sort (of activity) and word, the person's own word. lasts says how
@@ -21,6 +22,7 @@ KINDS = ("limit", "aim", "trying", "fact")
 LASTS = ("until changed", "until day", "passing")
 PASSING_DAYS = 14  # how many days a passing note goes along, its own day the first, as LOOSE_DAYS had it before 0040
 ORDERED = ("goal", "note")
+APP_MOST = 40  # the characters of call_log.app
 OLD_COLUMNS = ("exercise", "family", "body_region", "subject")
 OLD_INDEXES = {"ix_memory_note_subject": ("user_id", "state", "subject"), "ix_memory_note_exercise": ("user_id", "exercise"),
                "ix_memory_note_family": ("user_id", "family")}

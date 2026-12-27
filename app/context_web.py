@@ -248,6 +248,12 @@ def recent_climbs(user_id: int) -> list[dict]:
         return [climb_fields(r) for r in rows]
 
 
+def form_tries(form) -> int | None:
+    """A climb's tries as a form sends them: a blank is none given. Anything but a whole number raises ValueError."""
+    text = form.get("attempts")
+    return None if isinstance(text, str) and not text.strip() else whole(text, *context_activity.ATTEMPTS)
+
+
 def climb_fields(row) -> dict:
     return {"id": row.id, "revision": row.revision, "date": row.date.isoformat(), "scale": row.scale,
             "grade": row.grade, "attempts": row.attempts, "completed": bool(row.completed), "notes": row.notes}
@@ -281,7 +287,7 @@ async def change_climb(request: Request, user, form, today):
             if err or any(bad for _, bad in texts.values()):
                 raise ValueError
             sent = dict(date=on.isoformat(), scale=texts["scale"][0], grade=texts["grade"][0],
-                        attempts=whole(form.get("attempts"), *context_activity.ATTEMPTS), completed=form.get("completed") == "yes")
+                        attempts=form_tries(form), completed=form.get("completed") == "yes")
             current = await web._db(own_climb, user.id, ident)
             if current is None:
                 return web.not_found_page(request)
@@ -329,13 +335,13 @@ async def climbing_page(request: Request):
             if form.get("confirmed") != "yes":
                 raise ValueError
             # The house checks: an entry's date (YYYY-MM-DD, not after today, not over 2 years back), text with no
-            # control character and within its limit, and a whole number of attempts.
+            # control character and within its limit, and a whole number of attempts or none.
             on, err = rules.entry_date(form.get("date"), today)
             texts = {name: rules.required_text(form.get(name), name, limit=most) for name, most in context_activity.CLIMB_TEXT.items()}
             if err or any(bad for _, bad in texts.values()):
                 raise ValueError
             args = dict(on=on, scale=texts["scale"][0], grade=texts["grade"][0],
-                        attempts=whole(form.get("attempts"), *context_activity.ATTEMPTS), completed=form.get("completed") == "yes",
+                        attempts=form_tries(form), completed=form.get("completed") == "yes",
                         key=form_key(form), approved=True)
             outcome = await web._db(partial(context_activity.record_climb, user.id, **args))
             if outcome.get("status") != "recorded":

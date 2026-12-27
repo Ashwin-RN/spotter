@@ -919,7 +919,6 @@ class WhoamiLinks(BaseModel):
         description="A short read for the person: what to say, what Spotter keeps and how to bring history over "
                     "from another app. Give it when new_account_note is present, or when the person asks what "
                     "Spotter can do.")
-    your_ai: str = Field(description="How the person sets up their own AI for Spotter: what to paste, and where.")
 
 
 class SetupChoice(BaseModel):
@@ -936,6 +935,8 @@ class SetupQuestion(BaseModel):
 class Setup(BaseModel):
     missing: list[str] = Field(description="What is missing: time_zone, and the name of each question never asked.")
     how: str = Field(description="When to bring setup up, and how to ask.")
+    first: list[str] | None = Field(
+        default=None, description="The open questions, word for word. Absent when they were answered or skipped.")
     questions: list[SetupQuestion] | None = Field(
         default=None, description="The questions never asked. Absent when each was answered or skipped.")
 
@@ -2729,7 +2730,8 @@ def showing_notes(base: type[BaseModel], words: str) -> type[BaseModel]:
 def with_climbs(base: type[BaseModel], words: str, notes_words: str) -> type[BaseModel]:
     """get_log's result with a day's climbs, on a day that has any."""
     class ClimbOut(BaseModel):
-        """A climb with every stored field: these, its grading scale, grade, attempts and whether it was completed."""
+        """A climb with every stored field: these, its grading scale, grade, attempts and whether
+        it was completed. Attempts are null when nobody said how many."""
 
         model_config = ConfigDict(extra="allow")
 
@@ -2799,7 +2801,7 @@ class ClimbCommand(BaseModel):
 
     scale: str | None = Field(default=None, description="The grading system.")
     grade: str | None = Field(default=None, description="The grade, in that system.")
-    attempts: Whole | None = Field(default=None, description="How many tries.")
+    attempts: Whole | None = Field(default=None, description="How many tries. Leave out when nobody said.")
     completed: StrictBool | None = Field(default=None, description="Whether it was done.")
     details: dict[str, Any] | None = Field(default=None, description="What was said of it.")
     date: str | None = Field(default=None, description="The day. Leave out for today.")
@@ -2908,7 +2910,7 @@ class ClimbLogged(BaseModel):
     date: str = Field(description="The day, YYYY-MM-DD, on the person's own calendar.")
     scale: str = Field(description="The grading system.")
     grade: str = Field(description="The grade.")
-    attempts: int = Field(description="How many tries.")
+    attempts: int | None = Field(description="How many tries, or null when nobody said.")
     completed: bool = Field(description="Whether it was done.")
     revision: int = Field(description=REVISION_DESCRIPTION)
     notes: str | None = Field(default=None, description="What else they said of it, when there is any.")
@@ -3292,9 +3294,12 @@ class ClimbGrade(BaseModel):
     scale: str = Field(description="The grading scale.")
     grade: str = Field(description="The grade, in that scale.")
     climbs: int = Field(description="Climbs logged at it.")
-    attempts: int = Field(description="Attempts, all its climbs together.")
+    attempts: int | None = Field(description="Attempts, all its climbs together. Null with none given.")
     completed: int = Field(description="Climbs completed.")
-    first_attempt_completions: int = Field(description="Climbs completed on the first attempt.")
+    first_attempt_completions: int | None = Field(description=(
+        "Climbs completed on the first attempt, of those with their attempts given. Null with none given."))
+    attempts_given_for: int | None = Field(default=None, description=(
+        "Present when the attempts were given for some of its climbs and not for all: for how many."))
 
 
 class ClimbingProgress(BaseModel):

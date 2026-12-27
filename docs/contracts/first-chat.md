@@ -36,6 +36,8 @@ What a person gets:
 8. **The offer of it goes:** `SETUP_AI`, `links.your_ai` and its line in `mcp_schemas.py`. The page itself stays: another branch takes it out. `SETUP_MESSAGE` becomes the one line above.
 9. **The usual week, asked once.** When the week was not given and the log shows a pattern (`asks.on_this_weekday`, as `one-read`'s `usual_week` finds it), one question goes with an answer: is this your usual week? A yes is kept as a fact, a no is kept as asked. Only if `app/services/asks.py` takes it as one more row of its table; if not, leave it out and say so.
 
+10. **Notes are on from the day they join** (added 2026-12-28; decided on 27 December, and missed in `notebook.md`). Box 2 says "and what I tell it about myself: aims and notes", and box 3 names notes too. Until a person chooses on Settings, keep and share are as those boxes say; a yes given to the older words says nothing of notes.
+
 ## B. What leads
 
 **Owns:** `app/wants.py`, `app/services/review.py`, `app/services/bears_on.py`, `app/services/page_reads.py`, `app/services/goals.py`, `app/services/log.py`, `library/wants.md`, and the first goal in `app/services/account.py` (`_first_goal`, its line in `first_offer`; nothing else there). New: `app/services/towards.py`, `tests/test_what_leads.py`.

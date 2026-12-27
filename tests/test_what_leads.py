@@ -126,7 +126,7 @@ def test_what_matters_most_is_no_question_and_a_stored_answer_to_it_is_not_read(
 
 def test_the_first_goal_offered_is_any_with_a_date_in_their_words(site):
     with db.session_scope() as s:
-        wants.keep(s, site[1], dict.fromkeys(questions.BY_NAME))
+        wants.keep(s, site[1], dict.fromkeys((wants.TOWARDS, *questions.BY_NAME)))
     with db.new_session() as s:
         assert "any goal with a date, in their own words" in account.first_offer(s, site[1])
 

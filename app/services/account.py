@@ -4,14 +4,14 @@ whoami(user_id)
     The signed-in person's account: account_id (the row id), user_id (the sign-in provider's subject,
     the same value the token's sub and the Settings page show), email, name, time zone, today's date
     for them, their targets, their units (users.units_for: kg and km until chosen), what Claude may do,
-    and links, links.hi_there and links.your_ai always. wants: what they answered to the questions of app/wants.py, in
+    and links, links.hi_there always. wants: what they answered to the questions of app/wants.py, in
     words, absent while they answered none. Until a time zone is
     set, today is the UTC date and time_zone_note tells Claude to set it with update_settings. While the
-    account is empty, by account_empty's rule, new_account_note tells Claude to offer setup once, while there is
-    any, and to give the person links.hi_there once. While the time zone is not set or a question was never asked,
-    setup says so: missing names them, how says what to do and questions holds each question with its choices (contract
-    first-time-set-up.md, piece 6). A question answered or skipped is asked no more. A read: no lock, no write limit, no
-    write.
+    account is empty, by account_empty's rule, new_account_note tells Claude to give the person links.hi_there once. While
+    the time zone is not set or a question was never asked, setup says so: missing names them, how says what to do, first
+    holds the open questions, which are asked together (wants.TOWARDS), and questions each pick with its choices (contracts
+    first-time-set-up.md, piece 6, and first-chat.md, A). A question answered or skipped is asked no more. A read: no lock, no
+    write limit, no write.
 
 setup_steps(offered=())
     The steps of a first day the hi there page lists, in SETUP_STEPS' order (contract first-day.md). offered: the
@@ -19,8 +19,8 @@ setup_steps(offered=())
     among them.
 
 first_offer(s, user_id)
-    What the answer to an account's first entry offers: the questions never asked, else a first goal, any with a
-    date, and with a goal open neither. Each names the import from another app.
+    What the answer to an account's first entry offers: to set up while a question was never asked, else a first goal, any with
+    a date, and with a goal open neither. Each names the import from another app.
 
 update_settings(user_id, data, by)
     Change the person's own settings (SETTABLE): time_zone; calorie_target_kcal (800 to 10,000), the daily goals
@@ -31,8 +31,10 @@ update_settings(user_id, data, by)
     number (contract units.md). Saving either unit, kg and km too, ends units_note. The summary names each change.
     suggest_questions, true or false: whether Spotter may suggest a question. Each true starts the count of its skips
     again, also when it was on (services/asks.py). And the answers to the questions of app/wants.py, a value of a
-    question or the words of its choice, null for a skip (services/wants.py). The call that settles the last question
-    carries offer, the first goal to offer, unless a goal is open.
+    question or the words of its choice, null for a skip (services/wants.py). towards: what they work towards, the most
+    important first, each an open goal or a live aim of theirs, or null for a skip of the open questions. Those named go first
+    and the rest keep their order after them (_ahead). The call that settles the last question carries offer, the first goal to
+    offer, unless a goal is open.
     claude_can, what Claude may do, is never set here, whoever
     calls: only the person changes it, on the Settings page, through set_claude_can.
 
@@ -143,12 +145,12 @@ from sqlalchemy import delete, func, select, update
 from app import fitness_store, import_store, measure_store, memory_store, shape_store
 from app import weight_store as store
 from app.fitness_store import ActivityCardio, ActivitySession, ActivitySet, FoodLog, FoodSaved
-from app import calllog, db, exercises as exercise_list, formatting, links, rules, users, web_auth
+from app import calllog, db, exercises as exercise_list, formatting, links, reading, rules, users, web_auth
 from app.models import (
     CLAUDE_CAN, EXERCISE_KINDS, CallLog, Exercise, ExerciseAlias, Feedback, OwnerAction, User, WriteKey,
 )
 from app.rules import error, quote
-from app.services import asks, common, index, targets, wants
+from app.services import asks, common, index, subjects, targets, wants
 from app.services.common import check_by, check_data, check_write_limit, lock_user, no_account, truthy
 from app.services.common import exercises as common_exercises
 from app.want_store import PersonWant
@@ -157,9 +159,8 @@ from app.wants import BY_NAME, QUESTIONS, Question
 TIME_ZONE_NOTE = ("No time zone is set, so today is the UTC date. Set it now with update_settings: use the "
                   "person's time zone if you know it, otherwise ask once which city they are in. Set it "
                   "yourself; the person has nothing to do.")
-# new_account_note, in its parts: the offer to set up stands in it only beside setup.
+# new_account_note, in its parts.
 NOTHING_LOGGED = "Nothing is logged on this account yet."
-SETUP_OFFER = "Offer once to set Spotter up together, as setup.how says."
 HI_THERE = ("Give the person links.hi_there once, last in your reply: it is a short read on how to set up, "
             "what to say and what Spotter works out. It has nothing to fill in.")
 # The steps of a first day, in the order the hi there page lists them (contract first-day.md).
@@ -167,13 +168,27 @@ SETUP_STEPS = ("time_zone", "weigh_in", "lift_session", "goal", "calorie_target"
                "saved_food", "routine", "import")
 # A step that needs a function is on offer only while that function is (setup_steps).
 SETUP_NEEDS = {"routine": "save_routine"}
-# whoami's setup.how, a sentence or two for each thing that can be missing, and the end that both have.
+# The open questions of a first chat, word for word (contract first-chat.md, A1): whoami's setup.first, asked together.
+FIRST_QUESTIONS = (
+    "What are you working towards? Say it your way, as many things as you like, the most important first. Getting better at a "
+    "sport, a first 10k, a stronger squat, a lighter body, more energy, keeping up with the kids, or only keeping a record: "
+    "anything goes.",
+    "Is there anything I should always keep in mind? The time you have, what you train with, a coach's plan, or something you "
+    "would rather I never bring up.",
+    "If you like, what does your usual week look like?")
+# whoami's setup.how: a few sentences for each thing that can be missing, and when to ask what there is to ask.
 SETUP_ZONE = "time_zone: it is needed before anything is logged, so do as time_zone_note says."
-SETUP_ASK = ("questions: ask them once, and only when the person greets Spotter or asks to set it up, or when "
-             "new_account_note or first_log says to offer it. Ask them all together, with your app's own buttons if it has "
-             "them, and say that each can be skipped. Save them in one update_settings: under each name the value they "
-             "pick, null for a skip.")
-SETUP_AI = "links.your_ai is how to set up their own AI for Spotter: offer it once, after that."
+SETUP_WHEN = "Ask only when the person greets Spotter or asks to set it up, or once when first_log says to offer it."
+SETUP_FIRST = (
+    "first: ask these in one message, word for word, and say that each can be skipped. Keep what they say in their words: a "
+    "number and a date is a goal, with set_goal; anything else they work towards is a note, kind aim; what to keep in mind, a "
+    "note, kind limit; their week, a note, kind fact. \"By summer\" stays \"by summer\", \"maybe\" stays maybe, somebody else's wish stays "
+    "theirs. Then update_settings with towards: each as goal:3 or note:12, by its id, the most important first, or null when "
+    "none was kept. Then one message: what was kept, line by line; one follow-up that fits, a missing date or number, or two "
+    "goals that pull apart, pointed out and never forced; and questions, if there are any. Never ask about an injury, a "
+    "medicine, age or sex, and ask today's weight only for a weight goal.")
+SETUP_ASK = ("questions: picks with choices. Ask them all together, with your app's own buttons if it has them, and say that "
+             "each can be skipped. Save them in one update_settings: under each name the value they pick, null for a skip.")
 TIME_ZONE_MAX = 64  # the column's length
 TIME_ZONE_FIX = ("Use an IANA name such as Asia/Kolkata, worked out from the city the person is in. An "
                  "abbreviation or an offset is not enough, because it does not say when the clocks change.")
@@ -187,16 +202,18 @@ def setup_steps(offered=()) -> tuple[str, ...]:
     return tuple(step for step in SETUP_STEPS if step not in SETUP_NEEDS or SETUP_NEEDS[step] in offered)
 
 
-def _setup(zoned: bool, unasked: tuple[str, ...]) -> dict | None:
+def _setup(zoned: bool, said: wants.Wants) -> dict | None:
     """whoami's setup: what is missing, how to put it right and the questions to ask, or None when nothing is missing."""
-    missing = [*(() if zoned else ("time_zone",)), *unasked]
+    missing = [*(() if zoned else ("time_zone",)), *said.to_ask]
     if not missing:
         return None
-    how = [*(() if zoned else (SETUP_ZONE,)), *((SETUP_ASK,) if unasked else ()), SETUP_AI]
+    how = [words for words, needed in ((SETUP_ZONE, not zoned), (SETUP_WHEN, said.to_ask), (SETUP_FIRST, not said.opened),
+                                       (SETUP_ASK, said.unasked)) if needed]
     asked = [{"name": question.name, "asks": question.asks,
               "choices": [{"value": choice.value, "words": choice.words} for choice in question.choices]}
-             for question in map(BY_NAME.get, unasked)]
-    return {"missing": missing, "how": " ".join(how), **({"questions": asked} if asked else {})}
+             for question in map(BY_NAME.get, said.unasked)]
+    return {"missing": missing, "how": " ".join(how), **({} if said.opened else {"first": list(FIRST_QUESTIONS)}),
+            **({"questions": asked} if asked else {})}
 
 
 def whoami(user_id: int) -> dict:
@@ -227,8 +244,7 @@ def whoami(user_id: int) -> dict:
             },
             "units": users.units_for(user)._asdict(),
             "claude_can": user.claude_can,
-            "links": {"settings": links.page("settings"), "home": links.page("home"),
-                      "hi_there": links.page("hi_there"), "your_ai": links.page("your_ai")},
+            "links": {"settings": links.page("settings"), "home": links.page("home"), "hi_there": links.page("hi_there")},
         }
         out["suggest_questions"] = asks.choice(s, user.id)[0]
         said = wants.of(s, user.id)
@@ -240,10 +256,9 @@ def whoami(user_id: int) -> dict:
         zoned = isinstance(users.zone_for(user.time_zone), ZoneInfo)
         if not zoned:
             out["time_zone_note"] = TIME_ZONE_NOTE
-        setup = _setup(zoned, said.unasked)
         if _empty(s, user.id):
-            out["new_account_note"] = " ".join((NOTHING_LOGGED, *((SETUP_OFFER,) if setup else ()), HI_THERE))
-        if setup:
+            out["new_account_note"] = f"{NOTHING_LOGGED} {HI_THERE}"
+        if setup := _setup(zoned, said):
             out["setup"] = setup
         return out | index.of(s, user, users.today_for(user))
 
@@ -293,7 +308,7 @@ def first_offer(s, user_id: int) -> str:
     """The first_log of an account's first entry. See the module notes."""
     from app import agent_text
     said = wants.of(s, user_id)
-    if said.unasked:
+    if said.to_ask:
         offer = agent_text.FIRST_LOG_QUESTIONS
     else:
         offer = None if _goal_open(s, user_id) else _first_goal()
@@ -362,6 +377,8 @@ class Setting:
     said: Callable                            # the value kept, in words
     read: Callable                            # (s, user) -> the value held
     write: Callable                           # (s, user, value) -> one more sentence to say, or nothing
+    # (s, user, the value checked) -> (the value to keep, error): what the record alone can say of it
+    settle: Callable = lambda s, user, value: (value, None)
 
 
 def _column(name: str, check: Callable, said: Callable) -> Setting:
@@ -408,6 +425,47 @@ def _want(question: Question) -> Setting:
     return Setting(question.name, check, said, read, lambda s, user, value: wants.keep(s, user.id, {question.name: value}))
 
 
+_THING = re.compile(r"([a-z]+)\s*:\s*([0-9]{1,18})")
+TOWARDS_FIX = ("Send towards as a list, the most important first, each as goal:3 or note:12 with the id its save gave. Null is a "
+               "skip.")
+
+
+def _towards(value) -> tuple[tuple[tuple[str, int], ...] | None, dict | None]:
+    """What they work towards as sent, (kind, id) each and each once, or None for a skip."""
+    found, names = [], subjects.split(value)
+    for name in names:
+        sent = _THING.fullmatch(str(name).strip().casefold())
+        kind = sent and ("goal" if sent[1] == "goal" else "note" if sent[1] in reading.NOTE_WORDS else None)
+        if not kind:
+            return None, error("invalid_field", f"towards '{quote(name)}' names no goal and no note.", TOWARDS_FIX, field="towards")
+        found.append((kind, int(sent[2])))
+    return tuple(dict.fromkeys(found)) or None, None
+
+
+def _ahead(s, user, named) -> tuple[tuple[tuple[str, int], ...] | None, dict | None]:
+    """The whole order with those named first and the rest as they were after them, or None with none at all: a skip takes
+    nothing back. Each must be an open goal of theirs, or an aim that holds and that they share: with notes off or private there
+    is none, and nothing says what is stored."""
+    from app.services import memory
+    named, goal = named or (), fitness_store.PlanGoal
+    theirs = {("goal", ref) for ref in s.scalars(select(goal.id).where(goal.user_id == user.id, goal.status == "open"))}
+    theirs |= {("note", note.id) for note in memory.shared(s, user.id, users.today_for(user)) if note.kind == "aim"}
+    if strange := [f"{kind}:{ref}" for kind, ref in named if (kind, ref) not in theirs]:
+        alone = "" if memory.choices(s, user.id)["share"] else " Notes are off or private on this account, so it takes goals alone."
+        return None, error("invalid_field", "towards takes the person's open goals and live aims, and these are not among them: "
+                                            f"{quote(', '.join(strange))}.{alone}", TOWARDS_FIX, field="towards")
+    return tuple(dict.fromkeys((*named, *wants.order(s, user.id)))) or None, None
+
+
+def _order_kept(s, user):
+    return (wants.order(s, user.id) or None) if wants.of(s, user.id).opened else NOT_ASKED
+
+
+def _keep_order(s, user, order) -> None:
+    wants.keep(s, user.id, {wants.TOWARDS: order and wants.SAID})
+    wants.put(s, user.id, order or ())
+
+
 SETTABLE = {row.name: row for row in (
     _column("time_zone", _time_zone, lambda v: f"Time zone set to {v}"),
     _target("calorie_target_kcal", "Calorie target", lambda v: f"{formatting.show(v, 'kcal')} a day"),
@@ -416,6 +474,8 @@ SETTABLE = {row.name: row for row in (
     _target("target_sessions_per_week", "Weekly sessions target", lambda v: formatting.show(v, "count")),
     _target("target_cardio_minutes_per_week", "Weekly cardio target",
             lambda v: f"{formatting.show(v, 'week_minutes', unit=False)} minutes"),
+    Setting(wants.TOWARDS, _towards, lambda v: f"What you work towards: {'your order is kept' if v else 'skipped'}",
+            _order_kept, _keep_order, _ahead),
     _column("add_back_exercise_kcal", _switch("add_back_exercise_kcal"),
             lambda v: f"Exercise calories are {'now' if v else 'no longer'} added back"),
     _column("weight_unit", _unit("weight_unit"), lambda v: f"Weights now show in {v}"),
@@ -455,6 +515,8 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
                                     "Only the person can change what Claude may do, on the Settings page."))
             elif field in SETTABLE:
                 values[field], err = SETTABLE[field].check(value)
+                if not err:
+                    values[field], err = SETTABLE[field].settle(s, user, values[field])
                 errors += [err] if err else []
             else:
                 errors.append(error("invalid_field", f"'{quote(field)}' is not a setting that can be changed.",
@@ -462,7 +524,7 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
         if errors:
             return rules.combine(errors)
         changed = [field for field, value in values.items() if SETTABLE[field].read(s, user) != value]
-        unasked = set(wants.of(s, user.id).unasked)
+        to_ask = set(wants.of(s, user.id).to_ask)
         if "time_zone" in changed:
             store.revoke(s, user.id)
             # first of all: what follows is dated by the day in it
@@ -479,7 +541,7 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
         summary = " ".join([*(told or ["Nothing changed: every value given is already set."]), said])
         out = {"time_zone": user.time_zone, "today": today.isoformat(), "changed": changed, "summary": summary,
                "links": {"settings": links.page("settings")}}
-        if unasked and unasked <= values.keys() and not _goal_open(s, user.id):  # this call settled the last of them
+        if to_ask and to_ask <= values.keys() and not _goal_open(s, user.id):  # this call settled the last of them
             out["offer"] = _first_goal()
         return out
 
@@ -613,7 +675,7 @@ def _delete_account(user_id: int, admission, remembered: list) -> dict:
             return no_account()
         rows = {"user": 1, **_extra_counts(s, user_id, closure=True)}
         # The call log keeps its rows, with no owner: they hold no content, only that calls happened.
-        s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None)
+        s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None, app=None)
                   .execution_options(synchronize_session=False))
         # The owner's record keeps the account number, the action and the date; the reason goes (decision 18).
         s.execute(update(OwnerAction).where(OwnerAction.account_id == user.id).values(reason=None)
@@ -914,7 +976,7 @@ def _purge(s, user_id: int, admission, carried: list) -> dict:
                       .values(keep=False, share=False, revision=c.revision + 1, updated_at=db.utcnow()))
             continue
         s.execute(delete(model).where(model.user_id == user.id).execution_options(synchronize_session=False))
-    s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None)
+    s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None, app=None)
               .execution_options(synchronize_session=False))
     cleared = [field for field in TARGETS if getattr(user, field) is not None]
     for field in cleared:

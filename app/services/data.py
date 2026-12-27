@@ -1068,7 +1068,8 @@ def _nearest(area: Area, query: Query, rows: list) -> list[str]:
 
 
 def _told(area: Area, query: Query, used: list[Field], rows: list) -> str | None:
-    """For how many rows each thing here that a person may say of an entry was said, of those the other filters leave."""
+    """For how many rows each thing here that a person may say of an entry was said, of those the other filters leave. None
+    when each was said for all of them."""
     said = list({f.name: f for f in used if f.missing}.values())
     if not said:
         return None
@@ -1077,6 +1078,8 @@ def _told(area: Area, query: Query, used: list[Field], rows: list) -> str | None
     if not there:
         return None
     (name, n), *more = [(column(f, query.units), sum(f.value(r) is not None for r in there)) for f in said]
+    if all(given == len(there) for given in (n, *(n for _, n in more))):
+        return None
     return ", ".join([f"{name} was said for {_count(n)} of {_plural(len(there), *area.noun)}",
                       *(f"{name} for {_count(n)}" for name, n in more)]) + "."
 

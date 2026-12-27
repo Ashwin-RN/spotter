@@ -99,3 +99,10 @@ From `docs/contracts/figures-phase-1.md`, section A, and claim 11 of the second 
   than that: not its text, its own kind, its subject or its number.
 - Among several (`items`, `rows`) a kind is read the same way as alone: `lifts`, `food` and `cardio` are counted as
   `lift_session`, `food_entry` and `cardio_entry`.
+
+## Note, 2026-12-28: the app's name (`docs/contracts/first-chat.md`, section C)
+
+`call_log` gains `app` (migration 0040): which app an assistant's call came from. It is the name the app gives itself, else
+the product that opens its User-Agent, each up to the first slash or space, in small letters, at most 40 characters. No
+version, device or system is kept. A page's write has none, and neither has a row with no account. `/owner/calls` shows
+the assistants' calls by app.

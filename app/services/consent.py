@@ -17,6 +17,11 @@ state(user)
 can_log(user), can_share(user)
     Boxes 1 and 2 given; boxes 1, 2 and 3 given.
 
+notes(events)
+    What boxes 2 and 3 say of the person's notes (contract first-chat.md, A10): {keep, share}. The boxes name notes since
+    NOTES_SINCE, so a yes stored against an older version says nothing of them. memory.choices goes by it until the person
+    chooses on Settings.
+
 agree(user_id, boxes, s=None), take_back(user_id, box, s=None)
     The two writes. Each locks the person's row first (common.lock_user), then reads the state and writes a row only
     for a box that changes. Never the write limit: the person must always be able to say yes and to take a yes back,
@@ -48,8 +53,9 @@ from app.models import CONSENT_ACTIONS, CONSENT_BOXES, ConsentEvent, User
 from app.rules import error, quote
 from app.services.common import lock_user, no_account
 
-POLICY_DATE = date(2026, 12, 25)  # the day of the last wording change (what the figures rebuild keeps)
+POLICY_DATE = date(2026, 12, 28)  # the day of the last wording change (the boxes name notes)
 ASK_AGAIN_BEFORE = date(2026, 12, 5)  # a yes stored against a version older than this is asked again (D27)
+NOTES_SINCE = date(2026, 12, 28)  # the boxes name what the person tells of themselves since this version
 BOXES = CONSENT_BOXES  # terms, health, assistant: boxes 1, 2 and 3
 YES, TAKE_BACK = CONSENT_ACTIONS
 
@@ -72,10 +78,10 @@ def _events(s: Session, user_id: int) -> list[ConsentEvent]:
     return list(s.scalars(select(ConsentEvent).where(ConsentEvent.user_id == user_id).order_by(ConsentEvent.id)))
 
 
-def _given(events: list[ConsentEvent]) -> dict[str, datetime | None]:
+def _given(events: list[ConsentEvent], since: date | None = None) -> dict[str, datetime | None]:
     latest: dict[str, ConsentEvent] = {row.box: row for row in events}  # by id: the latest row a box decides
     return {box: (row.at if (row := latest.get(box)) is not None and row.action == YES
-                  and row.policy_version >= ASK_AGAIN_BEFORE else None)
+                  and row.policy_version >= (since or ASK_AGAIN_BEFORE) else None)
             for box in BOXES}
 
 
@@ -127,6 +133,14 @@ def can_log(user: User | int, s: Session | None = None) -> bool:
 def can_share(user: User | int, s: Session | None = None) -> bool:
     """Boxes 1, 2 and 3 given: Spotter may also send it to the person's assistant."""
     return all(at is not None for at in state(user, s).values())
+
+
+def notes(events: list[ConsentEvent]) -> dict[str, bool]:
+    """{keep, share}: whether the boxes given say yes to notes, kept and sent, by the person's events in order. See the module
+    notes."""
+    named = _given(events, NOTES_SINCE)
+    keep = _given(events)["terms"] is not None and named["health"] is not None
+    return {"keep": keep, "share": keep and named["assistant"] is not None}
 
 
 def _unknown(box) -> dict:

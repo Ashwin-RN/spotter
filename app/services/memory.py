@@ -49,11 +49,11 @@ from contextlib import nullcontext
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete as erase, select
+from sqlalchemy import delete as erase, select, update
 
 from app import db, exercises, reading, rules, users
 from app.memory_store import MemoryChoice, MemoryNote, PersonOrder, revisions
-from app.models import User
+from app.models import ConsentEvent, User
 from app.services import common, consent, subjects
 from migrations.notebook_v1 import GENERAL, KIND_NOW, KINDS, SUBJECT_NOW, fold, names, written
 
@@ -115,11 +115,16 @@ def _no_revision() -> dict:
 # ---------------------------------------------------------------- the choices
 
 def choices(s, user_id: int) -> dict:
-    """The two choices as every reader takes them: {keep, share, revision}; share counts only with keep, and
-    with no row both are off."""
-    row = s.get(MemoryChoice, user_id, populate_existing=True)
-    keep = bool(row is not None and row.keep)
-    return {"keep": keep, "share": bool(keep and row.share), "revision": row.revision if row is not None else 0}
+    """The two choices as every reader takes them: {keep, share, revision}; share counts only with keep. Until the person
+    chooses on Settings there is no row, and the boxes they ticked say it (consent.notes). One read."""
+    rows = s.execute(select(MemoryChoice, ConsentEvent).select_from(User)
+                     .outerjoin(MemoryChoice, MemoryChoice.user_id == User.id)
+                     .outerjoin(ConsentEvent, ConsentEvent.user_id == User.id)
+                     .where(User.id == user_id).order_by(ConsentEvent.id).execution_options(populate_existing=True)).all()
+    row = rows[0][0] if rows else None
+    if row is None:
+        return {**consent.notes([event for _, event in rows if event is not None]), "revision": 0}
+    return {"keep": bool(row.keep), "share": bool(row.keep and row.share), "revision": row.revision}
 
 
 def choice_key(s, user_id: int) -> list:
@@ -613,7 +618,8 @@ def _to_save(s, user, data, by: str, private: bool, problems) -> tuple[dict, dic
 
 def save(user_id: int, data, by: str = "claude", problems=()) -> dict:
     """A new note. See the module notes for what each pair of choices answers. supersedes: the id of the person's
-    active note this one replaces, which goes to history with its end, today (sharing on, or the person's page)."""
+    active note this one replaces, which goes to history with its end, today (sharing on, or the person's page). The new one
+    takes its place in the person's order."""
     with db.session_scope() as s:
         user, refused = _open(s, user_id, "save", by)
         if user is None or refused is not None:
@@ -634,6 +640,8 @@ def save(user_id: int, data, by: str = "claude", problems=()) -> dict:
         if old is not None:
             _keep_version(s, old, by, "supersede")
             old.state, old.ended_on, old.superseded_by = "superseded", today, note.id
+            s.execute(update(PersonOrder).where(PersonOrder.user_id == user_id, PersonOrder.kind == "note",
+                                                PersonOrder.ref_id == old.id).values(ref_id=note.id))
             s.flush()
         if private:
             return saved_privately()
@@ -1117,8 +1125,7 @@ def export(s, user_id: int) -> dict:
         return {**held, "about": list(dict.fromkeys(filter(None, about)))}
 
     row = s.get(MemoryChoice, user_id)
-    kept = None if row is None else {"keep": row.keep, "share": row.share, "revision": row.revision,
-                                     "updated_at": _iso(row.updated_at)}
+    kept = {**choices(s, user_id), "updated_at": None if row is None else _iso(row.updated_at)}
     columns = [c for c in MemoryNote.__table__.c if c.name != "user_id"]
     notes = [named({c.name: _iso(v) if hasattr(v, "isoformat") else v for c, v in zip(columns, line)})
              for line in s.execute(select(*columns).where(MemoryNote.user_id == user_id).order_by(MemoryNote.id))]

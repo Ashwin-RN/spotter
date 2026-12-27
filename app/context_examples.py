@@ -1,8 +1,9 @@
-from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
+
+from app import lifting
 
 
 @dataclass(frozen=True, slots=True)
@@ -10,7 +11,7 @@ class Climb:
     date: date
     scale: str
     grade: str
-    attempts: int
+    attempts: int | None  # None where nobody said how many
     completed: bool
 
     def __post_init__(self):
@@ -18,8 +19,8 @@ class Climb:
             raise ValueError("A climb needs a grading scale.")
         if not isinstance(self.grade, str) or not self.grade.strip():
             raise ValueError("A climb needs a grade.")
-        if type(self.attempts) is not int or self.attempts < 1:
-            raise ValueError("Attempts must be a positive integer.")
+        if self.attempts is not None and (type(self.attempts) is not int or self.attempts < 1):
+            raise ValueError("Attempts must be a positive integer, or none.")
         if type(self.completed) is not bool:
             raise ValueError("Completion must be true or false.")
 
@@ -33,22 +34,25 @@ def climbing_progress(
     for record in records:
         if not start <= record.date <= end or (scale is not None and scale != record.scale):
             continue
-        key = record.scale, record.grade
-        group = groups.setdefault(key, Counter())
-        group["climbs"] += 1
-        group["attempts"] += record.attempts
-        group["completed"] += int(record.completed)
-        group["first_attempt_completions"] += int(record.completed and record.attempts == 1)
+        groups.setdefault((record.scale, record.grade), []).append(record)
     return {
         "start": start.isoformat(),
         "end": end.isoformat(),
         "scale": scale,
         "groups": [
-            {"scale": system, "grade": grade, **counts}
-            for (system, grade), counts in sorted(groups.items())
+            {"scale": system, "grade": grade, **_counts(some)}
+            for (system, grade), some in sorted(groups.items(), key=lambda group: group[0])
         ],
         "comparison": "Compare within the same grading scale and grade. No grade conversion is applied.",
     }
+
+
+def _counts(climbs: list[Climb]) -> dict:
+    """attempts_given_for: there only when the tries were given for some of the climbs and not for all."""
+    tries, given = lifting.tries(climbs)
+    out = {"climbs": len(climbs), "attempts": tries, "completed": sum(x.completed for x in climbs),
+           "first_attempt_completions": lifting.first_tries(climbs) if given else None}
+    return {**out, "attempts_given_for": given} if 0 < given < len(climbs) else out
 
 
 def _number(value: Decimal | None, *, zero: bool) -> bool:

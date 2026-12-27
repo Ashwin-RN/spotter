@@ -1691,7 +1691,7 @@ def _day_cardio(m: _Moment, on: date, block: dict, wanted: frozenset | None = No
 
 
 def _day_climbs(m: _Moment, on: date, block: dict) -> tuple:
-    entries = [_entry(f"{c['grade']}, {'completed' if c['completed'] else 'not completed'}, {_count(c['attempts'], 'attempts')}",
+    entries = [_entry(", ".join([c["grade"], context_activity.done_words(c), *context_activity.tries_words(c["attempts"])]),
                       "climb", c, "Climbs") for c in block.get("climbs", ()) if m.ask.scale in (None, c["scale"])]
     return ([], entries) if entries else (None, None)
 

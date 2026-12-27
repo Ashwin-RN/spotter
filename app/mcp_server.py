@@ -882,7 +882,7 @@ class SpotterServer(MCPServer):
     async def _spotter_call_tool(self, name: str, arguments: dict[str, Any], context=None):
         tool = self._tool_manager.get_tool(name)
         arguments, twice = short_list.sent(name, tool.parameters if tool else {}, arguments)
-        held = _SENT.set(arguments)
+        held, called_by = _SENT.set(arguments), calllog.CALLED_BY.set(_called_by(context))
         was_read, was_unread = _READ.set(arguments), _UNREAD.set(())
         try:
             if tool is None:
@@ -919,7 +919,18 @@ class SpotterServer(MCPServer):
         finally:
             _UNREAD.reset(was_unread)
             _READ.reset(was_read)
+            calllog.CALLED_BY.reset(called_by)
             _SENT.reset(held)
+
+
+def _called_by(context) -> str | None:
+    """The app a call came from (calllog.app_name). Every call stands alone here (main: stateless_http), so what an app says of
+    itself at initialize is gone by its first call: the connection has a name only where the call itself carries one, as
+    the protocol has it from 2026-07-28. The User-Agent comes with every request."""
+    if context is None:
+        return None
+    said = context.session.client_params
+    return calllog.app_name(said and said.client_info.name, (context.headers or {}).get("user-agent"))
 
 
 # D2: the slot the call holds, set by SpotterServer.call_tool for the call's life: Wrapper.call takes none of its own.
@@ -1874,7 +1885,7 @@ def typed(tool, item: dict, needs: tuple = ("kind", "entry_id")) -> tuple[dict |
 
 
 # edit_entry's fields that a null clears, an entry's and, beside them, a note's. Any other's null is not sent.
-EDIT_CLEARED = ("notes", "distance_km", "distance_mi", "incline_pct", "speed_kmh", "speed_mph", "avg_hr",
+EDIT_CLEARED = ("notes", "attempts", "distance_km", "distance_mi", "incline_pct", "speed_kmh", "speed_mph", "avg_hr",
                 "machine_kcal", "protein_g", "carbs_g", "fat_g", "portion")
 NOTE_CLEARED = ("exercise", "note_kind", "unsaid", "subject", "until", "body_region", "for_date")
 
@@ -2475,6 +2486,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="km or mi: how every page and every summary shows distances, paces and speeds. Set it when "
                         "the person asks, or when they answer a units_note. No stored number changes.")] = None,
         suggest_questions: Annotated[StrictBool | None, Field(description=agent_text.SUGGEST_QUESTIONS_WORDS)] = None,
+        towards: Annotated[list[str] | str | None, Field(description=agent_text.TOWARDS_WORDS)] = not_sent(),
         key: Key = None,
         **answers,
     ) -> Annotated[CallToolResult, shaped(UpdateSettingsResult, True)]:
@@ -2486,7 +2498,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                             carbs_target_g=carbs_target_g, fat_target_g=fat_target_g,
                             target_sessions_per_week=target_sessions_per_week,
                             target_cardio_minutes_per_week=target_cardio_minutes_per_week,
-                            add_back_exercise_kcal=add_back_exercise_kcal, **answers)}
+                            add_back_exercise_kcal=add_back_exercise_kcal, towards=towards, **answers)}
         return await wrapper.call("update_settings", UpdateSettingsResult,
                                   lambda account: services.update_settings(account, data, "claude"))
 
@@ -2576,7 +2588,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         revision: Annotated[StrictInt | None, Field(description=revision_words)] = None,
         scale: Annotated[str | None, Field(description="A climb's grading system, such as V or Font.")] = None,
         grade: Annotated[str | None, Field(description="A climb's grade, such as V4.")] = None,
-        attempts: Annotated[Whole | None, Field(description="A climb's attempts, 1 to 1,000.")] = None,
+        attempts: Annotated[Whole | None, Field(description="A climb's attempts, 1 to 1,000. null clears it.")] = not_sent(),
         completed: Annotated[StrictBool | None, Field(description="Whether the climb was completed.")] = None,
         text: Annotated[str | None, Field(description="A note's new text, 1 to 1,024 characters.")] = None,
         state: Annotated[str | None, Field(

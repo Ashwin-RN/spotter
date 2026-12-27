@@ -48,7 +48,8 @@ WRITE_LOG = (
     "bodyweight: details: {kg or lb}\n"
     "food: details: {entries: [{description, meal, kcal, estimated, protein_g, carbs_g, fat_g}]}\n"
     "measurement: details: {kind, value}, such as waist, sleep_hours, steps\n"
-    "climb: details: {scale, grade, attempts, completed}, one item a climb; ask once for what they did not say\n"
+    "climb: details: {scale, grade, attempts, completed}, one item a climb; attempts only when they say how many, and never asked for. "
+    "Ask once for any other they left out\n"
     "context: details: {text, kind, about, lasts, unsaid}: what they say of themselves that would change a later answer: a limit, an "
     "aim, a passing illness, a trip, a lasting preference, something they try. Save it without being asked, and say so in your "
     "reply. Never a joke, a mood, somebody else's business, or your own guess. text: their sentence. kind: limit (cannot, or do "
@@ -117,11 +118,12 @@ LIST = {
                ("rows",))),
     "The person and Spotter": (
         Listed("whoami", "Whose account this is, with its units, time zone and targets."),
-        Listed("update_settings", "Changes units, time zone, daily targets, or how they like to be answered."),
+        Listed("update_settings", "Changes units, time zone, daily targets, what matters most to them, or how they like to be answered."),
         Listed("guide", "The page of any one function or kind of entry, by its name as topic: its inputs, rules and units. "
                         "Read a function's page before its first use, when its description says so. With no topic: the index "
                         "of every page.", ("topic",), open=True),
-        Listed("send_feedback", "Sends a note to Spotter's maker, only when the person asked or said yes.", ("text",))),
+        Listed("send_feedback", "Sends a note to Spotter's maker. When the person is unhappy with Spotter, offer once to send it to its "
+                                "maker, and send it only on their yes.", ("text",))),
 }
 HAS_PAGE = " Its page in guide gives the inputs."
 REST = "details"  # where a line takes the inputs it does not show

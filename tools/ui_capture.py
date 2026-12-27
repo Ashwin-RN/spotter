@@ -863,7 +863,7 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
     seeded = four_weeks(accounts["full"])
     if "error" in seeded:
         raise RuntimeError(f"the four weeks failed: {seeded['error']}")
-    answered = update_settings(accounts["full"], {"focus": "lose_weight", "next_step": "when_asked", "detail": None,
+    answered = update_settings(accounts["full"], {"next_step": "when_asked", "detail": None,
                                                   "missed": "straight"}, "web")
     if "error" in answered:
         raise RuntimeError(f"the answers failed: {answered['error']}")

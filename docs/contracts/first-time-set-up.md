@@ -321,3 +321,8 @@ Each one changed is listed for the owner with its reason.
   - `log` is named `write_log` and `get_log` is named `read_log`. The old names, and `get_trends`, `get_progress` and `get_goals`, are not in the list and still answer.
   - A refusal of what a call sent names the function's page.
   - For advice, a forecast or a why, an assistant is told to look first at what happened the last times this person did it. It stands in the opening text, on `get_figures` and on the pages of `what_is_logged` and `get_data`.
+- 28 December 2026, by `first-chat.md`, part A, which takes the place of what is said here of the same things:
+  - **The set-up begins with 3 open questions** (pieces 1 and 6), in `setup.first`, asked together before the picks. What they say is kept as goals and notes, and `update_settings` takes its order as `towards`, in `person_order`. One row, `towards`, in `person_want` says they were asked.
+  - **`new_account_note` no longer offers the set-up** (piece 6). It is offered when the person greets Spotter or asks to set it up, and once with the first entry the account ever holds.
+  - **The offer of `/your-ai` is out** (pieces 5 and 6): `links.your_ai` and the sentence on it in `setup.how`. The page is still served here. What a person sends their AI is one line.
+  - **The rule to paste says that what a person says about themselves goes in Spotter as a note** (piece 5), and that they are told when notes are off there. It has 519 characters. The new sentence was not tried with a real assistant.
