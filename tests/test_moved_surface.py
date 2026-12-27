@@ -36,11 +36,10 @@ def test_the_pilots_three_are_neither_listed_nor_answered(site):
         assert same == str(unknown), answer  # as any name Spotter does not have
 
 
-def test_the_home_page_counts_the_functions_offered(site, monkeypatch):
+def test_the_apps_count_is_the_functions_offered(site, monkeypatch):
     client, token, _, _ = site
     offered = len(rpc(client, "tools/list", {}, token=token).json()["result"]["tools"])
     assert web.function_count() == offered == len(short_list.NAMES)
-    assert f"{offered} functions your assistant can call" in words(client.get("/").text)
 
 
 @pytest.mark.parametrize("module, name, value, said", [

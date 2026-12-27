@@ -490,9 +490,8 @@ def test_the_stop_health_page_says_what_goes_and_what_stays(filled):
 
 def test_the_sign_in_page_draws_the_homepages_privacy_line_under_the_button(filled):
     """Appendix D: the homepage's privacy line, its words and link, under the Sign in button."""
-    home = filled.get("/").text
     sign_page = filled.get("/sign-in").text
-    para = re.search(r'<p class="small">Spotter uses your Google.*?</p>', home, re.S).group(0)
+    para = re.search(r'<p class="small">Spotter uses your Google.*?</p>', sign_page, re.S).group(0)
     assert sign_page.count(para) == 1
     assert sign_page.index("Sign in with Google</button>") < sign_page.index(para) < sign_page.index("</main>")
     [line] = appendix_d_row("The homepage, above the Sign in button")

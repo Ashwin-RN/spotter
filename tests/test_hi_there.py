@@ -365,16 +365,14 @@ def test_the_page_keeps_every_rule_a_built_route_keeps(web_client, monkeypatch, 
     findings = [f for rule in FRAME_RULES for f in rule(s)] + page_rule_findings(s) + titled_card_findings(s)
     findings += unclosed_findings(main) + page_findings("/hi", page, [], None) + step_4_findings("/hi", page, None, [])
     assert not findings, "\n".join(findings)
-    assert "<title>Hi there · Spotter</title>" in page and head_tags(page) == [] and "og:" not in page
+    assert "<title>Your first day with Spotter: what to say</title>" in page
     [node] = s.dom.find_all("main")
-    assert len(s.dom.find_all("h1")) == 1 and s.dom.find_all("h1")[0].text() == "Hi there"
-    assert not [n.tag for n in node.iter() if n.tag in ("form", "input", "select", "textarea", "button", "script")]
-    assert not [n for n in node.iter() if n.tag in ("img", "svg", "picture")]
-    assert [(n.attrs.get("href"), n.classes) for n in node.find_all("a", "plain-link")] == \
-        {"signed in": [("/today", ["plain-link"])], "signed out": [("/sign-in", ["plain-link"])]}.get(state, [])
-    cards = [(n.tag, n.classes, n.attrs.get("aria-labelledby")) for n in s.dom.find_all(cls="card")]
-    assert cards == [("section", ["card"], i) for i in CARDS]
-    assert [n.attrs.get("id") for n in s.dom.find_all("h2")] == CARDS
+    assert len(s.dom.find_all("h1")) == 1 and s.dom.find_all("h1")[0].text() == "Say one line to start"
+    assert not [n.tag for n in node.iter() if n.tag in ("form", "input", "select", "textarea", "script")]
+    assert [n.text() for n in node.find_all("button")] == ["Copy"]  # one line to copy
+    assert [n.attrs["alt"] for n in node.find_all("img")] == ["", ""] and not node.find_all("svg")  # 2 paintings, that say nothing
+    assert not s.dom.find_all(cls="card")
+    assert [n.attrs.get("id") for n in s.dom.find_all("h2")] == ["head-start", "say", "details", "onward"]
 
 
 @pytest.mark.parametrize("state", sorted(OVERRIDES))
@@ -385,8 +383,7 @@ def test_the_page_links_to_no_signed_in_page_signed_out_and_names_nothing_it_mus
     if state != "signed in":
         assert not [h for h in hrefs if h.startswith(signed_in_pages)], hrefs
     main = main_of(page)
-    assert '<a href="/">the home page</a>' in main and f'<a href="{web.README_TABLE}">the README\'s table</a>' in main
-    assert [h for h in re.findall(r'<a\b[^>]*\bhref="([^"]*)"', card(page, "hi-yours"))] == []  # Your say: no link
+    assert re.findall(r'<a\b[^>]*\bhref="([^"]*)"', main) == ["/setup", "/faq"]  # nothing else leads away
     words = plain_words(main)
     # No assistant named, no function named, no privacy page but the footer's links (consent-and-policy.md, K4). Two
     # lines say what the assistant may do: the landing's switch line in Your say, and the one estimate the assistant
@@ -418,12 +415,11 @@ def test_each_link_on_the_page_answers(client):
 
 
 def test_every_class_in_main_is_one_the_stylesheet_has(client, monkeypatch):
-    style = (web.HERE / "static" / "style.css").read_text(encoding="utf-8")
+    style = "".join((web.HERE / "static" / "site" / name).read_text(encoding="utf-8") for name in ("base.css", "pages.css"))
     offer(monkeypatch, routine=True, feedback=True)
     page = client.get("/hi").text
     classes = {c for value in re.findall(r'class="([^"]*)"', main_of(page)) for c in value.split()}
     assert classes and not [c for c in classes if not re.search(rf"\.{re.escape(c)}\b", style)], classes
-    assert re.search(r"\.privacy-page > \*", style)
 
 
 # ---------------------------------------------------------------- the page: each fact from its source
@@ -439,8 +435,7 @@ def test_no_digit_and_no_count_is_typed_in_the_template():
     for name in web.HI_WORKS:
         assert f'{{{{ works.{name}|show("count") }}}}' in source, name
     assert not re.search(r"\{\{ works\.\w+ \}\}", source)  # every number of part 3 through show("count")
-    for path in ('href="/"', 'href="/today"', 'href="/sign-in"'):
-        assert path in source
+    assert 'href="/setup"' in source
     assert "links.page" not in source
 
 
@@ -497,80 +492,8 @@ def test_a_list_in_a_sentence_comes_from_one_helper():
     assert web.in_words(["Waist", "Hips"]) == "waist and hips" and web.in_words(["Water"]) == "water"
 
 
-def test_the_landings_sayings_read_on_the_page_as_on_the_landing(client):
-    landing = client.get("/").text
-    say = re.search(r'<ul class="say">(.*?)</ul>', landing, re.S).group(1)
-    landing_first = [plain_words(li) for li in re.findall(r"<li>(.*?)</li>", say, re.S)]
-    everyday = landing[landing.index("Everyday logging"):]
-    everyday = re.search(r'<ul class="plain-list">(.*?)</ul>', everyday, re.S).group(1)
-    landing_everyday = [plain_words(li) for li in re.findall(r"<li>(.*?)</li>", everyday, re.S)]
-    assert landing_first == [f"{SAY[n]} {SAY[n + 1]}" for n in (0, 2, 4)] and landing_everyday == list(EVERYDAY)
-    hi = shown(client.get("/hi").text)
-    for line in (*landing_first, *landing_everyday):
-        assert line in hi, line
-
-
 # The landing's say-first card as the parent sent it (home.html at d890103, lines 99 to 112), line for line.
-PARENT_SAY_FIRST = [
-    '<section class="card say-first" aria-labelledby="say-title">',
-    '  <h2 id="say-title">Things to say first</h2>',
-    '  <ul class="say">',
-    '    <li><q>Am I on track for my goals?</q> <span class="does">Each goal against its plan line, and when you '
-    'could reach it.</span></li>',
-    '    <li><q>How am I doing?</q> <span class="does">Your weight trend, calories a day, lift sessions, cardio and '
-    'maintenance.</span></li>',
-    '    <li><q>Lunch was two rotis and dal.</q> <span class="does">Asks how much dal, then logs the meal. Each '
-    'number is tagged: you said, '
-    'saved food, USDA or estimate.</span></li>',
-    '  </ul>',
-    '  <p class="list-label">Everyday logging</p>',
-    '  <ul class="plain-list">',
-    '    <li>Back squat, 3 sets of 5 at 60 kg</li>',
-    '    <li>I weighed 72.5 kg this morning</li>',
-    '    <li>30 minutes on the treadmill</li>',
-    '  </ul>',
-    '</section>',
-]
-
-
-def test_the_landings_say_first_card_is_the_parents_line_for_line(client):
-    """The say-list drawn from the two constants renders as the parent's typed list did, each line with its indent."""
-    for signed_in in (False, True):
-        if signed_in:
-            sign_in(client)
-        part = re.search(r'<section class="card say-first".*?</section>', client.get("/").text, re.S).group(0)
-        assert part.split("\n") == PARENT_SAY_FIRST, part
-
-
 # The landing's Your data card as the parent sent it (home.html at 6282bf1, lines 131 to 139), line for line.
-PARENT_YOUR_DATA = [
-    '<section class="card your-data" aria-labelledby="data-title">',
-    '  <h2 id="data-title">Your data</h2>',
-    '  <ul class="plain-list">',
-    '    <li><b>You decide what your assistant may do.</b> A switch on Settings has two settings: "Read, log and '
-    'delete" and "Read and log". It starts at "Read, log and delete".</li>',
-    '    <li><b>Export.</b> Settings gives you everything you have logged, as a zip of CSV files. Private notes go in '
-    'when you tick their box.</li>',
-    '    <li><b>Undo.</b> Right after a delete, Undo brings the entry back. Your assistant can restore an entry it '
-    'deleted.</li>',
-    '    <li><b>Delete your account.</b> On Settings. It removes every entry and your sign-in, and it cannot be '
-    'undone.</li>',
-    '  </ul>',
-    '</section>',
-]
-
-
-def test_the_landings_your_data_card_is_the_parents_once_its_quote_marks_are_read(client):
-    """R8: the four lines, read as words, are the parent's. The markup is the parent's once &#34; reads as a quote
-    mark: the template engine writes the quote marks of a drawn sentence that way, and a browser shows the same."""
-    for signed_in in (False, True):
-        if signed_in:
-            sign_in(client)
-        part = re.search(r'<section class="card your-data".*?</section>', client.get("/").text, re.S).group(0)
-        assert part.count("&#34;") == 6 and part.replace("&#34;", '"').split("\n") == PARENT_YOUR_DATA, part
-        assert [plain_words(li) for li in re.findall(r"<li>(.*?)</li>", part, re.S)] == list(YOUR_DATA_WORDS)
-
-
 def test_your_say_is_drawn_from_one_constant(client, monkeypatch):
     """Decision 10: the page draws web.YOUR_DATA, and the switch's sentence is read from its labels at each render."""
     assert len(web.YOUR_DATA) == 4 and [bold for bold, _ in web.your_data()] == [bold for bold, _ in web.YOUR_DATA]

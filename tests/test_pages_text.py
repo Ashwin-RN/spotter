@@ -785,6 +785,9 @@ LANDING = "A fitness log you keep by talking to your assistant"
 NAMED = {"/": LANDING, "/progress": "Progress", "/goals": "Goals", "/foods": "Foods", "/settings": "Settings",
          "/settings/delete": "Delete my account", "/hi": "Hi there", "/routines": "Routines", "/start": "How Spotter answers",
          "/settings/stop-health": "Stop keeping my health data"}  # consent-and-policy.md, K4
+# The public pages, since 2026-12-27: each title is whole as it stands, written for a search engine and a shared link.
+PUBLIC_TITLES = {"/": "Spotter: free AI fitness tracker for Claude and ChatGPT", "/hi": "Your first day with Spotter: what to say"}
+PUBLIC_FRAME = 'href="/static/site/base.css?v='
 EDIT_KINDS = {"bodyweight": "weigh-in", "measurement": "measurement", "lift_session": "lift session",
               "food_entry": "food entry", "cardio_entry": "cardio session"}
 
@@ -844,7 +847,10 @@ def furniture_findings(address: str, markup: str, names: Names | None, dom: Node
         out.append(f"{address}: {len(titles)} titles in the head")
     else:
         title, want = titles[0].text(), expected_title(address, dom, names, message, route)
-        if title != want or not TITLE_SHAPE.fullmatch(title) or tr.check_iso_dates(title):
+        if PUBLIC_FRAME in markup and not message and address in PUBLIC_TITLES:
+            if title != PUBLIC_TITLES[address]:
+                out.append(f"{address}: the title is {title!r}, not {PUBLIC_TITLES[address]!r}")
+        elif title != want or not TITLE_SHAPE.fullmatch(title) or tr.check_iso_dates(title):
             out.append(f"{address}: the title is {title!r}, not {want!r}")
     links = [n.attrs for n in head.elements() if n.tag == "link"]
     for link in FAVICON_LINKS:
@@ -883,8 +889,11 @@ def without_assistants(markup: str) -> str:
 def claude_sentences(address: str, markup: str, route: str | None = None,
                      entered: list[str] | tuple = ()) -> list[tuple[str, str]]:
     """Every sentence of visible text that says Claude, with its element: page text, the title and read
-    attributes. Only the landing's list of assistants may. The person's own text (entered: their notes,
+    attributes. Only the landing's list of assistants may, and since 2026-12-27 the home page, which names every app and
+    shows its steps. The person's own text (entered: their notes,
     descriptions, names, as page_findings is handed them) is masked first: it is theirs, not the page's."""
+    if (route or route_of(address)) == "/" and PUBLIC_FRAME in markup:
+        return []
     shown = without_assistants(markup) if (route or route_of(address)) == "/" else markup
     return [(p.tag, sentence) for p in tr.html_text(shown)
             for sentence in _SENTENCE.split(tr.mask_entered(p.text, entered)) if CLAUDE.search(sentence)]
@@ -1093,6 +1102,11 @@ def step_4_findings(address: str, markup: str, names: Names | None, notes: list[
 CLAUDE_SEEN: dict[str, set[tuple[str, str]]] = {}
 
 
+def copied(markup: str) -> list[str]:
+    """The lines a public page gives to copy: an address, a command, a file's lines. They are code, not words."""
+    return [code.text() for code in parse(markup).find_all("code")]
+
+
 @pytest.mark.parametrize("account", sorted(ACCOUNTS))
 def test_every_page_passes_the_page_rules(client, account, monkeypatch):
     monkeypatch.setattr(web, "PAGE_LIMIT", 10_000)  # one sweep loads every page: more than the page limit allows
@@ -1101,7 +1115,7 @@ def test_every_page_passes_the_page_rules(client, account, monkeypatch):
     for address in ("/", "/hi"):
         out = client.get(address)
         assert out.status_code == 200
-        findings += page_findings(address, out.text, [], None) + step_4_findings(address, out.text, None, [], seen)
+        findings += page_findings(address, out.text, copied(out.text), None) + step_4_findings(address, out.text, None, [], seen)
     sign_in(client)
     user_id = only_user().id
     ACCOUNTS[account](user_id)
@@ -1116,7 +1130,7 @@ def test_every_page_passes_the_page_rules(client, account, monkeypatch):
                 continue
             assert r.status_code == 200, (path, r.status_code)
             rendered += 1
-            findings += page_findings(path, r.text, entered, user_id)
+            findings += page_findings(path, r.text, entered + (copied(r.text) if path == "/" else []), user_id)
             findings += step_4_findings(path, r.text, names, notes, seen, entered=entered)
     assert rendered >= 12
     if account == "edge":  # far_days: a day after today, and a day in another year
@@ -1912,7 +1926,7 @@ def test_the_landings_exchange_is_the_fixed_day_goals_line_by_line(client, make_
     """The exchange is one constant (web.LANDING_EXCHANGE): get_goals for the four-week account on the fixed day of
     tests/test_four_weeks.py, said by the server's reply rules: one opening line, then three lines a goal, the label and
     date alone, the goal's plan_line as get_goals writes it, the projected date. Rebuilt here from get_goals, it must
-    equal the constant character for character, and the page must say it as written."""
+    equal the constant character for character."""
     listed, _ = fixed_day_goals(make_user, monkeypatch)
     today = listed["today"]
     rebuilt = [{"label": _no_break_units(g["label"]), "by": formatting.day(g["target_date"], today),
@@ -1931,8 +1945,4 @@ def test_the_landings_exchange_is_the_fixed_day_goals_line_by_line(client, make_
     assert web.exchange_answer() == [["All three goals are on track by projection."]] + [
         [f"{g['label']} by {g['by']}.", g["plan_line"], g["ahead"]]
         for g in rebuilt]
-    page = client.get("/").text
-    said = re.search(r'<div class="said claude"><span class="who">Your assistant</span>(.*?)</div>', page, re.S)
     assert not re.search(r"[&<>\"']", "".join(map("".join, web.exchange_answer())))  # nothing an escape would change
-    assert [p.split("<br>") for p in re.findall(r"<p>(.*?)</p>", said.group(1))] == web.exchange_answer()
-    assert '<div class="said you"><span class="who">You</span><p>Am I on track for my goals?</p></div>' in page

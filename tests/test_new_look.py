@@ -42,6 +42,14 @@ THEME = ['<meta name="color-scheme" content="light dark">',
 _THEME_META = re.compile(r'<meta name="(?:color-scheme|theme-color)"[^>]*>')
 
 
+# The public pages' frame is dark by day and by night (2026-12-27): one scheme, one bar colour.
+PUBLIC_THEME = ['<meta name="color-scheme" content="dark">', '<meta name="theme-color" content="#07080b">']
+
+
+def theme_of(markup: str) -> list[str]:
+    return PUBLIC_THEME if 'href="/static/site/base.css?v=' in markup else THEME
+
+
 def theme_metas(markup: str) -> list[str]:
     head, found, _ = markup.partition("</head>")
     assert found, "no head"
@@ -58,7 +66,8 @@ def test_every_page_carries_the_day_and_night_metas_in_order(client, monkeypatch
     monkeypatch.setattr(web, "PAGE_LIMIT", 10_000)  # one sweep loads every page: more than the page limit allows
     seen = sweep(client, "four weeks")
     assert len(seen) >= 20
-    wrong = [s.address for s in seen if theme_metas(s.markup) != THEME]
+    wrong = [s.address for s in seen if theme_metas(s.markup) != theme_of(s.markup)]
+    assert {s.address for s in seen if theme_of(s.markup) == PUBLIC_THEME and not s.message} == {"/", "/hi"}
     assert not wrong, wrong
 
 
@@ -66,7 +75,7 @@ def test_every_page_carries_the_day_and_night_metas_in_order(client, monkeypatch
 def test_each_error_and_message_page_carries_the_day_and_night_metas(case, web_client, seam, monkeypatch):
     page = render_error_page(case, web_client, seam, monkeypatch)
     assert page.response.status_code == ERROR_PAGES[case][0], case
-    assert theme_metas(page.response.text) == THEME, case
+    assert theme_metas(page.response.text) == PUBLIC_THEME, case
 
 
 def test_a_head_without_them_is_caught():

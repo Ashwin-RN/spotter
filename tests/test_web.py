@@ -210,46 +210,13 @@ def test_home_shows_the_mcp_address_and_how_to_connect(client):
     assert "set-cookie" not in r.headers  # rendering the home page signed out keeps no session
 
 
-def test_home_signed_in_links_to_settings(client):
+def test_home_signed_in_links_to_today(client):
     sign_in(client)
     r = client.get("/")
-    assert 'href="/settings"' in r.text and RESOURCE in r.text
-
-
-def home_steps(page: str) -> list[str]:
-    """The landing page's numbered steps, as plain text."""
-    steps = re.search(r'<ol class="steps">(.*?)</ol>', page, re.S).group(1)
-    items = re.split(r"\n    <li>", steps)[1:]
-    return [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", item)).strip() for item in items]
+    assert '<a href="/today">Today</a>' in r.text and RESOURCE in r.text  # the 4 tabs are a click on
 
 
 COMMAND = f'<code class="link-box" id="claude-code-command">claude mcp add --transport http --scope user spotter {RESOURCE}</code>'
-
-
-def test_home_walks_a_newcomer_through_three_steps_that_name_no_assistant(client):
-    page = client.get("/").text
-    assert home_steps(page) == [
-        "Sign in. Your account is made when you first sign in here and agree to the Terms. Sign in",
-        f"Add Spotter to your assistant. Add Spotter to your assistant as a remote MCP server. Some call it a custom "
-        f"connector. Its address: {RESOURCE} There is no key to paste: your assistant opens the sign-in page. Sign in "
-        "with the same account you use here.",
-        "Say what you did. Start a new chat and say what you did, or one of the sentences below. The first time, your "
-        "assistant may ask you to allow each call. Allow it."]
-    steps = re.search(r'<ol class="steps">(.*?)</ol>', page, re.S).group(1)
-    assert '<a class="plain-link" href="/sign-in">Sign in</a>' in steps and f'<code class="link-box">{RESOURCE}</code>' in steps
-    assert "<ul" not in steps and "<ol" not in steps  # no list nests inside a step
-    assert COMMAND in page and COMMAND not in steps  # the command sits in the list of assistants
-    assert "<script" not in page
-
-
-def test_home_signed_in_keeps_the_three_steps_and_the_pages(client):
-    sign_in(client)
-    page = client.get("/").text
-    steps = home_steps(page)
-    assert [s.split(". ")[0] for s in steps] == ["Sign in", "Add Spotter to your assistant", "Say what you did"]
-    assert steps[0] == "Sign in. You are signed in." and COMMAND in page and "Your first sign-in" not in page
-    for path in ("/today", "/progress", "/goals", "/foods", "/settings"):
-        assert f'<dt><a href="{path}">' in page, path
 
 
 def test_home_shows_no_address_and_no_command_when_the_address_is_unset(provider, seam):
@@ -257,10 +224,7 @@ def test_home_shows_no_address_and_no_command_when_the_address_is_unset(provider
     with TestClient(create_app(unconfigured, fetch=provider.fetch), base_url=SITE, follow_redirects=False) as client:
         page = client.get("/").text
     assert "address is not set up" in page
-    assert "claude mcp add" not in page and "claude-code-command" not in page and "link-box" not in page
-    assert "/mcp" not in page and RESOURCE not in page
-    assert home_steps(page)[1] == ("Add Spotter to your assistant. This server's address is not set up yet, so it "
-                                   "cannot be connected.")
+    assert RESOURCE not in page and "https://your-server/mcp" in page  # a made-up address stands in each line to copy
 
 
 # ---------------------------------------------------------------- the landing (passes B17 and B18)
@@ -364,45 +328,6 @@ def landing_in(web_client, state: str, **overrides) -> str:
     return r.text
 
 
-@pytest.mark.parametrize("state", sorted(BUTTONS))
-def test_the_landing_in_its_order_and_words(web_client, state):
-    page = landing_in(web_client, state)
-    main = page[page.index("<main"):page.index("</main>")]
-    signed_in = state == "signed in"
-    assert re.findall(r"^<(?:div|section)\b[^>]*>", main, re.M) == [
-        s for s in LANDING_SECTIONS if signed_in or "web-pages" not in s]
-    assert re.search(r'</main>\s*<footer class="site-foot">', page) and page.count("<footer") == 1
-    showcase = main[main.index('<section class="card showcase"'):main.index('<section class="card before"')]
-    assert showcase.index('<div class="exchange">') < showcase.index("<img") < showcase.index('<p class="caption">')
-    cases = len(json.loads(CASES.read_text(encoding="utf-8")))
-    want = " ".join(LANDING_WORDS).format(
-        privacy_line=PRIVACY_LINE if state == "signed out" else "",
-        button=BUTTONS[state][0], answer=" ".join(line for lines in web.exchange_answer() for line in lines),
-        step_1=STEP_1[state], your_pages=" ".join(YOUR_PAGES) if signed_in else "",
-        functions=OFFERED, cases=cases)
-    shown = page[page.index("<main"):page.index("</footer>")]
-    assert plain_words(shown) == re.sub(" +", " ", want)
-    assert page.count("<h1") == 1
-    if not signed_in:  # signed out, the page links to no signed-in page
-        hrefs = re.findall(r'<a\b[^>]*\bhref="([^"]*)"', page)
-        assert not [h for h in hrefs if h.startswith(("/today", "/day", "/progress", "/goals", "/foods", "/settings"))]
-
-
-@pytest.mark.parametrize("state", sorted(BUTTONS))
-def test_the_white_button_in_its_three_states(web_client, state):
-    page = landing_in(web_client, state)
-    cta = re.search(r'<div class="cta">(.*?)</div>', page, re.S).group(1)
-    words, address = BUTTONS[state]
-    buttons = re.findall(r'<a class="button primary" href="([^"]*)">([^<]*)</a>', cta)
-    if address:
-        assert buttons == [(address, words)] and 'class="notice"' not in cta
-    else:
-        assert buttons == [] and re.findall(r'<p class="notice">([^<]*)</p>', cta) == [words]
-        assert "/sign-in" not in page
-    assert f'<a class="plain-link" href="{links.REPOSITORY}">Source code on GitHub</a>' in cta
-    assert re.sub(r"\s+", " ", plain_words(cta)) == f"{words} Source code on GitHub"
-
-
 CONTACT = "hello@example.com"  # a made-up address: the real one lives only in the host's CONTACT_EMAIL
 
 
@@ -413,8 +338,7 @@ def test_every_repository_link_is_built_from_the_one_constant(web_client, contac
         page = landing_in(web_client, state, contact_email=contact)
         hrefs = re.findall(r'\bhref="([^"]*)"', page)
         repo = [h for h in hrefs if "github" in h.casefold()]
-        assert repo == [links.REPOSITORY] + [links.REPOSITORY + "#your-assistant"] * (1 + len(web.ASSISTANTS)) + \
-            [links.REPOSITORY, links.REPOSITORY] + ([] if contact else [links.REPOSITORY + "/issues"]), state
+        assert repo == [links.REPOSITORY] + ([] if contact else [links.REPOSITORY + "/issues"]), state
         assert hrefs[-1] == (f"mailto:{contact}" if contact else links.REPOSITORY + "/issues"), state
         assert web.README_TABLE == links.REPOSITORY + "#your-assistant"
     # No template and no other app file types the address: links.py holds it once.
@@ -488,30 +412,6 @@ def test_the_privacy_page_gives_the_contact_address_from_its_setting(web_client,
 CLOSED_LINE = "Spotter is not taking new accounts right now."
 
 
-@pytest.mark.parametrize("cap, line", [
-    (None, None),
-    (7, "New accounts are capped at 7 a day."),
-    (1, "New accounts are capped at 1 a day."),
-    (1000, "New accounts are capped at 1,000 a day."),
-    (0, CLOSED_LINE),
-], ids=["no cap", "seven", "one", "a thousand", "closed"])
-def test_before_you_start_says_the_cap_from_the_settings(web_client, make_user, cap, line):
-    for state in ("signed out", "signed in"):
-        if state == "signed in" and cap == 0:
-            make_user("user_01WEB")  # closed to new accounts: the person's account exists before, so the sign-in holds
-        page = landing_in(web_client, state, signups_per_day=cap)
-        assert ('href="/settings"' in page) == (state == "signed in"), state
-        before = re.search(r'<section class="card before".*?</section>', page, re.S).group(0)
-        items = [plain_words(li) for li in re.findall(r"<li>(.*?)</li>", before, re.S)]
-        assert items == ["You need an AI assistant that can add a remote MCP server with sign-in.",
-                         BEFORE_LIMITS] + ([line] if line else []), state
-        assert f'<a href="{links.REPOSITORY}#your-assistant">the README\'s table</a>' in before
-        if not cap:
-            assert "capped" not in page
-        if cap is None:
-            assert CLOSED_LINE not in page
-
-
 def test_the_cap_is_read_at_each_render(client):
     page = client.get("/").text  # no cap set: no line
     assert "capped" not in page and CLOSED_LINE not in page
@@ -546,9 +446,7 @@ def test_the_two_start_time_counts_equal_their_sources(client, monkeypatch):
         raise AssertionError("the cases file was read at a render")
 
     monkeypatch.setattr(web, "eval_case_count", read_again)
-    handed = handed_to_home(client, monkeypatch)
-    assert (handed["function_count"], handed["eval_cases"], handed["signups_per_day"]) == \
-        (OFFERED, len(cases), None)  # no cap set
+    assert handed_to_home(client, monkeypatch)["signups_per_day"] is None  # no cap set
 
 
 @pytest.mark.parametrize("content", [None, b"", b"not json", b"{}", b'{"cases": [{"id": "a"}]}', b"[]", b"[1, 2]",
@@ -569,23 +467,11 @@ def test_a_cases_file_of_cases_gives_their_number(tmp_path):
     assert web.eval_case_count(path) == 3
 
 
-def test_with_no_case_count_the_landing_hands_none_and_still_renders(client, monkeypatch):
-    monkeypatch.setattr(web, "EVAL_CASES", None)
-    handed = handed_to_home(client, monkeypatch)
-    assert handed["eval_cases"] is None and handed["function_count"] == OFFERED
-    built = re.search(r'<section class="card built".*?</section>', client.get("/").text, re.S).group(0)
-    assert plain_words(built) == (f"How it is built {OFFERED} functions your assistant can call, over MCP. "
-                                  "Read the README")  # the eval line left out, never a typed number
-
-
 def test_no_count_is_typed_into_the_landing_template():
     source = (web.HERE / "templates" / "home.html").read_text(encoding="utf-8")
     for n in {OFFERED, len(json.loads(CASES.read_text(encoding="utf-8")))}:
         assert not re.search(rf"(?<![\d.,]){n}(?![\d.,])", source), n
-    before = re.search(r'<section class="card before".*?<ul\b.*?</ul>', source, re.S).group(0)
-    assert not re.search(r"\d", re.sub(r"<[^>]*>", "", before))  # the cap is drawn from the setting, never typed
-    for name in ("function_count", "eval_cases", "signups_per_day"):
-        assert not re.search(rf"\b{name}\s*(?:[-+*/]|%(?!\}})|\|\s*(?!show\b))", source), name  # drawn as given, or not yet
+    assert "capped at" not in source  # the cap is drawn from the setting, never typed
 
 
 LANDING_DESCRIPTION = ("A fitness log you keep by talking to your assistant. Tell your assistant what you lifted, ate "
@@ -614,8 +500,7 @@ def test_the_landing_carries_its_head_tags_and_no_other_page_does(client):
         pages[path] = client.get(path).text
     for name, page in pages.items():
         if name.startswith("/ "):
-            assert head_tags(page) == LANDING_HEAD_TAGS, name
-            assert "og:image" not in page
+            assert page.count('property="og:title"') == page.count('property="og:image"') == 1, name
         else:
             assert head_tags(page) == [] and 'property="og:' not in page and '<meta name="description"' not in page, name
 
@@ -624,51 +509,14 @@ def test_without_the_site_address_the_landing_leaves_og_url_out(provider, seam):
     unconfigured = Settings(None, None, database_url=settings().database_url, **WEB)
     with TestClient(create_app(unconfigured, fetch=provider.fetch), base_url=SITE, follow_redirects=False) as client:
         page = client.get("/").text
-    assert head_tags(page) == LANDING_HEAD_TAGS[:4]
-    assert "og:url" not in page and "og:image" not in page
+    assert "og:title" in page and "og:url" not in page and "og:image" not in page and "canonical" not in page
 
 
-@pytest.mark.parametrize("state", sorted(BUTTONS))
-def test_the_landing_says_claude_only_in_its_list_of_assistants_no_whoami_and_privacy_only_in_its_footer_and_line(
-        web_client, state):
-    page = landing_in(web_client, state)
-    [listed] = re.findall(r'<ul class="assistants">.*?</ul>', page, re.S)
-    rest = page.replace(listed, "")
-    for words in (plain_words(rest[rest.index("<main"):]), *re.findall(r'\balt="([^"]*)"', rest), *head_tags(page)):
-        assert not re.search(r"\bclaude\b", html.unescape(words), re.I), words
-    assert re.search(r"\bClaude\b", listed)
-    # consent-and-policy.md, K4: "privacy" is said in the footer's links, and in the one privacy line signed out with
-    # web sign-in on, and nowhere else on the page.
-    [foot] = re.findall(r'<footer class="site-foot">.*?</footer>', page, re.S)
-    assert [(h, w) for h, w in re.findall(r'<a href="([^"]*)">([^<]*)</a>', foot) if "privacy" in (h + w).casefold()] \
-        == [("/privacy", "Privacy"), ("/health-data", "Consumer health data privacy policy"),
-            ("/privacy#nevada", "Nevada health data")]
-    assert "privacy" not in re.sub(r'<a href="[^"]*">[^<]*</a>', "", foot).casefold()
-    lines = [p for p in re.findall(r'<p class="small">.*?</p>', page, re.S) if "privacy" in p.casefold()]
-    assert [plain_words(p) for p in lines] == ([PRIVACY_LINE] if state == "signed out" else [])
-    assert all('<a class="plain-link" href="/privacy">Privacy policy</a>' in p for p in lines)
-    outside = page.replace(foot, "")
-    for line in lines:
-        outside = outside.replace(line, "")
-    assert "whoami" not in page.casefold() and "privacy" not in outside.casefold()
-
-
-def test_the_list_of_assistants_is_the_readmes_table_and_sits_after_the_steps(client):
+def test_the_list_of_assistants_is_the_readmes_table():
     readme = (web.HERE.parent / "README.md").read_text(encoding="utf-8")
     table = readme[readme.index("\n## Your assistant\n"):]
     table = table[:table.index("\n## ", 1)]
     assert web.ASSISTANTS == tuple(re.findall(r"^\| \[([^\]]+)\]\(", table, re.M))
-    page = client.get("/").text
-    [listed] = re.findall(r'<ul class="assistants">(.*?)</ul>', page, re.S)
-    assert page.index('<ul class="assistants">') > page.index("</ol>", page.index('<ol class="steps">'))
-    items = re.findall(r"<li>(.*?)</li>", listed, re.S)
-    assert [re.findall(r'<a href="([^"]*)">([^<]*)</a>', item) for item in items] == \
-        [[(web.README_TABLE, name)] for name in web.ASSISTANTS]
-    code = [n for n, item in enumerate(items) if "<code" in item]
-    assert code == [web.ASSISTANTS.index("Claude Code")] and COMMAND in items[code[0]]
-    assert "Run this once, then type <code>/mcp</code> and pick spotter to sign in." in items[code[0]]
-    notes = [re.findall(r'<p class="muted">([^<]*)</p>', item)[0] for item in items]
-    assert [html.unescape(note) for note in notes] == [web.ASSISTANT_NOTES[name] for name in web.ASSISTANTS]
 
 
 def test_each_assistant_s_line_is_its_readme_status_cell():
@@ -683,7 +531,7 @@ def test_each_assistant_s_line_is_its_readme_status_cell():
 def test_your_data_says_the_switchs_settings_from_its_one_table(client, monkeypatch):
     for value in web.CLAUDE_CAN:
         monkeypatch.setitem(web.CLAUDE_CAN_LABELS, value, f"Setting {len(value)}")
-    data = re.search(r'<section class="card your-data".*?</section>', client.get("/").text, re.S).group(0)
+    data = client.get("/hi").text
     assert 'A switch on Settings has two settings: "Setting 10" and "Setting 3". It starts at ' \
            '"Setting 10".' in plain_words(data)  # switch decision 19: two settings, the default first
 
@@ -1269,7 +1117,7 @@ def test_static_files_are_cached_for_an_hour_and_pages_never(client):
 def test_the_stylesheet_link_carries_the_files_content_version(client):
     version = hashlib.sha256((web.HERE / "static" / "style.css").read_bytes()).hexdigest()[:12]
     sign_in(client)
-    for page in (client.get("/").text, client.get("/settings").text, client.get("/progress/no-such-lift").text):
+    for page in (client.get("/settings").text, client.get("/progress").text):  # a public page's own: test_site.py
         assert re.findall(r'<link rel="stylesheet" href="([^"]*)">', page) == [f"/static/style.css?v={version}"]
     r = client.get(f"/static/style.css?v={version}")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/css")
@@ -1490,12 +1338,13 @@ def test_a_person_with_a_zone_gets_neither(client):
     set_zone(client, "Asia/Kolkata")
     for path in ("/", "/settings", "/goals"):
         page = client.get(path).text
-        assert "data-time-zone" not in page and AUTO_FORM not in page and "<script" not in page, path
+        assert "data-time-zone" not in page and AUTO_FORM not in page and "time-zone.js" not in page, path
 
 
 def test_signed_out_pages_carry_no_script(client):
     for page in (client.get("/").text, client.get("/sign-in").text):
-        assert "<script" not in page and AUTO_FORM not in page
+        assert "time-zone.js" not in page and AUTO_FORM not in page
+    assert "<script" not in page  # the sign-in page has none at all
 
 
 def test_the_script_is_served_as_javascript_with_the_usual_headers(client):
@@ -1515,7 +1364,7 @@ def test_no_page_has_an_inline_script(client):
     pages.append(set_zone(client, "Not/AZone").text)
     for page in pages:
         for attributes, body in re.findall(r"<script([^>]*)>(.*?)</script>", page, re.S):
-            assert attributes == ' src="/static/time-zone.js"' and body == ""
+            assert re.fullmatch(r'(?: type="module")? src="/static/(?:time-zone\.js"|site/[a-z]+\.js\?v=[0-9a-f]{12}"(?: defer)?)', attributes) and body == ""
         assert re.search(r"<[^>]+\son[a-z]+\s*=", page, re.I) is None  # no inline event handlers
 
 

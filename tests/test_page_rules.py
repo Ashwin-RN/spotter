@@ -31,6 +31,7 @@ from app import db, formatting, services, web
 from tests.live import Bodyweight, SavedFood
 from evals.four_weeks import four_weeks
 
+from . import site_frame
 from . import text_rules as tr
 from .test_pages_text import (ACCOUNTS, BUILT, CLAUDE_SKIPS, ENTRY_MODELS, ERROR_PAGES, FAVICON_LINKS, Node, _ids,
                               _no_break_units, as_drawn, entered_notes, entered_text, estimate_findings, fixed_day_goals,
@@ -140,6 +141,8 @@ def resource_findings(s: Seen) -> list[str]:
                 out.append(f"an inline handler {name}= on <{node.tag}>")
             if re.match(r"\s*data:", value, re.I) or re.search(r"url\(\s*['\"]?\s*data:", value, re.I):
                 out.append(f"a data: URL in {name}= on <{node.tag}>")
+            if node.attrs.get("rel") == "canonical":
+                continue  # the page's own address, for a search engine: it loads nothing
             if ((node.tag, name) in LOADS or name.endswith(":href")) and outside(value, name == "srcset"):
                 out.append(f"an outside resource {name}={value!r} on <{node.tag}>")
     return out
@@ -147,6 +150,8 @@ def resource_findings(s: Seen) -> list[str]:
 
 def script_findings(s: Seen) -> list[str]:
     """The one script is time-zone.js, empty, only on a page for a person with no time zone saved."""
+    if site_frame.drawn(s):  # a public page, since 2026-12-27: its frame has rules of its own
+        return site_frame.script_findings(s)
     scripts = s.dom.find_all("script")
     want = 1 if s.signed_in and s.zone_missing else 0
     out = [] if len(scripts) == want else [f"{len(scripts)} scripts, not {want}"]
@@ -187,6 +192,8 @@ def head_findings(s: Seen) -> list[str]:
     """The head holds exactly HEAD: dark only, the favicon set, and the one stylesheet linked once with its
     version query (section H). The landing's holds LANDING_HEAD: HEAD and its own description and link-preview
     tags, og:url naming a site's address."""
+    if site_frame.drawn(s):  # a public page, since 2026-12-27: its frame has rules of its own
+        return site_frame.head_findings(s)
     heads = s.dom.find_all("head")
     if len(heads) != 1:
         return [f"{len(heads)} heads"]
@@ -210,6 +217,8 @@ def nav_findings(s: Seen) -> list[str]:
     """Section L, Navigation: signed in, header.top with the brand, the four tabs in order with
     aria-current on the one the table names, and the Sign out form. Signed out, header.top-out with the
     brand and Sign in when web sign-in is set up, and no tabs."""
+    if site_frame.drawn(s):  # a public page, since 2026-12-27: its frame has rules of its own
+        return site_frame.nav_findings(s)
     out = []
     want_tab, _ = s.expected()
     tops, outs = s.dom.find_all("header", "top"), s.dom.find_all("header", "top-out")
@@ -295,6 +304,8 @@ def svg_findings(s: Seen) -> list[str]:
     """Every svg has a role, and a title and a desc of its own."""
     out = []
     for svg in s.dom.find_all("svg"):
+        if site_frame.drawn(s) and svg.attrs.get("aria-hidden") == "true":
+            continue  # a mark beside its own name, or a drawing whose words the page says
         own = [e.tag for e in svg.elements()]
         if "role" not in svg.attrs or "title" not in own or "desc" not in own:
             out.append(f"an svg without role, title and desc: {svg.attrs.get('id') or svg.attrs}")
@@ -1378,6 +1389,8 @@ def titled_card_findings(s: Seen) -> list[str]:
     and no other goal, holds no sheet, and is the home of its own one h2, which sits in its own div.goal-head.
     Every section in main is a card, and every h2 in main sits in a card, a sheet or, on those routes, an open
     goal. No id repeats."""
+    if site_frame.drawn(s):  # a public page, since 2026-12-27: its frame has rules of its own
+        return site_frame.section_findings(s)
     out = []
     goals = s.route in GOAL_ROUTES
     for main in s.dom.find_all("main"):
@@ -2244,16 +2257,11 @@ LANDING_STATES = {"signed out": ("signed out", {}), "signed in": ("signed in", {
                   "no server address": ("signed out", {"authkit_domain": None, "mcp_resource_url": None}),
                   "closed to new accounts": ("signed out", {"signups_per_day": 0}),
                   "a cap set": ("signed out", {"signups_per_day": 1000})}  # no cap by default draws no cap line
-LANDING_CARDS = [("showcase", "looks-title"), ("before", "before-title"), ("start", "start-title"),
-                 ("say-first", "say-title"), ("web-pages", "pages-title"), ("your-data", "data-title"),
-                 ("built", "built-title")]
-
-
 @pytest.mark.parametrize("state", sorted(LANDING_STATES))
 def test_the_landing_keeps_every_rule_a_built_route_keeps(web_client, state):
     """/ is in BUILT (pass B18). In each state the sweeps never reach, the whole page: the frame rules, the page rules,
     the card rule, every element in main closed, T1's text rules and T3's step 4 checks, its structure checks among
-    them. One h1, no form in main, no required and no autofocus, and the cards in order, Your pages signed in only."""
+    them. One h1, no form in main, no required and no autofocus, and no card."""
     how, overrides = LANDING_STATES[state]
     page = landing_in(web_client, how, **overrides)
     signed_in = how == "signed in"
@@ -2266,14 +2274,13 @@ def test_the_landing_keeps_every_rule_a_built_route_keeps(web_client, state):
     frame = [rule for rule in FRAME_RULES if rule is not head_findings or "mcp_resource_url" not in overrides]
     findings = [f for rule in frame for f in rule(s)] + page_rule_findings(s) + titled_card_findings(s)
     findings += unclosed_findings(main)
-    findings += page_findings("/", page, [], None) + step_4_findings("/", page, None, [])
+    lines = [code.text() for code in s.dom.find_all("code")]  # the lines to copy are code, not words
+    findings += page_findings("/", page, lines, None) + step_4_findings("/", page, None, [])
     assert not findings, "\n".join(findings)
     [node] = s.dom.find_all("main")
     assert len(s.dom.find_all("h1")) == 1 and not node.find_all("form")
     assert " required" not in main and "autofocus" not in main
-    cards = [(n.tag, n.classes, n.attrs.get("aria-labelledby")) for n in s.dom.find_all(cls="card")]
-    assert cards == [("section", ["card", name], title) for name, title in LANDING_CARDS
-                     if signed_in or name != "web-pages"]
+    assert not s.dom.find_all(cls="card")
 
 
 def test_the_closing_check_finds_what_it_names():
@@ -2308,11 +2315,7 @@ def test_the_landing_picture_is_served_as_an_image_the_page_draws_at_its_own_siz
     width, height = root.get("width"), root.get("height")
     assert root.get("viewBox") == f"0 0 {width} {height}"
     assert (str(picture["width"]), str(picture["height"])) == (width, height)
-    page = client.get("/").text
-    assert re.findall(r"<img\b[^>]*>", page) == [
-        f'<img src="{picture["src"]}" width="{width}" height="{height}" alt="{picture["alt"]}">']
     assert 0 < len(picture["alt"]) <= 100 and not re.search(r"\d", picture["alt"])
-    assert "og:image" not in page
     assert svg_clean(PICTURE.read_text(encoding="utf-8")) == []  # no script and nothing from outside
 
 
