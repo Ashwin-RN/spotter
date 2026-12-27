@@ -30,7 +30,7 @@ def happened(uid, name, word, first, last=None, deleted=False) -> int:
 def note(uid, text, day, for_date=None, until=None, ended_on=None, state="active", deleted=False) -> int:
     with db.session_scope() as s:
         row = memory_store.MemoryNote(
-            user_id=uid, revision=1, kind="fact", subject="body", text=text, effective_on=day, for_date=for_date, until=until,
+            user_id=uid, revision=1, kind="fact", about='["word:body"]', lasts="until day" if until else "until changed", text=text, effective_on=day, for_date=for_date, until=until,
             state=state, ended_on=ended_on, source="chat", created_at=NOW, updated_at=NOW, deleted_at=NOW if deleted else None)
         s.add(row)
         s.flush()

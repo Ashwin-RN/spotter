@@ -825,7 +825,8 @@ def test_a_shape_the_server_put_right_is_judged_as_it_was_read(chat, sent, funct
 def test_a_note_in_other_words_is_judged_as_the_note_it_was_read_as(chat):
     """What loose_note_no_kind and private_save_says_saved ask."""
     switched.seed_notes(chat.user_id, {"keep": True, "share": False})
-    chat("log", kind="note", notes="I train at home.", date="today", details={"subject": "training"})
+    chat("log", kind="note", notes="I train at home.", date="today",
+         details={"about": ["training"], "lasts": "until changed"})
     assert chat.reasons({"function": "log", "inputs_include": {"kind": "context", "date": ago(0)}},
                         after={"notes": {"count": 1}, "fixed_answers": ["save"]}) == []
 

@@ -19,12 +19,12 @@ import pytest
 
 from app import exercises, fitness_store, log_shape, mcp_schemas, reading, rules
 from app import shapes as day_shapes
-from app.services import body, common, day_facts, entries, happened, imports, memory
+from app.services import body, common, day_facts, entries, happened, imports, memory, subjects
 from app.services import fields as data_fields
 from app.services.context_activity import CLIMB_FIELDS
 from migrations import memory_v1
 from tests.test_rebirth_activity_surfaces import call, listed
-from tests.test_rebirth_memory import choose, ok, site, switched  # noqa: F401 - fixtures
+from tests.test_rebirth_memory import choose, notes, ok, site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
 TODAY = date(2026, 12, 22)  # a Tuesday
@@ -55,6 +55,13 @@ def note(**details):
     return {"kind": "context", "details": details}
 
 
+def stored_about(sent, function="log") -> tuple[list, list]:
+    """(the names a note is stored under, what is refused of them): the call as tidied, by the notes' own reader."""
+    read, errors = tidied(sent, function), []
+    held = read["details"] if function == "log" else read
+    return memory._about(held, held.get("text"), errors), errors
+
+
 def lift(*parts, **top):
     return {"kind": "lifts", "parts": list(parts), **top}
 
@@ -67,34 +74,41 @@ def lift(*parts, **top):
     ("both knees", "The left knee clicks, the right one too", "knee"),
     ("left_shoulder", "left side only", "shoulders"), ("Right-Knee", "right knee", "knee"),
     ("left and right shoulders", "both shoulders", "shoulders"), ("lower_back", "stiff", "lower back"),
-    ("quads", "tight", "quadriceps"), ("back", "stiff", "lower back")])
+    ("quads", "tight", "quadriceps"), ("back", "stiff", "back")])
 def test_a_body_region_reads_when_its_side_is_in_the_text(sent, text, region):
-    assert tidied(note(text=text, body_region=sent))["details"] == {"text": text, "body_region": region}
-    changed = tidied({"kind": "context", "entry_id": 3, "revision": 1, "text": text, "body_region": sent}, "edit_entry")
-    assert changed["body_region"] == region
+    for field in ("about", "body_region"):  # its name now, and the one it had
+        assert stored_about(note(text=text, **{field: sent})) == ([f"part:{region}"], [])
+        changed = {"kind": "context", "entry_id": 3, "revision": 1, "text": text, field: sent}
+        assert stored_about(changed, "edit_entry") == ([f"part:{region}"], [])
 
 
 @pytest.mark.parametrize("text", ["My shoulder is sore", "right shoulder", "It is leftover pain", None])
-def test_a_side_that_no_text_keeps_is_refused(text):
-    out = refused(note(body_region="left shoulder", **({} if text is None else {"text": text})))
-    [problem] = out.problems
-    assert problem["fix"] == "Put the side in text, and send body_region shoulders."
-    assert out.arguments["details"]["body_region"] == "shoulders"  # so nothing else refuses the same field again
-    alone = {"kind": "context", "entry_id": 3, "revision": 1, "body_region": "left shoulder"}
-    assert len(refused(alone, "edit_entry").problems) == 1  # the stored text is not here to be read
+def test_a_side_that_no_text_keeps_is_refused(site, text):
+    client, token, uid, _ = site
+    choose(uid, True, True)
+    said = {} if text is None else {"text": text}
+    for field in ("about", "body_region"):  # its name now, and the one it had
+        out = call(client, token, "log", kind="context", details={**said, field: "left shoulder", "lasts": "passing"})
+        [problem] = [e for e in out.get("errors", [out]) if e["field"] != "text"]
+        assert (problem["error"], problem["field"]) == ("invalid_field", field)
+        assert problem["message"] == "about 'left shoulder' has a side that text does not say."
+        assert problem["fix"] == "Put the side in text: about keeps the part of the body alone."
+        assert notes(uid) == 0
+        sided = {"kind": "context", "entry_id": 3, "revision": 1, **said, field: "left shoulder"}
+        names, [again] = stored_about(sided, "edit_entry")
+        assert again == problem and names == ["part:shoulders"]  # said once
 
 
-@pytest.mark.parametrize("sent", ["shoulder and knee", "arm", "leg", "upper body", "elbow", "hip", "upper back"])
-def test_a_place_that_is_no_one_region_is_refused_with_what_to_send(sent):
-    out = refused(note(text="It hurts", body_region=sent))
-    [problem] = out.problems
-    assert problem["fix"] == "Leave body_region out, keep the place in text, and send subject body."
-    assert out.arguments["details"] == {"text": "It hurts", "subject": "body"}
+@pytest.mark.parametrize("sent, stored", [
+    ("shoulder and knee", "word:shoulder and knee"), ("arm", "part:arms"), ("leg", "part:legs"),
+    ("upper body", "word:upper body"), ("elbow", "word:elbow"), ("hip", "part:hips"), ("upper back", "word:upper back")])
+def test_a_place_that_is_no_one_region_is_kept_as_an_area_or_as_the_persons_own_word(sent, stored):
+    for field in ("about", "body_region"):
+        assert stored_about(note(text="It hurts", **{field: sent})) == ([stored], [])
 
 
-def test_a_near_spelling_is_only_ever_suggested():
-    out = refused(note(text="sore", body_region="sholder"))
-    assert "shoulders" in out.problems[0]["fix"] and "body_region" not in out.arguments["details"]
+def test_a_near_spelling_is_never_read_as_another_word():
+    assert stored_about(note(text="sore", about="sholder")) == (["word:sholder"], [])  # kept as it was said
     for kind, field, sent in (("context", "subject", "trainin"), ("context", "kind", "constrain"),
                               ("food", "meal", "lunsh"), ("measurement", "kind", "waste"),
                               ("measurement", "mode", "incremental"), ("bodyweight", "action", "confrim")):
@@ -107,7 +121,7 @@ def test_a_near_spelling_is_only_ever_suggested():
 
 
 def test_spotters_two_names_for_one_field_are_one():
-    assert tidied(note(text="No deep lunges", note_kind="Constraint")) == note(text="No deep lunges", kind="constraint")
+    assert tidied(note(text="No deep lunges", note_kind="Constraint")) == note(text="No deep lunges", kind="limit")
     assert tidied({"kind": "context", "entry_id": 1, "revision": 2, "movement": "squat"}, "edit_entry")["exercise"] == \
         "squat"
     assert tidied(lift({"exercise": "bench", "weight_kg": 60, "reps": 5}, note="felt good")) == \
@@ -140,11 +154,13 @@ def test_two_places_that_agree_are_one():
 
 def test_a_notes_text_in_notes_is_its_text_and_its_subject_is_never_made_up():
     got = tidied({"kind": "context", "notes": "The only weights I own are dumbbells."})
-    assert got == note(text="The only weights I own are dumbbells.") and not memory.says_about(got["details"])
+    assert got == note(text="The only weights I own are dumbbells.")
+    assert [p["field"] for p in memory._sent(got, ())[1]] == ["about", "lasts"]
     assert tidied({"kind": "context", "entry_id": 4, "revision": 1, "notes": "New words"}, "edit_entry")["text"] == \
         "New words"
     life = note(subject="life", text="Slept well")
-    assert tidied(life) == life and not memory.says_about(life["details"])
+    assert tidied(life) == life and stored_about(life) == (["word:life"], [])
+    assert [p["field"] for p in memory._sent(life, ())[1]] == ["lasts"]
 
 
 # ---------------------------------------------------------------- T1: a known field in the wrong place
@@ -289,7 +305,7 @@ def answered(site) -> dict:
             "bodyweight": {"details": {"kg": 80}, **notes},
             "measurement": {"details": {"kind": "waist", "value": 84}, **notes},
             "food": {"details": {"entries": [{"description": "a", "kcal": 90}]}, **notes},
-            "context": {"details": {"text": "a", "kind": "fact", "subject": "body"}}}
+            "context": {"details": {"text": "a", "kind": "fact", "about": ["body"], "lasts": "until changed"}}}
     seen = {kind: set() for kind in reading.EDIT}
     held = {"lifts": "session", "cardio": "entry", "bodyweight": "weigh_in", "measurement": "measurement",
             "context": "note"}
@@ -337,8 +353,7 @@ def test_every_name_an_answer_gives_a_field_is_read_or_is_named_as_an_answers_al
     assert not wrong
     given = {*set().union(*seen.values()), *(f"{kind}.{name}" for kind, names in seen.items() for name in names)}
     assert only <= given, only - given  # none that no answer gives
-    assert {column: field for column, field in memory.SENT_AS.items() if column != "family"} == \
-        {"effective_on": "date", "kind": "note_kind"}  # family is in ANSWERS_ONLY
+    assert memory.SENT_AS == {"effective_on": "date", "kind": "note_kind", "until": "lasts"}
 
 
 # ---------------------------------------------------------------- T1: numbers and their units
@@ -465,7 +480,7 @@ def test_every_published_field_of_every_kind_is_in_the_tables(site):
     noted = mcp_schemas.with_entry_notes(mcp_schemas.LogFoodIn).model_fields["entries"].annotation.__args__[0]
     assert set(shapes["food"].row) == set(noted.model_fields)
     note_shape = shapes["context"]
-    assert set(note_shape.details) | set(note_shape.top) - {"key"} == set(memory.SAVE_FIELDS)
+    assert set(note_shape.details) | set(note_shape.top) - {"key"} == {*memory.SAVE_FIELDS, *memory.STILL_READ}
 
     published = set(listed(client, token)["edit_entry"]["inputSchema"]["properties"]) | {"weight", "distance"}
     asked = {"kind", "entry_id", "revision", "key"}
@@ -473,7 +488,7 @@ def test_every_published_field_of_every_kind_is_in_the_tables(site):
     assert {f for shape in edit.values() for f in shape.top} == published - {"items"}
     for kind, shape in edit.items():
         if kind == "context":
-            fields = set(memory.EDIT_FIELDS)
+            fields = {*memory.EDIT_FIELDS, *memory.STILL_READ}
         elif kind == "climb":
             fields = {*CLIMB_FIELDS, "notes"}
         elif kind == "day":
@@ -488,15 +503,20 @@ def test_every_published_field_of_every_kind_is_in_the_tables(site):
 
 
 def test_every_field_is_a_closed_list_or_named_as_none():
+    both = set()  # a name with a closed list for one kind and none for another
     for shapes in (reading.LOG, reading.EDIT):
         for kind, shape in shapes.items():
             for field in {*shape.top, *shape.details, *shape.row} - {"kind"}:
-                assert (field in reading.LISTS.get(kind, {})) != (field in reading.NO_LIST), (kind, field)
+                listed_here, named = field in reading.LISTS.get(kind, {}), field in reading.NO_LIST
+                assert listed_here or named, (kind, field)
+                if listed_here and named:
+                    both.add((kind, field))
+    assert both == {("day", "about"), ("event", "about"), ("number", "about")}  # a note's about takes any word
 
 
 def test_the_lists_hold_every_word_the_services_take():
-    held = {("context", "kind"): memory_v1.KINDS, ("context", "note_kind"): memory_v1.KINDS,
-            ("context", "subject"): memory_v1.SUBJECTS, ("context", "body_region"): memory.REGIONS,
+    held = {("context", "kind"): memory.KINDS, ("context", "note_kind"): memory.KINDS,
+            ("context", "subject"): memory_v1.SUBJECTS, ("context", "lasts"): (memory.CHANGED, memory.PASSING),
             ("context", "state"): ("active", *memory.ENDS), ("food", "meal"): rules.MEALS,
             ("measurement", "kind"): rules.MEASUREMENTS, ("measurement", "mode"): ("total", "increment"),
             ("measurement", "unit"): {"in", *(unit for unit, *_ in rules.MEASUREMENTS.values())},
@@ -515,12 +535,17 @@ def test_the_lists_hold_every_word_the_services_take():
             for way in (said, said.upper(), said.replace("_", " "), said.replace(" ", "_"), said.replace(" ", "-"),
                         f" ({said}) "):
                 assert reading.word(kind, field, way) == said
-    for said, region in memory.REGION_WORDS.items():
-        assert reading.word("context", "body_region", said) == region
+    assert set(memory.KINDS) == {"limit", "aim", "trying", "fact"}
+    for said, now in zip(memory_v1.KINDS, ("fact", "limit", "fact", "aim"), strict=True):  # the names of before
+        assert reading.word("context", "kind", said) == reading.word("context", "note_kind", said) == now
+    parts = {**{region: region for region in subjects.REGIONS}, **reading._REGION_WORDS, "back": "back"}  # back: its area
+    for said, region in parts.items():  # of a part of the body, the list of what is known is subjects'
+        for way in (said, said.upper(), said.replace(" ", "_"), said.replace(" ", "-"), f" ({said}) "):
+            assert subjects.stored(way) == [f"part:{region}"], way
     for said, measure in log_shape.MEASURE_WORDS.items():
         assert reading.word("measurement", "kind", said) == measure
     for nothing in (None, "", "  ", 5, ["knee"], "left shoulder"):
-        assert reading.word("context", "body_region", nothing) is None
+        assert reading.word("context", "subject", nothing) is None
     assert reading.word("food", "no such field", "lunch") is None and reading.word("nothing", "meal", "lunch") is None
 
 
@@ -562,7 +587,8 @@ RIGHT = [
     {"kind": "food", "details": {"entries": [{"description": "eggs", "portion": "2"}]}},
     {"kind": "food", "details": {"entries": [{"saved_food_id": 1, "servings": 2, "notes": "a"},
                                              {"description": "b", "kcal": 5, "meal": "lunch"}]}, "notes": "b"},
-    note(text="My left knee", kind="constraint", subject="training", body_region="knee", until="2027-01-01"),
+    note(text="My left knee", kind="limit", subject="training", body_region="knee", until="2027-01-01"),
+    note(text="My left knee", kind="limit", about=["Back Squat", "knee"], lasts="2027-01-01"),
     {}, {"kind": None}, {"kind": "context", "details": None}, {"kind": "food", "details": "not json"},
     {"kind": "lifts", "parts": ["bench 60"]}, {"kind": "lifts", "sets": 3, "parts": []}]
 
@@ -593,7 +619,8 @@ def test_tidy_twice_is_tidy_once_and_nothing_raises():
 
 
 def test_items_are_read_one_by_one_and_a_refusal_names_its_item():
-    good, wrong = {"kind": "bodyweight", "details": {"weight": "12 st"}}, {"kind": "context", "body_region": "elbow"}
+    good = {"kind": "bodyweight", "details": {"weight": "12 st"}}
+    wrong = {"kind": "context", "notes": "one", "details": {"text": "two"}}  # one thing in two places, with two values
     out = reading.tidy("log", {"items": [good, wrong, "no object"], "key": "abcdefgh"})
     assert out.arguments["items"][0] == {"kind": "bodyweight", "details": {"lb": 168}}
     assert out.arguments["items"][2] == "no object"
@@ -610,9 +637,9 @@ def test_items_are_read_one_by_one_and_a_refusal_names_its_item():
 @pytest.mark.parametrize("sent, kept", [
     ({"kind": "context", "text": "My left knee plays up on stairs, so no deep lunges.", "note_kind": "constraint",
       "subject": "training"},
-     note(text="My left knee plays up on stairs, so no deep lunges.", kind="constraint", subject="training")),
+     note(text="My left knee plays up on stairs, so no deep lunges.", kind="limit", subject="training")),
     (note(subject="training", note_kind="constraint", text="Dumbbells are all I have."),
-     note(subject="training", kind="constraint", text="Dumbbells are all I have.")),
+     note(subject="training", kind="limit", text="Dumbbells are all I have.")),
     ({"kind": "context", "date": "2026-12-22", **{"details": {"subject": "life", "note_kind": "fact", "text": "a"}}},
      {"kind": "context", "date": "2026-12-22", "details": {"subject": "life", "kind": "fact", "text": "a"}}),
     ({"kind": "lift_session", "sets": [{"exercise": "bench", "weight_kg": 60, "reps": 5},

@@ -140,14 +140,17 @@ def test_an_event_is_logged_read_changed_undone_and_taken_out_through_the_calls(
     assert cleared["after"]["until"] is None
     back = ok(send("restore_entry", kind="event", entry_id=out["id"], revision=3, undo_edit=True))
     assert back["entry"]["until"] == ago(2).isoformat()
-    with db.session_scope() as s:
-        s.get(User, send.uid).delete_in_chat = True
-    asked = ok(send("delete_entry", kind="event", entry_id=out["id"], revision=4))
-    assert asked["summary"] == "Ill: flu, 12 to 15 Dec."
-    ok(send("delete_entry", kind="event", entry_id=out["id"], revision=4, confirm=asked["confirm"]))
-    assert "events" not in send.day(3)
-    ok(send("restore_entry", kind="event", entry_id=out["id"], revision=5))
-    assert send.day(3)["events"][0]["id"] == out["id"]
+    # An event has no preview (notebook.md, E2 and E5): its revision drops it at once, wherever deletes are confirmed.
+    for in_chat, revision in ((False, 4), (True, 6)):
+        with db.session_scope() as s:
+            s.get(User, send.uid).delete_in_chat = in_chat
+        wrong = send("delete_entry", kind="event", entry_id=out["id"], revision=revision - 1)
+        assert wrong["error"] == "stale_revision" and send.day(3)["events"][0]["id"] == out["id"]
+        gone = ok(send("delete_entry", kind="event", entry_id=out["id"], revision=revision))
+        assert (gone["deleted"], gone["dry_run"], gone["summary"]) == (True, False, "Ill: flu, 12 to 15 Dec.")
+        assert "confirm" not in gone and "links" not in gone and "events" not in send.day(3)
+        ok(send("restore_entry", kind="event", entry_id=out["id"], revision=revision + 1))
+        assert send.day(3)["events"][0]["id"] == out["id"]
 
 
 def test_it_ended_and_it_moved_are_edits_that_keep_the_days_in_order(person):

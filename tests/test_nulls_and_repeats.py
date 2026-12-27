@@ -257,7 +257,7 @@ LOGS = {
     "bodyweight": {"details": {"kg": 80}},
     "measurement": {"details": {"kind": "waist", "value": 84}},
     "food": {"details": {"entries": [{**RICE, "protein_g": 4}]}},
-    "context": {"details": {"text": "Left knee is sore", "kind": "constraint", "subject": "body"}}}
+    "context": {"details": {"text": "Left knee is sore", "kind": "limit", "about": ["body"], "lasts": "until changed"}}}
 
 
 def shown(tools, function) -> dict:
@@ -290,8 +290,6 @@ def record(ask, function, **sent):
 @pytest.mark.parametrize("kind", list(LOGS))
 @pytest.mark.parametrize("how", ["plain", "item", "text"])
 def test_log_with_every_other_field_null_is_log_without_them(ask, kind, how):
-    if kind == "context" and how == "item":
-        return  # a note takes a call of its own
     choose(ask.uid, True, True)
     schema = shown(listed(ask.client, ask.token), "log")
     full = filled(schema, schema, {"kind": kind, **LOGS[kind]})
@@ -360,12 +358,13 @@ def entries_note(memory, uid, note_id):
 def test_the_nulls_that_clear_a_notes_fields_and_a_target_still_do(ask):
     choose(ask.uid, True, True)
     note = ok(ask("log", kind="note", details={"text": "Left knee is sore", "kind": "constraint", "subject": "body",
-                                               "body_region": "knee"}))["note"]
+                                               "body_region": "knee", "lasts": "until changed"}))["note"]
+    assert note["about"] == ["knee", "body"]
     ok(ask("edit_entry", kind="note", entry_id=note["id"], revision=note["revision"], body_region=None, date=None,
            notes=None, sets=None))
     from app.services import memory
     now = entries_note(memory, ask.uid, note["id"])
-    assert (now.body_region, now.text, now.revision) == (None, "Left knee is sore", note["revision"] + 1)
+    assert (memory.names(now.about), now.text, now.revision) == (["word:body"], "Left knee is sore", note["revision"] + 1)
     ok(ask("update_settings", calorie_target_kcal=2000, protein_target_g=150))
     ok(ask("update_settings", calorie_target_kcal=None, time_zone=None))
     from app.models import User

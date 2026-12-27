@@ -283,10 +283,10 @@ def test_cardio_goals_routines_and_notes_take_an_own_exercise(person):
     choose(person, True, True)
     note = ok(memory.save(person, {"text": "Sled hurts the knee", "kind": "fact", "subject": "training",
                                    "exercise": SLED}, "claude"))
-    assert note["note"]["exercise"] == SLED and note["note"]["family"] is None
+    assert note["note"]["about"] == [SLED, "workouts"]
     with db.new_session() as s:
-        stored = s.scalar(select(MemoryNote.exercise).where(MemoryNote.user_id == person))
-    assert stored == own_ex.note_key(made_id(person, SLED))
+        stored = s.scalar(select(MemoryNote.about).where(MemoryNote.user_id == person))
+    assert memory.names(stored) == [f"lift:{own_ex.note_key(made_id(person, SLED))}", "figure:workouts"]  # and no family
     found = memory.read(person, {"area": "context", "filters": {"exercise": SLED}})
     assert [n["text"] for n in found["relevant"]] == ["Sled hurts the knee"]
 
@@ -361,7 +361,7 @@ def test_merge_on_yes_repoints_everything_as_one_revisioned_change(person):
         kept = s.scalar(select(fitness_store.Revision.before).where(
             fitness_store.Revision.kind == own_ex.REVISION_KIND, fitness_store.Revision.entry_id == sid))
         note = s.scalar(select(MemoryNote).where(MemoryNote.user_id == person))
-        assert note.exercise == exercises.BY_NAME["Back Squat"].key
+        assert memory.names(note.about) == [f"lift:{exercises.BY_NAME['Back Squat'].key}", "figure:workouts"]
         aliases = dict(s.execute(select(ExerciseAlias.words_key, ExerciseAlias.exercise_id).where(
             ExerciseAlias.user_id == person)).all())
     assert json.loads(kept)["merged_into"] == exercises_id("Back Squat")

@@ -156,7 +156,8 @@ MARKED_CALLS = [
     ("edit_entry", {"kind": MARKER, "entry_id": 1, "sets": [{"exercise": "Back Squat", "weight": MARKER, "reps": 5}],
                     "set_details": [{"exercise": MARKER, "weight": MARKER, "set_number": 1}],
                     **{field: MARKER for field in ("weight", "distance", "scale", "grade", "text", "until", "for_date",
-                                                   "note_kind", "subject", "body_region", "state")}}),
+                                                   "note_kind", "subject", "body_region", "state", "about",
+                                                   "lasts")}}),
     ("import_entries", {"rows": [{"kind": "bodyweight", "date": "2026-11-09", "weight": MARKER}], "weight_unit": "kg",
                         "token": MARKER, "source": MARKER}),
     ("get_data", {"area": "context", "view": MARKER}),
@@ -184,6 +185,7 @@ MARKED_CALLS = [
     ("restore_entry", {"kind": MARKER, "entry_id": 1}),
     # Refused at the service, an unknown kind: a new account may delete (switch decision 2), and confirm is marked too.
     ("delete_entry", {"kind": MARKER, "entry_id": 1, "confirm": MARKER}),
+    ("delete_entry", {"about": MARKER}),  # it answers: nothing of theirs is about the marker (notebook.md, E4)
     ("find_food", {"query": MARKER}),  # a read: it answers, with nothing found
     ("log", {"kind": "food", "details": {"entries": [{"description": MARKER, "meal": MARKER, "kcal": 100,
                                                       "portion": MARKER}]}, "date": MARKER}),

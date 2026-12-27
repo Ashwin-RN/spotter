@@ -74,7 +74,7 @@ def test_a_first_call_of_any_kind_is_written_once_on_the_right_day_in_the_right_
 @pytest.mark.parametrize("arguments", [
     *(sent for sent, _ in FIRST.values()),
     {"items": [FIRST["food"][0], FIRST["bodyweight"][0]]},
-    {"kind": "context", "details": {"text": "Left shoulder is sore", "subject": "body"}},
+    {"kind": "context", "details": {"text": "Left shoulder is sore", "about": ["body"], "lasts": "until changed"}},
 ], ids=[*FIRST, "items", "context"])
 def test_with_no_time_zone_every_kind_is_refused_with_the_whole_way_out_and_nothing_is_written(site, arguments):
     client, token, uid, _ = site
@@ -109,13 +109,15 @@ def test_a_yes_and_a_no_to_a_weigh_in_that_waits_still_work_with_no_mode(site, a
     assert (out.get("cancelled") is True) == (answer == "cancel")
 
 
-def test_a_note_on_no_day_is_never_given_one(site):
+def test_a_note_on_no_day_is_todays_and_one_that_does_not_say_what_and_how_long_is_refused(site):
     client, token, uid, _ = site
     choose(uid, True, True)
     loose = call(client, token, "log", kind="context", details={"text": "Slept badly"})
-    assert loose["error"] == "ask_first" and "today" in loose["fix"]
-    said = ok(call(client, token, "log", kind="context", date="today", details={"text": "Slept badly"}))
-    assert said["note"]["effective_on"] == TODAY
+    assert [(e["error"], e["field"]) for e in loose["errors"]] == [("missing_field", "about"), ("missing_field", "lasts")]
+    whole = {"text": "Slept badly", "about": ["sleep"], "lasts": "passing"}
+    for day in ({}, {"date": "today"}):
+        said = ok(call(client, token, "log", kind="context", details=whole, allow_repeat=True, **day))
+        assert said["note"]["effective_on"] == TODAY
 
 
 def test_the_first_entry_offers_the_setup_once_and_again_never(site):
@@ -147,7 +149,8 @@ def test_the_offer_comes_with_items_too_and_only_when_something_was_written(site
 def test_a_note_is_never_the_first_entry_and_never_carries_the_offer(site, share):
     client, token, uid, _ = site
     choose(uid, True, share)
-    out = ok(call(client, token, "log", kind="context", details={"text": "Left shoulder is sore", "subject": "body"}))
+    out = ok(call(client, token, "log", kind="context", details={"text": "Left shoulder is sore", "about": ["body"],
+                                                                 "lasts": "until changed"}))
     assert "first_log" not in out
     if not share:
         from app.services import memory

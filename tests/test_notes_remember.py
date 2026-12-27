@@ -17,10 +17,9 @@ from tests.test_rebirth_agent_surface import initialized
 from tests.test_rebirth_memory import choose, ok, person, raw, site, switched  # noqa: F401 - fixtures
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
-ON = ("The person keeps their fitness notes in Spotter: it is the one record for them. When they ask to remember "
-      "something lasting about their training, food or body, save it with write_log, kind context, and say it was saved in "
-      "Spotter once the call succeeds. When their words name no training, food or body matter, ask what it is about "
-      "before saving.")
+ON = ("The person keeps their fitness notes in Spotter: it is the one record for them. What they say of themselves "
+      "that later advice should know, save with write_log, kind context, without asking, and say it was saved in "
+      "Spotter once the call succeeds.")
 OFF = ("Spotter can keep notes about the person's training, food and body, such as a sore shoulder. That is off for this "
        "account. When they ask to remember such a thing, ask if they want Spotter to keep it. On a yes, they turn on Keep "
        "my notes on Private notes, under Settings (links.notes), then say it again.")

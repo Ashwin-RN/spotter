@@ -210,12 +210,13 @@ def test_the_purge_erases_the_health_log_and_keeps_the_account_its_settings_and_
     before, others = _counts(me.id), _counts(other.id)
     # Something of every kind to erase, in the stores the site writes. Empty here: the tables other tests
     # fill and purge for two people: tests/test_rebirth_erasure.py, tests/test_rebirth_activity_readers.py,
-    # tests/test_rebirth_plan_surfaces.py, tests/test_rebirth_memory_surfaces.py, tests/test_kept_and_offered.py.
+    # tests/test_rebirth_plan_surfaces.py, tests/test_rebirth_memory_surfaces.py, tests/test_kept_and_offered.py,
+    # tests/test_isolation_live.py.
     empty = {"weight_proposal", "measurement_revision", "activity_climb", "plan_change", "memory_note",
              "memory_revision", "memory_choice", "import_batch", "import_item",
                  "import_stage", "import_mapping", "import_choice", "import_shape_seen", "import_undo", "exercise",
                  "exercise_alias", "import_run", "import_rows", "import_part", "import_run_exercise", "day_fact",
-                 "question_asked", "person_want"}
+                 "question_asked", "person_want", "person_order"}
     assert empty <= erased and all(before[t] > 0 for t in (erased - empty) | {"lift_set", "call_log"}), before
     kept = columns(user_row(me.id))
     with db.session_scope() as s:

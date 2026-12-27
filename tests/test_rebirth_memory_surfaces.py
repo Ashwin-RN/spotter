@@ -113,15 +113,22 @@ TEXTS = (SHOULDER, HOME, GYM, "Likes morning sessions.", "Likes evening sessions
 
 # ---------------------------------------------------------------- 1. the notes page
 
-def test_with_keep_off_the_page_offers_the_choices_with_the_warning_and_no_note(site):
+def test_with_keep_off_the_page_offers_the_choices_with_the_warning_and_shows_the_notes_with_no_form(site):
     client, _, uid, _ = site
     page = page_of(client, PAGE)
     assert len(forms(page)) == 1  # the choices alone: no note form while keep is off
     form = choices_form(page)
     assert drawn(form) == 0 and KEY_LAST.search(form)
     assert 'name="keep"' in form and 'name="share"' in form and "checked" not in form
-    assert "Turning keep off erases every note and its history for good." in page
-    assert 'href="/settings/context?view=markdown"' not in page
+    warning = "With keep off, nothing more is saved and nothing goes to your assistant. The notes you have stay here"
+    assert warning in page
+    choose(uid, True, True)
+    ok(save(uid))
+    choose(uid, False, False)
+    page = page_of(client, PAGE)
+    assert SHOULDER in page and warning in page and 'href="/settings/context?view=markdown"' in page
+    [shown] = [f for f in forms(page) if f != choices_form(page)]
+    assert not re.search(r'<button|<textarea|<select|<input type="(?!hidden)', shown)  # nothing of the note can be changed
 
 
 def test_the_choices_form_sends_its_revision_and_a_stale_one_changes_nothing(site):
@@ -142,9 +149,10 @@ def test_the_choices_form_sends_its_revision_and_a_stale_one_changes_nothing(sit
     assert 'name="share" value="yes" checked' not in now
     ok(save(uid, by="web"))
     assert location(post(client, PAGE, action="choices", revision="1")) == PAGE + "?saved=choices"
-    assert choices_now(uid) == {"keep": False, "share": False, "revision": 2} and notes(uid) == 0  # keep off erases
+    assert choices_now(uid) == {"keep": False, "share": False, "revision": 2} and notes(uid) == 1  # keep off erases nothing
     again = post(client, PAGE, action="choices", revision="1")  # the same form sent again later: refused
     assert again.status_code == 409 and choices_now(uid)["revision"] == 2
+    assert location(post(client, PAGE, action="erase")) == PAGE + "?saved=erased" and notes(uid) == 0
 
 
 def test_share_alone_is_kept_off_and_keep_needs_the_health_boxes(site):
@@ -165,10 +173,10 @@ def test_the_page_lists_every_note_active_first_then_history_then_deleted_with_e
     assert active < places["Likes evening sessions."] < history
     assert history < places[HOME] < deleted < places[PLANTED]
     assert "Likes morning sessions." not in page  # an earlier version is not a note
-    for label in ("Kind", "Subject", "Exercise", "Body region", "Since", "For the day", "Until", "State", "Ended on",
-                  "Replaced by", "Revision", "Saved through"):
+    for label in ("Kind", "About", "Since", "For the day", "Lasts", "Last day", "State", "Ended on", "Replaced by",
+                  "Revision", "Saved through"):
         assert f"<dt>{label}</dt>" in page, label
-    assert "<dd>shoulders</dd>" in page and "<dd>superseded</dd>" in page
+    assert "<dd>body, shoulders</dd>" in page and "<dd>Until I change it</dd>" in page and "<dd>superseded</dd>" in page
     assert 'href="/settings/context?view=markdown"' in page
     for form in forms(page):
         assert KEY_LAST.search(form) and form.count('name="csrf_token"') == 1, form[:120]
@@ -179,8 +187,8 @@ def test_the_page_lists_every_note_active_first_then_history_then_deleted_with_e
 def test_a_note_is_added_edited_ended_reopened_deleted_and_restored_from_the_page(site):
     client, _, uid, _ = site
     choose(uid, True, False)
-    added = post(client, PAGE, action="add", text=SHOULDER, kind="constraint", subject="body",
-                 body_region="shoulders", exercise="", date="", for_date="", until="")
+    added = post(client, PAGE, action="add", text=SHOULDER, kind="limit", about="body, shoulders",
+                 lasts="until changed", date="", for_date="", until="")
     assert location(added) == PAGE + "?saved=note"
     with db.session_scope() as s:
         note_id, source = s.execute(select(memory_store.notes.c.id, memory_store.notes.c.source)
@@ -259,26 +267,26 @@ def test_a_note_form_with_no_revision_writes_nothing_and_another_persons_note_is
 def test_a_bad_note_from_the_page_is_refused_in_the_pages_words_and_nothing_is_written(site):
     client, _, uid, _ = site
     choose(uid, True, False)
-    for fields_sent in ({"text": "", "kind": "fact", "subject": "body"},
-                        {"text": "x" * 1025, "kind": "fact", "subject": "body"},
-                        {"text": "Fine.", "kind": "fact", "subject": "nowhere"},
-                        {"text": "Fine.", "kind": "fact", "subject": "body", "body_region": "elbow joint"},
-                        {"text": "Fine.", "kind": "fact", "subject": "body", "date": "2027-01-01"}):
-        refused = post(client, PAGE, action="add", **fields_sent)
-        assert refused.status_code == 400 and "That note was not saved." in refused.text, fields_sent
+    good = {"text": "Fine.", "kind": "fact", "about": "body", "lasts": "until changed"}
+    for wrong in ({"text": ""}, {"text": "x" * 1025}, {"about": ""}, {"about": "x" * 65}, {"kind": "nowhere"},
+                  {"lasts": "nowhere"}, {"date": "2027-01-01"}):
+        refused = post(client, PAGE, action="add", **{**good, **wrong})
+        assert refused.status_code == 400 and "That note was not saved." in refused.text, wrong
     assert notes(uid) == 0
+    assert location(post(client, PAGE, action="add", **good)) == PAGE + "?saved=note"  # each was refused for its own fault
     assert post(client, PAGE, action="nonsense").status_code == 400
 
 
 def test_with_keep_off_no_note_action_writes(site):
     client, _, uid, _ = site
-    refused = post(client, PAGE, action="add", text=SHOULDER, kind="constraint", subject="body")
+    refused = post(client, PAGE, action="add", text=SHOULDER, kind="limit", about="body", lasts="until changed")
     assert refused.status_code == 400 and notes(uid) == 0
 
 
 def test_the_markdown_download_is_built_for_each_request_from_the_notes(site):
     client, _, uid, _ = site
     shoulder = fill(uid)
+    ok(save(uid, "A first pull-up.", kind="aim"))
     choose(uid, True, False)  # keep only
     first = client.get(PAGE + "?view=markdown")
     assert first.status_code == 200 and first.headers["content-type"].startswith("text/markdown")
@@ -286,13 +294,16 @@ def test_the_markdown_download_is_built_for_each_request_from_the_notes(site):
     text = first.text
     assert text.startswith("# Notes\n") and SHOULDER in text and GYM in text and HOME in text
     assert PLANTED not in text  # a deleted note is not in the view
-    assert text.index("## Constraints") < text.index("## Facts") < text.index("## Preferences")
+    assert text.index("## Limits") < text.index("## Aims") < text.index("## Facts")
+    assert "## Constraints" not in text and "## Preferences" not in text
     assert text.count("## Facts") == 1 and "superseded" in text
     ok(memory.edit(uid, shoulder, {"text": "Shoulder fine now.", "revision": 1}, "web"))
     second = client.get(PAGE + "?view=markdown").text
     assert "Shoulder fine now." in second and SHOULDER not in second  # built again, never stored
     choose(uid, False, False)
-    assert client.get(PAGE + "?view=markdown").status_code == 404
+    assert client.get(PAGE + "?view=markdown").text == second  # still the person's own to take
+    ok(memory.erase_all(uid))
+    assert client.get(PAGE + "?view=markdown").text == "# Notes\n"
 
 
 def test_the_settings_page_links_the_notes_page_and_offers_the_export_box(site):
@@ -306,14 +317,20 @@ def test_the_settings_page_links_the_notes_page_and_offers_the_export_box(site):
 
 # ---------------------------------------------------------------- the delete page a note's link names
 
-def test_the_delete_link_of_a_note_opens_a_page_whose_delete_sends_the_revision(site):
+def test_a_note_is_dropped_by_the_one_call_and_its_delete_page_sends_the_revision(site):
     client, token, uid, _ = site
     choose(uid, True, True)
     note = ok(save(uid, body_region="shoulders"))["id"]
-    preview = call(client, token, "delete_entry", kind="context", entry_id=note, revision=1)
-    assert preview["deleted"] is False and note_row(uid, note).deleted_at is None
-    path = urlsplit(preview["links"]["delete"]).path
-    assert path == f"/entries/context/{note}/delete"
+    said = ok(save(uid, HOME))["id"]
+    for revision in ({}, {"revision": 9}):  # never without the revision it stands at
+        assert "error" in call(client, token, "delete_entry", kind="context", entry_id=said, **revision)
+        assert note_row(uid, said).deleted_at is None
+    dropped = call(client, token, "delete_entry", kind="context", entry_id=said, revision=1)
+    assert dropped["deleted"] is True and "links" not in dropped and "confirm" not in dropped
+    assert note_row(uid, said).deleted_at is not None and note_row(uid, note).deleted_at is None
+    ok(call(client, token, "restore_entry", kind="context", entry_id=said, revision=2))
+    assert note_row(uid, said).deleted_at is None
+    path = f"/entries/context/{note}/delete"
     page = page_of(client, path)
     assert "Delete this note?" in page and SHOULDER in page
     [form] = re.findall(rf'<form method="post" action="{path}">.*?</form>', page, re.S)
@@ -382,7 +399,7 @@ def test_the_ticked_box_adds_context_json_with_the_choices_notes_revisions_and_s
 def test_with_keep_off_a_ticked_export_carries_the_choices_alone(site):
     client, _, uid, _ = site
     files = services.export_data(uid, notes=True)["files"]
-    assert json.loads(files["context.json"]) == {"choices": None, "notes": [], "revisions": []}
+    assert json.loads(files["context.json"]) == {"choices": None, "notes": [], "revisions": [], "order": []}
 
 
 def test_the_export_registry_names_the_three_tables_and_never_writes_them_by_default():
@@ -490,4 +507,4 @@ def test_over_the_write_limit_a_keyed_note_call_with_keep_off_gets_the_fixed_ref
     refusal = json.dumps(memory.not_allowed(), separators=(",", ":"), ensure_ascii=False)
     assert raw(client, token, "log", kind="context", details=DETAILS, key="note-key-0101") == refusal
     assert raw(client, token, "log", kind="context", details=DETAILS, key="note-key-0104") == refusal
-    assert notes(uid) == 0
+    assert notes(uid) == 1  # the first one alone, which keep off leaves

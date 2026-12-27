@@ -878,13 +878,14 @@ def test_the_kind_and_id_words_and_delete_entry_s_first_sentence_are_the_contrac
     deleting, restoring = tools["delete_entry"]["inputSchema"], tools["restore_entry"]["inputSchema"]
     assert deleting["properties"]["kind"]["description"] == (
         "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio. Or saved_food, "
-        "routine or program. Or climb. Or day or event or number.")  # rebirth.md, stage 8; figures-phase-1.md, 1a: day
+        "routine or program. Or climb. Or day or event or number."  # rebirth.md, stage 8; figures-phase-1.md, 1a: day
+        " With about: context, or leave it out.")  # notebook.md, E1
     assert restoring["properties"]["kind"]["description"] == (
         "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio. With undo_edit, "
         "saved_food too. Or routine or program, to bring back a deleted one. Or climb. Or day or event or number. With undo_edit, goal, "
         "routine or program too: it undoes the last change. A goal's id comes from set_goal or get_figures, with "
         "show goals. Leave out with items.")
-    assert deleting["properties"]["entry_id"]["description"] == entry_id
+    assert deleting["properties"]["entry_id"]["description"] == entry_id + " Or send about."  # notebook.md, E1
     assert restoring["properties"]["entry_id"]["description"] == entry_id + " Leave out with items."
     assert tools["delete_entry"]["description"].startswith(  # 2026-12-15, delete by link: no "in two calls"
         "Deletes one of the person's entries, saved foods, routines, their program or a note. Send the kind and id as a "

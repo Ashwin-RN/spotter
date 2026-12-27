@@ -48,10 +48,12 @@ def a_held_weigh_in(uid) -> dict:
 # a form: its page, and what it sends once the record is ready for it
 FORMS = {
     "the choices": (NOTES, lambda uid: {"action": "choices", "keep": "yes", "revision": "0"}),
-    "a new note": (NOTES, lambda uid: {**notes_kept(uid), "action": "add", "text": "Right knee is sore"}),
+    "a new note": (NOTES, lambda uid: {**notes_kept(uid), "action": "add", "text": "Right knee is sore",
+                                    "about": "knee", "lasts": "until changed"}),
     "a note's edit": (NOTES, lambda uid: {**a_note(uid), "action": "edit", "text": "Both knees are sore"}),
     "a note's end": (NOTES, lambda uid: {**a_note(uid), "action": "resolved"}),
     "a note's delete": (NOTES, lambda uid: {**a_note(uid), "action": "delete"}),
+    "every note's erasing": (NOTES, lambda uid: {**a_note(uid), "action": "erase"}),
     "a note's restore": (NOTES, lambda uid: {**a_note(uid, deleted=True), "action": "restore"}),
     "a new climb": (CLIMBS, lambda uid: {**CLIMB, "confirmed": "yes"}),
     "a climb's edit": (CLIMBS, lambda uid: {**a_climb(uid), **CLIMB, "attempts": "5", "action": "edit"}),

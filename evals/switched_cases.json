@@ -312,7 +312,7 @@
     "notes": {"keep": true, "share": true},
     "expect": {"reply_has_pattern": ["\\w"]},
     "after": {"notes": {"count": 1},
-              "stored": {"added": {"note": [{"body_region": {"$has": "knee"}, "text": {"$has": "left"}}]}}}
+              "stored": {"added": {"note": [{"about": {"$has": "knee"}, "text": {"$has": "left"}}]}}}
   },
   {
     "id": "remark_on_today",
