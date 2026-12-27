@@ -28,7 +28,7 @@ workings()
 trends.get_trends, goals.get_goals and progress.get_progress are the pages' too and know nothing of this. A review makes no
 figure and no sentence of a figure: trends.read, progress.lift_lines and goals have them. A read: no lock, no write limit."""
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -42,7 +42,8 @@ from sqlalchemy import select
 from app import day_rules, db, details, exercises, formatting, metrics, users, wants as questions
 from app.fitness_store import ActivityCardio, ActivitySession as LiftSession, ActivitySet as LiftSet
 from app.models import Exercise, User
-from app.services import areas, compare, days, fields, food, goals, lifts, progress, targets, trends, wants as answers
+from app.services import (areas, compare, days, fields, food, goals, lifts, memory, progress, subjects, targets, trends,
+                          wants as answers)
 from app.services.common import no_account, own
 from app.services.trends import Said
 from app.services.wants import Wants
@@ -465,17 +466,24 @@ class Review(NamedTuple):
         return " ".join(line.text for line in held)
 
 
+def _without(wanted: questions.Order, unsaid: Collection[str]) -> questions.Order:
+    """The parts of a review in their order, without those about these figures. It starts with one whatever is out."""
+    starts, then = ([name for name in names if not subjects.quiet(PARTS[name].words, unsaid)] for names in (wanted.starts, wanted.then))
+    return questions.Order((*(starts or then[:1]),), (*(then if starts else then[1:]),)) if unsaid else wanted
+
+
 def build(s, user: User, today: date, wants: Wants, *, numbers: list[dict] | None = None,
-          limits: list[dict] | None = None, with_goals: bool = True) -> Review:
+          limits: list[dict] | None = None, with_goals: bool = True, unsaid: Collection[str] = ()) -> Review:
     """numbers and limits: goals.open_numbers' and goals.open_limits', where the caller has them. with_goals: False for the
-    sentences alone that are of no goal."""
+    sentences alone that are of no goal. unsaid: the figures the person never wants brought up (memory.unsaid): no part and no
+    sentence about one is in it, and nothing says that one was left out."""
     figures, said, by_day = trends.read(user.id, today=today, session=s)
-    wanted, detail, way = order(wants), _detail(wants), _way(wants)
+    wanted, detail, way = _without(order(wants), unsaid), _detail(wants), _way(wants)
     held = _Record(s, user, today, figures, said, (*wanted.starts, *wanted.then),
                    goals.open_lifts(s, user) if numbers is None else ())
     figures, given = aims(s, user, today, wants, figures, by_day), figures
     emptied = [aim.of for aim in (part.aim for part in PARTS.values() if part.aim)
-               if given[aim.block] and given[aim.block][aim.field] != figures[aim.block][aim.field]]
+               if aim.of not in unsaid and given[aim.block] and given[aim.block][aim.field] != figures[aim.block][aim.field]]
     says = {}
     for name in (*wanted.starts, *wanted.then):
         said_of, none = PARTS[name].says(held), PARTS[name].none if name in wanted.starts else ""
@@ -490,9 +498,10 @@ def build(s, user: User, today: date, wants: Wants, *, numbers: list[dict] | Non
         limits = goals.open_limits(s, user, today, history=held.history)
     near, limits = (goals.by_nearness(numbers), limits) if with_goals else ([], [])
     if way.told:
-        misses = _missed_lines(missed(s, user, today, by_day, near, limits), way)
+        misses = _missed_lines([miss for miss in missed(s, user, today, by_day, near, limits) if miss.about not in unsaid], way)
     else:  # a goal is left out of the answer a review stands in, whether or not the review speaks of goals
-        misses = _left_lines(missed(s, user, today, by_day, numbers, limits or ()), emptied)
+        misses = _left_lines([miss for miss in missed(s, user, today, by_day, numbers, limits or ())
+                              if miss.about not in unsaid], emptied)
     kept = [goal for goal in (*near, *limits) if not is_missed(goal)]
     after: dict[str, list[Line]] = {}
     for goal in kept[:NAMED]:
@@ -512,14 +521,17 @@ def build(s, user: User, today: date, wants: Wants, *, numbers: list[dict] | Non
         lines += after.get(name, ())
     for name in (name for name in says if name not in shown):  # what its warnings are about can still be in the answer
         lines += [Line(one.warning, WARNING, name) for one in says[name] if one.warning and not PARTS[name].fields]
-    beside_them = beside_these(s, user, held.start, today)
+    beside_them = [name for name in beside_these(s, user, held.start, today) if not subjects.quiet(name, unsaid)]
     if left or beside_them:
         names = [*(PARTS[name].words for name in left), *beside_them[:OTHERS],
                  _others(len(beside_them) - OTHERS, "other", "others")]
         lines.append(Line(f"There is also {lifts._joined([name for name in names if name])}, when asked.", EXPLANATION))
-    unsaid = tuple(name for name in shown if (aim := PARTS[name].aim) and figures[aim.block]
+    if unsaid:
+        lines = [line._replace(text=text) for line in lines if (text := subjects.without(line.text, unsaid))]
+        misses = [line._replace(text=text) for line in misses if (text := subjects.without(line.text, unsaid))]
+    not_said = tuple(name for name in shown if (aim := PARTS[name].aim) and figures[aim.block]
                    and figures[aim.block][aim.field] is not None and not any(one.aim for one in says[name]))
-    return Review(tuple(lines if way.first else [*lines, *misses]), left, figures, numbers, unsaid, detail.every)
+    return Review(tuple(lines if way.first else [*lines, *misses]), left, figures, numbers, not_said, detail.every)
 
 
 def get_trends(user_id: int) -> dict:
@@ -532,9 +544,12 @@ def get_trends(user_id: int) -> dict:
         if user is None:
             return no_account()
         wants = answers.of(s, user.id)
-        review = build(s, user, users.today_for(user), wants)
+        today = users.today_for(user)
+        unsaid = memory.unsaid(s, user.id, today)
+        review = build(s, user, today, wants, unsaid=unsaid)
     out = {**review.figures, "summary": review.summary}
-    out |= {name: None for part in review.left for name in PARTS[part].fields if name in out}
+    out |= {name: None for part in (*review.left, *(name for name in PARTS if subjects.quiet(PARTS[name].words, unsaid)))
+            for name in PARTS[part].fields if name in out}
     if not _detail(wants).workings and out["bodyweight"]:
         out["bodyweight"] = {**out["bodyweight"], "series": []}
     return _for(wants, out)

@@ -69,7 +69,7 @@ from app import around, chance, day_rules, db, exercises, finish, formatting, gr
 from app.models import User
 from app.pieces import Ask, Piece, Read, Want
 from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, due, fields, goals, happened, lifts, log, progress,
-                          reads_around, reads_details, reads_labels, reads_worked, review, spells, targets, trends,
+                          reads_around, reads_details, reads_labels, reads_worked, review, spells, subjects, targets, trends,
                           wants as wants_kept)
 from app.services.context_queries import _snapshot
 from app.services.days import Counted
@@ -178,13 +178,14 @@ class _Moment:
         self.whole: review.Review | None = None  # the review a ready page starts with, for an answer that is too long
         self.page = True  # whether a page is drawn, or, False, an assistant is answered (_gather)
         self.hints: list[str] = []  # what to send for what could not be shown, for an answer's note and no page
+        self.unsaid: frozenset[str] = frozenset()  # figures the person never wants brought up (memory.unsaid), for an assistant
 
     def left_out(self, name: str) -> bool:
         """Whether the ask leaves out a thing, by its link name or a dated one's. A thing asked for by itself is kept."""
         before, _, last = name.rpartition(":")
         undated = before if before and pieces._iso(last) else name
         kind = name.partition(":")[0].partition("~")[0]
-        return name not in self.asked and bool({name, undated, kind, "goals" if kind == "goal" else kind} & self.outs)
+        return name not in self.asked and bool({name, undated, kind, "goals" if kind == "goal" else kind} & (self.outs | self.unsaid))
 
     # ------------------------------------------------ the time
 
@@ -333,7 +334,7 @@ class _Moment:
     def review(self) -> review.Review:
         """How they are doing as a whole today, as get_trends says it."""
         return self._once("review", lambda: review.build(
-            self.s, self.user, self.today, self.wants, **({} if self.past else {"numbers": self.goal_numbers, "limits": self.limits})))
+            self.s, self.user, self.today, self.wants, unsaid=self.unsaid, **({} if self.past else {"numbers": self.goal_numbers, "limits": self.limits})))
 
     @property
     def exercise_names(self) -> list[str]:
@@ -861,15 +862,21 @@ def _done_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
                 *_holds_words(m, name, start, m.last))
     rows = compare.rows(m.s, m.user, name, m.start, m.last, today=m.today)
     out = [f"{m.said(name)}: {_count(len(rows), 'sessions')}, {m.shown(name, total)}{week}, {span}."]
+    far = far_words(m, name, rows)
+    return (*out, f"{far}.") if far else tuple(out)
+
+
+def far_words(m: _Moment, name: str, rows: list[Mapping]) -> str:
+    """How far some cardio entries went in all, with their pace: 68 km, pace 6:18 per km. "" when none has a distance."""
     far = [r for r in rows if r["distance_km"]]
-    if far:
-        km, minutes = (sum((Fraction(str(r[k])) for r in far), Fraction(0)) for k in ("distance_km", "minutes"))
-        some = "" if len(far) == len(rows) else f" in {len(far)} of them"
-        pace = "" if ":" not in name else (  # of one activity alone: a ride and a run have no pace together
-            f", pace {formatting.show(float(minutes / km), 'pace', units=m.units)} per "
-            f"{formatting.unit_word('distance', m.units)}")
-        out.append(f"{m.number(km, 'km')}{some}{pace}.")
-    return tuple(out)
+    if not far:
+        return ""
+    km, minutes = (sum((Fraction(str(r[k])) for r in far), Fraction(0)) for k in ("distance_km", "minutes"))
+    some = "" if len(far) == len(rows) else f" in {len(far)} of them"
+    pace = "" if ":" not in name else (  # of one activity alone: a ride and a run have no pace together
+        f", pace {formatting.show(float(minutes / km), 'pace', units=m.units)} per "
+        f"{formatting.unit_word('distance', m.units)}")
+    return f"{m.number(km, 'km')}{some}{pace}"
 
 
 # ------------------------------------------------ over a period: what goes with what was asked for
@@ -1614,18 +1621,25 @@ def _day_workouts(m: _Moment, on: date, block: dict, exercise: str | None = None
     return ([], entries) if entries else (None, None)
 
 
-def _day_cardio(m: _Moment, on: date, block: dict, wanted: frozenset | None = None) -> tuple:
+def cardio_words(m: _Moment, minutes, km) -> list[str]:
+    """How long and how far a cardio entry was, with its pace."""
+    if not km:
+        return [formatting.show(minutes, "session_time")]
+    pace = formatting.show(minutes / km, "pace", units=m.units)
+    return [formatting.show(minutes, "session_time"), m.number(km, "km"),
+            f"pace {pace} per {formatting.unit_word('distance', m.units)}"]
+
+
+def _day_cardio(m: _Moment, on: date, block: dict, wanted: frozenset | None = None, energy: bool = True) -> tuple:
+    """energy: whether what each took is said."""
     entries = []
     for c in block["cardio"]:
         if wanted is not None and c["exercise"] not in wanted:
             continue
-        parts = [formatting.show(c["minutes"], "session_time")]
-        if c["distance_km"]:
-            pace = formatting.show(c["minutes"] / c["distance_km"], "pace", units=m.units)
-            parts += [m.number(c["distance_km"], "km"), f"pace {pace} per {formatting.unit_word('distance', m.units)}"]
-        if c["estimate"]:
+        parts = cardio_words(m, c["minutes"], c["distance_km"])
+        if c["estimate"] and energy:
             parts.append(f"about {m.number(c['estimate']['kcal'], 'kcal')} estimated")
-        if c["machine_kcal"] is not None:
+        if c["machine_kcal"] is not None and energy:
             parts.append(f"the machine said {m.number(c['machine_kcal'], 'kcal')}")
         entries.append(_entry(", ".join(parts), "cardio_entry", {**c, "source": MET if c["estimate"] else None},
                               m.called(c["exercise"])))
@@ -2974,9 +2988,11 @@ def _read_to(m: _Moment) -> date:
                 *(rules.to_date(sent.get("to_date")) or m.last for sent in m.ask.questions)], default=m.last)
 
 
-def answer(user_id: int, ask: Ask, missed: Iterable[dict] = ()) -> dict:
+def answer(user_id: int, ask: Ask, missed: Iterable[dict] = (), begin: Callable | None = None) -> dict:
+    """begin(moment) -> (out -> out): what goes beside the figures of a question (bears_on.begin), in the same snapshot."""
     def work(s, user, today):
         m = _Moment(s, user, ask, today)
+        beside = begin(m) if begin else None
         results, said, room = [], [], MAX_BYTES - KEEP_FREE
         held = _gather(m, False)
         none = {name for name, _, reads in held if all(r.state != "ready" for r in reads)}
@@ -3012,8 +3028,20 @@ def answer(user_id: int, ask: Ask, missed: Iterable[dict] = ()) -> dict:
             out["note"] = texts
         if wishes := wants_kept.wishes(m.wants):
             out["wishes"] = wishes
-        return out
+        return beside(_less(out, m.unsaid)) if beside else out
     return _open(user_id, work)
+
+
+def _less(out: dict, unsaid: frozenset[str]) -> dict:
+    """An answer without its sentences about figures the person never wants brought up. What is left says nothing of it."""
+    if not unsaid:
+        return out
+    results = [{**row, "says": says} for row in out["results"] if (says := subjects.without(row["says"], unsaid))]
+    summary = subjects.without(out["summary"], unsaid) or next((row["says"][0] for row in results), "Nothing to say about what "
+                                                               "show names.")
+    note = subjects.without(out.get("note", ""), unsaid)
+    return {name: held for name, held in {**out, "results": results, "summary": summary, "note": note}.items()
+            if name != "note" or held}
 
 
 SUBJECTS = {**dict.fromkeys(pieces.SESSIONS, "training"), "food_entry": "food", "bodyweight": "body", "measurement": "body"}

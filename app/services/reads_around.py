@@ -10,7 +10,8 @@ asked(by) -> Side | None, as pieces reads a link: which reader, the spells by Sp
     off, off:14d                            before and after the time off that lasted about so long, or the last there was
     quiet                                   the 4 weeks before each time off against the other days
 
-The spells are the whole record's (spells.compared), whatever period is asked over, so a private note is in none of this.
+The spells are the whole record's (spells.compared), whatever period is asked over. Of the private notes only what the person
+tries is one of them.
 The days are cut by app/around.py and judged by app/chance.py. No sentence says why.
 
 What is done on some days (lifting, cardio, climbs) counts 0 on a day without it in a week, Monday to Sunday, that somebody

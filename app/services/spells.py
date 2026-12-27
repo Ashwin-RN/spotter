@@ -7,7 +7,8 @@ of(s, user, first, last, page, *, today=None) -> [Spell], by first day
 happened(user_id, today) -> [Spell], by first day
     Only what the person said happened, over the whole record, for the charts of Progress and of a lift's page.
 compared(s, user, *, today=None) -> [Spell], by first day
-    Every spell of the record that a comparison may take or name. A private note is none of them: it is only drawn.
+    Every spell of the record that a comparison may take or name. Of the private notes only what the person tries is one,
+    from its day to its end (contract one-read, F2), and only when notes are kept and shared. Any other is only drawn.
 named(held, text, *, today) -> [Spell], the latest first, and those yet to come after them, the next first
     Those of held that a person's words name: by the word alone, the kind alone, or both. "Next" before it asks for those yet
     to come, and "last" for the others.
@@ -21,6 +22,7 @@ as_one(held, ref) -> [Spell]
 SOURCES is the one table, a row a source. Each is read whole, in a fixed number of statements, once for an answer
 (fields.kept), so nothing is asked again for each spell. today: the one day of the answer. Left out, it is theirs now."""
 import re
+import textwrap
 from collections.abc import Callable, Iterable
 from datetime import date, timedelta
 from itertools import groupby
@@ -36,6 +38,7 @@ from app.shape_store import MODELS, TargetChange
 from app.services import compare, days, fields, memory, targets, trends
 
 _DAY = timedelta(days=1)
+TITLE_MOST = 80  # the characters of what a person tries that name it in a sentence: a note can hold 1,024
 
 
 class Spell(NamedTuple):
@@ -159,14 +162,32 @@ def _notes(s, user, today: date, page: bool) -> Iterable[Spell]:
             yield Spell("note", note.id, first, last, "", note.text)
 
 
+def tried(note) -> Spell:
+    """A note of what the person tries, as a spell: from its day to its end, or to the day it was ended on."""
+    last = min(filter(None, (memory.end(note), note.ended_on)), default=None)
+    word = textwrap.shorten(note.text, TITLE_MOST, placeholder="...")
+    return Spell(TRYING, note.id, note.effective_on, last and max(last, note.effective_on), "Trying", word, kind=TRYING,
+                 names=(note.text,))
+
+
+def _tries(s, user, today: date, page: bool) -> Iterable[Spell]:
+    if memory.gate(s, user.id, "read") is not None:
+        return
+    yield from map(tried, s.scalars(select(MemoryNote).where(
+        MemoryNote.user_id == user.id, MemoryNote.deleted_at.is_(None), MemoryNote.kind == TRYING)))
+
+
 class Source(NamedTuple):
-    """read: (s, user, today, page) -> its spells. compared: whether a comparison may take one, or name it."""
+    """read: (s, user, today, page) -> its spells. compared: whether a comparison may take one, or name it. drawn: whether it
+    is marked on a chart."""
     read: Callable
     compared: bool = True
+    drawn: bool = True
 
 
+TRYING = "trying"  # a source, and the kind of the notes it reads
 SOURCES = {"event": Source(_events), "program": Source(_programs), "target": Source(_targets), "off": Source(_off),
-           "note": Source(_notes, compared=False)}
+           "note": Source(_notes, compared=False), TRYING: Source(_tries, drawn=False)}
 
 
 def _held(s, user, today: date | None, page: bool, sources: Iterable[str]) -> list[Spell]:
@@ -177,7 +198,8 @@ def _held(s, user, today: date | None, page: bool, sources: Iterable[str]) -> li
 
 
 def of(s, user, first: date, last: date, page: bool, *, today: date | None = None) -> list[Spell]:
-    return [x for x in _held(s, user, today, page, SOURCES) if x.first <= last and (x.last is None or x.last >= first)]
+    drawn = [name for name, source in SOURCES.items() if source.drawn]
+    return [x for x in _held(s, user, today, page, drawn) if x.first <= last and (x.last is None or x.last >= first)]
 
 
 def happened(user_id: int, today: date) -> list[Spell]:

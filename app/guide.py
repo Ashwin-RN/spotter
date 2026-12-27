@@ -140,9 +140,12 @@ CONTEXT_FIELDS = {
              "2 weeks), or its last day as YYYY-MM-DD, such as the day a trip ends.",
     "kind": "limit (what they cannot do, or do not want), aim (what they work towards, with no number), trying (a change they "
             "make to see if it helps), or fact. Leave out when unsure.",
+    "unsaid": "With kind limit alone: the figures they never want brought up, by name, such as calories or weight. Spotter then "
+              "leaves them out of what it puts beside an answer, and gives them when they are asked for by name.",
     "supersedes": "The id of the person's note this one replaces: that one goes to history.",
 }
-CONTEXT_TYPES = {"about": {"type": "array", "items": {"type": "string"}}, "supersedes": {"type": "integer"}}  # the rest are text
+CONTEXT_TYPES = {"about": {"type": "array", "items": {"type": "string"}},
+                 "unsaid": {"type": "array", "items": {"type": "string"}}, "supersedes": {"type": "integer"}}  # the rest are text
 CONTEXT_TOP = {"date": "The day the note became true, YYYY-MM-DD. Leave out for today.",
                "allow_repeat": "true saves it even when the same note was saved in the last 10 minutes.",
                "key": "A new key for each new note. Sent again with the same note, nothing is saved twice."}

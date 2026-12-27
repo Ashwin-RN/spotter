@@ -127,7 +127,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, common, consent, context_activity, context_queries, day_facts, due, food, happened, imports, labels, lifts, memory, routines, weight
+from app.services import asks, bears_on, common, consent, context_activity, context_queries, day_facts, due, food, happened, imports, labels, lifts, memory, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -648,6 +648,35 @@ def schema_refusal(function: str, schema: dict, arguments: dict, unknown: list,
     return rules.combine(problems)
 
 
+# An input a function needs unless one of some others is sent. Its schema cannot say that, so it is told here.
+NEEDED_UNLESS = {"get_figures": ("show", ("question", "about"))}
+
+
+def blank(value) -> bool:
+    """A value that says nothing, a text of spaces too."""
+    return reading.nothing(value.strip() if isinstance(value, str) else value)
+
+
+def lacks(tool, arguments: dict) -> list[str]:
+    """What a call needs and does not hold: what its schema requires, or NEEDED_UNLESS'."""
+    needs = list(tool.parameters.get("required", []))
+    name, others = NEEDED_UNLESS.get(tool.name, (None, ()))
+    if name and all(blank(arguments.get(other)) for other in others):
+        needs.append(name)
+    return [need for need in needs if arguments.get(need) is None]
+
+
+def _with_missing(failure: ValidationError | None, missing: list[str], arguments: dict) -> ValidationError | None:
+    """A schema failure with the fields NEEDED_UNLESS asks for, each as a required one would be told."""
+    told = failure.errors() if failure is not None else []
+    missing = [name for name in missing if not any(err["loc"][:1] == (name,) for err in told)]
+    if not missing:
+        return failure
+    return ValidationError.from_exception_data("arguments", [
+        *({"type": "missing", "loc": (name,), "input": arguments} for name in missing),
+        *({key: err[key] for key in ("type", "loc", "input", "ctx") if key in err} for err in told)])
+
+
 def misfit(tool, arguments: dict) -> tuple[list, ValidationError | None] | None:
     """(the unknown top-level keys, the schema failure) of a call, or None when it fits its function."""
     unknown = [key for key in arguments if key not in tool.parameters.get("properties", {})]
@@ -656,6 +685,8 @@ def misfit(tool, arguments: dict) -> tuple[list, ValidationError | None] | None:
         failure = None
     except ValidationError as exc:
         failure = exc
+    if tool.name in NEEDED_UNLESS:
+        failure = _with_missing(failure, lacks(tool, arguments), arguments)
     return (unknown, failure) if unknown or failure is not None else None
 
 
@@ -766,7 +797,7 @@ def as_meant(tool, read: dict) -> dict:
     out = _less_nothing(tool.name, schema, schema, read, read)
     if tool.name in FIGURES_READS:
         out = _figures_meant(out, schema.get("properties", {}))
-    needs = schema.get("required", [])
+    needs = [*schema.get("required", []), *([NEEDED_UNLESS[tool.name][0]] if tool.name in NEEDED_UNLESS and lacks(tool, out) else [])]
     unknown = [name for name in out if name not in schema.get("properties", {})]
     if tool.name not in ALL_READS or len(needs) != 1 or len(unknown) != 1 or not reading.nothing(out.get(needs[0])):
         return out
@@ -1736,7 +1767,7 @@ def with_clash(out: dict, account: int, kind: str, on) -> dict:
 
 # edit_entry's fields of a private note (Stage 7). state is a note's too, and what a person said of a day
 # (app/shapes.py).
-NOTE_FIELDS = ("text", "about", "lasts", "note_kind", "until", "subject", "body_region", "for_date")
+NOTE_FIELDS = ("text", "about", "lasts", "note_kind", "unsaid", "until", "subject", "body_region", "for_date")
 MEMORY_STATE_WORDS = ("A note's state: resolved when it is no longer true, done or cancelled for an aim or something they "
                       "tried, active to open it again.")
 BEFORE_ABOUT = "An older name for part of about: send about."  # subject and body_region, still read
@@ -1845,7 +1876,7 @@ def typed(tool, item: dict, needs: tuple = ("kind", "entry_id")) -> tuple[dict |
 # edit_entry's fields that a null clears, an entry's and, beside them, a note's. Any other's null is not sent.
 EDIT_CLEARED = ("notes", "distance_km", "distance_mi", "incline_pct", "speed_kmh", "speed_mph", "avg_hr",
                 "machine_kcal", "protein_g", "carbs_g", "fat_g", "portion")
-NOTE_CLEARED = ("exercise", "note_kind", "subject", "until", "body_region", "for_date")
+NOTE_CLEARED = ("exercise", "note_kind", "unsaid", "subject", "until", "body_region", "for_date")
 
 
 SHAPE_CLEARED = {"event": ("word", "until"), "number": ("moment", "method")}
@@ -2058,6 +2089,12 @@ def with_next_step(account: int, out: dict) -> dict:
     return {**out, **due.beside(account, due.LOGGED, lambda m: due.lifts_of(m, ids))} if ids else out
 
 
+def beside_a_save(account: int, out: dict) -> dict:
+    """What is put beside a log's answer: the next step, then the limits that meet what was saved, less what the person never
+    wants brought up."""
+    return bears_on.at_save(account, with_next_step(account, out))
+
+
 def before_page(date, before) -> dict:
     """get_log's date and before: a before that says a day asks for the days before it, which is a page ending the
     day before. Any other before is the last answer's cursor, as it came. A day before the first an entry can have goes on
@@ -2078,9 +2115,22 @@ def one_name(value):
 Show = Annotated[list[str | dict[str, Any]], BeforeValidator(one_name)]
 
 
-def figures_work(show, over, account: int, from_date=None, to_date=None, context: bool = False) -> dict:
+def figures_work(show, over, account: int, from_date=None, to_date=None, context: bool = False, question=None, about=None,
+                 then=None) -> dict:
     """get_figures: the figures of what show names over one period, and the one link that draws them
-    (page_reads.answer). A name that cannot be read is said beside the others, and refused when it is all there was."""
+    (page_reads.answer). A name that cannot be read is said beside the others, and refused when it is all there was. With a
+    question, or what it is about: what bears on it too (bears_on), and show may be left out."""
+    beside = None
+    question, about, then = (None if blank(sent) else sent for sent in (question, about, then))
+    if question is not None or about is not None:
+        beside = bears_on.asked(account, question, about, show, then)
+        if isinstance(beside, dict):
+            return beside
+        show = show or list(beside.show)
+    elif then is not None:
+        return rules.error("missing_field", "then goes with a question.",
+                           "Send question too: what the person said, word for word. Or put both times in show, such as "
+                           "food this month vs last month.", field="question")
     days = as_read(from_date=from_date, to_date=to_date)
     start, end = (rules.to_date(days[name]) for name in ("from_date", "to_date"))
     if start is None and end is not None and isinstance(over, str):  # over held the first of certain days
@@ -2107,6 +2157,8 @@ def figures_work(show, over, account: int, from_date=None, to_date=None, context
         return rules.error(
             "invalid_field", " ".join(f"Not read: {miss['name']}." for miss in of_show) or "show names nothing.",
             " ".join([*whys, *again]) or f"Send show again with one of {', '.join(pieces.FALLBACK)}.", field="show")
+    if beside is not None:  # their notes are among what bears on it, so context adds nothing
+        return page_reads.answer(account, ask, missed, functools.partial(bears_on.begin, beside))
     answer = page_reads.answer(account, ask, missed)
     return with_fitting(answer, account, context, **page_reads.notes_of(account, ask)) if context else answer
 
@@ -2222,7 +2274,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         annotations=READ_ONLY,
     )
     async def whoami() -> Annotated[CallToolResult, shaped(whoami_result, False)]:
-        return await wrapper.call("whoami", whoami_result, services.whoami, add=_sign_in)
+        return await wrapper.call("whoami", whoami_result, lambda account: bears_on.whoami(account, services.whoami(account)),
+                                  add=_sign_in)
 
     @server.tool(
         name="list_exercises",
@@ -2267,11 +2320,11 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         if memory.is_context(read.get("kind")):  # a note: memory.py's own, before any kind is resolved
             return await wrapper.call("log", LooseNoteSaveResult, context_log_work)
         if reading.several(read):
-            return await call_several("log", several_logged(), log_read, with_first_offer, after=with_next_step)
+            return await call_several("log", several_logged(), log_read, with_first_offer, after=beside_a_save)
         # The kind alone says which answer to hold it to. The work routes the call again, once fill has read its days.
         routed = await anyio.to_thread.run_sync(log_shape.route, read)
         return await wrapper.call("log", log_results.get(routed.kind, BaseModel),
-                                  functools.partial(with_first_offer, log_one), after=with_next_step)
+                                  functools.partial(with_first_offer, log_one), after=beside_a_save)
 
     async def call_several(function: str, model: type[BaseModel], step, around=lambda work, *given: work(*given),
                            after=None):
@@ -2534,6 +2587,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         about: Annotated[list[str] | str | None, Field(description=agent_text.NOTE_ABOUT_WORDS)] = None,
         lasts: Annotated[str | None, Field(description=agent_text.NOTE_LASTS_WORDS)] = None,
         note_kind: Annotated[str | None, Field(description=agent_text.NOTE_KIND_WORDS)] = not_sent(),
+        unsaid: Annotated[list[str] | str | None, Field(description=agent_text.NOTE_UNSAID_WORDS)] = not_sent(),
         subject: Annotated[str | None, Field(description=BEFORE_ABOUT)] = not_sent(),
         body_region: Annotated[str | None, Field(description=BEFORE_ABOUT)] = not_sent(),
         for_date: Annotated[str | None, Field(
@@ -2851,14 +2905,18 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     @server.tool(name="get_figures", title="Get figures", description=agent_text.FIGURES_DESCRIPTION,
                  annotations=READ_ONLY)
     async def get_figures(
-        show: Annotated[Show, Field(description=agent_text.SHOW_WORDS, min_length=1, max_length=pieces.NAMES_MAX)],
+        show: Annotated[Show, Field(description=agent_text.SHOW_WORDS, min_length=1, max_length=pieces.NAMES_MAX)] = None,
+        question: Annotated[str | None, Field(description=agent_text.QUESTION_WORDS)] = None,
+        about: Annotated[list[str] | str | None, Field(description=agent_text.QUESTION_ABOUT_WORDS)] = None,
+        then: Annotated[str | None, Field(description=agent_text.THEN_WORDS)] = None,
         over: Annotated[str | None, Field(description=agent_text.OVER_WORDS)] = None,
         from_date: Annotated[str | None, Field(description=agent_text.FIGURES_FROM_WORDS)] = None,
         to_date: Annotated[str | None, Field(description=agent_text.FIGURES_TO_WORDS)] = None,
         context: Annotated[StrictBool, Field(description=CONTEXT_WORDS)] = False,
     ) -> Annotated[CallToolResult, figures_result]:
         return await wrapper.call("get_figures", figures_result, functools.partial(
-            figures_work, show, over, from_date=from_date, to_date=to_date, context=context))
+            figures_work, show, over, from_date=from_date, to_date=to_date, context=context, question=question, about=about,
+            then=then))
 
     exercises: list[str] = []  # the exercise list's JSON, once read (D13)
     building = anyio.Lock()  # D13: one first load per server; a read landing during it waits and reads what it built

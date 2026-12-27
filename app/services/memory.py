@@ -29,7 +29,9 @@ a note goes along: its last day, the last of LOOSE_DAYS for a passing one, an ai
 and is still found by what it is about, by words, by days and in history.
 
 relevant() is the assistant's read. A note is found by what it is about (subjects.meets), never by its wording but in the
-search asked for by name (filters.query). Limits first, then aims, what they are trying, facts and the notes with no kind;
+search asked for by name (filters.query). subjects_of is what it is about; a limit's about also holds the figures it keeps
+quiet (subjects.unsaid; contract one-read, E), sent and shown as unsaid, and those are no subject of it. unsaid() is every one
+that holds on a day, for whoever puts something beside what was asked for. Limits first, then aims, what they are trying, facts and the notes with no kind;
 newest effective_on first; ties by id. Pages go by BUDGET bytes, never by count, and a note is whole or not sent. The cursor
 is bound to the account, the filters, the authority and every note's revision.
 
@@ -41,6 +43,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import unicodedata
 from contextlib import nullcontext
 from datetime import date, timedelta
@@ -54,6 +57,8 @@ from app.models import User
 from app.services import common, consent, subjects
 from migrations.notebook_v1 import GENERAL, KIND_NOW, KINDS, SUBJECT_NOW, fold, names, written
 
+log_ = logging.getLogger("spotter.memory")
+
 TEXT_MAX = 1024
 BUDGET = 30_000  # bytes of notes one read sends
 LOOSE_DAYS = 14  # the owner's starting cap, to be set from a trial with a real assistant
@@ -65,8 +70,8 @@ ENDS = {"resolved": ("limit", "trying", "fact", None), "done": ("aim", "trying")
 # How long a note holds, as it is sent and stored: one of these two, or its last day (stored as DAY, with until).
 CHANGED, PASSING, DAY = "until changed", "passing", "until day"
 HOLDS = f"{CHANGED}, {PASSING}, or its last day as YYYY-MM-DD"
-SAVE_FIELDS = ("text", "about", "lasts", "kind", "date", "supersedes", "allow_repeat")
-EDIT_FIELDS = ("text", "about", "lasts", "note_kind", "date", "state")
+SAVE_FIELDS = ("text", "about", "lasts", "kind", "unsaid", "date", "supersedes", "allow_repeat")
+EDIT_FIELDS = ("text", "about", "lasts", "note_kind", "unsaid", "date", "state")
 FILTERS = ("about", "on", "history", "query")
 # The fields a note had before 0040, each with the names of an about that it stands for. Read wherever they are sent.
 OF_BEFORE = {"exercise": lambda name: name.startswith(("lift:", "family:")), "body_region": lambda name: name.startswith("part:"),
@@ -259,14 +264,22 @@ def _iso(value):
     return value.isoformat() if value is not None else None
 
 
+def subjects_of(note) -> list[str]:
+    """What a note is about, as it is stored."""
+    return subjects.of(names(note.about))
+
+
 def shown_about(note) -> list[str]:
     """What a note is about, each name as it is shown. The person's own exercises must be loaded (common.own)."""
-    return list(dict.fromkeys(filter(None, (subjects.called(name, note.user_id) for name in names(note.about)))))
+    return list(dict.fromkeys(filter(None, (subjects.called(name, note.user_id) for name in subjects_of(note)))))
 
 
 def view(note) -> dict:
-    """A note as an answer shows it. lasts as it was said, and until the last day it goes along, if it has one."""
+    """A note as an answer shows it. lasts as it was said, and until the last day it goes along, if it has one. unsaid only on a
+    limit that keeps a figure quiet."""
+    quiet = [name.replace("-", " ") for name in subjects.unsaid(names(note.about))]
     return {"id": note.id, "revision": note.revision, "kind": note.kind, "text": note.text, "about": shown_about(note),
+            **({"unsaid": quiet} if quiet else {}),
             "lasts": _iso(note.until) or note.lasts, "effective_on": _iso(note.effective_on),
             "for_date": _iso(note.for_date), "until": _iso(end(note)), "state": note.state, "ended_on": _iso(note.ended_on),
             "superseded_by": note.superseded_by, "created_at": _iso(note.created_at),
@@ -373,6 +386,17 @@ def _about(data: dict, text, errors: list, held=()) -> list[str] | None:
     return list(dict.fromkeys(found)) or [GENERAL]
 
 
+def _unsaid(data: dict, kind, errors: list, held=()) -> list[str]:
+    """The figures a note keeps quiet, stored: those sent, or, with none sent, those it had (held). Only a limit has any."""
+    found = [name for name in held if name.startswith(subjects.UNSAID)]
+    if "unsaid" in data:
+        found = [] if _blank(data["unsaid"]) else subjects.unsaid_read(data["unsaid"], errors)
+        if found and kind != "limit":
+            errors.append(rules.error("invalid_field", "unsaid is for a limit.", "Send kind limit, or leave unsaid out.",
+                                      field="unsaid"))
+    return found if kind == "limit" else []
+
+
 def _lasts(data: dict, errors: list) -> tuple | None:
     """(lasts, until) as they are stored, from lasts as sent, or from until, its name before 0040. None when neither was."""
     sent = [name for name in ("lasts", "until") if name in data]
@@ -417,7 +441,7 @@ def _values(data: dict, today: date, errors: list) -> dict:
     if "allow_repeat" in data and type(data["allow_repeat"]) is not bool:
         errors.append(rules.error("invalid_field", "allow_repeat is true or false.", "Send true or false.",
                                   field="allow_repeat"))
-    return dict(text=text, kind=kind, about=written(about), lasts=lasts, effective_on=effective, for_date=for_date,
+    return dict(text=text, kind=kind, about=written([*about, *_unsaid(data, kind, errors)]), lasts=lasts, effective_on=effective, for_date=for_date,
                 until=until)
 
 
@@ -464,7 +488,9 @@ def _will(note, today: date) -> str:
         return " " + agent_text.NOTE_PAST.format(day=last.isoformat())
     until = agent_text.NOTE_NO_END if last is None else agent_text.NOTE_TO_DAY.format(day=last.isoformat())
     about = ", ".join(shown_about(note))
-    return " " + agent_text.NOTE_KEPT[note.kind].format(about=about, until=until)
+    quiet = ", ".join(name.replace("-", " ") for name in subjects.unsaid(names(note.about)))
+    return " " + agent_text.NOTE_KEPT[note.kind].format(about=about, until=until) + (
+        " " + agent_text.NOTE_UNSAID.format(figures=quiet) if quiet else "")
 
 
 def live(s, user_id: int, day: date) -> list:
@@ -472,6 +498,38 @@ def live(s, user_id: int, day: date) -> list:
     rows = s.scalars(select(MemoryNote).where(MemoryNote.user_id == user_id, MemoryNote.deleted_at.is_(None),
                                               MemoryNote.state == "active").order_by(MemoryNote.id)).all()
     return [note for note in rows if is_live(note, day)]
+
+
+def told(s, user_id: int) -> list:
+    """Every note there is, those past their end too, the oldest first, for what goes along with an assistant's answer: none
+    unless the person's notes are kept and shared. One whose names cannot be read is left out, and logged by its id alone, so
+    that no answer fails for it."""
+    if gate(s, user_id, "read") is not None:
+        return []
+    out = []
+    for note in s.scalars(select(MemoryNote).where(MemoryNote.user_id == user_id, MemoryNote.deleted_at.is_(None))
+                          .order_by(MemoryNote.id)):
+        try:
+            subjects_of(note)
+        except (ValueError, TypeError, AttributeError) as error:
+            log_.error("A note was left out of an answer: id %s, %s.", note.id, type(error).__name__)
+        else:
+            out.append(note)
+    return out
+
+
+def shared(s, user_id: int, day: date) -> list:
+    """Those of told that go along on a day."""
+    return [note for note in told(s, user_id) if is_live(note, day)]
+
+
+def unsaid(s, user_id: int, day: date) -> frozenset[str]:
+    """The figures the person never wants brought up, by their keys, of the limits that hold on a day and are shared."""
+    return unsaid_of(shared(s, user_id, day))
+
+
+def unsaid_of(notes) -> frozenset[str]:
+    return frozenset(name for note in notes if note.kind == "limit" for name in subjects.unsaid(names(note.about)))
 
 
 def listed(note) -> str:
@@ -484,8 +542,8 @@ def _said_before(s, note, today: date) -> str:
     """What the person said before about the same thing: live notes, the nearest subject first, then the newest. For an aim
     their other live aims too."""
     from app import agent_text
-    mine = names(note.about)
-    found = [(subjects.nearness(mine, names(n.about)), n) for n in live(s, note.user_id, today) if n.id != note.id]
+    mine = subjects_of(note)
+    found = [(subjects.nearness(mine, subjects_of(n)), n) for n in live(s, note.user_id, today) if n.id != note.id]
     found = sorted((x for x in found if x[0] or note.kind == x[1].kind == "aim"),
                    key=lambda x: (-x[0], -x[1].effective_on.toordinal(), -x[1].id))[:SAID_BEFORE]
     return f" {agent_text.NOTE_BEFORE} {' '.join(listed(n) for _, n in found)} {agent_text.NOTE_ENDING}" if found else ""
@@ -677,8 +735,10 @@ def edit(user_id: int, note_id, changes, by: str = "claude") -> dict:
             new["text"] = _text(changes["text"], errors)
         if "note_kind" in changes:
             new["kind"] = _kind(changes["note_kind"], "note_kind", errors)
-        about = _about(changes, changes.get("text", note.text), errors, names(note.about))
-        if about is not None:
+        about = _about(changes, changes.get("text", note.text), errors, subjects_of(note))
+        about = [*(subjects_of(note) if about is None else about),
+                 *_unsaid(changes, new.get("kind", note.kind), errors, names(note.about))]
+        if about != names(note.about):
             new["about"] = written(about)
         if (lasts := _lasts(changes, errors)) is not None:
             new["lasts"], new["until"] = lasts
@@ -818,7 +878,7 @@ def _fits(note, about: list, wide: list, on_a_lift: bool) -> bool:
     reads with context true ask by them, bring beside it: the subject's own notes and those about nothing in particular.
     With a lift asked (on_a_lift) such a note is about no other lift or part; with a subject alone, one about lifts and parts
     and nothing else is never ruled out."""
-    held = names(note.about)
+    held = subjects_of(note)
     if subjects.meets(held, about) or not (about or wide):
         return True
     if not wide:

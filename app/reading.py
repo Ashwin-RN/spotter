@@ -95,7 +95,7 @@ LOG = {
     **{kind: Shape(_TOP, log_shape.folded_details(kind), level=log_shape.level_of(kind))
        for kind in ("bodyweight", "measurement", *log_shape.STEP_DETAILS)},
     "context": Shape(("kind", "date", "allow_repeat", "key"),
-                     ("text", "about", "lasts", "kind", "supersedes", "subject", "exercise", "body_region", "for_date", "until")),
+                     ("text", "about", "lasts", "kind", "unsaid", "supersedes", "subject", "exercise", "body_region", "for_date", "until")),
 }
 _ENTRY = ("kind", "entry_id", "revision", "key")
 # edit_entry's sets take the place of every set there is, so none is ever made of a loose field.
@@ -113,8 +113,8 @@ EDIT = {
     "day": Shape((*_ENTRY, "date", "state", "notes")),
     "event": Shape((*_ENTRY, "date", "word", "until", "notes")),
     "number": Shape((*_ENTRY, "date", "word", "value", "moment", "method", "notes")),
-    "context": Shape((*_ENTRY, "text", "about", "lasts", "note_kind", "date", "state", "subject", "exercise", "body_region",
-                      "for_date", "until")),
+    "context": Shape((*_ENTRY, "text", "about", "lasts", "note_kind", "unsaid", "date", "state", "subject", "exercise",
+                      "body_region", "for_date", "until")),
 }
 # What the rows of a list may share, so that said once beside the list it is each row's: {field: the field that must be
 # one and the same in every row for that to hold, or None}. A set must have a lift, and a meal is eaten together. exact
@@ -281,7 +281,7 @@ NO_LIST = frozenset((
     "machine_kcal", "occurred_at", "end", "set_details", "details", "kg", "lb", "proposal", "entries", "value",
     "description", "kcal", "estimated",
     "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams",
-    "text", "about", "body_region", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed", "word", "method"))
+    "text", "about", "unsaid", "body_region", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed", "word", "method"))
 
 
 def word(kind: str, field: str, value) -> str | None:

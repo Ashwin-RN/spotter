@@ -9,8 +9,15 @@ near says how near two names are: the same thing, then a lift and its family or 
 body and what works it. nearness adds that up over two lists, and meets, whether there is any, is the one rule every reader
 of notes asks. same is the narrower one a drop asks. The words of a note are never read here.
 
+A limit can also hold figures the person never wants brought up (contract one-read, E), each as a name of its own sort
+(unsaid): unsaid:food. It is no subject: of takes them off, and unsaid gives them.
+
+spoken finds the names Spotter knows in a sentence, and without is what is left of an answer once its sentences and fields
+about some figures are out: a sentence of Spotter's is about the figures it names.
+
 The person's own exercises are read from rules.OWN, which whoever holds the account loads (common.own)."""
 import functools
+import re
 
 from app import exercises, pieces, reading, rules
 from app.services import exercises_own
@@ -24,7 +31,15 @@ OF_BODY = ("lift", "family", "part")
 _NO_FIGURE = ("lift", "activity", "area", "muscles", "events", "days-said", "test")  # pieces that are no figure of one thing
 _FIGURE_WORDS = {"calories": "food", "kcal": "food", "meals": "food", "diet": "food", "eat": "food", "eating": "food",
                  "training": "workouts", "body weight": "weight", "bodyweight": "weight", "climbing": "climbs"}
+# The words of a figure that say what a person does or has, and do not ask for the figure itself.
+_DONE = frozenset(("food", "foods", "meal", "meals", "diet", "diets", "eat", "eats", "eating", "training", "trainings", "workout",
+                   "workouts", "climbing", "climbings"))
 _SIDES = frozenset(("left", "right", "both", "side", "sides"))
+# Words that hold a figure's name and are about something else: what is on the bar is no body weight.
+_NOT_IT = frozenset(("heaviest weight", "weight kg", "weight lb", "start weight", "weight to log", "next weight"))
+OWN_WORDS = frozenset(("description", "notes", "name"))  # fields of an answer that hold what the person typed
+WORDS_MAX = 4  # the most words of a sentence that are read as one name
+UNSAID = "unsaid:"  # a figure a limit keeps quiet, before its key
 
 
 @functools.cache
@@ -110,6 +125,104 @@ def side_not_said(said, text) -> str | None:
                  and _part_with_a_side(word) and not reading._sides(word.split()) <= spoken), None)
 
 
+def unsaid_read(said, errors: list, field: str = "unsaid") -> list[str]:
+    """The figures a limit keeps quiet, as sent, stored. A name that is no figure of Spotter's is said in errors."""
+    found = read(said, errors, field)
+    if wrong := [name for name in split(said) if isinstance(name, str) and not all(
+            one.startswith("figure:") for one in stored(name))]:
+        errors.append(rules.error("invalid_field", f"'{rules.quote(wrong[0])}' in {field} is no figure Spotter works out.",
+                                  f"Send figures by name: {', '.join(figures())}.", field=field))
+    return [UNSAID + name.partition(":")[2] for name in found if name.startswith("figure:")]
+
+
+@functools.cache
+def figures() -> tuple[str, ...]:
+    """Every figure a note can be about, by its first name in words."""
+    return tuple(dict.fromkeys(name.partition(":")[2].replace("-", " ") for name in _known().values() if name.startswith("figure:")))
+
+
+def of(held) -> list[str]:
+    """What a note is about, of the names it holds."""
+    return [name for name in held if not name.startswith(UNSAID)]
+
+
+def unsaid(held) -> list[str]:
+    """The figures a note keeps quiet, by their keys."""
+    return [name.removeprefix(UNSAID) for name in held if name.startswith(UNSAID)]
+
+
+# ---------------------------------------------------------------- the names in a sentence
+
+def _in_words(text: str, look) -> list[tuple[str, list[str]]]:
+    """[(the words, the names)] that look knows in a text, each of the longest run of words there is, and no word in two."""
+    words, out, at = re.findall(r"[^\W_]+(?:'[^\W_]+)?", str(text)), [], 0
+    while at < len(words):
+        for n in range(min(WORDS_MAX, len(words) - at), 0, -1):
+            said = " ".join(words[at:at + n])
+            if found := look(said):
+                out.append((said, found))
+                at += n
+                break
+        else:
+            at += 1
+    return out
+
+
+def spoken(text: str) -> list[str]:
+    """The names Spotter knows that stand in a text, stored: no word of the person's own is one."""
+    def look(said: str) -> list[str]:
+        return [name for name in stored(said) if not name.startswith("word:")]
+    return list(dict.fromkeys(name for _, names in _in_words(text, look) for name in names))
+
+
+def _figures_in(text: str) -> list[tuple[str, str]]:
+    """[(the words, the figure's key)] of the figures a text names."""
+    def look(said: str) -> list[str]:
+        name = "" if reading.key(said) in _NOT_IT else _known().get(reading.key(said))
+        return [name] if name is not None else []
+    return [(said, name.partition(":")[2]) for said, [name] in _in_words(text, look) if name.startswith("figure:")]
+
+
+def figures_in(text: str) -> set[str]:
+    """The figures a text names, by their keys."""
+    return {key for _, key in _figures_in(text)}
+
+
+def asked_for(text: str) -> set[str]:
+    """The figures a question asks for by name: How many calories, and not What should I eat."""
+    return {key for said, key in _figures_in(text) if reading.key(said) not in _DONE}
+
+
+def quiet(text: str, unsaid_) -> bool:
+    """Whether a sentence or a name of Spotter's is about one of these figures."""
+    return bool(unsaid_) and any(key in unsaid_ for _, key in _figures_in(text))
+
+
+_SENTENCE = re.compile(r"(?<=[.!?]) +(?=[^a-z ])")
+
+
+def without(value, unsaid_):
+    """An answer of Spotter's, or a part of one, without its sentences and its fields about these figures. What the person typed
+    stays as it is."""
+    if not unsaid_:
+        return value
+    if isinstance(value, str):  # one word is a name or a kind, and no sentence
+        return " ".join(x for x in _SENTENCE.split(value) if not quiet(x, unsaid_)) if " " in value.strip() else value
+    if isinstance(value, dict):
+        return {name: held if name in OWN_WORDS else without(held, unsaid_) for name, held in value.items()
+                if not asked_for(name) & set(unsaid_)}
+    if isinstance(value, list | tuple):
+        kept = [without(held, unsaid_) for held in value]
+        return [x for x, was in zip(kept, value) if x or not was]
+    return value
+
+
+def facts_without(line: str, unsaid_) -> str:
+    """A saved entry's own line, facts with a comma between, without those that name these figures: 1 food, on Sun 27 Dec."""
+    kept = [fact for fact in line.rstrip(".").split(", ") if not asked_for(fact) & set(unsaid_)]
+    return f"{', '.join(kept)}." if kept else ""
+
+
 # ---------------------------------------------------------------- a stored name, shown
 
 def _move(key: str):
@@ -119,6 +232,12 @@ def _move(key: str):
         return exercises.BY_KEY.get(key)
     own = rules.OWN.get().by_id(own_id)
     return exercises.BY_NAME.get(own.linked) if own and own.linked else None
+
+
+def kit_of(exercise: str) -> list[str]:
+    """The kit a lift is done with, stored, by its name in the record."""
+    found = [_move(name.partition(":")[2]) for name in stored(exercise) if name.startswith("lift:")]
+    return [f"kit:{m.equipment}" for m in found if m and m.equipment]
 
 
 def called(name: str, user_id: int) -> str | None:
@@ -133,6 +252,8 @@ def called(name: str, user_id: int) -> str | None:
         return exercises.BY_KEY[key].name if key in exercises.BY_KEY else None
     if sort == "family":
         return exercises.FAMILIES[key][0].name if key in exercises.FAMILIES else None
+    if name.startswith(UNSAID):
+        return f"{sort}: {key.replace('-', ' ')}"
     return key if sort == "word" else key.replace("_", " ").replace("-", " ")
 
 

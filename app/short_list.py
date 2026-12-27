@@ -49,13 +49,13 @@ WRITE_LOG = (
     "food: details: {entries: [{description, meal, kcal, estimated, protein_g, carbs_g, fat_g}]}\n"
     "measurement: details: {kind, value}, such as waist, sleep_hours, steps\n"
     "climb: details: {scale, grade, attempts, completed}, one item a climb; ask once for what they did not say\n"
-    "context: details: {text, kind, about, lasts}: what they say of themselves that would change a later answer: a limit, an "
+    "context: details: {text, kind, about, lasts, unsaid}: what they say of themselves that would change a later answer: a limit, an "
     "aim, a passing illness, a trip, a lasting preference, something they try. Save it without being asked, and say so in your "
     "reply. Never a joke, a mood, somebody else's business, or your own guess. text: their sentence. kind: limit (cannot, or do "
     "not want), aim, trying (a change they make to see if it helps) or fact. about: names, such as knee, run or food, or any "
     "word of theirs, such as wedding. lasts: \"until changed\" (an aim, a rule, a habit, anything that holds until they say "
     "otherwise), \"passing\" (a sore knee, a cold: gone in 2 weeks), or its last day as YYYY-MM-DD, such as the day a trip "
-    "ends. What only sets up the question they are asking now is no note\n"
+    "ends. unsaid, on a limit: figures never to bring up, such as calories. What only sets up the question they are asking now is no note\n"
     "date only when it was not today; notes for what they said about it. For anything else (a hold, a saved food, an event, "
     "a rest day), read guide with that topic first: lifts, food, event, day, or write_log for "
     "all of it.")
@@ -69,11 +69,17 @@ PAST_RULE = (
     "For advice, a forecast or a why, first find what happened the last times this person did it or something near it, build "
     "the answer on that, and answer in the same reply.")
 FIGURES = (
-    "How they are doing: the whole picture, one thing, several side by side, or what is ahead. Spotter works it out and "
-    "answers in sentences to quote, with one link that draws it. No other call comes first. What was done on a day is "
-    "read_log. " + PAST_RULE)
+    "The one read for advice, a plan, a why, or how they are doing. Send question: the answer holds the figures, worked out, in "
+    "sentences to quote, and beside them what bears on it: their limits, goals and notes, how it was before, what they usually "
+    "eat and do. Of two notes that differ, the later is how it is now. One link draws the figures. No other call comes first. "
+    "What was done on a day is read_log. " + PAST_RULE)
+QUESTION = "What they said, word for word."
+ABOUT = "What it is about, as a note's about: names, such as knee, squat, food, or a word of theirs, such as wedding."
+THEN = (
+    "The earlier time to set beside now, when they ask of one: a period, such as last month; best: when their lifts stood "
+    "highest; or something they told Spotter, such as new job.")
 SHOW = (
-    "1 to 10 names, the main one first. trends: the whole picture. goals: every goal and whether it is on track, or one, such "
+    "Left out: what about names. Or 1 to 10 names, the main one first. trends: the whole picture. goals: every goal and whether it is on track, or one, such "
     "as goal bench. progress: every lift. today's workout. Or a lift, an activity, or one of weight, waist, food, protein, "
     "workouts, sets, volume, cardio, climbs, sleep, steps, energy. Side by side: bench by sleep, food by weekday. Ahead: "
     "bench to 120 kg, weight in 8 weeks. One lift closer: bench set by set. More names: guide, topic get_figures.")
@@ -88,7 +94,8 @@ LIST = {
                ("queries",)),
         Listed("what_is_logged", "What Spotter holds on them: each kind, how many and since when.")),
     "How it's going": (
-        Listed("get_figures", FIGURES, {"show": SHOW, "over": OVER, "from_date": "", "to_date": "", "context": ""},
+        Listed("get_figures", FIGURES, {"question": QUESTION, "about": ABOUT, "show": SHOW, "then": THEN, "over": OVER,
+                                        "from_date": "", "to_date": "", "context": ""},
                open=True),),
     "Plan": (
         Listed("set_goal", "Sets, changes or closes a goal with a target and a date.",
