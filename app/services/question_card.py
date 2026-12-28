@@ -15,23 +15,27 @@ of(user_id, out)
     ask: {show, over}, what the card sends get_figures again to go further back or to add a thing. show is empty when the answer
     is of certain days or of a question's own, which no period changes.
 
+    One rule for every question on how a thing goes: the answer, which is its latest figure and how far it has moved, then its graph, with
+    the least words. How a figure was made and what an average leaves out are the chat's to say.
+
     part: {id, show, kind, name, says}, and by its kind. show: the name get_figures has for it, or for what a goal is about
-        line    lines  [{show, name, note, says, of, by, latest, adds, points [[day, number, words, when]], breaks [{after, says}], low, high, plans}]
-                       note, says: the first the answer says of it, and the rest. of: what the figures are, when the name does not
-                       say it, such as an estimated max. by, latest: for a line of each week's average, what its points are, and
-                       [words, day] of the latest figure itself, which stands large; None for any other. adds: its figures add up
-                       over a day, as food's do, and are drawn as bars from 0. when: a mark's day, or its days. after: the place of the last figure before a break.
+        line    lines  [{show, name, note, best, sets, says, of, by, latest, adds, points [[day, number, words, when]], breaks [{after, says}], low, high, plans}]
+                       note: how it went, "Up 2.9 kg since 22 Dec" (Shown.went), "" for none. best: its last session is a new best.
+                       sets: of the one lift asked for, its last sessions, {when} and cards.drawn_sets each. says: where a goal of
+                       it stands. of: what the figures are, when the name does not say it, such as an estimated max.
+                       by: for a line of each week's average, what its points are. latest: [words, day] of the figure that stands
+                       large where that is no point of the line, else None. A thing with no line has it and no points.
+                       adds: its figures add up over a day, as food's do, and are drawn as bars from 0. when: a mark's day, or its days. after: the place of the last figure before a break.
                        plans: a goal's way, [{label, points}]. number None: a mark with no figure
         body    muscles {name: [its words, its shade]}, the answer's first one first, shades [[shade, words]]: 0 for none, then 1 to 3
         bars    rows   [{name, number, words}]
         list    rows   [text], the latest first
-        words          its sentences alone
+        words          its first sentences, ROW characters of them at most, and none where the first is longer: that is the chat's to
+                       say. A thing with none has its name alone, so that it can still be offered
 """
 
 import functools
-import itertools
 import logging
-import re
 from datetime import date, timedelta
 from types import SimpleNamespace
 
@@ -44,6 +48,7 @@ log_ = logging.getLogger("spotter.cards")
 KINDS = {"strips": "line", "figure": "body", "bars": "bars", "entries": "list", None: "words"}  # by a Drawing's picture
 WEEKLY = "Average of each week"
 LISTED = 5  # the entries a card lists: the rest are behind the link
+ROW = 110  # characters of a sentence that stands by itself on a card
 
 
 def of(user_id: int, out: dict) -> dict | None:
@@ -60,8 +65,10 @@ def of(user_id: int, out: dict) -> dict | None:
         held = page_reads.shown(user_id, ask) if ask else None
         if held is None or isinstance(held, dict):
             return None
-        parts = [part for drawing in held.drawings if (part := _part(drawing, held, unsaid))]
-        if all(part["kind"] == "words" for part in parts):
+        sets = _sets(held, users.units_for(user), unsaid)
+        drawn = {pieces.strip_of(read) for drawing in held.drawings if drawing.picture != "bars" for read in drawing.data}
+        parts = [part for drawing in held.drawings if (part := _part(drawing, held, unsaid, sets, drawn))]
+        if not any(part["kind"] != "words" or part["says"] for part in parts):
             return None  # one sentence is the whole answer, and the chat has said it
         return cards.stops({"title": held.title, "lead": subjects.without(held.lead, unsaid), "view": view, "ask": _again(ask),
                             "parts": parts})
@@ -95,17 +102,49 @@ def _weighed(held) -> dict:
     return {"by": WEEKLY, "latest": latest, "when": {point.first: formatting.days(point.first, point.last, held.today) for point in line.points}}
 
 
-def _part(drawing, held, unsaid) -> dict | None:
+def _sets(held, units, unsaid) -> dict[str, list[dict]]:
+    """{the link name of a lift asked for: its last sessions, the latest first, as cards.drawn_sets has them}."""
+    return {name: [{"when": formatting.days(day, day, held.today),
+                    **cards.drawn_sets(rows[0].exercise.name, cards.sets_of(rows, units), units, unsaid)} for day, _, rows in last]
+            for name, last in held.sets.items() if last}
+
+
+def _short(texts) -> list[str]:
+    """The first sentences of some texts, as many as ROW holds."""
+    out = ""
+    for sentence in (x for text in texts for x in subjects.sentences(text)):
+        if len(out) + len(sentence) >= ROW:
+            break
+        out = f"{out} {sentence}".strip()
+    return [out] if out else []
+
+
+def _part(drawing, held, unsaid, sets, drawn) -> dict | None:
+    """One thing the answer draws. sets: _sets. drawn: the things that have more than bars on this card."""
     reads = [read for read in drawing.data if not subjects.quiet(read.said, unsaid)]
     if not reads:
         return None
-    lines = _lines(reads, held, unsaid) if drawing.picture == "strips" else []
-    of_all = () if lines else (x for read in reads for x in read.says)  # what is said of one line goes with it
-    says = _said((*drawing.says, *of_all), unsaid)
-    part = {"id": drawing.id, "show": _about(reads[0]), "kind": KINDS[drawing.picture], "name": reads[0].said, "says": says}
-    if part["kind"] == "line":
-        part["lines"] = lines
-    elif part["kind"] == "body":
+    first, lines = reads[0], []
+    part = {"id": drawing.id, "show": _about(first), "kind": KINDS[drawing.picture], "name": first.said, "says": []}
+    of = pieces.strip_of(first).partition("~")[0]
+    if drawing.picture == "strips":
+        lines = _lines(reads, held, unsaid, sets)
+    elif drawing.picture == "bars" and of in sets and pieces.read_name(first) == f"{of}~inside":
+        if of in drawn:  # its sets stand under its own figure
+            return None
+        lines = [_figure(first, of, [sets[of][0]["figure"], sets[of][0]["when"]], sets=sets[of])]
+    elif drawing.picture in (None, "entries") and (went := held.went.get(of)) and went.to:
+        when = formatting.day(went.on, held.today) if went.on else ""
+        what = went.measure.replace("_", " ") or ("" if went.on else "a week" if pieces.done(first.piece) else "a day, on average")
+        lines = [_figure(first, of, [" ".join(went.to.split(" ")[:2]), when], of=what, note=went.text, best=went.best, sets=_of_one(sets, of))]
+    if lines:
+        return {**part, "kind": "line", "lines": lines}
+    goal = [held.went[name].text for read in reads if (name := pieces.read_name(read)) in held.went and read.piece.about == "goal"]
+    texts = _said(goal or (*drawing.says, *(x for read in reads for x in read.says)), unsaid)
+    says = part["says"] = _short(texts if goal else subjects.sentences(texts[0])[:1] if texts else ())
+    if part["kind"] == "words" and says and not goal and first.said.casefold() not in says[0].casefold():
+        says.clear()  # a sentence of how figures are made, and of no thing
+    if part["kind"] == "body":
         groups = [group for read in reads for group in read.groups or ()]
         drawn = charts.body_figure(groups, part["name"])
         order = [group["key"] for group in groups if group.get("key") in drawn["muscles"]]
@@ -115,7 +154,18 @@ def _part(drawing, held, unsaid) -> dict | None:
         part["rows"] = [_row(group) for read in reads for group in read.groups or ()]
     elif part["kind"] == "list":
         part["rows"] = [entry["text"] for read in reads for entry in read.entries or ()][:LISTED]
-    return part if says or any(part.get(key) for key in ("lines", "rows", "muscles")) else None
+    return part if texts or any(part.get(key) for key in ("rows", "muscles")) else None
+
+
+def _of_one(sets: dict, name: str) -> list[dict]:
+    """A lift's last sessions, where it is the one lift asked for."""
+    return sets.get(name, []) if len(sets) == 1 else []
+
+
+def _figure(read, show: str, latest: list, *, of: str = "", note: str = "", best: bool = False, sets=()) -> dict:
+    """A thing with no line to draw: its figure, and its sets."""
+    return {"show": show, "name": read.said.partition(", set by set")[0], "note": note, "best": best, "sets": list(sets), "says": [], "of": of, "adds": False,
+            "by": None, "latest": latest, "points": [], "breaks": [], "low": 0.0, "high": 0.0, "plans": []}
 
 
 def _about(read) -> str:
@@ -127,16 +177,13 @@ def _said(texts, unsaid) -> list[str]:
     return [said for text in texts if (said := subjects.without(text, unsaid))]
 
 
-def _note(name: str, lead: str, says: list[str]) -> tuple[str, list[str]]:
-    """(what the first text about a thing says of it by its name, without the name, the sentences of it that are left). Its name
-    is followed by a colon, a comma or its figure."""
-    by_name = re.compile(rf"{re.escape(name)}(?:[:,] | (?=\d))")
-    for text in (lead, *says):
-        every = list(itertools.dropwhile(lambda x: not by_name.match(x), subjects.sentences(text)))
-        if named := [by_name.sub("", x, count=1) for x in itertools.takewhile(by_name.match, every)]:
-            left = every[len(named):] if text is not lead else []  # the lead's others are of other things
-            return " ".join(x[:1].upper() + x[1:] for x in named), [*left, *(x for x in says if x != text)]
-    return "", says
+def _went(went, latest: str, today: date) -> str:
+    """How a thing went in a line under its large figure. Where it went to another figure than that, such as the best of 4 weeks,
+    it says which."""
+    if went is None or not went.text or went.to.startswith(latest):
+        return went.text if went else ""
+    on = f" on {formatting.days(went.on, went.on, today)}" if went.on else ""
+    return f"{went.text}, {'at' if went.text.startswith('No change') else 'to'} {went.to}{on}"
 
 
 def _row(group: dict) -> dict:
@@ -144,7 +191,7 @@ def _row(group: dict) -> dict:
     return {"name": name, "number": None if number is None else float(number), "words": words}
 
 
-def _lines(reads: list, held, unsaid) -> list[dict]:
+def _lines(reads: list, held, unsaid, sets) -> list[dict]:
     """A line for each thing in the part, and one for each kind of it, such as a grade of climb."""
     by_strip: dict[str, list] = {}
     for read in reads:
@@ -153,8 +200,9 @@ def _lines(reads: list, held, unsaid) -> list[dict]:
     for name, some in by_strip.items():
         own = next((read for read in some if read.piece.about != "goal"), some[0])
         weight = _weighed(held) if own.piece.name == "weight" and held.weighed else None
-        said = (*(x for read in some for x in read.says), *subjects.sentences(held.under.get(name, "")))
-        note, says = _note(own.said, subjects.without(held.lead, unsaid), _said(said, unsaid))
+        went = held.went.get(pieces.read_name(own)) if own.piece.about != "goal" else None
+        says = _said((held.went[key].text for read in some if read.piece.about == "goal" and (key := pieces.read_name(read)) in held.went), unsaid)
+        own_sets = _of_one(sets, name)
         for row in charts._strip_rows(some, held.first, held.last):
             points, adds, total = row["points"], own.piece.daily == "amount", pieces.done(own.piece)
             low, high = charts._line(points, row["small"], [number for plan in row["plans"] for _, number, _ in plan])[1]
@@ -164,15 +212,16 @@ def _lines(reads: list, held, unsaid) -> list[dict]:
                 if weight["by"]:  # what each is an average of is said once, by the line
                     points = [(day, number, words.partition(", ")[0]) for day, number, words in points]
             breaks = _breaks(points, held.today, held.holes.get(pieces.read_name(own), ()))
-            says = [x for x in says if not any(one["says"].lower() in x.lower() for one in breaks)]  # said where the line stops
-            out.append({"show": name, "name": f"{own.said}, {row['label']}" if row["label"] else own.said, "note": note, "says": says,
+            latest = weight["latest"][0] if weight and weight["latest"] else next((words for _, n, words in reversed(points) if n is not None), "")
+            out.append({"show": name, "name": f"{own.said}, {row['label']}" if row["label"] else own.said, "says": says,
+                        "note": subjects.without(_went(went, latest, held.today), unsaid), "best": bool(went and went.best), "sets": own_sets,
                         "of": "a day, on average" if adds and spans and not total else (own.figure or "").replace("_", " "),
                         "adds": adds, "by": weight and weight["by"], "latest": weight and weight["latest"],
                         "points": _points(points, when), "breaks": breaks,
                         "low": 0.0 if adds else float(low), "high": float(high),
                         "plans": [{"label": label, "points": _points(plan, functools.partial(formatting.day, today=held.today))}
                                   for label, plan in zip(row["keys"], row["plans"])]})
-            note, says = "", []  # said once, under the first
+            went, says, own_sets = None, [], []  # said once, under the first
     return out
 
 

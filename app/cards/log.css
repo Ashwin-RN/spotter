@@ -22,6 +22,13 @@ svg { display: block; }
 .words { position: relative; align-self: stretch; display: flex; flex-direction: column; justify-content: center; padding: 20px var(--side) 14px; }
 h3 { font: 600 15px/20px var(--text); letter-spacing: -.012em; }
 .figure { font: var(--tall-weight) calc(var(--big) * var(--tall-size)) / 1 var(--tall); letter-spacing: var(--tall-gap); margin: 5px 0 3px -.02em; white-space: nowrap; }
+.peak { flex: none; width: 12px; }
+.peak path { fill: var(--mine); }
+/* a new best: one row, with its sign before it */
+.rise { max-width: 460px; display: grid; grid-template-columns: 1fr auto; gap: 0 14px; margin-top: 14px; padding: 11px 0 4px; border-top: 1px solid var(--track); }
+.rise > span { display: flex; align-items: center; gap: 8px; align-self: start; }
+.rise > b { font-weight: 600; text-align: right; }
+.rise > small { grid-column: 1 / -1; text-align: right; font-size: 14px; line-height: 18px; color: var(--ink-2); }
 .best { font: var(--tall-weight) calc(23px * var(--tall-size)) / 1.15 var(--tall); letter-spacing: max(var(--tall-gap), -.01em); color: var(--mine); text-wrap: balance; }
 .note { max-width: 52ch; color: var(--ink-2); text-wrap: pretty; overflow-wrap: anywhere; }
 .says { position: absolute; left: var(--side); right: var(--side); bottom: 7px; font-size: 13px; line-height: 18px; color: var(--on-field); }
@@ -113,30 +120,32 @@ h3 { font: 600 15px/20px var(--text); letter-spacing: -.012em; }
 .row.free > .bar { height: 8px; align-self: center; }
 /* sets */
 .blocks { --high: 30px; --cut: 21px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px; }
+.set { display: flex; align-items: flex-end; }
+.part { display: flex; flex-direction: column; }
+.blocks em { padding: 3px 9px 0 0; font-style: normal; font-size: 13px; line-height: 17px; font-weight: 560; white-space: nowrap; }
+.told-under .part:not(:has(em)) { padding-bottom: 20px; }  /* every block of a row stands on one line, with a weight under it or not */
 .blocks i { display: grid; place-items: center; min-width: 34px; height: var(--high); padding: 0 5px; border-radius: 3px; background: var(--mine); color: var(--on-mine); font: var(--tall-weight) var(--cut)/1 var(--tall); }
-.steps { display: flex; align-items: flex-end; }
 .steps i { --own: max(18px, calc(var(--high) * var(--share))); height: var(--own); font-size: min(var(--cut), calc(var(--own) * .9)); border-radius: 0; }
-.steps i + i { border-left: 1.5px solid var(--ground); }
-.steps i:first-child { border-radius: 3px 0 0 3px; }
-.steps i:last-child { border-radius: 0 3px 3px 0; }
-.steps.picked { box-shadow: 0 4px 0 -1px var(--ground), 0 6px 0 -1px var(--ink); }
-.rows, .alone, .above { position: relative; }
+.steps .part + .part i { border-left: 1.5px solid var(--ground); }
+.steps .part:first-child i { border-radius: 3px 0 0 3px; }
+.steps .part:last-child i { border-radius: 0 3px 3px 0; }
+.set.picked i { box-shadow: 0 4px 0 -1px var(--ground), 0 6px 0 -1px var(--ink); }
+.rows, .alone { position: relative; }
 .tag { position: absolute; left: calc(var(--side) - 10px); max-width: calc(100% - 2 * var(--side) + 20px); display: none; box-shadow: 0 0 0 3px var(--ground); padding: 7px 12px; border-radius: 10px; background: var(--bubble); font-size: 14px; line-height: 19px; z-index: 3; }
 .tagged > .tag { display: block; }
 .rows { padding: 0 var(--side) 18px; }
 .rows li { display: grid; grid-template-columns: 7.6em minmax(0, auto) minmax(max-content, 1fr); align-items: center; gap: 14px; padding: 4px 0; }
 .rows li > span:first-child { color: var(--ink-2); }
+.rows .peak { display: inline-block; margin-right: 7px; }
+.rows .then { display: none; }
 .rows b { font: var(--tall-weight) calc(30px * var(--tall-size)) / 1 var(--tall); letter-spacing: var(--tall-gap); white-space: nowrap; }
 /* sets that do not fit beside their name go under it, in every row alike (fit, in log.js) */
 .tile > .rows.under li { grid-template-columns: minmax(0, 1fr) max-content; gap: 2px 10px; padding: 6px 0; }
 .rows.under li > span:first-child { grid-column: 1 / -1; }
-.alone { padding: 0 var(--side) 20px; }
-/* or under its words, above its line */
-.above { margin-top: 12px; }
-.above > .tag { left: -10px; max-width: calc(100% + 20px); }
-:is(.alone, .above) .blocks { --high: 46px; --cut: 30px; }
-:is(.alone, .above) .blocks i { min-width: 64px; }
-:is(.alone, .above) .steps i { min-width: 48px; }
+.alone { margin: 10px 0 8px; }
+.alone > .tag { left: -10px; max-width: calc(100% + 20px); }
+.alone .blocks { --high: 46px; --cut: 30px; }
+.alone .blocks i { min-width: 58px; }
 
 /* a graph that is being touched: its words change in their own place, and nothing moves */
 .touch { touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -183,14 +192,14 @@ h3 { font: 600 15px/20px var(--text); letter-spacing: -.012em; }
 .bubble.tight:not(.brief) li i::before { content: "\A"; white-space: pre; }
 .at { display: none; position: absolute; top: 0; bottom: 0; }
 .at i { position: absolute; left: -8px; top: calc(var(--y) - 8px); width: 16px; height: 16px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 3px var(--ground); }
-.on > .at { display: block; }
+.here { display: none; position: absolute; transform: translate(-50%, -100%); padding: 5px 11px; border-radius: 10px; background: var(--bubble); box-shadow: 0 0 0 3px var(--ground); font-size: 14px; line-height: 19px; color: var(--ink-2); white-space: nowrap; z-index: 3; }
+.here b { margin-right: 8px; font-weight: 600; color: var(--ink); }
+.on > :is(.at, .here) { display: block; }
 
 /* alone and wide: the words beside the graph, unless the graph runs to the edges */
 @container log (min-width: 560px) {
-  .tiles[data-n="1"] .tile:has(.dials, .alone) { flex-direction: row; align-items: center; }
-  .tiles[data-n="1"] .tile:has(.dials, .alone) > * { flex: 1; }
-  .tiles[data-n="1"] .tile:has(.alone) { flex-wrap: wrap; }
-  .tiles[data-n="1"] .tile:has(.alone) > * { flex: 1 1 auto; }
+  .tiles[data-n="1"] .tile:has(.dials) { flex-direction: row; align-items: center; }
+  .tiles[data-n="1"] .tile:has(.dials) > * { flex: 1; }
   .tiles[data-n="1"] .words { padding-block: 22px 16px; }
   .tiles[data-n="1"] .dials { flex: 1.25; padding-block: 18px 16px; }
   .tiles[data-n="1"] .tile:has(.many), .tiles[data-n="1"] .tile:has(.many > .gauge) { --room: 40cqi; }
@@ -253,6 +262,15 @@ h3 { font: 600 15px/20px var(--text); letter-spacing: -.012em; }
 .lines b { font: 600 15px/21px var(--text); letter-spacing: -.012em; }
 .lines span { color: var(--ink-2); }
 .lines strong { font: var(--tall-weight) calc(34px * var(--tall-size)) / 1 var(--tall); letter-spacing: var(--tall-gap); white-space: nowrap; }
+/* a correction: what it is, then smaller what it was */
+.lines .parted { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; padding-block: 14px; }
+.lines .parted::before { grid-row: 1 / span 2; width: 6px; margin-block: -14px; }
+.parted p { flex-direction: column; row-gap: 8px; }
+.parted .pair { color: var(--ink); font-weight: 560; }
+.lines small { display: block; font: 440 14px/19px var(--text); letter-spacing: -.006em; color: var(--ink-2); }
+.parted strong { text-align: right; }
+.parted strong small:first-of-type { margin-top: 5px; }
+.parted .today { grid-column: 2 / -1; border-top: 1px solid var(--track); padding-top: 11px; }
 @container log (max-width: 559px) {
   .lines li { padding-right: 18px; gap: 10px; }
 }

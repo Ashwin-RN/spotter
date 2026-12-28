@@ -1,0 +1,111 @@
+"""What was lifted and how it has gone, on both cards: the answer large, then the sets, then the graph, with the least words
+(docs/card.md). Synthetic data through the MCP endpoint; no network; the clock is frozen."""
+import pytest
+
+from app.services import question_card
+from tests.test_card_drop_sets import done, send
+from tests.test_card_words import edit, on
+from tests.test_cards import ago, chat, food, weigh  # noqa: F401 - fixtures
+from tests.test_question_card import ask, line
+from tests.test_rebirth_memory import ok, site, switched  # noqa: F401 - fixtures
+from tests.test_web import seam, web_client  # noqa: F401 - fixtures
+
+BENCH = "Bench Press"
+
+
+def sets(tile):
+    return tile["figure"], tile["sets"]["under"]
+
+
+# ================================================================ a lift logged
+
+@pytest.mark.parametrize("parts, figure, under", [
+    ([done(72.5, 5), done(72.5, 5), done(72.5, 4), done(60, 8, True)], "72.5 kg", [[""], [""], ["", "60 kg"]]),
+    ([done(60, 10), done(70, 8), done(75, 5)], "up to 75 kg", [["60 kg"], ["70 kg"], ["75 kg"]]),
+    ([done(75, 5), done(75, 5)], "75 kg", [[""], [""]]),
+    ([{"movement": "Pull-Up", "reps": n} for n in (10, 8, 6)], "up to 10 reps", [[""], [""], [""]]),
+    ([{"movement": "Plank", "time_s": 60}] * 2, "60 s", [[""], [""]]),
+], ids=["a drop", "3 weights", "1 weight", "reps", "time"])
+def test_a_lift_says_what_was_lifted_and_each_weight_that_differs_stands_under_its_block(chat, parts, figure, under):
+    assert sets(chat.tile(**send(*parts))) == (figure, under)
+
+
+def test_a_new_best_is_one_row_with_what_it_was_and_its_day(chat):
+    chat.send(**chat.lifts(BENCH, 70, n=6))
+    tile = chat.tile(**chat.lifts(BENCH, 72.5))
+    assert tile["rise"] == {"what": "Estimated max", "now": "84.6 kg", "was": f"81.7 kg, {on(6)}"}
+    assert not chat.tile(**chat.lifts(BENCH, 60)).get("rise")
+
+
+def test_a_corrected_food_has_its_figure_what_it_was_and_what_is_left_apart(chat):
+    chat.settings(protein_target_g=120)
+    chat.send(**food(("Curry", 560, {"protein_g": 30, "carbs_g": 64, "fat_g": 18, "portion": "200 g rice"})))
+    one = edit(chat, chat.said["ids"][0], kcal=495, protein_g=29, carbs_g=50, fat_g=17, portion="150 g rice", estimated=True)
+    assert (one["figure"], one["was"], one["estimated"], one["left"]) == ("495 kcal", "560 kcal", True, "Left today: 91 g protein")
+    assert [tuple(pair) for pair in one["pairs"]] == [("150 g rice", "200 g rice")]
+
+
+# ================================================================ how it has gone
+
+def test_a_lift_asked_for_has_its_answer_and_its_last_3_sessions_the_latest_first(chat):
+    for n, kg in ((20, 60), (13, 65), (6, 70)):
+        chat.send(**chat.lifts(BENCH, kg, n=n))
+    chat.send(**send(done(72.5, 5), done(72.5, 4), done(60, 8, True)))
+    one = line(ask(chat, "bench press"))
+    # From the best of the first half of a record this short (metrics.windows), 75.8 kg.
+    assert one["points"][-1][2] == "84.6 kg" and one["note"] == f"Up 8.8 kg since {on(13)}" and one["best"] is True
+    assert [(x["when"], x["figure"]) for x in one["sets"]] == [(on(0), "72.5 kg"), (on(6), "70 kg"), (on(13), "65 kg")]
+    assert one["sets"][0]["blocks"][1]["parts"] == [["4", 72.5], ["8", 60]] and one["sets"][0]["under"][1] == ["", "60 kg"]
+
+
+def test_the_sets_of_a_lift_stand_once_whichever_way_it_is_asked(chat):
+    for n in (6, 0):
+        chat.send(**chat.lifts(BENCH, 70 - n, n=n))
+    both, alone = ask(chat, "bench press", "bench press set by set"), ask(chat, "bench press set by set")
+    assert len(line(both)["points"]) == 2 and len(line(both)["sets"]) == 2
+    assert line(alone)["points"] == [] and line(alone)["sets"] == line(both)["sets"]
+
+
+def test_a_figure_that_is_not_the_one_it_moved_to_says_which_it_was(chat):
+    for n, kg in ((20, 60), (6, 72.5), (0, 70)):
+        chat.send(**chat.lifts(BENCH, kg, n=n))
+    one = line(ask(chat, "bench press"))
+    assert one["points"][-1][2] == "81.7 kg" and one["note"] == f"Up 14.6 kg since {on(20)}, to 84.6 kg on {on(6)}" and not one["best"]
+
+
+def test_a_lift_done_once_has_its_figure_and_its_sets_and_no_graph(chat):
+    chat.send(**chat.lifts(BENCH, 70, n=2))
+    one = line(ask(chat, "bench press"))
+    assert one["latest"][0] == "81.7 kg" and (one["note"], one["points"], len(one["sets"])) == ("", [], 1)
+
+
+def test_several_lifts_say_how_each_went_and_none_has_its_sets(chat):
+    for n, kg in ((6, 70), (0, 72.5)):
+        chat.send(**chat.lifts(BENCH, kg, n=n))
+        chat.send(**chat.lifts("Back Squat", kg + 20, n=n))
+    lines = [one for part in ask(chat, "progress")["parts"] for one in part.get("lines", ())]
+    assert [(one["note"], one["best"], one["sets"]) for one in lines] == [(f"Up 2.9 kg since {on(6)}", True, [])] * 2
+
+
+def test_no_sentence_on_the_card_is_long_or_of_how_a_figure_is_made(chat):
+    for n in (9, 5, 0):
+        chat.send(**chat.lifts(BENCH, 70 - n, n=n))
+        chat.send(**food(("Rice", 500, {}), n=n))
+        chat.send(**weigh(80 + n / 10, n=n))
+    chat.send(**chat.lifts("Back Squat", 90, n=1))
+    for asked in (["trends"], ["progress"], ["muscles", "food", "weight"], ["bench press", "back squat"]):
+        parts = ask(chat, *asked)["parts"]
+        texts = [x for part in parts for x in (*part["says"], *(y for one in part.get("lines", ()) for y in one["says"]))]
+        assert all(len(x) <= question_card.ROW for x in texts), texts
+        assert not any(word in x for x in texts for word in ("None for", "two figures", "nothing logged")), texts
+
+
+def test_goals_alone_are_a_line_each_with_where_they_stand(chat):
+    chat.send(**weigh(80, n=5))
+    chat.send(**weigh(79))
+    for goal in ({"kind": "bodyweight", "target_value": 75, "weight_unit": "kg"}, {"kind": "lift", "exercise": BENCH, "target_value": 100, "weight_unit": "kg"}):
+        chat.send("set_goal", **goal)
+        assert "error" not in chat.said, chat.said
+    parts = ask(chat, "goals")["parts"]
+    assert len(parts) == 2 and all(part["says"] for part in parts)
+    assert any("75 kg" in x and "79 kg now" in x for part in parts for x in part["says"])

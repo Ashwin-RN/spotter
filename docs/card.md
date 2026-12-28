@@ -9,13 +9,16 @@ Written 28 December 2026, from the code. If you change what a card shows or how 
 
 ## What is running
 
-- A chat app that can draw cards shows one after every `write_log` and `edit_entry`: what was logged in gold, what came before in blue, a goal as a dashed line. A new best or a goal reached has a larger gold dot. Red is only for what is over a goal to stay under, such as calories.
+- A chat app that can draw cards shows one after every `write_log` and `edit_entry`: what was logged in gold, what came before in blue, a goal as a dashed line. A new best or a goal reached has a larger gold dot on its graph. Red is only for what is over a goal to stay under, such as calories.
 - Food, lifts, cardio and body weight have a graph. Everything else is 1 plain line: a refusal, a note, a repeat, a rest day, sleep, a correction. A card is never empty.
 - One message sent in one call is one card. The latest day with something to draw leads and has the graphs. Everything else it held is a line under them: first what waits for a yes, then what was logged, then what was there already.
+- A lift says what was lifted, large: "72.5 kg". Where its sets had different weights it is "up to 75 kg", and each weight stands under its block. A lift with no weight says its reps, its time or its distance the same way. A lighter part of a drop set has "then 60 kg" under its step. Over a graph the sets are always there, not only when one has parts. All of it is `drawn_sets`, and the question card draws the same.
+- A new best is one row: the small peak of the web pages, what it is, the new figure, and under it the old one with its day. Among several lifts the peak alone stands before the name.
+- The large figure is the latest, and never changes under a finger. A point that is touched says its own figure and day over itself.
 - Lines that differ only in their day are one line: "Rest days: Sat 26 and Sun 27 Dec." Under a graph there is room for 4 lines, alone for 12. The last one names what there was no room for.
 - A call is saved whole or not at all. When a part of it is refused for something that is the person's to settle, such as a day still to come, the card says "Nothing logged" and why.
 - Any other refusal is of how the assistant wrote the call, which it mends by itself most of the time. Its card stands above the one that went in, and says only what stays true: "One try did not go in. What went in has a card of its own."
-- A correction says what it is and what it was: "It was 560 kcal. 150 g rice, was 200 g rice." At most 2 changes, those a person speaks of first. Then what is left of today.
+- A correction stands in parts: the figure as it is now with "was 560 kcal" under it, the other change with what it was, then what is left of today. At most 2 changes, those a person speaks of first.
 - No sentence is cut. A long text gives its first whole sentences, 140 characters at most, and always one. No card has a ";": what a service joins by one is a sentence of its own (`stops`).
 - Nothing on the card can be changed by hand yet, so no such change is kept.
 - `CARDS=0` turns all of it off. The answers' words are the same with cards and without.
@@ -46,8 +49,9 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 | Plain script and style, with the fonts inside the page | React, tried first on a drawn card: about 7 times the size, and a build step. The question card has it, for its moving parts |
 | Red means one thing on both cards: over something to stay under, such as calories or the high side of a range. Which goals those are is `OF` in `app/services/targets.py`. A new best and a goal reached are gold (the owner's word, 28 December 2026) | Red for whatever is past a mark: a new best and enough protein looked like a fault |
 | A weight's line goes through the weigh-ins themselves, and the large figure is the latest one: it is the person's actual data (the owner's word, 28 December 2026). Over more than 3 months (92 days) it has a point a week, and says "Average of each week" | A smoothed line and a 7-day average: they showed a weight that no scale had shown, and "Reached" stood above its goal line |
-| A drop set or a rest-pause is one block of its parts, joined on one base line, each as high as its weight is of the set's heaviest and never under 18 px, so that its reps fit. Touched, it says the set in one line. A lift that has its line has these blocks above it, only when a set has parts (the owner's yes to the sketch, 28 December 2026) | A block for each part: 3 sets read as 5 |
+| A drop set or a rest-pause is one block of its parts, joined on one base line, each as high as its weight is of the set's heaviest and never under 18 px, so that its reps fit. Touched, it says the set in one line (the owner's yes to the sketch, 28 December 2026) | A block for each part: 3 sets read as 5 |
 | Each point of a line is a small dot where the points are 9 px apart or more, on average. Closer, it is the plain line. The space decides, not the range, on both cards and for every line | Dots on every line: at 12 weeks on a phone they run together |
+| The page takes the chat app's own light or dark, when the app says it (28 December 2026). A browser paints white behind a page that differs from the page around it, and that showed at the round corners in one app | Saying nothing, which is right only in an app that says nothing either. An app that says "dark" on a page that is not declared so gets corners a little darker than its own |
 | The gold is `#ffc738`, the web pages' own | A gold of the card's own |
 | A figure the person never wants brought up is left off | Showing it because it is only a picture |
 
@@ -63,13 +67,17 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 
 ## What it shows
 
+- One rule for every question on how a thing goes: the answer, then the graph, with the least words (the owner's word, 28 December 2026). The answer is the latest figure, large, and one line on how far it moved: "Up 2.9 kg since 22 Dec". Where it moved to another figure than the latest, the line names that one. The peak before it says that the last session set a new best.
+- A lift asked for alone has its last 3 sessions between the two, the latest first, in the logging card's blocks. They stand in place of the bars set by set.
+- Of the answer's sentences only the first of a thing stands on the card, and only one that is short (`ROW`, 110 characters) and names it. How a figure is made, what was not counted and long lists of muscles are the chat's to say.
+- A thing with one entry has its figure and no graph.
 - Each thing asked about, by its kind: a line on 3 blues with its latest figure, bars from 0 for what adds up over a day, the body for muscles, rows for groups such as weekdays, a list, or the answer's own sentences.
 - A long break in the record parts the line, and the card says how long it was. No line is drawn across it.
 - A graph is never less high than a few times the least change that matters, so a small wobble stays small. Bars start at 0.
-- Touching a graph by mouse, finger or arrow keys shows that day's figure on every graph at once. Letting go or clicking keeps it, and the same again, or Escape, lets it go.
+- Touching a graph by mouse, finger or arrow keys shows that day's figure over its point, on every graph at once, and the large figure stays the latest. Letting go or clicking keeps it, and the same again, or Escape, lets it go.
 - In a chat there are 2 pictures, and further things are said in one figure each. The full page draws them all. Where a chat gives less height, a picture gives way to its figure.
 - 1 week, 4 weeks, 12 weeks, 1 year or all: the card asks for the figures again. Change takes a thing off, or adds one of the things this person logs most. Nothing of this is saved.
-- An answer of one sentence, of today, or of goals alone has no figures for the card, so it shows the answer's first sentence.
+- Goals alone are a line each: the goal, what is left, and where it stands. An answer of one sentence, or of today, has nothing for the card, so it shows the answer's first sentence.
 
 ## How it works
 
