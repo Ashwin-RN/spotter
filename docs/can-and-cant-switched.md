@@ -85,8 +85,8 @@ has at most 500, hidden ones included, and renames or hides them on Your exercis
   its weight, and a carry's heavier load at its distance. A lift's first session has nothing to beat, so
   it sets the mark and is never a new best; the summary says so.
 - **Body weight now** is what the scale said: the latest weigh-in, of two on one day the later. A goal, its
-  start and an answer all give that one. A line of it goes through the weigh-ins, a day of several by their
-  average, and over more than 3 months through each week's average, which is called one. A calorie estimate is
+  start and an answer all give that one. A line of it goes through each day's
+  weigh-in, and over more than 3 months through each week's average, which is called one. A calorie estimate is
   worked out by the 7-day average instead, or the latest weigh-in when the last 7 days have none.
 - **A lift's trend** is a straight line through the last 6 weeks. **A goal's pace** is the same line since
   the goal was set, over 6 to 26 weeks, so the two can differ. Both need 4 points. They say where the line

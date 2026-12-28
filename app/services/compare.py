@@ -3,7 +3,8 @@ goes by its link name (app.pieces): food, sleep, lift:bench-press, activity:run.
 
 daily(s, user, name, first, last, *, today, spans=()) -> {day: Decimal}
     A thing's number for each day that has one. Where it comes from is the piece's own source, a field of get_data's list,
-    so a new piece can be compared by its row alone. A level is averaged within a day, everything else added up; a lift is
+    so a new piece can be compared by its row alone. A level is averaged within a day, but body weight, which
+    is the day's later weigh-in (body.by_day), and everything else is added up; a lift is
     its best that day, in the one measure lifts.by_day picks by spans; bests is how many were set that day. A day of
     training of no known kind is one workout (days.unsure), and a day of nothing eaten is 0 of any food. first None is
     everything there is.
@@ -80,7 +81,7 @@ from operator import ge, gt, le, lt
 from sqlalchemy import func, literal, select, union_all
 
 from app import day_rules, exercises, formatting, measure_store, metrics, pieces, rules, users
-from app.services import areas, context_activity, days, fields, happened, lifts, trends
+from app.services import areas, body, context_activity, days, fields, happened, lifts, trends
 from app.services.data import _exact, _shares
 
 BODY_WEIGHT = "get_data weigh_ins weight_kg"  # its piece names body.current, which is one figure and no series
@@ -195,6 +196,9 @@ def _daily(s, user, name: str, first: date | None, last: date, today: date, span
         from app.services import reads_details  # which asks this module
         out = {day: Decimal(n.numerator) / n.denominator for day, n in reads_details.near_days(s, user, today).near.items()
                if (first is None or day >= first) and day <= last}
+    elif thing == "weight":
+        out = {day: Decimal(str(kg)) for day, kg in body.by_day(
+            [(row["date"], row["kg"]) for row in rows(s, user, name, first, last, today=today)], today)}
     elif thing in happened.THINGS:
         out = happened.by_day(s, user, name, first, last, today=today)
     elif thing == "climbs":

@@ -569,9 +569,10 @@ def load_weigh_ins(s: Session, user: User, start, end) -> Sequence[Row]:
     today = users.today_for(user)
 
     def read():
+        """In the one order (body.reading_order), so the last of a day is that day's weight."""
         query = select(Weight.id, Weight.date, Weight.kg, Weight.occurred_at).where(*_live(Weight, user, start, end, today))
-        return [{"date": d, "id": i, "kg": kg, "occurrence": (at is None, at)}
-                for i, d, kg, at in s.execute(query.order_by(Weight.id))]
+        return [{"date": r.date, "id": r.id, "kg": r.kg, "occurrence": (r.occurred_at is None, r.occurred_at)}
+                for r in sorted(s.execute(query), key=lambda r: body.reading_order(r, today))]
     return kept(s, user, today, ("weigh_ins", start, end), read)
 
 
@@ -684,8 +685,7 @@ def _days(s: Session, user: User, start, end) -> list[Row]:
         if (d := day({"date": on})) is not None:
             d["food_entries"] += 1
             d["kcal"] = (d["kcal"] or 0) + int(kcal)
-    readings = sorted(load_weigh_ins(s, user, start, end), key=lambda r: metrics.order_key(r["date"], r["id"], today))
-    for on, kg in body.by_day([(row["date"], row["kg"]) for row in readings], today):
+    for on, kg in body.by_day([(row["date"], row["kg"]) for row in load_weigh_ins(s, user, start, end)], today):
         if (d := day({"date": on})) is not None:
             d["weigh_in"] = kg
     for row in load_measurements(s, user, start, end):
