@@ -53,7 +53,8 @@ def test_nothing_in_app_names_sample_data():
         if path.is_file() and "__pycache__" not in path.parts:
             text = path.read_bytes().decode("utf-8", errors="replace")
             found += [f"{path.relative_to(ROOT)}:{n}" for n, line in enumerate(text.splitlines(), 1)
-                      if re.search("sample", line.replace("sampler2D", ""), re.I)]  # sampler2D: a word of the language Home's pictures are drawn in
+                      # sampler2D: a word of the language Home's pictures are drawn in. sampleAt, sampleTime: 2 functions inside Motion
+                      if re.search("sample", re.sub(r"sampler2D|\b(?:sampleAt|sampleTime)\b", "", line), re.I)]
     assert found == []
     assert not (ROOT / "app" / "templates" / "sample_banner.html").exists()
     assert not (ROOT / "app" / "services" / "sample.py").exists()

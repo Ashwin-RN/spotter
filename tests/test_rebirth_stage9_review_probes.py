@@ -421,7 +421,7 @@ def test_sa11_sn3_a_refused_log_call_makes_no_own_exercise(site, how):
     parts = [{"movement": "Zorbo A", "weight_kg": 60, "reps": 5}]
     extra = {}
     if how == "a second unknown lift":
-        parts.append({"movement": "Zorbo B", "weight_kg": 60, "reps": 5})
+        parts.append({"movement": "db benchh", "weight_kg": 60, "reps": 5})
     else:
         extra["date"] = "2026-12-18"
     out = call(client, token, "log", kind="lifts", parts=parts, details={"own": "Zorbo A"}, **extra)

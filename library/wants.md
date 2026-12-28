@@ -65,7 +65,7 @@ A review answers "How am I doing?". It says, in this order:
 
 | Part | What it says |
 |---|---|
-| `body` | Body weight now, the smoothed line and the change a week |
+| `body` | The latest weigh-in, the line of the weigh-ins and the change a week |
 | `food` | Calories a day over 7 and 28 days |
 | `sessions` | Lift sessions in the last 7 days |
 | `cardio` | Cardio minutes in the last 7 days |

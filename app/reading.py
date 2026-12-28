@@ -106,7 +106,7 @@ EDIT = {
     "bodyweight": Shape((*_ENTRY, "date", "kg", "lb", "weight", "notes")),
     "measurement": Shape((*_ENTRY, "date", "value", "notes")),
     "food": Shape((*_ENTRY, "date", "meal", "description", "kcal", "estimated", "protein_g", "carbs_g", "fat_g",
-                   "portion", "notes")),
+                   "portion", "grams", "servings", "notes")),
     "cardio": Shape((*_ENTRY, "date", "exercise", "minutes", "distance_km", "distance_mi", "distance", "incline_pct",
                      "speed_kmh", "speed_mph", "avg_hr", "machine_kcal", "notes", "details"), level=log_shape.level_of("cardio")),
     "climb": Shape((*_ENTRY, "date", "scale", "grade", "attempts", "completed", "notes", "details"), level=log_shape.level_of("climb")),

@@ -715,7 +715,9 @@ def test_the_arguments_are_typed_parameters(http):
     assert list(schemas["set_goal"]["properties"]) == ["kind", "exercise", "measurement_kind", "distance_km",
                                                        "distance_mi", "target_value", "at_weight", "scale", "grade",
                                                        "aim", "low", "high",  # figures-phase-3.md, 3h
-                                                       "target_date", "text", "start_value", "weight_unit", "goal_id",
+                                                       "target_date", "text", "start_value",
+                                                       "direction",  # first-chat.md, the second note of 2026-12-28
+                                                       "weight_unit", "goal_id",
                                                        "status", "revision", "key"]
     assert not schemas["set_goal"].get("required")
     assert list(schemas["get_trends"]["properties"]) == ["context"]  # docs/rebirth.md, Stage 8: context with a read
@@ -1157,7 +1159,8 @@ OPTIONAL_ARGUMENTS = {
     "set_goal": {"kind": "lift", "exercise": "Back Squat", "measurement_kind": "waist", "distance_km": 5.5,
                  "distance_mi": 3.4, "target_value": 150.5, "target_date": "2099-01-01", "text": "Text",
                  "start_value": 100.5, "weight_unit": "lb", "goal_id": 7, "status": "open", "revision": 3,
-                 "at_weight": 80.5, "scale": "V", "grade": "V6", "aim": "hold", "low": 95, "high": "V6"},
+                 "at_weight": 80.5, "scale": "V", "grade": "V6", "aim": "hold", "low": 95, "high": "V6",
+                 "direction": "up"},  # first-chat.md, the second note of 2026-12-28
     "get_progress": {"exercise": "Back Squat", "plan": True, "recovery_gap": "sleep", "from_date": "2026-01-02",
                      "to_date": "2026-01-03", "scale": "V", "context": True},
     "update_settings": {"time_zone": "Asia/Kolkata", "calorie_target_kcal": 2200, "target_sessions_per_week": 4,

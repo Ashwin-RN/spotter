@@ -1157,7 +1157,7 @@ SERVICE_REFUSALS = [
      "Check the distance, the minutes and the speed, or leave details.speed_kmh out and the app works it out."),
     ({"kind": "cardio", "parts": [WALK], "details": {"speed_mph": 200}},
      "details.speed_mph 200 mph is outside 0.1 to 37.2 mph.", "Give details.speed_mph from 0.1 to 37.2 mph."),
-    ({"kind": "cardio", "parts": [{"movement": "Jogging", "minutes": 20}]}, "'Jogging' is not on the exercise list.",
+    ({"kind": "cardio", "parts": [{"movement": "Jogging", "minutes": 20}]}, "'Jogging' is not clear yet.",
      "Use a name exactly as list_exercises gives it."),
     ({"kind": "bodyweight"}, "details.kg or details.lb is missing.",
      "Give the body weight in details.kg, 20 to 400, or in details.lb, 44.1 to 881.84."),
@@ -1800,8 +1800,8 @@ REFUSED_BOTH = [
     # A USDA food, with the table off as in every test: its refusal, the same both ways (no lookup reaches the network).
     ("a USDA food, the table off", {"kind": "food", "details": {"entries": [{"usda_fdc_id": 1234, "grams": 80}]}},
      "log_food", {"entries": [{"usda_fdc_id": 1234, "grams": 80}]}, NO_PAGE),
-    ("an unknown lift", {"kind": "lifts", "parts": [{"movement": "Zorbinator Press", "weight_kg": 20, "reps": 8}]},
-     "log_lifts", {"sets": [{"exercise": "Zorbinator Press", "weight_kg": 20, "reps": 8}]}, NO_PAGE),
+    ("an unknown lift", {"kind": "lifts", "parts": [{"movement": "db benchh", "weight_kg": 20, "reps": 8}]},
+     "log_lifts", {"sets": [{"exercise": "db benchh", "weight_kg": 20, "reps": 8}]}, NO_PAGE),
     ("reps out of range", {"kind": "lifts", "parts": [SET, {"movement": "Back Squat", "weight_kg": 100, "reps": 0}]},
      "log_lifts", {"sets": [SQUAT_SET, {"exercise": "Back Squat", "weight_kg": 100, "reps": 0}]}, NO_PAGE),
     ("kg and lb both", {"kind": "bodyweight", "details": {"kg": 80, "lb": 176}}, "log_bodyweight",
@@ -2137,7 +2137,7 @@ EVERY_REFUSAL = [
     {"kind": "lifts", "parts": [SET], "details": {"new_session": "yes"}},  # the kind's model
     {"kind": "measurement", "details": {"value": 86}},  # the kind's model: no kind
     {"kind": "food", "details": {"entries": []}},  # the kind's model or service
-    {"kind": "lifts", "parts": [{"movement": "Zorbinator", "weight_kg": 5, "reps": 5}]},  # the service
+    {"kind": "lifts", "parts": [{"movement": "db benchh", "weight_kg": 5, "reps": 5}]},  # the service
     {"kind": "cardio", "parts": [{"movement": "Back Squat", "minutes": 30}]},  # the service: not an activity
     {"kind": "bodyweight", "details": {"kg": 80}, "key": "x"},  # the key's shape
     {"kind": "bodyweight", "details": {"kg": 80}, "date": "soon"},  # the service: a date

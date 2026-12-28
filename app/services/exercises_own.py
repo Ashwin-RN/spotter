@@ -1,8 +1,8 @@
 """A person's own exercises and their own names for exercises (Stage 9, package PX-A).
 
 A name Spotter does not know is kept as the person wrote it and tracked as their own exercise, made here on the
-person's own say (the import page, or the assistant on their yes), or by a log that names a lift Spotter does not have
-(new_names), which says so. Never on a guess: a name that may be a listed one is asked about. It is never merged into a
+person's own say (the import page, or the assistant on their yes), or by the log, routine or goal that names it first
+(new_names, keeping). Never on a guess: a name that may be a listed one is asked about. It is never merged into a
 shared lift by a guess: its bests, records, progress and goals are its own.
 
     create(user_id, name, records, linked_to=None, by="claude", *, kind="lift")
@@ -29,10 +29,14 @@ Package PX-B adds the ways in that make one on the person's say:
         wanted: [(name, kind, records, linked_to)], each name as a log, an import or the import page sends it.
         Each made through create, in turn; one that is the person's own already is left as it is, and one that
         Spotter's list takes is left to that one and said (pick 5). {made: [items, each with brought_back], said:
-        [each one's line]} or the first refusal. Its callers run it in all_or_none, with what they write after it,
+        [each one's line][, taken: [those of the names left to a listed one]]} or the first refusal. A lift with no
+        linked_to is a kind of the one listed lift its name holds (rules.kind_of). Its callers run it in all_or_none, with what they write after it,
         so a refusal of any part keeps none of the names made.
-    new_names(user_id, sent)
-        A read: the names of a log that are of no exercise yet, which the log then keeps (mcp_server.with_new_names).
+    new_names(user_id, sent, kind)
+        A read: the names of a call that are of no exercise yet, which the call then keeps (mcp_server.with_new_names).
+    keeping(user_id, named, work, by)
+        work(), a routine's or a goal's save, with each new name of named, [(name, kind, records)], kept first. One
+        transaction: a refused save keeps no name. records_of(parts) says what the sets of a lift record.
     word_for(user_id, words, exercise, by)
         What a word of theirs is: an own exercise merged into another, or a name of theirs for one (alias).
     sent_names(value, field) -> ([names], None) | (None, refusal)
@@ -54,7 +58,7 @@ import logging
 
 from sqlalchemy import and_, delete, func, or_, select
 
-from app import db, exercises as exercise_list, fitness_store, formatting, import_store, rules
+from app import db, exercises as exercise_list, fitness_store, formatting, import_store, pieces, rules
 from app.memory_store import MemoryNote
 from app.models import Exercise, ExerciseAlias
 from app.services import weight
@@ -323,8 +327,7 @@ def create(user_id: int, name, records=None, linked_to=None, by: str = "claude",
         mine = own(s, user.id)
         records_said = f", recording {what}" if what else ""
         link_said = f", a kind of {link.name}" if link is not None else ""
-        no_estimate = " It gets no calorie estimate: an estimate needs an activity on Spotter's list." \
-            if kind == "cardio" else ""
+        no_estimate = " It gets no calorie estimate." if kind == "cardio" else ""
         return {"exercise": _item(row, mine),
                 "summary": f"Made {kept}, the person's own {kind}{records_said}{link_said}.{no_estimate}"}
     return _write(user_id, by, work)
@@ -571,6 +574,8 @@ def _fits(row: Exercise, into: Exercise) -> dict | None:
         said = f"{row.name} is {'a lift' if row.kind == 'lift' else 'a cardio activity'} and {shared}{into.name} is not."
     elif _helped(into):
         said = f"{shared}{into.name} takes help, a weight that makes it easier, and {row.name} does not."
+    elif "weight" in _measures(row) and "weight" not in _measures(into):
+        said = f"{row.name} keeps a weight and {shared}{into.name} keeps none."
     else:
         said = (f"{row.name} records {rules.RECORDS.get(_measures(row), 'reps')} and {shared}{into.name} records "
                 f"{rules.RECORDS.get(_measures(into), 'other things')}.")
@@ -739,14 +744,19 @@ def alias(user_id: int, words, exercise, by: str = "claude") -> dict:
 # ---------------------------------------------------------------- reads
 
 def mergeable(user_id: int) -> dict:
-    """{exercises: [{name, id, shared}]}: each own exercise, not hidden, whose name Spotter's list now takes (a name,
-    an alias or a "Name (Equipment)" form), to offer a merge on the person's yes."""
+    """{exercises: [{name, id, shared}]}: each own exercise, not hidden, whose name Spotter's list now takes (a name, an
+    alias, a "Name (Equipment)" form or a plain word, by its first lift) and whose sets would mean the same there, to offer a
+    merge on the person's yes."""
     with db.new_session() as s:
         mine = own(s, user_id)
-        live = [e.name for e in _shared_rows(s, retired=False)]
-        with rules.owning(rules.NO_ONE):
-            found = [{"name": r.name, "id": r.id, "shared": hit} for r in mine.rows.values() if not r.hidden
-                     for hit in [rules.find_exercise(r.name, live)[0]] if hit is not None]
+        live = {e.name: e for e in _shared_rows(s, retired=False)}
+        found = []
+        for r in mine.rows.values():
+            with rules.owning(rules.NO_ONE):
+                hit, _, candidates = rules.find_exercise(r.name, list(live))
+            shared = hit or next(iter(candidates), None)
+            if shared and not r.hidden and _fits(s.get(Exercise, r.id), live[shared]) is None:
+                found.append({"name": r.name, "id": r.id, "shared": shared})
     return {"exercises": found}
 
 
@@ -779,31 +789,70 @@ def unused(field: str, name: str, where: str) -> dict:
 def keep_named(user_id: int, wanted: list[tuple], by: str = "claude") -> dict:
     """See the module notes. Each create is its own write, under the account lock, as create is. Inside all_or_none
     they are one: a refusal keeps none of them."""
-    made, said = [], []
+    made, said, taken = [], [], []
     for name, kind, records, linked_to in wanted:
         kept = rules.keepable(name)
         with db.session_scope() as s:  # the caller's transaction when there is one: the names it made are there
             mine = own(s, user_id)
-        if kept is not None and any(not r.hidden and r.kind == kind and rules.name_key(r.name) == rules.name_key(kept)
-                                    for r in mine.rows.values()):
-            continue  # theirs already: sent again, or kept by an earlier call
+        theirs = [r.name for r in mine.rows.values() if not r.hidden and r.kind == kind]
+        if kept is not None and rules.match_exercise(kept, theirs)[0] in theirs:
+            continue  # theirs already: sent again or said another way, or kept by an earlier call
+        if linked_to in (None, "") and kind == "lift" and kept is not None:
+            linked_to = _kind_of(kept)  # its muscles, and never its bests
         out = create(user_id, kept if kept is not None else name, records, linked_to, by, kind=kind)
         if out.get("error") == "name_taken" and kept is not None and _shared_takes(kept):
             said.append(out["message"])
+            taken.append(out["message"])
             continue
         if "error" in out:
             return out
         made.append({**out["exercise"], "brought_back": bool(out.get("brought_back"))})
         said.append(out["summary"])
-    return {"made": made, "said": said}
+    return {"made": made, "said": said, **({"taken": taken} if taken else {})}
 
 
-def new_names(user_id: int, sent: list) -> list[str]:
-    """A read: the names a log sends that are of no exercise of Spotter's or the person's (rules.new_name), once each, as
-    sent."""
+def new_names(user_id: int, sent: list, kind: str = "lift") -> list[str]:
+    """A read: the names a call sends that are of no exercise of Spotter's or the person's (rules.new_name), once each, as
+    sent. Never a word for another thing Spotter keeps, such as sleep or waist."""
     with db.session_scope() as s:
         listed = [e.name for e in exercises(s, None, user_id)]
-    return list({rules.name_key(name): name for name in sent if rules.new_name(name, listed) is not None}.values())
+    return list({rules.name_key(name): name for name in sent
+                 if rules.new_name(name, listed, kind) is not None and not _another_thing(name)}.values())
+
+
+def records_of(parts: list[dict]) -> str:
+    """What an own lift records, read from what is said of its sets: reps, else a distance with its time, else a time."""
+    said = {field for part in parts for field, value in part.items() if value is not None}
+    if "reps" in said:
+        return "reps"
+    if any(field.startswith("distance_") for field in said):
+        return "distance and time"
+    return "time" if said & {"time_s", "minutes"} else "reps"
+
+
+def keeping(user_id: int, named: list[tuple], work, by: str = "claude") -> dict:
+    """See the module notes: the one way a save that is no log keeps a name said for the first time there."""
+    wanted = [(name, kind, records if kind == "lift" else None, None) for name, kind, records in named
+              if name in new_names(user_id, [name], kind)]
+    if not wanted:
+        return work()
+
+    def kept_first():
+        kept = keep_named(user_id, wanted, by)
+        return kept if "error" in kept else work()
+    return all_or_none(user_id, kept_first)
+
+
+def _another_thing(name: str) -> bool:
+    """Whether a name is a word the record reads for something that is no exercise: sleep, waist, protein."""
+    return pieces._key(name) in pieces._words().meant
+
+
+def _kind_of(name: str) -> str | None:
+    """The listed lift a new name is a kind of (rules.kind_of)."""
+    with db.new_session() as s:
+        live = [e.name for e in _shared_rows(s, "lift", retired=False)]
+    return rules.kind_of(name, live)
 
 
 def word_for(user_id: int, words: str, exercise: str, by: str = "claude") -> dict:

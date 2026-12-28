@@ -119,7 +119,7 @@ def test_the_ies_forms_said_most_reach_their_rows():
 
 def test_every_lift_whose_name_holds_an_equipment_word_reaches_its_own_row_as_name_equipment():
     shown = [m.name for m in LIFT_ROWS if _said_equipment(m.name)]
-    assert len(shown) == 140
+    assert len(shown) == 293
     for name in shown:
         form = _bracketed(name)
         assert form != name and "(" in form
@@ -257,7 +257,7 @@ def test_exact_true_on_a_plain_word_that_is_no_name_is_refused_with_its_candidat
 def test_an_unknown_lift_in_log_lifts_asks_the_person_or_a_search(uid):  # unknown_lift_close
     r = log(uid, {"exercise": "cambered bar skull crushers", "weight_kg": 30, "reps": 10})
     assert r["error"] == "unknown_exercise"
-    assert r["message"] == "Set 1: 'cambered bar skull crushers' is not on the exercise list."
+    assert r["message"] == "Set 1: 'cambered bar skull crushers' is not clear yet."
     assert r["fix"].endswith(" Ask the person which lift it is, or search list_exercises.")
     assert r["fix"].startswith("Closest names: ") and "EZ Bar Skull Crusher" in r["closest"]
     for text in (r["message"], r["fix"]):
