@@ -7,6 +7,7 @@ import pytest
 
 from app import services
 from app.services import context_activity
+from tests import signed_in
 from tests.test_pieces_page import main_of
 from tests.test_rebirth_activity_surfaces import call, climb_forms, edit_fields, page_of
 from tests.test_rebirth_memory import DAY as ON, site, switched  # noqa: F401 - fixtures
@@ -24,35 +25,56 @@ def climb(uid, on, grade="V4", key="climb-0001", **details):
 
 
 def words(page, on):
-    return re.search(rf'<a class="pill ([^"]*)" href="/day/{on}"><span class="sr">[^<]*: ([^<]+)</span>', page).groups()
+    """A day's block among the last 7 on Today, or the last 28 on Progress: how it is drawn, and what it says."""
+    [link] = [a for a in signed_in.main(page).find_all("a") if a.attrs.get("href") == f"/day/{on}" and a.find_all("span", "sr")]
+    [block] = link.find_all("i")[:1] or [link]
+    return " ".join(block.classes), signed_in.text(link.find_all("span", "sr")[0]).split(": ")[1].removesuffix(".")
+
+
+def climbs_of(page):
+    """Each climb among what else the day holds, its grade and how it went, as they stand."""
+    held = signed_in.panel(page, "Also logged")
+    return [signed_in.text(one) for one in held.find_all("details") if "Climb, " in signed_in.text(one)] if held else []
+
+
+BY_HAND = " Climbs are logged and changed on the climbing page.Delete"
+KEY = "A whole block is a day with lifts, half a block is any other training."
 
 
 def test_a_climb_alone_shows_on_today_its_day_and_the_grid(site):
     client, _, uid, _ = site
     empty = page_of(client, f"/day/{DAY}")
-    assert "Nothing logged yet" in empty and 'id="climbs-title"' not in empty and "Cardio only" in empty
+    assert signed_in.panels(empty) == ["More"] and "Your record starts here" in signed_in.text(signed_in.main(empty))
     climb(uid, DAY)
-    today = page_of(client, f"/day/{DAY}")
-    assert "Nothing logged yet" not in today and "Climbs logged" in today
-    assert re.search(r'id="climbs-title">Climbs</h2>.*?V4 \(V scale\).*?3 attempts, completed', today, re.S)
-    assert words(today, DAY) == ("is-cardio is-today", "climbs only") and "Cardio or climbs only" in today
-    assert words(today, BEFORE) == ("is-none", "no training logged")
+    today, progress = page_of(client, f"/day/{DAY}"), page_of(client, "/progress")
+    assert "Your record starts here" not in signed_in.text(signed_in.main(today))
+    assert signed_in.panels(today) == ["Eaten today", "Also logged", "More"]
+    assert signed_in.rows(signed_in.panel(today, "Also logged")) == {"Climb, V scale": "V4"}
+    assert climbs_of(today) == ["Climb, V scale V4 3 attempts, completed." + BY_HAND]
+    assert KEY in signed_in.text(signed_in.main(today))
+    assert "Lifting Any other training" in signed_in.text(signed_in.panel(progress, "Last 28 days"))
+    for page in (today, progress):
+        assert words(page, DAY) == ("cardio", "climbs only") and words(page, BEFORE) == ("none", "no training logged")
 
 
 def test_an_older_days_climbs_show_there_and_in_todays_grid(site):
     client, token, uid, _ = site
     climb(uid, BEFORE, attempts=1, completed=False)
     climb(uid, BEFORE, grade="6a", key="climb-0002")
-    before = page_of(client, f"/day/{BEFORE}")
-    assert "V4 (V scale)" in before and "1 attempt, not completed" in before and "6a (V scale)" in before
+    assert sorted(climbs_of(page_of(client, f"/day/{BEFORE}"))) == [
+        "Climb, V scale 6a 3 attempts, completed." + BY_HAND, "Climb, V scale V4 1 attempt, not completed." + BY_HAND]
     today = page_of(client, f"/day/{DAY}")
-    assert "Nothing logged yet" not in today and 'id="climbs-title"' not in today
-    assert words(today, BEFORE) == ("is-cardio", "climbs only")
+    assert signed_in.panels(today) == ["Eaten today", "More"] and climbs_of(today) == []
+
+    def drawn():
+        [one] = {words(page_of(client, path), BEFORE) for path in (f"/day/{DAY}", "/progress")}
+        return one
+    assert drawn() == ("cardio", "climbs only")
     call(client, token, "log", kind="cardio", details={"exercise": "Treadmill Walk", "minutes": 20, "date": BEFORE})
-    assert words(page_of(client, f"/day/{DAY}"), BEFORE) == ("is-cardio", "cardio and climbs")
+    assert drawn() == ("cardio", "cardio and climbs")
     call(client, token, "log", kind="lifts",
          details={"date": BEFORE, "sets": [{"exercise": "Bench Press", "weight_kg": 60, "reps": 5}]})
-    assert words(page_of(client, f"/day/{DAY}"), BEFORE) == ("is-lift", "lift session")
+    assert drawn() == ("lift", "lift session")
 
 
 def test_a_climbs_delete_on_its_day_takes_it_away(site):
@@ -63,7 +85,7 @@ def test_a_climbs_delete_on_its_day_takes_it_away(site):
     held = services.get_log(uid, climbs=True)["days"][0]["climbs"][0]
     assert post(client, path, revision=held["revision"]).status_code == 303
     after = page_of(client, f"/day/{DAY}")
-    assert "V4" not in main_of(after).text() and "Nothing logged yet" in after
+    assert "V4" not in main_of(after).text() and "Your record starts here" in main_of(after).text()
 
 
 def test_the_grid_says_climbs_only_where_activities_have_switched(site):

@@ -11,6 +11,7 @@ import pytest
 from app import day_rules, db, services
 from app.models import User
 from app.services import compare, data, day_facts, page_reads, progress, trends
+from tests import signed_in
 from tests.test_day_page import words
 from tests.test_figures_compared import groups, says, sides
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
@@ -400,18 +401,22 @@ def test_an_import_of_past_days_counts_and_todays_own_rows_wait(diary):
 def test_the_pages_say_that_today_is_left_out(site):
     client, _, uid, _ = site
     same_days(Diary(uid), HOURS["breakfast"])
-    today = words(client.get(f"/day/{DAY}"))
-    assert "Eaten today so far 400" in today and "2,000 kcal eaten a day last 7 days" in today
-    assert "Average, 7 days" in today and "The food of the last 28 days is without today, which is not over yet." in today
-    page = words(client.get("/progress"))
-    assert "Last 7 days, 6 logged" in page and "Last 28 days, 27 logged" in page and "20 logged days, 27 Nov to 17 Dec" in page
-    assert "The food of the last 28 days is without today, which is not over yet." in page
+    today = signed_in.panel(client.get(f"/day/{DAY}").text, "Eaten today so far")
+    assert signed_in.text(today.find_all("p", "big")[0]) == "400 kcal"
+    food = signed_in.panel(client.get("/progress").text, "Eaten a day")
+    assert signed_in.text(food.find_all("p", "big")[0]) == "2,000 kcal"
+    month = signed_in.row(food, "Last 4 weeks")
+    assert signed_in.facts(month) == {"Logged": "27 days", "Of the last 7": "6 days", "From estimates": "0%"}
+    assert [signed_in.text(p) for p in month.find_all("p", "note")] == ["Average a day, without today, which is not over yet."]
+    assert "27 Nov to 17 Dec. You logged 20 days, without today, which is not over yet, at 2,000 kcal a day on average." in \
+        signed_in.text(signed_in.row(food, "To hold your weight, estimated"))
     lift = words(client.get("/progress/bench-press"))
     assert "Eaten: 2,000 kcal a day on 83 days logged, without today, which is not over yet" in lift
     say(uid, "all")
-    for path in (f"/day/{DAY}", "/progress", "/progress/bench-press"):
+    for path, held in ((f"/day/{DAY}", "Eaten today 400 kcal"), ("/progress", "Average a day."),
+                       ("/progress/bench-press", "84 days logged")):
         page = words(client.get(path))
-        assert "without today" not in page and "so far" not in page and "not over yet" not in page
+        assert "without today" not in page and "so far" not in page and "not over yet" not in page and held in page
 
 
 def test_the_pages_with_food_today_alone_have_no_average(site):
@@ -419,10 +424,11 @@ def test_the_pages_with_food_today_alone_have_no_average(site):
     diary = Diary(uid)
     diary.eat(DAY, 400)
     diary.save()
-    today = words(client.get(f"/day/{DAY}"))
-    assert "Only today has food so far" in today and "No food in the last" not in today and "No food logged in" not in today
-    page = words(client.get("/progress"))
-    assert "Only today has food so far." in page and "No food logged in the last 28 days." not in page
+    today = signed_in.text(signed_in.main(client.get(f"/day/{DAY}").text))
+    assert "Eaten today so far 400 kcal" in today and "No food" not in today
+    food = signed_in.panel(client.get("/progress").text, "Eaten a day")
+    assert signed_in.text(food).startswith("Eaten a day Last 7 days Open the day No average Only today has food so far. ")
+    assert signed_in.rows(food) == {"To hold your weight": "Not known yet"} and "No food logged" not in signed_in.text(food)
 
 
 def test_hi_says_when_todays_food_counts(site):

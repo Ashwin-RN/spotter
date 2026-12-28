@@ -697,9 +697,10 @@ def bodyweight_chart(weigh_ins: list, goals: list[Goal], today: date, since: dat
     to draw: held_in says why.
 
     by: "day", or "week" over a period longer than body.LINE_DAYS. A point is of one of them: kg is the day's weigh-in, the
-    later of two, or the average of a week's, and then it says how many (weigh_ins). date is the real date of a day's entries, when they share one, else
-    the day they count on; a week's is its first day. latest: the latest weigh-in, as logged. breaks: the last day before each
-    break in every weigh-in (day_rules.breaks). No figure here is smoothed or rounded."""
+    later of two, or the average of a week's, and then it says how many (weigh_ins). date is the real date of a day's entries,
+    when they share one, else the day they count on; a week's is its first day. first and latest: the first weigh-in of the
+    period and the latest one, as logged. breaks: where the line stops: by the day the last day before each break in every
+    weigh-in (day_rules.breaks), and by the week each week with none in the next. No figure here is smoothed or rounded."""
     if held_in(weigh_ins, today, since)["days"] < CHART_DAYS:
         return None
     ordered = metrics.in_order([(b.date, b.kg) for b in weigh_ins], today)
@@ -708,14 +709,19 @@ def bodyweight_chart(weigh_ins: list, goals: list[Goal], today: date, since: dat
         day = metrics.on_or_before(d, today)
         own[day] = d if own.get(day, d) == d else day
     held = body.line(ordered, today, since, today)
+    weeks = [p.first for p in held.points]
+    stops = day_rules.breaks(own) if held.by == "day" else [
+        week for week, after in zip(weeks, weeks[1:]) if metrics.week_start(after) - metrics.week_start(week) > timedelta(days=7)]
     goal = next((g for g in goals if g.kind == "bodyweight" and g.status == "open" and g.target_value is not None),
                 None)
+    first = next((d, kg) for d, kg in ordered if since is None or metrics.on_or_before(d, today) >= since)
     return {
         "points": [{"date": (own.get(p.first, p.first) if held.by == "day" else p.first).isoformat(), "kg": p.kg,
                     **({"weigh_ins": p.weigh_ins} if p.weigh_ins > 1 else {})} for p in held.points],
         "by": held.by,
+        "first": {"date": first[0].isoformat(), "kg": first[1]},
         "latest": {"date": weigh_ins[-1].date.isoformat(), "kg": weigh_ins[-1].kg},
-        "breaks": [day.isoformat() for day in day_rules.breaks(own)],
+        "breaks": [day.isoformat() for day in stops],
         "daily": True,
         "goal": None if goal is None else {
             "target_kg": goal.target_value, "target_date": goal.target_date.isoformat() if goal.target_date else None},

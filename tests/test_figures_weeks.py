@@ -9,6 +9,7 @@ import pytest
 from app import charts, db, pieces
 from app.models import User
 from app.services import days, page_reads, trends
+from tests import signed_in
 from tests.test_figures_compared import said, says  # noqa: F401 - a fixture
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
 from tests.test_pieces_page import main_of, opened
@@ -107,8 +108,11 @@ def test_every_page_goes_by_the_same_count(figures):
     assert figures.call("get_trends")["sessions"]["per_week_4w"] == 2.5
     assert "75 min a week over 2 of 4 weeks" in " ".join(figures("cardio", over="4w")["results"][0]["says"])
     assert "75 min a week over 2 of 4 weeks" in figures.page("show=cardio&over=4w")
-    progress = " ".join(main_of(opened(figures.client, "/progress")).text().split())
-    assert "2.5 a week" in progress and "75 min" in progress and "1.3 a week" not in progress
+    page = opened(figures.client, "/progress")
+    training, runs = signed_in.panel(page, "Last 28 days"), signed_in.panel(page, "Cardio, last 28 days")
+    assert signed_in.rows(training) == {"Lift sessions a week": "2.5", "Cardio, last 7 days": "60 min"}
+    assert signed_in.text(runs.find_all("span", "note")[0]) == "75 min a week"
+    assert signed_in.rows(runs) == {"Outdoor Run": "150 min"}
 
 
 def test_a_page_says_which_weeks_its_weekly_averages_leave_out(figures):
@@ -134,17 +138,22 @@ def test_a_page_says_which_weeks_its_weekly_averages_leave_out(figures):
 
 
 def test_a_page_says_how_many_workouts_of_the_weekly_average_have_no_details(figures):
-    d, read = Diary(figures.uid), lambda path: " ".join(main_of(opened(figures.client, path)).text().split())
+    def read():
+        training = signed_in.panel(opened(figures.client, "/progress"), "Last 28 days")
+        name = next(iter(signed_in.rows(training)))
+        [says] = [signed_in.text(p) for p in signed_in.row(training, name).find_all("p", "note")]
+        return name, signed_in.rows(training)[name], says, signed_in.text(training.find_all("span", "note")[0])
+    d = Diary(figures.uid)
     for n in (1, 8, 15, 22):
         d.lift(ago(n), ("Bench Press", 60, 5))
     d.save()
-    today = f"/day/{DAY.isoformat()}"
-    assert "1 a week over the last 4 weeks. " in read(today) and "no details" not in read(today) + read("/progress")
+    assert read() == ("Lift sessions a week", "1", "Average of the last 4 weeks.", "4 lift sessions")
     for n in (10, 17):  # none in the last 7 days
         assert "error" not in figures.call("log", kind="day", date=ago(n).isoformat(), about="training", state="trained")
     assert figures.call("get_trends")["sessions"]["no_details_4w"] == 2
-    assert "1.5 a week over the last 4 weeks, 2 with no details. " in read(today)
-    assert "4-week average, 2 with no details" in read("/progress")
+    name, average, says, counted = read()
+    assert (name, average, counted) == ("Workouts a week", "1.5", "4 lift sessions, 2 with no details")
+    assert says.startswith("Average of the last 4 weeks, 2 with no details. ")
 
 
 def test_with_nothing_logged_there_is_no_weekly_figure(diary):

@@ -3,14 +3,13 @@ is not there says why in every frame (docs/contracts/figures-phase-1.md, "Days" 
 switched stores, read through the app's own MCP endpoint and pages. No network, no clock but the test's."""
 import re
 from datetime import date, datetime, timezone
-from types import SimpleNamespace
 
 import pytest
 
 from app import db
 from app.models import User
 from app.services import body, progress, trends
-from tests.test_day_page import words
+from tests import signed_in
 from tests.test_days_that_count import send, told  # noqa: F401 - a fixture among them
 from tests.test_pieces_areas import ago, switched  # noqa: F401 - a fixture among them
 from tests.test_rebirth_memory import DAY, site  # noqa: F401 - a fixture
@@ -100,12 +99,23 @@ def test_no_page_draws_a_0_of_a_week_nobody_spoke_of(send, page, where):  # noqa
 
 
 @pytest.mark.parametrize("page", PAGES)
-def test_a_tile_with_no_figure_still_opens_its_sheet(site, page):  # noqa: F811
-    client = site[0]
-    markup = client.get(PAGES[page]).text
-    [tile] = re.findall(r'<button class="(tile tile-training[^"]*)" type="button" popovertarget="sheet-training">', markup)
-    [twin] = re.findall(r'<a class="(tile tile-training[^"]*)" href="[^"]*#trends">', markup)
-    assert "is-empty" in tile and "is-empty" in twin and 'id="sheet-training"' in markup
+def test_a_page_with_no_training_draws_none_of_it_and_says_how_to_log_it(send, site, page):  # noqa: F811
+    """Training never logged is not drawn. A record with nothing in it says how it starts, and one with a weigh-in alone
+    names on Today what is not logged."""
+    def read():
+        return signed_in.panels(site[0].get(PAGES[page]).text), send.page(PAGES[page])
+    empty, starts = read()
+    assert empty == {"Progress": [], "Today": ["More"]}[page]
+    assert {"Progress": "Your weight, your lifts, your food and your cardio each get a graph here, from the first time you "
+                        "log one.",
+            "Today": "Your record starts here Send this to your AI."}[page] in starts
+    send.record.weigh(ago(2), 80)
+    send.record.save()
+    drawn, says = read()
+    assert drawn == {"Progress": ["Body weight"], "Today": ["Eaten today", "Body weight", "More"]}[page]
+    assert "0 lift" not in starts + says and "0 min" not in starts + says
+    if page == "Today":
+        assert "Not logged today Food, lifts, cardio, a weigh-in and measurements. Tell your AI and it shows here." in says
 
 
 # ================================================================ a chart that is not there
@@ -121,8 +131,7 @@ def reading(send, back, *kgs):
 
 
 def card(site, frame):
-    markup = site[0].get(f"/progress?weight={frame}").text
-    return re.search(r'<section class="card bw-card.*?</section>', markup, re.S).group(0)
+    return signed_in.panel(site[0].get(f"/progress?weight={frame}").text, "Body weight")
 
 
 @pytest.mark.parametrize("frame, older", [("1w", False), ("3m", False), ("1y", False), ("all", False), ("1w", True)],
@@ -133,9 +142,9 @@ def test_a_frame_whose_weigh_ins_are_all_of_one_day_says_so(send, site, frame, o
         reading(send, 40, 79)
     reading(send, 2, 80, 80.5, 81)
     shown, within = card(site, frame), FRAMES[frame][1]
-    assert '<svg class="chart' not in shown
+    assert shown.find_all("svg") == [] and signed_in.rows(shown)["Weigh-ins"] == "3"
     says = f"3 weigh-ins{f' in {within}' if within else ''}, all on one day. The chart starts from the second day."
-    assert says in words(SimpleNamespace(text=shown))
+    assert says in [signed_in.text(p) for p in shown.find_all("p")]
 
 
 def test_the_reason_is_the_chart_s_own_in_every_frame(send):  # noqa: F811

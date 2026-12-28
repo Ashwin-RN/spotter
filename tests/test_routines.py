@@ -33,6 +33,7 @@ from app.services import common, entries, lifts, routines
 from evals import judge
 from evals.run import TABLES as RUN_TABLES, person_rows
 
+from . import signed_in
 from . import text_rules as tr
 from .conftest import TEST_DIR, alembic_config, lock_sql, sign
 from .test_calllog import rows
@@ -1092,17 +1093,17 @@ def test_a_post_with_no_token_or_another_person_s_id_changes_nothing_and_a_get_o
     assert table() == before
 
 
-def test_settings_links_to_the_page_and_says_what_each_setting_lets_the_assistant_do_with_routines(client):
+def test_settings_links_to_the_page_and_says_what_each_setting_lets_the_assistant_do(client):
     sign_in(client)
     page = client.get("/settings").text
-    assert ('<p><a class="action" href="/foods">Saved foods</a></p>\n'
-            '  <p><a class="action" href="/routines">Saved routines</a></p>') in page
-    assert ("Your assistant can log and import entries, edit and restore them, save foods, routines and programs, and "
-            "set goals. It can change your time zone, units and targets, turn Spotter's questions off or on, and delete "
-            "entries, saved foods, routines and programs. Before a delete it shows you the entry, and you say yes where "
-            "you chose below. A deleted entry is hidden, so Undo brings it back.") in page.replace("&#39;", "'")  # units.md R16: units; C5c: programs; 2026-12-15, delete by link
-    assert ("Everything above except deleting. A second measurement of a kind with one value a day, such as waist or sleep, "
-            "still replaces the first, which is kept. Every weigh-in stays, and water and steps add up.") in page
+    record = signed_in.panel(page, "Your record")
+    assert {name: signed_in.row(record, name).attrs["href"] for name in ("Saved foods", "Saved routines")} == {
+        "Saved foods": "/foods", "Saved routines": "/routines"}
+    switch = signed_in.row(signed_in.panel(page, "Your assistant"), "Allowed to")
+    assert [signed_in.text(one) for one in switch.find_all("label")] == [
+        "Read, log and delete Your assistant can add, change and delete what is in your record, and change settings such as your "
+        "time zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back.",
+        "Read and log Everything above except deleting. A new waist or sleep figure still replaces that day's earlier one."]
     assert links.page("routines").endswith("/routines") and ("/routines", web.routines_page, ["GET"]) in web.PAGES
 
 
