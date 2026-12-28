@@ -230,7 +230,8 @@ Your Spotter log, one CSV file per kind of record. Some records Spotter holds ar
                       measurement_events.csv. The rest is as in weight_revisions.csv
   goals.csv           each goal, open or closed. target_date is blank for one with no date.
                       start_value is blank for one set before anything was logged for it: it
-                      starts from the first entry that counts
+                      starts from the first entry that counts. One of the kind
+                      amount is steps, sleep or water to keep to each day
   saved_foods.csv     each saved food; protein_g_per_serving, carbs_g_per_serving and
                       fat_g_per_serving are grams a serving, and items holds a saved meal's foods
                       as JSON, each with its numbers in the meal (blank for a plain food)

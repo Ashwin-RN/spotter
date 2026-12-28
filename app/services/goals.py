@@ -2085,7 +2085,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
         limited = check_write_limit(s, user.id) or not_authorized(s, user, by)
         if limited:
             return limited
-        if thing is not None:
+        if thing is not None and not sent(data.get("goal_id")):
             return filing.amount(s, user, thing, data, by)
         today = users.today_for(user)
         units = users.units_for(user)
@@ -2119,6 +2119,9 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             stale = fitness_store.stale(goal, data.get("revision"))
             if stale:
                 return stale
+            if thing is not None and (goal.kind != fitness_store.AMOUNT or targets.thing_of(goal) != thing):
+                return rules.error("cannot_change_kind", f"goal_id names something else than {thing}.",
+                                   "For an amount send amount_of alone, with no goal_id.", field="amount_of")
             if goal.kind == fitness_store.AMOUNT:
                 return filing.amount(s, user, targets.thing_of(goal), data, by, goal)
             kind, measurement_kind, asked, aim = goal.kind, goal.measurement_kind, aim, aim_of(goal)

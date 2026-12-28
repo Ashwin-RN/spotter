@@ -2355,6 +2355,7 @@ class GetDataResult(BaseModel):
     goals: list[OpenGoal] = Field(
         description="The open goals this query is about, each with its plan line, as they stood on its last day.")
     targets: Targets = Field(description="The person's targets.")
+    amounts: dict[str, str] | None = Field(default=None, description=AMOUNTS_TEXT)
     summary: str = Field(description="What came back, in one line, ready to quote.")
     note: str | None = Field(
         default=None,
