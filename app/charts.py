@@ -512,18 +512,20 @@ BW_TOP, BW_BOTTOM = 30, 172
 
 
 def weighed(chart: Mapping, today: date, units=None) -> tuple[str, list[str]]:
-    """A body weight chart's weigh-ins in words (chart: as bodyweight_svg's): how many there are, from which day to which, and
-    the latest, in 2 sentences; then each point's own figure, one that averages several weigh-ins said as one."""
-    points, latest = chart["points"], chart["latest"]
+    """A body weight chart's weigh-ins in words (chart: progress.bodyweight_chart's): how many there are, from which day to which,
+    and the latest, in 2 sentences; then each point's own figure, one that averages several weigh-ins said as one."""
+    points, latest, weekly = chart["points"], chart["latest"], chart.get("by") == "week"
     held = [p.get("weigh_ins", 1) for p in points]
-    several = any(n > 1 for n in held)
+    several = weekly or any(n > 1 for n in held)
     counted = _count(sum(held), "weigh-in", "weigh-ins")
     if several:
-        counted += f" on {_count(len(points), 'day', 'days')}, each day's averaged,"
-    said = (f"{counted} from {formatting.day(points[0]['date'], today)} to {formatting.day(points[-1]['date'], today)}. "
+        counted += (f" in {_count(len(points), 'week', 'weeks')}, each week's averaged," if weekly else
+                    f" on {_count(len(points), 'day', 'days')}, each day's averaged,")
+    first, last = (chart["first"], latest) if weekly else (points[0], points[-1])
+    said = (f"{counted} from {formatting.day(first['date'], today)} to {formatting.day(last['date'], today)}. "
             f"Latest {'weigh-in ' if several else ''}{formatting.show(latest['kg'], 'weigh_in', units=units)} on "
             f"{formatting.day(latest['date'], today)}.")
-    return said, [formatting.show(p["kg"], "weigh_in", units=units)
+    return said, [formatting.show(p["kg"], "bodyweight_derived" if weekly else "weigh_in", units=units)
                   + (f", average of {formatting.show(n, 'count')}" if n > 1 else "") for p, n in zip(points, held)]
 
 

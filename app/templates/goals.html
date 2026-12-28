@@ -64,7 +64,7 @@
 <div class="list">
   {# Each amount is the stored value through formatting.field, or what was typed when the form comes back. #}
   {% call rows.row("Change these amounts" if amounts or week else "Set daily and weekly amounts", open=targets_open, id=target_card) %}
-    <p class="note">Leave one empty to have none.</p>
+    <p class="note">Leave one empty to have none.{% if sends %} {{ by_chat }}: tell your AI.{% endif %}</p>
     <form class="stack amounts" method="post" action="/settings/targets#{{ target_card }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       {% if targets_loose %}<div class="error">{% for words in targets_loose %}<p>{{ words }}</p>{% endfor %}</div>{% endif %}
@@ -124,7 +124,7 @@
     {{ parts.field("goal-date", "target_date", "By", errors.get("target_date"), typed.get("target_date"), type="date", hint="Leave it empty for no date") }}
     {{ parts.field("goal-text", "text", "Notes", errors.get("text"), typed.get("text"), rows=2) }}
     {# The grey line only when Where you are now is not shown: beside it, the goal starts from the number given. #}
-    {% if kind == "bodyweight" and not shows_start %}<p class="small">The goal starts from your 7-day average today.</p>
+    {% if kind == "bodyweight" and not shows_start %}<p class="small">The goal starts from your latest weigh-in.</p>
     {% endif %}
     <div class="form-actions"><button class="primary">Set goal</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">

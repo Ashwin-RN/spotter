@@ -22,7 +22,7 @@ from datetime import date
 
 from markupsafe import Markup, escape
 
-from app import chance, charts, formatting, marks
+from app import chance, charts, formatting, marks, metrics
 
 _c, _day = charts._c, charts._date
 
@@ -138,16 +138,18 @@ def _stretched(runs: list[list[tuple[float, float]]], name: str, height: int, re
 
 def water(points: Iterable[tuple], name: str, title: str, desc: str, words, *, today: date, height: int = 104, small=None, breaks=(),
           levels: Sequence[tuple[float, str]] = (), plan: Sequence[tuple] = (), until: date | None = None,
-          target: str = "", spells: Iterable = (), dots: Sequence[str] = (), notes: Sequence[str] = ()) -> Markup:
+          target: str = "", spells: Iterable = (), dots: Sequence[str] = (), notes: Sequence[str] = (), names: Sequence[str] = ()) -> Markup:
     """points: (day, figure) in order, the figures in the unit they are shown in. name: the drawing's own, for its ids.
     words(figure) says one. small: the least change that matters, so a wobble is never drawn as a wave. levels: (figure,
     its words), each a dashed line across. plan: a goal's two ends, drawn dashed, with target's words at its last.
     until: the last day of the drawing, where that is after the last point's. spells: what was going on, as marks.over
     takes them. dots: each point in words, where each is drawn: on the line, or by themselves where they are too few for one.
-    notes: what a finger reads beside each figure, "" for nothing. Nothing with no point."""
+    notes: what a finger reads beside each figure, "" for nothing. names: what each point is of, where that is no day.
+    Nothing with no point."""
     held = [(charts._on(_day(day), today), float(figure), _day(day)) for day, figure in points]
     if not held:
         return Markup("")
+    names = names or [formatting.day(real, today) for _, _, real in held]
     plan = [(_day(day), float(figure)) for day, figure in plan]
     beside = [figure for figure, _ in levels] + [figure for _, figure in plan]
     lined = not dots or len(held) >= LINE_FROM
@@ -166,7 +168,7 @@ def water(points: Iterable[tuple], name: str, title: str, desc: str, words, *, t
     beside = min((x(after[0]) - x(before[0]) for before, after in zip(held, held[1:])), default=WIDE)
     dot = f'weighed" r="{_c(min(DOT, max(beside * APART, 1)))}"' if lined else 'weighed alone" r="6"'
     out += [f'<circle class="{dot} cx="{_c(x(d) * across)}%" cy="{_c(y(figure))}">'
-            f'<title>{formatting.day(real, today)}: {escape(said)}</title></circle>' for (d, figure, real), said in zip(held, dots)]
+            f'<title>{named}: {escape(said)}</title></circle>' for (d, figure, _), named, said in zip(held, names, dots)]
     for figure, said in levels:
         at = _c(y(figure))
         under = y(figure) + 19 < height - 26 or y(figure) < 26  # its words stand under it, or over it near the foot
@@ -178,8 +180,8 @@ def water(points: Iterable[tuple], name: str, title: str, desc: str, words, *, t
         out.append(f'<circle class="dot" cx="100%" cy="{_c(down)}" r="6" transform="translate(-9 0)"/><text class="goal-words end" x="100%" '
                    f'y="{_c(down + (26 if rises else -14))}">{escape(target)}</text>')
     out.append(f'<circle class="sun" cx="{_c(x(held[-1][0]) * across)}%" cy="{_c(y(held[-1][1]))}" r="9"/>')
-    read = [[round(x(d) * across, 2), round(y(v), 1), formatting.day(real, today), words(v), *filter(None, notes[n:n + 1])]
-            for n, (d, v, real) in enumerate(held)]
+    read = [[round(x(d) * across, 2), round(y(v), 1), names[n], words(v), *filter(None, notes[n:n + 1])]
+            for n, (d, v, _) in enumerate(held)]
     return Markup(f'<div class="trail" data-points="{escape(json.dumps(read, ensure_ascii=False, separators=(",", ":")))}">'
                   + _svg(title, desc, f'class="water" height="{height}"', *out) + "</div>") + marks.words(then)
 
@@ -238,21 +240,27 @@ def way(start: float, now: float, target: float, plan: float | None, title: str,
 
 
 def weight(chart: Mapping, name: str, *, today: date, units=None, height: int = 104, spells: Iterable = ()) -> Markup:
-    """Body weight: a line through the weigh-ins as they were logged, a day that holds several by their average, and the goal's
-    line where there is one. chart: progress.bodyweight_chart's."""
+    """Body weight: a line through the weigh-ins as they were logged, a day that holds several by their average, or over a long
+    time through the average of each week, and the goal's line where there is one. What is read out of it as a whole goes from the
+    first weigh-in to the latest one. chart: progress.bodyweight_chart's."""
     def shown(kg):
         return formatting.convert(float(kg), "weigh_in", units)
 
     goal, held = chart["goal"], [(p["date"], float(p["kg"])) for p in chart["points"]]
     counted, weighed = charts.weighed(chart, today, units)
-    said = {shown(kg): formatting.show(kg, "weigh_in", page=True, units=units) for _, kg in held}
+    weekly = chart["by"] == "week"
+    said = {shown(kg): formatting.show(kg, "bodyweight_derived" if weekly else "weigh_in", page=True, units=units) for _, kg in held}
     usual = sum(shown(kg) for _, kg in held) / len(held)
     line = [(shown(goal["target_kg"]), f"Goal {charts._goal_weight(float(goal['target_kg']), units)}")] if goal else []
-    (d1, v1), (d2, v2) = held[0], held[-1]
-    first, last = (formatting.show(kg, "weigh_in", units=units) for kg in (v1, v2))  # read out, so with plain spaces
-    desc = (f"From {first} on {formatting.day(d1, today)} to {last} on "
-             f"{formatting.day(d2, today)}{f'. {line[0][1]}' if line else ''}. {counted}")
+    first, last = (f"{formatting.show(chart[end]['kg'], 'weigh_in', units=units)} on {formatting.day(chart[end]['date'], today)}"
+                   for end in ("first", "latest"))  # read out, so with plain spaces
+    desc = f"From {first} to {last}{f'. {line[0][1]}' if line else ''}. {counted}"
+
+    def noted(weigh_ins: int) -> str:
+        if weekly:
+            return "1 weigh-in" if weigh_ins == 1 else f"The average of {formatting.show(weigh_ins, 'count')} weigh-ins"
+        return "" if weigh_ins == 1 else f"The average of {formatting.show(weigh_ins, 'count')}"
     return water([(d, shown(kg)) for d, kg in held], name, "Body weight", desc, said.__getitem__, today=today, height=height,
                  small=chance.small("weight", usual), breaks=chart["breaks"], levels=line, spells=spells,
-                 dots=weighed, notes=[f"The average of {formatting.show(p['weigh_ins'], 'count')}" if p.get("weigh_ins", 1) > 1 else ""
-                                      for p in chart["points"]])
+                 dots=weighed, notes=[noted(p.get("weigh_ins", 1)) for p in chart["points"]],
+                 names=[f"Week of {formatting.day(metrics.week_start(_day(d)), today)}" for d, _ in held] if weekly else ())

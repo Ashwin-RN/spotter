@@ -7,7 +7,7 @@ from datetime import date
 
 from app import charts, drawn, formatting
 from app.services import glance
-from app.services import goals as goal_rules
+from app.services import goals as goal_rules, targets
 from app.services.lifts import whole_sets
 
 # A day's training, by what it holds, drawn as a block: a lift day whole, any other training half. A climb or a workout said
@@ -24,8 +24,7 @@ AREAS = {**dict.fromkeys(("lift", "reps", "times_weight"), "lifts"),
 UNIT_SPACE = re.compile(r"(?<=\d) (?=[a-z])")  # between a number and its unit, where a line may not break
 PAST = "The date is past, and the target was not reached."
 # What a goal's figure is, right after it, where the figure alone could be taken for another one on the pages.
-NOW_IS = {("bodyweight", "average_7d"): "7-day average", ("bodyweight", "latest_weigh_in"): "latest weigh-in",
-          ("lift", "best_28d"): "estimated max", ("lift", "latest"): "estimated max"}
+NOW_IS = {("lift", "best_28d"): "estimated max", ("lift", "latest"): "estimated max"}
 
 
 def show(value, quantity: str, units=None, unit: bool = True, widened: bool = False) -> str:
@@ -113,25 +112,27 @@ def lifts(session: Mapping, units=None) -> list[dict]:
 # ---------------------------------------------------------------- body weight and food over time
 
 def latest_weight(trends: Mapping | None, chart: Mapping | None, grid: Mapping | None, units=None) -> str:
-    """The latest weigh-in, as it was logged: the chart's, or with none the 28 days'. With neither, get_trends' now, which is
-    given at 1 decimal. "" with no weigh-in."""
+    """The latest weigh-in, as it was logged: the chart's, or with none the 28 days', or get_trends' now. "" with no weigh-in."""
     held = (chart or {}).get("latest") or ((grid or {}).get("weight") or {}).get("latest")
     if held:
         return show(held["kg"], "weigh_in", units)
     now = ((trends or {}).get("bodyweight") or {}).get("now")
-    return "" if now is None else show(now, "bodyweight_derived", units)
+    return "" if now is None else show(now, "weigh_in", units)
 
 
 def weight(chart: Mapping | None, name: str, today: date, units=None, **more) -> dict | None:
-    """The drawing of progress.bodyweight_chart with the words at its two ends. None under 2 days: the page then says why."""
+    """The drawing of progress.bodyweight_chart with the words at its two ends, which are of the first weigh-in and the latest one,
+    whatever a point of the line stands for. None with nothing to draw: the page then says why."""
     held = (chart or {}).get("points") or []
-    if len(held) < 2:
+    if not held:
         return None
-    ends = [formatting.day(p["date"], today) for p in (held[0], held[-1])]
-    return {"svg": drawn.weight(chart, name, today=today, units=units, **more), "moved": glance.moved(held, today, units),
+    first, latest = chart["first"], chart["latest"]
+    ends = [formatting.day(p["date"], today) for p in (first, latest)]
+    return {"svg": drawn.weight(chart, name, today=today, units=units, **more), "moved": glance.moved((first, latest), today, units),
+            "weekly": chart["by"] == "week",
             "lined": len(held) >= drawn.LINE_FROM, "averaged": any(p.get("weigh_ins", 1) > 1 for p in held),
-            "from": f"{ends[0]}, {show(held[0]['kg'], 'weigh_in', units, unit=False)}",
-            "to": "Today" if held[-1]["date"] == str(today) else ends[1]}
+            "from": f"{ends[0]}, {show(first['kg'], 'weigh_in', units, unit=False)}",
+            "to": "Today" if latest["date"] == str(today) else ends[1]}
 
 
 def food_days(grid: Mapping, target, today: date) -> dict:
@@ -174,6 +175,9 @@ def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
     def said(value, widened=False) -> str:
         return charts.together(goal_rules.figure(value, quantity, widened, units))
 
+    def stood(value, widened=False) -> str:
+        return charts.together(goal_rules.stands_figure(value, quantity, widened, units))
+
     def drawn_at(value) -> float:
         return formatting.convert(float(value), quantity, units)
 
@@ -198,16 +202,16 @@ def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
     if now is None:
         # Nothing logged since it was set: where it starts is known all the same.
         if start is not None:
-            out["facts"] = [("Started at", f"{said(start)}, {formatting.day(held['start_date'], today)}")]
+            out["facts"] = [("Started at", f"{stood(start)}, {formatting.day(held['start_date'], today)}")]
             if plan is not None or by is None:
                 out["planned"] = plan is not None and not held.get("line_ended")
                 out["way"] = drawn.way(start, start, held["target_value"], None if held.get("line_ended") else plan,
-                                       "From its start to its target", f"Nothing logged yet. From {said(start)} to {charts.together(charts._goal_target(held, units))}.")
+                                       "From its start to its target", f"Nothing logged yet. From {stood(start)} to {charts.together(charts._goal_target(held, units))}.")
                 out["facts"] += against_the_plan()
         else:
             out["facts"], out["when"] = [("Set", formatting.day(held["start_date"], today))], held["plan_line"]
         return out
-    figure = held["latest_grade"] if held.get("latest_grade") else said(now, wide)
+    figure = held["latest_grade"] if held.get("latest_grade") else stood(now, wide)
     named = NOW_IS.get((held["kind"], held.get("now_basis")))
     out["small"] = f"{figure}{f' {named}' if named else ''} now{f', by {by}' if by else ''}"
     if words["now"]:
@@ -219,11 +223,11 @@ def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
     aimed = charts.together(charts._goal_target(held, units))
     out["planned"] = plan is not None and not held.get("line_ended")
     out["way"] = drawn.way(start, now, held["target_value"], None if held.get("line_ended") else plan,
-                           "From its start to its target", f"{figure} now, from {said(start)}. The goal is {aimed}.")
-    out["facts"] += [("Started at", f"{said(start)}, {started}"), *against_the_plan()]
+                           "From its start to its target", f"{figure} now, from {stood(start)}. The goal is {aimed}.")
+    out["facts"] += [("Started at", f"{stood(start)}, {started}"), *against_the_plan()]
     path = held.get("path") or {}
     points = [(p["date"], drawn_at(p["value"])) for p in path.get("actual") or []]
-    printed = {drawn_at(p["value"]): said(p["value"]) for p in path.get("actual") or []}
+    printed = {drawn_at(p["value"]): stood(p["value"]) for p in path.get("actual") or []}
     if len(points) > 1 and by is None:
         out["path"] = drawn.water(
             points, f"goal-{held['goal_id']}", held["label"], f"From {started} to today. The goal, {aimed}, is a level dashed line, with no date.",
@@ -255,7 +259,7 @@ def limit(held: Mapping, today: date, units, words: Mapping) -> dict:
     out["facts"].append(("Until", formatting.day(held["target_date"], today) if held.get("target_date") else "You close it"))
     points = held["path"]["actual"]
     if held.get("edges") and points:
-        printed = {drawn_at(p["value"]): charts.together(goal_rules.figure(p["value"], quantity, False, units)) for p in points}
+        printed = {drawn_at(p["value"]): charts.together(goal_rules.stands_figure(p["value"], quantity, False, units)) for p in points}
         levels = [(drawn_at(edge), held["ends"][side]) for side, edge in held["edges"].items()]
         first_edge = float(next(iter(held["edges"].values())))
         out["path"] = drawn.water(
@@ -266,8 +270,9 @@ def limit(held: Mapping, today: date, units, words: Mapping) -> dict:
     return out
 
 
-def amounts(user) -> list[tuple[str, str]]:
-    """The daily amounts that are set, each (its figure, its word)."""
-    rows = (("calorie_target_kcal", "kcal", "kcal"), *((f"{word}_target_g", "grams", MACROS[macro]) for macro, word in DAY_KEYS.items()))
-    return [(show(getattr(user, field), quantity, unit=quantity == "grams"), word)
-            for field, quantity, word in rows if getattr(user, field) is not None]
+def amounts(held: Mapping[str, float]) -> list[tuple[str, str]]:
+    """The amounts of a day that are set, each (its figure, its word). held: targets.now's. An amount whose unit is its word, such
+    as steps, has no unit after its figure."""
+    rows = [(value, targets.OF[thing], "kcal" if thing == "food" else targets.OF[thing].word.removesuffix(" target"))
+            for thing, value in held.items() if targets.OF[thing].days == 1]
+    return [(show(value, target.quantity, unit=target.quantity != word.lower()), word) for value, target, word in rows]

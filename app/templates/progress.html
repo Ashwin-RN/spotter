@@ -39,7 +39,7 @@
   <div class="hrow"><h2 id="body-weight-title" data-read-name>Body weight</h2> {% if chart and chart.moved %}<span class="note" data-read-note>{{ chart.moved }}</span>{% endif %}</div>
   <p class="big" data-read-figure>{{ latest_weight }}</p>
   {% if not chart %}{{ parts.no_weight_chart(counted, framed.days if framed is not none else bw.series|length, time_frame.words, "note") }}{% endif %}
-{% if chart %}{{ chart.svg }}{{ rows.ends(chart.from, chart.to) }}{% endif %}
+{% if chart %}{{ chart.svg }}{{ rows.ends(chart.from, chart.to) }}{% if chart.weekly %}<p class="note">Average of each week</p>{% endif %}{% endif %}
 {{ parts.frame_links(weight_frames) }}
 </div>
 <div class="list">
@@ -49,7 +49,7 @@
       <dt>Highest, {{ w.high.date|day(today) }}</dt> <dd>{{ w.high.kg|show("weigh_in") }}</dd>
       <dt>Lowest, {{ w.low.date|day(today) }}</dt> <dd>{{ w.low.kg|show("weigh_in") }}</dd>{% elif latest_weight %}<dt>{{ "Latest" if counted else "Latest, before these days" }}</dt> <dd>{{ latest_weight }}</dd>{% endif %}
     </dl>
-    <p class="note">Of {{ time_frame.words or "every day you logged" }}. {% if chart %}{{ "Each dot is a day: its weigh-in, or the average of its weigh-ins." if chart.averaged else "Dots are weigh-ins." }}{% if not chart.lined %} They are joined by a line from the 5th day.{% endif %}{% endif %}</p>
+    <p class="note">Of {{ time_frame.words or "every day you logged" }}. {% if chart %}{% if chart.weekly %}Each dot is a week: the average of its weigh-ins. The line stops where a week has none.{% else %}{{ "Each dot is a day: its weigh-in, or the average of its weigh-ins." if chart.averaged else "Dots are weigh-ins." }}{% endif %}{% if not chart.lined %} They are joined by a line from the 5th {{ "week" if chart.weekly else "day" }}.{% endif %}{% endif %}</p>
   {% endcall %}
   {% if not (cal or only) %}{{ hold() }}{% endif %}
 </div></section>

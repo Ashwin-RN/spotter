@@ -140,3 +140,5 @@ Exit:
 Each its own, none decided here: frames on calories a day (a year of days needs a bar a week, a new figure); the
 rate a week for each frame; dragging across a chart (the first page script); a fade under reduced motion;
 measurements, cardio pace and a target's own page.
+
+**28 December 2026.** Decisions 8 and 9 no longer hold: nothing on the page is smoothed. The large figure is the latest weigh-in on every frame. 1W, 1M and 3M draw the weigh-ins themselves, and 1Y and All one point a week, the plain average of its weigh-ins (`body.line`; `signed-in-look.md`, decision 14).
