@@ -104,6 +104,15 @@ class PlanChange(Base):
 
 
 PLANS = (PlanGoal, PlanRoutine, PlanProgram)
+AMOUNT = "amount"  # the kind of a plan_goal row that holds an amount to keep to each day or week (services/targets.py)
+
+
+def goals_of(user_id: int, *, open_only: bool = False) -> tuple:
+    """What selects a person's goals. The one place that leaves their amounts out, which are kept beside them and are no goal: they
+    have no start, no day to be there by and no plan line."""
+    return (PlanGoal.user_id == user_id, PlanGoal.kind != AMOUNT, *((PlanGoal.status == "open",) if open_only else ()))
+
+
 # The entries whose id comes from their kind's counter, and the kind. A weigh-in and a measurement take theirs where they
 # are written.
 ALLOCATED = {model: model.public_kind for model in (

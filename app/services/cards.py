@@ -8,7 +8,9 @@ of(user_id, function, out, started_at)
     tile: {kind, name, and what it has of: figure, best, note, trail, sets, rows, dials, foods, when}
         trail   {says, reads, points [[day, place, name, figure]], breaks [index of the last point before one], goal, aim, passed}
                 passed: it ends on a new best or on a goal reached
-        sets    {blocks [a word a set], load, says [name, figure]}
+        sets    {blocks [a word a set], load, says [name, figure]}. A set that went on, such as a drop set, is one block, in place of
+                its word {says, parts [[word, weight]]}: the set in one line, and each part with where its height comes from.
+                With such a set a lift has these and its trail
         rows    [{name, sets}], a row a lift
         dials   [{name, now, add, of, under, left, says, whole, unit, parts [[size, name, figure, unit]]}], a thing the person tracks
                 each. under: its goal is one to stay under, so what goes past it is red (targets.OF says which)
@@ -48,7 +50,7 @@ LIFT_POINTS, POINTS = 4, 2  # the fewest points of a line: a lift has its sets t
 FIGURE_MOST = 26  # characters of a figure in tall letters: longer words go under it
 NAMED = 4  # foods named in a note
 BESIDE, ALONE = 4, 12  # the most lines under a graph, and on a card with none
-TOLD = ("on track", "behind", "reached")  # a goal's status that says something. Without a date or a start there is none
+TOLD = ("on track", "reached")  # a goal's status that says something. Without a date or a start there is none
 # What a person reads when a write is refused, by the refusal's code. The answer's own words are for the assistant, which says
 # them better in the chat than a card can; a code that is not here says that. {day}: the first day the message names.
 REFUSED = {"date_in_future": "{day} is still to come.", "date_too_old": "{day} is more than 2 years ago.",
@@ -388,16 +390,19 @@ class _Card:
         if len(names) == 1:
             return {"kind": "lift", "name": names[0] + self._on(on), **told[names[0]]}
         bests = [name for name in names if "best" in told[name]]
-        rows = [{"name": name, "sets": self._blocks(name, by_lift[name], history, on)} for name in names]
+        rows = [{"name": name, "sets": self._blocks(name, self._whole(name, by_lift[name], session), history, on)} for name in names]
         return {"kind": "lift", "name": f"{formatting.show(len(names), 'count')} lifts{self._on(on)}", "rows": rows,
                 **({"best": f"New best: {lifts._joined(bests)}"} if bests else {})}
 
     def _lift(self, name: str, new: list, old: list, session, history, on: date) -> dict:
-        """The tile of one lift, less its name: its sets, what they are of its record, and its line or its blocks."""
-        text = lifts.sets_text([(name, *lifts.set_row(x)[2:6]) for x in new], self.units).removeprefix(f"{name} ")
+        """The tile of one lift, less its name: its sets, what they are of its record, and its line, or its blocks until
+        it has one. A set that went on is always drawn: no line holds it."""
+        sets = self._whole(name, new, session)
+        text = lifts.sets_text([(name, *lifts.set_row(part["row"])[2:6], lifts.only_part(part.get("details")))
+                                for one in sets for part in one["parts"]], self.units).removeprefix(f"{name} ")
         out, notes = {"figure": text}, []
         if len(text) > FIGURE_MOST:
-            out["figure"] = f"{formatting.show(len(new), 'count')} sets"
+            out["figure"] = f"{formatting.show(len(sets), 'count')} set{'s' if len(sets) > 1 else ''}"
             notes.append(f"{text}.")
         hit = self._best(name, new, old, session, history)
         if hit is not None:
@@ -410,8 +415,9 @@ class _Card:
         notes += [f"Goal reached: {label}." for label in reached]
         trail = self._strength(name, history, on, hit is not None or bool(reached))
         kept = subjects.without(" ".join(notes), self.unsaid)
-        return {**out, **({"note": kept} if kept else {}),
-                **({"trail": trail} if trail else {"sets": self._blocks(name, new, history, on)})}
+        went_on = any(len(one["parts"]) > 1 for one in sets)
+        return {**out, **({"note": kept} if kept else {}), **({"trail": trail} if trail else {}),
+                **({"sets": self._blocks(name, sets, history, on)} if went_on or not trail else {})}
 
     def _best(self, name: str, new: list, old: list, session, history) -> dict | None:
         """The best these sets set, the lift's own measure first: one that this session holds, that its sets from before do not,
@@ -450,8 +456,16 @@ class _Card:
             for day, value in days.items()], every, goal, "estimated_max")
         return trail and {**trail, "passed": passed}
 
-    def _blocks(self, name: str, new: list, history, on: date) -> dict:
+    def _whole(self, name: str, new: list, session) -> list[dict]:
+        """The sets that hold what is new, as lifts.whole_sets has them, each part with its stored row: a drop added to a set
+        that was there is shown with its set."""
+        rows = sorted((x for x in session.sets if x.exercise.name == name), key=lambda x: x.id)
+        sets = lifts.whole_sets([{**given, "row": x} for x, given in zip(rows, lifts.set_dicts(rows))], self.units)
+        return [one for one in sets if any(part["row"] in new for part in one["parts"])]
+
+    def _blocks(self, name: str, sets: list[dict], history, on: date) -> dict:
         """Its sets, a block each with what was done in it, the weight on them, and the lift's figure for a touch."""
+        new = [part["row"] for one in sets for part in one["parts"]]
         words = [lifts._set_words(name, *lifts.set_row(x)[2:6], self.units) for x in new]
         loads = list(dict.fromkeys(w[1] for w in words if w[1]))
         load = loads[0].removeprefix("at ").removeprefix("with ") if len(loads) == 1 else ""
@@ -460,7 +474,10 @@ class _Card:
             load = "up to " + lifts._set_words(name, *lifts.set_row(top)[2:6], self.units)[1].removeprefix("at ").removeprefix("with ")
         held, what, said = self._measured(name, history, on)
         tells = {"says": [what, said(held["days"][on])]} if on in held["days"] and not self._quiet(what) else {}
-        return {"blocks": [w[0].removesuffix(" a side") for w in words], "load": load, **tells}
+        done = iter(w[0].removesuffix(" a side") for w in words)
+        cut = [(one, [[next(done), part["weight_kg"] or 0] for part in one["parts"]]) for one in sets]
+        return {"blocks": [{"says": subjects.without(one["text"], self.unsaid), "parts": parts} if len(parts) > 1 else parts[0][0]
+                           for one, parts in cut], "load": load, **tells}
 
     # ------------------------------------------------ cardio
 

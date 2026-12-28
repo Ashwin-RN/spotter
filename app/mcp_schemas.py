@@ -232,7 +232,7 @@ class LogSetIn(SetIn):
 
 # A routine's item (contracts routines.md and routines-and-programs.md). The result models below take the exercise's
 # and the results' sets and reps words; RoutineLiftIn, after log's part words, which it imports, takes its own.
-ROUTINE_EXERCISE = "The lift or the cardio activity, exactly as list_exercises gives it."
+ROUTINE_EXERCISE = "The lift or the cardio activity in the person's own words. One that is new is kept under them: no search first."
 ROUTINE_SETS = "How many sets of it, 1 to 10."
 ROUTINE_REPS = "Reps in each set, a whole number from 1 to 100."
 ROUTINE_SETS_IN = "How many sets of a lift, hold or carry, 1 to 10. Leave out for cardio."
@@ -740,6 +740,7 @@ class ImportRowIn(BaseModel):
 
 # ---------------------------------------------------------------- shared pieces
 
+NEVER_BEHIND = " For you alone: never say behind to the person. Say plan_line, which has what is left."
 GOAL_KINDS_TEXT = "lift, bodyweight, measurement, cardio_best, reps, distance, climb or times_weight."
 # What a goal is of beside the fields every goal has. Each is there only on a goal of its kind.
 GOAL_WEIGHT_TEXT = "A reps goal's weight in kg; null with none."
@@ -835,7 +836,7 @@ class GoalNumbers(BaseModel):
         description="The date to reach it by, YYYY-MM-DD. Null with none: then no pace, no plan line and never behind.")
     latest: float | None = Field(
         description="Where the person is now. A lift: the best session estimated max in the last 28 days, else "
-                    "the latest session's. Body weight: the 7-day average, else the latest weigh-in. A measurement: "
+                    "the latest session's. Body weight: the latest weigh-in. A measurement: "
                     "its latest value. A cardio_best: the best time for the distance in the last 28 days, from "
                     "sessions at or over it, else the latest such time. By the same days: the most reps in one set, the longest "
                     "session, the hardest grade, or a lift's figure over body weight now. Null with nothing logged.")
@@ -843,7 +844,7 @@ class GoalNumbers(BaseModel):
         description="reached (latest is at or past the target), on track (the target can still be reached by the "
                     "date), behind (the chance to reach it by the date is under 1 in 4, going by the entries so far "
                     "and how much they swing; a pace that is flat or points away has no chance), or not "
-                    "enough data (too few entries, or a goal under 4 weeks old that would read behind). no date: it has none.")
+                    "enough data (too few entries, or a goal under 4 weeks old that would read behind). no date: it has none." + NEVER_BEHIND)
     needed_per_week: float | None = Field(
         description="The steady change per week from latest that reaches the target by its date, in unit. Signed. "
                     "Worked out with or without a trend line; 0 once reached; null once the date has passed.")
@@ -890,17 +891,16 @@ class GoalNumbers(BaseModel):
                     "once the target date has passed or when the line has no length. On the line when the gap "
                     "rounds to 0 at the unit's step: under 0.05 for kg or cm, under 0.5 bpm, and for a cardio_best "
                     "time under half a second. It can disagree with status, which asks if the target can "
-                    "still be reached by its date. Null when ahead_by is null.")
+                    "still be reached by its date. Null when ahead_by is null." + NEVER_BEHIND)
     plan_line: str | None = Field(
         default=None,
-        description="Where the goal stands against the plan line, in one sentence ready to say as written: the "
+        description="Where the goal stands, ready to say as written. Ahead of the plan line: the "
                     "now figure, the plan figure and the gap, such as '107.9 kg now against 105.2 kg on the plan "
                     "line today: 2.7 kg ahead.' On the line only the now figure prints: 'On the plan line today, "
                     "at 80.3 kg.' When the now and plan figures would otherwise read the same, all three carry one "
-                    "more decimal here. Once the target date has passed, or when the line has no length, it "
-                    "compares latest with the target, such as '76.4 kg now against the target of 75 kg: 1.4 kg "
-                    "behind.', and at the target it reads '78 kg now, at the target.' Null when ahead_by is null. "
-                    "With no date it says how far it has come and what is left.")
+                    "more decimal here. Not on the line, or with no date: how far it has come and what is left, such as "
+                    "'80.9 kg now, from 84 kg: 2.9 kg to go by Tue 12 Jan.', and where the pace so far leads when that is not "
+                    "the target. At the target it reads '78 kg now, at the target.' Null with nothing logged to compare.")
 
 
 # ---------------------------------------------------------------- whoami
@@ -913,6 +913,10 @@ class Targets(BaseModel):
     fat_target_g: int | None = Field(default=None, description="Fat goal, grams a day, or null.")
     target_sessions_per_week: int | None = Field(default=None, description="Training sessions a week, or null when not set.")
     target_cardio_minutes_per_week: int | None = Field(default=None, description="Cardio minutes a week, or null when not set.")
+
+
+AMOUNTS_TEXT = ("Each amount they keep to, a day or a week, by the name set_goal takes as amount_of, in words to quote. Absent with "
+                "none.")
 
 
 class WhoamiLinks(BaseModel):
@@ -970,6 +974,7 @@ class WhoamiResult(BaseModel):
     time_zone: str | None = Field(description="Their time zone (an IANA name such as Asia/Kolkata), or null.")
     today: str = Field(description="Today's date for the person, YYYY-MM-DD. Dates you leave out mean this day.")
     targets: Targets = Field(description="The person's targets.")
+    amounts: dict[str, str] | None = Field(default=None, description=AMOUNTS_TEXT)
     units: PersonUnits | None = Field(
         default=None,
         description="The person's units: weight kg or lb, distance km or mi, set with update_settings, kg and km "
@@ -1194,20 +1199,31 @@ class GoalLinks(BaseModel):
     goals: str = Field(description="The goals page.")
 
 
+class Amount(BaseModel):
+    of: str = Field(description="What it is of: food, protein, carbs, fat, workouts, cardio, steps, sleep or water.")
+    value: float | None = Field(description="The amount now: kcal, g, workouts, minutes, steps, hours or ml. Null once taken away.")
+    was: float | None = Field(description="What it was before this call, or null.")
+    says: str | None = Field(description="The amount in words, ready to quote.")
+    revision: int | None = Field(default=None, description="Of the row goal_id names. Null for one kept with the settings.")
+
+
 class SetGoalResult(BaseModel):
     model_config = TOP
 
-    kind: str = Field(description="What was saved: goal.")
-    id: int = Field(description="The goal's id.")
-    goal: Goal = Field(description="The goal as saved.")
-    progress: GoalNumbers | None = Field(description="Where the goal stands now; null for a goal that is not open.")
+    kind: str = Field(description="goal, or context for one kept as a note.")
+    shape: str = Field(description="What it was kept as: reach (a target), stay (limits), amount (each day or week) or words (a note).")
+    id: int | None = Field(default=None, description="The goal's id, or the note's.")
+    goal: Goal | None = Field(default=None, description="The goal as saved.")
+    amount: Amount | None = Field(default=None, description="The amount as saved.")
+    progress: GoalNumbers | None = Field(default=None, description="Where the goal stands now; null for a goal that is not open.")
     warnings: list[str] = Field(description="Things to tell the person, such as an ignored value or a second open "
                                             "goal for the same lift. Empty when none.")
     links: GoalLinks = Field(description="Pages to offer the person. Put links last in a reply.")
     note: str | None = Field(default=None, description="Present when the goal is closed (hit or dropped).")
     limit: LimitNumbers | None = Field(default=None, description="Where an open goal with limits stands, in place of progress.")
     offer: str | None = Field(default=None, description="Present once, when a goal is reached: what to offer the person.")
-    saved: str | None = Field(default=None, description="What was saved and how it counts. Say it back in one short sentence.")
+    saved: bool | str | None = Field(default=None, description="What was saved and how it counts. Say it back in one "
+                                               "short sentence. False: it was not, and summary says why.")
     units_note: str | None = Field(default=None, description=UNITS_NOTE)
 
 
@@ -1521,7 +1537,7 @@ class LiftLine(BaseModel):
     slope_per_week: float | None = Field(description="The trend in kg per week over the last 6 weeks, or null.")
     goal_status: str | None = Field(
         description="Its first open goal's status (reached, on track, behind or not enough data), or null with no "
-                    "open goal.")
+                    "open goal." + NEVER_BEHIND)
     moved: list[LiftMoved] = Field(default=[], description=MOVED)
 
 
@@ -1809,28 +1825,26 @@ class GetGoalsResult(BaseModel):
 class RateWindow(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    from_: str = Field(alias="from", description="The reference weigh-in's date, 14 to 42 days before today.")
-    to: str = Field(description="The latest weigh-in's date, in the last 7 days.")
+    from_: str = Field(alias="from", description="The first day the rate is worked out from, YYYY-MM-DD.")
+    to: str = Field(description="The last one.")
     days: int = Field(description="Days between the two.")
+    weighed: int = Field(description="On how many days of them there was a weigh-in.")
 
 
-class SmoothedPoint(BaseModel):
-    date: str = Field(description="The weigh-in's date, YYYY-MM-DD.")
-    kg: float = Field(description="The weigh-in, in kg.")
-    smoothed: float = Field(description="The smoothed line at that weigh-in, in kg.")
+class WeighedDay(BaseModel):
+    date: str = Field(description="A day with a weigh-in, YYYY-MM-DD.")
+    kg: float = Field(description="That day's weigh-in, or the average of its weigh-ins, in kg.")
 
 
 class BodyweightTrends(BaseModel):
-    now: float = Field(description="Body weight now: the 7-day average, else the latest weigh-in. Goals use it.")
-    smoothed: float = Field(
-        description="The smoothed trend at the latest weigh-in, in kg: each weigh-in moves it a tenth of the way "
-                    "(an exponentially weighted average, alpha 0.1).")
+    now: float = Field(description="Body weight now: the latest weigh-in, in kg, as logged. A goal goes by it too.")
+    now_on: str = Field(description="The day of that weigh-in, YYYY-MM-DD.")
     rate_per_week: float | None = Field(
-        description="How fast the smoothed line moves, in kg per week. Signed. Null without a weigh-in in the last "
-                    "7 days and one 14 to 42 days ago.")
-    rate_window: RateWindow | None = Field(description="The two weigh-ins the rate is worked out between, or null.")
+        description="How fast body weight moves, in kg per week, by a straight line through the weigh-ins of the last 6 weeks. "
+                    "Signed. Null with weigh-ins on fewer than 4 of those days.")
+    rate_window: RateWindow | None = Field(description="The days the rate is worked out from, or null.")
     weigh_ins_28d: int = Field(description="Weigh-ins in the last 28 days.")
-    series: list[SmoothedPoint] = Field(description="The last 28 days' weigh-ins, each with the smoothed line.")
+    series: list[WeighedDay] = Field(description="The days of the last 28 with a weigh-in.")
 
 
 class CaloriesTrends(BaseModel):
@@ -1885,7 +1899,7 @@ class GetTrendsResult(BaseModel):
 
     today: str = Field(description="Today's date for the person, YYYY-MM-DD.")
     bodyweight: BodyweightTrends | None = Field(
-        description="The smoothed body weight trend and its rate, or null with no weigh-in.")
+        description="Body weight now and its rate, or null with no weigh-in.")
     calories: CaloriesTrends | None = Field(
         description="Calories a day over the last 7 and 28 days, or null with no food logged in the last 28.")
     sessions: SessionsTrends = Field(description="Lift sessions this week against the weekly target.")
@@ -1976,12 +1990,12 @@ class ImportProblem(BaseModel):
     fix: str = Field(description="What to send instead.")
     closest: list[str] | None = Field(
         default=None,
-        description="Present when a name is not on the list: the closest listed names Spotter found. They can be "
+        description="Present when a name could not be placed: the closest listed names Spotter found. They can be "
                     "wrong: ask the person.")
 
 
 class ImportUnknownName(BaseModel):
-    name: str = Field(description="A name from the export that is not on the exercise list, once.")
+    name: str = Field(description="A name from the export that could not be placed, once.")
     kind: str = Field(description="lift or cardio: which list it was looked for in.")
     rows: int = Field(description="How many rows carry it.")
     closest: list[str] = Field(
@@ -2016,7 +2030,7 @@ class ImportEntriesResult(BaseModel):
     day_taken: list[ImportDayTaken] = Field(description="The rows left out for a held day, the first 50.")
     failed: list[ImportProblem] = Field(description="The rows refused and why, the first 50.")
     unknown_names: list[ImportUnknownName] = Field(
-        description="Every name not on the exercise list, once each. Ask the person once per name.")
+        description="Every name that could not be placed, once each. Ask the person once per name.")
     more_failed: int = Field(description="Refused rows beyond the 50 listed.")
     more_day_taken: int = Field(description="Rows left out for a held day beyond the 50 listed.")
     imported_last_24h: int = Field(description="Imported rows created for this person in the last 24 hours, before "
@@ -2276,7 +2290,7 @@ Cell = str | int | float | bool | None
 class OpenGoal(BaseModel):
     goal_id: int = Field(description="The goal's id, as get_figures, with show goals, gives it.")
     label: str = Field(description="The goal in a few words, in the person's units, as get_figures, with show goals, gives it.")
-    status: str = Field(description="reached, on track, behind or not enough data, as get_figures, with show goals, gives it. no date: it has none.")
+    status: str = Field(description="reached, on track, behind or not enough data, as get_figures, with show goals, gives it. no date: it has none." + NEVER_BEHIND)
     target_date: str | None = Field(description="The date to reach it by, YYYY-MM-DD, or null.")
     plan_line: str | None = Field(
         description="Where the goal stands against its plan line, ready to say as written. Null with nothing to "
@@ -2307,6 +2321,7 @@ class WhatIsLoggedResult(BaseModel):
     areas: list[AreaLogged] = Field(description="Every area get_data reads, with what the person has in it.")
     goals: list[OpenGoal] = Field(description="Every open goal, with its plan line.")
     targets: Targets = Field(description="The person's targets.")
+    amounts: dict[str, str] | None = Field(default=None, description=AMOUNTS_TEXT)
     how: str = Field(description="How get_data works out each total.")
     never_kept: str | None = Field(default=None, description="What Spotter never keeps, in one line, ready to quote.")
     summary: str = Field(description="What is logged, in one line, ready to quote.")
@@ -2641,9 +2656,9 @@ class RevisedLimitNumbers(LimitNumbers):
 
 
 class RevisedSetGoalResult(SetGoalResult):
-    goal: RevisedGoal = Field(description="The goal as saved.")
+    goal: RevisedGoal | None = Field(default=None, description="The goal as saved.")
     progress: RevisedGoalNumbers | None = Field(
-        description="Where the goal stands now; null for a goal that is not open.")
+        default=None, description="Where the goal stands now; null for a goal that is not open.")
     limit: RevisedLimitNumbers | None = Field(
         default=None, description="Where an open goal with limits stands, in place of progress.")
 
@@ -3242,34 +3257,11 @@ CONTEXT_ON_REQUEST = {
 }
 
 
-# get_trends' weight (body.series): now is the latest weigh-in, and the line takes one point a
-# day, the mean of that day's weigh-ins.
-class SwitchedPoint(SmoothedPoint):
-    date: str = Field(description="A day with a weigh-in, YYYY-MM-DD.")
-    kg: float = Field(description="That day's weigh-in, or the average of its weigh-ins, in kg.")
-    smoothed: float = Field(description="The smoothed line at that day, in kg.")
-
-
-class SwitchedBodyweightTrends(BodyweightTrends):
-    now: float = Field(description="The latest weigh-in, in kg, one reading and no average. A goal's latest and a "
-                                   "cardio estimate use the 7-day average instead.")
-    smoothed: float = Field(
-        description="The smoothed trend at the latest day with a weigh-in, in kg: each day's average moves it a tenth "
-                    "of the way (an exponentially weighted average, alpha 0.1).")
-    rate_window: RateWindow | None = Field(description="The two days the rate is worked out between, or null.")
-    series: list[SwitchedPoint] = Field(description="The days of the last 28 with a weigh-in, each with the smoothed "
-                                                    "line.")
-
-
 @functools.cache
 def with_context(base: type[BaseModel]) -> type[BaseModel]:
     """get_progress', get_trends' or get_goals' result with the fitting notes asked for with context true
-    (memory.fitting). get_trends' weight says what it is there (SwitchedBodyweightTrends)."""
-    more = dict(CONTEXT_ON_REQUEST)
-    if issubclass(base, GetTrendsResult):
-        more["bodyweight"] = (SwitchedBodyweightTrends | None, Field(
-            description=base.model_fields["bodyweight"].description))
-    return create_model(f"Context{base.__name__}", __base__=base, **more)
+    (memory.fitting)."""
+    return create_model(f"Context{base.__name__}", __base__=base, **CONTEXT_ON_REQUEST)
 
 
 class PlanCoverageOut(BaseModel):
@@ -3617,7 +3609,7 @@ class StandingGoal(BaseModel):
     goal_id: int = Field(description="The goal's id.")
     label: str = Field(description="The goal in a few words.")
     plan_line: str | None = Field(description="Where it stands against its plan, ready to quote as written, or null.")
-    status: str = Field(description="reached, on track, behind or not enough data.")
+    status: str = Field(description="reached, on track, behind or not enough data." + NEVER_BEHIND)
 
 
 class NearestGoal(BaseModel):
@@ -3635,6 +3627,8 @@ class Standing(BaseModel):
         description="Workouts of the last 7 days against the weekly target, those with no details too.")
     cardio: CardioTrends = Field(description="Cardio minutes of the last 7 days against the weekly target.")
     not_known: list[str] | None = Field(default=None, description=NOT_KNOWN_WORDS)
+    amounts: list[str] | None = Field(
+        default=None, description="Today against each daily amount of steps, sleep and water they keep to, ready to quote. Absent with none.")
     trend: str = Field(description="How the person is doing as a whole without their goals, in a few lines, ready to quote.")
     goals: list[StandingGoal] = Field(description="The open goals, one line each.")
     nearest: NearestGoal | None = Field(description="The open goal with the largest share done, or null.")

@@ -129,7 +129,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, bears_on, cards, common, consent, context_activity, context_queries, day_facts, due, food, happened, imports, labels, lifts, memory, question_card, routines, weight
+from app.services import asks, bears_on, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, memory, question_card, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -1624,21 +1624,10 @@ def own_notes(function: str, read: dict, context: bool) -> None:
         calllog.note("word", routed.word)
 
 
-def _records_of(parts: list[dict]) -> str:
-    """What an own lift records, read from the sets that name it: reps, else a distance with its time, else a time."""
-    if any(p.get("reps") is not None for p in parts):
-        return "reps"
-    if any(p.get("distance_m") is not None for p in parts):
-        return "distance and time"
-    return "time" if any(p.get("time_s") is not None for p in parts) else "reps"
-
-
 def keep_own(account: int, kind: str, arguments: dict, value) -> dict:
     """details.own (Stage 9, package PX-B): each name the person said to keep as their own
     exercise, made before the kind's own step, a lift recording what its sets hold. A name no part holds is refused. And
     each of their own words for an exercise that is there (own_words)."""
-    from app import agent_text
-    from app.services import exercises_own
     value = common.listed(value) if isinstance(value, str) and value.lstrip().startswith(("{", "[")) else value
     listed = value if isinstance(value, list) else [value]
     words, names = [one for one in listed if isinstance(one, dict)], [one for one in listed if not isinstance(one, dict)]
@@ -1656,29 +1645,30 @@ def keep_own(account: int, kind: str, arguments: dict, value) -> dict:
                  and rules.name_key(p["exercise"]) == rules.name_key(name)]
         if not parts or not rules.name_key(name):
             return exercises_own.unused("details.own", name, "parts")
-        wanted.append((name, "lift", _records_of(parts), None) if kind == "lifts" else (name, "cardio", None, None))
+        wanted.append((name, "lift", exercises_own.records_of(parts), None) if kind == "lifts" else (name, "cardio", None, None))
     kept = exercises_own.keep_named(account, wanted)
     if "error" in kept:
         return kept
-    said = [*out["said"], *kept["said"]]
-    return {**kept, "said": [*said[:-1], f"{said[-1]} {agent_text.OWN_KEPT}"] if kept["made"] else said}
+    # A name made is said nothing of (2026-12-28): the entry's own line names it, as it names any other.
+    return {**kept, "said": [*out["said"], *kept.get("taken", ())]}
 
 
 def with_new_names(routed: log_shape.Routed, account: int) -> log_shape.Routed:
-    """A log of lifts with each lift it names that Spotter does not have in its details.own, to be kept as the person's
-    own: one new name holds up nothing else that was said. One that may be a listed lift stays out, and is asked about. So
-    is an activity: which one it is decides its calories."""
-    sets = routed.arguments.get("sets") if routed.refusal is None and routed.kind == "lifts" else None
-    named = [row["exercise"] for row in sets if isinstance(row, dict) and isinstance(row.get("exercise"), str)] \
-        if isinstance(sets, list) else []
+    """A log of lifts or of an activity with each name in it that is new in its details.own, to be kept as the person's own:
+    one new name holds up nothing else that was said. One that may be a listed exercise stays out, and is asked about."""
+    if routed.refusal is not None or routed.kind not in log_shape.OWN_KINDS:
+        return routed
+    rows = routed.arguments.get("sets") if routed.kind == "lifts" else [routed.arguments]
+    named = [row["exercise"] for row in rows if isinstance(row, dict) and isinstance(row.get("exercise"), str)] \
+        if isinstance(rows, list) else []
     if not named:
         return routed
-    from app.services import exercises_own
     asked = routed.arguments.get("own")
     asked = common.listed(asked) if isinstance(asked, str) and asked.lstrip().startswith(("{", "[")) else asked
     asked = asked if isinstance(asked, list) else [] if asked is None else [asked]
     held = {rules.name_key(one.get("name") if isinstance(one, dict) else one) for one in asked}
-    new = [name for name in exercises_own.new_names(account, named) if rules.name_key(name) not in held]
+    kind = "lift" if routed.kind == "lifts" else "cardio"
+    new = [name for name in exercises_own.new_names(account, named, kind) if rules.name_key(name) not in held]
     return dataclasses.replace(routed, arguments={**routed.arguments, "own": [*asked, *new]}) if new else routed
 
 
@@ -1686,7 +1676,6 @@ def own_words(account: int, words: list[dict]) -> dict:
     """What the person said is their word for an exercise of the list or of their own, each {name, is}: saved, or an own
     exercise of that name merged into the one it is (exercises_own.word_for): {said: a sentence each}, or the first refusal.
     One that is saved already is said nothing of, so a call may be sent again."""
-    from app.services import exercises_own
     said = []
     for one in words:
         name, of = (one.get(field) for field in log_shape.OWN_WORD)
@@ -1716,7 +1705,6 @@ def log_work(routed: log_shape.Routed, account: int, foods: dict | None = None) 
     own (rules.OFFER)."""
     if "own" not in (routed.arguments or {}):
         return alone(log_entry_work(routed, account, foods))
-    from app.services import exercises_own
 
     def work():
         out = alone(log_entry_work(routed, account))
@@ -2417,13 +2405,16 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     )
     async def set_goal(
         kind: Annotated[str | None, Field(
-            description=f"{GOAL_KINDS_TEXT} Needed for a new goal; leave out with goal_id.")] = None,
+            description=f"{GOAL_KINDS_TEXT} For a target to reach or limits to keep; leave out with goal_id, amount_of, or words "
+                        "alone.")] = None,
+        amount_of: Annotated[str | None, Field(
+            description="An amount to keep to: food, protein, carbs, fat, steps, sleep or water each day, workouts or cardio each "
+                        "week. target_value is the amount: kcal, g, steps, hours, ml, workouts or minutes.")] = None,
         exercise: Annotated[str | None, Field(
             description="A lift, reps or times_weight goal: the lift. A cardio_best or distance goal: the cardio "
-                        "activity. Each exactly as list_exercises gives it.")] = None,
+                        "activity. Each in the person's own words. One that is new is kept under them: no search first.")] = None,
         measurement_kind: Annotated[str | None, Field(
-            description="A measurement goal: waist, hips, chest, arm, thigh or resting_hr. Not steps, sleep_hours "
-                        "or water_ml: those are a day's amount, not a goal.")] = None,
+            description="A measurement goal: waist, hips, chest, arm, thigh or resting_hr.")] = None,
         distance_km: Annotated[Number | None, Field(
             description="A cardio_best goal: the distance in km, 0.1 to 300, when the person said km. A session at or "
                         "over it counts. A distance goal: its target, in place of target_value. Send distance_km or "
@@ -2452,7 +2443,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="The date to reach it by, YYYY-MM-DD, after today and at most 5 years on. With none said, leave "
                         "it out: do not ask for one first. With goal_id, the word none takes it away. " + MONTH_END_RULE)] = None,
         text: Annotated[str | None, Field(
-            description="The goal in the person's words. Up to 2,000 characters.")] = None,
+            description="What they want, in their words. Alone, for what has no number, such as get abs: it is kept as a note.")] = None,
         start_value: Annotated[Number | None, Field(
             description="Where the person is now, in the kind's unit, weight_unit for a lift or body weight. Used only "
                         "when nothing is logged yet to start from. Left out, the first entry is the start.")] = None,
@@ -2466,7 +2457,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="To change a goal: its id, from set_goal or get_figures, with show goals. Leave out for a "
                         "new goal.")] = None,
         status: Annotated[str | None, Field(
-            description="With goal_id: hit (reached), dropped, or open (reopen).")] = None,
+            description="With goal_id: hit (reached), dropped, or open (reopen). With amount_of: dropped takes it away.")] = None,
         revision: Annotated[StrictInt | None, Field(description=GOAL_REVISION)] = None,
         key: Key = None,
     ) -> Annotated[CallToolResult, shaped(RESULTS["set_goal"], True)]:
@@ -2474,9 +2465,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                      distance_mi=distance_mi, target_value=target_value, target_date=target_date, text=text,
                      start_value=start_value, weight_unit=weight_unit, goal_id=goal_id, status=status,
                      revision=revision, at_weight=at_weight, scale=scale, grade=grade, aim=aim, low=low, high=high,
-                     direction=direction)
+                     direction=direction, amount_of=amount_of)
         return await wrapper.call("set_goal", RESULTS["set_goal"],
-                                  lambda account: services.set_goal(account, data, "claude"))
+                                  lambda account: exercises_own.keeping(account, goals.named(data),
+                                      lambda: services.set_goal(account, data, "claude")))
 
     @server.tool(
         name="get_progress",
@@ -2889,7 +2881,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     ) -> Annotated[CallToolResult, shaped(RESULTS["save_routine"], True)]:
         data = _sent(name=name, lifts=[x.model_dump(exclude_none=True) for x in lifts], revision=revision)
         return await wrapper.call("save_routine", RESULTS["save_routine"],
-                                  lambda account: services.save_routine(account, data, "claude"))
+                                  lambda account: exercises_own.keeping(account, routines.named(data),
+                                      lambda: services.save_routine(account, data, "claude")))
 
     @server.tool(
         name="save_program",

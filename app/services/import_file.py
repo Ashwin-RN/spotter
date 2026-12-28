@@ -81,7 +81,7 @@ from io import StringIO
 
 from sqlalchemy import delete, func, or_, select, update
 
-from app import db, fitness_store, formatting, import_store, metrics, rules, shapes, users
+from app import db, fitness_store, formatting, import_store, lifting, metrics, rules, shapes, users
 from app import weight_store as store
 from app.models import ExerciseAlias, User
 from app.services import body, common, entries, import_shapes, imports, measurements, weight
@@ -2200,7 +2200,8 @@ def _line(r: dict, today) -> str:
         return f"{on}: {words} {value}"
     if kind == "lift_session":
         heaviest = metrics.max_weight([(x["weight_kg"], x["reps"]) for x in r["sets"]])
-        return (f"{on}: lift session, {imports._n(len(r['sets']), 'set', 'sets')}, " + (
+        whole = lifting.whole(r["sets"], lambda x: x["exercise"], lambda x: x.get("details") or {})
+        return (f"{on}: lift session, {imports._n(len(whole), 'set', 'sets')}, " + (
             f"heaviest {formatting.show(heaviest, 'weight_kg')}" if heaviest is not None else "no weighted set"))
     if kind == "food_entry":
         kcal = sum(e["kcal"] for e in r["entries"])

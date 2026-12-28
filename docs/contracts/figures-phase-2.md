@@ -376,3 +376,13 @@ The rule, from the American College of Sports Medicine: add 2 to 10% when the we
 - **2g, undo:** an undo takes back what its own import gave and nothing else, whatever other imports did before or after. An entry the person changed since is kept, as before.
 - **The export's README** names the two files of a weigh-in, and says that `entry_versions.csv` is empty.
 - **2h, by a label, how it is asked:** also by what was measured ("km by shoe", "distance by route"), by the most or the least ("which shoes have I run the furthest in"), and by a word of the person's own with no "shoes" after it ("how many km are on my blue Pegasus"), which is read so only when the record has that word. An activity in the question is what it is asked of: "run in" leaves out the walks in the same shoes. One rule for every label.
+
+## Note, 2026-12-28: a drop set is one set with parts
+
+- A set has one new detail, `same_set`: the set before it going on, as a drop or a rest-pause does. A superset is 2 lifts, so it stays words on each set.
+- Each part is a row of its own in the store. `lifting.whole` puts the rows together as sets, and is the one place that does. A part has its set's number, and the next set has the next one: 80 kg x 8, then 60 x 6, then 40 x 8 is set 3, and set 4 follows.
+- It counts as 1 set in a week and for a muscle. All its parts are in the volume, and a part may be a best.
+- A part never comes first in a lift (`lifts.begun`). When the beginning of a set is taken out, its next part is the set. A part of a set that waits for a yes waits with it.
+- Every answer, page and export gives a part its set's number and `same_set`. `lifts.whole_sets` gives a page or a card each set with its parts in it.
+- Hevy's `dropset` goes on the set, and so does its superset number, as words. Both stood in the note before.
+- Drops logged as sets of their own before this stay so. No number of a past week changes.

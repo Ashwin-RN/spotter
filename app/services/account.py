@@ -243,6 +243,7 @@ def whoami(user_id: int) -> dict:
                 "target_sessions_per_week": user.target_sessions_per_week,
                 "target_cardio_minutes_per_week": user.target_cardio_minutes_per_week,
             },
+            **targets.amounts(s, user),
             "units": users.units_for(user)._asdict(),
             "claude_can": user.claude_can,
             "links": {"settings": links.page("settings"), "home": links.page("home"), "hi_there": links.page("hi_there")},
@@ -275,7 +276,7 @@ def _questions(user_id: int) -> dict:
     held = {**ENTRIES, "saved_food": FoodSaved, "climb": fitness_store.ActivityClimb, "day_fact": shape_store.DayFact}
     goal = fitness_store.PlanGoal
     return {**{kind: select(m.id).where(m.user_id == user_id, m.deleted_at.is_(None)) for kind, m in held.items()},
-            "goal": select(goal.id).where(goal.user_id == user_id, goal.status == "open")}
+            "goal": select(goal.id).where(*fitness_store.goals_of(user_id, open_only=True))}
 
 
 def _has(s, ask) -> bool:
@@ -449,7 +450,7 @@ def _ahead(s, user, named) -> tuple[tuple[tuple[str, int], ...] | None, dict | N
     is none, and nothing says what is stored."""
     from app.services import memory
     named, goal = named or (), fitness_store.PlanGoal
-    theirs = {("goal", ref) for ref in s.scalars(select(goal.id).where(goal.user_id == user.id, goal.status == "open"))}
+    theirs = {("goal", ref) for ref in s.scalars(select(goal.id).where(*fitness_store.goals_of(user.id, open_only=True)))}
     theirs |= {("note", note.id) for note in memory.shared(s, user.id, users.today_for(user)) if note.kind == "aim"}
     if strange := [f"{kind}:{ref}" for kind, ref in named if (kind, ref) not in theirs]:
         alone = "" if memory.choices(s, user.id)["share"] else " Notes are off or private on this account, so it takes goals alone."
@@ -1158,6 +1159,10 @@ def _own_listed(s, user_id: int, rows: list[Exercise]) -> tuple[list[Exercise], 
     return ordered[:OWN_LISTED], max(0, len(mine) - OWN_LISTED)
 
 
+NEW_NAME = ("Log it, or put it in a routine or a goal, by the person's own words: it is kept under them and works as any other. "
+            "Say nothing of a list.")
+
+
 def list_exercises(user_id: int, kind: str | None = None, category: str | None = None, search=None) -> dict:
     """Returns {exercises [{name, kind, category, met, compendium_code, equipment, weight, records}], count[, note]}
     or {error, message, fix}. See the module notes. met and compendium_code are the 2024 Adult Compendium's for a
@@ -1184,7 +1189,8 @@ def list_exercises(user_id: int, kind: str | None = None, category: str | None =
         mine = rules.OWN.get()
         if key:
             found = _search(rows, search, key, mine)
-            return {"exercises": [_item(e, mine) for e in found[:SEARCH_SHOWN]], "count": len(found)}
+            out = {"exercises": [_item(e, mine) for e in found[:SEARCH_SHOWN]], "count": len(found)}
+            return out if found else {**out, "note": NEW_NAME}
         # Past OWN_LISTED of the person's own, the list gives the most recently used and says how many more: never every
         # one of hundreds.
         own_shown, more = _own_listed(s, user_id, rows) if sum(e.user_id is not None for e in rows) > OWN_LISTED \

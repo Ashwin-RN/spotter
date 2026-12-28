@@ -98,7 +98,7 @@ def _goals(s: Session, user: User) -> list[str]:
     goal, units = fitness_store.PlanGoal, users.units_for(user)
     rows = s.execute(select(goal.kind, Exercise.name, goal.measurement_kind, goal.distance_km)
                      .outerjoin(Exercise, Exercise.id == goal.exercise_id)
-                     .where(goal.user_id == user.id, goal.status == "open").order_by(goal.id))
+                     .where(*fitness_store.goals_of(user.id, open_only=True)).order_by(goal.id))
     return [" ".join(filter(None, (exercise, measured and goals.measurement_name(measured),
                                    km and formatting.show(km, "km", units=units)))) or kind
             for kind, exercise, measured, km in rows]

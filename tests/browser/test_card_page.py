@@ -117,3 +117,70 @@ def test_each_point_of_a_line_is_a_dot_where_there_is_room(draw, days, dotted):
     frame = draw({"tiles": [{**LIFT, "trail": {**LIFT["trail"], "points": points, "breaks": []}}], "lines": []})
     seen = frame.eval_on_selector(".dots", "e => getComputedStyle(e).display !== 'none' && (e.getAttribute('d').match(/M/g) || []).length")
     assert seen == (len(points) if dotted else False)
+
+
+DROP = {"says": "Set 3: 80 kg × 8, then 60 × 6, then 40 × 8", "parts": [["8", 80], ["6", 60], ["8", 40]]}
+STEPS = """[...document.querySelectorAll('.steps i')].map(e => { const r = e.getBoundingClientRect(); return [r.height, r.bottom, r.left, r.right] })"""
+
+
+def bench(*blocks, **more):
+    return {"kind": "lift", "name": "Bench Press", "sets": {"blocks": list(blocks), "load": "up to 80 kg", "says": ["Estimated max", "100 kg"]}, **more}
+
+
+@pytest.mark.parametrize("many", [False, True], ids=["one lift", "2 lifts"])
+def test_a_drop_set_is_one_block_that_steps_down_on_one_base_line(draw, many):
+    one = bench("8", "8", DROP)
+    tile = {"kind": "lift", "name": "2 lifts", "rows": [one, bench("5", "5")]} if many else {**one, "figure": "3 sets"}
+    frame = draw({"tiles": [tile], "lines": []})
+    assert frame.locator(".blocks").first.evaluate("e => e.children.length") == 3
+    high, middle, low = frame.evaluate(STEPS)
+    full = frame.evaluate("document.querySelector('.blocks > i').getBoundingClientRect().height")
+    assert high[0] == full and middle[0] == pytest.approx(full * .75, abs=.5) and low[0] == pytest.approx(max(18, full / 2), abs=.5)
+    assert high[1] == middle[1] == low[1] and high[3] == middle[2] and middle[3] == low[2]  # one base line, and no gap
+
+
+@pytest.mark.parametrize("parts, same", [([["8", 80], ["3", 80]], True), ([["8", 0], ["4", 0]], True), ([["8", -20], ["4", -25]], False),
+                                         ([["8", 0], ["4", -20]], False)], ids=["rest-pause", "no weight", "more help", "help after none"])
+def test_a_part_is_as_high_as_its_weight(draw, parts, same):
+    first, then = draw({"tiles": [bench({"says": "Set 1", "parts": parts}, figure="1 set")], "lines": []}).evaluate(STEPS)
+    assert (first[0] == then[0]) == same and first[0] >= then[0] >= 18
+
+
+@pytest.mark.parametrize("many", [False, True], ids=["one lift", "2 lifts"])
+def test_a_drop_set_says_itself_when_touched_and_nothing_moves(draw, many):
+    one = bench("8", "8", DROP)
+    tile = {"kind": "lift", "name": "2 lifts", "rows": [bench("5"), one]} if many else {**one, "figure": "3 sets"}
+    frame = draw({"tiles": [tile], "lines": []})
+    said = lambda: frame.get_attribute("[role=slider]", "aria-valuetext")
+    size = "JSON.stringify(document.querySelector('.log').getBoundingClientRect())"
+    before, rest, box = frame.evaluate(size), said(), frame.query_selector(".steps").bounding_box()
+    draw.page.mouse.move(box["x"] + box["width"] * .8, box["y"] + box["height"] * .9)
+    assert DROP["says"] in said() and frame.inner_text(".tag") == DROP["says"] and frame.evaluate(size) == before
+    draw.page.mouse.move(1, 1)
+    assert said() == rest and not frame.is_visible(".tag")
+    frame.focus("[role=slider]")
+    draw.page.keyboard.press("End")
+    assert DROP["says"] in said()
+    draw.page.keyboard.press("ArrowLeft")
+    assert "Estimated max" in said() and not frame.is_visible(".tag")
+
+
+BENCH_LINE = {"says": "Estimated max, since 7 Dec", "reads": "95 to 100 kg", "breaks": [], "points": [
+    [0, .2, "7 Dec, estimated max", "95 kg"], [.5, .5, "14 Dec, estimated max", "97 kg"], [1, .9, "21 Dec, estimated max", "100 kg"]]}
+
+
+@pytest.mark.parametrize("many", [False, True], ids=["one thing", "2 things"])
+def test_a_drop_set_stands_between_the_words_and_the_line_and_is_touched_on_its_own(draw, many):
+    tile = bench("8", "8", DROP, figure="3 sets", note="Up from 97 kg.", trail=BENCH_LINE)
+    frame = draw({"tiles": [tile, bench("5", figure="1 set")] if many else [tile], "lines": []})
+
+    def box(what):
+        return frame.locator(what).first.bounding_box()
+    note, steps, line = box(".note"), box(".steps"), box(".graph")
+    assert note["y"] + note["height"] <= steps["y"] and steps["y"] + steps["height"] <= line["y"]
+    size = "JSON.stringify(document.querySelector('.log').getBoundingClientRect())"
+    before = frame.evaluate(size)
+    draw.page.mouse.move(steps["x"] + steps["width"] * .8, steps["y"] + steps["height"] * .9)
+    assert frame.locator(".tag:visible").inner_text() == DROP["says"] and frame.evaluate(size) == before
+    draw.page.mouse.move(line["x"] + 2, line["y"] + line["height"] / 2)
+    assert not frame.locator(".tag:visible").count() and "95 kg" in frame.locator(".figure").first.inner_text().replace("\xa0", " ").lower()

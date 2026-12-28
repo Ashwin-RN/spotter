@@ -368,6 +368,8 @@ def whoami(user_id: int, out: dict) -> dict:
     if not unsaid:
         return out
     left = {target.column for thing, target in targets.OF.items() if thing in unsaid}
+    held = {thing: said for thing, said in out.get("amounts", {}).items() if thing not in unsaid}
+    out = {name: value for name, value in out.items() if name != "amounts"} | ({"amounts": held} if held else {})
     return {**out, "targets": {name: value for name, value in out["targets"].items() if name not in left}}
 
 
