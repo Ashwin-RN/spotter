@@ -2557,7 +2557,8 @@ def goal_charts(user_id: int, units=None) -> dict:
 
     Returns {today, goals [goal numbers + path {plan [{date, value}], actual [{date, value}], breaks [the last day before
     each break in all its points (day_rules.breaks)]},
-    now_basis, line_ended], undated [the same of those with no date; there only with one], limits, closed [get_goals'
+    now_basis, line_ended], undated [the same of those with no date; there only with one], limits, amounts [targets.amounts',
+    there only with one set], closed [get_goals'
     closed goals, as include_closed gives them]} or {error, message, fix}:
     the Goals page's one read (hardening D6), so the page works a lift history out once. Read through
     load_numbers and goal_numbers, as get_goals is, so the two never disagree: rounded_numbers of these
@@ -2576,4 +2577,4 @@ def goal_charts(user_id: int, units=None) -> dict:
         undated = [n for n in numbers if not n["target_date"]]
         return {"today": today.isoformat(), "goals": [n for n in numbers if n["target_date"]],
                 **({"undated": undated} if undated else {}), **({"limits": limits} if limits else {}),
-                "closed": [_closed(g, units) for g in rows if g.status != "open"]}
+                **targets.amounts(s, user), "closed": [_closed(g, units) for g in rows if g.status != "open"]}

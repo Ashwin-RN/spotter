@@ -153,6 +153,7 @@ def test_whoami_and_what_is_logged_name_each_amount(person):
     ask(person, amount_of="workouts", target_value=4)
     said = {"workouts": "4 workouts a week or more", "steps": "10,000 steps a day or more"}
     assert services.whoami(person)["amounts"] == services.what_is_logged(person)["amounts"] == said
+    assert services.goal_charts(person)["amounts"] == said  # what the Goals page is drawn from
 
 
 def test_todays_log_says_what_is_left_of_the_day(person):
