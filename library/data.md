@@ -1,6 +1,6 @@
 # What Spotter keeps, and how each thing behaves
 
-One row for each thing in the record. Read the row before you draw, add up or compare the thing. A new kind of data gets a new row here. A person's own numbers never go in this file. Words and marks such as P and [S] are explained in `CONTEXT.md`.
+One row for each thing in the record. Read the row before you draw, add up or compare the thing. A new kind of data gets a new row here. A person's own numbers never go in this file. Words, and marks such as P, [S] and [17], are explained in `CONTEXT.md`.
 
 ## What the columns mean
 
@@ -20,7 +20,7 @@ If the person logs fewer entries a week than the table asks for, wait until they
 | Thing | How it adds up | Shortest time | Small change | Take care |
 |---|---|---|---|---|
 | Weight, reps, time or distance of one set | session result | One session to the next | One step of the plates | For a pair of dumbbells, the weight is for one hand |
-| Estimated max | session result, an estimate | 4 weeks with 3 sessions or more | Under 4% P [17] | It comes from sets of 1 to 10 reps, and more reps make it less exact. It does not count reps left. On the leg press it was off by more kilos than on the bench [18] |
+| Estimated max | session result, an estimate | 4 weeks with 3 sessions or more | Under 4% P [17] | It comes from sets of 1 to 10 reps, and more reps make it less exact. It does not count reps left. A second estimate does: the row "Reps left in a set". On the leg press it was off by more kilos than on the bench [18] |
 | Best set | session result | None: one set is enough | | An old best still counts |
 | Sets for each muscle | amount, by week | 4 weeks | Under 2 sets a week P | A set counts 1 for its main muscle and a half for a helping one [19]. Warm-ups and sets of one side: rule 6 below |
 | Volume (kilos times reps) | amount, by week | 4 weeks | Under 10% P | Light sets of many reps push it up. Never compare it between two lifts |

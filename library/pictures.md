@@ -1,6 +1,6 @@
 # The 18 ways to show an answer
 
-This file holds each way an answer can be shown (its "form"), how much data it needs, and how to draw it. Which question gets which form is in `library/steps/picture.md`. Words and marks such as P and [S] are explained in `CONTEXT.md`.
+This file holds each way an answer can be shown (its "form"), how much data it needs, and how to draw it. Which question gets which form is in `library/steps/picture.md`. Words, and marks such as P, [S] and [17], are explained in `CONTEXT.md`.
 
 ## Rules for every picture
 
@@ -56,9 +56,9 @@ The last column says where Spotter draws the form on 26 December 2026. "Page" is
 
 **line.** Draw one solid line, 2 px wide, through the readings themselves. Each reading is a small dot where there is room, and where the dots would run together it is the plain line: the space between the points decides, not the range. Only for a range over 3 months (92 days), draw one point a week, that week's plain average, and say so on the picture: "Average of each week". Print the figure at the first and the last point. When a gap is over 3 times the usual gap, break the line there and say how many days are missing. The line joins the readings from the 2nd on, on a page as on a card: it is the readings themselves, and claims no trend. A session result, such as an estimated max, is drawn as joined dots with the best one marked. It is never smoothed.
 
-**bars.** Draw one bar a day for up to 4 weeks, and one bar a week for longer. For food, sleep, steps and water, a week's bar is the average of its logged days. For minutes, kilometres and sets it is the total. The target is a dashed line across. The day or week still going on is hollow. A bar over the target keeps the same colour. On a card in the chat, the part that is over a target to stay under, such as calories, is red. Past any other target it keeps its colour.
+**bars.** Draw one bar a day for up to 4 weeks, and one bar a week for longer. For food, sleep, steps and water, a week's bar is the average of its logged days. For minutes, kilometres and sets it is the total. The target is a dashed line across. The day or week still going on is hollow. On a page, a bar over the target keeps its colour. On a card in the chat, the part that is over a target to stay under, such as calories, is red. Past any other target it keeps its colour there too.
 
-**days.** A calendar grid of weeks, Monday first. Filled means done. A ring means planned, with nothing logged. A small dot means nothing planned and nothing logged. When the question is whether enough was logged, filled means something was logged and an empty outline means nothing was. Once Spotter records it, filled means everything was logged and half means part of it. Do not count streaks and do not show a broken chain [16, S].
+**days.** A calendar grid of weeks, Monday first. Filled means done. A ring means planned, with nothing logged. A small dot means nothing planned and nothing logged. When the question is whether enough was logged, filled means something was logged and an empty outline means nothing was. Where the person said how much of the day is logged, filled means everything and half means part of it. Do not count streaks and do not show a broken chain [16, S].
 
 **clock.** For weekdays, draw one dot for each day in seven columns. From 5 days in a column, mark the middle with a short line. Use bars only from 10 days in each column. For the time of day, draw a grid of weekday by hour. Print the number of days under each column, or in each cell of the grid, because people judge amounts badly from colour [3]. With fewer than 10 days in a column, compare weekends with weekdays and do not rank the seven days [S].
 
@@ -68,7 +68,7 @@ The last column says where Spotter draws the form on 26 December 2026. "Page" is
 
 **path.** The plan is a dashed line from start to target. What happened is drawn as **line** says: through the entries themselves. What may come is a widening range, never one line to one date: a narrow range for what is likely, inside a wide one for what is possible [12, S]. Both stop at the target, or after twice the length of time they are based on. In words: "between 3 and 24 March, if it goes on like the last 6 weeks".
 
-**band.** Shade the person's usual range: their own last 28 days before today, without about the lowest tenth and the highest tenth P. With 28 days it runs from the 3rd lowest to the 3rd highest. Under 20 days there is no range. Today is a filled dot. Say what was, never a chance: "between 52 and 58 on 24 of your last 28 days". Days close together are alike, so a day outside the range is common. State it without alarm. State three in a row too, and never call it a sign of anything. Use the person's own range and no other: people differ by up to 70 beats in resting heart rate [81].
+**band.** For a goal to stay inside a range, shade the goal's own range (`goals.md`). For any other question, shade the person's usual range: their own last 28 days before today, without about the lowest tenth and the highest tenth P. With 28 days it runs from the 3rd lowest to the 3rd highest. Under 20 days there is no range. Today is a filled dot. Say what was, never a chance: "between 52 and 58 on 24 of your last 28 days". Days close together are alike, so a day outside the range is common. State it without alarm. State three in a row too, and never call it a sign of anything. Use the person's own range and no other: people differ by up to 70 beats in resting heart rate [81].
 
 **pair.** One row for each item, with two dots on one scale joined by a line. The older dot is hollow. Print the difference at the end and sort by it. For left and right, also compare each side with its own past: the two sides can match because both have got worse [31, S].
 
@@ -80,7 +80,7 @@ The last column says where Spotter draws the form on 26 December 2026. "Page" is
 
 **strips.** Small charts stacked on the same dates. The thing asked about is on top and is the tallest. Show 4 at most in a chat. Each has its own scale and unit. Touching one day reads that day on all of them. Something that happened is marked through every strip, as the row Event in `data.md` says.
 
-**around.** Day 0 is the day it happened. Show the same number of days before and after, drawn alike. If it happens again and again (a cycle, a weekly dose, a race), draw each time as a thin line and their middle as a thick one, and say how many there were. Days left out of the average are hollow. How the days are cut is in `mixes.md`, "Before, during and after".
+**around.** Day 0 is the day it happened. Show the same number of days before and after, drawn alike. If it happens again and again (a trip, a race), draw each time as a thin line and their middle as a thick one, and say how many there were. Days left out of the average are hollow. How the days are cut is in `mixes.md`, "Before, during and after".
 
 **inside.** The start of the session is on the left. Sets stay in the order they were done, and warm-up sets are lighter. Reps left and rest stand under each set, where they were said. Put two sessions on one picture only when they are the same kind of session.
 

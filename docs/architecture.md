@@ -32,8 +32,8 @@ A new sport is a page in layer 2 and rows in layer 4, as climbs are: `write_log`
 - **In full at the start:** `write_log`, `read_log`, `get_figures`, `guide`. They are the everyday ones, and an extra step there is felt.
   Every other one is a line, and its page in `guide` has its words and inputs in full. `log` is now `write_log` and `get_log` is now
   `read_log`: the name says which writes.
-- **One parent for how it's going.** `get_figures` takes in `get_trends`, `get_progress` and `get_goals`. They had been separate because each was built at a different time, not because they did different jobs.
-  `tests/test_one_parent.py` holds each field they give to it, or gives the reason it is left out.
+- **One parent for how it's going.** `get_figures` took the place of `get_trends`, `get_progress` and `get_goals`. They had been separate because each was built at a different time, not because they did different jobs.
+  `tests/test_one_parent.py` checks that it still gives each field they gave, or names the reason one is left out.
 - **Writing, reading and deleting are never one function.** An app asks a person before a write, and must not ask before a look.
 - **One `guide`.** Its topic is any function or kind of entry; with none, it gives the table above as an index. A call that is refused
   for what it sent names the page to open.
@@ -74,7 +74,7 @@ A short page each: what is running, how it works step by step, why, and how to a
 
 - **An id and a revision.** Every write and every read of an entry gives both. Changing, deleting and bringing back need them, so an old
   copy never overwrites a newer one.
-- **One name for a thing.** `lift:back-squat~sleep` is what a link opens, what a page draws and what `get_figures` answers. All of them come from
+- **One name for a thing.** A key such as `lift:back-squat~sleep`, the back squat set against sleep, is what a link opens, what a page draws and what `get_figures` answers. All of them come from
   one list, `pieces.py`: a thing added there is known everywhere.
 - **One place for each word an assistant reads:** `agent_text.py`, with the fields' own words in `mcp_schemas.py`.
 - **What travels with a read:** where targets and goals stand, what comes next in training, and how the person likes to be answered.
@@ -89,7 +89,7 @@ A short page each: what is running, how it works step by step, why, and how to a
 | `get_routines` | a workout's or a program's revision | `save_routine`, `save_program` |
 | `save_routine` | a saved name | `save_program` puts it on a day |
 | `what_is_logged` | the areas and fields that hold something | `get_data` |
-| `import_entries`, a dry run | what would be written | the person's yes, then the same call again, which writes it |
+| `import_entries`, a dry run | what would be written | the person's yes, then the same rows with the preview's `token` and `dry_run` false, which writes them |
 | `delete_entry`, the first call | what would go, and a link. A note, an event, or an entry the assistant logged in the last hour goes at once | the person deletes it on the page |
 
 ## Where things are

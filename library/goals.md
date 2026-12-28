@@ -2,7 +2,7 @@
 
 This file holds the 8 types of goal, what to log for each, what to keep in front of the person, what to do when two aims pull against each other, and how to look back over years. How to answer one question is in `library/steps/picture.md`. A person's own goals never go here.
 
-Words and marks such as "main measure", "action", "guard", P and [S] are explained in `CONTEXT.md`. "Not kept" means Spotter has no place for it on 26 December 2026.
+Words and marks such as "main measure", "action", "guard", P, [S] and [17] are explained in `CONTEXT.md`. "Not kept" means Spotter has no place for it on 26 December 2026.
 
 ## What a goal is
 
