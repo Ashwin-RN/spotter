@@ -498,6 +498,7 @@ def test_every_published_field_of_every_kind_is_in_the_tables(site):
         else:
             table = log_shape.TABLE_WORDS[kind]
             fields = {*entries.EDITABLE[table], "notes", *(o for _, o in entries.IN_OTHER_UNITS.get(table, ()))}
+            fields |= {"estimated"} if kind == "food" else set()  # 2026-12-28: whose number it is
         assert set(shape.top) - set(reading.BARE) == fields | asked, kind
     assert set(edit["lifts"].row) - set(reading.BARE) == {*mcp_schemas.SetIn.model_fields, "set_number"}
 

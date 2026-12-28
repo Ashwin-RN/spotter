@@ -143,7 +143,7 @@ def test_a_portion_holds_64_characters_and_the_text_rules(user):
     assert eat(user, {"description": "Dal", "kcal": 1, "estimated": True, "portion": words})["entries"][0][
         "portion"] == words
     long = eat(user, {"description": "Dal", "kcal": 1, "estimated": True, "portion": words + "a"}, allow_repeat=True)
-    assert long["error"] == "invalid_field" and long["message"] == "Entry 1: portion is 65 characters; the most is 64."
+    assert long["error"] == "invalid_field" and long["message"] == "Entry 1: portion is 65 characters, and the most is 64."
     control = eat(user, {"description": "Dal", "kcal": 1, "portion": "a\x00b"}, allow_repeat=True)
     assert control["error"] == "invalid_field"
     for text in (rules.portion_missing("Entry 2")["message"], rules.portion_missing("Entry 2")["fix"]):
@@ -356,10 +356,10 @@ def test_a_macro_edit_replaces_and_the_mark_turns_false_only_when_every_macro_he
                        "fat_g": 4})["ids"][0]
     r = services.edit_entry(user.id, "food_entry", guess, {"protein_g": 11}, "claude")
     assert r["changed"] == ["protein_g"] and macros_of(r["after"]) == (11, None, 4, True) and "note" not in r
-    assert r["after"]["source"] == "claude_estimate" and r["summary"] == "Food entry changed: protein_g from 9 to 11."
+    assert r["after"]["source"] == "claude_estimate" and r["summary"] == "Food entry changed: protein from 9 g to 11 g."
     cleared = services.edit_entry(user.id, "food_entry", guess, {"fat_g": None}, "claude")
     assert cleared["changed"] == ["fat_g"] and macros_of(cleared["after"]) == (11, None, None, True)
-    assert cleared["summary"] == "Food entry changed: fat_g 4 cleared." and "note" not in cleared
+    assert cleared["summary"] == "Food entry changed: fat 4 g cleared." and "note" not in cleared
     stated = services.edit_entry(user.id, "food_entry", guess, {"protein_g": 11}, "claude")  # every one held, sent
     assert stated["changed"] == ["protein_g"] and macros_of(stated["after"]) == (11, None, None, False)
     assert stated["note"] == "The macros are now the person's own grams."
@@ -376,8 +376,8 @@ def test_an_edit_sending_every_macro_held_marks_them_the_person_s_and_a_restate_
                                       {"protein_g": 22, "carbs_g": 30, "fat_g": None}, "claude")
     assert one_cleared["changed"] == ["protein_g", "carbs_g", "fat_g"]
     assert macros_of(one_cleared["after"]) == (22, 30, None, False)
-    assert one_cleared["summary"] == ("Food entry changed: protein_g from 20 to 22. carbs_g 30 confirmed by the "
-                                      "person. fat_g 25 cleared.")
+    assert one_cleared["summary"] == ("Food entry changed: protein from 20 g to 22 g. carbs 30 g confirmed by the "
+                                      "person. fat 25 g cleared.")
     assert one_cleared["note"] == "The macros are now the person's own grams."
     added = eat(user, {"description": "Rice", "kcal": 200})["ids"][0]  # no macro, no mark
     r = services.edit_entry(user.id, "food_entry", added, {"carbs_g": 44}, "claude")
@@ -389,7 +389,7 @@ def test_a_macro_restated_on_an_estimate_is_the_person_s_and_a_kcal_edit_leaves_
                        "protein_g": 9})["ids"][0]
     same = services.edit_entry(user.id, "food_entry", guess, {"protein_g": 9}, "web")
     assert same["changed"] == ["protein_g"] and same["after"]["macros_estimated"] is False
-    assert "protein_g 9 confirmed by the person" in same["summary"]
+    assert "protein 9 g confirmed by the person" in same["summary"]
     assert services.edit_entry(user.id, "food_entry", guess, {"protein_g": 9}, "web")["changed"] == []
     other = eat(user, {"description": "Rice", "kcal": 200, "estimated": True, "portion": "a plate",
                        "carbs_g": 44})["ids"][0]
@@ -500,9 +500,9 @@ def test_a_meal_refuses_an_estimate_a_meal_inside_it_its_own_sums_and_a_count_ou
          "If the kcal is the person's own, send the item without estimated; else ask them for it. Nothing was saved."),
         ([one, {"saved_food_id": meal["id"]}], "invalid_field", "Item 2 is a saved meal itself.",
          "Send that meal's foods as items instead."),
-        ([one], "invalid_field", "items holds 1; a meal needs 2 to 30.",
+        ([one], "invalid_field", "items holds 1. A meal needs 2 to 30.",
          "Send items as a list: one object per food of the meal, 2 to 30."),
-        ([one] * 31, "invalid_field", "items holds 31; a meal needs 2 to 30.",
+        ([one] * 31, "invalid_field", "items holds 31. A meal needs 2 to 30.",
          "Send items as a list: one object per food of the meal, 2 to 30."),
         ([one, {"description": "Rice"}], "missing_field", "Item 2: kcal is missing.",
          "Give kcal as a number from 0 to 5,000 on item 2: it is kept as a whole number."),

@@ -116,16 +116,18 @@ def test_a_note_whose_text_is_in_notes_needs_two_things_more_and_with_them_is_sa
     assert out["note"]["text"] == "Left knee is sore" and "first_log" not in out
 
 
-def test_a_note_in_a_list_says_nothing_of_what_the_account_keeps(site):
+def test_a_note_beside_a_food_that_waits_is_kept_when_notes_are_on_and_never_when_they_are_off(site):
+    """2026-12-28: what is whole in a call is written when another item waits. It was: neither is written."""
     client, token, uid, _ = site
     sent = [{**NOTE, "kind": "note"}, {"kind": "food"}]
-    said = set()
     for keep, share in ((False, False), (True, False), (True, True)):
         choose(uid, keep, share)
-        said.add(raw(client, token, "log", items=sent))
-        assert notes(uid) == 0  # the food is refused, so the note beside it is not written either
-    [only] = said
-    assert "items[1]" in only and "items[0]" not in only and "qxsecret" not in only
+        said = raw(client, token, "log", items=sent)
+        assert notes(uid) == (1 if keep else 0)  # the third says the same note again: still 1
+        note, food = json.loads(said)["results"]
+        assert food["waiting"] is True and "id" not in food
+        assert ("notes are off" in note["message"]) if not keep else ("id" in note or note["saved"] is True)
+        assert "qxsecret" not in said
 
 
 def test_the_call_log_holds_names_and_counts_and_no_value(site):

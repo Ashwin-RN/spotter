@@ -261,7 +261,7 @@ def test_a_note_of_any_text_goes_in_and_comes_out_of_the_export_as_written(perso
 def test_a_note_past_2000_characters_refuses_its_row_with_the_reason_and_is_never_cut(person, kind):
     out = ok(imported(person, row(kind, "x" * 2001), row(kind, "y" * 2000, on=NEXT)))
     [failed] = out["failed"]
-    assert failed["row"] == 1 and "notes is 2001 characters; the most is 2000." in failed["message"], failed
+    assert failed["row"] == 1 and "notes is 2001 characters, and the most is 2000." in failed["message"], failed
     assert notes_of(person, kind) == ["y" * 2000]
 
 

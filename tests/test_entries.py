@@ -143,7 +143,7 @@ def test_editing_a_weigh_in_returns_before_after_and_a_one_line_summary(user):
     assert set(r) == {"kind", "id", "changed", "before", "after", "summary", "links"}
     assert r["kind"] == "bodyweight" and r["id"] == w["id"] and r["changed"] == ["kg"]
     assert r["before"]["kg"] == 74.8 and r["after"]["kg"] == 76.4
-    assert r["summary"] == "Weigh-in changed: kg from 74.8 to 76.4."   # the id is the result's id, not in words
+    assert r["summary"] == "Weigh-in changed: weight from 74.8 kg to 76.4 kg."   # the id is the result's id, not in words
     assert r["after"]["updated_at"] > r["before"]["updated_at"]
     assert services.get_entry(user.id, "bodyweight", w["id"])["entry"]["kg"] == 76.4
 
@@ -216,8 +216,8 @@ def test_sets_replace_the_whole_list_renumbered_per_exercise(user):
     assert r["note"] == "Bests are worked out from history: get_figures shows them."
     assert [(x["exercise"], x["set_number"], x["weight_kg"]) for x in r["after"]["sets"]] == [
         ("Back Squat", 1, 60), ("Deadlift", 1, 100), ("Back Squat", 2, 65)]
-    assert r["summary"] == ("Lift session changed: notes changed. sets from Deadlift 100 kg × 5, 100 kg × 4 to "
-                            "Back Squat 60 kg × 5, 65 kg × 3 and Deadlift 1 × 5 at 100 kg.")
+    assert r["summary"] == ("Lift session changed: notes changed. sets from Deadlift 100 kg × 5, 4 to "
+                            "Back Squat 60 kg × 5, 65 × 3 and Deadlift 1 × 5 at 100 kg.")
     with db.new_session() as s2:
         assert len(list(s2.scalars(select(LiftSet).where(LiftSet.session_id == s["id"])))) == 3
     progress = services.get_progress(user.id, "Deadlift")["lift"]
@@ -331,7 +331,7 @@ def test_editing_a_food_entrys_description_or_meal_keeps_its_tag(user):
     assert r["summary"] == "Food entry changed: meal from lunch to dinner. description from 'dal' to 'dal tadka'."
     stated = edit(user, "food_entry", guess["ids"][0], kcal=180)                   # the same number, stated
     assert stated["changed"] == ["kcal"] and stated["after"]["source"] == "you_said"
-    assert "kcal 180 confirmed by the person" in stated["summary"]
+    assert "calories 180 kcal confirmed by the person" in stated["summary"]
     assert edit(user, "food_entry", guess["ids"][0], kcal=180)["changed"] == []    # already the person's
 
 
@@ -476,7 +476,7 @@ def test_a_stated_speed_is_rechecked_when_distance_or_minutes_change(user, chang
     if ok:
         assert "error" not in r and r["after"]["speed_kmh"] == 11, r
     else:
-        assert r["error"] == "invalid_field" and "the speed you gave, 11, no longer fits" in r["message"], r
+        assert r["error"] == "invalid_field" and "The speed you gave, 11, no longer fits" in r["message"], r
         assert "speed_kmh" in r["fix"]
         assert services.get_entry(user.id, "cardio_entry", run["id"])["entry"]["distance_km"] == 5
 
@@ -494,13 +494,13 @@ def test_an_empty_field_filled_by_an_edit_says_set_to_never_none(user):
     """A cardio entry's optional numbers, and a session's notes, filled where they were empty."""
     walk = services.log_cardio(user.id, {"exercise": "Outdoor Walk", "minutes": 30}, "claude")
     r = edit(user, "cardio_entry", walk["id"], distance_km=3, incline_pct=2.5, avg_hr=120, machine_kcal=1500)
-    assert r["summary"] == ("Cardio entry changed: distance_km set to 3. incline_pct set to 2.5. avg_hr set to 120. "
-                            "machine_kcal set to 1,500. speed_kmh set to 6, worked out from distance and minutes.")
+    assert r["summary"] == ("Cardio entry changed: distance set to 3 km. incline set to 2.5%. heart rate set to 120 bpm. "
+                            "the machine's calories set to 1,500 kcal. speed set to 6 km/h, worked out from distance and minutes.")
     given = services.log_cardio(user.id, {"exercise": "Treadmill Run", "minutes": 30, "distance_km": 5}, "claude")
     assert edit(user, "cardio_entry", given["id"], speed_kmh=11)["summary"] == \
-        "Cardio entry changed: speed_kmh from 10 to 11."
+        "Cardio entry changed: speed from 10 km/h to 11 km/h."
     plain = services.log_cardio(user.id, {"exercise": "Elliptical", "minutes": 20}, "claude")
-    assert edit(user, "cardio_entry", plain["id"], speed_kmh=9.5)["summary"] == "Cardio entry changed: speed_kmh set to 9.5."
+    assert edit(user, "cardio_entry", plain["id"], speed_kmh=9.5)["summary"] == "Cardio entry changed: speed set to 9.5 km/h."
     session = log_session(user)
     assert edit(user, "lift_session", session["id"], notes="first notes")["summary"] == \
         "Lift session changed: notes changed."
@@ -515,7 +515,7 @@ def test_a_change_that_prints_the_same_shows_one_more_decimal(user):
     run = services.log_cardio(user.id, {"exercise": "Treadmill Run", "minutes": 30, "distance_km": 5,
                                         "incline_pct": 1.04, "speed_kmh": 10.04}, "claude")
     r = edit(user, "cardio_entry", run["id"], incline_pct=1.01, speed_kmh=10.01)
-    assert r["summary"] == "Cardio entry changed: incline_pct from 1.04 to 1.01. speed_kmh from 10.04 to 10.01."
+    assert r["summary"] == "Cardio entry changed: incline from 1.04% to 1.01%. speed from 10.04 km/h to 10.01 km/h."
 
 
 def test_a_speed_worked_out_in_an_edit_is_summarised_as_stored(user):
@@ -523,16 +523,16 @@ def test_a_speed_worked_out_in_an_edit_is_summarised_as_stored(user):
                                         "speed_kmh": 11}, "claude")
     cleared = edit(user, "cardio_entry", run["id"], distance_km=8, speed_kmh=None)
     assert cleared["after"]["speed_kmh"] == 16.0
-    assert "speed_kmh from 11 to 16, worked out from distance and minutes" in cleared["summary"]
+    assert "speed from 11 km/h to 16 km/h, worked out from distance and minutes" in cleared["summary"]
     assert "None" not in cleared["summary"]
     walk = services.log_cardio(user.id, {"exercise": "Outdoor Walk", "minutes": 30, "distance_km": 3}, "claude")
     longer = edit(user, "cardio_entry", walk["id"], minutes=45)        # a worked-out speed, worked out again
     # minutes are a session's length, m:ss (D7); one sentence a change.
-    assert longer["summary"].endswith("minutes from 30:00 to 45:00. speed_kmh from 6 to 4, worked out from distance "
+    assert longer["summary"].endswith("time from 30:00 to 45:00. speed from 6 km/h to 4 km/h, worked out from distance "
                                       "and minutes.")
     gone = edit(user, "cardio_entry", walk["id"], distance_km=None)    # the distance goes, and the speed with it
     assert gone["after"]["speed_kmh"] is None and gone["after"]["pace"] is None
-    assert "distance_km 3 cleared. speed_kmh 4 cleared with the distance" in gone["summary"]
+    assert "distance 3 km cleared. speed 4 km/h cleared with the distance" in gone["summary"]
     assert "worked out" not in gone["summary"] and "none" not in gone["summary"].casefold()
 
 

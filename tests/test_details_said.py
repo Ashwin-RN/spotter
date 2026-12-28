@@ -293,7 +293,7 @@ def test_get_log_says_them_in_words_and_under_one_key_there_only_when_there_are_
     assert "details" not in session["sets"][0] and session["details"] == {"effort": 7, "minutes": 50}
     assert run["details"] == {"climbed_m": 304.8, "gear": ["blue Pegasus"]}
     assert [c["details"] for c in day["climbs"]] == [{"climb": ["Moonlight"]}]
-    assert day["summary"].startswith("Back Squat 1 × 5 at 100 kg; 1 × 5 at 100 kg, 2 reps left, paused. "
+    assert day["summary"].startswith("Back Squat 100 kg × 5, 5 (2 reps left, paused). "
                                      "The workout: effort 7 of 10, 50 min. Outdoor Run")
     assert ", 305 m climbed, blue Pegasus." in day["summary"]
     ok(call(client, token, "update_settings", weight_unit="lb", distance_unit="mi"))
@@ -314,10 +314,10 @@ def test_the_words_of_sets_with_nothing_said_are_the_words_there_were():
     from app.services import lifts
     sets = [("Back Squat", 100, 5, None, None), ("Back Squat", 90, 6, None, None), ("Plank", 0, None, 60, None)]
     assert lifts.sets_text([(*x, {}) for x in sets]) == lifts.sets_text(sets) == (
-        "Back Squat 100 kg × 5, 90 kg × 6 and Plank 60 s")
+        "Back Squat 100 kg × 5, 90 × 6 and Plank 60 s")
     warm = [("Bench Press", 60, 8, None, None, {"warm_up": True})] * 2 + [("Bench Press", 80, 8, None, None, {})] * 3
     assert lifts.sets_text([*warm, ("Plank", 0, None, 60, None, {})]) == (
-        "Bench Press 2 × 8 at 60 kg, warm-up; 3 × 8 at 80 kg. Plank 60 s")
+        "Bench Press 60 kg × 8 (warm-up), 8 (warm-up), 80 × 8, 8, 8. Plank 60 s")
 
 
 def test_several_in_one_call_are_answered_with_what_was_said(site):
@@ -327,7 +327,7 @@ def test_several_in_one_call_are_answered_with_what_was_said(site):
     gone = ok(services.delete_entry(uid, "lift_session", lifted["id"], "web"))["entry"]
     out = ok(call(client, token, "restore_entry", items=[
         {"kind": "lift_session", "entry_id": lifted["id"], "revision": gone["revision"]}]))
-    assert out["results"][0]["summary"].endswith("2 reps left, paused on Thu 17 Dec. The workout: effort 7 of 10."), out
+    assert out["results"][0]["summary"].endswith("(2 reps left, paused) on Thu 17 Dec. The workout: effort 7 of 10."), out
 
 
 # ---------------------------------------------------------------- the person's own word for a lift (2l)
@@ -352,7 +352,7 @@ def test_a_word_goes_with_a_name_to_keep_and_through_items(site):
     out = ok(call(client, token, "log", items=[{"kind": "lifts", "parts": parts, "details": {
         "own": [{"name": "big press", "is": "Leg Press"}, "Zorbo Sled"]}}]))
     said = out["results"][0]["summary"]
-    assert "Big press is now your name for Leg Press." in said and "Made Zorbo Sled" in said
+    assert "Big press is now your name for Leg Press." in said
     assert exercises_own.own_lift_names(uid) == ["Zorbo Sled"]
 
 

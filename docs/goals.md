@@ -19,7 +19,7 @@ Written 28 December 2026, from the code. If you change how a goal is kept, worke
 |---|---|
 | 1. What was sent decides the place: an amount, words, or a goal by its kind | `app/services/filing.py` |
 | 2. A goal is a row of `plan_goal`, and each change of it a row of `plan_change` | `app/services/goals.py` |
-| 3. The 9 amounts are the rows of `OF`: the name, the good side, a day or a week. Each past day is judged by the amount it had | `app/services/targets.py` |
+| 3. The 9 amounts are the rows of `OF`: the name, whether the person wants so much or less, or so much or more, and whether it is for a day or a week. Each past day is judged by the amount it had | `app/services/targets.py` |
 | 4. Where a goal stands: `goal_numbers` for one to reach, `limit_numbers` for one to keep. Each kind is a row of `KINDS` | `app/services/goals.py` |
 | 5. When a goal may be reached, and whether by its date | `app/finish.py` |
 | 6. The words: `plan_line`, `progress_line`, `headline` and `told` | `app/services/goals.py` |
@@ -30,6 +30,7 @@ Written 28 December 2026, from the code. If you change how a goal is kept, worke
 | Decision | Turned down |
 |---|---|
 | One way in, and Spotter files it (the owner's word, 28 December 2026) | A function for each kind of wish: people and assistants had to know the difference |
+| A goal needs no date (the owner's word, 28 December 2026). With none, its progress shows and nothing says "on track" | Refusing it until a date is given |
 | A weight is what the scale said (the owner's word, 28 December 2026) | A 7-day average: it showed a weight that no scale had shown |
 | Reached stays reached | Going by today alone: a heavier morning took a reached goal back |
 | No word for behind (the owner's word, 28 December 2026). A goal that is not likely to come is never called on track: it says where the pace so far leads | Saying behind, or saying nothing |
@@ -37,7 +38,7 @@ Written 28 December 2026, from the code. If you change how a goal is kept, worke
 
 ## To add or take away
 
-- **An amount:** a row in `OF`, its line in `docs/can-and-cant-switched.md`, a test. No migration, if Spotter keeps the figure as a measurement.
+- **An amount:** a row in `OF`, its line in `docs/can-and-cant-switched.md`, a test. This holds only for a figure that Spotter keeps already as a measurement (`MEASUREMENTS`, `app/rules.py`). For one it does not keep, such as fibre, Spotter first has to be able to log it, and that is a change of its own.
 - **A kind of goal:** a row in `KINDS`, and its line in `library/goals.md` and in the can-and-cant file.
 - **The words:** the 4 functions of step 6, and nowhere else. The card and the pages take them from there.
 - **The tests:** `tests/test_one_way_in.py`, `tests/test_what_is_left.py`, `tests/test_weight_goal_reached.py`, `tests/test_goals.py`.

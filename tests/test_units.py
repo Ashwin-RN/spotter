@@ -178,14 +178,14 @@ def test_46_25_and_47_5_read_as_said_and_a_kg_said_20_kg_reads_44_1_lb(lb):
     logged = services.log_lifts(lb.id, {"sets": [bench(weight_lb=46.25), bench(weight_lb=47.5), bench(20)]},
                                 "claude")
     assert stored_sets(logged["id"]) == [20.98, 21.55, 20.0]
-    assert logged["summary"].startswith(f"Bench Press 46.25 lb {TIMES} 5, 47.5 lb {TIMES} 5, 44.1 lb {TIMES} 5 on ")
+    assert logged["summary"].startswith(f"Bench Press 46.25 lb {TIMES} 5, 47.5 {TIMES} 5, 44.1 {TIMES} 5 on ")
 
 
 def test_two_sets_that_read_the_same_in_lb_group_whatever_kg_they_hold(lb):
     logged = services.log_lifts(lb.id, {"sets": [bench(102.06), bench(102.05)]}, "claude")
     assert logged["summary"].startswith(f"Bench Press 2 {TIMES} 5 at 225 lb on ")
     assert lifts.sets_text([("Bench Press", 102.06, 5), ("Bench Press", 102.05, 5)]) == \
-        f"Bench Press 102.06 kg {TIMES} 5, 102.05 kg {TIMES} 5"  # kg: shown equals stored
+        f"Bench Press 102.06 kg {TIMES} 5, 102.05 {TIMES} 5"  # kg: shown equals stored
 
 
 def test_a_best_that_reads_the_same_as_the_one_it_beat_in_lb_widens_to_a_hundredth(lb):
@@ -340,7 +340,7 @@ def test_an_edit_on_a_mi_account_names_distance_and_speed_and_a_kg_account_keeps
     kg_run = services.log_cardio(fresh.id, {"exercise": "Outdoor Run", "distance_km": 5, "minutes": 30}, "claude")
     kg_edit = services.edit_entry(fresh.id, "cardio_entry", kg_run["id"], {"distance_mi": 3.4}, "claude")
     assert kg_edit["after"]["distance_km"] == 5.47
-    assert kg_edit["summary"].startswith("Cardio entry changed: distance_km from 5 to 5.47.")
+    assert kg_edit["summary"].startswith("Cardio entry changed: distance from 5 km to 5.47 km.")
     sets = services.log_lifts(lb.id, {"sets": [bench(100)]}, "claude")
     changed = services.edit_entry(lb.id, "lift_session", sets["id"], {"sets": [bench(weight_lb=225)]}, "claude")
     assert changed["summary"] == (f"Lift session changed: sets from Bench Press 1 {TIMES} 5 at 220.45 lb to Bench "
@@ -351,7 +351,7 @@ def test_a_speed_that_no_longer_fits_an_edit_in_miles_is_said_in_mph(lb):
     run = services.log_cardio(lb.id, {"exercise": "Outdoor Run", "distance_km": 5, "minutes": 30,
                                       "speed_kmh": 11}, "claude")
     refused = services.edit_entry(lb.id, "cardio_entry", run["id"], {"distance_mi": 5}, "claude")
-    assert refused["message"] == "5 mi in 30 minutes is 10 mph; the speed you gave, 6.8 mph, no longer fits."
+    assert refused["message"] == "5 mi in 30 minutes is 10 mph. The speed you gave, 6.8 mph, no longer fits."
     assert refused["fix"].startswith("Send speed_mph too, or speed_mph as null")
 
 

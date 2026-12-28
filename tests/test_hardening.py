@@ -34,6 +34,8 @@ from .test_mcp import call, ok
 from .test_routines import statements_of
 from .test_web import client, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401 - fixtures
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 NOW = datetime(2026, 11, 10, 8, 30, tzinfo=timezone.utc)
 TODAY = date(2026, 11, 10)
 START_SWEEP = calllog.start_sweep  # the real starter: tests/conftest.py puts sweep in its place for every test

@@ -246,6 +246,7 @@ def time_utc(value: str, zone) -> str:
 # field gives a form input's value at the decimals the store keeps, or at the shown step in lb or mi.
 FILTERS = {"show": show_in_context, "day": formatting.day, "day_heading": formatting.day_heading,
            "days": formatting.days, "day_utc": formatting.day_utc, "time_utc": time_utc,
+           "on_day": formatting.on_day, "on_day_utc": formatting.on_day_utc,
            "weekday_letter": formatting.weekday_letter, "field": field_in_context}
 
 # The person's units on a form (contract units.md R15, decision 16): a stored field a form shows in lb or mi is
@@ -441,6 +442,9 @@ MEALS = ("breakfast", "lunch", "dinner", "snack")
 MEAL_CHOICES = tuple((meal, meal.capitalize()) for meal in MEALS)  # the Food fold-out's Meal choices
 # Who supplied a food entry's number (rule 13), in words. An estimate is marked on the page.
 SOURCE_WORDS = {"you_said": "you said", "saved_food": "saved food", "usda": "USDA", "claude_estimate": "estimate"}
+# The same on Today, where each is a sentence of its own.
+SOURCE_LINES = {"you_said": "You gave this number.", "saved_food": "From your saved foods.", "usda": "From USDA.",
+                "claude_estimate": "Estimate."}
 ATTRIBUTION = ("Calorie estimates use MET values from the 2024 Adult Compendium of Physical Activities "
                "(CC BY-NC-ND 4.0).")
 # The daily goals in grams sit beside the calorie target (contract macros-and-asking.md, decision 2 A).
@@ -646,7 +650,7 @@ _EXERCISE_LINE = {kind: {"lift": "Choose a lift from the list.", "cardio": "Choo
 _SPANS = {"reps": "Give reps as a whole number, 1 to 100.", "times_weight": "Give how many times your body weight, more than 0 and at most 10."}
 _MEASUREMENT_LINE = "Choose a measurement from the list."
 _DAILY = [measurements.kind_word(k).lower() for k in goal_rules.DAILY_AMOUNTS]  # steps, sleep, water: amounts the form does not set
-_DAILY_WORDS = (", ".join(_DAILY[:-1]) + " and " + _DAILY[-1]).capitalize()
+_DAILY_WORDS = ", ".join(_DAILY[:-1]) + " or " + _DAILY[-1]
 GOAL_ERROR_WORDS: dict[tuple[str, str], str | dict[str, str]] = {
     ("missing_field", "kind"): _KIND_LINE,
     ("invalid_field", "kind"): _KIND_LINE,
@@ -748,7 +752,7 @@ GOAL_NOTES = (
     ("ignored", None, "Fields this kind of goal does not use were left out."),
 )
 GOAL_NOTE_TEXT = {code: text for code, _, text in GOAL_NOTES}
-CLOSED_WORDS = {"hit": "Hit", "dropped": "Dropped"}  # a closed goal's tag (section L, Closed goals)
+CLOSED_WORDS = {"hit": "Reached", "dropped": "Dropped"}  # a closed goal's tag (section L, Closed goals)
 
 # What Delete my account says goes, by count: the one table of its words (a cardio entry is a "Cardio session", as
 # PAGE_WORDS spells it). Deleted rows count: they go too.
@@ -3440,7 +3444,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 prev_day=prev_day, next_day=next_day,
                 strip=day_strip(request.query_params), form_error=form_error or {},
                 meals=MEALS,
-                source_words=SOURCE_WORDS, measurement_quantity=measurement_quantity,
+                source_lines=SOURCE_LINES, measurement_quantity=measurement_quantity, peaks=page_glance.peaks(day["sessions"]),
                 food=food, cardio=cardio,
                 # The side cards: a measurement's name, the fold-outs' choices (each activity, each kind
                 # with its unit), and whether any cardio row says No estimate, for the footnote.
@@ -3859,7 +3863,8 @@ MEASURE_MODE_LEFT = {"water_ml": "increment", "steps": "total"}
 def measure_mode_words() -> dict:
     """The choice's label and its left-as-is option, each kind named by measurements.kind_word."""
     water, steps = (measurements.kind_word(kind) for kind in measure_store.ADDING)
-    return {"label": f"{water} and {steps.lower()}", "left": f"{water} adds, {steps.lower()} set the total"}
+    return {"label": f"{water} and {steps.lower()}", "left": f"{water} adds up. {steps} replace the total.",
+            "only": f"This is only for {water.lower()} and {steps.lower()}."}
 TYPED_FIELDS = {"bodyweight": ("kg",), "measurement": ("kind", "value"),
                 "cardio_entry": ("exercise", "minutes", "distance_km")}
 
@@ -4967,7 +4972,6 @@ def fastest_in_miles(activities: list | None, units) -> dict[str, str]:
 
 
 templates.env.globals["today_is"] = today_is  # asked by signed_in.html alone
-templates.env.globals["cardio_unsaid"] = trend_rules.cardio_unsaid  # read by Progress
 
 
 async def lift_names(user_id: int | None = None) -> dict[str, str]:
@@ -5148,13 +5152,12 @@ NOW_WORDS = {
     ("times_weight", "best_28d"): "now, the best estimated max in 28 days over your weight",
     ("times_weight", "latest"): "now, the latest session's estimated max over your weight",
 }
-# By projection: what each status means. Not enough data means the goal's own note.
-STATUS_MEANS = {"reached": "The target is reached.", "on track": "Going by your entries, the target is likely reached by the date.",
-                "behind": "Going by your entries, the target is not likely reached by the date."}
+# By projection: what each status means. The likely dates stand beside it as a fact (signed_in_web.likely).
+STATUS_MEANS = {"reached": "You reached this target.", "on track": "You are likely to reach it by this date.",
+                "behind": "You are not likely to reach it by this date.", "not enough data": "It is too early to say when you will reach it."}
 # On track says that the target can still be reached by the date. Where the middle of the days given is later than that, or
 # no day is given, the page says no more than that.
-STILL_MEANS = "The target can still be reached by the date."
-PAST_MEANS = signed_in_web.PAST
+STILL_MEANS = "You can still reach it by this date."
 
 
 def now_words(goal: dict, units=None) -> str | None:
@@ -5186,17 +5189,12 @@ def goal_words(goal: dict, units=None) -> dict:
 
 
 def status_means(goal: dict) -> str | None:
-    """What a goal's tag means, in one line: not enough data says the goal's own note, and a lift or a time that is
-    reached the session that reached it (projected_note)."""
+    """What a goal's tag means, in one line."""
     status, middle = goal.get("status"), goal.get("projected_date")
-    if status == "not enough data":
-        return goal.get("note")
-    if status == "reached" and goal.get("projected_note"):
-        return goal["projected_note"]
     if status == "on track" and not (middle and middle <= goal["target_date"]):
         return STILL_MEANS
     if status == "behind" and goal.get("line_ended"):
-        return PAST_MEANS
+        return signed_in_web.PAST
     return STATUS_MEANS.get(status)
 
 
@@ -5389,7 +5387,7 @@ async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, 
     return page(request, "goals.html", status_code=status_code, notes=notes,
                 rows_of=[signed_in_web.goal(g, today, units, words[g["goal_id"]]) for g in goals]
                 + [signed_in_web.limit(n, today, units, words[n["goal_id"]]) for n in limits],
-                standing=page_glance.standing(goals, limits), wishes=await _db(_wishes, user.id, today), notes_page=links.NOTES_PATH, undated_word=goal_rules.WORDS["undated"].capitalize(), weight_unit=GOAL_WEIGHT_UNIT,
+                standing=page_glance.standing(goals, limits), wishes=await _db(_wishes, user.id, today), notes_page=links.NOTES_PATH, weight_unit=GOAL_WEIGHT_UNIT,
                 amounts=signed_in_web.amounts(held), by_chat=_DAILY_WORDS,
                 week=[] if failed(trends) else signed_in_web.week_targets(trends),
                 target_card=TARGETS_CARD, targets=targets_typed if targets_typed is not None else target_values(user),

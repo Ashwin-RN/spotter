@@ -22,6 +22,8 @@ from tests.live import ENTRIES, Goal, SavedFood, revision_of
 from .conftest import claims, sign
 from .test_mcp import call, failed, ok, registered_tools, squat, tool_list
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 A, B = "user_01ALICE", "user_01BOB"
 MISSING_ID = 2_000_000_000
 ENTRY_KINDS = ("lift_session", "bodyweight", "measurement", "food_entry", "cardio_entry", "climb")

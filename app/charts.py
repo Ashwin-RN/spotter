@@ -511,9 +511,9 @@ BW_W, BW_H = 360, 214
 BW_TOP, BW_BOTTOM = 30, 172
 
 
-def weighed(chart: Mapping, today: date, units=None) -> tuple[str, list[str]]:
+def weighed(chart: Mapping, today: date, units=None, on=formatting.day) -> tuple[str, list[str]]:
     """A body weight chart's weigh-ins in words (chart: progress.bodyweight_chart's): how many there are, from which day to which,
-    and the latest, in 2 sentences; then each point's own figure, one that averages a week's said as one."""
+    and the latest, in 2 sentences, each day said by on; then each point's own figure, one that averages a week's said as one."""
     points, latest, weekly = chart["points"], chart["latest"], chart.get("by") == "week"
     held = [p.get("weigh_ins", 1) for p in points]
     counted, several = _count(chart.get("weigh_ins", sum(held)), "weigh-in", "weigh-ins"), weekly or chart.get("weigh_ins", 0) > len(points)
@@ -521,9 +521,9 @@ def weighed(chart: Mapping, today: date, units=None) -> tuple[str, list[str]]:
         counted += (f" in {_count(len(points), 'week', 'weeks')}, each week's averaged," if weekly else
                     f" on {_count(len(points), 'day', 'days')}, the later one of a day drawn,")
     first, last = (chart["first"], latest) if weekly else (points[0], points[-1])
-    said = (f"{counted} from {formatting.day(first['date'], today)} to {formatting.day(last['date'], today)}. "
+    said = (f"{counted} from {on(first['date'], today)} to {on(last['date'], today)}. "
             f"Latest {'weigh-in ' if several else ''}{formatting.show(latest['kg'], 'weigh_in', units=units)} on "
-            f"{formatting.day(latest['date'], today)}.")
+            f"{on(latest['date'], today)}.")
     return said, [formatting.show(p["kg"], "bodyweight_derived" if weekly else "weigh_in", units=units)
                   + (f", average of {formatting.show(n, 'count')}" if n > 1 else "") for p, n in zip(points, held)]
 

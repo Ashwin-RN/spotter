@@ -199,7 +199,7 @@ def test_what_is_done_is_a_week_over_the_weeks_somebody_spoke_for(diary, said):
     diary.lift(ago(15), ("Bench Press", 60, 5))  # the week before that has 1, and the one before it nobody spoke for
     diary.save()
     held = one(diary.uid, "workouts vs the time before", over="2w")
-    assert held[2] == ("Workouts: 3 workouts a week from 4 to 17 Dec, 6 workouts in all; 1 workout a week from 20 Nov to 3 Dec, 1 workout in all, "
+    assert held[2] == ("Workouts: 3 workouts a week from 4 to 17 Dec, 6 workouts in all. 1 workout a week from 20 Nov to 3 Dec, 1 workout in all, "
                        "with nothing logged or said of training in 1 of 2 weeks.")
     assert held[0] == "Workouts against the time before: 2 workouts a week more than from 20 Nov to 3 Dec."
     assert all(g["days"] is None for g in groups(diary.uid, "workouts vs the time before", over="2w").groups)

@@ -2,7 +2,7 @@
 
 Written 28 December 2026, from the code. Change this page in the same commit as a public page.
 
-The public pages are what anybody can read without signing in, with sign-in, the choices and every message in the same frame. They have a look of their own: black, two typefaces, painted pictures. The 4 pages behind the tabs share the black and the typefaces, from a style sheet of their own; the rest behind sign-in do not yet: see `docs/pages.md`.
+The public pages are what anybody can read without signing in, with sign-in, the choices and every message in the same frame. They have a look of their own: black, two typefaces, painted pictures. The 4 pages behind the tabs share the black and one of the typefaces, Bebas Neue, from a style sheet of their own. The rest behind sign-in keep the older look: see `docs/pages.md`.
 
 ## The bar and the first load
 
@@ -45,6 +45,6 @@ The public pages are what anybody can read without signing in, with sign-in, the
 
 ## Parts of the old Home that no page uses
 
-The old Home's lists and counts (`LANDING_*` and what stands beside them in `app/web.py`) are drawn on no page. Old tests still read them.
+What is left of the old Home in `app/web.py`, `LANDING_LINES`, `LANDING_PREVIEW` and the list `ASSISTANTS`, is drawn on no page. Tests still hold `ASSISTANTS` equal to the README's table.
 
 How the pages came to be: `BUILD_LOG.md`, "The new public pages".

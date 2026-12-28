@@ -367,9 +367,8 @@ def _missed_lines(misses: list[Miss], way: Way) -> list[Line]:
     held: dict[str, list[str]] = {}
     for miss in said:
         held.setdefault(miss.off, []).append(miss.name)
-    text = "; ".join([*(f"{off}: {_and(names)}" for off, names in held.items()),
-                      *([f"and {_others(others, 'other', 'others')}"] if others > 0 else [])])
-    return [Line(f"{text[0].upper()}{text[1:]}.", MISSED)]
+    texts = [*(f"{off}: {_and(names)}" for off, names in held.items()), *([_others(others, "other", "others")] if others > 0 else [])]
+    return [Line(" ".join(f"{text[0].upper()}{text[1:]}." for text in texts), MISSED)]
 
 
 def _left_lines(misses: list[Miss], emptied: Iterable[str]) -> list[Line]:

@@ -35,6 +35,8 @@ from .test_mcp import CAN_AND_CANT, registered_tools, set_switch
 from .test_trace import OWNER, sign_for
 from .test_web import client, only_user, post, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 # ---------------------------------------------------------------- the person and the calls
 
 GATES = ("too_many_writes", "too_many_reads", "too_much_feedback", "too_many_imported", "time_zone_not_set",
@@ -1054,7 +1056,7 @@ def test_the_owner_s_account_id_and_request_id_are_checked(function):
             "Give an account's id as a line gives it: a whole number from 1.")
     if function == "owner_calls":
         out = service({"request_id": "r" * 17})
-        assert out["message"] == "request_id is 17 characters; the most is 16."
+        assert out["message"] == "request_id is 17 characters, and the most is 16."
         assert service({"request_id": "a\u0000b"})["message"] == "request_id holds a control character."
     assert owner.filters({"account_id": 7}, ("account_id",)) == ({"account_id": 7}, None)
 

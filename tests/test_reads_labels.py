@@ -231,8 +231,8 @@ def test_climbs_by_grade_hardest_first_with_a_share_from_10(diary):
     assert text[0] == "Climbs by grade: 12 done of 21 climbed, 6 at the first try, 25 Sep to 17 Dec."
     assert "In no order Spotter knows, so last: Red." in text and "A grade gets a share from 10 climbs." in text
     assert text[-1] == (
-        "V10: 0 of 1 done, 4 tries; V5: 3 of 9 done, 0 at the first try, 6 tries for each done, 18 in all; V3: 8 of 10 done, 80%, "
-        "5 at the first try, 50%, 1.9 tries for each done, 15 in all; Red: 1 of 1 done, 1 at the first try, 1 try for each done, 1 in "
+        "V10: 0 of 1 done, 4 tries. V5: 3 of 9 done, 0 at the first try, 6 tries for each done, 18 in all. V3: 8 of 10 done, 80%, "
+        "5 at the first try, 50%, 1.9 tries for each done, 15 in all. Red: 1 of 1 done, 1 at the first try, 1 try for each done, 1 in "
         "all.")
 
 
@@ -276,8 +276,8 @@ def test_km_and_minutes_by_the_shoes_with_those_of_none_in_a_row_of_their_own(di
     uid = shoes(diary)
     assert says(uid, "activity:run~gear") == [
         "Running by gear, said for 3 of 4 entries, 17 Nov to 17 Dec.",
-        "blue pegasus: 12.5 km, 95 min, 3 entries, 1 of them with no distance, 17 Nov to 12 Dec; new laces: 7.5 km, 45 min, "
-        "1 entry, 27 Nov; No gear said: 10 km, 60 min, 1 entry, 7 Dec."]
+        "blue pegasus: 12.5 km, 95 min, 3 entries, 1 of them with no distance, 17 Nov to 12 Dec. new laces: 7.5 km, 45 min, "
+        "1 entry, 27 Nov. No gear said: 10 km, 60 min, 1 entry, 7 Dec."]
     assert "Boots: 3 km" in says(uid, "cardio~gear")[-1]
     assert says(uid, "activity:run~gear", over="1w")[-1] == "blue pegasus: 20 min, 1 entry, 12 Dec."
 
@@ -336,7 +336,7 @@ def test_matches_by_who_they_were_against_with_won_and_lost(diary):
     uid = diary.save().uid
     assert says(uid, "cardio~match") == [
         "Cardio by match, said for 5 of 6 matches, 7 Nov to 17 Dec.",
-        "Sam: 4 matches, 2 won, 1 lost, 1 with no result said, 7 Nov to 2 Dec; Kim: 1 match, 1 lost, 7 Dec; "
+        "Sam: 4 matches, 2 won, 1 lost, 1 with no result said, 7 Nov to 2 Dec. Kim: 1 match, 1 lost, 7 Dec. "
         "No match said: 1 match, 1 drew, 5 Dec."]
     assert "won: 2 matches, 7 to 17 Nov" in says(uid, "cardio~result")[-1] and "No result said: 1 match" in says(uid, "cardio~result")[-1]
 
@@ -350,7 +350,7 @@ def test_sets_count_by_their_share_and_climbs_say_how_many_were_done(diary):
     uid = diary.save().uid
     assert says(uid, "lift:bench-press~technique") == [
         "Bench Press by technique, said for 1.5 of 2.5 sets, 8 to 17 Dec.", "1 warm-up left out.",
-        "paused: 1.5 sets, 8 Dec; No technique said: 1 set, 8 Dec."]
+        "paused: 1.5 sets, 8 Dec. No technique said: 1 set, 8 Dec."]
     assert says(uid, "climbs~style")[-1] == "Slabs: 2 climbs, 1 done, 9 to 10 Dec."
 
 
@@ -424,7 +424,7 @@ def test_the_days_since_each_lift_and_muscle_longest_first_with_the_days_nobody_
         "1 lift done on fewer than 3 days is not listed.",
         "Not known is a day nobody spoke for, on which it may have been done: 22 Nov and 9 to 10 Dec.")
     text = says(uid, LIFTS)
-    assert "Deadlift: 40 days, last on 7 Nov, 3 of them not known; Bench Press: 10 days, last on 7 Dec, 2 of them not known." in text
+    assert "Deadlift: 40 days, last on 7 Nov, 3 of them not known. Bench Press: 10 days, last on 7 Dec, 2 of them not known." in text
     [muscles] = [x for x in text if "Chest: 10 days" in x]
     assert "Lower back: 20 days" in muscles  # the squat of the 27th worked it too
     assert muscles in says(uid, MUSCLES)

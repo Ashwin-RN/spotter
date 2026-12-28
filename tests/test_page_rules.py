@@ -1329,7 +1329,7 @@ def _one_lift_session_and_cardio_today(user_id: int, today) -> None:
     services.log_cardio(user_id, {"exercise": "Outdoor Walk", "minutes": 30}, "claude")
 
 
-NO_TARGET = "No food yet No calorie target set. Set one"
+NO_TARGET = "No food yet Set a calorie target"
 WEIGH_IN_TOO = "Food, lifts, cardio, a weigh-in and measurements."
 
 # Each state on Today: every panel it draws, and what that panel says there: proof the page reached it. {ago}
@@ -1341,13 +1341,13 @@ GLANCE_STATES = {
     _none_in_28_days: {"Eaten today": NO_TARGET, "More": WEIGH_IN_TOO,
                        "Body weight": "80 kg No weigh-ins in the last 28 days."},
     _a_day_at_0_kcal: {"Eaten today": NO_TARGET, "More": WEIGH_IN_TOO},
-    _two_recent_no_rate: {"Eaten today": NO_TARGET, "Body weight": "Down 0.4 kg since {ago} 80 kg {ago}, 80.4 Today",
+    _two_recent_no_rate: {"Eaten today": NO_TARGET, "Body weight": "Down 0.4 kg since {ago} 80 kg 80.4 kg on {ago} Today",
                           "More": "Food, lifts, cardio and measurements."},
     _food_in_28_not_7: {"Eaten today": NO_TARGET, "More": WEIGH_IN_TOO},
     _one_lift_session_and_cardio_today: {"Eaten today": NO_TARGET, "Lifts": "Back Squat Sets of 5 60 kg",
                                          "Cardio": "Outdoor Walk 30:00", "More": "Food, a weigh-in and measurements."},
-    _targets_and_a_zero_rate: {"Eaten today": "No food yet 2,000 kcal is the target",
-                               "Body weight": "The same as {ago} 80 kg {ago}, 80 Today",
+    _targets_and_a_zero_rate: {"Eaten today": "No food yet Target 2,000 kcal",
+                               "Body weight": "The same as on {ago} 80 kg 80 kg on {ago} Today",
                                "More": "Food, lifts, cardio and measurements."},
 }
 GLANCE_DAYS = {_two_recent_no_rate: 3, _targets_and_a_zero_rate: 21}
@@ -1355,7 +1355,7 @@ GLANCE_DAYS = {_two_recent_no_rate: 3, _targets_and_a_zero_rate: 21}
 
 def unsaid(page: str, held: dict, state, today) -> list[str]:
     """What a page does not say of a state: a panel drawn or not drawn, or a panel's words that are missing."""
-    ago = formatting.day((today - timedelta(days=GLANCE_DAYS.get(state, 0))).isoformat(), today.isoformat())
+    ago = formatting.on_day((today - timedelta(days=GLANCE_DAYS.get(state, 0))).isoformat(), today.isoformat())
     if set(signed_in.panels(page)) != set(held):
         return [f"the panels are {signed_in.panels(page)}, not {sorted(held)}"]
     said = {name: signed_in.text(signed_in.panel(page, name)) for name in held}
@@ -1736,7 +1736,7 @@ def test_the_panel_and_day_checks_catch_each_break_on_the_real_page(client, monk
 # What each account's Progress draws, in order: a panel for what was logged and none for what was not.
 PROGRESS_PANELS = {"empty": [], "macros": ["Eaten a day"],
                    **dict.fromkeys(("four weeks", "edge"), ["Body weight", "Eaten a day", "Lifts", "Last 28 days",
-                                                            "Cardio, last 28 days"])}
+                                                            "Cardio in 28 days"])}
 
 
 def built_findings(s: Seen, user_id: int) -> list[str]:
@@ -1771,13 +1771,13 @@ def test_progress_keeps_the_card_rule_on_the_whole_page(client, account):
 PROGRESS_SAYS = {
     _one_weigh_in: {"Body weight": "80 kg One weigh-in in the last 28 days. The chart starts from the second one."},
     _none_in_28_days: {"Body weight": "80 kg No weigh-ins in the last 28 days."},
-    _a_day_at_0_kcal: {"Eaten a day": "Average, last 7 days Open the day 0 kcal"},
-    _two_recent_no_rate: {"Body weight": "Down 0.4 kg since {ago} 80 kg {ago}, 80.4 Today"},
+    _a_day_at_0_kcal: {"Eaten a day": "7-day average Open the day 0 kcal"},
+    _two_recent_no_rate: {"Body weight": "Down 0.4 kg since {ago} 80 kg 80.4 kg on {ago} Today"},
     _food_in_28_not_7: {"Eaten a day": "No average No food logged in the last 7 days."},
-    _one_lift_session_and_cardio_today: {"Lifts": "Estimated max Back Squat 70 kg", "Last 28 days": "1 lift session",
-                                         "Cardio, last 28 days": "30 min a week Outdoor Walk 30 min"},
-    _targets_and_a_zero_rate: {"Body weight": "The same as {ago} 80 kg {ago}, 80 Today",
-                               "Eaten a day": "1,000 kcal Goal 2,000"},
+    _one_lift_session_and_cardio_today: {"Lifts": "Estimated max from your sets Back Squat 70 kg", "Last 28 days": "1 lift session",
+                                         "Cardio in 28 days": "30 min a week Outdoor Walk 30 min"},
+    _targets_and_a_zero_rate: {"Body weight": "The same as on {ago} 80 kg 80 kg on {ago} Today",
+                               "Eaten a day": "1,000 kcal Target 2,000"},
 }
 # The last 7 days' bars where food was logged in the last 28 days, today last: each one's words.
 NO_FOOD = "Nothing logged"
@@ -1813,7 +1813,7 @@ def test_progress_in_the_states_the_sweeps_never_reach_keeps_every_rule_it_holds
     assert unsaid(r.text, PROGRESS_SAYS[state], state, today) == [], state.__name__
     amounts = signed_in.panel(goals.text, "Last 7 days")
     assert (amounts is not None) == (state is _targets_and_a_zero_rate)
-    assert amounts is None or "Lift sessions 0 goal" in signed_in.text(amounts)
+    assert amounts is None or "Lift sessions Target 0" in signed_in.text(amounts)
     for address, page in (("/progress", r.text), ("/goals", goals.text)):
         s = Seen(address, page, True, zone_missing=not only_user().time_zone, today=today.isoformat())
         assert food_bars(s, today) == (PROGRESS_BARS.get(state, []) if address == "/progress" else [])

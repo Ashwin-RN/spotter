@@ -11,7 +11,7 @@ A person logs by talking. These pages show the record and put it right. The bar 
 | `/today`, `/day/{date}` | One day: food, lifts, cardio, climbs, the weigh-in, measurements, and what kind of day it was | `web.day_page`, `day.html` |
 | `/progress` | Body weight, trends, cardio, and every lift | `web.progress_page`, `progress.html` |
 | `/progress/{lift}` | One lift: how it has moved, its bests, its sessions | `web.progress_lift_page`, `progress_lift.html` |
-| `/goals` | Open and closed goals, setting one, and the daily and weekly amounts | `web.goals_page`, `goals.html` |
+| `/goals` | Open and closed goals, wishes in the person's own words, setting a goal, and the daily and weekly amounts | `web.goals_page`, `goals.html` |
 | `/foods`, `/routines` | Saved foods. Saved workouts and the program | `web.py`, `foods.html`, `routines.html` |
 | `/entries/{kind}/{id}/edit`, `/delete` | One entry: change it, or delete it from the link an assistant gave | `web.py`, `edit.html`, `delete_entry.html` |
 | `/view` | What a link from a chat opens: one page about whatever was asked | `app/view_web.py`, `view.html` |
@@ -32,10 +32,10 @@ The whole list, with what each address takes, is `PAGES`, `OWNER_PAGES` and `rou
 
 ## The look
 
-**Today and any other day, Progress, Goals and Settings** are always dark, in the public pages' type: `app/templates/signed_in.html`, the rows in `_rows.html`, `app/static/site/signed-in.css` and `tabs.js`. `app/signed_in_web.py` puts the figures in the page's order and `app/drawn.py` draws them. A pressed tab gets a line over it at once, until its page is there. Today's goes to the day itself, with no stop at `/today`, while the open page is still of that day. Once a page is there, its script loads the other 3 tabs, one after another, and a tap on one that has come shows it at once. Such a copy lives a minute, in the page's memory alone. What was decided: [signed-in-look](contracts/signed-in-look.md).
+**Today and any other day, Progress, Goals and Settings** are always dark, on the public pages' black, with one font for every letter, Bebas Neue: `app/templates/signed_in.html`, the rows in `_rows.html`, `app/static/site/signed-in.css` and `tabs.js`. `app/signed_in_web.py` puts the figures in the page's order and `app/drawn.py` draws them. A pressed tab gets a line over it at once, until its page is there. Today's goes to the day itself, with no stop at `/today`, while the open page is still of that day. Once a page is there, its script loads the other 3 tabs, one after another, and a tap on one that has come shows it at once. Such a copy lives a minute, in the page's memory alone. What was decided: [signed-in-look](contracts/signed-in-look.md).
 
 **Every other signed-in page:** `app/templates/base.html` and `app/static/style.css`: cream paper by day, charcoal by night, by the phone's own setting. Colours are named at the top of the stylesheet, and `tests/test_css.py` holds their contrast. The public pages share none of that sheet: see `docs/website.md`.
 
 ## Check a change
 
-The tests of the page touched, `tests/test_signed_in_look.py`, `tests/test_page_rules.py` and `tests/test_pages_text.py`. Then `python tools/ui_capture.py app`, with `--switched` for Settings, notes, the import and `/view`, and look at its pictures.
+The tests of the page touched, `tests/test_signed_in_look.py`, `tests/test_one_font.py`, `tests/test_page_rules.py` and `tests/test_pages_text.py`. Then `python tools/ui_capture.py app`, with `--switched` for Settings, notes, the import and `/view`, and look at its pictures.

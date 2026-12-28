@@ -1,5 +1,7 @@
 # Exercise list contract: every lift by its own name, a plain word taken as the person means it
 
+Note, 2026-12-28: how the list and a name work today is on one page, `docs/exercises.md`. What changed since is in the 3 notes at the end: a lift that is new to Spotter is kept in the same call, and nothing says that Spotter lacks it.
+
 Note, 2026-12-28: where this says "on the folded surface only", that is every database now: see `docs/rebirth.md`.
 
 Note, 2026-12-25: a set logged with no weight, of a lift whose load is the body or a band, is kept as 0 kg and not refused (`rules.needs_no_load`): a pull-up, a push-up, a plank. An assisted lift, and a name sent as weighted, still need their weight. The owner's word that day. It takes the place of note (ak) for `log`.
@@ -863,3 +865,9 @@ read by its words too. An own exercise was found by its exact name alone: it is 
 A name that no list row takes was "not on the exercise list": no answer says so any more, and a new lift takes the muscles of
 the listed lift its name ends in, when that is plain. About 1,950 names people say were tried, and 179 lifts were added: 469
 in all.
+
+## Third note of 2026-12-28: how a lift's sets read
+
+- Sets that are all alike read as before: "3 × 5 at 80 kg". Sets that differ say a weight once for the sets that follow at it, and its unit once: "60 kg × 5, 4, 70 × 3", in place of "60 kg × 5, 60 kg × 4, 70 kg × 3".
+- What was said of a set is in brackets after it, and a drop follows its set by "then": "70 kg × 5, 5, 5, then 60 × 6". Two drop sets that are the same are both said. Before, they were said as one.
+- No words that Spotter sends to be said on hold a ";". `tests/test_no_semicolon.py` holds the rule and names what is not such words.

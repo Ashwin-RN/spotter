@@ -41,7 +41,7 @@ Read these only for how a thing came to be: [first-day](first-day.md), [context-
 
 ## The record and the figures
 
-**Start here:** `docs/rebirth.md` for how an entry is kept, `library/CONTEXT.md` for the figures.
+**Start here:** `docs/logging.md` for what happens to a log, `docs/exercises.md` for the names of lifts, `docs/rebirth.md` for how an entry is kept, `library/CONTEXT.md` for the figures.
 
 | Contract | What it holds |
 |---|---|
@@ -57,9 +57,17 @@ Read these only for how a thing came to be: [first-day](first-day.md), [context-
 
 Read these only for how a thing came to be: [figures-phase-0](figures-phase-0.md), [logic-audit](logic-audit.md), [no-sample](no-sample.md), [single-rep-and-pages](single-rep-and-pages.md), [stage-4](stage-4.md), [stage-5](stage-5.md). Each says at its top what took its place.
 
-## The functions an assistant calls
+## Goals
 
-**Start here:** `docs/architecture.md`.
+**Start here:** `docs/goals.md`.
+
+| Contract | What it holds |
+|---|---|
+| [one-way-in](one-way-in.md) | Where each kind of wish is kept, no word for behind, and what was left for later |
+
+## The functions an assistant calls, and the cards
+
+**Start here:** `docs/architecture.md`, then `docs/card.md` for the 2 cards.
 
 | Contract | What it holds |
 |---|---|

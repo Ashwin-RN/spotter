@@ -31,6 +31,8 @@ from .test_routines import statements_of
 from .test_trace import sign_for
 from .test_web import post, seam, session_of, sign_in, today_of, web_client  # noqa: F401 - fixtures
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 NOW = datetime(2026, 6, 10, 12, 0, tzinfo=timezone.utc)
 WEB_PERSON = "user_01WEB"  # the fake web seam's subject
 OWNER = "user_01OWNERX"  # the owner's subject in these tests, unless a test makes the web person the owner

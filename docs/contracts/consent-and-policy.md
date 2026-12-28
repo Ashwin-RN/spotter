@@ -837,7 +837,7 @@ Spotter is for fitness tracking. Its numbers are not medical advice. The person 
 
 The date at the top changes with every edit.
 
-Before a change to what Spotter keeps, why, or who gets it, you are told by a notice on the site, and by email where practical. Where the change needs your yes, you are asked again first, and you can say no.
+Before a change to what Spotter keeps, why, or who gets it, you are told by email where practical. Where the change needs your yes, you are asked again first, and you can say no.
 
 If Spotter moves to a company run by the same person, your data moves with it under this page, and you are told first.
 
@@ -845,7 +845,7 @@ If Spotter moves to a company run by the same person, your data moves with it un
 
 This section is Spotter's consumer health data privacy policy under Nevada law. It is in effect from [DATE].
 
-**The health data Spotter collects.** Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. What you say of a day: food logged in full or in part, nothing eaten, a rest day, a missed workout, or a workout you give no details of. What you say of a set, a workout, cardio or a climb: reps left, warm-ups, side, rest, technique, setup, effort, length, time moving, climbing, gear, routes, matches, their result and style. What you say happened: an illness, a trip, a race, a training block or a change in your days. Scores for energy, mood, hunger and how well you slept, and tests you name. Goals, targets, routines and a program for any of these. What you work towards, such as to lose weight or to lift heavier. Health details you put in private notes, such as an injury, a condition or a medicine you name, in notes on an entry and in feedback. The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved, your weeks in a row with a workout, your figures before and after something that happened, your usual range, a weight to try next, calories for a rate of change and a race time.
+**The health data Spotter collects.** Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. What you say of a day: food logged in full or in part, nothing eaten, a rest day, a missed workout, or a workout you give no details of. What you say of a set, a workout, cardio or a climb: reps left, warm-ups, drop sets, side, rest, technique, setup, effort, length, time moving, climbing, gear, routes, matches, their result and style. What you say happened: an illness, a trip, a race, a training block or a change in your days. Scores for energy, mood, hunger and how well you slept, and tests you name. Goals, targets, routines and a program for any of these. What you work towards, such as to lose weight or to lift heavier. Health details you put in private notes, such as an injury, a condition or a medicine you name, in notes on an entry and in feedback. The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved, your weeks in a row with a workout, your figures before and after something that happened, your usual range, a weight to try next, calories for a rate of change and a race time.
 
 **Why, and how it is used.** To keep your log, to show it back to you and to the AI assistant you connect, to work out those results, to stop an entry being saved twice, and to find and fix faults. It is shared with your assistant so that the assistant can log for you, show you a card of it and answer you about your own log.
 
@@ -867,7 +867,7 @@ This section is Spotter's consumer health data privacy policy under Nevada law. 
 
 **Appeal.** If a request is refused, reply with the word "appeal". You get a written answer within 45 days. If the appeal is refused, you may complain to the Nevada Attorney General at ag.nv.gov.
 
-**Changes.** Spotter reviews this section whenever what it collects or shares changes. Before a change that matters, you are told by a notice on the site, and by email where practical.
+**Changes.** Spotter reviews this section whenever what it collects or shares changes. Before a change that matters, you are told by email where practical.
 
 ## Appendix B. /health-data
 
@@ -875,7 +875,7 @@ This section is Spotter's consumer health data privacy policy under Nevada law. 
 
 #### The health data Spotter collects, and why
 
-Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. What you say of a day: food logged in full or in part, nothing eaten, a rest day, a missed workout, or a workout you give no details of. What you say of a set, a workout, cardio or a climb: reps left, warm-ups, side, rest, technique, setup, effort, length, time moving, climbing, gear, routes, matches, their result and style. What you say happened: an illness, a trip, a race, a training block or a change in your days. Scores for energy, mood, hunger and how well you slept, and tests you name. Goals, targets, routines and a program for any of these. What you work towards, such as to lose weight or to lift heavier. Health details you put in private notes, such as an injury, a condition or a medicine you name, in notes on an entry and in feedback.
+Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. What you say of a day: food logged in full or in part, nothing eaten, a rest day, a missed workout, or a workout you give no details of. What you say of a set, a workout, cardio or a climb: reps left, warm-ups, drop sets, side, rest, technique, setup, effort, length, time moving, climbing, gear, routes, matches, their result and style. What you say happened: an illness, a trip, a race, a training block or a change in your days. Scores for energy, mood, hunger and how well you slept, and tests you name. Goals, targets, routines and a program for any of these. What you work towards, such as to lose weight or to lift heavier. Health details you put in private notes, such as an injury, a condition or a medicine you name, in notes on an entry and in feedback.
 
 The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved, your weeks in a row with a workout, your figures before and after something that happened, your usual range, a weight to try next, calories for a rate of change and a race time.
 
@@ -983,7 +983,7 @@ Spotter may shut down. Where it can, you are told by email first, with time to d
 
 #### Changes
 
-You are told by a notice on the site, and by email where practical, before these terms change in a way that matters. Where a change needs your yes, you are asked first. If you do not agree, you can download your data and delete your account.
+You are told by email where practical, before these terms change in a way that matters. Where a change needs your yes, you are asked first. If you do not agree, you can download your data and delete your account.
 
 #### Law
 

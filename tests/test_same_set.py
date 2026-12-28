@@ -68,7 +68,7 @@ def test_a_part_is_in_the_volume_and_in_no_count_of_sets(said, counts, works):
 
 def test_the_owners_sketch_reads_as_3_sets_with_the_third_in_3_parts(uid):
     out = ok(logged(uid, *DROPS, one(70, 8)))
-    assert out["summary"].startswith("Bench Press 2 × 8 at 80 kg; 80 kg × 8, then 60 × 6, then 40 × 8, drop set; 1 × 8 at 70 kg")
+    assert out["summary"].startswith("Bench Press 80 kg × 8, 8, 8, then 60 × 6, then 40 × 8 (drop set), 70 × 8")
     entry = out["session_id"] if "session_id" in out else out["id"]
     assert told(uid, entry) == [(1, 80), (2, 80), (3, 80), (3, 60), (3, 40), (4, 70)]
     assert [n for _, n, *_ in stands(entry)] == [1, 2, 3, 4, 5, 6]  # each row has a number of its own in the store

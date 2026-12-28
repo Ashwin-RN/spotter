@@ -58,7 +58,7 @@ def _files(addresses: list[str]) -> tuple[list[str], list[str]]:
 
 
 def head_findings(s) -> list[str]:
-    """One title, the metas, the icons, the 2 fonts and the kind's own style sheets. A page with an address of its own also says what a
+    """One title, the metas, the icons, the fonts (the 4 signed-in pages have one, the others 2) and the kind's own style sheets. A page with an address of its own also says what a
     search engine and a shared link show of it, each once; no other page does."""
     heads = s.dom.find_all("head")
     if len(heads) != 1:
@@ -73,7 +73,7 @@ def head_findings(s) -> list[str]:
     out += wrong + ([] if sheets == SHEETS[kind] else [f"the style sheets are {sheets}, not {SHEETS[kind]}"])
     canonical = [a["href"] for a in links if a.get("rel") == "canonical"]
     rest = [a for a in links if a.get("rel") not in ("stylesheet", "canonical")]
-    if rest != ICONS + FONTS:
+    if rest != ICONS + (FONTS[:1] if kind == BOARD else FONTS):
         out.append(f"the other links are {rest}")
     said = dict(metas)
     want = ["charset", *(name for name, _ in METAS)] + ([] if kind in (FORMS, BOARD) else SEARCH + (SHARED if canonical else []))

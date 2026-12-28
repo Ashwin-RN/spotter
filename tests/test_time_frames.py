@@ -39,12 +39,12 @@ JUNK = "zqxframe"  # a value no page knows, unlike any word a page says
 # EDGES' weigh-ins are 80.9 kg 700 days back down to 80 kg today, 0.1 kg a step. By the week, over 1Y and All, each week's plain
 # average by hand, from its Monday: (the weigh-ins in it, kg, as a kg page says it, as a lb page does). Over 1Y the first week
 # begins on Tuesday 11 Nov 2025, with 80.7 kg alone.
-WEEKS = {"Mon 9 Dec 2024": (1, 80.9, "80.9 kg", "178.4 lb"), "Mon 10 Nov 2025": (2, 80.75, "80.8 kg", "178 lb"),
-         "Mon 10 Aug": (2, 80.55, "80.6 kg", "177.6 lb"), "Mon 12 Oct": (2, 80.35, "80.4 kg", "177.1 lb"),
-         "Mon 2 Nov": (2, 80.15, "80.2 kg", "176.7 lb"), "Mon 9 Nov": (1, 80.0, "80 kg", "176.4 lb")}
-WEEKLY = {"all": WEEKS, "1y": {"Mon 10 Nov 2025": (1, 80.7, "80.7 kg", "177.9 lb"),
+WEEKS = {"9 Dec 2024": (1, 80.9, "80.9 kg", "178.4 lb"), "10 Nov 2025": (2, 80.75, "80.8 kg", "178 lb"),
+         "10 Aug": (2, 80.55, "80.6 kg", "177.6 lb"), "12 Oct": (2, 80.35, "80.4 kg", "177.1 lb"),
+         "2 Nov": (2, 80.15, "80.2 kg", "176.7 lb"), "9 Nov": (1, 80.0, "80 kg", "176.4 lb")}
+WEEKLY = {"all": WEEKS, "1y": {"10 Nov 2025": (1, 80.7, "80.7 kg", "177.9 lb"),
                                **{on: WEEKS[on] for on in list(WEEKS)[2:]}}}
-FIRST = {"1w": "Wed 4 Nov", "1m": "Wed 14 Oct", "3m": "Wed 12 Aug", "1y": "Tue 11 Nov 2025", "all": "Tue 10 Dec 2024"}
+FIRST = {"1w": "4 Nov", "1m": "14 Oct", "3m": "12 Aug", "1y": "11 Nov", "all": "10 Dec 2024"}
 WENT = {"1w": "0.1", "1m": "0.3", "3m": "0.5", "1y": "0.7", "all": "0.9"}  # kg from the first weigh-in of each to today's 80
 # EDGES' Back Squat sessions (100 kg x 5 today up 2.5 kg a step), each Epley estimated max as the page shows it.
 SQUAT_DOTS = ["Tue 10 Dec 2024: 142.9 kg", "Mon 10 Nov 2025: 140 kg", "Tue 11 Nov 2025: 137.1 kg",
@@ -100,7 +100,7 @@ def weight_panel(page: str):
 
 
 def weighed(page: str) -> list[str]:
-    """Each weigh-in's dot on Progress' body weight line, in drawn order: "Tue 10 Nov: 80 kg"."""
+    """Each weigh-in's dot on Progress' body weight line, in drawn order: "10 Nov: 80 kg"."""
     return weight_line(weight_panel(page))["dots"]
 
 
@@ -200,14 +200,14 @@ def test_the_opening_progress_page_draws_the_last_28_days(client, edges, monkeyp
     want = drawn.weight(progress_data.bodyweight_view(edges, TODAY)["bodyweight"], "body-weight-line", today=TODAY, height=124)
     assert page.count(str(want)) == 1
     line = weight_line(weight_panel(page))
-    assert line["dots"] == ["Wed 14 Oct: 80.3 kg", "Tue 3 Nov: 80.2 kg", "Wed 4 Nov: 80.1 kg", "Tue 10 Nov: 80 kg"]
+    assert line["dots"] == ["14 Oct: 80.3 kg", "3 Nov: 80.2 kg", "4 Nov: 80.1 kg", "10 Nov: 80 kg"]
     assert line["lined"] is True
-    assert line["name"].replace(NB, " ") == ("Body weight. From 80.3 kg on Wed 14 Oct to 80 kg on Tue 10 Nov. "
-                            "4 weigh-ins from Wed 14 Oct to Tue 10 Nov. Latest 80 kg on Tue 10 Nov.")
+    assert line["name"].replace(NB, " ") == ("Body weight. From 80.3 kg on 14 Oct to 80 kg on 10 Nov. "
+                            "4 weigh-ins from 14 Oct to 10 Nov. Latest 80 kg on 10 Nov.")
     count, said = weigh_ins(page)
     assert count == "4"
-    assert said == {"Latest, Tue 10 Nov": "80 kg", "Highest, Wed 14 Oct": "80.3 kg", "Lowest, Tue 10 Nov": "80 kg"}
-    assert large_figure(page) == "80 kg" and under_the_figure(page) == ["Down 0.3 kg since Wed 14 Oct"]
+    assert said == {"Latest": "80 kg on 10 Nov", "Highest": "80.3 kg on 14 Oct", "Lowest": "80 kg on 10 Nov"}
+    assert large_figure(page) == "80 kg" and under_the_figure(page) == ["Down 0.3 kg since 14 Oct"]
     assert nav_links(weight_panel(page)) == weight_links("1m")
     seen["trend"].clear()
     named = client.get("/progress?weight=1m").text
@@ -252,7 +252,7 @@ def test_each_frame_draws_the_weigh_ins_of_its_days(client, edges, monkeypatch, 
     assert nav_links(card) == weight_links(key)
     assert glued(card) == []
     want = week_dots(key) if key in WEEKLY else [
-        f"{formatting.day(ago(n), TODAY)}: {formatting.show(80 + i / 10, 'weigh_in')}"
+        f"{formatting.on_day(ago(n), TODAY)}: {formatting.show(80 + i / 10, 'weigh_in')}"
         for i, n in reversed(list(enumerate(EDGES))) if in_frame(n, key)]
     line = weight_line(card)
     assert [plain(dot) for dot in line["dots"]] == [plain(dot) for dot in want]
@@ -304,14 +304,14 @@ def test_high_latest_and_low_follow_the_frame(client, edges, key):
     page = client.get(f"/progress?weight={key}").text
     count, said = weigh_ins(page)
     assert count == str(framed["weigh_ins"])
-    assert said == {f"{name}, {formatting.day(w[held]['date'], TODAY)}": figure(w[held]["kg"], "weigh_in")
+    assert said == {name: f"{figure(w[held]['kg'], 'weigh_in')} on {formatting.on_day(w[held]['date'], TODAY)}"
                     for name, held in (("Latest", "latest"), ("Highest", "high"), ("Lowest", "low"))}
     inside = [80 + i / 10 for i, n in enumerate(EDGES) if in_frame(n, key)]
     assert (w["high"]["kg"], w["low"]["kg"], w["latest"]["kg"]) == (max(inside), min(inside), 80.0)
     assert large_figure(page) == "80 kg" and under_the_figure(page) == [
-        f"Down {WENT[key]} kg since {FIRST[key]}", *(["Average of each week"] if key in WEEKLY else [])]
+        f"Down {WENT[key]} kg since {FIRST[key]}", *(["Each dot is the average of a week."] if key in WEEKLY else [])]
     [ends] = [p for p in weight_panel(page).find_all("p") if "ends" in p.classes]
-    assert [text(end) for end in ends.elements()] == [f"{FIRST[key]}, {max(inside):g}", "Today"]
+    assert [text(end) for end in ends.elements()] == [f"{max(inside):g} kg on {FIRST[key]}", "Today"]
 
 
 # ---------------------------------------------------------------- values the page does not know
@@ -357,9 +357,9 @@ def test_an_empty_frame_with_older_weigh_ins_says_so_and_keeps_the_control(clien
         assert nav_links(weight_panel(page)) == weight_links(key)
         assert undrawn(page) and under_the_figure(page) == [f"No weigh-ins in {WORDS[key]}."]
         assert large_figure(page) == "81 kg"
-        assert weigh_ins(page) == ("0", {"Latest, before these days": "81 kg"})
+        assert weigh_ins(page) == ("0", {"Before these days": "81 kg"})
     for key in ("3m", "all"):  # All holds 46 days, so it goes by the day
-        assert weighed(client.get(f"/progress?weight={key}").text) == ["Sat 26 Sep: 80 kg", "Thu 1 Oct: 81 kg"]
+        assert weighed(client.get(f"/progress?weight={key}").text) == ["26 Sep: 80 kg", "1 Oct: 81 kg"]
 
 
 def test_one_weigh_in_in_the_frame_says_the_chart_starts_from_the_second(client, person):
@@ -368,7 +368,7 @@ def test_one_weigh_in_in_the_frame_says_the_chart_starts_from_the_second(client,
     page = client.get("/progress?weight=1w").text
     assert undrawn(page)
     assert under_the_figure(page) == ["One weigh-in in the last 7 days. The chart starts from the second one."]
-    assert weigh_ins(page) == ("1", {f"{name}, Sat 7 Nov": "80.2 kg" for name in ("Latest", "Highest", "Lowest")})
+    assert weigh_ins(page) == ("1", {name: "80.2 kg on 7 Nov" for name in ("Latest", "Highest", "Lowest")})
     assert large_figure(page) == "80.2 kg"
     assert nav_links(weight_panel(page)) == weight_links("1w")
     assert len(weighed(client.get("/progress?weight=3m").text)) == 2
@@ -378,8 +378,8 @@ def test_all_with_one_weigh_in_names_no_frame(client, person):
     weigh(person, 40, 81)
     page = client.get("/progress?weight=all").text
     assert undrawn(page) and under_the_figure(page) == ["One weigh-in. The chart starts from the second one."]
-    assert weigh_ins(page) == ("1", {f"{name}, Thu 1 Oct": "81 kg" for name in ("Latest", "Highest", "Lowest")})
-    assert text(row(weight_panel(page), "Weigh-ins").find_all("p", "note")[0]) == "Of every day you logged."
+    assert weigh_ins(page) == ("1", {name: "81 kg on 1 Oct" for name in ("Latest", "Highest", "Lowest")})
+    assert row(weight_panel(page), "Weigh-ins").find_all("p", "note") == []
 
 
 def test_all_with_every_weigh_in_gone_before_its_read_says_none_yet(client, person, monkeypatch):
@@ -421,7 +421,7 @@ def test_the_frames_words_key_on_the_services_count(client, person, monkeypatch)
 def test_with_no_weigh_in_at_all_no_frame_draws_a_control(client, person):
     """Body weight never logged is not drawn, on any frame: a page with nothing says how to start, and one with another
     entry draws that alone."""
-    hello = "Your weight, your lifts, your food and your cardio each get a graph here, from the first time you log one."
+    hello = "Log your weight, lifts, food or cardio. Each gets its own graph."
     for logged in (False, True):
         if logged:
             squat(person, 3, 100)
@@ -446,13 +446,13 @@ def test_a_weigh_in_dated_after_today_counts_as_todays_in_every_frame(client, pe
         page = client.get(f"/progress?weight={key}").text
         assert under_the_figure(page) == [f"One weigh-in in {WORDS[key]}. The chart starts from the second one."]
         assert weigh_ins(page) == (
-            "1", {f"{name}, Wed 11 Nov": "70 kg" for name in ("Latest", "Highest", "Lowest")})
+            "1", {name: "70 kg on 11 Nov" for name in ("Latest", "Highest", "Lowest")})
         assert large_figure(page) == "70 kg"
     for key in ("3m", "1y", "all"):  # over 1Y a dot is a week, and today's is the week of Monday 9 November
         page = client.get(f"/progress?weight={key}").text
-        assert weighed(page) == (["Week of Mon 28 Sep: 72 kg", "Week of Mon 9 Nov: 70 kg"] if key == "1y" else
-                                 ["Thu 1 Oct: 72 kg", "Wed 11 Nov: 70 kg"])
-        assert under_the_figure(page)[0] == "Down 2 kg since Thu 1 Oct"
+        assert weighed(page) == (["Week of 28 Sep: 72 kg", "Week of 9 Nov: 70 kg"] if key == "1y" else
+                                 ["1 Oct: 72 kg", "11 Nov: 70 kg"])
+        assert under_the_figure(page)[0] == "Down 2 kg since 1 Oct"
         assert progress_data.bodyweight_frame(person, TODAY, DAYS[key])["weigh_ins"] == 2
 
 
@@ -473,13 +473,13 @@ def test_a_lb_account_sees_every_frame_in_lb(client, edges):
         counted, latest = ((f"{len(held)} weigh-ins in {len(WEEKLY[key])} weeks, each week's averaged,", "Latest weigh-in")
                            if key in WEEKLY else (f"{len(held)} weigh-ins", "Latest"))
         assert line["name"].replace(NB, " ") == (
-            f"Body weight. From {held[0][1]} lb on {first} to 176.35 lb on Tue 10 Nov. "
-            f"{counted} from {first} to Tue 10 Nov. {latest} 176.35 lb on Tue 10 Nov."), key
+            f"Body weight. From {held[0][1]} lb on {first} to 176.35 lb on 10 Nov. "
+            f"{counted} from {first} to 10 Nov. {latest} 176.35 lb on 10 Nov."), key
         assert [plain(dot) for dot in line["dots"]] == (
-            week_dots(key, 3) if key in WEEKLY else [f"{formatting.day(ago(n), TODAY)}: {said} lb" for n, said in held]), key
+            week_dots(key, 3) if key in WEEKLY else [f"{formatting.on_day(ago(n), TODAY)}: {said} lb" for n, said in held]), key
         assert not KG_OR_KM.search(" ".join(words for read in line["reads"] for words in read[2:])), key
         assert large_figure(page) == "176.35 lb" and under_the_figure(page)[0] == f"Down {went[key]} lb since {first}", key
-        assert weigh_ins(page)[1][f"Highest, {first}"] == f"{held[0][1]} lb", key
+        assert weigh_ins(page)[1]["Highest"] == f"{held[0][1]} lb on {first}", key
         assert page_findings(address, page, entered, edges) == [], key
         assert step_4_findings(address, page, names, notes) == [], key
 
@@ -634,8 +634,8 @@ def test_a_year_of_daily_weigh_ins_and_three_years_on_all_stay_inside_the_canvas
         assert f". {count:,} weigh-ins in {weeks} weeks, each week's averaged, from" in line["name"]
         # The last two weeks by hand: 80.8 down to 80.2 kg is 80.5, and 80.1 and 80 kg are 80.05.
         assert [[text(said) for said in read[2:]] for read in line["reads"][-2:]] == [
-            ["Week of Mon 2 Nov", "80.5 kg", "The average of 7 weigh-ins"],
-            ["Week of Mon 9 Nov", "80.1 kg", "The average of 2 weigh-ins"]]
+            ["Week of 2 Nov", "80.5 kg", "The average of 7 weigh-ins"],
+            ["Week of 9 Nov", "80.1 kg", "The average of 2 weigh-ins"]]
         assert large_figure(page) == "80 kg"
         [trail] = weight_panel(page).find_all("div", "trail")
         height = float(trail.find_all("svg")[0].attrs["height"])

@@ -216,7 +216,7 @@ def in_miles(err: dict, raw: dict, values: dict) -> dict:
         return {**err, "message": f"{speed_field} {stated} does not match {ran_text}, which is {worked}.", "fix": fix}
     if "no longer fits" in err["message"]:
         gave = formatting.show(values["speed_kmh"], "speed", units=MILES)
-        return {**err, "message": f"{ran_text} is {worked}; the speed you gave, {gave}, no longer fits.", "fix": fix}
+        return {**err, "message": f"{ran_text} is {worked}. The speed you gave, {gave}, no longer fits.", "fix": fix}
     lo, hi = rules.inward(rules.NUMBERS["speed_kmh"][:2], formatting.MI, "speed")
     return {**err, "message": f"{ran_text} is {worked}, outside {lo} to {hi} mph.", "fix": fix}
 

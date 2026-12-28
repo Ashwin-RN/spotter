@@ -43,6 +43,8 @@ from .test_trace import tools_call
 from .test_web import SITE, client, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401
 from .test_hardening_schema import before_0012
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 MODELS = {"lift_session": LiftSession, "bodyweight": Bodyweight, "measurement": Measurement,
           "food_entry": FoodEntry, "cardio_entry": CardioEntry, "saved_food": SavedFood}
 KINDS = sorted(MODELS)
@@ -843,10 +845,10 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
                                                "program too: it undoes the last change. A goal's id comes from set_goal "
                                                "or get_figures, with show goals. Leave out with items."}
     assert tool["description"] == (
-        "Brings back a deleted or replaced entry, saved food, routine, program or note. If that would put two of a "
-        "kind on a day that keeps one, the two swap: the live one is set aside and can itself be restored. With "
+        "Brings back a deleted or replaced entry, saved food, routine, program or note. On a day "
+        "that keeps one of a kind, the live one is set aside, and can be restored itself. With "
         "undo_edit true it undoes the last edit of a live entry instead, or the last change of a goal, routine or "
-        "program: every value from before it comes back. It undoes one edit: sent again, it changes nothing. Send the "
+        "program. It undoes one edit: sent again, it changes nothing. Send the "
         "kind and id as a read or an answer gave them, with the revision it gave. With none, or an old one, nothing "
         "changes and the answer is the entry as it stands: send the change again with its revision if it still fits. "
         "Never send an undo again. A deleted one's revision is the one its delete answer gave.")
@@ -862,7 +864,7 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
     assert "redone" not in results and results["duplicate"]["description"] == (
         "With undo_edit: true when the last edit was already undone, so nothing changed. Say so.")
     assert len(agent_text.INSTRUCTIONS) <= agent_text.INSTRUCTIONS_LIMIT == 4096  # those of today
-    assert "undo" not in agent_text.INSTRUCTIONS
+    assert "Sets added or a correction: restore_entry, undo_edit." in agent_text.INSTRUCTIONS  # 2026-12-28, undo that
     # No other function's arguments changed: the stale form's field is the web's alone.
     names = {name for t in tools.values() for name in t["inputSchema"]["properties"]}
     assert "undo_edit" in names and not {"updated_at", "drawn_at", "by"} & names

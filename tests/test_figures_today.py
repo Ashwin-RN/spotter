@@ -405,18 +405,19 @@ def test_the_pages_say_that_today_is_left_out(site):
     assert signed_in.text(today.find_all("p", "big")[0]) == "400 kcal"
     food = signed_in.panel(client.get("/progress").text, "Eaten a day")
     assert signed_in.text(food.find_all("p", "big")[0]) == "2,000 kcal"
-    month = signed_in.row(food, "Last 4 weeks")
-    assert signed_in.facts(month) == {"Logged": "27 days", "Of the last 7": "6 days", "From estimates": "0%"}
-    assert [signed_in.text(p) for p in month.find_all("p", "note")] == ["Average a day, without today, which is not over yet."]
-    assert "27 Nov to 17 Dec. You logged 20 days, without today, which is not over yet, at 2,000 kcal a day on average." in \
-        signed_in.text(signed_in.row(food, "To hold your weight, estimated"))
+    month = signed_in.row(food, "4-week average")
+    assert signed_in.facts(month) == {"Logged in 4 weeks": "27 days", "Logged in 7 days": "6 days", "From estimates": "0%",
+                                       "Left out": "today, which is not over yet"}
+    keeps = signed_in.facts(signed_in.row(food, "Estimate to keep your weight"))
+    assert [keeps[term] for term in ("Days counted", "Days with food", "Left out", "Eaten a day")] == [
+        "27 Nov to 17 Dec", "20", "today, which is not over yet", "2,000 kcal"]
     lift = words(client.get("/progress/bench-press"))
     assert "Eaten: 2,000 kcal a day on 83 days logged, without today, which is not over yet" in lift
     say(uid, "all")
-    for path, held in ((f"/day/{DAY}", "Eaten today 400 kcal"), ("/progress", "Average a day."),
+    for path, held in ((f"/day/{DAY}", "Eaten today 400 kcal"), ("/progress", "4-week average"),
                        ("/progress/bench-press", "84 days logged")):
         page = words(client.get(path))
-        assert "without today" not in page and "so far" not in page and "not over yet" not in page and held in page
+        assert "without today" not in page and "Left out" not in page and "so far" not in page and "not over yet" not in page and held in page
 
 
 def test_the_pages_with_food_today_alone_have_no_average(site):
@@ -428,7 +429,7 @@ def test_the_pages_with_food_today_alone_have_no_average(site):
     assert "Eaten today so far 400 kcal" in today and "No food" not in today
     food = signed_in.panel(client.get("/progress").text, "Eaten a day")
     assert signed_in.text(food).startswith("Eaten a day Last 7 days Open the day No average Only today has food so far. ")
-    assert signed_in.rows(food) == {"To hold your weight": "Not known yet"} and "No food logged" not in signed_in.text(food)
+    assert signed_in.rows(food) == {"Estimate to keep your weight": "Not known yet"} and "No food logged" not in signed_in.text(food)
 
 
 def test_hi_says_when_todays_food_counts(site):

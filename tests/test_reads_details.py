@@ -143,8 +143,8 @@ def test_a_workout_is_said_set_by_set_with_what_was_said_of_each(diary):
         "Bench Press, set by set, 15 Dec: 5 sets.",
         "100 kg in the first set that is no warm-up, 95 kg in the last.", "5 reps in the first set that is no warm-up, 3 reps in the last.",
         "Warm-up: set 1.", "Reps left said for 2 of 5 sets.", "Rest said for 2 of 5 sets.",
-        "set 1: 5 reps at 60 kg, warm-up; set 2: 5 reps at 100 kg, 2 reps left; set 3: 5 reps at 100 kg, 3 min rest; set 4: 4 reps at "
-        "95 kg, 0 reps left, 100 s rest; set 5: 3 reps at 95 kg."]
+        "set 1: 5 reps at 60 kg, warm-up. set 2: 5 reps at 100 kg, 2 reps left. set 3: 5 reps at 100 kg, 3 min rest. set 4: 4 reps at "
+        "95 kg, 0 reps left, 100 s rest. set 5: 3 reps at 95 kg."]
     read = drawn(uid, f"{BENCH}~inside")
     assert [g["value"] for g in read.groups] == [60, 100, 100, 95, 95] and read.small == 2.5
     assert [g["under"] for g in read.groups] == [
@@ -157,7 +157,7 @@ def test_a_workout_is_said_set_by_set_with_what_was_said_of_each(diary):
 def test_2_sets_are_a_list_and_a_drawing_takes_3(diary):
     workout(diary, ago(2), (100, 5, {"reps_left": 1}), (100, 4))
     uid = diary.save().uid
-    assert says(uid, f"{BENCH}~inside") == ["Bench Press, set by set, 15 Dec: 2 sets, 5 reps at 100 kg, 1 rep left; 4 reps at 100 kg.",
+    assert says(uid, f"{BENCH}~inside") == ["Bench Press, set by set, 15 Dec: 2 sets, 100 kg × 5 (1 rep left), 4.",
                                             "It takes 3 sets to show how a workout went."]
     assert drawn_groups(uid, f"{BENCH}~inside") is None
 
@@ -298,7 +298,7 @@ def test_a_lift_by_the_time_the_workout_began(diary):
     assert "begun at 18:30 or later" in says(uid, f"{BENCH}~start")[2]
     assert says(uid, "workouts~start") == [
         "Workouts, by the hour they began, 25 Sep to 17 Dec.", "A start said for 10 of 11 workouts.",
-        "7:00 to 7:59, 5 workouts; 18:00 to 18:59, 5 workouts."]
+        "7:00 to 7:59, 5 workouts. 18:00 to 18:59, 5 workouts."]
 
 
 def test_from_10_a_side_the_time_of_day_is_claimed(diary):
@@ -377,7 +377,7 @@ def test_sets_near_failure_a_week_by_muscle_beside_the_others(diary):
     uid, fortnight = diary.save().uid, (ago(13), DAY)
     found = says(uid, "sets~near-failure", on=fortnight)
     assert found[0] == "Sets by reps left, a week, 4 to 17 Dec."
-    assert found[2].startswith("With 3 or fewer: chest 2, 1 with more left, 1 with nothing said; ")
+    assert found[2].startswith("With 3 or fewer: chest 2, 1 with more left, 1 with nothing said. ")
     assert "triceps 1, 0.5 with more left, 0.5 with nothing said" in found[2] and "quadriceps 0.5 with nothing said" in found[2]
     assert [found[1], *found[4:]] == ["Reps left said for 6 of 9 sets.", "1 warm-up left out."]
     bars = {g["key"]: (g["value"], g["words"]) for g in drawn(uid, "sets~near-failure", on=fortnight).groups}
@@ -419,7 +419,7 @@ def test_the_next_weight_by_the_rule_of_2009(diary):
         "Bench Press, next weight: the usual rule, of 2009, says 62.5 kg next: you did 3 \u00d7 10 at 60 kg twice, on 12 Dec and 15 Dec, and each "
         "last set had 1 rep more than 10, or 1 or more left.", "The 10 reps aimed for are what you said."]
     assert says(uid, f"{BENCH}~next:12")[0].startswith(
-        "Bench Press, next weight: the usual rule, of 2009, says 60 kg again: set 1 was 10 of 12 on 12 Dec; ")
+        "Bench Press, next weight: the usual rule, of 2009, says 60 kg again: set 1 was 10 of 12 on 12 Dec. ")
 
 
 def test_the_reps_aimed_for_are_a_routines_and_two_that_differ_are_asked_about(diary):
@@ -432,7 +432,7 @@ def test_the_reps_aimed_for_are_a_routines_and_two_that_differ_are_asked_about(d
     routine(diary, "Push", 8, lift="Dumbbell Bench Press")
     routine(diary, "Legs", 5, lift="Back Squat")
     assert says(uid, link) == [
-        "Dumbbell Bench Press, next weight: the usual rule, of 2009, says 12.5 kg in each hand next: you did 10 kg each \u00d7 8, 10 kg each \u00d7 9 "
+        "Dumbbell Bench Press, next weight: the usual rule, of 2009, says 12.5 kg in each hand next: you did 10 kg each \u00d7 8, 9 "
         "twice, on 12 Dec and 15 Dec, and each last set had 1 rep more than 8, or 1 or more left.",
         "The step of 2.5 kg is a large one, over 10%.", "The 8 reps aimed for are from your routine Push."]
     routine(diary, "Upper", 12, lift="Dumbbell Bench Press")
@@ -450,12 +450,12 @@ def test_the_same_again_says_what_was_missing(diary):
     workout(diary, ago(2), (60, 10), (60, 10), (60, 8))
     uid = diary.save().uid
     assert says(uid, f"{BENCH}~next:10")[0] == (
-        "Bench Press, next weight: the usual rule, of 2009, says 60 kg again: set 3 was 10 of 10 on 12 Dec, with nothing said of the reps left; "
-        "set 3 was 8 of 10 on 15 Dec.")
+        "Bench Press, next weight: the usual rule, of 2009, says 60 kg again: set 3 was 10 of 10 on 12 Dec, with nothing said of the reps left. "
+        "Set 3 was 8 of 10 on 15 Dec.")
     workout(diary, ago(1), (62.5, 10, {"reps_left": 0}))
     diary.save()
     assert says(uid, f"{BENCH}~next:10")[0].endswith(
-        "says 62.5 kg again: the workout on 15 Dec was at another weight; set 1 was 10 of 10 on 16 Dec, with 0 reps left.")
+        "says 62.5 kg again: the workout on 15 Dec was at another weight. Set 1 was 10 of 10 on 16 Dec, with 0 reps left.")
 
 
 @pytest.mark.parametrize("days, sets, why", [
@@ -495,7 +495,7 @@ def test_in_lb_every_weight_and_step_is(diary):
     lb = 0.45359237
     twice(diary, (round(225 * lb, 2), 5), (round(225 * lb, 2), 5), (round(225 * lb, 2), 6))
     uid = diary.save().uid
-    assert "says 230 lb next: you did 225 lb \u00d7 5, 225 lb \u00d7 5, 225 lb \u00d7 6 twice" in says(uid, f"{BENCH}~next:5")[0]
+    assert "says 230 lb next: you did 225 lb \u00d7 5, 5, 6 twice" in says(uid, f"{BENCH}~next:5")[0]
     read = drawn(uid, f"{BENCH}~inside")
     assert read.small == pytest.approx(1) and says(uid, f"{BENCH}~inside")[2] == "Every set had 225 lb."
     for link in EVERY:
@@ -571,7 +571,7 @@ SPAN = "25 Sep to 17 Dec"
 NO_REST, NO_START, NO_LENGTH, NO_LEFT = (f"{what} said for none of 1 {of}, {SPAN}." for what, of in (
     ("rest", "set"), ("a start", "workout"), ("a length", "workout"), ("reps left", "set")))
 ONE_ENTRY = {
-    "bench~inside": "Bench Press, set by set, 17 Dec: 1 set, 5 reps at 60 kg. It takes 3 sets to show how a workout went.",
+    "bench~inside": "Bench Press, set by set, 17 Dec: 1 set, 1 × 5 at 60 kg. It takes 3 sets to show how a workout went.",
     "bench~left-right": "Bench Press, left against right: 0 workouts with the left said and 0 with the right, in the 12 weeks up to 17 Dec. "
                         "It takes 3 of each. A side said for none of 1 set.",
     "bench~reps-left": f"Bench Press, stronger or closer to failure: too few workouts to tell, {SPAN}. It takes 3 with the reps left at each "

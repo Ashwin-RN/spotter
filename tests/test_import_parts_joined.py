@@ -379,7 +379,7 @@ def test_a_hand_edit_between_parts_leaves_that_day_for_review_and_writes_the_res
     review = [p for p in parts_of(uid, batch) if p[1] == "review"]
     assert [(p[2], p[3]) for p in review] == [("changed", 1), ("changed", 1)]
     page = words(client, batch)
-    assert ("2 days were not written: they changed after the preview. Each keeps your entries; Spotter settles it "
+    assert ("2 days were not written: they changed after the preview. Each keeps your entries. Spotter settles it "
             "that way by itself on 16 Jan.") in page and page.count("You changed this day.") == 2
     assert {b["id"]: b["state"] for b in import_history.listing(uid)}[batch] == "Imported, 2 days to look at"
     assert import_history.record(uid, batch)["progress"]["review"] == 2

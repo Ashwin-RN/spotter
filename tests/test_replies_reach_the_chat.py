@@ -46,3 +46,59 @@ def test_the_question_passed_over_is_kept_as_passed_over(site, monkeypatch):
     monkeypatch.setattr(asks, "told", lambda s, user_id, answered: told.append((user_id, answered)))
     ok(call(client, token, "update_settings", towards=None))
     assert told == [(uid, False)]
+
+
+def test_an_answer_makes_one_offer_by_where_the_goal_stands(site):
+    """At the figure already: a goal further on, and no daily target, though another goal is on its way. Still on the way: the
+    daily target that leads there. A goal of which the words alone change brings none."""
+    client, token, uid, _ = site
+    ok(call(client, token, "log", kind="bodyweight", details={"kg": 82}))
+    goal = {"kind": "bodyweight"}
+    ahead = ok(call(client, token, "set_goal", **goal, target_value=76))
+    assert "as your daily target?" in ahead["offer"] and "further on" not in ahead["offer"]
+    there = ok(call(client, token, "set_goal", **goal, target_value=80, direction="up"))
+    assert there["progress"]["status"] == "reached"
+    assert "further on" in there["offer"] and "daily target" not in there["offer"]
+    sent = {"goal_id": ahead["id"], "revision": ahead["goal"]["revision"]}
+    renamed = ok(call(client, token, "set_goal", **sent, text="for the summer"))
+    assert "offer" not in renamed
+    nearer = ok(call(client, token, "set_goal", **{**sent, "revision": renamed["goal"]["revision"]}, target_value=78))
+    assert "as your daily target?" in nearer["offer"]
+    sent = {"goal_id": there["id"], "revision": there["goal"]["revision"]}
+    further = ok(call(client, token, "set_goal", **sent, target_value=85))
+    assert further["progress"]["status"] != "reached" and "as your daily target?" in further["offer"]
+
+
+def test_what_is_whole_is_written_and_what_lacks_something_waits_for_it(site):
+    """A walk with no minutes and an estimate with no portion hold up nothing else, and are sent alone once they are said. An item
+    that is wrong still refuses the call, and so do several with none that can be written."""
+    client, token, uid, _ = site
+    walk = {"kind": "cardio", "parts": [{"movement": "walk"}]}
+    rice = {"kind": "food", "details": {"entries": [{"description": "rice", "kcal": 200, "estimated": True}]}}
+    out = ok(call(client, token, "log", items=[lifts("Back Squat", kg=100), walk, rice]))
+    squat, walked, eaten = out["results"]
+    assert squat["id"] and [row["waiting"] for row in (walked, eaten)] == [True, True] and "id" not in walked
+    assert "minutes is missing" in walked["summary"] and "portion is missing" in eaten["summary"]
+    assert "then send this item alone" in walked["note"] and "Nothing was" not in eaten["note"]
+    assert "Not logged yet: Walk: minutes is missing." in out["summary"], out["summary"]
+    walk["parts"][0]["minutes"] = 30
+    assert ok(call(client, token, "log", items=[walk]))["results"][0]["id"]
+    [day] = ok(call(client, token, "get_log"))["days"]
+    assert len(day["sessions"]) == len(day["cardio"]) == 1 and not any(day["food"]["meals"].values())
+    del walk["parts"][0]["minutes"]
+    assert call(client, token, "log", items=[walk, rice])["error"] == "missing_field"
+    wrong = call(client, token, "log", items=[{"kind": "bodyweight", "details": {"kg": 9000}}, lifts("Bench Press"), walk])
+    assert [e["item"] for e in wrong["errors"]] == [0, 2], wrong  # each fault at once, what was left out too
+    assert len(ok(call(client, token, "get_log"))["days"][0]["sessions"]) == 1
+
+
+def test_a_correction_is_said_in_everyday_words(site):
+    client, token, uid, _ = site
+    eaten = ok(call(client, token, "log", kind="food", details={"entries": [
+        {"description": "dal", "portion": "a bowl", "kcal": 300, "estimated": True, "protein_g": 48}]}))["entries"][0]
+    ran = ok(call(client, token, "log", kind="cardio", parts=[{"movement": "run", "minutes": 30, "distance_km": 5}]))
+    food = ok(call(client, token, "edit_entry", kind="food", entry_id=eaten["id"], revision=eaten["revision"], protein_g=36))
+    assert "protein from 48 g to 36 g" in food["summary"], food["summary"]
+    run = ok(call(client, token, "edit_entry", kind="cardio", entry_id=ran["id"], revision=1, avg_hr=140, distance_km=6))
+    assert "distance from 5 km to 6 km" in run["summary"] and "heart rate set to 140 bpm" in run["summary"], run["summary"]
+    assert "_" not in food["summary"] + run["summary"]

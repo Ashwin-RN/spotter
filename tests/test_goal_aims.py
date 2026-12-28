@@ -601,16 +601,17 @@ def test_the_page_draws_a_line_for_each_limit_and_says_if_it_is_kept(site, clock
     # One dashed line with its words for each limit, and the days it is held against. A grade is not drawn.
     assert [goal["path"] and goal["path"]["words"] for goal in shown] == [["75 kg"], ["74 kg", "78 kg"], None]
     held = {g["goal_id"]: g for g in services.goal_charts(uid)["limits"]}
-    assert [goal["path"]["name"] for goal in (over, between)] == [f"{goal['name']}. {goal['small']}" for goal in (over, between)]
+    assert [goal["path"]["name"] for goal in (over, between)] == [f"{goal['name']}. {said}" for goal, said in (
+        (over, "Now 76.2 kg, 1.2 kg over. Over since Thu 17 Dec, the day it was set. It is to hold until Mon 1 Mar 2027."),
+        (between, "Now 76.2 kg, 1.8 kg under 78 kg."))]
     assert [len(goal["path"]["reads"]) for goal in (over, between)] == [
         len(held[goal_id]["path"]["actual"]) for goal_id in made[:2]] == [5, 5]
     assert [(goal["verdict"], goal["well"]) for goal in shown] == [("Not kept", False), ("Kept", True), ("Kept", True)]
-    assert over["small"] == ("Now 76.2 kg, 1.2 kg over. Over since Thu 17 Dec, the day it was set. "
-                             "It is to hold until Mon 1 Mar 2027.")
-    assert (between["small"], climb["small"]) == ("Now 76.2 kg, 1.8 kg under 78 kg.", "Now V6, above.")
-    assert over["facts"][2:] == [("Most", "75 kg"), ("Until", "Mon 1 Mar 2027")]
-    assert between["facts"][2:] == [("Least", "74 kg"), ("Most", "78 kg"), ("Until", "You close it")]
-    assert climb["facts"][2:] == [("Least", "V5"), ("Until", "You close it")]
+    assert [goal["small"].replace("\u00a0", " ") for goal in shown] == ["Now 76.2 kg.", "Now 76.2 kg.", "Now V6."]
+    assert over["facts"] == [("Set on", "17 Dec"), ("Not kept since", "17 Dec"), ("Measured by", "the latest weigh-in"),
+                             ("Most", "75 kg"), ("Until", "1 Mar")]
+    assert between["facts"][-3:] == [("Least", "74 kg"), ("Most", "78 kg"), ("Until", "You close it")]
+    assert climb["facts"][-2:] == [("Least", "V5"), ("Until", "You close it")]
     for goal in shown:
         assert goal["way"] is None and not re.search(r"reached|behind|target|plan line|None|projection", str(
             {part: said for part, said in goal.items() if part not in ("way", "path")}), re.I), goal

@@ -378,3 +378,9 @@ No merge, deploy or eval run without the owner's word.
 - An estimate given a new `portion` needs a new `kcal`, and each macro it has, with `estimated` true. An entry from a food needs the amount, not only new words for it. The page's own form is as it was.
 - A number the person stated stays, and the answer asks the assistant to check with them once.
 - `entries._new_amount` has the rules and `food.reworked` the sums.
+
+## Second note of 2026-12-28: an amount the person keeps to and a food with no figure for it
+
+- Decision 6 stands: Spotter never makes up a figure. When the person has a daily goal of protein, carbs or fat, and a food just logged has no figure for it, the answer's note asks the assistant to send its own estimate with `edit_entry` and `estimated` true, and to say that it is one. Before, the answer said "At most 120 g of protein left today" after every meal and nobody filled the gap.
+- What is left of a macro is not said while no food of the day has a figure for it.
+- A food from a saved food or the USDA table is not asked for: its numbers are its own. `food.asked` has the rule.

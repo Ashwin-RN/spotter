@@ -19,8 +19,8 @@
 {% for note in notes %}<p class="notice goal-note">{{ note }}</p>{% endfor %}
 {% set fresh = not (rows_of or wishes or closed or amounts or week) %}
 {% if fresh %}
-{% call rows.hello("runner", "What are you after?", "Stronger, lighter, faster: say it in your own words. Your AI sets the goal with you, and it shows here." if sends else "Sending to your AI is off. You can set a goal by hand, and it shows here.", "Hey, help me set a goal in Spotter." if sends else none) %}
-{% if not asked %}<a class="first" href="/goals?kind={{ kind }}#set-goal">{{ "Or set one by hand" if sends else "Set a goal by hand" }}</a>{% endif %}
+{% call rows.hello("runner", "What are you after?", "Tell your AI in your own words. It sets the goal with you." if sends else "Sending to your AI is off. You can still add a goal here.", "Hey, help me set a goal in Spotter." if sends else none) %}
+{% if not asked %}<a class="secondary" href="/goals?kind={{ kind }}#set-goal">{{ "Add one here" if sends else "Add a goal" }}</a>{% endif %}
 {% endcall %}
 {% endif %}
 <div class="board">
@@ -28,16 +28,16 @@
 <section class="panel whole" aria-labelledby="goals-title"><h2 id="goals-title">Your goals</h2>
 {% if rows_of %}
   <p class="big">{{ standing.said }}</p>
-  {% set marked = rows_of|selectattr("planned")|list %}{% if standing.rest or marked %}<p class="note">{% if standing.rest %}{{ standing.rest }}. {% endif %}{% if marked %}Dashed mark: today's plan.{% endif %}</p>{% endif %}
+  {% if standing.rest %}<p class="note">{{ standing.rest }}</p>{% endif %}
 {% for some in rows_of|rejectattr("undated", "true")|list, rows_of|selectattr("undated", "true")|list if some %}
-{% if some[0].undated %}<h3 class="group" id="undated-title">{{ undated_word }}s, no date</h3>{% endif %}
+{% if some[0].undated %}<h3 class="group" id="undated-title">With no date</h3>{% endif %}
 <ul class="list"{% if some[0].undated %} aria-labelledby="undated-title"{% else %} aria-label="Open goals"{% endif %}>
   {% for g in some %}
-  <li><details class="goal of-{{ g.area }}" id="goal-{{ g.id }}"><summary><strong>{{ g.label }}</strong> <em{% if not g.good %} class="open"{% endif %}>{{ g.verdict }}</em> {{ g.way }} {% if g.small %}<small>{{ g.small }}</small>{% endif %}</summary><div class="inside{% if g.path %} split" data-read{% else %}"{% endif %}>
+  <li><details class="goal of-{{ g.area }}" id="goal-{{ g.id }}"><summary><strong>{{ g.label }}</strong> {% if g.verdict %}<em{% if not g.good %} class="open"{% endif %}>{{ g.verdict }}</em>{% endif %} {{ g.way }} {% if g.small %}<small>{{ g.small }}</small>{% endif %}</summary><div class="inside{% if g.path %} split" data-read{% else %}"{% endif %}>
     {% if g.path %}<div>{{ g.path }}<p class="ends note"><span data-read-name>{{ g.ends[0] }}</span> <span data-read-figure>{{ g.ends[1] }}</span></p></div>{% endif %}
     <div><dl class="facts">{% for term, value in g.facts %}{{ rows.fact(term, value) }}{% endfor %}</dl>
     {% if g.when %}<p class="note">{{ g.when }}</p>{% endif %}{% if g.ask %}<p class="note">{{ g.ask }}</p>{% endif %}
-    <span class="entry-actions">{% if g.limit %}{{ status_form(g.id, "dropped", "Close it", g.revision) }}{% else %}{{ status_form(g.id, "hit", "I hit it", g.revision) }}{{ status_form(g.id, "dropped", "Drop it", g.revision) }}{% endif %}</span></div>
+    <span class="entry-actions">{% if g.limit %}{{ status_form(g.id, "dropped", "Close it", g.revision) }}{% else %}{{ status_form(g.id, "hit", "I reached it", g.revision) }}{{ status_form(g.id, "dropped", "Drop it", g.revision) }}{% endif %}</span></div>
   </div></details></li>
   {% endfor %}
 </ul>
@@ -47,28 +47,28 @@
 {# A wish has no number, so no bar and no word for how it stands: it is quoted, and the mark of a quotation is its cue. #}
 {% if wishes %}<h3 class="group" id="wishes-title">In your words</h3>
 <ul class="list wishes" aria-labelledby="wishes-title">{% for wish in wishes %}<li><q class="entry-note">{{ wish }}</q></li>{% endfor %}</ul>
-<p class="note last">Your AI goes by {{ "this" if wishes|length == 1 else "these" }}. <a href="{{ notes_page }}">Change {{ "it" if wishes|length == 1 else "them" }} in Private notes.</a></p>{% endif %}
+<p class="note last"><a href="{{ notes_page }}">Change {{ "this" if wishes|length == 1 else "these" }} in Private notes</a></p>{% endif %}
 {% if closed %}<div class="list">
   {% call rows.row("Closed goals", closed|length|show("count")) %}<ul>
     {% for g in closed %}
-    <li id="goal-{{ g.goal_id }}"><span>{{ g.label }}</span> <span class="note">{{ closed_words.get(g.status, g.status) }}{% if g.closed_at %}, {{ g.closed_at|day_utc(zone, today) }}{% endif %}</span>
+    <li id="goal-{{ g.goal_id }}"><span>{{ g.label }}</span> <span class="note">{{ closed_words.get(g.status, g.status) }}{% if g.closed_at %} on {{ g.closed_at|on_day_utc(zone, today) }}{% endif %}</span>
       <span class="entry-actions">{{ status_form(g.goal_id, "open", "Reopen", g.revision|default(none)) }}</span></li>
     {% endfor %}
   </ul>{% endcall %}
 </div>{% endif %}
-{% if not asked %}<p class="note last">{% if sends %}A new goal: tell your AI what you want, in your own words. It sets it with you. <a href="/goals?kind={{ kind }}#set-goal">Or set it by hand.</a>{% else %}<a href="/goals?kind={{ kind }}#set-goal">Set a goal by hand.</a>{% endif %}</p>{% endif %}
+{% if not asked %}<div class="new-goal"><p>Want a new goal?{% if sends %} Tell your AI.{% endif %}</p> <a class="secondary" href="/goals?kind={{ kind }}#set-goal">Add one here</a></div>{% endif %}
 </section>
 {% endif %}
 {% if week %}
 <section class="panel" aria-labelledby="week-title"><h2 id="week-title">Last 7 days</h2><div class="bars week-bars">{% for one in week %}{{ rows.against(one) }}{% endfor %}</div></section>
 {% endif %}
-{% if amounts %}<section class="panel of-food" aria-labelledby="amounts-title"><h2 id="amounts-title">Every day</h2>
+{% if amounts %}<section class="panel of-food" aria-labelledby="amounts-title"><h2 id="amounts-title">Daily targets</h2>
   <dl class="four">{% for figure, word in amounts %}<div><dt>{{ word }}</dt> <dd>{{ figure }}</dd></div>{% endfor %}</dl>
-{% else %}<section class="panel" aria-labelledby="amounts-title"><h2 class="sr" id="amounts-title">Daily and weekly amounts</h2>{% endif %}
+{% else %}<section class="panel" aria-labelledby="amounts-title"><h2 class="sr" id="amounts-title">Targets</h2>{% endif %}
 <div class="list">
   {# Each amount is the stored value through formatting.field, or what was typed when the form comes back. #}
-  {% call rows.row("Change these amounts" if amounts or week else "Set daily and weekly amounts", open=targets_open, id=target_card) %}
-    <p class="note">Leave one empty to have none.{% if sends %} {{ by_chat }}: tell your AI.{% endif %}</p>
+  {% call rows.row("Change your targets" if amounts or week else "Daily targets", open=targets_open, id=target_card) %}
+    <p class="note">Leave a box empty for no target.{% if sends %} To set {{ by_chat }}, tell your AI.{% endif %}</p>
     <form class="stack amounts" method="post" action="/settings/targets#{{ target_card }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       {% if targets_loose %}<div class="error">{% for words in targets_loose %}<p>{{ words }}</p>{% endfor %}</div>{% endif %}
@@ -83,7 +83,7 @@
       {% for field, was in drawn.items() %}<input type="hidden" name="{{ DRAWN }}{{ field }}" value="{{ was }}">{% endfor %}
       <label class="choice">
         <input type="checkbox" name="add_back_exercise_kcal"{% if add_back %} checked{% endif %}>
-        <span>Add cardio back: show a net total, food minus cardio calories</span>
+        <span>Take cardio calories off your food total</span>
       </label>
       <div class="form-actions"><button class="primary">Save</button></div>
       <input type="hidden" name="key" value="{{ form_key() }}">
@@ -102,9 +102,9 @@
     {% for value, words in kinds %}<a href="/goals?kind={{ value }}#set-goal"{% if value == kind %} aria-current="true"{% endif %}>{{ words }}</a>
     {% endfor %}
   </nav>
-  {% set weight, distance = unit_word("weight", units), form_field("distance_km", units) %}{% set target_label = {"bodyweight": "Target weight (" ~ weight ~ ")", "lift": "Target estimated max (" ~ weight ~ ")", "cardio_best": "Target time (min)", "reps": "Target reps in one set", "times_weight": "Target, as times your body weight"}.get(kind, "Target") %}
-  {% set start_label = {"bodyweight": "Where you are now (" ~ weight ~ ")", "lift": "Where you are now (" ~ weight ~ ")", "cardio_best": "Where you are now (min)", "reps": "Where you are now (reps)", "distance": "Where you are now (" ~ unit_word("distance", units) ~ ")", "times_weight": "Where you are now, as times your body weight"}.get(kind, "Where you are now") %}
-  {% set minutes_hint = "Minutes, such as 27.5 for 27:30" if kind == "cardio_best" else none %}
+  {% set weight, distance = unit_word("weight", units), form_field("distance_km", units) %}{% set target_label = {"bodyweight": "Target weight (" ~ weight ~ ")", "lift": "Target estimated max (" ~ weight ~ ")", "cardio_best": "Target time (min)", "reps": "Target reps in one set", "times_weight": "Target (times your body weight)"}.get(kind, "Target") %}
+  {% set start_label = {"bodyweight": "Where you are now (" ~ weight ~ ")", "lift": "Where you are now (" ~ weight ~ ")", "cardio_best": "Where you are now (min)", "reps": "Where you are now (reps)", "distance": "Where you are now (" ~ unit_word("distance", units) ~ ")", "times_weight": "Where you are now (times your body weight)"}.get(kind, "Where you are now") %}
+  {% set minutes_hint = "In minutes. 27.5 is 27:30." if kind == "cardio_best" else none %}
   <form method="post" action="/goals#set-goal" class="goal-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="kind" value="{{ kind }}">{% if units.weight == "lb" %}
@@ -112,7 +112,7 @@
     {% if loose %}<div class="error">{% for words in loose %}<p>{{ words }}</p>{% endfor %}</div>{% endif %}
     {% if kind in ("lift", "reps", "times_weight") %}
     {{ parts.field("goal-exercise", "exercise", "Lift", errors.get("exercise"), typed.get("exercise"), choices=lift_choices, empty="No lift") }}{% if kind == "reps" %}
-    {{ parts.field("goal-weight", "at_weight", "At this weight or more (" ~ weight ~ ")", errors.get("at_weight"), typed.get("at_weight"), inputmode="decimal", hint="Leave it empty for a lift done with no weight added") }}{% endif %}
+    {{ parts.field("goal-weight", "at_weight", "At this weight or more (" ~ weight ~ ")", errors.get("at_weight"), typed.get("at_weight"), inputmode="decimal", hint="Leave it empty for no added weight") }}{% endif %}
     {% elif kind in ("cardio_best", "distance") %}
     {{ parts.field("goal-exercise", "exercise", "Activity", errors.get("exercise"), typed.get("exercise"), choices=activity_choices, empty="No activity") }}
     {{ parts.field("goal-distance", distance, ("Distance (" if kind == "cardio_best" else "Target distance in one session (") ~ unit_word("distance", units) ~ ")", errors.get(distance), typed.get(distance), inputmode="decimal") }}
@@ -126,10 +126,10 @@
     {{ parts.field("goal-start", "start_value", start_label, errors.get("start_value"), typed.get("start_value"), inputmode="decimal", hint=minutes_hint) }}
     {% endif %}
     {% if kind not in ("distance", "climb") %}{# their target is the distance and the grade #}{{ parts.field("goal-target", "target_value", target_label, errors.get("target_value"), typed.get("target_value"), inputmode="decimal", hint=minutes_hint) }}{% endif %}
-    {{ parts.field("goal-date", "target_date", "By", errors.get("target_date"), typed.get("target_date"), type="date", hint="Leave it empty for no date") }}
+    {{ parts.field("goal-date", "target_date", "Date to reach it by", errors.get("target_date"), typed.get("target_date"), type="date", hint="Leave it empty for no date") }}
     {{ parts.field("goal-text", "text", "Notes", errors.get("text"), typed.get("text"), rows=2) }}
     {# The grey line only when Where you are now is not shown: beside it, the goal starts from the number given. #}
-    {% if kind == "bodyweight" and not shows_start %}<p class="small">The goal starts from your latest weigh-in.</p>
+    {% if kind == "bodyweight" and not shows_start %}<p class="small">Your goal starts from your last weigh-in.</p>
     {% endif %}
     <div class="form-actions"><button class="primary">Set goal</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">

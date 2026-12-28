@@ -759,7 +759,7 @@ _SENTENCE = re.compile(r"[.?](?= |$)")
 def _rows_said(said: str, groups: Iterable[Mapping] | None) -> str:
     """The line of each row of a picture that the sentences do not have, as one sentence."""
     texts = [g["text"] for g in groups or () if g["text"] not in said]
-    return "; ".join(texts) + "." if texts else ""
+    return ". ".join(texts) + "." if texts else ""
 
 
 def _rest(says: Iterable[str], rest: Iterable[str], groups: Iterable[Mapping] | None) -> list[str]:
@@ -1359,7 +1359,7 @@ def _bests(m: _Moment, want: Want) -> list[Read]:
                 _read(m, name, (pieces.NOTHING,), state="empty", said=title)]
 
     def said(on: date, new: list[dict]) -> str:
-        return f"{formatting.day(on, m.today)}: {'; '.join(lifts.best_phrase(b, m.units) for b in new)}"
+        return f"{formatting.day(on, m.today)}: {', and '.join(lifts.best_phrase(b, m.units) for b in new)}"
     says, rows, days_ = [], [], set()
     for exercise in names:
         history = m.lifts_then(exercise)
@@ -1771,7 +1771,7 @@ def _day_workouts(m: _Moment, on: date, block: dict, exercise: str | None = None
         rows = [x for x in by_lift if exercise in (None, x)]
         for x in rows:
             best = [b["text"].removeprefix(f"{x} ").rstrip(".") for b in t["new_bests"] if b["exercise"] == x]
-            entries.append(_entry(_set_words(m, x, by_lift[x]) + (f". New best: {'; '.join(best)}" if best else ""),
+            entries.append(_entry(_set_words(m, x, by_lift[x]) + (f". New best: {', and '.join(best)}" if best else ""),
                                   "lift_session", {k: t.get(k) for k in ("id", "revision", "date")}, m.called(x)))
         if rows and t.get("notes"):
             entries.append(_entry("", "lift_session", {k: t.get(k) for k in ("id", "revision", "date", "notes")}))
@@ -2283,7 +2283,7 @@ def _times(m: _Moment, want: Want) -> list[Read]:
     if not any(g["days_with"] or g["left_out"] for g in held) and today is None and not done:
         return [_read(m, name, (f"{m.said(measure)}: none logged {' or '.join(when(g) for g in held)}.",), said=title), *whole]
     few = "" if averages else f", {FEW}, which takes {chance.SHOWN} a side"
-    says = [f"{head}{few}: {('; ' if by_week else ', ').join(g['text'] for g in groups)}."]
+    says = [f"{head}{few}: {('. ' if by_week else ', ').join(g['text'] for g in groups)}."]
     small, gaps = None, []
     more, less = ("more", "fewer" if compare.counted(measure) else "less") if done else ("higher", "lower")
     if averages and value(held[0]) is not None:

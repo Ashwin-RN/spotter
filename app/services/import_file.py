@@ -1628,7 +1628,7 @@ def filled_count(s, user_id: int, batch_id: int) -> int:
 # 24-hour window or wait behind an unfinished run. A small yes that fits keeps today's line. An undo counts entries
 # more than 90 days old as past its reach (import_undo), so the promise is bounded by that, never "at any time".
 PROMISE = ("Your yes writes what this preview shows, in parts, by itself. You can leave this page. If you change a day "
-           "this import writes, Spotter leaves that day for you to look at and writes the rest; a day you do not look "
+           "this import writes, Spotter leaves that day for you to look at and writes the rest. A day you do not look "
            "at keeps your entries after 30 days. You can undo the whole import while it is written and for 90 days "
            "after.")
 
@@ -1778,7 +1778,7 @@ def _progress_view(s, user, batch, run) -> dict | None:
         if n:
             lines.append(f"{show(n, 'count')} {'day was' if n == 1 else 'days were'} not written: "
                          f"{'it' if n == 1 else 'they'} changed after the preview. "
-                         f"{'It keeps' if n == 1 else 'Each keeps'} your entries; Spotter settles it that way by "
+                         f"{'It keeps' if n == 1 else 'Each keeps'} your entries. Spotter settles it that way by "
                          f"itself{settles}.")
     return {"state": state, "reason": p.reason, "lines": lines, "review": review,
             "stop": state in ("queued", "writing", "waiting", "paused", "done"),

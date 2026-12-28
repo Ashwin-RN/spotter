@@ -17,6 +17,8 @@ from tests.test_mcp import registered_tools
 from tests.test_rebirth_measures import DAY, FLOOR, drink, live, measure, person, switched  # noqa: F401 - fixtures
 from tests.test_web import only_user, post, seam, session_of, sign_in, web_client  # noqa: F401 - fixtures
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 KEY = re.compile(r'<input type="hidden" name="key" value="([^"]*)">')
 REVISION = re.compile(r'<input type="hidden" name="revision" value="(\d+)">')
 # Words only the switched measurement surfaces publish.

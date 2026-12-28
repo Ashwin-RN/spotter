@@ -138,7 +138,7 @@ def _start(value, today, kept=None) -> tuple:
                                  "Give the date as YYYY-MM-DD, or leave it out for today.", field="start_on")
     if parsed < today - timedelta(days=rules.OLDEST_DAYS):
         return None, rules.error("date_too_old", f"start_on {parsed.isoformat()} is more than 2 years ago.",
-                                 "Give a start from the last 2 years only; check the year.", field="start_on")
+                                 "Give a start from the last 2 years only. Check the year.", field="start_on")
     weeks = rules.PROGRAM_WEEKS[1]
     latest = today + timedelta(weeks=weeks)
     if parsed > latest:

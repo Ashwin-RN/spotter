@@ -269,7 +269,7 @@ def test_cardio_goals_routines_and_notes_take_an_own_exercise(person):
     make(person)
     ok(own_ex.create(person, "Zorbo Rowing Sprint", kind="cardio"))
     out = ok(services.log_cardio(person, {"exercise": "Zorbo Rowing Sprint", "minutes": 20}, "claude"))
-    assert out["estimate"] is None and out["note"] == "No calorie estimate: an estimate needs an activity on Spotter's list."
+    assert out["estimate"] is None and out["note"].startswith("Say nothing of calories unless they ask.")
     ok(services.log_bodyweight(person, dict(kg=80, date=DAY.isoformat(), mode="reading"), "claude"))
     again = ok(services.log_cardio(person, {"exercise": "Zorbo Rowing Sprint", "minutes": 25}, "claude"))
     assert again["estimate"] is None and again["entry"]["estimated_kcal"] is None

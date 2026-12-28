@@ -553,14 +553,14 @@ def _too_few(b: _Beside, thing: str, spans: list[tuple[date, date]]) -> str | No
             return f"{m.shown(thing, sum(some.values()) / len(some), True)} on average, over {len(some)} days"
         last = max(some, default=None)
         return "none" if last is None else f"{m.shown(thing, some[last])} on {m.on(last)}, the last of {len(some)}"
-    return f"{m.said(thing)}: now {said(held[0])}; then {said(held[1])}."
+    return f"{m.said(thing)}: now {said(held[0])}, then {said(held[1])}."
 
 
 def _far(b: _Beside, link: str, spans: list[tuple[date, date]]) -> str | None:
     """How far an activity went in each, with its pace."""
     m = b.m
     said = [page_reads.far_words(m, link, compare.rows(m.s, m.user, link, *span, today=m.today)) for span in spans]
-    return f"{m.said(link)}: now {said[0] or 'no distance'}; then {said[1] or 'no distance'}." if any(said) else None
+    return f"{m.said(link)}: now {said[0] or 'no distance'}, then {said[1] or 'no distance'}." if any(said) else None
 
 
 def _compared(read) -> str:
@@ -710,7 +710,7 @@ def _higher_days(b: _Beside) -> str | None:
     says = [f"Of the last {len(eaten)} whole days of food, {len(high)} were over their own average: {kcal(of_high)} a day against "
             f"{kcal(of_rest)} on the other {len(rest)}."]
     says += [f"All were on a {' or a '.join(_WEEKDAYS[n] for n in of)}."] if len(of) < 3 else []
-    says += ["What adds the most to such a day: " + "; ".join(
+    says += ["What adds the most to such a day: " + ". ".join(
         f"{name}, {kcal(v)} a day more, on {len(on[name] & high)} of the {len(high)} and {len(on[name] & rest)} of the {len(rest)}"
         for name, v in top) + "."] if top else []
     return " ".join(says)
@@ -765,7 +765,7 @@ def _so_far(b: _Beside) -> list[str]:
             page_reads.cardio_words(m, row["minutes"], row["distance_km"]))) for row in b.cardio.get(name, ())]
     did.sort(key=lambda x: x[0], reverse=True)
     room = STORY_MOST - len(said)
-    lines = [f"{day.isoformat()}: " + "; ".join(text for _, _, text in rows)
+    lines = [f"{day.isoformat()}: " + ", ".join(text for _, _, text in rows)
              for day, rows in groupby(sorted([*said, *did[:room]], key=lambda x: x[:2]), key=lambda x: x[0])]
     return [f"{len(did) - room} earlier times are not listed.", *lines] if len(did) > room else lines
 
