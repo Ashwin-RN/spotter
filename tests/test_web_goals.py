@@ -855,6 +855,7 @@ SERVICE_REFUSALS = {
     ("set_goal", "<not_found>", None): NO_GOAL_ID,
     ("set_goal", "nothing_to_change", None): NO_GOAL_ID,
     ("set_goal", "cannot_change_kind", "kind"): NO_GOAL_ID,
+    ("set_goal", "cannot_change_kind", "amount_of"): NO_GOAL_ID,
     ("set_goal", "cannot_change_kind", "exercise"): NO_GOAL_ID,
     ("set_goal", "cannot_change_kind", "measurement_kind"): NO_GOAL_ID,
     ("set_goal", "cannot_change_kind", "distance_km"): NO_GOAL_ID,
