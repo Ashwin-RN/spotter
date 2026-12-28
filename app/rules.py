@@ -683,8 +683,10 @@ class _Lookup:
             candidates = tuple(c for c in w["candidates"] if c in held)
             if candidates:
                 self.words[name_key(word)] = (word, candidates)
-        # Close names: every name and alias as written, an alias standing for its row's name (note (a)).
-        self.close = {**{_key(a): n for a, n in exercises.ALIASES.items() if n in held}, **{_key(n): n for n in names}}
+        # Close names: every name and alias as written, an alias standing for its row's name (note (a)), and a plain word for
+        # the activity it means: a jog is close to a run, not to the rowing its letters are near.
+        meant = {**exercises.ALIASES, **exercises.ACTIVITY_WORDS}
+        self.close = {**{_key(a): n for a, n in meant.items() if n in held}, **{_key(n): n for n in names}}
         listed = [_split(text) for text in (*known, *(word for word, _ in self.words.values()))]
         table = [run for pair in _SAID_AS.items() for run in pair]
         self.vocabulary = {word for run in (*listed, *table) for word in run}
@@ -888,7 +890,9 @@ def keepable(name) -> str | None:
     return kept
 
 
-NEARLY = 0.9  # how alike a name and a listed one are written when one is the other misspelled (difflib's ratio)
+# How alike a name of several words and a listed one are written when one is the other misspelled (difflib's ratio). One word
+# goes by MISSPELLED: in a short one a single letter wrong is already more than this lets through.
+NEARLY = 0.9
 
 
 def new_name(name, names: list[str], kind: str = "lift") -> str | None:
@@ -900,13 +904,17 @@ def new_name(name, names: list[str], kind: str = "lift") -> str | None:
     if kept is None or any(find_exercise(name, names)[:2]) or name_key(name) in map(name_key, exercises.ACTIVITY_WORDS):
         return None
     words = _split(name)
-    for look in (_lookup(tuple(_shared(names))), _lookup(_own_among(names))):
+    alike = NEARLY if len(words) > 1 else MISSPELLED
+    # Whose words it may be less of: an activity's are an activity's (boxing is no box squat), a lift's may be of either.
+    beside = {n for n in names if kind == "lift" or (own_row(n) or exercises.BY_NAME[n]).kind == kind}
+    for held in (tuple(_shared(names)), _own_among(names)):
+        look, near = _lookup(tuple(n for n in held if n in beside)), _lookup(held)
         said = look.form(words, spelled=True)
         if any(said <= text for text in look.texts) or \
-                difflib.get_close_matches(_key(name), list(look.close), n=1, cutoff=NEARLY):
+                difflib.get_close_matches(_key(name), [*near.close, *near.words], n=1, cutoff=alike):
             return None
     if kind == "cardio":
-        listed = [n for n in _shared(names) if exercises.BY_NAME[n].kind == "cardio"]
+        listed = [n for n in _shared(names) if n in beside]
         return None if exercises.ACTIVITY_WORDS.keys() & set(words) or _named_within(name, listed) else kept
     return None if exercises.HOW_WORDS.intersection(words) and _named_within(name, names) else kept
 

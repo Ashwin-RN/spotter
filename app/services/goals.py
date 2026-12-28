@@ -316,7 +316,7 @@ KINDS: dict[str, Kind] = {
         things=("lift",), on_line=True, reached="an estimated max of {}", rounds=True, paced=True),
     "bodyweight": Kind(
         "bodyweight", UNIT, "bodyweight_derived", *rules.BODYWEIGHT_KG, ("weigh_ins",),
-        lambda g, loaded, today: body.series(_scale(loaded), today),
+        lambda g, loaded, today: body.by_day(_scale(loaded), today),
         "weigh_in", "weight", lambda g, name, units: f"Body weight {_weight(g.target_value, units)}",
         {"latest_weigh_in": "the latest weigh-in, on {on}"},
         "weigh-in",
@@ -1404,7 +1404,7 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
 
 def _stood_at(g, points: list, loaded: dict, today: date) -> list[tuple[date, float]]:
     """How its now stood on each day it has a point, since the goal was set (metrics.goal_now_series). For one that goes by its
-    latest reading, the days' own points: of a day with several, their average, as a line of body weight has it (body.line)."""
+    latest reading, the days' own points: of a day with several weigh-ins, the later, as a line of body weight has it (body.by_day)."""
     if not metrics.NOWS[KINDS[g.kind].now][1]:
         return [(on, value) for d, value in points if (on := metrics.on_or_before(d, today)) >= g.start_date]
     if KINDS[g.kind].stood:
@@ -2297,6 +2297,9 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             out["saved"] = _saved(goal, loaded, today, units, data.get("goal_id") in (None, ""))
         for limit in rounded_limits(limit_numbers([goal], loaded, today, units=units)):
             out["limit"] = limit
+        if by == "claude" and goal.kind == "bodyweight" and goal.status == "open" and not offer:
+            from app.services import target_offer  # here, not above: it reads the goals
+            offer = target_offer.at_goal(s, user, today)
         if offer:
             out["offer"] = offer
         if goal.status != "open":

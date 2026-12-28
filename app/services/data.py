@@ -163,10 +163,7 @@ def _earlier(s, user: User, query: Query) -> tuple[dict, str | None]:
 
 def _targets(user: User) -> dict:
     """The daily and weekly amounts, as whoami gives them (R5), the daily goals in grams too (macros-and-asking.md)."""
-    return {"calorie_target_kcal": user.calorie_target_kcal, "protein_target_g": user.protein_target_g,
-            "carbs_target_g": user.carbs_target_g, "fat_target_g": user.fat_target_g,
-            "target_sessions_per_week": user.target_sessions_per_week,
-            "target_cardio_minutes_per_week": user.target_cardio_minutes_per_week}
+    return targets_held.settings(user)
 
 
 def _open_rows(s, user: User, kinds=None) -> list[Goal]:
@@ -213,6 +210,7 @@ def what_is_logged(user_id: int) -> dict:
         user = s.get(User, user_id)
         if user is None:
             return no_account()
+        own(s, user.id)  # the person's own exercises, for the muscles and region of each lift (rules.OWN)
         today = users.today_for(user)
         units = users.units_for(user)
         timed = with_times(s, user, today)

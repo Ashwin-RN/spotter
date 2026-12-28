@@ -79,9 +79,14 @@ def amount(s, user, thing: str, data: dict, by: str, row=None) -> dict:
     kept = targets.row(s, user.id, thing)
     return {"kind": "goal", "shape": AMOUNT, "id": kept and kept.id, "saved": said, "summary": said,
             "amount": {"of": thing, "value": value, "was": was, "says": value is not None and held or None,
-                       "revision": kept and kept.revision},
+                       "revision": kept and kept.revision, "undo": _undo(thing, was) if moved else None},
             "warnings": [f"{name} was ignored: {why}." for name, why in NO_FIELD.items() if common.sent(data.get(name))],
             "links": {"goals": links.page("goals")}}
+
+
+def _undo(thing: str, was) -> dict:
+    """What set_goal takes to put an amount back as it was: the same for all of them, wherever one is kept."""
+    return {"amount_of": thing, **({"status": "dropped"} if was is None else {"target_value": was})}
 
 
 def is_words(data: dict) -> bool:

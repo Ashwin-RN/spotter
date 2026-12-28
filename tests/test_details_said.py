@@ -20,6 +20,7 @@ from app.config import ROOT
 from app.fitness_store import ActivityCardio, ActivityClimb, ActivitySession
 from app.models import CallLog
 from app.services import exercises_own
+from tests import signed_in
 from tests.test_day_climbs import climb
 from tests.test_rebirth_activity_surfaces import call, listed, page_of
 from tests.test_rebirth_memory import DAY, ok, site, switched  # noqa: F401 - fixtures
@@ -299,8 +300,13 @@ def test_get_log_says_them_in_words_and_under_one_key_there_only_when_there_are_
     assert "1,000 ft climbed" in ok(call(client, token, "get_log"))["days"][0]["summary"]
 
     page = page_of(client, f"/day/{TODAY}")
-    assert "Back Squat, set 2: 2 reps left, paused" in page and "Back Squat, set 1:" not in page
-    assert "effort 7 of 10, 50 min" in page and "1,000 ft climbed, blue Pegasus" in page and "Moonlight" in page
+    lifts = signed_in.panel(page, "Lifts")
+    assert signed_in.facts(signed_in.row(lifts, "Back Squat")) == {
+        "Set 1": "220.45 lb × 5", "Set 2": "220.45 lb × 5, 2 reps left, paused"}
+    for row, said in ((signed_in.row(lifts, "The whole session"), "effort 7 of 10, 50 min"),
+                      (signed_in.row(signed_in.panel(page, "Cardio"), "Outdoor Run"), "1,000 ft climbed, blue Pegasus"),
+                      (signed_in.row(signed_in.panel(page, "Also logged"), "Climb, V scale"), "Moonlight")):
+        assert [signed_in.text(p) for p in row.find_all("p", "entry-note")] == [said]
     assert not re.search(r'<input[^>]*name="(?:reps_left|effort|details)', page)  # shown, with no form
 
 

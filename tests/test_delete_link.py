@@ -25,6 +25,7 @@ from app.models import CallLog, User
 from app.services import common, entries
 from app.services.account import NEVER_SETTABLE
 
+from . import signed_in
 from .conftest import TEST_DIR, alembic_config
 from .live import revision_of
 from .test_idempotency import writer  # noqa: F401 - a fixture
@@ -42,8 +43,7 @@ RULE = ("Delete only the entry the person named. When their words fit more than 
         "where they delete it. No link: ask, and delete only on a yes. After a delete, say what was deleted and that "
         "restore_entry brings it back. If the person did not want it deleted, restore it, and say they can turn "
         "deleting off on Settings.")
-WARNING = ("In the chat, your assistant can delete after asking you there. An assistant that runs on its own could "
-           "then delete with nobody watching.")
+WARNING = 'With "In the chat", an assistant running on its own could delete with nobody watching.'
 # Where each kind's Delete button posts: the kind's own delete, which the day page, Foods and Routines draw.
 ACTIONS = {"saved_food": "/foods/{}/delete", "routine": "/routines/{}/delete",
            "program": "/routines/program/{}/delete"}
@@ -415,18 +415,32 @@ def test_the_delete_without_the_form_token_is_refused_and_deletes_nothing(client
 
 # ---------------------------------------------------------------- Settings
 
-def assistant_card(page: str) -> str:
-    return page.split('id="assistant"')[1].split("</section>")[0]
+def assistant_panel(page: str):
+    return signed_in.panel(page, "Your assistant")
+
+
+def confirms(page: str):
+    """(what the row says is chosen, the value checked in its form)."""
+    panel = assistant_panel(page)
+    [checked] = [i.attrs["value"] for i in signed_in.row(panel, "Confirm a delete").find_all("input")
+                 if i.attrs.get("name") == "delete_in_chat" and "checked" in i.attrs]
+    return signed_in.rows(panel)["Confirm a delete"], checked
 
 
 def test_settings_shows_the_choice_beside_the_switch_with_its_warning(client):
     sign_in(client)
-    card = assistant_card(client.get("/settings").text)
-    assert 'action="/settings/claude-can#assistant"' in card  # the switch stays
-    assert 'action="/settings/delete-confirm#assistant"' in card
-    assert "<legend>Where you confirm a delete</legend>" in card and WARNING in card
-    assert re.search(r'value="page" checked', card) and not re.search(r'value="chat" checked', card)
-    assert 'value="chat" aria-describedby="delete-confirm-warning"' in card
+    page = client.get("/settings").text
+    panel = assistant_panel(page)
+    row = signed_in.row(panel, "Confirm a delete")
+    assert list(signed_in.rows(panel))[:2] == ["Allowed to", "Confirm a delete"]  # the switch stays
+    assert [f.attrs["action"] for f in signed_in.row(panel, "Allowed to").find_all("form")] == ["/settings/claude-can#assistant"]
+    assert [f.attrs["action"] for f in row.find_all("form")] == ["/settings/delete-confirm#assistant"]
+    assert [signed_in.text(one) for one in row.find_all("legend")] == ["Where you confirm a delete"]
+    assert confirms(page) == ("On a Spotter page", "page")
+    [warning] = [p for p in row.find_all("p") if p.attrs.get("id") == "delete-confirm-warning"]
+    assert signed_in.text(warning) == WARNING
+    assert {i.attrs["value"]: i.attrs.get("aria-describedby") for i in row.find_all("input")
+            if i.attrs.get("name") == "delete_in_chat"} == {"page": None, "chat": "delete-confirm-warning"}
 
 
 def test_settings_saves_the_chat_and_the_page_back_on_the_card(client):
@@ -434,8 +448,9 @@ def test_settings_saves_the_chat_and_the_page_back_on_the_card(client):
     landed = location(post(client, "/settings/delete-confirm", delete_in_chat="chat"))
     assert landed == SITE + "/settings?saved=delete_in_chat#assistant"
     assert only_user().delete_in_chat is True
-    card = assistant_card(client.get(landed).text)
-    assert "Where you confirm a delete saved." in card and re.search(r'value="chat" checked', card)
+    page = client.get(landed).text
+    assert "Where you confirm a delete saved." in signed_in.text(assistant_panel(page))
+    assert confirms(page) == ("In the chat", "chat")
     again = location(post(client, "/settings/delete-confirm", delete_in_chat="chat"))
     assert "saved=unchanged" in again
     location(post(client, "/settings/delete-confirm", delete_in_chat="page"))
@@ -446,7 +461,7 @@ def test_settings_saves_the_chat_and_the_page_back_on_the_card(client):
 def test_settings_refuses_any_other_value_in_its_own_words(client, sent):
     sign_in(client)
     r = post(client, "/settings/delete-confirm", **sent)
-    assert r.status_code == 400 and web.DELETE_CONFIRM_ERROR in assistant_card(r.text)
+    assert r.status_code == 400 and web.DELETE_CONFIRM_ERROR in signed_in.text(assistant_panel(r.text))
     assert only_user().delete_in_chat is False
 
 

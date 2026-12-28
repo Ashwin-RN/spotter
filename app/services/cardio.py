@@ -71,7 +71,7 @@ from app import db, details, formatting, links, metrics, rules, users
 from app.exercises import ACTIVITY_WORDS, COMPENDIUM
 from app.fitness_store import ActivityCardio as CardioEntry
 from app.models import User
-from app.services import body, labels, trends, weight
+from app.services import body, labels, targets, trends, weight
 from app.services.common import (
     check_by, check_data, check_write_limit, dedupe_key, details_sent, duplicate_note, exercises, find_duplicate, lacking,
     lock_user, no_account, note_left_out, row_dict, said_after, said_left_out, sent, stated_time, truthy, with_details,
@@ -143,7 +143,7 @@ def week_minutes(s, user, today: date) -> dict:
     start = today - timedelta(days=6)
     total = sum(s.scalars(select(CardioEntry.minutes).where(
         CardioEntry.user_id == user.id, CardioEntry.deleted_at.is_(None), CardioEntry.date >= start)))
-    return {"minutes": round(total, 1), "target_minutes": user.target_cardio_minutes_per_week}
+    return {"minutes": round(total, 1), "target_minutes": targets.aim(user, "cardio")}
 
 
 def match_cardio(s, name, user_id: int | None = None, plain: bool = False) -> tuple[object | None, dict | None]:

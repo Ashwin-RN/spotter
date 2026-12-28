@@ -654,14 +654,11 @@ class _Moment:
         return [row for row in rows if row[0] <= self.last]
 
     def weight_line(self) -> tuple:
-        """Weight's line (body.line): each day's weigh-ins, a day of several by their average, or over a long period each week's
-        average, called one. Its last day has the latest weigh-in only where that is the day's one: a sentence says that figure."""
+        """Weight's line (body.line): each day's weigh-in, the later of two, or over a long period each week's average, called one."""
         held = body.line(self.weighed, self.today, self.start, self.last)
 
         def mark(point: body.Point) -> tuple:
-            quantity = "weigh_in" if point.weigh_ins == 1 else "bodyweight_derived"
-            of = ", the average of its week" if held.by == "week" else "" if point.weigh_ins == 1 else (
-                f", the average of {formatting.show(point.weigh_ins, 'count')} weigh-ins")
+            quantity, of = "weigh_in" if point.weigh_ins == 1 else "bodyweight_derived", ", the average of its week" if held.by == "week" else ""
             return point.first, self.plotted(point.kg, quantity), self.number(point.kg, quantity) + of
         points = [mark(point) for point in held.points]
         if not points:
@@ -1755,7 +1752,7 @@ def _day_weight(m: _Moment, on: date, block: dict) -> tuple:
     rows = block.get("readings") or ([block["weigh_in"]] if block["weigh_in"] else [])
     if not rows:
         return None, None
-    says = [f"Weight: {m.number(block['mean_kg'], 'bodyweight_derived')}, the mean of {len(rows)} weigh-ins."] if len(rows) > 1 else []
+    says = [f"Weight: {m.number(rows[-1]['kg'], 'weigh_in')}, the last of {len(rows)} weigh-ins."] if len(rows) > 1 else []
     return says, [_entry(m.number(r["kg"], "weigh_in"), "bodyweight", r, "Weight") for r in rows]
 
 

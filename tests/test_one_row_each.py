@@ -10,12 +10,13 @@ import pytest
 from app import db, items, measure_store, reading, rules, services, shape_store, wants, web
 from app.models import User
 from app.services import account, day_facts, entries, export, fields, happened
+from tests import signed_in
 from tests.test_calllog import rows
 from tests.test_notes_entries import climb, log_waist, log_weight
 from tests.test_pieces_exits import EARLIER, made, now_at
 from tests.test_rebirth_activity_surfaces import call
 from tests.test_rebirth_memory import DAY, ok, raw, site, switched  # noqa: F401 - fixtures
-from tests.test_web import client, day_of, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401 - fixtures
+from tests.test_web import client, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401 - fixtures
 
 TODAY, YESTERDAY = DAY.isoformat(), (DAY - timedelta(days=1)).isoformat()
 # For every kind of entry a page brings back, one change of it.
@@ -377,9 +378,13 @@ def test_the_date_error_says_a_day_is_taken_only_where_it_is():
 def test_a_week_of_cardio_nobody_spoke_of_is_not_known_in_the_sentence_as_in_the_table(site):  # noqa: F811
     http, _, uid, _ = site
     ok(services.log_cardio(uid, {"exercise": "Outdoor Walk", "minutes": 40, "date": (DAY - timedelta(days=10)).isoformat()}, "claude"))
-    page = day_of(http, TODAY)
-    sentence = "Cardio of the last 7 days is not known, as no training is logged, or said for all 7 days"
-    assert sentence in page and "Cardio came to" not in page
+    sentence = "The last 7 days are not known, as no training is logged, or said for all 7 days."
+
+    def week():
+        training = signed_in.panel(http.get("/progress").text, "Last 28 days")
+        row = signed_in.row(training, "Cardio, last 7 days")
+        return (signed_in.rows(training)["Cardio, last 7 days"], signed_in.text(row.find_all("li")[0]),
+                [signed_in.text(p) for p in row.find_all("p", "note")])
+    assert week() == ("Not known", "Thu 17 Dec Lifts not known, cardio not known", [sentence])
     ok(services.log_cardio(uid, {"exercise": "Outdoor Walk", "minutes": 30, "date": TODAY}, "claude"))
-    page = day_of(http, TODAY)
-    assert "Cardio came to 30" in page and "is not known" not in page
+    assert week() == ("30 min", "Thu 17 Dec 0 lift sessions, 30 min cardio", [])

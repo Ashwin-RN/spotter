@@ -125,11 +125,11 @@ from app.mcp_schemas import (
     UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, folded_import, folded_whoami, note_edit, note_entry,
     revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_about, with_ask_field, with_climbs, with_context, with_day_facts,
     with_earlier_targets, with_entry_notes, with_first_log, with_held, with_import_note, with_items, with_left_out,
-    with_next, with_older, with_queries, with_repeat, with_review, with_said, with_standing, with_told,
+    with_next, with_older, with_queries, with_repeat, with_review, with_said, with_standing, with_told, with_worth_saying,
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, bears_on, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, memory, question_card, routines, weight
+from app.services import asks, bears_on, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, meaning, memory, question_card, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -321,8 +321,8 @@ def _validate_write(function, model, result):
 def several_logged() -> type[BaseModel]:
     """log's answer to items, and to the one yes for several weigh-ins."""
     from app import agent_text
-    return with_next(with_ask_field(with_first_log(with_held(LoggedItemsResult, agent_text.HELD_WORDS), agent_text.FIRST_LOG_WORDS),
-                                    agent_text.ASK_WORDS), agent_text.NEXT_STEP_WORDS)
+    return with_worth_saying(with_next(with_ask_field(with_first_log(with_held(LoggedItemsResult, agent_text.HELD_WORDS), agent_text.FIRST_LOG_WORDS),
+                                    agent_text.ASK_WORDS), agent_text.NEXT_STEP_WORDS), agent_text.WORTH_SAYING_WORDS)
 
 
 def _json_text(result: dict) -> tuple[str, int]:
@@ -2134,7 +2134,7 @@ def with_next_step(account: int, out: dict) -> dict:
 def beside_a_save(account: int, out: dict) -> dict:
     """What is put beside a log's answer: the next step, then the limits that meet what was saved, less what the person never
     wants brought up."""
-    return bears_on.at_save(account, with_next_step(account, out))
+    return bears_on.at_save(account, with_next_step(account, {**out, **meaning.beside(account, out)}))
 
 
 def before_page(date, before) -> dict:
@@ -2270,8 +2270,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                    "cardio": RESULTS["log_cardio"]}
     log_results |= {kind: showing_notes(RESULTS[f"log_{kind}"], agent_text.ENTRY_NOTES_WORDS)
                     for kind in ("bodyweight", "measurement", "food")} | {"climb": LogClimbResult}
-    log_results = {kind: with_ask_field(with_first_log(x, agent_text.FIRST_LOG_WORDS), agent_text.ASK_WORDS)
-                   for kind, x in log_results.items()}
+    log_results = {kind: with_worth_saying(with_ask_field(with_first_log(x, agent_text.FIRST_LOG_WORDS), agent_text.ASK_WORDS),
+                                           agent_text.WORTH_SAYING_WORDS) for kind, x in log_results.items()}
     log_results |= {shape: with_first_log(x, agent_text.FIRST_LOG_WORDS) for shape, x in SHAPE_RESULTS.items()}
     data_result = with_queries(with_earlier_targets(RESULTS["get_data"], agent_text.EARLIER_TARGETS_WORDS))
     find_result, save_result = with_repeat(RESULTS["find_food"]), RESULTS["save_food"]
@@ -2613,6 +2613,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         portion: Annotated[str | None, Field(
             description="A food entry's portion, how much was eaten, in the person's words. null clears it.")]
             = not_sent(),
+        grams: Annotated[Number | None, Field(description=agent_text.EDIT_GRAMS_WORDS)] = None,
+        servings: Annotated[Number | None, Field(description=agent_text.EDIT_SERVINGS_WORDS)] = None,
         exercise: Annotated[str | None, Field(
             description="A cardio entry's activity, as list_exercises gives it.")] = not_sent(),
         minutes: Annotated[Number | None, Field(description="A cardio entry's minutes, 1 to 600.")] = None,
