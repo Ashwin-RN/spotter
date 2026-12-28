@@ -1,6 +1,7 @@
 """Several entries in one call: log, edit_entry and restore_entry with items.
 
-One call is one write: all of it is written, or none. The parts, in the order a call meets them:
+One call is one write: an item that is wrong refuses all of it. One that only waits for the person does not: the rest is
+written. The parts, in the order a call meets them:
 
 shape      what is wrong with the list itself, before anything is read: every fault in one refusal.
 write      the call from its look-ups to its kept answer. A USDA food is looked up before the account's lock, never under
@@ -18,6 +19,10 @@ not a fault: it goes back to its savepoint, the rest is written, and all that wa
 (weight.hold_all), judged against the final rows. A set far above everything lifted waits too (slips): its item writes
 the rest of its sets, or nothing when no set is left or it is an edit, and all of the call that waits is one question, in held.
 
+A log's item with something left out, and nothing else wrong, waits too (_left_out): a walk with no minutes, an estimate with no
+portion. Its row says what is missing and how to go on, and it is sent alone once the person has said it. When no item of the call
+can be written, or one is wrong, the call is refused and each fault is named, what was left out too.
+
 An item is an object of the function's own fields, already read: canonical names, a date as a date. step(item) runs one
 as the single call would, and gives that kind's own answer; run reads from it what was written and nothing else. It may
 add said, a list of sentences for the item's summary (the exercises of the person's own it made). A goal, a target, a saved
@@ -29,6 +34,7 @@ takes no entry's place, and its row is what its own step answered.
 It imports the services and is imported by none of them but weight.resolve, which writes a yes with answer."""
 
 import dataclasses
+import re
 from typing import Callable
 
 from sqlalchemy import func, select
@@ -52,6 +58,8 @@ KINDS = tuple(dict.fromkeys((*entries.EDITABLE, *entries.OWN_EDIT)))
 LABELS = {kind: common.KIND_LABELS[kind][0].capitalize() for kind in KINDS}
 ALONE = "Send it in a call of its own, without items."
 AGAIN = "Nothing was written: send every item again, the right ones too."
+_IN_IT = re.compile(r"(?:details\.)?(?:parts|entries)\[\d+\](?:\.|: )")  # where in an item a field is: said in the note, not to a person
+LATER = "The rest of the call is saved: then send this item alone, whole."
 ONE_PLACE = "Send one of the two."
 ONE_TOTAL = ("Send the day's total alone, or each amount to add with mode increment, and allow_repeat true in the second of "
              "two that are the same.")
@@ -144,6 +152,28 @@ def _refusal(problems: list[dict]) -> dict:
     fixes = dict.fromkeys(p["fix"] for p in problems)
     return rules.error(problems[0]["error"], " ".join(p["message"] for p in problems), " ".join([*fixes, AGAIN]),
                        errors=problems)
+
+
+def _left_out(function: str, items: list[dict], refused: list[tuple]) -> bool:
+    """Whether all that is wrong with a call of several, in (its place, its refusal) pairs, is something left out of entries to log:
+    those wait for it, and hold up no other. A note does not wait: what it lacks, such as how long it holds, is the
+    assistant's to say."""
+    return function == "log" and len(items) > 1 and all(
+        _kind(function, items[i]) not in (None, NOTE) and all(p["error"] == "missing_field" for p in out.get("errors", [out]))
+        for i, out in refused)
+
+
+def _lacks(i: int, kind: str, item: dict, refused: dict) -> dict:
+    """The row of an item that waits for what was left out: what it is of, in the person's words, and what is missing."""
+    inside = [part for held in (item.get("parts"), _details(item).get("entries")) for part in common.listed(held) or ()
+              if isinstance(part, dict)]
+    named = next((part[name] for part in inside for name in ("movement", "exercise", "description") if part.get(name)), None)
+    missing = " ".join(dict.fromkeys(_IN_IT.sub("", p["message"]) for p in refused.get("errors", [refused])))
+    of = rules.quote(named) if isinstance(named, str) else common.KIND_LABELS[kind][0]
+    of = of[:1].upper() + of[1:]
+    fix = refused["fix"].replace(f" {rules.NOT_LOGGED}", "")
+    return {"item": i, "kind": kind, "waiting": True, "summary": _or(f"{of}: {missing}", f"{of}: something is missing."),
+            "note": _or(f"{fix} {LATER}", LATER, NOTE_BYTES)}
 
 
 def one_alone(arguments: dict) -> dict:
@@ -260,10 +290,13 @@ def looked_up(user_id: int, function: str, items: list, unread: dict | None = No
     problems += [(i, out) for i, r in enumerate(routed) if r.kind == NOTE
                  and (out := memory.refused_beside(user_id, items[i], (unread or {}).get(i, ()))) is not None]
     foods = {}
+    if _left_out(function, items, problems):  # run writes the rest, and says what waits
+        problems = []
     if not problems:
         foods = food._looked_up(wanted)
         failed = (food.unlooked(user_id, data, BY, foods) for _, data in meals)
-        problems = [(i, said(i, out)) for (i, _), out in zip(meals, failed) if out is not None][:1]
+        problems = next(([(i, said(i, out))] for (i, _), out in zip(meals, failed)
+                         if out is not None and not _left_out(function, items, [(i, out)])), [])
     if not problems:
         return foods, None
     return {}, problems[0][1] if len(items) == 1 else _refusal([_problem(i, out) for i, out in problems])
@@ -313,6 +346,9 @@ def run(s, user, function: str, items: list, step: Callable[..., dict], foods: d
     whole = s.begin_nested()
     try:
         done, refused, waiting, asked = _passes(s, user.id, function, items, step, unread or {})
+        lacking = []
+        if (done or waiting or asked) and _left_out(function, items, [*refused.items()]):
+            lacking, refused = [_lacks(i, _kind(function, items[i]), items[i], refused[i]) for i in sorted(refused)], {}
         notes, done = [d for d in done if d.kind == NOTE], [d for d in done if d.kind != NOTE]
         problems = _named(function, items, done, refused) + _displaced(s, user.id, done)
         if function == "log":
@@ -321,7 +357,7 @@ def run(s, user, function: str, items: list, step: Callable[..., dict], foods: d
             whole.rollback()
             return _refusal(_as_they_stand(user.id, function, items, problems))
         whole.commit()
-        return answer(s, user, done, waiting, asked, notes, first_of_week=first_of_week)
+        return answer(s, user, done, waiting, asked, notes, lacking, first_of_week=first_of_week)
     finally:
         s.info.pop(common.LIMIT_ASKED, None)
 
@@ -478,13 +514,13 @@ def _n(count: int, noun: str, many: str | None = None) -> str:
     return f"{formatting.show(count, 'count')} {noun if count == 1 else many or noun + 's'}"
 
 
-def answer(s, user, done: list[Done], waiting: dict | None = None, asked: dict | None = None, notes: list[Done] = (), *,
-           first_of_week=False) -> dict:
+def answer(s, user, done: list[Done], waiting: dict | None = None, asked: dict | None = None, notes: list[Done] = (),
+           lacking: list[dict] = (), *, first_of_week=False) -> dict:
     """{results, summary[, undo][, proposal, expires_at, note][, held]}, from the entries as they stand: a row an item, in the
     order sent; undo, what restore_entry takes to put back each edit that changed something, the last one first; and
     with weigh-ins that wait ({item: the change weight.hold would ask about}), their one question; held, the one of the
     sets that wait (slips.joined). No entry and no link, so it is small enough to be kept for a retry. done: in the order they
-    ran, less the notes, whose rows are their own (memory.row)."""
+    ran, less the notes, whose rows are their own (memory.row). lacking: the rows of what waits for something left out."""
     waiting, asked = waiting or {}, asked or {}
     today, units = users.today_for(user), users.units_for(user)
     held = slips.joined(s, user, BY, {i: row for i, (_, row) in asked.items()} | {
@@ -495,9 +531,11 @@ def answer(s, user, done: list[Done], waiting: dict | None = None, asked: dict |
     results.update({i: {"item": i, "kind": kind, "waiting": True, "summary": _waiting(row)} for i, (kind, row) in asked.items()})
     _units_notes(done, [results[i] for i in sorted(results)])
     results.update({d.item: {"item": d.item, "kind": NOTE, **memory.row(d.out)} for d in notes})
+    results.update({row["item"]: row for row in lacking})
     results = [results[i] for i in sorted(results)]
     out = {"results": results, "summary": _joined(_summary(
-        s, user, done, rows, len(waiting), held, [d.out for d in notes], first_of_week, today, units))}
+        s, user, done, rows, len(waiting), held, [d.out for d in notes], [row["summary"] for row in lacking], first_of_week, today,
+        units))}
     undo = [{"kind": d.kind, "entry_id": d.ids[0], "revision": rows[d.kind, d.ids[0]].revision, "undo_edit": True}
             for d in reversed(done) if d.edited and d.wrote]
     if undo:
@@ -541,6 +579,8 @@ def _row(d: Done, held: list, today, units) -> dict:
         row["note"] = _or(d.out["hand_check"], f"{each}: both hands together are above the bar lift's heaviest set. "
                           "Ask the person once: is the weight for one hand, or for both? If for both, halve it with "
                           "edit_entry.", NOTE_BYTES)
+    if d.kind == food.KIND and d.wrote and "day" in d.out and (asked := food.asked(held, d.out["day"])):
+        row["note"] = _or(asked, "", NOTE_BYTES)
     return row
 
 
@@ -656,8 +696,8 @@ def _units_notes(done: list[Done], results: list[dict]) -> None:
             free[0]["note"] = text
 
 
-def _summary(s, user, done: list[Done], rows: dict, waiting: int, held: dict | None, notes: list[dict], first_of_week: bool,
-             today, units) -> list[str]:
+def _summary(s, user, done: list[Done], rows: dict, waiting: int, held: dict | None, notes: list[dict], lacking: list[str],
+             first_of_week: bool, today, units) -> list[str]:
     """The call in a line, then its notes, then each sentence about a whole day or session once, however many items it is
     about. That nothing is written, or changed, is said only when no note was saved either."""
     logged = [d for d in done if not d.edited and not d.restored]
@@ -669,7 +709,7 @@ def _summary(s, user, done: list[Done], rows: dict, waiting: int, held: dict | N
     did = [f"{_n(n, noun, many)} {verb}" for n, noun, many, verb in (
         (len(fresh), "entry", "entries", "written"), (len(changed), "entry", "entries", "changed"),
         (len(restored) - len(undone), "entry", "entries", "restored"), (len(undone), "edit", None, "undone")) if n]
-    nothing = "Nothing is written yet." if waiting else None if held or (notes and not done) else "Nothing changed."
+    nothing = "Nothing is written yet." if waiting or lacking and not done else None if held or (notes and not done) else "Nothing changed."
     lines = [f"{' and '.join(did)}{when}."] if did else [nothing] if nothing and not any(map(memory.wrote, notes)) else []
     lines += memory.counted(notes)
     there = sum(d.again for d in logged)
@@ -682,6 +722,8 @@ def _summary(s, user, done: list[Done], rows: dict, waiting: int, held: dict | N
         lines.append(f"{_n(waiting, 'weigh-in')} {'waits' if waiting == 1 else 'wait'} for the person's answer.")
     if held:
         lines.append(_waiting(held))
+    if lacking:
+        lines.append(f"Not logged yet: {' '.join(lacking)}")
     return [*lines, *_wholes(s, user, [d for d in logged if d.wrote], rows, first_of_week, today, units)]
 
 

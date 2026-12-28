@@ -74,7 +74,7 @@ The pages behind sign-in (`web.py`, `view_web.py`, `context_web.py`, `signed_in_
 | `save_routine` | a saved name | `save_program` puts it on a day |
 | `what_is_logged` | the areas and fields that hold something | `get_data` |
 | `import_entries`, a dry run | what would be written | the person's yes, then the same call again, which writes it |
-| `delete_entry`, the first call | what would go, and a link. A note or an event goes at once | the person deletes it on the page |
+| `delete_entry`, the first call | what would go, and a link. A note, an event, or an entry the assistant logged in the last hour goes at once | the person deletes it on the page |
 
 ## Where things are
 

@@ -144,8 +144,8 @@ def _bests(now: _Saved, history, session: LiftSession, raised: Collection[str]) 
         day = _beaten_on(history, best["exercise"], best)
         return lifts.shown_best(best, now.units)["text"] + (f" on {now.on(day)}" if day else "")
     more = len(held) - 2
-    more = f", and {formatting.show(more, 'count')} more {'lift' if more == 1 else 'lifts'}" if more > 0 else ""
-    text = f"New best{'' if len(held) == 1 else 's'}: {'; '.join(map(said, held[:2]))}{more}."
+    more = f" New bests in {formatting.show(more, 'count')} more {'lift' if more == 1 else 'lifts'}." if more > 0 else ""
+    text = " ".join(f"New best: {said(best)}." for best in held[:2]) + more
     return [Point(lifts.KIND, held[0]["exercise"], text, BEST, {"bests": [
         {name: best[name] for name in ("exercise", "kind", "value", "previous")} for best in held]})]
 
@@ -207,7 +207,8 @@ def _food(now: _Saved) -> list[Point]:
         return []
     day = food.day_numbers(now.user, *food._day_rows(now.s, now.user.id, now.today),
                            targets.held(now.s, now.user, now.today).on(now.today))
-    macros = {name: held for name, held in (day.get("macros") or {}).items() if held.get("left_g") is not None}
+    macros = {name: held for name, held in (day.get("macros") or {}).items()  # with no food's figure, what is left is not known
+              if held.get("left_g") is not None and held["g"] is not None}
     of = [("calories", day["remaining_kcal"], day["target_kcal"], "kcal", "", 0)] if day["remaining_kcal"] is not None else []
     of += [(name, held["left_g"], held["target_g"], "grams", f" of {name}", held["entries_without"])
            for name, held in macros.items() if name == "protein" or not (of or "protein" in macros)]

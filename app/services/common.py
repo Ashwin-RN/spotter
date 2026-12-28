@@ -830,8 +830,8 @@ def write_count(s: Session, user_id: int) -> tuple[int, int]:
 def too_many_writes(count: int, wait: int) -> dict:
     """check_write_limit's refusal, shared with the window in memory (D3)."""
     return error("too_many_writes",
-                 f"{count} write calls in the last {WRITE_WINDOW_MINUTES} minutes, this one included; "
-                 f"the most is {WRITE_LIMIT}. "
+                 f"{count} write calls in the last {WRITE_WINDOW_MINUTES} minutes, this one included, "
+                 f"and the most is {WRITE_LIMIT}. "
                  "Nothing was saved.",
                  f"Wait {wait} minute{'s' if wait != 1 else ''}, then send it again.", wait_minutes=wait)
 
@@ -894,8 +894,8 @@ def check_read_limit(s: Session, user_id: int, function: str, limit: int = READ_
 def too_many_lookups(function: str, count: int, wait: int, limit: int = READ_LIMIT) -> dict:
     """check_read_limit's refusal, shared with the window in memory (D3)."""
     return error("too_many_reads",
-                 f"{count} {short_list.said(function)} calls in the last {WRITE_WINDOW_MINUTES} minutes, this one included; "
-                 f"the most is {limit}.",
+                 f"{count} {short_list.said(function)} calls in the last {WRITE_WINDOW_MINUTES} minutes, this one included, "
+                 f"and the most is {limit}.",
                  f"Wait {wait} minute{'s' if wait != 1 else ''}, then look it up again. A food already found can be "
                  "logged by its id meanwhile.", wait_minutes=wait)
 
@@ -920,8 +920,8 @@ def check_reads(user_id: int, functions, limit: int = READS_LIMIT, extra: int = 
 def too_many_reads(count: int, wait: int, limit: int = READS_LIMIT) -> dict:
     """check_reads' refusal, shared with the window in memory (D3, D13)."""
     return error("too_many_reads",
-                 f"{count} read calls in the last {WRITE_WINDOW_MINUTES} minutes, this one included; "
-                 f"the most is {limit}.",
+                 f"{count} read calls in the last {WRITE_WINDOW_MINUTES} minutes, this one included, "
+                 f"and the most is {limit}.",
                  f"Wait {wait} minute{'s' if wait != 1 else ''}, then ask again.", wait_minutes=wait)
 
 
@@ -1085,7 +1085,7 @@ def said_left_out(words: list[str], edit: dict, when: str = "To add it") -> str:
     what is not there is named, with the edit_entry that adds it. words: each of them, "" with none."""
     if not words:
         return ""
-    return (f"{SAID_LEFT_OUT}{'; '.join(words)}. {when}, send edit_entry with "
+    return (f"{SAID_LEFT_OUT}{', '.join(words)}. {when}, send edit_entry with "
             f"{json.dumps(edit, ensure_ascii=False, separators=(', ', ': '))}.")
 
 
@@ -1285,6 +1285,16 @@ def newest_version(s: Session, row):
     return s.scalar(select(kept).where(*_versions(kept, fitness_store.kind_of(row), row), kept.why.in_(UNDOABLE),
                                        kept.created_at >= since)
                     .order_by(kept.id.desc()).limit(1))
+
+
+def changed_by(s: Session, row) -> set[str]:
+    """Who has changed an entry since it was logged: nobody for one that stands as it was logged."""
+    own = OWN_HISTORY.get(type(row))
+    if own is not None:
+        return set(s.scalars(select(own.c.actor).where(
+            own.c.user_id == row.user_id, own.c.entry_id == row.id, own.c.action.in_(UNDOABLE))))
+    kept = fitness_store.Revision
+    return set(s.scalars(select(kept.by).where(*_versions(kept, fitness_store.kind_of(row), row), kept.why.in_(UNDOABLE))))
 
 
 def read_version(model, version) -> dict:

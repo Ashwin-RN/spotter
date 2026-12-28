@@ -158,7 +158,7 @@ from app.wants import BY_NAME, QUESTIONS, Question
 
 TIME_ZONE_NOTE = ("No time zone is set, so today is the UTC date. Set it now with update_settings: use the "
                   "person's time zone if you know it, otherwise ask once which city they are in. Set it "
-                  "yourself; the person has nothing to do.")
+                  "yourself. The person has nothing to do.")
 # new_account_note, in its parts.
 NOTHING_LOGGED = "Nothing is logged on this account yet."
 HI_THERE = ("Give the person links.hi_there once, last in your reply: it is a short read on how to set up, "

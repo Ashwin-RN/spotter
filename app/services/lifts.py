@@ -79,7 +79,6 @@ Every write here locks the user row first (common.lock_user), then checks the wr
 from collections import Counter, namedtuple
 from collections.abc import Collection, Iterable, Sequence
 from datetime import date, datetime, timezone
-from itertools import groupby
 from types import SimpleNamespace
 from typing import NamedTuple
 
@@ -324,24 +323,15 @@ def _set_words(name: str, w, r, t, d, units=None) -> tuple:
 
 
 def sets_text(sets: list[tuple], units=None) -> str:
-    """_numbers_text's words of (exercise, weight, reps[, time_s, distance_m[, details]]), with what was said of a set
-    after its numbers: "Back Squat 2 \u00d7 5 at 100 kg; 1 \u00d7 5 at 100 kg, 2 reps left, paused". Sets of a lift that
-    read alike, one after the other, are said once, and a set with its drops is one (set_text). With nothing said of any,
-    the numbers alone."""
-    if not any(x[5:] and x[5] for x in sets):
-        return _numbers_text(sets, units)
+    """The sets of (exercise, weight, reps[, time_s, distance_m[, details]]) in words, a lift at a time. All alike are
+    counted (_alike): "Back Squat 3 \u00d7 5 at 80 kg, paused". Sets that differ stand in their order (_in_order): "Bench Press
+    70 kg \u00d7 5, 5, 5, then 60 \u00d7 6". Lifts are joined as a list, or are a sentence each where something was said of a
+    set."""
     by_lift: dict[str, list] = {}
     for rows in lifting.whole(sets, lambda x: x[0], _told):
-        numbers, said = set_text(rows, units) if len(rows) > 1 else ("", details.words(_told(rows[0]), units))
-        by_lift.setdefault(rows[0][0], []).append((said, numbers, rows[0][:5]))
-    lines = []
-    for name, held in by_lift.items():
-        texts = []
-        for (said, numbers, _), run in groupby(held, key=lambda one: (one[0], one[1], (one[0] or one[1]) and one[2])):
-            numbers = numbers and f"{name} {numbers}" or _numbers_text([x for *_, x in run], units)
-            texts.append(", ".join(filter(None, (numbers.removeprefix(f"{name} ") if texts else numbers, said))))
-        lines.append("; ".join(texts))
-    return ". ".join(lines)
+        by_lift.setdefault(rows[0][0], []).append(rows)
+    lines = [f"{name} {_alike(held, units) or _in_order(held, units)}" for name, held in by_lift.items()]
+    return ". ".join(lines) if any(map(_told, sets)) else _joined(lines)
 
 
 def _told(x: Sequence) -> dict:
@@ -358,12 +348,20 @@ def set_text(rows: Sequence[tuple], units=None) -> tuple[str, str]:
 
 
 def _of_whole(rows: Sequence[tuple]) -> list[str]:
+    if len(rows) == 1:
+        return []
     first, *then = (_told(x).get(HOW) or [] for x in rows)
     return list(dict.fromkeys([*first, *(word for word in (then or [[]])[0] if all(word in some for some in then))]))
 
 
 def _parts(rows: Sequence[tuple], units=None) -> list[tuple[str, str]]:
-    """Each row of one set in words, in full and with no unit after its weight: what was said of the whole is not in them."""
+    """Each row of one set in words, in full and with no unit after its weight, with what was said of it alone (_rows_said)."""
+    return [tuple(", ".join(filter(None, (text, own))) for text in (full, short)) for full, short, own in _rows_said(rows, units)]
+
+
+def _rows_said(rows: Sequence[tuple], units=None) -> list[tuple[str, str, str]]:
+    """Each row of one set: its numbers in full, the same with no unit after its weight, and what was said of it and not of the
+    whole set (_of_whole)."""
     whole, out = _of_whole(rows), []
     for name, w, r, *rest in rows:
         (t, d), told = (*rest[:2], None, None)[:2], rest[2] if rest[2:] and rest[2] else {}
@@ -373,35 +371,49 @@ def _parts(rows: Sequence[tuple], units=None) -> list[tuple[str, str]]:
         if w is not None and w > 0 and t is None and d is None:
             short = full.replace(formatting.show(w, "weight_kg", units=units),
                                  formatting.show(w, "weight_kg", unit=False, units=units), 1)
-        out.append(tuple(", ".join(filter(None, (text, details.words(own, units)))) for text in (full, short)))
+        out.append((full, short, details.words(own, units)))
     return out
 
 
 HOW = "technique"  # the label for how a set was done (shapes.DETAILS)
 
 
-def _numbers_text(sets: list[tuple], units=None) -> str:
-    """'Back Squat 3 \u00d7 5 at 80 kg and Bench Press 60 kg \u00d7 5, 60 kg \u00d7 4' from (exercise,
-    weight, reps[, time_s, distance_m]), in order: one part a lift, joined as a list. Sets are grouped by their shown
-    words (R8), so two sets that read 225 lb \u00d7 5 read "2 \u00d7 5 at 225 lb" whatever kg they hold. In kg shown
-    equals stored, so no kg text moves. Each kind's words (exercise-list.md R14): a pair "3 \u00d7 10 at 25 kg each",
-    one side at a time "3 \u00d7 10 a side at 20 kg each", help "3 \u00d7 8 with 20 kg help", a hold
-    "Plank 2 \u00d7 60 s" and "Plank 60 s at 10 kg", a carry "Farmer's Carry 2 \u00d7 40 m at 32 kg each in 45 s",
-    a band "Band Pull-Apart 3 \u00d7 15". One set of time or distance reads with no count before it."""
-    groups: dict[str, list[tuple]] = {}
-    for name, w, r, *rest in sets:
-        t, d = (list(rest) + [None, None])[:2]
-        groups.setdefault(name, []).append(_set_words(name, w, r, t, d, units))
-    times = "\u00d7"
-    parts = []
-    for name, rows in groups.items():
-        if len(set(rows)) == 1:
-            done, weight, after, of_reps = rows[0]
-            count = f"{formatting.show(len(rows), 'count')} {times} " if of_reps or len(rows) > 1 else ""
-            parts.append(" ".join(x for x in (f"{name} {count}{done}", weight, after) if x))
-        else:
-            parts.append(f"{name} " + ", ".join(_mixed(*row) for row in rows))
-    return _joined(parts)
+def _alike(held: list[Sequence[tuple]], units=None) -> str | None:
+    """A lift's sets, each its rows, when all read alike and none went on, else None. They are alike by their shown words (R8),
+    so two sets that read 225 lb \u00d7 5 read "2 \u00d7 5 at 225 lb" whatever kg they hold. Each kind's words
+    (exercise-list.md R14): a pair "3 \u00d7 10 at 25 kg each", one side at a time "3 \u00d7 10 a side at 20 kg each", help
+    "3 \u00d7 8 with 20 kg help", a hold "2 \u00d7 60 s" and "60 s at 10 kg", a carry "2 \u00d7 40 m at 32 kg each in 45 s".
+    One set of time or distance reads with no count before it."""
+    alike = {(_words_of(first, units), details.words(_told(first), units)) for first, *_ in held}
+    if len(alike) > 1 or any(len(rows) > 1 for rows in held):
+        return None
+    [((done, weight, after, of_reps), said)] = alike
+    count = f"{formatting.show(len(held), 'count')} \u00d7 " if of_reps or len(held) > 1 else ""
+    return ", ".join(filter(None, (" ".join(filter(None, (f"{count}{done}", weight, after))), said)))
+
+
+def _in_order(held: list[Sequence[tuple]], units=None) -> str:
+    """A lift's sets one after the other: "60 kg \u00d7 5, 4, 70 \u00d7 3". A weight is said once for the sets that follow at it,
+    and its unit once in the line. What was said of a set is in brackets after it. A drop or rest-pause follows its set by
+    "then", and the next set after one says its weight again."""
+    texts, at, unit = [], None, True
+    for rows in held:
+        _, weight, _, of_reps = _words_of(rows[0], units)
+        weight = weight if of_reps and weight and weight.startswith("at ") else None  # help is said with every set
+        words = []
+        for full, short, own in _rows_said(rows, units):
+            text = full if unit else short
+            if not words and weight and weight == at:
+                text = text.partition(" \u00d7 ")[2]
+            words.append(f"{text} ({own})" if own else text)
+            unit = unit and not weight
+        texts.append(", then ".join(words) + (f" ({whole})" if (whole := ", ".join(_of_whole(rows))) else ""))
+        at = weight if len(rows) == 1 else None
+    return ", ".join(texts)
+
+
+def _words_of(x: Sequence, units=None) -> tuple:
+    return _set_words(*(*x[:5], None, None)[:5], units)
 
 
 def _mixed(done: str, weight, after, of_reps: bool) -> str:
@@ -1085,13 +1097,13 @@ def _add(s: Session, session: LiftSession, sets: list[dict], whole: list[tuple],
     if len(whole) > most:
         errors.append(rules.error(
             "sets_count_out_of_range",
-            f"The session on {formatting.day(on, today)} has {_count(len(held))} set{'' if len(held) == 1 else 's'}; "
+            f"The session on {formatting.day(on, today)} has {_count(len(held))} set{'' if len(held) == 1 else 's'}. "
             f"{_count(len(sets))} more would "
             f"make {_count(len(whole))}, and a session holds at most {_count(most)}.",
             "Send new_session true to start another session that day, or send fewer sets."))
     if len(joined) > rules.TEXT_MAX:
         errors.append(rules.error(
-            "invalid_field", f"The session's notes would be {_count(len(joined))} characters; the most is "
+            "invalid_field", f"The session's notes would be {_count(len(joined))} characters, and the most is "
                              f"{_count(rules.TEXT_MAX)}.",
             "Send shorter notes, or change the session's notes with edit_entry."))
     if errors:

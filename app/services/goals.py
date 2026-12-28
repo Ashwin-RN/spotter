@@ -1742,9 +1742,9 @@ def _measurement_kind(value) -> tuple[str | None, dict | None]:
 
 # A lift sent for a goal of a cardio activity, and the other way about: what it is, what the goal needs, and what to do.
 WRONG_LIST = {
-    "lift": ("{hit} is a cardio activity; {a} needs a lift.", "Use a lift from list_exercises with kind lift. For a time over a "
+    "lift": ("{hit} is a cardio activity, and {a} needs a lift.", "Use a lift from list_exercises with kind lift. For a time over a "
              "distance in {hit}, set kind cardio_best with distance_km."),
-    "cardio": ("{hit} is a lift; {a} needs a cardio activity.", "Use an activity from list_exercises with kind cardio. For an "
+    "cardio": ("{hit} is a lift, and {a} needs a cardio activity.", "Use an activity from list_exercises with kind cardio. For an "
                "estimated max in {hit}, set kind lift.")}
 
 
@@ -2080,7 +2080,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
     Returns {kind, id, goal, progress, warnings, links[, saved][, limit][, offer][, note]} or {error, message, fix}. progress
     is the goal's entry from goal_numbers (status "reached", "on track", "behind", "not enough data" or "no date"), or None
     for a goal that is not open, and for one with limits, whose entry from limit_numbers is limit. saved: _saved's, for an
-    open one. offer: _offered's, or _further's. Every validation failure comes back at once.
+    open one. offer: _offered's or _further's when they are there, else target_offer's. Every validation failure comes back at once.
     A refusal about one input carries field, that input's name (kind, exercise, measurement_kind,
     distance_km, target_value, target_date, start_value, direction, text or status), so the Goals page places it
     by that. A refusal about the whole request (data, by, the account, the write limit, nothing to
@@ -2170,7 +2170,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                     data, said_in = _far(data, said_in)
                 exercise, measurement_kind, distance, own = _identity(s, user.id, kind, data, said_in, errors, warnings, aim)
             if status_ok and status not in (None, "open"):
-                errors.append(rules.error("invalid_field", f"A new goal starts open; status '{status}' needs goal_id.",
+                errors.append(rules.error("invalid_field", f"A new goal starts open. Status '{status}' needs goal_id.",
                                           "Leave status out to set a goal, or give goal_id to close one.",
                                           field="status"))
 
@@ -2278,8 +2278,8 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                 s.flush()
                 offer = _further(goal, loaded, today, units) if there and by == "claude" else None
                 for g in same:
-                    warnings.append(f"There is already an open goal {_text(g, units)} (id {g.id}). Both are kept; "
-                                    f"if the new one replaces it, mark goal {g.id} dropped.")
+                    warnings.append(f"There is already an open goal {_text(g, units)} (id {g.id}). Both are kept. "
+                                    f"If the new one replaces it, mark goal {g.id} dropped.")
         else:
             loaded = load_numbers(s, user.id, today, [goal])
             if target is not None:
@@ -2318,7 +2318,10 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             out["saved"] = _saved(goal, loaded, today, units, data.get("goal_id") in (None, ""))
         for limit in rounded_limits(limit_numbers([goal], loaded, today, units=units)):
             out["limit"] = limit
-        if by == "claude" and goal.kind == "bodyweight" and goal.status == "open" and not offer:
+        # One offer an answer, by where the goal stands. There already: _further's or _offered's, about the goal. Still on the way
+        # to a body weight: the daily target that leads there, when the goal is new or its figure or its date was sent.
+        aimed = data.get("goal_id") in (None, "") or target is not None or target_date is not None or undated
+        if by == "claude" and goal.kind == "bodyweight" and aimed and progress and progress["status"] != "reached":
             from app.services import target_offer  # here, not above: it reads the goals
             offer = target_offer.at_goal(s, user, today)
         if offer:

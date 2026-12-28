@@ -298,7 +298,7 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
     for wrong, right in (("grams", "saved_food_id"), ("servings", "usda_fdc_id")):
         if present(wrong) and right in ids:
             errors.append(rules.error("invalid_field", f"{where}: {wrong} does not go with {right}.",
-                                      "A saved food takes servings; a USDA food takes grams."))
+                                      "A saved food takes servings. A USDA food takes grams."))
     # An amount with no food to measure it by is refused, never dropped (inputs.md, the fix round).
     for amount, food_id, food in (("servings", "saved_food_id", "a saved food's"), ("grams", "usda_fdc_id",
                                                                                      "a USDA food's")):
@@ -610,11 +610,28 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
             out["summary"] += common.note_left_out([(entry_tuple(e), e.get("notes", "")) for e in checked],
                                                    [(entry_tuple(r), r.notes) for r in rows])
             out["note"] = duplicate_note("meal")
+        elif asking := asked(rows, day):
+            out["note"] = asking
         elif guesses:
             out["note"] = (f"{formatting.show(guesses, 'count')} {'entry is' if guesses == 1 else 'entries are'} Claude's "
                            f"{'estimate' if guesses == 1 else 'estimates'}: the person can confirm or correct "
                            f"{'it' if guesses == 1 else 'them'}, and the day total says how much of it is estimated.")
         return out
+
+
+def asked(rows: list[FoodEntry], day: dict) -> str:
+    """What the assistant is asked for when the person keeps to an amount of a macro and the food just logged has no figure for
+    it: its own estimate, marked as one, as a food's calories are. Spotter makes none up. A saved or USDA food is not asked for,
+    its numbers being its own. "" with nothing missing."""
+    rows = [row for row in rows if row.source in ("you_said", "claude_estimate")]
+    kept = {m: held["target_g"] for m in rules.MACROS if (held := (day.get("macros") or {}).get(MACRO_NAMES[m])) and held["target_g"]}
+    lacks = {m: [row.id for row in rows if getattr(row, m) is None] for m in kept}
+    lacks = {m: ids for m, ids in lacks.items() if ids}
+    if not lacks:
+        return ""
+    ids = sorted({id_ for some in lacks.values() for id_ in some})
+    return (f"They keep to a day's {' and '.join(MACRO_NAMES[m] for m in lacks)}, and food {', '.join(map(str, ids))} has none. "
+            f"Now send your estimate: edit_entry with {', '.join(lacks)} and estimated true. Tell them it is one.")
 
 
 def _entries(s, user: User, data: dict, resolved: dict, by: str) -> tuple:
@@ -627,7 +644,7 @@ def _entries(s, user: User, data: dict, resolved: dict, by: str) -> tuple:
     lo, hi = ENTRIES
     if not isinstance(raw, list) or not lo <= len(raw) <= hi:
         count = len(raw) if isinstance(raw, list) else 0
-        errors.append(rules.error("invalid_field", f"entries holds {count}; it needs {lo} to {hi}.",
+        errors.append(rules.error("invalid_field", f"entries holds {count}. It needs {lo} to {hi}.",
                                   "Send entries as a list: one object per food, each with a description."))
         raw = raw[:hi] if isinstance(raw, list) else []
     default_meal = meal_for(users.now_for(user))
@@ -652,7 +669,7 @@ def _top_note(data: dict, checked: list) -> list[dict]:
     joined = "\n".join(text for text in (note, checked[0].get("notes")) if text)
     if len(joined) > rules.TEXT_MAX:
         return [rules.error("invalid_field", f"The log's notes and Entry 1's would be "
-                            f"{formatting.show(len(joined), 'count')} characters together; the most is "
+                            f"{formatting.show(len(joined), 'count')} characters together, and the most is "
                             f"{formatting.show(rules.TEXT_MAX, 'count')}.",
                             "The log's notes go on its first entry. Send shorter notes.")]
     checked[0]["notes"] = joined
@@ -848,7 +865,7 @@ def _meal_items(s, user_id: int, raw, resolved: dict) -> tuple[list[dict] | None
     lo, hi = rules.MEAL_ITEMS
     if not isinstance(raw, list) or not lo <= len(raw) <= hi:
         count = len(raw) if isinstance(raw, list) else 0
-        return None, [rules.error("invalid_field", f"items holds {count}; a meal needs {lo} to {hi}.",
+        return None, [rules.error("invalid_field", f"items holds {count}. A meal needs {lo} to {hi}.",
                                   f"Send items as a list: one object per food of the meal, {lo} to {hi}.")]
     items, errors = [], []
     for n, item in enumerate(raw, start=1):
