@@ -338,6 +338,39 @@ def test_a_correction_and_a_delete_say_what_they_did(chat):
     assert line["name"] == "Not deleted yet: Banana" and line["mark"] == "none"
 
 
+def test_a_correction_of_today_s_food_says_what_is_left_of_the_goals_it_moved(chat):
+    chat.settings(calorie_target_kcal=2000, protein_target_g=100)
+    chat.send(**food(("Banana", 105, {}), ("Peanuts", 136, {"protein_g": 6})))
+    banana, peanuts = chat.said["ids"]
+    fix = lambda entry, revision, **details: chat.line("edit_entry", kind="food", entry_id=entry, revision=revision, details=details)
+    assert fix(banana, 1, kcal=120)["words"] == "kcal from 105 to 120. 1,744 kcal left today."
+    assert fix(peanuts, 1, kcal=2500)["words"] == "kcal from 136 to 2,500. 620 kcal over today."
+    assert fix(peanuts, 2, protein_g=10)["words"] == "protein from 6 to 10. Protein: 90 g left at most today."
+    assert "left" not in fix(peanuts, 3, portion="2 handfuls")["words"]
+    assert fix(peanuts, 4, portion="2 handfuls") == {
+        "mark": "same", "name": "Nothing to change: Peanuts", "words": "Thu 17 Dec.", "figure": "2,500 kcal"}
+
+
+def test_corrections_in_one_call_are_each_a_line_that_says_it_changed(chat):
+    chat.send(**food(("Banana", 105, {})))
+    entry = chat.said["ids"][0]
+    chat.send(kind="bodyweight", date=ago(0), details={"kg": 80})
+    card = chat.send("edit_entry", items=[{"kind": "food", "entry_id": entry, "revision": 1, "details": {"kcal": 100}},
+                                          {"kind": "bodyweight", "entry_id": chat.said["id"], "revision": 1, "details": {"kg": 79}}])
+    assert [(line["mark"], line["name"], line["figure"]) for line in card["lines"]] == [
+        ("new", "Changed: Banana", "100 kcal"), ("new", "Changed: Body weight", "79 kg")]
+
+
+def test_a_note_changed_ended_or_refused_is_a_line(chat):
+    chat.send(kind="context", details={"text": "Left knee is sore.", "about": "knee", "lasts": "until changed"})
+    note = {"kind": "context", "entry_id": chat.said["id"]}
+    fix = lambda revision, **details: chat.line("edit_entry", **note, revision=revision, details=details)
+    assert fix(1, text="Right knee is sore.") == {"mark": "new", "name": "Note changed", "words": "Right knee is sore."}
+    assert fix(2, text="Right knee is sore.") == {"mark": "same", "name": "Nothing to change: a note", "words": "Right knee is sore."}
+    assert fix(1, text="No.") == {"mark": "none", "name": "Not changed", "words": "Nothing was written. The chat says why."}
+    assert fix(2, state="resolved") == {"mark": "new", "name": "Note ended", "words": "Right knee is sore."}
+
+
 # ================================================================ safe, private and never in the way
 
 def test_what_the_person_never_wants_brought_up_is_not_on_the_card(chat):

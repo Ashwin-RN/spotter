@@ -173,19 +173,37 @@ class _Card:
             gone = self.out.get("deleted") is True
             return [_line(NONE, f"Deleted: {name}" if gone else f"Not deleted yet: {name}", words, figure)]
         if self.did == "changed":
-            if not self.out.get("changed"):
+            if not row.get("changed"):
                 return [_line(SAME, f"Nothing to change: {name}", words, figure)]
-            change = "" if kind_figure else self.out.get("summary", "").partition(" changed: ")[2]
-            return [_line(NEW, f"Changed: {name}", subjects.without(change, self.unsaid) or words, figure)]
+            change = "" if kind_figure else subjects.without(row.get("summary", "").partition(" changed: ")[2], self.unsaid)
+            for column, word in food.MACRO_WORDS.items():
+                change = change.replace(column, word.lower())
+            return [_line(NEW, f"Changed: {name}", " ".join(filter(None, (change or words, self._stands(row, found[0])))), figure)]
         if self.did == "logged" and (row.get("duplicate") or not any(map(self._is_new, found))):
             return [_line(SAME, f"Already logged: {name}", words, figure)]
         return [_line(NEW, name if self.did == "logged" else f"{_capital(self.did)}: {name}", words, figure)]
+
+    def _stands(self, row: dict, entry) -> str:
+        """What is left of today, of each goal that a change of a food moved. A change among several does not say which field it
+        was, so it says nothing of this."""
+        if row["kind"] != food.KIND or entry.date != self.today or row["changed"] is True:
+            return ""
+        eaten, moved = food._day_rows(self.s, self.user.id, entry.date)
+        day = food.day_numbers(self.user, eaten, moved, targets.held(self.s, self.user, self.today).on(entry.date))
+        dials = [self._dial([], [], "today", *one) for column, one in self._tracked(day, eaten).items()
+                 if column in row["changed"] or "date" in row["changed"]]
+        return " ".join(f"{'' if d['unit'] == 'kcal' else d['name'] + ': '}{d['left']} {d['says']} today." for d in dials if "of" in d)
 
     def _note(self, row: dict) -> dict:
         """A note, with its words only where the person lets an assistant read them."""
         if row.get("saved") is False:
             return _line(NONE, "Note not kept", "Notes are off, under Settings.")
         text = next((note.text for note in self.notes if note.id == row.get("id")), "")
+        if self.did == "changed":  # the answer holds the note as it now stands, an ended one too
+            now = row["after"]
+            if not row.get("changed"):
+                return _line(SAME, "Nothing to change: a note", now["text"])
+            return _line(NEW, "Note changed" if now["state"] == "active" else "Note ended", now["text"])
         return _line(SAME, "Note kept already", text) if row.get("duplicate") else _line(NEW, "Note kept", text)
 
     def _when(self, entry) -> str:
@@ -197,7 +215,8 @@ class _Card:
         if self.did != "logged":  # a change is of one food, and not of its meal
             name = found[0].description
         figure = "" if "food" in self.unsaid else formatting.show(sum(int(e.kcal) for e in found), "kcal")
-        return name + self._on(found[0].date), _named([e.description for e in found]), figure
+        words = _named([e.description for e in found]) if self.did == "logged" else self._when(found[0])
+        return name + self._on(found[0].date), words, figure
 
     def _of_lifts(self, found: list) -> tuple[str, str, str]:
         names = list(dict.fromkeys(x.exercise.name for x in found[0].sets))
@@ -456,7 +475,7 @@ class _Card:
         meals = [(_capital(meal) if part is not mine else f"This {meal}", rows)
                  for part in ([e for e in eaten if e.id not in new], mine)
                  for meal in rules.MEALS if (rows := [e for e in part if e.meal == meal])]
-        when, tracked = "today" if on >= self.today else "that day", self._tracked(day, eaten)
+        when, tracked = "today" if on >= self.today else "that day", list(self._tracked(day, eaten).values())
         dials = [self._dial(meals, mine, when, *one) for one in tracked]
         name = _capital(mine[0].meal) if len({e.meal for e in mine}) == 1 else f"{formatting.show(len({e.meal for e in mine}), 'count')} meals"
         note = _named([e.description for e in mine])
@@ -475,22 +494,22 @@ class _Card:
                              f"{formatting.show(e.servings, 'servings')} × {label}" if e.servings else "amount not logged")
         return much + (", estimated" if e.source == "claude_estimate" else "")
 
-    def _tracked(self, day: dict, eaten: list) -> list[tuple]:
-        """What the person tracks: (name, unit, an entry's value, its words, the day's total, the goal, what is left, the foods with
+    def _tracked(self, day: dict, eaten: list) -> dict[str, tuple]:
+        """What the person tracks, by its column: (name, unit, an entry's value, its words, the day's total, the goal, what is left, the foods with
         none). Calories, which every food has. Protein, carbs and fat with a goal for the day, and without one when the grams of a
         food of that day are the person's own: an assistant sends its estimate of them for everybody, and a USDA food has all 3."""
-        out = []
+        out = {}
         if "food" not in self.unsaid:
-            out.append(("Calories", "kcal", lambda e: int(e.kcal), lambda v: formatting.show(v, "kcal"), day["total_kcal"],
-                        day["target_kcal"], day["remaining_kcal"], 0))
+            out["kcal"] = ("Calories", "kcal", lambda e: int(e.kcal), lambda v: formatting.show(v, "kcal"), day["total_kcal"],
+                           day["target_kcal"], day["remaining_kcal"], 0)
         for column, key in food.MACRO_NAMES.items():
             held = (day.get("macros") or {}).get(key)
             if held is None or key in self.unsaid or held["target_g"] is None and not any(
                     getattr(e, column) is not None and e.source != "usda" and not e.macros_estimated for e in eaten):
                 continue
-            out.append((food.MACRO_WORDS[column], "g", lambda e, column=column: getattr(e, column),
-                        lambda v: "not logged" if v is None else formatting.show(v, "grams"), held["g"] or 0, held["target_g"],
-                        held["left_g"], held["entries_without"]))
+            out[column] = (food.MACRO_WORDS[column], "g", lambda e, column=column: getattr(e, column),
+                           lambda v: "not logged" if v is None else formatting.show(v, "grams"), held["g"] or 0, held["target_g"],
+                           held["left_g"], held["entries_without"])
         return out
 
     @staticmethod

@@ -96,6 +96,7 @@ from typing import Annotated, Any, Literal
 from urllib.parse import urlparse
 
 import anyio.to_thread
+from mcp.server.apps import APP_MIME_TYPE
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.routes import build_resource_metadata_url, create_protected_resource_routes
@@ -114,6 +115,7 @@ from starlette.routing import Route
 from app import (answer_shape, calllog, db, details as said_details, guide as guides, items, links, log_shape, pieces, reading, rules,
                  services, shapes, short_list, users, wants)
 from app.auth import JwksTokenVerifier, UserinfoClient
+from app import cards as card_page
 from app.config import ROOT, Settings
 from app.mcp_schemas import (
     CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, GOAL_KINDS_TEXT, IMPORT_ROWS, KEY_DESCRIPTION, NEAR_CUTOFF, NEAR_MISSES,
@@ -127,7 +129,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, bears_on, common, consent, context_activity, context_queries, day_facts, due, food, happened, imports, labels, lifts, memory, routines, weight
+from app.services import asks, bears_on, cards, common, consent, context_activity, context_queries, day_facts, due, food, happened, imports, labels, lifts, memory, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -210,6 +212,7 @@ FIGURES_READS = ("get_figures",)
 ALL_READS = READ_FUNCTIONS + FIGURES_READS
 # The writes that take several entries in one call, as items (app/items.py).
 WITH_ITEMS = ("log", "edit_entry", "restore_entry")
+WITH_CARD = ("log", "edit_entry")  # a delete has none: on most accounts it only gives a link
 
 
 NOT_ALLOWED_MESSAGES = {"log": "This account lets Claude read and log, not delete."}
@@ -1032,6 +1035,7 @@ class Wrapper:
         self.memo = LookupMemo()
         # A refused subject's row: at most one a minute each (consent-and-policy.md, decision 19). One per built app.
         self.refused = LookupMemo(every=REFUSED_ROW_EVERY)
+        self.cards = False  # Settings.cards, set by build_server
 
     async def _account(self, token: AccessToken | None, user: User) -> User:
         """The caller's row, refreshed from the token (what changed, and last_seen_at), and asked of userinfo for a
@@ -1286,7 +1290,15 @@ class Wrapper:
             if closed is not None:
                 return withheld(closed, done if function not in ALL_READS else None)
         return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=result,
-                              is_error=is_error)
+                              is_error=is_error, _meta=await self._card(function, account_id, result, started_at))
+
+    async def _card(self, function: str, account_id: int | None, result: dict, started_at) -> dict | None:
+        """What the app's card draws, beside the answer and never in it (app/services/cards.py): the assistant's words get no
+        longer. None for a function with no card, with cards off, and when it cannot be worked out: the words then go alone."""
+        if not self.cards or function not in WITH_CARD or account_id is None:
+            return None
+        drawn = await anyio.to_thread.run_sync(cards.of, account_id, function, result, started_at)
+        return drawn and {card_page.KEY: drawn}
 
 
 async def _closed(function: str, subject: str | None, account_id: int, authority: dict) -> dict | None:
@@ -2297,6 +2309,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     logging.getLogger("mcp").setLevel(LIBRARY_LOG_LEVEL)
     wrapper = Wrapper(userinfo, admission)
     wrapper.diagnostics = settings.diagnostic_labels
+    wrapper.cards = settings.cards
+    # A chat app draws the page at this address each time the function answers. Both spellings: the standard's, and the older one
+    # some apps still read.
+    card = {"ui": {"resourceUri": card_page.ADDRESS}, "ui/resourceUri": card_page.ADDRESS} if settings.cards else None
     server.wrapper = wrapper
 
     @server.tool(
@@ -2336,6 +2352,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         title="Log an entry",
         description=words["log"],
         annotations=WRITE,
+        meta=card,
     )
     async def log_entry(
         kind: Annotated[str | None, Field(description=agent_text.LOG_KIND_WORDS)] = None,
@@ -2553,6 +2570,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         title="Edit an entry",
         description=words["edit_entry"],
         annotations=WRITE,
+        meta=card,
     )
     async def edit_entry(
         kind: Annotated[str | None, Field(
@@ -2978,6 +2996,21 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     async def can_and_cant() -> str:
         counted()
         return await _resource(functools.partial(agent_text.CAN_AND_CANT.read_text, encoding="utf-8"))
+
+    if settings.cards:
+        says = dict(title="The card for what was logged", description="The page a chat app draws beside write_log's answer.",
+                    mime_type=APP_MIME_TYPE, meta={"ui": {"prefersBorder": False}})
+
+        @server.resource(card_page.ADDRESS, name="logged", **says)
+        async def logged_card() -> str:
+            counted()
+            return card_page.PAGE
+
+        @server.resource(card_page.OLDER, name="logged-older", **says)
+        async def older_card(build: str) -> str:
+            """An address of an older build answers with today's page, so the cards of an old chat still draw after a release."""
+            counted()
+            return card_page.PAGE
 
     @server.resource(
         EXERCISES_URI,
