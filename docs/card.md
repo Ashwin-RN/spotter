@@ -99,4 +99,4 @@ node build.mjs
 
 ## What is left
 
-- A weight's line is worked out in `_weighed`, `app/services/question_card.py`, until the services give it. Until then a weight has no sentence of how it went, since the service's own still speaks of a 7-day average.
+- A weight's line is the one every page draws: `body.line`, with a stop where the record breaks off (`day_rules.breaks`). It says from how many days on a line is by the week, and the weeks go from Monday to Sunday. The large figure is `body.latest`.

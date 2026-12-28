@@ -58,7 +58,7 @@ import logging
 import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -666,7 +666,8 @@ class _Moment:
         points = [mark(point) for point in held.points]
         if not points:
             return (("", ()),)
-        self.seek("weight", self.figures("weight"), [p[0] for p in points], ("week", 1) if held.by == "week" else None)
+        own = self.figures("weight")
+        self.seek("weight", own, own, ("week", 1) if held.by == "week" else None)
         return (("", _one_line(points, day_rules.breaks(day for day, _ in self.weighed))),)
 
     def lifted(self, exercise: str) -> dict:
@@ -1171,11 +1172,9 @@ def _tape_words(m: _Moment, kind: str, held: dict | None = None) -> str:
 
 # ------------------------------------------------ a lift
 
-def _end(m: _Moment, end: dict, exercise: str, *, unit: bool = True) -> str:
+def _end(m: _Moment, end: dict, exercise: str) -> str:
     """One end of how a lift moved, without its measure's name: 92 kg, 36 kg a hand over 40 m, 45 s with 10 kg."""
     quantity, terms = MEASURE_QUANTITY[end["measure"]], end["terms"] or {}
-    if not unit:
-        return formatting.show(end["value"], quantity, unit=False, units=m.units)
     text = m.number(end["value"], quantity)
     if end["measure"] == "least_help":
         text += " of help"
@@ -1196,7 +1195,7 @@ def _named_end(m: _Moment, end: dict, exercise: str) -> str:
 
 
 def _moved_words(m: _Moment, exercise: str, moved: dict) -> str:
-    """After a lift's name: 'estimated max 88 to 92 kg', '20 kg of help, 5 kg less'."""
+    """After a lift's name: 'estimated max from 88 kg to 92 kg', its first and its last and no range, '20 kg of help, 5 kg less'."""
     now, then, last = moved["now"], moved["then"], moved["last"]
     if last is None:
         return "no figure to show"
@@ -1216,7 +1215,7 @@ def _moved_words(m: _Moment, exercise: str, moved: dict) -> str:
     if now["measure"] == "least_help":
         return f"{_end(m, now, exercise)}, {m.number(abs(moved['change']), quantity)} {'less' if moved['change'] < 0 else 'more'}"
     name = "estimated max " if now["measure"] == "estimated_max" else ""
-    return f"{name}{_end(m, then, exercise, unit=False)} to {_end(m, now, exercise)}"
+    return f"{name}from {m.number(then['value'], quantity)} to {_end(m, now, exercise)}"
 
 
 def _span_words(m: _Moment, first: date, last: date) -> str:
@@ -1568,7 +1567,7 @@ def _tape_kinds(m: _Moment, row: dict) -> list[dict]:
 
 
 def _area_words(m: _Moment, row: dict, *, whole: bool) -> str:
-    """'Chest: 96 sets. 102 cm on 20 Dec, up 1 cm since 2 Oct. Bench Press, estimated max 88 to 92 kg. 2 more lifts.'
+    """'Chest: 96 sets. 102 cm on 20 Dec, up 1 cm since 2 Oct. Bench Press, estimated max from 88 kg to 92 kg. 2 more lifts.'
     whole: the area by itself, with its last day and no lifts, which have sentences of their own there."""
     name, tapes = row["area"], _tape_kinds(m, row)
     n = _sets_text(m, row["sets"]) if row["sets"] else "no sets"
@@ -2916,7 +2915,8 @@ class Shown:
     subject's own time when a link gave another and the subject's is none of pieces.PERIODS, else None. today and at: the
     person's day and clock. names: the link name of each lift and activity an entry's heading names, None for one no link
     can say. under: {the link name of a strip's thing: the sentences that go under what is drawn of it}. paragraphs: the lead
-    in its paragraphs, where it is a review; () for any other, which is printed as it is."""
+    in its paragraphs, where it is a review; () for any other, which is printed as it is. holes: {the link name of a line's thing:
+    the first and the last day of each stretch with no figure}, by the days logged and not by the marks (_Moment.seek)."""
     title: str
     lead: str
     drawings: list[pieces.Drawing]
@@ -2928,6 +2928,7 @@ class Shown:
     names: dict[str, str | None]
     under: dict[str, str]
     paragraphs: tuple[str, ...] = ()
+    holes: Mapping[str, list[tuple[date, date]]] = field(default_factory=dict)
 
 
 def _drawn(m: _Moment, page: bool) -> tuple[str, str, list[pieces.Drawing]]:
@@ -2943,7 +2944,7 @@ def shown(user_id: int, ask: Ask) -> Shown | dict:
         headed = {e["heading"] for d in drawings for r in d.data for e in r.entries or () if e["kind"] in EXERCISED}
         return Shown(title, lead, drawings, m.start, m.last, own_first, today,
                      users.now_for(user).strftime("%H:%M"), {x: m.link(x) for x in headed if x}, m.under,
-                     m.whole.paragraphs if m.whole and lead == m.whole.summary else ())
+                     m.whole.paragraphs if m.whole and lead == m.whole.summary else (), m.holes)
     return _open(user_id, work)
 
 

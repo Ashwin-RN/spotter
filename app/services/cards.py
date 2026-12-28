@@ -520,11 +520,11 @@ class _Card:
     # ------------------------------------------------ body weight
 
     def _weight(self, found: list) -> list[dict]:
-        """One tile: the last of the weigh-ins logged, on the line of the weigh-ins themselves, the last of each day."""
+        """One tile: the last of the weigh-ins logged, on the line of the weigh-ins themselves (body.line)."""
         entry = max(found, key=lambda e: body.reading_order(e, self.today))
         on = metrics.on_or_before(entry.date, self.today)
-        every = [(metrics.on_or_before(row.date, self.today), row.kg) for row in body.weigh_ins(self.s, self.user.id, self.today)]
-        weighed = {day: kg for day, kg in every if day <= on}
+        every = [(row.date, row.kg) for row in body.weigh_ins(self.s, self.user.id, self.today)]
+        weighed = [day for d, _ in every if (day := metrics.on_or_before(d, self.today)) <= on]
         start, notes, out = on - timedelta(weeks=WEIGHT_WEEKS) + timedelta(days=1), [], {}
         goal = next((g for g in self._goals() if g["kind"] == "bodyweight"), None)
         if goal is not None and on == self.today:
@@ -535,8 +535,8 @@ class _Card:
                 out["best"] = _capital(goal["status"])
         if len(every) == len(found) == 1:
             notes.append("Your first one logged.")
-        shown = [(day, kg, formatting.days(day, day, self.today), formatting.show(kg, "weigh_in", units=self.units))
-                 for day, kg in weighed.items() if day >= start]
+        shown = [(p.first, p.kg, formatting.days(p.first, p.first, self.today), formatting.show(p.kg, "weigh_in", units=self.units))
+                 for p in body.line(every, self.today, start, on).points]
         if len(shown) >= POINTS:
             out["trail"] = self._trail("Weigh-ins", self._span(min(weighed), start, WEIGHT_WEEKS), shown, weighed, goal,
                                        "bodyweight_derived")

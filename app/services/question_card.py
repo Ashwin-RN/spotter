@@ -31,18 +31,17 @@ of(user_id, out)
 import functools
 import itertools
 import logging
-from dataclasses import replace
+import re
 from datetime import date, timedelta
 from types import SimpleNamespace
 
-from app import calllog, charts, day_rules, db, formatting, pieces, users
+from app import calllog, charts, db, formatting, pieces, users
 from app.models import User
-from app.services import memory, page_reads, subjects
+from app.services import body, memory, page_reads, subjects
 
 log_ = logging.getLogger("spotter.cards")
 
 KINDS = {"strips": "line", "figure": "body", "bars": "bars", "entries": "list", None: "words"}  # by a Drawing's picture
-WEIGHED_DAYS = 92  # 3 months at their longest. Up to so many days, a weight's line is the weigh-ins themselves. Over more, a week's average
 WEEKLY = "Average of each week"
 LISTED = 5  # the entries a card lists: the rest are behind the link
 
@@ -88,24 +87,17 @@ def _left_out(unsaid, out: dict) -> frozenset[str]:
     return frozenset(name for name in unsaid if not subjects.quiet(said, {name}))
 
 
-def _weighed(user_id: int, ask, today: date) -> dict | None:
-    """A weight's line: {points, by, latest}, None with no weigh-in in the period. A stand-in, until the services give the same
-    from one function: the read's own line is still of 7-day averages, and so is its sentence, which _lines leaves out for it."""
+def _weighed(user_id: int, ask, today: date) -> dict:
+    """What the marks of a weight's line are, which the read has drawn (_Moment.weight_line): {by, latest, when}, by the same
+    body.line. by, latest: None unless each is a week's average. when: each mark's first day to its days in words."""
     with db.new_session() as s:
         m = page_reads._Moment(s, s.get(User, user_id), ask, today)
-        own = [(day, kg) for day, kg in m.weighed if day >= m.start]
-        if not own:
-            return None
-
-        def point(day, kg, quantity):
-            return day, m.plotted(kg, quantity), m.number(kg, quantity)
-        weekly = m.days > WEIGHED_DAYS
-        points = [point(first, sum(some) / len(some), "bodyweight_derived") for first, last in m._spans("week", 1)
-                  if (some := [kg for day, kg in own if first <= day <= last])] if weekly else [
-            point(day, kg, "weigh_in") for day, kg in dict(own).items()]
-        day, kg = own[-1]
-        return {"points": page_reads._one_line(points, day_rules.breaks(day for day, _ in m.weighed)), "by": WEEKLY if weekly else None,
-                "latest": [m.number(kg, "weigh_in"), formatting.day(day, today)] if weekly else None}
+        line = body.line(m.weighed, today, m.start, m.last)
+        when = {point.first: formatting.days(point.first, point.last, today) for point in line.points}
+        if line.by != "week" or not line.points:
+            return {"by": None, "latest": None, "when": when}
+        day, kg = body.latest(m.weighed, today)
+        return {"by": WEEKLY, "latest": [m.number(kg, "weigh_in"), formatting.day(day, today)], "when": when}
 
 
 def _part(drawing, held, unsaid, weighed) -> dict | None:
@@ -141,11 +133,12 @@ def _said(texts, unsaid) -> list[str]:
 
 
 def _note(name: str, lead: str, says: list[str]) -> tuple[str, list[str]]:
-    """(what the first text about a thing says of it by its name, without the name, the sentences of it that are left)."""
-    by_name = (f"{name}: ", f"{name}, ")
+    """(what the first text about a thing says of it by its name, without the name, the sentences of it that are left). Its name
+    is followed by a colon, a comma or its figure."""
+    by_name = re.compile(rf"{re.escape(name)}(?:[:,] | (?=\d))")
     for text in (lead, *says):
-        every = list(itertools.dropwhile(lambda x: not x.startswith(by_name), subjects.sentences(text)))
-        if named := [x.removeprefix(name)[2:] for x in itertools.takewhile(lambda x: x.startswith(by_name), every)]:
+        every = list(itertools.dropwhile(lambda x: not by_name.match(x), subjects.sentences(text)))
+        if named := [by_name.sub("", x, count=1) for x in itertools.takewhile(by_name.match, every)]:
             left = every[len(named):] if text is not lead else []  # the lead's others are of other things
             return " ".join(x[:1].upper() + x[1:] for x in named), [*left, *(x for x in says if x != text)]
     return "", says
@@ -163,20 +156,19 @@ def _lines(reads: list, held, unsaid, weighed) -> list[dict]:
         by_strip.setdefault(pieces.strip_of(read), []).append(read)
     out = []
     for name, some in by_strip.items():
-        own, lead = next((read for read in some if read.piece.about != "goal"), some[0]), held.lead
+        own = next((read for read in some if read.piece.about != "goal"), some[0])
         weight = weighed if own.piece.name == "weight" and own.series else None
-        if weight:
-            stands = replace(own, series=(("", weight["points"]),), says=())
-            some, own, lead = [stands if read is own else read for read in some], stands, ""
         said = (*(x for read in some for x in read.says), *subjects.sentences(held.under.get(name, "")))
-        note, says = _note(own.said, subjects.without(lead, unsaid), _said(said, unsaid))
+        note, says = _note(own.said, subjects.without(held.lead, unsaid), _said(said, unsaid))
         for row in charts._strip_rows(some, held.first, held.last):
             points, adds, total = row["points"], own.piece.daily == "amount", pieces.done(own.piece)
             low, high = charts._line(points, row["small"], [number for plan in row["plans"] for _, number, _ in plan])[1]
             when, spans = _when(points, total, held)
             if weight:
-                when = _week(held) if weight["by"] else functools.partial(formatting.day, today=held.today)
-            breaks = _breaks(points, held.today)
+                when = lambda day, own=weight["when"]: own.get(day) or formatting.day(day, held.today)  # noqa: E731
+                if weight["by"]:  # what each is an average of is said once, by the line
+                    points = [(day, number, words.partition(", ")[0]) for day, number, words in points]
+            breaks = _breaks(points, held.today, held.holes.get(pieces.read_name(own), ()))
             says = [x for x in says if not any(one["says"].lower() in x.lower() for one in breaks)]  # said where the line stops
             out.append({"show": name, "name": f"{own.said}, {row['label']}" if row["label"] else own.said, "note": note, "says": says,
                         "of": "a day, on average" if adds and spans and not total else (own.figure or "").replace("_", " "),
@@ -187,10 +179,6 @@ def _lines(reads: list, held, unsaid, weighed) -> list[dict]:
                                   for label, plan in zip(row["keys"], row["plans"])]})
             note, says = "", []  # said once, under the first
     return out
-
-
-def _week(held):
-    return lambda day: formatting.days(day, min(day + timedelta(days=6), held.last), held.today)
 
 
 def _points(points: list, when) -> list[list]:
@@ -210,15 +198,17 @@ def _when(points: list, total: bool, held) -> tuple:
     return lambda day: formatting.day(day, held.today), False
 
 
-def _breaks(points: list, today: date) -> list[dict]:
-    """Where a line stops for want of a figure, and the days between. A mark that is only not known is drawn, not said."""
+def _breaks(points: list, today: date, holes) -> list[dict]:
+    """Where a line stops for want of a figure, and the days between, as the answer has them (Shown.holes): a mark can stand for
+    a week, and begins before the first figure in it. A mark that is only not known is drawn, not said."""
     out, at = [], None  # at: the place of the last figure
     for place, (day, number, _) in enumerate(points):
         if number is None:
             continue
         between = points[at + 1:place] if at is not None else []
         if any(words == pieces.NO_FIGURE for _, _, words in between):
-            first, last = between[0][0], day - timedelta(days=1)
+            first = between[0][0]
+            last = dict(holes).get(first, day - timedelta(days=1))
             long = formatting.show((last - first).days + 1, "count")
             out.append({"after": at, "says": f"No figure for {long} days, {formatting.days(first, last, today)}"})
         at = place

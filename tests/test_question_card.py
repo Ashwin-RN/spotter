@@ -5,6 +5,7 @@ from datetime import date
 
 import pytest
 
+from app import formatting
 from app.services import memory, page_reads, question_card, subjects
 from tests.test_cards import ago, chat, food, run, weigh  # noqa: F401 - fixtures
 from tests.test_rebirth_memory import ok, site, switched  # noqa: F401 - fixtures
@@ -202,3 +203,17 @@ def test_a_weight_s_line_goes_by_the_week_only_over_3_months(chat, days, by):
         chat.send(**weigh(80 + n / 50, n=n))
     one = line(ask(chat, "weight", over=ago(days - 1)))
     assert one["by"] == by and (one["latest"] is None) == (by is None)
+
+
+@pytest.mark.parametrize("show", ["bench", "weight", "calories"])
+@pytest.mark.parametrize("over", ["12w", "1y", "all"])
+def test_a_break_is_named_by_the_days_logged_whatever_a_mark_stands_for(chat, show, over):
+    """Over a year a mark is a week. The week the record goes on in begins before its first entry."""
+    first, last = (60, 26) if over == "12w" else (131, 81)
+    for n in [*range(first + 41, first, -4), *range(last - 1, 0, -4)]:
+        chat.send(items=[chat.lifts(BENCH, 80, n=n), weigh(80 + n / 100, n=n), food(("Rice", 1800, {}), n=n)])
+    begins = min(n for n in range(first + 41, first, -4)) - 1
+    one, told = line(ask(chat, show, over=over)), " ".join(chat.said["results"][0]["says"])
+    stretch = f"{begins - last + 1} days, {formatting.days(date.fromisoformat(ago(begins)), date.fromisoformat(ago(last)), date.fromisoformat(ago(0)))}"
+    assert [stop["says"] for stop in one["breaks"]] == [f"No figure for {stretch}"] and f"no figure for {stretch}" in told
+    assert not any("no figure for" in text for text in one["says"])
