@@ -56,7 +56,7 @@ The last column says where Spotter draws the form on 26 December 2026. "Page" is
 
 **line.** Draw each reading as a faint dot and the trend as one solid line, 2 px wide. Print the figure at the first and the last point. When a gap is over 3 times the usual gap, break the line there and say how many days are missing. With 2 to 4 readings, show dots and the change, and no line. A session result, such as an estimated max, is drawn as joined dots with the best one marked. It is never smoothed.
 
-**bars.** Draw one bar a day for up to 4 weeks, and one bar a week for longer. For food, sleep, steps and water, a week's bar is the average of its logged days. For minutes, kilometres and sets it is the total. The target is a dashed line across. The day or week still going on is hollow. A bar over the target keeps the same colour.
+**bars.** Draw one bar a day for up to 4 weeks, and one bar a week for longer. For food, sleep, steps and water, a week's bar is the average of its logged days. For minutes, kilometres and sets it is the total. The target is a dashed line across. The day or week still going on is hollow. A bar over the target keeps the same colour. On a card in the chat red means past a mark, so the part of a day's amount that is over its target is red there.
 
 **days.** A calendar grid of weeks, Monday first. Filled means done. A ring means planned, with nothing logged. A small dot means nothing planned and nothing logged. When the question is whether enough was logged, filled means something was logged and an empty outline means nothing was. Once Spotter records it, filled means everything was logged and half means part of it. Do not count streaks and do not show a broken chain [16, S].
 

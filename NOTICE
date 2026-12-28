@@ -13,5 +13,9 @@ app/static/site/story.js, a built file, holds React, React DOM and
 Scheduler, Copyright (c) Meta Platforms, Inc. and affiliates, under the
 MIT License, whose words are those in LICENSE.
 
-The fonts in app/static/site/fonts are under the SIL Open Font License
+app/cards/answer.js, a built file, holds React, React DOM, Scheduler
+and Motion under the MIT License. Its words, and whose each package is,
+stand beside it in app/cards/LICENCES.txt.
+
+The fonts in app/static/site/fonts and app/cards/fonts are under the SIL Open Font License
 1.1. Its words, and whose each font is, stand beside them.

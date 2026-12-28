@@ -29,8 +29,9 @@ def test_a_line_has_the_answer_s_figures_and_its_link(chat):
         chat.send(**chat.lifts(BENCH, 90 - n, n=n))
     card = ask(chat, "bench press")
     one, said = line(card), " ".join(s for row in chat.said["results"] for s in row["says"])
-    assert card["title"] == BENCH and card["view"] == chat.said["links"]["view"] and card["from"] == chat.said["from"]
-    assert len(one["points"]) == 7 and all(words in said for _, _, words in one["points"])
+    assert card["title"] == BENCH and card["view"] == chat.said["links"]["view"]
+    assert len(one["points"]) == 7 and all(words in said for _, _, words, _ in one["points"])
+    assert one["of"] == "estimated max" and f"{BENCH}: {one['note'][0].lower()}{one['note'][1:]}" in said
     assert card["lead"].startswith(chat.said["summary"]) and one["breaks"] == []
     assert one["low"] <= min(p[1] for p in one["points"]) and one["high"] >= max(p[1] for p in one["points"])
 
@@ -61,13 +62,47 @@ def test_what_adds_up_over_a_day_stands_on_0(chat):
     for n in range(10, 0, -1):
         chat.send(**food(("Rice", 1800 + 10 * n, {}), n=n))
     one = line(ask(chat, "calories", over="4w"))
-    assert one["adds"] and one["low"] == 0 and one["unit"] == "kcal" and one["points"][-1][2] == "1,810 kcal"
+    assert one["adds"] and one["low"] == 0 and one["points"][-1][2] == "1,810 kcal"
 
 
-def test_muscles_are_rows_for_the_body(chat):
+def test_muscles_are_shades_for_the_body_the_most_trained_first(chat):
     chat.send(**chat.lifts(BENCH, 80, n=1))
     [part] = ask(chat, "muscles", over="4w")["parts"]
-    assert part["kind"] == "body" and {"name": "Chest", "number": 3.0, "words": "3 sets", "muscle": "chest"}.items() <= part["rows"][0].items()
+    assert part["kind"] == "body" and part["shades"][0] == [0, "none"]
+    assert next(iter(part["muscles"].items())) == ("chest", ["Chest: 3 sets", 3]) and part["muscles"]["calves"][1] == 0
+
+
+def test_the_card_can_ask_again_by_the_names_it_was_given(chat):
+    for n in (90, 60, 30, 9, 6, 3):
+        chat.send(items=[chat.lifts(BENCH, 80 + n % 7, n=n), weigh(80 + n / 100, n=n)])
+    card = ask(chat, "bench", "weight")
+    assert card["ask"] == {"show": ["lift:bench-press", "weight"], "over": "12w"}
+    again = ask(chat, *card["ask"]["show"], over="1y")
+    assert again["ask"] == {**card["ask"], "over": "1y"} and again["title"] == card["title"]
+    assert [one["show"] for one in card["parts"][0]["lines"]] == card["ask"]["show"]
+
+
+def test_certain_days_are_not_asked_for_again(chat):
+    for n in (9, 6, 3):
+        chat.send(**food(("Rice", 1800 + n, {}), n=n))
+    chat.said = call(chat.client, chat.token, "get_figures", show=["calories"], from_date=ago(10), to_date=ago(2))
+    assert question_card.of(chat.uid, chat.said)["ask"]["show"] == []
+
+
+def test_a_mark_of_several_days_says_which(chat):
+    for n in range(80, 0, -1):
+        chat.send(**food(("Rice", 1800, {}), n=n))
+    days, weeks = line(ask(chat, "calories", over="4w")), line(ask(chat, "calories"))
+    assert days["of"] == "" and " to " not in days["points"][-1][3]
+    assert weeks["of"] == "a day, on average" and " to " in weeks["points"][-1][3] and len(weeks["points"]) < 14
+
+
+def test_a_goal_s_words_go_with_what_it_is_about(chat):
+    for n in (9, 6, 3):
+        chat.send(items=[chat.lifts(BENCH, 80, n=n), weigh(80 + n / 10, n=n)])
+    call(chat.client, chat.token, "set_goal", kind="bodyweight", target_value=75, target_date=ago(-90))
+    parts = ask(chat, "bench press", "weight")["parts"]
+    assert [part["show"] for part in parts if any("75 kg" in text for text in part["says"])] == ["weight"]
 
 
 def test_two_things_are_two_parts_and_one_never_logged_is_said_in_words(chat):
@@ -89,7 +124,7 @@ def test_a_refused_ask_and_one_with_no_link_have_no_card(chat):
 def test_a_figure_never_to_be_brought_up_is_drawn_only_where_the_answer_gives_it(chat):
     for n in (9, 6, 3):
         chat.send(items=[weigh(80 + n / 10, n=n), run(5, 30, n=n)])
-    names = lambda *show: [one["label"] for part in ask(chat, *show)["parts"] for one in part.get("lines", ())]
+    names = lambda *show: [one["name"] for part in ask(chat, *show)["parts"] for one in part.get("lines", ())]
     assert names("weight", "run") == ["Weight", "Running"] and "Weight" in names("trends")
     ok(memory.save(chat.uid, {"text": "Never bring up my weight", "kind": "limit", "about": ["body"], "lasts": "until changed",
                               "unsaid": ["weight"]}, "web"))
