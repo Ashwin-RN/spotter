@@ -234,7 +234,7 @@ def test_a_measurement_s_link_name_is_its_words_joined():
 LABEL = {"bodyweight": "Weigh-in", "measurement": "Measurement", "lift_session": "Lift session", "food_entry": "Food entry",
          "cardio_entry": "Cardio entry", "climb": "Climb", "day": "Kind of day", "event": "Logged event", "number": "Logged number"}
 SAID = {"bodyweight": "weight from 80 kg to 81 kg", "measurement": "value from 80 cm to 82 cm", "lift_session": "notes changed",
-        "food_entry": "kcal from 500 to 510", "cardio_entry": "time from 30:00 to 31:00", "climb": "attempts from 3 to 5",
+        "food_entry": "It was 500 kcal", "cardio_entry": "time from 30:00 to 31:00", "climb": "attempts from 3 to 5",
         "day": "state from rest day to missed workout", "event": "word from 'flu' to 'a cold'", "number": "value from 7 of 10 to 6 of 10"}
 
 
@@ -263,6 +263,7 @@ def test_an_edit_says_what_went_from_what_to_what_and_the_same_again_changes_not
     entry_id = one(uid, kind)
     out = ok(edited(uid, kind, entry_id, **CHANGE[kind]))
     assert out["summary"].startswith(f"{LABEL[kind]} changed: {SAID[kind]}"), out["summary"]
+    assert {k: out["after"][k] for k in CHANGE[kind]} == CHANGE[kind]  # what it is now, for a food too, whose sentence says what it was
     was = revision(uid, kind, entry_id)
     again = ok(edited(uid, kind, entry_id, **CHANGE[kind]))
     assert again["changed"] == [] and again["before"] == again["after"] and revision(uid, kind, entry_id) == was

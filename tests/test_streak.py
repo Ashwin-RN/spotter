@@ -26,7 +26,7 @@ ZONE = "Asia/Kolkata"
 # S8: no word of a run's end with blame, in any text this item adds.
 BLAME = re.compile(r"\b(broke\w*|break\w*|lost|los[et]\w*|behind)\b", re.IGNORECASE)
 SENTENCE = "Weeks with a workout, Monday to Sunday:"
-FIRST = "First workout since Monday"
+FIRST = "First workout this week"
 
 
 def set_clock(monkeypatch, on: date) -> None:
@@ -225,12 +225,13 @@ def test_the_week_s_first_lift_log_says_it_with_the_run(uid):
     lift(uid, week(2))
     lift(uid, week(1))
     r = lift(uid, TODAY)
-    assert r["summary"].endswith(" First workout since Monday: 3 weeks in a row with a workout.")
+    assert r["summary"].endswith(" First workout this week: 3 weeks in a row with a workout.")
     assert r["summary"].startswith("Bench Press 1 × 5 at 60 kg on Thu 19 Nov. ")
 
 
 def test_a_run_of_1_says_the_first_workout_alone(uid):
-    assert lift(uid, TODAY)["summary"].endswith(" First workout since Monday.")
+    lift(uid, week(3))  # with 2 empty weeks after it, no run goes on from it
+    assert lift(uid, TODAY)["summary"].endswith(" First workout this week.")
     other = services.log_lifts(uid, {"sets": [{"exercise": "Back Squat", "weight_kg": 100, "reps": 5}]}, "claude")
     assert FIRST not in other["summary"]  # an add to today's session: it already counted
 
@@ -244,7 +245,7 @@ def test_a_second_workout_that_week_says_nothing(uid):
 def test_a_cardio_log_as_the_first_says_it(uid):
     lift(uid, week(1))
     r = cardio(uid, TODAY)
-    assert r["summary"].endswith(". First workout since Monday: 2 weeks in a row with a workout.")
+    assert r["summary"].endswith(". First workout this week: 2 weeks in a row with a workout.")
     assert FIRST not in lift(uid, TODAY)["summary"]
 
 
@@ -253,10 +254,11 @@ def test_a_back_dated_log_in_an_earlier_week_says_nothing_and_one_in_this_week_s
     assert FIRST not in lift(uid, week(1, 6))["summary"]   # Sunday last week: it mends the run, silently
     assert FIRST not in cardio(uid, week(1, 5))["summary"]
     r = cardio(uid, MONDAY)                                 # back-dated to this week's Monday, the week empty
-    assert r["summary"].endswith(" First workout since Monday: 3 weeks in a row with a workout.")
+    assert r["summary"].endswith(" First workout this week: 3 weeks in a row with a workout.")
 
 
 def test_sets_added_to_the_same_session_say_nothing(uid):
+    lift(uid, week(3))
     first = lift(uid, TODAY, new_session=False)
     assert FIRST in first["summary"]
     added = lift(uid, TODAY, new_session=False, kg=70)
@@ -264,6 +266,7 @@ def test_sets_added_to_the_same_session_say_nothing(uid):
 
 
 def test_a_cardio_duplicate_says_nothing(uid):
+    lift(uid, week(3))
     first = cardio(uid, TODAY)
     again = cardio(uid, TODAY)
     assert FIRST in first["summary"]
@@ -272,16 +275,18 @@ def test_a_cardio_duplicate_says_nothing(uid):
 
 
 def test_a_deleted_workout_leaves_the_week_empty(uid):
+    lift(uid, week(3))
     gone = lift(uid, MONDAY)["id"]
     assert services.delete_entry(uid, "lift_session", gone)["deleted"] is True
-    assert lift(uid, TODAY)["summary"].endswith(" First workout since Monday.")
+    assert lift(uid, TODAY)["summary"].endswith(" First workout this week.")
 
 
 def test_food_and_a_weigh_in_this_week_leave_it_empty(uid):
+    lift(uid, week(3))
     assert "error" not in services.log_bodyweight(uid, {"kg": 80, "date": MONDAY.isoformat()}, "web")
     assert "error" not in services.log_food(uid, {"date": MONDAY.isoformat(), "entries": [
         {"description": "dal", "kcal": 400, "estimated": False}]}, "web")
-    assert lift(uid, TODAY)["summary"].endswith(" First workout since Monday.")
+    assert lift(uid, TODAY)["summary"].endswith(" First workout this week.")
 
 
 def test_a_row_dated_after_today_already_holds_the_week(uid, monkeypatch):
@@ -301,7 +306,7 @@ def test_the_log_function_says_it_for_lifts_and_cardio(http):
     assert first["isError"] is False and FIRST not in first["structuredContent"]["summary"]
     r = call(http, token, "log", {"kind": "cardio", "parts": [{"movement": "Elliptical", "minutes": 30}]})
     assert r["isError"] is False, r
-    assert r["structuredContent"]["summary"].endswith(" First workout since Monday: 2 weeks in a row with a workout.")
+    assert r["structuredContent"]["summary"].endswith(" First workout this week: 2 weeks in a row with a workout.")
     again = call(http, token, "log", {"kind": "lifts", "parts": [{"movement": "Bench Press", "weight_kg": 60,
                                                                   "reps": 5}]})
     assert again["isError"] is False and FIRST not in again["structuredContent"]["summary"]
@@ -315,12 +320,12 @@ def test_the_check_and_the_line_are_trends_own_and_read_dates_alone(uid):
     with db.new_session() as s:
         assert trends.week_had_workout(s, uid, TODAY) is False
         assert trends.workout_dates(s, uid) == [week(1)]
-        assert trends.first_workout_line(s, uid, TODAY, TODAY) == " First workout since Monday."
+        assert trends.first_workout_line(s, uid, TODAY, TODAY) == " First workout this week."
     lift(uid, TODAY)
     with db.new_session() as s:
         assert trends.week_had_workout(s, uid, TODAY) is True
         assert trends.first_workout_line(s, uid, TODAY, TODAY) == (
-            " First workout since Monday: 2 weeks in a row with a workout.")
+            " First workout this week: 2 weeks in a row with a workout.")
     source = Path(trends.__file__).read_text(encoding="utf-8")  # the one home imports neither lifts nor cardio
     assert not re.search(r"^\s*(from|import) app\.services(\.| import ).*\b(lifts|cardio)\b", source, re.M)
 
@@ -358,7 +363,7 @@ def test_a_log_dated_in_an_earlier_week_reads_neither(uid):
         r, said = count_queries(log)
         assert FIRST not in r["summary"] and reads(said) == (0, 0), r["summary"]
     r, said = count_queries(lambda: cardio(uid, MONDAY))  # the week still empty: this one reads both
-    assert r["summary"].endswith(" First workout since Monday: 4 weeks in a row with a workout.")
+    assert r["summary"].endswith(" First workout this week: 4 weeks in a row with a workout.")
     assert reads(said) == (1, 1)
 
 
@@ -420,7 +425,7 @@ def test_every_new_text_passes_the_text_rules_and_has_no_word_of_blame(uid, make
         texts["line 1"] = trends.first_workout_line(s, uid, TODAY, TODAY)
     texts["share alone"] = trends._weeks_text({"run": 0, "since": None, "trained": 1, "of": 1}, TODAY)
     texts["short"] = trends._weeks_text({"run": 3, "since": week(2), "trained": 3, "of": 3}, TODAY)
-    texts["line 2"] = " First workout since Monday."
+    texts["line 2"] = " First workout this week."
     found = {where: tr.check(text.strip(), tr.SUMMARY) for where, text in texts.items()}
     assert {where: f for where, f in found.items() if f} == {}
     assert all(not BLAME.search(t) for t in texts.values()), texts

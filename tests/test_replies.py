@@ -134,11 +134,14 @@ def test_a_figure_never_to_be_brought_up_is_in_no_sentence(uid, monkeypatch):
 # ---------------------------------------------------------------- the rest
 
 def test_a_weigh_in_says_what_is_left_to_the_goal_else_its_pace(uid):
-    assert said(uid, weigh(uid, 82, 20)) == []
-    assert said(uid, weigh(uid, 80)) == ["Your weight is moving -0.07 kg a week, smoothed over the last 20 days."]
+    for kg, days_ago in ((82, 21), (81.5, 14), (81, 7)):
+        assert said(uid, weigh(uid, kg, days_ago)) == []
+    # half a kilo less each week: the straight line through the 4 days
+    assert said(uid, weigh(uid, 80.5)) == [
+        "Your weight is moving -0.5 kg a week, by the weigh-ins on 4 days since Thu 29 Oct."]
     assert "error" not in services.set_goal(uid, {"kind": "bodyweight", "target_value": 75, "target_date": "2027-03-31"}, "web")
     assert said(uid, weigh(uid, 79.8)) == [
-        "4.8 kg to go to your goal, Body weight 75 kg by Wed 31 Mar 2027, from your 7-day average of 79.8 kg."]
+        "4.8 kg to go to your goal, Body weight 75 kg by Wed 31 Mar 2027."]
 
 
 def test_cardio_says_the_longest_and_the_fastest_against_a_run_that_is_there(uid):
@@ -238,7 +241,7 @@ def test_a_food_from_the_database_is_worked_out_for_its_new_grams_and_an_undo_br
     out = change(uid, usda_rice, grams=100)
     assert stored(out) == {"kcal": 130, "protein_g": 2.7, "carbs_g": 28.2, "fat_g": 0.3, "grams": 100, "servings": None,
                            "portion": None, "source": "usda", "macros_estimated": False}, out
-    assert "kcal from 104 to 130, worked out from the new amount" in out["summary"] and "note" not in out
+    assert "It was 80 g and 104 kcal. 100 g makes it 130 kcal" in out["summary"] and "note" not in out
     assert "Day total 130 kcal." in out["summary"]
     back = services.restore_entry(uid, "food_entry", usda_rice, "claude", undo_edit=True)["entry"]
     assert (back["kcal"], back["grams"], back["protein_g"], back["portion"]) == (104, 80, 2.2, "80 g")

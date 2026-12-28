@@ -656,7 +656,7 @@ def test_two_lifts_items_of_one_day_are_one_session_said_once(person):
     assert "Bench" not in first["summary"] and "105" in second["summary"] and "sets" not in second["summary"]
     assert out["summary"].count("now has 4 sets") == 1 and out["summary"].startswith("2 entries written")
     assert out["summary"].count("New best: ") == 2 and "105 kg" in out["summary"]  # the estimate and the weight, once each
-    assert out["summary"].count("First workout since Monday") == 1
+    assert out["summary"].count("First workout this week") == 1
 
 
 def test_a_best_that_an_earlier_day_of_the_same_call_beats_is_not_said(person):
@@ -688,7 +688,8 @@ def test_an_edit_says_what_changed_and_gives_what_puts_it_back(person):
     sent[2]["kind"] = "bodyweight"
     out = ok(several(person, "edit_entry", sent))
     assert [r["changed"] for r in out["results"]] == [True, False, True]
-    assert "kcal from 300 to 250" in out["results"][0]["summary"] and "nothing changed" in out["results"][1]["summary"]
+    assert "It was 300 kcal" in out["results"][0]["summary"] and services.get_entry(person, "food_entry", eaten)["entry"]["kcal"] == 250
+    assert "nothing changed" in out["results"][1]["summary"]
     assert out["results"][2]["summary"] == "Weigh-in changed: weight from 80.4 kg to 80.6 kg."
     assert [r["revision"] for r in out["results"]] == [2, 1, 2]
     assert out["undo"] == [{"kind": "food_entry", "entry_id": eaten, "revision": 2, "undo_edit": True},

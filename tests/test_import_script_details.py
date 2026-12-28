@@ -100,11 +100,13 @@ def test_an_rpe_that_is_no_count_stays_in_the_note_and_is_said(script, rpe):
     assert f"rpe: 1 row keeps it in the note as written, such as {rpe}. It takes 7 to 10, in halves." in body["read_as"]
 
 
-def test_a_set_type_says_a_warm_up_or_no_reps_left_and_a_drop_set_stays_in_the_note(script):
+def test_a_set_type_says_a_warm_up_or_no_reps_left_and_a_drop_set_goes_on_from_its_set(script):
     text = hevy(("warmup", ""), ("normal", ""), ("failure", ""), ("dropset", ""))
     [row] = script.sent(text, KEEP_WARMUPS)["rows"]
-    assert [held(x, ON_A_SET) for x in row["sets"]] == [{"warm_up": True}, {}, {"reps_left": 0}, {}]
-    assert row["notes"] == "set_type, Back Squat: set 4 dropset"
+    assert [held(x, ON_A_SET) for x in row["sets"]] == [{"warm_up": True}, {}, {"reps_left": 0},
+                                                         {"technique": ["drop set"]}]
+    assert [x.get("same_set") for x in row["sets"]] == [None, None, None, True]
+    assert "notes" not in row  # said on the set itself, so the note says nothing of it
     body = script.sent(text)  # the choice as it was: warm-ups left out
     assert body["left_out"] == [{"reason": "Warm-up sets", "rows": 1}] and len(body["rows"][0]["sets"]) == 3
 

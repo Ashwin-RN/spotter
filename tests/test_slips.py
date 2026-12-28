@@ -88,7 +88,7 @@ def test_the_answer_alone_says_what_waits_why_what_to_ask_and_the_whole_call_for
     out = log(squats, sets(171))
     [held] = out["held"]
     assert held["what"] == "Back Squat 1 \u00d7 5 at 171 kg on Thu 17 Dec"
-    assert "71 kg" in held["why"] and "1.5 times" in held["why"]
+    assert "71 kg" in held["why"] and "far above" in held["why"]
     for words in ("171 kg", "lb", "log_if_yes", "log_if_no", "ask once"):
         assert words in held["ask"]
     for name, action in (("log_if_yes", "confirm"), ("log_if_no", "cancel")):
@@ -331,7 +331,7 @@ def test_among_several_entries_the_rest_is_written_and_no_other_question_is_lost
 
 
 def test_a_refused_call_of_several_keeps_no_question(squats):
-    items = [{"kind": "lifts", "parts": sets(171)}, {"kind": "food", "details": {"entries": [{"description": "rice"}]}}]
+    items = [{"kind": "lifts", "parts": sets(171)}, {"kind": "food", "details": {"entries": [{"description": "rice", "kcal": -5}]}}]
     assert "error" in squats("log", items=items)
     assert waiting(squats.uid) == 0
 
