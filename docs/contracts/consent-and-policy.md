@@ -573,7 +573,7 @@ Changed 2026-12-26 (`docs/contracts/first-time-set-up.md`, piece 2): appendix A 
 
 Changed 2026-12-28 (`docs/contracts/first-chat.md`, A10 and part C, and `docs/contracts/notebook.md`): appendix A, appendix B and boxes 2 and 3 say that private notes are on from the day a person joins, by the boxes they tick, and what a note holds, who gets it and how it ends. Notes stay off for a yes given before that day, until the person turns them on. They also name the order of a person's goals and aims, a climb whose tries were not said, the AI app's name in the log of calls, and what `whoami` hands over. The policy date moves to 28 December 2026.
 
-Changed 2026-12-28 (the owner's yes that day to the sentence): appendix A, "Who gets your data", says what an assistant also gets when something is logged, so that it can draw a card. The Nevada part of the same page and the consumer health page say it too, in fewer words. The page and the card go live together.
+Changed 2026-12-28 (the owner's yes that day to the sentence): appendix A, "Who gets your data", says what an assistant also gets when something is logged, so that it can draw a card. The Nevada part of the same page, in 2 places, and the consumer health page say it too, in fewer words. The page and the card go live together.
 
 ## Appendix A. /privacy
 
@@ -851,7 +851,7 @@ This section is Spotter's consumer health data privacy policy under Nevada law. 
 
 **Where it comes from.** You: what you type on a page and what you tell your assistant to log. Your assistant: what it sends for you, an import from another app or your phone included. A file you import on Settings: the rows you choose. Spotter: the results it works out. USDA FoodData Central: the kcal, protein, carbs and fat of a food you look up.
 
-**How it is processed.** Spotter stores your entries in its database, held by Railway in the United States. Most of the results named above are worked out each time they are shown. Some, such as cardio calories, are kept with the entry. Spotter shows them on your pages. It sends your assistant what the assistant asks for, once you have agreed to that.
+**How it is processed.** Spotter stores your entries in its database, held by Railway in the United States. Most of the results named above are worked out each time they are shown. Some, such as cardio calories, are kept with the entry. Spotter shows them on your pages. It sends your assistant what the assistant asks for, and, when you log something, the earlier figures that draw a card, once you have agreed to that.
 
 **What is shared, and with whom.**
 
