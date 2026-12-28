@@ -685,7 +685,7 @@ def _days(s: Session, user: User, start, end) -> list[Row]:
             d["food_entries"] += 1
             d["kcal"] = (d["kcal"] or 0) + int(kcal)
     readings = sorted(load_weigh_ins(s, user, start, end), key=lambda r: metrics.order_key(r["date"], r["id"], today))
-    for on, kg in body.series([(row["date"], row["kg"]) for row in readings], today):
+    for on, kg in body.by_day([(row["date"], row["kg"]) for row in readings], today):
         if (d := day({"date": on})) is not None:
             d["weigh_in"] = kg
     for row in load_measurements(s, user, start, end):
@@ -1521,7 +1521,7 @@ DAYS = Area(
               _at("food_entries"), total_quantity=AVG, by_day=("avg",)),
         Field("kcal", "Calories that day, 0 when nothing was eaten, or null with no food.", "kcal", "kcal", False,
               ("sum", "avg", "max", "min"), False, False, (), _at("kcal"), by_day=("avg", "min")),
-        Field("weight_kg", "Daily mean of live readings, or null.", "weigh_in", "weight", False, ("avg", "max", "min"), False,
+        Field("weight_kg", "The day's weigh-in, the later of two, or null.", "weigh_in", "weight", False, ("avg", "max", "min"), False,
               False, (), _at("weigh_in")),
         Field("measurements", "Measurements that day.", "count", None, False, ("sum",), False, False, (),
               _at("measurements"), total_quantity=AVG),

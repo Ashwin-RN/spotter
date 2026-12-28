@@ -34,3 +34,14 @@ def test_every_place_that_shows_it_ends_at_the_same_weight(person, diary):
     assert goal["path"]["actual"][-1]["value"] == goal["latest"] == 81
     said = " ".join(page_reads.answer(person, ask(person, "weight"))["results"][0]["says"])
     assert "Weight 81 kg on" in said and "17 Dec 81 kg" in said and "80.7" not in said
+
+
+def test_a_day_read_on_its_own_a_list_of_days_and_a_page_say_the_later_one_too(person, diary):
+    diary.weigh(ago(3), 80)
+    diary.weigh(ago(0), 80.4)
+    diary.weigh(ago(0), 81.0)
+    diary.save()
+    read = str(page_reads.answer(person, ask(person, "today")))
+    assert "Weight: 81 kg, the last of 2 weigh-ins." in read and "80.7" not in read
+    rows = services.get_data(person, {"area": "days", "fields": ["date", "weight_kg"], "from_date": ago(0).isoformat()})
+    assert [row[-1] for row in rows["rows"]] == [81], rows
