@@ -19,6 +19,7 @@ Written 28 December 2026, from the code. If you change what a card shows or how 
 - A call is saved whole or not at all. When a part of it is refused for something that is the person's to settle, such as a day still to come, the card says "Nothing logged" and why.
 - Any other refusal is of how the assistant wrote the call, which it mends by itself most of the time. Its card stands above the one that went in, and says only what stays true: "One try did not go in. What went in has a card of its own." What waits because something was left out is "Not logged yet: Weigh-in" and "The chat asks about it first", with no field's name.
 - A correction stands in parts: the figure as it is now with "Was 560 kcal" under it, the other change with what it was, then what is left of today. At most 2 changes, those a person speaks of first.
+- What is left of the day's protein is "91 g left". With a food nobody knows the protein of, it is "91 g left at most", as the true figure can only be lower.
 - No sentence is cut. A long text gives its first whole sentences, 140 characters at most, and always one. No card has a ";": what a service joins by one is a sentence of its own (`stops`).
 - Nothing on the card can be changed by hand yet, so no such change is kept.
 - `CARDS=0` turns all of it off. The answers' words are the same with cards and without.

@@ -73,8 +73,8 @@ h3 { font: 24px/26px var(--font); letter-spacing: .02em; }
 .dial .needle path { fill: var(--ink); stroke: var(--ground); stroke-width: 2; }
 .left { color: var(--ink-2); font-size: 16px; line-height: 20px; }
 .left b { display: block; font: 40px / 1 var(--font); letter-spacing: .01em; color: var(--ink); }
-.dial .left { position: absolute; bottom: 2%; left: 50%; transform: translateX(-50%); width: max-content; max-width: 54cqi; text-align: center; font-size: 16px; line-height: 1.05; }
-.dial .left b { font-size: min(40px, 22cqi); }  /* the words grow with the dial they stand in */
+.dial .left { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: max-content; max-width: 54cqi; text-align: center; text-wrap: balance; font-size: 16px; line-height: 1.05; }
+.dial .left b { font-size: min(40px, 22cqi); line-height: .9; }  /* the words grow with the dial they stand in */
 .of { margin-top: 2px; font-size: 16px; line-height: 20px; color: var(--ink-2); text-align: center; }
 .of b { color: var(--ink); }
 /* or as a bar */

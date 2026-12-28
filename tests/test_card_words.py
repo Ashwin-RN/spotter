@@ -171,3 +171,13 @@ def test_a_goal_s_line_ends_on_the_later_weigh_in_of_a_day(chat):
         card = question_card.of(chat.uid, call(chat.client, chat.token, "get_figures", show=[show]))
         ends = [line["points"][-1][2] for part in card["parts"] for line in part.get("lines", ()) if line["points"]]
         assert ends == ["75.6 kg"], show
+
+
+# ================================================================ a food nobody knows the protein of
+
+def test_what_is_left_is_a_most_on_a_correction_too(chat):
+    """The day's protein without one of its foods is too low, so what is left of the goal is too high to be said as it stands."""
+    chat.settings(protein_target_g=100)
+    chat.send(**food(("Pie", 600, {})))
+    eggs = chat.send(**food(("Eggs", 200, {"protein_g": 18}))) and chat.said["id"]
+    assert "Left at most today: 80 g protein" in json.dumps(edit(chat, eggs, protein_g=20))

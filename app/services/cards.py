@@ -763,7 +763,7 @@ class _Card:
     @staticmethod
     def _dial(meals: list, mine: list, when: str, name: str, unit: str, value: Callable, said: Callable, now, goal, under: bool,
               left, without: int) -> dict:
-        """One thing the person tracks, over the day. A food nobody knows it of is not in it: the chat says so."""
+        """One thing the person tracks, over the day. With foods nobody knows it of, what is left is the most it can be."""
         def total(rows) -> float | None:
             known = [v for e in rows if (v := value(e)) is not None]
             return rules.keep(sum(known), 1) if known else None
@@ -775,8 +775,9 @@ class _Card:
         if goal is None:
             return {**out, "left": number(now), "says": f"{unit} so far" if without else unit}
         over, room = left < 0, number(abs(left))
+        words = ("over at least" if without else "over") if over else ("left at most" if without else "left")
         parts.append([max(0, left), "Over the goal" if over else f"Left {when}", room])
-        return {**out, "of": goal, "under": under, "left": room, "says": f"{unit} {'over' if over else 'left'}", "whole": said(goal)}
+        return {**out, "of": goal, "under": under, "left": room, "says": f"{unit} {words}", "whole": said(goal)}
 
 
 def _under(thing: str) -> bool:
