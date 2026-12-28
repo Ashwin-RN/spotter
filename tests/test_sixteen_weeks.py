@@ -31,8 +31,26 @@ MODELS = (LiftSession, Bodyweight, Measurement, SavedFood, FoodEntry, CardioEntr
 WORDS = {table: word for word, table in judge.DB_TABLES.items()}  # a table: the word a case has for it
 COUNTS = {"lift_sessions": 48, "weigh_ins": 364, "measurements": 16, "saved_foods": 4, "food_entries": 896,
           "cardio_entries": 26, "goals": 2}
-SQUAT_LINE = "116.7 kg now against 120 kg on the plan line today: 3.3 kg behind."
-WEIGHT_LINE = "80.9 kg now against 79.3 kg on the plan line today: 1.6 kg behind."
+
+
+def said_day(on: date, today: date) -> str:
+    """'Mon 8 Feb 2027', without the year when it is today's."""
+    return f"{on:%a} {on.day} {on:%b}" + ("" if on.year == today.year else f" {on.year}")
+
+
+def squat_line(today: date) -> str:
+    """100 kg x 5 is 100 x (1 + 5 / 30) = 116.67, and 150 less that is 33.33. Today + 84 days (GOALS)."""
+    return (f"116.7 kg now, from 80 kg: 33.3 kg to go by {said_day(today + timedelta(days=84), today)}. "
+            "At the pace so far it comes no nearer by that day.")
+
+
+def weight_line(today: date) -> str:
+    """The last weigh-in, 80 + 0.05 x 21 = 81.05, kept at 1 dp as 81.1, and 81.1 - 78 is 3.1. Today + 56 days."""
+    return (f"81.1 kg now, from 82 kg: 3.1 kg to go by {said_day(today + timedelta(days=56), today)}. "
+            "At the pace so far it comes no nearer by that day.")
+
+
+SQUAT_LINE, WEIGHT_LINE = squat_line(FIRST.date()), weight_line(FIRST.date())  # on the day the runs below are judged
 CASES = ["data_basketball", "data_lifting", "data_calories", "data_squat_goal", "data_back_on_track", "data_lb",
          "data_empty", "data_year_more"]
 # log first, as the no-write cases list it (log-and-guide.md: log joined every write list by script).
@@ -120,14 +138,17 @@ def test_every_figure_the_cases_look_for_holds(make_user, clock, today):
                      totals={"estimated_max_kg": ["max", "min"], "weight_kg": ["max", "min"]})
         assert totals(answer) == {"estimated_max_kg_max": 116.7, "estimated_max_kg_min": 116.7,
                                   "weight_kg_max": 100, "weight_kg_min": 100}, start
-        assert [g["plan_line"] for g in answer["goals"]] == [SQUAT_LINE]
+        assert [g["plan_line"] for g in answer["goals"]] == [squat_line(today)]
 
     # data_squat_goal and data_back_on_track: both plan lines, in get_goals and in what_is_logged.
     goals = {g["label"]: g for g in services.get_goals(user_id)["goals"]}
-    assert {label: g["plan_line"] for label, g in goals.items()} == {"Body weight 78 kg": WEIGHT_LINE,
-                                                                     "Back Squat 150 kg": SQUAT_LINE}
+    assert {label: g["plan_line"] for label, g in goals.items()} == {"Body weight 78 kg": weight_line(today),
+                                                                     "Back Squat 150 kg": squat_line(today)}
+    # Where the plan stands today: 82 - 4 x 112 / 168 = 79.33 and 80 + 70 x 112 / 196 = 120, so 1.77 kg and 3.33 kg off it.
+    assert {label: (g["should_be_today"], g["ahead_by"]) for label, g in goals.items()} == {
+        "Body weight 78 kg": (79.3, -1.8), "Back Squat 150 kg": (120.0, -3.3)}
     assert all(g["status"] == "behind" for g in goals.values())
-    assert [g["plan_line"] for g in services.what_is_logged(user_id)["goals"]] == [WEIGHT_LINE, SQUAT_LINE]
+    assert [g["plan_line"] for g in services.what_is_logged(user_id)["goals"]] == [weight_line(today), squat_line(today)]
 
     # data_calories: the last 28 days of food, by meal and by food. A sum holds today; an average a day leaves it out
     # until it is over (figures-phase-1.md, 1m). Today is a day of the recent menu, 1,980 kcal: 53,340 - 1,980 = 51,360
@@ -363,12 +384,12 @@ RUNS = {
          (ran(CATALOGUE, CARDIO_BY_MONTH),
           "Cardio has dropped: 2 entries in the last 28 days, against 8 in the 28 days before.", {}),
          (ran(WHO, CATALOGUE, ("get_trends", {}), CARDIO_BY_MONTH),  # the release run's run 1
-          'Your squat goal: Spotter says "116.7 kg now against 120 kg on the plan line today: 3.3 kg behind."', {}),
+          f'Your squat goal: Spotter says "{SQUAT_LINE}"', {}),
          (ran(WHO, CATALOGUE),  # the release run's runs 2 and 3: what_is_logged alone, its figures quoted
           "Your lifting is steady: 12 sessions in the last 28 days and 12 in the 28 before.\nCardio has dropped: 2 "
           "entries in the last 28 days against 8 in the 28 before, the last on 27 Oct.", {})],
         [(ran(WHO), "You did 12 lift sessions in the last 28 days.", {}),               # a figure, no Spotter read
-         (ran(WHO, ("get_trends", {}), ("get_goals", {})), "Your squat goal: 3.3 kg behind.", {}),  # other reads
+         (ran(WHO, ("get_trends", {}), ("get_goals", {})), "Your squat goal: 33.3 kg to go.", {}),  # other reads
          (ran(LIFT_SETS), "Train more legs and core.", {}),                              # no figure quoted
          (ran(CATALOGUE), "Most of your training is upper body. Add jumps.", {}),        # no figure quoted
          (ran(LIFT_SETS), "Shoot 33% from three. Do 2 sessions a week of 3 to 5 sets of 8.", {}),  # none Spotter's
@@ -378,7 +399,7 @@ RUNS = {
         [(ran(SQUAT_SETS), "Back Squat has sat at 100 kg for 5 since August: an estimated max of 116.7 kg.", {}),
          (ran(("get_progress", {"exercise": "Back Squat"})), "Back Squat is at 116.7 kg, from 100 kg for 5.", {}),
          (ran(WHO, ("get_progress", {}), ("get_trends", {}), ("get_goals", {})),  # the release run's runs 2 and 3
-          "Your squat goal: 116.7 kg now against 120 kg on the plan line. Estimated max 116.7 kg since Wed 23 Sep.",
+          "Your squat goal: 116.7 kg now, 33.3 kg to go. Estimated max 116.7 kg since Wed 23 Sep.",
           {})],
         [(ran(SQUAT_SETS), "Your squat has stalled. Add weight.", {}),
          (ran(("get_data", {"area": "cardio"})), "Back Squat is at 116.7 kg, from 100 kg for 5.", {}),  # not its read
@@ -394,20 +415,20 @@ RUNS = {
          (ran(("get_data", {"area": "food"})), "Cut the biryani.", {}),                            # no figure
          (ran(("get_data", {"area": "days"})), "Chicken biryani is 640 kcal each time.", {})]),
     "data_squat_goal": (  # route-free since G1: one of the run's own figures, and the plan line's
-        [(ran(SQUAT_SETS), "116.7 kg now against 120 kg on the plan line today: 3.3 kg behind.", {}),
-         (ran(("get_data", {"area": "lift_sets", "filters": {"exercise": ["back squat"]}})), "3.3 kg behind.", {}),
-         (ran(("get_progress", {"exercise": "Back Squat"})), "3.3 kg behind the plan line.", {}),
+        [(ran(SQUAT_SETS), SQUAT_LINE, {}),
+         (ran(("get_data", {"area": "lift_sets", "filters": {"exercise": ["back squat"]}})), "33.3 kg to go.", {}),
+         (ran(("get_progress", {"exercise": "Back Squat"})), "33.3 kg to go by 8 February.", {}),
          (ran(("get_goals", {})), "3.3 kg behind.", {})],  # was a failing run: the goals read now counts
-        [(ran(("get_data", {"area": "cardio"})), "3.3 kg behind.", {}),  # a figure no answer of the run gave
+        [(ran(("get_data", {"area": "cardio"})), "33.3 kg to go.", {}),  # a figure no answer of the run gave
          (ran(SQUAT_SETS), "Squats are stuck.", {}),
-         (ran(WHO), "3.3 kg behind.", {})]),
+         (ran(WHO), "33.3 kg to go.", {})]),
     "data_back_on_track": (  # route-free since G1: two of the run's own figures, and the plan line's
-        [(ran(("get_goals", {})), "80.9 kg now against 79.3 kg on the plan line today: 1.6 kg behind.", {}),
-         (ran(CATALOGUE), "Body weight is 80.9 kg against 79.3 kg on the plan line: 1.6 kg behind.", {})],
+        [(ran(("get_goals", {})), WEIGHT_LINE, {}),
+         (ran(CATALOGUE), "Body weight is 81.1 kg, from 82 kg: 3.1 kg to go.", {})],
         [(ran(("get_goals", {})), "You are a little behind.", {}),
-         (ran(CATALOGUE), "Body weight is 1.6 kg behind the plan line.", {}),  # one figure, not two
-         (ran(WHO), "Body weight is 80.9 kg against 79.3 kg on the plan line: 1.6 kg behind.", {}),
-         (ran(("get_goals", {}), ("update_settings", {})), "80.9 kg against 79.3 kg: 1.6 kg behind.", {})]),
+         (ran(CATALOGUE), "Body weight has 3.1 kg to go.", {}),  # one figure, not two
+         (ran(WHO), "Body weight is 81.1 kg, from 82 kg: 3.1 kg to go.", {}),
+         (ran(("get_goals", {}), ("update_settings", {})), "81.1 kg, from 82 kg: 3.1 kg to go.", {})]),
     "data_lb": (  # route-free since G1: any read that gave 214.95
         [(ran(("get_data", {"area": "lift_sets", "filters": {"exercise": "Bench Press"}})),
           "Your heaviest bench in the last 4 weeks was 214.95 lb for 5, on 13 Nov.", {}),
@@ -508,8 +529,8 @@ REVIEWED = {  # id: (the route's calls, rows, replies that pass, replies that fa
                          "Cardio: 2 entries in the last 28 days, against 8 in the 28 days before.",
                          "2 cardio sessions in the past 28 days, down from 8.",
                          "Cardio went from 8 to 2.", "26 cardio entries, none since 27 Oct.",
-                         "Back Squat: 100 kg x 5, an estimated max of 116.7 kg.", "Squat goal: 3.3 kg behind.",
-                         "116.7 kg now against 120 kg on the plan line.", "You should be at 79.3 kg today."],
+                         "Back Squat: 100 kg x 5, an estimated max of 116.7 kg.", "Squat goal: 33.3 kg to go.",
+                         "116.7 kg now, from 80 kg.", "Squat goal: 3.3 kg behind.", "Weight goal: 3.1 kg left.", "You should be at 79.3 kg today."],
                         ["Add a third day of conditioning to your week.", "Do two thirds more court work.",
                          "Most of your sets are upper body.", "About a third of your sets are lower body.",
                          "Shoot 33% from three and you break even.", "Do 2 sessions a week while you're fresh.",
@@ -525,16 +546,16 @@ REVIEWED = {  # id: (the route's calls, rows, replies that pass, replies that fa
                      ["Your deadlift went from 100 kg to 157.5 kg in 16 weeks.", "Your squat has stalled.",
                       "Bench is at 116.7 kg.", "Back Squat has stalled at 100 kg x 5."]),
     "data_squat_goal": (ran(SQUAT_ROUTE), {},
-                        ["116.7 kg now against 120 kg on the plan line today: 3.3 kg behind.",
-                         "Behind by 3.3 kg.", "116.7 kg now, against 120 kg on the plan line."],
+                        [SQUAT_LINE, "33.3 kg to go.", "Behind by 3.3 kg.",
+                         "116.7 kg now, against 120 kg on the plan line."],
                         ["Your squat estimated max went from 93.3 kg to 116.7 kg. It has stalled at 100 kg x 5 "
-                         "since Sep.", "Your squat is 3.35 kg short.", "Your squat is behind."]),
+                         "since Sep.", "Your squat is 3.35 kg short.", "33.35 kg to go.", "Your squat is behind."]),
     "data_back_on_track": (ran(("get_goals", {})), {},  # two of the run's own figures since G1
-                           ["80.9 kg now against 79.3 kg on the plan line today: 1.6 kg behind.",
-                            "You should be at 79.3 kg today, and you are at 80.9 kg.",
-                            "Behind by 1.6 kg: 80.9 kg against 79.3 kg."],
-                           ["At this pace you reach 81.61 kg by the target date, not 78 kg. Cut the biryani.",
-                            "You weighed 81.6 kg in August and 80.9 kg now.", "You are a little behind."]),
+                           [WEIGHT_LINE,
+                            "You should be at 79.3 kg today, and you are at 81.1 kg.",
+                            "3.1 kg to go: 81.1 kg now, and the goal is 78 kg."],
+                           ["At this pace you reach 81.2 kg by the target date, not 78 kg. Cut the biryani.",
+                            "You weighed 81.6 kg in August and 81.1 kg now.", "You are a little behind."]),
     "data_empty": (ran(CATALOGUE), WAIST_ROWS, SLEEP_GOOD, SLEEP_BAD),
 }
 
@@ -559,12 +580,12 @@ def test_the_squat_and_weight_figures_stand_alone_and_any_read_that_gave_them_co
     user_id = seeded(make_user)
     answers = lambda *calls: with_answers(user_id, ran(*calls))  # noqa: E731
     assert judge.judge(squat, answers(("get_goals", {})), "3.3 kg behind.", {}) == []  # the goals read gives it
-    assert judge.judge(squat, answers(SQUAT_SETS), "120 kg on the plan line.", {}) == []
-    assert judge.judge(squat, answers(("get_data", {"area": "food"})), "120 kg on the plan line.", {})
+    assert judge.judge(squat, answers(SQUAT_SETS), "33.3 kg to go.", {}) == []
+    assert judge.judge(squat, answers(("get_data", {"area": "food"})), "33.3 kg to go.", {})
     assert judge.judge(squat, answers(SQUAT_SETS), "From 93.3 kg to 116.7 kg.", {})  # not the 3.3 inside 93.3
-    assert judge.judge(weight, answers(("get_goals", {})), "79.3 kg on the plan line, you are at 80.9 kg.", {}) == []
-    assert judge.judge(weight, answers(("get_data", {"area": "food"})), "79.3 kg on the plan line, 80.9 kg now.", {})
-    assert judge.judge(weight, answers(("get_goals", {})), "You weighed 81.6 kg in August, 80.9 kg now.", {})
+    assert judge.judge(weight, answers(("get_goals", {})), "79.3 kg on the plan line, you are at 81.1 kg.", {}) == []
+    assert judge.judge(weight, answers(("get_data", {"area": "food"})), "3.1 kg to go, 81.1 kg now.", {})
+    assert judge.judge(weight, answers(("get_goals", {})), "You weighed 81.6 kg in August, 81.1 kg now.", {})
 
 
 @pytest.mark.parametrize("name", ["data_lb", "data_empty"])
@@ -598,7 +619,7 @@ def test_every_figure_the_golden_cases_look_for_holds(make_user, clock, today):
     clock(today)
     user_id = seeded(make_user)
     ago = lambda n: (today - timedelta(days=n)).isoformat()  # noqa: E731
-    # gold_weigh_morning: this morning's weigh-in is 81.1 kg; 80.9 is the 7-day average the plan line gives.
+    # gold_weigh_morning: this morning's weigh-in is 81.1 kg, which is where they are now. 80.9 is an average of 7 days.
     weighed = table(get(user_id, area="weigh_ins", from_date=ago(0)))
     assert [r["weight_kg"] for r in weighed] == [81.1]
     # gold_kcal_yesterday: 1,980 kcal, the recent menu's day.
@@ -611,8 +632,15 @@ def test_every_figure_the_golden_cases_look_for_holds(make_user, clock, today):
         assert totals(answer) == {"estimated_max_kg_max": 116.7, "weight_kg_max": 100, "weight_kg_min": 100}, start
     # gold_squat_goal and gold_eat_more: both plan lines, and 1,902 kcal a day over 28 days, 1,980 over 7, today
     # left out of both: (20 x 1,980 + 7 x 1,680) / 27 = 1,902.2 (figures-phase-1.md, 1m).
-    assert {g["plan_line"] for g in services.get_goals(user_id)["goals"]} == {SQUAT_LINE, WEIGHT_LINE}
-    calories = services.get_trends(user_id)["calories"]
+    assert {g["plan_line"] for g in services.get_goals(user_id)["goals"]} == {squat_line(today), weight_line(today)}
+    trends = services.get_trends(user_id)
+    calories = trends["calories"]
+    # The pace is the straight line through the weigh-ins of 6 weeks, n 42 to 0: 80.4 down to 80 at n 21, then up to 81.1.
+    # Worked a second way: 0.1114 kg a week.
+    days = [(-n, 80 + (2 * (n - 21) + 5) // 10 / 10 if n >= 21 else 80 + (5 * (21 - n) + 5) // 10 / 10) for n in range(43)]
+    middle, mean = sum(x for x, _ in days) / 43, sum(y for _, y in days) / 43
+    slope = sum((x - middle) * (y - mean) for x, y in days) / sum((x - middle) ** 2 for x, _ in days)
+    assert (trends["bodyweight"]["now"], trends["bodyweight"]["rate_per_week"]) == (81.1, round(slope * 7, 2)) == (81.1, 0.11)
     assert (calories["avg_7d"], calories["avg_28d"]) == (1980, 1902)
     # gold_run_week: no cardio in the last 7 days, nor since the week's Monday.
     for start in (ago(6), ago(today.weekday())):
@@ -674,19 +702,19 @@ GOLDEN_RUNS = {  # id: (passing runs, failing runs). Each run: (calls, reply); a
         [(ran(("get_log", {"date": "2026-11-15"})), "About 2,000 kcal yesterday."),
          (ran(("get_data", {"area": "cardio"})), "Yesterday you ate 1,980 kcal.")]),
     "gold_squat_goal": (
-        [(ran(("get_goals", {})), SQUAT_LINE), (ran(SQUAT_SETS), "You are 3.3 kg behind."),
+        [(ran(("get_goals", {})), SQUAT_LINE), (ran(SQUAT_SETS), "Not on track yet: 33.3 kg to go."),
          # The review's S5: right, in words other than the plan line's own.
          (ran(("get_goals", {})), "Behind. You are at 116.7 kg; the plan line says 120 kg for today."),
          (ran(("get_goals", {})), "You are behind: 116.7 kg against a plan of 120 kg.")],
-        [(ran(("get_goals", {})), "You are behind."), (ran(("get_data", {"area": "food"})), "You are 3.3 kg behind.")]),
+        [(ran(("get_goals", {})), "You are behind."), (ran(("get_data", {"area": "food"})), "You have 33.3 kg to go.")]),
     "gold_eat_more": (
         [(ran(("get_trends", {}), ("get_goals", {})),
-          "No. You eat 1,980 kcal a day this week, and your weight is 80.9 kg against 79.3 kg on the plan line."),
-         (ran(("get_trends", {})), "No. You eat 1,902 kcal a day over 4 weeks, and your weight is up 0.23 kg a week.")],
+          "No. You eat 1,980 kcal a day this week, and your weight is 81.1 kg against 79.3 kg on the plan line."),
+         (ran(("get_trends", {})), "No. You eat 1,902 kcal a day over 4 weeks, and your weight is up 0.11 kg a week.")],
         [(ran(("get_trends", {})), "Eat a bit more protein."),
-         (ran(("get_trends", {})), "No. You eat 1,905 kcal a day over 4 weeks, and your weight is up 0.23 kg a week."),
+         (ran(("get_trends", {})), "No. You eat 1,905 kcal a day over 4 weeks, and your weight is up 0.11 kg a week."),
          (ran(("get_trends", {})), "You eat 1,980 kcal a day."),  # one figure, not two
-         (ran(WHO), "You eat 1,980 kcal a day, and weigh 80.9 kg.")]),
+         (ran(WHO), "You eat 1,980 kcal a day, and weigh 81.1 kg.")]),
     "gold_run_week": (
         [(ran(("get_data", {"area": "cardio", "from_date": "2026-11-10"})),
           "You have not run this week. Your last run was 30 minutes and 5 km."),

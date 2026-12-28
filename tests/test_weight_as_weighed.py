@@ -29,10 +29,10 @@ def test_now_is_the_later_weigh_in_of_the_latest_day_whatever_its_age_and_not_ro
     assert body.latest([(back(300), 91.27)], T) == (back(300), 91.27)
 
 
-def test_a_day_with_two_is_one_point_of_the_line_their_average_and_a_day_with_none_is_no_point():
+def test_a_day_with_two_is_one_point_of_the_line_the_later_and_a_day_with_none_is_no_point():
     held = body.line([(back(3), 81), (back(1), 80), (back(1), 80.5)], T, back(6), T)
     assert held.by == "day"
-    assert held.points == [(back(3), back(3), 81, 1), (back(1), back(1), 80.25, 2)]
+    assert held.points == [(back(3), back(3), 81, 1), (back(1), back(1), 80.5, 1)]
 
 
 @pytest.mark.parametrize("days, by", [(92, "day"), (93, "week")])
@@ -177,7 +177,7 @@ def test_the_whole_gives_the_latest_weigh_in_its_day_the_weigh_ins_and_their_pac
     out = services.get_trends(diary.uid)
     weight = out["bodyweight"]
     assert (weight["now"], weight["now_on"]) == (80.25, ago(1).isoformat())
-    assert weight["series"][-1] == {"date": ago(1).isoformat(), "kg": 80.13}  # the day's 2, averaged
+    assert weight["series"][-1] == {"date": ago(1).isoformat(), "kg": 80.25}  # of the day's 2, the later
     assert weight["rate_window"] == {"from": ago(28).isoformat(), "to": ago(1).isoformat(), "days": 27, "weighed": 5}
     assert "Body weight 80.25 kg, the latest weigh-in, " in out["summary"]
     assert "smoothed" not in str(out) and "7-day average" not in out["summary"]

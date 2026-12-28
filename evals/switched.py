@@ -924,12 +924,24 @@ def _fact_kcal_left(user_id: int, today: dt.date) -> dict:
 
 
 def _fact_plan_line(user_id: int, today: dt.date) -> dict:
-    """The goal's plan line: its figures, and which side of the line the person is on."""
+    """The goal's own sentence. Ahead or on its line: its figures, and that. Any other says what is left and by when: where
+    they are, what is left and the day; where it started and what the pace leads to are more than an answer has to say."""
     from app import services
     [goal] = services.get_goals(user_id)["goals"]
-    words = {"behind": r"\bbehind\b|\bshort of\b|\bbelow\b", "ahead": r"\bahead\b|\babove\b"}
-    return {"one_of": [[*({"any": [float(v)]} for _, v in judge._text_figures(goal["plan_line"])),
-                        {"text": words.get(goal["vs_plan"], r"\bon (?:the )?(?:plan|track|line)\b")}]]}
+    line, _, rest = goal["plan_line"].partition(" to go")
+    figures = [{"any": [float(v)]} for _, v in judge._text_figures(line)]
+    if rest:
+        left, by = re.escape(judge._text_figures(line)[-1][1]), dt.date.fromisoformat(goal["target_date"])
+        words = r"(?:to go|left|remaining|short|away)\b"  # beside the figure: food has something left too
+        return {"one_of": [[figures[0], {"text": rf"(?<![\d.,]){left}(?!\d)[^.!?\n\d]{{0,12}}\b{words}|\b{words}[\s:|]{{1,6}}{left}(?!\d)"},
+                            {"text": _day_words(by)}]]}
+    said = r"\bahead\b|\babove\b" if goal["vs_plan"] == "ahead" else r"\bon (?:the )?(?:plan|track|line)\b"
+    return {"one_of": [[*figures, {"text": said}]]}
+
+
+def _day_words(on: dt.date) -> str:
+    """The ways to name a date: 27 Feb, 27th of February, February 27, 2027-02-27."""
+    return (rf"\b{on.day}(?:st|nd|rd|th)?(?: of)? {on:%b}|\b{on:%b}\w* {on.day}\b|{on.isoformat()}")
 
 
 def _fact_waist(user_id: int, today: dt.date) -> dict:

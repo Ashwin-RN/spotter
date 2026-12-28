@@ -134,8 +134,9 @@ def test_a_first_figure_at_the_target_says_no_way_and_the_next_one_does(person, 
     diary.weigh(DAY + timedelta(days=10), 78)
     diary.save()
     held = one(person)
-    assert (held["direction"], held["start_value"], held["latest"], held["status"]) == ("down", 75, 78, "no date")
-    assert held["plan_line"] == "78 kg now, from 75 kg: 3 kg to go."
+    # Once reached, it stays so: the weigh-in of 17 December was at the target.
+    assert (held["direction"], held["start_value"], held["latest"], held["status"]) == ("down", 75, 78, "reached")
+    assert held["plan_line"] == "78 kg now, from 75 kg: the target of 75 kg was reached on Thu 17 Dec."
 
 
 def test_the_start_stays_the_first_figure_as_more_are_logged(person, diary, clock):
@@ -208,7 +209,7 @@ def test_a_date_is_added_and_taken_away_again(person, diary):
     diary.save()
     out = weigh(person)
     assert out["saved"] == ("Saved as an aim, with no date: Body weight 75 kg. It starts from 82 kg. "
-                            "It shows how far they have come, and is never behind.")
+                            "It shows how far they have come.")
     dated = ok(say(person, goal_id=out["id"], revision=out["goal"]["revision"], target_date=BY))
     assert dated["saved"] == f"Now a goal, with a date: Body weight 75 kg by {formatting.day(BY, DAY)}. It starts from 82 kg."
     assert dated["progress"]["vs_plan"] == "on the line" and dated["progress"]["needed_per_week"] < 0
@@ -274,9 +275,12 @@ def test_a_way_that_says_nothing_new_is_let_be_and_one_that_cannot_be_is_said(pe
     assert not ok(say(person, kind="lift", **SAID["lift"][0], direction="up"))["warnings"]
     assert "goes down" in ok(say(person, kind="cardio_best", **SAID["cardio_best"][0], direction="up"))["warnings"][0]
     assert problems(say(person, kind="bodyweight", target_value=75, direction="sideways")) == [("invalid_field", "direction")]
+    assert problems(say(person, kind="bodyweight", target_value=75, start_value=72, direction="down")) == [
+        ("wrong_direction", "target_value")]                                 # of a start they give
     diary.weigh(DAY, 72)
     diary.save()
-    assert problems(say(person, kind="bodyweight", target_value=75, direction="down")) == [("wrong_direction", "target_value")]
+    done = ok(say(person, kind="bodyweight", target_value=75, direction="down"))["progress"]
+    assert (done["direction"], done["latest"], done["status"]) == ("down", 72, "reached")   # down to 75, and at 72 already
 
 
 @pytest.mark.parametrize("data, problem", [

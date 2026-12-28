@@ -84,11 +84,12 @@ def test_failures_come_back_together(user):
     assert {e["error"] for e in bad["errors"]} == {"unknown_exercise", "invalid_field", "date_not_in_future"}
     assert "Back Squat" in bad["errors"][0]["closest"]
     assert goal(user, kind="bodyweight", target_value=500, target_date=day(user, 0))["error"]
-    missing = goal(user, kind="bodyweight")
-    assert [e["error"] for e in missing["errors"]] == ["missing_field", "missing_field"]
+    missing = goal(user, kind="bodyweight")                       # a goal needs no date (28 December 2026)
+    assert [(e["error"], e["field"]) for e in missing["errors"]] == [("missing_field", "target_value")]
     assert goal(user)["error"] == "missing_field"
-    later = goal(user, kind="calories", target_value=2000, target_date=day(user, 9))
-    assert later["error"] == "invalid_field" and "lift, bodyweight" in later["fix"]
+    daily = goal(user, kind="calories", target_value=2000, target_date=day(user, 9))   # an amount a day is a goal too
+    assert (daily["shape"], daily["amount"]["of"], daily["amount"]["value"]) == ("amount", "food", 2000)
+    assert daily["warnings"] == ["target_date was ignored: an amount is kept to every day or week, so it has no date."]
     assert goal(user, kind="lift", exercise="Deadlift", target_value=100, target_date=day(user, 9),
                 status="hit")["error"] == "invalid_field"
     assert goal(user, kind="lift", exercise="Deadlift", target_value=100, target_date="soon")["error"] \
@@ -101,12 +102,15 @@ def test_failures_come_back_together(user):
     assert services.set_goal(user.id, {"goal_id": gid, "status": "hit"}, "robot")["error"] == "invalid_by"
 
 
-def test_the_start_comes_from_the_log_or_must_be_given(user):
+def test_the_start_comes_from_the_log_or_is_given_or_waits_for_the_first_entry(user):
+    """Since 28 December 2026 a goal with nothing logged and no start given is saved: it starts from its first entry."""
     none_yet = goal(user, kind="bodyweight", target_value=75, target_date=day(user, 30))
-    assert none_yet["error"] == "missing_field" and "Log a weigh-in first" in none_yet["fix"]
-    assert "start_value" in none_yet["fix"]
+    assert none_yet["goal"]["start_value"] is None and none_yet["progress"]["latest"] is None
+    assert none_yet["saved"].endswith("No start yet: it counts from the first weigh-in.")
     lift = goal(user, kind="lift", exercise="Deadlift", target_value=150, target_date=day(user, 30))
-    assert lift["error"] == "missing_field" and "Log a session with Deadlift first" in lift["fix"]
+    assert lift["goal"]["start_value"] is None and lift["goal"]["direction"] == "up"
+    assert lift["saved"].endswith("No start yet: it counts from the first session with Deadlift.")
+    assert lift["progress"]["plan_line"] == "No start yet: it counts from the first session with Deadlift."
     given = goal(user, kind="lift", exercise="Deadlift", target_value=150, start_value=100, target_date=day(user, 30))
     assert given["goal"]["start_value"] == 100 and given["goal"]["direction"] == "up"
     assert goal(user, kind="lift", exercise="Deadlift", target_value=150, start_value=-5,
@@ -121,11 +125,15 @@ def test_direction_is_set_once_from_the_start(user):
     weigh(user, 1, 90)
     assert goal(user, kind="bodyweight", target_value=85, target_date=day(user, 30))["goal"]["direction"] == "down"
     assert goal(user, kind="bodyweight", target_value=95, target_date=day(user, 30))["goal"]["direction"] == "up"
+    # There already: saved as reached (28 December 2026). At the target itself there is no way to point yet.
     same = goal(user, kind="bodyweight", target_value=90, target_date=day(user, 30))
-    assert same["error"] == "target_is_start"
+    assert same["progress"]["status"] == "reached" and same["goal"]["direction"] is None
     squat(user, 3, 100)
     below = goal(user, kind="lift", exercise="Back Squat", target_value=110, target_date=day(user, 30))
-    assert below["error"] == "wrong_direction" and str(epley(100, 5)) in below["message"]
+    assert below["progress"]["status"] == "reached" and below["goal"]["direction"] == "up"
+    # A change of target still may not turn it round, and says the start: the logged best.
+    turned = goal(user, goal_id=below["id"], target_value=105)
+    assert turned["error"] == "wrong_direction" and str(epley(100, 5)) in turned["message"]
 
 
 def test_direction_is_never_guessed_again(user):
@@ -166,23 +174,26 @@ def test_warnings_for_an_ignored_exercise_and_a_reopened_past_date(user):
     assert reopened["goal"]["status"] == "open" and "has passed" in reopened["warnings"][0]
 
 
-def test_a_bodyweight_goal_starts_from_the_7_day_average(user):
+def test_a_bodyweight_goal_starts_from_the_last_weigh_in(user):
     for days_ago, kg in ((21, 81.5), (14, 81.2), (3, 81.08), (0, 79.6)):
         weigh(user, days_ago, kg)
     r = goal(user, kind="bodyweight", target_value=80, target_date=day(user, 30))
-    # The 7-day average is 80.34, so a target of 80 points down, and the latest weigh-in has reached it.
-    # The result carries it at 1 dp: 80.3.
-    assert r["goal"]["start_value"] == 80.3 and r["goal"]["direction"] == "down"
-    assert r["progress"]["latest"] == 80.3 and r["progress"]["status"] == "on track"
+    # The last weigh-in is 79.6, so a target of 80 points up. An average of the 7 days would be 80.34, and point down.
+    assert r["goal"]["start_value"] == 79.6 and r["goal"]["direction"] == "up"
+    assert r["progress"]["latest"] == 79.6
+    # The line through the 4 falls: x mean 11.5, y mean 80.845; -19.43 / 285 x 7 = -0.48 a week, away from 80. 4 days are too
+    # few to say more of it (6 days over 4 weeks).
+    assert r["progress"]["actual_per_week"] == -0.48 and r["progress"]["status"] == "not enough data"
 
 
 def test_the_ignored_start_is_said_as_the_start_field_prints_it(user):
-    """A kg goal's start_value is 1 dp in the result, so the warning says it at 1 dp too."""
-    for days_ago, kg in ((3, 80.25), (0, 80.2)):            # the 7-day average: 80.225, kept as 80.23
+    """The warning says the start as the result has it: a weigh-in as it was logged, a lift's estimated max at 1 dp."""
+    for days_ago, kg in ((3, 80.25), (0, 80.2)):
         weigh(user, days_ago, kg)
     r = goal(user, kind="bodyweight", target_value=75, start_value=90, target_date=day(user, 30))
     assert r["goal"]["start_value"] == 80.2
-    assert r["warnings"] == ["start_value was ignored: the goal starts from the logged 80.2 kg (the 7-day average)."]
+    assert r["warnings"] == ["start_value was ignored: the goal starts from the logged 80.2 kg "
+                             f"(the latest weigh-in, on {day(user, 0)})."]
     squat(user, 1, 102.5)                                    # epley 119.58
     lift = goal(user, kind="lift", exercise="Back Squat", target_value=150, start_value=100, target_date=day(user, 30))
     assert lift["goal"]["start_value"] == 119.6
@@ -205,14 +216,15 @@ def test_a_light_session_does_not_pull_the_start_down(user):
 
 
 def test_goal_numbers_stay_unrounded_and_rounded_numbers_rounds_a_copy(user):
-    """Section D: the maths keeps its precision; the result rounds a kg goal's start, latest and projection.latest
-    to 1 dp, on a copy. cm, bpm and cardio time goals keep the precision they have."""
+    """Section D: the maths keeps its precision; the result rounds a lift goal's start, latest and
+    projection.latest to 1 dp, on a copy. Body weight is the weigh-in as logged; cm, bpm and cardio time goals keep the
+    precision they have."""
     from sqlalchemy import select
     from sqlalchemy.orm import selectinload
     for days_ago, kg in ((20, 60), (15, 62.5), (10, 65), (5, 67.5)):   # the last is epley 78.75
         squat(user, days_ago, kg)
     weigh(user, 3, 81.08)
-    weigh(user, 0, 79.6)                                               # the 7-day average: 80.34
+    weigh(user, 0, 79.6)                                               # the last weigh-in: where they are now
     services.log_measurement(user.id, {"kind": "waist", "value": 84.25}, "claude")
     services.log_cardio(user.id, {"exercise": "Outdoor Run", "minutes": 29.3, "distance_km": 5.1}, "claude")
     for data in ({"kind": "lift", "exercise": "Back Squat", "target_value": 100},
@@ -230,16 +242,16 @@ def test_goal_numbers_stay_unrounded_and_rounded_numbers_rounds_a_copy(user):
     assert raw == before                                               # nothing rounded in place
     lift, weight, waist, run = raw
     assert (lift["start_value"], lift["latest"], lift["projection"]["latest"]) == (78.75, 78.75, 78.75)
-    assert (weight["start_value"], weight["latest"]) == (80.34, 80.34)
+    assert (weight["start_value"], weight["latest"]) == (79.6, 79.6)
     lift, weight, waist, run = shown
     assert (lift["start_value"], lift["latest"], lift["projection"]["latest"]) == (78.8, 78.8, 78.8)
-    assert (weight["start_value"], weight["latest"]) == (80.3, 80.3)
+    assert (weight["start_value"], weight["latest"]) == (79.6, 79.6)
     assert (waist["start_value"], waist["latest"]) == (84.25, 84.25)            # cm: as it is
     assert (run["start_value"], run["latest"]) == (28.73, 28.73)               # 29.3 / 5.1 x 5, 2 dp: as it is
     assert lift["projection"] is not raw[0]["projection"]
     assert services.get_goals(user.id)["goals"] == shown
     assert [g["start_value"] for g in (services.get_entry(user.id, "goal", n["goal_id"])["entry"] for n in raw)] \
-        == [78.8, 80.3, 84.25, 28.73]                                         # goal_dict, the second caller
+        == [78.8, 79.6, 84.25, 28.73]                                         # goal_dict, the second caller
 
 
 def test_a_status_that_is_not_one_says_hit_is_the_persons_mark(user):
@@ -253,24 +265,32 @@ def test_the_lift_target_range_comes_from_the_rules(user):
     from app.services.goals import LIFT_MAX
     assert LIFT_MAX == epley(500, 10) == 666.67
     squat(user, 2, 450, reps=10)  # estimated max 600
-    assert goal(user, kind="lift", exercise="Back Squat", target_value=650, target_date=day(user, 60))["goal"]
+    made = goal(user, kind="lift", exercise="Back Squat", target_value=650, target_date=day(user, 60))
+    assert made["goal"]["start_value"] == 600
     too_high = goal(user, kind="lift", exercise="Back Squat", target_value=700, target_date=day(user, 60))
     assert too_high["error"] == "invalid_field" and "666.67" in too_high["fix"]
-    below = goal(user, kind="lift", exercise="Back Squat", target_value=590, target_date=day(user, 60))
+    under = goal(user, kind="lift", exercise="Back Squat", target_value=590, target_date=day(user, 60))
+    assert under["progress"]["status"] == "reached"               # there already: saved so (28 December 2026)
+    below = goal(user, goal_id=made["id"], target_value=590)      # a goal on its way keeps its way
     assert below["error"] == "wrong_direction" and "above 600 and at most 666.67 kg" in below["fix"]
 
     squat(user, 1, 500, reps=10)  # estimated max 666.67: the top of the range
-    top = goal(user, kind="lift", exercise="Back Squat", target_value=650, target_date=day(user, 60))
+    there = goal(user, kind="lift", exercise="Back Squat", target_value=650, target_date=day(user, 61))
+    assert there["goal"]["start_value"] == 666.7 and there["progress"]["status"] == "reached"
+    top = goal(user, goal_id=there["id"], target_value=640)
     assert top["error"] == "wrong_direction" and "No target above 666.67 kg can be set" in top["fix"]
     for number in re.findall(r"\d+(?:\.\d+)?", top["fix"]):
         assert float(number) <= LIFT_MAX, top["fix"]  # the fix never asks for what the rules refuse
 
 
 def test_a_target_equal_to_the_start_offers_only_what_works(user):
-    weigh(user, 1, 90)
-    same = goal(user, kind="bodyweight", target_value=90, target_date=day(user, 30))
+    """Of a start they give. One that is logged is there already, and is saved so (28 December 2026)."""
+    same = goal(user, kind="bodyweight", target_value=90, start_value=90, target_date=day(user, 30))
     assert same["error"] == "target_is_start" and "above or below 90 kg" in same["fix"]
     assert "date" not in same["fix"] and "hold" not in same["fix"]
+    weigh(user, 1, 90)
+    there = goal(user, kind="bodyweight", target_value=90, target_date=day(user, 30))
+    assert there["progress"]["status"] == "reached" and there["progress"]["latest"] == 90
 
 
 def test_a_target_date_of_today_is_refused(user):
@@ -348,24 +368,26 @@ def test_a_single_below_the_target_leaves_the_goal_short(user, monkeypatch):
     assert numbers["status"] == "not enough data"
 
 
-def test_a_bodyweight_goal_reads_the_7_day_average_not_one_low_weigh_in(user):
+def test_a_bodyweight_goal_is_reached_by_the_last_weigh_in_whatever_the_days_before_it(user):
     weigh(user, 30, 85)
     goal(user, kind="bodyweight", target_value=80, target_date=day(user, 60))
     for days_ago, kg in ((20, 79.5), (14, 80), (6, 81), (4, 81.5), (2, 82), (0, 79.9)):
         weigh(user, days_ago, kg)
     numbers = services.get_progress(user.id)["goals"][0]
-    assert numbers["latest"] == 81.1 and numbers["status"] != "reached" and numbers["needed_per_week"] < 0
+    # The last weigh-in is 79.9, under the target of 80. The 4 of the last 7 days average 81.1: no average is read.
+    assert numbers["latest"] == 79.9 and numbers["status"] == "reached" and numbers["needed_per_week"] == 0
     agrees(numbers)
 
 
-def test_a_bodyweight_goal_at_target_on_the_average_is_reached_despite_a_high_weigh_in(user):
+def test_a_bodyweight_goal_is_short_by_the_last_weigh_in_whatever_the_days_before_it(user):
     weigh(user, 30, 85)
     goal(user, kind="bodyweight", target_value=80, target_date=day(user, 60))
     for days_ago, kg in ((20, 78), (14, 78.5), (6, 79), (3, 79.5), (1, 80.2), (0, 80.8)):
         weigh(user, days_ago, kg)
     numbers = services.get_progress(user.id)["goals"][0]
-    # The 7-day average is 79.88: 79.9 at 1 dp, still at or below the target of 80.
-    assert numbers["latest"] == 79.9 and numbers["status"] == "reached" and numbers["needed_per_week"] == 0
+    # The last weigh-in is 80.8. The 4 of the last 7 days average 79.88, under the target of 80: no average is read, and
+    # the weigh-ins of the days before the goal was set reach nothing. -0.8 kg over 60 days is -0.09 a week.
+    assert numbers["latest"] == 80.8 and numbers["status"] != "reached" and numbers["needed_per_week"] == -0.09
     agrees(numbers)
 
 
@@ -386,9 +408,8 @@ def test_an_edit_compares_with_the_stored_start_not_todays_numbers(user):
     weigh(user, 0, 85)
     g = goal(user, kind="bodyweight", target_value=80, target_date=day(user, 60))
     assert g["goal"]["start_value"] == 85 and g["goal"]["direction"] == "down"
-    for days_ago in (3, 2, 1):
-        weigh(user, days_ago, 78)                                 # the 7-day average is now 79.75
-    assert goal(user, goal_id=g["id"], target_value=82)["progress"]["latest"] == 79.8  # 79.75 at 1 dp; below 85
+    weigh(user, 0, 79.8)                                          # weighed again: the later one is where they are
+    assert goal(user, goal_id=g["id"], target_value=82)["progress"]["latest"] == 79.8  # past 82 already; below 85
     assert goal(user, goal_id=g["id"], target_value=86)["error"] == "wrong_direction"   # above the stored start
     same = goal(user, goal_id=g["id"], target_value=85)
     assert same["error"] == "wrong_direction" and "below 85" in same["fix"]
@@ -397,12 +418,15 @@ def test_an_edit_compares_with_the_stored_start_not_todays_numbers(user):
 def test_the_equal_target_message_names_where_the_start_came_from(user):
     given = goal(user, kind="bodyweight", target_value=80, start_value=80, target_date=day(user, 30))
     assert given["error"] == "target_is_start" and "(the start_value given)" in given["message"]
-    weigh(user, 10, 81)                                           # nothing in the last 7 days
+    # A target they stand at by the log is saved as reached, and says by which weigh-in and since when.
+    weigh(user, 10, 81)
     older = goal(user, kind="bodyweight", target_value=81, target_date=day(user, 30))
-    assert f"(the latest weigh-in, on {day(user, -10)})" in older["message"]
+    assert older["progress"]["status"] == "reached"
+    assert older["saved"].endswith(f"They are there already. 81 kg, and at it since {page_day(user, -10)}.")
     weigh(user, 2, 82)
-    average = goal(user, kind="bodyweight", target_value=82, target_date=day(user, 30))
-    assert "(the 7-day average)" in average["message"]
+    newer = goal(user, kind="bodyweight", target_value=82, target_date=day(user, 30))
+    assert newer["progress"]["status"] == "reached"
+    assert newer["saved"].endswith(f"They are there already. 82 kg, and at it since {page_day(user, -2)}.")
 
 
 def test_set_goal_query_count(user):
@@ -472,32 +496,39 @@ def test_resting_heart_rate_is_a_whole_number_goal_in_bpm(user):
     assert low["error"] == "invalid_field" and "20 to 250" in low["fix"] and "bpm" in low["fix"]
 
 
-def test_a_measurement_goal_points_either_way_and_equal_is_refused(user):
+def test_a_measurement_goal_points_either_way_and_equal_is_reached(user):
     measure(user, 2, "arm", 35)
     assert goal(user, kind="measurement", measurement_kind="arm", target_value=38,
                 target_date=day(user, 60))["goal"]["direction"] == "up"
     same = goal(user, kind="measurement", measurement_kind="arm", target_value=35, target_date=day(user, 60))
-    assert same["error"] == "target_is_start" and "(the latest arm, on" in same["message"] and "cm" in same["fix"]
+    assert same["progress"]["status"] == "reached" and same["goal"]["direction"] is None
+    assert same["saved"].endswith(f"They are there already. 35 cm, and at it since {page_day(user, -2)}.")
     # The latest in the one order, not the lowest or the first.
     measure(user, 1, "arm", 36)
     assert goal(user, kind="measurement", measurement_kind="arm", target_value=40,
                 target_date=day(user, 60))["goal"]["start_value"] == 36
 
 
-@pytest.mark.parametrize("daily", ["steps", "sleep_hours", "water ml"])
-def test_a_days_amount_is_not_a_goal(user, daily):
-    r = goal(user, kind="measurement", measurement_kind=daily, target_value=10, target_date=day(user, 30))
-    assert r["error"] == "invalid_field" and "day's amount" in r["message"]
-    assert "waist, hips, chest, arm, thigh, resting_hr" in r["fix"]
+@pytest.mark.parametrize("daily, of, value, says", [("steps", "steps", 10000, "10,000 steps a day or more"),
+                                                    ("sleep_hours", "sleep", 8, "8 h of sleep a day or more"),
+                                                    ("water ml", "water", 2000, "2,000 ml of water a day or more")])
+def test_a_days_amount_is_kept_as_an_amount_a_day(user, daily, of, value, says):
+    """An amount a day is a goal too, by set_goal (28 December 2026): kept to every day, with no start, no date and no line."""
+    r = goal(user, kind="measurement", measurement_kind=daily, target_value=value, target_date=day(user, 30))
+    assert (r["shape"], r["amount"]["of"], r["amount"]["value"], r["amount"]["says"]) == ("amount", of, value, says)
+    assert r["warnings"] == ["target_date was ignored: an amount is kept to every day or week, so it has no date."]
+    kept = services.goal_charts(user.id)
+    assert kept["goals"] == [] and kept["amounts"] == {of: says}
 
 
-def test_a_measurement_goal_needs_its_kind_and_a_start(user):
+def test_a_measurement_goal_needs_its_kind_and_no_start(user):
     missing = goal(user, kind="measurement", target_value=80, target_date=day(user, 30))
     assert missing["error"] == "missing_field" and "measurement_kind" in missing["message"]
     wrong = goal(user, kind="measurement", measurement_kind="wrist", target_value=80, target_date=day(user, 30))
     assert wrong["error"] == "invalid_kind" and "waist" in wrong["fix"]
     none_yet = goal(user, kind="measurement", measurement_kind="hips", target_value=95, target_date=day(user, 30))
-    assert none_yet["error"] == "missing_field" and "Log one first" in none_yet["fix"] and "cm" in none_yet["fix"]
+    assert none_yet["goal"]["start_value"] is None and none_yet["goal"]["direction"] is None   # either way, by the first
+    assert none_yet["saved"].endswith("No start yet: it counts from the first hips measurement.")
     given = goal(user, kind="measurement", measurement_kind="hips", target_value=95, start_value=100,
                  target_date=day(user, 30))
     assert given["goal"]["start_value"] == 100 and given["goal"]["direction"] == "down"
@@ -561,8 +592,11 @@ def test_deleted_measurements_and_sessions_stay_out_of_now(user):
 def test_a_cardio_best_goal_refusals(user):
     run(user, 2, 5, 30)
     base = {"kind": "cardio_best", "exercise": "Outdoor Run", "distance_km": 5, "target_date": day(user, 30)}
-    assert goal(user, **{**base, "target_value": 31})["error"] == "wrong_direction"   # slower than now
-    slower = goal(user, **{**base, "target_value": 30})
+    for done in (31, 30):                                         # slower than now, or the same: there already, saved so
+        assert goal(user, **{**base, "target_value": done})["progress"]["status"] == "reached"
+    faster = goal(user, **{**base, "target_value": 28})["id"]
+    assert goal(user, goal_id=faster, target_value=31)["error"] == "wrong_direction"
+    slower = goal(user, goal_id=faster, target_value=30)
     # inputs.md D16: the least a 5 km time takes is 5 minutes, 60 km/h (was "at least 1 min").
     assert slower["error"] == "wrong_direction" and "below 30 and at least 5 min" in slower["fix"]
     assert goal(user, **{**base, "target_value": 0.5})["error"] == "invalid_field"
@@ -578,7 +612,8 @@ def test_a_cardio_best_goal_refusals(user):
     assert "list_exercises with kind cardio" in a_lift["fix"] and "kind lift" in a_lift["fix"]
     assert goal(user, **{**base, "exercise": "Bak Squat", "target_value": 25})["error"] == "unknown_exercise"
     longer = goal(user, **{**base, "distance_km": 10, "target_value": 55})
-    assert longer["error"] == "missing_field" and "10 km or more" in longer["message"] and "with its distance" in longer["fix"]
+    assert longer["goal"]["start_value"] is None                  # a 5 km run says nothing of a 10 km time
+    assert longer["saved"].endswith("No start yet: it counts from the first Outdoor Run session of 10 km or more.")
     one_dp = goal(user, **{**base, "target_value": 27.26})
     assert one_dp["goal"]["target_value"] == 27.3
 
@@ -598,12 +633,19 @@ def test_a_lift_goal_takes_no_cardio_activity_and_fields_that_do_not_apply_are_w
     assert any("distance_km '5' was ignored" in w for w in r["warnings"])
 
 
-def test_a_weekly_amount_is_a_setting_not_a_goal(user):
-    for kind in ("sessions", "cardio_weekly", "calories"):
-        r = goal(user, kind=kind, target_value=4, target_date=day(user, 30))
-        assert r["error"] == "invalid_field" and "update_settings" in r["fix"]
-        assert "lift, bodyweight, measurement, cardio_best" in r["fix"]
-    assert "update_settings" not in goal(user, kind="vibes")["fix"]
+def test_a_weekly_amount_is_kept_as_an_amount(user):
+    """By set_goal, and the same setting of the account as update_settings has (28 December 2026)."""
+    for kind, of, value, column in (("sessions", "workouts", 4, "target_sessions_per_week"),
+                                    ("cardio_weekly", "cardio", 150, "target_cardio_minutes_per_week"),
+                                    ("calories", "food", 2000, "calorie_target_kcal")):
+        r = goal(user, kind=kind, target_value=value, target_date=day(user, 30))
+        assert (r["shape"], r["amount"]["of"], r["amount"]["value"]) == ("amount", of, value)
+        assert services.whoami(user.id)["targets"][column] == value
+    low = goal(user, kind="calories", target_value=4)
+    assert (low["error"], low["field"]) == ("invalid_field", "target_value") and "800 to 10,000" in low["fix"]
+    vibes = goal(user, kind="vibes")
+    assert vibes["error"] == "invalid_field" and "lift, bodyweight, measurement, cardio_best" in vibes["fix"]
+    assert "update_settings" not in vibes["fix"]
 
 
 def test_identity_cannot_change_on_an_edit(user):
@@ -734,7 +776,7 @@ def weight_goal(user, start: float, now: float) -> tuple[dict, dict]:
     today's weigh-in replaced by `now`. Returns (the goal's numbers unrounded, as get_goals gives them)."""
     weigh(user, 0, start)
     made = goal(user, kind="bodyweight", target_value=75, target_date=day(user, 60))
-    assert "error" not in made and made["goal"]["start_value"] == formatting.rounded(start, "bodyweight_derived"), made
+    assert "error" not in made and made["goal"]["start_value"] == start, made   # a weigh-in as it was logged
     weigh(user, 0, now)
     raw = next(n for n in services.goal_charts(user.id)["goals"] if n["goal_id"] == made["id"])
     shown = next(n for n in services.get_goals(user.id)["goals"] if n["goal_id"] == made["id"])
@@ -771,7 +813,7 @@ def test_every_kind_carries_the_five_fields_unrounded_and_rounded(user):
     assert [n["plan_line"] for n in raw] == [
         "119.6 kg now against 116.7 kg on the plan line today: 2.9 kg ahead.",
         "89.5 cm now against 90 cm on the plan line today: 0.5 cm ahead.",
-        "66 bpm now against 64 bpm on the plan line today: 2 bpm behind.",
+        f"66 bpm now, from 64 bpm: 8 bpm to go by {page_day(user, 60)}.",
         "29:42 now against 30:00 on the plan line today: 18 seconds ahead."]
     shown = services.get_goals(user.id)["goals"]
     assert [plan_of(n) for n in shown] == [
@@ -812,32 +854,40 @@ def test_now_is_the_goals_latest_even_when_the_newest_point_is_old(user):
 def test_rule_1_on_the_line_when_the_gap_rounds_to_zero(user):
     raw, shown = weight_goal(user, 80.08, 80.11)                         # 0.03 kg: 0 at 1 dp
     assert plan_of(shown) == {"should_be_today": 80.1, "ahead_by": 0.0, "days_ahead": 0, "vs_plan": "on the line",
-                              "plan_line": "On the plan line today, at 80.1 kg."}
+                              "plan_line": "On the plan line today, at 80.11 kg."}
     assert raw["ahead_by"] == 0 and raw["days_ahead"] == 0
 
 
-def test_rule_2_widens_the_sentence_and_ahead_by_never_should_be_today(user):
+def test_rule_2_widens_the_sentence_and_ahead_by_never_should_be_today(user, make_user):
     raw, shown = weight_goal(user, 80.08, 80.14)                         # both 80.1 kg; the gap 0.06 kg is real
     assert formatting.widen([80.14, 80.08], "bodyweight_derived")
     assert plan_of(shown) == {"should_be_today": 80.1, "ahead_by": -0.06, "days_ahead": -1, "vs_plan": "behind",
-                              "plan_line": "80.14 kg now against 80.08 kg on the plan line today: 0.06 kg behind."}
-    assert shown["latest"] == 80.1                                         # a standalone field never widens
+                              "plan_line": f"80.14 kg now, from 80.08 kg: 5.1 kg to go by {page_day(user, 60)}."}
+    assert shown["latest"] == 80.14                                        # a weigh-in is said as it was logged
+    # Ahead of the line the sentence has the plan's figure: the same close call the other way, all three at 2 dp.
+    raw, shown = weight_goal(make_user(), 80.14, 80.08)
+    assert plan_of(shown) == {"should_be_today": 80.1, "ahead_by": 0.06, "days_ahead": 1, "vs_plan": "ahead",
+                              "plan_line": "80.08 kg now against 80.14 kg on the plan line today: 0.06 kg ahead."}
 
 
 def test_rule_3_on_the_line_prints_only_the_now_figure(user):
     raw, shown = weight_goal(user, 80.16, 80.14)                         # 80.1 and 80.2 kg, the gap 0.02 kg
     assert formatting.show(80.14, "bodyweight_derived") != formatting.show(80.16, "bodyweight_derived")
     assert plan_of(shown) == {"should_be_today": 80.2, "ahead_by": 0.0, "days_ahead": 0, "vs_plan": "on the line",
-                              "plan_line": "On the plan line today, at 80.1 kg."}
+                              "plan_line": "On the plan line today, at 80.14 kg."}
 
 
-def test_the_printed_gap_is_rounded_from_the_real_gap_not_the_printed_figures(user):
-    """Section D, accepted: 80.26 against 80.14 prints 80.3 kg and 80.1 kg, and the gap 0.12 prints 0.1 kg, not the
+def test_the_printed_gap_is_rounded_from_the_real_gap_not_the_printed_figures(user, make_user):
+    """Section D, accepted: 80.14 against 80.26 prints 80.14 kg and a plan of 80.3 kg, and the gap 0.12 prints 0.1 kg, not the
     0.2 the printed figures would give."""
     raw, shown = weight_goal(user, 80.14, 80.26)
     assert raw["ahead_by"] == pytest.approx(-0.12)
-    assert shown["plan_line"] == "80.3 kg now against 80.1 kg on the plan line today: 0.1 kg behind."
+    assert shown["plan_line"] == f"80.26 kg now, from 80.14 kg: 5.3 kg to go by {page_day(user, 60)}."   # 5.26
     assert (shown["ahead_by"], shown["should_be_today"]) == (-0.1, 80.1)
+    raw, shown = weight_goal(make_user(), 80.26, 80.14)
+    assert raw["ahead_by"] == pytest.approx(0.12)
+    assert shown["plan_line"] == "80.14 kg now against 80.3 kg on the plan line today: 0.1 kg ahead."
+    assert (shown["ahead_by"], shown["should_be_today"]) == (0.1, 80.3)
 
 
 @pytest.mark.parametrize("start, now", [(80.08, 80.13), (80.13, 80.08), (80.03, 80.08), (80.0, 80.05),
@@ -923,12 +973,12 @@ def test_after_the_target_date_the_line_has_ended(user, monkeypatch):
     shown = services.get_goals(user.id)["goals"][0]
     assert shown["goal_id"] == made["id"]
     assert plan_of(shown) == {"should_be_today": 78.0, "ahead_by": -0.5, "days_ahead": None, "vs_plan": "behind",
-                              "plan_line": "78.5 kg now against the target of 78 kg: 0.5 kg behind."}
+                              "plan_line": f"78.5 kg now, from 80 kg: 0.5 kg to go. The date was {page_day(user, -5)}."}
     assert services.goal_charts(user.id)["goals"][0]["line_ended"] is True
     weigh(user, 0, 78.03)                                                 # on the line at the target: no days figure
     assert plan_of(services.get_goals(user.id)["goals"][0]) == {
         "should_be_today": 78.0, "ahead_by": 0.0, "days_ahead": None, "vs_plan": "on the line",
-        "plan_line": "78 kg now, at the target."}                         # the line has ended: no "plan line today"
+        "plan_line": "78.03 kg now, at the target."}                      # the line has ended: no "plan line today"
 
 
 def no_length(user, start_offset: int, target_offset: int, now: float) -> dict:
@@ -949,15 +999,15 @@ def no_length(user, start_offset: int, target_offset: int, now: float) -> dict:
                                                                                "the target before the start"])
 def test_a_line_with_no_length_before_its_target_date_compares_with_the_target(user, start_offset, target_offset):
     """The target date has not passed, but the line has no length: the plan figure is the target, there is no days
-    figure, and the sentence names the target (metrics.goal_path's ended, worked out once)."""
+    figure, and the sentence says what is left to the target and by when (metrics.goal_path's ended, worked out once)."""
     shown = no_length(user, start_offset, target_offset, 80.8)
     assert plan_of(shown) == {"should_be_today": 78.0, "ahead_by": -2.8, "days_ahead": None, "vs_plan": "behind",
-                              "plan_line": "80.8 kg now against the target of 78 kg: 2.8 kg behind."}
+                              "plan_line": f"80.8 kg now: 2.8 kg to go by {page_day(user, target_offset)}."}
     assert services.goal_charts(user.id)["goals"][0]["line_ended"] is True
     weigh(user, 0, 78.02)                                                 # at the target: on the line, still no days
     assert plan_of(services.get_goals(user.id)["goals"][0]) == {
         "should_be_today": 78.0, "ahead_by": 0.0, "days_ahead": None, "vs_plan": "on the line",
-        "plan_line": "78 kg now, at the target."}
+        "plan_line": "78.02 kg now, at the target."}
 
 
 def test_a_running_line_is_not_ended(user):
@@ -980,7 +1030,8 @@ def test_the_series_is_built_only_for_goal_charts(user, monkeypatch):
     services.get_progress(user.id)
     services.get_progress(user.id, "Back Squat")
     assert calls == []
-    assert len(services.goal_charts(user.id)["goals"]) == 2 and len(calls) == 2
+    # The lift's is built. A weight's line is its own weigh-ins, one a day, as the charts of body weight have it.
+    assert len(services.goal_charts(user.id)["goals"]) == 2 and [call[0] for call in calls] == ["lift"]
 
 
 def test_goal_charts_is_get_goals_unrounded_with_path_and_fit(user, monkeypatch):
@@ -1005,7 +1056,7 @@ def test_goal_charts_is_get_goals_unrounded_with_path_and_fit(user, monkeypatch)
     assert all(set(n) == SHAPE | set(web_only) for n in charts["goals"])
     assert not any(set(web_only) & set(n) for n in listed["goals"])                # never in an MCP result
     assert [n["line_ended"] for n in charts["goals"]] == [False] * 4
-    assert [n["now_basis"] for n in charts["goals"]] == ["best_28d", "average_7d", "latest", "best_28d"]
+    assert [n["now_basis"] for n in charts["goals"]] == ["best_28d", "latest_weigh_in", "latest", "best_28d"]
     lift = charts["goals"][0]
     assert lift["fit"] == pytest.approx({"today": 81.665, "per_day": 0.5832})
     assert [n["fit"] for n in charts["goals"][1:]] == [None] * 3
@@ -1031,7 +1082,7 @@ def test_a_measurement_goal_names_its_kind_by_the_one_table(user):
     assert goal_service.measurement_name("resting_hr") == "Resting heart rate"
     assert goal_service.measurement_name("water_ml") == "Water"
     daily = goal(user, kind="measurement", measurement_kind="water_ml", target_value=2000, target_date=day(user, 30))
-    assert daily["message"].startswith("Water cannot be a goal: it is a day's amount")
+    assert daily["amount"]["says"] == "2,000 ml of water a day or more"   # an amount a day, under the thing's own word
 
 
 def test_a_cardio_time_in_rule_2_keeps_minutes_at_2_dp_and_widens_only_the_sentence(user):
@@ -1060,7 +1111,7 @@ def test_a_bpm_goal_in_rule_2_widens_ahead_by_to_1_dp(user, monkeypatch):
     assert (raw["latest"], raw["should_be_today"], raw["ahead_by"]) == (64, 63.5, -0.5)
     assert plan_of(services.get_goals(user.id)["goals"][0]) == {
         "should_be_today": 64.0, "ahead_by": -0.5, "days_ahead": -10, "vs_plan": "behind",
-        "plan_line": "64.0 bpm now against 63.5 bpm on the plan line today: 0.5 bpm behind."}
+        "plan_line": f"64 bpm now: 2 bpm to go by {page_day(user, 30)}."}   # what is left, and by when
 
 
 # ---------------------------------------------------------------- each refusal names its field
@@ -1110,7 +1161,7 @@ WEIGHT = {"kind": "bodyweight", "target_value": 70, "start_value": 80}
 # refusal about the whole request. The Goals page places each one by its field, never by its words.
 FIELD_CASES = {
     "kind_missing": (lambda u: goal(u), [("missing_field", "kind")]),
-    "kind_a_setting": (lambda u: goal(u, kind="calories"), [("invalid_field", "kind")]),
+    "amount_no_value": (lambda u: goal(u, kind="calories"), [("missing_field", "target_value")]),
     "kind_unknown": (lambda u: goal(u, kind="vibes"), [("invalid_field", "kind")]),
     "lift_no_exercise": (lambda u: by_date(u, kind="lift", target_value=100, start_value=80),
                          [("missing_field", "exercise")]),
@@ -1130,12 +1181,12 @@ FIELD_CASES = {
                                                        start_value=30), [("invalid_field", "distance_km")]),
     "measurement_no_kind": (lambda u: by_date(u, kind="measurement", target_value=80),
                             [("missing_field", "measurement_kind")]),
-    "measurement_steps": (lambda u: by_date(u, kind="measurement", measurement_kind="steps", target_value=10),
-                          [("invalid_field", "measurement_kind")]),
-    "measurement_sleep": (lambda u: by_date(u, kind="measurement", measurement_kind="sleep_hours", target_value=8),
-                          [("invalid_field", "measurement_kind")]),
-    "measurement_water": (lambda u: by_date(u, kind="measurement", measurement_kind="water_ml", target_value=2000),
-                          [("invalid_field", "measurement_kind")]),
+    "amount_steps_out_of_range": (lambda u: by_date(u, kind="measurement", measurement_kind="steps",
+                                                       target_value=200_001), [("invalid_field", "target_value")]),
+    "amount_sleep_out_of_range": (lambda u: by_date(u, kind="measurement", measurement_kind="sleep_hours",
+                                                       target_value=25), [("invalid_field", "target_value")]),
+    "amount_water_out_of_range": (lambda u: by_date(u, kind="measurement", measurement_kind="water_ml",
+                                                       target_value=20_001), [("invalid_field", "target_value")]),
     "measurement_unknown": (lambda u: by_date(u, kind="measurement", measurement_kind="wrist", target_value=80),
                             [("invalid_kind", "measurement_kind")]),
     "target_out_of_range": (lambda u: by_date(u, **{**WEIGHT, "target_value": 500}),
@@ -1145,7 +1196,6 @@ FIELD_CASES = {
     "target_not_whole": (lambda u: by_date(u, **RESTING, target_value=55.5, start_value=60),
                          [("invalid_field", "target_value")]),
     "target_missing": (lambda u: by_date(u, kind="bodyweight", start_value=80), [("missing_field", "target_value")]),
-    "date_missing": (lambda u: goal(u, **WEIGHT), [("missing_field", "target_date")]),
     "date_not_a_date": (lambda u: goal(u, **WEIGHT, target_date="soon"), [("invalid_date", "target_date")]),
     "date_today": (lambda u: goal(u, **WEIGHT, target_date=day(u, 0)), [("date_not_in_future", "target_date")]),
     "status_not_one": (lambda u: by_date(u, **WEIGHT, status="won"), [("invalid_field", "status")]),
@@ -1155,21 +1205,10 @@ FIELD_CASES = {
                            [("invalid_field", "start_value")]),
     "start_not_whole": (lambda u: by_date(u, **RESTING, target_value=55, start_value=60.5),
                         [("invalid_field", "start_value")]),
-    "no_start_lift": (lambda u: by_date(u, **LIFT, target_value=150), [("missing_field", "start_value")]),
-    "no_start_weight": (lambda u: by_date(u, kind="bodyweight", target_value=75), [("missing_field", "start_value")]),
-    "no_start_measurement": (lambda u: by_date(u, kind="measurement", measurement_kind="hips", target_value=95),
-                             [("missing_field", "start_value")]),
-    "no_start_cardio": (lambda u: by_date(u, **RUN, target_value=25), [("missing_field", "start_value")]),
-    "target_is_start": (lambda u: logged_then(lambda: weigh(u, 1, 90),
-                                              lambda: by_date(u, kind="bodyweight", target_value=90)),
-                        [("target_is_start", "target_value")]),
-    "target_the_wrong_way": (lambda u: logged_then(lambda: squat(u, 2, 450, reps=10),
-                                                   lambda: by_date(u, kind="lift", exercise="Back Squat",
-                                                                   target_value=590)),
+    "target_is_start": (lambda u: by_date(u, **{**WEIGHT, "target_value": 80}), [("target_is_start", "target_value")]),
+    "target_the_wrong_way": (lambda u: by_date(u, **LIFT, start_value=600, target_value=590),
                              [("wrong_direction", "target_value")]),
-    "target_past_the_top": (lambda u: logged_then(lambda: squat(u, 1, 500, reps=10),
-                                                  lambda: by_date(u, kind="lift", exercise="Back Squat",
-                                                                  target_value=650)),
+    "target_past_the_top": (lambda u: by_date(u, **LIFT, start_value=666.67, target_value=650),
                             [("wrong_direction", "target_value")]),
     "edit_unknown_goal": (lambda u: goal(u, goal_id=999999, status="hit"), [("not_found", None)]),
     "edit_kind": (lambda u: goal(u, goal_id=weight_goal_id(u), kind="lift"), [("cannot_change_kind", "kind")]),
@@ -1229,8 +1268,24 @@ def test_problems_together_each_name_their_own_field(user):
     assert [(e["error"], e["field"]) for e in r["errors"]] == [
         ("unknown_exercise", "exercise"), ("invalid_field", "target_value"), ("date_not_in_future", "target_date")]
     assert r["field"] == "exercise"
-    both = goal(user, kind="bodyweight")
+    both = goal(user, kind="bodyweight", target_value=500, target_date="soon")
     assert [e["field"] for e in both["errors"]] == ["target_value", "target_date"]
+
+
+@pytest.mark.parametrize("sent, waits_for", [
+    ({"kind": "lift", "exercise": "Deadlift", "target_value": 150}, "session with Deadlift"),
+    ({"kind": "bodyweight", "target_value": 75}, "weigh-in"),
+    ({"kind": "measurement", "measurement_kind": "hips", "target_value": 95}, "hips measurement"),
+    ({"kind": "cardio_best", "exercise": "Outdoor Run", "distance_km": 5, "target_value": 25},
+     "Outdoor Run session of 5 km or more")])
+@pytest.mark.parametrize("dated", [True, False])
+def test_a_goal_needs_no_date_and_no_first_entry(user, sent, waits_for, dated):
+    """Each was refused for its start, and one with no date for its date, until 28 December 2026."""
+    r = goal(user, **sent, **({"target_date": day(user, 30)} if dated else {}))
+    assert "error" not in r, r
+    assert r["goal"]["start_value"] is None and r["goal"]["target_date"] == (day(user, 30) if dated else None)
+    assert f"No start yet: it counts from the first {waits_for}." in r["saved"]
+    assert r["progress"]["latest"] is None and r["progress"]["ahead_by"] is None
 
 
 def test_the_services_notes_say_a_goal_refusal_names_its_field():
@@ -1239,9 +1294,12 @@ def test_the_services_notes_say_a_goal_refusal_names_its_field():
     assert "or {error, message, fix}" in notes and "A set_goal refusal about one input also names it in field." in notes
 
 
-@pytest.mark.parametrize("daily, word", [("steps", "Steps"), ("sleep_hours", "Sleep"), ("water_ml", "Water")])
-def test_a_days_amount_names_the_measurement_kind_field_whatever_its_word(user, daily, word):
-    """The message starts with the kind's word ("Sleep cannot be a goal"), which names no field. The
-    field key carries it."""
-    r = goal(user, kind="measurement", measurement_kind=daily, target_value=10, target_date=day(user, 30))
-    assert r["message"].startswith(f"{word} cannot be a goal") and r["field"] == "measurement_kind"
+@pytest.mark.parametrize("daily, value, says", [("steps", 10000, "10,000 steps a day or more"),
+                                                ("sleep_hours", 8, "8 h of sleep a day or more"),
+                                                ("water_ml", 2000, "2,000 ml of water a day or more")])
+def test_a_days_amount_says_its_own_word_and_its_refusal_names_the_value(user, daily, value, says):
+    """The sentence has the thing's word, never its field name. A value it can not be is refused by the field it came in."""
+    r = goal(user, kind="measurement", measurement_kind=daily, target_value=value, target_date=day(user, 30))
+    assert r["saved"] == f"Saved: {says}, from {page_day(user, 0)}." and daily not in r["saved"].replace(says, "")
+    wrong = goal(user, kind="measurement", measurement_kind=daily, target_value=-1)
+    assert (wrong["error"], wrong["field"]) == ("invalid_field", "target_value")

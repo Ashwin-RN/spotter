@@ -158,7 +158,8 @@ def test_a_kind_added_later_takes_the_three_aims_by_itself(person, diary, monkey
     assert ok(ask(person, **of, target_value=100))["progress"]["latest"] == 80
     assert "send low 76.8." in aim(person, **of, aim="hold")["fix"]                              # 4 in 100 of 80 under it
     assert ok(aim(person, **of, aim="hold", low=75))["limit"]["line"] == "Bench Press must not go under 75 kg: now 80 kg, 5 kg above."
-    assert ok(aim(person, **of, aim="between", low=70, high=78))["limit"]["kept"] is False
+    # 80 is over 78 and never was inside since it was set: on the way there, neither kept nor broken (2, a goal is reached).
+    assert ok(aim(person, **of, aim="between", low=70, high=78))["limit"]["kept"] is None
 
 
 def test_a_goal_to_reach_is_to_the_letter_what_it_was(person, diary):
@@ -230,17 +231,27 @@ def test_a_goal_that_is_kept_is_answered_by_its_link_and_among_the_goals(person,
 
 # ================================================================ kept, past and unknown
 
-def test_at_the_limit_is_kept_and_so_is_a_gap_too_small_to_be_shown(person, diary):
+def test_at_the_limit_is_kept_and_a_weigh_in_under_it_is_not(person, diary):
     diary.weigh(ago(1), 75)
     diary.save()
     ok(aim(person, kind="bodyweight", aim="hold", low=75))
     assert (limit(person)["kept"], limit(person)["line"]) == (True, "Body weight must not go under 75 kg: now 75 kg, at the limit.")
-    diary.weigh(ago(0), 74.94)                                       # the average is 74.97: 0 kg at the step it is shown at
+    diary.weigh(ago(0), 74.94)                                       # as it was logged: no average, and no step to hide it
     diary.save()
-    assert limit(person)["kept"] is True and limit(person)["line"].endswith(", at the limit.")
-    diary.weigh(ago(0), 74.8)                                        # a day's two are one figure, and the average 74.94
+    assert limit(person)["kept"] is False and "now 74.94 kg, " in limit(person)["line"]
+    diary.weigh(ago(0), 74.8)                                        # of a day's two, the later
     diary.save()
-    assert limit(person)["kept"] is False and "under. Under since Thu 17 Dec, the day it was set." in limit(person)["line"]
+    assert limit(person)["kept"] is False and "now 74.8 kg, 0.2 kg under. Under since Thu 17 Dec, the day it was set." in limit(
+        person)["line"]
+
+
+def test_a_gap_too_small_to_be_shown_is_at_the_limit(person, diary):
+    diary.lift(ago(1), ("Bench Press", 90, 5))                       # 90 x (1 + 5 / 30) = 105, shown at 1 dp
+    diary.save()
+    ok(aim(person, kind="lift", exercise="Bench Press", aim="hold", low=105.04))
+    assert limit(person)["kept"] is True and limit(person)["line"].endswith("now 105 kg, at the limit.")   # 0.04 kg under: 0
+    ok(aim(person, goal_id=limit(person)["goal_id"], low=105.1))
+    assert limit(person)["kept"] is False and "now 105 kg, 0.1 kg under." in limit(person)["line"]
 
 
 def test_a_silence_ends_what_it_was_past_since(person, diary, clock):
@@ -266,14 +277,15 @@ def test_one_never_logged_since_it_was_set_is_unknown_and_a_start_that_was_said_
     out = ok(aim(person, kind="measurement", measurement_kind="hips", aim="hold", high=100, start_value=95))
     assert (out["limit"]["latest"], out["limit"]["kept"]) == (None, None)
     assert out["limit"]["line"] == "Hips must not go over 100 cm. Nothing logged yet."
-    assert problems(aim(person, kind="lift", exercise="Deadlift", aim="hold", low=100)) == [("missing_field", "start_value")]
+    none = ok(aim(person, kind="lift", exercise="Deadlift", aim="hold", low=100))["limit"]      # no first entry is asked for
+    assert (none["latest"], none["kept"]) == (None, None) and none["line"].endswith("Nothing logged yet.")
 
 
 def test_a_number_is_any_of_its_letters_at_both_ends(person, diary):
     diary.climb(ago(3), "5.10d", scale="YDS")
     diary.save()
     assert ok(aim(person, kind="climb", scale="yds", aim="between", low="5.9", high="5.10"))["limit"]["kept"] is True
-    assert ok(aim(person, kind="climb", scale="yds", aim="between", low="5.9", high="5.10c"))["limit"]["kept"] is False
+    assert ok(aim(person, kind="climb", scale="yds", aim="between", low="5.9", high="5.10c"))["limit"]["kept"] is None  # past it: on the way
     assert ok(aim(person, kind="climb", scale="yds", aim="between", low="5.10", high="5.10"))["limit"]["line"] == (
         "Hardest climb must stay at 5.10: now 5.10d, inside.")
     for scale, grade, highest in (("Font", "7", "7C+"), ("V", "V6", "V6"), ("UIAA", "VI-", "VI-"), ("YDS", "5.10a", "5.10a")):

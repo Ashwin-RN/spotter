@@ -833,8 +833,10 @@ def test_goal_charts_gives_the_closed_goals_get_goals_gives_and_progress_its_bes
         plain = services.get_progress(uid, exercise)
         bests, reps = ({name: best for name, best in history[what].items() if exercise in (None, name)}
                        for what in ("best_set", "reps_only"))  # one lift's page reads that lift alone
-        assert page == {**plain, "best_sets": bests, "reps_only": reps}
-        assert "best_sets" not in plain and "reps_only" not in plain  # no MCP result changes
+        # One lift's page gives a goal over body weight its weigh-in too (28 December 2026); this lift has none.
+        own = {"best_sets": bests, "reps_only": reps, **({"weighed": None} if exercise else {})}
+        assert page == {**plain, **own}
+        assert not {"best_sets", "reps_only", "weighed"} & set(plain)  # no MCP result changes
     assert history["reps_only"] == {"Pull-Up": {"reps": 6, "date": "2026-10-16"}}
 
 
