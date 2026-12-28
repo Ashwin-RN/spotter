@@ -58,7 +58,7 @@ def eaten(food: Mapping | None) -> dict | None:
     target, total = food.get("target_kcal"), food["total_kcal"]
     macros = [m for m in (food.get("macros") or {}).values() if isinstance(m, Mapping)]
     label = show(total, "kcal") + (f" of {show(target, 'kcal')}" if target else "")
-    return {"dial": drawn.dial(total, target, [m.kcal for m in held], label) if target else None,
+    return {"dial": drawn.dial(total, target, [m.kcal for m in held], "Eaten", label) if target else None,
             "macros": [macro(food, field, held) for field in MACROS if (food.get("macros") or {}).get(DAY_KEYS[field])],
             "meals": held, "so_far": any(m.get("entries_without") and m.get("g") is not None for m in macros)}
 
@@ -73,8 +73,8 @@ def macro(food: Mapping, field: str, held: list) -> dict:
         return {"name": name, "bar": None, "number": "", "after": "Not logged", "picks": picks, "of": of}
     if target is None or left is None:
         return {"name": name, "bar": None, "number": show(grams, "grams"), "after": "", "picks": picks}
-    label = f"{name}: {show(grams, 'grams')} of {show(target, 'grams')}"
-    return {"name": name, "of": f"{show(grams, 'grams', unit=False)} of {show(target, 'grams')}", "bar": drawn.bar(grams, target, [m.grams[field] or 0 for m in held], label),
+    label = f"{show(grams, 'grams')} of {show(target, 'grams')}"
+    return {"name": name, "of": f"{show(grams, 'grams', unit=False)} of {show(target, 'grams')}", "bar": drawn.bar(grams, target, [m.grams[field] or 0 for m in held], name, label),
             "number": show(abs(left), "grams"), "after": "left" if left >= 0 else "over", "picks": picks}
 
 
@@ -126,11 +126,12 @@ def weight(chart: Mapping | None, name: str, today: date, units=None, **more) ->
 def food_days(grid: Mapping, target, today: date) -> dict:
     """The last 7 days as bars, each a link to its day. The last is today, which is not over."""
     week = grid["days"][-7:]
-    bars, aim = drawn.days([d["kcal"] for d in week], target, f"Goal {show(target, 'kcal', unit=False)}" if target else "")
+    eaten = [(d["kcal"], formatting.day(d["date"], today), "Nothing logged" if d["kcal"] is None else show(d["kcal"], "kcal")) for d in week]
+    bars, aim = drawn.days(eaten, target, *((f"Goal {show(target, 'kcal', unit=False)}",
+                                             f"The dashed line is your goal, {show(target, 'kcal')} a day.") if target else ()))
     return {"aim": aim, "bars": [
-        {"date": d["date"], "svg": svg, "letter": formatting.weekday(d["date"])[:3], "day": formatting.day(d["date"], today),
-         "kcal": "Nothing logged" if d["kcal"] is None else show(d["kcal"], "kcal"), "open": d["date"] == str(today)}
-        for d, svg in zip(week, bars)]}
+        {"date": d["date"], "svg": svg, "letter": formatting.weekday(d["date"])[:3], "day": day, "kcal": kcal, "open": d["date"] == str(today)}
+        for d, svg, (_, day, kcal) in zip(week, bars, eaten)]}
 
 
 def week_targets(trends: Mapping) -> list[dict]:
@@ -146,7 +147,7 @@ def week_targets(trends: Mapping) -> list[dict]:
             out.append({"name": name, "area": area, "bar": None, "number": "", "after": "Not known"})
             continue
         left = glance.to_go(now, target)
-        out.append({"name": name, "area": area, "bar": drawn.bar(now, target, (), f"{name}: {show(now, quantity)} of {show(target, quantity)}"),
+        out.append({"name": name, "area": area, "bar": drawn.bar(now, target, (), f"{name}, last 7 days", f"{show(now, quantity)} of {show(target, quantity)}"),
                     "number": show(left, quantity) if left else "", "after": "left" if left else "Done"})
     return out
 
@@ -180,7 +181,7 @@ def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
             if plan is not None:
                 out["planned"] = not held.get("line_ended")
                 out["way"] = drawn.way(start, start, held["target_value"], None if held.get("line_ended") else plan,
-                                       f"Nothing logged yet. From {said(start)} to {charts.together(charts._goal_target(held, units))}.")
+                                       "From its start to its target", f"Nothing logged yet. From {said(start)} to {charts.together(charts._goal_target(held, units))}.")
         else:
             out["facts"] = [("Started", formatting.day(held["start_date"], today))]
         return out
@@ -196,7 +197,7 @@ def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
     aimed = charts.together(charts._goal_target(held, units))
     out["planned"] = not held.get("line_ended")
     out["way"] = drawn.way(start, now, held["target_value"], None if held.get("line_ended") else plan,
-                           f"{figure} now, from {said(start)}. The goal is {aimed}.")
+                           "From its start to its target", f"{figure} now, from {said(start)}. The goal is {aimed}.")
     out["facts"] += [("Started at", f"{said(start)}, {started}")]
     if not held.get("line_ended") and held.get("vs_plan") != "on the line":
         out["facts"].append(("Plan for today", said(plan, wide)))
@@ -208,7 +209,7 @@ def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
     printed = {drawn_at(p["value"]): said(p["value"]) for p in path.get("actual") or []}
     if points and path.get("plan"):
         out["path"] = drawn.water(
-            points, f"goal-{held['goal_id']}", f"{held['label']}, from {started} to {by}", printed.__getitem__, today=today,
+            points, f"goal-{held['goal_id']}", held["label"], f"From {started} to {by}, with the plan as a dashed line.", printed.__getitem__, today=today,
             height=136, small=drawn_at(goal_rules.small(held["kind"], held.get("measurement_kind"), float(held["target_value"]))),
             breaks=path.get("breaks") or (), plan=[(p["date"], drawn_at(p["value"])) for p in (path["plan"][0], path["plan"][-1])],
             target=aimed)
@@ -235,7 +236,7 @@ def limit(held: Mapping, today: date, units, words: Mapping) -> dict:
         levels = [(drawn_at(edge), held["ends"][side]) for side, edge in held["edges"].items()]
         first_edge = float(next(iter(held["edges"].values())))
         out["path"] = drawn.water(
-            [(p["date"], drawn_at(p["value"])) for p in points], f"goal-{held['goal_id']}", held["line"], printed.__getitem__,
+            [(p["date"], drawn_at(p["value"])) for p in points], f"goal-{held['goal_id']}", held["label"], held["line"], printed.__getitem__,
             today=today, height=136, small=drawn_at(goal_rules.small(held["kind"], held.get("measurement_kind"), first_edge)),
             breaks=held["path"].get("breaks") or (), levels=levels)
         out["ends"] = (formatting.day(points[0]["date"], today), "Today")

@@ -15,7 +15,7 @@ from app.services import consent, day_facts, glance, happened, lifts
 from app.services import goals as goal_rules
 from evals.four_weeks import four_weeks
 from tests import test_web_account as account
-from tests.signed_in import weight_line
+from tests.signed_in import described, facts, text, weight_line
 from tests.test_pages_text import parse
 from tests.test_web import client, only_user, post, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
 
@@ -66,11 +66,10 @@ def test_every_other_signed_in_page_keeps_the_frame_it_had(full):
         assert "/static/style.css" in page and "/static/site/" not in page and 'id="main"' not in page, path
 
 
-def test_every_drawing_is_named_or_hidden_from_a_reader(full):
+def test_every_drawing_has_a_name_and_a_description(full):
     for path in pages():
         for svg in parse(full.get(path).text).find_all("svg"):
-            named = svg.attrs.get("role") == "img" and svg.attrs.get("aria-label")
-            assert named or svg.attrs.get("aria-hidden") == "true", (path, svg.attrs)
+            assert svg.attrs.get("role") == "img" and all(described(svg).split(". ", 1)), (path, svg.attrs)
 
 
 def test_no_figure_is_called_behind(full):
@@ -139,18 +138,18 @@ def test_how_far_the_trend_went_is_between_the_two_printed_figures():
 
 
 def test_a_bar_past_its_goal_draws_what_is_over_apart():
-    under, over = str(drawn.bar(60, 120, (), "a")), str(drawn.bar(130, 120, (), "a"))
+    under, over = str(drawn.bar(60, 120, (), "a", "b")), str(drawn.bar(130, 120, (), "a", "b"))
     assert 'class="over"' not in under and 'class="over"' in over
-    assert drawn.bar(60, 0) == "" and drawn.dial(60, 0, [], "") == ""
+    assert drawn.bar(60, 0, (), "a", "b") == "" and drawn.dial(60, 0, [], "a", "b") == ""
 
 
 def test_a_goals_bar_stands_at_its_start_when_it_went_the_wrong_way():
-    assert 'width="0%"' in str(drawn.way(80, 81, 75, 79, "a"))
-    assert 'width="20%"' in str(drawn.way(80, 79, 75, 79, "a"))
+    assert 'width="0%"' in str(drawn.way(80, 81, 75, 79, "a", "b"))
+    assert 'width="20%"' in str(drawn.way(80, 79, 75, 79, "a", "b"))
 
 
 def test_a_label_is_escaped_in_every_drawing():
-    for svg in (drawn.bar(1, 2, (), "<b>"), drawn.dial(1, 2, [1], "<b>"), drawn.way(1, 2, 3, 2, "<b>")):
+    for svg in (drawn.bar(1, 2, (), "<b>", "<b>"), drawn.dial(1, 2, [1], "<b>", "<b>"), drawn.way(1, 2, 3, 2, "<b>", "<b>")):
         assert "<b>" not in svg and "&lt;b&gt;" in svg
 
 
@@ -491,9 +490,9 @@ def test_a_question_added_to_the_table_is_a_row_named_for_what_it_asks():
 
 def test_lifts_drawn_together_share_one_scale():
     widest = drawn.reach([[100, 110], [50, 60], [], [80]])
-    rises = [float(re.search(r"L\S+ (\S+)\"/>", drawn.spark(line, widest))[1]) for line in ([100, 110], [50, 60])]
+    rises = [float(re.search(r"L\S+ (\S+)\"/>", drawn.spark(line, widest, "a", "b", str))[1]) for line in ([100, 110], [50, 60])]
     assert widest == pytest.approx(.2) and [round(23 - at, 2) for at in rises] == [10, 20]
-    assert drawn.spark([80], widest) == "" and "NaN" not in drawn.spark([0, 0], 0)
+    assert drawn.spark([80], widest, "a", "b", str) == "" and "NaN" not in drawn.spark([0, 0], 0, "a", "b", str)
 
 
 @pytest.mark.parametrize("sheet", ["style.css", "site/base.css", "site/home.css", "site/pages.css", "site/app-pages.css", "site/signed-in.css"])
@@ -536,7 +535,7 @@ def test_a_macro_says_what_was_eaten_beside_what_is_left_and_its_goal_before_any
 
 
 def test_a_day_of_0_kcal_has_a_hair_of_a_bar_and_a_day_with_nothing_logged_has_none():
-    [nothing, zero, some], _ = drawn.days([None, 0, 900], None)
+    [nothing, zero, some], _ = drawn.days([(kcal, "Mon", "a") for kcal in (None, 0, 900)], None)
     assert ['height="0"' in str(bar) for bar in (nothing, zero, some)] == [True, False, False]
 
 
@@ -600,3 +599,42 @@ def test_the_trend_is_a_line_from_the_5th_day_and_the_weigh_ins_are_dots_from_th
             line, said = weight_line(page := client.get("/progress").text), " ".join(main_of(page).text().split())
             assert (len(line["dots"]), line["lined"]) == (n, n >= 5) and "Dots are weigh-ins." in said
             assert ("It is drawn as a line from the 5th day." in said) == (n < 5)
+
+
+def test_a_goal_behind_its_plan_says_what_is_left_and_why(client):
+    """Never the word behind (contract, decision 2), and never silent: the row says how far there is to go and is not counted
+    as on track, and opened it says why, with the pace needed beside the pace so far."""
+    sign_in(client)
+    uid, today = only_user().id, today_of(only_user())
+    for n in range(60, -1, -2):
+        ok(services.log_bodyweight(uid, {"kg": 80 + n % 3 / 10, "date": (today - timedelta(days=n)).isoformat()}, "claude"))
+    ok(services.set_goal(uid, {"kind": "bodyweight", "target_value": 74, "start_value": 80,
+                               "target_date": (today + timedelta(days=42)).isoformat()}, "web"))
+    with db.session_scope() as s:
+        s.query(goal_rules.Goal).filter_by(user_id=uid).one().start_date = today - timedelta(days=42)
+    [held] = services.goal_charts(uid)["goals"]
+    assert held["status"] == "behind"
+    page = client.get("/goals").text
+    [goal] = [d for d in main_of(page).find_all("details") if d.attrs.get("id") == f"goal-{held['goal_id']}"]
+    said = text(goal)
+    assert said.startswith("Body weight 74 kg 6.1 kg to go") and "0 of 1 on track" in text(main_of(page))
+    assert "it is not moving towards the target" in said
+    assert "Ask your assistant how to reach this target by its date." in said and "behind" not in said.casefold()
+    assert facts(goal)["Plan for today"] == "77 kg" and {"Needed", "So far"} <= set(facts(goal))
+    assert client.get(pages()[0]).text.count("0 of 1 on track") == 1
+
+
+def test_what_stands_in_a_stretched_box_is_styled_by_a_class_of_its_own(full):
+    """A shape drawn through <use> is out of reach of a rule that names the drawing around it (.spark path): it would be
+    there and not be seen. So each shape in a symbol has a class, its own or its group's inside the symbol, or is only drawn
+    again by one that has."""
+    seen, sheet = 0, (STATIC / "site" / "signed-in.css").read_text(encoding="utf-8")
+    for path in pages():
+        for box in main_of(full.get(path).text).find_all("symbol"):
+            for shape in [n for n in box.iter() if n.tag in ("path", "rect", "line", "use")]:
+                held = [shape, *(a for a in shape.ancestors() if a.inside("symbol"))]
+                assert shape.inside("clippath") or any(n.classes for n in held), (path, shape.attrs)
+                seen += 1
+            alone = [c for n in box.iter() for c in n.classes]
+            assert all(re.search(rf"(?:^|[,}}])\s*(?:\.[\w-]+)*\.{re.escape(c)}\b[^{{}}]*{{", sheet, re.M) for c in alone), (path, alone)
+    assert seen > 9

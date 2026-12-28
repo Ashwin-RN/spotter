@@ -4919,7 +4919,8 @@ async def progress_page(request: Request) -> Response:
     return page(request, "progress.html", lifts=result["lifts"], best_sets=result.get("best_sets") or {},
                 reps_only=result.get("reps_only") or {}, records=result.get("records") or {},
                 record_words=record_words, no_estimate=lifts.NO_ESTIMATE,
-                glance=glance, points=points, spark=drawn.spark, reach=drawn.reach(points.values()), slug=links.slug,
+                glance=glance, points=points, spark=drawn.spark,
+                estimated=partial(formatting.show, quantity="estimated_max", page=True, units=units), reach=drawn.reach(points.values()), slug=links.slug,
                 chart=signed_in_web.weight(trend["bodyweight"], "body-weight-line", today, units, height=124, spells=going_on),
                 rate_words=page_glance.rate,
                 food_days=signed_in_web.food_days(glance["days"], ((trends.get("calories") or {}).get("target_kcal")

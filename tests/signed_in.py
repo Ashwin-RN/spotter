@@ -8,7 +8,8 @@ name and a row by its own, so a test holds the figure and the words and not the 
   facts(node)             {a term: its value} of the facts lists inside
   foods(page)             each food of a day: its meal, name, kcal, the small line under it, its note, its row
   weight_line(page)       the weight drawing: its dots, whether its trend is a line, what a finger reads, its name
-  text(node)              its words as they are read, spaces plain
+  described(svg)          a drawing's name and description
+  text(node)              its words as they stand on the page, spaces plain, without a drawing's own name and description
 """
 import json
 
@@ -16,7 +17,15 @@ from tests.test_pages_text import Node, parse
 
 
 def text(node: Node) -> str:
-    return " ".join(node.text().replace("\u00a0", " ").split())
+    def said(one) -> str:
+        return one if isinstance(one, str) else "".join(said(c) for c in one.children if getattr(c, "tag", "") not in ("title", "desc"))
+    return " ".join(said(node).replace("\u00a0", " ").split())
+
+
+def described(svg: Node) -> str:
+    """A drawing's own name and description, as a screen reader says them."""
+    title, desc = (next(text(e) for e in svg.elements() if e.tag == tag) for tag in ("title", "desc"))
+    return f"{title}. {desc}"
 
 
 def main(page: str | Node) -> Node:
@@ -87,4 +96,4 @@ def weight_line(page) -> dict:
     [trail] = [d for d in main(page).find_all("div", "trail") if [c for c in d.find_all("circle") if "weighed" in c.classes]]
     return {"dots": [text(c.find_all("title")[0]) for c in trail.find_all("circle") if "weighed" in c.classes],
             "lined": bool([p for p in trail.find_all("path") if "ln" in p.classes]),
-            "reads": json.loads(trail.attrs["data-points"]), "name": trail.find_all("svg")[0].attrs["aria-label"]}
+            "reads": json.loads(trail.attrs["data-points"]), "name": described(trail.find_all("svg")[0])}

@@ -155,8 +155,6 @@ def section_findings(s) -> list[str]:
     ids = [n.attrs["id"] for n in s.dom.iter() if "id" in n.attrs]
     out = [f"the id {i!r} is on the page {ids.count(i)} times" for i in sorted(set(ids)) if ids.count(i) > 1]
     for section in main.find_all("section"):
-        if board(s) and section.attrs.get("aria-label"):
-            continue  # a panel whose name is said and not drawn
         named = [n for n in section.iter() if n.attrs.get("id") == section.attrs.get("aria-labelledby")]
         if [n.tag for n in named] not in (["h1"], ["h2"]):
             out.append(f"a section with no heading of its own: {section.attrs}")

@@ -50,5 +50,7 @@ The other signed-in pages keep the look they had. No migration, no new package.
 | The few sums a page prints that no other read gives | `app/services/glance.py` |
 
 - The page's policy refuses a style attribute, so a drawing places everything with SVG attributes, in shares of the width.
+- Every drawing has a role, a title and a desc of its own, and every panel a heading: where the page shows none, one that only a screen reader reads.
+- What stretches with the width stands in a `symbol` drawn through `use`. A rule that names the drawing around it does not reach inside, so each shape there has a class of its own.
 - With scripts off, every row still opens, every link still leads and every form still saves.
 - A figure the script shows is one the server wrote, in words, in the page.

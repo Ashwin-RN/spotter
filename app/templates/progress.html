@@ -62,7 +62,7 @@
 <section class="panel of-food" aria-labelledby="food-title" data-week><div class="hrow"><h2 id="food-title" data-read-name>Eaten a day</h2><span class="note" data-read-note>{{ "Average, last 7 days" if cal and cal.avg_7d is not none else "Last 7 days" }}</span><a class="day-link" data-day-link hidden href="/today">Open the day</a></div>
   <p class="big" data-read-figure>{% if cal and cal.avg_7d is not none %}{{ cal.avg_7d|show("kcal") }}{% else %}No average{% endif %}</p>
   {% if not cal or cal.avg_7d is none %}<p class="note">{{ only[7] or "No food logged in the last 7 days" }}.</p>{% endif %}
-  {% if food_days %}<div class="days7">{{ food_days.aim }}<ul>{% for d in food_days.bars %}<li><a href="/day/{{ d.date }}" data-day="{{ d.day }}" data-kcal="{{ d.kcal }}"{% if d.open %} class="open"{% endif %} aria-label="{{ d.day }}: {{ d.kcal }}">{{ d.svg }}<span aria-hidden="true">{{ d.letter }}</span></a></li>{% endfor %}</ul>{% if cal and cal.target_kcal is not none %}<p class="sr">The dashed line is your goal, {{ cal.target_kcal|show("kcal") }} a day.</p>{% endif %}</div>{% endif %}
+  {% if food_days %}<div class="days7">{{ food_days.aim }}<ul>{% for d in food_days.bars %}<li><a href="/day/{{ d.date }}" data-day="{{ d.day }}" data-kcal="{{ d.kcal }}"{% if d.open %} class="open"{% endif %} aria-label="{{ d.day }}: {{ d.kcal }}">{{ d.svg }}<span aria-hidden="true">{{ d.letter }}</span></a></li>{% endfor %}</ul></div>{% endif %}
 <div class="list">
   {% if cal %}
   {% call rows.row("Last 4 weeks", cal.avg_28d|show("kcal") if cal.avg_28d is not none else none, "No average") %}
@@ -83,7 +83,7 @@
 <div class="list drawn-rows{% if lifts|length > 8 %} in-columns{% endif %}">
   {% for row in lifts %}
   {% set best, bare, rec = best_sets.get(row.exercise), reps_only.get(row.exercise), records.get(row.exercise) %}
-  <details><summary><span>{{ row.exercise }}</span>{% if row.current_estimated_max_kg is not none %}{{ spark(points.get(row.exercise, []), reach) }}<b>{{ row.current_estimated_max_kg|show("estimated_max") }}</b>{% elif rec %}<b>{{ record_words(row.exercise, rec, units) }}</b>{% elif bare %}<b>{{ bare.reps|show("reps") }}&nbsp;{{ "rep" if bare.reps == 1 else "reps" }}</b>{% endif %}</summary><div class="inside">
+  <details><summary><span>{{ row.exercise }}</span>{% if row.current_estimated_max_kg is not none %}{{ spark(points.get(row.exercise, []), reach, "lift-line-" ~ loop.index, row.exercise ~ ", estimated max", estimated) }}<b>{{ row.current_estimated_max_kg|show("estimated_max") }}</b>{% elif rec %}<b>{{ record_words(row.exercise, rec, units) }}</b>{% elif bare %}<b>{{ bare.reps|show("reps") }}&nbsp;{{ "rep" if bare.reps == 1 else "reps" }}</b>{% endif %}</summary><div class="inside">
     <dl class="facts">
       {% if best %}<dt>Best set</dt><dd>{{ best.weight_kg|show("weight_kg") }} × {{ best.reps|show("reps") }}</dd>{% endif %}
       {% if row.slope_per_week is not none %}<dt>Trend</dt><dd>{{ rate_words(row.slope_per_week, units) }}</dd>{% endif %}

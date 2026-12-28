@@ -19,6 +19,7 @@ from app import agent_text, site, site_apps, web
 from app.services import account
 
 from . import site_frame, text_rules as tr
+from .conftest import started
 from .test_pages_text import ERROR_PAGES, Node, page_findings, parse, render_error_page
 from .test_web import CSP, NO_WEB, PRIVACY_LINE, SITE, client, only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -376,6 +377,7 @@ def test_every_set_up_step_of_first_day_is_shown_or_folded_once(client):
 
 def test_a_visitor_reads_no_database(client):
     from .test_page_rules import statements_during  # noqa: PLC0415
+    started(client)  # the app's own start-up read ends first, so it is not counted as the visitor's
     for path in PAGES:
         client.cookies.clear()
         r, statements = statements_during(lambda p=path: client.get(p))

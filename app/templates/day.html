@@ -187,7 +187,7 @@
 </section>
 {% endif %}
 
-<section class="panel" aria-label="{{ "Goals and more" if standing else "More" }}"><div class="list on">
+<section class="panel" aria-labelledby="more-title"><h2 class="sr" id="more-title">{{ "Goals and more" if standing else "More" }}</h2><div class="list on">
   {% if standing %}{{ rows.go("Goals", "/goals", standing[0]|show("count") ~ " of " ~ standing[1]|show("count") ~ " on track") }}{% endif %}
   {# The questions a person is asked once, until each is answered or skipped: the way to where they are asked (web.asked_on). #}
   {% if unasked and not new_account %}{{ rows.go(asked_words, asked_href, unasked|show("count") ~ (" question" if unasked == 1 else " questions")) }}{% endif %}

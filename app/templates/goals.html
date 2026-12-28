@@ -57,7 +57,7 @@
 {% endif %}
 {% if amounts %}<section class="panel of-food" aria-labelledby="amounts-title"><h2 id="amounts-title">Every day</h2>
   <dl class="four">{% for figure, word in amounts %}<div><dt>{{ word }}</dt><dd>{{ figure }}</dd></div>{% endfor %}</dl>
-{% else %}<section class="panel" aria-label="Daily and weekly amounts">{% endif %}
+{% else %}<section class="panel" aria-labelledby="amounts-title"><h2 class="sr" id="amounts-title">Daily and weekly amounts</h2>{% endif %}
 <div class="list">
   {# Each amount is the stored value through formatting.field, or what was typed when the form comes back. #}
   {% call rows.row("Change these amounts" if amounts or week else "Set daily and weekly amounts", open=targets_open, id=target_card) %}

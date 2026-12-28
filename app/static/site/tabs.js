@@ -48,7 +48,7 @@ for (const box of document.querySelectorAll('[data-read]')) {
     const { left, width } = trail.getBoundingClientRect(), x = (event.clientX - left) / width * 100;
     read(points.reduce((best, point, i) => Math.abs(point[0] - x) < Math.abs(points[best][0] - x) ? i : best, 0));
   };
-  trail.tabIndex = 0; trail.setAttribute('role', 'slider'); trail.setAttribute('aria-label', trail.querySelector('.water').getAttribute('aria-label'));
+  trail.tabIndex = 0; trail.setAttribute('role', 'slider'); trail.setAttribute('aria-label', [...trail.querySelectorAll('.water > :is(title, desc)')].map(said => said.textContent).join('. '));
   trail.setAttribute('aria-valuemin', 0); trail.setAttribute('aria-valuemax', last); read(null);
   trail.addEventListener('pointerdown', near); trail.addEventListener('pointermove', near);
   trail.addEventListener('pointerleave', () => read(null)); trail.addEventListener('blur', () => read(null));

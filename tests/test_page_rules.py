@@ -303,10 +303,8 @@ def svg_findings(s: Seen) -> list[str]:
     """Every svg has a role, and a title and a desc of its own."""
     out = []
     for svg in s.dom.find_all("svg"):
-        if (site_frame.drawn(s) or site_frame.board(s)) and svg.attrs.get("aria-hidden") == "true":
+        if site_frame.drawn(s) and svg.attrs.get("aria-hidden") == "true":
             continue  # a mark beside its own name, or a drawing whose words the page says
-        if site_frame.board(s) and svg.attrs.get("role") == "img" and svg.attrs.get("aria-label"):
-            continue  # a drawing named by what it says
         own = [e.tag for e in svg.elements()]
         if "role" not in svg.attrs or "title" not in own or "desc" not in own:
             out.append(f"an svg without role, title and desc: {svg.attrs.get('id') or svg.attrs}")
