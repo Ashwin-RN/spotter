@@ -30,7 +30,7 @@ No assistant can open these files through Spotter (`playbooks/plateau.md` is the
 | Kind | One of the 16 groups a question can belong to, listed in `questions.md` |
 | Form | One of the 18 ways to show an answer, listed in `pictures.md`. Two of them, sentence and list, draw nothing |
 | Logged day | A day with at least one entry for the thing in question |
-| Unknown day | A day with no entry. It may not have happened, or nobody wrote it down. Spotter can not tell which |
+| Unknown day | A day with no entry. Spotter can not tell whether nothing happened or nobody wrote it down |
 | Side | One of two groups of days being compared, such as days after a short night and days after a longer one |
 | Middle | The middle value when all values are put in order. One very odd day does not move it, as it would move an average |
 | Small change | A change so small that it is normal wobble. Say "about the same". `data.md` gives the size for each thing |
@@ -39,7 +39,7 @@ No assistant can open these files through Spotter (`playbooks/plateau.md` is the
 | Break | A long stretch with no entry: more than 21 days, or more than 3 times the person's usual gap, whichever is longer P |
 | Goal | Something the person wants to reach or keep, such as bench 100 kg by June |
 | Target | A number for each day or week, such as 140 g of protein a day |
-| Detail | What a person said of a set, a workout, a cardio entry or a climb beside its numbers, such as 2 reps left |
+| Detail | What a person said beside the numbers of a set, a workout, a cardio entry or a climb, such as 2 reps left |
 | Label | A detail in the person's own word, such as the name of their shoes |
 | Event | Something that happened, with a first day and perhaps a last day, such as an illness or a trip |
 | Test | The same exercise or measurement, done the same way every few months, to see a slow change |

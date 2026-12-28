@@ -56,10 +56,10 @@ Use the person's own words for the goal. When a goal changes, Spotter keeps the 
 | A time over a distance | 5 km in 25 minutes | |
 | Reps at a weight | 10 pull-ups, 100 kg for 5 | The most in one set |
 | A distance in one go | Run 10 km | Two sessions are never added up |
-| A climbing grade | V6 | No day is worked out ahead, as a grade is a place in an order |
+| A climbing grade | V6 | No day is worked out ahead: grades have an order, but no size |
 | A lift as times body weight | Squat 1.5 times my weight | Say both parts: it also moves when only the weight does |
 
-**A goal can also be a limit** [S]: it must not get worse than one figure, or it stays between two. It needs no date, and stands until the person closes it. It is kept, not kept, or not known when nothing was logged in the last 28 days. Never call it "reached" or "behind". When a goal to reach is met, Spotter offers a range around it, once.
+**A goal can also be a limit** [S]: it must not get worse than one figure, or it stays between two. It needs no date, and stands until the person closes it. Its status is kept, not kept, or, when nothing was logged in the last 28 days, not known. Never call it "reached" or "behind". When a goal to reach is met, Spotter offers a range around it, once.
 
 Staying at something needs a range, not one number. People took up a range again more readily than a single figure [55]. The person decides how wide it is.
 
@@ -108,7 +108,7 @@ Say the least to log once, when the goal is set. Say it again only when somethin
 
 **When a goal is met,** ask what comes next: stay there, or a new goal. People who had lost weight gained more of it back as they moved less and weighed themselves less [54]. So for staying there, keep the actions in view too.
 
-**How much to show at once.** Most looks at a tracker last about 5 seconds, and how that glance is drawn changes what people do [59]. So the first line must hold the answer. We found no study on how many figures to show, and none that compared something always in sight with a page that people open. One main measure, one action and the guards is Spotter's own choice [S], and the person can change it.
+**How much to show at once.** Most looks at a tracker last about 5 seconds, and how the figures are drawn for that glance changes what people do [59]. So the first line must hold the answer. We found no study on how many figures to show, and none that compared something always in sight with a page that people open. One main measure, one action and the guards is Spotter's own choice [S], and the person can change it.
 
 **Never show these, whatever the goal:**
 - One score for the whole goal.

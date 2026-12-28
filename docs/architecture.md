@@ -10,7 +10,7 @@ needs. It runs no assistant of its own. So the assistant's words get better with
 | Layer | What is in it | Why it is apart |
 |---|---|---|
 | 1. Read at the start | The everyday functions in full, every other as one line | An app reads it in every chat, so each word costs every time |
-| 2. Opened when needed | One page a function and one a kind of entry, from `guide` | A rare job pays for its own words, and only then |
+| 2. Opened when needed | One page for each function and one for each kind of entry, from `guide` | The assistant reads about a rare job only when it needs to |
 | 3. Worked out | Every figure, in `app/services/`. Beside a read, a short brief: limits, goals, what the person said lately | Advice fits the person only when what they said travels with the answer |
 | 4. Kept | The log, dated. The person's own words, dated. How they like to be answered | A new fact ends an old one and does not erase it |
 | 5. Traces | Which function, whether it worked, how long, which app. Never what was said or logged | They say what to build next |
@@ -32,7 +32,7 @@ A new sport is a page in layer 2 and rows in layer 4, as climbs are: `write_log`
 - **In full at the start:** `write_log`, `read_log`, `get_figures`, `guide`. They are the everyday ones, and an extra step there is felt.
   Every other one is a line, and its page in `guide` has its words and inputs in full. `log` is now `write_log` and `get_log` is now
   `read_log`: the name says which writes.
-- **One parent for how it's going.** `get_figures` takes in `get_trends`, `get_progress` and `get_goals`. They were apart by age, not by job.
+- **One parent for how it's going.** `get_figures` takes in `get_trends`, `get_progress` and `get_goals`. They had been separate because each was built at a different time, not because they did different jobs.
   `tests/test_one_parent.py` holds each field they give to it, or gives the reason it is left out.
 - **Writing, reading and deleting are never one function.** An app asks a person before a write, and must not ask before a look.
 - **One `guide`.** Its topic is any function or kind of entry; with none, it gives the table above as an index. A call that is refused
@@ -73,7 +73,7 @@ The pages behind sign-in (`web.py`, `view_web.py`, `context_web.py`, `charts.py`
 | `get_routines` | a workout's or a program's revision | `save_routine`, `save_program` |
 | `save_routine` | a saved name | `save_program` puts it on a day |
 | `what_is_logged` | the areas and fields that hold something | `get_data` |
-| `import_entries`, a dry run | what would be written | the person's yes, then the same again to write it |
+| `import_entries`, a dry run | what would be written | the person's yes, then the same call again, which writes it |
 | `delete_entry`, the first call | what would go, and a link. A note or an event goes at once | the person deletes it on the page |
 
 ## Where things are

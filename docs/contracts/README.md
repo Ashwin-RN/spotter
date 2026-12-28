@@ -25,7 +25,7 @@ Read these only for how a thing came to be: [hi-there](hi-there.md). Each says a
 
 Read these only for how a thing came to be: [new-look-slice-1](new-look-slice-1.md), [stage-3](stage-3.md), [stage-6](stage-6.md). Each says at its top what took its place.
 
-## The second brain
+## Notes, and what goes along with an answer
 
 **Start here:** `notebook.md`, then `one-read.md`, then `first-chat.md`.
 

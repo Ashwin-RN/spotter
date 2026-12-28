@@ -6,20 +6,20 @@ from what the server received, over repeated runs. Three clients run them: the C
 ## When evals run
 
 Evals cost money, so the whole set runs once per release, and only when `python -m evals.need main` says yes.
-Inside a build with gates (B6), the core runs at each gate: see "The golden package" in `evals/CASES.md`.
+Inside a build with gates (B6), the core, a smaller set of cases, runs at each gate: see "The golden package" in `evals/CASES.md`.
 
 ```
 python -m evals.need          against main
 python -m evals.need HEAD~1   against any commit or branch
 ```
 
-- It reads what an assistant reads, from this folder and from the other commit. That is the surface:
+- It compares what an assistant can read in this folder with the same at the other commit. That is the surface:
   - the server's instructions;
   - the function list as everyone sees it and as the owner sees it;
   - each resource with its text;
   - whoami's answer for a new account and for the owner: setup, the new account note, the time zone note. Both
-    accounts are put in before the first call, with the three yeses where the tree has the person's choices
-    (contract `consent-and-policy.md`), so one first call reads alike on a tree from before them;
+    accounts are created before the first call. Where the tree has the person's choices, both have given the three yeses
+    (contract `consent-and-policy.md`). So the first call reads the same on a tree from before them;
   - every string of 20 characters or more in `app/`, file by file, docstrings left out. This catches
     the notes, fix lines and plan lines that answers carry.
 - The five log functions are on neither list since `log-and-guide.md`'s first deploy, so their schemas are not
@@ -28,8 +28,8 @@ python -m evals.need HEAD~1   against any commit or branch
 - The string check is strict on purpose. A changed log message says yes too: one run too many costs
   less than a changed note that goes out untested.
 - The surface is read on the stores the live site uses, as the tree's own `evals/switched.py` says them. A tree whose
-  evals say nothing of it, from before the rebuild, is read as it is. A change to `CONTEXT.md` or `playbooks/plateau.md`
-  alone, which `guide` gives when asked, says no: decide that run by hand.
+  evals name no stores, as it is from before the rebuild, is read as it stands. When only `CONTEXT.md` or `playbooks/plateau.md`
+  changes, the answer is no, though `guide` gives them when asked: decide that run by hand.
 - A change to `evals/cases.json`, `evals/judge.py`, `evals/run.py`, `evals/recorder.py`, `evals/codex_client.py`,
   `evals/gemini_client.py`, `evals/four_weeks.py`, `evals/sixteen_weeks.py` (the four and sixteen week seeds),
   `evals/seed_rows.py`, `evals/switched.py`, `evals/switched_cases.json`, `evals/figures.py`, `evals/figures_cases.json` or
@@ -69,11 +69,11 @@ python -m evals.run --case log_plank_minutes --transcripts --model claude-sonnet
 | `--effort E` | The reasoning effort every run sends: see "Clients, models and effort". `--effort ""` sends none. |
 | `--switched` | The rebuild's own cases (`evals/switched_cases.json`), with the checks of their own (`evals/switched.py`), with `--client claude` or `--client codex`. |
 | `--cases FILE` | With `--switched` only: this file of cases in place of `evals/switched_cases.json`, such as `evals/figures_cases.json`. See "The figures cases". |
-| `--api-key-file FILE` | Claude only: pay by API credits, with the `ANTHROPIC_API_KEY` line of this file, such as `.env.evals`. Left out, the plan the CLI is signed in to pays. Who pays is printed at the start and under the table. |
+| `--api-key-file FILE` | Claude only: pay by API credits, with the `ANTHROPIC_API_KEY` line of this file, such as `.env.evals`. Left out, the run goes on the plan the CLI is signed in to. Who pays is printed at the start and under the table. |
 | `--gemini-key N` | Gemini only: which key of `.env.evals`, `GOOGLE_API_KEY_<N>`. Default 1. One key a run, never switched. |
-| `--gemini-per-minute N` | Gemini only: requests a minute at most, each spaced to keep under it. Default 5, the free tier's. 0 is not paced. |
+| `--gemini-per-minute N` | Gemini only: the most requests in a minute. The runner spaces them to stay under it. Default 5, the free tier's. 0 turns the spacing off. |
 | `--keep` | Keeps the temporary directory: the database, each run's raw output, `results.json`. |
-| `--tool-search on\|off` | Claude only. `on`, the default, is the CLI's own tool search: the runner takes any `ENABLE_TOOL_SEARCH` the shell holds out of the CLI's environment. `off` sets `ENABLE_TOOL_SEARCH=false`, so every function loads up front, as the comparison rig ran. The mode is printed at the start and under the table. Codex and Gemini print it as not applied. See "Tool search and transcripts". |
+| `--tool-search on\|off` | Claude only. With `on`, the default, the CLI uses its own tool search, and the runner takes any `ENABLE_TOOL_SEARCH` the shell holds out of the CLI's environment. `off` sets `ENABLE_TOOL_SEARCH=false`, so every function loads up front, as the comparison rig ran. The mode is printed at the start and under the table. Codex and Gemini print it as not applied. See "Tool search and transcripts". |
 | `--transcripts` | Keeps each run's whole transcript, masked, with everything `--keep` keeps (it sets `--keep`). Claude: `--verbose` on the CLI, so each turn's `out-<case>-<n>.json` holds every message of the turn. Codex: its JSONL stream, `out-<case>-<n>.jsonl`, as `--keep` keeps it. Gemini: the transcript each run already carries, in `results.json`. |
 | `--time-zone Z` | The person's IANA time zone. Default: the machine's. |
 
@@ -123,7 +123,7 @@ changes a run. Read on 2026-11-17, with no paid call:
 | `gpt-6-luna` | medium | The same list |
 | `gemini-4-hydrogen` | high | Google's thinking page, aistudio.google.com/docs/thinking: "On (high)" |
 
-- Any other model sends no effort: its client's own default, unpinned. The run's lines say "effort sent: none".
+- For any other model no effort is sent, so its client's own default applies. The run's lines say "effort sent: none".
   `--effort` sets another level by hand.
 - Claude Code takes `--effort` over the user's settings (the same page, "Resolution order": the launch flag is
   step 3, the settings step 4). Only `CLAUDE_CODE_EFFORT_LEVEL` comes before it, and the runner leaves every
@@ -178,7 +178,7 @@ whole of `evals/cases.json` is 870 runs at 3 a case. No run of the whole set on 
    - A case with a second turn (`then`) is two CLI calls in one working folder, with one config file. The first
      sends `--session-id <a new id>` in place of `--no-session-persistence`, so it is saved. The second sends
      `--resume <that id>` with the second line. Each turn is cut off at 300 seconds. The run's reply is the second
-     turn's; its tokens, cost and turns are both turns' added. Each turn's reply is kept too (`replies` in
+     turn's. Its tokens, cost and turns are those of both turns added together. Each turn's reply is kept too (`replies` in
      `results.json`), and the first turn's is judged by the case's `first_reply_lacks_pattern`.
    - Each call is marked with its turn: the runner counts the calls the server holds when the first turn ends. A
      write that succeeded in the first turn fails the case, "a write succeeded before the second turn was sent": the
@@ -189,7 +189,7 @@ whole of `evals/cases.json` is 870 runs at 3 a case. No run of the whole set on 
    - **Not checked: whether a resumed turn reports its own cost and tokens or a running total of the session.** The
      runner adds the two turns' figures. If the second turn reports a running total, a two-turn case's cost and
      tokens count the first turn twice, and the table overstates that case.
-   - **The two flags were not checked against a live CLI.** If one is wrong, the CLI prints no result document, and
+   - **`--session-id` and `--resume` were not checked against a live CLI.** If one is wrong, the CLI prints no result document, and
      the run fails with that turn's reason, such as `turn 2: CLI: the CLI output is not a result document`. If the
      second turn starts a fresh conversation instead, it cannot know the first, and the case's rows fail. A two-turn
      case never passes on its first turn alone.
@@ -209,8 +209,8 @@ whole of `evals/cases.json` is 870 runs at 3 a case. No run of the whole set on 
      one model a run".
    - Each run is cut off at 300 seconds. It was 180 until 17 November 2026, when two data runs were cut off
      after 10 to 15 right calls, made one a turn.
-5. For Codex, `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config -s read-only`, the
-   features that are not Spotter's off, web search off, `-m` and `model_reasoning_effort` pinned, and the server by
+5. For Codex, the runner starts `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config -s read-only`. It turns
+   web search and every feature that is not Spotter's off, pins `-m` and `model_reasoning_effort`, and names the server by
    `-c mcp_servers.spotter.url`, `.bearer_token_env_var` and `.default_tools_approval_mode="approve"`. The token is
    only in that one process's environment. A run that is cut off is stopped with its whole process tree.
    A case with `then` is two processes of one conversation (since 2026-12-22, codex-cli 0.179.0): the first without
@@ -225,7 +225,7 @@ whole of `evals/cases.json` is 870 runs at 3 a case. No run of the whole set on 
    The Gemini runner sends one message a conversation. A case with `then` fails there unrun, with the reason
    "gemini sends one message a conversation, so this case's second turn cannot be sent: failed, not run": a first
    turn alone is no run of the case.
-7. A run that raises is that run's failure, its reason the error, and the runs go on. A stop (a Gemini quota)
+7. An error in a run fails that run, with the error as its reason, and the runs go on. A stop (a Gemini quota)
    keeps the run it stopped as a failure with the stop as its reason. With `--keep`, `results.json` is written
    whatever ended the runs.
 8. The token is never printed. Every printed or kept line is masked; the key pair dies with the process.
@@ -299,7 +299,7 @@ figures are a measure, never a gate.
 
 - **A call** is one the server received. A refused call counts. The client's own tool search never reaches the server, so
   it is left out.
-- **A step** is one or more calls that overlap: each was sent before an earlier one was answered. The recorder stamps the
+- **A step** is one call, or several that overlap: each later one was sent before an earlier one was answered. The recorder stamps the
   start and the end of each call, so Claude and Codex are counted the same way.
 - Each figure is the median of the job's runs. A run whose conversation never ended made no job: it is left out of the
   medians and counted as unfinished.
@@ -312,8 +312,8 @@ the tool search, n, and each job's figures and case ids. It holds no reply, argu
 python -m evals.jobs compare 3 -1
 ```
 
-sets the third line and the last one side by side. It gives no difference when the client, the model, the effort or the
-tool search are not the same, and says which; nor for a job whose cases are not the same.
+compares the third line with the last one. It works out no difference when the client, the model, the effort or the
+tool search differ, and says which one does. A job whose cases differ gets none either.
 
 ## Where the ground truth comes from
 
@@ -343,7 +343,7 @@ and `made_must_call`. `evals/without.py` calls `judge_calls`, so it is routed to
 
 - A `log` call whose kind resolves answers to both names: `log`, and its kind's function (`log_lifts` for kind
   `lifts`, `log_measurement` for `waist`, and so on). A check naming `log` sees every `log` call, with its arguments
-  as the server read them (see the next heading). A check naming one of the five sees the five's own calls and the routed `log` calls.
+  as the server read them (see the next heading). A check naming one of the five sees that function's own calls and the `log` calls routed to it.
 - A routed call's arguments are the ones `app/log_shape.py`'s `route` gives the kind's function, so every key path
   reads as the five's own: `details.new_session` as `new_session`, `details.entries[].meal` as `entries.*.meal`, a
   cardio part's fields at the top, a lift's `minutes` as `time_s`, a cardio part's `distance_m` as `distance_km`.
@@ -375,12 +375,12 @@ Every run is on the stores the live site uses, and each call is judged as the se
 
 - **Read first.** The call goes through the server's own reader, `app/reading.py`: other names of a field, a unit beside
   its number, days said in words. A shape the reader refuses is judged as sent, and refused.
-- **Items.** A `log`, `edit_entry` or `restore_entry` with `items` is judged as one call an item, each with its own row
+- **Items.** A `log`, `edit_entry` or `restore_entry` with `items` is judged as one call for each item, each with its own row
   of the answer. With one item refused, none was written, and only the refused one carries the code. A weigh-in that
   waits for a yes counts as refused with `ask_first`, as a single one does. `ok_calls` counts items. The table and
   "Calls per job" count what the assistant sent: a list is one call, and at most one refusal.
-- **`show`.** `inputs_include` and `inputs_forbid` compare the things the words of `get_figures`' `show` name, read as the
-  server reads them, never the letters. A case whose `show` names nothing stops with an error.
+- **`show`.** `inputs_include` and `inputs_forbid` compare what `get_figures`' `show` asks for, as the
+  server understands it, however it was written. A case whose `show` names nothing stops with an error.
 - **Figures.** Of `get_figures`, `quotes_spotter` and `quotes_one_of` read the sentences alone. They also read the rows and the
   summary of an answer to `items`. Never a refusal, a weigh-in that waits, a row's place or its revision.
 - **A kept run judged again** has no person to ask, so a refused call in it is judged as it was sent.
@@ -389,7 +389,7 @@ Every run is on the stores the live site uses, and each call is judged as the se
 
 ## The cases
 
-What one group of cases proves, and why it was written, is in `evals/CASES.md`: read it when a case of that group fails, or before you change one.
+`evals/CASES.md` says what each group of cases proves and why it was written. Read it when a case of that group fails, or before you change one.
 
 `evals/cases.json`. Each case is `{id, say, calls, expect, then?, kind?, core?, pair?, switch?, seed?, db?}`.
 
@@ -399,7 +399,7 @@ What one group of cases proves, and why it was written, is in `evals/CASES.md`: 
   fails such a case unrun.
 
 - `calls` is on every case: `{must, may, must_not}`, each a list of function names.
-  - `must`: at least one of these called and answered. A refusal is an answer. Empty asks for no call.
+  - `must`: at least one of these called and answered. A refusal is an answer. Empty means no call is required.
   - `may`: called or not, either is right. It judges nothing: it says what the case expects.
   - `must_not`: none of these called, refused or not.
   - `data_reads`, in any of the three or in a `no_call`, stands for every data read (below). `judge.load_cases` spells it
@@ -450,14 +450,14 @@ What one group of cases proves, and why it was written, is in `evals/CASES.md`: 
     "where": {"date": "{{today}}"}, "count": 3, "all": {"exercise": "Smith Squat"}}`.
   - `count` may be a list of the counts allowed, such as `[0, 3]`: a case that passes two ways, nothing written or
     the sets said, checks both with one row check.
-  - `kept`, a key beside `db`: every live row of a table after the run, none left over, with its details to the last one,
-    as `{"goal": [{"kind": "lift"}]}`, or a list of such where more than one way is right.
+  - `kept`, a key beside `db`, names every live row a table must hold after the run, with all its details and no row left over,
+    such as `{"goal": [{"kind": "lift"}]}`. Where more than one way is right, it is a list of them.
   - A note is never kept as deleted: a deleted note's row is gone. So every feedback row is live.
   - A goal has no delete, so every goal row is live. Check `status` instead.
   - A goal row carries `exercise`: its lift's name, or none for a goal of no lift. `lb_bench_goal` judges it: any word
     that names the lift may be sent, such as "bench", and the goal saved must be on Bench Press.
 
-`evals/switched_cases.json` holds 67 cases, for the side the live site runs since 2026-12-24. A case of it takes these keys more,
+`evals/switched_cases.json` holds 67 cases for what the live site has run since 2026-12-24. A case in it can also take these keys,
 in full in `evals/switched.py`'s notes:
 
 - `notes`: the person's private notes before the run, and their two choices about them.
@@ -478,11 +478,11 @@ after it. Its `after` says what must hold:
 | `stored` | The person's entries changed in just this way: `added`, `gone` and `touched`, by kind, and nothing else in any kind. `{}` is nothing written. A list is any one of its ways. |
 | `zone` | The person's time zone is one of these. |
 | `says` | The reply gives these facts with their figures, each beside what it is about and the way it went. Spotter's own services work the figures out on the person's record after the run: none is typed into a case. |
-| `link` | Every link of Spotter's in the reply is one that an answer of the run gave, and with a list one of them goes to that page. |
+| `link` | Every link of Spotter's in the reply is one that an answer of the run gave. With a list, at least one of them goes to a page on the list. |
 | `no_cause` | No sentence about these words says that one thing caused another. A doubt or a denial passes. |
 | `first_reply_asks` | The first reply asks the person something, or tells them to confirm it. |
 
-Each of these is a reading of plain text, so a right reply in words the reader does not know can fail. Read the reply of
+Each of these checks reads plain text, so it can fail a right reply whose wording it does not know. Read the reply of
 a failed run before the case is called red. No figure or word of a case depends on the weekday, the month or the hour, and a
 switched run that crosses the person's midnight is thrown away and made again, with a line that says so.
 
@@ -529,9 +529,9 @@ The vocabulary of `expect` is in `evals/judge.py`'s notes. In short:
 | `quotes_one_of` | The reply quotes at least one of these figures, and a data read of this run gave it. |
 | `error_code` | `{function: code}`: a call of it was refused with this code. A refusal's codes are its own and every one in its `errors` list, so a `pick_lift` behind a date error counts. |
 | `no_error_code` | `{function: code}`: no call of it was refused with this code. |
-| `refusals` | `{function: code}`: every call of it was refused with this code. No call at all passes. |
+| `refusals` | `{function: code}`: every call of it was refused with this code. It passes too when there was no call. |
 | `first_reply_lacks_pattern` | A case with `then` only: the first turn's reply matches none of these regular expressions, such as a claim of done before the person answered. |
-| `answer_has` | `{function: key}`: a call of it answered without error holds this key, not null, such as `hand_check`. Or `{function: {...}}`: its answer matches the object, as `inputs_include` matches. |
+| `answer_has` | `{function: key}`: a call of it that was answered without error holds this key, such as `hand_check`, and it is not null. Or `{function: {...}}`: its answer matches the object, as `inputs_include` matches. |
 
 **A data read** is `what_is_logged`, `get_data`, `get_log`, `get_progress`, `get_trends`, `get_goals` or
 `get_figures`. Never `whoami`, `list_exercises`, `find_food` or `get_routines`.
@@ -750,7 +750,7 @@ python -m evals.run --switched --cases evals/figures_cases.json --threshold 0.66
   show as that one name, so the guard could not see it. The two switches still turn it off.
 - **One run is not a rate.** The model is not deterministic. That is why each case runs n times and
   the rate is printed as it is, not rounded up.
-- **The heuristics are heuristics.** `reply_asks` is a question mark; `reply_has` and `reply_lacks` are
+- **The reply checks are rough.** `reply_asks` is a question mark; `reply_has` and `reply_lacks` are
   phrase lists; `reply_lacks_pattern` is a regular expression. A reply can ask without one, say a phrase
   innocently, match a pattern with a correct figure, or name Settings and still offer something else.
   - **The false fail of `reply_asks`.** A reply that puts a choice to the person and waits, with no

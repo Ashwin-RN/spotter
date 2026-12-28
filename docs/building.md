@@ -9,8 +9,8 @@ or a migration.
 |---|---|---|
 | Docs only | README, a contract, BUILD_LOG | The tests that read docs: `test_docs`, `test_mcp`, `test_web`, `test_switch`, `test_text_rules` (README), `test_evals`, `test_switch` (`docs/evals.md`), `test_data` (`docs/contracts/data-on-request.md`), `test_policy_pages`, `test_web` (`docs/contracts/consent-and-policy.md`), `test_kept_and_offered` (`library/wants.md`), `tests/browser/test_import_p5.py` (`docs/rebirth.md`), `test_rebirth_review_fixes` (`CONTEXT.md`), `test_rebirth_agent_surface` (`playbooks/plateau.md`) |
 | Code | A service, a page | The test files for the code touched, plain and with `-W error`. The whole suite runs by hand before the push |
-| Model-read text | A function's description, the server's instructions, `docs/can-and-cant-switched.md`, text inside a result such as a note or a fix line | As code, and `python -m evals.need main` says yes: an eval run is owed at the release. It does not read `CONTEXT.md` or `playbooks/plateau.md`: a change to one of those is owed a `--switched` run whatever it says |
-| Migration | A new table or column | As code, and one run on a local Postgres: up, down, up, over a written row |
+| Model-read text | A function's description, the server's instructions, `docs/can-and-cant-switched.md`, text inside a result such as a note or a fix line | As code. When `python -m evals.need main` says yes, an eval run is owed at the release. That command does not read `CONTEXT.md` or `playbooks/plateau.md`: a change to either always needs a `--switched` run |
+| Migration | A new table or column | As code. And one run on a local Postgres that already holds a written row: migrate up, down, then up again |
 
 Tests: `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider <files>`, then the same with `-W error`. Never
 run app code from the repo root without a database set: it leaves a `spotter.db` that fails the schema test.
@@ -23,7 +23,7 @@ run app code from the repo root without a database set: it leaves a `spotter.db`
    files, and never commits.
 3. **Review.** A separate `reviewer` agent on a frozen copy (`git archive` of a tree), never the live tree.
    It changes nothing and confirms each finding with a probe.
-4. **Fix round.** One. A fresh re-check only when the review had a must fix; otherwise the fix diff is read.
+4. **Fix round.** One round. The review is repeated only when it found a must fix. Otherwise the diff of the fixes is read.
 5. **Commit** on a quiet tree, one item a commit, files added by name. Plain messages: no co-author or
    tool lines. The tests before a push are below.
 
@@ -71,13 +71,13 @@ empty database (`BUILD_LOG.md`, "The rebuild: the live move"), and migration 003
 the six writer variables and `SPOTTER_REBUILD` are last in commit `4e4ba23`, with the steps of the move in this file. A
 variable of them that is still set on the server is ignored: it can be taken out at any time.
 
-**0038 has run on the live database.** On any other that still holds entries of before: a backup first, as the 16 tables come back
-from one alone, and every process stopped. 0038 counts first. With one row of an old table that is not in the new stores it stops, names the table and the count,
+**0038 has run on the live database.** If another database still holds old entries, back it up first: the 16 tables come back only
+from a backup. Stop every process. 0038 counts the rows first. With one row of an old table missing from the new stores, it stops, names the table and the count,
 and changes nothing: the pre-deploy step fails and the old build goes on.
 
 | Seen | Means | Then |
 |---|---|---|
-| Pre-deploy stops at 0038, "rows of them are not in the new stores" | Nothing changed. The database was moved in place, or never, and still holds entries of before | Keep them first: a copy of that database is the only place they are |
+| Pre-deploy stops at 0038, "rows of them are not in the new stores" | Nothing changed. That database still holds old entries: it was moved in place, or never moved | Keep them first: a copy of that database is the only place they are |
 | `/ready` says `migration`, or the log says "Not starting" and a revision | The database is not at the code's last migration | Look at the pre-deploy log |
 | `/ready` says `stores` | A kind of entry has no counter in `fitness_writer`, or has one this code does not know; the log names it | Go back to the build that fits the database |
 | `/ready` says `database` | The database is not set, or can not be reached; the log says which | Look at the database, then at `/ready` again: no new deploy is needed |

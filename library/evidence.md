@@ -18,7 +18,7 @@ A row marked "made here" was worked out by the people who build Spotter. A secon
 | No. | What it shows | Source | Read |
 |---|---|---|---|
 | 1 | Position on a shared scale is read more exactly than length, angle or area | [Heer and Bostock 2010](https://idl.cs.washington.edu/files/2010-MTurk-CHI.pdf) | full |
-| 2 | Bars side by side on one base beat apart or stacked bars | [Talbot and others 2014](https://pubmed.ncbi.nlm.nih.gov/26356929/) | abstract |
+| 2 | Bars are easier to compare side by side on one base than set apart or stacked | [Talbot and others 2014](https://pubmed.ncbi.nlm.nih.gov/26356929/) | abstract |
 | 3 | How well colour shows an amount depends on the colours used | [Liu and Heer 2018](https://idl.uw.edu/papers/quantitative-color) | abstract |
 | 4 | Four ways to show one measure at two zoom levels were compared. Laying one over the other came last. Two different units were not tested | [Isenberg and others 2011](https://aviz.saclay.inria.fr/old/dualscalecharts/) | summary |
 | 5 | On phones, 96 people compared trends faster on small panels than on moving ones. Correct answers varied by task | [Brehmer and others 2019](https://www.microsoft.com/en-us/research/publication/a-comparative-evaluation-of-animation-and-small-multiples-for-trend-visualization-on-mobile-phones/) | abstract |
@@ -54,13 +54,13 @@ A row marked "made here" was worked out by the people who build Spotter. A secon
 | 45 | Comparing this week's training with the last 4 weeks does not hold up as a cause of injury or as a way to predict it | [Impellizzeri and others 2020](https://pubmed.ncbi.nlm.nih.gov/32502973/) | abstract |
 | 46 | New runners who built up slowly were hurt as often as the others: 20.8% and 20.3% | [Buist and others 2008](https://pure.rug.nl/ws/portalfiles/portal/77499507/I.Buist.pdf) | full |
 | 47 | Leg strength drops for a short time after a run. 15 studies, all measured within 15 minutes of the run | [Markov and others 2022](https://link.springer.com/article/10.1007/s40279-021-01615-6) | full |
-| 68 | How the RPE scale for a set is made: 10 is no rep left, 9 is 1. From 5 to 6 it gives a span, 4 to 6 left, and no count | [Zourdos 2016](https://openrepository.aut.ac.nz/items/efef3b25-6701-4fb5-bb82-55fcd2a26027) | abstract |
+| 68 | On the RPE scale for rating effort on a set, 10 means no reps left and 9 means 1. Ratings of 5 to 6 mean 4 to 6 reps left, with no exact count | [Zourdos 2016](https://openrepository.aut.ac.nz/items/efef3b25-6701-4fb5-bb82-55fcd2a26027) | abstract |
 | 69 | In 12 studies, people named about 1 rep too few when asked how many they had left. The guess is better near failure | [Halperin 2022](https://pubmed.ncbi.nlm.nih.gov/34542869/) | full |
 | 70 | A hard set is a set close to failure. The limit of 3 reps left is Spotter's own and not from here | [Review of weekly sets](https://pmc.ncbi.nlm.nih.gov/articles/PMC8884877/) | full |
 | 71 | Effort x minutes is a known measure of training. Spotter's small change of 15% is its own | [Haddad 2017](https://www.frontiersin.org/articles/10.3389/fnins.2017.00612/full) | full |
 | 72 | In 15 trained men, 3 minutes of rest gave more reps than 1 on the bench press, and 5 no more than 3. On leg press, chest fly and leg extension 5 gave more than 3 | [Senna 2011](https://pubmed.ncbi.nlm.nih.gov/21993029/) | abstract |
 | 73 | Studies do not settle which time of day is better for training | [Review 2023](https://pmc.ncbi.nlm.nih.gov/articles/PMC10198889/) | full |
-| 74 | A rule: add 2 to 10% when the weight was done for 1 or 2 reps more than aimed for, in 2 workouts running, and less for small muscles. That 1 rep left counts too is Spotter's own | [ACSM 2009](https://pubmed.ncbi.nlm.nih.gov/19204579/) | full |
+| 74 | A rule: add 2 to 10% when the weight was done for 1 or 2 reps more than aimed for, in 2 workouts running, and less for small muscles. Counting 1 rep left too is Spotter's own addition | [ACSM 2009](https://pubmed.ncbi.nlm.nih.gov/19204579/) | full |
 | 75 | The 2026 edition of the same advice names no step | [ACSM 2026](https://europepmc.org/articles/PMC12965823) | full |
 
 ## Body and food
@@ -75,7 +75,7 @@ A row marked "made here" was worked out by the people who build Spotter. A secon
 | 26 | In a model, over 28 daily weights were needed to tell what someone eats to within 300 kcal a day | [Hall and Chow](https://www.sciencedirect.com/science/article/pii/S0002916523023377) | full |
 | 27 | A kilo of lost weight held 4,858 kcal in week 4 and 6,041 in week 6, not 7,700 | [Changing energy density](https://pmc.ncbi.nlm.nih.gov/articles/PMC3810417/) | full |
 | 28 | 1.4 to 2.0 g of protein a kilo a day for healthy people who train | [ISSN position](https://jissn.biomedcentral.com/counter/pdf/10.1186/s12970-017-0177-8.pdf) | full |
-| 36 | In a small trial of athletes, losing 0.7% a week added 2.1% lean mass, and 1% a week none | [Garthe and others 2011](https://www.researchgate.net/profile/Ina-Garthe/publication/273316183_Weight_loss_and_changes_in_body_composition_in_Elite_athletes/links/54fdac3d0cf270426d12c8d0/Weight-loss-and-changes-in-body-composition-in-Elite-athletes.pdf) | full |
+| 36 | In a small trial, athletes who lost 0.7% a week gained 2.1% lean mass. Those who lost 1% a week gained none | [Garthe and others 2011](https://www.researchgate.net/profile/Ina-Garthe/publication/273316183_Weight_loss_and_changes_in_body_composition_in_Elite_athletes/links/54fdac3d0cf270426d12c8d0/Weight-loss-and-changes-in-body-composition-in-Elite-athletes.pdf) | full |
 | 48 | Alcohol raises heart rate for the hours after it | [Cochrane review 2020](https://www.cochrane.org/evidence/CD012787_alcohol-has-biphasic-effect-blood-pressure-and-increases-heart-rate) | summary |
 | 76 | Among 796 people with cancer, 1 point was the best cutoff for a change in each of 10 symptoms scored from 0 to 10 | Hui 2015, in the journal Cancer | abstract |
 | 77 | In 103 patients, a change in tiredness that mattered was 2.4 points | [Schwartz 2002](https://digitalcommons.usu.edu/psych_facpub/280) | abstract |
@@ -113,7 +113,7 @@ A row marked "made here" was worked out by the people who build Spotter. A secon
 | No. | What it shows | Source | Read |
 |---|---|---|---|
 | 34 | With 5 days on each side, only a true difference of 2 standard deviations is found 8 times in 10. With 10 days it is 1.35, and with 30 it is 0.72. When two groups are truly the same, their averages still differ by half a standard deviation or more 43 times in 100 with 5 days on a side, 26 with 10, and 5 with 30. Days close together are alike, and that makes it worse: the paper on methods says that plain tests then mislead | made here, a simulation, and [methods for one person's data](https://www.tandfonline.com/doi/pdf/10.1080/21642850.2019.1711096) | full |
-| 79 | One change, with one stretch before it and one after, does not carry a cause. The usual standard asks for the effect at 3 separate points in time | [What Works Clearinghouse](https://files.eric.ed.gov/fulltext/ED510743.pdf) | full |
+| 79 | One change, with one stretch before it and one after, is not enough to show a cause. The usual standard asks for the effect at 3 separate points in time | [What Works Clearinghouse](https://files.eric.ed.gov/fulltext/ED510743.pdf) | full |
 | 80 | A poor spell tends to be followed by a better one by itself | [Barnett 2005](https://pubmed.ncbi.nlm.nih.gov/15333621/) | abstract |
 | 85 | Methods that find when a change began were tried on 500 readings or more, and are least sure near the ends | [Shi 2021](https://arxiv.org/pdf/2101.01960) | full |
 | 37 | People ask their own data six kinds of question: status, history, goals, discrepancies, context, factors | [Li, Dey and Forlizzi 2011](https://res.cloudinary.com/owlstown/image/upload/v1501822904/t04gekfq9y2wppuulgbh.pdf) | full |
