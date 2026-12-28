@@ -106,8 +106,8 @@ LIST = {
                                         "from_date": "", "to_date": "", "context": ""},
                open=True),),
     "Plan": (
-        Listed("set_goal", "Saves, changes or closes a goal: a number or grade to reach, with a date or none.",
-               ("kind", "exercise", "target_value", "target_date")),
+        Listed("set_goal", "Saves, changes or closes what they want: a number or grade to reach, an amount to keep to each day "
+               "or week, or their own words.", ("kind", "exercise", "amount_of", "target_value", "target_date", "text")),
         Listed("save_routine", "Saves or changes a workout they repeat, by its name.", ("name", "lifts")),
         Listed("save_program", "Saves which routine goes on which day of the week.", ("name", "blocks")),
         Listed("get_routines", "Their saved workouts and program.")),

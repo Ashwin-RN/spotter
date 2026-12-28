@@ -1,16 +1,24 @@
-"""The targets a person had on a past day (contract figures-phase-1, 1b). The account's own row holds the targets as they
-are now; target_change holds what they were, one row a target and day of change.
+"""The amounts a person keeps to, a day or a week: food, protein, carbs, fat, workouts, cardio, steps, sleep and water, each a row
+of OF. What each is now, what it was on a past day, and the one way to set one (contracts figures-phase-1, 1b, and one-way-in).
 
-changed(s, user, values)   update_settings', before it sets them: each target that moves is written down, dated the
-                           person's own day, in the zone they have as they make the change. The first time a target
-                           moves, the value it had is written too with no day: it held before, since when is not known.
-                           A second change on one day takes the place of the first. A target cleared changes to none.
-held(s, user) -> Held      what every target was: held.on(day) gives {target: value or None} for one day, and
+held(s, user, today) -> Held   what every one was: held.on(day) gives {target: value or None} for one day, and
                            held.earlier(first, last) the stretches of days that had others than those of now.
                            held.met(name, figures) counts the days or weeks that met one, each by the target it had, and
-                           held.of(name, days) says what it was (contract 1o). OF: the six, by the thing each is about.
+                           held.of(name, days) says what it was (contract 1o). held.changes(name) is each value from its day.
+now(s, user)               {thing: its value} of those that are set
+said(thing, value)         "10,000 steps a day or more", in one way everywhere
+check(thing, value)        a value as it is kept, or what is wrong with it
+put(s, user, thing, value, by) -> bool   sets one, None takes it away: whether anything changed. In the caller's locked transaction.
+changed(s, user, values)   update_settings', before it sets the six of the account: each that moves is written down, dated the
+                           person's own day, in the zone they have as they make the change. The first time one
+                           moves, the value it had is written too with no day: it held before, since when is not known.
+                           A second change on one day takes the place of the first. A target cleared changes to none.
 
-Today and a day to come take the account's own row, which is the last change by its nature. A target nobody has changed
+Where one is kept. Six are columns of the account's own row, with what they were in target_change. Those with a kind of their own
+(Target.measured) are a plan_goal row of the kind amount, one a person and thing for good: dropped when it is taken away, open again
+when it is set again, and what it was is in plan_change, as for any goal. Whoever reads one goes by this module, never by where it is.
+
+Today and a day to come take what is kept now, which is the last change by its nature. A target nobody has changed
 since these rows are kept has no row, and reads as it is now on every day, as it did before. A change dated after the
 person's today, for one who has moved west since, is today's (metrics.on_or_before). One put back on its own day is no
 change."""
@@ -23,26 +31,120 @@ from typing import NamedTuple
 
 from sqlalchemy import select
 
-from app import db, metrics, users
+from app import db, details, formatting, metrics, rules, users
+from app.fitness_store import AMOUNT, PlanChange, PlanGoal, kind_of, note_changes, plan_facts
 from app.models import User
+from app.services import common
 from app.shape_store import TargetChange
 from migrations.shapes_v1 import TARGETS  # account.TARGETS, as the table's own rule names them
 
 
 class Target(NamedTuple):
-    """column: where it is kept. word: its name. side: a figure on it or on this side of it meets it. days: how many days it
-    is for."""
+    """column: its name in an answer, and for the six where it is kept. word: its name. side: a figure on it or on this side of it
+    meets it. days: how many days it is for. unit: how it is said (rules.UNIT_QUANTITIES, formatting). measured: the kind of
+    measurement a day's figure of it is."""
     column: str
     word: str
     side: str
     days: int
+    quantity: str
+    measured: str | None = None
 
 
 SIDES = {"or less": operator.le, "or more": operator.ge}
 OF = {thing: Target(column, *rest) for column, (thing, *rest) in zip(TARGETS, (
-    ("food", "Calorie target", "or less", 1), ("protein", "Protein target", "or more", 1),
-    ("carbs", "Carbs target", "or more", 1), ("fat", "Fat target", "or more", 1),
-    ("workouts", "Workout target", "or more", 7), ("cardio", "Cardio target", "or more", 7)), strict=True)}
+    ("food", "Calorie target", "or less", 1, "kcal"), ("protein", "Protein target", "or more", 1, "grams"),
+    ("carbs", "Carbs target", "or more", 1, "grams"), ("fat", "Fat target", "or more", 1, "grams"),
+    ("workouts", "Workout target", "or more", 7, "count"),
+    ("cardio", "Cardio target", "or more", 7, "week_minutes")), strict=True)} | {
+    "steps": Target("steps_per_day", "Steps target", "or more", 1, "steps", "steps"),
+    "sleep": Target("sleep_hours_per_day", "Sleep target", "or more", 1, "hours", "sleep_hours"),
+    "water": Target("water_ml_per_day", "Water target", "or more", 1, "ml", "water_ml")}
+COLUMNS = tuple(target.column for target in OF.values())
+THINGS = {target.column: thing for thing, target in OF.items()}
+NAMED = {"workouts": "workout", "protein": "of protein", "carbs": "of carbs", "fat": "of fat", "cardio": "of cardio",
+         "sleep": "of sleep", "water": "of water"}  # what follows a figure whose unit does not say what it is of
+
+
+def said(thing: str, value: float) -> str:
+    """"2,000 kcal a day or less", "4 workouts a week or more", "8 h of sleep a day or more"."""
+    target = OF[thing]
+    word = NAMED.get(thing, "")
+    if target.quantity == "count":
+        word = word if value == 1 else thing
+    per = "a week" if target.days == 7 else "a day"
+    return " ".join(filter(None, (formatting.show(value, target.quantity), word, per, target.side)))
+
+
+def check(thing: str, value) -> tuple[float | int | None, dict | None]:
+    target = OF[thing]
+    if target.measured:
+        return rules.measurement_value(target.measured, value)
+    kept, err = rules.bounded(target.column, value)
+    return kept, err and {**err, **{part: err[part].replace(target.column, "target_value") for part in ("message", "fix")}}
+
+
+def _rows_of(s, user_id: int) -> dict[str, PlanGoal]:
+    """{thing: its row} of the amounts that have one, those taken away too."""
+    rows = s.scalars(select(PlanGoal).where(PlanGoal.user_id == user_id, PlanGoal.kind == AMOUNT).order_by(PlanGoal.id))
+    return {details.load(row.details)["of"]: row for row in rows}
+
+
+def row(s, user_id: int, thing: str) -> PlanGoal | None:
+    """The row an amount has, one taken away too. None for one that never was, and for the six the account holds."""
+    return _rows_of(s, user_id).get(thing)
+
+
+def thing_of(row: PlanGoal) -> str:
+    """What an amount's row is of."""
+    return details.load(row.details)["of"]
+
+
+def put(s, user: User, thing: str, value: float | None, by: str) -> bool:
+    target = OF[thing]
+    if not target.measured:
+        if getattr(user, target.column) == value:
+            return False
+        changed(s, user, {target.column: value})
+        setattr(user, target.column, value)
+        s.flush()
+        return True
+    row, today = _rows_of(s, user.id).get(thing), users.today_for(user)
+    if row is None:
+        if value is not None:
+            s.add(PlanGoal(user_id=user.id, kind=AMOUNT, unit=rules.MEASUREMENTS[target.measured][0], start_value=0.0,
+                           start_date=today, direction="down" if target.side == "or less" else "up", target_value=value,
+                           status="open", text="", details=details.dump({"of": thing})))
+            s.flush()
+        return value is not None
+    new = {"target_value": row.target_value if value is None else value, "status": "dropped" if value is None else "open"}
+    if all(getattr(row, column) == held for column, held in new.items()):
+        return False
+    before = plan_facts(row)
+    common.keep_version(s, row, by)
+    for column, held in {**new, "closed_at": db.utcnow() if value is None else None}.items():
+        setattr(row, column, held)
+    s.flush()
+    note_changes(s, row, today, before)
+    s.flush()
+    return True
+
+
+def now(s, user: User) -> dict[str, float]:
+    every = _now(user, _rows_of(s, user.id))
+    return {thing: held for thing, target in OF.items() if (held := every.get(target.column)) is not None}
+
+
+def amounts(s, user: User) -> dict[str, dict[str, str]]:
+    """{amounts: {thing: what it is, in words}} for an answer, {} with none set."""
+    held = {thing: said(thing, value) for thing, value in now(s, user).items()}
+    return {"amounts": held} if held else {}
+
+
+def _now(user, rows: Mapping[str, PlanGoal]) -> dict[str, float | None]:
+    """{target: its value or None}: the six of the account, and each of the others that was ever set."""
+    return {name: getattr(user, name) for name in TARGETS} | {
+        OF[thing].column: _plain(row.target_value) if row.status == "open" else None for thing, row in rows.items()}
 
 
 def changed(s, user: User, values: dict) -> None:
@@ -72,24 +174,43 @@ def _rows(s, user_id: int) -> list[TargetChange]:
     return list(s.scalars(select(TargetChange).where(TargetChange.user_id == user_id)))
 
 
-class Held:
-    """Every target on every day, for one person."""
+def _dated(row: PlanGoal, changes: Iterable[PlanChange]) -> dict[date | None, float | None]:
+    """{the day, None where nobody knows it: the value from then on} of an amount's row. changes: its own, the newest first."""
+    value, status, out = row.target_value, row.status, {}
+    held = lambda: value if status == "open" else None  # noqa: E731
+    for change in changes:
+        out.setdefault(change.on_date, held())  # of two on one day, the later
+        if change.field == "target_value":
+            value = float(change.old)
+        elif change.field == "status":
+            status = change.old
+    out.setdefault(None if details.load(row.details).get("before") else row.start_date, held())
+    return out
 
-    def __init__(self, user, rows: Iterable[TargetChange], today: date):
-        self.now = {name: getattr(user, name) for name in TARGETS}
-        self.today = today
-        self._first = {row.name: row.value for row in rows if row.from_date is None}
+
+class Held:
+    """Every target on every day, for one person. now: {target: its value or None}. changed_on: {target: {day: the value from then
+    on}}, None for the day of one that held before anything was written down."""
+
+    def __init__(self, now: Mapping[str, float | None], changed_on: Mapping[str, Mapping[date | None, float | None]], today: date):
+        self.now, self.today = dict(now), today
+        self._first = {name: days[None] for name, days in changed_on.items() if None in days}
         dated: dict[str, dict[date, float | None]] = {}
-        for row in sorted((r for r in rows if r.from_date is not None), key=lambda r: r.from_date):
-            dated.setdefault(row.name, {})[metrics.on_or_before(row.from_date, today)] = row.value
+        for name, days in changed_on.items():
+            for day in sorted(day for day in days if day is not None):
+                dated.setdefault(name, {})[metrics.on_or_before(day, today)] = days[day]
         self._later = {name: [change for change, before in zip(days.items(), [self._first.get(name), *days.values()])
                               if change[1] != before] for name, days in dated.items()}
 
     def on(self, day: date) -> dict:
-        """{target: its value that day, or None for no target}."""
+        """{target: its value that day, or None for no target}. One that was never set may be absent: aim has any."""
         if not self._later or day >= self.today:
             return dict(self.now)
-        return {name: self._then(name, day) for name in TARGETS}
+        return {name: self._then(name, day) for name in self.now}
+
+    def aim(self, thing: str, day: date | None = None) -> float | None:
+        """What the target of a thing is, or was on a day. None for none."""
+        return (self.now if day is None else self.on(day)).get(OF[thing].column)
 
     def earlier(self, first: date, last: date) -> list[tuple[date, date, dict]]:
         """(first day, last day, {target: its value then}) of each stretch of days in the range whose targets were not
@@ -113,7 +234,7 @@ class Held:
         """(how many met the target, how many had one, how many had none) of these figures, each by the target of its day. A
         figure of several days is given by the last of them."""
         target = OF[name]
-        aims = [(figure, self.on(day)[target.column]) for day, figure in figures.items()]
+        aims = [(figure, self.aim(name, day)) for day, figure in figures.items()]
         judged = [SIDES[target.side](figure, aim) for figure, aim in aims if aim is not None]
         return sum(judged), len(judged), len(aims) - len(judged)
 
@@ -121,8 +242,12 @@ class Held:
         """(the target, the day it was set) for each target these days had, in order, each change its own. (None, the day)
         is one cleared. The day is None where it is not known: before the first change that was kept."""
         column = OF[name].column
-        held = groupby((self.on(day)[column], self._since(column, day)) for day in sorted(days))
+        held = groupby((self.aim(name, day), self._since(column, day)) for day in sorted(days))
         return [one for one, _ in held if one != (None, None)]  # neither a target nor one cleared
+
+    def changes(self, name: str) -> list[tuple[float | None, date]]:
+        """(the value, the day it was set) of each change of a target, in order. None for one that took it away."""
+        return [(_plain(value), day) for day, value in self._later.get(OF[name].column, ())]
 
     def _since(self, column: str, day: date) -> date | None:
         later = self._later.get(column, [])
@@ -132,16 +257,25 @@ class Held:
     def _then(self, name: str, day: date):
         later = self._later.get(name)
         if later is None:
-            return self.now[name]
+            return self.now.get(name)
         at = bisect_right(later, day, key=lambda change: change[0])
         return _plain(later[at - 1][1] if at else self._first.get(name))
 
 
 def _plain(value):
-    """A kept value as the account's own row holds it: a whole number, for every target is one."""
+    """A kept value as it is said: a whole number where it is one, as every target of the account is."""
     return int(value) if value is not None and float(value).is_integer() else value
 
 
 def held(s, user: User, today: date) -> Held:
     """today: the one day the whole answer is worked out on, so midnight never falls inside it."""
-    return Held(user, _rows(s, user.id), today)
+    dated: dict[str, dict] = {}
+    for row in _rows(s, user.id):
+        dated.setdefault(row.name, {})[row.from_date] = row.value
+    rows, since = _rows_of(s, user.id), {}
+    for change in s.scalars(select(PlanChange).where(
+            PlanChange.user_id == user.id, PlanChange.kind == kind_of(PlanGoal), PlanChange.entry_id.in_([r.id for r in rows.values()]))
+            .order_by(PlanChange.id.desc())) if rows else ():
+        since.setdefault(change.entry_id, []).append(change)
+    dated |= {OF[thing].column: _dated(row, since.get(row.id, ())) for thing, row in rows.items()}
+    return Held(_now(user, rows), dated, today)

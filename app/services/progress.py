@@ -60,7 +60,8 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app import day_rules, db, finish, formatting, links, metrics, rules, users
-from app.fitness_store import ActivitySession as LiftSession, ActivitySet as LiftSet, FoodLog as FoodEntry, PlanGoal as Goal
+from app.fitness_store import (
+    ActivitySession as LiftSession, ActivitySet as LiftSet, FoodLog as FoodEntry, PlanGoal as Goal, goals_of)
 from app.models import Exercise, User
 from app.services import body, cardio, days, lifts, trends
 from app.services.common import exercises, no_account, own
@@ -458,7 +459,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
                 several = set(logged)
             else:
                 only = logged[0] if logged else candidates[0]
-        goals = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.status == "open")
+        goals = list(s.scalars(select(Goal).where(*goals_of(user.id, open_only=True))
                                .order_by(Goal.id).options(selectinload(Goal.exercise))))
         goals = goals if asked is None else [g for g in goals if g.exercise and g.exercise.name in asked]
         loaded = load_numbers(s, user.id, today, goals, lift_history=history)
@@ -737,7 +738,7 @@ def _weighed(s, user: User, today: date) -> tuple[list, list[Goal]]:
     """What Progress' body weight card draws from, read one way for every frame: the person's weigh-ins in the one
     order (body.weigh_ins), and their open goals by id."""
     weighed = body.weigh_ins(s, user.id, today)
-    goals = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)))
+    goals = list(s.scalars(select(Goal).where(*goals_of(user.id, open_only=True)).order_by(Goal.id)))
     return weighed, goals
 
 

@@ -325,7 +325,7 @@ class _Moment:
         """(the workouts from Monday to today, the target of a week). None with no target, and for one that a review calls
         missed where the person wants that only when they ask."""
         done = sum(self.figures("workouts", metrics.week_start(self.today), self.today).values(), Decimal(0))
-        aim = self.held.now[targets.OF["workouts"].column]
+        aim = self.held.aim("workouts")
         return done, aim if aim and review.tells(self.wants, "workouts" in self.missed) else None
 
     @property
@@ -1016,7 +1016,7 @@ def _so_far_words(m: _Moment, name: str, first: date, last: date, total: Fractio
     the target." More can come to it, so what is said for good is a target of so much or more that is met, and one of so much
     or less that is passed. None with no target, and none short of it for a person who wants that only when they ask."""
     target = targets.OF[name]
-    aim, quantity = m.held.on(last)[target.column], compare.quantity(name)
+    aim, quantity = m.held.aim(name, last), compare.quantity(name)
     if aim is None:
         return []
     met, *_ = m.held.met(name, {last: compare.seen(name, float(total), m.units)})
@@ -2601,6 +2601,9 @@ def _ready(m: _Moment, want: Want, page: bool) -> list[Read]:
             m.led, m.whole = m.lead, m.review if m.is_whole else None  # a review is whole, and of its own days
             lead = tuple(filter(None, (m.whole.summary if m.whole else m.lead.alone(),)))
         inside = _review_reads(m, names, bool(m.whole), page)
+    amounts = _amount_lines(m) if want.name == "goals" else ()
+    if amounts and not lead:
+        lead = (pieces.piece("goal").empty,)
     if not lead:
         if inside:
             return inside
@@ -2609,8 +2612,22 @@ def _ready(m: _Moment, want: Want, page: bool) -> list[Read]:
         lead = (("" if page else f"{m.said(want.name)}: ") + f"Nothing logged for this {m.within}.",) if ever else (
             pieces.piece("goal").empty if want.name == "goals" else pieces.NOTHING,)
         return [_read(m, want.name, lead, state="ready" if ever else "empty")]
-    more = _under_review(m) if want.name == "trends" and m.whole and not m.page else ()
+    more = _under_review(m) if want.name == "trends" and m.whole and not m.page else amounts
     return [_read(m, want.name, lead, said=pieces.TITLES[want.name], rest=more), *inside]
+
+
+def _amount_lines(m: _Moment) -> list[str]:
+    """Each amount kept to, a day or a week (targets.OF), under a heading of their own, with how the last 7 days went or the week so
+    far. They are no goals: none has a date, a share done or a pace."""
+    out = []
+    for name, target in targets.OF.items():
+        aim = m.held.aim(name, m.last)
+        if aim is None or m.left_out(name):
+            continue
+        first = metrics.week_start(m.last) if target.days == 7 else m.last - timedelta(days=trends.WEEK_DAYS - 1)
+        told = _met_words(m, name, first, m.last, when="" if target.days == 7 else " in the last 7 days")
+        out.append(" ".join((f"{targets.said(name, aim)}.", *told)))
+    return ["Daily and weekly amounts:", *out] if out else []
 
 
 def _goal_stands(m: _Moment, exercise: str) -> list[str]:

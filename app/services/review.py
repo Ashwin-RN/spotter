@@ -239,9 +239,8 @@ def is_missed(goal: Mapping) -> bool:
 def _aim_through(held: targets.Held, name: str, first: date, last: date) -> float | None:
     """The one target that held on each day from first to last, None when there was none on one of them, when it was another
     on some, or when there is none now."""
-    column = targets.OF[name].column
-    had = {held.on(first + timedelta(days=n))[column] for n in range((last - first).days + 1)}
-    return had.pop() if len(had) == 1 and held.now[column] is not None else None
+    had = {held.aim(name, first + timedelta(days=n)) for n in range((last - first).days + 1)}
+    return had.pop() if len(had) == 1 and held.aim(name) is not None else None
 
 
 def _last_week(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal]], held: targets.Held, name: str) -> Miss | None:
@@ -266,7 +265,7 @@ def _last_week(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal
     if any(held.met(name, {day: compare.seen(name, float(total), units)})[0] for day, total in ((last, done), (today, now))):
         return None
     number = lambda n, unit=True: formatting.show(float(n), quantity, unit=unit, units=units)  # noqa: E731
-    logged, left = f"{number(done, False)} of {number(aim)} logged", held.now[target.column] - now
+    logged, left = f"{number(done, False)} of {number(aim)} logged", held.aim(name) - now
     return Miss(name, OFF[target.side], f"{name} last week, {logged}", f"{name.capitalize()} last week: {logged}.",
                 f"This week: {number(now, False)} so far, {number(left)} to go by Sunday." if is_known else "")
 

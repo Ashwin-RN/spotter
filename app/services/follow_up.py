@@ -37,7 +37,7 @@ class Offer(NamedTuple):
 def _said(s, user: User, today: date) -> bool:
     goal = fitness_store.PlanGoal
     return (any(row.answer for row in s.scalars(select(PersonWant).where(PersonWant.user_id == user.id)))
-            or s.scalar(select(goal.id).where(goal.user_id == user.id, goal.status == "open").limit(1)) is not None
+            or s.scalar(select(goal.id).where(*fitness_store.goals_of(user.id, open_only=True)).limit(1)) is not None
             or any(note.kind == "aim" for note in memory.live(s, user.id, today)))
 
 

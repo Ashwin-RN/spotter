@@ -383,15 +383,16 @@ DESCRIPTIONS = {
         "note. With topic guides, the longer guides, such as plateau, which its own topic gives."
     ),
     "set_goal": (
-        "Sets a goal with a target and a date: lift (an estimated one-rep max to reach), bodyweight, measurement (a "
+        "Keeps what the person wants. Send what they said, and Spotter files it. An amount each day or week, such as 10,000 "
+        "steps, 8 hours of sleep or 4 workouts: amount_of with target_value. Words with no number, such as get abs: text alone. "
+        "Else a goal to reach, by its kind: lift (an estimated one-rep max to reach), bodyweight, measurement (a "
         "body size or resting heart rate), cardio_best (a time for a distance in one activity), reps (in one set, at a "
         "weight), distance (in one session), climb (a grade) or times_weight (an estimated max over body weight). "
         "Save it as they say it, however far off: no date is needed, and nothing need be logged first. saved in the answer "
         "is what to say back. "
         "Spotter stores where it starts and which way it points, and returns where it stands. With goal_id, changes one of the person's goals instead: its target, date, text, or status (hit, "
         "dropped, open), with its revision, as set_goal or get_figures, with show goals, last gave it: an old one changes nothing. "
-        "restore_entry with undo_edit undoes the last change. A weekly amount, such as sessions or cardio minutes a "
-        "week, is a target for update_settings, not a goal. " + MONTH_END_RULE
+        "restore_entry with undo_edit undoes the last change. " + MONTH_END_RULE
     ),
     "get_progress": (
         "With an exercise: that lift over time, with its estimated max per session, best set, new bests, trend and "
@@ -669,7 +670,7 @@ FIRST_LOG = "This is the first entry on this account."
 FIRST_LOG_QUESTIONS = ("End this reply by offering, once, to set Spotter up with them: a few short questions on what they work "
                        "towards and how they like their answers. setup in whoami has them, and how to keep what they say.")
 FIRST_GOAL_OFFER = ("End this reply by offering a first goal, if you have not yet: {goal}. Set it only on their yes and with their own number, "
-                    "with set_goal, or with update_settings for an amount a day or a week.")
+                    "with set_goal, an amount a day or a week too.")
 FIRST_LOG_IMPORT = "Their history from another app can be brought in too, with import_entries."
 # The way on for a food with no kcal (food._check_entry).
 NO_KCAL = ("With no number from the person, send your own estimate as kcal, with estimated true and portion, and say in your "

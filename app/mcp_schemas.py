@@ -915,6 +915,10 @@ class Targets(BaseModel):
     target_cardio_minutes_per_week: int | None = Field(default=None, description="Cardio minutes a week, or null when not set.")
 
 
+AMOUNTS_TEXT = ("Each amount they keep to, a day or a week, by the name set_goal takes as amount_of, in words to quote. Absent with "
+                "none.")
+
+
 class WhoamiLinks(BaseModel):
     settings: str = Field(description="The Settings page: the person's account details.")
     home: str = Field(description="Spotter's home page.")
@@ -970,6 +974,7 @@ class WhoamiResult(BaseModel):
     time_zone: str | None = Field(description="Their time zone (an IANA name such as Asia/Kolkata), or null.")
     today: str = Field(description="Today's date for the person, YYYY-MM-DD. Dates you leave out mean this day.")
     targets: Targets = Field(description="The person's targets.")
+    amounts: dict[str, str] | None = Field(default=None, description=AMOUNTS_TEXT)
     units: PersonUnits | None = Field(
         default=None,
         description="The person's units: weight kg or lb, distance km or mi, set with update_settings, kg and km "
@@ -1194,20 +1199,31 @@ class GoalLinks(BaseModel):
     goals: str = Field(description="The goals page.")
 
 
+class Amount(BaseModel):
+    of: str = Field(description="What it is of: food, protein, carbs, fat, workouts, cardio, steps, sleep or water.")
+    value: float | None = Field(description="The amount now: kcal, g, workouts, minutes, steps, hours or ml. Null once taken away.")
+    was: float | None = Field(description="What it was before this call, or null.")
+    says: str | None = Field(description="The amount in words, ready to quote.")
+    revision: int | None = Field(default=None, description="Of the row goal_id names. Null for one kept with the settings.")
+
+
 class SetGoalResult(BaseModel):
     model_config = TOP
 
-    kind: str = Field(description="What was saved: goal.")
-    id: int = Field(description="The goal's id.")
-    goal: Goal = Field(description="The goal as saved.")
-    progress: GoalNumbers | None = Field(description="Where the goal stands now; null for a goal that is not open.")
+    kind: str = Field(description="goal, or context for one kept as a note.")
+    shape: str = Field(description="What it was kept as: reach (a target), stay (limits), amount (each day or week) or words (a note).")
+    id: int | None = Field(default=None, description="The goal's id, or the note's.")
+    goal: Goal | None = Field(default=None, description="The goal as saved.")
+    amount: Amount | None = Field(default=None, description="The amount as saved.")
+    progress: GoalNumbers | None = Field(default=None, description="Where the goal stands now; null for a goal that is not open.")
     warnings: list[str] = Field(description="Things to tell the person, such as an ignored value or a second open "
                                             "goal for the same lift. Empty when none.")
     links: GoalLinks = Field(description="Pages to offer the person. Put links last in a reply.")
     note: str | None = Field(default=None, description="Present when the goal is closed (hit or dropped).")
     limit: LimitNumbers | None = Field(default=None, description="Where an open goal with limits stands, in place of progress.")
     offer: str | None = Field(default=None, description="Present once, when a goal is reached: what to offer the person.")
-    saved: str | None = Field(default=None, description="What was saved and how it counts. Say it back in one short sentence.")
+    saved: bool | str | None = Field(default=None, description="What was saved and how it counts. Say it back in one "
+                                               "short sentence. False: it was not, and summary says why.")
     units_note: str | None = Field(default=None, description=UNITS_NOTE)
 
 
@@ -2305,6 +2321,7 @@ class WhatIsLoggedResult(BaseModel):
     areas: list[AreaLogged] = Field(description="Every area get_data reads, with what the person has in it.")
     goals: list[OpenGoal] = Field(description="Every open goal, with its plan line.")
     targets: Targets = Field(description="The person's targets.")
+    amounts: dict[str, str] | None = Field(default=None, description=AMOUNTS_TEXT)
     how: str = Field(description="How get_data works out each total.")
     never_kept: str | None = Field(default=None, description="What Spotter never keeps, in one line, ready to quote.")
     summary: str = Field(description="What is logged, in one line, ready to quote.")
@@ -2639,9 +2656,9 @@ class RevisedLimitNumbers(LimitNumbers):
 
 
 class RevisedSetGoalResult(SetGoalResult):
-    goal: RevisedGoal = Field(description="The goal as saved.")
+    goal: RevisedGoal | None = Field(default=None, description="The goal as saved.")
     progress: RevisedGoalNumbers | None = Field(
-        description="Where the goal stands now; null for a goal that is not open.")
+        default=None, description="Where the goal stands now; null for a goal that is not open.")
     limit: RevisedLimitNumbers | None = Field(
         default=None, description="Where an open goal with limits stands, in place of progress.")
 
@@ -3610,6 +3627,8 @@ class Standing(BaseModel):
         description="Workouts of the last 7 days against the weekly target, those with no details too.")
     cardio: CardioTrends = Field(description="Cardio minutes of the last 7 days against the weekly target.")
     not_known: list[str] | None = Field(default=None, description=NOT_KNOWN_WORDS)
+    amounts: list[str] | None = Field(
+        default=None, description="Today against each daily amount of steps, sleep and water they keep to, ready to quote. Absent with none.")
     trend: str = Field(description="How the person is doing as a whole without their goals, in a few lines, ready to quote.")
     goals: list[StandingGoal] = Field(description="The open goals, one line each.")
     nearest: NearestGoal | None = Field(description="The open goal with the largest share done, or null.")

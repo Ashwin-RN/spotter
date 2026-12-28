@@ -163,19 +163,21 @@ from sqlalchemy.orm import selectinload
 
 from app import (calllog, chance, day_rules, db, details, finish, fitness_store, formatting, grades, links, measure_store,
                  metrics, rules, users)
-from app.fitness_store import ActivityCardio as CardioEntry, ActivityClimb as Climb, PlanChange, PlanGoal as Goal, Revision
+from app.fitness_store import (
+    ActivityCardio as CardioEntry, ActivityClimb as Climb, PlanChange, PlanGoal as Goal, Revision, goals_of)
 from app.models import GOAL_STATUSES, Exercise, User
-from app.services import body, cardio, lifts, measurements
+from app.services import body, cardio, filing, lifts, measurements, targets
 from app.services.common import (
     DUPLICATE_MINUTES, check_by, check_data, check_write_limit, exercises, in_range, keep_version, lock_user,
     no_account, not_authorized, not_found, owned, row_dict, sent, truthy, with_units_note,
 )
 
 KIND = "goal"
-# Weekly or daily amounts: settings, not goals. protein, carbs and fat: the daily goals in grams (macros-and-asking.md).
+# The kinds, and the measurements, that name an amount to keep to each day or week and no goal: set_goal files one as that amount
+# (services/filing.py).
 SETTINGS_KINDS = ("sessions", "cardio_weekly", "calories", "protein", "carbs", "fat")
+DAILY_AMOUNTS = tuple(target.measured for target in targets.OF.values() if target.measured)
 GOAL_MEASUREMENTS = ("waist", "hips", "chest", "arm", "thigh", "resting_hr")
-DAILY_AMOUNTS = ("steps", "sleep_hours", "water_ml")
 # The highest estimated max the rules allow: the heaviest weight at the most reps Epley counts.
 LIFT_MAX = metrics.epley(rules.HARD_RULES["weight_kg"][1], metrics.EPLEY_MAX_REPS)
 DISTANCE_KM = (0.1, 300)  # 10 times body weight, below, is a cap too, over twice the most ever lifted
@@ -1685,10 +1687,6 @@ def _kind_error(given) -> dict:
     fix = f"Use one of: {', '.join(KINDS)}."
     if given is None:
         return rules.error("missing_field", "kind is missing.", fix, field="kind")
-    if isinstance(given, str) and given in SETTINGS_KINDS:
-        return rules.error("invalid_field", f"kind '{given}' is not a goal: a weekly or daily amount is a setting.",
-                           f"{fix} A weekly sessions, weekly cardio minutes, daily calorie, protein, carbs or fat "
-                           "target is set with update_settings.", field="kind")
     return rules.error("invalid_field", f"kind '{rules.quote(given)}' is not a kind of goal.", fix, field="kind")
 
 
@@ -1699,11 +1697,7 @@ def _measurement_kind(value) -> tuple[str | None, dict | None]:
         return None, rules.error("missing_field", "A measurement goal needs measurement_kind.", fix,
                                  field="measurement_kind")
     hit, _ = rules.match_kind(value)
-    if hit in DAILY_AMOUNTS:
-        what = measurement_name(hit)
-        return None, rules.error("invalid_field", f"{what} cannot be a goal: it is a day's amount, met or missed "
-                                 "every day, not a state to reach by a date.", fix, field="measurement_kind")
-    if hit is None:
+    if hit not in GOAL_MEASUREMENTS:
         return None, rules.error("invalid_kind", f"measurement_kind '{rules.quote(value)}' is not a measurement.",
                                  fix, field="measurement_kind")
     return hit, None
@@ -2020,7 +2014,7 @@ def too_many_goals() -> dict:
 
 
 def _open_goals(s, user_id: int) -> int:
-    return s.scalar(select(func.count()).select_from(Goal).where(Goal.user_id == user_id, Goal.status == "open"))
+    return s.scalar(select(func.count()).select_from(Goal).where(*goals_of(user_id, open_only=True)))
 
 
 def _far(data: dict, units) -> tuple[dict, formatting.Units]:
@@ -2050,6 +2044,11 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
     err = err or check_by(by)
     if err:
         return err
+    thing, err = filing.amount_of(data)
+    if err:
+        return err
+    if thing is None and filing.is_words(data):
+        return filing.words(user_id, data, by)
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
@@ -2057,6 +2056,8 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
         limited = check_write_limit(s, user.id) or not_authorized(s, user, by)
         if limited:
             return limited
+        if thing is not None:
+            return filing.amount(s, user, thing, data, by)
         today = users.today_for(user)
         units = users.units_for(user)
         errors, warnings = [], []
@@ -2089,6 +2090,8 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             stale = fitness_store.stale(goal, data.get("revision"))
             if stale:
                 return stale
+            if goal.kind == fitness_store.AMOUNT:
+                return filing.amount(s, user, targets.thing_of(goal), data, by, goal)
             kind, measurement_kind, asked, aim = goal.kind, goal.measurement_kind, aim, aim_of(goal)
             if kind in KINDS and KINDS[kind].far and aim == REACH:
                 data, said_in = _far(data, said_in)
@@ -2258,7 +2261,8 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             fitness_store.note_changes(s, goal, today, before)
 
         progress = next(iter(rounded_numbers(goal_numbers([goal], loaded, today, units=units))), None)
-        out = {"kind": KIND, "id": goal.id, "goal": goal_dict(goal, loaded, today), "progress": progress, "warnings": warnings,
+        out = {"kind": KIND, "shape": filing.STAY if limited else filing.REACH, "id": goal.id,
+               "goal": goal_dict(goal, loaded, today), "progress": progress, "warnings": warnings,
                "links": {"goals": links.page("goals")}}
         if stands(goal):
             out["saved"] = _saved(goal, loaded, today, units, data.get("goal_id") in (None, ""))
@@ -2388,7 +2392,7 @@ def open_limits(s, user, today: date, *, history: dict | None = None) -> list[di
 
 def _open(s, user, today: date, wanted: Callable, history: dict | None) -> tuple[list[Goal], dict]:
     """The open goals that are wanted, by id, and what they are worked out from. Nothing is read for the others."""
-    rows = [g for g in s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)
+    rows = [g for g in s.scalars(select(Goal).where(*goals_of(user.id, open_only=True)).order_by(Goal.id)
                                  .options(selectinload(Goal.exercise))) if wanted(g)]
     named = _lifts_of(g for g in rows if g.kind in KINDS and "lifts" in KINDS[g.kind].reads)
     return rows, load_numbers(s, user.id, today, rows, None if not named else
@@ -2399,7 +2403,7 @@ def _open(s, user, today: date, wanted: Callable, history: dict | None) -> tuple
 
 def _then(s, user, day: date) -> list[SimpleNamespace]:
     """Every goal set by day, by id, as it was at the end of it (_stood)."""
-    rows = list(s.scalars(select(Goal).where(Goal.user_id == user.id, Goal.start_date <= day).order_by(Goal.id)
+    rows = list(s.scalars(select(Goal).where(*goals_of(user.id), Goal.start_date <= day).order_by(Goal.id)
                           .options(selectinload(Goal.exercise))))
     since: dict[int, list] = {}
     for change in s.scalars(select(PlanChange).where(PlanChange.user_id == user.id, PlanChange.kind == "goal")
@@ -2445,14 +2449,14 @@ def as_they_stood(s, user, day: date, *, today: date, history: dict) -> tuple[li
 
 def ids(s, user) -> set[str]:
     """The id of every goal of the person's, open or closed, as a link writes it."""
-    return {str(n) for n in s.scalars(select(Goal.id).where(Goal.user_id == user.id))}
+    return {str(n) for n in s.scalars(select(Goal.id).where(*goals_of(user.id)))}
 
 
 def things(s, user) -> dict[int, dict]:
     """{goal id: its kind, and the exercise or the measurement it is of} of every goal, open or closed."""
     return {id_: {"kind": kind, "exercise": exercise, "measurement_kind": measured} for id_, kind, exercise, measured in s.execute(
         select(Goal.id, Goal.kind, Exercise.name, Goal.measurement_kind).outerjoin(Exercise, Exercise.id == Goal.exercise_id)
-        .where(Goal.user_id == user.id))}
+        .where(*goals_of(user.id)))}
 
 
 def _stood(g, changes: list, day: date, user) -> SimpleNamespace:
@@ -2510,7 +2514,7 @@ def get_goals(user_id: int, include_closed=False, *, today: date | None = None, 
         today = today or users.today_for(user)
         units = users.units_for(user)
         wanted = truthy(include_closed)
-        query = select(Goal).where(Goal.user_id == user.id).order_by(Goal.id).options(selectinload(Goal.exercise))
+        query = select(Goal).where(*goals_of(user.id)).order_by(Goal.id).options(selectinload(Goal.exercise))
         rows = list(s.scalars(query if wanted else query.where(Goal.status == "open")))
         open_goals = [g for g in rows if g.status == "open"]
         loaded = load_numbers(s, user.id, today, open_goals)
@@ -2542,7 +2546,7 @@ def goal_charts(user_id: int, units=None) -> dict:
         if user is None:
             return no_account()
         today = users.today_for(user)
-        rows = list(s.scalars(select(Goal).where(Goal.user_id == user.id).order_by(Goal.id)
+        rows = list(s.scalars(select(Goal).where(*goals_of(user.id)).order_by(Goal.id)
                               .options(selectinload(Goal.exercise))))
         open_goals = [g for g in rows if g.status == "open"]
         loaded = load_numbers(s, user.id, today, open_goals)

@@ -43,9 +43,10 @@ it, and notes of what they say about themselves, and works out numbers from what
   test keeps the unit of its first entry. Figures from before, during and after training are kept apart.
 - **Goals:** a target to reach, by a date or with none, a limit not to pass, or a range to stay between, each of
   eight kinds (below).
-- **Targets:** calories a day, protein, carbs and fat in grams a day, lift sessions a week and cardio
-  minutes a week. A daily or weekly amount is a target set with `update_settings`, not a goal: it has no
-  start and no date. A past day keeps the target it had, from the first change made since 24 December 2026.
+- **Amounts to keep to:** calories, protein, carbs, fat, steps, sleep and water a day, and workouts and cardio
+  minutes a week. `set_goal` takes any of them with `amount_of`, and `update_settings` takes the first four and
+  the two of a week as targets. An amount has no start, no date and no pace, and is no goal: each day or week meets
+  it or does not. Calories are so much or less, all the others so much or more. A past day keeps the target it had, from the first change made since 24 December 2026.
 - **Notes on an entry:** what the person says about a lift session, a weigh-in, a measurement, a food
   entry, a cardio entry or a climb, in their words, up to 2,000 characters. Kept with the entry, with no
   choice to turn on.
@@ -153,8 +154,11 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
 - **A goal with no date** is something the person is aiming for. It says how far it has come and what is left. It has
   no plan line, no pace and no day, and it is never on track or behind: its status is "no date" until it is reached. A
   date can be added later, and `target_date` "none" takes it away.
-- **A measurement goal** is a size or a resting heart rate to reach once. Steps, sleep hours and water
-  are a day's amount, met every day, so they cannot be goals.
+- **A measurement goal** is a size or a resting heart rate to reach once. Steps, sleep hours and water are a
+  day's amount: sent as a measurement goal, each is kept as an amount.
+- **What has no number** that Spotter counts, such as "get abs", is sent as `text` alone and kept as a note, in
+  the person's words, when their notes are on. With notes off it is not kept, and the answer says so.
+- **`shape` in the answer** says what it was kept as: reach, stay, amount or words.
 - **A cardio_best time** counts a session at or over the goal's distance. Its time for the goal
   distance is the session's pace times that distance: a 10 km run says something about a 5 km time;
   a 3 km run does not.
@@ -277,7 +281,7 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   grams, its goal and what is left, and `entries_without`, the entries with none of it. While
   `entries_without` is above 0, the grams are so far.
 - **Daily goals** for protein, carbs and fat are settings, `protein_target_g`, `carbs_target_g` and
-  `fat_target_g`, set with `update_settings`, and null clears one. `set_goal` takes none of them.
+  `fat_target_g`, set with `update_settings`, and null clears one. `set_goal` sets the same ones, by `amount_of`.
 
 ## Cardio: the calorie estimate
 
@@ -883,7 +887,7 @@ Claude may call these functions, and nothing else. In the list it reads at the s
 | `get_data` | One query over the person's entries: an area, its fields, filters, groups and totals, all worked out by Spotter. Up to 5 at once with `queries`. The person's notes, with area `context`. |
 | `what_is_logged` | What Spotter can hold and what the person has logged, area by area, with the open goals. |
 | `get_figures` | How one thing or several are going, or go together, in sentences, with one link that draws them. How the person is doing and every goal too. The notes that fit, with `context` true. |
-| `set_goal` | Sets a goal of any of the eight kinds, or changes or closes one. |
+| `set_goal` | Keeps what the person wants: a goal of any of the eight kinds, an amount for each day or week, or their own words. Changes or closes one too. |
 | `save_routine` | Saves a workout by name: its lifts, holds, carries and cardio, in the order done. |
 | `save_program` | Saves the person's program: a saved routine for each training day of the week, in blocks of weeks. |
 | `get_routines` | The saved routines, each item with its plan, the weight to log and last time, and the program. |

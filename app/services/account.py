@@ -243,6 +243,7 @@ def whoami(user_id: int) -> dict:
                 "target_sessions_per_week": user.target_sessions_per_week,
                 "target_cardio_minutes_per_week": user.target_cardio_minutes_per_week,
             },
+            **targets.amounts(s, user),
             "units": users.units_for(user)._asdict(),
             "claude_can": user.claude_can,
             "links": {"settings": links.page("settings"), "home": links.page("home"), "hi_there": links.page("hi_there")},
@@ -275,7 +276,7 @@ def _questions(user_id: int) -> dict:
     held = {**ENTRIES, "saved_food": FoodSaved, "climb": fitness_store.ActivityClimb, "day_fact": shape_store.DayFact}
     goal = fitness_store.PlanGoal
     return {**{kind: select(m.id).where(m.user_id == user_id, m.deleted_at.is_(None)) for kind, m in held.items()},
-            "goal": select(goal.id).where(goal.user_id == user_id, goal.status == "open")}
+            "goal": select(goal.id).where(*fitness_store.goals_of(user_id, open_only=True))}
 
 
 def _has(s, ask) -> bool:
@@ -449,7 +450,7 @@ def _ahead(s, user, named) -> tuple[tuple[tuple[str, int], ...] | None, dict | N
     is none, and nothing says what is stored."""
     from app.services import memory
     named, goal = named or (), fitness_store.PlanGoal
-    theirs = {("goal", ref) for ref in s.scalars(select(goal.id).where(goal.user_id == user.id, goal.status == "open"))}
+    theirs = {("goal", ref) for ref in s.scalars(select(goal.id).where(*fitness_store.goals_of(user.id, open_only=True)))}
     theirs |= {("note", note.id) for note in memory.shared(s, user.id, users.today_for(user)) if note.kind == "aim"}
     if strange := [f"{kind}:{ref}" for kind, ref in named if (kind, ref) not in theirs]:
         alone = "" if memory.choices(s, user.id)["share"] else " Notes are off or private on this account, so it takes goals alone."

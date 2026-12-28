@@ -291,19 +291,42 @@ def invalid_cursor() -> dict:
                        "Call read_log again without before.", field="before")
 
 
+def _amounts(s, user: User, today: calendar_day, wants: wants_kept.Wants, unsaid) -> list[str]:
+    """Today against each amount of a day that no entry of the day is beside, such as steps: "10,000 steps a day or more: 7,200 steps so
+    far, 2,800 steps to go." Food's is in the day's own lines. The amount is said with no figure where none is logged yet."""
+    from app.services import compare, review  # here, not above: both read the record through this module
+    units, out = users.units_for(user), []
+    for name, aim in targets.now(s, user).items():
+        target = targets.OF[name]
+        if not target.measured or name in unsaid:
+            continue
+        done = compare.daily(s, user, name, today, today, today=today).get(today)
+        if done is None:
+            out.append(f"{targets.said(name, aim)}: nothing logged yet today.")
+            continue
+        done = compare.seen(name, done, units)
+        met = targets.SIDES[target.side](done, aim)
+        if review.tells(wants, not met):
+            left = "met" if met else f"{formatting.show(aim - done, target.quantity)} to go"
+            out.append(f"{targets.said(name, aim)}: {formatting.show(done, target.quantity)} so far, {left}.")
+    return out
+
+
 def standing(s, user: User, today: calendar_day, wants: wants_kept.Wants) -> dict:
     """Where the person stands today, for the end of a day's log: {as_of, sessions, cardio[, not_known], trend, goals
     [{goal_id, label, plan_line, status}], nearest {goal_id, line} or None}. sessions, cardio and not_known are
     trends.get_trends' own, trend the sentences of this person's review without its goals, the goals get_goals' own, by id,
-    and nearest goals.nearest's. Every target and goal here is beside the day that was asked for (review.tells). No note, no
+    and nearest goals.nearest's. amounts, there with one set, is _amounts'. Every target and goal here is beside the day that was asked for (review.tells). No note, no
     series. A read, in the caller's session."""
     from app.services import memory, review  # here, not above: review reads the record through data, which imports this module
     notes = memory.shared(s, user.id, today)
-    held = review.build(s, user, today, wants, notes=notes, with_goals=False, unsaid=memory.unsaid_of(notes))
+    unsaid = memory.unsaid_of(notes)
+    held = review.build(s, user, today, wants, notes=notes, with_goals=False, unsaid=unsaid)
+    amounts = _amounts(s, user, today, wants, unsaid)
     numbers = [kept for goal in held.numbers if (kept := review.beside(wants, goal, users.units_for(user))) is not None]
     return {"as_of": today.isoformat(),
             **{part: held.figures[part] for part in ("sessions", "cardio", "not_known") if part in held.figures},
-            "trend": held.summary,
+            **({"amounts": amounts} if amounts else {}), "trend": held.summary,
             "goals": [{k: g[k] for k in ("goal_id", "label", "plan_line", "status")} for g in numbers],
             "nearest": goals.nearest(numbers)}
 
