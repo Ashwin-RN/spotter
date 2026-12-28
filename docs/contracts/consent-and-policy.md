@@ -654,7 +654,7 @@ If you live in Nevada, the section "If you live in Nevada" at the end of this pa
 
 - To keep your log, show it back to you and to your assistant, make answers fit you, and work out your trends, bests, goal pace and cardio calories. The ground: your consent.
 - To sign you in and keep your account yours. The ground: providing the service you asked for.
-- To stop the same entry being saved twice and to find and fix faults, where that uses your health data: the answers kept for a day, the kinds of entry in the log of calls, and the feedback you send. The ground: your consent, the same yes as for your log. To hold the service steady under load and keep it safe: the rest of the log of calls. The ground: Spotter's interest in a service that is safe and works.
+- To stop the same entry being saved twice and to find and fix faults, where that uses your health data: the answers kept for a day, the kinds of entry in the log of calls, and the feedback you send. The ground: your consent, the same yes as for your log. To hold the service steady under load, keep it safe, and see which parts are used and where they fail, so that it gets better: the rest of the log of calls. The ground: Spotter's interest in a service that is safe, works and improves.
 - To run the service: the person who runs Spotter sees each account's sign-in details, how many entries, calls and feedback notes it has, and its status, and can suspend an account that breaks the Terms. The ground: the same interest.
 - To meet a legal duty, where one applies.
 
