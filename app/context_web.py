@@ -61,7 +61,7 @@ NOTE_WHERE = "your notes"
 PAGE_PATH = "/settings/context"
 NOTE_DELETE_NOTE = "Delete hides it. Restore, on your notes page, brings it back."
 KEEP_WARNING = ("With keep off, nothing more is saved and nothing goes to your assistant. The notes you have stay here, and go "
-                "along again when you turn it on.")
+                "along again when you turn both on.")
 KIND_WORDS = (("limit", "Limit: something you cannot do, or do not want"), ("aim", "Aim: something you work towards"),
               ("trying", "Trying: a change you make to see if it helps"), ("fact", "Fact"))
 ON_A_DAY = "day"  # the form's word for a last day, which stands in the date field beside it
