@@ -53,7 +53,7 @@ from app.models import CONSENT_ACTIONS, CONSENT_BOXES, ConsentEvent, User
 from app.rules import error, quote
 from app.services.common import lock_user, no_account
 
-POLICY_DATE = date(2026, 12, 28)  # the day of the last wording change (the boxes name notes)
+POLICY_DATE = date(2026, 12, 29)  # the day of the last wording change (a change is told by email)
 ASK_AGAIN_BEFORE = date(2026, 12, 5)  # a yes stored against a version older than this is asked again (D27)
 NOTES_SINCE = date(2026, 12, 28)  # the boxes name what the person tells of themselves since this version
 BOXES = CONSENT_BOXES  # terms, health, assistant: boxes 1, 2 and 3
