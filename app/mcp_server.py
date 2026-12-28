@@ -2170,7 +2170,7 @@ def figures_work(show, over, account: int, from_date=None, to_date=None, context
             " ".join([*whys, *again]) or f"Send show again with one of {', '.join(pieces.FALLBACK)}.", field="show")
     if beside is not None:  # their notes are among what bears on it, so context adds nothing
         return page_reads.answer(account, ask, missed, functools.partial(bears_on.begin, beside))
-    answer = page_reads.answer(account, ask, missed)
+    answer = page_reads.answer(account, ask, missed, functools.partial(bears_on.begin_quiet, show))
     return with_fitting(answer, account, context, **page_reads.notes_of(account, ask)) if context else answer
 
 

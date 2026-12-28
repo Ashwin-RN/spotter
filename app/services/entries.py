@@ -127,7 +127,7 @@ from typing import NamedTuple
 from sqlalchemy import Index, or_, select
 from sqlalchemy.orm import selectinload
 
-from app import db, details, fitness_store, formatting, links, metrics, rules, shapes, users
+from app import db, details, fitness_store, formatting, links, metrics, reading, rules, shapes, users
 from app.fitness_store import (
     ActivityCardio as CardioEntry, ActivityClimb as Climb, ActivitySession as LiftSession, FoodLog as FoodEntry,
     FoodSaved as SavedFood, PlanGoal as Goal, PlanProgram as Program, PlanRoutine as Routine,
@@ -386,7 +386,8 @@ def _said_of_themselves(model) -> bool:
 def drop_about(user_id: int, about, kind=None, entry_id=None, may_delete=None) -> dict:
     """delete_entry through an assistant by what a note or an event is about, in place of an id. The person's live notes and
     their events that are not over are looked at. One that is about every name sent, the same thing and nothing near it, is a
-    match (subjects.same, happened.is_about), and the one match is dropped. With more than one, each is listed; with none,
+    match (subjects.same, happened.is_about), and so is a note that is shown by those names: any bench and Bench Press are shown
+    alike. The one match is dropped. With more than one, each is listed; with none,
     those near it are (subjects.meets, or one name of several), and nothing is dropped. Notes are looked at only where the
     person's choices let an assistant change one: with kind context their refusal is the answer, with no kind the events are
     left, and it is said that notes were not looked at."""
@@ -413,11 +414,14 @@ def drop_about(user_id: int, about, kind=None, entry_id=None, may_delete=None) -
         notes = [] if closed else memory.live(s, user_id, today)
         ahead = happened.over(s, user_id, today, None)
 
+        said = {reading.key(name) for name in subjects.split(about)}
+
         def fit(note_fits, how):
             """The notes, and the events, that fit. how: all for every name sent, any for one of them."""
-            return ([note for note in notes if note_fits(asked, memory.names(note.about))],
+            return ([note for note in notes if note_fits(note)],
                     [row for row in ahead if how(happened.is_about(row, name) for name in subjects.split(about))])
-        found, events = fit(subjects.same, all)
+        found, events = fit(lambda note: subjects.same(asked, memory.names(note.about))
+                            or said <= {reading.key(name) for name in memory.shown_about(note)}, all)
         if len(found) + len(events) == 1:
             if found:
                 return memory.dropped(s, found[0], "claude")
@@ -427,7 +431,7 @@ def drop_about(user_id: int, about, kind=None, entry_id=None, may_delete=None) -
                                   "note": DROPPED_NOTE, "dry_run": False}, row, user)
         several = bool(found or events)
         if not several:
-            found, events = fit(subjects.meets, any)
+            found, events = fit(lambda note: subjects.meets(asked, memory.names(note.about)), any)
         matches = [{"kind": "context", "entry_id": note.id, "revision": note.revision, "date": note.effective_on.isoformat(),
                     "words": note.text} for note in found]
         matches += [{"kind": shapes.EVENT, "entry_id": row.id, "revision": row.revision, "date": row.on_date.isoformat(),

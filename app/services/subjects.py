@@ -13,12 +13,14 @@ here.
 A limit can also hold figures the person never wants brought up (contract one-read, E), each as a name of its own sort
 (unsaid): unsaid:food. It is no subject: of takes them off, and unsaid gives them.
 
-spoken finds the names Spotter knows in a question, asked_for the figures it asks for by name, and without is what is left of
-an answer once its sentences and fields about some figures are out: a sentence of Spotter's is about the figures it names.
+spoken finds the names Spotter knows in a question, asked_for the figures it asks for by name, less those it says to leave out,
+and without is what is left of an answer once its sentences and fields about some figures are out: a sentence of Spotter's is
+about the figures it names.
 
 The person's own exercises are read from rules.OWN, which whoever holds the account loads (common.own)."""
 import functools
 import re
+from collections.abc import Iterable
 
 from app import exercises, pieces, reading, rules
 from app.services import exercises_own
@@ -51,6 +53,12 @@ _ON_THE_BAR = frozenset(("weight", "weights"))  # said with a lift, this is the 
 OWN_WORDS = frozenset(("description", "notes", "name"))  # fields of an answer that hold what the person typed
 WORDS_MAX = 4  # the most words of a sentence that are read as one name
 UNSAID = "unsaid:"  # a figure a limit keeps quiet, before its key
+# Words that keep out what stands with them in the same part of a sentence, those that go on with the names before them, and
+# where a part ends.
+_KEEPS_OUT = re.compile(r"\b(?:without|no|not|never|nor|don\W?t|skip(?:ping)?|except|exclud(?:e|ing)|ignor(?:e|ing)|omit(?:ting)?|"
+                        r"hid(?:e|ing)|leav(?:e|ing)\b.*\bout|(?:other|apart|aside) (?:than|from))\b", re.IGNORECASE)
+_AND = frozenset(("and", "or", "nor", "my", "the", "any"))
+_ENDS = re.compile(r"[.?!;:\n]+|\bbut\b", re.IGNORECASE)
 
 
 @functools.cache
@@ -165,9 +173,12 @@ def unsaid(held) -> list[str]:
 
 # ---------------------------------------------------------------- the names in a sentence
 
+_WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
+
+
 def _in_words(text: str, look) -> list[tuple[str, list[str]]]:
     """[(the words, the names)] that look knows in a text, each of the longest run of words there is, and no word in two."""
-    words, out, at = re.findall(r"[^\W_]+(?:'[^\W_]+)?", str(text)), [], 0
+    words, out, at = _WORD.findall(str(text)), [], 0
     while at < len(words):
         for n in range(min(WORDS_MAX, len(words) - at), 0, -1):
             said = " ".join(words[at:at + n])
@@ -180,27 +191,43 @@ def _in_words(text: str, look) -> list[tuple[str, list[str]]]:
     return out
 
 
-def _in_question(text: str) -> list[tuple[str, tuple[str, ...]]]:
-    """[(the words, folded, the names)] Spotter knows in what a person asks, stored: no word of their own is one. The weight
-    said with a lift is what is on the bar."""
+def _parts(text: str, look) -> Iterable[tuple[bool, list[tuple[str, list]]]]:
+    """(whether what is named in it is to be left out, what look knows in it) of each part of what a person asks. A part ends with
+    its sentence, at a but and at a comma. After a comma, names alone go on with the part before: without calories, weight or
+    sleep."""
+    for sentence in _ENDS.split(str(text)):
+        out = False
+        for part in sentence.split(","):
+            found = _in_words(part, look)
+            named = [word for said, _ in found for word in said.split()]
+            alone = named and not {word.casefold() for word in _WORD.findall(part)} - {*map(str.casefold, named), *_AND}
+            out = bool(_KEEPS_OUT.search(part)) or bool(out and alone)
+            yield out, found
+
+
+def _in_question(text: str) -> list[tuple[str, tuple[str, ...], bool]]:
+    """[(the words, folded, the names, whether it says to leave them out)] Spotter knows in what a person asks, stored: no word
+    of their own is one. The weight said with a lift is what is on the bar."""
     def look(said: str) -> list[tuple[str, ...]]:
         if (other := _NOT_IT.get(reading.key(said))) is not None:
             return [other]
         names = tuple(name for name in stored(said) if not name.startswith("word:"))
         return [names] if names else []
-    found = [(reading.key(said), names) for said, [names] in _in_words(text, look)]
-    lifts = any(_is_lift(name) for _, names in found for name in names)
-    return [(said, names) for said, names in found if not (lifts and said in _ON_THE_BAR)]
+    found = [(reading.key(said), names, out) for out, held in _parts(text, look) for said, [names] in held]
+    lifts = any(_is_lift(name) for _, names, _ in found for name in names)
+    return [one for one in found if not (lifts and one[0] in _ON_THE_BAR)]
 
 
 def spoken(text: str) -> list[str]:
     """The names Spotter knows in what a person asks, stored."""
-    return list(dict.fromkeys(name for _, names in _in_question(text) for name in names))
+    return list(dict.fromkeys(name for _, names, _ in _in_question(text) for name in names))
 
 
 def asked_for(text: str) -> set[str]:
-    """The figures a question asks for by name: How many calories, and not What should I eat."""
-    return {figure.partition(":")[2] for said, names in _in_question(text) if said not in _DONE and said not in _NOT_IT
+    """The figures a question asks for by name: How many calories, and not What should I eat, nor How am I doing without the
+    calories."""
+    return {figure.partition(":")[2] for said, names, out in _in_question(text)
+            if not out and said not in _DONE and said not in _NOT_IT
             for name in names if (figure := TAPES.get(name, name)).startswith("figure:")}
 
 
