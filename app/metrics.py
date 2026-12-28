@@ -644,15 +644,24 @@ NOWS: dict[str, tuple[Callable, int, Callable[[list[float]], float] | None]] = {
     "lift": (recent_best, RECENT_BEST_DAYS, max),
     "cardio_best": (partial(recent_best, lower_is_better=True), RECENT_BEST_DAYS, min),
     "bodyweight": (bodyweight_now, BODYWEIGHT_AVG_DAYS, lambda held: round(sum(held) / len(held), 2)),
-    "measurement": (_latest, 0, None)}
+    "measurement": (_latest, 0, None),
+    "smoothed": (_latest, 0, None)}
+# The ways that read another line than the points as they were logged: "smoothed" reads the smoothed weight (ewma).
+LINES: dict[str, Callable[[list[tuple[date, float]], date], list[tuple[date, float]]]] = {
+    "smoothed": lambda points, today: ewma(points, today)}
+
+
+def _line_of(way: str, points: list[tuple[date, float]], today: date) -> list[tuple[date, float]]:
+    return LINES[way](points, today) if way in LINES else points
 
 
 def goal_now(way: str, points: list[tuple[date, float]], today: date) -> float | None:
     """Where the person is now on a goal, the one measure a goal starts from and is compared with, by one of NOWS. lift:
     the highest of the last 28 days, else the latest (recent_best). cardio_best: the lowest of them, else the latest.
     bodyweight: the 7-day average, else the latest weigh-in (bodyweight_now). measurement: the latest, in the one order.
-    None with no points."""
-    return NOWS[way][0](points, today)
+    smoothed: the smoothed weight at the latest weigh-in (ewma), which is what a goal of body weight goes by. None with no
+    points."""
+    return NOWS[way][0](_line_of(way, points, today), today)
 
 
 def goal_now_series(way: str, points: list[tuple[date, float]], today: date, since: date,
@@ -668,7 +677,7 @@ def goal_now_series(way: str, points: list[tuple[date, float]], today: date, sin
     only move forward: a 7-day average summed fresh over its window, a 28-day best or lowest over its window, else the
     latest on or before the date. A point on or before a date has the same effective date seen from that date as from
     today, so goal_now's own re-sort keeps this order."""
-    ordered = [(on_or_before(d, today), v) for d, v in in_order(points, today)]
+    ordered = [(on_or_before(d, today), v) for d, v in in_order(_line_of(way, points, today), today)]
     _, days, made = NOWS[way]
     out = []
     lo = hi = 0  # ordered[lo:hi]: the points of the window ending on the date; ordered[:hi]: those on or before it

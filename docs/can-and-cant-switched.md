@@ -83,8 +83,11 @@ has at most 500, hidden ones included, and renames or hides them on Your exercis
   its weight, and a carry's heavier load at its distance. A lift's first session has nothing to beat, so
   it sets the mark and is never a new best; the summary says so.
 - **Body weight now** is the 7-day average, each day's weigh-ins averaged first, or the latest weigh-in
-  when the last 7 days have none. Goals and calorie estimates use it. How the person
+  when the last 7 days have none. Calorie estimates use it. How the person
   is doing as a whole gives the latest single weigh-in instead.
+- **A goal's body weight** is the smoothed trend, the figure Today shows. Each day weighed moves it a tenth of the way, so
+  it lags behind the scale, more so the fewer the weigh-ins. With 1 weigh-in it is that weigh-in. After a long break it
+  goes on from where it was. Its pace and status come from the weigh-ins themselves.
 - **A lift's trend** is a straight line through the last 6 weeks. **A goal's pace** is the same line since
   the goal was set, over 6 to 26 weeks, so the two can differ. Both need 4 points. They say where the line
   goes, not whether that pace is realistic.
@@ -132,13 +135,13 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
 | Kind | Target | Unit | "Now" | Direction |
 |---|---|---|---|---|
 | `lift` | An estimated one-rep max | kg | The best session in the last 28 days, else the latest session's | Up |
-| `bodyweight` | A body weight | kg | Body weight now: the 7-day average, else the latest weigh-in | From the target against the start, or as the person said it |
+| `bodyweight` | A body weight | kg | The smoothed trend of the weigh-ins | From the target against the start, or as the person said it |
 | `measurement` | waist, hips, chest, arm, thigh or resting_hr | cm or bpm | The latest value of that kind | From the target against the start, or as the person said it |
 | `cardio_best` | A time for a distance in one cardio activity | minutes | The best time for the distance in the last 28 days, else the latest | Down: faster |
 | `reps` | Reps of a lift in one set, at a weight or more | reps | The most in a set at that weight or more in the last 28 days, else the latest | Up |
 | `distance` | A distance in one session of an activity | km | The longest session in the last 28 days, else the latest | Up |
 | `climb` | A grade in one scale | the grade | The hardest climb completed in that scale in the last 28 days, else on the latest day with one | Up |
-| `times_weight` | A lift's estimated max as a multiple of body weight | times | The estimated max over the 7-day average weight | Up |
+| `times_weight` | A lift's estimated max as a multiple of body weight | times | The estimated max over the smoothed trend of body weight | Up |
 
 - **A goal starts from "now"** on the day it is set. A target equal to the start is refused.
 - **With nothing logged yet a goal is saved too.** It starts from the first entry that counts for it, or from the

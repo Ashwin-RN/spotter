@@ -835,7 +835,7 @@ class GoalNumbers(BaseModel):
         description="The date to reach it by, YYYY-MM-DD. Null with none: then no pace, no plan line and never behind.")
     latest: float | None = Field(
         description="Where the person is now. A lift: the best session estimated max in the last 28 days, else "
-                    "the latest session's. Body weight: the 7-day average, else the latest weigh-in. A measurement: "
+                    "the latest session's. Body weight: its smoothed trend. A measurement: "
                     "its latest value. A cardio_best: the best time for the distance in the last 28 days, from "
                     "sessions at or over it, else the latest such time. By the same days: the most reps in one set, the longest "
                     "session, the hardest grade, or a lift's figure over body weight now. Null with nothing logged.")
@@ -1821,7 +1821,7 @@ class SmoothedPoint(BaseModel):
 
 
 class BodyweightTrends(BaseModel):
-    now: float = Field(description="Body weight now: the 7-day average, else the latest weigh-in. Goals use it.")
+    now: float = Field(description="Body weight now: the 7-day average, else the latest weigh-in.")
     smoothed: float = Field(
         description="The smoothed trend at the latest weigh-in, in kg: each weigh-in moves it a tenth of the way "
                     "(an exponentially weighted average, alpha 0.1).")
@@ -3251,8 +3251,8 @@ class SwitchedPoint(SmoothedPoint):
 
 
 class SwitchedBodyweightTrends(BodyweightTrends):
-    now: float = Field(description="The latest weigh-in, in kg, one reading and no average. A goal's latest and a "
-                                   "cardio estimate use the 7-day average instead.")
+    now: float = Field(description="The latest weigh-in, in kg, one reading and no average. A goal's latest is "
+                                   "the smoothed trend, and a cardio estimate uses the 7-day average.")
     smoothed: float = Field(
         description="The smoothed trend at the latest day with a weigh-in, in kg: each day's average moves it a tenth "
                     "of the way (an exponentially weighted average, alpha 0.1).")
