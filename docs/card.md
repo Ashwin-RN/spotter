@@ -88,6 +88,7 @@ node build.mjs
 |---|---|
 | React and Motion for this card alone: parts come, go and move, and graphs glide from one period to another | The same for the logging card, which only draws once |
 | 2 pictures in the chat | All of them: 5 things came to over 2 screens of a phone |
+| The card says which days a lift's two figures are the best of. The earlier is of the 4 weeks before the graph begins, so it can be over the graph's lowest | The two figures alone: "80.2 to 92.5 kg" stood beside a graph from 75.8, and read as a mistake |
 | The server cuts the line, says the break and sets the height | The card doing it, which could then differ from the page behind the link |
 
 **The tests:** `tests/test_question_card.py` (the figures), `tests/test_answer_page.py` and `tests/browser/test_answer_page.py` (the page).

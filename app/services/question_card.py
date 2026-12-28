@@ -28,6 +28,7 @@ of(user_id, out)
 """
 
 import functools
+import itertools
 import logging
 from datetime import date, timedelta
 from types import SimpleNamespace
@@ -114,11 +115,14 @@ def _said(texts, unsaid) -> list[str]:
 
 
 def _note(name: str, lead: str, says: list[str]) -> tuple[str, list[str]]:
-    """(the first sentence that is about a thing by its name, without the name, the sentences of it that are left)."""
-    about = next((x for x in (*subjects.sentences(lead), *says) if x.startswith((f"{name}: ", f"{name}, "))), "")
-    first, *more = subjects.sentences(about) if about else [""]
-    first = first.removeprefix(name)[2:]
-    return first[:1].upper() + first[1:], [*more, *(x for x in says if x != about)]
+    """(what the first text about a thing says of it by its name, without the name, the sentences of it that are left)."""
+    by_name = (f"{name}: ", f"{name}, ")
+    for text in (lead, *says):
+        every = list(itertools.dropwhile(lambda x: not x.startswith(by_name), subjects.sentences(text)))
+        if named := [x.removeprefix(name)[2:] for x in itertools.takewhile(lambda x: x.startswith(by_name), every)]:
+            left = every[len(named):] if text is not lead else []  # the lead's others are of other things
+            return " ".join(x[:1].upper() + x[1:] for x in named), [*left, *(x for x in says if x != text)]
+    return "", says
 
 
 def _row(group: dict) -> dict:
@@ -134,14 +138,17 @@ def _lines(reads: list, held, unsaid) -> list[dict]:
     out = []
     for name, some in by_strip.items():
         own = next((read for read in some if read.piece.about != "goal"), some[0])
-        note, says = _note(own.said, subjects.without(held.lead, unsaid), _said((x for read in some for x in read.says), unsaid))
+        said = (*(x for read in some for x in read.says), *subjects.sentences(held.under.get(name, "")))
+        note, says = _note(own.said, subjects.without(held.lead, unsaid), _said(said, unsaid))
         for row in charts._strip_rows(some, held.first, held.last):
             points, adds, total = row["points"], own.piece.daily == "amount", pieces.done(own.piece)
             low, high = charts._line(points, row["small"], [number for plan in row["plans"] for _, number, _ in plan])[1]
             when, spans = _when(points, total, held)
+            breaks = _breaks(points, held.today)
+            says = [x for x in says if not any(one["says"].lower() in x.lower() for one in breaks)]  # said where the line stops
             out.append({"show": name, "name": f"{own.said}, {row['label']}" if row["label"] else own.said, "note": note, "says": says,
                         "of": "a day, on average" if adds and spans and not total else _of(own, held), "adds": adds,
-                        "points": _points(points, when), "breaks": _breaks(points, held.today),
+                        "points": _points(points, when), "breaks": breaks,
                         "low": 0.0 if adds else float(low), "high": float(high),
                         "plans": [{"label": label, "points": _points(plan, functools.partial(formatting.day, today=held.today))}
                                   for label, plan in zip(row["keys"], row["plans"])]})

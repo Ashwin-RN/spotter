@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app.services import memory, page_reads, question_card
+from app.services import memory, page_reads, question_card, subjects
 from tests.test_cards import ago, chat, food, run, weigh  # noqa: F401 - fixtures
 from tests.test_rebirth_memory import ok, site, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_activity_surfaces import call
@@ -31,7 +31,8 @@ def test_a_line_has_the_answer_s_figures_and_its_link(chat):
     one, said = line(card), " ".join(s for row in chat.said["results"] for s in row["says"])
     assert card["title"] == BENCH and card["view"] == chat.said["links"]["view"]
     assert len(one["points"]) == 7 and all(words in said for _, _, words, _ in one["points"])
-    assert one["of"] == "estimated max" and f"{BENCH}: {one['note'][0].lower()}{one['note'][1:]}" in said
+    assert one["of"] == "estimated max" and one["note"]
+    assert all(f"{BENCH}: {text[0].lower()}{text[1:]}" in said for text in subjects.sentences(one["note"]))
     assert card["lead"].startswith(chat.said["summary"]) and one["breaks"] == []
     assert one["low"] <= min(p[1] for p in one["points"]) and one["high"] >= max(p[1] for p in one["points"])
 
@@ -42,6 +43,17 @@ def test_a_line_stops_at_a_long_break_and_says_how_long_it_was(chat):
     one = line(ask(chat, "bench press"))
     assert one["breaks"] == [{"after": 3, "says": "No figure for 49 days, 9 Oct to 26 Nov"}]
     assert one["points"][3][0] == ago(70) and one["points"][4][1] is None and one["points"][5][0] == ago(20)
+    assert not any("no figure for" in text for text in one["says"])  # said where the line stops, and once
+
+
+def test_the_card_says_which_days_a_lift_s_two_figures_are_of(chat):
+    """The earlier is the best of the days before the graph begins, so the graph's own lowest is another figure."""
+    for n, kg in ((90, 80), (80, 70), (40, 85), (2, 90)):
+        chat.send(**chat.lifts(BENCH, kg, n=n, reps=1))
+    one = line(ask(chat, "bench press"))
+    assert "80 to 90 kg" in one["note"] and min(p[1] for p in one["points"] if p[1]) == 70
+    [said] = [text for text in one["says"] if text.startswith("Its two figures are its best of ")]
+    assert said in chat.said["results"][0]["says"]
 
 
 def test_a_rest_of_2_weeks_in_a_weekly_habit_is_no_break(chat):
