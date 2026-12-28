@@ -60,7 +60,7 @@
   {% endif %}
   {% if m %}
   {% call rows.row("To hold your weight", m.kcal|show("maintenance")) %}
-    <p class="note">About {{ m.kcal|show("maintenance") }} a day. An estimate from what you ate and how your weight moved, {{ m.from|days(m.to, today) }}: {{ m.days_logged|show("count") }} days logged{% if without[21] %}, without {{ without[21] }}{% endif %}, {{ m.intake_avg_kcal|show("kcal") }} a day on average, and the 7-day average weight moved {{ m.weight_change_kg|show("weight_change") }}. Your calorie target stays yours to set.</p>
+    <p class="note">About {{ m.kcal|show("maintenance") }} a day. An estimate from what you ate and how your weight moved, {{ m.from|days(m.to, today) }}. You logged {{ m.days_logged|show("count") }} days{% if without[21] %}, without {{ without[21] }}{% endif %}, at {{ m.intake_avg_kcal|show("kcal") }} a day on average. The 7-day average weight moved {{ m.weight_change_kg|show("weight_change") }}. Your calorie target stays yours to set.</p>
   {% endcall %}
   {% elif trends %}
   {% call rows.row("To hold your weight", words="Not known yet") %}<p class="note">{{ trends.maintenance_note or "Not enough logged yet for an estimate." }}</p>{% endcall %}

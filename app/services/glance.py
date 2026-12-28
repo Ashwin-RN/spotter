@@ -87,11 +87,12 @@ def moved(points: Iterable[Mapping], today, units=None) -> str | None:
     held = [p for p in points if p.get("smoothed") is not None]
     if len(held) < 2:
         return None
-    first, last = (round(formatting.convert(float(p["smoothed"]), "bodyweight_derived", units), 1) for p in (held[0], held[-1]))
+    first, last = (formatting.shown_number(p["smoothed"], "bodyweight_derived", units=units) for p in (held[0], held[-1]))
     since = f"since {formatting.day(held[0]['date'], today)}"
     if first == last:
         return f"The same as {formatting.day(held[0]['date'], today)}"
-    return f"{'Down' if last < first else 'Up'} {abs(last - first):.1f} {formatting.unit_word('weight', units)} {since}"
+    apart = formatting.show(abs(last - first), "bodyweight_derived", unit=False)  # both are in the person's unit already
+    return f"{'Down' if last < first else 'Up'} {apart} {formatting.unit_word('weight', units)} {since}"
 
 
 def rate(per_week: float, units=None) -> str:
