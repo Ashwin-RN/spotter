@@ -10,9 +10,12 @@ import pytest
 
 from app import db, lifting, services
 from app.models import User
-from app.services import areas, fields, lifts
+from app.services import areas, fields, import_file, lifts
 from tests.test_day_facts import ago, send  # noqa: F401 - fixture
+from tests import test_end_review_import as import_review
 from tests.test_details_kept import BENCH, ROW, edited, logged, ok, one, stands, uid, undone  # noqa: F401 - fixture
+from tests.test_end_review_import import needs_node, page  # noqa: F401 - fixture
+from tests.test_import_script_details import HEVY
 from tests.test_rebirth_memory import site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
@@ -198,3 +201,33 @@ def test_the_export_gives_each_part_its_sets_number(uid):
     rows = list(csv.DictReader(io.StringIO(services.export_data(uid)["files"]["lift_sets.csv"])))
     assert [x["set_number"] for x in rows] == ["1", "2", "3", "3", "3", "4"]
     assert [bool(x["same_set"]) for x in rows] == [False, False, False, True, True, False]
+
+
+# ---------------------------------------------------------------- Hevy's file
+
+HEVY_FILE = HEVY + "".join(
+    f'Push Day,"12 Dec 2026, 18:30","12 Dec 2026, 19:40",,{lift},{superset},,{k},{kind},{kg},{reps},,,\n' for lift, superset, k, kind, kg, reps in (
+        ("Bench Press (Barbell)", "", 0, "normal", 80, 8), ("Bench Press (Barbell)", "", 1, "dropset", 60, 6),
+        ("Bench Press (Barbell)", "", 2, "dropset", 40, 8), ("Squat (Barbell)", 1, 0, "dropset", 100, 5)))
+
+
+@needs_node
+def test_hevys_drop_set_and_superset_go_on_the_set_and_a_file_said_again_adds_nothing(page):
+    [row] = page.sent(HEVY_FILE)["rows"]
+    said = [{k: x[k] for k in ("same_set", "technique") if k in x} for x in row["sets"]]
+    drop = {"same_set": True, "technique": ["drop set"]}
+    assert said[:3] == [{}, drop, drop] and "notes" not in row
+    assert said[3]["same_set"] is True and sorted(said[3]["technique"]) == ["drop set", "superset 1"]
+    batch, view = import_review.send(page, HEVY_FILE)
+    import_review.say_yes(page, batch, view)
+    [session] = ok(services.get_log(page.uid, date="2026-12-12"))["days"][0]["sessions"]
+    assert [x["set_number"] for x in session["sets"]] == [1, 1, 1, 1]
+    assert [bool(x.get("details", {}).get("same_set")) for x in session["sets"]] == [False, True, True, False]
+    batch, view = import_review.send(page, HEVY_FILE)
+    assert view["writes"] == 0 and view.get("fills", 0) == 0
+
+
+def test_a_files_preview_says_a_drop_set_is_one_set():
+    row = {"kind": "lift_session", "date": "2026-12-12", "sets": [
+        {"exercise": BENCH, "weight_kg": kg, "reps": 8, "details": said} for kg, said in ((80, {}), (60, ON), (40, ON))]}
+    assert "lift session, 1 set, heaviest 80 kg" in import_file._line(row, date(2026, 12, 28))

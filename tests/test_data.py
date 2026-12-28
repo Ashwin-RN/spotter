@@ -52,7 +52,8 @@ INPUTS = {
     "cursor": "more from the last answer, as it came, with the same query.",
 }
 LIFT_SETS_FIELDS = ("date, session_id, exercise, family, category, region, muscle, set_number, weight_kg, reps, "
-                    "time_s, distance_m, estimated_max_kg, volume_kg, reps_left, warm_up, side, rest_s, technique, setup, sets")
+                    "time_s, distance_m, estimated_max_kg, volume_kg, reps_left, warm_up, side, rest_s, technique, setup, "
+                    "same_set, sets")
 
 
 def ago(n: int) -> date:
@@ -584,7 +585,7 @@ ERRORS = [
                                                                    "region, "
                                                                    "muscle, set_number, weight_kg, reps, time_s, "
                                                                    "distance_m, estimated_max_kg, volume_kg, reps_left, "
-                                                                   "warm_up, side, rest_s, technique, setup, sets.")),
+                                                                   "warm_up, side, rest_s, technique, setup, same_set, sets.")),
     ({"area": "weigh_ins", "filters": {"kind": "waist"}}, ("invalid_field", "'kind' is not a filter of weigh_ins.",
                                                            "weigh_ins filters on: weight_kg, weigh_ins.")),
     ({"area": "lift_sets", "filters": {"exercise": []}}, (
@@ -614,7 +615,7 @@ ERRORS = [
     ({"area": "lift_sets", "group_by": ["colour"]}, (
         "invalid_field", "'colour' is not a group of lift_sets.",
         "lift_sets groups by: day, week, month, exercise, family, category, region, muscle, warm_up, side, "
-        "technique, setup.")),
+        "technique, setup, same_set.")),
     ({"area": "lift_sets", "group_by": ["week", "month"]}, (
         "invalid_field", "group_by holds week and month: one of day, week and month at most.",
         "Keep one of day, week and month in group_by.")),
