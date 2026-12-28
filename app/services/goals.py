@@ -2203,7 +2203,8 @@ def _share(g: dict) -> Fraction | None:
     row = KINDS.get(g.get("kind"))
     if None in (start, now, target) or target == start or (row and not row.amount):  # a place in an order has no share
         return None
-    return None if (target > start) == (g.get("direction") == "down") else (now - start) / (target - start)
+    way = "up" if target > start else "down"
+    return (now - start) / (target - start) if g.get("direction") in (None, way) else None
 
 
 def by_nearness(numbers: list[dict]) -> list[dict]:
