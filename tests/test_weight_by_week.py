@@ -29,17 +29,17 @@ def test_a_long_time_is_drawn_by_the_week_and_every_figure_said_of_it_is_a_weigh
     on, monday, today = weighed
     page = client.get(f"/progress?weight={frame}").text
     line, said = weight_line(page), text(panel(page, "Body weight"))
-    weeks = [formatting.day(monday - timedelta(days=n), today) for n in (140, 133, 119, 7, 0)]
+    weeks = [formatting.on_day(monday - timedelta(days=n), today) for n in (140, 133, 119, 7, 0)]
     assert [tuple(map(text, read[2:])) for read in line["reads"]] == [
         (f"Week of {weeks[0]}", "82.5 kg", "The average of 2 weigh-ins"), (f"Week of {weeks[1]}", "81.2 kg", "1 weigh-in"),
         (f"Week of {weeks[2]}", "80.5 kg", "The average of 2 weigh-ins"), (f"Week of {weeks[3]}", "79.4 kg", "1 weigh-in"),
         (f"Week of {weeks[4]}", "79.1 kg", "1 weigh-in")]
-    first, last = formatting.day(on[0], today), formatting.day(today, today)
+    first, last = formatting.on_day(on[0], today), formatting.on_day(today, today)
     [big] = [p for p in panel(page, "Body weight").find_all("p", "big")]
-    assert text(big) == "79.06 kg" and f"Down 2.94 kg since {first}" in said and f"{first}, 82 Today" in said
+    assert text(big) == "79.06 kg" and f"Down 2.94 kg since {first}" in said and f"82 kg on {first} Today" in said
     assert f"From 82 kg on {first} to 79.06 kg on {last}. 7 weigh-ins in 5 weeks, each week's averaged, from {first} to {last}. " \
            f"Latest weigh-in 79.06 kg on {last}." in line["name"]
-    assert "Average of each week" in said and "A week with none has no dot." in said
+    assert "Each dot is the average of a week." in said and "Each dot is the last weigh-in" not in said
 
 
 def parts(page) -> list[int]:
@@ -71,23 +71,23 @@ def test_3_months_go_by_the_day_and_say_nothing_of_a_week(client, weighed):
     on, _, today = weighed
     page = client.get("/progress?weight=3m").text
     assert [tuple(map(text, read[2:])) for read in weight_line(page)["reads"]] == [
-        (formatting.day(on[5], today), "79.4 kg"), (formatting.day(today, today), "79.06 kg")]
-    assert "Average of each week" not in page and "Dots are weigh-ins." in text(panel(page, "Body weight"))
+        (formatting.on_day(on[5], today), "79.4 kg"), (formatting.on_day(today, today), "79.06 kg")]
+    assert "average of a week" not in page
 
 
 def amounts(client) -> dict[str, str]:
-    held = panel(client.get("/goals").text, "Every day")
+    held = panel(client.get("/goals").text, "Daily targets")
     return dict(zip(map(text, held.find_all("dt")), map(text, held.find_all("dd")), strict=True))
 
 
 def test_every_amount_of_a_day_is_on_goals_the_3_the_form_does_not_set_too(client):
     sign_in(client)
     uid = only_user().id
-    assert panel(client.get("/goals").text, "Every day") is None
+    assert panel(client.get("/goals").text, "Daily targets") is None
     for thing, value in (("food", 2200), ("protein", 150), ("steps", 10000), ("sleep", 7.5), ("water", 2000), ("workouts", 4)):
         ok(services.set_goal(uid, {"amount_of": thing, "target_value": value}, "claude"))
     assert amounts(client) == {"kcal": "2,200", "Protein": "150 g", "Steps": "10,000", "Sleep": "7.5 h", "Water": "2,000 ml"}
-    assert "Steps, sleep and water: tell your AI." in text(panel(client.get("/goals").text, "Every day"))
+    assert "To set steps, sleep or water, tell your AI." in text(panel(client.get("/goals").text, "Daily targets"))
     ok(services.set_goal(uid, {"amount_of": "steps", "target_value": 12000}, "claude"))
     assert amounts(client)["Steps"] == "12,000"
 
@@ -98,13 +98,13 @@ def test_a_day_of_2_weigh_ins_is_the_later_one_on_the_line_in_its_row_and_in_the
     yesterday = today - timedelta(days=1)
     for day, kg in ((yesterday, 80), (yesterday, 80.6), (today, 81), (today, 82.4)):
         ok(services.log_bodyweight(uid, {"kg": kg, "date": day.isoformat(), "mode": "reading"}, "claude"))
-    then = formatting.day(yesterday, today)
+    then = formatting.on_day(yesterday, today)
     for path in ("/progress", f"/day/{today}"):
         page = client.get(path).text
         line, body = weight_line(page), panel(page, "Body weight")
-        assert line["dots"] == [f"{then}: 80.6 kg", f"{formatting.day(today, today)}: 82.4 kg"]
+        assert line["dots"] == [f"{then}: 80.6 kg", f"{formatting.on_day(today, today)}: 82.4 kg"]
         assert [text(p) for p in body.find_all("p", "big")] == ["82.4 kg"] and f"Up 1.8 kg since {then}" in text(body)
         assert "4 weigh-ins on 2 days, the later one of a day drawn, from" in line["name"]
-    assert "Each dot is a day, at its last weigh-in." in text(panel(client.get("/progress").text, "Body weight"))
+    assert "Each dot is the last weigh-in of its day." in text(panel(client.get("/progress").text, "Body weight"))
     said = text(row(panel(client.get(f"/day/{today}").text, "Body weight"), "Weigh-in today"))
-    assert said.startswith("Weigh-in today 82.4 kg The last of 2. 81 kg") and "81.7" not in said
+    assert said.startswith("Weigh-in today 82.4 kg You weighed in 2 times. 81 kg") and "81.7" not in said

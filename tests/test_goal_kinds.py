@@ -550,12 +550,12 @@ def test_the_page_says_a_climb_by_its_grade_and_draws_nothing(site, clock):
     made.save()
     goal_id = ok(ask(uid, kind="climb", scale="V", grade="V6"))["id"]
     goal = signed_in.goal(client.get("/goals").text, goal_id)
-    assert [form["button"] for form in goal.pop("forms")] == ["I hit it", "Drop it"]
+    assert [form["button"] for form in goal.pop("forms")] == ["I reached it", "Drop it"]
     assert goal == {
-        "name": "Climb V6", "verdict": "Too early to say", "well": False, "small": "V4 now, by Wed 17 Mar 2027",
+        "name": "Climb V6 by 17 Mar", "verdict": "Too early to say", "well": False, "small": "Now V4. Not there yet.",
         "way": None, "path": None, "ends": [],
-        "facts": [("Now is", "the hardest done in 28 days"), ("Started", "Thu 17 Dec")],
-        "notes": ["No day is given for a grade: grades have an order, and no distance from one to the next."]}
+        "facts": [("Measured by", "the hardest done in 28 days"), ("Started on", "17 Dec")],
+        "notes": []}
 
 
 @pytest.mark.parametrize("units", [None, POUNDS])
@@ -576,17 +576,17 @@ def test_the_page_says_each_figure_with_its_word(site, clock, units):
     shown = {}
     for kind, g in held.items():
         goal = shown[kind] = signed_in.goal(page, g["goal_id"])
-        now, plan = (said.replace("\xa0", " ") for said in (goal["way"]["says"].split(" now, from ")[0],
+        now, plan = (said.replace("\xa0", " ") for said in (goal["way"]["says"].removeprefix("Now ").split(". It started at ")[0],
                                                             dict(goal["facts"])["Plan for today"]))
         assert g["plan_line"].startswith(f"{now} now against {plan} on the plan line today: "), (kind, g["plan_line"])
-        assert goal["small"].startswith(goal["way"]["says"].split(" now, ")[0] + " now, by ") and "None" not in str(goal)
-    assert shown["reps"]["small"].replace("\xa0", " ").startswith("8 reps now, ")
-    pace = {kind: dict(goal["facts"])["Needed"].replace("\xa0", " ") for kind, goal in shown.items()}
+        assert goal["small"].startswith(goal["way"]["says"].split(" It started at ")[0] + " ") and "None" not in str(goal)
+    assert shown["reps"]["small"].replace("\xa0", " ").startswith("Now 8 reps. ")
+    pace = {kind: dict(goal["facts"])["Pace needed"].replace("\xa0", " ") for kind, goal in shown.items()}
     assert re.fullmatch(r"\+0\.\d+ reps a week", pace["reps"])
     assert re.fullmatch(rf"\+0\.\d+ {distance} a week", pace["distance"])
     assert re.fullmatch(r"\+0\.\d{3} times a week", pace["times_weight"])
-    assert " times body weight now, " in shown["times_weight"]["small"].replace("\xa0", " ")
-    assert f" {distance} now, " in shown["distance"]["small"].replace("\xa0", " ")
+    assert " times body weight. " in shown["times_weight"]["small"].replace("\xa0", " ")
+    assert f" {distance}. " in shown["distance"]["small"].replace("\xa0", " ")
 
 
 @pytest.mark.parametrize("kind, drawn", [

@@ -22,13 +22,13 @@ KEPT, OVER, UNKNOWN = ({"kept": kept} for kept in (True, False, None))
 @pytest.mark.parametrize("goals, limits, said, rest", [
     ([ON, ON, MORE], [], "2 of 3 on track", ""),
     ([ON], [KEPT, OVER], "2 of 3 on track", ""),
-    ([ON, REACHED], [], "2 of 2 on track", "1 reached"),
+    ([ON, REACHED], [], "2 of 2 on track", "1 is reached."),
     ([REACHED, REACHED], [], "2 of 2 reached", ""),
-    ([ON, EARLY], [], "1 on track", "1 too early to say"),
-    ([ON, REACHED, EARLY, UNDATED, MORE], [], "2 on track", "1 reached, 1 too early to say, 1 with no date, 1 with more to go"),
-    ([REACHED, UNDATED], [], "1 reached", "1 with no date"),
-    ([EARLY, UNDATED], [UNKNOWN], "3 goals", "2 too early to say, 1 with no date"),
-    ([goal("behind", None)], [], "1 goal", "1 too early to say"),
+    ([ON, EARLY], [], "1 on track", "1 is too early to say."),
+    ([ON, REACHED, EARLY, UNDATED, MORE], [], "2 on track", "1 is reached. 1 is too early to say. 1 has no date. 1 has more to go."),
+    ([REACHED, UNDATED], [], "1 reached", "1 has no date."),
+    ([EARLY, UNDATED], [UNKNOWN], "3 goals", "2 are too early to say. 1 has no date."),
+    ([goal("behind", None)], [], "1 goal", "1 is too early to say."),
     ([MORE, MORE], [], "2 goals", ""),
 ], ids=["some", "a limit", "one reached", "all reached", "one too early", "each kind", "reached, no date", "none to judge",
         "nothing logged", "none on track"])
@@ -53,7 +53,7 @@ def test_goals_and_today_say_the_same_line(client, person):
     ok(services.set_goal(uid, {"kind": "lift", "exercise": "Back Squat", "target_value": 100}, "claude"))
     goals = main(client.get("/goals").text)
     [big] = goals.find_all("p", "big")
-    assert text(big) == "2 goals" and "1 too early to say, 1 with no date." in text(goals)
+    assert text(big) == "2 goals" and "1 is too early to say. 1 has no date." in text(goals)
     assert "2 goals" in text(panel(client.get("/today", follow_redirects=True).text, "Goals and more")) and "on track" not in text(goals)
 
 
@@ -80,7 +80,7 @@ def test_two_weigh_ins_are_a_line_and_the_later_of_a_day_is_said_in_every_place(
     before = today - timedelta(days=2)
     for day, kg in ((before, 74.2), (today, 74.9), (today, 75.6)):
         ok(services.log_bodyweight(uid, {"kg": kg, "date": day.isoformat(), "mode": "reading"}, "claude"))
-    since = f"Up 1.4 kg since {formatting.day(before, today)}"
+    since = f"Up 1.4 kg since {formatting.on_day(before, today)}"
     for address in ("/today", "/progress"):
         page = client.get(address, follow_redirects=True).text
         weight = panel(page, "Body weight")

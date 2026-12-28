@@ -13,6 +13,9 @@
 {# A row that leads to another page. #}
 {% macro go(name, href, words=none, danger=false) %}<a class="go" href="{{ href }}"><span{% if danger %} class="danger"{% endif %}>{{ name }}</span> {% if words %}<em>{{ words }}</em>{% endif %}</a>{% endmacro %}
 
+{# What a block of training is, by its shape: the whole one and the half one. #}
+{% macro keys() %}<p class="note keys"><span><i class="lift"></i>Lifts</span> <span><i class="cardio"></i>Other training</span></p>{% endmacro %}
+
 {# A line of a facts list, with its quiet end. #}
 {% macro beside(words) %}{% if words %}<span class="sr">, </span><small>{{ words }}</small>{% endif %}{% endmacro %}
 {% macro fact(term, value, more="") %}<dt>{{ term }}</dt> <dd>{{ value }}{{ beside(more) }}</dd>{% endmacro %}

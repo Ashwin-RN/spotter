@@ -142,9 +142,9 @@ def zeros_held(user_id: int, address: str) -> Counter:
         hold("Body weight", "Weigh-ins", "0", weight["weigh_ins_28d"], "count")
     if food:
         hold("Eaten a day", "", "0 kcal", food["avg_7d"], "kcal")
-        hold("Eaten a day", "Last 4 weeks", "0 kcal", food["avg_28d"], "kcal")
-        hold("Eaten a day", "Last 4 weeks", "0 days", food["days_logged_7d"], "count")
-        hold("Eaten a day", "Last 4 weeks", "0%", food["estimated_share_pct_28d"], "percent")
+        hold("Eaten a day", "4-week average", "0 kcal", food["avg_28d"], "kcal")
+        hold("Eaten a day", "4-week average", "0 days", food["days_logged_7d"], "count")
+        hold("Eaten a day", "4-week average", "0%", food["estimated_share_pct_28d"], "percent")
         for day in grid["days"][-7:]:
             hold("Eaten a day", formatting.day(day["date"], trends["today"]), "0 kcal", day["kcal"], "kcal")
     if any(day["lift_sessions"] or day["cardio_entries"] or day.get("climbs") or day.get("no_details")
@@ -153,19 +153,19 @@ def zeros_held(user_id: int, address: str) -> Counter:
         hold(month, "", "0 lift sessions", grid["lift_sessions_28d"], "count")
         hold(month, "Lift sessions a week", "0", lifts["per_week_4w"], "count_avg", said("sessions.per_week_4w"))
         hold(month, "Lift sessions a week", "0 lift sessions", lifts["this_week"], "count", counted(trends))
-        hold(month, "Cardio, last 7 days", "0 min", cardio["minutes_this_week"], "week_minutes", said("cardio.minutes_this_week"))
+        hold(month, "Cardio in 7 days", "0 min", cardio["minutes_this_week"], "week_minutes", said("cardio.minutes_this_week"))
         known = services.trends.training_weeks(user_id, date.fromisoformat(trends["today"]))["weeks"]
         for week, (lifted, moved) in zip(grid["weeks"], known, strict=True):
-            to = formatting.day(week["to"], trends["today"])
+            to = formatting.on_day(week["to"], trends["today"])
             hold(month, to, "0 lift sessions", week["lift_sessions"], "count", lifted)
-            hold(month, to, "0 min cardio", week["cardio_minutes"], "week_minutes", moved)
+            hold(month, to, "0 min of cardio", week["cardio_minutes"], "week_minutes", moved)
     activities = services.get_cardio(user_id)["activities"]
     if activities:
-        hold("Cardio, last 28 days", "", "0 min a week", cardio["minutes_per_week_4w"], "week_minutes",
+        hold("Cardio in 28 days", "", "0 min a week", cardio["minutes_per_week_4w"], "week_minutes",
              said("cardio.minutes_per_week_4w"))
     for one in activities:
-        hold("Cardio, last 28 days", one["exercise"], "0 min", one["minutes_28d"], "week_minutes")
-        hold("Cardio, last 28 days", one["exercise"], "0 sessions", one["sessions_28d"], "count")
+        hold("Cardio in 28 days", one["exercise"], "0 min", one["minutes_28d"], "week_minutes")
+        hold("Cardio in 28 days", one["exercise"], "0 sessions", one["sessions_28d"], "count")
     return +held
 
 
@@ -1228,21 +1228,21 @@ def test_the_zeros_of_training_pass_on_progress_only_and_only_as_many_as_the_dat
     user_id = only_user().id
     today = f"/day/{today_of(only_user()).isoformat()}"
     page = client.get("/progress").text
-    assert zeros_drawn(page) == zeros_held(user_id, "/progress") == Counter() and "The first line starts it" in page
+    assert zeros_drawn(page) == zeros_held(user_id, "/progress") == Counter() and "Your progress shows here" in page
     rested_since_a_walk(user_id)
     page = client.get("/progress").text
     drawn = zeros_drawn(page)
-    weeks = [formatting.day(week["to"], today_of(only_user())) for week in services.get_days(user_id)["weeks"]]
+    weeks = [formatting.on_day(week["to"], today_of(only_user())) for week in services.get_days(user_id)["weeks"]]
     month = "Last 28 days"
     assert drawn == zeros_held(user_id, "/progress") == Counter({
         (month, "", "0 lift sessions"): 1, (month, "Lift sessions a week", "0"): 1,
-        (month, "Lift sessions a week", "0 lift sessions"): 1, (month, "Cardio, last 7 days", "0 min"): 1,
-        **{(month, to, "0 lift sessions"): 1 for to in weeks}, **{(month, to, "0 min cardio"): 1 for to in weeks[1:]}})
+        (month, "Lift sessions a week", "0 lift sessions"): 1, (month, "Cardio in 7 days", "0 min"): 1,
+        **{(month, to, "0 lift sessions"): 1 for to in weeks}, **{(month, to, "0 min of cardio"): 1 for to in weeks[1:]}})
     assert zero_findings("/progress", page, user_id) == page_findings("/progress", page, [], user_id) == []
     day = client.get(today).text
     assert zeros_drawn(day) == Counter() and signed_in.panels(day)  # training's count stands on Progress alone
     assert zero_findings(today, page, user_id)
-    for extra in (once(page, "0 lift sessions, 30\u00a0min cardio", "0 lift sessions, 0\u00a0min cardio"),
+    for extra in (once(page, "30\u00a0min of cardio", "0\u00a0min of cardio"),
                   with_one_more(page, month, '<span class="note">0 lift sessions</span>')):
         [finding] = zero_findings("/progress", extra, user_id)
         assert "true zeros" in finding
@@ -1637,11 +1637,11 @@ def test_a_true_zero_lost_in_one_place_does_not_pay_for_a_stray_one_in_another(c
     rested_since_a_walk(user_id)
     page = client.get("/progress").text
     assert zero_findings("/progress", page, user_id) == []
-    first = formatting.day(services.get_days(user_id)["weeks"][0]["to"], today_of(only_user()))
-    lost = once(page, "0 lift sessions, 30\u00a0min cardio", "1 lift session, 30\u00a0min cardio")
+    first = formatting.on_day(services.get_days(user_id)["weeks"][0]["to"], today_of(only_user()))
+    lost = once(page, '0 lift sessions</span> <span class="under">30\u00a0min', '1 lift session</span> <span class="under">30\u00a0min')
     assert zeros_drawn(page) - zeros_drawn(lost) == Counter({("Last 28 days", first, "0 lift sessions"): 1})
     assert zero_findings("/progress", lost, user_id) == []  # fewer than the data holds is no invented figure
-    cardio = "Cardio, last 28 days"
+    cardio = "Cardio in 28 days"
     for moved, place in ((with_one_more(lost, cardio, '<span class="note">0 lift sessions</span>'), cardio),
                          (with_one_more(lost, "Last 28 days", '<span class="note">0 lift sessions</span>'), "Last 28 days"),
                          (once(lost, "<b>30\u00a0min</b>", "<b>0\u00a0min</b>"), "Outdoor Walk")):
@@ -1681,27 +1681,27 @@ def test_progress_holds_each_weeks_zeros_to_that_week(client):
                                       "date": (today - timedelta(days=27)).isoformat()}, "claude"))
 
     def weeks(page: str) -> dict[str, str]:
-        row = signed_in.row(signed_in.panel(page, "Last 28 days"), "Cardio, last 7 days")
-        assert [h.text() for h in row.find_all("h3")] == ["Each week, up to its last day"]
-        return {signed_in.text(li.elements()[0]): signed_in.text(li.elements()[1]) for li in row.find_all("li")}
+        row = signed_in.row(signed_in.panel(page, "Last 28 days"), "Cardio in 7 days")
+        assert [h.text() for h in row.find_all("h3")] == ["The 7 days up to"]
+        return {signed_in.text(li.elements()[0]): ", ".join(map(signed_in.text, li.elements()[1:])) for li in row.find_all("li")}
 
-    ends = [formatting.day(today - timedelta(days=n), today) for n in (0, 7, 14, 21)]
+    ends = [formatting.on_day(today - timedelta(days=n), today) for n in (0, 7, 14, 21)]
     page = client.get("/progress").text
     known = services.trends.training_weeks(user_id, today)["weeks"]
     assert [bool(cardio) for _, cardio in known] == [True, False, False, False]
     first = "0 lift sessions" if known[0][0] else "Lifts not known"
-    assert weeks(page) == {**dict.fromkeys(ends[:3], "Lifts not known, cardio not known"), ends[3]: f"{first}, 30 min cardio"}
+    assert weeks(page) == {**dict.fromkeys(ends[:3], "Lifts not known, Cardio not known"), ends[3]: f"{first}, 30 min of cardio"}
     assert zeros_drawn(page) == zeros_held(user_id, "/progress") and zero_findings("/progress", page, user_id) == []
     unsaid = once(page, page[page.index(f"<li><span>{ends[1]}<"):page.index(f"<li><span>{ends[2]}<")],
-                  f"<li><span>{ends[1]}</span> <span>0 lift sessions, cardio not known</span></li>")
+                  f"<li><span>{ends[1]}</span> <span>0 lift sessions</span> <span>Cardio not known</span></li>")
     [finding] = zero_findings("/progress", unsaid, user_id)  # nobody spoke for it: a 0 is invented
     assert ends[1] in finding and "holds 0 true zeros" in finding
     for n in range(27):
         _ok(day_facts.log_day(user_id, {"state": "rest", "date": (today - timedelta(days=n)).isoformat()}, "claude"))
     page = client.get("/progress").text
-    assert weeks(page) == {**dict.fromkeys(ends[:3], "0 lift sessions, 0 min cardio"), ends[3]: "0 lift sessions, 30 min cardio"}
+    assert weeks(page) == {**dict.fromkeys(ends[:3], "0 lift sessions, 0 min of cardio"), ends[3]: "0 lift sessions, 30 min of cardio"}
     assert zero_findings("/progress", page, user_id) == page_findings("/progress", page, [], user_id) == []
-    extra = once(page, f"<li><span>{ends[1]}</span> <span>0 lift", f"<li><span>{ends[1]}</span> <span>0 lift sessions, 0 lift")
+    extra = once(page, f"<li><span>{ends[1]}</span> <span>0 lift", f"<li><span>{ends[1]}</span> <span>0 lift sessions</span> <span>0 lift")
     [finding] = zero_findings("/progress", extra, user_id)
     assert ends[1] in finding and "holds 1 true zeros" in finding
     # Without its panel, the page holds none of them.
@@ -1722,8 +1722,8 @@ def test_progress_holds_each_panels_zeros_in_its_own_panel(client, monkeypatch):
     _ok(services.log_lifts(user_id, {"date": "2026-10-01", "sets": [{"exercise": "Back Squat", "weight_kg": 60,
                                                                      "reps": 5}]}, "claude"))
     page = client.get("/progress").text
-    assert signed_in.panels(page) == ["Body weight", "Lifts", "Cardio, last 28 days"]  # no training to draw a month of
-    walk = ("Cardio, last 28 days", "Outdoor Walk")
+    assert signed_in.panels(page) == ["Body weight", "Lifts", "Cardio in 28 days"]  # no training to draw a month of
+    walk = ("Cardio in 28 days", "Outdoor Walk")
     assert zeros_drawn(page) == zeros_held(user_id, "/progress") == Counter({
         ("Body weight", "Weigh-ins", "0"): 1, (*walk, "0 min"): 1, (*walk, "0 sessions"): 1})
     assert zero_findings("/progress", page, user_id) == page_findings("/progress", page, [], user_id) == []
@@ -1760,8 +1760,8 @@ def test_progress_holds_each_true_zero_to_its_own_figure(client, monkeypatch):
     drawn, month = zeros_drawn(page), "Last 28 days"
     assert drawn == zeros_held(user_id, "/progress")
     for place in (("Body weight", "Weigh-ins", "0"), (month, "", "0 lift sessions"), (month, "Lift sessions a week", "0"),
-                  (month, "Lift sessions a week", "0 lift sessions"), ("Cardio, last 28 days", "Outdoor Walk", "0 min"),
-                  ("Cardio, last 28 days", "Outdoor Walk", "0 sessions")):
+                  (month, "Lift sessions a week", "0 lift sessions"), ("Cardio in 28 days", "Outdoor Walk", "0 min"),
+                  ("Cardio in 28 days", "Outdoor Walk", "0 sessions")):
         assert drawn[place] == 1, place
     weigh, week = "<span>Weigh-ins</span> <b>0</b>", "<span>Lift sessions a week</span> <b>0</b>"
     walk, run = "<span>Outdoor Walk</span> <b>0\u00a0min</b>", "<span>Outdoor Run</span> <b>20\u00a0min</b>"
@@ -1808,7 +1808,7 @@ def test_the_weekly_average_is_never_a_true_zero(client, monkeypatch):
     page = client.get("/progress").text
     month, average = signed_in.panel(page, "Last 28 days"), formatting.show(sessions["per_week_4w"], "count_avg")
     assert signed_in.rows(month)["Lift sessions a week"] == average != "0"
-    assert signed_in.facts(signed_in.row(month, "Lift sessions a week")) == {"Last 7 days": "1 lift session"}
+    assert signed_in.facts(signed_in.row(month, "Lift sessions a week")) == {"In the last 7 days": "1 lift session"}
     assert zero_findings("/progress", page, user_id) == page_findings("/progress", page, [], user_id) == []
     broken = once(page, f"<b>{average}</b>", "<b>0</b>")
     [finding] = zero_findings("/progress", broken, user_id)

@@ -1108,13 +1108,13 @@ def test_the_body_weight_chart_as_progress_calls_it(seeded):
     title, desc = list(root)[:2]
     assert root.get("role") == "img" and title.text == "Body weight"
     # From the first weigh-in of the 28 days to the latest one, each as it was logged.
-    assert desc.text == ("From 79.9 kg on Wed 14 Oct to 78.6 kg on Tue 10 Nov. Goal 77 kg. "
-                         "28 weigh-ins from Wed 14 Oct to Tue 10 Nov. Latest 78.6 kg on Tue 10 Nov.")
+    assert desc.text == ("From 79.9 kg on 14 Oct to 78.6 kg on 10 Nov. Goal 77 kg. "
+                         "28 weigh-ins from 14 Oct to 10 Nov. Latest 78.6 kg on 10 Nov.")
     assert not tr.check(desc.text, "page"), tr.check(desc.text, "page")
     assert len([c for c in root.iter() if c.tag.endswith("circle") and c.get("class") == "weighed"]) == 28
     reads = weight_reads(drawing)
     assert len(reads) == 28 and [read[2:] for read in (reads[0], reads[-1])] == [
-        ["Wed 14 Oct", "79.9\u00a0kg"], ["Tue 10 Nov", "78.6\u00a0kg"]]
+        ["14 Oct", "79.9\u00a0kg"], ["10 Nov", "78.6\u00a0kg"]]
 
 
 def test_of_two_open_body_weight_goals_the_progress_chart_draws_the_one_set_first(make_user, fixed_clock):

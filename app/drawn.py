@@ -148,7 +148,7 @@ def water(points: Iterable[tuple], name: str, title: str, desc: str, words, *, t
     held = [(charts._on(_day(day), today), float(figure), _day(day)) for day, figure in points]
     if not held:
         return Markup("")
-    names = names or [formatting.day(real, today) for _, _, real in held]
+    names = names or [formatting.on_day(real, today) for _, _, real in held]
     plan = [(_day(day), float(figure)) for day, figure in plan]
     beside = [figure for figure, _ in levels] + [figure for _, figure in plan]
     runs, ends = charts._line(held, small, beside, breaks)
@@ -200,7 +200,7 @@ def days(eaten: Sequence[tuple], target: float | None, target_words: str = "", t
     if not target:
         return bars, Markup("")
     at = DAYS_HIGH * (1 - target / top)
-    return bars, Markup(_svg("Your goal", target_desc, f'class="aim" height="{DAYS_HIGH}"',
+    return bars, Markup(_svg("Your target", target_desc, f'class="aim" height="{DAYS_HIGH}"',
                              f'<line class="goal" x1="0" x2="100%" y1="{_c(at)}" y2="{_c(at)}"/>',
                              f'<text class="goal-words end" x="100%" y="{_c(max(at - 6, 13))}">{escape(target_words)}</text>'))
 
@@ -226,13 +226,17 @@ def spark(values: Sequence[float], widest: float, name: str, title: str, words) 
 
 
 def way(start: float, now: float, target: float, plan: float | None, title: str, desc: str) -> Markup:
-    """From a goal's start, at the left, to its target, at the right. A goal that went the wrong way stands at its start."""
+    """From a goal's start, at the left, to its target, at the right. A goal that went the wrong way stands at its start. Where
+    today's plan is, a dashed mark, named under the bar."""
     whole = target - start
     if not whole:
         return Markup("")
     far = [min(max((v - start) / whole, 0), 1) for v in (now, start if plan is None else plan)]
-    mark = "" if plan is None else _dashed(min(max(far[1] * 100, .6), 99.4), 0, 26)
-    return Markup(_svg(title, desc, 'class="way" height="26"', '<rect class="track" y="4" width="100%" height="18"/>',
+    at, mark = far[1] * 100, ""
+    if plan is not None:
+        side = "" if at < 6 else " end" if at > 94 else " mid"  # its name stays inside the bar's width
+        mark = _dashed(min(max(at, .6), 99.4), 0, 26) + f'<text class="goal-words{side}" x="{_c(at)}%" y="42">Plan</text>'
+    return Markup(_svg(title, desc, f'class="way" height="{44 if mark else 26}"', '<rect class="track" y="4" width="100%" height="18"/>',
                        f'<rect class="eaten" y="4" width="{_c(far[0] * 100)}%" height="18"/>', mark))
 
 
@@ -244,12 +248,12 @@ def weight(chart: Mapping, name: str, *, today: date, units=None, height: int = 
         return formatting.convert(float(kg), "weigh_in", units)
 
     goal, held = chart["goal"], [(p["date"], float(p["kg"])) for p in chart["points"]]
-    counted, weighed = charts.weighed(chart, today, units)
+    counted, weighed = charts.weighed(chart, today, units, formatting.on_day)
     weekly = chart["by"] == "week"
     said = {shown(kg): formatting.show(kg, "bodyweight_derived" if weekly else "weigh_in", page=True, units=units) for _, kg in held}
     usual = sum(shown(kg) for _, kg in held) / len(held)
     line = [(shown(goal["target_kg"]), f"Goal {charts._goal_weight(float(goal['target_kg']), units)}")] if goal else []
-    first, last = (f"{formatting.show(chart[end]['kg'], 'weigh_in', units=units)} on {formatting.day(chart[end]['date'], today)}"
+    first, last = (f"{formatting.show(chart[end]['kg'], 'weigh_in', units=units)} on {formatting.on_day(chart[end]['date'], today)}"
                    for end in ("first", "latest"))  # read out, so with plain spaces
     desc = f"From {first} to {last}{f'. {line[0][1]}' if line else ''}. {counted}"
 
@@ -258,4 +262,4 @@ def weight(chart: Mapping, name: str, *, today: date, units=None, height: int = 
     return water([(d, shown(kg)) for d, kg in held], name, "Body weight", desc, said.__getitem__, today=today, height=height,
                  small=chance.small("weight", usual), breaks=chart["breaks"], levels=line, spells=spells,
                  dots=weighed, notes=[noted(p.get("weigh_ins", 1)) for p in chart["points"]] if weekly else (),
-                 names=[f"Week of {formatting.day(metrics.week_start(_day(d)), today)}" for d, _ in held] if weekly else ())
+                 names=[f"Week of {formatting.on_day(metrics.week_start(_day(d)), today)}" for d, _ in held] if weekly else ())

@@ -3,7 +3,9 @@ page adds nothing up itself. Each takes what another service already read. None 
 
 meals(food) -> [Meal]          one for each meal of a day that holds an entry, with its kcal and its grams
 lifts_done(sets) -> [Done]     a session's sets by lift, in the order each lift first came, with the heaviest weight of them
-verdict(goal, units) -> str    a goal's one verdict: Reached, Ahead, On track, what is left of it, or why there is none
+peaks(sessions) -> int         how many lifts of a day have a new best: one for each peak a person can count on the page
+verdict(goal) -> str           a goal's one verdict: Reached, Ahead, On track or why there is none, and "" where left says it
+left(goal, units)              how far a goal still is from its target, in words, or None
 standing(goals, limits)        how all the open goals stand, in one line and what it leaves out, or None with none
 to_go(now, target)             what is left of a week's target, and never under 0
 moved(points, today, units)    how far the weight went over the days drawn, in words
@@ -16,6 +18,8 @@ from app import exercises, formatting, rules
 from app.services import goals as goal_rules
 
 EARLY = "too early to say"
+REST = {"reached": ("is reached", "are reached"), EARLY: (f"is {EARLY}", f"are {EARLY}"), "with no date": ("has no date", "have no date"),
+        "with more to go": ("has more to go", "have more to go")}  # what is said of one goal, and of more
 GOING_WELL = ("on track", "reached")  # goal_numbers' statuses that count as on track
 
 
@@ -59,8 +63,13 @@ def lifts_done(sets: Iterable[Mapping]) -> list[Done]:
     return out
 
 
-def verdict(goal: Mapping, units=None) -> str:
-    """A goal that is neither reached nor on track says how far there is to go, which is a fact, and no judgment."""
+def peaks(sessions: Iterable[Mapping]) -> int:
+    """A lift with 2 kinds of best has one peak: its open row says both."""
+    return sum(len({best["exercise"] for best in session.get("new_bests") or ()}) for session in sessions)
+
+
+def verdict(goal: Mapping) -> str:
+    """A goal that is neither reached nor on track has none: how far there is to go is a fact, and no judgment (left)."""
     status = goal["status"]
     if status == "reached":
         return "Reached"
@@ -70,14 +79,20 @@ def verdict(goal: Mapping, units=None) -> str:
         return "Ahead" if goal.get("vs_plan") == "ahead" else "On track"
     if status == "not enough data":
         return "Too early to say"
+    return ""
+
+
+def left(goal: Mapping, units=None) -> str | None:
+    if goal["status"] == "reached" or goal.get("latest") is None:
+        return None
     if goal.get("latest_grade") is not None:  # a grade is a place in an order: there is no amount between two
         return "Not there yet"
-    quantity, left = goal_rules.goal_quantity(goal["kind"], goal["unit"]), abs(goal["target_value"] - goal["latest"])
-    return f"{goal_rules.figure(left, quantity, formatting.is_zero(left, quantity, units=units), units)} to go"
+    quantity, apart = goal_rules.goal_quantity(goal["kind"], goal["unit"]), abs(goal["target_value"] - goal["latest"])
+    return f"{goal_rules.figure(apart, quantity, formatting.is_zero(apart, quantity, units=units), units)} to go"
 
 
 class Standing(NamedTuple):
-    """said: "2 of 3 on track". rest: what of them said does not speak of, "1 too early to say, 2 with no date", or ""."""
+    """said: "2 of 3 on track". rest: what of them said does not speak of, "1 is too early to say. 2 have no date.", or ""."""
     said: str
     rest: str
 
@@ -96,7 +111,7 @@ def standing(goals: Iterable[Mapping], limits: Iterable[Mapping] = ()) -> Standi
     word = "on track" if held["on track"] else "reached"
     said = f"{count(well)}{f' of {count(whole)}' if judged else ''} {word}" if well else f"{count(whole)} goal{'' if whole == 1 else 's'}"
     left_out = [*(["reached"] if word == "on track" else []), *([] if judged else [EARLY, "with no date", "with more to go"])]
-    return Standing(said, ", ".join(f"{count(held[name])} {name}" for name in left_out if held[name]))
+    return Standing(said, " ".join(f"{count(held[name])} {REST[name][held[name] > 1]}." for name in left_out if held[name]))
 
 
 def _place(goal: Mapping) -> str:
@@ -113,16 +128,16 @@ def to_go(now: float, target: float) -> float:
 
 def moved(points: Iterable[Mapping], today, units=None) -> str | None:
     """How far body weight went from its first day to its last, between the two weigh-ins as they are printed: "Down
-    0.7 kg since Tue 1 Dec". points: [{date, kg}] in order. None under 2 days."""
+    0.7 kg since 1 Dec". points: [{date, kg}] in order. None under 2 days."""
     held = list(points)
     if len(held) < 2:
         return None
     first, last = (formatting.shown_number(p["kg"], "weigh_in", units=units) for p in (held[0], held[-1]))
-    since = f"since {formatting.day(held[0]['date'], today)}"
+    on = formatting.on_day(held[0]["date"], today)
     if first == last:
-        return f"The same as {formatting.day(held[0]['date'], today)}"
+        return f"The same as on {on}"
     apart = formatting.show(abs(last - first), "weigh_in", unit=False)  # both are in the person's unit already
-    return f"{'Down' if last < first else 'Up'} {apart}\u00a0{formatting.unit_word('weight', units)} {since}"
+    return f"{'Down' if last < first else 'Up'} {apart}\u00a0{formatting.unit_word('weight', units)} since {on}"
 
 
 def rate(per_week: float, units=None) -> str:

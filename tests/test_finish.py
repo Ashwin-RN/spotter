@@ -424,16 +424,16 @@ def test_a_date_already_past_is_behind_and_the_sentence_still_answers(user):
     assert g["status"] == "behind" and g["projected_range"]["from"] >= day(user, 0)
 
 
-def test_the_goals_page_says_the_sentence_and_what_the_tag_means(user):
-    """The cell, the status words and the chart, for a goal with a day, one too early and one reached."""
+def test_the_goals_page_says_what_the_tag_means_in_its_own_short_words(user):
+    """A goal with a day, one whose day is after its date, one with none and one reached. The sentence about the days is the assistant's."""
     a_long_weight_goal(user)
     [g] = services.goal_charts(user.id)["goals"]
-    assert web.goal_words(g)["means"] == "Going by your entries, the target is likely reached by the date."
+    assert web.goal_words(g)["means"] == "You are likely to reach it by this date."
     late = g | {"projected_date": day(user, 91)}
-    assert web.goal_words(late)["means"] == "The target can still be reached by the date."
-    assert web.goal_words(g | {"projected_date": None})["means"] == "The target can still be reached by the date."
+    assert web.goal_words(late)["means"] == "You can still reach it by this date."
+    assert web.goal_words(g | {"projected_date": None})["means"] == "You can still reach it by this date."
     reached = g | {"status": "reached", "projected_note": "Reached on Mon 3 Mar, in one session: an estimated max of 1 kg."}
-    assert web.goal_words(reached)["means"] == reached["projected_note"]
+    assert web.goal_words(reached)["means"] == "You reached this target."
 
 
 def test_the_chart_draws_no_line_ahead_where_no_day_is_given(user):

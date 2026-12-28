@@ -2,7 +2,7 @@
 
 Note, 2026-12-28: partly overtaken. Its colours still dress the signed-in pages. The public pages, sign-in, the choices and the policies have a frame of their own (`docs/website.md`), and the charts follow `drawn-chart-card.md`.
 
-Note, 2026-12-28: its fonts are gone. The pages it dressed are in DM Sans, and the site has two fonts in all (`signed-in-look.md`, decision 7).
+Note, 2026-12-28: its fonts are gone. The pages it dressed that keep the older look are in DM Sans. Today, Progress, Goals and Settings are in Bebas Neue alone (`signed-in-look.md`, decision 7).
 
 **Goal: every existing page in the owner's new look, day and night by the phone's setting: the cream paper, the
 sticker cards, IBM Plex, the yellow main button and lit tab by day, charcoal and grey at night. No markup, word,

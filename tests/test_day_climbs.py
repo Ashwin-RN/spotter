@@ -34,11 +34,11 @@ def words(page, on):
 def climbs_of(page):
     """Each climb among what else the day holds, its grade and how it went, as they stand."""
     held = signed_in.panel(page, "Also logged")
-    return [signed_in.text(one) for one in held.find_all("details") if "Climb, " in signed_in.text(one)] if held else []
+    return [signed_in.text(one) for one in held.find_all("details") if " climb" in signed_in.text(one)] if held else []
 
 
-BY_HAND = " Climbs are logged and changed on the climbing page.Delete"
-KEY = "A whole block is a day with lifts, half a block is any other training."
+BY_HAND = " Change it on the climbing pageDelete"
+KEY = "Lifts Other training"  # what each kind of block is, each beside one
 
 
 def test_a_climb_alone_shows_on_today_its_day_and_the_grid(site):
@@ -49,10 +49,10 @@ def test_a_climb_alone_shows_on_today_its_day_and_the_grid(site):
     today, progress = page_of(client, f"/day/{DAY}"), page_of(client, "/progress")
     assert "Your record starts here" not in signed_in.text(signed_in.main(today))
     assert signed_in.panels(today) == ["Eaten today", "Also logged", "More"]
-    assert signed_in.rows(signed_in.panel(today, "Also logged")) == {"Climb, V scale": "V4"}
-    assert climbs_of(today) == ["Climb, V scale V4 3 attempts, completed." + BY_HAND]
+    assert signed_in.rows(signed_in.panel(today, "Also logged")) == {"V scale climb": "V4"}
+    assert climbs_of(today) == ["V scale climb V4 Completed in 3 attempts." + BY_HAND]
     assert KEY in signed_in.text(signed_in.main(today))
-    assert "Lifting Any other training" in signed_in.text(signed_in.panel(progress, "Last 28 days"))
+    assert "Lifts Other training" in signed_in.text(signed_in.panel(progress, "Last 28 days"))
     for page in (today, progress):
         assert words(page, DAY) == ("cardio", "climbs only") and words(page, BEFORE) == ("none", "no training logged")
 
@@ -62,7 +62,7 @@ def test_an_older_days_climbs_show_there_and_in_todays_grid(site):
     climb(uid, BEFORE, attempts=1, completed=False)
     climb(uid, BEFORE, grade="6a", key="climb-0002")
     assert sorted(climbs_of(page_of(client, f"/day/{BEFORE}"))) == [
-        "Climb, V scale 6a 3 attempts, completed." + BY_HAND, "Climb, V scale V4 1 attempt, not completed." + BY_HAND]
+        "V scale climb 6a Completed in 3 attempts." + BY_HAND, "V scale climb V4 Not completed in 1 attempt." + BY_HAND]
     today = page_of(client, f"/day/{DAY}")
     assert signed_in.panels(today) == ["Eaten today", "More"] and climbs_of(today) == []
 

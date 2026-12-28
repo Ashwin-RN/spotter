@@ -208,7 +208,7 @@ def _same_weeks(s, user_id: int, today: date) -> tuple[dict, dict, Weighed | Non
     food = days.food(s, user_id, today - timedelta(days=window - 1), today, today)
     totals, left = food.split(logged)
     return {"days": window, "bodyweight_change_kg": change,
-            "kcal_average": int(round(sum(totals.values()) / len(totals))) if totals else None,
+            "kcal_average": int(formatting.rounded(sum(totals.values()) / len(totals), "kcal")) if totals else None,
             "kcal_days_logged": len(totals)}, {day: food.left[day] for day in left}, weighed
 
 

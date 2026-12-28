@@ -29,6 +29,8 @@ from .test_web import (  # noqa: F401 - fixtures
 BETWEEN = "Going by the entries so far it is most likely reached between Sun 20 Dec and Wed 20 Jan 2027."
 NO_DAY = {"projected_date": None, "projected_range": None,
           "projected_note": "Going by the entries so far no day can be given: it is not moving towards the target."}
+LIKELY, NOT_LIKELY = "You are likely to reach it by this date.", "You are not likely to reach it by this date."
+EARLY, REACHED_IT = "It is too early to say when you will reach it.", "You reached this target."
 TOO_FEW = {**NO_DAY, "status": "not enough data",
            **dict.fromkeys(("note", "projected_note"), "A projection needs 4 points in the last 6 weeks.")}
 REACHED = {**NO_DAY, "status": "reached", "projected_note": None}
@@ -131,11 +133,11 @@ def test_goals_with_none_leads_to_the_body_weight_form(signed, fake_goals):
     its kind in hidden fields (the one-kind form, contract line 1667; the old every-field form is gone)."""
     seen = fake_goals()
     r = signed.get("/goals")
-    assert r.status_code == 200 and signed_in.panels(r.text) == ["Daily and weekly amounts"]
+    assert r.status_code == 200 and signed_in.panels(r.text) == ["Targets"]
     assert "What are you after?" in r.text and "on track" not in r.text and "Closed goals" not in r.text
     assert [args[0] for args in seen] == [only_user().id]  # one read, goal_charts, the closed goals with it (D6)
     assert 'id="set-goal"' not in r.text
-    [link] = [a for a in signed_in.main(r.text).find_all("a") if a.text() == "Or set one by hand"]
+    [link] = [a for a in signed_in.main(r.text).find_all("a") if a.text() == "Add one here"]
     assert link.attrs["href"] == "/goals?kind=bodyweight#set-goal"
     page = signed.get(link.attrs["href"]).text
     form = form_parts(page)
@@ -150,40 +152,42 @@ def test_goals_shows_every_kind_with_its_numbers_and_buttons(signed, fake_goals)
     page = signed.get("/goals").text
     token = session_of(signed)["csrf"]
     said = {
-        1: {"name": "Back Squat 100 kg", "verdict": "Ahead", "well": True,
-            "small": f"85{NB}kg estimated max now, by Tue 2 Feb 2027",
-            "way": {"says": f"85{NB}kg now, from 80{NB}kg. The goal is 100{NB}kg.", "mark": True},
-            "facts": [("Now is", "the best estimated max in 28 days"), ("Started at", f"80{NB}kg, Sun 1 Nov"),
-                      ("Plan for today", f"82{NB}kg"), ("Needed", f"+1.25{NB}kg a week"), ("So far", f"+2.5{NB}kg a week")],
-            "notes": [BETWEEN]},
-        2: {"name": "Body weight 75 kg", "verdict": "4.6 kg to go", "well": False,
-            "small": f"79.6{NB}kg now, by Tue 2 Feb 2027",
-            "way": {"says": f"79.6{NB}kg now, from 80.4{NB}kg. The goal is 75{NB}kg.", "mark": True},
-            "facts": [("Now is", "the latest weigh-in"), ("Started at", f"80.4{NB}kg, Sun 1 Nov"),
-                      ("Plan for today", f"79{NB}kg"), ("Needed", f"-0.42{NB}kg a week"), ("So far", f"-0.3{NB}kg a week")],
-            "notes": ["Going by the entries so far no day can be given: it is not moving towards the target.", ASK]},
-        3: {"name": "Waist 80 cm", "verdict": "Nothing logged yet", "well": False, "small": "By Tue 2 Feb 2027",
+        1: {"name": "Back Squat 100 kg by 2 Feb", "verdict": "Ahead", "well": True,
+            "small": f"Now 85{NB}kg. 15 kg to go.",
+            "way": {"says": f"Now 85{NB}kg. It started at 80{NB}kg. The goal is 100{NB}kg.", "mark": True},
+            "facts": [("Measured by", "the best estimated max in 28 days"), ("Started at", f"80{NB}kg on 1 Nov"),
+                      ("Plan for today", f"82{NB}kg"), ("Pace needed", f"+1.25{NB}kg a week"), ("Pace so far", f"+2.5{NB}kg a week"),
+                      ("Likely date", "20 Dec to 20 Jan")],
+            "notes": [LIKELY]},
+        2: {"name": "Body weight 75 kg by 2 Feb", "verdict": "", "well": False,
+            "small": f"Now 79.6{NB}kg. 4.6 kg to go.",
+            "way": {"says": f"Now 79.6{NB}kg. It started at 80.4{NB}kg. The goal is 75{NB}kg.", "mark": True},
+            "facts": [("Measured by", "the latest weigh-in"), ("Started at", f"80.4{NB}kg on 1 Nov"),
+                      ("Plan for today", f"79{NB}kg"), ("Pace needed", f"-0.42{NB}kg a week"), ("Pace so far", f"-0.3{NB}kg a week"),
+                      ("Likely date", "Not known yet")],
+            "notes": [NOT_LIKELY, ASK]},
+        3: {"name": "Waist 80 cm by 2 Feb", "verdict": "Nothing logged yet", "well": False, "small": "",
             "way": {"says": f"Nothing logged yet. From 88{NB}cm to 80{NB}cm.", "mark": True},
-            "facts": [("Started at", f"88{NB}cm, Sun 1 Nov"), ("Plan for today", f"87.2{NB}cm"),
-                      ("Needed", "Not worked out yet"), ("So far", "Not enough data yet")],
-            "notes": ["A projection needs 4 points in the last 6 weeks."]},  # the goal's own note
-        4: {"name": "Outdoor Run 5 km in 27:00", "verdict": "Reached", "well": True, "small": "29:30 now, by Tue 2 Feb 2027",
-            "way": {"says": "29:30 now, from 31:00. The goal is 27:00.", "mark": True},
-            "facts": [("Now is", f"the latest 5{NB}km time"), ("Started at", "31:00, Sun 1 Nov"), ("Plan for today", "30:12"),
-                      ("Needed", f"-30{NB}seconds a week"), ("So far", f"-45{NB}seconds a week")],
-            "notes": ["The target is reached."]},
+            "facts": [("Started at", f"88{NB}cm on 1 Nov"), ("Plan for today", f"87.2{NB}cm"),
+                      ("Pace needed", "Not worked out yet"), ("Pace so far", "Not enough data yet"), ("Likely date", "Not known yet")],
+            "notes": [EARLY]},
+        4: {"name": "Outdoor Run 5 km in 27:00 by 2 Feb", "verdict": "Reached", "well": True, "small": "Now 29:30.",
+            "way": {"says": "Now 29:30. It started at 31:00. The goal is 27:00.", "mark": True},
+            "facts": [("Measured by", f"the latest 5{NB}km time"), ("Started at", "31:00 on 1 Nov"), ("Plan for today", "30:12"),
+                      ("Pace needed", f"-30{NB}seconds a week"), ("Pace so far", f"-45{NB}seconds a week")],
+            "notes": [REACHED_IT]},
     }
     shown = {goal_id: signed_in.goal(page, goal_id) for goal_id in said}
     for goal_id, goal in shown.items():
-        assert without_keys(goal.pop("forms")) == goal_forms(goal_id, token, ("I hit it", "hit"), ("Drop it", "dropped"))
+        assert without_keys(goal.pop("forms")) == goal_forms(goal_id, token, ("I reached it", "hit"), ("Drop it", "dropped"))
         assert (goal.pop("path"), goal.pop("ends")) == (None, [])  # a stand-in read with no plan draws no path
     # One is too early to judge, so no "of 4": the line under it names the others.
     assert signed_in.text(signed_in.panel(page, "Your goals")).startswith(
-        "Your goals 2 on track 1 reached, 1 too early to say, 1 with more to go. Dashed mark: today's plan. ")
+        "Your goals 2 on track 1 is reached. 1 is too early to say. 1 has more to go. Back Squat 100 kg by 2 Feb Ahead Plan ")
     assert closed_rows(page) == [
-        ("goal-9", "Bench Press 80 kg", "Hit, Thu 5 Nov", goal_forms(9, token, ("Reopen", "open"))),
-        ("goal-10", "Waist 85 cm", "Dropped, Fri 6 Nov", goal_forms(10, token, ("Reopen", "open")))]
-    assert page.index('aria-label="Open goals"') < page.index("Closed goals") < page.index("Or set it by hand.")
+        ("goal-9", "Bench Press 80 kg", "Reached on 5 Nov", goal_forms(9, token, ("Reopen", "open"))),
+        ("goal-10", "Waist 85 cm", "Dropped on 6 Nov", goal_forms(10, token, ("Reopen", "open")))]
+    assert page.index('aria-label="Open goals"') < page.index("Closed goals") < page.index("Add one here")
     assert shown == said
 
 
@@ -198,9 +202,9 @@ def test_goals_text_is_escaped(signed, fake_goals):
     fake_goals([numbers(1, label="<script>x</script>", path=PATH, status="not enough data",
                         **dict.fromkeys(("note", "projected_note"), "<b>n</b>"))])
     page = signed.get("/goals").text
-    assert "<script>x" not in page and "<b>n" not in page and "&lt;b&gt;n" in page and "&amp;lt;" not in page
+    assert "<script>x" not in page and "<b>n" not in page and "&lt;script&gt;x" in page and "&amp;lt;" not in page
     goal = signed_in.goal(page, 1)
-    assert (goal["name"], goal["notes"]) == ("<script>x</script>", ["<b>n</b>"])  # read back as it was typed
+    assert (goal["name"], goal["notes"]) == ("<script>x</script> by 2 Feb", [EARLY])  # read back as it was typed
     assert goal["path"]["name"].startswith("<script>x</script>. From ")
 
 
@@ -316,7 +320,7 @@ def form_parts(page: str) -> dict:
     }
 
 
-BY, NOTES = ("By", "input", "target_date"), ("Notes", "textarea", "text")
+BY, NOTES = ("Date to reach it by", "input", "target_date"), ("Notes", "textarea", "text")
 # Each kind's fields, in order (contract lines 1669 to 1674).
 FORM_FIELDS = {
     "bodyweight": [("Target weight (kg)", "input", "target_value"), BY, NOTES],
@@ -330,8 +334,8 @@ START_LABELS = {"bodyweight": "Where you are now (kg)", "lift": "Where you are n
 SEGMENTS = [("bodyweight", "Body weight"), ("lift", "Lift"), ("cardio_best", "Cardio time"),
             ("measurement", "Measurement"), ("reps", "Reps"), ("distance", "Distance"), ("climb", "Climb"),
             ("times_weight", "Times body weight")]
-GREY = "The goal starts from your latest weigh-in."
-HINT = "Minutes, such as 27.5 for 27:30"
+GREY = "Your goal starts from your last weigh-in."
+HINT = "In minutes. 27.5 is 27:30."
 NO_DATE = "Leave it empty for no date"
 # The Measurement choices, each named by web.kind_with_unit: its word, then its unit in brackets.
 MEASURE_CHOICES = [("waist", "Waist (cm)"), ("hips", "Hips (cm)"), ("chest", "Chest (cm)"), ("arm", "Arm (cm)"),
@@ -681,7 +685,7 @@ def test_the_rows_drive_every_line_of_the_table_and_no_other():
 
 
 def test_a_grade_done_already_is_set_and_stands_as_reached(signed, real_set_goal):
-    """It is no refusal: the goal is kept, and its row says the day it was reached and the grade that did it."""
+    """It is no refusal: the goal is kept, and its row says that it is reached and the grade that did it."""
     uid = only_user().id
     context_activity.record_climb(uid, on=today_of(only_user()), scale="V", grade="V7", attempts=1, completed=True, key="climb-0001",
                                   approved=True)
@@ -690,9 +694,9 @@ def test_a_grade_done_already_is_set_and_stands_as_reached(signed, real_set_goal
     assert "error" not in real_set_goal[0]
     page, today = signed.get("/goals").text, today_of(only_user())
     goal = signed_in.goal(page, real_set_goal[0]["id"])
-    by = formatting.day(today + timedelta(days=60), today)
-    assert (goal["name"], goal["verdict"], goal["well"], goal["small"]) == ("Climb V6", "Reached", True, f"V7 now, by {by}")
-    assert goal["notes"] == [f"Reached on {formatting.day(today, today)}, in one session: V7."]
+    by = formatting.on_day(today + timedelta(days=60), today)
+    assert (goal["name"], goal["verdict"], goal["well"], goal["small"]) == (f"Climb V6 by {by}", "Reached", True, "Now V7.")
+    assert goal["notes"] == [REACHED_IT]
     assert signed_in.text(signed_in.panel(page, "Your goals")).startswith("Your goals 1 of 1 reached ")
 
 
@@ -723,10 +727,10 @@ def test_each_measurements_start_lines_name_it_as_a_measurement(signed, real_set
 
 
 @pytest.mark.parametrize("sent, of, value, panel, said", [
-    ({**FORM_WAIST, "measurement_kind": "sleep_hours", "target_value": "8"}, "sleep", 8, "Every day", "Sleep 8 h"),
-    ({**FORM_WAIST, "measurement_kind": "water_ml", "target_value": "2000"}, "water", 2000, "Every day", "Water 2,000 ml"),
-    ({**FORM_WAIST, "measurement_kind": "steps", "target_value": "9000"}, "steps", 9000, "Every day", "Steps 9,000"),
-    ({**FORM_WEIGHT, "kind": "sessions", "target_value": "4"}, "workouts", 4, "Last 7 days", "Lift sessions 4 goal"),
+    ({**FORM_WAIST, "measurement_kind": "sleep_hours", "target_value": "8"}, "sleep", 8, "Daily targets", "Sleep 8 h"),
+    ({**FORM_WAIST, "measurement_kind": "water_ml", "target_value": "2000"}, "water", 2000, "Daily targets", "Water 2,000 ml"),
+    ({**FORM_WAIST, "measurement_kind": "steps", "target_value": "9000"}, "steps", 9000, "Daily targets", "Steps 9,000"),
+    ({**FORM_WEIGHT, "kind": "sessions", "target_value": "4"}, "workouts", 4, "Last 7 days", "Lift sessions Target 4"),
 ], ids=["sleep", "water", "steps", "workouts"])
 def test_an_amount_of_a_day_or_a_week_sent_through_the_form_is_kept_as_one_and_is_no_goal(
         signed, real_set_goal, sent, of, value, panel, said):
@@ -1092,7 +1096,7 @@ def test_a_goal_is_set_with_nothing_logged_and_with_the_date_left_empty(signed, 
     from_0 = kind in ("climb", "reps")
     assert goal["start_value"] == (0 if from_0 else None)
     page = signed.get(r.headers["location"]).text
-    assert ('id="undated-title">Aims, no date<' in page) is (by == "")
+    assert ('id="undated-title">With no date<' in page) is (by == "")
     [row] = [d for d in signed_in.main(page).find_all("details") if "goal" in d.classes]
     assert from_0 or "No start yet: it counts from the first" in row.text()
 
@@ -1407,7 +1411,7 @@ def test_a_goal_of_every_kind_through_the_form_shows_on_the_page(signed):
         assert post(signed, "/goals", target_date=by, **form).status_code == 303, form
     page = signed.get("/goals").text
     for label in ("Back Squat 100 kg", "Body weight 75 kg", "Waist 80 cm", "Outdoor Run 5 km in 28:00"):
-        assert f"<strong>{label}</strong>" in page, label
+        assert f"<strong>{label} by {formatting.on_day(by, today)}</strong>" in page, label
     assert page.count('name="status" value="hit"') == 4
 
 
@@ -1518,6 +1522,10 @@ def trends_page(client, monkeypatch, trends) -> str:
 NB = " "
 
 
+# What the estimate that keeps the weight stands on, in TRENDS.
+KEEPS = {"Days counted": "21 Oct to 10 Nov", "Days with food": "18", "Eaten a day": "2,210 kcal", "Average weight moved": "-0.74 kg"}
+
+
 def test_the_trends_show_every_number(signed, monkeypatch):
     """Every figure of get_trends on Progress, through show, each in the panel of what it is of, in the panels' order. The one
     left for Goals, how it stands against a week's targets, is there. The weight's rate a week is on no page."""
@@ -1528,24 +1536,22 @@ def test_the_trends_show_every_number(signed, monkeypatch):
     assert signed_in.rows(weight) == {"Weigh-ins": "25"}
     assert signed_in.facts(weight) == {"Latest": "79.4 kg"}
     assert "a week" not in signed_in.text(weight) and "0.31" not in page
-    assert "Of the last 28 days." in signed_in.text(signed_in.row(weight, "Weigh-ins"))
     assert signed_in.text(food.find_all("p", "big")[0]) == "2,150 kcal"
-    assert signed_in.text(food.find_all("span", "note")[0]) == "Average, last 7 days"
+    assert signed_in.text(food.find_all("span", "note")[0]) == "7-day average"
     [aim] = food.find_all("svg", "aim")  # the goal's dashed line, said to a screen reader and named beside it
-    assert signed_in.described(aim) == "Your goal. The dashed line is your goal, 2,200 kcal a day."
-    assert "Goal 2,200" in signed_in.text(food)
-    assert signed_in.rows(food) == {"Last 4 weeks": "2,210 kcal", "To hold your weight, estimated": "2,480 kcal"}
+    assert signed_in.described(aim) == "Your target. The dashed line is your target, 2,200 kcal a day."
+    assert "Target 2,200" in signed_in.text(food)
+    assert signed_in.rows(food) == {"4-week average": "2,210 kcal", "Estimate to keep your weight": "2,480 kcal"}
     # A percent is whole.
-    assert signed_in.facts(food) == {"Logged": "1 day", "Of the last 7": "6 days", "From estimates": "13%"}
-    assert "You logged 18 days, at 2,210 kcal a day on average." in signed_in.text(food)
-    assert "21 Oct to 10 Nov" in signed_in.text(food)
-    assert signed_in.rows(days) == {"Lift sessions a week": "2.8", "Cardio, last 7 days": "95 min"}
-    assert signed_in.facts(days) == {"Last 7 days": "3 lift sessions"}
-    assert "Average of the last 4 weeks." in signed_in.text(days)
+    assert signed_in.facts(food) == {"Logged in 4 weeks": "1 day", "Logged in 7 days": "6 days", "From estimates": "13%",
+                                     **KEEPS}
+    assert signed_in.rows(days) == {"Lift sessions a week": "2.8", "Cardio in 7 days": "95 min"}
+    assert signed_in.facts(days) == {"In the last 7 days": "3 lift sessions"}
+    assert "This is the average of the last 4 weeks." in signed_in.text(days)
     # The 4-week average of cardio stands over the activities, so it is drawn once there is one.
     assert "error" not in services.log_cardio(only_user().id, {
         "exercise": "Outdoor Walk", "minutes": 30, "date": "2026-10-20"}, "claude")
-    cardio = signed_in.panel(trends_page(signed, monkeypatch, TRENDS), "Cardio, last 28 days")
+    cardio = signed_in.panel(trends_page(signed, monkeypatch, TRENDS), "Cardio in 28 days")
     assert signed_in.text(cardio.find_all("span", "note")[0]) == "88 min a week"
     week = signed_in.panel(signed.get("/goals").text, "Last 7 days")
     assert [signed_in.text(one) for one in week.find_all("div", "row")] == ["Lift sessions 1 left", "Cardio 55 min left"]
@@ -1555,15 +1561,15 @@ def test_the_trends_without_the_numbers(signed, monkeypatch):
     """No weigh-ins, no food in 28 days: neither has a panel, a figure or a 0. Training always shows a number."""
     page = trends_page(signed, monkeypatch, EMPTY_TRENDS)
     assert signed_in.panels(page) == ["Lifts", "Last 28 days"]
-    assert not {"kcal", "Weigh-ins", "To hold your weight"} & set(re.findall("kcal|Weigh-ins|To hold your weight", page))
+    assert not {"kcal", "Weigh-ins", "Estimate to keep your weight"} & set(re.findall("kcal|Weigh-ins|Estimate to keep your weight", page))
     days = signed_in.panel(page, "Last 28 days")
-    assert signed_in.rows(days) == {"Lift sessions a week": "0", "Cardio, last 7 days": "0 min"}
-    assert signed_in.facts(days) == {"Last 7 days": "0 lift sessions"}
+    assert signed_in.rows(days) == {"Lift sessions a week": "0", "Cardio in 7 days": "0 min"}
+    assert signed_in.facts(days) == {"In the last 7 days": "0 lift sessions"}
     # With a weigh-in there is a panel to say what the missing estimate needs.
     weighed = trends_page(signed, monkeypatch, {**EMPTY_TRENDS, "bodyweight": TRENDS["bodyweight"]})
     weight = signed_in.panel(weighed, "Body weight")
-    assert signed_in.rows(weight) == {"Weigh-ins": "25", "To hold your weight": "Not known yet"}
-    [needs] = signed_in.row(weight, "To hold your weight").find_all("p")
+    assert signed_in.rows(weight) == {"Weigh-ins": "25", "Estimate to keep your weight": "Not known yet"}
+    [needs] = signed_in.row(weight, "Estimate to keep your weight").find_all("p")
     assert signed_in.text(needs) == "Needs food logged on 14 more of the last 21 days."
 
 
@@ -1576,12 +1582,12 @@ def test_the_trends_without_a_rate_or_a_week_of_food(signed, monkeypatch):
     weight, food = (signed_in.panel(page, name) for name in ("Body weight", "Eaten a day"))
     # No page gives the weight's rate, so none says what one needs.
     assert signed_in.facts(weight) == {"Latest": "79.4 kg"} and "weekly rate" not in page
-    assert signed_in.text(signed_in.row(weight, "Weigh-ins")) == "Weigh-ins 25 Latest 79.4 kg Of the last 28 days."
+    assert signed_in.text(signed_in.row(weight, "Weigh-ins")) == "Weigh-ins 25 Latest 79.4 kg"
     assert signed_in.text(food.find_all("p", "big")[0]) == "No average"
     assert "No food logged in the last 7 days." in signed_in.text(food)
-    assert signed_in.rows(food) == {"Last 4 weeks": "2,210 kcal", "To hold your weight": "Not known yet"}
-    assert signed_in.facts(food) == {"Logged": "1 day", "Of the last 7": "0 days", "From estimates": "13%"}
-    held = signed_in.text(signed_in.row(food, "To hold your weight"))
+    assert signed_in.rows(food) == {"4-week average": "2,210 kcal", "Estimate to keep your weight": "Not known yet"}
+    assert signed_in.facts(food) == {"Logged in 4 weeks": "1 day", "Logged in 7 days": "0 days", "From estimates": "13%"}
+    held = signed_in.text(signed_in.row(food, "Estimate to keep your weight"))
     assert "Needs weigh-ins in the last 7 days and around 21 days ago." in held
     assert "sample data" not in page
 
@@ -1616,8 +1622,8 @@ def test_the_progress_chart_draws_its_reads_points_and_the_large_figure_is_the_l
     assert [read[3:] for read in signed_in.weight_line(page)["reads"]] == [[f"{kg:g}{NB}kg"] for kg in stood_in]
     weight = signed_in.panel(page, "Body weight")
     assert signed_in.text(weight.find_all("p", "big")[0]) == "79 kg"
-    assert f"Down 1 kg since {formatting.day(today - timedelta(days=4), today)}" in signed_in.text(weight)
-    assert "Dots are weigh-ins." in signed_in.text(weight) and "trend" not in signed_in.text(weight).casefold()
+    assert f"Down 1 kg since {formatting.on_day(today - timedelta(days=4), today)}" in signed_in.text(weight)
+    assert "average" not in signed_in.text(weight) and "trend" not in signed_in.text(weight).casefold()
 
 
 def test_the_real_trends(signed):
@@ -1630,10 +1636,10 @@ def test_the_real_trends(signed):
     trends = services.get_trends(uid)["bodyweight"]
     assert (trends["now"], trends["weigh_ins_28d"], trends["rate_per_week"]) == (80, 14, 0.14)  # 7 days of 0.02 kg
     page = signed.get("/progress").text
-    weight, first = signed_in.panel(page, "Body weight"), formatting.day(today - timedelta(days=26), today)
+    weight, first = signed_in.panel(page, "Body weight"), formatting.on_day(today - timedelta(days=26), today)
     assert signed_in.text(weight.find_all("p", "big")[0]) == "80 kg" and f"Up 0.52 kg since {first}" in signed_in.text(weight)
-    now = formatting.day(today, today)
-    assert signed_in.facts(weight) == {f"Latest, {now}": "80 kg", f"Highest, {now}": "80 kg", f"Lowest, {first}": "79.48 kg"}
+    now = formatting.on_day(today, today)
+    assert signed_in.facts(weight) == {"Latest": f"80 kg on {now}", "Highest": f"80 kg on {now}", "Lowest": f"79.48 kg on {first}"}
     assert "a week" not in signed_in.text(weight)
     assert signed_in.rows(weight)["Weigh-ins"] == "14" and signed_in.weight_line(page)["lined"]
 
@@ -1649,7 +1655,7 @@ def test_no_goal_carries_a_sample_tag_open_or_closed(signed, fake_goals):
     [goal] = [d for d in signed_in.main(page).find_all("details", "goal") if d.attrs["id"] == "goal-1"]
     assert [(n.tag, n.classes) for n in goal.elements()[0].elements()] == [
         ("strong", []), ("em", []), ("svg", ["way"]), ("small", [])]
-    assert [said for _, _, said, _ in closed_rows(page)] == ["Hit, Thu 5 Nov", "Dropped, Fri 6 Nov"]
+    assert [said for _, _, said, _ in closed_rows(page)] == ["Reached on 5 Nov", "Dropped on 6 Nov"]
     assert "sample" not in page.casefold()
 
 
@@ -1726,11 +1732,12 @@ def test_a_lifts_weekly_rate_says_its_way_and_zero_has_none(signed, monkeypatch,
 
 
 def test_the_estimate_share_row_shows_0_percent_when_none_is_estimated(signed, monkeypatch):
-    """Last 4 weeks says From estimates whatever the share: none estimated is 0%, a figure with its unit, not a
+    """4-week average says From estimates whatever the share: none estimated is 0%, a figure with its unit, not a
     line left out."""
     food = signed_in.panel(trends_page(signed, monkeypatch, {
         **TRENDS, "calories": {**TRENDS["calories"], "estimated_share_pct_28d": 0}}), "Eaten a day")
-    assert signed_in.facts(food) == {"Logged": "1 day", "Of the last 7": "6 days", "From estimates": "0%"}
+    assert signed_in.facts(food) == {"Logged in 4 weeks": "1 day", "Logged in 7 days": "6 days", "From estimates": "0%",
+                                     **KEEPS}
     assert signed_in.text(food.find_all("p", "big")[0]) == "2,150 kcal"
 
 
@@ -1762,21 +1769,21 @@ HEART = {**WAIST, "label": "Resting heart rate 52 bpm", "measurement_kind": "res
 
 
 @pytest.mark.parametrize("values, basis, now, words", [
-    (WEIGHT, "latest_weigh_in", f"79.6{NB}kg", "the latest weigh-in"),
-    ({}, "best_28d", f"85{NB}kg estimated max", "the best estimated max in 28 days"),
-    ({}, "latest", f"85{NB}kg estimated max", "the latest session's estimated max"),
-    (RUN, "best_28d", "29:30", f"the best 5{NB}km time in 28 days"),
-    (RUN, "latest", "29:30", f"the latest 5{NB}km time"),
-    ({**RUN, "distance_km": 10.55}, "latest", "29:30", f"the latest 10.55{NB}km time"),
-    (WAIST, "latest", f"86.5{NB}cm", "the latest waist"),
-    (HEART, "latest", f"57{NB}bpm", "the latest resting heart rate"),
+    (WEIGHT, "latest_weigh_in", f"Now 79.6{NB}kg. 4.6 kg to go.", "the latest weigh-in"),
+    ({}, "best_28d", f"Now 85{NB}kg. 15 kg to go.", "the best estimated max in 28 days"),
+    ({}, "latest", f"Now 85{NB}kg. 15 kg to go.", "the latest session's estimated max"),
+    (RUN, "best_28d", "Now 29:30. 2:30 to go.", f"the best 5{NB}km time in 28 days"),
+    (RUN, "latest", "Now 29:30. 2:30 to go.", f"the latest 5{NB}km time"),
+    ({**RUN, "distance_km": 10.55}, "latest", "Now 29:30. 2:30 to go.", f"the latest 10.55{NB}km time"),
+    (WAIST, "latest", f"Now 86.5{NB}cm. 6.5 cm to go.", "the latest waist"),
+    (HEART, "latest", f"Now 57{NB}bpm. 5 bpm to go.", "the latest resting heart rate"),
 ], ids=["weight-latest", "lift-best", "lift-latest", "run-best", "run-latest", "run-10.55",
         "waist", "resting-hr"])
 def test_the_now_figure_says_what_it_is_by_its_now_basis(signed, fake_goals, values, basis, now, words):
-    """Section L's now table, each kind and now_basis: the figure in the goal's unit on its row, named where it could be
-    taken for another, then its words in full inside."""
+    """Section L's now table, each kind and now_basis: the figure in the goal's unit on its row with what is left of the way,
+    then what it is in full inside."""
     goal = one_goal(signed, fake_goals, **{**values, "now_basis": basis})
-    assert (goal["small"], goal["facts"][0]) == (f"{now} now, by Tue 2 Feb 2027", ("Now is", words))
+    assert (goal["small"], goal["facts"][0]) == (now, ("Measured by", words))
 
 
 @pytest.mark.parametrize("vs_plan, ended, verdict", [
@@ -1784,14 +1791,14 @@ def test_the_now_figure_says_what_it_is_by_its_now_basis(signed, fake_goals, val
     ("ahead", True, "Ahead"), ("on the line", True, "On track"), ("behind", True, "On track"),
 ])
 def test_a_goal_on_track_is_ahead_or_on_track_and_never_behind_its_plan(signed, fake_goals, vs_plan, ended, verdict):
-    """One verdict a goal (signed-in-look.md, decision 2), whatever its plan says of today, and one short of it says how far
-    there is to go. The plan's own sentence, which says behind, is not on the page."""
+    """One verdict a goal (signed-in-look.md, decision 2), whatever its plan says of today, and one short of it has none: how
+    far there is to go stands under its bar. The plan's own sentence, which says behind, is not on the page."""
     line = "a sentence the service wrote, as it wrote it."
-    for status, said in (("on track", verdict), ("behind", "15 kg to go")):
+    for status, said in (("on track", verdict), ("behind", "")):
         fake_goals([numbers(1, status=status, vs_plan=vs_plan, line_ended=ended, plan_line=line, days_ahead=None)])
         page = signed.get("/goals").text
         goal = signed_in.goal(page, 1)
-        assert (goal["verdict"], goal["well"]) == (said, status == "on track")
+        assert (goal["verdict"], goal["well"], goal["small"]) == (said, status == "on track", f"Now 85{NB}kg. 15 kg to go.")
         assert line not in page and "ehind" not in signed_in.text(signed_in.main(page))
 
 
@@ -1812,31 +1819,31 @@ def test_on_the_plan_line_a_goal_shows_the_figure_and_no_plan_beside_it(signed, 
     """Rule 3: the now figure and On track, and no Plan for today, which would say the same figure twice."""
     goal = one_goal(signed, fake_goals, latest=82.0, should_be_today=82.0, ahead_by=0.0, days_ahead=0,
                     vs_plan="on the line", plan_line="On the plan line today, at 82 kg.")
-    assert (goal["verdict"], goal["small"]) == ("On track", f"82{NB}kg estimated max now, by Tue 2 Feb 2027")
-    assert goal["way"] == {"says": f"82{NB}kg now, from 80{NB}kg. The goal is 100{NB}kg.", "mark": True}
-    assert [term for term, _ in goal["facts"]] == ["Now is", "Started at", "Needed", "So far"]
+    assert (goal["verdict"], goal["small"]) == ("On track", f"Now 82{NB}kg. 18 kg to go.")
+    assert goal["way"] == {"says": f"Now 82{NB}kg. It started at 80{NB}kg. The goal is 100{NB}kg.", "mark": True}
+    assert [term for term, _ in goal["facts"]] == ["Measured by", "Started at", "Pace needed", "Pace so far", "Likely date"]
 
 
 def test_a_goal_with_nothing_logged_says_so_and_shows_no_figure_for_now(signed, fake_goals):
     goal = one_goal(signed, fake_goals, **TOO_FEW, **NOTHING_LOGGED)
-    assert (goal["verdict"], goal["well"], goal["small"]) == ("Nothing logged yet", False, "By Tue 2 Feb 2027")
+    assert (goal["verdict"], goal["well"], goal["small"]) == ("Nothing logged yet", False, "")
     assert goal["way"]["says"] == f"Nothing logged yet. From 80{NB}kg to 100{NB}kg." and goal["path"] is None
-    assert "Now is" not in dict(goal["facts"]) and goal["facts"][0] == ("Started at", f"80{NB}kg, Sun 1 Nov")
-    assert goal["notes"] == ["A projection needs 4 points in the last 6 weeks."]
+    assert "Measured by" not in dict(goal["facts"]) and goal["facts"][0] == ("Started at", f"80{NB}kg on 1 Nov")
+    assert goal["notes"] == [EARLY] and goal["name"].endswith(" by 2 Feb")
 
 
-ASK = "Ask your assistant how to reach this target by its date."  # the lead's ruling (pass B13)
+ASK = "Ask your AI how to get there."  # the lead's ruling (pass B13)
 
 
 @pytest.mark.parametrize("status, verdict, well, means", [
-    ("reached", "Reached", True, "The target is reached."),
-    ("on track", "On track", True, "Going by your entries, the target is likely reached by the date."),
-    ("behind", "15 kg to go", False, "Going by your entries, the target is not likely reached by the date."),
-    ("not enough data", "Too early to say", False, "A projection needs 4 points in the last 6 weeks."),
+    ("reached", "Reached", True, REACHED_IT),
+    ("on track", "On track", True, LIKELY),
+    ("behind", "", False, NOT_LIKELY),
+    ("not enough data", "Too early to say", False, EARLY),
 ])
 def test_a_goal_says_its_verdict_once_and_what_it_means(signed, fake_goals, status, verdict, well, means):
-    """Each of the four statuses with its verdict and its meaning, which is said where the service gives no sentence of its
-    own on when it may be reached. Not enough data means the goal's own note. Only one short of its target adds the line to
+    """Each of the four statuses with its verdict and its meaning, a short line of the page's own. The sentence the service
+    writes for an assistant is not on the page. Only one short of its target adds the line to
     ask, after the facts, and it names no figure of its own."""
     more = {"not enough data": TOO_FEW, "reached": REACHED}.get(status, {"projected_note": None})
     fake_goals([numbers(1, **{"vs_plan": "behind", "status": status, **more})])
@@ -1844,17 +1851,17 @@ def test_a_goal_says_its_verdict_once_and_what_it_means(signed, fake_goals, stat
     goal = signed_in.goal(page, 1)
     assert (goal["verdict"], goal["well"]) == (verdict, well)
     assert goal["notes"] == [means, *([ASK] if status == "behind" else [])]
-    assert signed_in.text(signed_in.panel(page, "Your goals")).count(verdict) == 1  # said once
+    assert signed_in.text(signed_in.panel(page, "Your goals")).count(verdict or "15 kg to go") == 1  # said once
     if status == "behind":
         assert parts_of(page, 1)[-4:] == ["note", "note", "form", "form"]
         assert not re.search(r"\d", ASK) and "Back Squat" not in ASK
 
 
-def test_a_note_shows_only_as_not_enough_datas_meaning(signed, fake_goals):
-    goal = one_goal(signed, fake_goals, status="on track", note="A note the service gave.")
-    assert "A note the service gave." not in str(goal) and goal["notes"] == [BETWEEN]
-    goal = one_goal(signed, fake_goals, **{**TOO_FEW, "note": "A note the service gave.", "projected_note": None})
-    assert goal["notes"] == ["A note the service gave."]
+def test_the_sentences_written_for_an_assistant_are_not_on_the_page(signed, fake_goals):
+    """The service's note and its forecast are what an assistant says. The page has a line and a likely date of its own."""
+    for values, said in (({"status": "on track"}, LIKELY), (TOO_FEW, EARLY)):
+        goal = one_goal(signed, fake_goals, **{**values, "note": "A note the service gave.", "projected_note": "Its forecast."})
+        assert "A note the service gave." not in str(goal) and "Its forecast." not in str(goal) and goal["notes"] == [said]
 
 
 def test_the_now_figure_prints_what_plan_line_prints_widened_when_it_is(signed, fake_goals):
@@ -1871,12 +1878,12 @@ def test_the_now_figure_prints_what_plan_line_prints_widened_when_it_is(signed, 
     assert not formatting.widen([79.01, 78.5], "bodyweight_derived")
 
 
-def test_the_row_holds_the_label_in_strong_and_the_date_after_the_figure(signed, fake_goals):
+def test_the_row_holds_the_label_and_its_date_in_strong_and_then_the_figure(signed, fake_goals):
     fake_goals([numbers(1), numbers(2)])
     page = signed.get("/goals").text
     goal = signed_in.goal(page, 1)
-    assert goal["name"] == "Back Squat 100 kg" and goal["small"].endswith(" now, by Tue 2 Feb 2027")
-    assert [form["button"] for form in goal["forms"]] == ["I hit it", "Drop it"]
+    assert goal["name"] == "Back Squat 100 kg by 2 Feb" and goal["small"].startswith("Now ")
+    assert [form["button"] for form in goal["forms"]] == ["I reached it", "Drop it"]
     # A stand-in read with no plan draws no path (numbers' path is empty): the row runs on without it.
     assert parts_of(page, 1) == ["name", "verdict", "way", "small", "facts", "note", "form", "form"]
 
@@ -1919,22 +1926,21 @@ def test_each_card_on_the_page_is_its_goal_charts_goal(signed, monkeypatch, stat
     assert found == [f"goal-{g['goal_id']}" for g in charted["goals"]]
     assert bool(found) == (state != "no goals")
     for g in charted["goals"]:
-        goal, q, by = signed_in.goal(page, g["goal_id"]), web.goal_quantity(g), formatting.day(g["target_date"], today)
-        assert goal["name"] == g["label"]
+        goal, q, by = signed_in.goal(page, g["goal_id"]), web.goal_quantity(g), formatting.on_day(g["target_date"], today)
+        assert goal["name"] == f"{g['label']} by {by}"
         assert (goal["verdict"], goal["well"]) == (verdict_of(g), g["status"] in ("on track", "reached"))
-        assert goal["notes"] == [web.PAST_MEANS if g["line_ended"] and g["status"] != "reached" else
-                                 g["projected_note"] or web.goal_words(g)["means"],
+        assert goal["notes"] == [signed_in_web.PAST if g["line_ended"] and g["status"] != "reached" else web.goal_words(g)["means"],
                                  *([ASK] if g["status"] == "behind" and not g["line_ended"] else [])]
         assert goal["facts"] == fact_rows(g, today)
         start, target = (formatting.show(g[field], q, page=True) for field in ("start_value", "target_value"))
         if g["latest"] is None:
-            assert goal["small"] == f"By {by}" and goal["way"]["says"] == f"Nothing logged yet. From {start} to {target}."
+            assert goal["small"] == "" and goal["way"]["says"] == f"Nothing logged yet. From {start} to {target}."
             continue
         wide = formatting.widen([g["latest"], g["should_be_today"]], q)
         now = formatting.show(g["latest"], q, page=True, widened=wide)
-        named = signed_in_web.NOW_IS.get((g["kind"], g["now_basis"]))
-        assert goal["small"] == f"{now}{f' {named}' if named else ''} now, by {by}"
-        assert goal["way"] == {"says": f"{now} now, from {start}. The goal is {target}.", "mark": not g["line_ended"]}
+        left = formatting.show(abs(g["target_value"] - g["latest"]), q)
+        assert goal["small"] == f"Now {now}.{'' if g['status'] == 'reached' else f' {left} to go.'}"
+        assert goal["way"] == {"says": f"Now {now}. It started at {start}. The goal is {target}.", "mark": not g["line_ended"]}
 
 
 @pytest.mark.parametrize("state", ["four weeks", "edge", "line ended"])
@@ -1967,7 +1973,7 @@ def test_a_goal_on_track_and_short_of_todays_plan_says_one_verdict(signed, monke
     assert (held["status"], held["vs_plan"]) == ("on track", "behind")
     [goal] = [d for d in parse(signed.get("/goals").text).find_all("details", "goal") if d.attrs["id"] == "goal-1"]
     said = tr.squash(goal.text()).replace(NB, " ")
-    assert said.startswith("Body weight 77 kg On track") and "ehind" not in said and "79.3 kg now, by Tue 5 Jan 2027" in said
+    assert said.startswith("Body weight 77 kg by 5 Jan On track") and "ehind" not in said and "Now 79.3 kg. 2.3 kg to go." in said
     # 79.9 kg less 27 of the plan's 83 days of 2.9 kg is 78.957 kg.
     assert signed_in.facts(goal)["Plan for today"] == "79 kg"
 
@@ -1977,12 +1983,12 @@ def test_a_goal_past_its_date_says_the_target_and_no_days(signed, monkeypatch):
     [g] = services.goal_charts(only_user().id)["goals"]
     assert g["line_ended"] is True and g["days_ahead"] is None
     goal = signed_in.goal(signed.get("/goals").text, g["goal_id"])
-    assert (goal["verdict"], goal["well"]) == ("4 kg to go", False)
-    assert goal["way"] == {"says": f"79{NB}kg now, from 80{NB}kg. The goal is 75{NB}kg.", "mark": False}  # no plan of today
-    assert goal["small"] == f"79{NB}kg now, by Fri 13 Nov"
-    assert goal["facts"][0] == ("Now is", "the latest weigh-in")
+    assert (goal["verdict"], goal["well"]) == ("", False)
+    assert goal["way"] == {"says": f"Now 79{NB}kg. It started at 80{NB}kg. The goal is 75{NB}kg.", "mark": False}  # no plan of today
+    assert (goal["name"], goal["small"]) == ("Body weight 75 kg by 13 Nov", f"Now 79{NB}kg. 4 kg to go.")
+    assert goal["facts"][0] == ("Measured by", "the latest weigh-in")
     # Nothing is left to be done by that date, so it does not say to ask.
-    assert goal["notes"] == ["The date is past, and the target was not reached."]
+    assert goal["notes"] == ["The date has passed. You did not reach this target."]
 
 
 @pytest.mark.parametrize("first, again", [("dropped", "dropped"), ("hit", "hit"), (None, "open")],
@@ -2031,7 +2037,7 @@ def test_the_page_runs_head_strips_goals_closed_the_amounts_then_set_a_goal(sign
             ("header", ["head", "plain"], None, None), ("p", ["ok"], None, None),
             ("p", ["notice", "goal-note"], None, None), ("p", ["notice", "goal-note"], None, None)]
         assert [(n.tag, n.text()) for n in strips[0].elements()] == [("h1", "Goals")]
-        assert signed_in.panels(page) == ["Your goals", "Daily and weekly amounts"]
+        assert signed_in.panels(page) == ["Your goals", "Targets"]
         goals, amounts, *form = board.elements()
         assert shape(goals) == ("section", ["panel", "whole"], None, "goals-title")
         assert goals.elements()[0].attrs["id"] == "goals-title"
@@ -2053,15 +2059,15 @@ def test_the_page_reads_goal_charts_once_and_its_date_is_the_pages(signed, monke
 
     def charts(*args):
         charted.append(args)
-        return {**charts_result([numbers(1)], CLOSED), "today": "2027-01-01"}
+        return {**charts_result([numbers(1, target_date="2029-02-02")], CLOSED), "today": "2028-01-01"}
 
     monkeypatch.setattr(services, "get_goals", lambda *a: got.append(a) or {**goals_result(closed=CLOSED),
                                                                              "today": "2026-12-31"})
     monkeypatch.setattr(services, "goal_charts", charts)
     page = signed.get("/goals").text
-    assert got == [] and len(charted) == 1 and signed_in.goal(page, 1)["small"].endswith(" now, by Tue 2 Feb")
-    # A closed day worded against goal_charts' 2027.
-    assert [said for _, _, said, _ in closed_rows(page)] == ["Hit, Thu 5 Nov 2026", "Dropped, Fri 6 Nov 2026"]
+    assert got == [] and len(charted) == 1 and signed_in.goal(page, 1)["name"].endswith(" by 2 Feb 2029")
+    # A closed day worded against goal_charts' date, over a year on.
+    assert [said for _, _, said, _ in closed_rows(page)] == ["Reached on 5 Nov 2026", "Dropped on 6 Nov 2026"]
 
 
 def test_a_goal_charts_failure_is_a_404_page(signed, monkeypatch):
@@ -2099,26 +2105,34 @@ def fact_rows(g: dict, today: str) -> list[tuple[str, str]]:
         return f"{formatting.show(value, 'rate', page=True)}{NB}{g['unit']} a week"
 
     now = web.goal_words(g)["now"]
-    out = [("Now is", now.removeprefix("now, "))] if now else []
+    out = [("Measured by", now.removeprefix("now, "))] if now else []
     start = formatting.show(g["start_value"], q, page=True)
-    out.append(("Started at", f"{start}, {formatting.day(g['start_date'], today)}"))
+    out.append(("Started at", f"{start} on {formatting.on_day(g['start_date'], today)}"))
     if g["vs_plan"] != "on the line" and not g["line_ended"]:
         out.append(("Plan for today", formatting.show(g["should_be_today"], q, page=True, widened=wide)))
-    return out + [("Needed", pace(g["needed_per_week"], "Not worked out yet")),
-                  ("So far", pace(g["actual_per_week"], "Not enough data yet"))]
+    return out + [("Pace needed", pace(g["needed_per_week"], "Not worked out yet")),
+                  ("Pace so far", pace(g["actual_per_week"], "Not enough data yet")),
+                  *([] if g["line_ended"] or g["status"] == "reached" else [("Likely date", likely_of(g, today))])]
+
+
+def likely_of(g: dict, today: str) -> str:
+    """The days a goal is likely reached on, from the range goal_charts gives, worked out here."""
+    if not g["projected_range"]:
+        return "Not known yet"
+    first, last = (one and formatting.on_day(one, today) for one in (g["projected_range"]["from"], g["projected_range"]["to"]))
+    return f"{first} at the soonest" if last is None else first if first == last else f"By {last}" if g["projected_range"]["from"] == today else f"{first} to {last}"
 
 
 def now_of(goal: dict) -> str:
     """The figure a goal stands at on its row, without what it is called."""
-    return re.match(rf"(\S+?(?:{NB}\S+)?) ", goal["small"]).group(1)
+    return re.match(rf"Now (\S+?(?:{NB}\S+)?)\.(?: |$)", goal["small"]).group(1)
 
 
 def verdict_of(g: dict) -> str:
     """A goal's one verdict (signed-in-look.md, decision 2), from goal_charts' own fields."""
     if g["latest"] is None:
         return "Nothing logged yet"
-    left = formatting.show(abs(g["target_value"] - g["latest"]), web.goal_quantity(g))
-    return {"reached": "Reached", "on track": "Ahead" if g["vs_plan"] == "ahead" else "On track", "behind": f"{left} to go",
+    return {"reached": "Reached", "on track": "Ahead" if g["vs_plan"] == "ahead" else "On track", "behind": "",
             "not enough data": "Too early to say"}[g["status"]]
 
 
@@ -2158,10 +2172,10 @@ def test_each_goal_chart_is_its_read_drawn_on_the_pages_today(signed, monkeypatc
         if not actual:
             assert (goal["path"], goal["ends"]) == (None, []) and goal["way"] is not None
             continue
-        ends = [formatting.day(g[field], today) for field in ("start_date", "target_date")]
+        ends = [formatting.on_day(g[field], today) for field in ("start_date", "target_date")]
         assert goal["path"] == {
             "name": f"{g['label']}. From {ends[0]} to {ends[1]}, with the plan as a dashed line.", "plan": True,
-            "reads": [(formatting.day(p["date"], today), formatting.show(p["value"], q, page=True)) for p in actual],
+            "reads": [(formatting.on_day(p["date"], today), formatting.show(p["value"], q, page=True)) for p in actual],
             "words": [formatting.show(g["target_value"], q, page=True)]}
         assert goal["ends"] == ends
         assert actual[-1]["value"] == pytest.approx(g["latest"], abs=0.005)  # the last day drawn is where it stands
@@ -2184,17 +2198,16 @@ def test_the_four_week_charts_on_the_fixed_day(signed, monkeypatch):
     page = signed.get("/goals").text
     assert [len(signed_in.goal(page, goal_id)["path"]["reads"]) for goal_id in (1, 2, 3)] == [28, 6, 4]
     weight = signed_in.goal(page, 1)
-    assert weight["path"].pop("reads")[-1] == ("Tue 10 Nov", f"78.6{NB}kg") and len(weight.pop("forms")) == 2
+    assert weight["path"].pop("reads")[-1] == ("10 Nov", f"78.6{NB}kg") and len(weight.pop("forms")) == 2
     assert weight == {
-        "name": "Body weight 77 kg", "verdict": "Ahead", "well": True,
-        "small": f"78.6{NB}kg now, by Tue 5 Jan 2027",
-        "way": {"says": f"78.6{NB}kg now, from 79.9{NB}kg. The goal is 77{NB}kg.", "mark": True},
-        "facts": [("Now is", "the latest weigh-in"), ("Started at", f"79.9{NB}kg, Wed 14 Oct"), ("Plan for today", f"79{NB}kg"),
-                  ("Needed", f"-0.2{NB}kg a week"), ("So far", f"-0.29{NB}kg a week")],
-        "notes": ["Going by the entries so far it is reached on Sun 13 Dec at the soonest. "
-                  "It is as likely as not by Mon 28 Dec. How late it can be is not clear yet."],
-        "path": {"name": "Body weight 77 kg. From Wed 14 Oct to Tue 5 Jan 2027, with the plan as a dashed line.", "plan": True, "words": [f"77{NB}kg"]},
-        "ends": ["Wed 14 Oct", "Tue 5 Jan 2027"]}
+        "name": "Body weight 77 kg by 5 Jan", "verdict": "Ahead", "well": True,
+        "small": f"Now 78.6{NB}kg. 1.6 kg to go.",
+        "way": {"says": f"Now 78.6{NB}kg. It started at 79.9{NB}kg. The goal is 77{NB}kg.", "mark": True},
+        "facts": [("Measured by", "the latest weigh-in"), ("Started at", f"79.9{NB}kg on 14 Oct"), ("Plan for today", f"79{NB}kg"),
+                  ("Pace needed", f"-0.2{NB}kg a week"), ("Pace so far", f"-0.29{NB}kg a week"), ("Likely date", "13 Dec at the soonest")],
+        "notes": ["You can still reach it by this date."],
+        "path": {"name": "Body weight 77 kg. From 14 Oct to 5 Jan, with the plan as a dashed line.", "plan": True, "words": [f"77{NB}kg"]},
+        "ends": ["14 Oct", "5 Jan"]}
 
 
 def test_a_goal_set_today_draws_its_plan_and_one_dot_or_no_path(signed, monkeypatch):
@@ -2208,7 +2221,7 @@ def test_a_goal_set_today_draws_its_plan_and_one_dot_or_no_path(signed, monkeypa
         actual, goal = g["path"]["actual"], signed_in.goal(page, g["goal_id"])
         assert len(actual) <= 1 and g["latest"] is not None and g["projected_date"] is None
         now = formatting.show(g["latest"], web.goal_quantity(g), page=True)
-        assert goal["way"]["says"].startswith(f"{now} now, from {now}. The goal is ") and goal["way"]["mark"]
+        assert goal["way"]["says"].startswith(f"Now {now}. It started at {now}. The goal is ") and goal["way"]["mark"]
         assert (goal["path"] is None) == (not actual)
         if actual:
             assert [figure for _, figure in goal["path"]["reads"]] == [now] and goal["path"]["plan"]
@@ -2227,8 +2240,8 @@ def test_a_goal_with_nothing_logged_draws_its_way_and_no_path(signed, monkeypatc
     assert [r.attrs["width"] for r in way.find_all("rect", "eaten")] == ["0%"]  # none of the way is drawn as gone
 
 
-def test_a_day_it_may_be_reached_is_said_in_words_and_drawn_on_no_path(signed, fake_goals):
-    """No range of days: the note says that no day can be given. A range with no last day: the note says its first. Neither
+def test_a_day_it_may_be_reached_is_a_fact_and_drawn_on_no_path(signed, fake_goals):
+    """No range of days: the likely date is not known yet. A range with no last day: it says its first. Neither
     is on the drawing, which is the same for both and ends on the target's date."""
     soonest = "The soonest is Sun 10 Jan 2027."
     fake_goals([numbers(1, path=PATH, projection=None, status="behind", fit=None, **NO_DAY),
@@ -2238,41 +2251,39 @@ def test_a_day_it_may_be_reached_is_said_in_words_and_drawn_on_no_path(signed, f
     page = signed.get("/goals").text
     none, to_date = (signed_in.goal(page, goal_id) for goal_id in (1, 2))
     assert none["path"] == to_date["path"] == {
-        "name": "Back Squat 100 kg. From Sun 1 Nov to Tue 2 Feb 2027, with the plan as a dashed line.", "plan": True, "words": [f"100{NB}kg"],
-        "reads": [("Sun 1 Nov", f"80{NB}kg"), ("Thu 5 Nov", f"83{NB}kg"), ("Tue 10 Nov", f"84{NB}kg")]}
-    assert none["ends"] == to_date["ends"] == ["Sun 1 Nov", "Tue 2 Feb 2027"]
+        "name": "Back Squat 100 kg. From 1 Nov to 2 Feb, with the plan as a dashed line.", "plan": True, "words": [f"100{NB}kg"],
+        "reads": [("1 Nov", f"80{NB}kg"), ("5 Nov", f"83{NB}kg"), ("10 Nov", f"84{NB}kg")]}
+    assert none["ends"] == to_date["ends"] == ["1 Nov", "2 Feb"]
     assert drawing_marks(page, 1) == drawing_marks(page, 2)
-    assert none["notes"] == ["Going by the entries so far no day can be given: it is not moving towards the target.", ASK]
-    assert to_date["notes"] == [soonest, ASK] and "most likely reached" not in page
+    assert none["notes"] == to_date["notes"] == [NOT_LIKELY, ASK] and soonest not in page
+    assert [dict(goal["facts"])["Likely date"] for goal in (none, to_date)] == ["Not known yet", "10 Jan at the soonest"] and "most likely reached" not in page
 
 
 def test_a_projected_date_far_past_the_target_is_said_in_full_and_the_path_ends_at_the_target(signed, fake_goals):
-    """A projected date years past the target: the note keeps the real day, and the drawing still ends on the target's."""
+    """A projected date years past the target: the likely date keeps the real days, each with its year, and the drawing still ends on the target's."""
     said = "Going by the entries so far it is most likely reached on Fri 1 Jun 2029."
     far = {"path": PATH, "projected_date": "2029-06-01", "status": "behind", "fit": {"today": 84.5, "per_day": 0.05},
            "projected_range": {"from": "2028-01-01", "to": "2031-01-01", "days_of_history": 42}, "projected_note": said}
     fake_goals([numbers(1, **far), numbers(2, path=PATH)])
     page = signed.get("/goals").text
     goal = signed_in.goal(page, 1)
-    assert goal["notes"] == [said, ASK] and goal["ends"] == ["Sun 1 Nov", "Tue 2 Feb 2027"]
+    assert goal["facts"][-1] == ("Likely date", "1 Jan 2028 to 1 Jan 2031") and goal["notes"] == [NOT_LIKELY, ASK] and goal["ends"] == ["1 Nov", "2 Feb"]
     marks = drawing_marks(page, 1)
     assert marks == drawing_marks(page, 2) and marks["plan"][1][0] == 100 and marks["days"][-1][0] < 100
 
 
-def test_the_dashed_mark_is_named_once_and_only_where_a_goal_draws_it(signed, fake_goals):
-    """One line over the goals says what the dashed mark on each way is. It is there while a goal draws one, and each drawing
-    is named for a reader who cannot see it."""
-    named = "Dashed mark: today's plan."
-    said = lambda page: signed_in.text(signed_in.panel(page, "Your goals")).count(named)  # noqa: E731
+def test_the_plans_mark_is_named_where_it_stands_and_only_where_a_goal_draws_it(signed, fake_goals):
+    """The word Plan stands under the dashed mark of each bar that has one, and each drawing is named for a reader who cannot
+    see it."""
     fake_goals([numbers(1, path=PATH), numbers(2, path=PATH, line_ended=True)])
     page = signed.get("/goals").text
-    assert [signed_in.goal(page, n)["way"]["mark"] for n in (1, 2)] == [True, False] and said(page) == 1
+    ways = [n for n in signed_in.panel(page, "Your goals").find_all("svg") if n.classes == ["way"]]
+    assert [signed_in.goal(page, n)["way"]["mark"] for n in (1, 2)] == [True, False]
+    assert [[t.text() for t in way.find_all("text")] for way in ways] == [["Plan"], []]
     drawings = [n for n in signed_in.panel(page, "Your goals").find_all("svg") if n.attrs.get("aria-hidden") != "true"
                 and not n.inside("svg")]
     assert [n.classes for n in drawings] == [["way"], ["water"]] * 2
     assert all(n.attrs["role"] == "img" and all(signed_in.as_said(n, part) for part in ("title", "desc")) for n in drawings)
-    fake_goals([numbers(2, path=PATH, line_ended=True)])
-    assert said(signed.get("/goals").text) == 0
 
 
 def test_a_stand_in_read_with_no_plan_draws_no_chart_and_no_legend():
@@ -2284,12 +2295,12 @@ def test_a_stand_in_read_with_no_plan_draws_no_chart_and_no_legend():
 def test_the_chart_takes_the_pages_one_today(signed, monkeypatch):
     """The path is drawn on goal_charts' today, the page's one date: the page reads no other (hardening D6)."""
     goal, reads = numbers(1, path=PATH), []
-    for today in ("2026-11-10", "2027-01-01"):
+    for today in ("2026-11-10", "2028-01-01"):
         monkeypatch.setattr(services, "goal_charts", lambda *a, today=today: {**charts_result([goal]), "today": today})
         reads.append(signed_in.goal(signed.get("/goals").text, 1))
-    assert [day for day, _ in reads[0]["path"]["reads"]] == ["Sun 1 Nov", "Thu 5 Nov", "Tue 10 Nov"]
-    assert [day for day, _ in reads[1]["path"]["reads"]] == ["Sun 1 Nov 2026", "Thu 5 Nov 2026", "Tue 10 Nov 2026"]
-    assert [one["ends"] for one in reads] == [["Sun 1 Nov", "Tue 2 Feb 2027"], ["Sun 1 Nov 2026", "Tue 2 Feb"]]
+    assert [day for day, _ in reads[0]["path"]["reads"]] == ["1 Nov", "5 Nov", "10 Nov"]
+    assert [day for day, _ in reads[1]["path"]["reads"]] == ["1 Nov 2026", "5 Nov 2026", "10 Nov 2026"]
+    assert [one["ends"] for one in reads] == [["1 Nov", "2 Feb"], ["1 Nov 2026", "2 Feb"]]
 
 
 FACT_STATES = {
@@ -2312,27 +2323,25 @@ FACT_STATES = {
 @pytest.mark.parametrize("state", sorted(FACT_STATES))
 def test_each_fact_is_its_reads_field_cell_by_cell(signed, fake_goals, state):
     """The facts, term by term, against the read's own fields: what now is, the start with its day, Plan for today
-    (rule 2's figure, left out on the line), Needed and So far a week, and each missing fact's words. Under them, when it
-    may be reached as projected_note says it."""
+    (rule 2's figure, left out on the line), the paces a week, when it is likely reached, and each missing
+    fact's words. Under them, what the goal's standing means."""
     values = FACT_STATES[state]
     goal = one_goal(signed, fake_goals, **values)
     held = numbers(1, **values)
     assert goal["facts"] == fact_rows(held, "2026-11-10")
-    assert goal["notes"][0] == (held["projected_note"] or "The target is reached.")
+    assert goal["notes"][0] == web.goal_words(held)["means"]
 
 
 def test_the_facts_words_for_each_missing_fact_and_a_reached_goal(signed, fake_goals):
     goal = one_goal(signed, fake_goals, **FACT_STATES["nothing worked out"])
-    assert goal["facts"][-2:] == [("Needed", "Not worked out yet"), ("So far", "Not enough data yet")]
-    assert goal["notes"] == ["A projection needs 4 points in the last 6 weeks."]
-    for state, said in (("reached", "The target is reached."),
-                        ("reached in one session", "Reached on Mon 9 Nov, in one session: an estimated max of 100 kg.")):
+    assert goal["facts"][-3:] == [("Pace needed", "Not worked out yet"), ("Pace so far", "Not enough data yet"), ("Likely date", "Not known yet")]
+    assert goal["notes"] == [EARLY]
+    for state in ("reached", "reached in one session"):
         goal = one_goal(signed, fake_goals, **FACT_STATES[state])
-        assert (goal["verdict"], goal["notes"]) == ("Reached", [said])
+        assert (goal["verdict"], goal["notes"]) == ("Reached", [REACHED_IT]) and "Likely date" not in dict(goal["facts"])
     goal = one_goal(signed, fake_goals)
-    assert goal["facts"][1] == ("Started at", f"80{NB}kg, Sun 1 Nov")
-    assert goal["notes"] == [
-        "Going by the entries so far it is most likely reached between Sun 20 Dec and Wed 20 Jan 2027."]
+    assert goal["facts"][1] == ("Started at", f"80{NB}kg on 1 Nov")
+    assert goal["notes"] == [LIKELY] and goal["facts"][-1] == ("Likely date", "20 Dec to 20 Jan")
 
 
 def test_plan_for_today_prints_the_figure_plan_line_prints_widened_and_not(signed, fake_goals):
@@ -2355,7 +2364,7 @@ def test_plan_for_today_on_the_real_page_is_the_plan_figure_plan_line_says(signe
         goal = signed_in.goal(page, g["goal_id"])
         plan = dict(goal["facts"]).get("Plan for today")
         if g["vs_plan"] == "on the line":
-            assert plan is None and len(goal["facts"]) == 4
+            assert plan is None and len(goal["facts"]) == 5
             continue
         if g["line_ended"]:
             assert g["plan_line"] == "79 kg now, from 80 kg: 4 kg to go. The date was Fri 13 Nov."
@@ -2371,10 +2380,10 @@ def test_plan_for_today_on_the_real_page_is_the_plan_figure_plan_line_says(signe
 
 def test_rule_3_leaves_out_plan_for_today_on_the_line_only(signed, fake_goals):
     terms = lambda goal: [term for term, _ in goal["facts"]]  # noqa: E731
-    assert terms(one_goal(signed, fake_goals, **FACT_STATES["on the line"])) == ["Now is", "Started at", "Needed", "So far"]
+    assert terms(one_goal(signed, fake_goals, **FACT_STATES["on the line"])) == ["Measured by", "Started at", "Pace needed", "Pace so far", "Likely date"]
     for vs_plan in ("ahead", "behind"):
         assert terms(one_goal(signed, fake_goals, vs_plan=vs_plan)) == [
-            "Now is", "Started at", "Plan for today", "Needed", "So far"], vs_plan
+            "Measured by", "Started at", "Plan for today", "Pace needed", "Pace so far", "Likely date"], vs_plan
 
 
 def test_a_passed_target_date_leaves_the_target_and_no_plan_for_today(signed, monkeypatch):
@@ -2384,9 +2393,9 @@ def test_a_passed_target_date_leaves_the_target_and_no_plan_for_today(signed, mo
     [g] = services.goal_charts(uid)["goals"]
     assert g["line_ended"] and g["should_be_today"] == g["target_value"] == 75
     goal = signed_in.goal(signed.get("/goals").text, g["goal_id"])
-    assert goal["facts"] == [("Now is", "the latest weigh-in"), ("Started at", f"80{NB}kg, Tue 10 Nov"),
-                             ("Needed", "Not worked out yet"), ("So far", "Not enough data yet")]
-    assert goal["way"] == {"says": f"79{NB}kg now, from 80{NB}kg. The goal is 75{NB}kg.", "mark": False}
+    assert goal["facts"] == [("Measured by", "the latest weigh-in"), ("Started at", f"80{NB}kg on 10 Nov"),
+                             ("Pace needed", "Not worked out yet"), ("Pace so far", "Not enough data yet")]
+    assert goal["way"] == {"says": f"Now 79{NB}kg. It started at 80{NB}kg. The goal is 75{NB}kg.", "mark": False}
 
 
 @pytest.mark.parametrize("state", GOAL_STATES)
@@ -2417,8 +2426,8 @@ def test_a_goal_runs_its_row_path_facts_the_line_to_ask_and_actions(signed, fake
     page = signed.get("/goals").text
     parts = ["name", "verdict", "way", "small", "path", "facts", "note"]
     assert parts_of(page, 1) == [*parts, "form", "form"]
-    assert parts_of(page, 2) == [*parts, "note", "form", "form"]
-    assert signed_in.goal(page, 2)["notes"] == [BETWEEN, ASK]
+    assert parts_of(page, 2) == [*(part for part in parts if part != "verdict"), "note", "form", "form"]
+    assert signed_in.goal(page, 2)["notes"] == [NOT_LIKELY, ASK]
 
 
 def closed_rows(page: str) -> list[tuple]:
@@ -2436,7 +2445,7 @@ def closed_rows(page: str) -> list[tuple]:
 
 
 def test_closed_goals_each_say_their_label_what_became_of_it_the_day_in_the_persons_zone_and_reopen(signed, fake_goals):
-    """Each closed goal: its label, Hit or Dropped, the day it was closed in the person's own zone through day_utc
+    """Each closed goal: its label, Reached or Dropped, the day it was closed in the person's own zone through on_day_utc
     (either side of their midnight), and Reopen, which sends its revision."""
     services.update_settings(only_user().id, {"time_zone": "Asia/Kolkata"}, "web")
     closed = [{**CLOSED[0], "closed_at": "2026-11-05T18:29:00+00:00", "revision": 3},   # 23:59 on Thu 5 Nov in India
@@ -2444,14 +2453,14 @@ def test_closed_goals_each_say_their_label_what_became_of_it_the_day_in_the_pers
     fake_goals([numbers(1)], closed)
     page, token = signed.get("/goals").text, session_of(signed)["csrf"]
     assert closed_rows(page) == [
-        ("goal-9", "Bench Press 80 kg", "Hit, Thu 5 Nov", goal_forms(9, token, ("Reopen", "open"), revision="3")),
-        ("goal-10", "Waist 85 cm", "Dropped, Fri 6 Nov", goal_forms(10, token, ("Reopen", "open")))]
+        ("goal-9", "Bench Press 80 kg", "Reached on 5 Nov", goal_forms(9, token, ("Reopen", "open"), revision="3")),
+        ("goal-10", "Waist 85 cm", "Dropped on 6 Nov", goal_forms(10, token, ("Reopen", "open")))]
 
 
 def test_a_closed_goal_without_a_closing_time_says_no_day(signed, fake_goals):
     fake_goals([], [{**CLOSED[0], "closed_at": None}])
     [(_, name, said, _)] = closed_rows(signed.get("/goals").text)
-    assert (name, said) == ("Bench Press 80 kg", "Hit")
+    assert (name, said) == ("Bench Press 80 kg", "Reached")
 
 
 def test_no_goals_is_one_invitation_that_points_to_the_assistant_and_the_form(signed, fake_goals):
@@ -2462,10 +2471,10 @@ def test_no_goals_is_one_invitation_that_points_to_the_assistant_and_the_form(si
     [hello] = signed_in.main(page).find_all("section", "hello")
     assert signed_in.text(hello.find_all("h2")[0]) == "What are you after?"
     assert signed_in.text(hello.find_all("p", "lead")[0]) == (
-        "Stronger, lighter, faster: say it in your own words. Your AI sets the goal with you, and it shows here.")
+        "Tell your AI in your own words. It sets the goal with you.")
     assert [c.text() for c in hello.find_all("code")] == ["Hey, help me set a goal in Spotter."]
     assert [(a.text(), a.attrs["href"]) for a in hello.find_all("a")] == [
-        ("Or set one by hand", "/goals?kind=bodyweight#set-goal")]
+        ("Add one here", "/goals?kind=bodyweight#set-goal")]
     assert signed_in.panel(page, "Your goals") is None and "Claude" not in page.split("<main")[1]
     assert "/goals" not in CLAUDE_SKIPS
 
@@ -2477,11 +2486,10 @@ def test_no_open_goals_beside_closed_goals_says_so_over_the_closed_ones(signed, 
     page = signed.get("/goals").text
     goals = signed_in.panel(page, "Your goals")
     assert [(n.tag, n.classes) for n in goals.elements()] == [
-        ("h2", []), ("p", ["note"]), ("div", ["list"]), ("p", ["note", "last"])]
+        ("h2", []), ("p", ["note"]), ("div", ["list"]), ("div", ["new-goal"])]
     assert goals.elements()[1].text() == "No open goals." and "on track" not in goals.text()
     assert [goal_id for goal_id, *_ in closed_rows(page)] == ["goal-9", "goal-10"]
-    assert goals.elements()[3].text() == (
-        "A new goal: tell your AI what you want, in your own words. It sets it with you. Or set it by hand.")
+    assert goals.elements()[3].text() == "Want a new goal? Tell your AI. Add one here"
     assert not signed_in.main(page).find_all("section", "hello")
 
 

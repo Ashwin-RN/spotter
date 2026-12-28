@@ -1442,7 +1442,7 @@ def test_settings_offers_a_list_with_the_current_zone_selected_and_no_typing(cli
 def test_with_no_zone_settings_says_utc_and_asks_for_a_choice(client):
     sign_in(client, zone=None)
     page = client.get("/settings").text
-    assert zone_row(page) == ("Not chosen yet", [("time-zone", "None yet, so today is counted in UTC")])
+    assert zone_row(page) == ("Not chosen yet", [("time-zone", "Until you choose, days are counted in UTC")])
     assert '<option value="" selected>Choose your time zone</option>' in page
     assert options(page)[0] == ("", True) and sum(selected for _, selected in options(page)) == 1
 
@@ -1675,21 +1675,22 @@ def eaten_of(page: str) -> dict:
     macro's row, and the lines below them. A new account's page has no such panel."""
     [food] = [s for s in board().main(page).find_all("section", "panel") if s.attrs.get("aria-labelledby") == "food-title"]
     [head] = food.find_all("div", "eaten")
-    [note] = head.find_all("p", "note")
-    under = [""]
-    for child in note.children:  # a br starts a line
-        if isinstance(child, str):
-            under[-1] += child
-        elif child.is_("br"):
-            under.append("")
-        else:
-            under[-1] += child.text()
+    under = []
+    for note in head.find_all("p", "note"):
+        under.append("")
+        for child in note.children:  # a br starts a line
+            if isinstance(child, str):
+                under[-1] += child
+            elif child.is_("br"):
+                under.append("")
+            else:
+                under[-1] += child.text()
     return {"name": board().text(head.find_all("h2")[0]), "figure": board().text(head.find_all("p", "big")[0]),
-            "under": [tr.squash(line.replace("\u00a0", " ")) for line in under],
+            "under": [tr.squash(line.replace("\u00a0", " ")) for line in under if line.strip()],
             "left": next((board().text(p) for p in head.find_all("p", "left")), None),
             "macros": {board().text(r.elements()[0]): board().text(r.find_all("span", "said")[0])
                        for r in food.find_all("div", "row")},
-            "below": [board().text(p) for p in head.parent.elements() if p.is_("p", "note")]}
+            "below": [board().text(p) for p in head.parent.elements() if p.is_("p", "note") or p.is_("dl", "facts")]}
 
 
 def eaten_lines(page: str) -> list[tuple[str, str, str, str]]:
@@ -1718,7 +1719,7 @@ def test_every_page_renders_for_a_person_with_no_entries(client):
     assert re.findall(r'<option value="([a-z_]+)">', kinds) == list(web.MEASUREMENT_KINDS)
     assert 'rel="next"' not in page  # nothing after today
     progress = client.get("/progress")
-    assert progress.status_code == 200 and board().panels(progress.text) == [] and "The first line starts it" in progress.text
+    assert progress.status_code == 200 and board().panels(progress.text) == [] and "Your progress shows here" in progress.text
     lift = client.get("/progress/back-squat")
     assert lift.status_code == 200 and "No sets of Back Squat logged yet" in lift.text
     settings_page = client.get("/settings")
@@ -1756,12 +1757,12 @@ def test_the_day_shows_sessions_sets_bests_weigh_in_and_measurements(client, sto
     squat = board().row(lifts, "Back Squat")
     assert board().facts(squat) == {"Set 1": "65 kg × 5", "Set 2": "65 kg × 5", "Set 3": "65 kg × 5"}
     assert notes_of(board().row(lifts, "The whole session")) == ["Notes felt strong"]
-    assert "New best: Back Squat estimated max" in page and "up from 70 kg" in page  # the service's own text
+    assert "New best: estimated max" in page and "up from 70\u00a0kg" in page  # the service's own text
     assert board().rows(weight) == {"Weigh-in today": "78.4 kg"} and "78.4\u00a0kg" in page
     assert board().rows(also) == {"Waist": "84.5 cm", "Steps": "9,500 steps", "Sleep": "7.25 h"}
     assert "84.5\u00a0cm" in page and "7.25\u00a0h" in page  # a unit never leaves its figure at a line's end
     assert [board().text(p) for p in board().row(also, "Steps").find_all("p")] == \
-        ["The day's total.", "Set the day's total 9,500 steps"]
+        ["The day's total.", "Set the total to 9,500 steps"]
     entries = [("lift_session", stocked["session"]), ("bodyweight", stocked["weigh_in"])] + \
               [("measurement", i) for i in stocked["measurements"]]
     for kind, entry_id in entries:
@@ -1836,9 +1837,9 @@ def expected_weigh_ins(user_id: int) -> tuple[str, dict]:
     entered with its day. No pace is among them. With none in the 28 days, the last one before them."""
     trends, grid = services.get_trends(user_id), services.get_days(user_id)
     bw, weight, today = trends["bodyweight"], grid["weight"], grid["today"]
-    facts = {f"{term}, {formatting.day(weight[side]['date'], today)}": plain(weight[side]["kg"], "weigh_in")
+    facts = {term: f"{plain(weight[side]['kg'], 'weigh_in')} on {formatting.on_day(weight[side]['date'], today)}"
              for term, side in (("Latest", "latest"), ("Highest", "high"), ("Lowest", "low"))} if weight else \
-        {"Latest, before these days": plain(bw["now"], "weigh_in")}
+        {"Before these days": plain(bw["now"], "weigh_in")}
     return plain(bw["weigh_ins_28d"], "count"), facts
 
 
@@ -1848,17 +1849,14 @@ def expected_dots(user_id: int) -> list[str]:
     for row in sorted(rows(Bodyweight, user_id), key=lambda row: (row.date, row.id)):
         if row.deleted_at is None and row.date > today - timedelta(days=28):
             by_day[row.date] = float(row.kg)
-    return [f"{formatting.day(on, today)}: {plain(kg, 'weigh_in')}" for on, kg in by_day.items()]
-
-
-DOTS = "Of the last 28 days. Dots are weigh-ins."
+    return [f"{formatting.on_day(on, today)}: {plain(kg, 'weigh_in')}" for on, kg in by_day.items()]
 
 
 def test_progress_shows_each_lift_and_the_body_weight_trend(client, stocked):
     page = client.get("/progress").text
     [lift] = services.get_progress(only_user().id)["lifts"]
     figure, facts, lines = panel_read(page, "Lifts")["rows"]["Back Squat"]
-    today = formatting.day(stocked["today"], stocked["today"])
+    today = formatting.on_day(stocked["today"], stocked["today"])
     trend = {} if lift["slope_per_week"] is None else {"Trend": rate_said(lift["slope_per_week"])}
     assert (figure, facts, lines) == (plain(lift["current_estimated_max_kg"], "estimated_max"),
                                       {"Best set": "65 kg × 5", **trend, "Last trained": today}, [])
@@ -1866,7 +1864,7 @@ def test_progress_shows_each_lift_and_the_body_weight_trend(client, stocked):
     links_in = [(s.text(a), a.attrs["href"]) for a in s.row(s.panel(page, "Lifts"), "Back Squat").find_all("a")]
     assert links_in == [(today, f"/day/{stocked['today'].isoformat()}"), ("Open its page", "/progress/back-squat")]
     weigh_ins, held, _ = panel_read(page, "Body weight")["rows"]["Weigh-ins"]
-    assert (weigh_ins, held) == expected_weigh_ins(only_user().id) and held[f"Latest, {today}"] == "78.4 kg"
+    assert (weigh_ins, held) == expected_weigh_ins(only_user().id) and held["Latest"] == f"78.4 kg on {today}"
     drawn = weight_drawn(page)
     assert drawn["dots"] == expected_dots(only_user().id) and len(drawn["dots"]) == 2
     assert drawn["name"].startswith("Body weight. From ")
@@ -1942,8 +1940,8 @@ def test_body_weight_with_every_weigh_in_older_than_28_days_says_so(client):
     held = panel_read(page, "Body weight")
     # The last weigh-in of all, said to be older: none of the 28 days to call the highest or the lowest.
     assert (held["figure"], held["beside"], held["lines"]) == ("80.6 kg", None, ["No weigh-ins in the last 28 days."])
-    assert held["rows"]["Weigh-ins"][:2] == expected_weigh_ins(only_user().id) == ("0", {"Latest, before these days": "80.6 kg"})
-    assert held["rows"]["Weigh-ins"][2] == ["Of the last 28 days."]
+    assert held["rows"]["Weigh-ins"][:2] == expected_weigh_ins(only_user().id) == ("0", {"Before these days": "80.6 kg"})
+    assert held["rows"]["Weigh-ins"][2] == []
     assert weight_drawn(page) is None and "7-day average" not in page
 
 
@@ -1961,11 +1959,11 @@ def test_body_weight_with_one_weigh_in_in_the_28_days_waits_for_the_second(clien
     count, facts, lines = held["rows"]["Weigh-ins"]
     assert (count, facts) == expected_weigh_ins(only_user().id) and count == "1"
     today = today_of(only_user())
-    on = formatting.day(today - timedelta(days=weigh_ins[-1][0]), today)
-    assert facts == {f"{term}, {on}": f"{weigh_ins[-1][1]} kg" for term in ("Latest", "Highest", "Lowest")}
+    on = formatting.on_day(today - timedelta(days=weigh_ins[-1][0]), today)
+    assert facts == {term: f"{weigh_ins[-1][1]} kg on {on}" for term in ("Latest", "Highest", "Lowest")}
     # The figure is that weigh-in, whatever the older ones were, and with one there is no change to say.
     assert (held["figure"], held["beside"]) == (f"{weigh_ins[-1][1]} kg", None)
-    assert lines == ["Of the last 28 days."] and "7-day average" not in page
+    assert lines == [] and "7-day average" not in page
 
 
 @pytest.mark.parametrize("weigh_ins, figure, moved", [
@@ -1977,14 +1975,14 @@ def test_body_weight_with_two_in_the_28_days_draws_the_chart(client, weigh_ins, 
     page = weighed_page(client, *weigh_ins)
     held, today = panel_read(page, "Body weight"), today_of(only_user())
     assert weight_drawn(page)["dots"] == expected_dots(only_user().id) == [
-        f"{formatting.day(today - timedelta(days=back), today)}: {plain(float(kg), 'weigh_in')}" for back, kg in weigh_ins[-2:]]
+        f"{formatting.on_day(today - timedelta(days=back), today)}: {plain(float(kg), 'weigh_in')}" for back, kg in weigh_ins[-2:]]
     assert weight_drawn(page)["lined"]  # from the 2nd day on
-    first = formatting.day(today - timedelta(days=weigh_ins[-2][0]), today)
+    first = formatting.on_day(today - timedelta(days=weigh_ins[-2][0]), today)
     assert (held["figure"], held["beside"]) == (figure, f"{moved} since {first}")
     assert held["lines"] == [] and not [words for words in BODY_WEIGHT_WORDS if words in page]
     count, facts, lines = held["rows"]["Weigh-ins"]
     assert (count, facts) == expected_weigh_ins(only_user().id) and count == "2"
-    assert lines == [DOTS] and "7-day average" not in page
+    assert lines == [] and "7-day average" not in page
 
 
 def test_body_weight_with_no_weigh_in_points_to_today(client):
@@ -1992,9 +1990,8 @@ def test_body_weight_with_no_weigh_in_points_to_today(client):
     page = client.get("/progress").text
     [hello] = board().main(page).find_all("section", "hello")
     assert [board().text(e) for e in hello.elements()] == [
-        "The first line starts it", "Your weight, your lifts, your food and your cardio each get a graph here, from the first "
-        "time you log one.", "Start on Today"]
-    assert [(a.attrs["href"], a.text()) for a in hello.find_all("a")] == [("/today", "Start on Today")]
+        "Your progress shows here", "Log your weight, lifts, food or cardio. Each gets its own graph.", "Go to Today"]
+    assert [(a.attrs["href"], a.text()) for a in hello.find_all("a")] == [("/today", "Go to Today")]
     assert not re.search(r"\d", board().text(board().main(page)))  # no figure, and no 0
     # With something else logged, the page still draws no weight and says nothing of one.
     assert "error" not in services.log_food(only_user().id, {"entries": [{"description": "Poha", "kcal": 250}]}, "claude")
@@ -2171,7 +2168,7 @@ def test_a_weigh_in_moved_to_a_day_that_has_one_joins_it_there(client, stocked):
         == [78.4, 78.9]
     weighed = board().row(day_of(client, on), "Weigh-in")
     assert board().text(weighed.elements()[0]) == "Weigh-in 78.4 kg"  # the later of the two is the day's
-    assert [board().text(p) for p in weighed.find_all("p")] == ["The last of 2.", "78.9 kg", "78.4 kg"]
+    assert [board().text(p) for p in weighed.find_all("p")] == ["You weighed in 2 times.", "78.9 kg", "78.4 kg"]
 
 
 @pytest.mark.parametrize("which", ["lift_session", "bodyweight", "measurement"])
@@ -2554,11 +2551,11 @@ def test_a_day_with_no_food_or_cardio(client):
     sign_in(client)
     page = day_of(client, today_of(only_user()) - timedelta(days=1))
     # No food at all: the panel says so, with no meal, no dial and no macro; no cardio panel; More names both.
-    assert eaten_of(page) == {"name": "Eaten", "figure": "No food logged", "under": ["No calorie target set"], "left": None,
+    assert eaten_of(page) == {"name": "Eaten", "figure": "No food logged", "under": [], "left": None,
                               "macros": {}, "below": []}
     assert board().foods(page) == [] and board().panels(page) == ["Eaten", "More"]
     assert not_logged(page) == ("Not logged on this day",
-                                "Food, lifts, cardio, a weigh-in and measurements. Tell your AI and it shows here.")
+                                "Food, lifts, cardio, a weigh-in and measurements.")
     activities = re.search(r'<select id="cardio-exercise" name="exercise" required>(.*?)</select>', page, re.S).group(1)
     names = [e["name"] for e in services.all_exercises("cardio")["exercises"]]
     assert re.findall(r'<option value="([^"]+)">', activities) == names and len(names) >= 15
@@ -2569,18 +2566,17 @@ def test_the_day_shows_food_by_meal_with_each_source_and_the_numbers(client, fed
     page = day_of(client, fed["today"])
     # decision 14: the saved food's name, then its kcal and the serving in its own words; the description ("Roti", the name)
     # is not shown twice. macros-and-asking.md: the estimate's portion, "1", in the person's words.
-    assert eaten_lines(page) == [("Breakfast", "Tea", "40 kcal", "You said."),
-                                 ("Lunch", "Roti", "240 kcal", "2 rotis. Saved food."),
+    assert eaten_lines(page) == [("Breakfast", "Tea", "40 kcal", "You gave this number."),
+                                 ("Lunch", "Roti", "240 kcal", "2 rotis. From your saved foods."),
                                  ("Lunch", "Dal", "180 kcal", "1. Estimate.")]
     assert [notes_of(f["row"]) for f in board().foods(page)] == [[], [], []]
     # A meal with nothing in it is not drawn.
     assert board().rows(board().panel(page, "Eaten today so far")) == {"Breakfast": "40 kcal", "Lunch": "420 kcal"}
     numbers = services.get_log(only_user().id, fed["today"], 1)["days"][0]["food"]
     assert numbers["total_kcal"] == 460 and numbers["estimated_kcal"] == 180
-    share = formatting.show(numbers["estimated_share_pct"], "percent")
     # No target, and add-back off.
     assert eaten_of(page) == {"name": "Eaten today so far", "figure": "460 kcal", "left": None, "macros": {}, "below": [],
-                              "under": ["No calorie target set. Set one", f"180 kcal estimated, {share}"]}
+                              "under": ["180 kcal is estimated", "Set a calorie target"]}
     assert "460\u00a0kcal" in page and "2\u00a0rotis" in page  # a unit never leaves its figure at a line's end
     for entry_id in fed["food"]:
         assert f'href="/entries/food_entry/{entry_id}/edit"' in page
@@ -2591,27 +2587,27 @@ def test_a_target_shows_target_and_remaining_and_add_back_shows_net(client, fed)
     uid = only_user().id
     services.update_settings(uid, {"calorie_target_kcal": 2200}, "web")
     food = eaten_of(day_of(client, fed["today"]))
-    assert food["under"][0] == "of 2,200 kcal" and food["below"] == []
+    assert food["under"][0] == "Target 2,200 kcal" and food["below"] == []
     assert food["left"] == "1,740 kcal left"
     services.update_settings(uid, {"add_back_exercise_kcal": True}, "web")
     net = services.get_log(uid, fed["today"], 1)["days"][0]["food"]["net_kcal"]
     assert net == 460 - fed["estimate"]["kcal"]
-    assert eaten_of(day_of(client, fed["today"]))["below"] == [f"{net} kcal net, food minus cardio."]
+    assert eaten_of(day_of(client, fed["today"]))["below"] == [f"Food minus cardio {net} kcal"]
 
 
 def test_the_day_shows_cardio_with_pace_estimate_and_machine_number_and_names_the_compendium(client, fed):
     page = day_of(client, fed["today"])
     cardio = board().panel(page, "Cardio")
     assert board().rows(cardio) == {"Treadmill Run": "30:00"}
-    assert board().facts(cardio) == {"Time (m:ss)": "30:00", "Distance": "5 km", "Pace per km": "6:00",
-                                     "Calories, estimated": f"{fed['estimate']['kcal']} kcal", "Machine said": "300 kcal"}
+    assert board().facts(cardio) == {"Time": "30:00", "Distance": "5 km", "Pace per km": "6:00",
+                                     "Estimated calories": f"{fed['estimate']['kcal']} kcal", "On the machine": "300 kcal"}
     assert actions_of(cardio) == [("Edit", f"/entries/cardio_entry/{fed['run']}/edit"),
                                   ("Delete", f"/entries/cardio_entry/{fed['run']}/delete")]
     assert page.count(ATTRIBUTION) == 1 and '<footer class="attribution">' in page
     assert "no weigh-in when it was logged" not in page
 
 
-NO_ESTIMATE_NOTE = "There was no weigh-in when it was logged. Log a weigh-in and new cardio gets an estimate."
+NO_ESTIMATE_NOTE = "Log a weigh-in and your next cardio gets an estimate."
 
 
 def test_cardio_with_no_weigh_in_has_no_estimate_a_note_and_no_attribution(client):
@@ -2619,8 +2615,8 @@ def test_cardio_with_no_weigh_in_has_no_estimate_a_note_and_no_attribution(clien
     stock_food(only_user(), weigh_in=False)
     page = day_of(client, today_of(only_user()).isoformat())
     run = board().row(page, "Treadmill Run")
-    assert board().facts(run) == {"Time (m:ss)": "30:00", "Distance": "5 km", "Pace per km": "6:00", "Calories": "No estimate",
-                                  "Machine said": "300 kcal"}
+    assert board().facts(run) == {"Time": "30:00", "Distance": "5 km", "Pace per km": "6:00", "Calories": "No estimate",
+                                  "On the machine": "300 kcal"}
     assert [board().text(p) for p in run.find_all("p", "note")] == [NO_ESTIMATE_NOTE]
     assert ATTRIBUTION not in page
 
@@ -2663,7 +2659,7 @@ def test_a_day_with_thirty_food_entries(client):
                for n in range(30)]
     assert "error" not in services.log_food(uid, {"entries": entries}, "claude")
     page = day_of(client, today_of(only_user()).isoformat())
-    assert sorted(eaten_lines(page)) == sorted((e["meal"].capitalize(), e["description"], f"{e['kcal']} kcal", "You said.")
+    assert sorted(eaten_lines(page)) == sorted((e["meal"].capitalize(), e["description"], f"{e['kcal']} kcal", "You gave this number.")
                                                for e in entries)
     assert page.count('href="/entries/food_entry/') == 30
     assert eaten_of(page)["figure"] == f"{sum(10 + n for n in range(30))} kcal"
@@ -2755,7 +2751,7 @@ def test_editing_a_foods_kcal_makes_it_you_said(client, fed):
     assert r.status_code == 303 and r.headers["location"] == SITE + f"/day/{fed['today']}?saved=food_entry:{dal}:2"
     row = next(e for e in rows(FoodEntry, only_user().id) if e.id == dal)
     assert (row.kcal, row.source, row.estimated) == (150, "you_said", False)
-    assert eaten_lines(day_of(client, fed["today"]))[-1] == ("Lunch", "Dal", "150 kcal", "1. You said.")  # its portion
+    assert eaten_lines(day_of(client, fed["today"]))[-1] == ("Lunch", "Dal", "150 kcal", "1. You gave this number.")  # its portion
 
 
 def test_editing_a_foods_description_or_meal_keeps_its_tag(client, fed):
@@ -3022,7 +3018,7 @@ def test_confirm_makes_an_estimate_the_persons_number(client, fed):
     assert (row.kcal, row.source, row.estimated) == (180, "you_said", False)
     assert calls(only_user().id)[start:] == [("edit_entry", True, None)]
     page = day_of(client, fed["today"])
-    assert eaten_lines(page)[-1] == ("Lunch", "Dal", "180 kcal", "1. You said.")  # its portion
+    assert eaten_lines(page)[-1] == ("Lunch", "Dal", "180 kcal", "1. You gave this number.")  # its portion
     assert actions_of(board().foods(page)[-1]["row"]) == [("Edit", f"/entries/food_entry/{dal}/edit"),
                                                           ("Delete", f"/entries/food_entry/{dal}/delete")]
     assert "/confirm" not in page
@@ -3682,9 +3678,9 @@ def test_a_new_accounts_today_says_what_to_do_first(client):
     [hello] = board().main(page).find_all("section", "hello")
     assert hello.attrs["aria-labelledby"] == "hello-title" == hello.find_all("h2")[0].attrs["id"]
     assert [board().text(e) for e in (*hello.find_all("h2"), *hello.find_all("p"), *hello.find_all("code"))] == [
-        "Your record starts here", f"Send this to your AI. It asks you {asked} questions. After that, tell it what you ate, "
-        "lifted or did.", "Hey, can you help me set up Spotter?"]
-    assert [(a.attrs["href"], a.text()) for a in hello.find_all("a")] == [("/setup", "Not added yet? How to add it")]
+        "Your record starts here", f"Send this to your AI. It asks you {asked} questions. Then tell it what you eat, "
+        "lift or do.", "Hey, can you help me set up Spotter?"]
+    assert [(a.attrs["href"], a.text()) for a in hello.find_all("a")] == [("/setup", "Add Spotter to your AI first")]
     assert not hello.find_all("form") and "sample" not in page.casefold()
     # Under it the row More alone, with the forms: no food, no weigh-in and no lifts are drawn or counted.
     assert board().panels(page) == ["More"] and not_logged(page) is None and list(foldouts_of(page)) == [
@@ -3697,10 +3693,10 @@ def test_a_new_account_on_another_day_shows_the_food_state_without_yet(client):
     yesterday = (today_of(only_user()) - timedelta(days=1)).isoformat()
     page = day_of(client, yesterday)
     assert board().panels(page) == ["Eaten", "More"]
-    assert eaten_of(page) == {"name": "Eaten", "figure": "No food logged", "under": ["No calorie target set"], "left": None,
+    assert eaten_of(page) == {"name": "Eaten", "figure": "No food logged", "under": [], "left": None,
                               "macros": {}, "below": []}
     assert not_logged(page) == ("Not logged on this day",
-                                "Food, lifts, cardio, a weigh-in and measurements. Tell your AI and it shows here.")
+                                "Food, lifts, cardio, a weigh-in and measurements.")
     assert f'<form method="post" action="/day/{yesterday}/food#add-food">' in foldout_of(page)
     assert "Your record starts here" not in page and " yet" not in board().text(board().main(page))
 
@@ -3709,12 +3705,12 @@ def test_a_day_with_food_shows_the_days_kcal_big_with_its_unit(client, fed):
     page = day_of(client, fed["today"])
     food = eaten_of(page)
     assert (food["name"], food["figure"]) == ("Eaten today so far", "460 kcal")
-    assert food["under"][0] == "No calorie target set. Set one"
+    assert food["under"][-1] == "Set a calorie target"
     assert '<p class="big" data-big>460\u00a0kcal</p>' in page
     assert board().panels(page) == ["Eaten today so far", "Cardio", "Body weight", "More"]
     said = board().rows(page)
     assert (said["Weigh-in today"], said["Treadmill Run"]) == ("80 kg", "30:00")
-    assert not_logged(page) == ("Not logged today", "Lifts and measurements. Tell your AI and it shows here.")
+    assert not_logged(page) == ("Not logged today", "Lifts and measurements.")
     assert f'action="/day/{fed["today"]}/food#add-food"' in page and 'id="add-food"' in page
     assert "Your record starts here" not in page
 
@@ -3729,10 +3725,10 @@ def test_food_that_totals_zero_is_a_day_with_food(client):
 
 
 @pytest.mark.parametrize("target, eaten, line, left", [
-    (None, 460, "No calorie target set. Set one", None),
-    (2000, 460, "of 2,000 kcal", "1,540 kcal left"),
-    (1000, 1160, "of 1,000 kcal", "160 kcal over"),
-    (1200, 1200, "of 1,200 kcal", "0 kcal left"),
+    (None, 460, "Set a calorie target", None),
+    (2000, 460, "Target 2,000 kcal", "1,540 kcal left"),
+    (1000, 1160, "Target 1,000 kcal", "160 kcal over"),
+    (1200, 1200, "Target 1,200 kcal", "0 kcal left"),
 ])
 def test_the_line_under_the_number_is_the_target_and_the_dial_says_what_is_left(client, target, eaten, line, left):
     sign_in(client)
@@ -3745,7 +3741,7 @@ def test_the_line_under_the_number_is_the_target_and_the_dial_says_what_is_left(
     [food] = [p for p in board().main(page).find_all("section", "panel") if "of-food" in p.classes]
     assert [board().described(s) for s in food.find_all("svg")] == (
         [f"Eaten. {formatting.show(eaten, 'kcal')} of {formatting.show(target, 'kcal')}"] if target else [])
-    assert ('<a href="/goals#targets">Set one</a>' in page) is (target is None)
+    assert ('<a class="day-link" href="/goals#targets">Set a calorie target</a>' in page) is (target is None)
     assert (eaten_of(page)["under"], eaten_of(page)["left"]) == ([line], left)
 
 
@@ -3757,9 +3753,9 @@ def test_the_target_line_shows_on_a_day_with_no_food_too(client, monkeypatch):
         at = db.utcnow() - timedelta(days=1)
         clock.setattr(db, "utcnow", lambda: at)
         services.update_settings(only_user().id, {"calorie_target_kcal": 2000}, "web")
-    for on, line in ((day_before, "No calorie target set"), (yesterday, "2,000 kcal is the target")):
+    for on, line in ((day_before, []), (yesterday, ["Target 2,000 kcal"])):
         food = eaten_of(day_of(client, on))
-        assert (food["figure"], food["under"]) == ("No food logged", [line]), on
+        assert (food["figure"], food["under"]) == ("No food logged", line), on
 
 
 def test_what_another_day_holds_is_drawn_there_and_named_as_not_logged_today(client):
@@ -3775,7 +3771,7 @@ def test_what_another_day_holds_is_drawn_there_and_named_as_not_logged_today(cli
         assert "error" not in result, result
     on_today = day_of(client, today.isoformat())
     assert not_logged(on_today) == ("Not logged today",
-                                    "Lifts, cardio, a weigh-in and measurements. Tell your AI and it shows here.")
+                                    "Lifts, cardio, a weigh-in and measurements.")
     assert board().panels(on_today) == ["Eaten today so far", "Body weight", "More"]
     assert board().rows(board().panel(on_today, "Body weight")) == {}  # the trend, and no weigh-in of today
     before = day_of(client, yesterday)
@@ -3784,7 +3780,7 @@ def test_what_another_day_holds_is_drawn_there_and_named_as_not_logged_today(cli
     assert {name: board().rows(board().panel(before, name)) for name in ("Lifts", "Cardio", "Also logged")} == {
         "Lifts": {"Back Squat": "Sets of 5 60 kg", "The whole session": ""}, "Cardio": {"Outdoor Walk": "45:00"},
         "Also logged": {"Weigh-in": "79 kg"}}
-    assert not_logged(before) == ("Not logged on this day", "Food and measurements. Tell your AI and it shows here.")
+    assert not_logged(before) == ("Not logged on this day", "Food and measurements.")
 
 
 def test_what_today_holds_is_drawn_and_named_as_not_logged_on_another_day(client):
@@ -3804,11 +3800,11 @@ def test_what_today_holds_is_drawn_and_named_as_not_logged_on_another_day(client
         "Lifts": {"Bench Press": "Sets of 8 40 kg", "The whole session": ""},
         "Cardio": {"Treadmill Run": "1:15:00", "Outdoor Walk": "20:00"}, "Body weight": {"Weigh-in today": "80.25 kg"}}
     assert (eaten_of(page)["name"], eaten_of(page)["figure"]) == ("Eaten today", "No food yet")
-    assert not_logged(page) == ("Not logged today", "Food and measurements. Tell your AI and it shows here.")
+    assert not_logged(page) == ("Not logged today", "Food and measurements.")
     two_ago = day_of(client, today - timedelta(days=2))
     assert board().panels(two_ago) == ["Eaten", "More"]
     assert not_logged(two_ago) == ("Not logged on this day",
-                                   "Food, lifts, cardio, a weigh-in and measurements. Tell your AI and it shows here.")
+                                   "Food, lifts, cardio, a weigh-in and measurements.")
 
 
 DAY_STRIP_CASES = [
@@ -3900,7 +3896,7 @@ def test_the_page_holds_exactly_its_parts(client, monkeypatch, address):
     assert [shape(c) for c in children] == [*head, ("p", "ok"), *asked, ("div", "board")]
     # The week is in today's head alone, folded, with the way to the day before.
     folded = [shape(e) for e in children[0].find_all("details")[0].elements()] if on_today else []
-    assert folded == ([("summary",), ("nav", "week"), ("p", "note"), ("nav", "day-nav")] if on_today else [])
+    assert folded == ([("summary",), ("nav", "week"), ("p", "note", "keys"), ("nav", "day-nav")] if on_today else [])
     assert [shape(c)[:2] for c in children[-1].elements()] == [("section", "panel")] * 2
     assert board().panels(page) == ["Eaten today" if on_today else "Eaten", "More"]
     count = f"{len(web.held_wants(only_user().id).unasked)} questions"
@@ -3948,7 +3944,7 @@ def test_a_day_after_today_is_a_past_day(client):
     assert eaten_of(page)["name"] == "Eaten"
     assert board().rows(board().panel(page, "Also logged")) == {"Weigh-in": "70 kg"}
     assert not_logged(page) == ("Not logged on this day",
-                                "Food, lifts, cardio and measurements. Tell your AI and it shows here.")
+                                "Food, lifts, cardio and measurements.")
     assert 'rel="prev">Previous day</a>' in page and h1_text(page) == (formatting.day_heading(later, today), None)
     assert "Your record starts here" not in page
 
@@ -4020,7 +4016,7 @@ def test_the_meals_run_breakfast_to_snack_and_an_empty_meal_is_not_drawn(client)
     page = day_of(client, today_of(only_user()).isoformat())
     meals = board().rows(board().panel(page, "Eaten today so far"))
     assert list(meals.items()) == [("Breakfast", "250 kcal"), ("Snack", "90 kcal")]
-    assert eaten_lines(page) == [("Breakfast", "Poha", "250 kcal", "You said."), ("Snack", "Biscuits", "90 kcal", "You said.")]
+    assert eaten_lines(page) == [("Breakfast", "Poha", "250 kcal", "You gave this number."), ("Snack", "Biscuits", "90 kcal", "You gave this number.")]
     assert "No food" not in page and "Food" not in not_logged(page)[1]
     # With all 4, in the day's order whatever the order they were logged in.
     assert "error" not in services.log_food(uid, {"entries": [
@@ -4063,10 +4059,10 @@ def log_one(monkeypatch, kind: str) -> dict:
 
 
 @pytest.mark.parametrize("kind, name, kcal, small", [
-    ("saved", "Roti", "360 kcal", "3 rotis. Saved food."),
-    ("saved, its own description", "Roti", "360 kcal", "3 rotis. Saved food. Three rotis with ghee"),
-    ("usda", "Bananas, raw", "134 kcal", "150 g. USDA."),
-    ("stated", "Thali", "650 kcal", "You said."),
+    ("saved", "Roti", "360 kcal", "3 rotis. From your saved foods."),
+    ("saved, its own description", "Roti", "360 kcal", "3 rotis. From your saved foods. Three rotis with ghee"),
+    ("usda", "Bananas, raw", "134 kcal", "150 g. From USDA."),
+    ("stated", "Thali", "650 kcal", "You gave this number."),
     ("estimate", "Biryani", "700 kcal", "1. Estimate."),  # its portion, "1"
 ])
 def test_each_kind_of_entry_draws_its_lines_its_source_and_its_actions(client, monkeypatch, kind, name, kcal, small):
@@ -4087,7 +4083,7 @@ def test_the_source_of_a_food_is_said_apart_from_its_figure(client, fed):
     figures = [f["row"].elements()[1] for f in held]
     assert [n.tag for n in figures] == ["span"] * 3 and not [n for n in figures if n.elements()]
     # In the small line, the last sentence of it: after how much, and never inside a figure.
-    assert [f["small"].split(". ")[-1] for f in held] == ["You said.", "Saved food.", "Estimate."]
+    assert [f["small"].split(". ")[-1] for f in held] == ["You gave this number.", "From your saved foods.", "Estimate."]
     assert [len(f["row"].find_all("small")) for f in held] == [1, 1, 1]
 
 
@@ -4120,15 +4116,15 @@ def test_each_total_shows_by_its_condition(client, estimate, target, add_back):
     page = day_of(client, today_of(only_user()).isoformat())
     numbers = services.get_log(uid, today_of(only_user()).isoformat(), 1)["days"][0]["food"]
     want = {"name": "Eaten today so far", "figure": formatting.show(numbers["total_kcal"], "kcal"), "left": None, "macros": {},
-            "under": ["No calorie target set. Set one"], "below": []}
+            "under": ["Set a calorie target"], "below": []}
     if target:
-        want["under"] = [f"of {formatting.show(target, 'kcal')}"]
+        want["under"] = [f"Target {formatting.show(target, 'kcal')}"]
         want["left"] = formatting.show(numbers["remaining_kcal"], "kcal_left")
     if estimate:
-        want["under"].append(f"{formatting.show(numbers['estimated_kcal'], 'kcal')} estimated, "
-                             f"{formatting.show(numbers['estimated_share_pct'], 'percent')}")
+        said = f"{formatting.show(numbers['estimated_kcal'], 'kcal')} is estimated"
+        want["under"] = [*want["under"], said] if target else [said, *want["under"]]
     if add_back:
-        want["below"] = [f"{formatting.show(numbers['net_kcal'], 'net_kcal')} net, food minus cardio."]
+        want["below"] = [f"Food minus cardio {formatting.show(numbers['net_kcal'], 'net_kcal')}"]
     assert eaten_of(page) == want
 
 
@@ -4139,7 +4135,7 @@ def test_an_estimate_of_zero_kcal_still_shows_the_estimates_line(client):
                                                               {"description": "Pickle", "kcal": 0, "estimated": True, "portion": "1"}]},
                                             "claude")
     page = day_of(client, today_of(only_user()).isoformat())
-    assert eaten_of(page)["under"] == ["No calorie target set. Set one", "0 kcal estimated, 0%"]
+    assert eaten_of(page)["under"] == ["0 kcal is estimated", "Set a calorie target"]
 
 
 def test_over_target_the_dial_says_over(client):
@@ -4157,7 +4153,7 @@ def test_the_food_panel_says_no_of_which_and_brackets_no_figure(client):
     services.update_settings(uid, {"calorie_target_kcal": 2000, "add_back_exercise_kcal": True}, "web")
     stock_food(only_user())
     text = " ".join(board().text(part) for part in food_parts(day_of(client, today_of(only_user()).isoformat())))
-    assert "180 kcal estimated" in text and "kcal net, food minus cardio" in text
+    assert "180 kcal is estimated" in text and re.search(r"Food minus cardio \d+ kcal", text)
     assert not re.search(r"\bof which\b", text, re.I)
     assert not re.search(r"\([^()]*\d[^()]*\)", text), text  # no figure inside brackets
 
@@ -4286,9 +4282,9 @@ def test_food_that_totals_zero_still_draws_the_panel_with_its_totals(client):
     assert "error" not in services.update_settings(uid, {"add_back_exercise_kcal": True}, "web")
     assert "error" not in services.log_food(uid, {"entries": [{"description": "Black coffee", "kcal": 0}]}, "claude")
     page = day_of(client, today_of(only_user()).isoformat())
-    assert [line[1:] for line in eaten_lines(page)] == [("Black coffee", "0 kcal", "You said.")]
+    assert [line[1:] for line in eaten_lines(page)] == [("Black coffee", "0 kcal", "You gave this number.")]
     food = eaten_of(page)
-    assert food["figure"] == "0 kcal" and food["below"] == ["0 kcal net, food minus cardio."]
+    assert food["figure"] == "0 kcal" and food["below"] == ["Food minus cardio 0 kcal"]
     assert "No food" not in page and "Food" not in not_logged(page)[1]
 
 
@@ -4320,23 +4316,23 @@ def test_a_lift_session_shows_its_lifts_its_sets_its_bests_and_its_notes(client,
     squat, whole = board().row(lifts, "Back Squat"), board().row(lifts, "The whole session")
     texts = [b["text"] for b in services.get_log(only_user().id, stocked["today"].isoformat(), 1)["days"][0]
              ["sessions"][0]["new_bests"]]
-    assert texts and [board().text(p) for p in squat.find_all("p")] == [f"New best: {t}" for t in texts]
-    assert board().text(lifts.find_all("div", "hrow")[0]) == f"Lifts {len(texts)} new bests"
+    assert texts and [board().text(p) for p in squat.find_all("p")] == [f"New best: {t.removeprefix('Back Squat ')}" for t in texts]
+    assert board().text(lifts.find_all("div", "hrow")[0]) == "Lifts 1 new best" and len(texts) == 2  # a lift is counted once
     assert board().facts(squat) == {"Set 1": "65 kg × 5", "Set 2": "65 kg × 5", "Set 3": "65 kg × 5"}
     # The session's own: its notes, labelled, and Edit and Delete, which say they are for all of it.
-    assert [board().text(p) for p in whole.find_all("p")] == ["Notes felt strong", "Edit and Delete are for every lift of it."]
+    assert [board().text(p) for p in whole.find_all("p")] == ["Notes felt strong", "This changes every lift in the session."]
     assert [b.text() for b in whole.find_all("p", "entry-note")[0].find_all("b")] == ["Notes"]
     assert actions_of(lifts) == [("Edit", f"/entries/lift_session/{stocked['session']}/edit"),
                                  ("Delete", f"/entries/lift_session/{stocked['session']}/delete")]
     # How a lift is logged is said once, with the forms that log the rest.
     assert [board().text(p) for p in board().row(page, "More").find_all("p", "note")] == [
-        "Food and cardio. Tell your AI and it shows here.", "Lifts are logged through your AI."]
+        "Food and cardio.", "To log lifts, tell your AI."]
 
 
 def test_a_session_with_no_notes_has_no_notes_line(client, stocked):
     lifts = board().panel(day_of(client, stocked["yesterday"]), "Lifts")
     assert notes_of(lifts) == [] and not lifts.find_all(cls="won") and "ew best" not in lifts.text()
-    assert [board().text(p) for p in lifts.find_all("p")] == ["Edit and Delete are for every lift of it."]
+    assert [board().text(p) for p in lifts.find_all("p")] == ["This changes every lift in the session."]
     assert board().facts(lifts)["Set 1"] == "60 kg × 5"
 
 
@@ -4356,7 +4352,7 @@ def test_what_a_day_does_not_hold_is_not_drawn_and_more_names_it(client):
     for line, (name, log) in zip(lines, [*left.items(), (None, None)], strict=True):
         page = day_of(client, yesterday)
         assert board().panels(page) == panels
-        assert not_logged(page) == ("Not logged on this day", f"{line}. Tell your AI and it shows here.")
+        assert not_logged(page) == ("Not logged on this day", f"{line}.")
         if log is None:
             break
         assert "error" not in log(), name
@@ -4372,9 +4368,9 @@ def test_a_set_at_0_kg_says_its_reps_and_no_weight(client):
         assert "error" not in services.log_lifts(uid, {"sets": sets, "new_session": True}, "claude")
     lifts = board().panel(day_of(client, today_of(only_user()).isoformat()), "Lifts")
     first, second = lifts.find_all("div", "list")
-    assert board().rows(first) == {"Pull-Up": "Sets of 6 6", "Session 1, whole": ""}
+    assert board().rows(first) == {"Pull-Up": "Sets of 6 6", "All of session 1": ""}
     assert board().facts(first) == {"Set 1": "6 reps", "Set 2": "6 reps"}
-    assert board().rows(second) == {"Deadlift": "Sets of 5 100 kg", "Pull-Up": "Sets of 8", "Session 2, whole": ""}
+    assert board().rows(second) == {"Deadlift": "Sets of 5 100 kg", "Pull-Up": "Sets of 8", "All of session 2": ""}
     assert board().facts(board().row(second, "Deadlift")) == {"Set 1": "100 kg × 5"}
     assert board().facts(board().row(second, "Pull-Up")) == {"Set 1": "8 reps"}
     assert not re.search(r"\b0 kg", board().text(lifts))
@@ -4393,14 +4389,14 @@ def test_each_lift_is_a_row_that_opens_and_no_form_logs_one(client, stocked):
 
 @pytest.mark.parametrize("data, labelled", [
     ({"exercise": "Treadmill Run", "minutes": 30, "distance_km": 5, "machine_kcal": 300},
-     [("Time (m:ss)", "30:00"), ("Distance", "5 km"), ("Pace per km", "6:00"), ("Calories, estimated", "{kcal} kcal"),
-      ("Machine said", "300 kcal")]),
-    ({"exercise": "Outdoor Walk", "minutes": 45}, [("Time (m:ss)", "45:00"), ("Calories, estimated", "{kcal} kcal")]),
+     [("Time", "30:00"), ("Distance", "5 km"), ("Pace per km", "6:00"), ("Estimated calories", "{kcal} kcal"),
+      ("On the machine", "300 kcal")]),
+    ({"exercise": "Outdoor Walk", "minutes": 45}, [("Time", "45:00"), ("Estimated calories", "{kcal} kcal")]),
     ({"exercise": "Treadmill Run", "minutes": 31.5, "machine_kcal": 280},
-     [("Time (m:ss)", "31:30"), ("Calories, estimated", "{kcal} kcal"), ("Machine said", "280 kcal")]),
+     [("Time", "31:30"), ("Estimated calories", "{kcal} kcal"), ("On the machine", "280 kcal")]),
     ({"exercise": "Outdoor Run", "minutes": 75, "distance_km": 12.5},
-     [("Time (h:mm:ss)", "1:15:00"), ("Distance", "12.5 km"), ("Pace per km", "6:00"),
-      ("Calories, estimated", "{kcal} kcal")]),
+     [("Time", "1:15:00"), ("Distance", "12.5 km"), ("Pace per km", "6:00"),
+      ("Estimated calories", "{kcal} kcal")]),
 ])
 def test_each_cardio_figure_shows_when_the_entry_has_it_and_is_left_out_when_not(client, data, labelled):
     sign_in(client)
@@ -4421,7 +4417,7 @@ def test_cardio_with_no_estimate_says_so_in_the_calories_figure_and_says_why(cli
     uid = only_user().id
     assert "error" not in services.log_cardio(uid, {"exercise": "Outdoor Walk", "minutes": 20}, "claude")
     cardio = board().panel(day_of(client, today_of(only_user()).isoformat()), "Cardio")
-    assert board().facts(cardio) == {"Time (m:ss)": "20:00", "Calories": "No estimate"}
+    assert board().facts(cardio) == {"Time": "20:00", "Calories": "No estimate"}
     assert "estimated" not in cardio.text()
     assert [board().text(p) for p in cardio.find_all("p", "note")] == [NO_ESTIMATE_NOTE]
     # With an estimate, no such line.
@@ -4430,7 +4426,7 @@ def test_cardio_with_no_estimate_says_so_in_the_calories_figure_and_says_why(cli
     logged = services.log_cardio(uid, {"exercise": "Outdoor Walk", "minutes": 20}, "claude")
     cardio = board().panel(day_of(client, today_of(only_user()).isoformat()), "Cardio")
     assert not cardio.find_all("p", "note")
-    assert board().facts(cardio) == {"Time (m:ss)": "20:00", "Calories, estimated": f"{logged['estimate']['kcal']} kcal"}
+    assert board().facts(cardio) == {"Time": "20:00", "Estimated calories": f"{logged['estimate']['kcal']} kcal"}
 
 
 def test_the_reason_stands_in_each_row_that_says_no_estimate_and_in_no_other(client):
@@ -4443,7 +4439,7 @@ def test_the_reason_stands_in_each_row_that_says_no_estimate_and_in_no_other(cli
     cardio = board().panel(day_of(client, today_of(only_user()).isoformat()), "Cardio")
     assert board().rows(cardio) == {"Outdoor Walk": "20:00", "Outdoor Run": "25:00"}
     first, second = board().row(cardio, "Outdoor Walk"), board().row(cardio, "Outdoor Run")
-    assert board().facts(first)["Calories, estimated"] == f"{walk['estimate']['kcal']} kcal" and not first.find_all("p", "note")
+    assert board().facts(first)["Estimated calories"] == f"{walk['estimate']['kcal']} kcal" and not first.find_all("p", "note")
     assert board().facts(second)["Calories"] == "No estimate"
     assert [board().text(p) for p in second.find_all("p", "note")] == [NO_ESTIMATE_NOTE]
 
@@ -4508,7 +4504,7 @@ def test_each_measurement_kind_is_named_by_kind_word(client):
         row = board().row(also, name)
         # Water and steps are entries in a day: the day's total is the row's figure, then each entry, with its own actions.
         assert [board().text(p) for p in row.find_all("p")] == (
-            ["The day's total.", f"Set the day's total {figures[name]}"] if kind in ("steps", "water_ml") else []), kind
+            ["The day's total.", f"Set the total to {figures[name]}"] if kind in ("steps", "water_ml") else []), kind
         assert actions_of(row) == [("Edit", f"/entries/measurement/{entry_id}/edit"),
                                    ("Delete", f"/entries/measurement/{entry_id}/delete")]
 
@@ -4521,7 +4517,7 @@ def test_the_measurement_fold_out_names_each_kind_by_kind_word_with_its_unit(cli
     [kinds, adding] = fold.find_all("select")
     # Water and steps are events in a day: the choice is what the number does to it.
     assert [(o.attrs["value"], o.text()) for o in adding.find_all("option")] == [
-        ("", "Water adds, steps set the total"), ("increment", "Add to the day"), ("total", "Set the day's total")]
+        ("", "Water adds up. Steps replace the total."), ("increment", "Add to the day"), ("total", "Set the day's total")]
     choices = [(o.attrs["value"], o.text()) for o in kinds.find_all("option")]
     assert choices == [(k, web.kind_with_unit(k)) for k in web.MEASUREMENT_KINDS]
     assert [k for k, _ in choices] == list(web.MEASUREMENT_KINDS)
@@ -4814,14 +4810,14 @@ def test_servings_whose_saved_food_is_gone_are_counted(client):
     mine = services.log_food(uid, {"entries": [{"saved_food_id": roti, "servings": 3, "meal": "snack"}]}, "claude")
     assert "error" not in mine
     on = today_of(only_user()).isoformat()
-    assert eaten_lines(day_of(client, on))[-1] == ("Snack", "Roti", "360 kcal", "3 rotis. Saved food.")
+    assert eaten_lines(day_of(client, on))[-1] == ("Snack", "Roti", "360 kcal", "3 rotis. From your saved foods.")
     with db.session_scope() as s:
         s.delete(s.get(SavedFood, roti))
     [row] = [e for e in rows(FoodEntry, uid) if e.id == mine["ids"][0]]
     assert (row.saved_food_id, row.servings, row.deleted_at) == (None, 3, None)  # the schema unlinks it
     after = board().foods(day_of(client, on))[-1]
     assert (after["meal"], after["name"], after["kcal"], after["small"], after["note"]) == \
-        ("Snack", "Roti", "360 kcal", "3 servings. Saved food.", None)
+        ("Snack", "Roti", "360 kcal", "3 servings. From your saved foods.", None)
 
 
 @pytest.mark.parametrize("servings, says", [(3, "3 servings"), (1, "1 serving"), (1.5, "1.5 servings"),
@@ -4845,7 +4841,7 @@ def test_a_name_ending_in_a_digit_stays_apart_from_its_kcal(client):
     on = today_of(only_user()).isoformat()
     page = day_of(client, on)
     [line] = re.findall(r'<li><span class="entry-name">.*?</li>', page, re.S)
-    assert "Protein bar 2 250 kcal You said." in " ".join(p.text.replace("\u00a0", " ") for p in tr.html_text(line))
+    assert "Protein bar 2 250 kcal You gave this number." in " ".join(p.text.replace("\u00a0", " ") for p in tr.html_text(line))
     assert page_findings(f"/day/{on}", line, [], uid) == []  # nothing masked: the text rules read it all
     joined = line.replace("</span> <span", "</span><span")
     assert joined != line and page_findings(f"/day/{on}", joined, [], uid)  # touching, it reads "2250"
@@ -5499,7 +5495,7 @@ def month_days(page: str) -> list[tuple[str, str, str, bool]]:
 def weeks_said(page: str) -> list[str]:
     """Progress' 4 weeks, one by one, the newest first."""
     s = reader()
-    return [s.text(li) for li in s.row(s.panel(page, "Last 28 days"), "Cardio, last 7 days").find_all("li")]
+    return [s.text(li) for li in s.row(s.panel(page, "Last 28 days"), "Cardio in 7 days").find_all("li")]
 
 
 def food_bars(page: str) -> list[tuple[str, str, bool]]:
@@ -5518,22 +5514,22 @@ def food_goal(page: str) -> tuple[list[str], list[str]]:
 
 
 def test_the_weight_food_and_training_figures_on_the_fixed_day(fixed_day, client):
-    """The fixed-day values: 78.6 kg, the weigh-in of that day, down 1.3 kg from 79.9 kg on Wed 14 Oct, on both pages, then on
+    """The fixed-day values: 78.6 kg, the weigh-in of that day, down 1.3 kg from 79.9 kg on 14 Oct, on both pages, then on
     Progress 2,228 kcal over the 6 of the 7 days that are over, and 3 sessions. No weekly rate of the weight is on either."""
     today, progress = panel_read(fixed_day, "Body weight"), client.get("/progress").text
-    assert (today["figure"], today["beside"], today["lines"]) == ("78.6 kg", "Down 1.3 kg since Wed 14 Oct", [])
+    assert (today["figure"], today["beside"], today["lines"]) == ("78.6 kg", "Down 1.3 kg since 14 Oct", [])
     weight, s = panel_read(progress, "Body weight"), reader()
-    assert (weight["figure"], weight["beside"], weight["lines"]) == ("78.6 kg", "Down 1.3 kg since Wed 14 Oct", [])
+    assert (weight["figure"], weight["beside"], weight["lines"]) == ("78.6 kg", "Down 1.3 kg since 14 Oct", [])
     assert services.get_trends(only_user().id)["bodyweight"]["rate_per_week"] < 0  # there is one, and it is not said
     for page in (fixed_day, progress):
         said = s.text(s.panel(page, "Body weight"))
         assert "78.6 kg" in said and not re.search("a week|weekly|trend|average", said, re.I), said
     food = panel_read(progress, "Eaten a day")
-    assert (food["figure"], food["beside"], food["lines"]) == ("2,228 kcal", "Average, last 7 days", [])
+    assert (food["figure"], food["beside"], food["lines"]) == ("2,228 kcal", "7-day average", [])
     assert panel_read(progress, "Last 28 days")["rows"]["Lift sessions a week"] == (
-        "3", {"Last 7 days": "3 lift sessions"}, ["Average of the last 4 weeks."])
+        "3", {"In the last 7 days": "3 lift sessions"}, ["This is the average of the last 4 weeks."])
     # A figure and its unit never part at a line's end.
-    assert [said for said in (f">78.6{NB}kg<", f"Down 1.3{NB}kg since Wed 14 Oct") for page in (fixed_day, progress)
+    assert [said for said in (f">78.6{NB}kg<", f"Down 1.3{NB}kg since 14 Oct") for page in (fixed_day, progress)
             if said not in page.replace("&nbsp;", NB)] == []
 
 
@@ -5547,10 +5543,10 @@ def test_today_leads_to_progress_and_each_row_there_opens_with_no_script(fixed_d
     progress = client.get("/progress").text
     held = {name: s.rows(s.panel(progress, name)) for name in s.panels(progress)}
     assert {name: list(said) for name, said in held.items()} == {
-        "Body weight": ["Weigh-ins"], "Eaten a day": ["Last 4 weeks", "To hold your weight, estimated"],
+        "Body weight": ["Weigh-ins"], "Eaten a day": ["4-week average", "Estimate to keep your weight"],
         "Lifts": ["Back Squat", "Barbell Row", "Bench Press", "Deadlift", "Overhead Press", "Pull-Up"],
-        "Last 28 days": ["Lift sessions a week", "Cardio, last 7 days"],
-        "Cardio, last 28 days": ["Outdoor Run", "Stationary Bike", "Treadmill Walk"]}
+        "Last 28 days": ["Lift sessions a week", "Cardio in 7 days"],
+        "Cardio in 28 days": ["Outdoor Run", "Stationary Bike", "Treadmill Walk"]}
     for name, said in held.items():
         for row, figure in said.items():
             node = s.row(s.panel(progress, name), row)
@@ -5565,17 +5561,17 @@ def test_the_weight_drawing_and_its_weigh_ins_on_the_fixed_day(fixed_day, client
     progress = weight_drawn(page)
     dots = expected_dots(only_user().id)
     assert today["dots"] == progress["dots"] == dots and len(dots) == 28
-    assert (dots[0], dots[-1]) == ("Wed 14 Oct: 79.9 kg", "Tue 10 Nov: 78.6 kg")
+    assert (dots[0], dots[-1]) == ("14 Oct: 79.9 kg", "10 Nov: 78.6 kg")
     assert today["lined"] and progress["lined"]
     # A finger or an arrow key on a day reads what was weighed on it, and nothing else.
     read = [dot.split(": ") for dot in dots]
     for drawn in (today, progress):
         assert [[words.replace(NB, " ") for words in point[2:]] for point in drawn["reads"]] == read
     assert today["name"].replace(NB, " ") == (
-        "Body weight. From 79.9 kg on Wed 14 Oct to 78.6 kg on Tue 10 Nov. 28 weigh-ins from Wed 14 Oct to Tue 10 Nov. "
-        "Latest 78.6 kg on Tue 10 Nov.")
+        "Body weight. From 79.9 kg on 14 Oct to 78.6 kg on 10 Nov. 28 weigh-ins from 14 Oct to 10 Nov. "
+        "Latest 78.6 kg on 10 Nov.")
     assert panel_read(page, "Body weight")["rows"] == {"Weigh-ins": (
-        "28", {"Latest, Tue 10 Nov": "78.6 kg", "Highest, Fri 16 Oct": "80.1 kg", "Lowest, Tue 10 Nov": "78.6 kg"}, [DOTS])}
+        "28", {"Latest": "78.6 kg on 10 Nov", "Highest": "80.1 kg on 16 Oct", "Lowest": "78.6 kg on 10 Nov"}, [])}
 
 
 def test_the_calories_a_day_on_the_fixed_day(client, fixed_day):
@@ -5583,36 +5579,37 @@ def test_the_calories_a_day_on_the_fixed_day(client, fixed_day):
     page = client.get("/progress").text
     food = board().panel(page, "Eaten a day")
     assert [board().text(n) for n in (food.find_all("span", "note")[0], food.find_all("p", "big")[0])] == [
-        "Average, last 7 days", "2,228 kcal"]
-    assert board().rows(food)["Last 4 weeks"] == "2,198 kcal"
-    weeks = board().row(food, "Last 4 weeks")
-    assert board().facts(weeks) == {"Logged": "27 days", "Of the last 7": "6 days", "From estimates": "41%"}
-    assert [board().text(p) for p in weeks.find_all("p")] == ["Average a day, without today, which is not over yet."]
+        "7-day average", "2,228 kcal"]
+    assert board().rows(food)["4-week average"] == "2,198 kcal"
+    weeks = board().row(food, "4-week average")
+    assert board().facts(weeks) == {"Logged in 4 weeks": "27 days", "Logged in 7 days": "6 days", "From estimates": "41%",
+                                    "Left out": "today, which is not over yet"}
+    assert [board().text(p) for p in weeks.find_all("p")] == []
     # The chart: a bar a day, each a link named by its day and its kcal, as get_days has them.
     held = services.get_days(only_user().id)["days"][-7:]
     [chart] = food.find_all("div", "days7")
     assert [(a.attrs["href"], a.attrs["aria-label"].replace("\u00a0", " ")) for a in chart.find_all("a")] == [
         (f"/day/{d['date']}", f"{formatting.day(d['date'], '2026-11-10')}: {formatting.show(d['kcal'], 'kcal')}") for d in held]
     assert "oal" not in food.text()  # no target is set, so none is drawn
-    assert eaten_of(fixed_day)["under"][0] == "No calorie target set. Set one"
-    assert '<a href="/goals#targets">Set one</a>' in fixed_day
+    assert eaten_of(fixed_day)["under"][-1] == "Set a calorie target"
+    assert '<a class="day-link" href="/goals#targets">Set a calorie target</a>' in fixed_day
 
 
 def test_the_training_of_each_week_on_the_fixed_day(fixed_day, client):
     page = client.get("/progress").text
     training = panel_read(page, "Last 28 days")
     assert training["beside"] == "12 lift sessions" and training["rows"] == {
-        "Lift sessions a week": ("3", {"Last 7 days": "3 lift sessions"}, ["Average of the last 4 weeks."]),
-        "Cardio, last 7 days": ("85 min", {}, [])}
-    assert panel_read(page, "Cardio, last 28 days")["beside"] == "85 min a week"
+        "Lift sessions a week": ("3", {"In the last 7 days": "3 lift sessions"}, ["This is the average of the last 4 weeks."]),
+        "Cardio in 7 days": ("85 min", {}, [])}
+    assert panel_read(page, "Cardio in 28 days")["beside"] == "85 min a week"
     s = reader()
-    cardio = s.row(s.panel(page, "Last 28 days"), "Cardio, last 7 days")
-    assert [s.text(h) for h in cardio.find_all("h3")] == ["Each week, up to its last day"]
-    assert weeks_said(page) == [f"{day} 3 lift sessions, {minutes} min cardio" for day, minutes in (
-        ("Tue 10 Nov", "85"), ("Tue 3 Nov", "85"), ("Tue 27 Oct", "86"), ("Tue 20 Oct", "86"))]
+    cardio = s.row(s.panel(page, "Last 28 days"), "Cardio in 7 days")
+    assert [s.text(h) for h in cardio.find_all("h3")] == ["The 7 days up to"]
+    assert weeks_said(page) == [f"{day} 3 lift sessions {minutes} min of cardio" for day, minutes in (
+        ("10 Nov", "85"), ("3 Nov", "85"), ("27 Oct", "86"), ("20 Oct", "86"))]
     # No target is set: Goals draws no week against one, and says where to set it.
     goals = client.get("/goals").text
-    assert "Last 7 days" not in s.panels(goals) and "Set daily and weekly amounts" in s.rows(goals)
+    assert "Last 7 days" not in s.panels(goals) and "Daily targets" in s.rows(goals)
 
 
 def test_the_week_and_the_trend_read_as_text_say_no_claude_and_hold_no_form(fixed_day):
@@ -5624,9 +5621,6 @@ def test_the_week_and_the_trend_read_as_text_say_no_claude_and_hold_no_form(fixe
     assert "sample" not in fixed_day.casefold()
 
 
-ASK = "Tell your AI and it shows here."
-
-
 def test_a_new_account_shows_no_figure_and_how_to_start(client):
     """Nothing is logged, so no panel, no 0 and no "not known" is drawn on either page. Each says how to start."""
     s = reader()
@@ -5636,12 +5630,11 @@ def test_a_new_account_shows_no_figure_and_how_to_start(client):
     hello = {name: s.main(page).find_all("section", "hello")[0] for name, page in (("today", today), ("progress", progress))}
     assert s.text(hello["today"].find_all("h2")[0]) == "Your record starts here"
     assert s.text(hello["today"].find_all("p", "lead")[0]) == (
-        "Send this to your AI. It asks you 3 questions. After that, tell it what you ate, lifted or did.")
+        "Send this to your AI. It asks you 3 questions. Then tell it what you eat, lift or do.")
     assert s.text(hello["today"].find_all("code")[0]) == "Hey, can you help me set up Spotter?"
     assert s.text(hello["progress"]) == (
-        "The first line starts itYour weight, your lifts, your food and your cardio each get a graph here, from the first time "
-        "you log one. Start on Today")
-    assert [(a.attrs["href"], s.text(a)) for a in hello["progress"].find_all("a")] == [("/today", "Start on Today")]
+        "Your progress shows hereLog your weight, lifts, food or cardio. Each gets its own graph. Go to Today")
+    assert [(a.attrs["href"], s.text(a)) for a in hello["progress"].find_all("a")] == [("/today", "Go to Today")]
     assert not re.search(r"\d", s.text(s.main(progress)))
     for page in (today, progress):
         assert not re.search(r"\b0\b|not known|No weigh-ins|No food", s.text(s.main(page)), re.I)
@@ -5660,11 +5653,11 @@ def test_food_in_28_days_but_none_in_7_has_no_7_day_average(client):
     food = panel_read(page, "Eaten a day")
     assert (food["figure"], food["beside"], food["lines"]) == ("No average", "Last 7 days", [NO_FOOD])
     assert [words.split(": ")[1] for _, words, _ in food_bars(page)] == ["Nothing logged"] * 7
-    assert food["rows"]["Last 4 weeks"] == ("400 kcal", {"Logged": "1 day", "Of the last 7": "0 days", "From estimates": "0%"},
-                                            ["Average a day."])
+    assert food["rows"]["4-week average"] == ("400 kcal", {"Logged in 4 weeks": "1 day", "Logged in 7 days": "0 days", "From estimates": "0%"},
+                                            [])
     assert reader().panels(today) == ["Eaten today", "More"]
     assert panel_read(today, "Eaten today")["figure"] == "No food yet"
-    assert not_logged(today) == ("Not logged today", f"Food, lifts, cardio, a weigh-in and measurements. {ASK}")
+    assert not_logged(today) == ("Not logged today", "Food, lifts, cardio, a weigh-in and measurements.")
     assert reader().panels(page) == ["Eaten a day"]
 
 
@@ -5695,8 +5688,8 @@ def test_which_panels_are_drawn_state_by_state(client, state, today_panels, prog
         services.log_bodyweight(uid, {"kg": "80", "date": ago(40)}, "claude")
     page, progress = day_of(client, today.isoformat()), client.get("/progress").text
     assert reader().panels(page) == today_panels and reader().panels(progress) == progress_panels
-    assert not_logged(page) == (("Not logged today", f"{wanting} {ASK}") if wanting else None)
-    assert "Start on Today" in progress if state == "new" else "Start on Today" not in progress
+    assert not_logged(page) == (("Not logged today", wanting) if wanting else None)
+    assert "Go to Today" in progress if state == "new" else "Go to Today" not in progress
 
 
 def test_one_weigh_in_has_no_rate_and_the_chart_says_why_it_is_empty(client, pinned):
@@ -5710,8 +5703,8 @@ def test_one_weigh_in_has_no_rate_and_the_chart_says_why_it_is_empty(client, pin
     held = panel_read(progress, "Body weight")
     assert (held["figure"], held["beside"], held["lines"]) == ("80 kg", None, only_one)
     assert held["rows"]["Weigh-ins"] == (
-        "1", {"Latest, Tue 10 Nov": "80 kg", "Highest, Tue 10 Nov": "80 kg", "Lowest, Tue 10 Nov": "80 kg"},
-        ["Of the last 28 days."])
+        "1", {"Latest": "80 kg on 10 Nov", "Highest": "80 kg on 10 Nov", "Lowest": "80 kg on 10 Nov"},
+        [])
     assert weight_drawn(page) is None and weight_drawn(progress) is None
 
 
@@ -5726,7 +5719,7 @@ def test_weigh_ins_but_none_in_28_days_still_show_the_latest_and_say_why_there_i
     held = panel_read(progress, "Body weight")
     assert (held["figure"], held["beside"], held["lines"]) == ("80 kg", None, none)
     # The last weigh-in is said, and said to be from before the 28 days.
-    assert held["rows"]["Weigh-ins"] == ("0", {"Latest, before these days": "80 kg"}, ["Of the last 28 days."])
+    assert held["rows"]["Weigh-ins"] == ("0", {"Before these days": "80 kg"}, [])
     assert weight_drawn(page) is None and weight_drawn(progress) is None
 
 
@@ -5737,21 +5730,21 @@ def test_two_recent_weigh_ins_draw_the_chart_with_no_rate(client):
     services.log_bodyweight(uid, {"kg": "80"}, "claude")
     page, progress = day_of(client, today.isoformat()), client.get("/progress").text
     for drawn in (weight_drawn(page), weight_drawn(progress)):  # 2 days are 2 dots, and a line between them
-        assert drawn["dots"] == [f"{formatting.day(today - timedelta(days=3), today)}: 80.4 kg",
-                                 f"{formatting.day(today, today)}: 80 kg"] and drawn["lined"]
-    first = formatting.day(today - timedelta(days=3), today)
+        assert drawn["dots"] == [f"{formatting.on_day(today - timedelta(days=3), today)}: 80.4 kg",
+                                 f"{formatting.on_day(today, today)}: 80 kg"] and drawn["lined"]
+    first = formatting.on_day(today - timedelta(days=3), today)
     for one in (page, progress):  # how far it went, from the one to the other, and no rate
         held = panel_read(one, "Body weight")
         assert (held["figure"], held["beside"]) == ("80 kg", f"Down 0.4 kg since {first}")
-    assert panel_read(progress, "Body weight")["rows"]["Weigh-ins"][2] == [DOTS]
+    assert panel_read(progress, "Body weight")["rows"]["Weigh-ins"][2] == []
 
 
 @pytest.mark.parametrize("sessions, cardio, said", [
     (None, None, []),
-    (0, None, ["Lift sessions 0 goal Not known"]),
-    (None, 150, ["Cardio 150 min goal Not known"]),
-    (None, 0, ["Cardio 0 min goal Not known"]),
-    (3, 150, ["Lift sessions 3 goal Not known", "Cardio 150 min goal Not known"]),
+    (0, None, ["Lift sessions Target 0 Not known"]),
+    (None, 150, ["Cardio Target 150 min Not known"]),
+    (None, 0, ["Cardio Target 0 min Not known"]),
+    (3, 150, ["Lift sessions Target 3 Not known", "Cardio Target 150 min Not known"]),
 ])
 def test_goals_names_each_weekly_target_that_is_set(client, sessions, cardio, said):
     """The weekly targets stand on Goals, each with its figure, though what was done in the week is not known. The form
@@ -5768,7 +5761,7 @@ def test_goals_names_each_weekly_target_that_is_set(client, sessions, cardio, sa
                      "target_cardio_minutes_per_week": None if cardio is None else str(cardio)}
     week = s.panel(page, "Last 7 days")
     assert (week is None) == (not said)
-    assert ("Change these amounts" if said else "Set daily and weekly amounts") in s.rows(page)
+    assert ("Change your targets" if said else "Daily targets") in s.rows(page)
     assert [s.text(row) for row in (week.find_all("div", "row") if week else [])] == said
 
 
@@ -5786,17 +5779,17 @@ def test_a_weight_that_has_not_moved_and_a_calorie_target_are_said(client, pinne
     assert services.get_trends(uid)["bodyweight"]["rate_per_week"] == 0
     for one in (page, progress):  # 80 kg on each of the 4 days, the first of them 21 days back
         held = panel_read(one, "Body weight")
-        assert (held["figure"], held["beside"], held["lines"]) == ("80 kg", "The same as Tue 20 Oct", [])
+        assert (held["figure"], held["beside"], held["lines"]) == ("80 kg", "The same as on 20 Oct", [])
     count, facts, lines = panel_read(progress, "Body weight")["rows"]["Weigh-ins"]
     assert (count, facts) == expected_weigh_ins(uid) == ("4", WEIGHED_ONCE)
-    assert lines == [DOTS]
+    assert lines == []
     food = panel_read(progress, "Eaten a day")
-    assert (food["figure"], food["beside"]) == ("1,000 kcal", "Average, last 7 days")
-    assert food["rows"]["Last 4 weeks"] == ("1,000 kcal", {"Logged": "1 day", "Of the last 7": "1 day", "From estimates": "0%"},
-                                            ["Average a day."])
-    assert food_goal(progress) == (["Goal 2,000"], ["The dashed line is your goal, 2,000 kcal a day."])
+    assert (food["figure"], food["beside"]) == ("1,000 kcal", "7-day average")
+    assert food["rows"]["4-week average"] == ("1,000 kcal", {"Logged in 4 weeks": "1 day", "Logged in 7 days": "1 day", "From estimates": "0%"},
+                                            [])
+    assert food_goal(progress) == (["Target 2,000"], ["The dashed line is your target, 2,000 kcal a day."])
     s = reader()
-    assert "2,000 kcal is the target" in [s.text(p) for p in s.panel(page, "Eaten today").find_all("p", "note")]
+    assert "Target 2,000 kcal" in [s.text(p) for p in s.panel(page, "Eaten today").find_all("p", "note")]
 
 
 def test_a_past_day_shows_nothing_of_now(client, stocked):
@@ -5805,7 +5798,7 @@ def test_a_past_day_shows_nothing_of_now(client, stocked):
     for on, panels in ((stocked["yesterday"], ["Eaten", "Lifts", "Also logged", "More"]), (early, ["Eaten", "More"])):
         page = day_of(client, on)
         assert s.panels(page) == panels and week_days(page) is None, on
-        assert "Goals" not in s.rows(page) and "Set one" not in page and "popover" not in page, on
+        assert "Goals" not in s.rows(page) and "Set a calorie target" not in page and "popover" not in page, on
     assert s.rows(s.panel(day_of(client, stocked["yesterday"]), "Also logged")) == {"Weigh-in": "78.9 kg"}
     today = day_of(client, stocked["today"].isoformat())
     assert panel_read(today, "Body weight") is not None and len(week_days(today)) == 7
@@ -5881,17 +5874,17 @@ def test_now_is_the_latest_weigh_in_however_old_it_is_and_progress_says_its_day(
         trends, progress = services.get_trends(uid), panel_read(client.get("/progress").text, "Body weight")
         assert trends["today"] == fixed.isoformat()
         assert panel_read(day_of(client, fixed.isoformat()), "Body weight")["figure"] == progress["figure"]
-        [latest] = [(term, said) for term, said in progress["rows"]["Weigh-ins"][1].items() if term.startswith("Latest")]
+        [latest] = [(term, said) for term, said in progress["rows"]["Weigh-ins"][1].items() if term in ("Latest", "Before these days")]
         bw = trends["bodyweight"]
         return (bw["now"], bw["now_on"], len(bw["series"])), progress["figure"], latest
     weighed(40, 82)
-    assert weighed(30, 81.25) == ((81.25, "2026-10-11", 0), "81.25 kg", ("Latest, before these days", "81.25 kg"))
+    assert weighed(30, 81.25) == ((81.25, "2026-10-11", 0), "81.25 kg", ("Before these days", "81.25 kg"))
     # in the 28 days, not the 7
-    assert weighed(10, 80) == ((80, "2026-10-31", 1), "80 kg", ("Latest, Sat 31 Oct", "80 kg"))
+    assert weighed(10, 80) == ((80, "2026-10-31", 1), "80 kg", ("Latest", "80 kg on 31 Oct"))
     # the 7 days, today included
-    assert weighed(6, 79) == ((79, "2026-11-04", 2), "79 kg", ("Latest, Wed 4 Nov", "79 kg"))
+    assert weighed(6, 79) == ((79, "2026-11-04", 2), "79 kg", ("Latest", "79 kg on 4 Nov"))
     # one logged later for an earlier day is not the latest
-    assert weighed(8, 80.5) == ((79, "2026-11-04", 3), "79 kg", ("Latest, Wed 4 Nov", "79 kg"))
+    assert weighed(8, 80.5) == ((79, "2026-11-04", 3), "79 kg", ("Latest", "79 kg on 4 Nov"))
 
 
 def test_progress_reads_this_week_and_the_four_week_training_figures_apart(client):
@@ -5911,12 +5904,12 @@ def test_progress_reads_this_week_and_the_four_week_training_figures_apart(clien
     left_out = services.trends.training_weeks(uid, today)["note"]
     assert "leave out 3 weeks of the last 4" in left_out
     assert panel_read(page, "Last 28 days")["rows"] == {
-        "Lift sessions a week": ("2", {"Last 7 days": "Not known"}, [f"Average of the last 4 weeks. {left_out}"]),
-        "Cardio, last 7 days": ("Not known", {}, [f"The last 7 days are not known, {WHY_UNSAID}."])}
-    assert panel_read(page, "Cardio, last 28 days")["beside"] == "40 min a week"
+        "Lift sessions a week": ("2", {"In the last 7 days": "Not known"}, [f"This is the average of the last 4 weeks. {left_out}"]),
+        "Cardio in 7 days": ("Not known", {}, ["No training is logged in these 7 days."])}
+    assert panel_read(page, "Cardio in 28 days")["beside"] == "40 min a week"
     # The week ending 7 days ago holds the 10th day back: the second of four, newest first. No other week is a 0.
-    ends = [formatting.day(today - timedelta(days=n), today) for n in (0, 7, 14, 21)]
-    assert weeks_said(page) == [f"{on} 2 lift sessions, 40 min cardio" if n == 1 else f"{on} Lifts not known, cardio not known"
+    ends = [formatting.on_day(today - timedelta(days=n), today) for n in (0, 7, 14, 21)]
+    assert weeks_said(page) == [f"{on} 2 lift sessions 40 min of cardio" if n == 1 else f"{on} Lifts not known Cardio not known"
                                 for n, on in enumerate(ends)]
 
 
@@ -6000,8 +5993,8 @@ def test_the_last_28_days_on_the_fixed_day(client, fixed_day):
         assert all(a.parent.is_("li") for a in node.find_all("a")), where
         marked = [a.attrs["href"] for a in node.find_all("a") if a.attrs.get("aria-current") == "date"]
         assert marked == ["/day/2026-11-10"], where
-    assert month["key"] == [("lift", "Lifting"), ("cardio", "Any other training")]
-    assert "A whole block is a day with lifts, half a block is any other training." in fixed_day
+    assert month["key"] == [("lift", "Lifts"), ("cardio", "Other training")]
+    assert [board().text(i.parent) for i in board().main(fixed_day).find_all("p", "keys")[0].find_all("i")] == ["Lifts", "Other training"]
     assert run_together(month["node"]) == [] and says_claude(month["node"]) == []
 
 
@@ -6096,12 +6089,12 @@ def test_the_weight_and_food_drawings_on_the_fixed_day(fixed_day, client):
     trends, days = services.get_trends(uid), services.get_days(uid)
     assert panel_read(page, "Body weight")["figure"] == panel_read(fixed_day, "Body weight")["figure"] == "78.6 kg" == \
         plain(trends["bodyweight"]["now"], "weigh_in")
-    assert panel_read(page, "Body weight")["beside"] == "Down 1.3 kg since Wed 14 Oct"
-    series = [f"{formatting.day(p['date'], '2026-11-10')}: {plain(p['kg'], 'weigh_in')}" for p in trends["bodyweight"]["series"]]
+    assert panel_read(page, "Body weight")["beside"] == "Down 1.3 kg since 14 Oct"
+    series = [f"{formatting.on_day(p['date'], '2026-11-10')}: {plain(p['kg'], 'weigh_in')}" for p in trends["bodyweight"]["series"]]
     assert [f"{on}: {kg}".replace(NB, " ") for _, _, on, kg in weight_drawn(page)["reads"]] == series == expected_dots(uid)
     assert len(series) == 28
     food = panel_read(page, "Eaten a day")
-    assert (food["beside"], food["figure"]) == ("Average, last 7 days", "2,228 kcal")
+    assert (food["beside"], food["figure"]) == ("7-day average", "2,228 kcal")
     assert plain(trends["calories"]["avg_7d"], "kcal") == "2,228 kcal"
     assert food_bars(page) == [(f"/day/{d['date']}", f"{formatting.day(d['date'], '2026-11-10')}: {plain(d['kcal'], 'kcal')}",
                                 d["date"] == "2026-11-10") for d in days["days"][-7:]]
@@ -6161,7 +6154,7 @@ def test_each_drawing_with_nothing_to_draw_says_why(client, state, weight, food)
     if food is not None:
         assert panel_read(page, "Eaten a day")["figure"] == ("No average" if food else "400 kcal")
     if state == "new":
-        assert "The first line starts it" in page and "Start on Today" in page
+        assert "Your progress shows here" in page and "Go to Today" in page
 
 
 def test_a_calorie_target_draws_its_line_in_the_eaten_chart(client):
@@ -6172,7 +6165,7 @@ def test_a_calorie_target_draws_its_line_in_the_eaten_chart(client):
     assert food_goal(client.get("/progress").text) == ([], [])
     assert "error" not in services.update_settings(uid, {"calorie_target_kcal": 2000}, "web")
     page = client.get("/progress").text
-    assert food_goal(page) == (["Goal 2,000"], ["The dashed line is your goal, 2,000 kcal a day."])
+    assert food_goal(page) == (["Target 2,000"], ["The dashed line is your target, 2,000 kcal a day."])
     # Its line stands at the target's own height, twice yesterday's bar.
     s = reader()
     [days] = s.panel(page, "Eaten a day").find_all("div", "days7")
@@ -6190,7 +6183,7 @@ def test_food_at_0_kcal_still_draws_the_eaten_panel_with_its_figure(client):
     services.log_food(only_user().id, {"date": yesterday, "entries": [{"description": "Black coffee", "kcal": 0}]}, "claude")
     page = client.get("/progress").text
     food = panel_read(page, "Eaten a day")
-    assert (food["figure"], food["beside"], food["lines"]) == ("0 kcal", "Average, last 7 days", [])
+    assert (food["figure"], food["beside"], food["lines"]) == ("0 kcal", "7-day average", [])
     assert [words.split(": ")[1] for _, words, _ in food_bars(page)] == ["Nothing logged"] * 5 + ["0 kcal", "Nothing logged"]
 
 
@@ -6206,7 +6199,7 @@ def test_food_dated_after_today_counts_as_todays_in_the_eaten_panel(client):
     page = client.get("/progress").text
     food = panel_read(page, "Eaten a day")
     assert (food["figure"], food["beside"], food["lines"]) == ("No average", "Last 7 days", [TODAY_ALONE])
-    assert list(food["rows"]) == ["To hold your weight"]  # no 4 week average either
+    assert list(food["rows"]) == ["Estimate to keep your weight"]  # no 4 week average either
     today = today_of(only_user())
     assert food_bars(page)[-1] == (f"/day/{today.isoformat()}", f"{formatting.day(today, today)}: 400 kcal", True)
     assert [words.split(": ")[1] for _, words, _ in food_bars(page)[:-1]] == ["Nothing logged"] * 6
@@ -6271,9 +6264,9 @@ def test_a_day_logged_at_0_kcal_is_food_and_its_bar_is_not_taken_for_an_empty_da
         "date": (today - timedelta(days=1)).isoformat(), "entries": [{"description": "Black coffee", "kcal": 0}]}, "claude")
     page = client.get("/progress").text
     food = panel_read(page, "Eaten a day")
-    assert (food["figure"], food["beside"]) == ("0 kcal", "Average, last 7 days")
-    figure, facts, _ = food["rows"]["Last 4 weeks"]
-    assert (figure, facts["Logged"], facts["Of the last 7"]) == ("0 kcal", "1 day", "1 day")
+    assert (food["figure"], food["beside"]) == ("0 kcal", "7-day average")
+    figure, facts, _ = food["rows"]["4-week average"]
+    assert (figure, facts["Logged in 4 weeks"], facts["Logged in 7 days"]) == ("0 kcal", "1 day", "1 day")
     [days] = reader().panel(page, "Eaten a day").find_all("div", "days7")
     drawn = [float(a.find_all("rect")[0].attrs["height"]) for a in days.find_all("a")]
     assert [tall > 0 for tall in drawn] == [False] * 5 + [True, False] and drawn[5] <= 2
@@ -6483,14 +6476,14 @@ def test_progress_leads_each_panel_with_its_figure_on_the_fixed_day(progress_fix
     """Weight, food and training, then what holds the weight: 2,516 shown "2,520 kcal" through the maintenance filter, its
     name saying it is estimated, so the figure is marked before its row is opened."""
     weight, food, training, cardio = (panel_read(progress_fixed, name) for name in (
-        "Body weight", "Eaten a day", "Last 28 days", "Cardio, last 28 days"))
-    assert (weight["figure"], weight["beside"]) == ("78.6 kg", "Down 1.3 kg since Wed 14 Oct")
-    assert (food["figure"], food["beside"]) == ("2,228 kcal", "Average, last 7 days")
+        "Body weight", "Eaten a day", "Last 28 days", "Cardio in 28 days"))
+    assert (weight["figure"], weight["beside"]) == ("78.6 kg", "Down 1.3 kg since 14 Oct")
+    assert (food["figure"], food["beside"]) == ("2,228 kcal", "7-day average")
     assert (training["beside"], cardio["beside"]) == ("12 lift sessions", "85 min a week")
     assert {row: held[0] for row, held in food["rows"].items()} == {
-        "Last 4 weeks": "2,198 kcal", "To hold your weight, estimated": "2,520 kcal"}
+        "4-week average": "2,198 kcal", "Estimate to keep your weight": "2,520 kcal"}
     assert services.get_trends(only_user().id)["maintenance"]["kcal"] == 2516
-    assert "To hold your weight" not in weight["rows"]  # it stands in one place
+    assert "Estimate to keep your weight" not in weight["rows"]  # it stands in one place
 
 
 def test_each_link_to_a_part_of_a_page_finds_it(progress_fixed, client):
@@ -6527,10 +6520,10 @@ def test_what_holds_the_weight_on_the_fixed_day(progress_fixed):
     -0.86, 20 days without today, 21 Oct to 10 Nov."""
     from .test_pages_text import estimate_findings, parse  # noqa: PLC0415 - test_pages_text imports this file
 
-    assert panel_read(progress_fixed, "Eaten a day")["rows"]["To hold your weight, estimated"] == ("2,520 kcal", {}, [
-        "About 2,520 kcal a day. An estimate from what you ate and how your weight moved, 21 Oct to 10 Nov. You logged 20 days, "
-        "without today, which is not over yet, at 2,200 kcal a day on average. The 7-day average weight moved -0.86 kg. "
-        "Your calorie target stays yours to set."])
+    assert panel_read(progress_fixed, "Eaten a day")["rows"]["Estimate to keep your weight"] == ("2,520 kcal", {
+        "Days counted": "21 Oct to 10 Nov", "Days with food": "20", "Left out": "today, which is not over yet",
+        "Eaten a day": "2,200 kcal", "Average weight moved": "-0.86 kg"}, [
+        "Eat about this much a day and your weight should stay the same. It comes from your food and your weigh-ins."])
     # The mark is never inside a figure: T3's own estimate rule, on the whole page.
     assert estimate_findings(parse(progress_fixed)) == []
     assert f"2,520{NB}kcal" in progress_fixed.replace("&nbsp;", NB)
@@ -6549,10 +6542,10 @@ def test_with_no_estimate_the_page_says_what_it_needs_and_shows_no_figure(client
         assert services.get_trends(only_user().id)["maintenance"] is None, state
         assert "estimated" not in page.casefold() and "kcal" not in page, state
         if state == "new":
-            assert reader().panels(page) == [] and "To hold your weight" not in page and "The first line starts it" in page
+            assert reader().panels(page) == [] and "Estimate to keep your weight" not in page and "Your progress shows here" in page
         else:
             assert reader().panels(page) == ["Body weight"]
-            assert panel_read(page, "Body weight")["rows"]["To hold your weight"] == (
+            assert panel_read(page, "Body weight")["rows"]["Estimate to keep your weight"] == (
                 "Not known yet", {}, ["Needs food logged on 14 more of the last 21 days."])
 
 
@@ -6598,7 +6591,7 @@ def test_progress_and_today_say_the_same_of_the_weight_and_the_days(client, pinn
     assert (on_today is None) == (on_progress is None) == (weighed is None)
     if weighed:
         assert (on_today["figure"], on_today["lines"]) == (on_progress["figure"], on_progress["lines"])
-        moved = {"the fixed day": "Down 1.3 kg since Wed 14 Oct", "targets and a zero rate": "The same as Tue 20 Oct"}
+        moved = {"the fixed day": "Down 1.3 kg since 14 Oct", "targets and a zero rate": "The same as on 20 Oct"}
         assert on_today["beside"] == on_progress["beside"] == moved.get(state)  # None with one weigh-in, or none, to draw
         assert on_today["figure"] == ("78.6 kg" if state == "the fixed day" else "80 kg")
         drawn = [weight_drawn(page) for page in (today, progress)]
@@ -6611,17 +6604,17 @@ def test_progress_and_today_say_the_same_of_the_weight_and_the_days(client, pinn
     assert ("Last 28 days" in reader().panels(progress)) == (state == "the fixed day")
 
 
-FEEDS = {"Last 4 weeks": "400 kcal", "To hold your weight": "Not known yet"}
+FEEDS = {"4-week average": "400 kcal", "Estimate to keep your weight": "Not known yet"}
 
 
 @pytest.mark.parametrize("state, shown", [
     ("new", {}),
     ("food in 28 not 7", {"Eaten a day": ("No average", "Last 7 days", ["No food logged in the last 7 days."], FEEDS)}),
     ("a weigh-in today", {"Body weight": ("80 kg", None, [ONE_WEIGHT],
-                                           {"Weigh-ins": "1", "To hold your weight": "Not known yet"})}),
+                                           {"Weigh-ins": "1", "Estimate to keep your weight": "Not known yet"})}),
     ("food today", {"Eaten a day": ("No average", "Last 7 days", [TODAY_ALONE],
-                                    {"To hold your weight": "Not known yet"})}),
-    ("food yesterday", {"Eaten a day": ("400 kcal", "Average, last 7 days", [], FEEDS)}),
+                                    {"Estimate to keep your weight": "Not known yet"})}),
+    ("food yesterday", {"Eaten a day": ("400 kcal", "7-day average", [], FEEDS)}),
 ])
 def test_each_progress_panel_says_its_words_in_each_state(client, pinned, state, shown):
     """Every panel of the page in each state, with its figure, its words and its rows: what was never logged is in none, and
@@ -6632,7 +6625,7 @@ def test_each_progress_panel_says_its_words_in_each_state(client, pinned, state,
     held = {name: panel_read(page, name) for name in reader().panels(page)}
     assert {name: (said["figure"], said["beside"], said["lines"], {row: r[0] for row, r in said["rows"].items()})
             for name, said in held.items()} == shown
-    assert ("The first line starts it" in page) == (state == "new")
+    assert ("Your progress shows here" in page) == (state == "new")
 
 
 def bw_node(page: str):
@@ -6651,7 +6644,7 @@ def test_the_body_weight_panel_on_the_fixed_day(progress_fixed):
     assert (panel.tag, panel.attrs["aria-labelledby"]) == ("section", "body-weight-title")
     assert [(h.attrs["id"], s.text(h)) for h in panel.find_all("h2")] == [("body-weight-title", "Body weight")]
     held = panel_read(progress_fixed, "Body weight")
-    assert (held["figure"], held["beside"], held["lines"]) == ("78.6 kg", "Down 1.3 kg since Wed 14 Oct", [])
+    assert (held["figure"], held["beside"], held["lines"]) == ("78.6 kg", "Down 1.3 kg since 14 Oct", [])
     [nav] = panel.find_all("nav")
     assert nav.attrs == {"class": "segments", "aria-label": "Time frame"}
     assert [(a.tag, a.attrs, a.text()) for a in nav.elements()] == [
@@ -6662,13 +6655,13 @@ def test_the_body_weight_panel_on_the_fixed_day(progress_fixed):
         ("a", {"href": "/progress?weight=all#body-weight"}, "All")]
     count, facts, lines = held["rows"]["Weigh-ins"]
     assert (count, facts) == expected_weigh_ins(only_user().id) == ("28", {
-        "Latest, Tue 10 Nov": "78.6 kg", "Highest, Fri 16 Oct": "80.1 kg", "Lowest, Tue 10 Nov": "78.6 kg"})
-    assert lines == [DOTS]
+        "Latest": "78.6 kg on 10 Nov", "Highest": "80.1 kg on 16 Oct", "Lowest": "78.6 kg on 10 Nov"})
+    assert lines == []
     drawn = weight_drawn(progress_fixed)
     assert drawn["dots"] == expected_dots(only_user().id) and len(drawn["dots"]) == 28 and drawn["lined"]
     assert drawn["name"].replace(NB, " ") == (
-        "Body weight. From 79.9 kg on Wed 14 Oct to 78.6 kg on Tue 10 Nov. Goal 77 kg. 28 weigh-ins from Wed 14 Oct to "
-        "Tue 10 Nov. Latest 78.6 kg on Tue 10 Nov.")
+        "Body weight. From 79.9 kg on 14 Oct to 78.6 kg on 10 Nov. Goal 77 kg. 28 weigh-ins from 14 Oct to "
+        "10 Nov. Latest 78.6 kg on 10 Nov.")
     assert [s.text(t) for t in panel.find_all("text", "goal-words")] == ["Goal 77 kg"]
     assert "7-day average" not in s.text(panel) and "7-day average:" not in progress_fixed
     assert glued(panel) == []  # a name never touches its figure
@@ -6695,11 +6688,11 @@ def bw_state(state: str) -> None:
 
 @pytest.mark.parametrize("state, figure, lines, count, facts, said", [
     ("no weigh-ins", None, None, None, None, None),
-    ("none in 28 days", "80 kg", [NO_WEIGHT], "0", {"Latest, before these days": "80 kg"}, "Of the last 28 days."),
+    ("none in 28 days", "80 kg", [NO_WEIGHT], "0", {"Before these days": "80 kg"}, []),
     ("one in 28 days", "80.2 kg", [ONE_WEIGHT], "1",
-     {"Latest, Sat 7 Nov": "80.2 kg", "Highest, Sat 7 Nov": "80.2 kg", "Lowest, Sat 7 Nov": "80.2 kg"}, "Of the last 28 days."),
+     {"Latest": "80.2 kg on 7 Nov", "Highest": "80.2 kg on 7 Nov", "Lowest": "80.2 kg on 7 Nov"}, []),
     ("two in 28 days", "80.2 kg", [], "2",
-     {"Latest, Tue 10 Nov": "80.2 kg", "Highest, Sat 7 Nov": "80.6 kg", "Lowest, Tue 10 Nov": "80.2 kg"}, DOTS),
+     {"Latest": "80.2 kg on 10 Nov", "Highest": "80.6 kg on 7 Nov", "Lowest": "80.2 kg on 10 Nov"}, []),
 ])
 def test_the_body_weight_panel_in_each_state(client, pinned, state, figure, lines, count, facts, said):
     """No weigh-in: no panel, and the page points to Today. None in the 28 days: their words in the drawing's place, and the
@@ -6713,14 +6706,14 @@ def test_the_body_weight_panel_in_each_state(client, pinned, state, figure, line
     assert (weight or {}).get("weigh_ins_28d", 0) == {"none in 28 days": 0, "one in 28 days": 1,
                                                       "two in 28 days": 2}.get(state, 0)
     if state == "no weigh-ins":
-        assert held is None and '<a class="first" href="/today">Start on Today</a>' in page
+        assert held is None and '<a class="first" href="/today">Go to Today</a>' in page
         return
     assert (held["figure"], held["lines"]) == (figure, lines)
-    assert held["beside"] == ("Down 0.4 kg since Sat 7 Nov" if state == "two in 28 days" else None)
-    assert held["rows"]["Weigh-ins"] == (count, facts, [said])
+    assert held["beside"] == ("Down 0.4 kg since 7 Nov" if state == "two in 28 days" else None)
+    assert held["rows"]["Weigh-ins"] == (count, facts, said)
     assert (count, facts) == expected_weigh_ins(only_user().id)
     drawn = weight_drawn(page)
-    dots = ["Sat 7 Nov: 80.6 kg", "Tue 10 Nov: 80.2 kg"] if state == "two in 28 days" else None
+    dots = ["7 Nov: 80.6 kg", "10 Nov: 80.2 kg"] if state == "two in 28 days" else None
     assert (drawn and drawn["dots"]) == dots
     whole = (reader().text(reader().panel(page, "Body weight"))) + (drawn["name"] if drawn else "")
     assert "Goal" not in whole and "7-day average" not in whole
@@ -6752,8 +6745,8 @@ def test_the_chart_branch_keys_on_the_chart_and_the_words_on_get_trends_count(cl
         "goal": None})
     page = client.get("/progress").text
     held = panel_read(page, "Body weight")
-    assert weight_drawn(page)["dots"] == ["Thu 5 Nov: 80.2 kg", "Sat 7 Nov: 80.2 kg"]
-    assert held["lines"] == [] and held["rows"]["Weigh-ins"][2] == [DOTS]
+    assert weight_drawn(page)["dots"] == ["5 Nov: 80.2 kg", "7 Nov: 80.2 kg"]
+    assert held["lines"] == [] and held["rows"]["Weigh-ins"][2] == []
 
 
 def test_an_open_body_weight_goal_puts_its_target_on_the_drawing(client, pinned):
@@ -6766,8 +6759,8 @@ def test_an_open_body_weight_goal_puts_its_target_on_the_drawing(client, pinned)
     assert [s.text(t) for t in panel.find_all("text", "goal-words")] == ["Goal 75.5 kg"]
     assert len(panel.find_all("line", "goal")) == 1
     assert weight_drawn(page)["name"].replace(NB, " ") == (  # and in words, for a screen reader
-        "Body weight. From 80.6 kg on Sat 7 Nov to 80.2 kg on Tue 10 Nov. Goal 75.5 kg. 2 weigh-ins from Sat 7 Nov to "
-        "Tue 10 Nov. Latest 80.2 kg on Tue 10 Nov.")
+        "Body weight. From 80.6 kg on 7 Nov to 80.2 kg on 10 Nov. Goal 75.5 kg. 2 weigh-ins from 7 Nov to "
+        "10 Nov. Latest 80.2 kg on 10 Nov.")
 
 
 def test_a_weigh_in_dated_after_today_is_the_panels_one_weigh_in_under_its_own_date(client, pinned):
@@ -6788,7 +6781,7 @@ def test_a_weigh_in_dated_after_today_is_the_panels_one_weigh_in_under_its_own_d
     count, facts, _ = held["rows"]["Weigh-ins"]
     assert (count, facts) == expected_weigh_ins(uid)
     assert count == "1" and facts == {
-        "Latest, Wed 11 Nov": "70 kg", "Highest, Wed 11 Nov": "70 kg", "Lowest, Wed 11 Nov": "70 kg"}
+        "Latest": "70 kg on 11 Nov", "Highest": "70 kg on 11 Nov", "Lowest": "70 kg on 11 Nov"}
 
 
 def test_the_panel_reads_the_persons_own_date_not_the_utc_date(client, monkeypatch):
@@ -6804,14 +6797,14 @@ def test_the_panel_reads_the_persons_own_date_not_the_utc_date(client, monkeypat
     assert "error" not in services.log_bodyweight(uid, {"kg": "80"}, "claude")
     page = client.get("/progress").text
     held = panel_read(page, "Body weight")
-    assert (held["figure"], held["beside"]) == ("80 kg", "Down 1 kg since Sun 8 Nov")
+    assert (held["figure"], held["beside"]) == ("80 kg", "Down 1 kg since 8 Nov")
     assert held["rows"]["Weigh-ins"][:2] == expected_weigh_ins(uid) == (
-        "2", {"Latest, Wed 11 Nov": "80 kg", "Highest, Sun 8 Nov": "81 kg", "Lowest, Wed 11 Nov": "80 kg"})
+        "2", {"Latest": "80 kg on 11 Nov", "Highest": "81 kg on 8 Nov", "Lowest": "80 kg on 11 Nov"})
     drawn = weight_drawn(page)
-    assert drawn["dots"] == ["Sun 8 Nov: 81 kg", "Wed 11 Nov: 80 kg"]
-    assert "2 weigh-ins from Sun 8 Nov to Wed 11 Nov." in drawn["name"]
+    assert drawn["dots"] == ["8 Nov: 81 kg", "11 Nov: 80 kg"]
+    assert "2 weigh-ins from 8 Nov to 11 Nov." in drawn["name"]
     ends = [p for p in reader().panel(page, "Body weight").find_all("p", "ends")]
-    assert [reader().text(p) for p in ends] == ["Sun 8 Nov, 81 Today"]
+    assert [reader().text(p) for p in ends] == ["81 kg on 8 Nov Today"]
 
 
 def test_progress_runs_head_weight_food_lifts_days_then_cardio(client, pinned):
@@ -6823,7 +6816,7 @@ def test_progress_runs_head_weight_food_lifts_days_then_cardio(client, pinned):
     head, board = s.main(page).elements()
     assert (shape(head), s.text(head)) == (("header", "head", "plain"), "Progress")
     assert [h.tag for h in head.elements()] == ["h1"] and shape(board) == ("div", "board")
-    assert s.panels(page) == ["Body weight", "Eaten a day", "Lifts", "Last 28 days", "Cardio, last 28 days"]
+    assert s.panels(page) == ["Body weight", "Eaten a day", "Lifts", "Last 28 days", "Cardio in 28 days"]
     assert [shape(p)[:2] for p in board.elements()] == [("section", "panel")] * 5
 
 
@@ -6852,7 +6845,7 @@ def test_progress_reads_the_glance_and_gives_its_date_to_the_chart(client, pinne
     assert r.status_code == 200 and unread not in r.text
     assert glances == [only_user().id] and seen == [date(2026, 11, 10)]
     # The cardio is get_cardio's of the page's day, the glance's: it draws, though get_progress names another.
-    whole = ["Body weight", "Eaten a day", "Lifts", "Last 28 days", "Cardio, last 28 days"]
+    whole = ["Body weight", "Eaten a day", "Lifts", "Last 28 days", "Cardio in 28 days"]
     assert reader().panels(r.text) == whole
     monkeypatch.setattr(services, "get_progress", real_progress)
 
@@ -6866,7 +6859,7 @@ def test_progress_reads_the_glance_and_gives_its_date_to_the_chart(client, pinne
     assert not s.main(r.text).find_all("div", "days7") and not s.main(r.text).find_all("div", "month")
     # The page's date then falls back to get_progress' own: the lifts' days are worded against it.
     lifts = panel_read(r.text, "Lifts")["rows"]
-    assert [facts["Last trained"] for _, facts, _ in lifts.values()][:2] == ["Fri 6 Nov", "Fri 6 Nov"]
+    assert [facts["Last trained"] for _, facts, _ in lifts.values()][:2] == ["6 Nov", "6 Nov"]
     # That day itself, not one a day off: the drawing is handed get_progress' own today.
     assert seen[-1] == date.fromisoformat(real_progress(only_user().id)["today"]) == date(2026, 11, 10)
 
@@ -6902,13 +6895,13 @@ def test_each_figure_of_progress_is_get_trends_own_on_the_fixed_day(progress_fix
     bw, cal, ses, car, m = t["bodyweight"], t["calories"], t["sessions"], t["cardio"], t["maintenance"]
     on = lambda a, b: formatting.days(a, b, t["today"])  # noqa: E731
     weight, food, days, cardio = (panel_read(progress_fixed, name) for name in (
-        "Body weight", "Eaten a day", "Last 28 days", "Cardio, last 28 days"))
+        "Body weight", "Eaten a day", "Last 28 days", "Cardio in 28 days"))
     count, facts, _ = weight["rows"]["Weigh-ins"]
-    four, holds = food["rows"]["Last 4 weeks"], food["rows"]["To hold your weight, estimated"]
+    four, holds = food["rows"]["4-week average"], food["rows"]["Estimate to keep your weight"]
     a_week = days["rows"]["Lift sessions a week"]
-    shown = [weight["figure"], facts["Latest, Tue 10 Nov"], count, food["figure"], four[0],
-             four[1]["Of the last 7"], four[1]["Logged"], four[1]["From estimates"], a_week[1]["Last 7 days"], a_week[0],
-             days["rows"]["Cardio, last 7 days"][0], cardio["beside"], holds[0]]
+    shown = [weight["figure"], facts["Latest"].removesuffix(" on 10 Nov"), count, food["figure"], four[0],
+             four[1]["Logged in 7 days"], four[1]["Logged in 4 weeks"], four[1]["From estimates"], a_week[1]["In the last 7 days"], a_week[0],
+             days["rows"]["Cardio in 7 days"][0], cardio["beside"], holds[0]]
     assert shown == [
         plain(bw["now"], "weigh_in"), plain(bw["now"], "weigh_in"), plain(bw["weigh_ins_28d"], "count"),
         plain(cal["avg_7d"], "kcal"), plain(cal["avg_28d"], "kcal"),
@@ -6920,7 +6913,7 @@ def test_each_figure_of_progress_is_get_trends_own_on_the_fixed_day(progress_fix
                      "3 lift sessions", "3", "85 min", "85 min a week", "2,520 kcal"]
     assert (bw["now"], bw["now_on"], m["kcal"]) == (78.6, "2026-11-10", 2516)
     assert bw["rate_per_week"] and rate_said(bw["rate_per_week"]) not in reader().text(reader().main(progress_fixed))
-    assert f"{on(m['from'], m['to'])}. You logged {plain(m['days_logged'], 'count')} days," in holds[2][0]
+    assert (holds[1]["Days counted"], holds[1]["Days with food"]) == (on(m["from"], m["to"]), plain(m["days_logged"], "count"))
     assert on(m["from"], m["to"]) == "21 Oct to 10 Nov" and m["days_logged"] == 20
     assert food_goal(progress_fixed) == ([], [])  # no calorie target is set
 
@@ -6935,42 +6928,42 @@ def test_each_progress_panel_is_a_section_named_by_its_own_h2(progress_fixed):
     assert [(p.attrs["aria-labelledby"], [(h.attrs["id"], s.text(h)) for h in p.find_all("h2")]) for p in sections] == [
         (name, [(name, said)]) for name, said in (
             ("body-weight-title", "Body weight"), ("food-title", "Eaten a day"), ("lifts-title", "Lifts"),
-            ("days-title", "Last 28 days"), ("cardio-title", "Cardio, last 28 days"))]
+            ("days-title", "Last 28 days"), ("cardio-title", "Cardio in 28 days"))]
     for panel in sections:
         for name in s.rows(panel):
             said, *rest = s.row(panel, name).elements()[0].elements()
             assert said.tag == "span" and rest[-1].tag == "b" and s.text(said) == name
     food = panel_read(progress_fixed, "Eaten a day")["rows"]
-    assert food["Last 4 weeks"][2] == ["Average a day, without today, which is not over yet."]
-    assert [name for name in food if "estimated" in name] == ["To hold your weight, estimated"]
+    assert food["4-week average"][1]["Left out"] == "today, which is not over yet"
+    assert [name for name in food if "Estimate" in name] == ["Estimate to keep your weight"]
     assert estimate_findings(parse(progress_fixed)) == []
 
 
 MORE_FOOD = "Needs food logged on {} more of the last 21 days."
-WEIGHED_ONCE = {"Latest, Tue 10 Nov": "80 kg", "Highest, Tue 10 Nov": "80 kg", "Lowest, Tue 10 Nov": "80 kg"}
+WEIGHED_ONCE = {"Latest": "80 kg on 10 Nov", "Highest": "80 kg on 10 Nov", "Lowest": "80 kg on 10 Nov"}
 
 
 @pytest.mark.parametrize("state, shown", [
     ("new", {}),
     ("a weigh-in today", {"Body weight": ("80 kg", [ONE_WEIGHT], {
-        "Weigh-ins": ("1", WEIGHED_ONCE, ["Of the last 28 days."]),
-        "To hold your weight": ("Not known yet", {}, [MORE_FOOD.format(14)])})}),
+        "Weigh-ins": ("1", WEIGHED_ONCE, []),
+        "Estimate to keep your weight": ("Not known yet", {}, [MORE_FOOD.format(14)])})}),
     ("food today", {"Eaten a day": ("No average", [TODAY_ALONE], {
-        "To hold your weight": ("Not known yet", {}, [f"{MORE_FOOD.format(14)} Today counts once it is over."])})}),
+        "Estimate to keep your weight": ("Not known yet", {}, [f"{MORE_FOOD.format(14)} Today counts once it is over."])})}),
     ("old food and an old weigh-in", {
         "Body weight": ("80 kg", [NO_WEIGHT], {
-            "Weigh-ins": ("0", {"Latest, before these days": "80 kg"}, ["Of the last 28 days."])}),
+            "Weigh-ins": ("0", {"Before these days": "80 kg"}, [])}),
         "Eaten a day": ("No average", [NO_FOOD], {
-            "Last 4 weeks": ("400 kcal", {"Logged": "1 day", "Of the last 7": "0 days", "From estimates": "0%"},
-                             ["Average a day."]),
-            "To hold your weight": ("Not known yet", {}, [MORE_FOOD.format(13)])})}),
+            "4-week average": ("400 kcal", {"Logged in 4 weeks": "1 day", "Logged in 7 days": "0 days", "From estimates": "0%"},
+                             []),
+            "Estimate to keep your weight": ("Not known yet", {}, [MORE_FOOD.format(13)])})}),
     ("targets and a zero rate", {
         "Body weight": ("80 kg", [], {
-            "Weigh-ins": ("4", WEIGHED_ONCE, [DOTS])}),
+            "Weigh-ins": ("4", WEIGHED_ONCE, [])}),
         "Eaten a day": ("1,000 kcal", [], {
-            "Last 4 weeks": ("1,000 kcal", {"Logged": "1 day", "Of the last 7": "1 day", "From estimates": "0%"},
-                             ["Average a day."]),
-            "To hold your weight": ("Not known yet", {}, [MORE_FOOD.format(13)])})}),
+            "4-week average": ("1,000 kcal", {"Logged in 4 weeks": "1 day", "Logged in 7 days": "1 day", "From estimates": "0%"},
+                             []),
+            "Estimate to keep your weight": ("Not known yet", {}, [MORE_FOOD.format(13)])})}),
 ])
 def test_the_whole_of_progress_in_each_state(client, pinned, state, shown):
     """All the page says in each state. No weigh-in or no food ever: no panel for it. No average or no estimate: the
@@ -6982,11 +6975,11 @@ def test_the_whole_of_progress_in_each_state(client, pinned, state, shown):
     held = {name: panel_read(page, name) for name in reader().panels(page)}
     assert {name: (said["figure"], said["lines"], said["rows"]) for name, said in held.items()} == shown
     note = services.get_trends(only_user().id)["maintenance_note"]
-    reasons = [row["To hold your weight"][2] for _, _, row in shown.values() if "To hold your weight" in row]
+    reasons = [row["Estimate to keep your weight"][2] for _, _, row in shown.values() if "Estimate to keep your weight" in row]
     assert reasons == [[note]] * bool(shown)
     assert "estimated" not in page.casefold()
     if state == "targets and a zero rate":
-        assert food_goal(page) == (["Goal 2,000"], ["The dashed line is your goal, 2,000 kcal a day."])
+        assert food_goal(page) == (["Target 2,000"], ["The dashed line is your target, 2,000 kcal a day."])
 
 
 def test_the_reasons_for_a_missing_figure_are_the_reads(client, pinned, monkeypatch):
@@ -7002,8 +6995,8 @@ def test_the_reasons_for_a_missing_figure_are_the_reads(client, pinned, monkeypa
     monkeypatch.setattr(services, "get_trends", worded)
     today, page = day_of(client, "2026-11-10"), client.get("/progress").text
     held = panel_read(page, "Body weight")["rows"]
-    assert held["Weigh-ins"] == ("1", WEIGHED_ONCE, ["Of the last 28 days."])
-    assert held["To hold your weight"] == ("Not known yet", {}, ["Estimate words."])
+    assert held["Weigh-ins"] == ("1", WEIGHED_ONCE, [])
+    assert held["Estimate to keep your weight"] == ("Not known yet", {}, ["Estimate words."])
     assert panel_read(today, "Body weight")["figure"] == "80 kg" and "Rate words." not in today + page
 
 
@@ -7011,20 +7004,20 @@ def test_the_cardio_panel_on_the_fixed_day(progress_fixed):
     """A row for each activity, by name (no activity page is built). Its time and its sessions are the last 28 days', as the
     panel's name says, the pace get_cardio's m:ss and the best ever, and its last day a link. With no distance logged for an
     activity it has no pace."""
-    cardio, s = panel_read(progress_fixed, "Cardio, last 28 days"), reader()
+    cardio, s = panel_read(progress_fixed, "Cardio in 28 days"), reader()
     assert (cardio["beside"], cardio["lines"]) == ("85 min a week", [])
     assert cardio["rows"] == {
-        "Outdoor Run": ("121 min", {"Logged": "4 sessions", "Fastest pace ever": "5:54 per km", "Last": "Sat 7 Nov"}, []),
-        "Stationary Bike": ("100 min", {"Logged": "4 sessions", "Last": "Thu 5 Nov"}, []),
-        "Treadmill Walk": ("120 min", {"Logged": "4 sessions", "Last": "Tue 10 Nov"}, [])}
+        "Outdoor Run": ("121 min", {"Logged": "4 sessions", "Fastest pace ever": "5:54 per km", "Last done": "7 Nov"}, []),
+        "Stationary Bike": ("100 min", {"Logged": "4 sessions", "Last done": "5 Nov"}, []),
+        "Treadmill Walk": ("120 min", {"Logged": "4 sessions", "Last done": "10 Nov"}, [])}
     read = services.get_cardio(only_user().id)
     assert list(cardio["rows"]) == [a["exercise"] for a in read["activities"]]
     for a in read["activities"]:
-        last = formatting.day(a["last_date"], read["today"])
+        last = formatting.on_day(a["last_date"], read["today"])
         pace = {"Fastest pace ever": f"{a['fastest_pace']} per km"} if a["fastest_pace"] else {}
         assert cardio["rows"][a["exercise"]][:2] == (plain(a["minutes_28d"], "week_minutes"), {
-            "Logged": f"{plain(a['sessions_28d'], 'count')} sessions", **pace, "Last": last})
-        node = s.row(s.panel(progress_fixed, "Cardio, last 28 days"), a["exercise"])
+            "Logged": f"{plain(a['sessions_28d'], 'count')} sessions", **pace, "Last done": last})
+        node = s.row(s.panel(progress_fixed, "Cardio in 28 days"), a["exercise"])
         assert [(x.attrs, x.text()) for x in node.find_all("a")] == [({"href": f"/day/{a['last_date']}"}, last)]
     assert "/progress/cardio" not in progress_fixed
 
@@ -7048,12 +7041,12 @@ def cardio_state(state: str) -> None:
 
 @pytest.mark.parametrize("state, shown", [
     ("no distance beside a distance", {
-        "Outdoor Run": ("30 min", {"Logged": "1 session", "Fastest pace ever": "6:00 per km", "Last": "Tue 10 Nov"}, []),
-        "Stationary Bike": ("46 min", {"Logged": "1 session", "Last": "Mon 9 Nov"}, [])}),
-    ("no distance anywhere", {"Stationary Bike": ("40 min", {"Logged": "1 session", "Last": "Tue 10 Nov"}, [])}),
+        "Outdoor Run": ("30 min", {"Logged": "1 session", "Fastest pace ever": "6:00 per km", "Last done": "10 Nov"}, []),
+        "Stationary Bike": ("46 min", {"Logged": "1 session", "Last done": "9 Nov"}, [])}),
+    ("no distance anywhere", {"Stationary Bike": ("40 min", {"Logged": "1 session", "Last done": "10 Nov"}, [])}),
     ("only older than 28 days", {
-        "Outdoor Run": ("25 min", {"Logged": "1 session", "Fastest pace ever": "5:00 per km", "Last": "Sun 8 Nov"}, []),
-        "Outdoor Walk": ("0 min", {"Logged": "0 sessions", "Fastest pace ever": "12:00 per km", "Last": "Thu 1 Oct"}, [])}),
+        "Outdoor Run": ("25 min", {"Logged": "1 session", "Fastest pace ever": "5:00 per km", "Last done": "8 Nov"}, []),
+        "Outdoor Walk": ("0 min", {"Logged": "0 sessions", "Fastest pace ever": "12:00 per km", "Last done": "1 Oct"}, [])}),
 ])
 def test_the_cardio_panel_in_each_state(client, pinned, state, shown):
     """One session each; an activity with no distance beside one with it, and alone (no pace, and no empty place for it); an
@@ -7062,7 +7055,7 @@ def test_the_cardio_panel_in_each_state(client, pinned, state, shown):
     sign_in(client)
     cardio_state(state)
     page = client.get("/progress").text
-    held = panel_read(page, "Cardio, last 28 days")
+    held = panel_read(page, "Cardio in 28 days")
     assert held["rows"] == shown and held["lines"] == []
     a_week = services.get_trends(only_user().id)["cardio"]["minutes_per_week_4w"]
     assert held["beside"] == f"{plain(a_week, 'week_minutes')} a week"
@@ -7071,8 +7064,8 @@ def test_the_cardio_panel_in_each_state(client, pinned, state, shown):
 def test_with_no_cardio_progress_draws_none_and_a_new_account_is_told_what_to_do(client, pinned):
     sign_in(client)
     page = client.get("/progress").text
-    assert board().panels(page) == [] and "Your weight, your lifts, your food and your cardio each get a graph here" in page
-    assert '<a class="first" href="/today">Start on Today</a>' in page
+    assert board().panels(page) == [] and "Log your weight, lifts, food or cardio. Each gets its own graph." in page
+    assert '<a class="first" href="/today">Go to Today</a>' in page
     assert "error" not in services.log_bodyweight(only_user().id, {"kg": "80"}, "claude")
     page = client.get("/progress").text
     assert board().panels(page) == ["Body weight"]
@@ -7086,7 +7079,7 @@ def test_a_failed_cardio_read_draws_no_cardio_panel_and_the_rest_of_progress(cli
     before = client.get("/progress").text
     monkeypatch.setattr(services, "get_cardio", lambda *a: {"error": "no_account", "message": "x", "fix": "y"})
     r = client.get("/progress")
-    assert r.status_code == 200 and s.panels(before)[-1] == "Cardio, last 28 days"
+    assert r.status_code == 200 and s.panels(before)[-1] == "Cardio in 28 days"
     assert s.panels(r.text) == s.panels(before)[:-1] == ["Body weight", "Eaten a day", "Lifts", "Last 28 days"]
     for name in s.panels(r.text):
         assert panel_read(r.text, name) == panel_read(before, name), name
@@ -7096,7 +7089,7 @@ def test_a_failed_cardio_read_draws_no_cardio_panel_and_the_rest_of_progress(cli
     assert not s.main(before).find_all("p", "notice")
 
 
-LIFTS_SHORT = "Worked out from your sets, not a tested max."
+LIFTS_SHORT = "Estimated max from your sets"
 ZERO_KG = re.compile(r"(?<![\d.,])0\s?kg")  # a 0 kg figure, not the end of 100 kg: a tile's "0" "kg" too
 
 
@@ -7105,15 +7098,15 @@ def test_the_lifts_panel_on_the_fixed_day(progress_fixed):
     the best set "{weight} kg × {reps}", the trend a week, the last day a link, and the way to its page. Pull-Up, never above
     0 kg: its most reps, "needs added weight", no trend. No 0 kg."""
     lifts, s = panel_read(progress_fixed, "Lifts"), reader()
-    assert (lifts["beside"], lifts["lines"]) == ("Estimated max", [LIFTS_SHORT])
+    assert (lifts["beside"], lifts["lines"]) == (LIFTS_SHORT, [])
     up = lambda best, rate, day: {"Best set": best, "Trend": f"Up {rate} kg a week", "Last trained": day}  # noqa: E731
     assert lifts["rows"] == {
-        "Back Squat": ("107.9 kg", up("92.5 kg × 5", "4.41", "Fri 6 Nov"), []),
-        "Barbell Row": ("79.2 kg", up("62.5 kg × 8", "4.78", "Fri 6 Nov"), []),
-        "Bench Press": ("84.6 kg", up("72.5 kg × 5", "4.41", "Fri 6 Nov"), []),
-        "Deadlift": ("145.8 kg", up("125 kg × 5", "8.6", "Mon 9 Nov"), []),
-        "Overhead Press": ("61.3 kg", up("52.5 kg × 5", "4.3", "Mon 9 Nov"), []),
-        "Pull-Up": ("6 reps", {"Last trained": "Mon 9 Nov"}, ["Estimated max: needs added weight."])}
+        "Back Squat": ("107.9 kg", up("92.5 kg × 5", "4.41", "6 Nov"), []),
+        "Barbell Row": ("79.2 kg", up("62.5 kg × 8", "4.78", "6 Nov"), []),
+        "Bench Press": ("84.6 kg", up("72.5 kg × 5", "4.41", "6 Nov"), []),
+        "Deadlift": ("145.8 kg", up("125 kg × 5", "8.6", "9 Nov"), []),
+        "Overhead Press": ("61.3 kg", up("52.5 kg × 5", "4.3", "9 Nov"), []),
+        "Pull-Up": ("6 reps", {"Last trained": "9 Nov", "Estimated max": "Needs added weight"}, [])}
     uid = only_user().id
     read = services.get_progress(uid)
     with db.new_session() as session:
@@ -7122,7 +7115,7 @@ def test_the_lifts_panel_on_the_fixed_day(progress_fixed):
     assert list(lifts["rows"]) == [lift["exercise"] for lift in read["lifts"]]
     for lift in read["lifts"]:
         figure, facts, _ = lifts["rows"][lift["exercise"]]
-        best, last = history["best_set"].get(lift["exercise"]), formatting.day(lift["last_trained"], read["today"])
+        best, last = history["best_set"].get(lift["exercise"]), formatting.on_day(lift["last_trained"], read["today"])
         if lift["current_estimated_max_kg"] is not None:
             assert figure == plain(lift["current_estimated_max_kg"], "estimated_max")
             assert facts["Best set"] == f"{plain(best['weight_kg'], 'weight_kg')} × {plain(best['reps'], 'reps')}"
@@ -7163,11 +7156,11 @@ def lift_state(state: str) -> None:
 
 
 @pytest.mark.parametrize("state, shown", [
-    ("no added weight", {"Pull-Up": ("8 reps", {"Last trained": "Mon 9 Nov"}, ["Estimated max: needs added weight."])}),
-    ("no set of 1 to 10 reps", {"Bench Press": ("", {"Last trained": "Sun 8 Nov"}, [
-        "Estimated max: needs a weighted set of 1 to 10 reps."])}),
-    ("one session, no trend", {"Back Squat": ("118.1 kg", {"Best set": "101.25 kg × 5", "Last trained": "Tue 10 Nov"}, [])}),
-    (MIXED, {"Pull-Up": ("", {"Last trained": "Mon 9 Nov"}, ["Estimated max: needs a weighted set of 1 to 10 reps."])}),
+    ("no added weight", {"Pull-Up": ("8 reps", {"Last trained": "9 Nov", "Estimated max": "Needs added weight"}, [])}),
+    ("no set of 1 to 10 reps", {"Bench Press": ("", {
+        "Last trained": "8 Nov", "Estimated max": "Needs a weighted set of 1 to 10 reps"}, [])}),
+    ("one session, no trend", {"Back Squat": ("118.1 kg", {"Best set": "101.25 kg × 5", "Last trained": "10 Nov"}, [])}),
+    (MIXED, {"Pull-Up": ("", {"Last trained": "9 Nov", "Estimated max": "Needs a weighted set of 1 to 10 reps"}, [])}),
     ("all three", None),
 ])
 def test_the_lifts_panel_in_each_state(client, pinned, state, shown):
@@ -7181,23 +7174,23 @@ def test_the_lifts_panel_in_each_state(client, pinned, state, shown):
     if shown is None:
         slope = services.get_progress(only_user().id)["lifts"][0]["slope_per_week"]
         assert slope is not None and slope > 0
-        squat = {"Best set": "105 kg × 5", "Trend": rate_said(slope), "Last trained": "Tue 10 Nov"}
+        squat = {"Best set": "105 kg × 5", "Trend": rate_said(slope), "Last trained": "10 Nov"}
         shown = {"Back Squat": ("122.5 kg", squat, []),
-                 "Bench Press": ("", {"Last trained": "Sun 8 Nov"}, ["Estimated max: needs a weighted set of 1 to 10 reps."]),
-                 "Pull-Up": ("8 reps", {"Last trained": "Mon 9 Nov"}, ["Estimated max: needs added weight."])}
+                 "Bench Press": ("", {"Last trained": "8 Nov", "Estimated max": "Needs a weighted set of 1 to 10 reps"}, []),
+                 "Pull-Up": ("8 reps", {"Last trained": "9 Nov", "Estimated max": "Needs added weight"}, [])}
     assert lifts["rows"] == shown
     assert not ZERO_KG.search(reader().text(reader().panel(page, "Lifts")))
-    assert lifts["lines"] == ([LIFTS_SHORT] if state in ("one session, no trend", "all three") else [])
+    assert (lifts["beside"], lifts["lines"]) == (LIFTS_SHORT if state in ("one session, no trend", "all three") else None, [])
 
 
 def test_with_no_lifts_progress_draws_none_and_a_new_account_is_told_what_to_do(client, pinned):
     sign_in(client)
     page = client.get("/progress").text
     assert board().panels(page) == [] and says_claude(board().main(page)) == []
-    assert "Your weight, your lifts, your food and your cardio each get a graph here, from the first time you log one." in page
+    assert "Log your weight, lifts, food or cardio. Each gets its own graph." in page
     assert "error" not in services.log_cardio(only_user().id, {"exercise": "Outdoor Walk", "minutes": 20}, "claude")
     page = client.get("/progress").text
-    assert board().panels(page) == ["Last 28 days", "Cardio, last 28 days"]  # training is logged, and no lift
+    assert board().panels(page) == ["Last 28 days", "Cardio in 28 days"]  # training is logged, and no lift
     assert "Estimated max" not in page and says_claude(board().main(page)) == []
 
 
@@ -7212,7 +7205,7 @@ def test_progress_reads_reps_only_from_the_lift_history(client, pinned, monkeypa
         return {**real(*args, **kw), "reps_only": {"Bench Press": {"reps": 15, "date": "2026-11-08"}}}
     monkeypatch.setattr(services, "get_progress", bare)
     assert panel_read(client.get("/progress").text, "Lifts")["rows"] == {
-        "Bench Press": ("15 reps", {"Last trained": "Sun 8 Nov"}, ["Estimated max: needs added weight."])}
+        "Bench Press": ("15 reps", {"Last trained": "8 Nov", "Estimated max": "Needs added weight"}, [])}
 
 
 def test_the_estimated_max_goes_through_its_own_filter(client, pinned, monkeypatch):
@@ -7250,8 +7243,8 @@ def test_progress_reads_the_glances_get_trends_so_one_page_shows_one_day(client,
         return out
     monkeypatch.setattr(web, "glance_of", then_midnight)
     page = client.get("/progress").text
-    assert panel_read(page, "Last 28 days")["rows"]["Lift sessions a week"][1] == {"Last 7 days": "1 lift session"}
-    assert weeks_said(page)[0] == "Tue 10 Nov 1 lift session, 0 min cardio"
+    assert panel_read(page, "Last 28 days")["rows"]["Lift sessions a week"][1] == {"In the last 7 days": "1 lift session"}
+    assert weeks_said(page)[0] == "10 Nov 1 lift session 0 min of cardio"
     assert month_days(page)[-1] == ("/day/2026-11-10", "none", "Tue 10 Nov, today: no training logged.", True)
     assert services.get_trends(uid)["sessions"]["this_week"] == 0  # the next day's read would have said 0
 
@@ -7269,7 +7262,7 @@ def test_with_weigh_ins_in_the_28_days_and_no_chart_nothing_stands_in_the_charts
     held = panel_read(page, "Body weight")
     assert (held["figure"], held["beside"], held["lines"]) == ("80.2 kg", None, []) and weight_drawn(page) is None
     assert held["rows"]["Weigh-ins"][:2] == expected_weigh_ins(only_user().id)
-    assert held["rows"]["Weigh-ins"][2] == ["Of the last 28 days."]  # and nothing of dots or a line that are not there
+    assert held["rows"]["Weigh-ins"][2] == []  # and nothing of dots or a line that are not there
     assert NO_WEIGHT not in page and ONE_WEIGHT not in page
 
 
@@ -7673,7 +7666,7 @@ def test_the_weight_trend_says_no_weigh_ins_only_when_there_are_none(client, pin
     said = lambda: panel_read(client.get(address).text, "Body weight")["lines"]  # noqa: E731
     assert said() == [NO_WEIGHT]
     for on, kg, words, dots in (("2026-11-07", "80.6", [ONE_WEIGHT], None),
-                                ("2026-11-10", "80.2", [], ["Sat 7 Nov: 80.6 kg", "Tue 10 Nov: 80.2 kg"])):
+                                ("2026-11-10", "80.2", [], ["7 Nov: 80.6 kg", "10 Nov: 80.2 kg"])):
         assert "error" not in services.log_bodyweight(only_user().id, {"kg": kg, "date": on}, "claude")
         drawn = weight_drawn(client.get(address).text)
         assert (said(), drawn and drawn["dots"]) == (words, dots)
@@ -7689,13 +7682,12 @@ def test_a_lifts_reason_is_a_line_of_its_own_and_its_name_never_touches_its_figu
     sign_in(client)
     lift_state("all three")
     page, s = client.get("/progress").text, reader()
-    assert {name: lines for name, (_, _, lines) in panel_read(page, "Lifts")["rows"].items()} == {
-        "Back Squat": [], "Bench Press": ["Estimated max: needs a weighted set of 1 to 10 reps."],
-        "Pull-Up": ["Estimated max: needs added weight."]}
+    assert {name: facts.get("Estimated max") for name, (_, facts, _) in panel_read(page, "Lifts")["rows"].items()} == {
+        "Back Squat": None, "Bench Press": "Needs a weighted set of 1 to 10 reps", "Pull-Up": "Needs added weight"}
     panel = s.panel(page, "Lifts")
     for name in ("Bench Press", "Pull-Up"):
-        [reason] = s.row(panel, name).find_all("p", "note")
-        assert reason.parent.is_("div", "inside") and not reason.elements()
+        [reason] = [dd for dt, dd in zip(s.row(panel, name).find_all("dt"), s.row(panel, name).find_all("dd")) if s.text(dt) == "Estimated max"]
+        assert reason.parent.is_("dl", "facts") and reason.parent.parent.is_("div", "inside") and not reason.elements()
     assert glued(panel) == []
 
 
@@ -7704,7 +7696,7 @@ def test_each_progress_figure_is_named_by_its_own_term(progress_fixed):
     its h2, so a screen reader says what each figure is."""
     s = reader()
     for name, title in (("Body weight", "body-weight-title"), ("Eaten a day", "food-title"), ("Lifts", "lifts-title"),
-                        ("Last 28 days", "days-title"), ("Cardio, last 28 days", "cardio-title")):
+                        ("Last 28 days", "days-title"), ("Cardio in 28 days", "cardio-title")):
         panel = s.panel(progress_fixed, name)
         assert panel.attrs["aria-labelledby"] == title and [h.attrs.get("id") for h in panel.find_all("h2")] == [title]
         lists = panel.find_all("dl")
@@ -7740,13 +7732,13 @@ def test_the_cardio_panel_counts_the_pages_own_28_days_read_across_midnight(clie
         monkeypatch.setattr(services, "get_cardio", cardio)
         page = client.get("/progress").text
         assert len(seen) == calls, name
-        assert reader().panels(page) == ["Last 28 days", *["Cardio, last 28 days"] * drawn], name
+        assert reader().panels(page) == ["Last 28 days", *["Cardio in 28 days"] * drawn], name
         assert ("Some of your figures could not be read." in page) == (not drawn), name
         assert month_days(page)[0][0] == "/day/2026-10-14" and month_days(page)[-1][0] == "/day/2026-11-10"
         if drawn:
-            assert panel_read(page, "Cardio, last 28 days")["rows"] == {
-                "Outdoor Run": ("20 min", {"Logged": "1 session", "Last": "Tue 10 Nov"}, []),
-                "Outdoor Walk": ("30 min", {"Logged": "1 session", "Last": "Wed 14 Oct"}, [])}, name
+            assert panel_read(page, "Cardio in 28 days")["rows"] == {
+                "Outdoor Run": ("20 min", {"Logged": "1 session", "Last done": "10 Nov"}, []),
+                "Outdoor Walk": ("30 min", {"Logged": "1 session", "Last done": "14 Oct"}, [])}, name
     monkeypatch.setattr(services, "get_cardio", real)
     clock["now"] = later
     assert [a["sessions_28d"] for a in services.get_cardio(uid)["activities"]] == [1, 0]  # the next day leaves it out
@@ -7774,10 +7766,10 @@ def test_progress_draws_from_the_glance_when_a_later_get_trends_would_fail(clien
     page = client.get("/progress").text
     assert len(calls) == 2 and unread in page  # once in glance_of, once the page's own
     held = panel_read(page, "Body weight")
-    assert (held["figure"], held["beside"]) == ("78.6 kg", "Down 1.3 kg since Wed 14 Oct")
+    assert (held["figure"], held["beside"]) == ("78.6 kg", "Down 1.3 kg since 14 Oct")
     # The highest and the lowest are get_days', which failed: the latest is still said, and once.
-    assert held["rows"]["Weigh-ins"] == ("28", {"Latest": "78.6 kg"}, [DOTS])
-    assert "before these days" not in page
+    assert held["rows"]["Weigh-ins"] == ("28", {"Latest": "78.6 kg"}, [])
+    assert "before these days" not in page.casefold()
 
 
 def test_trend_with_no_account_answers_empty(client):
@@ -7794,7 +7786,7 @@ def test_what_holds_the_weight_falls_back_to_its_own_words(client, pinned, monke
     real = services.get_trends
     monkeypatch.setattr(services, "get_trends", lambda uid: {**real(uid), "maintenance": None, "maintenance_note": None})
     page = client.get("/progress").text
-    assert panel_read(page, "Body weight")["rows"]["To hold your weight"] == (
+    assert panel_read(page, "Body weight")["rows"]["Estimate to keep your weight"] == (
         "Not known yet", {}, ["Not enough logged yet for an estimate."])
     assert "estimated" not in page.casefold()
 
@@ -7806,8 +7798,8 @@ def test_a_flat_lift_trend_reads_level(client, pinned):
     assert services.get_progress(only_user().id)["lifts"][0]["slope_per_week"] == 0
     lifts = panel_read(client.get("/progress").text, "Lifts")
     assert lifts["rows"] == {"Back Squat": (
-        "116.7 kg", {"Best set": "100 kg × 5", "Trend": "Level", "Last trained": "Tue 10 Nov"}, [])}
-    assert lifts["lines"] == [LIFTS_SHORT]
+        "116.7 kg", {"Best set": "100 kg × 5", "Trend": "Level", "Last trained": "10 Nov"}, [])}
+    assert (lifts["beside"], lifts["lines"]) == (LIFTS_SHORT, [])
 
 
 def test_a_last_day_in_the_year_before_carries_its_year(client, monkeypatch):
@@ -7822,9 +7814,9 @@ def test_a_last_day_in_the_year_before_carries_its_year(client, monkeypatch):
                                                     "date": "2026-12-20"}, "claude")
     page = client.get("/progress").text
     assert panel_read(page, "Lifts")["rows"] == {"Back Squat": (
-        "116.7 kg", {"Best set": "100 kg × 5", "Last trained": "Sun 20 Dec 2026"}, [])}
-    assert panel_read(page, "Cardio, last 28 days")["rows"] == {"Outdoor Run": (
-        "30 min", {"Logged": "1 session", "Fastest pace ever": "6:00 per km", "Last": "Sun 20 Dec 2026"}, [])}
+        "116.7 kg", {"Best set": "100 kg × 5", "Last trained": "20 Dec"}, [])}
+    assert panel_read(page, "Cardio in 28 days")["rows"] == {"Outdoor Run": (
+        "30 min", {"Logged": "1 session", "Fastest pace ever": "6:00 per km", "Last done": "20 Dec"}, [])}
 
 
 def test_high_latest_and_low_each_show_their_own_weigh_in(client, pinned):
@@ -7838,14 +7830,14 @@ def test_high_latest_and_low_each_show_their_own_weigh_in(client, pinned):
     page = client.get("/progress").text
     held = panel_read(page, "Body weight")
     assert held["rows"]["Weigh-ins"][:2] == expected_weigh_ins(uid) == (
-        "3", {"Latest, Tue 10 Nov": "80 kg", "Highest, Thu 5 Nov": "81 kg", "Lowest, Sat 7 Nov": "79 kg"})
-    assert (held["figure"], held["beside"]) == ("80 kg", "Down 1 kg since Thu 5 Nov")
-    assert weight_drawn(page)["dots"] == ["Thu 5 Nov: 81 kg", "Sat 7 Nov: 79 kg", "Tue 10 Nov: 80 kg"]
+        "3", {"Latest": "80 kg on 10 Nov", "Highest": "81 kg on 5 Nov", "Lowest": "79 kg on 7 Nov"})
+    assert (held["figure"], held["beside"]) == ("80 kg", "Down 1 kg since 5 Nov")
+    assert weight_drawn(page)["dots"] == ["5 Nov: 81 kg", "7 Nov: 79 kg", "10 Nov: 80 kg"]
 
 
 def test_what_holds_the_weight_counts_its_logged_days_not_its_window(client, pinned):
-    """rev_b8 finding 3: food on 15 of the last 21 days, today among them, which is not over. The row says "You logged 14
-    days": the read's days_logged, which differs from its window_days (21) here."""
+    """rev_b8 finding 3: food on 15 of the last 21 days, today among them, which is not over. The row says 14 days with
+    food: the read's days_logged, which differs from its window_days (21) here."""
     sign_in(client)
     uid, today = only_user().id, date(2026, 11, 10)
     for n in (21, 14, 7, 0):
@@ -7856,11 +7848,11 @@ def test_what_holds_the_weight_counts_its_logged_days_not_its_window(client, pin
             {"description": "Dal", "kcal": 2000}]}, "claude")
     m = services.get_trends(uid)["maintenance"]
     assert (m["days_logged"], m["window_days"]) == (14, 21)
-    held = panel_read(client.get("/progress").text, "Eaten a day")["rows"]["To hold your weight, estimated"]
-    assert held == ("2,000 kcal", {}, [
-        f"About 2,000 kcal a day. An estimate from what you ate and how your weight moved, "
-        f"{formatting.days(m['from'], m['to'], today)}. You logged 14 days, without today, which is not over yet, at 2,000 kcal "
-        "a day on average. The 7-day average weight moved 0 kg. Your calorie target stays yours to set."])
+    held = panel_read(client.get("/progress").text, "Eaten a day")["rows"]["Estimate to keep your weight"]
+    assert held == ("2,000 kcal", {
+        "Days counted": formatting.days(m["from"], m["to"], today), "Days with food": "14",
+        "Left out": "today, which is not over yet", "Eaten a day": "2,000 kcal", "Average weight moved": "0 kg"}, [
+        "Eat about this much a day and your weight should stay the same. It comes from your food and your weigh-ins."])
 
 
 def test_the_large_figure_is_the_latest_weigh_in_and_not_the_lines_last_point(client, pinned, monkeypatch):
@@ -7878,8 +7870,8 @@ def test_the_large_figure_is_the_latest_weigh_in_and_not_the_lines_last_point(cl
     page = client.get("/progress").text
     assert [point[3].replace(NB, " ") for point in weight_drawn(page)["reads"]] == ["85.4 kg"] * 2  # the stand-in is drawn
     held = panel_read(page, "Body weight")
-    assert (held["figure"], held["beside"]) == ("80.2 kg", "Down 0.4 kg since Sat 7 Nov")
-    assert [reader().text(p) for p in reader().panel(page, "Body weight").find_all("p", "ends")] == ["Sat 7 Nov, 80.6 Today"]
+    assert (held["figure"], held["beside"]) == ("80.2 kg", "Down 0.4 kg since 7 Nov")
+    assert [reader().text(p) for p in reader().panel(page, "Body weight").find_all("p", "ends")] == ["80.6 kg on 7 Nov Today"]
 
 
 def test_the_lift_chart_is_drawn_on_get_progress_today(client, monkeypatch):
@@ -7977,16 +7969,16 @@ def test_weigh_ins_imported_in_lb_read_back_in_kg_once_on_their_day_page_and_on_
         assert abs(kg - lb * factor) < 0.005, (on, lb, kg)  # converted once
         day_page = client.get(f"/day/{on}").text
         assert panel_read(day_page, "Also logged")["rows"] == {"Weigh-in": (plain(kg, "weigh_in"), {}, [])}, on
-        stored.append(f"{formatting.day(on, today)}: {plain(kg, 'weigh_in')}")
+        stored.append(f"{formatting.on_day(on, today)}: {plain(kg, 'weigh_in')}")
     bw = services.get_trends(uid)["bodyweight"]
     page = client.get("/progress").text
     held = panel_read(page, "Body weight")
-    first = formatting.day(min(pounds), today)  # 176.4 lb is 80.01 kg and 174 lb 78.93 kg
+    first = formatting.on_day(min(pounds), today)  # 176.4 lb is 80.01 kg and 174 lb 78.93 kg
     assert (held["figure"], held["beside"]) == ("78.93 kg", f"Down 1.08 kg since {first}")
     assert held["rows"]["Weigh-ins"][:2] == expected_weigh_ins(uid) and held["rows"]["Weigh-ins"][0] == str(len(pounds))
     [last] = services.get_log(uid, max(pounds))["days"]  # the latest is as entered, so to 2 decimals
-    assert held["rows"]["Weigh-ins"][1][f"Latest, {formatting.day(max(pounds), today)}"] == plain(
-        last["weigh_in"]["kg"], "weigh_in") == "78.93 kg" and round(last["weigh_in"]["kg"], 2) == bw["now"]
+    assert held["rows"]["Weigh-ins"][1]["Latest"] == (
+        f"{plain(last['weigh_in']['kg'], 'weigh_in')} on {formatting.on_day(max(pounds), today)}") and held["figure"] == "78.93 kg" and round(last["weigh_in"]["kg"], 2) == bw["now"]
     assert weight_drawn(page)["dots"] == stored
     on_today = panel_read(day_of(client, today.isoformat()), "Body weight")
     assert (on_today["figure"], on_today["beside"]) == (held["figure"], held["beside"])
@@ -8015,8 +8007,8 @@ def test_each_count_on_today_and_progress_takes_its_noun_by_the_count(client, pi
             assert reader().panels(progress) == [] and "lift session" not in day + progress
             continue
         training = panel_read(progress, "Last 28 days")
-        assert training["beside"] == sessions and training["rows"]["Lift sessions a week"][1] == {"Last 7 days": sessions}
-        assert weeks_said(progress)[0] == f"{formatting.day(today, today)} {sessions}, 0 min cardio"
+        assert training["beside"] == sessions and training["rows"]["Lift sessions a week"][1] == {"In the last 7 days": sessions}
+        assert weeks_said(progress)[0] == f"{formatting.on_day(today, today)} {sessions} 0 min of cardio"
         assert week_days(day)[-1][1] == f"{formatting.day(today, today)}, today: lift session."
         for page in (day, progress):
             drawn = weight_drawn(page)
@@ -8046,7 +8038,7 @@ def day_macros_of(uid: int) -> dict:
 STATED = {"macros_estimated": False}
 
 
-SO_FAR = "So far: some of the food has no protein, carbs or fat logged."
+SO_FAR = "Some food has no protein, carbs or fat logged."
 
 
 def test_a_macro_not_logged_says_so_and_a_real_zero_shows_0_g(client):
@@ -8055,8 +8047,8 @@ def test_a_macro_not_logged_says_so_and_a_real_zero_shows_0_g(client):
         {"description": "Rice", "kcal": 300, "carbs_g": 65.5, **STATED},
         {"description": "Tea", "kcal": 40}])
     assert [line[3] for line in eaten_lines(page)] == [
-        "Protein 0 g, carbs 0 g, fat 0 g. You said.", "Protein not logged, carbs 65.5 g, fat not logged. You said.",
-        "Protein, carbs and fat not logged. You said."]
+        "Protein 0 g, carbs 0 g, fat 0 g. You gave this number.", "Protein not logged, carbs 65.5 g, fat not logged. You gave this number.",
+        "Protein, carbs and fat not logged. You gave this number."]
     day = day_macros_of(uid)
     assert (day["protein"]["g"], day["carbs"]["g"], day["fat"]["g"]) == (0, 65.5, 0)
     food = eaten_of(page)
@@ -8066,7 +8058,7 @@ def test_a_macro_not_logged_says_so_and_a_real_zero_shows_0_g(client):
 
 def test_a_day_with_no_macro_and_no_goal_draws_no_macro(client, fed):
     page = day_of(client, fed["today"])
-    assert [line[3] for line in eaten_lines(page)] == ["You said.", "2 rotis. Saved food.", "1. Estimate."]
+    assert [line[3] for line in eaten_lines(page)] == ["You gave this number.", "2 rotis. From your saved foods.", "1. Estimate."]
     assert eaten_of(page)["macros"] == {} and eaten_of(page)["below"] == []
 
 
@@ -8077,7 +8069,7 @@ def test_a_macro_no_entry_holds_reads_not_logged_and_a_goal_shows_what_is_left(c
     day = day_macros_of(uid)
     assert (day["protein"]["left_g"], day["carbs"]["g"], day["fat"]["left_g"]) == (58, None, 50)
     food = eaten_of(page)
-    assert food["macros"] == {"Protein 92 of 150 g": "58 g left", "Carbs 80 g goal": "Not logged", "Fat 50 g goal": "Not logged"}
+    assert food["macros"] == {"Protein 92 of 150 g": "58 g left", "Carbs Target 80 g": "Not logged", "Fat Target 50 g": "Not logged"}
     assert food["below"] == [SO_FAR]
     said = " ".join(board().text(part) for part in food_parts(page))
     assert not re.search(r"\b0 g", said) and "Not logged" in said
@@ -8107,7 +8099,7 @@ def test_a_saved_foods_portion_follows_its_servings(client):
                                                                "portion": "two thin ones"}]}, "claude")
     page = day_of(client, today_of(only_user()).isoformat())
     assert [line[1:] for line in eaten_lines(page)] == [("Roti", "240 kcal", "2 rotis, two thin ones. Protein 6 g, carbs not "
-                                                         "logged, fat not logged. Saved food.")]  # Spotter's own: no mark
+                                                         "logged, fat not logged. From your saved foods.")]  # Spotter's own: no mark
     assert [word for word, _ in actions_of(board().foods(page)[0]["row"])] == ["Edit", "Delete"]
 
 
@@ -8120,7 +8112,7 @@ def test_confirm_makes_estimated_macros_the_persons(client, estimated):
         entry.update(estimated=True, portion="1 wrap")
     uid, [wrap], page = macro_day(client, [entry])
     portion, macros = "1 wrap. " if estimated else "", "protein 32 g, carbs 48 g, fat 18 g"
-    source = "Estimate" if estimated else "You said"
+    source = "Estimate" if estimated else "You gave this number"
     [seen] = board().foods(page)
     assert (seen["kcal"], seen["small"]) == ("520 kcal", f"{portion}Estimate: {macros}. {source}.")
     assert actions_of(seen["row"])[0] == ("Confirm", f"/entries/food_entry/{wrap}/confirm")
@@ -8130,7 +8122,7 @@ def test_confirm_makes_estimated_macros_the_persons(client, estimated):
     assert (row.kcal, row.source, row.protein_g, row.carbs_g, row.fat_g, row.macros_estimated) == \
         (520, "you_said", 32, 48, 18, False)
     [seen] = board().foods(day_of(client, today_of(only_user()).isoformat()))
-    assert (seen["kcal"], seen["small"]) == ("520 kcal", f"{portion}P{macros[1:]}. You said.")
+    assert (seen["kcal"], seen["small"]) == ("520 kcal", f"{portion}P{macros[1:]}. You gave this number.")
     assert [word for word, _ in actions_of(seen["row"])] == ["Edit", "Delete"]
 
 
