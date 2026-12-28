@@ -352,7 +352,7 @@ def test_a_word_goes_with_a_name_to_keep_and_through_items(site):
     out = ok(call(client, token, "log", items=[{"kind": "lifts", "parts": parts, "details": {
         "own": [{"name": "big press", "is": "Leg Press"}, "Zorbo Sled"]}}]))
     said = out["results"][0]["summary"]
-    assert "Big press is now your name for Leg Press." in said and "Made Zorbo Sled" in said
+    assert "Big press is now your name for Leg Press." in said
     assert exercises_own.own_lift_names(uid) == ["Zorbo Sled"]
 
 

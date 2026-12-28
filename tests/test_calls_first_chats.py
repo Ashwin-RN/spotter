@@ -157,7 +157,7 @@ def test_the_words_are_no_name_or_alias_and_every_activity_is_on_the_list():
 def test_a_word_for_activities_that_cost_different_calories_or_none_is_refused_as_before(send, word):
     before = everything()
     out = run(send, word)
-    assert out["error"] == "unknown_exercise" and "Ask the person which listed name it is" in out["fix"]
+    assert out["error"] == "unknown_exercise" and "Ask the person whether they mean one of these or something else" in out["fix"]
     assert everything() == before
 
 

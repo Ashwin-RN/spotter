@@ -1187,7 +1187,7 @@ SERVICE_REFUSALS = [
 
 def check_said(answer: dict, message: str, fix: str) -> None:
     assert answer["message"] == message, answer
-    assert answer["fix"] == fix or (fix in answer["fix"] and "list" in answer["message"]), answer
+    assert answer["fix"] == fix or (fix in answer["fix"] and "is not clear yet" in answer["message"]), answer
     for text in texts_of(answer):
         assert not LEFT_OVER.search(text), text
         assert not FIVE_NAMES.search(text), text
