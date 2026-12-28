@@ -52,7 +52,10 @@ set_goal(user_id, data, by)
       direction    a lift, reps, a distance, a climb and times_weight: up, so the target must be above the start. A cardio
                    best: down, so below it.
                    Body weight and a measurement: down when the target is below the start, up when
-                   above, or as sent (direction); a target equal to the start is refused.
+                   above, or as sent (direction).
+                   A target they are at or past already, by what is logged, is no mistake: the goal is saved, marked as one
+                   that starts from its first entry is, and reads as reached. Only a start_value that the target does not lie
+                   beyond is refused, as the call then says two things that cannot both be.
       unit         kg, cm or bpm (the measurement's own), min, reps, km, grade or times.
       details      what no column holds: at_weight_kg of a reps goal, scale and grade of a climb (app.details). A name there
                    that this table does not know is left as it is.
@@ -87,6 +90,7 @@ beside them, and the aim and its limits (low, high) are names in the goal's deta
     A goal with limits is in none of goal_numbers' answers. limit_numbers has them, for get_goals' limits, set_goal's limit
     and the page: kept is true, false, or None with nothing logged in SILENT_DAYS days.
     set_goal by an assistant that marks a goal hit, or changes one whose figure is there, offers a between around it, once.
+    A new goal whose figure is there already is saved too: its answer says since when, and offers one further on.
 
 get_goals(user_id, include_closed=False, today=None, session=None)
     A read. Every open goal's numbers (goal_numbers), by id; with include_closed, the closed goals in
@@ -1480,6 +1484,15 @@ def _offered(s, g, values: dict, loaded: dict, today: date, units) -> str | None
             f"goal of the same thing with aim between, low {send['low']} and high {send['high']}.")
 
 
+def _further(g, loaded: dict, today: date, units) -> str:
+    """What a new goal they are at or past already offers in its answer: one further on. The figure is theirs to say. It is the
+    one offer of this goal (OFFERED), as _offered's is."""
+    g.details = details.dump({**_details(g), OFFERED: True})
+    now = _now_words(g, _current(g, _points(g, loaded, today), loaded, today), loaded, today, units)
+    return (f"Say that they are there already, and offer once a goal further on than the {now} of now. Ask which: never pick the "
+            f"figure. On their yes, set it as a new goal and mark this one hit (goal_id {g.id}, status hit).")
+
+
 # ---------------------------------------------------------------- checks for set_goal
 
 def _aim(value) -> tuple[str, dict | None]:
@@ -1870,14 +1883,25 @@ def _wrong_way(row: Kind, direction: str, start: float, target: float, units=Non
                        field="target_value")
 
 
-def _done_already(g, loaded: dict, today: date) -> dict | None:
-    """None when the grade is above what is done. The refusal for a kind whose figures are an order (Kind.amount)."""
-    points = _points(g, loaded, today)
-    now = _current(g, points, loaded, today)
-    if now is None or not reached(now, g.target_value, False):
-        return None
-    return rules.error("wrong_direction", f"{_grade(_details(g))} is done already: {_done(g, loaded, today)} is "
-                       f"{_source(g, points, today)}.", "Give a harder grade of the same scale.", field="grade")
+def _there(value: float | None, target: float, way: str | None) -> bool:
+    """Whether a figure is at a target, or past it the way the goal goes. way: None when nobody knows it, and then only a figure
+    at the target is there: from any other the way is the one towards the target."""
+    if way is None:
+        return value is not None and rules.keep(value, 2) == rules.keep(target, 2)
+    return reached(value, target, way == "down")
+
+
+def _there_since(g, loaded: dict, today: date) -> date:
+    """The first day of the run up to now on which its figure has stood at the target or past it. g: with its start (_begun)."""
+    row = KINDS[g.kind]
+    stood = row.stood(g, loaded, today, date.min) if row.stood \
+        else metrics.goal_now_series(row.now, _points(g, loaded, today), today, date.min)
+    since = today
+    for day, value in reversed(stood):
+        if not _there(value, g.target_value, g.direction):
+            break
+        since = day
+    return since
 
 
 # ---------------------------------------------------------------- set_goal
@@ -1894,8 +1918,14 @@ def _saved(g, loaded: dict, today: date, units, new: bool) -> str:
     if kept:
         return said
     at = _begun(g, loaded, today)
+    points = _points(g, loaded, today)
+    now = _current(g, points, loaded, today)
     if at.start_value is None:
         said += f" {_starts_from(g, units)}"
+    elif not _ahead_of_it(at) and _there(now, g.target_value, at.direction):  # there before it was a goal
+        there = _reached_by(at, points, now, loaded, today, units, today)
+        return f"{said} They are there already. " + (there or f"{_first(_now_words(g, now, loaded, today, units))}, and at it "
+                                                     f"since {formatting.day(_there_since(at, loaded, today), today)}.")
     elif row.amount:
         said += f" It starts from {figure(at.start_value, goal_quantity(g.kind, g.unit), units=units)}."
     return said if g.target_date else f"{said} It shows how far they have come, and is never behind."
@@ -1933,7 +1963,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
     Returns {kind, id, goal, progress, warnings, links[, saved][, limit][, offer][, note]} or {error, message, fix}. progress
     is the goal's entry from goal_numbers (status "reached", "on track", "behind", "not enough data" or "no date"), or None
     for a goal that is not open, and for one with limits, whose entry from limit_numbers is limit. saved: _saved's, for an
-    open one. offer: _offered's. Every validation failure comes back at once.
+    open one. offer: _offered's, or _further's. Every validation failure comes back at once.
     A refusal about one input carries field, that input's name (kind, exercise, measurement_kind,
     distance_km, target_value, target_date, start_value, direction, text or status), so the Goals page places it
     by that. A refusal about the whole request (data, by, the account, the write limit, nothing to
@@ -2077,6 +2107,9 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             start, source, err = _start(goal, loaded, data.get("start_value"), today, warnings, said_in)
             if err:
                 return err
+            there = not limited and _there(_current(goal, _points(goal, loaded, today), loaded, today), target, row.direction or way)
+            if there:  # what is logged says where it begins, at each read (_begun): no start is kept that it could not have
+                start = None
             if limited:  # for a hold, the way it is not to lose
                 direction = SIDES[next(iter(limits))].way if AIMS[aim] == 1 else row.direction or "up"
             elif row.direction or start is None:  # with neither known, the first entry says the way (_begun)
@@ -2088,8 +2121,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                                    field="target_value")
             else:
                 direction = way or ("down" if target < start else "up")
-            err = None if limited or start is None else _wrong_way(row, direction, start, target, said_in, distance) \
-                if row.amount else _done_already(goal, loaded, today)
+            err = None if limited or start is None else _wrong_way(row, direction, start, target, said_in, distance)
             if err:
                 return err
             if start is None:  # the columns hold a number and a way: what is read is worked out from this
@@ -2115,6 +2147,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                 goal.start_value, goal.direction = start, direction
                 s.add(goal)
                 s.flush()
+                offer = _further(goal, loaded, today, units) if there and by == "claude" else None
                 for g in same:
                     warnings.append(f"There is already an open goal {_text(g, units)} (id {g.id}). Both are kept; "
                                     f"if the new one replaces it, mark goal {g.id} dropped.")
