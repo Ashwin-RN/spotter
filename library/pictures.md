@@ -9,7 +9,7 @@ This file holds each way an answer can be shown (its "form"), how much data it n
 3. A day with nothing logged is unknown. Draw a gap, a short dash or, in a calendar, an empty outline. Never draw a 0 [6, S].
 4. One picture has one scale. For two units, draw two charts on the same dates, one above the other [4, S].
 5. Bars start at 0. A line chart never zooms in so far that normal wobble fills it: its height covers at least 4 small changes (`data.md`). The words give the change with its unit [9, 10, S].
-6. Show the days behind an average: faint dots under a trend line, and dots instead of two average bars [13, 14].
+6. Draw day by day readings, such as body weight, as they are: the line goes through the readings themselves. Show the days behind an average, with dots instead of two average bars [13, 14]. This rule used to ask for faint dots under a trend line, from the same two sources. The owner chose otherwise on 28 December 2026, because a smoothed weight ran behind the scale.
 7. Say how much data it rests on: "18 of 28 days logged" [6, S].
 8. Call an estimate an estimate, on the picture too [S].
 9. A title gives the thing and the dates. It does not give a verdict [11].
@@ -31,7 +31,7 @@ The last column says where Spotter draws the form on 26 December 2026. "Page" is
 |---|---|---|---|---|
 | sentence | One fact | Words only | 1 entry | page, card |
 | list | The entries that match a search | Rows, newest first | 1 entry | page, card |
-| line | How a value moved over time | Dates across, value up | 2 entries for dots, 5 for a trend line | page, card |
+| line | How a value moved over time | Dates across, value up | 2 entries for dots, 5 for a line | page, card |
 | bars | An amount for each day or week | Dates across, bars up from 0 | 2 logged days | page, card |
 | days | Which days something was done, planned or logged | A calendar grid, one mark a day | 1 week | card |
 | clock | Which weekday or hour something happens | A column for each weekday, or a grid of weekday by hour | 5 days in a column to mark its middle, fewer as dots | page, as a row of dots for each weekday or a bar for each hour. Card, weekday only |
@@ -54,7 +54,7 @@ The last column says where Spotter draws the form on 26 December 2026. "Page" is
 
 **list.** Date, thing, figure. Show 5 rows in a chat and the rest on the page. Show the word that matched the search.
 
-**line.** Draw each reading as a faint dot and the trend as one solid line, 2 px wide. Print the figure at the first and the last point. When a gap is over 3 times the usual gap, break the line there and say how many days are missing. With 2 to 4 readings, show dots and the change, and no line. A session result, such as an estimated max, is drawn as joined dots with the best one marked. It is never smoothed.
+**line.** Draw one solid line, 2 px wide, through the readings themselves, each a small dot. Only over more than 3 months, draw one point a week, that week's plain average, and say so on the picture: "Average of each week". Print the figure at the first and the last point. When a gap is over 3 times the usual gap, break the line there and say how many days are missing. With 2 to 4 readings, show dots and the change, and no line. A session result, such as an estimated max, is drawn as joined dots with the best one marked. It is never smoothed.
 
 **bars.** Draw one bar a day for up to 4 weeks, and one bar a week for longer. For food, sleep, steps and water, a week's bar is the average of its logged days. For minutes, kilometres and sets it is the total. The target is a dashed line across. The day or week still going on is hollow. A bar over the target keeps the same colour. On a card in the chat, the part that is over a target to stay under, such as calories, is red. Past any other target it keeps its colour.
 
