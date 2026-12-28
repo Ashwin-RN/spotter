@@ -571,6 +571,8 @@ def _fits(row: Exercise, into: Exercise) -> dict | None:
         said = f"{row.name} is {'a lift' if row.kind == 'lift' else 'a cardio activity'} and {shared}{into.name} is not."
     elif _helped(into):
         said = f"{shared}{into.name} takes help, a weight that makes it easier, and {row.name} does not."
+    elif "weight" in _measures(row) and "weight" not in _measures(into):
+        said = f"{row.name} keeps a weight and {shared}{into.name} keeps none."
     else:
         said = (f"{row.name} records {rules.RECORDS.get(_measures(row), 'reps')} and {shared}{into.name} records "
                 f"{rules.RECORDS.get(_measures(into), 'other things')}.")
@@ -739,14 +741,19 @@ def alias(user_id: int, words, exercise, by: str = "claude") -> dict:
 # ---------------------------------------------------------------- reads
 
 def mergeable(user_id: int) -> dict:
-    """{exercises: [{name, id, shared}]}: each own exercise, not hidden, whose name Spotter's list now takes (a name,
-    an alias or a "Name (Equipment)" form), to offer a merge on the person's yes."""
+    """{exercises: [{name, id, shared}]}: each own exercise, not hidden, whose name Spotter's list now takes (a name, an
+    alias, a "Name (Equipment)" form or a plain word, by its first lift) and whose sets would mean the same there, to offer a
+    merge on the person's yes."""
     with db.new_session() as s:
         mine = own(s, user_id)
-        live = [e.name for e in _shared_rows(s, retired=False)]
-        with rules.owning(rules.NO_ONE):
-            found = [{"name": r.name, "id": r.id, "shared": hit} for r in mine.rows.values() if not r.hidden
-                     for hit in [rules.find_exercise(r.name, live)[0]] if hit is not None]
+        live = {e.name: e for e in _shared_rows(s, retired=False)}
+        found = []
+        for r in mine.rows.values():
+            with rules.owning(rules.NO_ONE):
+                hit, _, candidates = rules.find_exercise(r.name, list(live))
+            shared = hit or next(iter(candidates), None)
+            if shared and not r.hidden and _fits(s.get(Exercise, r.id), live[shared]) is None:
+                found.append({"name": r.name, "id": r.id, "shared": shared})
     return {"exercises": found}
 
 

@@ -235,10 +235,10 @@ def test_every_area_has_its_count_field_and_every_field_its_totals_among_the_sev
 def test_the_regions_and_muscles_cover_every_lift_by_the_rule():
     # Since the exercise list (contract exercise-list.md, "Muscles and region"): every lift has muscles, Suitcase
     # Carry too, and every lift in the carry category, the carries and the sleds, is full_body.
-    assert set(exercises.REGIONS) == set(exercises.MUSCLES) == set(LIFT_NAMES) and len(LIFT_NAMES) == 242
+    assert set(exercises.REGIONS) == set(exercises.MUSCLES) == set(LIFT_NAMES) and len(LIFT_NAMES) == 470
     assert set(exercises.REGIONS.values()) <= {"upper", "lower", "core", "full_body"}
     regions = {r: sum(1 for v in exercises.REGIONS.values() if v == r) for r in ("lower", "upper", "core", "full_body")}
-    assert regions == {"lower": 86, "upper": 129, "core": 22, "full_body": 5}
+    assert regions == {"lower": 177, "upper": 239, "core": 45, "full_body": 9}
     carries = {name for name, category in exercises.LIFTS if category == "carry"}
     assert carries == {"Farmer's Carry", "Suitcase Carry", "Sled Push", "Sled Pull", "Sled Drag"}
     for name, worked in exercises.MUSCLES.items():

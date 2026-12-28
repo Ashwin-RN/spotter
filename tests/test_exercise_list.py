@@ -63,19 +63,19 @@ def reach(text: str) -> set[str]:
 # ---------------------------------------------------------------- the counts
 
 def test_the_counts():
-    assert (len(MOVEMENTS), len(LIFT_ROWS), len(CARDIO_ROWS)) == (267, 242, 25)
-    assert len({m.family for m in LIFT_ROWS}) == len(exercises.FAMILIES) == 153
-    assert collections.Counter(len(v) for v in exercises.FAMILIES.values())[1] == 110  # a single lift
-    assert len(WORDS) == 61
-    assert len({w["default"] for w in WORDS.values()}) == 46
+    assert (len(MOVEMENTS), len(LIFT_ROWS), len(CARDIO_ROWS)) == (495, 470, 25)
+    assert len({m.family for m in LIFT_ROWS}) == len(exercises.FAMILIES) == 296
+    assert collections.Counter(len(v) for v in exercises.FAMILIES.values())[1] == 225  # a single lift
+    assert len(WORDS) == 73
+    assert len({w["default"] for w in WORDS.values()}) == 57
     names = {norm(m.name) for m in MOVEMENTS}
-    assert sum(1 for w in WORDS if norm(w) in names) == 18  # a default's own name, such as "bench press"
+    assert sum(1 for w in WORDS if norm(w) in names) == 19  # a default's own name, such as "bench press"
     assert len({m.family for m in LIFT_ROWS if m.compare_with}) == 4
-    assert sum(len(m.aliases) for m in MOVEMENTS) == len(exercises.ALIASES) == 769
+    assert sum(len(m.aliases) for m in MOVEMENTS) == len(exercises.ALIASES) == 1244
     assert collections.Counter(" ".join(m.measures) for m in LIFT_ROWS) == {
-        "weight reps": 228, "weight distance time": 7, "weight time": 4, "reps": 3}
-    assert collections.Counter(m.muscle_source for m in LIFT_ROWS)["ours"] == 1
-    assert collections.Counter(m.muscle_source for m in LIFT_ROWS)["fedb_near"] == 43
+        "weight reps": 405, "weight distance time": 11, "weight time": 10, "reps": 44}
+    assert collections.Counter(m.muscle_source for m in LIFT_ROWS)["ours"] == 2
+    assert collections.Counter(m.muscle_source for m in LIFT_ROWS)["fedb_near"] == 180
 
 
 # ---------------------------------------------------------------- the 56 live names
@@ -487,7 +487,7 @@ def test_equipment_said_before_a_plain_word_reaches_the_one_lift_true_of_it_and_
                 one += 1
                 assert got == true, phrase
     assert [p for p in SWEEP_LEFT_OUT if reach(p)] == []
-    assert swept == 61 * 14 and one > 0
+    assert swept == 73 * 14 and one > 0
     assert reach("dumbbell bench") == {"Dumbbell Bench Press"}  # open question 10
 
 

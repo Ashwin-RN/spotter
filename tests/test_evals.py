@@ -2422,7 +2422,7 @@ def test_the_recorder_keeps_every_call_s_answer_as_result_and_a_data_read_s_as_a
     recorder = CallRecorder(create_app(settings(), fetch=provider.fetch))
     token = token_for("user_rec_r")
     sent = (("whoami", {}),
-            ("log", {"kind": "lifts", "parts": [{"movement": "zorbinator", "weight_kg": 20, "reps": 8}]}),
+            ("log", {"kind": "lifts", "parts": [{"movement": "db benchh", "weight_kg": 20, "reps": 8}]}),
             ("log", {"kind": "lifts", "parts": [{"movement": "bench", "weight_kg": 60, "reps": 5}]}), ("get_log", {}))
     with TestClient(recorder) as client:
         for i, (name, arguments) in enumerate(sent, 1):

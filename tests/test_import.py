@@ -1221,7 +1221,7 @@ def test_more_than_50_held_days_are_counted_beyond_the_list(user):
 def test_the_result_shape_and_its_summaries(user):
     services.log_bodyweight(user.id, {"kg": 79, "date": ago(5)}, "web")
     rows = [weigh(ago(400), 80.2), weigh(ago(5), 80), weigh(ago(1), 81.4), lift(ago(1), ("Deadlift", 140, 5, 3)),
-            lift(ago(2), ("Zercher Squat", 80, 5))]
+            lift(ago(2), ("Zorb Squat", 80, 5))]
     preview = imp(user, *rows, dry=True)
     assert set(preview) == {"kind", "dry_run", "rows", "from", "to", "units", "counts", "row_outcomes",
                             "repeated_rows", "ranges",

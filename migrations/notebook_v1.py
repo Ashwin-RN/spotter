@@ -123,12 +123,84 @@ _ALONE_LATER = (
     "deficit_push_up kettlebell_gorilla_row landmine_meadows_row barbell_seal_row copenhagen_plank hollow_hold "
     "l_sit bird_dog superman toes_to_bar decline_sit_up mcgill_curl_up mountain_climber flutter_kick "
     "dumbbell_y_raise barbell_reverse_curl dumbbell_zottman_curl ez_bar_spider_curl bayesian_cable_curl "
-    "barbell_drag_curl barbell_reverse_wrist_curl wrist_roller tibialis_raise ")
+    "barbell_drag_curl barbell_reverse_wrist_curl wrist_roller tibialis_raise "
+    "reverse_grip_barbell_bench_press barbell_board_press barbell_pin_press barbell_guillotine_press "
+    "plate_ground_to_overhead dumbbell_sumo_squat barbell_pin_squat barbell_hack_squat machine_reverse_hack_squat "
+    "machine_v_squat landmine_squat cable_squat suspension_squat jump_squat cossack_squat shrimp_squat jumping_lunge "
+    "dumbbell_lateral_lunge dumbbell_curtsy_lunge dumbbell_devil_press dumbbell_man_maker snatch_grip_deadlift "
+    "barbell_jefferson_deadlift single_leg_hip_thrust frog_pump donkey_kick fire_hydrant clamshell "
+    "side_lying_leg_raise barbell_high_pull sandbag_clean sandbag_over_shoulder atlas_stone_lift "
+    "barbell_hang_power_clean barbell_clean_and_press barbell_hang_snatch barbell_snatch_pull dumbbell_snatch "
+    "seated_barbell_overhead_press behind_the_neck_barbell_press kettlebell_bottoms_up_press log_press "
+    "barbell_axle_press wide_grip_push_up knee_push_up wall_push_up archer_push_up one_arm_push_up plyometric_push_up "
+    "suspension_push_up pike_push_up handstand_hold ring_dip chest_to_bar_pull_up scapular_pull_up ring_muscle_up "
+    "rope_climb behind_the_neck_cable_pulldown dumbbell_renegade_row wide_grip_cable_row plate_loaded_low_row "
+    "suspension_face_pull overhead_carry trap_bar_carry sandbag_carry yoke_walk reverse_plank plank_shoulder_tap "
+    "knees_to_elbow dragon_flag windshield_wiper ghd_sit_up oblique_crunch heel_touch suspension_pike "
+    "barbell_ab_rollout landmine_rotation medicine_ball_chest_pass medicine_ball_rotational_throw "
+    "single_arm_cable_crossover suspension_fly barbell_pullover machine_pullover suspension_y_fly "
+    "band_internal_rotation overhead_cable_curl suspension_curl barbell_preacher_curl reverse_grip_cable_pushdown "
+    "single_arm_cable_pushdown suspension_triceps_extension plate_pinch_hold plate_neck_curl plate_neck_extension "
+    "band_terminal_knee_extension machine_single_leg_curl suspension_leg_curl stability_ball_leg_curl "
+    "single_leg_calf_raise machine_donkey_calf_raise kettlebell_figure_eight kettlebell_around_the_world broad_jump ")
 _FAMILIES_LATER = {
-    "barbell_reverse_curl": "ez_bar_reverse_curl dumbbell_reverse_curl cable_reverse_curl",
+    "barbell_reverse_curl": "ez_bar_reverse_curl dumbbell_reverse_curl cable_reverse_curl band_reverse_curl",
     "barbell_reverse_wrist_curl": "dumbbell_reverse_wrist_curl",
-    "dumbbell_split_squat": "barbell_split_squat bodyweight_split_squat smith_split_squat",
+    "dumbbell_split_squat": "barbell_split_squat bodyweight_split_squat smith_split_squat band_split_squat",
     "ez_bar_spider_curl": "dumbbell_spider_curl",
+    "bench_press": "band_chest_press",
+    "barbell_jm_press": "smith_jm_press",
+    "barbell_floor_press": "kettlebell_floor_press",
+    "front_squat": "smith_front_squat dumbbell_front_squat",
+    "back_squat": "band_squat",
+    "dumbbell_lunge": "bodyweight_lunge kettlebell_lunge smith_lunge",
+    "dumbbell_reverse_lunge": "bodyweight_reverse_lunge smith_reverse_lunge",
+    "dumbbell_lateral_lunge": "bodyweight_lateral_lunge",
+    "step_up": "bodyweight_step_up",
+    "deadlift": "smith_deadlift band_deadlift",
+    "romanian_deadlift": "band_romanian_deadlift trap_bar_romanian_deadlift landmine_romanian_deadlift "
+                         "cable_romanian_deadlift",
+    "good_morning": "band_good_morning smith_good_morning",
+    "hip_thrust": "bodyweight_hip_thrust band_hip_thrust",
+    "glute_bridge": "band_glute_bridge",
+    "fire_hydrant": "band_fire_hydrant",
+    "clamshell": "band_clamshell",
+    "cable_pull_through": "band_pull_through",
+    "clean": "dumbbell_clean",
+    "barbell_clean_and_press": "dumbbell_clean_and_press kettlebell_clean_and_press",
+    "overhead_press": "single_arm_dumbbell_overhead_press cable_shoulder_press band_overhead_press",
+    "push_press": "kettlebell_push_press dumbbell_push_press",
+    "push_up": "band_push_up",
+    "dip": "band_assisted_dip",
+    "lat_pulldown": "band_lat_pulldown",
+    "straight_arm_pulldown": "band_straight_arm_pulldown",
+    "seated_cable_row": "band_row",
+    "face_pull": "band_face_pull",
+    "barbell_upright_row": "ez_bar_upright_row band_upright_row",
+    "crunch": "band_crunch",
+    "pallof_press": "band_pallof_press",
+    "cable_woodchop": "band_woodchop",
+    "dumbbell_side_bend": "cable_side_bend",
+    "dumbbell_fly": "band_chest_fly",
+    "dumbbell_y_raise": "cable_y_raise",
+    "lateral_raise": "band_lateral_raise",
+    "dumbbell_front_raise": "barbell_front_raise band_front_raise",
+    "dumbbell_rear_delt_fly": "band_rear_delt_fly",
+    "cable_external_rotation": "band_external_rotation dumbbell_external_rotation",
+    "band_internal_rotation": "cable_internal_rotation",
+    "barbell_shrug": "machine_shrug band_shrug",
+    "dumbbell_curl": "kettlebell_curl band_curl single_arm_cable_curl",
+    "dumbbell_hammer_curl": "band_hammer_curl",
+    "triceps_pushdown": "band_triceps_pushdown",
+    "overhead_cable_triceps_extension": "band_overhead_triceps_extension",
+    "dumbbell_triceps_kickback": "band_triceps_kickback cable_triceps_kickback",
+    "barbell_wrist_curl": "cable_wrist_curl",
+    "leg_extension": "band_leg_extension",
+    "leg_curl": "band_leg_curl dumbbell_leg_curl",
+    "calf_raise": "barbell_calf_raise bodyweight_calf_raise",
+    "machine_hip_abduction": "band_hip_abduction",
+    "machine_hip_adduction": "band_hip_adduction",
+    "cable_glute_kickback": "band_glute_kickback",
 }
 FAMILY = {**{key: key for key in (_ALONE + " " + _ALONE_LATER).split()},
           **{key: family for held in (_FAMILIES, _FAMILIES_LATER)

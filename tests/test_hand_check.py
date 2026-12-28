@@ -451,7 +451,7 @@ def test_list_exercises_says_a_side_for_a_lift_done_one_side_at_a_time(uid):
     assert records(uid, "Plank")["Plank"] == "time"
     every = {e["name"]: e["records"] for e in services.all_exercises()["exercises"]}
     sides = [m.name for m in exercises.MOVEMENTS if m.sides == "each"]
-    assert len(sides) == 42 and all(every[n].endswith(" a side") for n in sides)
+    assert len(sides) == 98 and all(every[n].endswith(" a side") for n in sides)
     assert not any(v and v.endswith(" a side") for n, v in every.items() if n not in sides)
 
 

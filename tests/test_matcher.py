@@ -119,7 +119,7 @@ def test_the_ies_forms_said_most_reach_their_rows():
 
 def test_every_lift_whose_name_holds_an_equipment_word_reaches_its_own_row_as_name_equipment():
     shown = [m.name for m in LIFT_ROWS if _said_equipment(m.name)]
-    assert len(shown) == 140
+    assert len(shown) == 292
     for name in shown:
         form = _bracketed(name)
         assert form != name and "(" in form

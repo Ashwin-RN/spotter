@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.exercise_rows import HEARD_AS, ROWS, WORDS  # noqa: F401 - HEARD_AS and WORDS are read here, as exercises.WORDS
+from app.exercise_rows import ROWS, WORDS  # noqa: F401 - WORDS is read here, as exercises.WORDS
 from app.models import Exercise
 
 # A plain word for a cardio session: the activity it means when nothing else is said, by name. log alone reads them, with
@@ -142,6 +142,55 @@ REGIONS: dict[str, str] = {
 HOW_WORDS = frozenset((
     "alternating", "close", "eccentric", "explosive", "grip", "heavy", "isometric", "left", "light", "narrow", "negative", "one",
     "pause", "paused", "right", "single", "slow", "strict", "tempo", "warmup", "wide"))
+
+
+# Two ways to write the same words, in a listed name and in one sent alike: {what is written: what it is read as}, both in
+# the matcher's own form (lower case, one of a thing, a space for a hyphen). rules reads a name's words by it, whatever
+# their order. A row here is true of every lift: words for one lift alone are that row's aliases.
+SAID_AS: dict[str, str] = {
+    # short forms
+    "db": "dumbbell", "bb": "barbell", "kb": "kettlebell", "bw": "bodyweight", "sl": "single leg", "sa": "single arm",
+    "oh": "overhead", "ohp": "overhead press", "dl": "deadlift", "rdl": "romanian deadlift", "sldl": "stiff leg deadlift",
+    "rfess": "rear foot elevated split squat", "ext": "extension", "med ball": "medicine ball", "tke": "terminal knee extension",
+    "chin": "chin up", "dead": "deadlift", "tri": "tricep", "skully": "skull crusher",
+    # one thing by two names
+    "one": "single", "legged": "leg", "tyre": "tire", "flye": "fly", "straight leg deadlift": "stiff leg deadlift",
+    "military press": "overhead press", "press up": "push up", "pressdown": "pushdown", "abdominal": "ab",
+    "bicep curl": "curl", "bi curl": "curl", "tricep pushdown": "pushdown", "chest fly": "fly",
+    "hamstring curl": "leg curl", "ham curl": "leg curl", "hammy curl": "leg curl",
+    "lat raise": "lateral raise", "side raise": "lateral raise", "side lateral raise": "lateral raise",
+    "farmer walk": "farmer carry", "narrow grip": "close grip", "narrow": "close grip", "close": "close grip", "wide": "wide grip",
+    "neutral": "neutral grip", "sat": "seated", "sat down": "seated", "lying down": "lying",
+    "low to high": "upward", "high to low": "downward", "scapula": "scapular", "tibia": "tibialis", "underhand": "reverse grip", "supinated": "reverse grip",
+    # what a lift is done with
+    "ez": "ez bar", "ez bar": "ez bar", "hex bar": "trap bar", "smith machine": "smith", "selectorised": "machine", "selectorized": "machine",
+    "resistance band": "band", "mini band": "band", "loop band": "band", "booty band": "band",
+    "loop": "band", "tube": "band", "resistance tube": "band", "trx": "suspension", "suspension trainer": "suspension",
+    # makers: a name on plates for a plate-loaded machine, any other for a machine
+    "hammer strength": "plate loaded", "hs": "plate loaded", "iso lateral": "plate loaded", "iso": "plate loaded", "leverage": "plate loaded",
+    "technogym": "machine", "cybex": "machine", "life fitness": "machine", "matrix": "machine", "precor": "machine",
+    "nautilus": "machine",
+    # words that say nothing of which lift it is
+    "the": "", "a": "", "on": "", "with": "", "from": "", "my": "", "exercise": "", "flat": "", "at": "", "degree": "",
+    "attachment": "", "ankle strap": "",
+}
+
+# A word as dictation, or many a hand, writes it when another was meant: {what is written: what was meant}. Read only when the name as
+# written is no lift, and only a whole listed name answers: "lap pull down" is a lat pulldown, and "easy squat" is asked about.
+HEARD_AS: dict[str, str] = {
+    "easy": "ez", "e z": "ez", "are dl": "rdl", "our dl": "rdl", "lap": "lat", "girl": "curl", "pool": "pull", "pole": "pull",
+    "phase": "face", "half": "calf", "calve": "calf", "goblin": "goblet", "gobble": "goblet", "tee": "t", "ell": "l",
+    "zed": "z", "hax": "hack", "try cep": "tricep", "glued": "glute", "squad": "squat", "peck": "pec", "knive": "knife",
+    "paloff": "pallof", "larson": "larsen", "zurcher": "zercher", "pendley": "pendlay", "dumbell": "dumbbell", "zotman": "zottman",
+    "curtsey": "curtsy", "scull": "skull", "basian": "bayesian", "cosack": "cossack", "berpee": "burpee", "laying": "lying",
+    "extention": "extension", "roe": "row", "ray": "raise", "smyth": "smith", "would": "wood", "arnie": "arnold", "t r x": "trx",
+    "ban": "band",
+}
+
+# What a lift is done with, as a name says it: said beside a lift's own name or alias, it changes nothing.
+DONE_WITH: dict[str, tuple[str, ...]] = {
+    **{kind: (kind.replace("_", " "),) for kind in EQUIPMENT if kind != "other"},
+    "plate_loaded": ("plate loaded", "machine"), "bodyweight": ("bodyweight", "weighted")}
 
 
 def key_of(name: str) -> str:

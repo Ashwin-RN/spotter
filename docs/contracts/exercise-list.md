@@ -855,3 +855,22 @@ curl, reverse wrist curl, split squat) and more names for 5 listed lifts were ad
 muscles are free-exercise-db's, read on 2026-12-28. Copenhagen Plank has no entry there and its muscles are Spotter's own. The
 aliases "smith split squat" and "smith machine split squat" moved from Smith Bulgarian Split Squat to Smith Split Squat.
 A name still not on the list is kept as the person's own (`first-chat.md`, the note of the same day).
+
+## Second note of 2026-12-28: names as people say, type and dictate them
+
+About 1,950 names from public pages, export files and gym speech, and 300 more made up by a model that had not seen the
+list, were tried as a new person's log sends them. 180 lifts were added: 470 lifts, the bands first. The names are a table in
+`tests/said_names.py`, each with the lift it means.
+
+- **Words, not letters.** After the exact key, a name is read by its words, whatever their order (`rules._Lookup`). Three
+  tables in `app/exercises.py` say what a word is: `SAID_AS` (short forms, second names, makers, words that say nothing),
+  `HEARD_AS` (what dictation or a common slip writes) and `DONE_WITH` (the equipment said again). Only a whole listed name
+  answers, and words that two lifts share, or a lift and an activity (Machine Row, Rowing Machine), answer for neither. A
+  misspelled word outside the tables is still asked about.
+- **The order.** A search shows 10 at most, in the list's order, so the 180 stand after the lifts that were there.
+- **A band is a lift of its own.** It counts reps and stores 0 kg. Its colour or strength is the set's `setup`. A weight sent
+  with a band lift is refused, and the fix names the lift with a weight, for a band that was added to a bar.
+- **The person's own lift that the list now has.** Its name, and every other name of the listed lift, go on reaching the
+  person's own until they merge the two, so its sets never stand in two places. A name that only reads like a listed one takes
+  nothing. The page of their own exercises offers the merge, for a plain word too, where the sets would mean the same.
+- **Not listed: stretches and mobility.** A listed lift counts a set for its muscles. They are kept as the person's own.
