@@ -52,3 +52,18 @@ def test_a_drop_with_no_weight_on_it_is_still_a_part(chat, kg):
     part = {"movement": "Pull-Up", "reps": 8, **({} if kg is None else {"weight_kg": kg})}
     [block] = chat.tile(**send(part, {**part, "reps": 4, "same_set": True}))["sets"]["blocks"]
     assert block["parts"] == [["8", 0], ["4", 0]]
+
+
+def test_a_lift_with_its_line_has_its_blocks_too_only_when_a_set_has_parts(chat):
+    for n in (21, 14, 7):
+        chat.send(**chat.lifts(BENCH, 75, n=n))
+    plain = chat.tile(**chat.lifts(BENCH, 77.5, n=3))
+    assert "trail" in plain and "sets" not in plain
+    dropped = chat.tile(**send(*DROPS))
+    assert "trail" in dropped and [b if isinstance(b, str) else len(b["parts"]) for b in dropped["sets"]["blocks"]] == ["8", "8", 3]
+
+
+def test_a_drop_added_later_is_shown_with_its_whole_set(chat):
+    chat.send(**send(done(80, 8), done(80, 8)))
+    [block] = chat.tile(**send(done(60, 6, True)))["sets"]["blocks"]
+    assert block["parts"] == [["8", 80], ["6", 60]] and block["says"].startswith("Set 2: ")
