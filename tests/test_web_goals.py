@@ -19,7 +19,7 @@ from app.services import context_activity, goals as goal_rules
 
 from . import signed_in
 from .test_web import (  # noqa: F401 - fixtures
-    CSP, FIXED_NOW, SITE, TOO_MANY, FakeSeam, calls, client, only_user, post, rows,
+    FIXED_NOW, SITE, TABS_CSP, TOO_MANY, FakeSeam, calls, client, only_user, post, rows,
     seam, session_of, sign_in, today_of, web_client,
 )
 
@@ -211,7 +211,7 @@ def test_goals_page_needs_sign_in_and_has_the_sites_2_scripts(client, fake_goals
     sign_in(client)
     services.update_settings(only_user().id, {"time_zone": "Asia/Kolkata"}, "web")
     r = client.get("/goals")
-    assert r.headers["content-security-policy"] == CSP and r.text.count("<script") == 2
+    assert r.headers["content-security-policy"] == TABS_CSP and r.text.count("<script") == 2
     assert re.findall(r'<script src="([^"?]+)\?v=[0-9a-f]{12}" defer></script>', r.text) == [
         "/static/site/page.js", "/static/site/tabs.js"]
     assert re.search(r"<[^>]+\son[a-z]+\s*=", r.text, re.I) is None and "style=" not in r.text

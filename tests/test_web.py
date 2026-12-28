@@ -1108,7 +1108,7 @@ def test_static_files_are_cached_for_an_hour_and_pages_never(client):
     for r in pages:
         assert r.headers["cache-control"] == "no-store"
     for r in static + pages:
-        assert r.headers["content-security-policy"] == web.PAGE_HEADERS["Content-Security-Policy"]
+        assert r.headers["content-security-policy"] == (TABS_CSP if r is pages[2] else web.PAGE_HEADERS["Content-Security-Policy"])
         assert (r.headers["x-frame-options"], r.headers["x-content-type-options"], r.headers["referrer-policy"]) == \
             ("DENY", "nosniff", "no-referrer")
 
@@ -1309,6 +1309,7 @@ AUTO_FORM = 'id="auto-time-zone"'
 SCRIPT_TAG = '<script src="/static/time-zone.js"></script>'
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
        "base-uri 'none'; frame-ancestors 'none'")
+TABS_CSP = f"{CSP}; connect-src 'self'"  # Today, Progress, Goals and Settings, which ask for one another (signed-in-look.md, 22)
 
 
 def options(page: str) -> list[tuple[str, bool]]:
@@ -1375,7 +1376,7 @@ def test_the_content_security_policy_is_exact(client):
     sign_in(client)
     responses += [client.get("/settings"), client.get("/goals")]
     for r in responses:
-        assert r.headers["content-security-policy"] == CSP
+        assert r.headers["content-security-policy"] == (TABS_CSP if any(r is one for one in responses[2:]) else CSP)
 
 
 def board():

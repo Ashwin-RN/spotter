@@ -352,7 +352,7 @@ DESCRIPTIONS = {
         "usual lifts and every cardio activity, and how many Spotter knows. search finds the rest. write_log also takes "
         "the person's own words for a lift, and a plain word such as walk or run for an activity. Every other "
         "function takes a name as written here. A name not here is kept as the person's own by the log, routine or goal "
-        "that says it; one that may be misspelled is asked about."
+        "that says it. One that may be misspelled is asked about."
     ),
     "log": (
         "Records what the person did or measured: one entry of a kind (lifts, bodyweight, measurement, food, "

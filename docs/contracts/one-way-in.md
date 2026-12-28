@@ -224,6 +224,11 @@ the call changed nothing. `restore_entry` still undoes steps, sleep and water by
 **A weight of a day is the later weigh-in.** A line of body weight, a goal's own points and the last figure of both give one weight for a day
 with 2 weigh-ins (`body.by_day`), the one the large figure has. A week's point is the average of all its weigh-ins and says so.
 
+**A range is something to reach until they have been in it** (28 December 2026). A goal with two limits, set by somebody whose figure is
+outside, says "Body weight between 77.2 kg and 78.2 kg: now 74.2 kg, 3 kg to go to 77.2 kg.", from above as from below, and for every
+kind. `kept` and `since` are null, so it is nowhere told as missed. From the first day inside, it is a range to stay in. Nothing more is
+stored: it is worked out at each read (`goals._on_the_way`). A goal with one limit is as it was.
+
 ## For later
 
 **The six amounts move to `plan_goal`** (left out of the push on 28 December 2026).
@@ -236,3 +241,13 @@ with 2 weigh-ins (`body.by_day`), the one the large figure has. A week's point i
   which it writes as "web" now, as the columns keep no such thing. The form's and the export's names stay.
 - It writes in people's records, so it runs on PostgreSQL first, up and down, with a copy of rows made for it. That run needs the owner's word.
 - Old tests that then change: groups 2 and 3 above, those that set a column by hand and those that count reads or rows.
+
+**The text `how` in a goals read gets short** (noted on 28 December 2026).
+- Only a client that still holds the old list gets it, with `get_goals`: 2,147 characters each time, up to 3,131 with every kind of goal
+  and a limit. `get_figures`, which took its place, does not send it.
+- What an assistant still needs there: say `plan_line` and `projected_note` as written; never say behind; a goal with no date is never on
+  track and gets no day; a limit is never reached; a lift's trend is of the last 6 weeks and a goal's pace of more, so say the weeks
+  with each; quote the numbers and work out none.
+- What can go, as the fields' own texts and the page `workings` are to have it: how now is measured for each kind, how the range of days
+  is made and why there is none, and what each status means. Check each against those texts first.
+- Old tests that then change: `test_goal_kinds` 77 and 458, `test_figures_said` 426, `test_goals` 667.

@@ -15,7 +15,7 @@ html { background: var(--page); -webkit-text-size-adjust: 100%; scroll-padding: 
 body { min-height: 100svh; padding-bottom: calc(var(--bar) + env(safe-area-inset-bottom)); background: var(--page); color: var(--ink); font: 440 1rem/1.45 "DM Sans", system-ui, sans-serif; letter-spacing: -.006em; font-variant-numeric: tabular-nums; overflow-x: clip; overflow-wrap: break-word; -webkit-font-smoothing: antialiased; }
 :is(.head h1, .panel h2, .hello h2, .big, .left b, summary b, .four dd, .blocks i) { font-family: "Bebas Neue", sans-serif; font-weight: 400; letter-spacing: .008em; line-height: 1; text-transform: uppercase; }
 ul { list-style: none; } a { color: inherit; } fieldset { border: 0; } button, input, select, textarea, code { font: inherit; letter-spacing: inherit; color: inherit; } button { background: none; border: 0; cursor: pointer; touch-action: manipulation; }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; } [hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; } main:focus { outline: none; } [hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: fixed; left: 12px; top: 8px; z-index: 9; padding: 12px 18px; background: var(--ink); color: var(--page); border-radius: 8px; } .skip:not(:focus) { transform: translateY(-80px); }
 
