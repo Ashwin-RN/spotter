@@ -768,6 +768,7 @@ class Own(NamedTuple):
     fits: Callable = _nothing                           # (s, row, on, values, then) -> a refusal: a day can not hold it
     check: Callable = _nothing                          # (Edit) -> a refusal, or a question for the person's yes
     settle: Callable = _nothing                         # (Edit): what else of the entry moves with what changed
+    says: Callable = lambda e: [_said(e, field) for field in e.changed]  # -> a sentence for each thing that changed
     tells: Callable = lambda s, row: {}                 # -> what an answer gives beside the entry
     note: str | None = None
     checks: dict = {}                                   # {field: (Edit, value) -> (new, error)}, before CHECKS' own
@@ -949,6 +950,31 @@ def _marks(e: Edit) -> None:
         e.ends = food.day_text(day).strip()
 
 
+def _food_said(e: Edit) -> list[str]:
+    """A food in a person's words: what its calories were, and for a new amount what it was of and what that makes it."""
+    def grams(field) -> str:
+        return f"{formatting.show(e.new[field], 'grams')} of {food.MACRO_NAMES[field]}"
+
+    def amount(values) -> str:
+        if "grams" in e.changed:
+            return formatting.show(values["grams"], "grams")
+        n = formatting.show(values["servings"], "servings")
+        return f"{n} serving{'' if n == '1' else 's'}"
+
+    says, rest = [], list(e.changed)
+    if e.worked_out & set(e.changed):
+        was = amount(e.old) + (f" and {formatting.show(e.old['kcal'], 'kcal')}" if "kcal" in e.changed else "")
+        makes = [*([formatting.show(e.new["kcal"], "kcal")] if "kcal" in e.changed else []),
+                 *(grams(m) for m in rules.MACROS if m in e.worked_out & set(e.changed) and e.new[m] is not None)]
+        if makes:
+            says = [f"It was {was}", f"{amount(e.new)} makes it {lifts._joined(makes)}"]
+            rest = [f for f in rest if f not in e.worked_out | {"grams", "servings"}]
+    if "kcal" in rest and e.old["kcal"] != e.new["kcal"]:
+        says.append(f"It was {formatting.show(e.old['kcal'], 'kcal')}")
+        rest.remove("kcal")
+    return [*says, *(_said(e, field) for field in rest)]
+
+
 def _day_said(e: Edit) -> None:
     """What the person now says of the day answers the question about it, and what the day's record says otherwise ends
     the summary."""
@@ -963,7 +989,7 @@ EDITS = {
     LiftSession: Own("sessions", _session_key, check=_sets_wait, settle=_went, note=SESSION_NOTE),
     CardioEntry: Own("cardio sessions", _cardio_key, check=_speed, settle=_estimated),
     FoodEntry: Own("meals", _food_key, of_set=_food_key, beside=(("estimated", ("kcal", *rules.MACROS)),),
-                   works=_amount, confirms=_confirmed, settle=_marks),
+                   works=_amount, confirms=_confirmed, says=_food_said, settle=_marks),
     Weight: Own("weigh-ins", lambda row: body.weigh_in_key(row.date, row.kg), check=weight.waits, settle=weight.note_sent),
     Event: Own("measurements", lambda row: measure.key(row.date, row.kind, row.value, row.mode, row.occurred_at),
                beside=(("unit", "value"),), fits=measure.fits, settle=measure.note_sent, tells=measure.told),
@@ -1348,7 +1374,7 @@ def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False)
         refused = refused or _still_fits(e, kind) or own.check(e)
         if refused:
             return refused
-        parts, was = [_said(e, field) for field in e.changed], own.of_set(row)
+        parts, was = own.says(e), own.of_set(row)
         new = labels.new_words(s, user.id, _all_said(e, e.new), _all_said(e, e.old))
         keep_version(s, row, by)  # every check has passed and something changes: the row as it stands is kept
         _set(e, times)

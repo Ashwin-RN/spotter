@@ -254,10 +254,9 @@ def _shown(s, user, token: str, data: dict) -> dict:
         on = _day(s, user.id, part) or date.fromisoformat(part["date"])
         what.append(f"{lifts.sets_text([(names[row[0]], *row[2:]) for row, *_ in some], units)} "
                     f"{'in a change to the session of' if 'changes' in part else 'on'} {formatting.day(on, today)}")
-        for (lift, _, kg, *_), top, day in some:
-            since = formatting.day(date.fromisoformat(part["date"]) - timedelta(days=DAYS), today)
-            why.setdefault(f"The heaviest {names[lift]} since {since} is {shown(top)}, on "
-                           f"{formatting.day(date.fromisoformat(day), today)}", {})[shown(kg)] = True
+        for (lift, _, kg, reps, *_), top, _ in some:
+            why.setdefault(f"far above your heaviest {names[lift]} in the last year, {shown(top)}", {})[
+                shown(kg) + (f" for {formatting.show(reps, 'count')}" if reps else "")] = True
             weights.append(shown(kg) + (" in each hand" if each[lift] else ""))
     weights = list(dict.fromkeys(weights))
     other = "a slip, or a number in " + ("kg" if units.weight == "lb" else "lb")
@@ -266,8 +265,7 @@ def _shown(s, user, token: str, data: dict) -> dict:
         return {"kind": OPERATION, "details": {"action": action, "proposal": token}, "key": f"{word}-{token[:24]}"}
 
     return {"what": _and(what),
-            "why": " ".join(f"{top}, and {_and(list(kgs))} {'is' if len(kgs) == 1 else 'are'} over {TIMES} times that."
-                            for top, kgs in why.items()),
+            "why": " ".join(f"{_and(list(sets))} {'is' if len(sets) == 1 else 'are'} {top}." for top, sets in why.items()),
             "ask": ASK.format(is_="is" if len(weights) == 1 else "are", weights=_and(weights), then=THEN[_kind(data["parts"])],
                               else_=("both hands together, " if any(each.values()) else "") + other),
             "log_if_yes": call("confirm", "yes"), "log_if_no": call("cancel", "no")}

@@ -323,3 +323,12 @@ Built apart, each in its own worktree from the commit that holds this contract, 
 - The 16 questions of phase 0 again: same cases, model, effort and client.
 - Two reviewers on a frozen copy.
 - The whole suite on a clean export before a push.
+
+## 2026-12-28: a gap is one question, and a doubt says less
+
+The owner's word.
+
+- 1j, the training question: it is about the latest gap in one go, from its first to its last usual training day, up to 6 days back.
+  Before, it was about 1 day of it. The answer to it is one call with an item for each day. Days inside an illness or a trip
+  the person told of are not asked about. A day nobody spoke of stays not known: never rest, never missed.
+- 1i, why a set waits: "180 kg for 5 is far above your heaviest Bench Press in the last year, 80 kg." The rule, 1.5 times, is as it was.

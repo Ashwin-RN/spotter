@@ -642,8 +642,7 @@ def _waits(i: int, change: dict, today, units) -> dict:
     kg = change["kg"] if edits else body.check_weight(change)[0]
     what = f"{shown(change['before']['kg'])} to {shown(kg)}" if edits else shown(kg)
     return {"item": i, "kind": WEIGH_IN, **({"id": change["entry_id"]} if edits else {}), "waiting": True,
-            "summary": f"{what} on {formatting.day(change['date'], today)}: more than 3% from the recent daily "
-                       "average, so it waits for the person's answer."}
+            "summary": f"{what} on {formatting.day(change['date'], today)}: more than 3% from your recent daily average."}
 
 
 def _units_notes(done: list[Done], results: list[dict]) -> None:

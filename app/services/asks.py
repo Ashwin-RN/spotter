@@ -1,8 +1,9 @@
 """One question at a time (contract figures-phase-1.md, 1j): what Spotter offers an assistant to ask, and what became of it.
 
-Four questions, QUESTIONS below. Two of a day: is that all the food of today, and was a usual training day with nothing logged
-rest or missed. Two that offer a daily target to a person with a goal for their body weight and none set: calories, with
-protein, once their own days give the figure, and protein alone until then (services/target_offer.py).
+Five questions, QUESTIONS below. Two of a day: is that all the food of today, and were the usual training days with nothing
+logged rest or missed. Two that offer a daily target to a person with a goal for their body weight and none set: calories, with
+protein, once their own days give the figure, and protein alone until then (services/target_offer.py). And what they work
+towards, for one who skipped the set-up (services/follow_up.py).
 
 What a person says of a day decides which days count (app/day_rules.py), and few say it unasked. The question
 goes in ask, a field of its own in the answer to a log that is about something else. It is an offer: nothing waits for
@@ -14,15 +15,21 @@ When one is offered
     something, in the answer to a log of an earlier day (both mcp_server.with_ask), or on an account with no time zone, whose day would be a guess.
     food      from EVENING by the person's own clock, once food is logged today: earlier, the day's main meal is often still
               to come and the true answer is no.
-    training  about the latest of the days before today, BACK days back, whose weekday they usually train on (_usual) and
-              that has nothing logged or said. Once a day of the calendar; no usual weekday, no question.
+    training  about the latest gap before today, BACK days back, all of it in one question: from the first to the last day in a
+              row whose weekday they usually train on (_usual), with no workout logged and nothing said on any day of it, an
+              illness or a trip that covers it included. A day is asked about once; no usual weekday, no question. A day nobody spoke of stays not known, whatever comes of it.
     calorie_target, protein_target   what target_offer gives, no sooner than TARGET_AGAIN after the last time. A yes sets the
               target by update_settings, so the answers hold no call of log, and with a target set there is nothing to offer.
+    towards   what follow_up gives, no sooner than TOWARDS_AGAIN after the last time.
 What becomes of it
     Said unasked or asked, what the person says of a day answers the last question of its kind (said, from day_facts). A
     workout logged since for the day asked about answers it too. More food does not: they may never have been asked.
     One not answered by the time that question would next be asked is a skip. After SKIPS in a row it is not asked again,
     until the person says such a thing unasked.
+    Spotter does not see the chat, so an assistant that kept a question to itself looks like a person who passed over it. For
+    towards, which is asked so seldom, the two are told apart (Question.told): only an assistant that says it asks makes a skip
+    (told). One nobody told of is offered once more, in place of itself, and only then counts as one. So the person is never asked
+    more than twice by an assistant that tells, and never more than 4 times by one that does not.
 
 The switch (contract 1n), question_choice: on until the person turns it off, on Settings or by update_settings, which
 calls it suggest_questions. choice reads it and choose writes it, for every reader and writer there is
@@ -44,7 +51,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 
 from app import db, rules, shape_store, shapes, users
-from app.services import day_facts, days, target_offer
+from app.services import day_facts, days, follow_up, target_offer
 
 Asked, Choice = shape_store.QuestionAsked, shape_store.QuestionChoice
 FOOD, TRAINING = "food", "training"
@@ -52,34 +59,39 @@ EVENING = 20                      # the hour, by the person's clock
 APART = timedelta(hours=8)
 SKIPS = 2
 TARGET_AGAIN = 14                 # days before a target is offered again: a no is seldom said, and once more is enough
+TOWARDS_AGAIN = 3                 # days before what they work towards is asked again
 BACK, WEEKS, FEWEST, OFTEN = 6, 8, 4, 0.6  # days back; weeks looked at, the fewest of them, and the share trained on
 KEPT_DAYS = 400
 HOW = ("An offer, not a step. If it fits the talk, ask it once at the end of your reply. If not, leave it out. Send "
        "write_log only with what the person answers. No answer needs nothing. If they say not to ask such things, send "
        "update_settings with suggest_questions false.")
+EACH = " Where one of the days was something else, change that day's state. A day they say nothing of is left out."
+OFF = ("ill", "away")             # the events that say why a day has no workout (app/shapes.py)
 AGAIN = "Spotter may ask again what was not answered."
 
 
 @dataclass(frozen=True)
 class Question:
     """name: the kind of day it is about (app/shapes.py), whose states are its answers. asks: the question, of a day.
-    finds(s, user, now): the day it would be about now, or None. logged: whether that day holds something of this part of the
+    finds(s, user, now): the days it would be about now, in a row, or None. many: the question of more than one day. logged: whether that day holds something of this part of the
     record, so no answer the record denies is offered. Where it holds nothing, something logged for it since answers.
     offers(s, user, today): for one that is about no day, its question and how to use it, in place of asks and the states.
-    again: days before it may be asked again."""
+    again: days before it may be asked again. told: whether an assistant says when it asks it, which makes a skip."""
     name: str
     asks: str = ""
     finds: Callable | None = None
     logged: bool = True
     offers: Callable | None = None
     again: int = 1
+    told: bool = False
+    many: str = ""
 
 
-def _food(s, user, now) -> date | None:
+def _food(s, user, now) -> list[date] | None:
     today = now.date()
     if now.hour < EVENING or today in days.said(s, user.id, today, today, today).get(FOOD, {}):
         return None
-    return today if day_facts.holds(s, user.id, FOOD, {today}, today) else None
+    return [today] if day_facts.holds(s, user.id, FOOD, {today}, today) else None
 
 
 def _lately(trained: Collection[date], today: date) -> tuple[int, date]:
@@ -102,24 +114,32 @@ def _usual(trained: set[date], today: date) -> set[int]:
             } if weeks >= FEWEST else set()
 
 
-def _training(s, user, now) -> date | None:
+def _training(s, user, now) -> list[date] | None:
     today = now.date()
     first = today - timedelta(days=7 * WEEKS + 6)  # to see that the record began a whole WEEKS ago
     said = days.said(s, user.id, first, today, today).get(TRAINING, {})
     trained = set(days.trained(s, user.id, first, today, today))
     usual = _usual(trained, today)
+    before = s.scalar(select(func.max(Asked.about_date)).where(Asked.user_id == user.id, Asked.name == TRAINING)) or date.min
+    away = [(row.on_date, row.until or today) for row in shape_store.over(s, user.id, first, today) if row.name in OFF]
+    gap = []  # the latest day first
     for day in (today - timedelta(days=n) for n in range(1, BACK + 1)):
-        if day.weekday() in usual and day not in trained and day not in said:
-            asked = s.scalar(select(func.count()).select_from(Asked).where(
-                Asked.user_id == user.id, Asked.name == TRAINING, Asked.about_date == day))
-            return None if asked else day
-    return None
+        silent = day not in trained and day not in said and day > before and not any(a <= day <= b for a, b in away)
+        if gap and not silent:
+            break
+        if silent and (gap or day.weekday() in usual):
+            gap.append(day)
+    while gap and gap[-1].weekday() not in usual:
+        gap.pop()
+    return gap[::-1] or None
 
 
-QUESTIONS = (Question(TRAINING, "Was {weekday} rest, or missed?", _training, logged=False),
+QUESTIONS = (Question(TRAINING, "Was {days} rest, or missed?", _training, logged=False,
+                      many="No workout is logged {days}. Were they rest days, or missed?"),
              Question(FOOD, "Is that everything you ate today?", _food, logged=True),
              *(Question(part, offers=partial(target_offer.question, part=part), again=TARGET_AGAIN)
-               for part in (target_offer.CALORIES, target_offer.PROTEIN)))
+               for part in (target_offer.CALORIES, target_offer.PROTEIN)),
+             Question(follow_up.NAME, offers=follow_up.question, again=TOWARDS_AGAIN, told=True))
 
 
 def choice(s, user_id: int) -> tuple[bool, datetime | None]:
@@ -149,8 +169,14 @@ def _last(s, user_id: int, name: str) -> list:
 
 
 def _answered(s, user_id: int, question: Question, row, today: date) -> bool:
-    """Whether the record has answered it since: a workout logged for the day it was about."""
-    return not question.logged and bool(day_facts.holds(s, user_id, question.name, {row.about_date}, today))
+    """Whether the record has answered it since: a workout on the last day it was about, or logged since for one of those
+    before it."""
+    if question.logged or question.told:
+        return False
+    return bool(day_facts.holds(s, user_id, question.name, {row.about_date}, today)) or any(s.scalar(
+        select(model.id).where(model.user_id == user_id, model.deleted_at.is_(None), model.created_at >= row.created_at,
+                               model.date.between(row.about_date - timedelta(days=BACK - 1), row.about_date)).limit(1))
+        for model in day_facts.RECORDS[question.name])
 
 
 def offer(s, user) -> dict | None:
@@ -175,15 +201,18 @@ def offer(s, user) -> dict | None:
         found = question.offers(s, user, now.date()) if question.offers else question.finds(s, user, now)
         if found is None:
             continue
-        about = now.date() if question.offers else found
-        if rows and rows[0].answered is None:
+        about = now.date() if question.offers else found[-1]
+        if question.told and rows and rows[0].answered is None and rows[0].about_date == rows[0].asked_on:
+            about = rows[0].about_date  # the day it was first offered, which tells the second time from the first
+            s.delete(rows[0])
+        elif rows and rows[0].answered is None:
             rows[0].answered = _answered(s, user.id, question, rows[0], now.date())
             if len(rows) == SKIPS and all(row.answered is False for row in rows):
                 continue
         asked(s, user, question.name, about)
         if question.offers:
             return {"question": found.question, "date": about.isoformat(), "how": found.how, "answers": []}
-        return _shown(question, about)
+        return _shown(question, found)
     return None
 
 
@@ -194,12 +223,27 @@ def asked(s, user, name: str, about: date | None = None) -> None:
     s.flush()
 
 
-def _shown(question: Question, about: date) -> dict:
-    """The question as an assistant reads it: its words, its day, and the call of log for each answer."""
-    return {"question": question.asks.format(weekday=rules.WEEKDAYS[about.weekday()].title()), "date": about.isoformat(),
-            "how": HOW, "answers": [{"when": f"{state.shown}, such as '{state.when}'", "log": {
-                "kind": shapes.DAY, "date": about.isoformat(), "details": {"about": question.name, "state": state.word}}}
-                for state in shapes.named(question.name).states if state.logged in (None, question.logged)]}
+def told(s, user_id: int, answered: bool) -> None:
+    """An assistant says that what they work towards was put to them: answered, or not, which is a skip until they answer."""
+    for row in _last(s, user_id, follow_up.NAME)[:1]:
+        row.answered = answered or bool(row.answered)
+
+
+def _shown(question: Question, gap: list[date]) -> dict:
+    """The question as an assistant reads it: its words, its last day, and the call of log for each answer, with an item for
+    each day."""
+    names = [rules.WEEKDAYS[day.weekday()].title() for day in gap]
+    words = question.asks.format(days=names[0]) if len(gap) == 1 else question.many.format(
+        days=f"on {names[0]} or {names[1]}" if len(gap) == 2 else f"from {names[0]} to {names[-1]}")
+
+    def log(state) -> dict:
+        items = [{"kind": shapes.DAY, "date": day.isoformat(), "details": {"about": question.name, "state": state.word}}
+                 for day in gap]
+        return items[0] if len(items) == 1 else {"items": items}
+
+    return {"question": words, "date": gap[-1].isoformat(), "how": HOW + (EACH if len(gap) > 1 else ""),
+            "answers": [{"when": f"{state.shown}, such as '{state.when}'", "log": log(state)}
+                        for state in shapes.named(question.name).states if state.logged in (None, question.logged)]}
 
 
 def said(s, user_id: int, name: str) -> None:
