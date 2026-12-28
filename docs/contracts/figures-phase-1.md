@@ -344,3 +344,12 @@ A goal of body weight goes by a smoothed figure, which gets to the target days a
 - First is read off the weigh-ins as they stand: one that was deleted or corrected away from the target counts no more, and a
   correction of one that was there already is no first.
 - What is left never shows as 0 while the goal is not reached: its figures are then shown one step finer.
+
+## 2026-12-28, later: a weight goal goes by the scale
+
+The owner's word: "It's the actual data that we're conveying." It takes the place of the note above it.
+
+- A weight goal is reached the day the scale first shows the target or past it. The reply to that weigh-in says so first: "75 kg:
+  you reached your goal, set for Wed 31 Mar 2027." Until then it says what is left, from the latest weigh-in and no average.
+- As before: first is since the goal was chosen, read off the weigh-ins as they stand; and what is left never shows as 0.
+- A point about a figure the person never wants brought up is left out also when only what it is about names that figure.
