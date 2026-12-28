@@ -158,3 +158,12 @@ def test_what_a_person_typed_is_shown_as_typed_and_stays_inside(draw):
 def test_with_no_figures_the_answer_s_first_sentence_stands_there(draw):
     assert draw(structuredContent={"summary": "No food logged yet. More."}).inner_text(".card") == "No food logged yet."
     assert "Not read" in draw(isError=True).inner_text(".card")
+
+
+def test_a_line_of_averages_rests_on_the_latest_figure_and_gives_a_week_s_when_touched(draw):
+    frame = draw(card(line("weight", "Weight", [(1, 81), (8, 80)], of="", by="Average of each week", latest=["79.4 kg", "12 Dec"])))
+    assert frame.inner_text(".big") == "79.4kg" and frame.inner_text(".when") == "12 Dec" and said(frame) == "79.4 kg, 12 Dec"
+    assert frame.inner_text(".by") == "Average of each week"
+    frame.focus("[role=slider]")
+    frame.press("[role=slider]", "Home")
+    assert frame.inner_text(".big") == "81kg" and said(frame) == "81 kg, 1 Dec"

@@ -503,11 +503,11 @@ class _Card:
     # ------------------------------------------------ body weight
 
     def _weight(self, found: list) -> list[dict]:
-        """One tile: the last of the weigh-ins logged, on its smoothed line."""
+        """One tile: the last of the weigh-ins logged, on the line of the weigh-ins themselves, the last of each day."""
         entry = max(found, key=lambda e: body.reading_order(e, self.today))
         on = metrics.on_or_before(entry.date, self.today)
-        every = [(row.date, row.kg) for row in body.weigh_ins(self.s, self.user.id, self.today)]
-        smoothed = [(day, kg) for day, kg in metrics.ewma(body.series(every, self.today), self.today) if day <= on]
+        every = [(metrics.on_or_before(row.date, self.today), row.kg) for row in body.weigh_ins(self.s, self.user.id, self.today)]
+        weighed = {day: kg for day, kg in every if day <= on}
         start, notes, out = on - timedelta(weeks=WEIGHT_WEEKS) + timedelta(days=1), [], {}
         goal = next((g for g in self._goals() if g["kind"] == "bodyweight"), None)
         if goal is not None and on == self.today:
@@ -518,11 +518,11 @@ class _Card:
                 out["best"] = _capital(goal["status"])
         if len(every) == len(found) == 1:
             notes.append("Your first one logged.")
-        shown = [(day, kg, f"{formatting.days(day, day, self.today)}, smoothed",
-                  formatting.show(kg, "bodyweight_derived", units=self.units)) for day, kg in smoothed if day >= start]
+        shown = [(day, kg, formatting.days(day, day, self.today), formatting.show(kg, "weigh_in", units=self.units))
+                 for day, kg in weighed.items() if day >= start]
         if len(shown) >= POINTS:
-            out["trail"] = self._trail("Smoothed", self._span(smoothed[0][0], start, WEIGHT_WEEKS), shown, [day for day, _ in smoothed],
-                                       goal, "bodyweight_derived")
+            out["trail"] = self._trail("Weigh-ins", self._span(min(weighed), start, WEIGHT_WEEKS), shown, weighed, goal,
+                                       "bodyweight_derived")
             if out["trail"] and "best" in out and goal["status"] == "reached":
                 out["trail"]["passed"] = True
         return [{"kind": "weight", "name": "Body weight" + self._on(on),

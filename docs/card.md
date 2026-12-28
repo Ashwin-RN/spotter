@@ -28,7 +28,7 @@ Written 28 December 2026, from the code. If you change what a card shows or how 
 | 5. The page draws what it is handed and works nothing out. It loads nothing from outside, and a typed word is shown as text | `app/cards/log.js`, `app/cards/log.css` |
 | 6. If the app kept the figures back, the page shows the first sentence of the answer | `asked`, `app/cards/log.js` |
 
-A lift's line is its estimated max over 12 weeks, a weigh-in's is the smoothed weight of 4 weeks, an activity's is its last 12 sessions. All of it goes to the chat app with the log.
+A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins of 4 weeks, an activity's is its last 12 sessions. All of it goes to the chat app with the log.
 
 ## Why
 
@@ -41,6 +41,7 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the smoothed w
 | A line has the answer's own words. When one reads badly, the service that says it is put right | A second wording for the card, which could come to differ from the chat |
 | Plain script and style, with the fonts inside the page | React, tried first on a drawn card: about 7 times the size, and a build step. The question card has it, for its moving parts |
 | Red means one thing on both cards: over something to stay under, such as calories or the high side of a range. Which goals those are is `OF` in `app/services/targets.py`. A new best and a goal reached are gold (the owner's word, 28 December 2026) | Red for whatever is past a mark: a new best and enough protein looked like a fault |
+| A weight's line goes through the weigh-ins themselves, and the large figure is the latest one: it is the person's actual data (the owner's word, 28 December 2026). Over more than 12 weeks it has a point a week, and says "Average of each week" | A smoothed line and a 7-day average: they showed a weight that no scale had shown, and "Reached" stood above its goal line |
 | The gold is `#ffc738`, the web pages' own | A gold of the card's own |
 | A figure the person never wants brought up is left off | Showing it because it is only a picture |
 
@@ -95,4 +96,5 @@ node build.mjs
 
 ## What is left
 
-`app/mcp_server.py` does not send it yet: `get_figures` needs the hook, the page's address and the resource, as `write_log` has them.
+- `app/mcp_server.py` does not send it yet: `get_figures` needs the hook, the page's address and the resource, as `write_log` has them.
+- A weight's line is worked out in `_weighed`, `app/services/question_card.py`, until the services give it. Until then a weight has no sentence of how it went, since the service's own still speaks of a 7-day average.

@@ -16,10 +16,11 @@ of(user_id, out)
     is of certain days or of a question's own, which no period changes.
 
     part: {id, show, kind, name, says}, and by its kind. show: the name get_figures has for it, or for what a goal is about
-        line    lines  [{show, name, note, says, of, adds, points [[day, number, words, when]], breaks [{after, says}], low, high, plans}]
+        line    lines  [{show, name, note, says, of, by, latest, adds, points [[day, number, words, when]], breaks [{after, says}], low, high, plans}]
                        note, says: the first the answer says of it, and the rest. of: what the figures are, when the name does not
-                       say it, such as an estimated max. adds: its figures add up over a day, as food's do, and are drawn as bars
-                       from 0. when: a mark's day, or its days. after: the place of the last figure before a break.
+                       say it, such as an estimated max. by, latest: for a line of each week's average, what its points are, and
+                       [words, day] of the latest figure itself, which stands large; None for any other. adds: its figures add up
+                       over a day, as food's do, and are drawn as bars from 0. when: a mark's day, or its days. after: the place of the last figure before a break.
                        plans: a goal's way, [{label, points}]. number None: a mark with no figure
         body    muscles {name: [its words, its shade]}, the answer's first one first, shades [[shade, words]]: 0 for none, then 1 to 3
         bars    rows   [{name, number, words}]
@@ -30,16 +31,19 @@ of(user_id, out)
 import functools
 import itertools
 import logging
+from dataclasses import replace
 from datetime import date, timedelta
 from types import SimpleNamespace
 
-from app import calllog, charts, db, formatting, pieces, users
+from app import calllog, charts, day_rules, db, formatting, metrics, pieces, users
 from app.models import User
 from app.services import memory, page_reads, subjects
 
 log_ = logging.getLogger("spotter.cards")
 
 KINDS = {"strips": "line", "figure": "body", "bars": "bars", "entries": "list", None: "words"}  # by a Drawing's picture
+WEIGHED_DAYS = metrics.TWELVE_WEEKS_DAYS  # up to so many days, a weight's line is the weigh-ins themselves. Over more, a week's average
+WEEKLY = "Average of each week"
 LISTED = 5  # the entries a card lists: the rest are behind the link
 
 
@@ -57,7 +61,9 @@ def of(user_id: int, out: dict) -> dict | None:
         held = page_reads.shown(user_id, ask) if ask else None
         if held is None or isinstance(held, dict):
             return None
-        parts = [part for drawing in held.drawings if (part := _part(drawing, held, unsaid))]
+        weight = any(read.piece.name == "weight" for drawing in held.drawings for read in drawing.data)
+        weighed = _weighed(user_id, ask, today) if weight else None
+        parts = [part for drawing in held.drawings if (part := _part(drawing, held, unsaid, weighed))]
         if all(part["kind"] == "words" for part in parts):
             return None  # one sentence is the whole answer, and the chat has said it
         return {"title": held.title, "lead": subjects.without(held.lead, unsaid), "view": view, "ask": _again(ask), "parts": parts}
@@ -82,11 +88,31 @@ def _left_out(unsaid, out: dict) -> frozenset[str]:
     return frozenset(name for name in unsaid if not subjects.quiet(said, {name}))
 
 
-def _part(drawing, held, unsaid) -> dict | None:
+def _weighed(user_id: int, ask, today: date) -> dict | None:
+    """A weight's line: {points, by, latest}, None with no weigh-in in the period. A stand-in, until the services give the same
+    from one function: the read's own line is still of 7-day averages, and so is its sentence, which _lines leaves out for it."""
+    with db.new_session() as s:
+        m = page_reads._Moment(s, s.get(User, user_id), ask, today)
+        own = [(day, kg) for day, kg in m.weighed if day >= m.start]
+        if not own:
+            return None
+
+        def point(day, kg, quantity):
+            return day, m.plotted(kg, quantity), m.number(kg, quantity)
+        weekly = m.days > WEIGHED_DAYS
+        points = [point(first, sum(some) / len(some), "bodyweight_derived") for first, last in m._spans("week", 1)
+                  if (some := [kg for day, kg in own if first <= day <= last])] if weekly else [
+            point(day, kg, "weigh_in") for day, kg in dict(own).items()]
+        day, kg = own[-1]
+        return {"points": page_reads._one_line(points, day_rules.breaks(day for day, _ in m.weighed)), "by": WEEKLY if weekly else None,
+                "latest": [m.number(kg, "weigh_in"), formatting.day(day, today)] if weekly else None}
+
+
+def _part(drawing, held, unsaid, weighed) -> dict | None:
     reads = [read for read in drawing.data if not subjects.quiet(read.said, unsaid)]
     if not reads:
         return None
-    lines = _lines(reads, held, unsaid) if drawing.picture == "strips" else []
+    lines = _lines(reads, held, unsaid, weighed) if drawing.picture == "strips" else []
     of_all = () if lines else (x for read in reads for x in read.says)  # what is said of one line goes with it
     says = _said((*drawing.says, *of_all), unsaid)
     part = {"id": drawing.id, "show": _about(reads[0]), "kind": KINDS[drawing.picture], "name": reads[0].said, "says": says}
@@ -130,24 +156,31 @@ def _row(group: dict) -> dict:
     return {"name": name, "number": None if number is None else float(number), "words": words}
 
 
-def _lines(reads: list, held, unsaid) -> list[dict]:
+def _lines(reads: list, held, unsaid, weighed) -> list[dict]:
     """A line for each thing in the part, and one for each kind of it, such as a grade of climb."""
     by_strip: dict[str, list] = {}
     for read in reads:
         by_strip.setdefault(pieces.strip_of(read), []).append(read)
     out = []
     for name, some in by_strip.items():
-        own = next((read for read in some if read.piece.about != "goal"), some[0])
+        own, lead = next((read for read in some if read.piece.about != "goal"), some[0]), held.lead
+        weight = weighed if own.piece.name == "weight" and own.series else None
+        if weight:
+            stands = replace(own, series=(("", weight["points"]),), says=())
+            some, own, lead = [stands if read is own else read for read in some], stands, ""
         said = (*(x for read in some for x in read.says), *subjects.sentences(held.under.get(name, "")))
-        note, says = _note(own.said, subjects.without(held.lead, unsaid), _said(said, unsaid))
+        note, says = _note(own.said, subjects.without(lead, unsaid), _said(said, unsaid))
         for row in charts._strip_rows(some, held.first, held.last):
             points, adds, total = row["points"], own.piece.daily == "amount", pieces.done(own.piece)
             low, high = charts._line(points, row["small"], [number for plan in row["plans"] for _, number, _ in plan])[1]
             when, spans = _when(points, total, held)
+            if weight:
+                when = _week(held) if weight["by"] else functools.partial(formatting.day, today=held.today)
             breaks = _breaks(points, held.today)
             says = [x for x in says if not any(one["says"].lower() in x.lower() for one in breaks)]  # said where the line stops
             out.append({"show": name, "name": f"{own.said}, {row['label']}" if row["label"] else own.said, "note": note, "says": says,
-                        "of": "a day, on average" if adds and spans and not total else _of(own, held), "adds": adds,
+                        "of": "a day, on average" if adds and spans and not total else (own.figure or "").replace("_", " "),
+                        "adds": adds, "by": weight and weight["by"], "latest": weight and weight["latest"],
                         "points": _points(points, when), "breaks": breaks,
                         "low": 0.0 if adds else float(low), "high": float(high),
                         "plans": [{"label": label, "points": _points(plan, functools.partial(formatting.day, today=held.today))}
@@ -156,12 +189,8 @@ def _lines(reads: list, held, unsaid) -> list[dict]:
     return out
 
 
-def _of(read, held) -> str:
-    """What a line's figures are, when the thing's name does not say it. Weight's are averages, but for a review's, which are the
-    weigh-ins themselves and whose words stand in the lead (page_reads, weight_line)."""
-    if read.piece.name == "weight":
-        return "" if held.paragraphs and not read.says else "7-day average"
-    return (read.figure or "").replace("_", " ")
+def _week(held):
+    return lambda day: formatting.days(day, min(day + timedelta(days=6), held.last), held.today)
 
 
 def _points(points: list, when) -> list[list]:

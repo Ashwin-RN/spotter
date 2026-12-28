@@ -237,13 +237,15 @@ def test_cardio_with_no_distance_has_its_time_and_never_a_pace(chat):
     assert tile["figure"] == "45:00" and tile["trail"]["reads"] == "40:00 to 45:00" and tile["trail"]["says"] == "Time, last 2 sessions"
 
 
-def test_a_weigh_in_has_its_smoothed_line_and_its_goal(chat):
+def test_a_weigh_in_is_on_the_line_of_the_weigh_ins_themselves_with_its_goal(chat):
     for n in range(20, 0, -2):
         chat.send(**weigh(80 + n / 20, n=n))
     ok(call(chat.client, chat.token, "set_goal", kind="bodyweight", target_value=78, weight_unit="kg", target_date="2027-03-04"))
     tile = chat.tile(**weigh(79.9))
     assert tile["figure"] == "79.9 kg" and tile["note"] == "Goal: 78 kg by 4 Mar 2027."
-    assert tile["trail"]["aim"] == "Goal 78 kg" and tile["trail"]["says"] == "Smoothed, since 27 Nov"
+    assert tile["trail"]["aim"] == "Goal 78 kg" and tile["trail"]["says"] == "Weigh-ins, since 27 Nov"
+    assert [p[1] for p in tile["trail"]["points"]] == [*(80 + n / 20 for n in range(20, 0, -2)), 79.9]
+    assert tile["trail"]["points"][-1][3] == tile["figure"] and "average" not in json.dumps(tile) and "mooth" not in json.dumps(tile)
     progress = call(chat.client, chat.token, "get_goals")["goals"][0]
     assert tile.get("best", "").lower() in ("", progress["status"])  # no more than the goal's own page says
 

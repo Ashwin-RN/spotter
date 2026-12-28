@@ -55,6 +55,7 @@ svg text { font: 460 13px var(--text); fill: var(--ink-2); font-variant-numeric:
 .under { stroke: var(--ink); stroke-width: 2; }
 .unknown { fill: none; stroke: var(--ink-2); stroke-width: 1.4; }
 .key, .gone, .unsaid { position: relative; padding-left: 26px; font-size: 13px; line-height: 19px; color: var(--ink-2); }
+.by { font-size: 13px; line-height: 19px; color: var(--ink-2); }
 .key::first-letter { text-transform: uppercase; }
 .key::before { content: ""; position: absolute; left: 0; top: 9px; width: 19px; border-top: 2px dashed var(--goal); }
 .gone::before { content: ""; position: absolute; left: 0; top: 9px; width: 19px; height: 2px; background: linear-gradient(90deg, var(--mine) 5px, transparent 0 14px, var(--mine) 0); }

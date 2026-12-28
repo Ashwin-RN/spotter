@@ -1,6 +1,7 @@
 """The figures of a question's card (app/services/question_card.py): that they are the answer's own, that a line stops where the
 record breaks off, and that a small wobble stays small. Synthetic data through the MCP endpoint; no network; the clock is frozen."""
 import json
+from datetime import date
 
 import pytest
 
@@ -162,3 +163,34 @@ def test_a_name_somebody_typed_goes_as_it_is(chat):
     chat.send(kind="food", date=ago(1), details={"entries": [{"meal": "dinner", "description": odd, "kcal": 300}]})
     card = ask(chat, "food " + ago(1))
     assert card is None or "&lt;" not in json.dumps(card)
+
+
+@pytest.mark.parametrize("over", ["1w", "4w", "12w"])
+def test_a_weight_s_line_is_the_weigh_ins_themselves(chat, over):
+    weighed = {n: 80 + (n * 7 % 5) / 2 for n in range(83, 0, -3)}
+    for n, kg in weighed.items():
+        chat.send(**weigh(kg, n=n))
+    one, days = line(ask(chat, "weight", over=over)), {"1w": 7, "4w": 28, "12w": 84}[over]
+    assert [(p[0], p[1]) for p in one["points"]] == [(ago(n), kg) for n, kg in weighed.items() if n < days]
+    assert one["by"] is None and one["latest"] is None and "average" not in json.dumps(one)
+
+
+@pytest.mark.parametrize("over", ["1y", "all"])
+def test_a_long_weight_s_line_is_each_week_s_average_and_the_latest_weigh_in_stands_by_itself(chat, over):
+    weighed = {n: 80 + n / 100 + n % 2 for n in range(120, -1, -2)}
+    for n, kg in weighed.items():
+        chat.send(**weigh(kg, n=n))
+    one = line(ask(chat, "weight", over=over))
+    assert one["by"] == "Average of each week" and one["latest"][0] == "80 kg"
+    known = [p for p in one["points"] if p[1] is not None]
+    assert 17 <= len(known) <= 19 and " to " in known[0][3]
+    for first, number, _, _ in known[1:-1]:
+        inside = [kg for n, kg in weighed.items() if 0 <= (date.fromisoformat(ago(n)) - date.fromisoformat(first)).days < 7]
+        assert number == pytest.approx(sum(inside) / len(inside), abs=.051)
+
+
+def test_two_weigh_ins_of_one_day_are_not_made_into_one(chat):
+    chat.send(**weigh(81, n=3))
+    for kg in (80, 79):
+        chat.send(**weigh(kg, n=1))
+    assert [p[1] for p in line(ask(chat, "weight", over="4w"))["points"]] == [81, 79]

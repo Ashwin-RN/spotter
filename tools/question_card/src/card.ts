@@ -1,6 +1,6 @@
 // What the card is handed (app/services/question_card.py). Every figure comes with its words, and the card works none out.
 export type Point = [day: string, number: number | null, words: string, when: string];
-export type Line = { show: string; name: string; note: string; says: string[]; of: string; adds: boolean; points: Point[]; breaks: { after: number; says: string }[]; low: number; high: number; plans: { label: string; points: Point[] }[] };
+export type Line = { show: string; name: string; note: string; says: string[]; of: string; adds: boolean; by?: string | null; latest?: [words: string, when: string] | null; points: Point[]; breaks: { after: number; says: string }[]; low: number; high: number; plans: { label: string; points: Point[] }[] };
 type Named = { id: string; show: string; name: string; says: string[] };
 export type Part = Named & (
   | { kind: 'line'; lines: Line[] }

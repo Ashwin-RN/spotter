@@ -92,17 +92,20 @@ function Graph({ line, w, h, points, at, resting, says }: { line: Line; w: numbe
 function useRead(line: Line) {
   const day = useContext(ReadDay), points = useMemo(() => line.adds ? line.points : line.points.filter(p => p[1] !== null), [line]);
   const rest = points.findLastIndex(p => p[1] !== null), days = useMemo(() => points.map(time), [points]);
-  return { points, at: day.t === null ? rest : closest(days, day.t), resting: day.t === null };
+  const resting = day.t === null, at = resting ? rest : closest(days, day.t!), p = points[at];
+  // A line of averages rests on the latest figure itself, which is on no point of it.
+  return { points, at, resting, reads: resting && line.latest || [p[2], p[3]] as const, known: p[1] !== null };
 }
 const Of = ({ line }: { line: Line }) => line.of ? <span>{line.of}</span> : null;
 
 function Drawn({ line, lead }: { line: Line; lead: boolean }) {
-  const [box, w] = useWidth(), { points, at, resting } = useRead(line), p = points[at], [figure, unit] = split(p[2]), broken = line.breaks.slice(-2), more = line.breaks.length - broken.length;
+  const [box, w] = useWidth(), { points, at, resting, reads: [words, when], known } = useRead(line), [figure, unit] = split(words), broken = line.breaks.slice(-2), more = line.breaks.length - broken.length;
   return <>
-    <div className="top"><h3>{line.name} <Of line={line} /></h3><p className="when">{p[3]}</p></div>
-    <p className={p[1] === null ? 'big word' : 'big'}>{figure}{unit && <small>{unit}</small>}</p>
+    <div className="top"><h3>{line.name} <Of line={line} /></h3><p className="when">{when}</p></div>
+    <p className={known ? 'big' : 'big word'}>{figure}{unit && <small>{unit}</small>}</p>
     {line.note && <p className="note">{kept(line.note)}</p>}
-    <div className="plot" ref={box}>{w > 0 && <Graph {...{ line, w, points, at, resting }} h={lead ? 178 : 156} says={`${p[2]}, ${p[3]}`} />}</div>
+    <div className="plot" ref={box}>{w > 0 && <Graph {...{ line, w, points, at, resting }} h={lead ? 178 : 156} says={`${words}, ${when}`} />}</div>
+    {line.by && <p className="by">{line.by}</p>}
     {line.plans.map(q => <p className="key" key={q.label}>{q.label}</p>)}
     {broken.map(b => <p className="gone" key={b.after}>{kept(b.says)}</p>)}{more > 0 && <p className="gone">{more} more {more > 1 ? 'breaks' : 'break'} before that</p>}
     {points.some(q => q[1] === null) && <p className="unsaid">Not known: nothing was logged or said</p>}
@@ -113,8 +116,8 @@ const Says = ({ of }: { of: string[] }) => <>{of.slice(0, 2).map(s => <p classNa
 
 /** A thing in one figure, where there is no room for its graph. */
 function Figure({ line }: { line: Line }) {
-  const { points, at } = useRead(line), p = points[at], [figure, unit] = split(p[2]);
-  return <><h3>{line.name} <Of line={line} /></h3><p className={p[1] === null ? 'big word' : 'big'}>{figure}{unit && <small>{unit}</small>}</p><p className="when">{p[3]}</p></>;
+  const { reads: [words, when], known } = useRead(line), [figure, unit] = split(words);
+  return <><h3>{line.name} <Of line={line} /></h3><p className={known ? 'big' : 'big word'}>{figure}{unit && <small>{unit}</small>}</p><p className="when">{when}</p></>;
 }
 
 const muscleAt = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<SVGElement>('[data-m]')?.dataset.m;
