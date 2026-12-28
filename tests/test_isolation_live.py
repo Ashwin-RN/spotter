@@ -214,7 +214,7 @@ def fill(p: Person, owner, monkeypatch) -> None:
     settle(p)
     for step in (0, 1):  # the second change leaves the first as what the target was
         p.say("update_settings", calorie_target_kcal=2711 + 100 * step + p.number, protein_target_g=141 + step + p.number,
-              suggest_questions=True, focus="lose_weight")
+              suggest_questions=True, detail="takeaway")
     for name, kind in ((f"{w}press", "lift"), (f"{w}glide", "cardio"), (f"{w}hidden", "lift")):
         p.send("/settings/exercises", action="make", name=name, kind=kind, records="reps")
     with db.new_session() as s:
@@ -700,7 +700,7 @@ PAGES = {
         for name in ("batch_done", "batch_undone", "batch_staged", "batch_parts", "batch_ready", "batch_full")],
     "POST /consent": lambda b: [go("/consent", "answers", terms="yes", health="yes", assistant="yes")],  # given already
     "POST /sign-out": lambda b: [go("/sign-out")],
-    "POST /start": lambda b: [go("/start", focus="lose_weight")],
+    "POST /start": lambda b: [go("/start", detail="takeaway")],
     "POST /settings": lambda b: [go("/settings", **b.drawn("/settings", time_zone="Asia/Kolkata"))],
     "POST /settings/claude-can": lambda b: [go("/settings/claude-can", claude_can="log")],
     "POST /settings/delete-confirm": lambda b: [go("/settings/delete-confirm", delete_in_chat="page")],
