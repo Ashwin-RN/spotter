@@ -201,3 +201,4 @@ measurement needs is pushed on nobody (`review.NOT_PUSHED`), and the rest hear t
 `needed_per_week`. The sentence is `goals.progress_line`, the word of a status is `goals.told`: `goals.standing` was a function's name.
 
 **Words with a number in them** are kept as a note too, and the answer tells the assistant how a target is sent.
+- 28 December 2026, after test chats on Sonnet 5.6. With no word of it in any sentence, the assistant still opened with "You're behind plan on both goals": it worked it out from the figures, or read it in `status`. So an answer that says where such a goal stands carries `goals.HOW_SAID` beside it, in its note: `get_figures`, the day's log and `set_goal`. With it, 4 chats in 4 said what is left, also to "am I behind?". The same chats showed sleep judged in minutes against hours. An amount and its figure are now told apart in one place, `targets.meets`.

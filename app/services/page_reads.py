@@ -3065,7 +3065,11 @@ def answer(user_id: int, ask: Ask, missed: Iterable[dict] = (), begin: Callable 
             out["note"] = texts
         if wishes := wants_kept.wishes(m.wants):
             out["wishes"] = wishes
-        return beside(_less(out, m.unsaid)) if beside else out
+        out = beside(_less(out, m.unsaid)) if beside else out
+        lines = " ".join((*(line for row in out["results"] for line in row["says"]), *out.get("working_towards", ())))
+        if how := goals.how_said(g for g in m.known("goal_numbers", ()) if g["label"] in lines):
+            out["note"] = " ".join(filter(None, (out.get("note"), how)))
+        return out
     return _open(user_id, work)
 
 
