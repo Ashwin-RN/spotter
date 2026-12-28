@@ -401,7 +401,9 @@ def test_a_date_picks_the_session(user):
 
 # ---------------------------------------------------------------- the lock and the query count
 
-def test_log_lifts_query_count(user):
+def test_log_lifts_query_count(user, monkeypatch):
+    # A Thursday: on a Monday the history is in the week before, and the first workout of a week reads 3 times more.
+    monkeypatch.setattr(db, "utcnow", lambda: datetime(2026, 12, 17, 12, tzinfo=timezone.utc))
     log(user, ("Back Squat", 60, 5), date=on(user, 1))  # some history, on another day: this call starts a session
     r, statements = count_queries(lambda: log(user, ("Deadlift", 80, 5), ("Deadlift", 80, 5), new_session=False))
     # 12 before the rebuild (docs/rebirth.md). Added: the stores' fence (2 reads), the session's id and its zone (2), the
