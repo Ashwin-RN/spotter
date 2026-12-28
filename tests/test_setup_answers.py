@@ -304,12 +304,12 @@ SOME = "13 Dec, 14 Dec (only part logged)"
 
 @pytest.mark.parametrize("asked, words", [
     ({"area": "food", "group_by": ["day"], "totals": {"kcal": ["sum"]}},
-     "8 Dec, 13 Dec, 14 Dec (only part logged); 5 Dec (food logged on a day said to be of nothing eaten)."),
+     "8 Dec, 13 Dec, 14 Dec (only part logged), 5 Dec (food logged on a day said to be of nothing eaten)."),
     ({"area": "food", "group_by": ["day", "meal"], "totals": {"protein_g": ["sum"]}, "from_date": 5}, f"{SOME}."),
     ({"area": "days", "fields": ["date", "kcal"], "from_date": 5}, f"{SOME}."),
     ({"area": "food", "totals": {"kcal": ["sum"]}, "from_date": 3, "to_date": 3}, "14 Dec (only part logged)."),
     ({"area": "food", "group_by": ["day"], "totals": {"kcal": ["sum"]}, "limit": 5},
-     "8 Dec, 13 Dec, 14 Dec (only part logged); 5 Dec (food logged on a day said to be of nothing eaten)."),  # its total has all days
+     "8 Dec, 13 Dec, 14 Dec (only part logged), 5 Dec (food logged on a day said to be of nothing eaten)."),  # its total has all days
     ({"area": "food", "totals": {"kcal": ["per_day"]}, "from_date": 3, "to_date": 3}, None),   # it is left out, and that is said
     ({"area": "days", "fields": ["date", "cardio_minutes"], "from_date": 5}, None),            # no figure of food
     ({"area": "food", "group_by": ["week"], "totals": {"kcal": ["per_day"]}}, None),           # no day's own total

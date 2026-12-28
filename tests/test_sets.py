@@ -194,7 +194,7 @@ WORDS = [
     ([("Plank", 0, None, 60, None), ("Plank", 10, None, 45, None)], "Plank 60 s, 45 s at 10 kg"),
     ([("Assisted Dip", -30, 8), ("Assisted Dip", -20, 6)], "Assisted Dip 8 reps with 30 kg help, 6 reps with 20 kg help"),
     ([("Dumbbell Bench Press", 25, 10), ("Dumbbell Bench Press", 27.5, 8)],
-     "Dumbbell Bench Press 25 kg each × 10, 27.5 kg each × 8"),
+     "Dumbbell Bench Press 25 kg each × 10, 27.5 each × 8"),
     ([("Bulgarian Split Squat", 0, 10), ("Bulgarian Split Squat", 0, 8)],
      "Bulgarian Split Squat 10 reps a side, 8 reps a side"),
     ([("Back Squat", 80, 5)] * 3, "Back Squat 3 × 5 at 80 kg"),  # a bar's weight, as before

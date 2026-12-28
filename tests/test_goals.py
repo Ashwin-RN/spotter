@@ -574,7 +574,7 @@ def test_a_cardio_best_goal_refusals(user):
     assert no_activity["error"] == "missing_field" and "Outdoor Run" in no_activity["fix"]
     a_lift = goal(user, **{**base, "exercise": "back squat", "target_value": 25})
     assert a_lift["error"] == "invalid_field"
-    assert a_lift["message"] == "Back Squat is a lift; a cardio_best goal needs a cardio activity."
+    assert a_lift["message"] == "Back Squat is a lift, and a cardio_best goal needs a cardio activity."
     assert "list_exercises with kind cardio" in a_lift["fix"] and "kind lift" in a_lift["fix"]
     assert goal(user, **{**base, "exercise": "Bak Squat", "target_value": 25})["error"] == "unknown_exercise"
     longer = goal(user, **{**base, "distance_km": 10, "target_value": 55})
@@ -587,7 +587,7 @@ def test_a_lift_goal_takes_no_cardio_activity_and_fields_that_do_not_apply_are_w
     wrong = goal(user, kind="lift", exercise="outdoor run", target_value=100, start_value=80,
                  target_date=day(user, 30))
     assert wrong["error"] == "invalid_field"
-    assert wrong["message"] == "Outdoor Run is a cardio activity; a lift goal needs a lift."
+    assert wrong["message"] == "Outdoor Run is a cardio activity, and a lift goal needs a lift."
     assert "list_exercises with kind lift" in wrong["fix"] and "cardio_best" in wrong["fix"]
     unknown = goal(user, kind="lift", exercise="Outdor Rnu", target_value=100, start_value=80, target_date=day(user, 30))
     assert unknown["error"] == "unknown_exercise"

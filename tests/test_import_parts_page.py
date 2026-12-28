@@ -529,7 +529,7 @@ def test_every_state_draws_its_words(site, engine, monkeypatch):
                     "the other 23,000 by themselves from about 22 Dec, 2:05 pm. You do not need to come back.")
     assert import_file.PROMISE == (
         "Your yes writes what this preview shows, in parts, by itself. You can leave this page. If you change a day "
-        "this import writes, Spotter leaves that day for you to look at and writes the rest; a day you do not look at "
+        "this import writes, Spotter leaves that day for you to look at and writes the rest. A day you do not look at "
         "keeps your entries after 30 days. You can undo the whole import while it is written and for 90 days after.")
     # accepted, run by run state: the first of its 3 parts written by the runner, 1,000 entries
     batch = other
@@ -557,7 +557,7 @@ def test_every_state_draws_its_words(site, engine, monkeypatch):
                                            ("2016-01-07", "exercise_gone")])
     set_run(uid, batch, state="done", reason=None, attempts=0, review_parts=3)
     said, moving = words(batch)
-    assert not moving and ("3 days were not written: they changed after the preview. Each keeps your entries; Spotter "
+    assert not moving and ("3 days were not written: they changed after the preview. Each keeps your entries. Spotter "
                            "settles it that way by itself on 20 Jan.") in said
     for why in ("You changed this day.", "Your earlier import wrote this day first.",
                 "Its exercise is no longer there."):

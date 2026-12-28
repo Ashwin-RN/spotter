@@ -497,11 +497,11 @@ def other_paths(make_user) -> Seen:
     every_read(seen, user.id)
     texts_seen = seen.texts()
     assert any(t.startswith("Added Back Squat 1 × 12 at 60 kg to the session on ") for t in texts_seen)
-    assert "The session on Mon 9 Nov has 2 sets; 59 more would make 61, and a session holds at most 60." in texts_seen
-    assert "The session's notes would be 2,010 characters; the most is 2,000." in texts_seen
+    assert "The session on Mon 9 Nov has 2 sets. 59 more would make 61, and a session holds at most 60." in texts_seen
+    assert "The session's notes would be 2,010 characters, and the most is 2,000." in texts_seen
     assert "Roti" in str(roti["summary"]) and ", 40 g a serving." in roti["summary"]
     assert "1 saved food, 1 deleted." in texts_seen
-    assert ("Cardio entry changed: distance_km set to 4. avg_hr set to 118. speed_kmh set to 5.3, worked out from "
+    assert ("Cardio entry changed: distance set to 4 km. heart rate set to 118 bpm. speed set to 5.3 km/h, worked out from "
             "distance and minutes.") in texts_seen   # filled where it was empty: never Python's None
     assert "Brought back and replaced Push day: Bench Press 3 × 8 at 62.5 kg and Dip 3 × 10 at 0 kg." in texts_seen
     assert "This account holds 20 routines, the most it keeps." in texts_seen

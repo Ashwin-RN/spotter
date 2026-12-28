@@ -113,7 +113,7 @@ def test_the_next_weight_goes_by_the_reps_of_that_days_routine(diary):
     answers(uid, "always")
     beside = due.beside(uid, due.LIFT, ["Bench Press"])["next_step"]
     asked = says(uid, "next weight for bench for 12 reps")[0]
-    assert beside == asked and "says 52.5 kg next: you did 50 kg \u00d7 12, 50 kg \u00d7 13 twice, on 9 Dec and 11 Dec" in asked
+    assert beside == asked and "says 52.5 kg next: you did 50 kg \u00d7 12, 13 twice, on 9 Dec and 11 Dec" in asked
     assert "says 82.5 kg next" in says(uid, "next weight for bench for 5 reps")[0]
     assert "Your routines have 5 reps in Heavy and 12 reps in Light." in says(uid, "next weight for bench")[0]
     program(uid, today="Heavy", tomorrow="Light")
@@ -155,7 +155,7 @@ def test_a_program_that_has_not_begun_or_has_ended_is_said_and_then_what_was_don
     routine(uid, "Push", ("Bench Press", 3, 8))
     program(uid, start, today="Push")
     whole = [words, "Training is on record for 3 of the last 4 Thursdays.", "The last workout was on 13 Dec: Bench Press.",
-             "Trained longest ago, of the muscles trained on 3 days or more: chest, 4 days ago; shoulders, 4 days ago; triceps, 4 "
+             "Trained longest ago, of the muscles trained on 3 days or more: chest 4 days ago, shoulders 4 days ago, triceps 4 "
              "days ago."]
     for value in ANSWERS:
         answers(uid, value)
@@ -190,7 +190,7 @@ def test_no_program_a_run_since_and_the_last_lifts(diary):
     assert says(diary.save().uid, "due") == [
         "No program is running.", "Training is on record for 3 of the last 3 Thursdays.",
         "The last workout was on 15 Dec: Outdoor Run.", "The last with lifts was on 10 Dec: Bench Press.",
-        "Trained longest ago, of the muscles trained on 3 days or more: chest, 7 days ago; shoulders, 7 days ago; triceps, 7 days "
+        "Trained longest ago, of the muscles trained on 3 days or more: chest 7 days ago, shoulders 7 days ago, triceps 7 days "
         "ago."]
 
 

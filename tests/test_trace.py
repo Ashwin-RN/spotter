@@ -692,7 +692,7 @@ def test_owner_calls_refuses_a_caller_it_does_not_know_and_a_function_name_too_l
              "Use one of: web, claude, or leave caller out."),
             ({"caller": "assistant", "all_accounts": True}, "caller 'assistant' is not one of web, claude.",
              "Use one of: web, claude, or leave caller out."),
-            ({"function": "x" * (longest + 1)}, f"function is {longest + 1} characters; the most is {longest}.",
+            ({"function": "x" * (longest + 1)}, f"function is {longest + 1} characters, and the most is {longest}.",
              f"Shorten function to {longest} characters or fewer.")):
         result = services.owner_calls(sent)
         assert result["error"] == "invalid_field", sent

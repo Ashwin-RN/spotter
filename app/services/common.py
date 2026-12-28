@@ -1085,7 +1085,7 @@ def said_left_out(words: list[str], edit: dict, when: str = "To add it") -> str:
     what is not there is named, with the edit_entry that adds it. words: each of them, "" with none."""
     if not words:
         return ""
-    return (f"{SAID_LEFT_OUT}{', '.join(words)}. {when}, send edit_entry with "
+    return (f"{SAID_LEFT_OUT}{'. '.join(words)}. {when}, send edit_entry with "
             f"{json.dumps(edit, ensure_ascii=False, separators=(', ', ': '))}.")
 
 

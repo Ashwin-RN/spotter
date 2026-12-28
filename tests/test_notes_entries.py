@@ -218,7 +218,7 @@ def test_a_held_weigh_in_keeps_its_note_on_the_yes(person):
 def test_a_weigh_in_whose_note_is_too_long_is_refused_and_never_held(person):
     _usual(person)
     out = log_weight(person, kg=95, notes="x" * 2001)
-    assert out["error"] == "invalid_field" and out["message"] == "notes is 2001 characters; the most is 2000."
+    assert out["error"] == "invalid_field" and out["message"] == "notes is 2001 characters, and the most is 2000."
 
 
 def test_a_held_edit_of_weight_and_notes_keeps_both_and_a_notes_only_edit_starts_no_hold(person):
@@ -338,7 +338,7 @@ def test_the_sizes_of_a_note_on_each_kind(person, sent, kept):
                   lambda: services.log_food(person, foods, "claude")):
         out = write()
         if kept is None:
-            assert out["error"] == "invalid_field" and f"notes is {len(sent)} characters; the most is 2000." in out[
+            assert out["error"] == "invalid_field" and f"notes is {len(sent)} characters, and the most is 2000." in out[
                 "message"]
             continue
         row = ok(out).get("weigh_in") or out.get("measurement") or out["entries"][0]
@@ -362,8 +362,8 @@ def test_a_food_logs_note_goes_on_its_first_entry_and_joins_the_one_there(person
 
 
 @pytest.mark.parametrize("top, own, said", [
-    ("x" * 1000, "y" * 1000, "2,001 characters"), ("x" * 2001, "y", "notes is 2001 characters; the most is 2000."),
-    ("x", "y" * 2001, "Entry 1: notes is 2001 characters; the most is 2000.")])
+    ("x" * 1000, "y" * 1000, "2,001 characters"), ("x" * 2001, "y", "notes is 2001 characters, and the most is 2000."),
+    ("x", "y" * 2001, "Entry 1: notes is 2001 characters, and the most is 2000.")])
 def test_a_food_note_past_the_limit_is_refused_and_usda_is_asked_nothing(person, monkeypatch, top, own, said):
     config.use_settings(settings(database_url=config.get_settings().database_url, usda_api_key="test-key"))
     asked = []

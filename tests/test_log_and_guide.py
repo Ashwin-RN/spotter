@@ -1143,7 +1143,7 @@ SERVICE_REFUSALS = [
      "parts[0]: time_s 7200 is outside 1 to 3,600.", "Give time_s on parts[0] from 1 to 3,600, in seconds."),
     ({"kind": "lifts", "parts": [{"movement": "Farmer's Carry", "weight_kg": 30, "time_s": 40}]},
      "parts[0]: distance_m is missing.", "Give distance_m on parts[0]."),
-    ({"kind": "lifts", "parts": [SET] * 61}, "The session has 61 sets; it needs 1 to 60.",
+    ({"kind": "lifts", "parts": [SET] * 61}, "The session has 61 sets. It needs 1 to 60.",
      "Send one part per set, 1 to 60 parts: movement, weight_kg or weight_lb, reps."),
     ({"kind": "cardio", "parts": [{**WALK, "minutes": 700}]}, "parts[0].minutes 700 is outside 1 to 600.",
      "Give parts[0].minutes as a number from 1 to 600."),

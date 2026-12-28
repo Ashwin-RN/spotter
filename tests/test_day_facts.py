@@ -15,6 +15,8 @@ from tests.test_rebirth_activity_surfaces import call, listed
 from tests.test_rebirth_memory import DAY, ok, raw, site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 
 def ago(n: int) -> str:
     return (DAY - timedelta(days=n)).isoformat()

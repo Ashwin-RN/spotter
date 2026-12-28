@@ -25,6 +25,8 @@ from .test_calllog import rows
 from .test_idempotency import K, keys, writer  # noqa: F401 - writer is a fixture
 from .test_mcp import call, failed, ok, tool_list
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 BENCH = ("Bench Press", 80, 5)
 SETS_FIX = "Send new_session true to start another session that day, or send fewer sets."
 NOTES_FIX = "Send shorter notes, or change the session's notes with edit_entry."
@@ -353,7 +355,7 @@ def test_an_add_onto_a_session_the_web_started_leaves_it_the_web_s(user):
 # ---------------------------------------------------------------- the two refusals (decisions 7, 8)
 
 def sets_message(person, n: int, k: int) -> str:
-    return (f"The session on {shown(person)} has {formatting.show(n, 'count')} sets; {k} more would make "
+    return (f"The session on {shown(person)} has {formatting.show(n, 'count')} sets. {k} more would make "
             f"{formatting.show(n + k, 'count')}, and a session holds at most 60.")
 
 
@@ -365,7 +367,7 @@ def test_59_sets_and_1_more_are_taken_and_60_and_1_more_are_refused_whole_and_no
     before = stored(first["id"])
     refused = log(user, BENCH)
     one = {"error": "sets_count_out_of_range", "message": sets_message(user, 60, 1), "fix": SETS_FIX}
-    assert one["message"] == (f"The session on {shown(user)} has 60 sets; 1 more would make 61, and a session holds at "
+    assert one["message"] == (f"The session on {shown(user)} has 60 sets. 1 more would make 61, and a session holds at "
                               "most 60.")
     assert refused == {**one, "errors": [one]}
     assert stored(first["id"]) == before  # no set, no version, no column moved, updated_at least of all
@@ -376,7 +378,7 @@ def test_a_session_of_one_set_reads_has_1_set_when_60_more_are_refused(user):
     first = log(user, BENCH)
     before = stored(first["id"])
     one = {"error": "sets_count_out_of_range", "fix": SETS_FIX,
-           "message": f"The session on {shown(user)} has 1 set; 60 more would make 61, and a session holds at most 60."}
+           "message": f"The session on {shown(user)} has 1 set. 60 more would make 61, and a session holds at most 60."}
     assert log(user, *[BENCH] * 60) == {**one, "errors": [one]} and stored(first["id"]) == before
 
 
@@ -384,7 +386,7 @@ def test_notes_of_2000_in_all_are_taken_and_2001_are_refused_whole_and_nothing_i
     first = log(user, BENCH, notes="a" * 1000)
     before = stored(first["id"])
     refused = log(user, BENCH, notes="b" * 1000)  # 1,000 + the new line + 1,000
-    one = {"error": "invalid_field", "message": "The session's notes would be 2,001 characters; the most is 2,000.",
+    one = {"error": "invalid_field", "message": "The session's notes would be 2,001 characters, and the most is 2,000.",
            "fix": NOTES_FIX}
     assert refused == {**one, "errors": [one]} and stored(first["id"]) == before
     taken = log(user, BENCH, notes="b" * 999)
@@ -398,7 +400,7 @@ def test_both_refusals_at_once_come_back_together_sets_first_and_nothing_is_writ
     before = stored(first["id"])
     both = log(user, BENCH, BENCH, notes="more")
     sets_error = {"error": "sets_count_out_of_range", "message": sets_message(user, 60, 2), "fix": SETS_FIX}
-    notes_error = {"error": "invalid_field", "message": "The session's notes would be 2,005 characters; the most is "
+    notes_error = {"error": "invalid_field", "message": "The session's notes would be 2,005 characters, and the most is "
                                                       "2,000.", "fix": NOTES_FIX}
     assert both == {**sets_error, "message": f"2 problems. {sets_error['message']} {notes_error['message']}",
                     "fix": f"{SETS_FIX} {NOTES_FIX}", "errors": [sets_error, notes_error]}
@@ -411,8 +413,8 @@ def test_both_refusals_at_once_come_back_together_sets_first_and_nothing_is_writ
 def test_an_add_s_words_keep_the_text_rules():
     for text in (DESCRIPTION, *ARGUMENTS.values(), *RESULT.values()):
         assert tr.check(text, tr.CLAUDE) == [], text
-    for text in (SETS_FIX, NOTES_FIX, "The session on Sun 15 Nov has 58 sets; 3 more would make 61, and a session "
-                 "holds at most 60.", "The session's notes would be 2,001 characters; the most is 2,000."):
+    for text in (SETS_FIX, NOTES_FIX, "The session on Sun 15 Nov has 58 sets. 3 more would make 61, and a session "
+                 "holds at most 60.", "The session's notes would be 2,001 characters, and the most is 2,000."):
         assert tr.check(text, tr.MESSAGE) == [], text
     assert tr.check("Added Bench Press 1 × 5 at 80 kg to the session on Sun 15 Nov. It now has 3 sets. No new bests.",
                     tr.SUMMARY) == []

@@ -26,6 +26,8 @@ from .conftest import HEADERS, claims, rpc, settings, sign
 from .test_mcp import call, one_user
 from .test_web import CONTACT, WEB, client, only_user, post, seam, sign_in, today_of, web_client  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 START_SWEEP = calllog.start_sweep  # the real starter: tests/conftest.py puts sweep in its place for every test
 MCP = ("mcp", "user_01TEST")  # the default token's subject, as the MCP door keys its slots
 WEB_SUBJECT = "user_01WEB"  # the subject the web seam signs in

@@ -180,7 +180,7 @@ def test_log_lifts_numbers_sets_per_exercise_and_links_each_lift(user):
                           "progress": {"Back Squat": f"{SITE}/progress/back-squat",
                                        "Deadlift": f"{SITE}/progress/deadlift"}}
     # The date in the D12 form (D13), the lifts as a list, the "@" a word.
-    assert r["summary"].startswith("Back Squat 60 kg × 5, 60 kg × 5, 60 kg × 4 and Deadlift 1 × 5 at "
+    assert r["summary"].startswith("Back Squat 60 kg × 5, 5, 4 and Deadlift 1 × 5 at "
                                    f"80 kg on {date:%a} {date.day} {date:%b}. ")
     assert "No new bests" not in r["summary"]
     assert ("First Back Squat session: estimated max 70 kg is the mark to beat. "
