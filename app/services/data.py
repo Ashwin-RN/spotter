@@ -213,6 +213,7 @@ def what_is_logged(user_id: int) -> dict:
         user = s.get(User, user_id)
         if user is None:
             return no_account()
+        own(s, user.id)  # the person's own exercises, for the muscles and region of each lift (rules.OWN)
         today = users.today_for(user)
         units = users.units_for(user)
         timed = with_times(s, user, today)
