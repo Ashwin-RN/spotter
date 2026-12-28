@@ -134,6 +134,9 @@ One place: `goals.standing(g)`, in `app/services/goals.py`. Every sentence that 
 - `goals.pace_words` leaves out the days it is off the line. "Too early to call it on track or behind" becomes "Too early to say
   whether it comes by its date." On the pages, `STATUS_TAGS` and `PLAN_HEADINGS` have no word for it.
 
+**Set-up and the follow-up question say the same one way.** What a new person works towards goes to `set_goal`, each thing with its number and
+date if they gave them, else as text. Their order (`towards`) names goals and notes. An amount takes no place in it.
+
 ## For later
 
 An amount of the other side ("at least 3,000 kcal"); of another period ("run 20 km a week"); a range; one for some days of the week;

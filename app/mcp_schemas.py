@@ -833,7 +833,7 @@ class GoalNumbers(BaseModel):
                     "(a faster time). Null until the first entry says it.")
     target_value: float = Field(description="The target, in unit.")
     target_date: str | None = Field(
-        description="The date to reach it by, YYYY-MM-DD. Null with none: then no pace, no plan line and never behind.")
+        description="The date to reach it by, YYYY-MM-DD. Null with none: then no pace and no plan line.")
     latest: float | None = Field(
         description="Where the person is now. A lift: the best session estimated max in the last 28 days, else "
                     "the latest session's. Body weight: the latest weigh-in. A measurement: "

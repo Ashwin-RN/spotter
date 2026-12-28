@@ -180,11 +180,11 @@ FIRST_QUESTIONS = (
 SETUP_ZONE = "time_zone: it is needed before anything is logged, so do as time_zone_note says."
 SETUP_WHEN = "Ask only when the person greets Spotter or asks to set it up, or once when first_log says to offer it."
 SETUP_FIRST = (
-    "first: ask these in one message, word for word, and say that each can be skipped. Keep what they say in their words: a "
-    "number to reach is a goal, with set_goal, with a date or with none; anything else they work towards is a note, kind "
-    "aim; what to keep in mind, a note, kind limit; their week, a note, kind fact. \"By summer\" stays \"by summer\", "
+    "first: ask these in one message, word for word, and say that each can be skipped. Keep what they say in their words: each "
+    "thing they work towards with set_goal, with its number and date if they gave them, else as text; "
+    "what to keep in mind, a note, kind limit; their week, a note, kind fact. \"By summer\" stays \"by summer\", "
     "\"maybe\" stays maybe, somebody else's wish stays theirs. Then update_settings with towards: each as goal:3 or "
-    "note:12, by its id, the most important first, or null when none was kept. Then one message: what was kept, line by "
+    "note:12, by its id, the most important first (an amount for each day or week takes no place there), or null when none was kept. Then one message: what was kept, line by "
     "line; one follow-up that fits, a missing date or number, or two goals that pull apart, pointed out and never forced; "
     "and questions, if there are any. Never ask about an injury, a medicine, age or sex, and ask today's weight only for "
     "a weight goal.")
