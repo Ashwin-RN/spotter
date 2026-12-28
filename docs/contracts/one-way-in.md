@@ -224,6 +224,11 @@ the call changed nothing. `restore_entry` still undoes steps, sleep and water by
 **A weight of a day is the later weigh-in.** A line of body weight, a goal's own points and the last figure of both give one weight for a day
 with 2 weigh-ins (`body.by_day`), the one the large figure has. A week's point is the average of all its weigh-ins and says so.
 
+**A range is something to reach until they have been in it** (28 December 2026). A goal with two limits, set by somebody whose figure is
+outside, says "Body weight between 77.2 kg and 78.2 kg: now 74.2 kg, 3 kg to go to 77.2 kg.", from above as from below, and for every
+kind. `kept` and `since` are null, so it is nowhere told as missed. From the first day inside, it is a range to stay in. Nothing more is
+stored: it is worked out at each read (`goals._on_the_way`). A goal with one limit is as it was.
+
 ## For later
 
 **The six amounts move to `plan_goal`** (left out of the push on 28 December 2026).

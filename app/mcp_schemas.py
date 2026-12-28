@@ -795,7 +795,7 @@ class LimitNumbers(BaseModel):
     latest: LimitOut | None = Field(
         description="Where the person is now, measured as a goal of its kind is. Null with nothing logged.")
     kept: bool | None = Field(
-        description="Whether latest is inside the limits. Null when nothing was logged in the last 28 days.")
+        description="Whether latest is inside the limits. Null when nothing was logged in the last 28 days, or on the way to a range.")
     since: str | None = Field(description="The day it has been outside from, YYYY-MM-DD, or null.")
     line: str = Field(description="Where it stands, ready to say as written.")
     start_date: str = Field(description="The date it was set, YYYY-MM-DD.")
