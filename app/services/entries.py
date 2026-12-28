@@ -93,8 +93,13 @@ revision_asked(user_id, function, kind, entry_id[, undo_edit, may_delete])
   page's Confirm does; an edit of fewer leaves it as it is. In such an edit a macro sent at its stored value while
   the mark is true is changed too, as a restated kcal is: the person confirmed it. With no macro left the mark is
   null. A kcal edit leaves the macros and their mark as they are. portion is the person's words; a null clears it.
-  estimated true beside kcal says the assistant worked the new numbers out: they are kept as an estimate, never as the
-  person's own (first-chat.md, the note of 2026-12-28).
+  estimated true beside kcal or a macro says the assistant worked the new numbers out: they are kept as an estimate, never
+  as the person's own (first-chat.md, the note of 2026-12-28).
+- An amount of food that was corrected takes its numbers with it (_amount), by whose they are. Those of a saved or a USDA
+  food are worked out again from the food (food.reworked), by the servings or the grams sent. An estimate is of the
+  portion it was made for, so a new portion through an assistant comes with a new estimate, or is refused by name. A number the
+  person stated stays, and the note asks for it to be asked about once. An undo brings back the amount and the numbers, since
+  a version holds both.
 - Kind words (contract log-and-guide.md, decision 52). edit_entry, delete_entry and restore_entry take log's five
   kind words as well as the table words: log_shape.table_word maps lifts, food and cardio to lift_session,
   food_entry and cardio_entry at the door, before the kind check and before confirm_code hashes the kind. So a
@@ -140,7 +145,7 @@ from app.models import CLAUDE_CAN, IMPORTED, Exercise, User
 from app.rules import error, quote
 from app.services import (
     body, cardio, context_activity, day_facts, food, goals, happened, labels, lifts, measure, measurements, programs, routines, slips,
-    usda, weight,
+    targets, usda, weight,
 )
 from app.services.common import (
     KIND_LABELS, check_by, check_data, check_write_limit, dedupe_key, entry_changed, exercises, keep_version, keep_versions, lock_user,
@@ -156,7 +161,7 @@ EDITABLE = {
     "lift_session": ("date", "notes", "sets", "set_details", "details"),
     "bodyweight": ("date", "kg"),
     "measurement": ("date", "value"),
-    "food_entry": ("date", "meal", "description", "kcal", "protein_g", "carbs_g", "fat_g", "portion"),
+    "food_entry": ("date", "meal", "description", "kcal", "protein_g", "carbs_g", "fat_g", "portion", "servings", "grams"),
     "cardio_entry": ("date", "exercise", "minutes", "distance_km", "incline_pct", "speed_kmh", "avg_hr",
                      "machine_kcal", "notes", "details"),
 }
@@ -177,6 +182,7 @@ SESSION_NOTE = "Bests are worked out from history: get_figures shows them."
 KCAL_NOTE = "The number is now the person's own: tagged you_said."
 ESTIMATE_NOTE = "The number is still an estimate: say so in your reply."
 MACROS_NOTE = "The macros are now the person's own grams."
+STATED_NOTE = "{what} stayed as the person stated: ask them once whether to change it too for the new amount."
 CLEARABLE = ("distance_km", "incline_pct", "speed_kmh", "avg_hr", "machine_kcal", *rules.MACROS, "portion")
 REESTIMATE_NOTE = "The calorie estimate was worked out again, from body weight now."
 # A number an edit may send in the other unit, per kind (decision 4): (stored field, field in lb or mi). Each is
@@ -756,7 +762,8 @@ class Own(NamedTuple):
     dated: str = "entries"                              # what its dates are dates of, in a refusal
     key: Callable = _nothing                            # (row) -> its duplicate key, as it stands
     of_set: Callable = _nothing                         # (row) -> what it is, when its key is of all it was logged with
-    beside: tuple = ()                                  # (what may be sent with a field and is none itself, the field)
+    beside: tuple = ()                                  # (what may be sent with a field and is none itself, the field or fields)
+    works: Callable = _nothing                          # (Edit) -> a refusal: what else has to move with what was sent
     confirms: Callable = lambda e: set()                # (Edit) -> the fields a person confirms by sending the value they have
     fits: Callable = _nothing                           # (s, row, on, values, then) -> a refusal: a day can not hold it
     check: Callable = _nothing                          # (Edit) -> a refusal, or a question for the person's yes
@@ -856,14 +863,77 @@ def _confirmed(e: Edit) -> set:
     return kcal | (_all_macros(row, new) if row.macros_estimated is True else set())
 
 
+def _names(fields) -> str:
+    return " and ".join(["kcal"] * ("kcal" in fields) + [food.MACRO_NAMES[m] for m in rules.MACROS if m in fields])
+
+
+def _amount(e: Edit) -> dict | None:
+    """A corrected amount of food: the numbers that are of the amount move with it, and what the person stated stays."""
+    row, of, sent_as = e.row, food.amount_of(e.row), [f for f in ("servings", "grams") if e.new.get(f) is not None]
+    numbers = {f for f in ("kcal", *rules.MACROS) if f in e.new}
+    if sent_as:
+        return _new_amount(e, of, sent_as, numbers)
+    if e.by == "web" or e.new.get("portion") in (None, row.portion):
+        return None
+    if of and "kcal" not in numbers:
+        return error("invalid_field", f"The portion was sent with no {of[0]}: this entry's numbers are worked out from its "
+                                      f"{of[0]}.", f"Send {of[0]} with the new amount, and Spotter works the numbers out.")
+    guesses = {f for f in ("kcal",) if row.source == "claude_estimate"} | {
+        m for m in rules.MACROS if row.macros_estimated and getattr(row, m) is not None}
+    if guesses - numbers:
+        lacks = _names(guesses - numbers)
+        return error("invalid_field", f"The portion was sent with no new {lacks}: what is stored is an estimate for the old one.",
+                     f"Send portion with a new estimate of {_names(guesses)} for it, and estimated true. Say that it is an "
+                     "estimate.")
+    stated = {f for f in ("kcal", *rules.MACROS) if getattr(row, f) is not None} - guesses - numbers
+    if stated and not of:
+        e.note = STATED_NOTE.format(what=_names(stated))
+    return None
+
+
+def _new_amount(e: Edit, of: tuple | None, sent_as: list[str], numbers: set) -> dict | None:
+    row = e.row
+    if of is None:
+        return error("invalid_field", f"{sent_as[0]} was sent, and this entry is of no saved or USDA food to work it out from.",
+                     "Send portion with the new amount. Where the kcal is an estimate, send a new one with it, and estimated "
+                     "true.")
+    if numbers or len(sent_as) == 2:
+        return error("invalid_field", f"{sent_as[0]} was sent with {_names(numbers) or sent_as[1]}.",
+                     f"Send {of[0]} alone: Spotter works out the kcal and the macros.")
+    amount, field = e.new[sent_as[0]], of[0]
+    if sent_as != [field]:
+        saved = e.s.get(SavedFood, row.saved_food_id) if field == "servings" else None
+        if saved is None or not saved.grams_per_serving:
+            return error("invalid_field", f"{sent_as[0]} was sent, and this entry is kept in {field}.",
+                         f"Send {field}. It has {formatting.show(getattr(row, field), field)} now.")
+        amount, err = rules.bounded("servings", e.new.pop(sent_as[0]) / saved.grams_per_serving)
+        if err:
+            return err
+        e.new[field] = amount
+        e.old[field] = getattr(row, field)
+    if amount == getattr(row, field):
+        return None
+    values, stays, errors = food.reworked(e.s, row, amount)
+    if errors:
+        return rules.combine(errors)
+    if row.portion is not None and "portion" not in e.new:  # the words for the amount before are not true of this one
+        values["portion"] = None
+    e.old |= {f: _held(row, f) for f in values}
+    e.new |= values
+    e.worked_out = set(values)
+    if stays:
+        e.note = STATED_NOTE.format(what=_names(stays))
+    return None
+
+
 def _marks(e: Edit) -> None:
     """Whose number a food's kcal and macros are, once one is edited."""
-    row, notes, guess = e.row, [], _worked_out(e)
-    if "kcal" in e.changed:  # the person's number, unless the call says it was worked out
+    row, notes, guess = e.row, [e.note], _worked_out(e)
+    if "kcal" in e.changed and "kcal" not in e.worked_out:  # the person's number, unless the call says it was worked out
         row.source, row.estimated = ("claude_estimate", True) if guess else ("you_said", False)
         row.saved_food_id = row.servings = row.usda_fdc_id = row.grams = None
         notes.append(ESTIMATE_NOTE if guess else KCAL_NOTE)
-    if set(rules.MACROS) & set(e.changed):
+    if set(rules.MACROS) & (set(e.changed) - e.worked_out):
         if all(getattr(row, m) is None for m in rules.MACROS):
             row.macros_estimated = None
         elif guess:
@@ -872,7 +942,11 @@ def _marks(e: Edit) -> None:
             row.macros_estimated = False
         if row.macros_estimated is False:
             notes.append(MACROS_NOTE)
-    e.note = " ".join(notes) or None
+    e.note = " ".join(filter(None, notes)) or None
+    if "kcal" in e.changed and {"grams", "servings", "portion"} & set(e.changed):  # what the new amount makes of its day
+        e.s.flush()
+        day = food.day_numbers(e.user, *food._day_rows(e.s, e.user.id, row.date), targets.held(e.s, e.user, e.today).on(row.date))
+        e.ends = food.day_text(day).strip()
 
 
 def _day_said(e: Edit) -> None:
@@ -888,8 +962,8 @@ def _day_said(e: Edit) -> None:
 EDITS = {
     LiftSession: Own("sessions", _session_key, check=_sets_wait, settle=_went, note=SESSION_NOTE),
     CardioEntry: Own("cardio sessions", _cardio_key, check=_speed, settle=_estimated),
-    FoodEntry: Own("meals", _food_key, of_set=_food_key, beside=(("estimated", "kcal"),), confirms=_confirmed,
-                   settle=_marks),
+    FoodEntry: Own("meals", _food_key, of_set=_food_key, beside=(("estimated", ("kcal", *rules.MACROS)),),
+                   works=_amount, confirms=_confirmed, settle=_marks),
     Weight: Own("weigh-ins", lambda row: body.weigh_in_key(row.date, row.kg), check=weight.waits, settle=weight.note_sent),
     Event: Own("measurements", lambda row: measure.key(row.date, row.kind, row.value, row.mode, row.occurred_at),
                beside=(("unit", "value"),), fits=measure.fits, settle=measure.note_sent, tells=measure.told),
@@ -1234,8 +1308,9 @@ def _misread(kind: str, changes: dict) -> dict | None:
                      f"A {noun} can change: {', '.join(fields)}.") for f in stored if f not in (*fields, *beside)]
     if not unknown and not set(stored) & set(fields) and not any(sent(stored.get(f)) for f in beside):
         return error("nothing_to_change", "No field to change was given.", f"Give one or more of: {', '.join(fields)}.")
-    alone = [error("invalid_field", f"{f} was sent with no {of}.", f"Send {f} with {of}, or leave it out.")
-             for f, of in beside.items() if sent(stored.get(f)) and of not in stored]
+    goes_with = {f: of if isinstance(of, tuple) else (of,) for f, of in beside.items()}
+    alone = [error("invalid_field", f"{f} was sent with no {of[0]}.", f"Send {f} with {of[0]}, or leave it out.")
+             for f, of in goes_with.items() if sent(stored.get(f)) and not set(of) & set(stored)]
     return rules.combine(unknown + alone)
 
 
@@ -1259,6 +1334,8 @@ def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False)
             errors += err.get("errors", [err])
     if errors:
         return rules.combine(errors)
+    if refused := own.works(e):
+        return refused
     confirmed = own.confirms(e)
     e.changed = [f for f in fields if f in e.new and (e.new[f] != e.old[f] or f in confirmed)]
     out = {"kind": kind, "id": row.id, "changed": e.changed, "before": before, "after": before}
@@ -1318,6 +1395,9 @@ def _set(e: Edit, times: dict) -> None:
             setattr(row, COLUMN.get(field, field), e.new[field])
 
 
+_FROM = {"speed_kmh": ("distance", "distance and minutes")}  # what a worked-out field goes with, and is worked out from
+
+
 def _said(e: Edit, field: str) -> str:
     """One changed field in the summary's words: what it was and what it is."""
     old, new, units = e.old[field], e.new[field], users.units_for(e.user)
@@ -1347,8 +1427,8 @@ def _said(e: Edit, field: str) -> str:
         shown = lambda v: _shown(field, v, e.row, e.today)  # noqa: E731
     name, worked_out = word or field, field in e.worked_out
     if new is None:  # a cleared value, in words: never "none", never Python's None
-        return f"{name} {shown(old)} cleared" + (" with the distance" if worked_out else "")  # the speed goes with it
-    how = ", worked out from distance and minutes" if worked_out else ""
+        return f"{name} {shown(old)} cleared" + (f" with the {_FROM.get(field, ('old amount',))[0]}" if worked_out else "")
+    how = f", worked out from {_FROM.get(field, ('', 'the new amount'))[1]}" if worked_out else ""
     if old is None:  # an empty field filled
         return f"{name} set to {shown(new)}{how}"
     if old == new and not worked_out:

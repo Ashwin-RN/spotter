@@ -1,7 +1,10 @@
 """One question at a time (contract figures-phase-1.md, 1j): what Spotter offers an assistant to ask, and what became of it.
 
-Two questions, QUESTIONS below: is that all the food of today, and was a usual training day with nothing logged rest or
-missed. What a person says of a day decides which days count (app/day_rules.py), and few say it unasked. The question
+Four questions, QUESTIONS below. Two of a day: is that all the food of today, and was a usual training day with nothing logged
+rest or missed. Two that offer a daily target to a person with a goal for their body weight and none set: calories, with
+protein, once their own days give the figure, and protein alone until then (services/target_offer.py).
+
+What a person says of a day decides which days count (app/day_rules.py), and few say it unasked. The question
 goes in ask, a field of its own in the answer to a log that is about something else. It is an offer: nothing waits for
 it, and nothing is written for a question that is not answered.
 
@@ -13,6 +16,8 @@ When one is offered
               to come and the true answer is no.
     training  about the latest of the days before today, BACK days back, whose weekday they usually train on (_usual) and
               that has nothing logged or said. Once a day of the calendar; no usual weekday, no question.
+    calorie_target, protein_target   what target_offer gives, no sooner than TARGET_AGAIN after the last time. A yes sets the
+              target by update_settings, so the answers hold no call of log, and with a target set there is nothing to offer.
 What becomes of it
     Said unasked or asked, what the person says of a day answers the last question of its kind (said, from day_facts). A
     workout logged since for the day asked about answers it too. More food does not: they may never have been asked.
@@ -30,7 +35,8 @@ calls it suggest_questions. choice reads it and choose writes it, for every read
 
 Two logs at once offer one question: each runs under the account's lock, and the second sees the first one's row.
 Rows older than KEPT_DAYS are swept, but for the last SKIPS of each question: they are what keeps a stopped one stopped."""
-from collections.abc import Collection
+from collections.abc import Callable, Collection
+from functools import partial
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -38,13 +44,14 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 
 from app import db, rules, shape_store, shapes, users
-from app.services import day_facts, days
+from app.services import day_facts, days, target_offer
 
 Asked, Choice = shape_store.QuestionAsked, shape_store.QuestionChoice
 FOOD, TRAINING = "food", "training"
 EVENING = 20                      # the hour, by the person's clock
 APART = timedelta(hours=8)
 SKIPS = 2
+TARGET_AGAIN = 14                 # days before a target is offered again: a no is seldom said, and once more is enough
 BACK, WEEKS, FEWEST, OFTEN = 6, 8, 4, 0.6  # days back; weeks looked at, the fewest of them, and the share trained on
 KEPT_DAYS = 400
 HOW = ("An offer, not a step. If it fits the talk, ask it once at the end of your reply. If not, leave it out. Send "
@@ -57,11 +64,15 @@ AGAIN = "Spotter may ask again what was not answered."
 class Question:
     """name: the kind of day it is about (app/shapes.py), whose states are its answers. asks: the question, of a day.
     finds(s, user, now): the day it would be about now, or None. logged: whether that day holds something of this part of the
-    record, so no answer the record denies is offered. Where it holds nothing, something logged for it since answers."""
+    record, so no answer the record denies is offered. Where it holds nothing, something logged for it since answers.
+    offers(s, user, today): for one that is about no day, its question and how to use it, in place of asks and the states.
+    again: days before it may be asked again."""
     name: str
-    asks: str
-    finds: object
-    logged: bool
+    asks: str = ""
+    finds: Callable | None = None
+    logged: bool = True
+    offers: Callable | None = None
+    again: int = 1
 
 
 def _food(s, user, now) -> date | None:
@@ -106,7 +117,9 @@ def _training(s, user, now) -> date | None:
 
 
 QUESTIONS = (Question(TRAINING, "Was {weekday} rest, or missed?", _training, logged=False),
-             Question(FOOD, "Is that everything you ate today?", _food, logged=True))
+             Question(FOOD, "Is that everything you ate today?", _food, logged=True),
+             *(Question(part, offers=partial(target_offer.question, part=part), again=TARGET_AGAIN)
+               for part in (target_offer.CALORIES, target_offer.PROTEIN)))
 
 
 def choice(s, user_id: int) -> tuple[bool, datetime | None]:
@@ -157,17 +170,28 @@ def offer(s, user) -> dict | None:
         rows = [row for row in held[question.name] if since is None or row.created_at >= since]
         if len(rows) == SKIPS and all(row.answered is False for row in rows):
             continue
-        about = question.finds(s, user, now)
-        if about is None:
+        if held[question.name] and (now.date() - held[question.name][0].asked_on).days < question.again:
             continue
+        found = question.offers(s, user, now.date()) if question.offers else question.finds(s, user, now)
+        if found is None:
+            continue
+        about = now.date() if question.offers else found
         if rows and rows[0].answered is None:
             rows[0].answered = _answered(s, user.id, question, rows[0], now.date())
             if len(rows) == SKIPS and all(row.answered is False for row in rows):
                 continue
-        s.add(Asked(user_id=user.id, name=question.name, about_date=about, asked_on=now.date(), created_at=at))
-        s.flush()
+        asked(s, user, question.name, about)
+        if question.offers:
+            return {"question": found.question, "date": about.isoformat(), "how": found.how, "answers": []}
         return _shown(question, about)
     return None
+
+
+def asked(s, user, name: str, about: date | None = None) -> None:
+    """Keep that a question was asked now. about: its day, today for one that is about none."""
+    today = users.now_for(user).date()
+    s.add(Asked(user_id=user.id, name=name, about_date=about or today, asked_on=today, created_at=db.utcnow()))
+    s.flush()
 
 
 def _shown(question: Question, about: date) -> dict:
