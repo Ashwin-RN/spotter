@@ -1213,7 +1213,7 @@ class SetGoalResult(BaseModel):
     model_config = TOP
 
     kind: str = Field(description="goal, or context for one kept as a note.")
-    shape: str = Field(description="What it was kept as: reach (a target), stay (limits), amount (each day or week) or words (a note).")
+    shape: str | None = Field(default=None, description="What it was kept as: reach (a target), stay (limits), amount (each day or week) or words (a note).")
     id: int | None = Field(default=None, description="The goal's id, or the note's.")
     goal: Goal | None = Field(default=None, description="The goal as saved.")
     amount: Amount | None = Field(default=None, description="The amount as saved.")
