@@ -158,7 +158,7 @@ def test_nobody_is_told_to_ask_for_the_tries(send):
     page = ok(send("guide", topic="climb"))
     assert page["details"]["required"] == ["scale", "grade", "completed"] and "never for the tries" in json.dumps(page)
     line = next(line for line in short_list.WRITE_LOG.splitlines() if line.startswith("climb:"))
-    assert "attempts only when they say how many, and never asked for" in line
+    assert "attempts only if they say how many, never asked for" in line
     assert "attempts" not in context_activity.ASK_FOR
 
 
@@ -192,8 +192,8 @@ def test_the_page_takes_a_climb_with_no_tries_changes_it_and_says_nothing_of_the
         assert post(client, "/settings/climbing", **{**new, "attempts": wrong}, key=f"page-climb-{wrong}").status_code == 400
     day = page_of(client, f"/day/{DAY.isoformat()}")
     held = signed_in.panel(day, "Also logged")
-    assert signed_in.rows(held) == {"Climb, V": "V4"}
-    assert signed_in.text(signed_in.row(held, "Climb, V").find_all("p", "note")[0]) == "completed."
+    assert signed_in.rows(held) == {"V climb": "V4"}
+    assert signed_in.text(signed_in.row(held, "V climb").find_all("p", "note")[0]) == "Completed."
     assert "V4 (V), completed, on " in page_of(client, f"/entries/climb/{rows(uid)[0].id}/delete")
 
 
@@ -280,7 +280,7 @@ def test_feedback_is_offered_once_to_the_unhappy_and_sent_only_on_their_yes(send
     r = send.client.post("/mcp", headers={**HEADERS, "Authorization": f"Bearer {send.token}"},
                          json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
     [line] = [t["description"] for t in r.json()["result"]["tools"] if t["name"] == "send_feedback"]
-    assert "When the person is unhappy with Spotter, offer once to send it to its maker, and send it only on their yes." in line
+    assert "Sends a note to Spotter's maker. When the person is unhappy with Spotter, offer it once, and send it only on their yes." in line
 
 
 # ---------------------------------------------------------------- the migration

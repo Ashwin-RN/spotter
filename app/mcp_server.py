@@ -123,7 +123,7 @@ from app.mcp_schemas import (
     EditEntryResult, ExercisesResult, Figures, FoodEntryIn, Key, LogSetIn, LoggedItemsResult, LooseNoteSaveResult, MealItemIn,
     LimitIn, Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn,
     UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, folded_import, folded_whoami, note_edit, note_entry,
-    revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_about, with_ask_field, with_climbs, with_context, with_day_facts,
+    left_out_said_once, revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_about, with_ask_field, with_climbs, with_context, with_day_facts,
     with_earlier_targets, with_entry_notes, with_first_log, with_held, with_import_note, with_items, with_left_out,
     with_next, with_older, with_queries, with_repeat, with_review, with_said, with_standing, with_told, with_worth_saying,
 )
@@ -3050,6 +3050,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     log_schema["$defs"][part_model.__name__]["properties"]["movement"]["description"] = agent_text.MOVEMENT_WORDS
     for name in WITH_ITEMS:
         agent_text.show_items(server._tool_manager.get_tool(name).parameters)
+        left_out_said_once(server._tool_manager.get_tool(name).output_schema)  # room for the fields, which it shows twice
     for tool in server._tool_manager.list_tools():
         for published in filter(None, (tool.parameters, tool.output_schema)):
             published.pop("title", None)  # the model's own name: the function's stands above it

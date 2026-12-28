@@ -134,7 +134,7 @@ def test_how_says_when_to_ask_and_in_what_order_and_what_is_never_asked(site, ch
     no_zone(uid)
     how = ok(ask("whoami"))["setup"]["how"]
     said = [how.index(words) for words in (
-        "time_zone_note", "greets Spotter", "first: ask these in one message", "each can be skipped", "set_goal", "kind aim",
+        "time_zone_note", "greets Spotter", "first: ask these in one message", "each can be skipped", "with set_goal, with its number", "else as text",
         "kind limit", "kind fact", '"By summer" stays "by summer"', "with towards", "what was kept, line by line",
         "one follow-up that fits", "never forced", "Never ask about an injury, a medicine, age or sex",
         "today's weight only for a weight goal", "questions: picks with choices")]

@@ -1826,7 +1826,7 @@ class RateWindow(BaseModel):
 
 class WeighedDay(BaseModel):
     date: str = Field(description="A day with a weigh-in, YYYY-MM-DD.")
-    kg: float = Field(description="That day's weigh-in, or the average of its weigh-ins, in kg.")
+    kg: float = Field(description="That day's weigh-in, of two the later, in kg.")
 
 
 class BodyweightTrends(BaseModel):
@@ -3406,6 +3406,20 @@ def untitled(node) -> None:
                 untitled(schema)
             if not named:
                 untitled(held)
+
+
+def left_out_said_once(node) -> None:
+    """Takes out of an answer's published schema, to its end, each default of null: a field that may be left out is not in
+    required, which says it already. An argument keeps its own, as some clients fill a form from it."""
+    if isinstance(node, list):
+        for part in node:
+            left_out_said_once(part)
+    elif isinstance(node, dict):
+        for name, held in node.items():
+            for schema in held.values() if name in ("properties", "$defs") else (held,):
+                if isinstance(schema, dict) and schema.get("default", "") is None:
+                    schema.pop("default")
+                left_out_said_once(schema)
 
 
 def shortly(schema: dict) -> None:

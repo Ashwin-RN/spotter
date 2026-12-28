@@ -111,7 +111,7 @@ REWORDED = {
     "save it with log, kind context.":
         "What they say of themselves for later advice is a note: write_log, kind context.",
     "The first delete_entry call deletes nothing:":
-        "Notes and events go at once, by about. Else a first delete_entry call deletes nothing:",
+        "Else show the person the entry and its link",
     "a lasting fact about the person's training, food or body that they asked to be remembered.":
         "what the person says of themselves that later advice should know, saved without being asked.",
     "A remark on a day that the person asks to keep is a note too, with its date, today included.":
@@ -224,6 +224,202 @@ REWORDED = {
         "a note, with write_log, kind context, without being asked.",
     "a goal to bench 100 kg for a meet in June is a goal, and the meet a note if they ask.":
         "a goal to bench 100 kg for a meet in June is a goal, and the meet a note.",
+    # 2026-12-28: weight is the last weigh-in, never an average or a smoothed figure (the owner, 2026-12-28)
+    "the 7-day average, else the latest weigh-in.":
+        "body weight, the latest weigh-in;",
+    "The 7-day average body weight ending today less the one ending 84 days before, in kg, or null when either "
+    "has no weigh-in.":
+        "The latest weigh-in less the one nearest to 84 days before today, in kg",
+    "Arithmetic mean of this day's live readings.":
+        "The mean of the day's readings, for a sum alone:",
+    "the smoothed body weight trend and its rate per week, calories a day over the last 7 and 28 days, workouts "
+    "and cardio minutes this week against their targets, the Monday-to-Sunday weeks in a row with a workout and "
+    "how many of the last 12 had one, and an estimate of their maintenance calories once enough food and "
+    "weigh-ins are logged, else what it still needs, then their main lifts, open goals and missed targets.":
+        "body weight as last weighed and its rate per week, calories a day over the last 7 and 28 days",
+    "The reference weigh-in's date, 14 to 42 days before today.":
+        "The first day the rate is worked out from, YYYY-MM-DD.",
+    "The latest weigh-in's date, in the last 7 days.":
+        "The day of that weigh-in, YYYY-MM-DD.",
+    "The latest weigh-in, in kg, one reading and no average.":
+        "the latest weigh-in, in kg, as logged.",
+    "A goal's latest and a cardio estimate use the 7-day average instead.":
+        "A goal goes by it too.",
+    "The smoothed trend at the latest day with a weigh-in, in kg:":
+        "the latest weigh-in, in kg, as logged.",
+    "each day's average moves it a tenth of the way (an exponentially weighted average, alpha 0.1).":
+        "the latest weigh-in, in kg, as logged.",
+    "How fast the smoothed line moves, in kg per week.":
+        "How fast body weight moves, in kg per week, by a straight line through the weigh-ins of the last 6 weeks.",
+    "Null without a weigh-in in the last 7 days and one 14 to 42 days ago.":
+        "Null with weigh-ins on fewer than 4 of those days.",
+    "The two days the rate is worked out between, or null.":
+        "The days the rate is worked out from, or null.",
+    "The days of the last 28 with a weigh-in, each with the smoothed line.":
+        "The days of the last 28 with a weigh-in.",
+    "That day's weigh-in, or the average of its weigh-ins, in kg.":
+        "That day's weigh-in, of two the later, in kg.",
+    "The smoothed line at that day, in kg.":
+        "That day's weigh-in, of two the later, in kg.",
+    "The smoothed body weight trend and its rate, or null with no weigh-in.":
+        "Body weight now and its rate, or null with no weigh-in.",
+    "smoothed is an exponentially weighted moving average over each daily mean in date order (alpha 0.1:":
+        "rate_per_week is the straight line through the days' weigh-ins of the last 6 weeks",
+    "each step moves a tenth of the way to the new weigh-in), at the latest one.":
+        "rate_per_week is the straight line through the days' weigh-ins of the last 6 weeks",
+    "rate_per_week is the smoothed weight's change between the latest weigh-in, which must be in the last 7 "
+    "days, and the last weigh-in 14 to 42 days ago, scaled to 7 days; rate_window names them.":
+        "rate_per_week is the straight line through the days' weigh-ins of the last 6 weeks",
+    "a lift, the best session estimated max (Epley) in the last 28 days, else the latest session; body weight, "
+    "the 7-day average, else the latest weigh-in; a measurement, its latest value; a cardio best, the best "
+    "(lowest) time in the last 28 days, else the latest, from sessions at or over the goal's distance, each "
+    "one's pace x the goal distance.":
+        "body weight, the latest weigh-in; a measurement, its latest value.",
+    "the estimated max, as a lift goal's, over the 7-day average weight, else the latest weigh-in.":
+        "the estimated max, as a lift goal's, over the latest weigh-in.",
+    # 2026-12-28: any goal goes in by set_goal: with no date, an amount for each day or week, or words (one-way-in.md)
+    "Sets a goal with a target and a date:":
+        "a goal, with set_goal, and so is one with no date.",
+    "A weekly amount, such as sessions or cardio minutes a week, is a target for update_settings, not a goal.":
+        "An amount each day or week, such as 10,000 steps, 8 hours of sleep or 4 workouts:",
+    "Needed for a new goal; leave out with goal_id.":
+        "For a target to reach or limits to keep; leave out with goal_id, amount_of, or words",
+    "Not steps, sleep_hours or water_ml:":
+        "An amount each day or week, such as 10,000 steps, 8 hours of sleep or 4 workouts:",
+    "those are a day's amount, not a goal.":
+        "An amount each day or week, such as 10,000 steps, 8 hours of sleep or 4 workouts:",
+    "A daily or weekly amount, such as 2,000 kcal a day or 3 sessions a week:":
+        "An amount to keep to, such as 2,000 kcal or 10,000 steps a day, or 3 workouts a week: set_goal too, "
+        "with amount_of.",
+    "a target, with update_settings.":
+        "An amount to keep to, such as 2,000 kcal or 10,000 steps a day, or 3 workouts a week: set_goal too, "
+        "with amount_of.",
+    # 2026-12-28: nobody is told they are behind: what is left, and by when
+    "Positive is ahead, negative is behind.":
+        "Positive is ahead and negative is behind, whichever way the goal points.",
+    "2.7 kg ahead.' On the line only the now figure prints:":
+        "2.7 kg ahead.', with one more decimal when two figures would read the same.",
+    "'On the plan line today, at 80.3 kg.' When the now and plan figures would otherwise read the same, all "
+    "three carry one more decimal here.":
+        "2.7 kg ahead.', with one more decimal when two figures would read the same.",
+    "Once the target date has passed, or when the line has no length, it compares latest with the target, such "
+    "as '76.4 kg now against the target of 75 kg:":
+        "Once the target date has passed, or when the line has no length, it compares latest with the target:",
+    "1.4 kg behind.', and at the target it reads '78 kg now, at the target.' Null when ahead_by is null.":
+        "'78 kg now, at the target.' Null with nothing logged to compare.",
+    "where it started, where it is now, the target and its date, the pace it needs per week against the pace so "
+    "far, when it may be reached, and its status (reached, on track, behind or not enough data).":
+        "the pace it needs per week against the pace so far, when it may be reached, and its status.",
+    "Say line as written, and never that a limit is reached or behind.":
+        "Say line as written, and never that a limit is reached.",
+    # 2026-12-28: a name Spotter does not know is kept, with no word that it lacks it
+    "A name not here is refused, and its fix says how to keep it as the person's own when they say so.":
+        "A name not here is kept as the person's own by the log, routine or goal that says it.",
+    "A name from the export that is not on the exercise list, once.":
+        "A name from the export that could not be placed, once.",
+    "Present when a name is not on the list:":
+        "Present when a name could not be placed:",
+    "Every name not on the exercise list, once each.":
+        "Every name that could not be placed, once each.",
+    "Or their word for a listed one.":
+        "A name not here is kept as the person's own by the log, routine or goal that says it.",
+    # 2026-12-28: "undo that" goes in the chat
+    "A confirm that does not match the entry as it stands deletes nothing and returns the preview again.":
+        "On a preview that is confirmed on a page.",
+    "the entry was deleted.":
+        "the entry is deleted.",
+    "On a preview for an account that confirms deletes on a page:":
+        "On a preview that is confirmed on a page.",
+    "the page where the person deletes the entry.":
+        "a Spotter page where the person deletes the entry",
+    # 2026-12-28: said in fewer words, or once where it was said twice, to make room for the above
+    "When their words fit more than one, ask which first:":
+        "Spotter picks it.",
+    "After a delete, say what was deleted and that restore_entry brings it back.":
+        "Say what was deleted and that restore_entry brings it back.",
+    "As in a call of one.":
+        "each an object of this function's fields",
+    "A goal by the end of a month, such as by the end of March, takes the last day of that month as target_date:":
+        "A goal by the end of a month, such as by the end of March, takes that month's last day as target_date, "
+        "the next one after today.",
+    "the next such day after today, worked out from today's date.":
+        "takes that month's last day as target_date, the next one after today.",
+    "Each exactly as list_exercises gives it.":
+        "The exercise name, exactly as list_exercises gives it.",
+    "the fitted change per week, the same as the goal's actual_per_week.":
+        "The same as the goal's actual_per_week.",
+    "Where the person is now, in the goal's unit:":
+        "Where the person is now.",
+    "the same value as the goal's latest.":
+        "The same as the goal's latest.",
+    "The steady change per week that reaches the target by its date, in the goal's unit.":
+        "The steady change per week from latest that reaches the target by its date, in unit.",
+    "The goal in a few words, in the person's units, such as 'Back Squat 100 kg', 'Body weight 75 kg', 'Waist 80 "
+    "cm' or 'Outdoor Run 5 km in 28:00'.":
+        "The goal in a few words, in the person's units, such as 'Back Squat 100 kg' or 'Outdoor Run 5 km in 28:00'.",
+    "reached (latest is at or past the target), on track (the target can still be reached by the date), behind "
+    "(the chance to reach it by the date is under 1 in 4, going by the entries so far and how much they swing; a "
+    "pace that is flat or points away has no chance), or not enough data (too few entries, or a goal under 4 "
+    "weeks old that would read behind).":
+        "reached (latest is at or past the target), on track (it can still be reached by the date), behind (the "
+        "chance of that is under 1 in 4",
+    "Worked out with or without a trend line; 0 once reached; null once the date has passed.":
+        "0 once reached; null once the date has passed.",
+    "the straight line from start_value on start_date to target_value on target_date.":
+        "straight from start_value on start_date to target_value on target_date.",
+    "Otherwise the start before the start date.":
+        "the first one before its start.",
+    "It never carries an extra decimal.":
+        "Rounded to the unit's step:",
+    "Rounded as should_be_today is, with one more decimal when latest and should_be_today would otherwise read "
+    "the same (never for a cardio_best time).":
+        "with one more decimal when two figures would read the same.",
+    "ahead_by as days of the plan line's change, in whole days.":
+        "ahead_by as whole days of the plan line's change, signed.",
+    "read vs_plan, not this field, for whether the goal is on the line.":
+        "latest against the plan line, or against the target once the target date has passed or when the line "
+        "has no length.",
+    "where latest sits against the plan line, or against the target once the target date has passed or when the "
+    "line has no length.":
+        "latest against the plan line, or against the target once the target date has passed or when the line "
+        "has no length.",
+    "On the line when the gap rounds to 0 at the unit's step:":
+        "On the line when the gap rounds to 0:",
+    "It can disagree with status, which asks if the target can still be reached by its date.":
+        "needed_per_week is the steady change that reaches the target by its date.",
+    "Where the goal stands against the plan line, in one sentence ready to say as written:":
+        "Where the goal stands against its plan line, ready to say as written.",
+    "the now figure, the plan figure and the gap, such as '107.9 kg now against 105.2 kg on the plan line today:":
+        "'107.9 kg now against 105.2 kg on the plan line today:",
+    "Present once, when a goal is reached:":
+        "One thing to offer the person, once: how it follows from where the goal stands.",
+    "what to offer the person.":
+        "One thing to offer the person, once: how it follows from where the goal stands.",
+    "The entry's current revision, the same as the entry's own in this answer:":
+        "The entry's current revision:",
+    "the person's notes that fit this answer, whole, when the person shares notes.":
+        "the person's notes that fit this answer.",
+    "Absent when none fit or notes are not shared.":
+        "Absent when none fit or the person does not share notes.",
+    "Present when a target is set and left out of this answer, so its field is null though one is set:":
+        "Where a target is that is set and left out of this answer, its field null.",
+    "If that would put two of a kind on a day that keeps one, the two swap:":
+        "On a day that keeps one of a kind, the live one is set aside, and can be restored itself.",
+    "the live one is set aside and can itself be restored.":
+        "On a day that keeps one of a kind, the live one is set aside, and can be restored itself.",
+    "every value from before it comes back.":
+        "the values from before it come back.",
+    "The lift or the cardio activity, exactly as list_exercises gives it.":
+        "A lift or a cardio activity, as list_exercises gives it.",
+    "The goal in a few words, in the person's units, as get_goals gives it.":
+        "The goal in a few words, in the person's units.",
+    "reached, on track, behind or not enough data, as get_goals gives it.":
+        "reached, on track, behind or not enough data.",
+    "A set over 1.5 times the heaviest of its lift in the last 365 days is not saved with the rest, and an edit "
+    "with one is not made at all:":
+        "is not saved, nor an edit with one:",
+    "held says what to ask the person, and what to send for their yes and for their no.":
+        "held says what to ask and what to send for yes or no.",
 }
 
 

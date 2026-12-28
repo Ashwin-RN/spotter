@@ -109,6 +109,18 @@ def test_all_of_a_corrected_entry_goes_in_the_chat_on_a_yes(chat):
     assert asked["deleted"] is False and ok(undone(chat, row, confirm=asked["confirm"]))["deleted"] is True
 
 
+def test_a_food_whose_missing_protein_was_estimated_goes_at_once_and_one_whose_figure_moved_does_not(chat):
+    """The note asks the assistant for its own estimate of a macro with a target: that is no change of what they said."""
+    ok(chat("update_settings", protein_target_g=120))
+    for later, gone in (({}, True), ({"kcal": 350}, False), ({"meal": "breakfast"}, False), ({"protein_g": 14}, False)):
+        out = ok(chat("log", items=[{**LOGS["food"], "allow_repeat": True}]))["results"][0]
+        entry = out["ids"][0]
+        revision = ok(chat("edit_entry", kind="food", entry_id=entry, revision=1, protein_g=12, estimated=True))["after"]["revision"]
+        if later:
+            revision = ok(chat("edit_entry", kind="food", entry_id=entry, revision=revision, **later))["after"]["revision"]
+        assert chat("delete_entry", kind="food", entry_id=entry, revision=revision)["deleted"] is gone, later
+
+
 @pytest.mark.parametrize("kind", LOGS)
 def test_a_call_with_no_revision_or_an_old_one_deletes_nothing(chat, kind):
     [row] = logged(chat, LOGS[kind])
