@@ -77,6 +77,9 @@ def test_an_assistant_is_told_how_to_say_it_beside_such_a_goal_and_nowhere_else(
     assert services.set_goal(slow, sent, "claude")["note"] == goals.HOW_SAID and "note" not in services.set_goal(slow, {
         **sent, "target_value": 80, "revision": services.get_goals(slow)["goals"][0]["revision"]}, "web")
     assert goals.HOW_SAID not in page_reads.answer(slow, ask(slow, "sleep")).get("note", "")
+    services.update_settings(slow, {"missed": "when_asked"}, "claude")  # its name is there, and nothing of where it stands
+    quiet = page_reads.answer(slow, ask(slow, "trends"))
+    assert "Goal: Body weight 80 kg by" in str(quiet) and goals.HOW_SAID not in quiet.get("note", "")
     fresh = make_user().id
     say(fresh, kind="bodyweight", target_value=80, target_date=BY)
     assert "note" not in log.get_log_page(fresh)["standing"]
