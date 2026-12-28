@@ -45,6 +45,6 @@ The public pages are what anybody can read without signing in, with sign-in, the
 
 ## Parts of the old Home that no page uses
 
-The old Home's lists, counts and picture (`LANDING_*` and what stands beside them in `app/web.py`, `app/static/landing-goals.svg`) are drawn on no page. Old tests still read them.
+The old Home's lists and counts (`LANDING_*` and what stands beside them in `app/web.py`) are drawn on no page. Old tests still read them.
 
 How the pages came to be: `BUILD_LOG.md`, "The new public pages".

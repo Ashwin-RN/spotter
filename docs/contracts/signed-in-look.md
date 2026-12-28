@@ -42,7 +42,7 @@ The other signed-in pages keep the look they had. No migration, no new package.
 18. **A wish with no number is quoted, "In your words", under the goals.** It is a live note of the kind aim. Its cue is the large opening quotation mark: it has no bar, no figure and no word for how it stands, and no count takes it in.
 19. **One line says how the goals stand, and never makes a goal that cannot be judged read as a miss** (`glance.standing`). "2 of 3 on track" only where every goal can be judged. Else it counts those that go well, "1 on track", and the small line under it names the rest: "1 too early to say, 2 with no date". With none going well it says how many goals there are.
 20. **A sheet or a script is kept a year under its own version, and every other file an hour** (`web.Static`). The version is in the address, so a changed file has a new one.
-21. **3 signs are shapes, so they stand without their colour.** A warm-up set is half as high as the others and an outline. A new best has a peak before its words and before its lift's weight. A goal that goes well has a tick, and there are as many ticks as the line at the top counts.
+21. **3 signs are shapes, so they stand without their colour.** A warm-up set is half as high as the others and an outline. A new best has a peak before its words and on top of its lift's weight. A goal that goes well has a tick, and there are as many ticks as the line at the top counts.
 
 ## How it is built
 

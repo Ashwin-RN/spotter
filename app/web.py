@@ -653,7 +653,6 @@ GOAL_ERROR_WORDS: dict[tuple[str, str], str | dict[str, str]] = {
     ("invalid_field", "distance_km"): f"Give the distance in km, from {_DISTANCE_SPAN}.",
     ("missing_field", "measurement_kind"): _MEASUREMENT_LINE,
     ("invalid_kind", "measurement_kind"): _MEASUREMENT_LINE,
-    ("invalid_field", "measurement_kind"): _MEASUREMENT_LINE,
     ("missing_field", "target_value"): {
         "bodyweight": "Give the weight you aim for, in kg.",
         "lift": "Give the estimated max you aim for, in kg.",
@@ -673,7 +672,6 @@ GOAL_ERROR_WORDS: dict[tuple[str, str], str | dict[str, str]] = {
         "reps": "A reps goal aims above the most you do now, and this target is not above it.",
         "distance": "A distance goal aims above your longest session now, and this target is not above it.",
         "times_weight": "This goal aims above where you are now, and this target is not above it."},
-    ("wrong_direction", "grade"): "You have done that grade already: give a harder one.",
     ("missing_field", "scale"): "Choose a scale from the list.", ("invalid_field", "scale"): "Choose a scale from the list.",
     ("missing_field", "grade"): "Give the grade you aim for, such as V6 or 6c+.",
     ("invalid_field", "grade"): "That is not a grade of this scale: give it as the scale writes it.",
@@ -2154,36 +2152,9 @@ ASSISTANT_NOTES = {
     "Cursor": "From its docs.",
 }
 
-# The example exchange of What it looks like. The landing has no account to ask, so it is this one constant: what
-# get_goals gives the four-week account on the fixed day (2026-11-10, evals/four_weeks.py), said by the MCP server's
-# own reply rules (mcp_server.REPLY_RULE): one fact a line, each goal's plan_line as written, then its projected_note
-# as written (ahead), no figure worked out. The label keeps a no-break space before its unit, the dates are day() of
-# get_goals' own. tests/test_pages_text.py rebuilds every field from get_goals and fails on one character's difference.
-LANDING_EXCHANGE = {
-    "you": "You",
-    "assistant": "Your assistant",
-    "question": "Am I on track for my goals?",
-    "opening": "All three goals are on track by projection.",
-    "goals": (
-        {"label": "Body weight 77\u00a0kg", "by": "Tue 5 Jan 2027",
-         "plan_line": "79.01 kg now against 78.96 kg on the plan line today: 0.05 kg behind.",
-         "ahead": "Going by the entries so far it is reached on Sun 13 Dec at the soonest. "
-                  "It is as likely as not by Mon 28 Dec. How late it can be is not clear yet."},
-        {"label": "Back Squat 120\u00a0kg", "by": "Tue 2 Feb 2027",
-         "plan_line": "107.9 kg now against 99.8 kg on the plan line today: 8.1 kg ahead.",
-         "ahead": "Too early to give a day. It takes entries on 6 days over 4 weeks: so far there are 6 days over 3 weeks."},
-        {"label": "Outdoor Run 5\u00a0km in 27:00", "by": "Tue 5 Jan 2027",
-         "plan_line": "29:30 now against 29:48 on the plan line today: 18 seconds ahead.",
-         "ahead": "Too early to give a day. It takes entries on 6 days over 4 weeks: so far there are 4 days over 3 weeks."},
-    ),
-}
-# The picture: the body weight goal's Goals card on the fixed day, built once by a script. Its address, its own
-# width and height (tests hold them to the file), and its short alt.
-LANDING_PICTURE = {"src": "/static/landing-goals.svg", "width": 340, "height": 375,
-                   "alt": "The Goals card the assistant quoted, on an example account"}
-# The landing's Things to say first, which the hi there page says too: (what to say, what it does). The first is the
-# exchange's own question. Then the Everyday logging lines, a no-break space before each unit.
-SAY_FIRST = ((LANDING_EXCHANGE["question"], "Each goal against its plan line, and when you could reach it."),
+# The landing's Things to say first, which the hi there page says too: (what to say, what it does). Then the
+# Everyday logging lines, a no-break space before each unit.
+SAY_FIRST = (("Am I on track for my goals?", "Each goal against its plan line, and when you could reach it."),
              ("How am I doing?", "Your weight trend, calories a day, lift sessions, cardio and maintenance."),
              ("Lunch was two rotis and dal.",
               "Asks how much dal, then logs the meal. Each number is tagged: you said, saved food, USDA or estimate."))
@@ -2215,12 +2186,6 @@ def site_foot() -> dict[str, list[tuple[str, str]]]:
                       ("/health-data", "Consumer health data privacy policy"), ("/privacy#nevada", "Nevada health data"),
                       ("/terms", "Terms"),
                       (f"mailto:{address}" if address else links.REPOSITORY + "/issues", "Contact")]}
-
-
-def exchange_answer(exchange: dict = LANDING_EXCHANGE) -> list[list[str]]:
-    """Your assistant's answer, a paragraph each of lines: the opening line, then three lines a goal. Every word is
-    the exchange's own, as written: nothing here works one out."""
-    return [[exchange["opening"]]] + [[f"{g['label']} by {g['by']}.", g["plan_line"], g["ahead"]] for g in exchange["goals"]]
 
 
 def your_data() -> list[tuple[str, str]]:

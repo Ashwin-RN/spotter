@@ -1,12 +1,16 @@
 """A day with 2 weigh-ins has one weight wherever one is shown: the later, so the end of the line is the large figure (the owner's
 word, 28 December 2026: the real weigh-in). Made-up records."""
 from datetime import timedelta
+from decimal import Decimal
 
-from app import services
-from app.services import body, page_reads, progress, trends
+from app import db, services
+from app.models import User
+from app.services import body, compare, page_reads, progress, trends
 from tests.test_goals_as_said import weigh
 from tests.test_pieces_areas import ago, diary  # noqa: F401 - fixtures
 from tests.test_pieces_reads import ask
+from tests.test_reads_around import says
+from tests.test_rebirth_activity_surfaces import call
 from tests.test_rebirth_memory import DAY, person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
@@ -53,3 +57,43 @@ def test_how_far_it_moved_is_from_the_first_day_s_own_weight(person, diary):
     diary.weigh(ago(0), 80)
     diary.save()
     assert "Weight 80 kg on 17 Dec, the latest weigh-in: down 2 kg since 82 kg on 11 Dec." in str(page_reads.answer(person, ask(person, "weight")))
+
+
+def told(uid, *readings):
+    """Weigh-ins in the order they were told: (days ago, the hour, kg)."""
+    for back, hour, kg in readings:
+        sent = {"kg": kg, "date": ago(back).isoformat(), "mode": "reading", "occurred_at": f"{ago(back)}T{hour:02}:00:00+00:00"}
+        assert "error" not in services.log_bodyweight(uid, sent, "claude")
+
+
+def test_beside_an_earlier_time_now_is_the_later_weigh_in_and_no_average(site):
+    client, token, uid, _ = site
+    told(uid, (9, 7, 74.2), (0, 6, 74.9), (0, 8, 75.6))
+    lines = call(client, token, "get_figures", question="How is my weight now against before?", about=["weight"])["then_and_now"]
+    assert any(x.startswith("Weight: now 75.6 kg on 17 Dec") for x in lines) and "75.25" not in str(lines), lines
+
+
+def test_the_later_of_a_day_goes_by_its_time_and_not_by_when_it_was_told(person):
+    told(person, (1, 21, 81), (1, 7, 80.4))
+    rows = services.get_data(person, {"area": "days", "fields": ["date", "weight_kg"], "from_date": ago(1).isoformat(),
+                                      "to_date": ago(1).isoformat()})
+    assert [row[-1] for row in rows["rows"]] == [81], rows
+    with db.new_session() as s:
+        assert compare.daily(s, s.get(User, person), "weight", None, DAY, today=DAY) == {ago(1): Decimal("81.0")}
+
+
+def test_a_weight_that_stands_still_is_told_by_what_the_scale_said(person, diary):
+    """The average of the week says that it stands still: 80 kg, which the scale never said here."""
+    for back in range(0, 40):
+        diary.weigh(ago(back), 80.1 if back % 2 else 79.9)
+    diary.save()
+    said = " ".join(says(person, "weight", "level"))
+    assert "Weight, its 7-day average, has not moved by more than 0.4 kg" in said
+    assert "79.9 kg at the lowest, 80.1 kg at the highest, 79.9 kg now." in said, said
+
+
+def test_an_average_of_food_is_rounded_as_it_is_everywhere(person, diary):
+    diary.eat(ago(2), 1362)
+    diary.eat(ago(1), 1363)
+    diary.save()
+    assert trends.get_trends(person)["calories"]["avg_7d"] == 1363 and "1,363 kcal" in str(page_reads.answer(person, ask(person, "food")))

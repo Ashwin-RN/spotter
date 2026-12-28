@@ -236,3 +236,13 @@ with 2 weigh-ins (`body.by_day`), the one the large figure has. A week's point i
   which it writes as "web" now, as the columns keep no such thing. The form's and the export's names stay.
 - It writes in people's records, so it runs on PostgreSQL first, up and down, with a copy of rows made for it. That run needs the owner's word.
 - Old tests that then change: groups 2 and 3 above, those that set a column by hand and those that count reads or rows.
+
+**The text `how` in a goals read gets short** (noted on 28 December 2026).
+- Only a client that still holds the old list gets it, with `get_goals`: 2,147 characters each time, up to 3,131 with every kind of goal
+  and a limit. `get_figures`, which took its place, does not send it.
+- What an assistant still needs there: say `plan_line` and `projected_note` as written; never say behind; a goal with no date is never on
+  track and gets no day; a limit is never reached; a lift's trend is of the last 6 weeks and a goal's pace of more, so say the weeks
+  with each; quote the numbers and work out none.
+- What can go, as the fields' own texts and the page `workings` are to have it: how now is measured for each kind, how the range of days
+  is made and why there is none, and what each status means. Check each against those texts first.
+- Old tests that then change: `test_goal_kinds` 77 and 458, `test_figures_said` 426, `test_goals` 667.

@@ -486,7 +486,7 @@ def test_the_shared_sayings_are_the_landings_own_objects():
     assert log_it[0][0] is web.SAY_EVERYDAY[0] and log_it[1][0] is web.SAY_EVERYDAY[1]
     assert log_it[2] is web.SAY_FIRST[2] and log_it[3][0] is web.SAY_EVERYDAY[2]
     assert ask[0] is web.SAY_FIRST[0] and ask[1] is web.SAY_FIRST[1]
-    assert web.SAY_FIRST[0][0] is web.LANDING_EXCHANGE["question"]
+    assert web.SAY_FIRST[0][0] == "Am I on track for my goals?"
     assert [label for label, _ in web.SAY_GROUPS] == ["Log it", "Ask", "Fix or undo", "Goals", "Tell the maker"]
     assert web.SAY_GROUP_NEEDS == {"Tell the maker": FEEDBACK_FUNCTION}
 
