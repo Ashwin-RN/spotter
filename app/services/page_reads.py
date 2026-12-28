@@ -65,7 +65,7 @@ from decimal import Decimal
 from fractions import Fraction
 from functools import cache, cached_property, partial
 
-from app import around, chance, day_rules, db, exercises, finish, formatting, grades, links, metrics, pieces, rules, shapes, times, users
+from app import around, chance, day_rules, db, details, exercises, finish, formatting, grades, links, metrics, pieces, rules, shapes, times, users
 from app.models import User
 from app.pieces import Ask, Piece, Read, Want
 from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, due, fields, goals, happened, lifts, log, memory, progress,
@@ -1312,7 +1312,7 @@ def _lift(m: _Moment, name: str) -> Read:
     entries = []
     for t in reversed([t for t in history["sessions"] if m.counts_for(t.date) <= m.last]):
         on = m.counts_for(t.date)
-        done = [(x.weight_kg, x.reps, x.time_s, x.distance_m) for x in sorted(t.sets, key=lambda x: x.id)
+        done = [(x.weight_kg, x.reps, x.time_s, x.distance_m, lifts.only_part(details.load(x.details))) for x in sorted(t.sets, key=lambda x: x.id)
                 if x.exercise.name == exercise]
         if done:
             entries.append(_entry(f"{formatting.day(on, m.today)}: {_set_words(m, exercise, done)}", "lift_session",
@@ -1648,7 +1648,8 @@ def _day_workouts(m: _Moment, on: date, block: dict, exercise: str | None = None
     for t in block["sessions"]:
         by_lift: dict[str, list] = {}
         for x in t["sets"]:
-            by_lift.setdefault(x["exercise"], []).append((x["weight_kg"], x["reps"], x["time_s"], x["distance_m"]))
+            by_lift.setdefault(x["exercise"], []).append(
+                (x["weight_kg"], x["reps"], x["time_s"], x["distance_m"], lifts.only_part(x.get("details"))))
         rows = [x for x in by_lift if exercise in (None, x)]
         for x in rows:
             best = [b["text"].removeprefix(f"{x} ").rstrip(".") for b in t["new_bests"] if b["exercise"] == x]

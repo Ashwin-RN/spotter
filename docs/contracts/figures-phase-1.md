@@ -323,3 +323,35 @@ Built apart, each in its own worktree from the commit that holds this contract, 
 - The 16 questions of phase 0 again: same cases, model, effort and client.
 - Two reviewers on a frozen copy.
 - The whole suite on a clean export before a push.
+
+## 2026-12-28: a gap is one question, and a doubt says less
+
+The owner's word.
+
+- 1j, the training question: it is about the latest gap in one go, from its first to its last usual training day, up to 6 days back.
+  Before, it was about 1 day of it. The answer to it is one call with an item for each day. Days inside an illness or a trip
+  the person told of are not asked about. A day nobody spoke of stays not known: never rest, never missed.
+- 1i, why a set waits: "180 kg for 5 is far above your heaviest Bench Press in the last year, 80 kg." The rule, 1.5 times, is as it was.
+
+## 2026-12-28: the day the scale first shows the goal
+
+A goal of body weight goes by a smoothed figure, which gets to the target days after the scale does. So the day itself is said.
+
+- The first weigh-in at or past the target since the goal was chosen says so, before anything else: "The scale shows 75 kg, your
+  goal weight, for the first time since you chose it. Your smoothed trend is 75.6 kg, and the goal counts as reached once that
+  gets there." It is the same for a goal to gain, and in pounds.
+- Any later weigh-in says what is left, from the figure the goal goes by, under the name the goals have for it.
+- First is read off the weigh-ins as they stand: one that was deleted or corrected away from the target counts no more, and a
+  correction of one that was there already is no first.
+- What is left never shows as 0 while the goal is not reached: its figures are then shown one step finer.
+
+## 2026-12-28, later: a weight goal goes by the scale
+
+The owner's word: "It's the actual data that we're conveying." It takes the place of the note above it.
+
+- A weight goal is reached the day the scale first shows the target or past it. The reply to that weigh-in says so first: "75 kg:
+  you reached your goal, set for Wed 31 Mar 2027." Until then it says what is left, from the latest weigh-in and no average.
+- Reached stays reached for as long as the goal is open, also when the scale is back above it. Every later weigh-in says "You
+  reached your goal of 75 kg on Thu 19 Nov."
+- As before: first is since the goal was chosen, read off the weigh-ins as they stand; and what is left never shows as 0.
+- A point about a figure the person never wants brought up is left out also when only what it is about names that figure.

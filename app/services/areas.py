@@ -21,7 +21,7 @@ readings(s, user_id, kind, first, last, *, today)
     with fewer than 2. It is rounded only where it is shown, so 84.01 to 84.04 cm is no change.
 sets(s, user, first, last, *, today)
     The sets of the period, each as {day: its effective day, id, session_id, exercise, share: what it counts as by what
-    was said of it (lifting.share)}, from the one read of the lifts (lifts.once), which says how each lift moved too.
+    was said of it (lifting.share)}, a drop being in its set (lifting.goes_on), from the one read of the lifts (lifts.once), which says how each lift moved too.
 counted(row, muscles)
     What one set counts for a place: its share of the most it counts for any one of its muscles, or 0.
 
@@ -30,7 +30,7 @@ from datetime import date
 from decimal import Decimal
 from fractions import Fraction
 
-from app import details, exercises, measure_store, metrics
+from app import details, exercises, lifting, measure_store, metrics
 from app.services import fields, lifts
 
 
@@ -50,10 +50,9 @@ def muscles_of(area: str) -> frozenset[str]:
 
 def sets(s, user, first: date | None, last: date, *, today: date) -> list[dict]:
     held = ((metrics.on_or_before(t.date, today), t) for t in lifts.once(s, user.id, today)["sessions"])
-    return [{"day": day, "id": x.id, "session_id": t.id, "exercise": x.exercise.name,
-             "share": fields.set_share(details.load(x.details))}
+    return [{"day": day, "id": x.id, "session_id": t.id, "exercise": x.exercise.name, "share": fields.set_share(said)}
             for day, t in sorted(held, key=lambda at: at[1].id) if (first is None or day >= first) and day <= last
-            for x in t.sets]
+            for x in t.sets if not lifting.goes_on(said := details.load(x.details))]
 
 
 def counted(row: dict, muscles: frozenset[str]) -> Fraction:

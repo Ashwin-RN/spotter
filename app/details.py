@@ -236,9 +236,11 @@ class Set(NamedTuple):
 
 
 class Carried(NamedTuple):
-    """details: those of each sent set, in the order sent. gone: the sets taken out that had any, as they stood."""
+    """details: those of each sent set, in the order sent. gone: the sets taken out that had any, as they stood. was: the
+    place each sent set had among the old ones, None for a new one."""
     details: list[dict]
     gone: list[Set]
+    was: list[int | None]
 
 
 # Two weights are shown the same when they read the same in lb, whose step is the widest a weight is shown at: a set read
@@ -268,7 +270,8 @@ def carried(had: Sequence, sent: Sequence) -> Carried:
         source |= {new[j]: old[i] for j, i in _sources([had[i] for i in old], [sent[j] for j in new]).items()}
     was = [had[source[j]].details if j in source else None for j in range(len(sent))]
     gone = [row for i, row in enumerate(had) if row.details and i not in source.values()]
-    return Carried([_given({**(old or {}), **(row.details or {})}) for old, row in zip(was, sent)], gone)
+    return Carried([_given({**(old or {}), **(row.details or {})}) for old, row in zip(was, sent)], gone,
+                   [source.get(j) for j in range(len(sent))])
 
 
 def _sources(old: list[Set], new: list[Set]) -> dict[int, int]:

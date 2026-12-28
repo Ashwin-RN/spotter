@@ -175,13 +175,23 @@ def week_had_workout(s, user_id: int, today) -> bool:
 def first_workout_line(s, user_id: int, on, today) -> str:
     """For a log whose week held no workout before it (week_had_workout, read before the write): the sentence a
     log's summary ends with when its row, dated on, is the current week's first workout, with a space before it.
-    "" when on is in an earlier week."""
-    if metrics.week_start(metrics.on_or_before(on, today)) != metrics.week_start(today):
+    "" when on is in an earlier week, and when there is no workout of an earlier week: the sentence tells this week from
+    the ones before it, so with none there is nothing to tell. It names the week and no day, so it is as true on a Monday.
+    A run is weeks in a row only with none empty in it: one with an empty week forgiven says how many of the weeks."""
+    monday = metrics.week_start(today)
+    if metrics.week_start(metrics.on_or_before(on, today)) != monday:
         return ""
-    run = metrics.workout_weeks(workout_dates(s, user_id, today), today)["run"]
-    if run >= 2:
-        return f" First workout since Monday: {formatting.show(run, 'count')} weeks in a row with a workout."
-    return " First workout since Monday."
+    dates = workout_dates(s, user_id, today)
+    if not any(day < monday for day in dates):
+        return ""
+    weeks = metrics.workout_weeks(dates, today)
+    count, first = formatting.show(weeks["run"], "count"), " First workout this week"
+    if weeks["run"] < 2:
+        return f"{first}."
+    of = (monday - weeks["since"]).days // WEEK_DAYS + 1
+    if of == weeks["run"]:
+        return f"{first}: {count} weeks in a row with a workout."
+    return f"{first}: a workout in {count} of the last {formatting.show(of, 'count')} weeks."
 
 
 def _weeks_text(weeks: dict, today, thing: str = "a workout", first: str = "the first workout") -> str | None:

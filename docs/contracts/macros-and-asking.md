@@ -371,3 +371,10 @@ No merge, deploy or eval run without the owner's word.
 - Grams on a plain save (row 1 of the note above, line 354, said they still clear when left out). By the logic audit's ruling R7 the key's presence decides. Left out, a saved food keeps its grams and a new one has none. Sent as null or `""`, they are cleared. A save with items clears grams left out, and so does a deleted food brought back by a plain save. The Foods page sends `""` for an empty grams field.
 - Its limit: through MCP a null is dropped before the service, so an assistant cannot clear a saved food's grams on purpose. `save_food`'s description is unchanged.
 - A portion of only invisible characters (the logic audit's ruling R6): no portion on a log, as before. On an edit it clears the portion, as an empty one does, where it was refused. `rules.portion` reads it for both. An estimate's portion cleared on an edit is still not refused.
+
+## Note, 2026-12-28: a corrected amount of food
+
+- An edit takes `grams` or `servings` of an entry from a USDA or saved food, and Spotter works its kcal and macros out again from the food as it is now. Where that food has changed or is gone, it scales the entry's own numbers. An undo brings back the amount and the numbers together.
+- An estimate given a new `portion` needs a new `kcal`, and each macro it has, with `estimated` true. An entry from a food needs the amount, not only new words for it. The page's own form is as it was.
+- A number the person stated stays, and the answer asks the assistant to check with them once.
+- `entries._new_amount` has the rules and `food.reworked` the sums.
