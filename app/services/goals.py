@@ -859,7 +859,8 @@ def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict |
             for what in KINDS[g.kind].reads:
                 reads.setdefault(what, []).append(g)
     if lift_history is None:
-        lift_history = (history_of or lifts.history)(s, user_id, today, names=_lifts_of(reads["lifts"])) if "lifts" in reads else NO_LIFTS
+        worked_out = lifts.history if history_of is None else history_of
+        lift_history = worked_out(s, user_id, today, names=_lifts_of(reads["lifts"])) if "lifts" in reads else NO_LIFTS
     out = {"lifts": lift_history, "weigh_ins": [], "measurements": {}, "cardio": {}, "climbs": []}
     if "weigh_ins" in reads:
         out["weigh_ins"] = body.weigh_ins(s, user_id, today)

@@ -16,7 +16,7 @@
 {% set lead, comma, date_words = (on|day_heading(today)).partition(", ") %}
 {% if on_today and week and not new_account %}
 <header class="head"><details><summary><h1>Today</h1><em>{{ on|day(today) }}</em></summary>
-  <nav class="week" aria-label="The last 7 days">{% for d in week %}<a href="/day/{{ d.date }}"{% if loop.last %} aria-current="date"{% endif %}><i class="{{ d.block }}"></i><span aria-hidden="true">{{ (d.date|day(today))[:3] }}</span><span class="sr">{{ d.words }}.</span></a>{% endfor %}</nav>
+  <nav class="week" aria-label="The last 7 days"><ul>{% for d in week %}<li><a href="/day/{{ d.date }}"{% if loop.last %} aria-current="date"{% endif %}><i class="{{ d.block }}"></i><span aria-hidden="true">{{ (d.date|day(today))[:3] }}</span><span class="sr">{{ d.words }}.</span></a></li>{% endfor %}</ul></nav>
   <p class="note">A whole block is a day with lifts, half a block is any other training.</p>
   {{ days_nav() }}
 </details></header>

@@ -9,9 +9,6 @@
    required: the page speaks, not the browser. The daily and weekly amounts are on Goals.
    restricted (contract consent-and-policy.md, decision 6): the Terms given and not the health data, so logging is off.
    Then only What you agreed to, the export and the account's own ways out are drawn. #}
-{% macro token() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endmacro %}
-{% macro save() %}<div class="form-actions"><button class="primary">Save</button></div>
-      <input type="hidden" name="key" value="{{ form_key() }}">{% endmacro %}
 {% macro refusal(id, words=none) %}{% if words %}<div class="error"><p class="error" id="{{ id }}">{{ words }}</p></div>{% endif %}{% endmacro %}
 {% macro saved_at(card) %}{% if saved_card == card %}{{ parts.saved_line(saved_words) }}{% endif %}{% endmacro %}
 <header class="head plain"><h1>Settings</h1></header>
@@ -25,7 +22,7 @@
 <div class="list under" id="{{ cards.claude_can }}">
   {% call rows.row("Allowed to", words=allowed_words, open=switch_error) %}
     <form class="stack" method="post" action="/settings/claude-can#{{ cards.claude_can }}">
-      {{ token() }}{{ refusal("claude-can-error", switch_error) }}
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ refusal("claude-can-error", switch_error) }}
       <fieldset class="choices">
         <legend class="sr">What your assistant may do</legend>
         {% for value, label, line in choices %}
@@ -36,14 +33,15 @@
         {% endfor %}
       </fieldset>
       <p class="note">Only you can change this, here: your assistant is never offered this switch.</p>
-      {{ save() }}
+      <div class="form-actions"><button class="primary">Save</button></div>
+      <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
   {% endcall %}
   {# Where a delete is confirmed (BACKLOG DELETE-LINK): the page first, the default; the warning under both, tied to the
      chat choice. Its words from web.DELETE_CONFIRM_LEGEND, DELETE_CONFIRM_CHOICES and DELETE_CONFIRM_WARNING. #}
   {% call rows.row("Confirm a delete", words=confirm_words, open=delete_confirm_error) %}
     <form class="stack" method="post" action="/settings/delete-confirm#{{ cards.delete_in_chat }}">
-      {{ token() }}{{ refusal("delete-confirm-error", delete_confirm_error) }}
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ refusal("delete-confirm-error", delete_confirm_error) }}
       <fieldset class="choices">
         <legend class="sr">{{ delete_confirm_legend }}</legend>
         {% for value, label, line in delete_confirm_choices %}
@@ -55,7 +53,8 @@
         {% endfor %}
       </fieldset>
       <p class="note" id="delete-confirm-warning">{{ delete_confirm_warning }}</p>
-      {{ save() }}
+      <div class="form-actions"><button class="primary">Save</button></div>
+      <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
   {% endcall %}
 </div>
@@ -67,7 +66,7 @@
   {% set name, error = row.question.name, answers_error if row.refused else none %}
   {% call rows.row(row.name, words=row.set_to, open=row.refused) %}
     <form class="stack" method="post" action="/settings#{{ cards.answers }}">
-      {{ token() }}
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="{{ card_field }}" value="{{ cards.answers }}">
       <input type="hidden" name="asks" value="{{ name }}">
       {{ refusal("answers-error", error) }}
@@ -79,7 +78,8 @@
         {% endfor %}
         {% if row.asked %}{{ choice(name, "", row.no_answer, row.skipped, row.given is none, error) }}{% endif %}
       </fieldset>
-      {{ save() }}
+      <div class="form-actions"><button class="primary">Save</button></div>
+      <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
   {% endcall %}
   {% endfor %}
@@ -89,14 +89,15 @@
 <div class="list on" id="{{ cards.questions }}">
   {% call rows.row("Ask me questions", words="Yes" if questions_on else "No", open=questions_error) %}
     <form class="stack" method="post" action="/settings#{{ cards.questions }}">
-      {{ token() }}
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="{{ card_field }}" value="{{ cards.questions }}">
       {{ refusal("questions-error", questions_error) }}
       <label class="choice">
         <input type="checkbox" name="suggest_questions" value="on"{% if questions_on %} checked{% endif %}{% if questions_error %} aria-invalid="true" aria-describedby="questions-error"{% endif %}>
         <span><strong>Let Spotter suggest a question<br></strong> Now and then, after you log something, your assistant may ask one short question, such as whether that was all your food today. At most one a day.</span>
       </label>
-      {{ save() }}
+      <div class="form-actions"><button class="primary">Save</button></div>
+      <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
   {% endcall %}
 </div>
@@ -108,7 +109,7 @@
   {% for field, label, options in unit_choices %}
   {% call rows.row(label, words=dict(options)[unit_values[field]], open=units_error) %}
     <form class="stack" method="post" action="/settings#{{ cards.units }}">
-      {{ token() }}
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="{{ card_field }}" value="{{ cards.units }}">
       {% for other, value in unit_values.items() if other != field %}<input type="hidden" name="{{ other }}" value="{{ value }}">{% endfor %}
       {{ refusal(field ~ "-error", units_error) }}
@@ -122,7 +123,8 @@
         {% endfor %}
       </fieldset>
       <p class="note">Your pages and your assistant show {{ label|lower }} this way. Switching changes no entry.</p>
-      {{ save() }}
+      <div class="form-actions"><button class="primary">Save</button></div>
+      <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
   {% endcall %}
   {% endfor %}
@@ -130,7 +132,7 @@
      /settings too, without it. #}
   {% call rows.row("Time zone", words=user.time_zone.split("/")[-1].replace("_", " ") if user.time_zone else "Not chosen yet", open=zone_error, id=cards.time_zone) %}
     <form class="stack" method="post" action="/settings#{{ cards.time_zone }}">
-      {{ token() }}
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="{{ card_field }}" value="{{ cards.time_zone }}">
       {{ refusal("time-zone-error", zone_error) }}
       <div class="field{% if zone_error %} has-error{% endif %}">
@@ -144,7 +146,8 @@
           {% endfor %}
         </select>
       </div>
-      {{ save() }}
+      <div class="form-actions"><button class="primary">Save</button></div>
+      <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
   {% endcall %}
 </div>
@@ -165,7 +168,7 @@
   {% endif %}
   {% call rows.row("Export my data") %}
     <form class="stack" method="post" action="/settings/export">
-      {{ token() }}
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <p class="note">A zip of CSV files: everything you have logged, deleted entries included.</p>
       <label class="choice"><input type="checkbox" name="include_notes" value="yes">
         <span>Include my private notes</span></label>
@@ -202,7 +205,7 @@
   {% endif %}
   {% call rows.row("Sign out") %}
     <form class="stack" method="post" action="/sign-out">
-      {{ token() }}
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <p class="note">Signs you out of these pages on every device. It does not stop your assistant.</p>
       <div class="form-actions"><button class="primary">Sign out</button></div>
     </form>

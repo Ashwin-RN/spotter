@@ -47,7 +47,7 @@
 <section class="part" aria-labelledby="food-title" data-week><div class="hrow"><h2 id="food-title" data-read-name>Eaten a day</h2><span class="note" data-read-note>{{ "Average, last 7 days" if cal and cal.avg_7d is not none else "Last 7 days" }}</span><a class="day-link" data-day-link hidden href="/today">Open the day</a></div>
   <p class="big" data-read-figure>{% if cal and cal.avg_7d is not none %}{{ cal.avg_7d|show("kcal") }}{% else %}No average{% endif %}</p>
   {% if not cal or cal.avg_7d is none %}<p class="note">{{ only[7] or "No food logged in the last 7 days" }}.</p>{% endif %}
-  {% if food_days %}<div class="days7">{{ food_days.aim }}{% for d in food_days.bars %}<a href="/day/{{ d.date }}" data-day="{{ d.day }}" data-kcal="{{ d.kcal }}"{% if d.open %} class="open"{% endif %} aria-label="{{ d.day }}: {{ d.kcal }}">{{ d.svg }}<span aria-hidden="true">{{ d.letter }}</span></a>{% endfor %}</div>{% endif %}
+  {% if food_days %}<div class="days7">{{ food_days.aim }}<ul>{% for d in food_days.bars %}<li><a href="/day/{{ d.date }}" data-day="{{ d.day }}" data-kcal="{{ d.kcal }}"{% if d.open %} class="open"{% endif %} aria-label="{{ d.day }}: {{ d.kcal }}">{{ d.svg }}<span aria-hidden="true">{{ d.letter }}</span></a></li>{% endfor %}</ul></div>{% endif %}
 </section>
 <div class="list">
   {% if cal %}
@@ -93,7 +93,7 @@
 {% set sessions_7, sessions_4w = parts.sessions_word(ses.no_details), parts.sessions_word(training_weeks and training_weeks.no_details) %}
 {% set known_7, known_4w = "sessions.this_week" not in not_known, "sessions.per_week_4w" not in not_known %}
 <section class="part" aria-labelledby="days-title">{{ rows.head("Last 28 days", grid.lift_sessions_28d|show("count") ~ " lift session" ~ ("" if grid.lift_sessions_28d == 1 else "s") ~ (", " ~ grid.no_details_28d|show("count") ~ " with no details" if grid.no_details_28d else ""), "days-title") }}
-  <div class="month">{% for d in blocks[:7] %}<span aria-hidden="true">{{ d.date|weekday_letter }}</span>{% endfor %}{% for d in blocks %}<a href="/day/{{ d.date }}"{% if loop.last %} aria-current="date"{% endif %} class="{{ d.block }}"><span class="sr">{{ d.words }}.</span></a>{% endfor %}</div>
+  <div class="month"><p aria-hidden="true">{% for d in blocks[:7] %}<span>{{ d.date|weekday_letter }}</span>{% endfor %}</p><ul>{% for d in blocks %}<li><a href="/day/{{ d.date }}"{% if loop.last %} aria-current="date"{% endif %} class="{{ d.block }}"><span class="sr">{{ d.words }}.</span></a></li>{% endfor %}</ul></div>
   <p class="note keys"><span><i class="lift"></i>Lifting</span><span><i class="cardio"></i>Any other training</span></p></section>
 <div class="list">
   {% call rows.row(sessions_4w|capitalize ~ " a week", ses.per_week_4w|show("count_avg") if known_4w else none, "Not known") %}
