@@ -65,3 +65,18 @@ def test_no_answer_says_the_word(slow):
              *(json.dumps(page_reads.answer(slow, ask(slow, show))["results"]) for show in ("goals", "trends", "weight", "day"))]
     assert all("behind" not in text.lower() for text in texts), texts
     assert "3 kg to go by Tue 26 Jan" in said(page_reads.answer(slow, ask(slow, "goals")))
+
+
+def test_an_assistant_is_told_how_to_say_it_beside_such_a_goal_and_nowhere_else(slow, make_user):
+    """It can work the word out from the figures: with nothing beside them it said "behind plan on both goals" (a chat, 2026-12-28)."""
+    assert log.get_log_page(slow)["standing"]["note"] == goals.HOW_SAID
+    for show in ("goals", "weight", "trends"):
+        assert goals.HOW_SAID in page_reads.answer(slow, ask(slow, show))["note"], show
+    held = goal_of(slow)
+    sent = {"goal_id": held["goal_id"], "target_value": 79.5, "revision": services.get_goals(slow)["goals"][0]["revision"]}
+    assert services.set_goal(slow, sent, "claude")["note"] == goals.HOW_SAID and "note" not in services.set_goal(slow, {
+        **sent, "target_value": 80, "revision": services.get_goals(slow)["goals"][0]["revision"]}, "web")
+    assert goals.HOW_SAID not in page_reads.answer(slow, ask(slow, "sleep")).get("note", "")
+    fresh = make_user().id
+    say(fresh, kind="bodyweight", target_value=80, target_date=BY)
+    assert "note" not in log.get_log_page(fresh)["standing"]

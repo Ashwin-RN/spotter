@@ -262,7 +262,7 @@ def _last_week(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal
         return None
     done, now = (sum((Fraction(n) for day, n in by_day.items() if a <= day <= b), Fraction(0))
                  for a, b in ((first, last), (monday, today)))
-    if any(held.met(name, {day: compare.seen(name, float(total), units)})[0] for day, total in ((last, done), (today, now))):
+    if any(held.met(name, {day: total}, compare.as_seen(name, units))[0] for day, total in ((last, done), (today, now))):
         return None
     number = lambda n, unit=True: formatting.show(float(n), quantity, unit=unit, units=units)  # noqa: E731
     logged, left = f"{number(done, False)} of {number(aim)} logged", held.aim(name) - now
@@ -293,8 +293,8 @@ def _allows(s, user, today: date, by_day: Mapping[str, Mapping[date, Decimal]], 
 
 
 def _meets(name: str, figure: float | Fraction, allowed: float | Fraction, units) -> bool:
-    """Whether a figure is on the right side of what its target allows, both as they are printed. The one judgment of it."""
-    return targets.SIDES[targets.OF[name].side](*(compare.seen(name, float(n), units) for n in (figure, allowed)))
+    """Whether a figure is on the right side of what its target allows, both as they are printed."""
+    return targets.meets(name, figure, allowed, compare.as_seen(name, units))
 
 
 def _last_days(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal]], held: targets.Held, name: str) -> Miss | None:

@@ -1219,7 +1219,7 @@ class SetGoalResult(BaseModel):
     warnings: list[str] = Field(description="Things to tell the person, such as an ignored value or a second open "
                                             "goal for the same lift. Empty when none.")
     links: GoalLinks = Field(description="Pages to offer the person. Put links last in a reply.")
-    note: str | None = Field(default=None, description="Present when the goal is closed (hit or dropped).")
+    note: str | None = Field(default=None, description="Present when the goal is closed (hit or dropped), or says how to put where it stands.")
     limit: LimitNumbers | None = Field(default=None, description="Where an open goal with limits stands, in place of progress.")
     offer: str | None = Field(default=None, description="Present once, when a goal is reached: what to offer the person.")
     saved: bool | str | None = Field(default=None, description="What was saved and how it counts. Say it back in one "
@@ -3631,6 +3631,7 @@ class Standing(BaseModel):
         default=None, description="Today against each daily amount of steps, sleep and water they keep to, ready to quote. Absent with none.")
     trend: str = Field(description="How the person is doing as a whole without their goals, in a few lines, ready to quote.")
     goals: list[StandingGoal] = Field(description="The open goals, one line each.")
+    note: str | None = Field(default=None, description="How to say where a goal stands. For you, not for the person.")
     nearest: NearestGoal | None = Field(description="The open goal with the largest share done, or null.")
 
 

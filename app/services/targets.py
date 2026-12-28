@@ -24,7 +24,7 @@ person's today, for one who has moved west since, is today's (metrics.on_or_befo
 change."""
 import operator
 from bisect import bisect_right
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import date, timedelta
 from itertools import groupby
 from typing import NamedTuple
@@ -188,6 +188,11 @@ def _dated(row: PlanGoal, changes: Iterable[PlanChange]) -> dict[date | None, fl
     return out
 
 
+def meets(name: str, figure: float, aim: float, seen: Callable[[float], float] = float) -> bool:
+    """Whether a figure is on the right side of a target. The one judgment of it."""
+    return SIDES[OF[name].side](seen(figure), seen(aim))
+
+
 class Held:
     """Every target on every day, for one person. now: {target: its value or None}. changed_on: {target: {day: the value from then
     on}}, None for the day of one that held before anything was written down."""
@@ -230,12 +235,12 @@ class Held:
                 out.append((start, end, other))
         return out
 
-    def met(self, name: str, figures: Mapping[date, float]) -> tuple[int, int, int]:
+    def met(self, name: str, figures: Mapping[date, float], seen: Callable[[float], float] = float) -> tuple[int, int, int]:
         """(how many met the target, how many had one, how many had none) of these figures, each by the target of its day. A
-        figure of several days is given by the last of them."""
-        target = OF[name]
+        figure of several days is given by the last of them. seen: how one is told from another, the target's own as well as the
+        figure (compare.seen), so that both are in one unit."""
         aims = [(figure, self.aim(name, day)) for day, figure in figures.items()]
-        judged = [SIDES[target.side](figure, aim) for figure, aim in aims if aim is not None]
+        judged = [meets(name, figure, aim, seen) for figure, aim in aims if aim is not None]
         return sum(judged), len(judged), len(aims) - len(judged)
 
     def of(self, name: str, days: Iterable[date]) -> list[tuple[float | None, date | None]]:
