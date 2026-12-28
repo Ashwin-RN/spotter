@@ -89,7 +89,7 @@ has at most 500, hidden ones included, and renames or hides them on Your exercis
 - **A lift's trend** is a straight line through the last 6 weeks. **A goal's pace** is the same line since
   the goal was set, over 6 to 26 weeks, so the two can differ. Both need 4 points. They say where the line
   goes, not whether that pace is realistic.
-- **Rounded figures:** the smoothed weight, the 7-day average and the estimated max come back at
+- **Rounded figures:** a 7-day average and the estimated max come back at
   1 decimal place, wherever a result names them. They round whatever they were worked out from, so
   the start of a lift goal and a cardio estimate's body weight round even when they come from a single
   entry. A body weight goal's start and now are weigh-ins, and stay as logged. A cardio entry's `estimate_weight_kg` is rounded with
@@ -191,13 +191,11 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
 - **It is not the whole record.** It also names what else was logged in the last 28 days, such as
   sleep, waist or energy: ask for each with `get_figures`.
 
-- **The smoothed weight trend** is an exponentially weighted moving average with alpha 0.1, over one
-  point a day: each day's weigh-ins are averaged first, and each day moves the line a tenth of the way
-  from where it was. `series` gives each day's average and the line on that day. The chart on Progress
-  draws this line. How the person is doing starts from the latest single weigh-in, not an average.
-- **The rate per week** comes from the smoothed line between two days with weigh-ins: the latest, dated
-  in the last 7 days, and the last one dated 14 to 42 days before today. Without both ends the rate is
-  null, and a note says which is missing.
+- **Body weight as a whole** starts from the latest weigh-in and its day. `series` gives each day of the last 28 with
+  a weigh-in, a day of several by their average. Nothing in it is smoothed.
+- **The rate per week** is a straight line through the weigh-ins of the last 6 weeks, a day of several by
+  their average. It needs 4 days with a weigh-in, and starts again after a long break. Without them it is
+  null, and a note says what it needs.
 - **Calories a day** are averaged over the days with food logged, in the last 7 and the last 28 days,
   with how much of it is Claude's estimates. A day the person said they ate nothing counts as 0. A day whose
   food may not be whole is in no average and no comparison, and the answer says how many were left out.

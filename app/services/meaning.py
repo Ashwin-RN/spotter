@@ -7,7 +7,7 @@ points(s, user, rows, today) -> [Point]
     its kind and its id or ids. Each kind has its reader in READERS, and a new kind is a new row there:
         a workout       a new best with the day of the one it beat, else how close it is to the best, else up on last time
         food            what is left of today's targets, or how far over them
-        a weigh-in      that it reached a goal; else the pace of the smoothed weight, when there is a weigh-in to measure it from
+        a weigh-in      that it reached a goal; else its pace by the weigh-ins of the last 6 weeks (body.pace)
         a measurement   what it did since the one before, or that it is outside the usual range
         cardio          the longest or the fastest so far, and what is left of the week's target
         a climb         the hardest done so far
@@ -28,6 +28,7 @@ import logging
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 from sqlalchemy import select
 
@@ -227,32 +228,26 @@ def _food(now: _Saved) -> list[Point]:
 
 # ================================================================ body weight and measurements
 
-def _held_kg(now: _Saved) -> list[tuple[date, float]]:
-    """(day, kg) of each weigh-in this call corrected, or replaced with a later one of its day, as it stood before."""
-    kept = weight_store.history.c
-    return [(date.fromisoformat(held["date"]), held["kg"]) for held in map(json.loads, now.s.scalars(select(kept.snapshot).where(
+def _readings_before(now: _Saved, held: list) -> list[tuple[date, float]]:
+    """The weigh-ins as they stood before this call, (day, kg) in the order of their days: those it did not write, and each it
+    corrected, or replaced with a later one of its day, as that one was."""
+    kept, mine = weight_store.history.c, {row.id for row in now.rows}
+    was = [(date.fromisoformat(one["date"]), one["kg"]) for one in map(json.loads, now.s.scalars(select(kept.snapshot).where(
         kept.user_id == now.user.id, kept.request_id == calllog.REQUEST_ID.get())))]
-
-
-def _there(now: _Saved, g: dict, kg: float) -> bool:
-    """Whether a weigh-in is at a goal's target or past it, by the figure the scale shows, in the person's unit."""
-    return g["direction"] is not None and (formatting.is_zero(kg - g["target_value"], "weigh_in", units=now.units)
-                                           or metrics.reached(kg, g["target_value"], g["direction"] == "down"))
+    return sorted([*((row.date, row.kg) for row in held if row.id not in mine), *was], key=lambda one: one[0])
 
 
 def _reached(now: _Saved, g: dict, held: list) -> Point | None:
-    """That a goal is reached, which it stays: by the first weigh-in there since it was chosen. The call that wrote that one says
-    so as news, and any later one names its day. Read off the weigh-ins as they stand, so one that is deleted or corrected counts
-    no more."""
-    since, mine = date.fromisoformat(g["start_date"]), {row.id for row in now.rows}
-    at = lambda day, kg: metrics.on_or_before(day, now.today) >= since and _there(now, g, kg)  # noqa: E731
-    there = [row for row in held if at(row.date, row.kg)]
+    """That a goal is reached, which it stays (goals.day_there). The call that wrote the weigh-in that did it says so as news,
+    and any later one names its day."""
+    goal = SimpleNamespace(**{**g, "start_date": date.fromisoformat(g["start_date"])})
+    there = goals.day_there(goal, [(row.date, row.kg) for row in held], now.today)
     if not there:
         return None
-    kg, day = there[0].kg, metrics.on_or_before(there[0].date, now.today)
+    day, kg = there
     shown, target = now.show(kg, "weigh_in"), now.show(g["target_value"], "weigh_in")
     figures = {**_figures(g), "status": "reached", "reached_with": kg, "reached_on": day}
-    if any(row.id not in mine for row in there) or any(at(*was) for was in _held_kg(now)):
+    if goals.day_there(goal, _readings_before(now, held), now.today):
         return Point(weight.KIND, g["label"], f"You reached your goal of {target} on {now.on(day)}.", REACHED,
                      {**figures, "news": False})
     on = "" if day == now.today else f" on {now.on(day)}"
@@ -262,20 +257,19 @@ def _reached(now: _Saved, g: dict, held: list) -> Point | None:
 
 
 def _weigh_in(now: _Saved) -> list[Point]:
-    """An open goal of body weight has the word. With none, the pace of the smoothed weight."""
+    """An open goal of body weight has the word. With none, the pace of their weight (body.pace)."""
     held = body.weigh_ins(now.s, now.user.id, now.today)
-    points = body.series([(row.date, row.kg) for row in held], now.today)
     to_go = []
     for g in _open(now, lambda g: g["kind"] == "bodyweight"):  # where the person is on it is the latest weigh-in
         g = {**g, "latest": held[-1].kg, "status": None if g["status"] == "reached" else g["status"]}
         to_go.append(_reached(now, g, held) or _to_go(now, weight.KIND, g))
-    pace = metrics.trend_rate(metrics.ewma(points, now.today), now.today)
+    pace = body.pace([(row.date, row.kg) for row in held], now.today)
     if to_go or pace is None:
         return to_go
     zero = formatting.is_zero(pace["per_week"], "weight_rate", units=now.units)
     a_week = f"{formatting.show(pace['per_week'], 'weight_change', units=now.units)} a week"
-    return [Point(weight.KIND, "body weight", f"Your weight is {'steady' if zero else f'moving {a_week}'}, smoothed over the last "
-                  f"{formatting.show(pace['days'], 'count')} days.", PACE, dict(pace))]
+    return [Point(weight.KIND, "body weight", f"Your weight is {'steady' if zero else f'moving {a_week}'}, by the weigh-ins on "
+                  f"{formatting.show(pace['weighed'], 'count')} days since {now.on(date.fromisoformat(pace['from']))}.", PACE, dict(pace))]
 
 
 def _measured(now: _Saved) -> list[Point]:

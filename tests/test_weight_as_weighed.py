@@ -164,3 +164,34 @@ def test_a_measurement_goal_stays_reached_too(person, diary, kind, start, then, 
     held = one(person)
     assert (held["status"], held["latest"]) == ("reached", now)
     assert held["projected_note"] == f"Reached on {goals.formatting.day(ago(9), DAY)}: {by}."
+
+
+# ================================================================ how it is going as a whole, and what a weigh-in means
+
+def test_the_whole_gives_the_latest_weigh_in_its_day_the_weigh_ins_and_their_pace(diary):
+    from app import services
+    for n in (28, 21, 14, 7):
+        diary.weigh(ago(n), 80 + 0.5 * n / 7)
+    diary.weigh(ago(1), 80), diary.weigh(ago(1), 80.25)
+    diary.save()
+    out = services.get_trends(diary.uid)
+    weight = out["bodyweight"]
+    assert (weight["now"], weight["now_on"]) == (80.25, ago(1).isoformat())
+    assert weight["series"][-1] == {"date": ago(1).isoformat(), "kg": 80.13}  # the day's 2, averaged
+    assert weight["rate_window"] == {"from": ago(28).isoformat(), "to": ago(1).isoformat(), "days": 27, "weighed": 5}
+    assert "Body weight 80.25 kg, the latest weigh-in, " in out["summary"]
+    assert "smoothed" not in str(out) and "7-day average" not in out["summary"]
+
+
+def test_a_weigh_in_with_no_goal_says_its_pace_by_the_weigh_ins_once_there_are_4_days(diary):
+    from app import services
+    from tests.test_replies import said
+    for n in (21, 14, 7):
+        diary.weigh(ago(n), 80 + 0.5 * n / 7)
+    diary.save()
+    log = lambda kg: (lambda: services.log_bodyweight(diary.uid, {"kg": kg}, "claude"))  # noqa: E731
+    out = log(80)()
+    assert out["summary"] == f"Weigh-in 80 kg on {goals.formatting.day(DAY, DAY)}."
+    # 81.5, 81, 80.5 and 79.9 kg a week apart: (10.5 x -1.6 + 3.5 x -0.5) / 245 x 7 = -0.53
+    assert said(diary.uid, log(79.9)) == [
+        f"Your weight is moving -0.53 kg a week, by the weigh-ins on 4 days since {goals.formatting.day(ago(21), DAY)}."]

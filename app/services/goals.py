@@ -1195,7 +1195,12 @@ def _there_since(g, loaded: dict, today: date, by: date | None = None) -> date:
     row = KINDS[g.kind]
     stood = row.stood(g, loaded, today, date.min) if row.stood \
         else metrics.goal_now_series(row.now, _points(g, loaded, today), today, date.min)
-    since = by = by or today
+    return _run(stood, g, by or today)
+
+
+def _run(stood: list, g, by: date) -> date:
+    """The first day of the run up to by on which each of these figures, (day, value), is at a goal's target or past it."""
+    since = by
     for day, value in reversed([one for one in stood if one[0] <= by]):
         if not _there(value, g.target_value, g.direction):
             break
@@ -1203,21 +1208,27 @@ def _there_since(g, loaded: dict, today: date, by: date | None = None) -> date:
     return since
 
 
-def _day_there(g, loaded: dict, today: date) -> tuple[date, float] | None:
+def day_there(g, readings: list, today: date) -> tuple[date, float] | None:
     """(the day, the figure) of the reading that first showed the target or past it since the goal was set, for a kind that is
     reached by one and stays so (Kind.readings): a heavier morning after does not take it back, and a reading that is deleted or
     corrected does. Of the day the goal starts on, the last reading alone counts: the ones before it are not since. One that was
-    there as it was set: the first day of that run. None for any other, and until there is one. g: with its start (_begun)."""
-    row = KINDS[g.kind]
-    if row.readings is None or g.start_value is None:
+    there as it was set: the first day of that run. None until there is one. The one rule: what is said of a log reads it too.
+    g: with its start (_begun). readings: (day, value), in the one order."""
+    if g.start_value is None:
         return None
-    read = [(metrics.on_or_before(d, today), value) for d, value in row.readings(g, loaded)]
+    read = [(metrics.on_or_before(d, today), value) for d, value in readings]
     if _there(g.start_value, g.target_value, g.direction):
-        since = _there_since(g, loaded, today, g.start_date)
+        since = _run(list(dict(read).items()), g, g.start_date)
         read = [one for one in read if one[0] >= since]
     else:
         read = [one for one in read if one[0] == g.start_date][-1:] + [one for one in read if one[0] > g.start_date]
     return next((one for one in read if _there(one[1], g.target_value, g.direction)), None)
+
+
+def _day_there(g, loaded: dict, today: date) -> tuple[date, float] | None:
+    """day_there for a goal of a kind that is reached by one reading, None for any other."""
+    row = KINDS[g.kind]
+    return row.readings and day_there(g, row.readings(g, loaded), today)
 
 
 def _is_there(g, now: float | None, loaded: dict, today: date) -> bool:

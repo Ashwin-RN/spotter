@@ -159,6 +159,9 @@ average in "where they are now", for a goal of body weight and in an answer's wo
   none has no point.
 - **The pace** (`body.pace`) is the straight line through the days' weigh-ins of the last 6 weeks, 4 days at least, as a lift's
   trend is. On track and the days ahead were worked out from the weigh-ins already, and are as they were.
+- **In every answer:** how the person is doing as a whole gives the latest weigh-in, its day, the weigh-ins and `body.pace`, and no
+  smoothed figure (`trends._bodyweight`). A weigh-in's own answer gives no 7-day average, and with no goal it says the pace. That a
+  goal is reached is one rule, `goals.day_there`, read by the goal and by what a weigh-in means (`meaning.py`).
 - **As before:** sums that a 7-day average steadies and that never show it as their weight: maintenance calories, the calories
   of cardio, calories for a rate, and food or a lift per kilo.
 

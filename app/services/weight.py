@@ -458,7 +458,7 @@ def record(s, user, data, by, *, approved=False):
         s.flush()
     points = [(r.date, r.kg) for r in body.weigh_ins(s, user.id, today)]
     trend = body._trend(points, today)
-    summary = body._summary(row, bool(first), points, today, users.units_for(user))
+    summary = body._summary(row, bool(first), today, users.units_for(user))
     if replaced:
         summary += " Replaced the previous reading. It can be restored."
     if first:

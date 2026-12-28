@@ -221,7 +221,7 @@ def log_bodyweight(user_id: int, data: dict | None, by: str) -> dict:
 
     Returns {kind, id, duplicate, weigh_in, replaced, recent [{date, kg}] (newest first), trend, how,
     summary, links[, note][, units_note]} or {error, message, fix}. replaced: the weigh-in this one replaced, or
-    None. The summary's 7-day average is the trend's now_avg, so it is there when the trend's is.
+    None.
     """
     data, err = check_data(data)
     err = err or check_by(by) or answers_nothing(data)
@@ -242,14 +242,9 @@ def log_bodyweight(user_id: int, data: dict | None, by: str) -> dict:
         return check_write_limit(s, user.id) or weight.record(s, user, data, by)
 
 
-def _summary(row: Weight, duplicate: bool, points: list, today: date, units) -> str:
-    """The weigh-in in one line (R14), in the person's units. The trend's 7-day average follows when the trend has
-    one."""
+def _summary(row: Weight, duplicate: bool, today: date, units) -> str:
+    """The weigh-in in one line (R14), in the person's units."""
     if duplicate:
         return (f"Already logged: {formatting.show(row.kg, 'weigh_in', units=units)} on "
                 f"{formatting.day(row.date, today)}. Nothing new was written.")
-    text = weigh_in_text(row.kg, row.date, today, units)
-    trend = metrics.bodyweight_trend(series(points, today), today)
-    if trend is not None and trend["now_avg"] is not None:
-        text += f" 7-day average {formatting.show(trend['now_avg'], 'bodyweight_derived', units=units)}."
-    return text
+    return weigh_in_text(row.kg, row.date, today, units)

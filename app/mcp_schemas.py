@@ -1809,28 +1809,26 @@ class GetGoalsResult(BaseModel):
 class RateWindow(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    from_: str = Field(alias="from", description="The reference weigh-in's date, 14 to 42 days before today.")
-    to: str = Field(description="The latest weigh-in's date, in the last 7 days.")
+    from_: str = Field(alias="from", description="The first day the rate is worked out from, YYYY-MM-DD.")
+    to: str = Field(description="The last one.")
     days: int = Field(description="Days between the two.")
+    weighed: int = Field(description="On how many days of them there was a weigh-in.")
 
 
-class SmoothedPoint(BaseModel):
-    date: str = Field(description="The weigh-in's date, YYYY-MM-DD.")
-    kg: float = Field(description="The weigh-in, in kg.")
-    smoothed: float = Field(description="The smoothed line at that weigh-in, in kg.")
+class WeighedDay(BaseModel):
+    date: str = Field(description="A day with a weigh-in, YYYY-MM-DD.")
+    kg: float = Field(description="That day's weigh-in, or the average of its weigh-ins, in kg.")
 
 
 class BodyweightTrends(BaseModel):
-    now: float = Field(description="Body weight now: the 7-day average, else the latest weigh-in. Goals use it.")
-    smoothed: float = Field(
-        description="The smoothed trend at the latest weigh-in, in kg: each weigh-in moves it a tenth of the way "
-                    "(an exponentially weighted average, alpha 0.1).")
+    now: float = Field(description="Body weight now: the latest weigh-in, in kg, as logged. A goal goes by it too.")
+    now_on: str = Field(description="The day of that weigh-in, YYYY-MM-DD.")
     rate_per_week: float | None = Field(
-        description="How fast the smoothed line moves, in kg per week. Signed. Null without a weigh-in in the last "
-                    "7 days and one 14 to 42 days ago.")
-    rate_window: RateWindow | None = Field(description="The two weigh-ins the rate is worked out between, or null.")
+        description="How fast body weight moves, in kg per week, by a straight line through the weigh-ins of the last 6 weeks. "
+                    "Signed. Null with weigh-ins on fewer than 4 of those days.")
+    rate_window: RateWindow | None = Field(description="The days the rate is worked out from, or null.")
     weigh_ins_28d: int = Field(description="Weigh-ins in the last 28 days.")
-    series: list[SmoothedPoint] = Field(description="The last 28 days' weigh-ins, each with the smoothed line.")
+    series: list[WeighedDay] = Field(description="The days of the last 28 with a weigh-in.")
 
 
 class CaloriesTrends(BaseModel):
@@ -1885,7 +1883,7 @@ class GetTrendsResult(BaseModel):
 
     today: str = Field(description="Today's date for the person, YYYY-MM-DD.")
     bodyweight: BodyweightTrends | None = Field(
-        description="The smoothed body weight trend and its rate, or null with no weigh-in.")
+        description="Body weight now and its rate, or null with no weigh-in.")
     calories: CaloriesTrends | None = Field(
         description="Calories a day over the last 7 and 28 days, or null with no food logged in the last 28.")
     sessions: SessionsTrends = Field(description="Lift sessions this week against the weekly target.")
@@ -3242,34 +3240,11 @@ CONTEXT_ON_REQUEST = {
 }
 
 
-# get_trends' weight (body.series): now is the latest weigh-in, and the line takes one point a
-# day, the mean of that day's weigh-ins.
-class SwitchedPoint(SmoothedPoint):
-    date: str = Field(description="A day with a weigh-in, YYYY-MM-DD.")
-    kg: float = Field(description="That day's weigh-in, or the average of its weigh-ins, in kg.")
-    smoothed: float = Field(description="The smoothed line at that day, in kg.")
-
-
-class SwitchedBodyweightTrends(BodyweightTrends):
-    now: float = Field(description="The latest weigh-in, in kg, one reading and no average. A goal's latest and a "
-                                   "cardio estimate use the 7-day average instead.")
-    smoothed: float = Field(
-        description="The smoothed trend at the latest day with a weigh-in, in kg: each day's average moves it a tenth "
-                    "of the way (an exponentially weighted average, alpha 0.1).")
-    rate_window: RateWindow | None = Field(description="The two days the rate is worked out between, or null.")
-    series: list[SwitchedPoint] = Field(description="The days of the last 28 with a weigh-in, each with the smoothed "
-                                                    "line.")
-
-
 @functools.cache
 def with_context(base: type[BaseModel]) -> type[BaseModel]:
     """get_progress', get_trends' or get_goals' result with the fitting notes asked for with context true
-    (memory.fitting). get_trends' weight says what it is there (SwitchedBodyweightTrends)."""
-    more = dict(CONTEXT_ON_REQUEST)
-    if issubclass(base, GetTrendsResult):
-        more["bodyweight"] = (SwitchedBodyweightTrends | None, Field(
-            description=base.model_fields["bodyweight"].description))
-    return create_model(f"Context{base.__name__}", __base__=base, **more)
+    (memory.fitting)."""
+    return create_model(f"Context{base.__name__}", __base__=base, **CONTEXT_ON_REQUEST)
 
 
 class PlanCoverageOut(BaseModel):

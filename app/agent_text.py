@@ -468,7 +468,7 @@ DESCRIPTIONS = {
         "Spotter adds up the meal's numbers, and it is logged by its id as one food."
     ),
     "get_trends": (
-        "How the person is doing as a whole, from their own logs: the smoothed body weight trend and its rate per week, "
+        "How the person is doing as a whole, from their own logs: body weight as last weighed and its rate per week, "
         "calories a day over the last 7 and 28 days, workouts and cardio minutes this week against their "
         "targets, the Monday-to-Sunday weeks in a row with a workout and how many of the last 12 had one, and an "
         "estimate of their maintenance calories once enough food and weigh-ins are logged, else what it still "
