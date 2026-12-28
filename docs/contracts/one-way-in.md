@@ -125,7 +125,7 @@ One place: `goals.standing(g)`, in `app/services/goals.py`. Every sentence that 
 | Ahead of the plan | "79 kg now against 80 kg on the plan line today: 1 kg ahead." As today |
 | On it | "On the plan line today, at 80 kg." As today |
 | Not there | "80.9 kg now, from 84 kg: 2.9 kg to go by Tue 12 Jan, 1.35 kg a week." |
-| Not likely there by the date | the same, then "At the pace so far it would be 80 kg on that day." |
+| Not likely there by the date | the same, then "At the pace so far it would be 80 kg on that day.", or "At the pace so far it comes no nearer by that day." where the pace ends short of now |
 | The date is past | "80.9 kg now, from 84 kg: 2.9 kg to go. The date was Tue 12 Jan." |
 
 - A headline ends in "on track" or "reached", or has no word after the date. A goal not likely to come is never called on track.
