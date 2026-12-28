@@ -2420,13 +2420,15 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         low: Annotated[LimitIn, Field(description="Least.", json_schema_extra=shortly)] = None,
         high: Annotated[LimitIn, Field(description="Most.", json_schema_extra=shortly)] = None,
         target_date: Annotated[str | None, Field(
-            description="The date to reach it by, YYYY-MM-DD, after today and at most 5 years on. "
-                        + MONTH_END_RULE)] = None,
+            description="The date to reach it by, YYYY-MM-DD, after today and at most 5 years on. With none said, leave "
+                        "it out: do not ask for one first. With goal_id, the word none takes it away. " + MONTH_END_RULE)] = None,
         text: Annotated[str | None, Field(
             description="The goal in the person's words. Up to 2,000 characters.")] = None,
         start_value: Annotated[Number | None, Field(
             description="Where the person is now, in the kind's unit, weight_unit for a lift or body weight. Used only "
-                        "when nothing is logged yet to start from.")] = None,
+                        "when nothing is logged yet to start from. Left out, the first entry is the start.")] = None,
+        direction: Annotated[str | None, Field(
+            description="A body weight or measurement goal: down or up, when they say which.", json_schema_extra=shortly)] = None,
         weight_unit: Annotated[str | None, Field(
             description="kg or lb: the unit of target_value and start_value for a lift or body weight goal, as the "
                         "person said it. Leave it out for the person's units.weight. Never convert a number "
@@ -2442,7 +2444,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         data = _sent(kind=kind, exercise=exercise, measurement_kind=measurement_kind, distance_km=distance_km,
                      distance_mi=distance_mi, target_value=target_value, target_date=target_date, text=text,
                      start_value=start_value, weight_unit=weight_unit, goal_id=goal_id, status=status,
-                     revision=revision, at_weight=at_weight, scale=scale, grade=grade, aim=aim, low=low, high=high)
+                     revision=revision, at_weight=at_weight, scale=scale, grade=grade, aim=aim, low=low, high=high,
+                     direction=direction)
         return await wrapper.call("set_goal", RESULTS["set_goal"],
                                   lambda account: services.set_goal(account, data, "claude"))
 
