@@ -134,7 +134,7 @@ from typing import NamedTuple
 from sqlalchemy import Index, or_, select
 from sqlalchemy.orm import selectinload
 
-from app import db, details, fitness_store, formatting, links, metrics, reading, rules, shapes, users
+from app import db, details, fitness_store, formatting, lifting, links, metrics, reading, rules, shapes, users
 from app.fitness_store import (
     ActivityCardio as CardioEntry, ActivityClimb as Climb, ActivitySession as LiftSession, FoodLog as FoodEntry,
     FoodSaved as SavedFood, PlanGoal as Goal, PlanProgram as Program, PlanRoutine as Routine,
@@ -792,8 +792,9 @@ def _sets_wait(e: Edit) -> dict | None:
 def _went(e: Edit) -> None:
     """What was said of a set goes with it, so it is named: an undo brings both back."""
     units = users.units_for(e.user)
-    e.ends = " ".join(f"The set of {lifts.set_words(*row[2:6], units)} with {details.words(row.details, units)} was taken out."
-                      for row in e.gone) or None
+    told = [(row, details.words({k: v for k, v in row.details.items() if k != lifting.SAME_SET}, units)) for row in e.gone]
+    e.ends = " ".join(f"The set of {lifts.set_words(*row[2:6], units)} with {words} was taken out."
+                      for row, words in told if words) or None
 
 
 def _cardio_key(row) -> str:
@@ -1009,8 +1010,9 @@ def _sets(e: Edit, value) -> tuple:
     if err or errors:
         return None, rules.combine([*(err["errors"] if err else []), *errors])
     had, sent_sets = e.old["sets"], lifts.number_sets(checked, by_name)
-    kept = details.carried([(*row[:6], set_said(row)) for row in had],
+    kept = details.carried([(row[0], n, *row[2:6], set_said(row)) for row, n in zip(had, lifts.set_numbers(had))],
                            [(row[0], raw.get("set_number"), *row[2:], of) for row, raw, of in zip(sent_sets, value, said)])
+    kept = kept._replace(details=lifts.still_whole(had, sent_sets, kept, said))
     e.gone = kept.gone
     new = lifts.number_sets([{**x, "details": of} for x, of in zip(checked, kept.details)], by_name)
     same = [(lift, *of) for lift, _, *of in new] == [(lift, *of) for lift, _, *of in had]
@@ -1036,15 +1038,19 @@ def _set_details(e: Edit, value) -> tuple:
     own_lifts(e.s, e.row.user_id)  # the person's own names, for find_exercise
     by_name = {x.exercise.name: x.exercise_id for x in e.row.sets}  # a word is of the session's own lifts
     by_key = {rules.name_key(name): name for name in by_name}  # by its very name, one hidden since it was logged too
-    rows, errors, named = {row[:2]: row for row in e.old["set_details"]}, [], set()
+    had = e.old["set_details"]
+    rows, errors, named = dict(enumerate(had)), [], set()
+    places: dict[tuple, int] = {}  # a set by its lift and number: its first row. What is said of a set is said of that
+    for place, (row, n) in enumerate(zip(had, lifts.set_numbers(had))):
+        places.setdefault((row[0], n), place)
     for n, sent_row in enumerate(value, 1):
         sent_row, where = sent_row if isinstance(sent_row, dict) else {}, f"set_details row {n}"
         lift, number = (sent_row.get(field) for field in lifts.WHICH_SET)
         said = {k: v for k, v in sent_row.items() if k not in lifts.WHICH_SET}  # by their names, or as one dict, details
         name, _, candidates = rules.find_exercise(lift, list(by_name))
         name = by_key.get(rules.name_key(lift)) or name or (candidates[0] if len(candidates) == 1 else None)
-        which = (by_name.get(name), number) if type(number) is int else None
-        if which not in rows:
+        which = places.get((by_name.get(name), number)) if type(number) is int else None
+        if which is None:
             errors.append(error("invalid_set_reference", f"{where}: the session has no {quote(lift)} set {quote(number)}.",
                                 "Send exercise and set_number as the session's sets give them."))
             continue
@@ -1055,7 +1061,7 @@ def _set_details(e: Edit, value) -> tuple:
         found, err = details.check("set", said["details"] if set(said) == {"details"} else said, where=where)
         errors += err.get("errors", [err]) if err else []
         rows[which] = lifts.with_said(rows[which], found)
-    return (None, rules.combine(errors)) if errors else ([*rows.values()], None)
+    return (None, rules.combine(errors)) if errors else (lifts.begun(rows.values()), None)
 
 
 def _details(e: Edit, value) -> tuple:
@@ -1436,8 +1442,8 @@ def _said(e: Edit, field: str) -> str:
 
         if field == "sets":
             return f"sets from {written(old)} to {written(new)}"
-        return "; ".join(_said_now(f"{name_of.get(now[0], '?')} set {now[1]}", set_said(was), set_said(now), units)
-                         for was, now in zip(old, new) if was != now)
+        return "; ".join(_said_now(f"{name_of.get(now[0], '?')} set {n}", set_said(was), set_said(now), units)
+                         for was, now, n in zip(old, new, lifts.set_numbers(old)) if was != now)
     if field == "details":
         return _said_now("details", old, new, units)
     if field == "notes":

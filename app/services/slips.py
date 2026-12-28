@@ -45,7 +45,7 @@ from datetime import date, timedelta
 
 from sqlalchemy import delete, func, select, update
 
-from app import formatting, rules, users
+from app import formatting, lifting, rules, users
 from app.exercises import BY_NAME as LISTED
 from app.fitness_store import ActivitySession as Session, ActivitySet as Set
 from app.models import Exercise
@@ -99,8 +99,14 @@ def doubts(s, user, by: str, rows: list[tuple], on: date, first: int = 0, had=()
     if by != BY:
         return []
     tops, held = _tops(s, user.id, {row[0] for row in rows}, on), {(row[0], row[2]) for row in had}
-    return [[place, tops[lift][0], tops[lift][1].isoformat()] for place, (lift, _, kg, *_) in enumerate(rows)
-            if place >= first and lift in tops and (lift, kg) not in held and far(kg, tops[lift][0])]
+    out = []
+    for a_set in lifting.whole(enumerate(rows), lambda at: at[1][0], lambda at: common.set_said(at[1])):
+        lift, waits = a_set[0][1][0], False
+        for place, (_, _, kg, *_) in a_set:  # what goes on from a set that waits waits with it
+            waits = waits or place >= first and lift in tops and (lift, kg) not in held and far(kg, tops[lift][0])
+            if waits:
+                out.append([place, tops[lift][0], tops[lift][1].isoformat()])
+    return sorted(out)
 
 
 # ---------------------------------------------------------------- what waits
@@ -173,10 +179,11 @@ def _lacking(s, user, parts: list[dict], waiting: list[dict]) -> str:
     names, held, out = _names(s, parts), {_same(part): part for part in waiting}, ""
     for part in parts:
         kept, sets = held[_same(part)], []
+        numbers = lifts.set_numbers(kept["rows"])
         for (place, *_), (was, *_) in zip(part["waits"], kept["waits"]):
             now, row = part["rows"][place], kept["rows"][was]
-            if lack := common.lacking(common.set_said(row), common.set_said(now)):
-                sets.append({"exercise": names[row[0]], "set_number": row[1], **lack})
+            if not lifting.goes_on(common.set_said(row)) and (lack := common.lacking(common.set_said(row), common.set_said(now))):
+                sets.append({"exercise": names[row[0]], "set_number": numbers[was], **lack})
         out += lifts.not_added({"entry_id": kept["session"]}, sets, common.lacking(
             kept.get("details") or {}, part.get("details") or {}), users.units_for(user), "After a yes to it")
     return out
@@ -255,6 +262,8 @@ def _shown(s, user, token: str, data: dict) -> dict:
         what.append(f"{lifts.sets_text([(names[row[0]], *row[2:]) for row, *_ in some], units)} "
                     f"{'in a change to the session of' if 'changes' in part else 'on'} {formatting.day(on, today)}")
         for (lift, _, kg, reps, *_), top, _ in some:
+            if not far(kg, top):  # a part of a set that waits, and no question itself
+                continue
             why.setdefault(f"far above your heaviest {names[lift]} in the last year, {shown(top)}", {})[
                 shown(kg) + (f" for {formatting.show(reps, 'count')}" if reps else "")] = True
             weights.append(shown(kg) + (" in each hand" if each[lift] else ""))

@@ -76,8 +76,8 @@ Every write here locks the user row first (common.lock_user), then checks the wr
 (common.check_write_limit: 120 writes in 10 minutes), before any other read or work.
 """
 
-from collections import namedtuple
-from collections.abc import Collection, Iterable
+from collections import Counter, namedtuple
+from collections.abc import Collection, Iterable, Sequence
 from datetime import date, datetime, timezone
 from itertools import groupby
 from types import SimpleNamespace
@@ -326,20 +326,58 @@ def _set_words(name: str, w, r, t, d, units=None) -> tuple:
 def sets_text(sets: list[tuple], units=None) -> str:
     """_numbers_text's words of (exercise, weight, reps[, time_s, distance_m[, details]]), with what was said of a set
     after its numbers: "Back Squat 2 \u00d7 5 at 100 kg; 1 \u00d7 5 at 100 kg, 2 reps left, paused". Sets of a lift that
-    read alike, one after the other, are said once. With nothing said of any, the numbers alone."""
+    read alike, one after the other, are said once, and a set with its drops is one (set_text). With nothing said of any,
+    the numbers alone."""
     if not any(x[5:] and x[5] for x in sets):
         return _numbers_text(sets, units)
     by_lift: dict[str, list] = {}
-    for x in sets:
-        by_lift.setdefault(x[0], []).append((details.words(x[5], units) if x[5:] else "", x[:5]))
+    for rows in lifting.whole(sets, lambda x: x[0], _told):
+        numbers, said = set_text(rows, units) if len(rows) > 1 else ("", details.words(_told(rows[0]), units))
+        by_lift.setdefault(rows[0][0], []).append((said, numbers, rows[0][:5]))
     lines = []
-    for name, rows in by_lift.items():
+    for name, held in by_lift.items():
         texts = []
-        for (said, _), run in groupby(rows, key=lambda row: (row[0], row[0] and row[1])):
-            numbers = _numbers_text([x for _, x in run], units)
+        for (said, numbers, _), run in groupby(held, key=lambda one: (one[0], one[1], (one[0] or one[1]) and one[2])):
+            numbers = numbers and f"{name} {numbers}" or _numbers_text([x for *_, x in run], units)
             texts.append(", ".join(filter(None, (numbers.removeprefix(f"{name} ") if texts else numbers, said))))
         lines.append("; ".join(texts))
     return ". ".join(lines)
+
+
+def _told(x: Sequence) -> dict:
+    """What was said of a set, from the tuple sets_text takes."""
+    return x[5] if x[5:] and x[5] else {}
+
+
+def set_text(rows: Sequence[tuple], units=None) -> tuple[str, str]:
+    """(one set in one line, what was said of the whole of it), from its rows, the first and then each drop or rest-pause, as
+    sets_text takes them: ("80 kg \u00d7 8, then 60 \u00d7 6, then 40 \u00d7 8", "drop set"). Of the whole are the
+    words for how the first was done, and those that every part after it shares. The rest stands beside its own numbers."""
+    parts, said = _parts(rows, units), _of_whole(rows)
+    return ", then ".join(short if n else full for n, (full, short) in enumerate(parts)), ", ".join(said)
+
+
+def _of_whole(rows: Sequence[tuple]) -> list[str]:
+    first, *then = (_told(x).get(HOW) or [] for x in rows)
+    return list(dict.fromkeys([*first, *(word for word in (then or [[]])[0] if all(word in some for some in then))]))
+
+
+def _parts(rows: Sequence[tuple], units=None) -> list[tuple[str, str]]:
+    """Each row of one set in words, in full and with no unit after its weight: what was said of the whole is not in them."""
+    whole, out = _of_whole(rows), []
+    for name, w, r, *rest in rows:
+        (t, d), told = (*rest[:2], None, None)[:2], rest[2] if rest[2:] and rest[2] else {}
+        own = {k: v for k, v in told.items() if k not in (lifting.SAME_SET, HOW)}
+        own |= {HOW: how} if (how := [word for word in told.get(HOW) or () if word not in whole]) else {}
+        full = short = _mixed(*_set_words(name, w, r, t, d, units))
+        if w is not None and w > 0 and t is None and d is None:
+            short = full.replace(formatting.show(w, "weight_kg", units=units),
+                                 formatting.show(w, "weight_kg", unit=False, units=units), 1)
+        out.append(tuple(", ".join(filter(None, (text, details.words(own, units)))) for text in (full, short)))
+    return out
+
+
+HOW = "technique"  # the label for how a set was done (shapes.DETAILS)
 
 
 def _numbers_text(sets: list[tuple], units=None) -> str:
@@ -381,8 +419,54 @@ def session_dict(t: LiftSession) -> dict:
     """A session with its sets, in the order they were logged. time_s and distance_m are null on a set of reps. What was
     said of the workout and of a set is in its details, there only when there is any."""
     out = with_details(row_dict(t), t.details)
-    out["sets"] = [with_details({"exercise": x.exercise.name, **{f: getattr(x, f) for f in SET_FIELDS[1:]}}, x.details)
-                   for x in sorted(t.sets, key=lambda x: x.id)]
+    out["sets"] = set_dicts(t.sets)
+    return out
+
+
+def set_dicts(stored: Iterable) -> list[dict]:
+    """A session's stored sets as every answer gives them, a row each, in the order they were logged. A drop or a rest-pause
+    is a row with the number of its set, and same_set true in its details."""
+    rows = sorted(stored, key=lambda x: x.id)
+    numbers = lifting.numbers((x.exercise.name, x.set_number, details.load(x.details)) for x in rows)
+    return [with_details({"exercise": x.exercise.name, **{f: getattr(x, f) for f in SET_FIELDS[1:]}, "set_number": n}, x.details)
+            for x, n in zip(rows, numbers)]
+
+
+def whole_sets(sets: Iterable[dict], units=None) -> list[dict]:
+    """The rows of set_dicts as a page or a card draws them, a set each, in the order they began: {exercise, set_number,
+    said: what was said of the whole of a set with parts, such as "drop set", else "", parts: its rows, the first and then
+    each drop or rest-pause, each with its words, "60 kg \u00d7 6, 1 left", and text: the set in one line, "Set 3, drop set:
+    80 kg \u00d7 8, then 60 \u00d7 6, then 40 \u00d7 8"}. A warm-up is a set of its own and has a number."""
+    out = []
+    for rows in lifting.whole(sets, lambda x: x["exercise"], lambda x: x.get("details") or {}):
+        given = [(x["exercise"], x["weight_kg"], x["reps"], x["time_s"], x["distance_m"], x.get("details")) for x in rows]
+        if len(rows) > 1:
+            (line, said), words = set_text(given, units), [full for full, _ in _parts(given, units)]
+        else:
+            told = {k: v for k, v in _told(given[0]).items() if k != lifting.SAME_SET}
+            line = ", ".join(filter(None, (_mixed(*_set_words(*given[0][:5], units)), details.words(told, units))))
+            said, words = "", [line]
+        number = rows[0]["set_number"]
+        out.append({"exercise": rows[0]["exercise"], "set_number": number, "said": said,
+                    "parts": [{**x, "words": text} for x, text in zip(rows, words)],
+                    "text": f"Set {formatting.show(number, 'count')}{f', {said}' if said else ''}: {line}"})
+    return out
+
+
+def only_part(said) -> dict:
+    """Of what was said of a set, whether it is a part of the one before it, for a line that says a set's numbers alone."""
+    return {lifting.SAME_SET: True} if lifting.goes_on(said or {}) else {}
+
+
+def begun(rows: Iterable[tuple], seen: Collection[int] = ()) -> list[tuple]:
+    """Sets, from their items, with the first of each lift a set of its own whatever was said: nothing is before it that
+    could go on. seen: the lifts with a set before these."""
+    out, seen = [], set(seen)
+    for row in rows:
+        if row[0] not in seen and lifting.goes_on(set_said(row)):
+            row = with_said(row, {lifting.SAME_SET: None})
+        seen.add(row[0])
+        out.append(row)
     return out
 
 
@@ -396,7 +480,7 @@ def number_sets(sets: list[dict], by_name: dict, after: dict | None = None) -> l
         ex_id = by_name[x["exercise"]].id
         counts[ex_id] = counts.get(ex_id, 0) + 1
         keyed.append(_items(ex_id, counts[ex_id], x))
-    return keyed
+    return begun(keyed, after or ())
 
 
 def _items(ex_id: int, number: int, x: dict) -> tuple:
@@ -409,7 +493,31 @@ def set_rows(session: LiftSession | None) -> list[tuple]:
     return [set_row(x) for x in sorted(session.sets, key=lambda x: x.id)] if session is not None else []
 
 
-def highest(rows: list[tuple]) -> dict[int, int]:
+def still_whole(had: Sequence[tuple], sent: Sequence[tuple], kept: details.Carried, said: Sequence[dict]) -> list[dict]:
+    """What is kept of each set of an edited list (details.carried), with a part of a set still one only where it follows its
+    own set: the first part of a set whose beginning was taken out is the set now, and the rest go on from it. A part the
+    edit itself names one is what it says. had, sent: the old list and the new one, from their items."""
+    of, out, before = {}, [], {}  # the old set each old row is of; the set that each lift is at in the new list
+    for n, rows in enumerate(lifting.whole(enumerate(had), lambda at: at[1][0], lambda at: set_said(at[1]))):
+        of |= {place: n for place, _ in rows}
+    for n, (row, told, was, named) in enumerate(zip(sent, kept.details, kept.was, said)):
+        its = of.get(was, ("new", n))
+        if lifting.goes_on(told):
+            if lifting.goes_on(named):
+                its = before.get(row[0], its)
+            elif before.get(row[0]) != its:
+                told = {k: v for k, v in told.items() if k != lifting.SAME_SET}
+        before[row[0]] = its
+        out.append(told)
+    return out
+
+
+def set_numbers(rows: Iterable[tuple]) -> list[int]:
+    """The number of the set each of a session's rows is of, from their items, as every answer gives it."""
+    return lifting.numbers((row[0], row[1], set_said(row)) for row in rows)
+
+
+def highest(rows: Iterable[tuple]) -> dict[int, int]:
     """{exercise id: its highest set number} in these rows, which the next set of it goes on from."""
     top: dict[int, int] = {}
     for ex_id, n, *_ in rows:
@@ -1039,31 +1147,54 @@ def _referenced_sets(stored: list[tuple], said: list[tuple], rows: list[dict], r
     """([(a set not there yet, its row by the number it was sent with)], what was said of those that are there and they
     do not have, as edit_entry's set_details takes it, a refusal). stored: the session's sets. said: those and the ones
     that wait (slips.whole), whose numbers are taken: one of them sent again goes on waiting."""
-    seen, top = {row[:2]: row for row in stored}, highest(said)
-    waits = {row[:2] for row in said} - set(seen)
-    fresh, lacks = [], []
+    kept, top = {row[:2] for row in stored}, highest(said)  # each row by the number it is kept under
+    held: dict[tuple[int, int], list[tuple]] = {}  # each set by the number the person is told, with its parts
+    told = {row[:2]: n for rows in (said, stored) for row, n in zip(rows, set_numbers(rows))}  # as a read says the saved ones
+    for row in said:
+        held.setdefault((row[0], told[row[:2]]), []).append(row)
+    last = highest(held)
+    fresh, lacks, met = [], [], Counter()
     for row, raw in zip(rows, rows_sent, strict=True):
         set_number = raw.get("set_number")
         if type(set_number) is not int or not 1 <= set_number <= rules.SESSION_SETS[1]:
             return [], [], rules.error("invalid_set_reference", "Every targeted set needs a whole set number.",
                                        "Use the lift's next set number, or its original number to repeat a request.")
         movement = by_name[row["exercise"]].id
+        part = lifting.goes_on(row.get("details") or {}) and movement in last
+        if part and set_number == last[movement] + 1:  # numbered on, as a set would be: it is of the last one there is
+            set_number -= 1
         key = movement, set_number
-        one = _items(*key, row)
-        if key in seen:
-            if seen[key][2:6] != one[2:6]:
+        one, there = _items(*key, row), held.get(key, [])
+        if part:  # it has its set's number, so which part it is goes by its values, each of those there once
+            alike = [x for x in there[1:] if x[2:6] == one[2:6]]
+            was = alike[met[key, one[2:6]]] if len(alike) > met[key, one[2:6]] else None
+            met[key, one[2:6]] += 1
+        else:
+            was = there[0] if there else None
+        if was is not None:
+            if was[:2] not in kept and was[:2] not in {x[:2] for _, x in fresh}:  # it goes on waiting
+                fresh.append((row, (*was[:2], *one[2:])))
+                continue
+            if was[2:6] != one[2:6]:
                 return [], [], rules.error("set_reference_conflict", "That set number already has different values.",
                                            "Read the session and edit the existing set if it needs a correction.")
-            if lack := lacking(set_said(seen[key]), set_said(one)):
+            if not part and (lack := lacking(set_said(was), set_said(one))):
                 lacks.append({"exercise": row["exercise"], "set_number": set_number, **lack})
             continue
-        if key not in waits and set_number != top.get(movement, 0) + 1:
+        if set_number != last.get(movement, 0) + (not part):
             return [], [], rules.error("invalid_set_reference", "That set is not the next set for this lift.",
                                        "Read the current session and use the next set number.")
-        top[movement] = max(top.get(movement, 0), set_number)
-        seen[key] = one
+        top[movement], last[movement] = top.get(movement, 0) + 1, set_number
+        one = (movement, top[movement], *one[2:])
+        held.setdefault(key, []).append(one)
         fresh.append((row, one))
     return fresh, lacks, None
+
+
+def _as_kept(x: dict, row: tuple) -> dict:
+    """A checked set with what is kept of what was said of it, from its items."""
+    told = set_said(row)
+    return {**{k: v for k, v in x.items() if k != "details"}, **({"details": told} if told else {})}
 
 
 def not_added(entry: dict, sets: list[dict], said: dict, units=None, when: str = "To add it") -> str:
@@ -1165,6 +1296,8 @@ def log_lifts(user_id: int, data: dict | None, by: str, no_load: bool = False) -
             stored = set_rows(target)
             said = slips.whole(s, user.id, session_id, stored)
             fresh = list(zip(sets, number_sets(sets, by_name, highest(said))))  # on from a set that waits, too
+        seen = {row[0] for row in said}
+        fresh = [(_as_kept(x, row), row) for (x, _), row in zip(fresh, begun((row for _, row in fresh), seen))]
         said = [*said, *(row for _, row in fresh)]
         waits = slips.doubts(s, user, by, said, on, len(said) - len(fresh))
         part = {"date": on.isoformat(), "rows": said, "waits": waits}
@@ -1208,7 +1341,7 @@ def write_sets(s: Session, user, target: LiftSession | None, session_id: int | N
     """Checked sets written, whole being the session's list with them: added to target, or as a new session of that day,
     by session_id when an id is kept for it. log_lifts' own, and the yes to sets that waited (slips). said: the workout's
     own details. start: when it began."""
-    units = users.units_for(user)
+    units, whole = users.units_for(user), begun(whole)
     new = labels.new_words(s, user.id, [said or {}, *(x.get("details") or {} for x in sets)])
     if target is not None:
         return labels.told(_add(s, target, sets, whole, notes, by_name, by, today, units, said, start), new)
