@@ -82,7 +82,7 @@ def test_progress_holds_get_trends_figures(client, account):
     [said] = [n for n in food.find_all("span", "note") if "data-read-note" in n.attrs]
     assert signed_in.text(said) == ("7-day average" if averaged else "Last 7 days")
     held = {"4-week average": show(cal["avg_28d"], "kcal")}
-    held |= {"Estimate to keep your weight": show(m["kcal"], "maintenance")} if m else {"Estimate to keep your weight": "Not known yet"}
+    held |= {"Calories to keep your weight": show(m["kcal"], "maintenance")} if m else {"Calories to keep your weight": "Not known yet"}
     assert signed_in.rows(food) == held
     counted = {name: f"{n} day{'' if n == 1 else 's'}" for name, n in (("Logged in 4 weeks", cal["days_logged_28d"]),
                                                                       ("Logged in 7 days", cal["days_logged_7d"]))}
@@ -94,7 +94,7 @@ def test_progress_holds_get_trends_figures(client, account):
     assert [signed_in.text(t) for t in food.find_all("text", "goal-words")] == (
         [] if cal["target_kcal"] is None else [f"Target {show(cal['target_kcal'], 'kcal', unit=False)}"])
     if m:
-        stands = signed_in.facts(signed_in.row(food, "Estimate to keep your weight"))
+        stands = signed_in.facts(signed_in.row(food, "Calories to keep your weight"))
         assert stands == {"Days counted": f"{on_day(m['from'], today)} to {on_day(m['to'], today)}", "Days with food": show(m["days_logged"], "count"),
                           "Eaten a day": show(m["intake_avg_kcal"], "kcal"), "Average weight moved": show(m["weight_change_kg"], "weight_change"), "Left out": "today, which is not over yet"}
 
@@ -289,7 +289,8 @@ def likely(g: dict, today: str) -> str:
 
 def left_of(g: dict, q: str) -> str:
     """What stands under a goal's bar after its figure: the way still to go, and nothing once it is reached."""
-    return "" if g["status"] == "reached" else f" {show(abs(g['target_value'] - g['latest']), q)} to go."
+    faster = " faster" if q == "goal_time" else ""  # a time is beaten
+    return "" if g["status"] == "reached" else f" {show(abs(g['target_value'] - g['latest']), q)}{faster} to go."
 
 
 def test_each_goal_holds_get_goals_figures(client, account):

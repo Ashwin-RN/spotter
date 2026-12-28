@@ -1541,7 +1541,7 @@ def test_the_trends_show_every_number(signed, monkeypatch):
     [aim] = food.find_all("svg", "aim")  # the goal's dashed line, said to a screen reader and named beside it
     assert signed_in.described(aim) == "Your target. The dashed line is your target, 2,200 kcal a day."
     assert "Target 2,200" in signed_in.text(food)
-    assert signed_in.rows(food) == {"4-week average": "2,210 kcal", "Estimate to keep your weight": "2,480 kcal"}
+    assert signed_in.rows(food) == {"4-week average": "2,210 kcal", "Calories to keep your weight": "2,480 kcal"}
     # A percent is whole.
     assert signed_in.facts(food) == {"Logged in 4 weeks": "1 day", "Logged in 7 days": "6 days", "From estimates": "13%",
                                      **KEEPS}
@@ -1561,15 +1561,15 @@ def test_the_trends_without_the_numbers(signed, monkeypatch):
     """No weigh-ins, no food in 28 days: neither has a panel, a figure or a 0. Training always shows a number."""
     page = trends_page(signed, monkeypatch, EMPTY_TRENDS)
     assert signed_in.panels(page) == ["Lifts", "Last 28 days"]
-    assert not {"kcal", "Weigh-ins", "Estimate to keep your weight"} & set(re.findall("kcal|Weigh-ins|Estimate to keep your weight", page))
+    assert not {"kcal", "Weigh-ins", "Calories to keep your weight"} & set(re.findall("kcal|Weigh-ins|Calories to keep your weight", page))
     days = signed_in.panel(page, "Last 28 days")
     assert signed_in.rows(days) == {"Lift sessions a week": "0", "Cardio in 7 days": "0 min"}
     assert signed_in.facts(days) == {"In the last 7 days": "0 lift sessions"}
     # With a weigh-in there is a panel to say what the missing estimate needs.
     weighed = trends_page(signed, monkeypatch, {**EMPTY_TRENDS, "bodyweight": TRENDS["bodyweight"]})
     weight = signed_in.panel(weighed, "Body weight")
-    assert signed_in.rows(weight) == {"Weigh-ins": "25", "Estimate to keep your weight": "Not known yet"}
-    [needs] = signed_in.row(weight, "Estimate to keep your weight").find_all("p")
+    assert signed_in.rows(weight) == {"Weigh-ins": "25", "Calories to keep your weight": "Not known yet"}
+    [needs] = signed_in.row(weight, "Calories to keep your weight").find_all("p")
     assert signed_in.text(needs) == "Needs food logged on 14 more of the last 21 days."
 
 
@@ -1585,9 +1585,9 @@ def test_the_trends_without_a_rate_or_a_week_of_food(signed, monkeypatch):
     assert signed_in.text(signed_in.row(weight, "Weigh-ins")) == "Weigh-ins 25 Latest 79.4 kg"
     assert signed_in.text(food.find_all("p", "big")[0]) == "No average"
     assert "No food logged in the last 7 days." in signed_in.text(food)
-    assert signed_in.rows(food) == {"4-week average": "2,210 kcal", "Estimate to keep your weight": "Not known yet"}
+    assert signed_in.rows(food) == {"4-week average": "2,210 kcal", "Calories to keep your weight": "Not known yet"}
     assert signed_in.facts(food) == {"Logged in 4 weeks": "1 day", "Logged in 7 days": "0 days", "From estimates": "13%"}
-    held = signed_in.text(signed_in.row(food, "Estimate to keep your weight"))
+    held = signed_in.text(signed_in.row(food, "Calories to keep your weight"))
     assert "Needs weigh-ins in the last 7 days and around 21 days ago." in held
     assert "sample data" not in page
 
@@ -1772,9 +1772,9 @@ HEART = {**WAIST, "label": "Resting heart rate 52 bpm", "measurement_kind": "res
     (WEIGHT, "latest_weigh_in", f"Now 79.6{NB}kg. 4.6 kg to go.", "the latest weigh-in"),
     ({}, "best_28d", f"Now 85{NB}kg. 15 kg to go.", "the best estimated max in 28 days"),
     ({}, "latest", f"Now 85{NB}kg. 15 kg to go.", "the latest session's estimated max"),
-    (RUN, "best_28d", "Now 29:30. 2:30 to go.", f"the best 5{NB}km time in 28 days"),
-    (RUN, "latest", "Now 29:30. 2:30 to go.", f"the latest 5{NB}km time"),
-    ({**RUN, "distance_km": 10.55}, "latest", "Now 29:30. 2:30 to go.", f"the latest 10.55{NB}km time"),
+    (RUN, "best_28d", "Now 29:30. 2:30 faster to go.", f"the best 5{NB}km time in 28 days"),
+    (RUN, "latest", "Now 29:30. 2:30 faster to go.", f"the latest 5{NB}km time"),
+    ({**RUN, "distance_km": 10.55}, "latest", "Now 29:30. 2:30 faster to go.", f"the latest 10.55{NB}km time"),
     (WAIST, "latest", f"Now 86.5{NB}cm. 6.5 cm to go.", "the latest waist"),
     (HEART, "latest", f"Now 57{NB}bpm. 5 bpm to go.", "the latest resting heart rate"),
 ], ids=["weight-latest", "lift-best", "lift-latest", "run-best", "run-latest", "run-10.55",
@@ -1938,7 +1938,7 @@ def test_each_card_on_the_page_is_its_goal_charts_goal(signed, monkeypatch, stat
             continue
         wide = formatting.widen([g["latest"], g["should_be_today"]], q)
         now = formatting.show(g["latest"], q, page=True, widened=wide)
-        left = formatting.show(abs(g["target_value"] - g["latest"]), q)
+        left = formatting.show(abs(g["target_value"] - g["latest"]), q) + (" faster" if q == "goal_time" else "")
         assert goal["small"] == f"Now {now}.{'' if g['status'] == 'reached' else f' {left} to go.'}"
         assert goal["way"] == {"says": f"Now {now}. It started at {start}. The goal is {target}.", "mark": not g["line_ended"]}
 
@@ -2556,3 +2556,14 @@ def test_at_the_write_limit_a_status_that_changes_nothing_lands_as_unchanged(sig
     assert len(calls(uid)) == writes
     r = set_status(signed, made, "dropped")
     assert r.status_code == 429 and [g.status for g in rows(Goal, uid)] == ["open"]
+
+
+@pytest.mark.parametrize("field, wrong", [("calorie_target_kcal", "a\x00b"), ("protein_target_g", "12abc"),
+                                          ("add_back_exercise_kcal", "yes")])
+def test_the_amounts_form_with_a_record_no_form_draws_is_refused_and_keeps_what_was_typed(client, field, wrong):
+    """What the form was drawn with is a number, nothing, or the switch's "on" (signed-in-look.md, 23)."""
+    sign_in(client)
+    before = only_user().calorie_target_kcal
+    r = post(client, "/settings/targets", calorie_target_kcal="2100", **{f"drawn_{field}": wrong})
+    assert r.status_code == 400 and web.TARGETS_ERROR_GENERAL in r.text and 'value="2100"' in r.text
+    assert only_user().calorie_target_kcal == before

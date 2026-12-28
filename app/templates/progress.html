@@ -16,8 +16,8 @@
 {% if unread %}{{ rows.unread() }}{% endif %}
 {% macro hold() %}
   {% if m %}
-  {% call rows.row("Estimate to keep your weight", m.kcal|show("maintenance")) %}
-    <p class="note">Eat about this much a day and your weight should stay the same. It comes from your food and your weigh-ins.</p>
+  {% call rows.row("Calories to keep your weight", m.kcal|show("maintenance")) %}
+    <p class="note">Eat about this much a day and your weight should stay the same. It is an estimate from your food and your weigh-ins.</p>
     <dl class="facts"><dt>Days counted</dt> <dd>{{ m.from|on_day(today) }} to {{ m.to|on_day(today) }}</dd>
       <dt>Days with food</dt> <dd>{{ m.days_logged|show("count") }}</dd>
       {% if without[21] %}<dt>Left out</dt> <dd>{{ without[21] }}</dd>{% endif %}
@@ -25,7 +25,7 @@
       <dt>Average weight moved</dt> <dd>{{ m.weight_change_kg|show("weight_change") }}</dd></dl>
   {% endcall %}
   {% elif trends %}
-  {% call rows.row("Estimate to keep your weight", words="Not known yet") %}<p class="note">{{ trends.maintenance_note or "Not enough logged yet for an estimate." }}</p>{% endcall %}
+  {% call rows.row("Calories to keep your weight", words="Not known yet") %}<p class="note">{{ trends.maintenance_note or "Not enough logged yet for an estimate." }}</p>{% endcall %}
   {% endif %}
 {% endmacro %}
 {% if not (bw or cal or lifts or activities or trained or only) %}

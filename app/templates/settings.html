@@ -59,7 +59,7 @@
   {% endcall %}
 </div>
 {# The questions a person is asked once (app/wants.py, contract first-time-set-up.md, piece 5), a row and a form each: a form
-   names the question it asks, so saving one leaves the others as they are. One asked before can be put back to No answer. #}
+   names the question it asks, so saving one leaves the others as they are. One asked before can be put back to Not set. #}
 {{ saved_at(cards.answers) }}
 <div class="list on" id="{{ cards.answers }}">
   {% for row in asked_rows %}
@@ -203,7 +203,7 @@
 <div class="list" id="account">
   {% if not restricted %}
   {% call rows.row("Account ids") %}
-    <dl class="facts"><dt>Sign-in id</dt> <dd><code>{{ user.subject }}</code></dd><dt>Account id</dt> <dd><code>{{ user.id }}</code></dd></dl>
+    <dl class="facts"><dt>Sign-in id</dt><dd><code>{{ user.subject }}</code></dd><dt>Account id</dt><dd><code>{{ user.id }}</code></dd></dl>
     <p class="note">Ask your assistant "who am I" to see the same 2 ids.</p>
   {% endcall %}
   {% endif %}
