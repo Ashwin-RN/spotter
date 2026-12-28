@@ -2845,3 +2845,26 @@ Written 2026-12-28. Built 27 and 28 December 2026 on the branch `rebuild/figures
 
 - The entry above says the live database has to be copied before 0038. The owner chose no copy: nobody else uses it yet.
 - An average in grams is given to 2 decimals, such as 129.75 g of protein.
+
+## The new public pages
+
+Written 2026-12-28. Built 27 and 28 December 2026 on the branch `build/website`, and joined with the notebook, the one read and the first chat after those went live.
+
+| Part | What it did |
+|---|---|
+| Home, `/setup`, `/hi`, `/faq` | Rewritten or new, in a new look. The steps for each AI app stand on `/setup`, and the questions on `/faq` |
+| Sign-in, the choices, the policies and every message | The same words in the new frame |
+| `/start` and `/your-ai` | Out. The person's own AI asks the questions, and they stand on Settings. The rule to paste is one closed line on `/setup`. Skip all, and the links that open Claude or ChatGPT with the line typed in, went with them |
+| The way on from the choices page | To `/setup` while the AI may ask and a question was never asked, else to Today |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| Page pictures: 22 pages in 3 or 5 views, phone and laptop, day and night, some with scripts off | 84 captures, 0 red. Home, `/setup` and `/faq` once more after the last words changed: 15, 0 red |
+| One outside review of the joined code | 10 findings. 2 put right: when the 3 boxes are ticked (the AI gives the link in the first chat), and that a note about the person goes at once. The other 8 are about a server of one's own with no address set, rare cases, and unused code of the old Home |
+
+### Open
+
+- The old Home's lists and counts are still in `app/web.py`, read by old tests alone.
+- The steps for ChatGPT and Antigravity were not done to the end with Spotter.

@@ -36,7 +36,8 @@ QUESTIONS = (
     ("who", "Who sees your log", (
         ("Who can read it?", "You, your AI and the company behind it. The person who runs Spotter can reach the "
          "database, which Railway hosts."),
-        ("Can my AI delete things?", "You get a link and press delete, unless Settings says otherwise."),
+        ("Can my AI delete things?", "You get a link and press delete, unless Settings says otherwise. A note about you goes at once when you say so, "
+         "and can be brought back."),
         ("Can I leave?", "Yes. Download your log and delete your account. Your AI keeps its chats."),
     )),
     ("trust", "What to trust", (

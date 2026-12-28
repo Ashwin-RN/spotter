@@ -27,7 +27,7 @@ PICTURES = {
     "antigravity-row": ("The 2 ends of the MCP Servers row on that page: its name, and its 2 icons with the left one ringed.", (300, 49), None),
 }
 
-SIGN_IN = ("Sign in with Google when it asks. The first time, tick all 3 boxes. You're 18 or over and agree to the Terms, "
+SIGN_IN = ("Sign in with Google when it asks. In your first chat your AI gives you a link: tick all 3 boxes there. You're 18 or over and agree to the Terms, "
            "Spotter keeps the health data you log, and shares it with your AI.")
 
 APPS = (
@@ -36,7 +36,7 @@ APPS = (
      "limit": "Added on a computer, it's on your phone too. Free plans get 1 connector.",
      "steps": (('In a chat: "+", "Plugins", "Add or manage plugins".', "claude-menu"),
                ('Press "New", then "Add custom connector".', "claude-new"),
-               ('Paste the address. "Continue", "Add", sign in, tick 3 boxes.', "claude-form"),
+               ('Paste the address. "Continue", "Add", then sign in.', "claude-form"),
                ('Switch it on under "+", "Plugins", "Connectors".',)),
      "open": ("Open Claude's plugins", "https://claude.ai/plugins"),
      "needs": "Add it on the website or the desktop app, once. Then it works in the phone app too. The free plan has room for "
@@ -53,7 +53,7 @@ APPS = (
      "limit": "On the web, for Business, Enterprise and Edu. Plus has the form too.",
      "steps": (('Open "Plugins".', "chatgpt-side"), ('Press "Add", then "Add custom MCP server".', "chatgpt-add"),
                ("Name it, paste the address.", "chatgpt-form"), ('Tick the box, then "Create as a plugin".', "chatgpt-tick"),
-               ("Install it, sign in, tick 3 boxes. Type \"@\" to pick it.",)),
+               ("Install it and sign in. Type \"@\" to pick it.",)),
      "open": ("Open ChatGPT's plugins", "https://chatgpt.com/plugins"),
      "needs": "Do this on the website, not in the phone app. OpenAI lists it for Business, Enterprise or Edu plans. We saw the "
               "same form on Plus.",
@@ -74,8 +74,8 @@ APPS = (
                "through that computer while it is on."),
      "long": ("In the desktop app: \"Plugins\", then \"Installed\". On \"MCP Servers\", press the left icon. It copies a file's path.",
               "Open that file, paste the lines below and save.",
-              'Restart the app. Press "Authenticate" and sign in with Google. Paste the code it gives you, then "Submit". The '
-              "first time, tick all 3 of Spotter's boxes.", "Start a new conversation and say hello."),
+              'Restart the app. Press "Authenticate" and sign in with Google. Paste the code it gives you, then "Submit". In '
+              "your first chat your AI gives you a link: tick all 3 of Spotter's boxes there.", "Start a new conversation and say hello."),
      "code": '{"mcpServers": {"spotter": {\n  "serverUrl": "{address}"\n}}}',
      "tool": {"label": "Antigravity CLI", "before": "Run this once. It is added for all your projects.",
               "code": "agy mcp add --type http spotter {address}",
