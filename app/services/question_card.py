@@ -35,14 +35,14 @@ from dataclasses import replace
 from datetime import date, timedelta
 from types import SimpleNamespace
 
-from app import calllog, charts, day_rules, db, formatting, metrics, pieces, users
+from app import calllog, charts, day_rules, db, formatting, pieces, users
 from app.models import User
 from app.services import memory, page_reads, subjects
 
 log_ = logging.getLogger("spotter.cards")
 
 KINDS = {"strips": "line", "figure": "body", "bars": "bars", "entries": "list", None: "words"}  # by a Drawing's picture
-WEIGHED_DAYS = metrics.TWELVE_WEEKS_DAYS  # up to so many days, a weight's line is the weigh-ins themselves. Over more, a week's average
+WEIGHED_DAYS = 92  # 3 months at their longest. Up to so many days, a weight's line is the weigh-ins themselves. Over more, a week's average
 WEEKLY = "Average of each week"
 LISTED = 5  # the entries a card lists: the rest are behind the link
 

@@ -41,7 +41,7 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 | A line has the answer's own words. When one reads badly, the service that says it is put right | A second wording for the card, which could come to differ from the chat |
 | Plain script and style, with the fonts inside the page | React, tried first on a drawn card: about 7 times the size, and a build step. The question card has it, for its moving parts |
 | Red means one thing on both cards: over something to stay under, such as calories or the high side of a range. Which goals those are is `OF` in `app/services/targets.py`. A new best and a goal reached are gold (the owner's word, 28 December 2026) | Red for whatever is past a mark: a new best and enough protein looked like a fault |
-| A weight's line goes through the weigh-ins themselves, and the large figure is the latest one: it is the person's actual data (the owner's word, 28 December 2026). Over more than 12 weeks it has a point a week, and says "Average of each week" | A smoothed line and a 7-day average: they showed a weight that no scale had shown, and "Reached" stood above its goal line |
+| A weight's line goes through the weigh-ins themselves, and the large figure is the latest one: it is the person's actual data (the owner's word, 28 December 2026). Over more than 3 months (92 days) it has a point a week, and says "Average of each week" | A smoothed line and a 7-day average: they showed a weight that no scale had shown, and "Reached" stood above its goal line |
 | Each point of a line is a small dot where the points are 9 px apart or more, on average. Closer, it is the plain line. The space decides, not the range, on both cards and for every line | Dots on every line: at 12 weeks on a phone they run together |
 | The gold is `#ffc738`, the web pages' own | A gold of the card's own |
 | A figure the person never wants brought up is left off | Showing it because it is only a picture |
@@ -49,6 +49,7 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 ## To add or take away
 
 - **A kind with a graph:** a row in `GRAPHS`. **A kind with 1 line:** a row in `SAYS`. **One more thing tracked in food:** `_tracked`. All 3 are in `app/services/cards.py`, and the page needs no change for them.
+- **Before anything is drawn:** ask how it appears, and what would make it stand out to a person who looks back at it. The cue is a shape or a place, never a colour alone, so that it holds in every look a person may pick later (the owner's word, 28 December 2026).
 - **A function with a card:** its name in `WITH_CARD` and `meta=card` where it is declared, both in `app/mcp_server.py`.
 - **The look:** the colours are the names at the top of `log.css`, the tall font is `TALL` in `app/cards/__init__.py`, and which kinds have a graph is `GRAPHS`. The parts stand in the order `drawn` puts them, in `cards.py`. The look is kept apart from the figures and the drawing, so that people could design their own card some day.
 - **The tests:** `tests/test_cards.py` (the figures), `tests/test_card_hook.py` (what is sent), `tests/test_card_page.py` and `tests/browser/test_card_page.py` (the page). Then draw it at phone and computer width and look. It must draw in under 200 ms on a processor slowed 4 times.

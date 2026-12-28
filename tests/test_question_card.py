@@ -194,3 +194,11 @@ def test_two_weigh_ins_of_one_day_are_not_made_into_one(chat):
     for kg in (80, 79):
         chat.send(**weigh(kg, n=1))
     assert [p[1] for p in line(ask(chat, "weight", over="4w"))["points"]] == [81, 79]
+
+
+@pytest.mark.parametrize("days, by", [(92, None), (93, "Average of each week")])
+def test_a_weight_s_line_goes_by_the_week_only_over_3_months(chat, days, by):
+    for n in range(100, -1, -4):
+        chat.send(**weigh(80 + n / 50, n=n))
+    one = line(ask(chat, "weight", over=ago(days - 1)))
+    assert one["by"] == by and (one["latest"] is None) == (by is None)
