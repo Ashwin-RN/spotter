@@ -17,7 +17,7 @@
 {% if on_today and week and not new_account %}
 <header class="head"><details><summary><h1>Today</h1><em>{{ on|day(today) }}</em></summary>
   <nav class="week" aria-label="The last 7 days"><ul>{% for d in week %}<li><a href="/day/{{ d.date }}"{% if loop.last %} aria-current="date"{% endif %}><i class="{{ d.block }}"></i> <span aria-hidden="true">{{ (d.date|day(today))[:3] }}</span> <span class="sr">{{ d.words }}.</span></a></li>{% endfor %}</ul></nav>
-  <p class="note">A whole block is a day with lifts, half a block is any other training.</p>
+  {{ rows.keys() }}
   {{ days_nav() }}
 </details></header>
 {% else %}
@@ -34,8 +34,8 @@
 {% endif %}
 
 {% if new_account %}
-{% call rows.hello("lifter", "Your record starts here", "Send this to your AI. " ~ ("It asks you " ~ unasked|show("count") ~ " question" ~ ("" if unasked == 1 else "s") ~ ". After that, tell" if unasked else "Then tell") ~ " it what you ate, lifted or did." if sends else "Sending to your AI is off. What you add by hand below shows here.", "Hey, can you help me set up Spotter?" if sends else none) %}
-  {% if sends %}<a class="first" href="/setup">Not added yet? How to add it</a>{% endif %}
+{% call rows.hello("lifter", "Your record starts here", "Send this to your AI. " ~ ("It asks you " ~ unasked|show("count") ~ " question" ~ ("" if unasked == 1 else "s") ~ ". " if unasked else "") ~ "Then tell it what you eat, lift or do." if sends else "Sending to your AI is off. You can add things by hand below.", "Hey, can you help me set up Spotter?" if sends else none) %}
+  {% if sends %}<a class="first" href="/setup">Add Spotter to your AI first</a>{% endif %}
   {% if unasked and not sends %}<a class="first" href="{{ asked_href }}">{{ asked_words }}: {{ unasked|show("count") }} question{{ "" if unasked == 1 else "s" }}</a>{% endif %}
 {% endcall %}
 {% endif %}
@@ -44,28 +44,29 @@
 {% if unasked and not new_account %}<p class="note asked"><a class="day-link" href="{{ asked_href }}">{{ asked_words }}: {{ unasked|show("count") }} question{{ "" if unasked == 1 else "s" }}</a></p>{% endif %}
 <div class="board">
 {% if not new_account %}
-{% set aim_link %}<a href="/goals#targets">Set one</a>{% endset %}
+{% set aim_link %}{% if on_today %}<p class="note"><a class="day-link" href="/goals#targets">Set a calorie target</a></p>{% endif %}{% endset %}
 {% set net = food.net_kcal if food else none %}
 <section class="panel of-food{% if eaten %} whole split{% endif %}" aria-labelledby="food-title"{% if eaten %} data-eaten{% endif %}><div>
   <div class="eaten{% if not (eaten and eaten.dial) %} alone{% endif %}"><div>
     <h2 id="food-title">{{ ("Eaten today so far" if glance and glance.days.food_not_over else "Eaten today") if on_today else "Eaten" }}</h2>
     {% if eaten %}<p class="big" data-big>{{ food.total_kcal|show("kcal") }}</p>
-    <p class="note" data-note>{% if food.target_kcal is not none %}of {{ food.target_kcal|show("kcal") }}{% else %}No calorie target set{% if on_today %}. {{ aim_link }}{% endif %}{% endif %}{% if has_estimate %}<br>{{ food.estimated_kcal|show("kcal") }} estimated{% if food.estimated_share_pct is not none %}, {{ food.estimated_share_pct|show("percent") }}{% endif %}{% endif %}</p>
+    <p class="note" data-note>{% if food.target_kcal is not none %}Target {{ food.target_kcal|show("kcal") }}{% endif %}{% if has_estimate %}{% if food.target_kcal is not none %}<br>{% endif %}{{ food.estimated_kcal|show("kcal") }} is estimated{% endif %}</p>
+    {% if food.target_kcal is none %}{{ aim_link }}{% endif %}
     {% else %}<p class="big">{{ "Not known" if food and food.not_known else "Nothing eaten" if nothing_eaten else "No food yet" if on_today else "No food logged" }}</p>
-    {% if food and food.target_kcal is not none %}<p class="note">{{ food.target_kcal|show("kcal") }} is the target</p>{% else %}<p class="note">No calorie target set{% if on_today %}. {{ aim_link }}{% endif %}</p>{% endif %}{% endif %}
+    {% if food and food.target_kcal is not none %}<p class="note">Target {{ food.target_kcal|show("kcal") }}</p>{% else %}{{ aim_link }}{% endif %}{% endif %}
   </div>{% if eaten and eaten.dial %}<div class="dial">{{ eaten.dial }}{% if food.remaining_kcal is not none %}<p class="left"><b>{{ food.remaining_kcal|abs|show("kcal", unit=False) }}</b> {{ "kcal left" if food.remaining_kcal >= 0 else "kcal over" }}</p>{% endif %}</div>{% endif %}</div>
   {% if eaten and eaten.macros %}<div class="bars">{% for m in eaten.macros %}{{ rows.against(m) }}{% endfor %}</div>
-  {% if eaten.so_far %}<p class="note">So far: some of the food has no protein, carbs or fat logged.</p>{% endif %}{% endif %}
-  {% if net is not none and eaten %}<p class="note">{{ net|show("net_kcal") }} net, food minus cardio.</p>{% endif %}
+  {% if eaten.so_far %}<p class="note">Some food has no protein, carbs or fat logged.</p>{% endif %}{% endif %}
+  {% if net is not none and eaten %}<dl class="facts">{{ rows.fact("Food minus cardio", net|show("net_kcal")) }}</dl>{% endif %}
 </div>
 {% if eaten %}
 <div class="list meals">
   {% for meal in eaten.meals %}
   <details data-meal="{{ loop.index0 }}" data-name="{{ meal.name|capitalize }}" data-figure="{{ meal.kcal|show("kcal") }}"><summary><span>{{ meal.name|capitalize }}</span> <b>{{ meal.kcal|show("kcal", unit=False) }}<span class="sr"> kcal</span></b></summary><ul class="inside">
     {% for f in meal.entries %}
-    {% set served, note, macros, source = serving_words(f), food_note(f), macro_line(f, day_holds_macros), source_words.get(f.source, f.source) %}
+    {% set served, note, macros, source = serving_words(f), food_note(f), macro_line(f, day_holds_macros), source_lines.get(f.source, f.source) %}
     <li><span class="entry-name">{{ food_name(f) }}</span> <span>{{ f.kcal|show("kcal") }}</span>
-      <small>{% if served or f.portion %}{{ [served, f.portion]|select|join(", ") }}. {% endif %}{% if macros %}{{ macros }}. {% endif %}{{ source[:1]|upper }}{{ source[1:] }}.{% if note %} {{ note }}{% endif %}</small>
+      <small>{% if served or f.portion %}{{ [served, f.portion]|select|join(", ") }}. {% endif %}{% if macros %}{{ macros }}. {% endif %}{{ source }}{% if note %} {{ note }}{% endif %}</small>
       {{ parts.entry_note(f.notes) }}{{ acts("food_entry", f, confirmable(f)) }}</li>
     {% endfor %}
   </ul></details>
@@ -78,20 +79,19 @@
 {% endif %}
 
 {% if day.sessions or no_details %}
-{% set bests = day.sessions|selectattr("new_bests", "defined")|map(attribute="new_bests")|select|sum(start=[])|length %}
-<section class="panel of-lifts" aria-labelledby="lifts-title">{{ rows.head("Lifts", (bests|show("count")) ~ (" new best" if bests == 1 else " new bests") if bests else none, "lifts-title", true) }}
-  {% if not day.sessions %}<p class="note">Trained, no details.</p>{% endif %}
+<section class="panel of-lifts" aria-labelledby="lifts-title">{{ rows.head("Lifts", (peaks|show("count")) ~ (" new best" if peaks == 1 else " new bests") if peaks else none, "lifts-title", true) }}
+  {% if not day.sessions %}<p class="note">You trained. No sets are logged.</p>{% endif %}
 {% for session in day.sessions %}
 <div class="list">
   {% for lift in lifts[loop.index0] %}
   <details><summary class="lift"><span>{{ lift.name }}</span> <span class="blocks"><span class="sr">Sets of </span>{% for s in lift.sets %}{% if s.parts|length == 1 %}<i{% if s.warm %} class="warm"{% elif lift.bests %} class="best"{% endif %}>{{ s.parts[0].block }}</i>{% else %}<span class="sr">{{ s.text }}</span><span class="steps{% if lift.bests %} best{% endif %}" aria-hidden="true">{% for part in s.parts %}<i class="h{{ part.high }}">{{ part.block }}</i>{% endfor %}</span>{% endif %} {% endfor %}</span> {% if lift.weight %}<b>{% if not lift.even %}<small>up to</small> {% endif %}{{ lift.weight }}{% if lift.pair %} <small class="pair">each</small>{% endif %}</b>{% endif %}</summary><div class="inside">
-    {% for b in lift.bests %}<p class="won">New best: {{ b.text if b.text else b.exercise ~ " " ~ b.value|show("estimated_max" if b.kind == "estimated_max" else "weight_kg") }}</p>{% endfor %}
+    {% for b in lift.bests %}<p class="best-of">New best: {{ b.text[b.exercise|length + 1:]|together if b.text else b.value|show("estimated_max" if b.kind == "estimated_max" else "weight_kg") }}</p>{% endfor %}
     <dl class="facts">{% for s in lift.sets %}{% for part in s.parts %}{% if loop.first %}{{ rows.fact(s.says, part.figure, part.beside) }}{% else %}<dt class="then">then</dt> <dd>{{ part.figure }}{{ rows.beside(part.beside) }}</dd>{% endif %}{% endfor %}{% endfor %}</dl>
   </div></details>
   {% endfor %}
-  {% call rows.row("The whole session" if day.sessions|length == 1 else "Session " ~ loop.index|show("count") ~ ", whole") %}
+  {% call rows.row("The whole session" if day.sessions|length == 1 else "All of session " ~ loop.index|show("count")) %}
     {{ said_of(session.details) }}{{ parts.entry_note(session.notes) }}
-    <p class="note">Edit and Delete are for every lift of it.</p>{{ acts("lift_session", session) }}
+    <p class="note">This changes every lift in the session.</p>{{ acts("lift_session", session) }}
   {% endcall %}
 </div>
 {% endfor %}
@@ -103,7 +103,7 @@
 <section class="panel" aria-labelledby="held-title">{{ rows.head("Is this right?", id="held-title") }}
 <ul class="list asks">
   {% for held in day.held %}
-  <li><p>{{ held.what }}</p><p class="note">Not saved. {{ held.why }}</p>
+  <li><p>{{ held.what }}</p><p class="note">This is not saved yet. {{ held.why }}</p>
     <span class="entry-actions">
       {% for action, word in (("confirm", "Yes, save it"), ("cancel", "No, leave it out")) %}
       <form method="post" action="/day/{{ on.isoformat() }}/sets" class="inline">
@@ -124,12 +124,12 @@
   {% for c in cardio %}
   {% set time = c.minutes|show("session_time") %}
   {% call rows.row(c.exercise, time) %}
-    <dl class="facts">{{ rows.fact("Time (h:mm:ss)" if time.count(":") == 2 else "Time (m:ss)", time) }}
+    <dl class="facts">{{ rows.fact("Time", time) }}
       {% if c.distance_km is not none %}{{ rows.fact("Distance", c.distance_km|show("km")) }}{% endif %}
       {% if c.pace %}{{ rows.fact("Pace per " ~ unit_word("distance", units), cardio_pace(c, units)) }}{% endif %}
-      {{ rows.fact("Calories, estimated" if c.estimate else "Calories", c.estimate.kcal|show("kcal") if c.estimate else "No estimate") }}
-      {% if c.machine_kcal is not none %}{{ rows.fact("Machine said", c.machine_kcal|show("kcal")) }}{% endif %}</dl>
-    {% if not c.estimate %}<p class="note">There was no weigh-in when it was logged. Log a weigh-in and new cardio gets an estimate.</p>{% endif %}
+      {{ rows.fact("Estimated calories" if c.estimate else "Calories", c.estimate.kcal|show("kcal") if c.estimate else "No estimate") }}
+      {% if c.machine_kcal is not none %}{{ rows.fact("On the machine", c.machine_kcal|show("kcal")) }}{% endif %}</dl>
+    {% if not c.estimate %}<p class="note">Log a weigh-in and your next cardio gets an estimate.</p>{% endif %}
     {{ said_of(c.details) }}{{ parts.entry_note(c.notes) }}{{ acts("cardio_entry", c) }}
   {% endcall %}
   {% endfor %}
@@ -140,7 +140,7 @@
 {% set bw = glance.trends.bodyweight if glance else none %}
 {% set readings = day.readings|default([day.weigh_in] if day.weigh_in else []) %}
 {% macro weigh_ins() %}{% call rows.row("Weigh-in today" if on_today else "Weigh-in", readings[-1].kg|show("weigh_in")) %}
-    {% if readings|length > 1 %}<p class="note">The last of {{ readings|length|show("count") }}.</p>{% endif %}
+    {% if readings|length > 1 %}<p class="note">You weighed in {{ readings|length|show("count") }} times.</p>{% endif %}
     {% for reading in readings %}<div class="one-of">{% if readings|length > 1 %}<p>{{ reading.kg|show("weigh_in") }}</p>{% endif %}{{ parts.entry_note(reading.notes) }}{{ acts("bodyweight", reading) }}</div>{% endfor %}
   {% endcall %}{% endmacro %}
 {% if bw %}
@@ -165,15 +165,15 @@
   {% call rows.row(kind_word(m.kind), m.value|show(measurement_quantity(m.kind))) %}
     {% if m.events is defined %}
     <p class="note">The day's total.</p>
-    {% for e in m.events %}<div class="one-of"><p>{{ "Added" if e.mode == "increment" else "Set the day's total" }} {{ e.value|show(measurement_quantity(m.kind)) }}</p>{{ parts.entry_note(e.notes) }}{{ acts("measurement", e) }}</div>{% endfor %}
+    {% for e in m.events %}<div class="one-of"><p>{{ "Added" if e.mode == "increment" else "Set the total to" }} {{ e.value|show(measurement_quantity(m.kind)) }}</p>{{ parts.entry_note(e.notes) }}{{ acts("measurement", e) }}</div>{% endfor %}
     {% else %}{{ parts.entry_note(m.notes) }}{{ acts("measurement", m) }}{% endif %}
   {% endcall %}
   {% endfor %}
   {% for c in day.climbs|default([]) %}
-  {% call rows.row("Climb, " ~ c.scale, c.grade) %}
-    <p class="note">{% if c.attempts is not none %}{{ c.attempts|show("count") }} {{ "attempt" if c.attempts == 1 else "attempts" }}, {% endif %}{{ "completed" if c.completed else "not completed" }}.</p>
+  {% call rows.row(c.scale ~ " climb", c.grade) %}
+    <p class="note">{{ "Completed" if c.completed else "Not completed" }}{% if c.attempts is not none %} in {{ c.attempts|show("count") }} {{ "attempt" if c.attempts == 1 else "attempts" }}{% endif %}.</p>
     {{ said_of(c.details) }}{{ parts.entry_note(c.notes) }}
-    <p class="note">Climbs are logged and changed on <a href="/settings/climbing">the climbing page</a>.</p>{{ way_out("climb", c.id) }}
+    <p class="note"><a href="/settings/climbing">Change it on the climbing page</a></p>{{ way_out("climb", c.id) }}
   {% endcall %}
   {% endfor %}
 </div>{% endif %}
@@ -196,10 +196,10 @@
   {% for name, there in (("food", has_food or nothing_eaten), ("lifts", day.sessions or no_details), ("cardio", cardio), ("a weigh-in", readings), ("measurements", day.measurements)) if not there %}{% set wanting.rows = wanting.rows + [name] %}{% endfor %}
   {% call rows.row("More", open=(adding or form_error)|length > 0, id="more") %}
     {% if wanting.rows and not new_account %}<h3>{{ "Not logged today" if on_today else "Not logged on this day" }}</h3>
-    <p class="note">{{ (wanting.rows[:-1]|join(", ") ~ " and " ~ wanting.rows[-1] if wanting.rows|length > 1 else wanting.rows[0])|capitalize }}. Tell your AI and it shows here.</p>{% endif %}
+    <p class="note">{{ (wanting.rows[:-1]|join(", ") ~ " and " ~ wanting.rows[-1] if wanting.rows|length > 1 else wanting.rows[0])|capitalize }}.</p>{% endif %}
     <h3>Add by hand</h3>
     {% include "_day_forms.html" %}
-    <p class="note">Lifts are logged through your AI.</p>
+    <p class="note">To log lifts, tell your AI.</p>
     {{ rows.go("Saved foods", "/foods") }}
   {% endcall %}
 </div></section>

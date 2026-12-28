@@ -378,13 +378,13 @@ def test_the_date_error_says_a_day_is_taken_only_where_it_is():
 def test_a_week_of_cardio_nobody_spoke_of_is_not_known_in_the_sentence_as_in_the_table(site):  # noqa: F811
     http, _, uid, _ = site
     ok(services.log_cardio(uid, {"exercise": "Outdoor Walk", "minutes": 40, "date": (DAY - timedelta(days=10)).isoformat()}, "claude"))
-    sentence = "The last 7 days are not known, as no training is logged, or said for all 7 days."
+    sentence = "No training is logged in these 7 days."
 
     def week():
         training = signed_in.panel(http.get("/progress").text, "Last 28 days")
-        row = signed_in.row(training, "Cardio, last 7 days")
-        return (signed_in.rows(training)["Cardio, last 7 days"], signed_in.text(row.find_all("li")[0]),
+        row = signed_in.row(training, "Cardio in 7 days")
+        return (signed_in.rows(training)["Cardio in 7 days"], signed_in.text(row.find_all("li")[0]),
                 [signed_in.text(p) for p in row.find_all("p", "note")])
-    assert week() == ("Not known", "Thu 17 Dec Lifts not known, cardio not known", [sentence])
+    assert week() == ("Not known", "17 Dec Lifts not known Cardio not known", [sentence])
     ok(services.log_cardio(uid, {"exercise": "Outdoor Walk", "minutes": 30, "date": TODAY}, "claude"))
-    assert week() == ("30 min", "Thu 17 Dec 0 lift sessions, 30 min cardio", [])
+    assert week() == ("30 min", "17 Dec 0 lift sessions 30 min of cardio", [])

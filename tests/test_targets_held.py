@@ -241,7 +241,7 @@ def test_the_day_page_judges_a_past_day_by_its_own_target(site, clock):
     setting(uid, calorie_target_kcal=2600)
     ok(services.log_food(uid, {"entries": [{"description": "rice", "kcal": 100}]}, "claude"))
     past, today = (client.get(at, follow_redirects=True).text for at in (f"/day/{ago(5).isoformat()}", "/today"))
-    assert signed_in.text(signed_in.panel(past, "Eaten")) == "Eaten No food logged 2,000 kcal is the target"
+    assert signed_in.text(signed_in.panel(past, "Eaten")) == "Eaten No food logged Target 2,000 kcal"
     assert "2,600" not in signed_in.text(signed_in.main(past))
     eaten = signed_in.text(signed_in.panel(today, "Eaten today so far"))
-    assert eaten.startswith("Eaten today so far 100 kcal of 2,600 kcal 2,500 kcal left ")
+    assert eaten.startswith("Eaten today so far 100 kcal Target 2,600 kcal 2,500 kcal left ")

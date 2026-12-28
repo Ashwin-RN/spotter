@@ -384,16 +384,16 @@ def test_the_progress_page_and_each_lift_page_say_the_record(client):
     progress = client.get("/progress")
     assert progress.status_code == 200
     panel = signed_in.panel(progress.text, "Lifts")
-    shown = {"Plank": ("for a hold", f"90{NB}s"), "Assisted Pull-Up": ("with help", f"8{NB}reps with 20{NB}kg help"),
-             "Farmer's Carry": ("for distance", f"20{NB}m at 40{NB}kg each in 20{NB}s"),
-             "Band Pull-Apart": ("for a band", f"20{NB}reps")}
+    shown = {"Plank": ("Not worked out for a hold", f"90{NB}s"), "Assisted Pull-Up": ("Not worked out with help", f"8{NB}reps with 20{NB}kg help"),
+             "Farmer's Carry": ("Not worked out for distance", f"20{NB}m at 40{NB}kg each in 20{NB}s"),
+             "Band Pull-Apart": ("Not worked out for a band", f"20{NB}reps")}
     assert set(signed_in.rows(panel)) == {*shown, "Back Squat"}
     for lift, (why, record) in shown.items():
         row = signed_in.row(panel, lift)
         assert [b.text() for b in row.find_all("b")] == [record], lift
-        assert f"Estimated max: not worked out {why}." in [signed_in.text(p) for p in row.find_all("p")], lift
+        assert signed_in.facts(row)["Estimated max"] == why, lift
     squat = signed_in.row(panel, "Back Squat")  # a lift of reps reads as before
-    assert signed_in.rows(panel)["Back Squat"] == "116.7 kg" and "Estimated max:" not in squat.text()
+    assert signed_in.rows(panel)["Back Squat"] == "116.7 kg" and "Estimated max" not in signed_in.facts(squat)
     assert squat.find_all("dd")[0].text() == f"100{NB}kg × 5" and signed_in.facts(squat)["Best set"] == "100 kg × 5"
     page = client.get("/progress/plank")
     assert page.status_code == 200

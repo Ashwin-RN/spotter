@@ -69,7 +69,7 @@ def recorder(monkeypatch, name: str, answer: dict) -> list:
 
 # ---------------------------------------------------------------- an empty account's Today: what to do first
 
-FIRST_STEP = "Send this to your AI. It asks you 3 questions. After that, tell it what you ate, lifted or did."
+FIRST_STEP = "Send this to your AI. It asks you 3 questions. Then tell it what you eat, lift or do."
 
 
 def test_an_empty_today_says_what_to_do_first_and_holds_no_form(signed):
@@ -126,12 +126,12 @@ def test_no_row_carries_a_tag_beyond_its_own_even_with_a_stray_mark(signed, monk
     assert signed_in.rows(signed_in.panel(page, "Lifts")) == {
         "Back Squat": "Sets of 5 60 kg", "The whole session": ""}
     assert signed_in.rows(signed_in.panel(page, "Cardio")) == {"Treadmill Run": "30:00"}
-    assert "Calories, estimated" in signed_in.facts(signed_in.panel(page, "Cardio"))
+    assert "Estimated calories" in signed_in.facts(signed_in.panel(page, "Cardio"))
     assert signed_in.rows(signed_in.panel(page, "Body weight")) == {"Weigh-in today": "80 kg"}
     assert signed_in.rows(signed_in.panel(page, "Also logged")) == {"Waist": "84 cm"}
     # Each food says one source: of the 3 in 2 meals.
     assert [(f["meal"], f["name"], f["small"]) for f in signed_in.foods(page)] == [
-        ("Breakfast", "Tea", "You said."), ("Lunch", "Roti", "2 rotis. Saved food."), ("Lunch", "Dal", "1. Estimate.")]
+        ("Breakfast", "Tea", "You gave this number."), ("Lunch", "Roti", "2 rotis. From your saved foods."), ("Lunch", "Dal", "1. Estimate.")]
 
 
 def test_the_four_weeks_fill_the_pages_with_no_word_of_sample_data(signed):
@@ -174,7 +174,7 @@ def test_a_lower_case_description_is_not_shown_beside_its_name(signed):
     services.log_food(uid, {"entries": [{"description": "roti", "saved_food_id": fed["roti"], "servings": 1,
                                          "meal": "dinner"}]}, "claude")
     [dinner] = [said for meal, *said in foods_of(signed, fed["today"]) if meal == "Dinner"]
-    assert dinner == ["Roti", "120 kcal", "1 roti. Saved food."]
+    assert dinner == ["Roti", "120 kcal", "1 roti. From your saved foods."]
 
 
 def foods_of(client, today: str) -> list[tuple]:
@@ -188,14 +188,14 @@ def test_a_saved_food_line_shows_a_different_description_once(signed):
     services.log_food(uid, {"entries": [{"description": "Two rotis with ghee", "saved_food_id": fed["roti"],
                                          "servings": 2, "meal": "lunch"}]}, "claude")
     lunch = [said for said in foods_of(signed, fed["today"]) if said[1] == "Roti"]
-    assert lunch == [("Lunch", "Roti", "240 kcal", "2 rotis. Saved food."),  # the description is the name
-                     ("Lunch", "Roti", "240 kcal", "2 rotis. Saved food. Two rotis with ghee")]
+    assert lunch == [("Lunch", "Roti", "240 kcal", "2 rotis. From your saved foods."),  # the description is the name
+                     ("Lunch", "Roti", "240 kcal", "2 rotis. From your saved foods. Two rotis with ghee")]
 
 
 def test_a_deleted_saved_food_still_names_its_entries(signed):
     fed = stock_food(only_user())
     services.delete_entry(only_user().id, "saved_food", fed["roti"])
-    assert ("Lunch", "Roti", "240 kcal", "2 rotis. Saved food.") in foods_of(signed, fed["today"])
+    assert ("Lunch", "Roti", "240 kcal", "2 rotis. From your saved foods.") in foods_of(signed, fed["today"])
 
 
 def test_a_food_with_no_saved_food_is_its_description(signed):
@@ -1085,7 +1085,7 @@ SETTINGS_PANELS = [("Your assistant", "assistant-title", ["panel"]),  # what it 
                    ("Units and time", "units-title", ["panel", "third"]),
                    ("What you agreed to", "choices-title", ["panel", "third"]),
                    ("Your account", "account-title", ["panel", "third"])]
-AMOUNTS = ("Daily and weekly amounts", "Set daily and weekly amounts")  # their panel and row on Goals with none set
+AMOUNTS = ("Targets", "Daily targets")  # their panel and row on Goals with none set
 SETTINGS_LINES = {"zone": "Time zone saved.", "targets": "Targets saved.",
                   "assistant": "Your assistant's access saved.", "units": "Units saved."}
 SETTINGS_MARKS = {"zone": "time_zone", "targets": "targets", "assistant": "claude_can", "units": "units"}
@@ -1122,7 +1122,7 @@ def test_settings_in_the_contracts_order(signed):
     assert all(h.attrs["id"] == p.attrs["aria-labelledby"] for p in board.elements() for h in p.find_all("h2"))
     assert {name: list(signed_in.rows(signed_in.panel(page, name))) for name in signed_in.panels(page)} == {
         "Your assistant": ["Allowed to", "Confirm a delete", *(web.answer_row(q)[0] for q in web.QUESTIONS), "Ask me questions"],
-        "Your record": ["Daily and weekly amounts", "Private notes", "Saved foods", "Saved routines", "Your exercises",
+        "Your record": ["Daily targets", "Private notes", "Saved foods", "Saved routines", "Your exercises",
                         "Log a climb"],
         "Import and export": ["Import a file", "Export my data"],
         "Units and time": [*(label for _, label, _ in web.UNIT_CHOICES), "Time zone"],
@@ -1160,10 +1160,10 @@ def test_the_account_facts_are_the_user_row_value_by_value(signed, name, email):
     assert f"<code>{user.id}</code>" in page and f"<code>{user.subject}</code>" in page
     if name:
         assert "<b>Asha</b>" not in page and html.escape(name, quote=True) in page and "a<i>" not in page
-    assert [shown(p) for p in ids.find_all("p")] == ['Ask your assistant "who am I". Connected here, it shows these 2 ids.']
+    assert [shown(p) for p in ids.find_all("p")] == ['Ask your assistant "who am I" to see the same 2 ids.']
     zone = setting(page, "Units and time", "Time zone")
     assert signed_in.rows(signed_in.panel(page, "Units and time"))["Time zone"] == "Not chosen yet"
-    assert [label.text() for label in zone.find_all("label")] == ["None yet, so today is counted in UTC"]
+    assert [label.text() for label in zone.find_all("label")] == ["Until you choose, days are counted in UTC"]
     services.update_settings(user.id, {"time_zone": "Asia/Kolkata"}, "web")
     page = signed.get("/settings").text
     assert signed_in.rows(signed_in.panel(page, "Units and time"))["Time zone"] == "Kolkata"
@@ -1478,7 +1478,7 @@ def test_the_amounts_on_goals_hold_their_fields_the_add_back_row_and_save(signed
     assert "error" not in services.update_settings(only_user().id, {"calorie_target_kcal": 2200,
                                                                     "target_sessions_per_week": 0,
                                                                     "add_back_exercise_kcal": True}, "web")
-    row = setting(signed.get("/goals").text, "Every day", "Change these amounts")
+    row = setting(signed.get("/goals").text, "Daily targets", "Change your targets")
     fields = row.find_all("div", "field")
     assert [(f.find_all("label")[0].text(), f.find_all("input")[0].attrs.get("name"),
              f.find_all("input")[0].attrs.get("value"), f.find_all("input")[0].attrs.get("inputmode")) for f in fields] \
@@ -1490,7 +1490,7 @@ def test_the_amounts_on_goals_hold_their_fields_the_add_back_row_and_save(signed
     [box] = row.find_all("label", "choice")
     [check] = box.find_all("input")
     assert check.attrs.get("type") == "checkbox" and "checked" in check.attrs
-    assert shown(box) == "Add cardio back: show a net total, food minus cardio calories"
+    assert shown(box) == "Take cardio calories off your food total"
     [form] = row.find_all("form")
     pressed = signed_in.sends(form)
     assert re.fullmatch(r"[\w-]{22}", pressed.pop("key"))
@@ -1521,13 +1521,12 @@ def test_settings_offers_export_and_the_delete_link(signed):
         export = setting(page, "Import and export", "Export my data")
         assert [b.text() for b in export.find_all("button")] == ["Export"]
         assert [shown(p) for p in export.find_all("p")] == [
-            "A zip of CSV files with everything you logged, deleted entries too."]
+            "You get a zip of CSV files. It holds everything you logged, deleted entries too."]
         account = signed_in.panel(page, "Your account")
         [link] = account.find_all("a")
         assert (link.attrs["href"], shown(link), [s.classes for s in link.find_all("span")]) == (
             "/settings/delete", "Delete my account", [["danger"]])
-        under = link.parent.elements()[link.parent.elements().index(link) + 1]
-        assert shown(under) == "You see what goes before anything is deleted."
+        assert link is link.parent.elements()[-1]  # no line under it: the page it opens says what goes
 
 
 def test_settings_links_saved_foods_and_carries_a_sign_out_that_signs_out(signed):
@@ -1536,7 +1535,7 @@ def test_settings_links_saved_foods_and_carries_a_sign_out_that_signs_out(signed
     page = signed.get("/settings").text
     record = signed_in.panel(page, "Your record")
     assert [(shown(a), a.attrs["href"]) for a in record.find_all("a")] == [
-        ("Daily and weekly amounts", "/goals#targets"), ("Private notes", "/settings/context"), ("Saved foods", "/foods"),
+        ("Daily targets", "/goals#targets"), ("Private notes", "/settings/context"), ("Saved foods", "/foods"),
         ("Saved routines", "/routines"), ("Your exercises", "/settings/exercises"), ("Log a climb", "/settings/climbing")]
     [form] = setting(page, "Your account", "Sign out").find_all("form")
     pressed = signed_in.sends(form)

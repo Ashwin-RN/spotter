@@ -1,14 +1,15 @@
 {# The frame of the 4 pages behind the tabs, Today, Progress, Goals and Settings (contract signed-in-look.md): base.html's
-   own markup, hooks and hidden forms, in the public pages' type and black, always dark. Its sheet and script are
-   static/site/signed-in.css and tabs.js. Everything works with scripts off. The site's foot is the last row, closed. #}
+   own markup, hooks and hidden forms, in the public pages' capitals and black, always dark. Its sheet and script are
+   static/site/signed-in.css and tabs.js. Everything works with scripts off. The site's foot is the last row, closed, and
+   holds the credit for cardio's calories. #}
 {% extends "base.html" %}
 {% block scheme %}<meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#07080b">{% endblock %}
 {% block sheet %}<link rel="preload" href="/static/site/fonts/bebas-neue.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/static/site/fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ site_files["signed-in.css"] }}">
   <script src="{{ site_files["page.js"] }}" defer></script>
   <script src="{{ site_files["tabs.js"] }}" defer></script>{% endblock %}
 {% block main_id %} id="main"{% if signed_in %}{% set at, lasts = today_is(request.state.user) %} data-today="{{ at }}" data-today-lasts="{{ lasts }}"{% endif %}{% endblock %}
 {% block skip %}<a class="skip" href="#main">Skip to the page</a>{% endblock %}
-{% block foot %}<div class="list foot"><details><summary><span>About Spotter</span></summary>{% include "_footer.html" %}</details></div>{% endblock %}
+{% block foot %}<div class="list foot"><details><summary><span>About Spotter</span></summary>{% include "_footer.html" %}{% if attribution %}<footer class="attribution">{{ attribution }}</footer>{% endif %}</details></div>{% endblock %}
+{% block credit %}{% endblock %}

@@ -40,7 +40,7 @@ show(None, quantity) raises TypeError: the caller shows words instead. An unknow
 ValueError.
 """
 
-from datetime import date, datetime, timezone, tzinfo
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from decimal import MAX_EMAX, MIN_EMIN, ROUND_HALF_UP, Context, Decimal, localcontext
 from types import MappingProxyType
 from typing import NamedTuple
@@ -426,6 +426,13 @@ def day(d, today) -> str:
     return text if d.year == today.year else f"{text} {d.year}"
 
 
+def on_day(d, today) -> str:
+    """A day inside a line or beside a figure on a page: '10 Nov', and '10 Nov 2025' once it is 12 months or more from today. No
+    weekday: day() has it."""
+    d, today = _date(d), _date(today)
+    return f"{_short(d)} {d.year}" if abs(d - today) >= timedelta(days=365) else _short(d)
+
+
 def day_heading(d, today) -> str:
     """'Today, Tuesday 10 November', 'Yesterday, Monday 9 November', else 'Sunday 8 November'.
     The year goes on when it is not today's year."""
@@ -457,6 +464,11 @@ def days(start, end, today) -> str:
 def day_utc(dt, zone, today) -> str:
     """A UTC time as the person's own date, in the day() form. zone: a tzinfo or an IANA name."""
     return day(_moment(dt).astimezone(_zone(zone)).date(), today)
+
+
+def on_day_utc(dt, zone, today) -> str:
+    """A UTC time as the person's own date, in the on_day() form."""
+    return on_day(_moment(dt).astimezone(_zone(zone)).date(), today)
 
 
 def weekday(d) -> str:

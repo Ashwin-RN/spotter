@@ -50,14 +50,14 @@ def test_the_pages_and_the_goals_name_the_latest_weigh_in(site, shape):
     head = signed_in.rows(signed_in.panel(today, "Body weight"))
     assert head == {"Weigh-in today": f"{latest} kg"}
     if len(of_today) > 1:
-        assert signed_in.text(row.find_all("p", "note")[0]) == f"The last of {len(of_today)}."
+        assert signed_in.text(row.find_all("p", "note")[0]) == f"You weighed in {len(of_today)} times."
         assert [signed_in.text(one.find_all("p")[0]) for one in row.find_all("div", "one-of")] == [f"{kg} kg" for kg in of_today]
     progress = client.get("/progress").text
     said = signed_in.facts(signed_in.row(signed_in.panel(progress, "Body weight"), "Weigh-ins"))
-    assert said["Latest, Thu 17 Dec"] == f"{latest} kg"
-    goal = signed_in.row(signed_in.panel(client.get("/goals").text, "Your goals"), "Body weight 75 kg")
-    assert signed_in.text(goal.find_all("small")[0]) == f"{latest} kg now, by Mon 15 Feb 2027"
-    assert signed_in.facts(goal)["Now is"] == "the latest weigh-in"
+    assert said["Latest"] == f"{latest} kg on 17 Dec"
+    goal = signed_in.row(signed_in.panel(client.get("/goals").text, "Your goals"), "Body weight 75 kg by 15 Feb")
+    assert signed_in.text(goal.find_all("small")[0]) == f"Now {latest} kg. {float(latest) - 75:g} kg to go."
+    assert signed_in.facts(goal)["Measured by"] == "the latest weigh-in"
     [held] = services.goal_charts(uid)["goals"]
     assert (held["now_basis"], held["latest"]) == ("latest_weigh_in", float(latest))
     for words in (*(signed_in.text(signed_in.panel(page, "Body weight")) for page in (today, progress)), signed_in.text(goal)):
@@ -69,8 +69,7 @@ def test_a_latest_weigh_in_older_than_7_days_says_so(site):
     client, token, uid, _ = site
     weigh(uid, 12, 83)
     row = signed_in.row(signed_in.panel(client.get("/progress").text, "Body weight"), "Weigh-ins")
-    assert signed_in.facts(row) == {f"{name}, Sat 5 Dec": "83 kg" for name in ("Latest", "Highest", "Lowest")}
-    assert signed_in.text(row.find_all("p", "note")[0]) == "Of the last 28 days."
+    assert signed_in.facts(row) == {name: "83 kg on 5 Dec" for name in ("Latest", "Highest", "Lowest")}
     today = signed_in.panel(client.get("/today", follow_redirects=True).text, "Body weight")
     assert signed_in.rows(today) == {}  # no weigh-in of today is said
 

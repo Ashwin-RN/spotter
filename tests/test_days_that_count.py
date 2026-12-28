@@ -86,17 +86,17 @@ def test_every_reader_averages_the_same_days_of_food(send, story):
     line = send.said("food", over="1w")[0]
     assert (f"{average:,} kcal a day on average, over {over} logged days" if over > 1 else f"{average} kcal on") in line
     food = signed_in.panel(send.markup("/progress"), "Eaten a day")
-    assert signed_in.text(food).startswith("Eaten a day Average, last 7 days ")
+    assert signed_in.text(food).startswith("Eaten a day 7-day average ")
     assert signed_in.text(food.find_all("p", "big")[0]) == f"{average:,} kcal"
-    month = signed_in.row(food, "Last 4 weeks")
-    assert signed_in.facts(month)["Of the last 7"] == f"{over} {'day' if over == 1 else 'days'}"
-    [says] = [signed_in.text(p) for p in month.find_all("p", "note")]
+    month = signed_in.row(food, "4-week average")
+    assert signed_in.facts(month)["Logged in 7 days"] == f"{over} {'day' if over == 1 else 'days'}"
+    says = signed_in.facts(month).get("Left out", "")
     assert ("that may not be whole" in says) is (story in LEFT_OUT)
     if n := LEFT_OUT.get(story):
         named = f"{n} {'day' if n == 1 else 'days'}"
         assert f"leaves out {named} of food that may not be whole." in line
         assert f"without {named} that may not be whole" in send("get_trends")["summary"]
-        assert says == f"Average a day, without {named} that may not be whole."
+        assert says == f"{named} that may not be whole"
     same = send("get_progress", exercise=BENCH)["lift"]["same_weeks"]
     if story != "a week with 5 days said to be whole":  # whose 12 weeks hold 4 days more
         assert (same["kcal_average"], same["kcal_days_logged"]) == want
@@ -133,7 +133,7 @@ def test_all_the_food_with_none_logged_is_not_known_on_the_page_and_in_the_answe
     assert [unknown["macros"]["protein"][key] for key in ("target_g", "left_g")] == [120, None]
     assert "not_known" not in eaten and eaten["remaining_kcal"] == 1500
     page = send.markup(f"/day/{ago(1)}")
-    assert signed_in.text(signed_in.panel(page, "Eaten")) == "Eaten Not known 2,000 kcal is the target"
+    assert signed_in.text(signed_in.panel(page, "Eaten")) == "Eaten Not known Target 2,000 kcal"
     said = signed_in.panel(page, "Also logged")
     assert signed_in.rows(said) == {"Food": "all food logged"}
     assert "No food is logged that day, so its calories are not known." in [signed_in.text(p) for p in said.find_all("p")]
@@ -183,16 +183,16 @@ def test_trained_is_a_workout_of_no_known_kind_in_every_answer(send):
     assert send.said("workouts", over="1w")[0].startswith("Workouts: 2 workouts, on 2 days")
     assert said_on(send, 1, "workouts") == "Workouts: 1 with no details on Wed 16 Dec."
     training = signed_in.panel(send.markup("/progress"), "Last 28 days")
-    assert signed_in.rows(training) == {"Workouts a week": "2", "Cardio, last 7 days": "Not known"}
-    assert signed_in.facts(training) == {"Last 7 days": "2 workouts", "With no details": "2"}
-    assert signed_in.text(training.find_all("span", "note")[0]) == "0 lift sessions, 2 with no details"
-    assert signed_in.text(training.find_all("li")[-4]) == "Thu 17 Dec 2 workouts, cardio not known"
-    assert "The last 7 days are not known, as a workout has no details." in signed_in.text(training)
+    assert signed_in.rows(training) == {"Workouts a week": "2", "Cardio in 7 days": "Not known"}
+    assert signed_in.facts(training) == {"In the last 7 days": "2 workouts", "Of them, no details": "2", "No details in 4 weeks": "2"}
+    assert signed_in.text(training.find_all("span", "note")[0]) == "2 workouts"
+    assert signed_in.text(training.find_all("li")[-4]) == "17 Dec 2 workouts Cardio not known"
+    assert "A workout has no details, so your cardio is not known." in signed_in.text(training)
     for page in (send.page("/progress"), send.page(f"/day/{DAY}")):
         assert "Wed 16 Dec: trained, no details." in page and "Mon 14 Dec: trained, no details." in page
         assert re.search(r"\b0 min\b|2 [Ll]ift sessions", page) is None
     day = send.markup(f"/day/{ago(1)}")
-    assert signed_in.text(signed_in.panel(day, "Lifts")) == "Lifts Trained, no details."
+    assert signed_in.text(signed_in.panel(day, "Lifts")) == "Lifts You trained. No sets are logged."
     assert signed_in.rows(signed_in.panel(day, "Also logged")) == {"Training": "trained, no details"}
 
 

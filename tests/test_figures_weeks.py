@@ -109,8 +109,8 @@ def test_every_page_goes_by_the_same_count(figures):
     assert "75 min a week over 2 of 4 weeks" in " ".join(figures("cardio", over="4w")["results"][0]["says"])
     assert "75 min a week over 2 of 4 weeks" in figures.page("show=cardio&over=4w")
     page = opened(figures.client, "/progress")
-    training, runs = signed_in.panel(page, "Last 28 days"), signed_in.panel(page, "Cardio, last 28 days")
-    assert signed_in.rows(training) == {"Lift sessions a week": "2.5", "Cardio, last 7 days": "60 min"}
+    training, runs = signed_in.panel(page, "Last 28 days"), signed_in.panel(page, "Cardio in 28 days")
+    assert signed_in.rows(training) == {"Lift sessions a week": "2.5", "Cardio in 7 days": "60 min"}
     assert signed_in.text(runs.find_all("span", "note")[0]) == "75 min a week"
     assert signed_in.rows(runs) == {"Outdoor Run": "150 min"}
 
@@ -147,13 +147,15 @@ def test_a_page_says_how_many_workouts_of_the_weekly_average_have_no_details(fig
     for n in (1, 8, 15, 22):
         d.lift(ago(n), ("Bench Press", 60, 5))
     d.save()
-    assert read() == ("Lift sessions a week", "1", "Average of the last 4 weeks.", "4 lift sessions")
+    assert read() == ("Lift sessions a week", "1", "This is the average of the last 4 weeks.", "4 lift sessions")
     for n in (10, 17):  # none in the last 7 days
         assert "error" not in figures.call("log", kind="day", date=ago(n).isoformat(), about="training", state="trained")
     assert figures.call("get_trends")["sessions"]["no_details_4w"] == 2
     name, average, says, counted = read()
-    assert (name, average, counted) == ("Workouts a week", "1.5", "4 lift sessions, 2 with no details")
-    assert says.startswith("Average of the last 4 weeks, 2 with no details. ")
+    assert (name, average, counted) == ("Workouts a week", "1.5", "6 workouts")
+    training = signed_in.panel(opened(figures.client, "/progress"), "Last 28 days")
+    assert signed_in.facts(signed_in.row(training, name))["No details in 4 weeks"] == "2"
+    assert says.startswith("This is the average of the last 4 weeks. ")
 
 
 def test_with_nothing_logged_there_is_no_weekly_figure(diary):

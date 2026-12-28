@@ -56,11 +56,11 @@ def test_the_chart_counts_weigh_ins_and_draws_the_later_one_of_a_day(site):
     for back, kg in ((9, 80), (0, 80), (0, 82)):
         weigh(uid, back, kg)
     page = client.get("/progress").text
-    assert "3 weigh-ins on 2 days, the later one of a day drawn, from Tue 8 Dec to Thu 17 Dec. Latest weigh-in 82 kg on " \
-        "Thu 17 Dec." in page.replace("&#39;", "'")
-    assert "<title>Thu 17 Dec: 82 kg</title>" in page and "<title>Tue 8 Dec: 80 kg</title>" in page
-    assert "Each dot is a day, at its last weigh-in." in text(page)
-    assert "Dots are weigh-ins" not in page and "81 kg" not in text(page)
+    assert "3 weigh-ins on 2 days, the later one of a day drawn, from 8 Dec to 17 Dec. Latest weigh-in 82 kg on " \
+        "17 Dec." in page.replace("&#39;", "'")
+    assert "<title>17 Dec: 82 kg</title>" in page and "<title>8 Dec: 80 kg</title>" in page
+    assert "Each dot is the last weigh-in of its day." in text(page)
+    assert "81 kg" not in text(page)
 
 
 def test_the_chart_of_one_weigh_in_a_day_says_weigh_ins(site):
@@ -68,8 +68,8 @@ def test_the_chart_of_one_weigh_in_a_day_says_weigh_ins(site):
     for back, kg in ((9, 80), (0, 81)):
         weigh(uid, back, kg)
     page = client.get("/progress").text
-    assert "2 weigh-ins from Tue 8 Dec to Thu 17 Dec. Latest 81 kg on Thu 17 Dec." in page
-    assert "Dots are weigh-ins" in page and "average of" not in page
+    assert "2 weigh-ins from 8 Dec to 17 Dec. Latest 81 kg on 17 Dec." in page
+    assert "Each dot is" not in page and "average of" not in page
 
 
 def test_several_weigh_ins_on_the_only_day_are_not_no_weigh_ins(site):

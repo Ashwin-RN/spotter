@@ -14,7 +14,7 @@
       {{ parts.field("food-kcal", "kcal", "Calories (kcal)", errors.get("kcal"), kept.get("kcal"), inputmode="numeric", required=true) }}
       {{ parts.field("food-meal", "meal", "Meal", errors.get("meal"), kept.get("meal"), choices=meal_choices, empty="By the clock") }}
     </div>
-    {{ parts.field("food-portion", "portion", "How much you had", errors.get("portion"), kept.get("portion"), maxlength=portion_limit, hint="Optional, such as a big bowl") }}
+    {{ parts.field("food-portion", "portion", "How much you had", errors.get("portion"), kept.get("portion"), maxlength=portion_limit, hint="For example, a big bowl") }}
     {# Protein, carbs and fat in grams, each optional: what is typed here is the person's own number. #}
     <div class="field-row">
       {{ parts.field("food-protein_g", "protein_g", "Protein (g)", errors.get("protein_g"), kept.get("protein_g"), inputmode="decimal") }}
@@ -67,7 +67,7 @@
     {% endfor %}
     {{ parts.field("measurement-kind", "kind", "Kind", errors.get("kind"), kept.get("kind"), choices=kind_choices, required=true) }}
     {{ parts.field("measurement-value", "value", "Value", errors.get("value"), kept.get("value"), inputmode="decimal", required=true) }}
-    {{ parts.field("measurement-mode", "mode", mode_words.label, errors.get("mode"), kept.get("mode"), choices=mode_choices, empty=mode_words.left, hint="Other measurements keep one value a day.") }}
+    {{ parts.field("measurement-mode", "mode", mode_words.label, errors.get("mode"), kept.get("mode"), choices=mode_choices, empty=mode_words.left, hint=mode_words.only) }}
     <div class="form-actions"><button class="primary">Save measurement</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>

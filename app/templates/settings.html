@@ -105,7 +105,7 @@
 <section class="panel" aria-labelledby="record-title"><h2 id="record-title">Your record</h2>
 <div class="list">
   {# The daily and weekly amounts are set on Goals. An assistant's answers lead here for them. #}
-  {{ rows.go("Daily and weekly amounts", "/goals#targets") }}
+  {{ rows.go("Daily targets", "/goals#targets") }}
   {{ rows.go("Private notes", "/settings/context") }}
   {{ rows.go("Saved foods", foods_href) }}
   {{ rows.go("Saved routines", routines_href) }}
@@ -120,7 +120,7 @@
   {% call rows.row("Export my data") %}
     <form class="stack" method="post" action="/settings/export">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <p class="note">A zip of CSV files with everything you logged, deleted entries too.</p>
+      <p class="note">You get a zip of CSV files. It holds everything you logged, deleted entries too.</p>
       <label class="choice"><input type="checkbox" name="include_notes" value="yes">
         <span>Include my private notes</span></label>
       <div class="form-actions"><button class="primary">Export</button></div>
@@ -164,7 +164,7 @@
       <input type="hidden" name="{{ card_field }}" value="{{ cards.time_zone }}">
       {{ refusal("time-zone-error", zone_error) }}
       <div class="field{% if zone_error %} has-error{% endif %}">
-        <label for="time-zone">{{ "Your time zone" if user.time_zone else "None yet, so today is counted in UTC" }}</label>
+        <label for="time-zone">{{ "Your time zone" if user.time_zone else "Until you choose, days are counted in UTC" }}</label>
         <select id="time-zone" name="time_zone"{% if zone_error %} aria-invalid="true" aria-describedby="time-zone-error"{% endif %}>
           {% if not selected_zone %}<option value="" selected>Choose your time zone</option>{% endif %}
           {% for region, zones in zone_groups %}
@@ -189,7 +189,7 @@
 {% if choices_error %}{{ refusal("choices-error", choices_error) }}{% endif %}
 <div class="list" id="{{ cards.stop_assistant }}">
   {% for box, label, at in consent_rows %}
-  {% call rows.row(label, words=at|day_utc(user.time_zone, today) if at else "Not given", open=not at or (choices_error and box == "health")) %}
+  {% call rows.row(label, words=at|on_day_utc(user.time_zone, today) if at else "Not given", open=not at or (choices_error and box == "health")) %}
     {% if box != "terms" %}<p class="note">{{ "Without it, logging is off." if box == "health" else "Without it, your assistant cannot read or log." }}</p>{% endif %}
     <span class="entry-actions">{% if box == "terms" %}<a class="action" href="/terms">Read them</a> {% endif %}{% if not at %}<a class="action" href="{{ consent_href }}">Give it</a>{% endif %}
     {#- The erase while box 2 is given, and after its take-back while anything it erases is still there. #}
@@ -204,18 +204,17 @@
   {% if not restricted %}
   {% call rows.row("Account ids") %}
     <dl class="facts"><dt>Sign-in id</dt> <dd><code>{{ user.subject }}</code></dd><dt>Account id</dt> <dd><code>{{ user.id }}</code></dd></dl>
-    <p class="note">Ask your assistant "who am I". Connected here, it shows these 2 ids.</p>
+    <p class="note">Ask your assistant "who am I" to see the same 2 ids.</p>
   {% endcall %}
   {% endif %}
   {% call rows.row("Sign out") %}
     <form class="stack" method="post" action="/sign-out">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <p class="note">Signs you out on every device. Your assistant keeps working.</p>
+      <p class="note">This signs you out on every device. Your assistant keeps working.</p>
       <div class="form-actions"><button class="primary">Sign out</button></div>
     </form>
   {% endcall %}
   {{ rows.go("Delete my account", "/settings/delete", danger=true) }}
-  <p class="note last">You see what goes before anything is deleted.</p>
 </div></section>
 </div>
 {% endblock %}
