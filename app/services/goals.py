@@ -40,7 +40,7 @@ set_goal(user_id, data, by)
       start_value  where the person is now (metrics.goal_now), the same measure the goal's "latest" uses:
                    a lift: the best session estimated max in the last 28 days, else the latest
                      (metrics.recent_best).
-                   body weight: the smoothed trend that Today and get_trends show (metrics.ewma).
+                   body weight: the 7-day average, else the latest weigh-in (metrics.bodyweight_now).
                    a measurement: the latest live value of that kind, in the one order.
                    a cardio best: the best (lowest) qualifying time in the last 28 days, else the latest.
                    reps, a distance: the most in one set, the longest one session, of the last 28 days, else the latest.
@@ -128,7 +128,7 @@ rounded_numbers(numbers)
 goal_charts(user_id, units=None)
     The Goals page's read, web only: {today, goals [goal numbers, unrounded, each with path,
     now_basis and line_ended]}. now_basis names the measure latest is:
-    smoothed, best_28d or latest; null with nothing logged. line_ended is
+    average_7d, latest_weigh_in, best_28d or latest; null with nothing logged. line_ended is
     metrics.goal_path's ended: the plan figure is the target, so the page says "the target" as
     plan_line does. A goal with no date is under undated, in place of goals: it has no line to draw to. units: the person's, for label and plan_line, as get_goals words them; None is kg and km. In lb,
     a lift goal's actual_per_week is the pace before its 2 dp, converted once.
@@ -307,10 +307,11 @@ KINDS: dict[str, Kind] = {
     "bodyweight": Kind(
         "bodyweight", UNIT, "bodyweight_derived", *rules.BODYWEIGHT_KG, ("weigh_ins",),
         lambda g, loaded, today: body.series([(b.date, b.kg) for b in loaded["weigh_ins"]], today),
-        "smoothed", "weight", lambda g, name, units: f"Body weight {_weight(g.target_value, units)}",
-        {"smoothed": "the smoothed trend, last weighed on {on}"},
+        "bodyweight", "weight", lambda g, name, units: f"Body weight {_weight(g.target_value, units)}",
+        {"average_7d": "the 7-day average", "latest_weigh_in": "the latest weigh-in, on {on}"},
         "weigh-in",
         sent_as="weight_target", things=("weight",), of="weight", on_line=True, rounds=True,
+        stands=lambda g, loaded, today: body.current([(b.date, b.kg) for b in loaded["weigh_ins"]], today),
         thing="Body weight"),
     # Its name, unit and range are the measurement's own (row_of).
     "measurement": Kind(
@@ -391,7 +392,7 @@ KINDS: dict[str, Kind] = {
         none=lambda g, loaded, units: "weigh-in" if not loaded["weigh_ins"] else (
             f"set of {g.exercise.name}" + (" since the first weigh-in" if KINDS[g.kind].sessions(g, loaded) else "")),
         tells=lambda g, loaded, today, units, then: _both_parts(g, loaded, today, units),
-        how="A times_weight goal: the estimated max, as a lift goal's, over the smoothed trend of body weight. It "
+        how="A times_weight goal: the estimated max, as a lift goal's, over the 7-day average weight, else the latest weigh-in. It "
             "moves when either does, so say both parts, as plan_line does."),
 }
 KINDS_NOW = tuple(KINDS)
@@ -404,8 +405,8 @@ ROUNDED = {kind: row.quantity for kind, row in KINDS.items() if row.unit == UNIT
 
 GOALS_HOW = (
     "Where each goal is now (latest), the same measure its start used: a lift, the best session estimated max "
-    f"(Epley) in the last {metrics.RECENT_BEST_DAYS} days, else the latest session; body weight, its smoothed "
-    "trend; a measurement, its latest value; a cardio best, the best (lowest) time "
+    f"(Epley) in the last {metrics.RECENT_BEST_DAYS} days, else the latest session; body weight, the 7-day "
+    "average, else the latest weigh-in; a measurement, its latest value; a cardio best, the best (lowest) time "
     f"in the last {metrics.RECENT_BEST_DAYS} days, else the latest, from sessions at or over the goal's distance, "
     "each one's pace x the goal distance. needed_per_week is the steady change from latest that reaches the "
     "target by its date; actual_per_week is the pace so far, a straight line through the entries since the goal was "
@@ -627,18 +628,17 @@ def _climb_line(g, loaded: dict, today: date, then: str) -> str:
 
 
 def _times(g, loaded: dict, today: date) -> list[tuple[date, float]]:
-    """Each session's estimated max over the body weight of that day, as it stood then: the smoothed trend. A
-    session before the first weigh-in has none."""
+    """Each session's estimated max over the body weight of that day, as it stood then: the 7-day average, else the latest
+    weigh-in. A session before the first weigh-in has none."""
     lifted = KINDS[g.kind].sessions(g, loaded)
     days = sorted({metrics.on_or_before(d, today) for d, _ in lifted})
-    weighed = dict(metrics.goal_now_series(KINDS["bodyweight"].now, KINDS["bodyweight"].points(g, loaded, today), today, date.min,
-                                           on=days))
+    weighed = dict(metrics.goal_now_series("bodyweight", KINDS["bodyweight"].points(g, loaded, today), today, date.min, on=days))
     return [(d, v / weighed[on]) for d, v in lifted if (on := metrics.on_or_before(d, today)) in weighed]
 
 
 def _times_stood(g, loaded: dict, today: date, since: date, on=None) -> list[tuple[date, float]]:
     """How many times it was on each day with a session or a weigh-in, from since on. on: of these days instead."""
-    both = {"lift": KINDS[g.kind].sessions(g, loaded), KINDS["bodyweight"].now: KINDS["bodyweight"].points(g, loaded, today)}
+    both = {"lift": KINDS[g.kind].sessions(g, loaded), "bodyweight": KINDS["bodyweight"].points(g, loaded, today)}
     days = on if on is not None else sorted(
         {day for points in both.values() for d, _ in points if (day := metrics.on_or_before(d, today)) >= since})
     lifted, weighed = (dict(metrics.goal_now_series(way, points, today, since, on=days)) for way, points in both.items())
@@ -648,7 +648,7 @@ def _times_stood(g, loaded: dict, today: date, since: date, on=None) -> list[tup
 def _times_now(g, loaded: dict, today: date) -> tuple[float | None, float | None, float | None]:
     """(how many times, the estimated max, the body weight), as a lift goal and a body weight goal have the two now."""
     lifted = metrics.goal_now("lift", KINDS[g.kind].sessions(g, loaded), today)
-    weighs = metrics.goal_now(KINDS["bodyweight"].now, KINDS["bodyweight"].points(g, loaded, today), today)
+    weighs = KINDS["bodyweight"].stands(g, loaded, today)
     return None if lifted is None or weighs is None else lifted / weighs, lifted, weighs
 
 
@@ -914,13 +914,13 @@ def _current(g, points: list, loaded: dict, today: date) -> float | None:
 
 
 # What metrics.goal_now took for latest, by its way: with a point in the days it looks back over, and with none.
-BASIS = {"lift": ("best_28d", "latest"), "cardio_best": ("best_28d", "latest"), "smoothed": ("smoothed", "smoothed"),
+BASIS = {"lift": ("best_28d", "latest"), "cardio_best": ("best_28d", "latest"), "bodyweight": ("average_7d", "latest_weigh_in"),
          "measurement": ("latest", "latest")}
 
 
 def now_basis(kind: str, points: list, today: date) -> str | None:
     """Which measure metrics.goal_now took for latest: "best_28d" (a lift or cardio time with a point in
-    the last 28 days), "smoothed" (body weight), or
+    the last 28 days), "average_7d" (body weight with a weigh-in in the last 7), "latest_weigh_in", or
     "latest" (the last point in the one order). None with nothing logged. The one rule, read by
     _source's words too."""
     aged = [metrics.on_or_before(d, today) for d, _ in metrics.in_order(points, today)]

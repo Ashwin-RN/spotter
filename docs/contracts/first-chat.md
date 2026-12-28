@@ -110,18 +110,3 @@ takes the place of B 2's "a number and a date is a goal", and of the line above 
   the person is at or past already, and a goal that lacks its number.
 
 Tests: `tests/test_goals_as_said.py`.
-
-## Note of 2026-12-28, the third: a goal of body weight goes by the smoothed trend
-
-Today and Progress showed the smoothed trend and a goal the 7-day average, so one person had two weights on one day. The owner
-chose the trend.
-
-- **What it covers:** a goal of body weight, times body weight, a weight to stay within, and what each starts from. The figure
-  is `metrics.ewma`'s, as in `get_trends`; a goal asks for it as `smoothed` in `metrics.NOWS`.
-- **What it does not:** the pace, the status and the days ahead are worked out from the weigh-ins themselves, so a scale that
-  has gone flat is not called on track while the trend still falls. Calorie estimates and the reads of weight stay on the
-  7-day average.
-- **Goals set before** keep the start they were saved with.
-- **1 weigh-in** is its own trend. **After a long break** the trend goes on from where it was, as on Today.
-
-Tests: `tests/test_goal_weight_trend.py`.
