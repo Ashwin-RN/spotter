@@ -775,18 +775,21 @@ def _still(m, name: str) -> _Still:
             was = day, value
             break
         since = day
-    held = [Fraction(str(v)) for d, v in stood if d >= since]
+    # Weight is judged by its average and told by what the scale said on those days: the average is nobody's weight.
+    own = thing.logged if kind == "bodyweight" else {d: Fraction(str(v)) for d, v in stood}
+    held, last = [own[d] for d, _ in stood if d >= since], own[stood[-1][0]]
     head, least = f"{thing.head}{STOOD[kind]}", f" by more than {thing.figure(small)}" if small else ""
     if since == stood[-1][0]:
-        return _Still((f"{head} moved{least} as late as {m.on(since)}, its latest figure: from {thing.figure(was[1])} to "
-                       f"{thing.figure(now)}." if was else f"{head} has a figure on {m.on(since)} alone since its record last began, "
+        moved = f"{thing.figure(last)} that day" if kind == "bodyweight" else f"from {thing.figure(was[1])} to {thing.figure(now)}" if was else ""
+        return _Still((f"{head} moved{least} as late as {m.on(since)}, its latest figure: {moved}." if was else
+                       f"{head} has a figure on {m.on(since)} alone since its record last began, "
                        "so nothing can be said of it standing still.", around.NOT_WHY))
     apart = (m.today - since).days
     n, on = page_reads._count(apart, "days"), _goes_on(stood, m.today, apart, small)
     answer = f"{head} has not moved{least} since {m.on(since)}, {n} ago."
     rest = [f"In that time {thing.figure(min(held))} at the lowest, {thing.figure(max(held))} at the highest, "
-            f"{thing.figure(now)} now.",
-            f"It stood at {thing.figure(was[1])} on {m.on(was[0])}, before that." if was else
+            f"{thing.figure(last)} now.",
+            f"It stood at {thing.figure(own[was[0]])} on {m.on(was[0])}, before that." if was else
             "That is as far back as its entries go without a break."]
     cut = around.cut(Spell("level", 0, since, None, "", ""), spells.compared(m.s, m.user, today=m.today), thing.every, m.today)
     if not cut.stretches:

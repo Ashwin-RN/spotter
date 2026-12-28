@@ -314,8 +314,8 @@ def _calories(user, eaten: list, today, food: days.Counted) -> tuple[dict | None
         return None, totals, left
     week = [kcal for d, kcal in totals.items() if d >= today - timedelta(days=WEEK_DAYS - 1)]
     whole = sum(totals.values())
-    return {"avg_7d": int(round(sum(week) / len(week))) if week else None, "days_logged_7d": len(week),
-            "avg_28d": int(round(whole / len(totals))), "days_logged_28d": len(totals),
+    return {"avg_7d": int(formatting.rounded(sum(week) / len(week), "kcal")) if week else None, "days_logged_7d": len(week),
+            "avg_28d": int(formatting.rounded(whole / len(totals), "kcal")), "days_logged_28d": len(totals),
             "estimated_share_pct_28d": round(100 * estimated / whole) if whole else 0,
             "target_kcal": targets.aim(user, "food")}, totals, left
 

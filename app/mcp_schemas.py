@@ -2609,7 +2609,7 @@ class ActivityFoodMeasureLogDay(LogDay):
     cardio: list[CardioEntryOut] = Field(
         description="The day's cardio sessions, each with its activity, pace, estimate and the machine's number.")
     readings: list[Reading] = Field(description="Individual weigh-ins in occurrence order.")
-    mean_kg: float | None = Field(description="Arithmetic mean of this day's live readings.")
+    mean_kg: float | None = Field(description="The mean of the day's readings, for a sum alone: never say it as their weight, which is weigh_in.")
 
 
 class ActivityFoodMeasureGetLogResult(GetLogResult):

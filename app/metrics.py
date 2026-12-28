@@ -826,7 +826,7 @@ def maintenance(intake_by_day: list[tuple[date, float]], weigh_ins: list[tuple[d
         return None
     intake = sum(days.values()) / len(days)
     return {"kcal": int(round(intake - change * KCAL_PER_KG / MAINTENANCE_DAYS)),
-            "intake_avg_kcal": int(round(intake)), "weight_change_kg": change, "days_logged": len(days),
+            "intake_avg_kcal": int(formatting.rounded(intake, "kcal")), "weight_change_kg": change, "days_logged": len(days),
             "window_days": MAINTENANCE_DAYS,
             "from": (today - timedelta(days=MAINTENANCE_DAYS - 1)).isoformat(), "to": today.isoformat()}
 
