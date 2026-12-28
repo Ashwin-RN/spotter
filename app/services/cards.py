@@ -23,6 +23,7 @@ Every graph ends on the day of what was logged, so its last point is what was lo
 person never wants brought up are left off, as they are out of the answer (bears_on.at_save)."""
 import json
 import logging
+import re
 from collections import Counter
 from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta
@@ -43,11 +44,12 @@ NEW, SAME, NONE = "new", "same", "none"
 LIFT_WEEKS, WEIGHT_WEEKS, LAST = 12, 4, 12  # how far back a lift's line goes, a weight's, and how many runs a pace's has
 LIFT_POINTS, POINTS = 4, 2  # the fewest points of a line: a lift has its sets to show in place of one
 FIGURE_MOST = 26  # characters of a figure in tall letters: longer words go under it
-NAMED, LINES_MOST = 4, 12  # foods named in a note, lines on one card
+NAMED = 4  # foods named in a note
+BESIDE, ALONE = 4, 12  # the most lines under a graph, and on a card with none
 TOLD = ("on track", "behind", "reached")  # a goal's status that says something. Without a date or a start there is none
 # What a person reads when a write is refused, by the refusal's code. The answer's own words are for the assistant, which says
-# them better in the chat than a card can; a code that is not here says just that.
-REFUSED = {"date_in_future": "That day is still to come.", "date_too_old": "That day is more than 2 years ago.",
+# them better in the chat than a card can; a code that is not here says that. {day}: the first day the message names.
+REFUSED = {"date_in_future": "{day} is still to come.", "date_too_old": "{day} is more than 2 years ago.",
            "too_many_writes": "Too much was sent in a few minutes. Wait a little, then send it again.",
            "database_unavailable": "Spotter could not be reached. Try again in a minute."}
 SAYS_WHY = "Nothing was written. The chat says why."
@@ -92,29 +94,74 @@ class _Card:
     # ------------------------------------------------ the whole card
 
     def drawn(self) -> dict | None:
+        """One message is one card. The latest day with something to draw leads: its entries have their graphs. Everything else
+        the message held is a line under them."""
         tiles, lines = [], []
         if "error" in self.out:
-            lines = [self._refused()]
+            lines = self._refused()
         else:
             rows = [row for row in self.out.get("results") or [self.out] if row.get("kind")]
             if not rows and "saved" in self.out:  # a note's answer while an assistant may not read notes: only that it is kept
                 lines = [self._note(self.out)]
             held = self._held(rows)
-            fresh: dict[str, list] = {}  # what was just logged and has a graph, by its kind
-            for row in rows:
-                kind, found = row["kind"], [held[key] for key in self._keys(row) if key in held]
-                if self.did == "logged" and kind in GRAPHS and not row.get("waiting") and self._quietly(kind) is None and (
-                        new := [e for e in found if self._is_new(e)]):
-                    fresh.setdefault(kind, []).extend(new)
+            entries_of = [[held[key] for key in self._keys(row) if key in held] for row in rows]
+            fresh = [[e for e in found if self._is_new(e)] if self._graphed(row) else [] for row, found in zip(rows, entries_of)]
+            leads = max((e.date for new in fresh for e in new), default=None)
+            drawn: dict[str, dict] = {}  # what has a graph, by its kind: {its id: the entry}
+            for row, found, new in zip(rows, entries_of, fresh):
+                if new and new[0].date == leads:
+                    drawn.setdefault(row["kind"], {}).update((e.id, e) for e in new)
                 else:
                     lines += self._lines(row, found)
-            for kind, new in fresh.items():
-                tiles += GRAPHS[kind](self, list({e.id: e for e in new}.values()))
-            lines += [_line(NONE, "Not logged yet", f"{row['what']}. Is it right?") for row in self.out.get("held") or ()]
-        if len(lines) > LINES_MOST:
-            more = len(lines) - LINES_MOST + 1
-            lines = [*lines[:LINES_MOST - 1], _line(lines[-1]["mark"], f"And {formatting.show(more, 'count')} more")]
+            for kind, new in drawn.items():
+                tiles += GRAPHS[kind](self, list(new.values()))
+            lines += self._asked()
+        lines = self._few(self._by_days(lines), BESIDE if tiles else ALONE)
         return {"tiles": tiles, "lines": lines} if tiles or lines else None
+
+    def _graphed(self, row: dict) -> bool:
+        return (self.did == "logged" and row["kind"] in GRAPHS and not row.get("waiting")
+                and self._quietly(row["kind"]) is None)
+
+    def _by_days(self, lines: list[dict]) -> list[dict]:
+        """Lines that say the same of different days are one line with all of them. A line that says no more than its day has it
+        under "on", which goes no further than here."""
+        days: dict[tuple, set] = {}
+        for line in lines:
+            on = line.pop("on", None)
+            days.setdefault(tuple(line.items()), set()).add(on)
+        out = []
+        for line, on in ((dict(key), sorted(filter(None, on))) for key, on in days.items()):
+            if on:
+                more = "s" if len(on) > 1 and line["name"].endswith(" day") else ""
+                line = _line(line["mark"], line["name"] + more, f"{self._days(on)}.", line.get("figure", ""))
+            out.append(line)
+        return out
+
+    def _days(self, on: list[date]) -> str:
+        """'Sun 27 Dec', 'Sat 26 and Sun 27 Dec', '22 to 27 Dec': 3 days in a row or more are a range."""
+        runs: list[list[date]] = []
+        for day in on:
+            if runs and (day - runs[-1][-1]).days == 1:
+                runs[-1].append(day)
+            else:
+                runs.append([day])
+        said = [(text, run[-1]) for run in runs for text in (
+            [formatting.days(run[0], run[-1], self.today)] if len(run) > 2 else [formatting.day(d, self.today) for d in run])]
+        months = {f" {formatting.days(day, day, self.today).partition(' ')[2]}" for _, day in said}
+        month = months.pop() if len(months) == 1 else ""  # said once, at the end, when it is the same for all
+        return lifts._joined([text.removesuffix(month) for text, _ in said]) + month
+
+    @staticmethod
+    def _few(lines: list[dict], most: int) -> list[dict]:
+        """What waits for the person or was not written comes first, and what was there already last. Those there is no room for are
+        named in one line."""
+        lines = sorted(lines, key=lambda line: (NONE, NEW, SAME).index(line["mark"]))
+        if len(lines) <= most:
+            return lines
+        rest = lines[most - 1:]
+        return [*lines[:most - 1], _line(rest[0]["mark"], f"And {formatting.show(len(rest), 'count')} more",
+                                         _named([line["name"] for line in rest]))]
 
     @staticmethod
     def _keys(row: dict) -> list[tuple]:
@@ -147,20 +194,33 @@ class _Card:
 
     # ------------------------------------------------ what has no graph: 1 plain line
 
-    def _refused(self) -> dict:
-        code = self.out["error"]
-        if code == "ask_first":
-            held = [row["what"] for row in self.out.get("held") or ()]
-            if not held and self.out.get("change", {}).get("kg"):
-                held = [f"Body weight {formatting.show(self.out['change']['kg'], 'weigh_in', units=self.units)}"]
-            return _line(NONE, f"Not {self.did} yet", " ".join(f"{one}." for one in held) + " Is it right?" if held else SAYS_WHY)
-        return _line(NONE, f"Not {self.did}", REFUSED.get(code, SAYS_WHY))
+    def _refused(self) -> list[dict]:
+        code, message = self.out["error"], self.out.get("message", "")
+        if code == "ask_first" and (asked := self._asked()):
+            return asked
+        named = re.search(r"\d{4}-\d\d-\d\d", message)
+        day = formatting.day(date.fromisoformat(named[0]), self.today) if named else "That day"
+        # A call of several is written whole or not at all, so what was right in it is not in the record either.
+        name = "Nothing" if message.startswith("items[") else "Not"
+        return [_line(NONE, f"{name} {self.did}", REFUSED.get(code, SAYS_WHY).format(day=day))]
+
+    def _asked(self) -> list[dict]:
+        """What waits for the person's yes, and why, in the answer's own words."""
+        name = f"Not {self.did} yet"
+        lines = [_line(NONE, name, f"{row['why']} Is it right?") for row in self.out.get("held") or ()]
+        if kg := (self.out.get("change") or {}).get("kg"):
+            quiet = self._quietly("bodyweight") is not None
+            lines.append(_line(NONE, f"{name}: Body weight", "" if quiet else f"{self.out['message']} Is it right?",
+                               "" if quiet else formatting.show(kg, "weigh_in", units=self.units)))
+        return lines or ([_line(NONE, name, SAYS_WHY)] if self.out.get("error") else [])
 
     def _lines(self, row: dict, found: list) -> list[dict]:
         """The lines of one saved row. found: its entries, all of one kind."""
         if memory.is_context(row["kind"]):
             return [self._note(row)]
         if row.get("waiting"):
+            if any(asked["what"] in row.get("summary", "") for asked in self.out.get("held") or ()):
+                return []  # _asked says it, with why
             return [_line(NONE, "Not logged yet", "" if self._quietly(row["kind"]) else row.get("summary", ""))]
         if not found:
             return []
@@ -169,6 +229,7 @@ class _Card:
         kind_figure = self._quietly(row["kind"]) or (taped if taped in self.unsaid else None)
         if kind_figure:
             words, figure = "", ""
+        on = {"on": found[0].date} if words == self._when(found[0]) else {}
         if self.did == "deleted":
             gone = self.out.get("deleted") is True
             return [_line(NONE, f"Deleted: {name}" if gone else f"Not deleted yet: {name}", words, figure)]
@@ -180,8 +241,8 @@ class _Card:
                 change = change.replace(column, word.lower())
             return [_line(NEW, f"Changed: {name}", " ".join(filter(None, (change or words, self._stands(row, found[0])))), figure)]
         if self.did == "logged" and (row.get("duplicate") or not any(map(self._is_new, found))):
-            return [_line(SAME, f"Already logged: {name}", words, figure)]
-        return [_line(NEW, name if self.did == "logged" else f"{_capital(self.did)}: {name}", words, figure)]
+            return [_line(SAME, f"Already logged: {name}", "" if on else words, figure) | on]
+        return [_line(NEW, name if self.did == "logged" else f"{_capital(self.did)}: {name}", "" if on else words, figure) | on]
 
     def _stands(self, row: dict, entry) -> str:
         """What is left of today, of each goal that a change of a food moved. A change among several does not say which field it
@@ -190,9 +251,11 @@ class _Card:
             return ""
         eaten, moved = food._day_rows(self.s, self.user.id, entry.date)
         day = food.day_numbers(self.user, eaten, moved, targets.held(self.s, self.user, self.today).on(entry.date))
-        dials = [self._dial([], [], "today", *one) for column, one in self._tracked(day, eaten).items()
-                 if column in row["changed"] or "date" in row["changed"]]
-        return " ".join(f"{'' if d['unit'] == 'kcal' else d['name'] + ': '}{d['left']} {d['says']} today." for d in dials if "of" in d)
+        dials = {column: d for column, one in self._tracked(day, eaten).items()
+                 if (column in row["changed"] or "date" in row["changed"]) and "of" in (d := self._dial([], [], "today", *one))}
+        if len(dials) == 1 and next(iter(dials)) in row["changed"]:  # the words before it have named the figure
+            return " ".join(f"{d['left']} {d['says'].removeprefix(d['unit'] + ' ')} today." for d in dials.values())
+        return " ".join(f"{'' if d['unit'] == 'kcal' else d['name'] + ': '}{d['left']} {d['says']} today." for d in dials.values())
 
     def _note(self, row: dict) -> dict:
         """A note, with its words only where the person lets an assistant read them."""
@@ -221,7 +284,7 @@ class _Card:
     def _of_lifts(self, found: list) -> tuple[str, str, str]:
         names = list(dict.fromkeys(x.exercise.name for x in found[0].sets))
         name = names[0] if len(names) == 1 else f"{formatting.show(len(names), 'count')} lifts"
-        return name + self._on(found[0].date), f"{lifts.stored_text(found[0], self.units)}.", ""
+        return name + self._on(found[0].date), f"{lifts.stored_text(found[0], self.units).removeprefix(f'{name} ')}.", ""
 
     def _of_cardio(self, found: list) -> tuple[str, str, str]:
         name, figure, said = self._ran(found[0])
