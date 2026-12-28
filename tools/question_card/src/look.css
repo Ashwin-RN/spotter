@@ -37,7 +37,7 @@ h3 { font: 24px/26px var(--font); letter-spacing: .02em; overflow-wrap: anywhere
 .big small { font: 18px/22px var(--font); letter-spacing: .02em; color: var(--ink-2); }
 .number .big { font-size: 40px; } .number .big small { font-size: 16px; }
 .went { text-wrap: pretty; } .number .went { font-size: 16px; line-height: 20px; color: var(--ink-2); }
-.peak { display: inline-block; width: 12px; margin-right: 8px; } .peak path { fill: var(--mine); }
+.new-best { margin-right: 10px; color: var(--ink-2); white-space: nowrap; } .peak { display: inline-block; width: 12px; margin-right: 7px; } .peak path { fill: var(--mine); }
 
 /* the last sessions of a lift: a row each, in the logging card's blocks (app/cards/log.css) */
 .sessions { display: grid; grid-template-columns: max-content fit-content(110px) minmax(0, 1fr); column-gap: 16px; margin-top: 12px; }

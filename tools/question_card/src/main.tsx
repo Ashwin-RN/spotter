@@ -52,7 +52,7 @@ function App({ first }: { first: Result }) {
     if (mine !== turn.current) return;
     setBusy('');
     const next = r && !r.isError ? cardOf(r) : undefined;
-    if (!next) return setSorry('That did not come through. Ask in the chat.');
+    if (!next) return setSorry('That did not come through. Ask in the chat');
     setCard(next); setPictures(PICTURES); day.free();
     tell(bitsOf(next, off, 0).map(b => b.name), saidIn(r!));
   }
@@ -72,7 +72,7 @@ function App({ first }: { first: Result }) {
   }
 
   const asks = able('serverTools') && !!card?.ask.show.length, room = full ? 'inline' : 'fullscreen', opens = context.availableDisplayModes?.includes(room);
-  if (!card) return <article ref={panel} className="card" aria-label="Spotter"><section className="bit words-bit"><p className="note">{failed ? 'Not read. The chat says why.' : kept(words.split(/(?<=\.) /)[0] || 'Nothing to draw. The chat has the answer.')}</p></section></article>;
+  if (!card) return <article ref={panel} className="card" aria-label="Spotter"><section className="bit words-bit"><p className="note">{failed ? 'Not read. The chat says why' : kept(words.split(/(?<=\.) /)[0] || 'Nothing to draw. The chat has the answer').replace(/\.$/, '')}</p></section></article>;
   const has = new Set(bits.map(b => b.show)), chips = [...new Map([...[...things(card)].filter(([s]) => off.has(s)), ...(others ?? [])])].filter(([s]) => !has.has(s));
   return <LazyMotion features={domMax} strict><ReadDay value={day}><article ref={panel} className="card" aria-label="Spotter" aria-busy={!!busy} data-room={full ? 'full' : 'chat'}>
     {bits.length > 1 && card.title !== bits[0].name && !card.title.startsWith(`${bits[0].name}, with `) && <h2>{card.title}</h2>}
@@ -82,7 +82,7 @@ function App({ first }: { first: Result }) {
         {open && bits.length > 1 && <button type="button" className="off" aria-label={`Take off ${b.name}`} onClick={() => take(b.show)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg></button>}
       </m.section>)}</AnimatePresence></div>
     {(asks || opens) && <div className="bar">
-      {asks && <div className="times" role="group" aria-label="How far back">{TIMES.map(([over, name]) => <button type="button" key={over} aria-label={name} aria-pressed={over === card.ask.over} data-busy={busy === over || undefined} onClick={() => { if (over !== card.ask.over || busy) again(over, card.ask.show, over); }}><span className="long">{name}</span><span className="brief">{over === 'all' ? name : over}</span></button>)}</div>}
+      {asks && card.ask.over && <div className="times" role="group" aria-label="How far back">{TIMES.map(([over, name]) => <button type="button" key={over} aria-label={name} aria-pressed={over === card.ask.over} data-busy={busy === over || undefined} onClick={() => { if (over !== card.ask.over || busy) again(over, card.ask.show, over); }}><span className="long">{name}</span><span className="brief">{over === 'all' ? name : over}</span></button>)}</div>}
       <span className="ends">{asks && <button type="button" aria-expanded={open} onClick={change}>{open ? 'Done' : 'Change'}</button>}
         {opens && <button type="button" aria-label={full ? 'Back to the chat' : 'Open the full page'} onClick={() => request<{ mode: Context['displayMode'] }>('ui/request-display-mode', { mode: room }).then(r => { context = { ...context, displayMode: r.mode }; dress?.(); }, () => {})}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={full ? 'M10 4v6H4M10 10L4 4M14 20v-6h6M14 14l6 6' : 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'} /></svg></button>}</span>
     </div>}

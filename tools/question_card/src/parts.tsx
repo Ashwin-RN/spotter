@@ -114,7 +114,7 @@ function Answer({ line, reads: [words, when] }: { line: Line; reads: readonly [s
   return <>
     <div className="top"><h3>{line.name}</h3>{!line.sets?.length && <p className="when">{when}</p>}</div>
     <p className="big"><span>{figure}{unit && ` ${unit}`}</span>{line.of && <small>{line.of}</small>}</p>
-    {line.note && <p className="went">{line.best && <svg className="peak" viewBox="0 0 12 12" role="img" aria-label="New best:"><path d="M6 1L11.5 11H.5Z" /></svg>}{kept(line.note)}</p>}
+    {(line.best || line.note) && <p className="went">{line.best && <span className="new-best"><svg className="peak" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1L11.5 11H.5Z" /></svg>New best</span>}{kept(line.note)}</p>}
   </>;
 }
 /** A session a row: its day, its weight, and its sets as the logging card has them (app/cards/log.js). */
@@ -133,7 +133,7 @@ function Drawn({ line, lead }: { line: Line; lead: boolean }) {
     {line.by && <p className="by">{line.by}</p>}
     {line.plans.map(q => <p className="key" key={q.label}>{q.label}</p>)}
     {broken.map(b => <p className="gone" key={b.after}>{kept(b.says)}</p>)}{more > 0 && <p className="gone">{more} more {more > 1 ? 'breaks' : 'break'} before that</p>}
-    {points.some(q => q[1] === null) && <p className="unsaid">An empty ring is a day with nothing logged.</p>}
+    {points.some(q => q[1] === null) && <p className="unsaid">An empty ring is a day with nothing logged</p>}
     <Says of={line.says} />
   </>;
 }
@@ -181,5 +181,5 @@ export function Draw({ bit }: { bit: Bit }) {
   if ('line' in bit) return bit.picture ? <Drawn line={bit.line} lead={bit.lead} /> : <Figure line={bit.line} />;
   const { part } = bit;
   if (part.kind === 'body' && !bit.picture) return <Says of={[Object.values(part.muscles)[0][0]]} />;
-  return part.kind === 'body' ? <Body part={part} /> : part.kind === 'bars' ? <Rows part={part} /> : part.kind === 'list' ? <List part={part} /> : part.says.length > 1 ? <><h3>{part.says[0].replace(/\.$/, '')}</h3><Says of={part.says.slice(1)} /></> : <Says of={part.says} />;  // a goal, and where it stands
+  return part.kind === 'body' ? <Body part={part} /> : part.kind === 'bars' ? <Rows part={part} /> : part.kind === 'list' ? <List part={part} /> : part.says.length > 1 ? <><h3>{part.says[0]}</h3><Says of={part.says.slice(1)} /></> : <Says of={part.says} />;  // a goal, and where it stands
 }

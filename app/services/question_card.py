@@ -70,7 +70,7 @@ def of(user_id: int, out: dict) -> dict | None:
         parts = [part for drawing in held.drawings if (part := _part(drawing, held, unsaid, sets, drawn))]
         if not any(part["kind"] != "words" or part["says"] for part in parts):
             return None  # one sentence is the whole answer, and the chat has said it
-        return cards.stops({"title": held.title, "lead": subjects.without(held.lead, unsaid), "view": view, "ask": _again(ask),
+        return cards.worded({"title": held.title, "lead": subjects.without(held.lead, unsaid), "view": view, "ask": _again(ask),
                             "parts": parts})
     except Exception as error:  # noqa: BLE001 - no answer fails for its card
         log_.error("A question's card could not be worked out: %s.", calllog.crash_text(error))
@@ -82,8 +82,8 @@ def _again(ask) -> dict:
     wants = [want for want in ask.wants if not want.out]
     moves = ask.on is None and not ask.questions and len(wants) == len(ask.wants) and any(
         want.name != pieces.ONE_DAY and want.day is None and not pieces._own_time(want) for want in wants)
-    over = pieces.period(ask)
-    return {"show": [pieces.link_name(want) for want in wants] if moves else [], "over": over if isinstance(over, str) else None}
+    over = None if all(want.name == "goals" for want in wants) else pieces.period(ask)  # where goals stand is of today, whatever was asked
+    return {"show": [pieces.link_name(want) for want in wants] if moves else [], "over": over.isoformat() if isinstance(over, date) else over}
 
 
 def _left_out(unsaid, out: dict) -> frozenset[str]:
@@ -136,7 +136,7 @@ def _part(drawing, held, unsaid, sets, drawn) -> dict | None:
     elif drawing.picture in (None, "entries") and first.piece.about != "goal" and (went := held.went.get(of)) and went.to:
         when = _day(went.on, held.today) if went.on else ""
         what = went.measure.replace("_", " ") or ("" if went.on else "a week" if pieces.done(first.piece) else "a day on average")
-        lines = [_figure(first, of, [" ".join(went.to.split(" ")[:2]), when], of=what, note=_went(went, went.to, held.today), best=went.best, sets=_of_one(sets, of))]
+        lines = [_figure(first, of, [" ".join(went.to.split(" ")[:2]), when], of=what, note=went.text, best=went.best, sets=_of_one(sets, of))]
     if lines:
         return {**part, "kind": "line", "lines": lines}
     goal = next((held.went[name] for read in reads if read.piece.about == "goal" and (name := pieces.read_name(read)) in held.went), None)
@@ -178,13 +178,28 @@ def _said(texts, unsaid) -> list[str]:
     return [said for text in texts if (said := subjects.without(text, unsaid))]
 
 
-def _went(went, latest: str, today: date) -> str:
-    """How a thing went, in a sentence under its large figure. A lift goes by its best of some weeks: where that is another figure than
-    the latest, a second sentence says which day it was."""
-    if went is None or not went.text:
+def _along(change: str, points: list, spans: dict, total: bool, adds: bool, today: date) -> str:
+    """How a thing went, by the graph under the words (28 December 2026): from the first figure drawn to the last,
+    "Up 14.2 kg since 9 Oct". Bars are set beside each other where each is of several days, and what is added up in them of as many: a
+    day of food against another says nothing of how it goes, and a week that has begun is less than a whole one."""
+    ends = [day for day, number, _ in points if number is not None]
+    if not change or not ends:
         return ""
-    other = went.on and not went.to.startswith(latest)
-    return f"{went.text}." + (f" It was {went.to} on {_day(went.on, today)}." if other else "")
+    long = [(spans.get(day, day) - day).days for day in (ends[0], ends[-1])]
+    if adds and (not spans or total and long[0] != long[1]):
+        return ""
+    each = " a day" if adds and not total and change != "no change" else ""
+    return f"{change[:1].upper()}{change[1:]}{each} since {_day(ends[0], today)}"
+
+
+def _best(points: list, when, least: bool) -> str:
+    """The best of a lift's line, where that is not its latest: "Best: 92.5 kg on 18 Dec"."""
+    held = [point for point in points if point[1] is not None]
+    if not held:
+        return ""
+    top = (min if least else max)(number for _, number, _ in held)
+    day, _, words = next(point for point in reversed(held) if point[1] == top)
+    return "" if top == held[-1][1] else f"Best: {words} on {when(day)}"
 
 
 def _day(day: date, today: date) -> str:
@@ -207,7 +222,7 @@ def _lines(reads: list, held, unsaid, sets) -> list[dict]:
         weight = _weighed(held) if own.piece.name == "weight" and held.weighed else None
         went = held.went.get(pieces.read_name(own)) if own.piece.about != "goal" else None
         says = _said((f"{aim.about}. {aim.text}".strip() for read in some if read.piece.about == "goal" and (aim := held.went.get(pieces.read_name(read)))), unsaid)
-        own_sets = _of_one(sets, name)
+        own_sets, first = _of_one(sets, name), True
         for row in charts._strip_rows(some, held.first, held.last):
             points, adds, total = row["points"], own.piece.daily == "amount", pieces.done(own.piece)
             low, high = charts._line(points, row["small"], [number for plan in row["plans"] for _, number, _ in plan])[1]
@@ -216,17 +231,19 @@ def _lines(reads: list, held, unsaid, sets) -> list[dict]:
                 when = lambda day, own=weight["when"]: own.get(day) or _day(day, held.today)  # noqa: E731
                 if weight["by"]:  # what each is an average of is said once, by the line
                     points = [(day, number, words.partition(", ")[0]) for day, number, words in points]
+            note = [_along(held.moved.get(pieces.read_name(own), ""), points, spans, total, adds, held.today),
+                    _best(points, when, own.figure == "least_help") if own.piece.name == "lift" else ""] if first else ()
             breaks = _breaks(points, held.today, held.holes.get(pieces.read_name(own), ()))
             latest = weight["latest"][0] if weight and weight["latest"] else next((words for _, n, words in reversed(points) if n is not None), "")
             out.append({"show": name, "name": f"{own.said}, {row['label']}" if row["label"] else own.said, "says": says,
-                        "note": subjects.without(_went(went, latest, held.today), unsaid), "best": bool(went and went.best), "sets": own_sets,
+                        "note": subjects.without(". ".join(filter(None, note)), unsaid), "best": bool(first and went and went.best), "sets": own_sets,
                         "of": "a day on average" if adds and spans and not total else (own.figure or "").replace("_", " "),
                         "adds": adds, "by": weight and weight["by"], "latest": weight and weight["latest"],
                         "points": _points(points, when), "breaks": breaks,
                         "low": 0.0 if adds else float(low), "high": float(high),
                         "plans": [{"label": label, "points": _points(plan, functools.partial(_day, today=held.today))}
                                   for label, plan in zip(row["keys"], row["plans"])]})
-            went, says, own_sets = None, [], []  # said once, under the first
+            first, says, own_sets = False, [], []  # said once, under the first
     return out
 
 
@@ -235,7 +252,7 @@ def _points(points: list, when) -> list[list]:
 
 
 def _when(points: list, total: bool, held) -> tuple:
-    """(what gives a mark's days in words, whether a mark is of several). A long line is cut into weeks or months from its first
+    """(what gives a mark's days in words, the last day of each mark that is of several). A long line is cut into weeks or months from its first
     day (page_reads.cut): a line with every figure on such a day is one that was."""
     days = (held.last - held.first).days + 1
     unit, size = pieces.grain(days)
@@ -243,8 +260,8 @@ def _when(points: list, total: bool, held) -> tuple:
         unit = "week"
     spans = {} if unit == "day" else dict(page_reads._Moment._spans(SimpleNamespace(start=held.first, last=held.last), unit, size))
     if spans and all(day in spans for day, number, _ in points if number is not None):
-        return lambda day: formatting.days(day, spans.get(day, day), held.today), True
-    return lambda day: _day(day, held.today), False
+        return lambda day: formatting.days(day, spans.get(day, day), held.today), spans
+    return lambda day: _day(day, held.today), {}
 
 
 def _breaks(points: list, today: date, holes) -> list[dict]:

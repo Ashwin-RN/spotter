@@ -22,13 +22,14 @@ svg { display: block; }
 .words { position: relative; align-self: stretch; display: flex; flex-direction: column; justify-content: center; padding: 20px var(--side) 14px; }
 h3 { font: 24px/26px var(--font); letter-spacing: .02em; }
 .figure { font: var(--big) / 1 var(--font); letter-spacing: .01em; margin: 5px 0 3px -.02em; white-space: nowrap; }
+.new-best { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }  /* the shape says it, and the word beside it */
 .peak { flex: none; width: 12px; }
 .peak path { fill: var(--mine); }
 /* a new best: one row, with its sign before it */
 .rise { max-width: 460px; display: grid; grid-template-columns: 1fr auto; gap: 0 14px; margin-top: 14px; padding: 11px 0 4px; border-top: 1px solid var(--track); }
-.rise > span { display: flex; align-items: center; gap: 8px; align-self: start; }
 .rise > b { text-align: right; }
-.rise > small { grid-column: 1 / -1; text-align: right; font-size: 16px; line-height: 20px; color: var(--ink-2); }
+.rise > small:last-child { text-align: right; }
+.rise > small { font-size: 16px; line-height: 20px; color: var(--ink-2); }
 .best { font: 23px / 1.15 var(--font); letter-spacing: .01em; color: var(--mine); text-wrap: balance; }
 .note { max-width: 52ch; color: var(--ink-2); text-wrap: pretty; overflow-wrap: anywhere; }
 .says { position: absolute; left: var(--side); right: var(--side); bottom: 7px; font-size: 16px; line-height: 20px; color: var(--on-field); }
@@ -134,13 +135,15 @@ h3 { font: 24px/26px var(--font); letter-spacing: .02em; }
 .tag { position: absolute; left: calc(var(--side) - 10px); max-width: calc(100% - 2 * var(--side) + 20px); display: none; box-shadow: 0 0 0 3px var(--ground); padding: 7px 12px; border-radius: 10px; background: var(--bubble); font-size: 16px; line-height: 20px; z-index: 3; }
 .tagged > .tag { display: block; }
 .rows { padding: 0 var(--side) 18px; }
-.rows li { display: grid; grid-template-columns: 7.6em minmax(0, auto) minmax(max-content, 1fr); align-items: center; gap: 14px; padding: 4px 0; }
+.rows ul { display: grid; grid-template-columns: 7.6em minmax(0, auto) minmax(max-content, 1fr); column-gap: 14px; }  /* one set of columns, so the weights stand right under each other */
+.rows li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 4px 0; }
 .rows li > span:first-child { color: var(--ink-2); }
-.rows .peak { display: inline-block; margin-right: 7px; }
+.rows .new-best { margin-left: 9px; font-size: 16px; color: var(--ink); }
 .rows .then { display: none; }
 .rows b { font: 30px / 1 var(--font); letter-spacing: .01em; white-space: nowrap; }
 /* sets that do not fit beside their name go under it, in every row alike (fit, in log.js) */
-.tile > .rows.under li { grid-template-columns: minmax(0, 1fr) max-content; gap: 2px 10px; padding: 6px 0; }
+.tile > .rows.under ul { grid-template-columns: minmax(0, 1fr) max-content; column-gap: 10px; }
+.rows.under li { row-gap: 2px; padding: 6px 0; }
 .rows.under li > span:first-child { grid-column: 1 / -1; }
 .alone { margin: 10px 0 8px; }
 .alone > .tag { left: -10px; max-width: calc(100% + 20px); }
@@ -208,7 +211,7 @@ h3 { font: 24px/26px var(--font); letter-spacing: .02em; }
   .tiles[data-n="1"] .tile:has(.many > .gauge) > .words { padding-bottom: 6px; }
   .tiles[data-n="1"] .tile:has(.many) > .words { grid-area: 2 / 1; }
   .tiles[data-n="1"] .dials:not(.many), .tiles[data-n="1"] .dials:not(.many) > .gauge { min-width: max-content; }  /* a speedometer is never narrower than its own words */
-  .tiles[data-n="1"] .rows li { grid-template-columns: 10em minmax(0, auto) minmax(max-content, 1fr); }
+  .tiles[data-n="1"] .rows ul { grid-template-columns: 10em minmax(0, auto) minmax(max-content, 1fr); }
 }
 /* several in one message */
 .tiles:not([data-n="1"]) .tile { --big: 38px; --side: 18px; }
@@ -227,7 +230,7 @@ h3 { font: 24px/26px var(--font); letter-spacing: .02em; }
 }
 @container log (max-width: 350px) {
   .tiles[data-n="1"] .tile { --big: 46px; }
-  .rows li { grid-template-columns: 6.4em minmax(0, auto) minmax(max-content, 1fr); gap: 8px; }
+  .rows ul { grid-template-columns: 6.4em minmax(0, auto) minmax(max-content, 1fr); column-gap: 8px; }
   .rows .blocks { gap: 3px; }
   .rows .blocks i { min-width: 24px; }
   .rows b { font-size: 25px; }

@@ -32,11 +32,11 @@ def edit(chat, entry, revision=1, kind="food", **details):
     {"items": [food(("Rice", 200, {})), {"kind": "bodyweight", "details": {}}]}])
 def test_a_refusal_the_assistant_can_mend_says_nothing_that_a_later_card_makes_untrue(chat, sent):
     line = chat.line(**sent)
-    assert chat.said["error"] and line == {"mark": "none", "name": "One try did not go in", "words": "What went in has a card of its own."}
+    assert chat.said["error"] and line == {"mark": "none", "name": "One try did not go in", "words": "What went in has a card of its own"}
 
 
 def test_a_refusal_that_waits_for_the_person_says_what_it_waits_for(chat):
-    assert chat.line(**weigh(80, n=-3))["words"].endswith("is still to come.")
+    assert chat.line(**weigh(80, n=-3))["words"].endswith("is still to come")
     for n in range(5, 0, -1):
         chat.send(**weigh(80, n=n))
     line = chat.line(**weigh(95))
@@ -50,19 +50,19 @@ def test_a_changed_food_says_what_it_is_and_what_it_was(chat):
     chat.send(**food(("Chicken curry with rice", 560, {"protein_g": 30, "carbs_g": 64, "fat_g": 18, "portion": "200 g rice"})))
     line = edit(chat, chat.said["ids"][0], kcal=495, protein_g=29, carbs_g=50, fat_g=17, portion="150 g rice", estimated=True)
     assert line["figure"] == "495 kcal"
-    assert line["words"] == "It was 560 kcal. 150 g rice. It was 200 g rice. Protein: 91 g left today."
+    assert line["words"] == "It was 560 kcal. 150 g rice. It was 200 g rice. Protein: 91 g left today"
 
 
 def test_a_change_of_one_thing_says_that_one(chat):
     chat.send(**food(("Peanuts", 136, {"protein_g": 6})))
     nuts = chat.said["ids"][0]
-    assert edit(chat, nuts, 1, protein_g=10)["words"] == "Protein 10 g. It was 6 g."
-    assert edit(chat, nuts, 2, portion="2 handfuls")["words"] == "2 handfuls."
+    assert edit(chat, nuts, 1, protein_g=10)["words"] == "Protein 10 g. It was 6 g"
+    assert edit(chat, nuts, 2, portion="2 handfuls")["words"] == "2 handfuls"
     began = db.utcnow()
     out = entries.edit_entry(chat.uid, "food_entry", nuts, {"protein_g": None}, "web")
-    assert cards.of(chat.uid, "edit_entry", out, began)["lines"][0]["words"] == "Protein was 10 g."
+    assert cards.of(chat.uid, "edit_entry", out, began)["lines"][0]["words"] == "Protein was 10 g"
     chat.send(**weigh(80))
-    assert edit(chat, chat.said["id"], kind="bodyweight", kg=79)["words"] == "It was 80 kg."
+    assert edit(chat, chat.said["id"], kind="bodyweight", kg=79)["words"] == "It was 80 kg"
 
 
 def test_corrections_in_one_call_each_say_what_they_were(chat):
@@ -71,7 +71,7 @@ def test_corrections_in_one_call_each_say_what_they_were(chat):
     card = chat.send("edit_entry", items=[
         {"kind": "food", "entry_id": pizza, "revision": 1, "details": {"kcal": 900, "portion": "3 slices"}},
         {"kind": "food", "entry_id": beer, "revision": 1, "details": {"kcal": 150, "portion": "1"}}])
-    assert [line["words"] for line in card["lines"]] == ["It was 1,200 kcal. 3 slices. It was 4 slices.", "It was 300 kcal. 1. It was 2."]
+    assert [line["words"] for line in card["lines"]] == ["It was 1,200 kcal. 3 slices. It was 4 slices", "It was 300 kcal. 1. It was 2"]
 
 
 def test_a_changed_workout_says_the_lift_that_changed(chat):
@@ -79,20 +79,20 @@ def test_a_changed_workout_says_the_lift_that_changed(chat):
     session = chat.said["id"]
     line = chat.line("edit_entry", kind="lifts", entry_id=session, revision=1,
                      parts=[{"movement": BENCH, "weight_kg": 85, "reps": 5}] * 3)
-    assert line["words"] == "3 × 5 at 85 kg. It was 3 × 5 at 80 kg."
+    assert line["words"] == "3 × 5 at 85 kg. It was 3 × 5 at 80 kg"
 
 
 def test_a_lift_put_in_place_of_another_names_the_one_that_went(chat):
     chat.send(**chat.lifts("Back Squat", 80))
     line = chat.line("edit_entry", kind="lifts", entry_id=chat.said["id"], revision=1,
                      parts=[{"movement": "Deadlift", "weight_kg": 100, "reps": 5}] * 2)
-    assert line["name"] == "Changed: Deadlift" and line["words"] == "2 × 5 at 100 kg. It was Back Squat 3 × 5 at 80 kg."
+    assert line["name"] == "Changed: Deadlift" and line["words"] == "2 × 5 at 100 kg. It was Back Squat 3 × 5 at 80 kg"
 
 
 def test_a_change_of_any_other_kind_has_the_answer_s_whole_sentences(chat):
     chat.send(kind="climb", details={"scale": "V", "grade": "V3", "attempts": 2, "completed": True})
     line = chat.line("edit_entry", kind="climb", entry_id=chat.said["id"], revision=1, date=ago(1), details={"grade": "V6"})
-    assert line["figure"] == "V6" and "Grade from V3 to V6." in line["words"]
+    assert line["figure"] == "V6" and "Grade from V3 to V6" in line["words"]
     chat.send(kind="number", details={"about": "grip", "value": 40, "unit": "kg"})
     line = chat.line("edit_entry", kind="number", entry_id=chat.said["id"], revision=1, details={"value": 45})
     assert "from 40" in line["words"] and "to 45" in line["words"]
@@ -136,7 +136,7 @@ def test_a_lift_is_never_said_over_more_time_than_its_record(chat, days, over):
         chat.send(**chat.lifts(BENCH, 72.5 if n == days[-1] else 70, n=n, reps=5))
     answer = call(chat.client, chat.token, "get_figures", show=["bench press"], over=over)
     [part] = question_card.of(chat.uid, answer)["parts"]
-    assert part["lines"][0]["note"] == f"Up 2.9 kg since {on(days[0])}."
+    assert part["lines"][0]["note"] == f"Up 2.9 kg since {on(days[0])}"
     told = " ".join(answer["results"][0]["says"])
     assert f"from 81.7 kg to 84.6 kg, {len(days)} sessions so far." in told
     assert "weeks" not in told and "two figures" not in told
@@ -146,7 +146,7 @@ def test_since_names_the_day_the_earlier_best_was_done(chat):
     for n, kg in ((95, 70), (90, 80), (86, 75), (30, 85), (2, 90)):
         chat.send(**chat.lifts(BENCH, kg, n=n, reps=1))
     said = call(chat.client, chat.token, "get_figures", show=["bench press"], over="12w")["results"][0]["says"][0]
-    assert said == f"{BENCH}: up 10 kg since {on(90)}. {BENCH}: estimated max from 80 kg to 90 kg, 2 sessions in these 12 weeks."
+    assert said == f"{BENCH}: its best is up 10 kg since {on(90)}. {BENCH}: estimated max from 80 kg to 90 kg, 2 sessions in these 12 weeks."
 
 
 # ================================================================ one weight a day

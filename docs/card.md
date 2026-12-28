@@ -13,12 +13,12 @@ Written 28 December 2026, from the code. If you change what a card shows or how 
 - Food, lifts, cardio and body weight have a graph. Everything else is 1 plain line: a refusal, a note, a repeat, a rest day, sleep, a correction. A card is never empty.
 - One message sent in one call is one card. The latest day with something to draw leads and has the graphs. Everything else it held is a line under them: first what waits for a yes, then what was logged, then what was there already.
 - A lift says what was lifted, large: "72.5 kg". Where its sets had different weights it is "up to 75 kg", and each weight stands under its block. A lift with no weight says its reps, its time or its distance the same way. A lighter part of a drop set has "then 60 kg" under its step. Over a graph the sets are always there, not only when one has parts. All of it is `drawn_sets`, and the question card draws the same.
-- A new best is one row: the small peak of the web pages, what it is, the new figure, and under it the old one with its day. Among several lifts the peak alone stands before the name.
+- A new best is one row: the small peak of the web pages with "New best" beside it, and the new figure. Under it stand what it is, and the old figure with its day. Among several lifts the peak and its word stand by the name.
 - The large figure is the latest, and never changes under a finger. A point that is touched says its own figure and day over itself.
 - Lines that differ only in their day are one line: "Rest days: 26 and 27 Dec." Under a graph there is room for 4 lines, alone for 12. The last one names what there was no room for.
 - A call is saved whole or not at all. When a part of it is refused for something that is the person's to settle, such as a day still to come, the card says "Nothing logged" and why.
 - Any other refusal is of how the assistant wrote the call, which it mends by itself most of the time. Its card stands above the one that went in, and says only what stays true: "One try did not go in. What went in has a card of its own."
-- A correction stands in parts: the figure as it is now with "Was 560 kcal." under it, the other change with what it was, then what is left of today. At most 2 changes, those a person speaks of first.
+- A correction stands in parts: the figure as it is now with "Was 560 kcal" under it, the other change with what it was, then what is left of today. At most 2 changes, those a person speaks of first.
 - No sentence is cut. A long text gives its first whole sentences, 140 characters at most, and always one. No card has a ";": what a service joins by one is a sentence of its own (`stops`).
 - Nothing on the card can be changed by hand yet, so no such change is kept.
 - `CARDS=0` turns all of it off. The answers' words are the same with cards and without.
@@ -52,7 +52,7 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 | A drop set or a rest-pause is one block of its parts, joined on one base line, each as high as its weight is of the set's heaviest and never under 18 px, so that its reps fit. Touched, it says the set in one line (the owner's yes to the sketch, 28 December 2026) | A block for each part: 3 sets read as 5 |
 | Each point of a line is a small dot where the points are 9 px apart or more, on average. Closer, it is the plain line. The space decides, not the range, on both cards and for every line | Dots on every line: at 12 weeks on a phone they run together |
 | One font on both cards, Bebas Neue, for every word and every figure (the owner's word, 28 December 2026). It has capitals alone and one weight, so order is by size and shade: nothing is under 16 px, and small lines have a little space between the letters. A letter it does not have is the system's own | A second font for the small words |
-| Every line is a short whole sentence, or a label with its value (the owner's word, 28 December 2026): "Was 81.7 kg on 22 Dec." No comma joins two facts, and a day has no weekday. A year is said only where it is needed | "was 81.7 kg, Tue 22 Dec" |
+| Every line is a short whole sentence, or a label with its value (the owner's word, 28 December 2026): "Was 81.7 kg on 22 Dec". A full stop stands only between two sentences of one line (`worded`). No comma joins two facts, and a day has no weekday. A year is said only where it is needed | "was 81.7 kg, Tue 22 Dec" |
 | The gold is `#ffc738`, the web pages' own | A gold of the card's own |
 | A figure the person never wants brought up is left off | Showing it because it is only a picture |
 
@@ -68,7 +68,7 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 
 ## What it shows
 
-- One rule for every question on how a thing goes: the answer, then the graph, with the least words (the owner's word, 28 December 2026). The answer is the latest figure, large, and one line on how far it moved: "Up 2.9 kg since 22 Dec." Where it moved to another figure than the latest, a second sentence names that one: "It was 92.5 kg on 18 Dec." A goal says "Now 78.6 kg. 1.6 kg to go." The peak before it says that the last session set a new best.
+- One rule for every question on how a thing goes: the answer, then the graph, with the least words (the owner's word, 28 December 2026). The answer is the latest figure, large, and one line on how far it moved: "Up 14.2 kg since 9 Oct". That is the graph's own change, from the first figure drawn to the last, so the words and the picture agree. Where the graph went higher than it ends, the line says so: "Best: 92.5 kg on 18 Dec". The answer in the chat sets the best of 4 weeks beside the best of 4 before, and says that it is a best. Bars of a day each, and a week that is not over, get no such line. A goal says "Now 78.6 kg. 1.6 kg to go". The peak before it says that the last session set a new best.
 - A lift asked for alone has its last 3 sessions between the two, the latest first, in the logging card's blocks. They stand in place of the bars set by set.
 - Of the answer's sentences only the first of a thing stands on the card, and only one that is short (`ROW`, 110 characters) and names it. How a figure is made, what was not counted and long lists of muscles are the chat's to say.
 - A thing with one entry has its figure and no graph.
@@ -105,7 +105,7 @@ node build.mjs
 |---|---|
 | React and Motion for this card alone: parts come, go and move, and graphs glide from one period to another | The same for the logging card, which only draws once |
 | 2 pictures in the chat | All of them: 5 things came to over 2 screens of a phone |
-| A lift's change names the day the earlier of its two figures was done: "Up 12.3 kg since 1 Oct." It can be a day before the graph begins. A record younger than the period is "so far", and no period is said that is longer than the record | "Its two figures are its best of 8 Sep to 5 Oct and of 1 to 28 Dec", and "2 sessions in these 12 weeks" to somebody 1 week in |
+| A lift's change names the day the earlier of its two figures was done: "Its best is up 12.3 kg since 1 Oct." It can be a day before the graph begins, and is the answer's alone. A record younger than the period is "so far", and no period is said that is longer than the record | "Its two figures are its best of 8 Sep to 5 Oct and of 1 to 28 Dec", and "2 sessions in these 12 weeks" to somebody 1 week in |
 | The server cuts the line, says the break and sets the height | The card doing it, which could then differ from the page behind the link |
 
 **The tests:** `tests/test_question_card.py` (the figures), `tests/test_answer_page.py` and `tests/browser/test_answer_page.py` (the page).

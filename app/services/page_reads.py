@@ -1309,7 +1309,8 @@ def _lift_went(m: _Moment, exercise: str, moved: dict, spans: tuple | None) -> s
     since = next((on for on, _, some in sets if first <= on <= last and lifts._top(kind, some) == moved["then"]), first)
     name = m.lift(exercise)
     m.went[name] = m.went[name]._replace(text=_upper(f"{change} since {m.on(since)}"))
-    return f"{m.called(exercise)}: {change} since {m.on(since)}. "
+    # The best of some weeks beside the best of some before: a card has another change, from end to end of its graph (_along).
+    return f"{m.called(exercise)}: its best {'has not changed' if change == 'no change' else f'is {change}'} since {m.on(since)}. "
 
 
 # How progress.moves begins a lift's change over a period of so many days: the same two stretches as metrics.windows.
@@ -2978,7 +2979,8 @@ class Shown:
     in its paragraphs, where it is a review; () for any other, which is printed as it is. holes: {the link name of a line's thing:
     the first and the last day of each stretch with no figure}, by the days logged and not by the marks (_Moment.seek). weighed:
     (the body.Line of body weight, [the latest weigh-in, its day] in words), None where none is drawn. went: {the link name of a
-    thing: how it went over the period}. sets: {the link name of a lift asked for by itself, or set by set: _last_sets}."""
+    thing: how it went over the period}. sets: {the link name of a lift asked for by itself, or set by set: _last_sets}. moved: {the
+    link name of a thing with a line: how far that goes from its first figure to its last, "up 14.2 kg"}."""
     title: str
     lead: str
     drawings: list[pieces.Drawing]
@@ -2994,17 +2996,32 @@ class Shown:
     weighed: tuple[body.Line, list[str]] | None = None
     went: Mapping[str, Went] = field(default_factory=dict)
     sets: Mapping[str, list[tuple]] = field(default_factory=dict)
+    moved: Mapping[str, str] = field(default_factory=dict)
 
 
 def _drawn(m: _Moment, page: bool) -> tuple[str, str, list[pieces.Drawing]]:
     return pieces.compose(m.ask, _merged(r for _, _, reads in _gather(m, page) for r in reads))
 
 
+def _along(m: _Moment, read: Read) -> str:
+    """How far a thing's own line goes, from the first figure on it to the last, by the two as they are said. "" with under 2."""
+    ends = [number for label, points in read.series or () if not label for _, number, _ in points if number is not None]
+    if len(ends) < 2 or read.piece.about == "goal":
+        return ""
+    name = pieces.read_name(read)
+    lift = read.piece.name == "lift"
+    quantity = MEASURE_QUANTITY[read.figure] if lift else compare.quantity(name, True)
+    change = m.change((ends[-1] - ends[0]) / formatting.convert(1, quantity, m.units), quantity)
+    if change == "no change":
+        return change
+    return f"{change} of help" if read.figure == "least_help" else _noun(change, counts(name)) if not lift and compare.counted(name) else change
+
+
 def _weighed(m: _Moment) -> tuple[body.Line, list[str]] | None:
     if m.line_of_weight is None:
         return None
     day, kg = body.latest(m.weighed, m.today)
-    return m.line_of_weight, [m.number(kg, "weigh_in"), formatting.day(day, m.today)]
+    return m.line_of_weight, [m.number(kg, "weigh_in"), formatting.days(day, day, m.today)]
 
 
 def _sets_asked(m: _Moment) -> dict[str, list[tuple]]:
@@ -3022,7 +3039,8 @@ def shown(user_id: int, ask: Ask) -> Shown | dict:
         headed = {e["heading"] for d in drawings for r in d.data for e in r.entries or () if e["kind"] in EXERCISED}
         return Shown(title, lead, drawings, m.start, m.last, own_first, today,
                      users.now_for(user).strftime("%H:%M"), {x: m.link(x) for x in headed if x}, m.under,
-                     m.whole.paragraphs if m.whole and lead == m.whole.summary else (), m.holes, _weighed(m), m.went, _sets_asked(m))
+                     m.whole.paragraphs if m.whole and lead == m.whole.summary else (), m.holes, _weighed(m), m.went, _sets_asked(m),
+                     {pieces.read_name(r): text for d in drawings for r in d.data if (text := _along(m, r))})
     return _open(user_id, work)
 
 

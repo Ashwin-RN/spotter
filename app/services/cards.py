@@ -80,7 +80,7 @@ def of(user_id: int, function: str, out: dict, started_at: datetime) -> dict | N
     try:
         with db.new_session() as s:
             user = s.get(User, user_id)
-            return None if user is None else stops(_Card(s, user, function, out, started_at).drawn())
+            return None if user is None else worded(_Card(s, user, function, out, started_at).drawn())
     except Exception as error:  # noqa: BLE001 - the entry is saved: no answer fails for its card
         log_.error("A card could not be worked out: %s.", calllog.crash_text(error))
         return None
@@ -88,6 +88,15 @@ def of(user_id: int, function: str, out: dict, started_at: datetime) -> dict | N
 
 def _line(mark: str, name: str, words: str = "", figure: str = "") -> dict:
     return {"mark": mark, "name": name, **({"words": words} if words else {}), **({"figure": figure} if figure else {})}
+
+
+def worded(card):
+    """The words of a card as they stand on it: by stops, and with no full stop at the end of a line, which has its own."""
+    if isinstance(card, dict):
+        return {key: worded(value) for key, value in card.items()}
+    if isinstance(card, list | tuple):
+        return [worded(value) for value in card]
+    return re.sub(r"(?<!\.)\.$", "", stops(card)) if isinstance(card, str) else card
 
 
 def stops(card):
@@ -751,7 +760,7 @@ class _Card:
     @staticmethod
     def _dial(meals: list, mine: list, when: str, name: str, unit: str, value: Callable, said: Callable, now, goal, under: bool,
               left, without: int) -> dict:
-        """One thing the person tracks, over the day. With foods nobody knows it of, what is left is the most it can be."""
+        """One thing the person tracks, over the day. A food nobody knows it of is not in it: the chat says so."""
         def total(rows) -> float | None:
             known = [v for e in rows if (v := value(e)) is not None]
             return rules.keep(sum(known), 1) if known else None
@@ -763,9 +772,8 @@ class _Card:
         if goal is None:
             return {**out, "left": number(now), "says": f"{unit} so far" if without else unit}
         over, room = left < 0, number(abs(left))
-        words = ("over" if not without else "over at least") if over else ("left" if not without else "left at most")
         parts.append([max(0, left), "Over the goal" if over else f"Left {when}", room])
-        return {**out, "of": goal, "under": under, "left": room, "says": f"{unit} {words}", "whole": said(goal)}
+        return {**out, "of": goal, "under": under, "left": room, "says": f"{unit} {'over' if over else 'left'}", "whole": said(goal)}
 
 
 def _under(thing: str) -> bool:

@@ -211,7 +211,7 @@ function bar(d, when) {
     return i;
   }), pick), share = v => `${Math.min(1, v / top) * 100}%`;
   return {
-    dial: d, box: make('div', 'gauge', make('p', 'left', make('b', '', left), says), way, make('p', 'of', make('b', '', name), whole ? ` of ${whole}` : ` ${when}`)),
+    dial: d, box: make('div', 'gauge', make('p', 'left', make('b', '', left), says), way, make('p', 'of', ...(whole ? [make('b', '', name), ` of ${whole}`] : [d.unit === 'kcal' ? `Eaten ${when}` : `${name} eaten ${when}`]))),
     at: x => { const r = way.getBoundingClientRect(); return between(0, (x - r.left) / r.width, 1) * top; },
     mark: (a, b) => { pick.style.left = share(a); pick.style.right = `calc(100% - ${share(b)})`; },
   };
@@ -301,8 +301,8 @@ const blocks = sets => {
     }));
   }));
 };
-/** The sign of a new best, the same on every page: a small peak. */
-const peak = () => drawn('peak', '<path d="M6 1L11.5 11H.5Z"/>', 12, 12);
+/** The sign of a new best, the same on both cards: a small peak, and the word for it. */
+const peak = () => make('span', 'new-best', drawn('peak', '<path d="M6 1L11.5 11H.5Z"/>', 12, 12), 'New best');
 
 /** What a hand finds in rows of sets: a row, then each set in it that more is said of. list: what holds the rows. lines: [{row, sets, tell}],
     tell(name, figure) for a row's own words, or with nothing for at rest; with no tell they stand over the row, as a set's words
@@ -330,7 +330,7 @@ function reach(list, label, lines, name) {
 /** Lifts in one message, a row each. */
 function rows(all) {
   const lines = all.map(({ name, sets, best }) => {
-    const called = make('span', '', ...(best ? [peak()] : []), name), load = make('b', '', sets.load), row = make('li', '', called, blocks(sets), load), put = [swap(called), swap(load)];
+    const called = make('span', '', make('span', '', name), ...(best ? [peak()] : [])), load = make('b', '', sets.load), row = make('li', '', called, blocks(sets), load), put = [swap(called), swap(load)];
     return { row, sets, tell: (...says) => put.forEach((p, i) => p(...(says[i] ? [says[i]] : []))) };
   }), box = make('div', 'rows', make('ul', '', ...lines.map(l => l.row)));
   reach(box, 'Lifts', lines, i => all[i].best ? `${all[i].name}, new best` : all[i].name);
@@ -346,9 +346,9 @@ function alone(own) {
 
 /** A new best in one row: its sign, what it is, what it is now and what it was. */
 const rise = ({ what, now, was }, says) => {
-  const row = make('p', 'rise', make('span', '', peak(), what), make('b', '', now), make('small', '', `Was ${was}.`));
+  const row = make('p', 'rise', peak(), make('b', '', now), make('small', '', what), make('small', '', `Was ${was}`));
   row.setAttribute('role', 'img');
-  row.setAttribute('aria-label', `${says}. Was ${was}.`);
+  row.setAttribute('aria-label', `${says}. Was ${was}`);
   return row;
 };
 
@@ -385,9 +385,9 @@ function tile(t, only) {
 /** What has no graph: a plain row each. A correction is drawn in its parts: what it is, large, and what it was under that. */
 const plain = lines => make('ul', 'lines', ...lines.map(({ mark, name, words, figure, was, estimated, pairs = [], left }) => {
   const parted = was || pairs.length, small = text => make('small', '', text);
-  const said = parted ? pairs.map(([now, old]) => make('span', 'pair', ...(now ? [now] : []), ...(old ? [small(`Was ${old}.`)] : []))) : words ? [make('span', '', words)] : [];
+  const said = parted ? pairs.map(([now, old]) => make('span', 'pair', ...(now ? [now] : []), ...(old ? [small(`Was ${old}`)] : []))) : words ? [make('span', '', words)] : [];
   const li = make('li', '', make('p', '', make('b', '', name), ...said),
-    ...(figure ? [make('strong', '', figure, ...(was ? [small(`Was ${was}.`)] : []), ...(parted && estimated ? [small('Estimated')] : []))] : []), ...(parted && left ? [make('p', 'today', left)] : []));
+    ...(figure ? [make('strong', '', figure, ...(was ? [small(`Was ${was}`)] : []), ...(parted && estimated ? [small('Estimated')] : []))] : []), ...(parted && left ? [make('p', 'today', left)] : []));
   li.dataset.mark = mark;
   if (parted) li.classList.add('parted');
   return li;
@@ -425,8 +425,8 @@ function fit() {
 function asked({ _meta, structuredContent, isError }) {
   const card = _meta?.[KEY];
   if (card?.tiles?.length || card?.lines?.length) return card;
-  const said = String(structuredContent?.summary ?? '').split(/(?<=\.) /)[0];
-  return { lines: [isError || structuredContent?.error ? { mark: 'none', name: 'One try did not go in', words: 'What went in has a card of its own.' } : { mark: 'new', name: 'Logged', words: said }] };
+  const said = String(structuredContent?.summary ?? '').split(/(?<=\.) /)[0].replace(/\.$/, '');
+  return { lines: [isError || structuredContent?.error ? { mark: 'none', name: 'One try did not go in', words: 'What went in has a card of its own' } : { mark: 'new', name: 'Logged', words: said }] };
 }
 
 /** The seal round a card lets no font file in. One handed over as bytes is not a file. */
