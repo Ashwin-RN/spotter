@@ -4,7 +4,6 @@ figures their rows stand on, and the forms that moved or were split. Made-up dat
 from __future__ import annotations
 
 import html
-import json
 import re
 from datetime import date, timedelta
 from pathlib import Path
@@ -16,6 +15,7 @@ from app.services import consent, day_facts, glance, happened, lifts
 from app.services import goals as goal_rules
 from evals.four_weeks import four_weeks
 from tests import test_web_account as account
+from tests.signed_in import weight_line
 from tests.test_pages_text import parse
 from tests.test_web import client, only_user, post, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
 
@@ -572,14 +572,6 @@ def test_no_button_has_a_text_weight_or_size_of_its_own():
 
 
 # ---------------------------------------------------------------- each weigh-in on the weight line
-
-def weight_line(page: str) -> dict:
-    """The weight drawing of a page: its dots' own words, whether its trend is a line, what a finger reads, and its name."""
-    [trail] = [d for d in main_of(page).find_all("div") if "trail" in d.classes and "data-points" in d.attrs]
-    dots = [c.find_all("title")[0].text() for c in trail.find_all("circle") if "weighed" in c.classes]
-    return {"dots": dots, "lined": bool([p for p in trail.find_all("path") if "ln" in p.classes]),
-            "reads": json.loads(trail.attrs["data-points"]), "name": trail.find_all("svg")[0].attrs["aria-label"]}
-
 
 @pytest.mark.parametrize("which", [0, 1], ids=["today", "progress"])
 def test_each_weigh_in_is_a_dot_with_its_day_and_figure_and_the_trend_is_the_one_large_figure(client, which):
