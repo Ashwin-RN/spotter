@@ -1,5 +1,7 @@
 # Log and guide contract: one `log` for every entry, a `guide` for how, and the five logs kept for open chats
 
+Note, 2026-12-28: how a log works today is on one page, `docs/logging.md`. An entry with something left out waits now, and the rest of the call is written.
+
 Note, 2026-12-28: `log` is now `write_log` and `get_log` is now `read_log`. The old names still answer in a chat that was open before.
 
 Note, 2026-12-24: on the new stores `log` needs no `guide` before it, as its schema names every field of every kind, and one call takes up to 20 entries in `items`; see `docs/rebirth.md`, "Stage 10, fewer calls".

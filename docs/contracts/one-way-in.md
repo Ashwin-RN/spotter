@@ -1,6 +1,8 @@
 # One way in for goals
 
-Written 2026-12-28. Not built. The owner chose the approach on that day: a person says what they want in one function, and Spotter
+Note, 2026-12-28: built the same day, without its migration. How goals work today is on one page, `docs/goals.md`. What the build changed, and what was left for later, is at the end here.
+
+Written 2026-12-28, before it was built. The owner chose the approach on that day: a person says what they want in one function, and Spotter
 files it. This says what changes, and waits for his yes to the list of old tests at its end.
 
 ## What a person gets
