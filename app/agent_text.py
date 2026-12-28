@@ -426,7 +426,7 @@ DESCRIPTIONS = {
         "food entry given another kcal, or an estimate given its own kcal again, becomes the person's own number, "
         "tagged you_said, and its macros become their own grams when every one held is sent. A saved or USDA food sent "
         "the kcal it already has keeps its source. A corrected amount of food takes its numbers with it: for a USDA or saved "
-        "food send grams or servings alone, and Spotter works them out; for an estimate, portion with a new estimate and "
+        "food send grams or servings alone, and Spotter works them out. For an estimate, send portion with a new estimate and "
         "estimated true. A cardio estimate is worked out again when the activity or the minutes change. Several weigh-ins "
         "can share a day, and water and steps keep each event: change one by its own id. A wrong note is edited here. When "
         "something in the person's life changed, save a new note with supersedes instead. restore_entry with "

@@ -102,7 +102,10 @@ def _workouts(m, exercise: str | None = None, first: date | None = None) -> list
 
 
 def _whole(rows: list[Set]) -> list[Set]:
-    """The rows of a workout as its sets, each with its parts and the number the person is told."""
+    """The rows of a workout as its sets, each with its parts and the number the person is told. With no part among them each
+    row is a set, under the number it is kept under (lifting.numbers)."""
+    if not any(lifting.goes_on(x.details) for x in rows):
+        return rows
     told = lifting.numbers((x.exercise, x.number, x.details) for x in rows)
     return [first._replace(then=tuple(then)) for first, *then in lifting.whole(
         [x._replace(number=n) for x, n in zip(rows, told)])]

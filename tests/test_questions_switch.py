@@ -13,7 +13,7 @@ from app import agent_text, calllog, db, services, shape_store, web
 from app.models import User
 from app.services import asks, export
 from tests import signed_in
-from tests.test_asks import FOOD, asked, clock, eat, trained_before, weigh  # noqa: F401 - fixtures
+from tests.test_asks import FOOD, asked, clock, eat, towards_said, trained_before, weigh  # noqa: F401 - fixtures
 from tests.test_day_facts import ago, send  # noqa: F401 - fixture
 from tests.test_rebirth_activity_surfaces import listed
 from tests.test_rebirth_memory import ok, site, switched  # noqa: F401 - fixtures

@@ -24,9 +24,16 @@ def clock(send, monkeypatch):
         monkeypatch.setattr(db, "utcnow", lambda: now)
         return now.date().isoformat()
     ok(send("log", kind="bodyweight", details={"kg": 80}))  # the first entry has an offer of its own
-    with db.session_scope() as s:  # what they work towards is said, else that is the question of a later day
-        wants.keep(s, send.uid, {"towards": "said"})
     return at
+
+
+@pytest.fixture(autouse=True)
+def towards_said(request):
+    """On the days of the clock, what they work towards is said, else that is the question of a later day (test_replies_later.py)."""
+    if "clock" in request.fixturenames:
+        request.getfixturevalue("clock")
+        with db.session_scope() as s:
+            wants.keep(s, request.getfixturevalue("send").uid, {"towards": "said"})
 
 
 def eat(send, **more):
