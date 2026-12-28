@@ -2,11 +2,11 @@
 
 Written 28 December 2026, from the code. Change this page in the same commit as a public page.
 
-The public pages are what anybody can read without signing in, with sign-in, the choices and every message in the same frame. They have a look of their own: black, two typefaces, painted pictures. The 4 pages behind the tabs share the black and one of the typefaces, Bebas Neue, from a style sheet of their own. The rest behind sign-in keep the older look: see `docs/pages.md`.
+The public pages are what anybody can read without signing in, with sign-in, the consent choices a new person makes and every message in the same frame. They have a look of their own: black, two typefaces, painted pictures. The 4 pages behind the tabs share the black and one of the typefaces, Bebas Neue, from a style sheet of their own. The rest behind sign-in keep the older look: see `docs/pages.md`.
 
 ## The bar and the first load
 
-- **One menu, on every page a visitor meets** (`MENU` in `app/site.py`, `site.menu` in `parts.html`): Your day, Switch AI, Progress and Price, which are parts of Home, then First day and Questions, the way in, and Add Spotter. From 1000 px the names stand in the bar. Under that a Menu button opens them, with no script.
+- **One menu, on every page a visitor meets** (`MENU` in `app/site.py`, `site.menu` in `parts.html`): Your day, Switch AI, Progress and Price, which are parts of Home, then First day and Questions, then a link to sign in, and Add Spotter. On Home, somebody signed in has a link to Today in its place. From 1000 px the names stand in the bar. Under that a Menu button opens them, with no script.
 - **A name of a part of Home cuts to it.** The address keeps the part (`/#progress`), so Back, a reload and a link from another page land there.
 - **The one button that stops the motion** is in the corner of the story. It is not drawn for a person whose device asks for less motion.
 - **Home opens as plain words** over a small still of its first painting, so it is read and scrolled before `story.js` is here, and with scripts off. The story then takes over (`.on` in `base.css`) and keeps the reader's place.

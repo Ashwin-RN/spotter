@@ -2,11 +2,11 @@
 
 A personal fitness record you keep by talking to your AI assistant.
 
-You say what you lifted, ate or weighed. Your assistant logs it through Spotter over MCP. Spotter stores it and does the arithmetic in code: bests, trends, calorie estimates, the pace a goal needs. The assistant is told to quote Spotter's numbers.
+You say what you lifted, ate or weighed. Your assistant logs it through Spotter over MCP, the standard way AI apps connect to other services. Spotter stores it and does the arithmetic in code: bests, trends, calorie estimates, the pace a goal needs. The assistant is told to quote Spotter's numbers.
 
 **Status: live. Each stage, and each item built since, is recorded in `BUILD_LOG.md`.**
 
-Live: https://spottermcp.com
+Live: https://spottermcp.com. The price is [on Home](https://spottermcp.com/#price). What is kept, and who gets it: [Privacy](https://spottermcp.com/privacy) and [Health data](https://spottermcp.com/health-data).
 
 ## Why use it
 
@@ -54,7 +54,7 @@ Any other MCP client that supports remote servers with OAuth sign-in: add Spotte
 
 ## Commands
 
-For the tools set up by a command or a file. Each is from that tool's own docs.
+For the tools set up by a command or a file. Claude Code has been tried with Spotter. The others follow each tool's own docs.
 
 [Claude Code](https://code.claude.com/docs/en/mcp), run once, then type `/mcp` and sign in:
 
@@ -116,7 +116,7 @@ agy mcp add --type http spotter https://spottermcp.com/mcp
 
 ## Starter prompt
 
-Paste this into a new chat once Spotter is added:
+Paste this into a new chat once Spotter is added. `whoami` is the function that tells your assistant whose account it is and what to set up:
 
 ```
 Hi Spotter, help me set up.
@@ -156,7 +156,7 @@ Use Spotter's numbers, not your own. If a number is an estimate, say so.
 
 In a chat app that can draw it, a small card under the reply shows what was logged, or the graph behind an answer. The words say the same without it.
 
-Some things are done on the site:
+Some things are done on the site, or can be:
 
 - **Import a file.** The Import page reads a CSV, text, JSON or zip export from another app in your browser, and sends only the rows it matched. You see the preview, then say yes. A long history is written in parts, so you can leave the page. An import can be undone for 90 days; an entry you have changed since stays.
 - **Climbs.** Tell the assistant the grade and whether you finished it, and how many tries it took if you counted, or add one from Settings. The assistant can read, change and delete one, and say how your climbing is going.
