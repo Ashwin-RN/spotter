@@ -14,6 +14,7 @@ from sqlalchemy import select
 from app import calllog, db, services, short_list
 from app.models import CallLog
 from app.services import account, consent, context_activity, owner
+from migrations import notebook_v1
 from tests.conftest import HEADERS
 from tests.test_climbs_said import rows
 from tests.test_day_facts import send  # noqa: F401 - a fixture
@@ -51,6 +52,11 @@ def called(send, agent=None, client=None, version=MODERN) -> CallLog:
     ("a" * 60, None, "a" * 40), ("  my-app  ", None, "my-app")])
 def test_an_apps_name_is_what_opens_it_and_nothing_else(client, agent, name):
     assert calllog.app_name(client, agent) == name
+
+
+@pytest.mark.parametrize("said", ["someone@example.org/4.0", "someone@example.org", "@someone"])
+def test_an_address_is_no_apps_name(said):
+    assert calllog.app_name(said, said) is None and calllog.app_name(said, "madeup/1") == "madeup"
 
 
 def test_a_call_keeps_the_name_the_app_gives_itself_else_the_one_that_opens_its_user_agent(send):
@@ -302,3 +308,10 @@ def test_0040_goes_up_down_and_up_over_written_rows(base):
         assert held(engine, "SELECT * FROM call_log ORDER BY id") == [before[0], {**before[0], "id": 2}]
         with engine.begin() as c:
             c.exec_driver_sql("DELETE FROM call_log WHERE id = 2")
+
+
+@pytest.mark.parametrize("name", ["unsaid:food", "kit:barbell", "sort:easy", "figure:sleep", "a-sort-made-later:x"])
+def test_0040_does_not_go_down_over_a_note_on_a_sort_the_older_form_has_no_place_for(name):
+    held = {"kind": "limit", "about": json.dumps(["figure:food", name]), "lasts": "until changed"}
+    assert notebook_v1.barred(held) == (notebook_v1.NO_PLACE,)
+    assert notebook_v1.barred({**held, "about": json.dumps(["figure:food"])}) == ()

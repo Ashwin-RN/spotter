@@ -120,9 +120,10 @@ _NOT_KEPT = re.compile(r"[^A-Za-z0-9._-]")
 def app_name(client: str | None, agent: str | None) -> str | None:
     """The app a call came from, as its row holds it: client, its own name where the connection gave one, else the product
     that opens its User-Agent. Either is read by the one rule, up to the first slash or space, so that no version, device or
-    system goes with it. None where neither says a name."""
+    system goes with it. An address (@) is a person's and names no app. None where neither says a name."""
     for said in (client, agent):
-        if name := _NOT_KEPT.sub("", _OPENS.match((said or "").strip())[0])[:APP_MOST].lower():
+        opens = _OPENS.match((said or "").strip())[0]
+        if "@" not in opens and (name := _NOT_KEPT.sub("", opens)[:APP_MOST].lower()):
             return name
     return None
 

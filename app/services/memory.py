@@ -236,8 +236,9 @@ def check(user_id: int, gate_of) -> dict | None:
 
 
 def kept(user_id: int) -> bool:
-    """Whether the person's notes are on. With them off, nothing of a note sent beside entries is judged (D2)."""
-    with db.new_session() as s:
+    """Whether the person's notes are on. With them off, nothing of a note sent beside entries is judged (D2). Asked in the
+    middle of a save too, so it reads through that save's own session."""
+    with db.session_scope() as s:
         return choices(s, user_id)["keep"]
 
 

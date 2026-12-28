@@ -34,6 +34,8 @@ SUBJECT_NOW = {"food": "figure:food", "training": "figure:workouts", "aims": "wo
                "life": "word:life", "gaps": "word:gaps"}
 SUBJECT_BEFORE = {name: subject for subject, name in SUBJECT_NOW.items()}
 GENERAL = "word:general"  # what a note that was on nothing is about
+# The sorts of subject the older form had a place for, a word aside, which has a reason of its own.
+SORTS_BEFORE = frozenset(("lift", "family", "part", "word"))
 # The parts of the body the older form took. Those made since have no place in it.
 PARTS_BEFORE = frozenset(("abdominals", "abductors", "adductors", "biceps", "calves", "chest", "forearms", "glutes",
                           "hamstrings", "lats", "lower back", "middle back", "neck", "quadriceps", "shoulders", "traps",
@@ -235,7 +237,7 @@ def barred(held: dict) -> tuple:
         out.append(OWN_WORD)
     if len(lifts) + len(of_lifts) > 1 or sorts.count("part") > 1 or len(about) - len(rest) > 1:
         out.append(MANY)
-    if {"kit", "figure", "sort"} & set(sorts) or any(
+    if set(sorts) - SORTS_BEFORE or any(
             name.startswith("part:") and name.partition(":")[2] not in PARTS_BEFORE for name in rest):
         out.append(NO_PLACE)
     if held["kind"] == "trying":

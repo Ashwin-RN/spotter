@@ -416,6 +416,14 @@ def test_the_download_names_what_a_note_is_about_and_how_long_it_lasts(talk):
     assert "Bench Press, dubai" in talk.client.get(PAGE + "?view=markdown").text
 
 
+def test_a_note_beside_an_entry_is_saved_through_that_saves_own_session(talk, monkeypatch):
+    inside, new = [], db.new_session
+    monkeypatch.setattr(db, "new_session", lambda: inside.append(db.transaction.get() is not None) or new())
+    out = talk("log", items=[{"kind": "climb", "details": {"scale": "V", "grade": "V3", "completed": True}},
+                             said("No crimps.", "climbing")])
+    assert [row["kind"] for row in ok(out)["results"]] == ["climb", "context"] and inside and not any(inside)
+
+
 # ---------------------------------------------------------------- what was kept before
 
 def test_a_version_kept_in_the_older_form_is_put_back_in_the_new_one(shared):
