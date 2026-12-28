@@ -20,7 +20,7 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from fractions import Fraction
-from functools import cached_property
+from functools import cached_property, partial
 from itertools import groupby
 from typing import NamedTuple
 
@@ -57,6 +57,7 @@ FOOD = ("figure:food", "figure:weight", "figure:protein", "figure:carbs", "figur
 DONE = towards.DONE
 TRAINING = (*DONE, "kit:", "figure:workouts", "figure:cardio", "figure:climbs", "figure:sets", "figure:volume",
             "figure:hard-sets", "figure:effort-minutes")
+KINDS = {"lift": "workouts", "cardio": "cardio", "climb": "climbs"}  # each kind of days.RECORDS: the figure its entries are of
 
 
 # ================================================================ what was sent
@@ -86,12 +87,21 @@ def asked(user_id: int, question=None, about=None, show=None, then=None) -> Aske
             return rules.combine(errors)
         texts = [name for name in common.listed(show) or () if isinstance(name, str)]
         names = dict.fromkeys([*named, *(name for text in (*texts, question) for name in subjects.spoken(text))])
-        by_name = frozenset(subjects.asked_for(question) if question else set().union(*map(subjects.figures_in, texts)))
+        by_name = frozenset(subjects.asked_for(question)) if question else _shown(show)
         notes = _guarded("a question", user_id, lambda _, __, notes: notes) or ()  # begin says that they could not be read
         unsaid = _unsaid(notes, by_name)
         shows = [subjects.called(name, user_id) for name in (subjects.TAPES.get(name, name) for name in named)
                  if name.startswith(("lift:", "family:", "sort:", "figure:")) and name.removeprefix("figure:") not in unsaid]
     return Asked(tuple(names), by_name, then or None, tuple(filter(None, dict.fromkeys(shows)))[:SHOWN_MOST] or ("trends",))
+
+
+def _shown(show) -> frozenset[str]:
+    """The figures that show names, in a name or in a question of get_data's: what is asked for where nobody's words were sent.
+    A ready answer, such as trends, names none."""
+    def texts(value) -> Iterable[str]:
+        held = value.values() if isinstance(value, dict) else value if isinstance(value, list | tuple) else ()
+        return [value] if isinstance(value, str) else [text for one in held for text in texts(one)]
+    return frozenset(key for text in texts(show) for key in subjects.figures_in(text))
 
 
 def _text(value, field: str, errors: list) -> str:
@@ -174,7 +184,20 @@ class _Beside:
     @cached_property
     def lifted(self) -> dict[str, list[tuple]]:
         """{a lift: a row for each time, (the day, the date sent, its sets)}, of the whole record."""
-        return self.m.whole_history.sets
+        return self._told("workouts", self.m.whole_history.sets)
+
+    def _told(self, figure: str, held: dict[str, list]) -> dict[str, list]:
+        """What was done that a figure is of, by name: all of it, or, with that figure unsaid, only what the question names."""
+        if figure not in self.unsaid:
+            return held
+        return {x: rows for x, rows in held.items()
+                if any(subjects.near(one, name) > 1 for one in subjects.stored(x) for name in self.names)}
+
+    @cached_property
+    def trained(self) -> dict[date, Collection[str]]:
+        """The days they trained on, less those with nothing but what is unsaid."""
+        quiet = {kind for kind, figure in KINDS.items() if figure in self.unsaid}
+        return {day: kinds for day, kinds in self.m.trained.items() if not kinds or set(kinds) - quiet}
 
     @cached_property
     def cardio(self) -> dict[str, list]:
@@ -182,7 +205,7 @@ class _Beside:
         out: dict[str, list] = {}
         for row in fields.load_cardio(self.m.s, self.m.user, None, None):
             out.setdefault(row["activity"], []).append(row)
-        return out
+        return self._told("cardio", out)
 
     @cached_property
     def stored(self) -> dict[str, list[str]]:
@@ -335,6 +358,8 @@ OPEN = 'To read those of one: get_data, area context, filters {"about": its name
 # ================================================================ beside an answer that is no question's
 
 _ROW = ("item", "kind", "id", "ids", "revision", "date", "duplicate")  # what a saved row says of itself, whatever it is of
+_ASKS = ("proposal", "expires_at", "note")  # how an answer asks for a yes to what waits
+ENTRY_OF = {"bodyweight": "weight", "lift_session": "workouts", "cardio_entry": "cardio", "climb": "climbs"}  # what an entry is of
 
 
 def whoami(user_id: int, out: dict) -> dict:
@@ -348,35 +373,36 @@ def whoami(user_id: int, out: dict) -> dict:
 
 def at_save(user_id: int, out: dict) -> dict:
     """The answer to a save with the limits that meet what was saved, by what they are about, and without the figures the person
-    never wants brought up."""
+    never wants brought up. Whether a thing was saved, and what waits for a yes, are always said."""
     rows = [row for row in out.get("results") or [out] if row.get("kind") and "error" not in row]
     found = rows and _guarded("the answer to a save", user_id, lambda s, user, notes: (
         [note_line(n) for n in notes if n.kind == "limit" and subjects.meets(memory.subjects_of(n), _saved(s, user, rows))],
-        memory.unsaid_of(notes)))
+        memory.unsaid_of(notes), _taped(s, user, rows)))
     if not found:
         return out
-    met, unsaid = found
+    met, unsaid, taped = found
     if unsaid:
-        rows = {"results": [_less(row, unsaid) for row in out["results"]]} if out.get("results") else {}
-        out = {**subjects.without(_bare(out, unsaid), unsaid), **rows}
+        several = {"results": [_less(row, unsaid, taped) for row in out["results"]]} if out.get("results") else {}
+        asks = {name: out[name] for name in _ASKS if name in out} if any(row.get("waiting") for row in rows) else {}
+        out = {**subjects.without(_bare(out, unsaid, taped), unsaid), **several, **asks}
     return {**out, "limits": met} if met else out
 
 
-def _less(row: dict, unsaid: Collection[str]) -> dict:
-    """One saved entry of several, without these figures. A note's row holds the person's own words and stays as it is."""
-    if memory.is_context(row.get("kind")):
+def _less(row: dict, unsaid: Collection[str], taped: dict[int, str]) -> dict:
+    """One saved entry of several, without these figures. A note's row holds the person's own words and stays as it is, and so does
+    an entry that waits: nobody can say yes to a number they are not told."""
+    if memory.is_context(row.get("kind")) or row.get("waiting"):
         return row
-    row = _bare(row, unsaid)
+    row = _bare(row, unsaid, taped)
     line = {"summary": subjects.facts_without(row["summary"], unsaid)} if row.get("summary") else {}
     return {name: held for name, held in {**subjects.without(row, unsaid), **line}.items() if held != ""}
 
 
-def _bare(row: dict, unsaid: Collection[str]) -> dict:
-    """A saved entry that is one number, less all but what it is known by, when that number is unsaid. Its unit alone says what
-    it is (Piece.by_unit), so nothing in its line names it: 83 kg on Sun 27 Dec."""
-    said = any(p.by_unit and p.name in unsaid and p.edits[:1] == (row.get("kind"),) and not subjects.figures_in(p.unit)
-               for p in pieces.PIECES)
-    return {name: held for name, held in row.items() if name in _ROW} if said else row
+def _bare(row: dict, unsaid: Collection[str], taped: dict[int, str]) -> dict:
+    """A saved entry that is itself of an unsaid figure, less all but what it is known by: its own fields need not name it, as
+    84 cm and V5 do not."""
+    figure = taped.get(row.get("id")) if row.get("kind") == "measurement" else ENTRY_OF.get(row.get("kind"))
+    return {name: held for name, held in row.items() if name in _ROW} if figure in unsaid else row
 
 
 def _guarded(where: str, user_id: int, work: Callable):
@@ -404,11 +430,17 @@ def _saved(s, user, rows: Iterable[dict]) -> list[str]:
                 ActivitySession.user_id == user.id, ActivitySession.id.in_(ids.get("lift_session", ())))),
             *s.scalars(select(Exercise.name).distinct().join(ActivityCardio, ActivityCardio.exercise_id == Exercise.id).where(
                 ActivityCardio.user_id == user.id, ActivityCardio.id.in_(ids.get("cardio_entry", ()))))]
-    taped = s.scalars(select(Event.kind).distinct().where(Event.user_id == user.id, Event.id.in_(ids.get("measurement", ()))))
     names = [name for x in done for name in (*subjects.stored(x), *subjects.kit_of(x))]
-    names += [f"figure:{rules.link_name(kind)}" for kind in taped]
+    names += [f"figure:{figure}" for figure in dict.fromkeys(_taped(s, user, rows).values())]
     names += [f"figure:{p.name}" for p in pieces.PIECES if p.edits and p.edits[0] in ids and p.edits[0] != "measurement"]
     return names
+
+
+def _taped(s, user, rows: Iterable[dict]) -> dict[int, str]:
+    """{the id of a measurement that was saved: the figure it is of}."""
+    ids = [row["id"] for row in rows if row["kind"] == "measurement" and row.get("id")]
+    return {n: rules.link_name(kind) for n, kind in s.execute(
+        select(Event.id, Event.kind).where(Event.user_id == user.id, Event.id.in_(ids)))} if ids else {}
 
 
 # ================================================================ then and now
@@ -684,14 +716,17 @@ def _higher_days(b: _Beside) -> str | None:
 
 # ================================================================ training
 
+_DONE_ON = {"lift": page_reads._day_workouts, "cardio": partial(page_reads._day_cardio, energy=False),
+            "climb": page_reads._day_climbs}
+
+
 def _last_2_weeks(b: _Beside) -> list[str]:
     """Each day of the last LATELY as it was done, the latest first, with what they said about it."""
     m, out = b.m, []
     first = m.today - (LATELY - 1) * _DAY
     for block in m.blocks(first, m.today):
         on = date.fromisoformat(block["date"])
-        held = [page_reads._day_workouts(m, on, block), page_reads._day_cardio(m, on, block, energy=False),
-                page_reads._day_climbs(m, on, block)]
+        held = [read(m, on, block) for kind, read in _DONE_ON.items() if KINDS[kind] not in b.unsaid]
         words = [text.rstrip(".") for says, entries in held for text in (
             *(says or ()), *((f"{e['heading']}: " if e["heading"] else "") + page_reads.noted(e["text"], e["note"]) for e in entries or ()))]
         if words:
@@ -704,10 +739,10 @@ def _usual_week(b: _Beside) -> list[str]:
     least half of those."""
     m, out = b.m, []
     for day in sorted((m.today + n * _DAY for n in range(WEEK)), key=lambda day: day.weekday()):
-        n, of = asks.on_this_weekday(m.trained, day)
+        n, of = asks.on_this_weekday(b.trained, day)
         if of < asks.FEWEST or n * 2 < of:
             continue
-        done = [set(b.did.get(on, ())) for k in range(1, of + 1) if (on := day - k * WEEK * _DAY) in m.trained]
+        done = [set(b.did.get(on, ())) for k in range(1, of + 1) if (on := day - k * WEEK * _DAY) in b.trained]
         often = sorted({x for some in done for x in some if sum(x in other for other in done) * 2 >= len(done)})
         out.append(f"{_WEEKDAYS[day.weekday()]}, {n} of the last {of}: {', '.join(often) or 'not one thing most weeks'}.")
     return out
@@ -758,8 +793,8 @@ PARTS = (
     Part("food_today", _food_today, FOOD),
     Part("higher_eating_days", _higher_days, FOOD, of="food"),
     Part("last_2_weeks", _last_2_weeks, TRAINING),
-    Part("usual_week", _usual_week, TRAINING),
-    Part("saved_workouts", _saved_workouts, TRAINING),
+    Part("usual_week", _usual_week, TRAINING, of="workouts"),
+    Part("saved_workouts", _saved_workouts, TRAINING, of="workouts"),
     Part("so_far", _so_far, DONE, broad=False),
 )
 
@@ -780,6 +815,13 @@ def _read(b: _Beside, part: Part, unread: list[str]):
         log_.error("A part beside the figures could not be read: %s, %s.", part.field, type(error).__name__)
         unread.append(part.field.replace("_", " "))
         return None
+
+
+def begin_quiet(show, m: page_reads._Moment) -> Callable[[dict], dict]:
+    """begin for an answer with no question: nothing is put beside it, and what the person never wants brought up is left out of it
+    as of any other."""
+    m.unsaid = _unsaid(_live(m.known("notes_kept", ()), m.today), _shown(show))
+    return lambda out: out
 
 
 def begin(asked_: Asked, m: page_reads._Moment) -> Callable[[dict], dict]:

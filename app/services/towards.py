@@ -7,8 +7,8 @@ of(s, user_id, goals, notes, unsaid) -> [Toward]
     (is_quiet), and of one about more than those they are no part.
 Log(s, user, first, last, today)
     What the record holds on the names a thing is about: the days each was logged on over a period, and the last there is.
-    A lift or an activity is found by what was done, a figure by its own days, and a meal or a part of the body by the
-    figure in HAS too. Never a score, and never a word on whether it helps.
+    A lift or an activity is found by what was done, a figure by its own days, a part of the body by its tape's too, and a meal
+    by the days with that meal in them. Never a score, and never a word on whether it helps.
 
 A goal is as goals.goal_numbers or goals.limit_numbers gives it, an aim is its note. A read."""
 from collections.abc import Collection, Iterable, Mapping
@@ -28,8 +28,9 @@ from app.services.common import own
 GOAL, NOTE = "goal", "note"  # the kinds of person_order
 DONE = ("lift:", "family:", "part:", "sort:")  # names of what can be done, and has days it was done on
 LIFTS, CARDIO = "done:lifts", "done:cardio"  # the two lists a thing that was done can be in
-# A name that is no figure and has the days of one: a meal those of food, and a part of the body those of its tape.
-HAS = {f"word:{meal}": "figure:food" for meal in rules.MEALS} | subjects.TAPES
+MEALS = {f"word:{meal}": meal for meal in rules.MEALS}  # names of a part of what was eaten
+# A name that is no figure, and the figure it is of: a meal is of food, and a part of the body of its tape.
+HAS = dict.fromkeys(MEALS, "figure:food") | subjects.TAPES
 MEASURED = {rules.link_name(kind): kind for kind in rules.MEASUREMENTS}
 
 
@@ -110,6 +111,14 @@ class Log:
         held = fields.load_measurements(self.s, self.user, first, self.last, self.today)
         return {row["date"] for row in held if row["kind"] == kind}
 
+    def _meal(self, meal: str, first: date | None) -> set[date]:
+        """The days with something logged for a meal."""
+        held = fields.load_food(self.s, self.user, first, areas.until(self.last, self.today))
+        return {metrics.on_or_before(row["date"], self.today) for row in held if row["meal"] == meal}
+
+    def _days_of(self, name: str, first: date | None) -> set[date]:
+        return self._meal(MEALS[name], first) if name in MEALS else self._figure(HAS.get(name, name).partition(":")[2], first)
+
     def lists(self, about: Iterable[str]) -> list[str]:
         """What a review's parts go by: the figures among some names, and the list each thing that was done is in."""
         doing = [name for name in about if name.startswith(DONE)]
@@ -122,15 +131,19 @@ class Log:
         done = set().union(*(held for _, stored, held in self._done if subjects.meets(stored, doing))) if doing else set()
 
         def since(first: date | None) -> set[date]:
-            figures = (self._figure(name.partition(":")[2], first) for name in _figures(about))
+            figures = (self._days_of(name, first) for name in about if _is_figure(name))
             return set().union({day for day in done if first is None or day >= first}, *figures)
         return since(self.first) or since(None)
 
 
 def _figures(about: Iterable[str]) -> list[str]:
-    return list(dict.fromkeys(HAS.get(name, name) for name in about if name.startswith("figure:") or name in HAS))
+    return list(dict.fromkeys(HAS.get(name, name) for name in about if _is_figure(name)))
+
+
+def _is_figure(name: str) -> bool:
+    return name.startswith("figure:") or name in HAS
 
 
 def known(about: Iterable[str]) -> list[str]:
     """Those of some names that the record can hold days of."""
-    return [name for name in about if name.startswith((*DONE, "figure:")) or name in HAS]
+    return [name for name in about if name.startswith(DONE) or _is_figure(name)]

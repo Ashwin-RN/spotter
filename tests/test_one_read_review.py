@@ -8,9 +8,9 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import update
 
-from app import db, exercises, services
+from app import db, services
 from app.memory_store import MemoryNote
-from app.services import happened, log, review, subjects, wants
+from app.services import bears_on, happened, log, memory, review, subjects, wants
 from tests.test_one_read import NOW, QUESTION, TODAY, ago, ask, limits, note, quiet, said, signed_in, site  # noqa: F401 - fixtures
 from tests.test_rebirth_activity_surfaces import call
 from tests.test_rebirth_memory import choose, ok, switched  # noqa: F401 - fixtures
@@ -314,3 +314,167 @@ def test_then_takes_what_happened_before_a_note_about_it(site):
     assert "4 weeks before they said" in lines(site, then="flu")
     ok(happened.log(site[1], "event", {"about": "ill", "word": "flu", "date": ago(38).isoformat()}, "web"))
     assert "Then is 22 Oct to 18 Nov. It is the 4 weeks before flu." in lines(site, then="flu")
+
+
+# ================================================================ the review of the joined code
+
+SAVES = {
+    "weight": {"kind": "bodyweight", "details": {"kg": 80.2}},
+    "a weight that waits": {"kind": "bodyweight", "details": {"kg": 91}},
+    "waist": {"kind": "measurement", "details": {"kind": "waist", "value": 84}},
+    "steps": {"kind": "measurement", "details": {"kind": "steps", "value": 5000}},
+    "water": {"kind": "measurement", "details": {"kind": "water", "value": 500, "mode": "increment"}},
+    "food": {"kind": "food", "details": {"entries": [{"description": "Soup", "kcal": 90, "protein_g": 4}]}},
+    "cardio": {"kind": "cardio", "details": {"exercise": "Outdoor Run", "minutes": 20}},
+    "climb": {"kind": "climb", "details": {"scale": "V", "grade": "V5", "completed": True}},
+    "lift": {"kind": "lift", "details": {"sets": [{"exercise": "Back Squat", "weight_kg": 50, "reps": 5}]}},
+}
+OF = {"weight": "weight", "waist": "waist", "steps": "steps", "water": "water", "cardio": "cardio", "climb": "climbs",
+      "lift": "workouts"}  # the figure that an entry is itself of
+SHOWN = {"weight": ("80.2", "80.1"), "waist": ("84",), "steps": ("5,000", "5000"), "water": ("500",), "cardio": ("Outdoor Run", "261"),
+         "climb": ("V5",), "lift": ("Back Squat", "50")}
+
+
+# ---------------------------------------------------------------- a save, and a figure the person never wants brought up
+
+def held_in(out: dict) -> str:
+    return said({name: held for name, held in out.items() if name not in ("limits", "id", "links")})
+
+
+@pytest.mark.parametrize("name", OF)
+def test_a_save_of_a_figure_kept_quiet_says_that_it_was_saved_and_nothing_of_it_at_any_depth(site, name):
+    assert all(text in held_in(ok(site[0]("log", **SAVES[name]))) for text in SHOWN[name])
+    note(site[1], "None of that", "limit", ["teeth"], unsaid=[OF[name]])
+    one = ok(site[0]("log", **{**SAVES[name], "date": ago(1).isoformat()}))
+    [row] = ok(site[0]("log", items=[{**SAVES[name], "date": ago(2).isoformat()}]))["results"]
+    for out in (one, row):
+        assert out["id"] and out["kind"] and not [text for text in SHOWN[name] if text in held_in(out)], out
+
+
+def test_a_figure_kept_quiet_takes_no_other_measurement_with_it(site):
+    note(site[1], "Not my sleep", "limit", ["teeth"], unsaid=["sleep"])
+    assert ok(site[0]("log", **SAVES["steps"]))["summary"].startswith("Steps 5,000")
+    out = ok(site[0]("log", items=[SAVES["waist"], {"kind": "measurement", "details": {"kind": "sleep", "value": 7}}]))
+    waist, sleep = out["results"]
+    assert "84 cm" in waist["summary"] and "summary" not in sleep and sleep["id"]
+
+
+def test_a_weigh_in_that_waits_is_asked_about_whole_though_weight_is_kept_quiet(site):
+    note(site[1], "Not my weight", "limit", ["teeth"], unsaid=["weight"])
+    alone = site[0]("log", **SAVES["a weight that waits"])
+    assert alone["error"] == "ask_first" and alone["change"]["kg"] == 91 and alone["proposal"]
+    out = ok(site[0]("log", items=[SAVES["a weight that waits"], {**SAVES["weight"], "date": ago(1).isoformat()}, SAVES["climb"]]))
+    waits, saved, climb = out["results"]
+    assert waits["waiting"] is True and "91 kg" in waits["summary"] and out["proposal"] and "ask if it is right" in out["note"]
+    assert "80.2" not in said(saved) and "V5" in climb["summary"]
+
+
+def test_what_stands_beside_a_save_says_nothing_of_a_figure_kept_quiet(site):
+    note(site[1], "Not my weight", "limit", ["teeth"], unsaid=["weight"])
+    row = {"kind": "lift_session", "id": 1, "summary": "Back Squat 1 x 5."}
+    out = bears_on.at_save(site[1], {**row, "next_step": "Next: pull. Body weight 80 kg now."})
+    assert out == {**row, "next_step": "Next: pull."}
+
+
+# ---------------------------------------------------------------- a broad question, and what is of a figure kept quiet
+
+DONE_TODAY = {"climbs": "V5", "cardio": "Outdoor Run", "workouts": "Back Squat"}
+
+
+@pytest.mark.parametrize("quiet_", DONE_TODAY)
+def test_a_broad_question_holds_nothing_of_what_a_figure_kept_quiet_is_of(site, quiet_):
+    for name in ("cardio", "climb", "lift"):
+        ok(site[0]("log", **SAVES[name]))
+    before = said({**ask(site), "results": 0, "summary": 0})
+    assert not [name for name, words in DONE_TODAY.items() if words not in before]
+    note(site[1], "None of that", "limit", ["teeth"], unsaid=[quiet_])
+    out = {**ask(site), "results": 0, "summary": 0, "limits": 0}
+    assert DONE_TODAY[quiet_] not in said(out), out
+    assert not [name for name, words in DONE_TODAY.items() if name != quiet_ and words not in said(out)]
+    assert len(out["last_2_weeks"]) > 1
+
+
+def test_the_days_of_a_figure_kept_quiet_are_in_no_usual_week(site):
+    assert [x.split(",")[0] for x in ask(site)["usual_week"]] == ["Monday", "Wednesday"]
+    note(site[1], "No runs", "limit", ["teeth"], unsaid=["cardio"])
+    assert [x.split(",")[0] for x in ask(site)["usual_week"]] == ["Monday"]
+
+
+def test_the_usual_week_and_the_saved_workouts_are_of_the_workouts(site):
+    ok(services.save_routine(site[1], {"name": "Monday", "lifts": [{"exercise": "Back Squat", "sets": 2, "reps": 5}]}, "web"))
+    both = {"usual_week", "saved_workouts"}
+    assert both <= {*ask(site)}
+    note(site[1], "Not my workouts", "limit", ["teeth"], unsaid=["workouts"])
+    assert not both & {*ask(site)}
+
+
+def test_an_activity_named_in_the_question_is_given_though_its_figure_is_kept_quiet(site):
+    note(site[1], "No cardio minutes", "limit", ["teeth"], unsaid=["cardio"])
+    assert "did Outdoor Run" in said(ask(site, "How are my runs going?")["so_far"])
+    assert "Outdoor Run" not in said(ask(site, "My knee hurts")["so_far"])
+
+
+# ---------------------------------------------------------------- named so as to be left out
+
+@pytest.mark.parametrize("question, asks", [
+    ("How am I doing without mentioning calories?", set()), ("How am I doing? No calories please", set()),
+    ("Don\u2019t tell me my weight, how is my sleep?", {"sleep"}), ("Never say my weight. How many calories today?", {"food"}),
+    ("Show my protein but not the calories", {"protein"}), ("Leave the calories out of it", set()),
+    ("How was my week, without calories, weight or sleep?", set()), ("Skip the calories", set()),
+    ("I'm not hungry, how many calories are left?", {"food"}), ("No, how many calories today?", {"food"}),
+    ("How many calories, and what protein?", {"food", "protein"}), ("What is my weight?", {"weight"}),
+    ("No squats today, what weight do I use next?", set()),
+])
+def test_a_figure_said_with_a_word_that_keeps_it_out_is_not_asked_for(question, asks):
+    assert subjects.asked_for(question) == asks
+
+
+def test_a_question_that_says_to_leave_a_figure_out_does_not_bring_it(quiet):
+    out = ask(quiet, "How am I doing without mentioning calories?")
+    assert "kcal" not in told(out) and "alories" not in told(out)
+    assert "1,100 kcal" in told(ask(quiet, "How many calories today?"))
+
+
+# ---------------------------------------------------------------- every review keeps to it
+
+def test_a_review_with_no_question_says_nothing_of_a_figure_kept_quiet(quiet):
+    ask_ = quiet[0]
+    for show in (["trends"], "trends", ["trends", "sleep"]):
+        out = told(ok(ask_("get_figures", show=show)))
+        assert "kcal" not in out and "alories" not in out and "Body weight 80 kg" in out
+
+
+@pytest.mark.parametrize("show", [["food"], ["calories"], ["trends", "food"], [{"area": "food", "fields": ["date", "kcal"], "limit": 5}]])
+def test_a_figure_that_show_names_is_given_with_no_question(quiet, show):
+    assert "kcal" in told(ok(quiet[0]("get_figures", show=show)))
+
+
+# ---------------------------------------------------------------- dropped by a name that was shown
+
+def test_two_notes_shown_by_one_name_are_both_listed_and_neither_is_dropped(site):
+    ids = {note(site[1], f"About {about}", "fact", [about]) for about in ("bench", "Bench Press")}
+    with db.new_session() as s:
+        [shown] = {tuple(memory.shown_about(s.get(MemoryNote, ref))) for ref in ids}
+    out = site[0]("delete_entry", about=list(shown))
+    assert not out.get("deleted") and {row["entry_id"] for row in out["matches"]} == ids
+    end(site[1], min(ids), 0)
+    assert ok(site[0]("delete_entry", about=list(shown)))["id"] == max(ids)
+
+
+def test_a_note_on_any_bench_is_dropped_by_the_name_it_is_shown_by(site):
+    ref = note(site[1], "No bench", "limit", ["bench"])
+    assert ok(site[0]("delete_entry", about="bench press"))["id"] == ref
+
+
+# ---------------------------------------------------------------- the days of a meal
+
+def test_an_aim_about_a_meal_counts_the_days_of_that_meal(new):
+    for n in range(1, 16):
+        ok(services.log_food(new[1], {"date": ago(n).isoformat(), "entries": [
+            {"description": "Dal", "kcal": 700, "meal": "dinner"},
+            *([{"description": "Oats", "kcal": 300, "meal": "breakfast"}] if n in (4, 5) else [])]}, "web"))
+    for meal, about in (("breakfast", "on 2 days"), ("dinner", "on 15 days"), ("lunch", "nothing is logged for it yet")):
+        ref = note(new[1], f"A proper {meal}", "aim", [meal], 1)
+        text = ask(new, show=["trends"])["results"][0]["says"][0]
+        assert f'"A proper {meal}": {meal} {about}' in text or f'"A proper {meal}": {about}' in text, text
+        end(new, ref, 0)
