@@ -10,7 +10,7 @@ from datetime import date, timedelta
 import pytest
 
 from app import db, drawn, services, signed_in_web, wants, web
-from app.services import consent, day_facts, glance, lifts
+from app.services import consent, day_facts, glance, happened, lifts
 from evals.four_weeks import four_weeks
 from tests import test_web_account as account
 from tests.test_pages_text import parse
@@ -425,3 +425,17 @@ def test_a_lift_with_no_estimated_max_says_its_own_best_on_progress(client, lift
     [row] = [d for d in main_of(client.get("/progress").text).find_all("details")
              if d.elements()[0].elements()[0].text() == lift]
     assert said in row.elements()[0].text().replace("\u00a0", " ")
+
+
+def test_what_was_going_on_is_marked_on_the_weight_line_and_said_in_words(client):
+    sign_in(client)
+    uid, today = only_user().id, today_of(only_user())
+    ago = lambda n: (today - timedelta(days=n)).isoformat()  # noqa: E731
+    for n in (26, 14, 2):
+        ok(services.log_bodyweight(uid, {"kg": 80, "date": ago(n)}, "claude"))
+    assert "mark-says" not in client.get("/progress").text and "mark-band" not in client.get("/progress").text
+    for word, first, last in (("flu", 14, 10), ("old trip", 400, 390)):  # the second is over before the line starts
+        ok(happened.log(uid, "event", {"about": "ill", "word": word, "date": ago(first), "until": ago(last)}, "claude"))
+    page = client.get("/progress").text
+    [said] = [e for e in main_of(page).find_all("ul") if "mark-says" in e.classes]
+    assert "flu" in said.text() and "old trip" not in page and "mark-band" in page
