@@ -1133,13 +1133,15 @@ def progress_line(g, now: float | None, quantity: str, units=None, past: bool = 
     return f"{now_text} {'then' if past else 'now'}{came}: {rest}."
 
 
-def _not_likely(g, to: dict, quantity: str, units, past: bool) -> str | None:
-    """Where the pace of a goal that is not likely reached by its date leads by that day. None for any other, and where the pace
-    alone would reach it."""
+def _not_likely(g, to: dict, now: float, quantity: str, units, past: bool) -> str | None:
+    """Where the pace of a goal that is not likely reached by its date leads by that day, or that it leads no nearer: a pace is of
+    every session, so for a lift, whose now is its best, it can end short of now. None for any other, and where the pace alone would
+    reach it."""
     there = to["status"] == UNSAID and to["projection"] and to["projection"]["projected"]
     if not there or reached(there, g.target_value, g.direction == "down"):
         return None
-    return f"At the pace {'up to then' if past else 'so far'} it would be {figure(there, quantity, units=units)} on that day."
+    leads = "comes no nearer by" if reached(now, there, g.direction == "down") else f"would be {figure(there, quantity, units=units)} on"
+    return f"At the pace {'up to then' if past else 'so far'} it {leads} that day."
 
 
 def label(g, units=None, names: dict[int, str] | None = None) -> str:
@@ -1368,7 +1370,7 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
         line = plan_line(now, path["should_be_today"], path["ahead_by"], path["vs_plan"], quantity, path["ended"], units,
                          asked > today) if on_line else progress_line(
             g, now, quantity, units, asked > today, was and was[0], asked, today if lined else None) if row.amount else None
-        line = " ".join(filter(None, (line, _not_likely(g, to, quantity, units, asked > today)))) or None
+        line = " ".join(filter(None, (line, _not_likely(g, to, now, quantity, units, asked > today)))) or None
         more = row.tells(g, loaded, today, units, "then" if asked > today else "now") if row.tells and now is not None else None
         numbers = {
             "goal_id": g.id, "label": label(g, units, names), "kind": g.kind,
@@ -2085,7 +2087,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
         limited = check_write_limit(s, user.id) or not_authorized(s, user, by)
         if limited:
             return limited
-        if thing is not None:
+        if thing is not None and not sent(data.get("goal_id")):
             return filing.amount(s, user, thing, data, by)
         today = users.today_for(user)
         units = users.units_for(user)
@@ -2119,6 +2121,9 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             stale = fitness_store.stale(goal, data.get("revision"))
             if stale:
                 return stale
+            if thing is not None and (goal.kind != fitness_store.AMOUNT or targets.thing_of(goal) != thing):
+                return rules.error("cannot_change_kind", f"goal_id names something else than {thing}.",
+                                   "For an amount send amount_of alone, with no goal_id.", field="amount_of")
             if goal.kind == fitness_store.AMOUNT:
                 return filing.amount(s, user, targets.thing_of(goal), data, by, goal)
             kind, measurement_kind, asked, aim = goal.kind, goal.measurement_kind, aim, aim_of(goal)

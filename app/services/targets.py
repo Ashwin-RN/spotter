@@ -199,16 +199,18 @@ def _rows(s, user_id: int) -> list[TargetChange]:
 
 
 def _dated(row: PlanGoal, changes: Iterable[PlanChange]) -> dict[date | None, float | None]:
-    """{the day, None where nobody knows it: the value from then on} of an amount's row. changes: its own, the newest first."""
-    value, status, out = row.target_value, row.status, {}
+    """{the day, None where nobody knows it: the value from then on} of an amount's row. changes: its own, the newest first. One made
+    before another is never dated after it, as it is when the person's day went back with their zone between the two."""
+    value, status, out, latest = row.target_value, row.status, {}, date.max
     held = lambda: value if status == "open" else None  # noqa: E731
     for change in changes:
-        out.setdefault(change.on_date, held())  # of two on one day, the later
+        latest = min(latest, change.on_date)
+        out.setdefault(latest, held())  # of two on one day, the later
         if change.field == "target_value":
             value = float(change.old)
         elif change.field == "status":
             status = change.old
-    out.setdefault(None if details.load(row.details).get("before") else row.start_date, held())
+    out.setdefault(None if details.load(row.details).get("before") else min(latest, row.start_date), held())
     return out
 
 
