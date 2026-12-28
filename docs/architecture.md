@@ -93,7 +93,7 @@ The pages behind sign-in (`web.py`, `view_web.py`, `context_web.py`, `charts.py`
 ## What never bends
 
 1. Spotter does the maths, never the assistant.
-2. Nothing is saved or deleted without the person's say.
+2. Nothing is deleted without the person's say. Nothing is saved behind their back: what is saved unasked is said in the same reply, with how to drop it.
 3. History is never overwritten: a change keeps the version before it.
 4. A person's data is theirs alone.
 
