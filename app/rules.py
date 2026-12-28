@@ -375,9 +375,9 @@ def text(value, field: str, limit: int = TEXT_MAX) -> tuple[str | None, dict | N
     value = value.strip()
     if any(unicodedata.category(ch) in ("Cc", "Cs") and ch not in "\n\r\t" for ch in value):
         return None, error("invalid_field", f"{field} holds a control character.",
-                           f"Remove control characters from {field}; newlines and tabs are fine.")
+                           f"Remove control characters from {field}. Newlines and tabs are fine.")
     if len(value) > limit:
-        return None, error("invalid_field", f"{field} is {len(value)} characters; the most is {limit}.",
+        return None, error("invalid_field", f"{field} is {len(value)} characters, and the most is {limit}.",
                            f"Shorten {field} to {limit} characters or fewer.")
     return value, None
 
@@ -1117,12 +1117,15 @@ def portion(value, where: str = "") -> tuple[str | None, dict | None]:
     return kept, err
 
 
+NOT_LOGGED = "Nothing was logged."  # ends a fix, of a call of one
+
+
 def portion_missing(where: str) -> dict:
     """An estimate sent with no portion (macros-and-asking.md, decision 6): nothing is written, and the fix asks the
     person once. where names the entry, such as "Entry 2"."""
     return error("missing_field", f"{where}: portion is missing for an estimate.",
                  f"Ask the person once how much they had, then send it as portion in {where.lower()}, in their words. "
-                 "Nothing was logged.")
+                 + NOT_LOGGED)
 
 
 def meal_item_refused(where: str, why: str) -> dict:
@@ -1159,7 +1162,7 @@ def entry_date(value, today: date, noun: str = "entries") -> tuple[date | None, 
                            f"Log only {noun} that have happened: use today or an earlier date. {TODAY_NOTE}")
     if parsed < today - timedelta(days=OLDEST_DAYS):
         return None, error("date_too_old", f"date {parsed.isoformat()} is more than 2 years ago.",
-                           f"Log {noun} from the last 2 years only; check the year.")
+                           f"Log {noun} from the last 2 years only. Check the year.")
     return parsed, None
 
 
@@ -1426,7 +1429,7 @@ def check_session(date_value, rows, names: list[str], today: date, pounds: bool 
     rows = rows if isinstance(rows, list) else []
     lo, hi = SESSION_SETS
     if not lo <= len(rows) <= hi:
-        errors.append(error("sets_count_out_of_range", f"The session has {len(rows)} sets; it needs {lo} to {hi}.",
+        errors.append(error("sets_count_out_of_range", f"The session has {len(rows)} sets. It needs {lo} to {hi}.",
                             f"Send one row per set, {lo} to {hi} rows: exercise, "
                             f"{'weight_kg or weight_lb' if pounds else 'weight_kg'}, reps."))
     rows = [row if isinstance(row, dict) else {} for row in rows[:hi]]

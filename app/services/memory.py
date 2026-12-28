@@ -770,8 +770,8 @@ def edit(user_id: int, note_id, changes, by: str = "claude") -> dict:
         if merged["state"] in ENDS and merged["kind"] not in ENDS[merged["state"]]:
             errors.append(rules.error("invalid_field", f"state {merged['state']} is not for a note " + (
                                       "with no kind." if merged["kind"] is None else f"of kind {merged['kind']}."),
-                                      "resolved ends a limit, a fact, something they try or a note with no kind; done or "
-                                      "cancelled an aim or something they try.",
+                                      "resolved ends a limit, a fact, something they try or a note with no kind. done or "
+                                      "cancelled ends an aim or something they try.",
                                       field="state" if "state" in changes else "note_kind"))
         if merged["for_date"] is not None and merged["kind"] != "aim":
             errors.append(rules.error("invalid_field", "for_date is for an aim.",
@@ -1061,8 +1061,8 @@ def markdown(answer: dict) -> str:
         dated = f"since {note['effective_on']}" + (f", until {note['until']}" if note["until"] else "") + (
             f", {note['state']} {note['ended_on']}" if note["state"] != "active" else "")
         text = note["text"].replace("\n", "\n  ")
-        about = f"{about}; " if about else ""
-        lines.append(f"- {text} ({about}{dated}; id {note['id']}, revision {note['revision']})")
+        about = f"{about}, " if about else ""
+        lines.append(f"- {text} ({about}{dated}, id {note['id']}, revision {note['revision']})")
     return "\n".join(lines) + "\n"
 
 

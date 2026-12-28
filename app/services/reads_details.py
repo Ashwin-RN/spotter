@@ -290,7 +290,7 @@ def inside(m, want: Want) -> list[Read]:
     later = f"That day has {page_reads._count(that_day, 'workouts')} with it, and this is the last." if that_day > 1 else ""
     course = lifting.inside(sets)
     if course is None:
-        return _read(want, title, (f"{head}, {'; '.join(_set_words(m, exercise, x) for x in sets)}.", later,
+        return _read(want, title, (f"{head}, {page_reads._set_words(m, exercise, [(*p.figures, p.details) for x in sets for p in x.parts])}.", later,
                                    f"It takes {lifting.INSIDE} sets to show how a workout went."))
     quantity = _QUANTITY[course.up]
     change = [name for name in lifting.FIGURES if len({getattr(x, name) for x in sets}) > 1]
@@ -605,7 +605,7 @@ def near_failure(m, want: Want) -> list[Read]:
     head = f"{title}{', a week' * (days >= trends.WEEK_DAYS)}, {m.dates}"
     if len(known) < weeks:
         head += f", over the {formatting.show(len(known), 'count')} of {_count(weeks, 'weeks')} that somebody spoke for"
-    rest = [f"With {lifting.NEAR} or fewer: {'; '.join(g['text'] for g in groups)}."] if groups else []
+    rest = [f"With {lifting.NEAR} or fewer: {'. '.join(g['text'][:1].upper() + g['text'][1:] for g in groups)}."] if groups else []
     if None in by_muscle:
         rest.append(f"In none of these: {_count(sum(by_muscle[None]), 'sets')} of lifts with no muscle listed.")
     rest.append("A set counts in full for a muscle it works most, and at half for the others.")
@@ -760,7 +760,8 @@ def given(m, exercise: str, title: str, aim: int, rule: lifting.Next) -> tuple[s
         large = (f"The step of {m.number(rule.step_kg, 'weight_kg')} is a large one, over 10%.",) if rule.large else ()
         return (f"{title}: the usual rule, of 2009, says {weight} next: you did {_done(m, exercise, rule.read)}, and each last set "
                 f"had 1 rep more than {formatting.show(aim, 'reps')}, or 1 or more left.", *_lighter_sides(m, rule), *large)
-    lacks = "; ".join(lack_words(m, lack, aim) for lack in rule.lacks)
+    first, *rest = (lack_words(m, lack, aim) for lack in rule.lacks)
+    lacks = ". ".join([first, *(text[0].upper() + text[1:] for text in rest)])
     return (f"{title}: the usual rule, of 2009, says {weight} again: {lacks}.", *_lighter_sides(m, rule))
 
 

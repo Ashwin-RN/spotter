@@ -42,6 +42,10 @@ revision_asked(user_id, function, kind, entry_id[, undo_edit, may_delete])
 - What the person says of themselves (a private note, and an event such as a trip) is dropped at once through an assistant
   too, on their word in the chat, with no page and no code (contract notebook, E): it holds no figure, and restore_entry
   brings it back. By its id with its revision, or by what it is about (drop_about).
+- What an assistant logged in the last hour (JUST_LOGGED, by when it was written, not its day) goes at its first call too, on either
+  setting, so "undo that" is answered in the chat: any entry of the log that stands as it was logged. What it had set aside as it
+  was written stands again (_stands_again). One the assistant has changed since is a preview with a code, whose note leads to
+  undo_edit; one the person has changed since is their own, and goes as an older one does.
 - One live entry per day: a measurement of a kind with one value a day, and each kind of thing said of a day.
   Restoring one soft-deletes the live one in its place, and the result names it under "replaced", so the swap
   can itself be undone with another restore. Where a partial unique index on live rows holds it (day_fact), the live
@@ -128,7 +132,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field as made
-from datetime import timezone
+from datetime import timedelta, timezone
 from typing import NamedTuple
 
 from sqlalchemy import Index, or_, select
@@ -148,8 +152,8 @@ from app.services import (
     targets, usda, weight,
 )
 from app.services.common import (
-    KIND_LABELS, check_by, check_data, check_write_limit, dedupe_key, entry_changed, exercises, keep_version, keep_versions, lock_user,
-    move_on, newest_version, no_account, not_found, own as own_lifts, owned, pair, put_back, read_version, row_dict, sent,
+    KIND_LABELS, changed_by, check_by, check_data, check_write_limit, dedupe_key, entry_changed, exercises, keep_version,
+    keep_versions, lock_user, move_on, newest_version, no_account, not_found, own as own_lifts, owned, pair, put_back, read_version, row_dict, sent,
     set_said, takes_notes, truthy, with_details, with_units_note,
 )
 from app.services.goals import goal_dict
@@ -205,6 +209,12 @@ LINK_NOTE = ("Nothing was deleted. Show the person this entry and give them link
 DROPPED_NOTE = ("Dropped: it is hidden and goes along with no answer. Say so in a few words, and that they can have it back: "
                 "restore_entry with the same kind and id brings it back.")
 DELETED_NOTE = "Deleted. restore_entry with the same kind and id brings it back."
+STANDS_NOTE = " What it had taken the place of stands again."
+# What an assistant has just logged goes at the first call, on either setting (contract switch, its note of 2026-12-28).
+JUST_LOGGED = timedelta(hours=1)
+CHANGED_NOTE = ("Nothing was deleted: this entry was changed since it was logged. To take back only the last change, such as sets "
+                "added to a workout, send restore_entry with undo_edit true. To delete all of it, ask the person, and on their yes "
+                "send the same kind and id with this confirm.")
 # drop_about with no one thing that fits.
 WHICH_NOTE = ("More than one fits, so nothing was dropped. Drop the one the person means by its kind, entry_id and revision. "
               "Ask only when their words do not say which.")
@@ -367,8 +377,12 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
             return refused
         if model is Event and (conflict := measure.removable(s, row)):
             return conflict
-        at_once = by == "claude" and _said_of_themselves(model)
-        if by == "claude" and not at_once and not user.delete_in_chat:  # confirmed on a page: this call never deletes
+        fresh = by == "claude" and _just_logged(row)
+        changers = changed_by(s, row) if fresh else set()
+        fresh = fresh and changers <= {"claude"}  # one the person has changed since is their own hand's
+        undo = fresh and not changers
+        at_once = by == "claude" and (undo or _said_of_themselves(model))
+        if by == "claude" and not (at_once or fresh or user.delete_in_chat):  # confirmed on a page: this call never deletes
             page = {"delete": links.delete_page(kind, row.id)}
             if confirm is not None:
                 return {**error(*ON_PAGE), "links": page}
@@ -380,11 +394,31 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
             if confirm != code:  # a preview: nothing of the row is set
                 return _with_summary({"kind": kind, "id": row.id, "deleted": False, "dry_run": True,
                                       "entry": entry_dict(row), "confirm": code,
-                                      "note": PREVIEW_NOTE if confirm is None else MISMATCH_NOTE}, row, user)
+                                      "note": MISMATCH_NOTE if confirm is not None else CHANGED_NOTE if fresh else PREVIEW_NOTE},
+                                     row, user)
         remove(s, row, by)
+        stands = _stands_again(s, row, by) if undo else False
         out = {"kind": kind, "id": row.id, "deleted": True, "entry": entry_dict(row),
-               "note": DROPPED_NOTE if at_once else DELETED_NOTE}
+               "note": (DROPPED_NOTE if _said_of_themselves(model) else DELETED_NOTE) + (STANDS_NOTE if stands else "")}
         return _with_summary({**out, "dry_run": False} if by == "claude" else out, row, user)
+
+
+def _just_logged(row) -> bool:
+    """Whether an entry of the log is one an assistant wrote in the last hour, whatever day it is of."""
+    return type(row) in EDITS and row.logged_by == "claude" and db.utcnow() - row.created_at < JUST_LOGGED
+
+
+def _stands_again(s, row, by) -> bool:
+    """What a log set aside as it was written comes back when that log is undone: a day's first waist, say. The one was set
+    aside at the moment the other was made. Whether there was any."""
+    model, once = type(row), EDITS[type(row)].once(row)
+    aside = list(s.scalars(select(model).where(model.user_id == row.user_id, model.id != row.id, model.deleted_at == row.created_at,
+                                               *once))) if once else []
+    for other in aside:
+        move_on(s, other, by, "restore")
+        other.deleted_at = None
+    s.flush()
+    return bool(aside)
 
 
 def _said_of_themselves(model) -> bool:
@@ -646,14 +680,10 @@ def _quantity(field: str) -> str | None:
     return "weigh_in" if field == "kg" else rules.NUMBER_QUANTITIES.get(field)
 
 
-def _in_words(field: str, units) -> str | None:
-    """The word a summary names a changed weight, distance or speed by when the person's setting shows it in lb or
-    mi (R13), its figure carrying its unit; None where the field's name stays, as before."""
-    if field == "kg" and units.weight == "lb":
-        return "weight"
-    if field in ("distance_km", "speed_kmh") and units.distance == "mi":
-        return field.split("_")[0]
-    return None
+# What a person calls a field whose name is not a word of theirs. A field that is not here is called by its name.
+FIELD_WORDS = {"kg": "weight", "kcal": "calories", **food.MACRO_NAMES, "grams": "amount", "exercise": "activity", "minutes": "time",
+               "distance_km": "distance", "incline_pct": "incline", "speed_kmh": "speed", "avg_hr": "heart rate",
+               "machine_kcal": "the machine's calories"}
 
 
 def _stored_units(kind: str, changes: dict) -> tuple[dict, dict, list[dict]]:
@@ -681,10 +711,9 @@ def _label(kind: str) -> str:
     return KIND_LABELS[kind][0].capitalize()
 
 
-def _shown(field: str, value, row, today) -> str:
-    """One stored value in an edit summary, through the formatter. A number takes its field's quantity,
-    with no unit (the field names it), except a measurement's value, which carries its own; a date is
-    the page form (D13). Never called on an empty value: the summary says "cleared" or "set to"."""
+def _shown(field: str, value, row, today, units) -> str:
+    """One stored value in an edit summary, through the formatter. A number is said with its unit, in the
+    person's setting; a date is the page form (D13); a food's words are quoted. Never called on an empty value: the summary says "cleared" or "set to"."""
     if isinstance(row, happened.ROWS):
         return happened.shown_field(field, value, row, today)
     if field == "date":
@@ -695,18 +724,20 @@ def _shown(field: str, value, row, today) -> str:
         return shapes.shown(row.name, value)
     if isinstance(value, bool):
         return "yes" if value else "no"
+    if field in ("description", "portion"):
+        return f"'{quote(value)}'"
     if _quantity(field) and isinstance(value, (int, float)):
-        return formatting.show(value, _quantity(field), unit=False)
+        return formatting.show(value, _quantity(field), units=units)
     return str(value)
 
 
-def _change(field: str, old, new, row, today) -> tuple[str, str]:
+def _change(field: str, old, new, row, today, units) -> tuple[str, str]:
     """A before and an after, widened together when they would print the same (common.pair)."""
     if field == "value" and isinstance(row, Event):
         return measurements.shown_pair(row.kind, old, new)
     if _quantity(field) and isinstance(old, (int, float)) and isinstance(new, (int, float)):
-        return pair(old, new, _quantity(field), unit=False)
-    return _shown(field, old, row, today), _shown(field, new, row, today)
+        return pair(old, new, _quantity(field), units=units)
+    return _shown(field, old, row, today, units), _shown(field, new, row, today, units)
 
 
 # ---------------------------------------------------------------- what a day may hold
@@ -768,6 +799,7 @@ class Own(NamedTuple):
     fits: Callable = _nothing                           # (s, row, on, values, then) -> a refusal: a day can not hold it
     check: Callable = _nothing                          # (Edit) -> a refusal, or a question for the person's yes
     settle: Callable = _nothing                         # (Edit): what else of the entry moves with what changed
+    once: Callable = lambda row: ()                     # (row) -> what picks the day's others, for a kind kept once a day
     says: Callable = lambda e: [_said(e, field) for field in e.changed]  # -> a sentence for each thing that changed
     tells: Callable = lambda s, row: {}                 # -> what an answer gives beside the entry
     note: str | None = None
@@ -993,9 +1025,10 @@ EDITS = {
                    works=_amount, confirms=_confirmed, says=_food_said, settle=_marks),
     Weight: Own("weigh-ins", lambda row: body.weigh_in_key(row.date, row.kg), check=weight.waits, settle=weight.note_sent),
     Event: Own("measurements", lambda row: measure.key(row.date, row.kind, row.value, row.mode, row.occurred_at),
-               beside=(("unit", "value"),), fits=measure.fits, settle=measure.note_sent, tells=measure.told),
+               beside=(("unit", "value"),), once=measure.once, fits=measure.fits, settle=measure.note_sent, tells=measure.told),
     Climb: Own("climbs", context_activity.climb_key),
-    day_facts.Said: Own("days", lambda row: day_facts._key(row.date, row.name, row.word), settle=_day_said),
+    day_facts.Said: Own("days", lambda row: day_facts._key(row.date, row.name, row.word), settle=_day_said,
+                         once=lambda row: (day_facts.Said.name == row.name, day_facts.Said.on_date == row.date)),
     **{happened.MODELS[shape]: Own(happened.NOUNS[shape], happened.key, beside=row.beside, check=row.check, settle=row.settle,
                                    checks=row.checks) for shape, row in happened.CHANGES.items()},
 }
@@ -1169,15 +1202,11 @@ def revision_asked(user_id: int, function: str, kind, entry_id, *, undo_edit=Fal
 
     It is reached through the same checks as the call itself, in its order, before anything of the entry is shown:
     the MCP wrapper's (a note's choices, the delete switch, the write limit, under weight.atomic's lock), then the
-    call's own opening. delete_entry's is its own preview (delete_entry with no confirm, which sets nothing), the
-    delete switch again on the locked row among it. The delete of what goes at once, a note or an event, has no preview: its,
-    edit_entry's and restore_entry's is _as_it_stands. A refusal on the way is answered as the
+    call's own opening, by _as_it_stands, the delete switch again on the locked row among it. Never by the call itself: a
+    delete of what goes at once would be done. A refusal on the way is answered as the
     call answers it: not_allowed, the same not_found for another account's id as for an unknown one, and for a note
     the one memory.not_allowed() unless keep and share are both on."""
-    if function == "delete_entry" and _note(kind) is None and not _said_of_themselves(_model(_deletable(), table_word(kind))):
-        found = delete_entry(user_id, kind, entry_id, "claude", may_delete=may_delete)
-    else:
-        found = _as_it_stands(user_id, function, kind, entry_id, truthy(undo_edit), may_delete)
+    found = _as_it_stands(user_id, function, kind, entry_id, truthy(undo_edit), may_delete)
     if "error" in found or "errors" in found:
         return found
     return {**error(*REVISION_ASKED, field="revision"), "kind": found["kind"], "id": found["id"],
@@ -1209,7 +1238,7 @@ def as_it_stands(refused: dict, user_id: int, function: str, kind, entry_id, *, 
 
 
 def _as_it_stands(user_id: int, function: str, kind, entry_id, undo: bool, may_delete=None) -> dict:
-    """edit_entry's or restore_entry's opening, or the delete of a note or an event, run as the call runs it up to the lookup and no
+    """The opening of edit_entry, restore_entry or delete_entry, run as the call runs it up to the lookup and no
     further: the kind, the lock, the write limit, the person's consent and the row, a note's through memory's own gate
     and, for its delete, the delete switch (may_delete) after it, as memory.delete has them. {kind, id, entry} or the
     refusal. A read: nothing is set. Live rows only, but for restore_entry without undo_edit, which looks at a deleted
@@ -1442,22 +1471,16 @@ def _said(e: Edit, field: str) -> str:
 
         if field == "sets":
             return f"sets from {written(old)} to {written(new)}"
-        return "; ".join(_said_now(f"{name_of.get(now[0], '?')} set {n}", set_said(was), set_said(now), units)
+        return ". ".join(_said_now(f"{name_of.get(now[0], '?')} set {n}", set_said(was), set_said(now), units)
                          for was, now, n in zip(old, new, lifts.set_numbers(old)) if was != now)
     if field == "details":
         return _said_now("details", old, new, units)
     if field == "notes":
         return "notes changed"
     if field == "exercise":
-        return f"activity from {old.name} to {new.name}"
-    word = _in_words(field, units)
-    if word:
-        shown = lambda v: formatting.show(v, _quantity(field), units=units)  # noqa: E731
-    elif field in ("description", "portion"):
-        shown = lambda v: f"'{quote(v)}'"  # noqa: E731
-    else:
-        shown = lambda v: _shown(field, v, e.row, e.today)  # noqa: E731
-    name, worked_out = word or field, field in e.worked_out
+        return f"{FIELD_WORDS[field]} from {old.name} to {new.name}"
+    shown = lambda v: _shown(field, v, e.row, e.today, units)  # noqa: E731
+    name, worked_out = FIELD_WORDS.get(field, field), field in e.worked_out
     if new is None:  # a cleared value, in words: never "none", never Python's None
         return f"{name} {shown(old)} cleared" + (f" with the {_FROM.get(field, ('old amount',))[0]}" if worked_out else "")
     how = f", worked out from {_FROM.get(field, ('', 'the new amount'))[1]}" if worked_out else ""
@@ -1465,12 +1488,7 @@ def _said(e: Edit, field: str) -> str:
         return f"{name} set to {shown(new)}{how}"
     if old == new and not worked_out:
         return f"{name} {shown(new)} confirmed by the person"
-    if word:
-        was, now = pair(old, new, _quantity(field), units=units)
-    elif field in ("description", "portion"):
-        was, now = shown(old), shown(new)
-    else:
-        was, now = _change(field, old, new, e.row, e.today)
+    was, now = _change(field, old, new, e.row, e.today, units)
     return f"{name} from {was} to {now}{how}"
 
 
@@ -1498,7 +1516,7 @@ def _cardio_speed(row: CardioEntry, new: dict, changed: list) -> tuple[dict, dic
         if cardio.speed_disagrees({"speed_kmh": row.speed_kmh, "distance_km": distance, "minutes": minutes}):
             worked = metrics.speed(distance, minutes)
             return {}, error("invalid_field",
-                             f"{cardio.ran(distance, minutes)} is {formatting.show(worked, 'speed')}; the speed you "
+                             f"{cardio.ran(distance, minutes)} is {formatting.show(worked, 'speed')}. The speed you "
                              f"gave, {formatting.field(row.speed_kmh, 'speed')}, no longer fits.",
                              "Send speed_kmh too, or speed_kmh as null to have it worked out from distance and "
                              "minutes.")

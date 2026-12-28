@@ -166,3 +166,22 @@ average in "where they are now", for a goal of body weight and in an answer's wo
   of cardio, calories for a rate, and food or a lift per kilo.
 
 Tests: `tests/test_weight_as_weighed.py`.
+
+## Note of 2026-12-28, the fifth: one offer an answer
+
+`set_goal` has one `offer`, and where the goal stands says which.
+
+- **There already:** one about the goal itself, once: a goal further on for a new one, staying there for one that was changed or
+  marked hit. No daily target beside it, also when another goal is on its way.
+- **Still on the way to a body weight:** the daily target that leads there (`services/target_offer.py`), when the goal is new or its
+  figure or its date was sent. A change of its words alone brings none.
+- **Any other goal still on its way:** none.
+
+Tests: `tests/test_replies_reach_the_chat.py`.
+
+## Note of 2026-12-28, the sixth: the words an assistant reads first, and a correction in everyday words
+
+- "Dropped to", no rest and rest-pause are the next part of the set before, `same_set` true. "Back-off sets" and falling weights with
+  no such word stay sets of their own.
+- An estimated food says how much it was of: the list says so before the first call, and to ask if it was left unsaid.
+- A corrected entry is told in everyday words with units, "protein from 48 g to 36 g", for every field (`entries.FIELD_WORDS`).
