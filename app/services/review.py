@@ -44,7 +44,7 @@ from typing import NamedTuple
 
 from sqlalchemy import func, literal, select, union_all
 
-from app import day_rules, db, details, exercises, formatting, metrics, users, wants as questions
+from app import day_rules, db, details, exercises, formatting, lifting, metrics, users, wants as questions
 from app.fitness_store import ActivityCardio, ActivitySession as LiftSession, ActivitySet as LiftSet, FoodLog
 from app.models import Exercise, User
 from app.services import (areas, compare, days, fields, food, goals, lifts, memory, progress, subjects, targets, towards,
@@ -161,7 +161,8 @@ def sets_by_lift(s, user, first: date | None, last: date, *, today: date) -> lis
                      .join(Exercise, Exercise.id == LiftSet.exercise_id)
                      .where(*fields._live(LiftSession, user, first, areas.until(last, today), today)).order_by(LiftSet.id))
     return areas._by_lift([{"session_id": session_id, "day": metrics.on_or_before(on, today), "exercise": lift,
-                            "share": fields.set_share(details.load(said))} for session_id, on, lift, said in rows])
+                            "share": fields.set_share(told)} for session_id, on, lift, said in rows
+                           if not lifting.goes_on(told := details.load(said))])
 
 
 def main_lifts(done: list[dict]) -> list[str]:

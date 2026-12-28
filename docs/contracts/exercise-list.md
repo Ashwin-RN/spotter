@@ -855,3 +855,11 @@ curl, reverse wrist curl, split squat) and more names for 5 listed lifts were ad
 muscles are free-exercise-db's, read on 2026-12-28. Copenhagen Plank has no entry there and its muscles are Spotter's own. The
 aliases "smith split squat" and "smith machine split squat" moved from Smith Bulgarian Split Squat to Smith Split Squat.
 A name still not on the list is kept as the person's own (`first-chat.md`, the note of the same day).
+
+## Second note of 2026-12-28: names as people say them, and lifts that are new
+
+How it works now is on one page: `docs/exercises.md`. It replaces 3 rules here. A name was read by its letters alone: it is
+read by its words too. An own exercise was found by its exact name alone: it is found by its words, and offered when misspelt.
+A name that no list row takes was "not on the exercise list": no answer says so any more, and a new lift takes the muscles of
+the listed lift its name ends in, when that is plain. About 1,950 names people say were tried, and 179 lifts were added: 469
+in all.

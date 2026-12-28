@@ -184,9 +184,9 @@ def test_the_new_rules_refuse_one_step_outside(at_head, values):
 def test_the_migration_holds_the_56_live_names_with_their_keys_by_the_rule():
     migration = _migration()
     listed = {row["name"]: row["key"] for row in exercises.rows()}
-    # The list holds the 56 live names with their keys, and since the exercise list 211 more (exercise-list.md).
+    # The list holds the 56 live names with their keys, and since the exercise list 438 more (exercise-list.md).
     assert {name: listed[name] for name in migration.LIVE} == migration.LIVE and len(migration.LIVE) == 56
-    assert len(listed) == 267
+    assert len(listed) == 494
     assert all(migration.key_of(name) == exercises.key_of(name) == key for name, key in listed.items())
     assert migration.revision == UP and migration.down_revision == DOWN
     assert listed["Farmer's Carry"] == "farmers_carry" and listed["Step-Up"] == "step_up"
@@ -443,7 +443,7 @@ def test_a_new_key_whose_name_another_row_holds_stops_the_sync_too_and_the_deplo
 def test_the_sync_fills_an_empty_table_with_every_key_and_none_retired(db_session):
     db_session.execute(Exercise.__table__.delete())
     db_session.commit()
-    assert exercises.sync(db_session) == len(exercises.rows()) == 267
+    assert exercises.sync(db_session) == len(exercises.rows()) == 494
     db_session.commit()
     held = {e.key: (e.name, e.retired) for e in db_session.scalars(select(Exercise))}
     assert held == {r["key"]: (r["name"], False) for r in exercises.rows()}

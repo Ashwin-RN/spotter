@@ -3,7 +3,7 @@
 Written 28 December 2026, from the code. If you change what a card shows or how it is sent, update this page in the same commit.
 
 - **The logging card**, after a log. It is running.
-- **The question card**, the answer to a question such as "how has my bench gone?". It is built and tested, and not yet tied to `get_figures`: the last section says what is left.
+- **The question card**, the answer to a question such as "how has my bench gone?". It is running: `get_figures` sends it.
 
 # The logging card
 
@@ -51,7 +51,7 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 
 - **A kind with a graph:** a row in `GRAPHS`. **A kind with 1 line:** a row in `SAYS`. **One more thing tracked in food:** `_tracked`. All 3 are in `app/services/cards.py`, and the page needs no change for them.
 - **Before anything is drawn:** ask how it appears, and what would make it stand out to a person who looks back at it. The cue is a shape or a place, never a colour alone, so that it holds in every look a person may pick later (the owner's word, 28 December 2026).
-- **A function with a card:** its name in `WITH_CARD` and `meta=card` where it is declared, both in `app/mcp_server.py`.
+- **A function with a card:** its line in `CARDS` and `meta=card(...)` where it is declared, both in `app/mcp_server.py`.
 - **The look:** the colours are the names at the top of `log.css`, the tall font is `TALL` in `app/cards/__init__.py`, and which kinds have a graph is `GRAPHS`. The parts stand in the order `drawn` puts them, in `cards.py`. The look is kept apart from the figures and the drawing, so that people could design their own card some day.
 - **The tests:** `tests/test_cards.py` (the figures), `tests/test_card_hook.py` (what is sent), `tests/test_card_page.py` and `tests/browser/test_card_page.py` (the page). Then draw it at phone and computer width and look. It must draw in under 200 ms on a processor slowed 4 times.
 
@@ -99,5 +99,4 @@ node build.mjs
 
 ## What is left
 
-- `app/mcp_server.py` does not send it yet: `get_figures` needs the hook, the page's address and the resource, as `write_log` has them.
 - A weight's line is worked out in `_weighed`, `app/services/question_card.py`, until the services give it. Until then a weight has no sentence of how it went, since the service's own still speaks of a 7-day average.

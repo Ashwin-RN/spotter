@@ -100,7 +100,7 @@ from sqlalchemy import func, select
 
 from app import calllog, db, fitness_store, formatting, links, rules, users
 from app.fitness_store import ActivityCardio as CardioEntry, FoodLog as FoodEntry, FoodSaved as SavedFood
-from app.models import IMPORTED, User
+from app.models import IMPORTED, UsdaFood, User
 from app.services import common, targets, usda, weight
 from app.services.common import (
     check_by, check_data, check_read_limit, check_write_limit, dedupe_key, duplicate_note, entry_changed, entry_id,
@@ -384,6 +384,45 @@ def _worked_macros(values: dict, where: str, what: str, fewer: str) -> tuple[dic
         errors += [err] if err else []
     out["macros_estimated"] = False if any(out[m] is not None for m in rules.MACROS) else None
     return out, errors
+
+
+# What an entry of a food is measured in: its amount's column, the food's id, the food's table, the food's numbers for how
+# much, and what a caller sends less of when a number goes past its range.
+AMOUNTS = (("servings", "saved_food_id", SavedFood, "per_serving", 1), ("grams", "usda_fdc_id", UsdaFood, "per_100g", 100))
+
+
+def amount_of(row) -> tuple | None:
+    """The row of AMOUNTS an entry's numbers were worked out by, or None for one whose numbers were said or estimated."""
+    return next((of for of in AMOUNTS if getattr(row, of[1]) is not None and getattr(row, of[0])), None)
+
+
+def reworked(s, row, amount: float) -> tuple[dict, list[str], list[dict]]:
+    """(an entry's kcal and macros for another amount of the same food, the macros that stay since the person stated them,
+    errors). No network: from the food as it is held here, as a log works them out. Where that is not the food the entry was
+    logged from, as it was changed or is gone since, from the entry's own numbers, by how much the amount moved."""
+    was, food_id, table, per, of = amount_of(row)
+    held, found = getattr(row, was), s.get(table, getattr(row, food_id))
+    fields = ("kcal", *rules.MACROS)
+    each = {f: found and getattr(found, f"{f}_{per}") for f in fields}
+
+    def for_it(field: str, much: float) -> float | None:
+        if field == "kcal":
+            return each[field] * much / of
+        return times(each[field], much / of)
+
+    def same(field: str) -> bool:
+        stored, worked = getattr(row, field), for_it(field, held)
+        return stored == worked if None in (stored, worked) else rules.bounded(field, worked)[0] == stored
+    by_food = each["kcal"] is not None and same("kcal")
+    stays = [f for f in rules.MACROS if by_food and not same(f)]
+    values = {f: for_it(f, amount) if by_food else times(getattr(row, f), amount / held) for f in fields if f not in stays}
+    out, errors = {}, []
+    what = f"{formatting.show(amount, was)}{' servings' if was == 'servings' else ''} of {row.description}"
+    for f, value in values.items():
+        if value is not None:
+            out[f], err = _worked(value, "The new amount", what, f"Give {'fewer' if amount > held else 'more'} {was}", f)
+            errors += [err] if err else []
+    return out, stays, errors
 
 
 def _usda_ids(raw) -> list[int]:

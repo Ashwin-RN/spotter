@@ -33,7 +33,7 @@ def refused(level, sent, entry=None, where=""):
 
 def test_the_table_has_every_detail_and_label_of_the_contract():
     assert {row.name: row.of for row in DETAILS if row.kept != LABEL} == {
-        "reps_left": ("set",), "warm_up": ("set",), "side": ("set",), "rest_s": ("set",),
+        "reps_left": ("set",), "warm_up": ("set",), "same_set": ("set",), "side": ("set",), "rest_s": ("set",),
         "effort": ("lift_session", "cardio_entry"), "minutes": ("lift_session",), "moving_min": ("cardio_entry",),
         "climbed_m": ("cardio_entry",)}
     assert {row.name: row.of for row in DETAILS if row.kept == LABEL} == {

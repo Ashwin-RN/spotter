@@ -515,22 +515,25 @@ def _lifting(s: Session, user: User, start, end) -> Sequence[tuple]:
 
 
 def load_sets(s: Session, user: User, start, end) -> list[Row]:
-    return [{"date": d, "id": set_id, "session_id": sid, "exercise": lift, "category": category,
+    rows = [{"date": d, "id": set_id, "session_id": sid, "exercise": lift, "category": category,
              "set_number": number, "weight_kg": weight, "reps": reps, "time_s": time_s, "distance_m": distance_m,
              "details": details.load(said)}
             for sid, d, _, set_id, number, weight, reps, time_s, distance_m, lift, category, _, said
             in _lifting(s, user, start, end) if set_id is not None]
+    numbers = lifting.numbers(((row["session_id"], row["exercise"]), row["set_number"], row["details"]) for row in rows)
+    return [{**row, "set_number": n} for row, n in zip(rows, numbers)]
 
 
 def load_sessions(s: Session, user: User, start, end) -> list[Row]:
-    """sets: (the lift, the weight, the reps, what it counts as) of each."""
+    """sets: (the lift, the weight, the reps, what its volume counts for, what it counts as among sets) of each."""
     out: dict[int, Row] = {}
     for sid, d, notes, set_id, _, weight, reps, _, _, lift, _, said, of_set in _lifting(s, user, start, end):
         row = out.get(sid)
         if row is None:
             row = out[sid] = {"date": d, "id": sid, "notes": notes, "sets": [], "details": details.load(said)}
         if set_id is not None:
-            row["sets"].append((lift, weight, reps, set_share(details.load(of_set))))
+            of_set = details.load(of_set)
+            row["sets"].append((lift, weight, reps, set_share(of_set), set_count(of_set)))
     return list(out.values())
 
 
@@ -806,7 +809,7 @@ def alike_sessions(s: Session, user: User, today: date) -> list[Alike]:
                   case((held, 1), else_=0).label("has_sets")).where(*_live(LiftSession, user))
     found = _sorts(s, rows, today, notes="")
     for one in found:  # a session with a set, of any lift: which there are is lifts_named's
-        one.row["sets"] = [("a lift", 0, None, 1)] if one.row["has_sets"] else []
+        one.row["sets"] = [("a lift", 0, None, 1, 1)] if one.row["has_sets"] else []
     return found
 
 
@@ -1001,9 +1004,14 @@ def set_share(said: dict) -> int | float:
     return share.numerator if share.denominator == 1 else float(share)
 
 
+def set_count(said: dict) -> int | float:
+    """What a row counts as among sets (lifting.counts): its share, and 0 for a part of the set before it."""
+    return 0 if lifting.goes_on(said) else set_share(said)
+
+
 def _set_counted(row: Row) -> int | float | None:
-    """A set as it counts, None for a warm-up: it is in no count."""
-    return set_share(row["details"]) or None
+    """A set as it counts, None for a warm-up and for a part of the set before it: neither is in any count."""
+    return set_count(row["details"]) or None
 
 
 def _volume(row: Row) -> float | None:
@@ -1017,15 +1025,15 @@ def _warm_up(row: Row) -> int:
 
 def _sets_volume(row: Row) -> float:
     """A session's volume: its sets' by the rule, a set with none (a hold, a carry) adding nothing."""
-    return sum(v * share for v, share in ((volume(lift, w, r), share) for lift, w, r, share in row["sets"]) if v is not None)
+    return sum(v * share for v, share in ((volume(lift, w, r), share) for lift, w, r, share, _ in row["sets"]) if v is not None)
 
 
 def _sets_counted(row: Row) -> int | float:
-    return sum(share for _, _, _, share in row["sets"])
+    return sum(count for *_, count in row["sets"])
 
 
 def _warm_ups_in(row: Row) -> int:
-    return sum(not share for _, _, _, share in row["sets"])
+    return sum(not share for _, _, _, share, _ in row["sets"])
 
 
 def _family(row: Row) -> str | None:
@@ -1085,7 +1093,7 @@ def _region(row: Row) -> str | None:
 
 
 def _lifts_in(row: Row) -> list[str]:
-    return list(dict.fromkeys(lift for lift, _, _, _ in row["sets"]))
+    return list(dict.fromkeys(lift for lift, *_ in row["sets"]))
 
 
 def _pace(row: Row) -> float | None:
@@ -1259,7 +1267,7 @@ LIFT_SETS = Area(
                         "the lift's primary muscle. Grouped by, a set counts 1 for each primary muscle and 0.5 for "
                         "each secondary, in sets and volume.", None, None, False, (), True, True, (), _primary,
               fan=_muscles, match=one_of("muscle", "muscle", exercises.MUSCLE_NAMES), default=False),
-        Field("set_number", "The set's number within its lift in the session, from 1.", "count", None, True, (), False,
+        Field("set_number", "The set's number within its lift in the session, from 1. A drop has its set's.", "count", None, True, (), False,
               False, ("activity_set.set_number",), _at("set_number")),
         Field("weight_kg", "The weight lifted: one hand's for a pair, a minus weight for help, 0 for bodyweight "
                            "work.", "weight_kg", "weight", True,

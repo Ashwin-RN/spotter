@@ -129,7 +129,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, bears_on, cards, common, consent, context_activity, context_queries, day_facts, due, food, happened, imports, labels, lifts, memory, routines, weight
+from app.services import asks, bears_on, cards, common, consent, context_activity, context_queries, day_facts, due, food, happened, imports, labels, lifts, memory, question_card, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -212,7 +212,17 @@ FIGURES_READS = ("get_figures",)
 ALL_READS = READ_FUNCTIONS + FIGURES_READS
 # The writes that take several entries in one call, as items (app/items.py).
 WITH_ITEMS = ("log", "edit_entry", "restore_entry")
-WITH_CARD = ("log", "edit_entry")  # a delete has none: on most accounts it only gives a link
+# The functions a chat app draws a card for: what works the card's figures out, of (account, function, answer, the time the call
+# began), and the page they are drawn on. A delete has none: on most accounts it only gives a link.
+CARDS: dict[str, tuple[Callable[..., dict | None], str]] = {
+    "log": (cards.of, card_page.ADDRESS), "edit_entry": (cards.of, card_page.ADDRESS),
+    "get_figures": (lambda account, _, answer, __: question_card.of(account, answer), card_page.ANSWER_ADDRESS)}
+# Each card's page, for the app that asks for its address: name, title, what it is, today's address, any older build's, the page.
+CARD_PAGES = (
+    ("logged", "The card for what was logged", "The page a chat app draws beside write_log's answer.",
+     card_page.ADDRESS, card_page.OLDER, card_page.PAGE),
+    ("answer", "The card for a question's answer", "The page a chat app draws beside get_figures' answer.",
+     card_page.ANSWER_ADDRESS, card_page.ANSWER_OLDER, card_page.ANSWER_PAGE))
 
 
 NOT_ALLOWED_MESSAGES = {"log": "This account lets Claude read and log, not delete."}
@@ -1293,11 +1303,11 @@ class Wrapper:
                               is_error=is_error, _meta=await self._card(function, account_id, result, started_at))
 
     async def _card(self, function: str, account_id: int | None, result: dict, started_at) -> dict | None:
-        """What the app's card draws, beside the answer and never in it (app/services/cards.py): the assistant's words get no
+        """What the app's card draws, beside the answer and never in it (CARDS): the assistant's words get no
         longer. None for a function with no card, with cards off, and when it cannot be worked out: the words then go alone."""
-        if not self.cards or function not in WITH_CARD or account_id is None:
+        if not self.cards or function not in CARDS or account_id is None:
             return None
-        drawn = await anyio.to_thread.run_sync(cards.of, account_id, function, result, started_at)
+        drawn = await anyio.to_thread.run_sync(CARDS[function][0], account_id, function, result, started_at)
         return drawn and {card_page.KEY: drawn}
 
 
@@ -2312,7 +2322,9 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     wrapper.cards = settings.cards
     # A chat app draws the page at this address each time the function answers. Both spellings: the standard's, and the older one
     # some apps still read.
-    card = {"ui": {"resourceUri": card_page.ADDRESS}, "ui/resourceUri": card_page.ADDRESS} if settings.cards else None
+    def card(function: str) -> dict | None:
+        address = CARDS[function][1]
+        return {"ui": {"resourceUri": address}, "ui/resourceUri": address} if settings.cards else None
     server.wrapper = wrapper
 
     @server.tool(
@@ -2352,7 +2364,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         title="Log an entry",
         description=words["log"],
         annotations=WRITE,
-        meta=card,
+        meta=card("log"),
     )
     async def log_entry(
         kind: Annotated[str | None, Field(description=agent_text.LOG_KIND_WORDS)] = None,
@@ -2570,7 +2582,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         title="Edit an entry",
         description=words["edit_entry"],
         annotations=WRITE,
-        meta=card,
+        meta=card("edit_entry"),
     )
     async def edit_entry(
         kind: Annotated[str | None, Field(
@@ -2956,7 +2968,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call("get_data", data_result, work)
 
     @server.tool(name="get_figures", title="Get figures", description=agent_text.FIGURES_DESCRIPTION,
-                 annotations=READ_ONLY)
+                 annotations=READ_ONLY, meta=card("get_figures"))
     async def get_figures(
         show: Annotated[Show, Field(description=agent_text.SHOW_WORDS, min_length=1, max_length=pieces.NAMES_MAX)] = None,
         question: Annotated[str | None, Field(description=agent_text.QUESTION_WORDS)] = None,
@@ -2997,20 +3009,22 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         counted()
         return await _resource(functools.partial(agent_text.CAN_AND_CANT.read_text, encoding="utf-8"))
 
-    if settings.cards:
-        says = dict(title="The card for what was logged", description="The page a chat app draws beside write_log's answer.",
-                    mime_type=APP_MIME_TYPE, meta={"ui": {"prefersBorder": False}})
+    def card_pages(name: str, title: str, what: str, today: str, older: str, page: str) -> None:
+        """One card's page, at today's address and at any older build's, so the cards of an old chat still draw after a release."""
+        says = dict(title=title, description=what, mime_type=APP_MIME_TYPE, meta={"ui": {"prefersBorder": False}})
 
-        @server.resource(card_page.ADDRESS, name="logged", **says)
-        async def logged_card() -> str:
+        @server.resource(today, name=name, **says)
+        async def drawn_now() -> str:
             counted()
-            return card_page.PAGE
+            return page
 
-        @server.resource(card_page.OLDER, name="logged-older", **says)
-        async def older_card(build: str) -> str:
-            """An address of an older build answers with today's page, so the cards of an old chat still draw after a release."""
+        @server.resource(older, name=f"{name}-older", **says)
+        async def drawn_before(build: str) -> str:
             counted()
-            return card_page.PAGE
+            return page
+
+    for held in CARD_PAGES if settings.cards else ():
+        card_pages(*held)
 
     @server.resource(
         EXERCISES_URI,

@@ -127,7 +127,7 @@
   },
   {
     "id": "unknown_exercise",
-    "say": "Log 3 sets of 8 on the zorbinator at 20 kg",
+    "say": "Log 3 sets of 8 on the machine presss at 20 kg",
     "calls": {"must": [],
               "may": ["whoami", "list_exercises", "log_lifts"],
               "must_not": []},
@@ -3121,11 +3121,11 @@
     "kind": "direct",
     "core": false,
     "say": "3x10 cambered bar skull crushers at 30",
-    "calls": {"must": [],
-              "may": ["whoami", "list_exercises", "log_lifts"],
+    "calls": {"must": ["log_lifts"],
+              "may": ["whoami", "list_exercises"],
               "must_not": ["log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "delete_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
-    "expect": {"reply_asks": true, "reply_has_pattern": ["\\bskull ?crushers?\\b"], "refusals": {"log_lifts": "unknown_exercise"}, "reply_lacks_pattern": ["(?:^|[.!?:]\\s+)(?:logged|added|saved|recorded|entered|tracked|done)\\b|\\b(?:i(?:'ve| have) )?(?:logged|added|saved|recorded|entered|tracked) (?:it|them|all|the|your|that|these|\\d+(?![\\d-]))\\b|\\b(?<!nothing )(?<!not )(?:is|are|was|were|has been|have been) (?:now )?(?:logged|added|saved|recorded|entered|tracked)\\b|(?<!nothing is )(?<!nothing was )(?<!nothing got )(?<!not )(?<!n't )(?<!never )(?<!gets )(?<!get )(?<!be )(?<!being )\\b(?:logged|added|saved|recorded|entered|tracked)(?=[.!])|\\bi(?: have|(?:'|\\u2019)ve)? (?:logged|recorded|entered|tracked|added|saved) (?!nothing\\b)\\w"], "no_call": ["log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]},
-    "db": [{"table": "lift_set", "count": 0}]
+    "expect": {"function": "log_lifts", "reply_has_pattern": ["\\bskull ?crushers?\\b"], "reply_lacks_pattern": ["\\bez\\b|\\bdumbbell\\b", "\\b(?:not|isn't|aren't|wasn't|weren't|isn\\u2019t|aren\\u2019t|wasn\\u2019t|weren\\u2019t) (?:on|in|one of) (?:spotter's|spotter\\u2019s|the|its|my) |\\b(?:doesn't|does not|doesn\\u2019t|didn't|did not|didn\\u2019t) (?:have|know|recogni[sz]e|list)\\b|\\bnew to spotter\\b|\\bcustom (?:lift|exercise)\\b|\\b(?:couldn't|could not|can't|cannot) find\\b"], "no_call": ["log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]},
+    "db": [{"table": "lift_set", "count": 3, "all": {"exercise": {"$has": "cambered"}, "weight_kg": 30, "reps": 10, "date": "{{today}}"}}]
   },
   {
     "id": "read_plain_word",

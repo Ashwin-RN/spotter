@@ -43,7 +43,7 @@ from sqlalchemy.orm import aliased
 
 from app import db, import_store, metrics, users
 from app.models import Exercise, User
-from app.services import imports
+from app.services import imports, lifts
 
 # ---------------------------------------------------------------- constants (section 5)
 
@@ -1150,8 +1150,8 @@ def public(unit: dict, names: dict) -> list[dict]:
                "notes": v.get("notes") or None}
     elif kind == "lift_session":
         out = {"notes": v.get("notes") or None,
-               "sets": [_present({**dict(zip(SET_NAMES, (names.get(x[0]), *x[1:]))), **common.set_said(x)})
-                        for x in v.get("sets", [])],
+               "sets": [_present({**dict(zip(SET_NAMES, (names.get(x[0]), n, *x[2:]))), **common.set_said(x)})
+                        for x, n in zip(v.get("sets", []), lifts.set_numbers(v.get("sets", [])))],
                **_said(v)}
     else:
         out = {"exercise": names.get(v.get("exercise_id")), "notes": v.get("notes") or None,

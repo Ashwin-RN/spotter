@@ -225,6 +225,9 @@ DETAILS = (
                Way("rpe", by=-1, zero=10, least=7, fix="Ask how many reps were left, and send reps_left."),)),
     Detail("warm_up", ("set",), FLAG, "Warm-up", "whether the set was a warm-up", "no warm-up said", "warm-up",
            "not a warm-up", finds=("warmup", "warm up set", "warmup set")),
+    # The one fact that makes several rows one set (lifting.whole). A superset is two lifts and two sets: a technique.
+    Detail("same_set", ("set",), FLAG, "Same set", "true for a drop or a rest-pause: the set before it going on",
+           "no drop or rest-pause said", "the same set going on", "a set of its own", finds=("part of the set before", "continues", "goes on")),
     Detail("side", ("set",), CHOICE, "Side", "the one side it was done on, when it was not both", "no side said",
            states=(State("left", "left", "10 on the left", ("l", "left side")),
                    State("right", "right", "8 on the right", ("r", "right side"))),

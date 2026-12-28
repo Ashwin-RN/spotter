@@ -119,7 +119,8 @@ def no_sentinel(value):
 def mcp_cases(w: World) -> dict:
     """Each MCP function with B's names in every field that takes one, else a call that writes nothing."""
     s, r = w.session, w.revision
-    lift = lambda name: {"date": "2026-12-15", "sets": [{"exercise": name, "weight_kg": 50, "reps": 5}]}  # noqa: E731
+    # An unknown name is kept as A's own, so the set sent is one no lift of reps takes: refused, by the name of the lift read.
+    lift = lambda name: {"date": "2026-12-15", "sets": [{"exercise": name, "weight_kg": 50, "reps": 5, "distance_m": 10}]}  # noqa: E731
     return {
         "whoami": [{}],
         "list_exercises": [{}, {"kind": "lift"}, {"kind": "cardio"}, {"search": "Qxsecret"}, {"search": "qxzz"},
@@ -418,14 +419,12 @@ def test_the_own_page_lists_and_changes_as_alone(world):
 
 
 def test_the_chat_keeps_bs_names_as_as_own_never_bs(world):
-    """B's lift name sent by A: the same offer any unknown name gets; kept on A's say, it is A's new lift, and A's
-    set goes under it. B's own name for B's lift, kept by A, is a name of A's own exercise, not a way to B's."""
+    """B's lift name sent by A: kept as any unknown name is, it is A's new lift, and A's set goes under it. B's own name
+    for B's lift, kept by A, is a name of A's own exercise, not a way to B's."""
     world.build_b()
     held = b_rows(world.b)
     parts = [{"movement": B_LIFT, "weight_kg": 50, "reps": 5}]
-    offer = call(world.client, world.token, "log", kind="lifts", parts=parts)
-    assert offer["error"] == "unknown_exercise" and offer.get("own") == B_LIFT
-    kept = call(world.client, world.token, "log", kind="lifts", parts=parts, details={"own": B_LIFT})
+    kept = call(world.client, world.token, "log", kind="lifts", parts=parts)
     assert "error" not in kept, kept
     preview = call(world.client, world.token, "import_entries", rows=[
         {"kind": "lift_session", "date": "2026-12-01", "sets": [{"exercise": B_WORDS, "weight": 50, "reps": 5}]}],

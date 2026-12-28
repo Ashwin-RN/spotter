@@ -109,10 +109,18 @@ def _named_in(names: list[str] | None):
 
 def _sets(m, name: str, first: date | None, last: date) -> list[_Set]:
     x = ActivitySet
-    rows = _held(m, ActivitySession, (Exercise.name, x.weight_kg, x.reps, x.time_s, x.distance_m, x.details), first, last,
+    rows = _held(m, ActivitySession, (x.id, Exercise.name, x.weight_kg, x.reps, x.time_s, x.distance_m, x.details), first, last,
                  (x, x.session_id == ActivitySession.id, None),
                  (Exercise, Exercise.id == x.exercise_id, _named_in(_of(m, name))))
-    return [_Set(*row[:-1], details.load(row[-1])) for row in rows]
+    held = [_Set(day, entry, *row, details.load(said)) for day, entry, _, *row, said in sorted(rows, key=lambda row: row[:3])]
+    return [_with_parts(*parts) for parts in lifting.whole(held, lambda x: (x.entry, x.exercise))]
+
+
+def _with_parts(x: _Set, *then: _Set) -> _Set:
+    """A set with the words said of its drops too: they are of one set."""
+    labels = {row.name: list(dict.fromkeys(word for part in (x, *then) for word in part.details.get(row.name) or ()))
+              for row in shapes.details_of("set") if row.kept == shapes.LABEL}
+    return x._replace(details={**x.details, **{name: words for name, words in labels.items() if words}}) if then else x
 
 
 def _cardio(m, name: str, first: date | None, last: date) -> list[_Cardio]:
