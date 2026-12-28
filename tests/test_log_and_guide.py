@@ -1362,10 +1362,10 @@ def guided(sent):
 
 
 # What guide gives on the site for each topic (agent_text.guide_answer): its size, and its words.
-GUIDE_SIZES = {"log": 2739, "lifts": 4783, "bodyweight": 3212, "measurement": 2287, "food": 5227, "cardio": 3631}
+GUIDE_SIZES = {"log": 2739, "lifts": 4779, "bodyweight": 3212, "measurement": 2287, "food": 5227, "cardio": 3631}
 GUIDE_HASHES = {
     "log": "db3024b02071a5f6ac1b4349ddf351c2e44551321d7b1d9d51947db3800846ad",
-    "lifts": "cd835851139ac63f37adb6d1ed15ab2688bd06b5f9ad8b9e19995daa3c82712e",
+    "lifts": "95fa3d9657583d61c622bbe1540d776f1b103355f58be81ce31fd5298e16798d",
     "bodyweight": "ac66b978990fbff5a9b3d6f6fb5ab3a4b27d650c1b1d763800a859086db9cc73",
     "measurement": "76be6aa19f13a939c98e811d0b10bdb1d6b0009abfd5ca15d21d4ce8d2aaaf0e",
     "food": "baf9c7c4b379892faacab4bd20e40264665b56f26a37820d6755fa0f4bdb5fef",
@@ -1812,8 +1812,8 @@ REFUSED_BOTH = [
     ("a food with kcal and a saved food", {"kind": "food", "details": {"entries": [
         {"description": "Dal", "kcal": 180}, {"saved_food_id": 99, "servings": 1, "kcal": 5}]}},
      "log_food", {"entries": [{"description": "Dal", "kcal": 180}, {"saved_food_id": 99, "servings": 1, "kcal": 5}]}, PAGE),
-    ("an activity that is no activity", {"kind": "cardio", "parts": [{"movement": "Moonwalk", "minutes": 30}]},
-     "log_cardio", {"exercise": "Moonwalk", "minutes": 30}, NO_PAGE),
+    ("an activity that is near to one", {"kind": "cardio", "parts": [{"movement": "Swiming", "minutes": 30}]},
+     "log_cardio", {"exercise": "Swiming", "minutes": 30}, NO_PAGE),
     ("both speeds", {"kind": "cardio", "parts": [{"movement": "Treadmill Run", "minutes": 30}],
                      "details": {"speed_kmh": 10, "speed_mph": 6}},
      "log_cardio", {"exercise": "Treadmill Run", "minutes": 30, "speed_kmh": 10, "speed_mph": 6}, PAGE),
@@ -2170,7 +2170,7 @@ def test_the_answers_both_lists_read_name_none_of_the_five(make_user, noon):
     answers = {}
     for kind in ("lift_session", "bodyweight", "measurement", "food_entry", "cardio_entry"):  # row 11
         answers[kind] = services.delete_entry(user.id, kind, 987654)
-    answers.update(  # row 14: nothing logged to start from; row 15: a time no speed reaches
+    answers.update(  # row 14: nothing logged to start from, and kept since 2026-12-28; row 15: a time no speed reaches
         lift=goal(kind="lift", exercise="Deadlift", target_value=100),
         bodyweight_goal=goal(kind="bodyweight", target_value=75),
         measurement_goal=goal(kind="measurement", measurement_kind="waist", target_value=80),
@@ -2178,18 +2178,15 @@ def test_the_answers_both_lists_read_name_none_of_the_five(make_user, noon):
         time=goal(kind="cardio_best", exercise="Outdoor Run", distance_km=5, target_value=1, start_value=30),
         routine=services.save_routine(user.id, {"name": "Core", "lifts": [  # row 16
             {"exercise": "Plank", "sets": 2, "reps": 1}]}, "claude"))
+    unstarted = ("lift", "bodyweight_goal", "measurement_goal", "cardio_goal")  # kept with nothing logged for them
     for name, answer in answers.items():
-        assert "error" in answer, (name, answer)
-    found = {name: fixes_of(answer) for name, answer in answers.items()}
+        assert ("error" in answer) == (name not in unstarted), (name, answer)
+    for name in unstarted:
+        assert answers[name]["goal"]["start_value"] is None and answers[name]["goal"]["status"] == "open", (name, answers[name])
+    found = {name: fixes_of(answer) for name, answer in answers.items() if name not in unstarted}
     for kind in ("lift_session", "bodyweight", "measurement", "cardio_entry"):
         assert found[kind] == ["Check the id and the kind: use the id that logging it returned, or one from read_log."]
     assert found["food_entry"] == ["Check the id and the kind: use an id that logging it returned, or one from read_log."]
-    assert found["lift"] == ["Log a session with Deadlift first, or give start_value: the person's current one-rep "
-                             "max in kg."]
-    assert found["bodyweight_goal"] == ["Log a weigh-in first, or give start_value: today's body weight in kg."]
-    assert found["measurement_goal"] == ["Log one first, or give start_value: the person's waist now, in cm."]
-    assert found["cardio_goal"] == ["Log one first, with its distance, or give start_value: the person's time for "
-                                    "5 km now, in minutes."]
     assert found["time"][0].endswith(", as a cardio entry takes.")
     assert found["routine"] == ["Send time_s on lift 1."]  # routines-and-programs.md C5b: log's own refusal
     # Row 17: what_is_logged's words for a saved food's id, once the person has one.

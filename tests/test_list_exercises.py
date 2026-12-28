@@ -392,8 +392,8 @@ def test_through_mcp_the_function_takes_search_and_answers_as_the_service_does(w
         "Exercise names, with each lift's equipment and how its weight is logged. Left bare: the person's own, the "
         "usual lifts and every cardio activity, and how many Spotter knows. search finds the rest. write_log also "
         "takes the person's own words for a lift, and a plain word such as walk or run for an activity. Every other "
-        "function takes a name as written here. A name not here is refused, and its fix says how to keep it as the "
-        "person's own when they say so.")  # docs/rebirth.md, Stage 9, package PX-B, and Stage 10, fewer calls
+        "function takes a name as written here. A name not here is kept as the person's own by the log, "
+        "routine or goal that says it. One that may be misspelled is asked about.")  # docs/rebirth.md, Stage 9, package PX-B, and Stage 10, fewer calls
     props = tool["inputSchema"]["properties"]
     assert list(props) == ["kind", "category", "search"]
     assert props["kind"]["description"] == "lift or cardio: every exercise of that kind."

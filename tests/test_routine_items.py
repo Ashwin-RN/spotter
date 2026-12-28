@@ -659,7 +659,7 @@ def test_each_failing_run_of_the_four_cases_fails_for_its_stated_reason(case_id,
 # and pinned, no cap. tests/test_routines.py measures R14's two again with C5b's fields: 6 routines of 8 lifts, and
 # every limit with the lift whose words run longest, which stays the largest answer: a lift's last holds up to 60 sets.
 # rebirth.md, stage 8: each routine's revision, 13 bytes (,"revision":1) for each of the 6 and the 20 routines.
-MIXED_BYTES = 28279 + 6 * 13
+MIXED_BYTES = 28279 + 6 * 13 - 22 * 17 - 8 * 22  # 2026-12-28: a lift's sets say a weight once
 CARDIO_LIMITS_BYTES = 238623 + 20 * 13  # the fix round (N4): the speed too, every number at its longest; 225,023 before
 
 

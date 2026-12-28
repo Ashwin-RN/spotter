@@ -191,15 +191,37 @@ def _settle(answers: dict) -> dict:
     return out
 
 
+def own_ids(uid) -> dict:
+    with db.new_session() as s:
+        return {e.name: e.id for e in s.scalars(select(Exercise).where(Exercise.user_id == uid))}
+
+
+def exercise_ids(value) -> set:
+    """Every exercise's id an answer holds, however deep."""
+    if isinstance(value, dict):
+        return {v for k, v in value.items() if k == "exercise_id" and v is not None}.union(*map(exercise_ids, value.values()))
+    return set().union(*map(exercise_ids, value)) if isinstance(value, list) else set()
+
+
 def test_every_mcp_function_answers_a_as_before_b_had_own_exercises(world):
     tools = set(listed(world.client, world.token))
     assert tools == set(mcp_cases(world)), tools ^ set(mcp_cases(world))
+    for _ in range(2):  # a goal for a name Spotter does not know keeps it as A's own, so A's answers settle first
+        mcp_answers(world, world.token)
     before = _settle(mcp_answers(world, world.token))
+    own = own_ids(world.a)
     world.build_b()
     after = _settle(mcp_answers(world, world.token))
     changed = [k for k in before if before[k] != after[k]]
     assert not changed, {k: (before[k], after[k]) for k in changed[:3]}
-    assert not any("error" not in after[k] and B_LIFT in json.dumps(after[k]) for k in after if k.startswith("list"))
+    assert own_ids(world.a) == own and set(own) == {B_LIFT, B_WORDS}  # the 2 names A said themselves, each A's own row
+    theirs = {world.b_lift, world.b_cardio}
+    assert not theirs & {n for answer in after.values() for n in exercise_ids(answer)}
+    for k in after:
+        if k.startswith("list") and "error" not in after[k]:
+            for row in after[k]["exercises"]:
+                assert row["name"] not in own or row.get("id") in (None, own[row["name"]]), (k, row)
+            assert B_CARDIO not in json.dumps(after[k]) and B_SQUAT not in json.dumps(after[k]), k
     # The positive control: B's same words reach B's own exercise over the same door.
     theirs = call(world.client, world.token_b, "list_exercises", search="qxzz")
     assert [e["name"] for e in theirs["exercises"]] == [B_LIFT]

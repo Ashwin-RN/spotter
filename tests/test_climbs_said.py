@@ -91,14 +91,19 @@ def test_its_name_and_style_go_with_it_and_tell_two_apart(send):
     assert ok(send("get_log"))["days"][0]["climbs"][0]["details"] == {"climb": ["Big Red"], "style": ["slab"]}
 
 
-def test_several_climbs_go_in_one_call_and_all_or_none(send):
+def test_several_climbs_go_in_one_call_and_one_with_a_thing_missing_waits(send):
     items = [{"kind": "climb", "details": V5}, {"kind": "climb", "details": {**V5, "grade": "V6", "completed": False}},
              {"kind": "climb", "details": V5, "allow_repeat": True}]
     out = ok(send("log", items=items))
     assert [r["kind"] for r in out["results"]] == ["climb"] * 3 and len(rows(send.uid)) == 3
     assert "completed" in out["results"][0]["summary"] and "not completed" in out["results"][1]["summary"]
-    refused = send("log", items=[{"kind": "climb", "details": {**V5, "grade": "V7"}}, {"kind": "climb", "details": {"grade": "V8"}}])
+    seventh = {"kind": "climb", "details": {**V5, "grade": "V7"}}
+    refused = send("log", items=[seventh, {"kind": "climb", "details": {**V5, "attempts": -1}}])  # wrong, not missing: none is written
     assert "error" in refused and len(rows(send.uid)) == 3
+    out = ok(send("log", items=[seventh, {"kind": "climb", "details": {"grade": "V8"}}]))
+    assert [bool(r.get("waiting")) for r in out["results"]] == [False, True]
+    assert "Not logged yet" in out["summary"] and "completed is missing" in out["summary"]
+    assert [x.grade for x in rows(send.uid)] == ["V5", "V6", "V5", "V7"]
 
 
 def test_a_key_sent_again_writes_nothing_more(send):
