@@ -3423,7 +3423,9 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     weighed = await _db(_trend, user.id, today) if glance else {"bodyweight": None}  # as Progress reads it, without its goal
     return page(request, "day.html", status_code=status_code, day=day, on=on, today=today, import_note=import_note,
                 said_label=lambda about: getattr(shapes.named(about), "label", about),  # what was said of the day
-                glance=glance, rate_words=page_glance.rate, eaten=signed_in_web.eaten(food),
+                glance=glance, eaten=signed_in_web.eaten(food),
+                latest_weight=signed_in_web.latest_weight((glance or {}).get("trends"), weighed["bodyweight"], (glance or {}).get("days"),
+                                                          users.units_for(user)),
                 weight_line=signed_in_web.weight(weighed["bodyweight"] and {**weighed["bodyweight"], "goal": None}, "weight",
                                                  today, users.units_for(user)),
                 lifts=[signed_in_web.lifts(session, users.units_for(user)) for session in day.get("sessions") or []],
@@ -4921,6 +4923,7 @@ async def progress_page(request: Request) -> Response:
                 record_words=record_words, no_estimate=lifts.NO_ESTIMATE,
                 glance=glance, points=points, spark=drawn.spark,
                 estimated=partial(formatting.show, quantity="estimated_max", page=True, units=units), reach=drawn.reach(points.values()), slug=links.slug,
+                latest_weight=signed_in_web.latest_weight(trends, trend["bodyweight"], (glance or {}).get("days"), units),
                 chart=signed_in_web.weight(trend["bodyweight"], "body-weight-line", today, units, height=124, spells=going_on),
                 rate_words=page_glance.rate,
                 food_days=signed_in_web.food_days(glance["days"], ((trends.get("calories") or {}).get("target_kcal")
@@ -4930,7 +4933,7 @@ async def progress_page(request: Request) -> Response:
                 weight_frames=frame_links("/progress", "weight", "body-weight", span, WEIGHT_FRAME),
                 today=today, trends=None if failed(trends) else trends, activities=activities,
                 training_weeks=await _db(trend_rules.training_weeks, user.id, today),
-                fastest=fastest_in_miles(activities, units), rate_note=rate_note)
+                fastest=fastest_in_miles(activities, units))
 
 
 def fastest_in_miles(activities: list | None, units) -> dict[str, str]:

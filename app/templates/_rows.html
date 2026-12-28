@@ -4,6 +4,9 @@
 {# A part of a page: its name, and a quiet line at its right. #}
 {% macro head(title, note=none, id=none, won=false) %}<div class="hrow"><h2{% if id %} id="{{ id }}"{% endif %}>{{ title }}</h2> {% if note %}<span class="{{ "won" if won else "note" }}">{{ note }}</span>{% endif %}</div>{% endmacro %}
 
+{# A read that failed is said, and is never taken for a record with nothing in it. #}
+{% macro unread() %}<p class="notice">Some of your figures could not be read. Load the page again to see them.</p>{% endmacro %}
+
 {# A row that opens. figure: in the tall type. words: a state, in the quiet one. #}
 {% macro row(name, figure=none, words=none, open=false, id=none, saved=false) %}<details{% if id %} id="{{ id }}"{% endif %}{% if saved %} class="saved"{% endif %}{% if open %} open{% endif %}><summary><span>{{ name }}</span> {% if figure %}<b>{{ figure }}</b>{% elif words %}<em>{{ words }}</em>{% endif %}</summary><div class="inside">{{ caller() }}</div></details>{% endmacro %}
 

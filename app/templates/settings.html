@@ -191,7 +191,7 @@
   {% for box, label, at in consent_rows %}
   {% call rows.row(label, words=at|day_utc(user.time_zone, today) if at else "Not given", open=not at or (choices_error and box == "health")) %}
     {% if box != "terms" %}<p class="note">{{ "Without it, logging is off." if box == "health" else "Without it, your assistant cannot read or log." }}</p>{% endif %}
-    <span class="entry-actions">{% if box == "terms" %}<a class="action" href="/terms">Read them</a>{% endif %}{% if not at %}<a class="action" href="{{ consent_href }}">Give it</a>{% endif %}
+    <span class="entry-actions">{% if box == "terms" %}<a class="action" href="/terms">Read them</a> {% endif %}{% if not at %}<a class="action" href="{{ consent_href }}">Give it</a>{% endif %}
     {#- The erase while box 2 is given, and after its take-back while anything it erases is still there. #}
     {%- if box == "health" and health_held %}<a class="action" href="{{ stop_health_href }}">Stop keeping my health data</a>
     {%- elif box == "assistant" and at %}{{ parts.stop_assistant_form(csrf_token, cards.stop_assistant) }}{% endif %}</span>
@@ -203,7 +203,7 @@
 <div class="list" id="account">
   {% if not restricted %}
   {% call rows.row("Account ids") %}
-    <dl class="facts"><dt>Sign-in id</dt><dd><code>{{ user.subject }}</code></dd><dt>Account id</dt><dd><code>{{ user.id }}</code></dd></dl>
+    <dl class="facts"><dt>Sign-in id</dt> <dd><code>{{ user.subject }}</code></dd><dt>Account id</dt> <dd><code>{{ user.id }}</code></dd></dl>
     <p class="note">Ask your assistant "who am I". Connected here, it shows these 2 ids.</p>
   {% endcall %}
   {% endif %}

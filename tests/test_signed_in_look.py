@@ -169,7 +169,7 @@ def test_today_says_what_get_log_and_get_goals_say(full):
     log, held = ok(services.get_log(uid, today.isoformat())), ok(services.get_goals(uid))
     said = main_of(full.get(f"/day/{today}").text).text().replace("\u00a0", " ")
     food = log["days"][0]["food"]
-    assert f"{food['total_kcal']:,} kcal" in said and f"{food['remaining_kcal']:,}kcal left" in said
+    assert f"{food['total_kcal']:,} kcal" in said and f"{food['remaining_kcal']:,} kcal left" in said
     assert "{} of {} on track".format(*glance.on_track(held["goals"], held.get("limits") or [])) in said
 
 
@@ -255,7 +255,7 @@ NO_ACCOUNT = {"error": "no_account", "message": "x", "fix": "y"}
 
 
 @pytest.mark.parametrize("read, path, gone, stays", [
-    ("get_trends", "today", "Weight trend", "Breakfast"), ("get_days", "today", "Weight trend", "Breakfast"),
+    ("get_trends", "today", "Body weight", "Breakfast"), ("get_days", "today", "Body weight", "Breakfast"),
     ("get_goals", "today", "on track", "Breakfast"), ("get_trends", "progress", "Eaten a day", "Back Squat"),
     ("get_days", "progress", "Last 28 days", "Eaten a day"), ("get_cardio", "progress", "Outdoor Run", "Back Squat")])
 def test_a_read_that_fails_leaves_out_its_own_part_and_the_page_answers(full, monkeypatch, read, path, gone, stays):
@@ -304,7 +304,7 @@ def test_a_refused_weigh_in_keeps_the_page_and_what_was_typed(full):
     [today, *_] = pages()
     r = post(full, f"{today}/weigh-in", kg="abc<b>")
     said = main_of(r.text).text()
-    assert r.status_code == 400 and "Weight trend" in said and "Breakfast" in said
+    assert r.status_code == 400 and "Body weight" in said and "Breakfast" in said
     assert 'value="abc&lt;b&gt;"' in r.text and "abc<b>" not in r.text
 
 
@@ -320,7 +320,7 @@ def test_a_day_that_is_not_today_has_neither_the_trend_nor_the_goals(full):
     for day, held in ((today - timedelta(days=2), "Breakfast"), (later, "79 kg")):
         r = full.get(f"/day/{day}")
         said = main_of(r.text).text().replace("\u00a0", " ")
-        assert r.status_code == 200 and held in said and "Weight trend" not in said and "on track" not in said, day
+        assert r.status_code == 200 and held in said and "Body weight" not in said and "on track" not in said, day
 
 
 # ---------------------------------------------------------------- Settings: every refusal, and what was agreed to
@@ -523,6 +523,15 @@ def test_a_read_that_fails_is_said_and_never_taken_for_an_empty_record(client, m
     monkeypatch.setattr(services, read, lambda *a, **k: NO_ACCOUNT)
     page = client.get("/progress").text
     assert unread in page and "The first line starts it" not in page
+    # Today reads the last 7 days and the trend: a cardio list that fails takes nothing from it.
+    assert (unread in client.get(pages()[0]).text) is (read != "get_cardio")
+
+
+def test_no_two_words_run_together_on_the_4_pages(full):
+    """Read without the page's look, as a screen reader or a copy has it, a name never touches its figure (Breakfast40 kcal)."""
+    from tests.test_web import run_together  # noqa: PLC0415
+    for path in pages():
+        assert run_together(main_of(full.get(path).text)) == [], path
 
 
 def test_a_macro_says_what_was_eaten_beside_what_is_left_and_its_goal_before_any_is_logged():
@@ -598,7 +607,54 @@ def test_the_trend_is_a_line_from_the_5th_day_and_the_weigh_ins_are_dots_from_th
         if n > 1:
             line, said = weight_line(page := client.get("/progress").text), " ".join(main_of(page).text().split())
             assert (len(line["dots"]), line["lined"]) == (n, n >= 5) and "Dots are weigh-ins." in said
-            assert ("It is drawn as a line from the 5th day." in said) == (n < 5)
+            assert ("They are joined by a line from the 5th day." in said) == (n < 5)
+
+
+def test_how_far_the_weight_went_is_between_the_two_weigh_ins_as_logged():
+    points = [{"date": "2026-12-01", "kg": 79.95, "smoothed": 70}, {"date": "2026-12-28", "kg": 79.15, "smoothed": 70}]
+    assert glance.moved(points, ON) == "Down 0.8\u00a0kg since Tue 1 Dec"  # a number and its unit never part
+    assert glance.moved(points[:1], ON) is None
+    assert glance.moved([points[0], {**points[1], "kg": 79.95}], ON) == "The same as Tue 1 Dec"
+
+
+@pytest.mark.parametrize("which", [0, 1], ids=["today", "progress"])
+def test_the_weight_line_goes_through_the_weigh_ins_and_nothing_on_it_is_smoothed(client, which):
+    """The owner's, 28 December 2026: the data itself. Each day's dot stands on the line, at what was weighed."""
+    sign_in(client)
+    uid, today = only_user().id, today_of(only_user())
+    kgs = ((9, 80), (7, 81.25), (5, 79.5), (3, 80.5), (0, 80.85))
+    for back, kg in kgs:
+        ok(services.log_bodyweight(uid, {"kg": kg, "date": (today - timedelta(days=back)).isoformat()}, "claude"))
+    page = client.get(pages()[which]).text
+    line = weight_line(page)
+    assert line["lined"] and [text(read[3]) for read in line["reads"]] == ["80 kg", "81.25 kg", "79.5 kg", "80.5 kg", "80.85 kg"]
+    [trail] = [d for d in main_of(page).find_all("div", "trail") if "weighed" in str([c.classes for c in d.find_all("circle")])]
+    dots = [c for c in trail.find_all("circle") if "weighed" in c.classes]
+    [path] = [p for p in trail.find_all("path") if "ln" in p.classes]
+    joints = [tuple(map(float, xy.split())) for xy in path.attrs["d"].lstrip("M").split("L")]
+    for dot, read, (across, down) in zip(dots, line["reads"], joints, strict=True):
+        assert float(dot.attrs["cy"]) == pytest.approx(down, abs=.11) == pytest.approx(read[1], abs=.11)
+        assert float(dot.attrs["cx"].rstrip("%")) == pytest.approx(across / 3, abs=.11)
+    downs = [down for _, down in joints]
+    assert min(downs) == downs[1] and max(downs) == downs[2]  # the heaviest is the highest, the lightest the lowest
+    [big] = [p for p in main_of(page).find_all("p") if "data-read-figure" in p.attrs and "kg" in p.text()]
+    assert text(big) == "80.85 kg"
+    said = text(main_of(page))
+    assert "Body weight" in said and "Up 0.85 kg since" in said
+    assert "trend" not in said.casefold() and "average" not in text([s for s in main_of(page).find_all("section")
+                                                                     if s.attrs.get("aria-labelledby") in ("weight-title", "body-weight-title")][0])
+
+
+def test_a_day_of_several_weigh_ins_says_its_average_and_the_large_figure_is_the_latest(client):
+    sign_in(client)
+    uid, today = only_user().id, today_of(only_user())
+    for back, kg in ((2, 80), (1, 81), (0, 80), (0, 82)):
+        ok(services.log_bodyweight(uid, {"kg": kg, "date": (today - timedelta(days=back)).isoformat(), "mode": "reading"}, "claude"))
+    page = client.get("/progress").text
+    reads = weight_line(page)["reads"]
+    assert [text(said) for said in reads[-1][3:]] == ["81 kg", "The average of 2"] and [len(read) for read in reads] == [4, 4, 5]
+    [big] = [p for p in main_of(page).find_all("p") if "data-read-figure" in p.attrs and "kg" in p.text()]
+    assert text(big) == "82 kg"
 
 
 def test_a_goal_behind_its_plan_says_what_is_left_and_why(client):

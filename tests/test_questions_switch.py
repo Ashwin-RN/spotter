@@ -12,6 +12,7 @@ from sqlalchemy import event, func, select
 from app import agent_text, calllog, db, services, shape_store, web
 from app.models import User
 from app.services import asks, export
+from tests import signed_in
 from tests.test_asks import FOOD, asked, clock, eat, trained_before, weigh  # noqa: F401 - fixtures
 from tests.test_day_facts import ago, send  # noqa: F401 - fixture
 from tests.test_rebirth_activity_surfaces import listed
@@ -20,8 +21,7 @@ from tests.test_web import post, seam, web_client  # noqa: F401 - fixtures
 
 FIELD = "suggest_questions"
 LABEL = "Let Spotter suggest a question"
-LINE = ("Now and then, after you log something, your assistant may ask one short question, such as whether that was all "
-        "your food today. At most one a day.")
+LINE = "Your assistant may ask after you log, at most 1 a day."
 
 
 def turn(send, on: bool) -> dict:
@@ -247,22 +247,33 @@ def test_one_person_s_switch_is_no_other_one_s(send, make_user):
 
 # ---------------------------------------------------------------- Settings
 
-def card(page: str) -> str:
-    [found] = re.findall(r'<section class="card" id="questions".*?</section>', page, re.S)
-    return found
+def switch(page: str) -> dict:
+    """The row of the questions as Settings draws it: what it is set to, whether it is open, the box and whether it is
+    ticked, the words beside it, what the form sends unseen, and the line of a refusal or None."""
+    panel = signed_in.panel(page, "Your assistant")
+    row = signed_in.row(panel, "Ask me questions")
+    [form], [box] = row.find_all("form"), [i for i in row.find_all("input") if i.attrs.get("type") == "checkbox"]
+    said = [signed_in.text(p) for p in row.find_all("p", "error")]
+    return {"set_to": signed_in.rows(panel)["Ask me questions"], "open": "open" in row.attrs,
+            "box": (box.attrs["name"], box.attrs["value"]), "ticked": "checked" in box.attrs,
+            "invalid": "aria-invalid" in box.attrs,
+            "words": signed_in.text(row.find_all("label")[0]), "sent": signed_in.sends(form), "error": said[0] if said else None}
 
 
 def test_settings_draws_the_box_as_it_is_with_one_line_and_saves_both_ways(send):
-    drawn = card(send.client.get("/settings").text)
-    assert LABEL in drawn and LINE in " ".join(drawn.split())
-    assert re.search(r'<input type="checkbox" name="suggest_questions" value="on" checked', drawn)
-    assert re.search(r'<input type="hidden" name="key" value="[\w-]{22}">\s*</form>', drawn) and "<script" not in drawn
+    page = send.client.get("/settings").text
+    drawn = switch(page)
+    assert re.fullmatch(r"[\w-]{22}", drawn["sent"].pop("key")) and drawn["sent"].pop("csrf_token")
+    assert drawn == {"set_to": "Yes", "open": False, "box": (FIELD, "on"), "ticked": True, "invalid": False,
+                     "words": f"{LABEL} {LINE}", "error": None,
+                     "sent": {"button": "Save", "to": "post /settings#questions", "card": "questions"}}
     for sent, now, ticked in (({}, False, False), ({"suggest_questions": "on"}, True, True)):
         r = post(send.client, "/settings", card="questions", **sent)
         assert r.status_code == 303 and r.headers["location"].endswith("/settings?saved=questions#questions")
-        page = card(send.client.get(r.headers["location"]).text)
-        assert held(send.uid) is now and ("checked" in page) is ticked
-        assert f'<p class="ok">{web.SETTINGS_SAVED["questions"]}</p>' in page
+        page = send.client.get(r.headers["location"]).text
+        assert held(send.uid) is now and (switch(page)["ticked"], switch(page)["set_to"]) == (ticked, "Yes" if now else "No")
+        # The saved line stands right over the list the address leads to.
+        assert re.search(rf'<p class="ok">{web.SETTINGS_SAVED["questions"]}</p>\s*<div class="list on" id="questions">', page)
         again = post(send.client, "/settings", card="questions", **sent)
         assert "saved=unchanged" in again.headers["location"]
 
@@ -276,26 +287,28 @@ def test_the_card_of_what_an_assistant_may_do_says_it_can_change_settings(send):
 
 
 @pytest.mark.parametrize("value", ["banana", "2", "None", "o\u0000n", "on off"])
-def test_a_bad_value_is_refused_on_the_card_with_nothing_changed(send, value):
+def test_a_bad_value_is_refused_in_its_row_with_nothing_changed(send, value):
     turn(send, False)
     r = post(send.client, "/settings", card="questions", suggest_questions=value)
-    assert r.status_code == 400 and web.QUESTIONS_ERROR in card(r.text) and "checked" not in card(r.text)
+    shown = switch(r.text)
+    assert r.status_code == 400 and (shown["error"], shown["open"], shown["invalid"]) == (web.QUESTIONS_ERROR, True, True)
+    assert (shown["ticked"], shown["set_to"]) == (False, "No") and r.text.count(web.QUESTIONS_ERROR) == 1
     assert held(send.uid) is False
 
 
 def test_the_form_sent_twice_saves_once_and_without_its_token_not_at_all(send):
     r = send.client.post("/settings", data={"card": "questions"})
     assert r.status_code == 403 and held(send.uid) is True
-    key = re.search(r'name="key" value="([^"]+)"', card(send.client.get("/settings").text)).group(1)
+    key = switch(send.client.get("/settings").text)["sent"]["key"]
     assert post(send.client, "/settings", card="questions", key=key).status_code == 303
     turn(send, True)
     post(send.client, "/settings", card="questions", key=key)
     assert held(send.uid) is True
 
 
-def test_with_two_tabs_the_last_one_saved_is_what_holds_and_no_other_card_touches_it(send):
-    first, second = (card(send.client.get("/settings").text) for _ in range(2))
-    keys = [re.search(r'name="key" value="([^"]+)"', page).group(1) for page in (first, second)]
+def test_with_two_tabs_the_last_one_saved_is_what_holds_and_no_other_row_touches_it(send):
+    keys = [switch(send.client.get("/settings").text)["sent"]["key"] for _ in range(2)]
+    assert keys[0] != keys[1]
     post(send.client, "/settings", card="questions", key=keys[0])
     post(send.client, "/settings/targets", calorie_target_kcal="2000")
     post(send.client, "/settings", card="units", weight_unit="lb", distance_unit="mi")

@@ -70,10 +70,17 @@ SVG_NS = "http://www.w3.org/2000/svg"
 # largest any chart text is drawn at. tests/test_css.py holds the stylesheet to these.
 AXIS = 15
 SMALL_AXIS = 30
-# A character's width in ems, by kind, at least DM Sans 400's widest of each kind as measured in Chromium 2026-12-28
-# (0 is 0.684, the hyphen 0.541, O 0.774, d 0.627; it has no figures of one width). M, W, m and w are wider than other
-# letters (W is 0.968), so they take their own width. Text set at 600 and up is a little wider: W is 1.018 at 700.
-EMS = {"digit": 0.69, "narrow": 0.55, "upper": 0.78, "lower": 0.63, "wide": 0.97}
+# The room a label is given is what it takes in DM Sans, and at least this for a character of each kind, in ems, so none is
+# crowded. Text set at 600 and up is a little wider.
+EMS = {"digit": 0.6, "narrow": 0.4, "upper": 0.71, "lower": 0.58, "wide": 0.94}
+# Each character's own width in hundredths of an em, rounded up: DM Sans 400 as measured in Chromium 2026-12-28. Its figures
+# are not of one width (1 is 0.31, 0 is 0.69): a kind taken at its widest made a label that fits one that does not. By code point: the minus sign and the en dash.
+OWN = {ch: hundredths / 100 for hundredths, held in {
+    16: "'", 19: ",", 20: ".·", 21: ":", 23: ";l", 24: "Ii", 25: "j", 27: " \u00a0", 32: "1", 34: "f", 37: "r", 38: "()", 40: "/t",
+    46: "z", 50: "x", 51: "Jks", 53: "Lv", 54: "7F", 55: "+-Za×" + chr(0x2212), 56: "gy", 57: "ETe", 58: "2PSYchnu", 59: "K", 60: "3Ro",
+    61: "458BX", 63: "69bdpq", 66: "U", 67: "AV" + chr(0x2013), 69: "0DH", 70: "N", 72: "C", 76: "G", 77: "w", 78: "OQ", 79: "%", 85: "M",
+    90: "m", 97: "W",
+}.items() for ch in held}
 WIDE = frozenset("MWmw")
 BOLDER = 1.06
 ROOM = 4  # headroom beyond a label's estimated width
@@ -108,7 +115,7 @@ def _on(d: date, today: date | None) -> date:
     return d if today is None or d <= today else today
 
 
-def _em(ch: str) -> float:
+def _least(ch: str) -> float:
     if ch.isdigit():
         return EMS["digit"]
     if ch in " ,.:;'-":
@@ -118,9 +125,13 @@ def _em(ch: str) -> float:
     return EMS["upper"] if ch.isupper() else EMS["lower"]
 
 
+def _em(ch: str) -> float:
+    return max(_least(ch), OWN.get(ch, 0))
+
+
 def text_width(text: str, size: float = AXIS, bold: bool = False) -> float:
-    """A label's estimated width in chart units."""
-    return sum(_em(ch) for ch in text) * size * (BOLDER if bold else 1)
+    """The room a label is given, in chart units: what its characters take together, and never under the least."""
+    return max(sum(map(_least, text)), sum(OWN.get(ch) or _least(ch) for ch in text)) * size * (BOLDER if bold else 1)
 
 
 def _count(n: int, one: str, many: str) -> str:

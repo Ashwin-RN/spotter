@@ -111,6 +111,16 @@ def lifts(session: Mapping, units=None) -> list[dict]:
 
 # ---------------------------------------------------------------- body weight and food over time
 
+def latest_weight(trends: Mapping | None, chart: Mapping | None, grid: Mapping | None, units=None) -> str:
+    """The latest weigh-in, as it was logged: the chart's, or with none the 28 days'. With neither, get_trends' now, which is
+    given at 1 decimal. "" with no weigh-in."""
+    held = (chart or {}).get("latest") or ((grid or {}).get("weight") or {}).get("latest")
+    if held:
+        return show(held["kg"], "weigh_in", units)
+    now = ((trends or {}).get("bodyweight") or {}).get("now")
+    return "" if now is None else show(now, "bodyweight_derived", units)
+
+
 def weight(chart: Mapping | None, name: str, today: date, units=None, **more) -> dict | None:
     """The drawing of progress.bodyweight_chart with the words at its two ends. None under 2 days: the page then says why."""
     held = (chart or {}).get("points") or []
@@ -119,7 +129,7 @@ def weight(chart: Mapping | None, name: str, today: date, units=None, **more) ->
     ends = [formatting.day(p["date"], today) for p in (held[0], held[-1])]
     return {"svg": drawn.weight(chart, name, today=today, units=units, **more), "moved": glance.moved(held, today, units),
             "lined": len(held) >= drawn.LINE_FROM, "averaged": any(p.get("weigh_ins", 1) > 1 for p in held),
-            "from": f"{ends[0]}, {show(held[0]['smoothed'], 'bodyweight_derived', units, unit=False)}",
+            "from": f"{ends[0]}, {show(held[0]['kg'], 'weigh_in', units, unit=False)}",
             "to": "Today" if held[-1]["date"] == str(today) else ends[1]}
 
 
@@ -144,7 +154,7 @@ def week_targets(trends: Mapping) -> list[dict]:
         if target is None:
             continue
         if f"{block}.{field}" in unknown:
-            out.append({"name": name, "area": area, "bar": None, "number": "", "after": "Not known"})
+            out.append({"name": name, "area": area, "bar": None, "of": f"{show(target, quantity)} goal", "number": "", "after": "Not known"})
             continue
         left = glance.to_go(now, target)
         out.append({"name": name, "area": area, "bar": drawn.bar(now, target, (), f"{name}, last 7 days", f"{show(now, quantity)} of {show(target, quantity)}"),
@@ -174,6 +184,13 @@ def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
         out["when"] = PAST
     elif held["status"] == "behind":
         out["ask"] = "Ask your assistant how to reach this target by its date."
+    def against_the_plan() -> list[tuple[str, str]]:
+        """Where today's plan is, the pace the goal needs and the pace so far, each said when it is not known."""
+        paces = (("Needed", held.get("needed_per_week"), "Not worked out yet"), ("So far", held.get("actual_per_week"), "Not enough data yet"))
+        on_plan = held.get("line_ended") or held.get("vs_plan") == "on the line"
+        return [*([] if on_plan else [("Plan for today", said(plan, wide))]),
+                *((term, none if value is None else charts.together(goal_rules.rate_a_week(held, value, units))) for term, value, none in paces)]
+
     if now is None:
         # Nothing logged since it was set: where it starts is known all the same.
         if start is not None:
@@ -182,6 +199,7 @@ def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
                 out["planned"] = not held.get("line_ended")
                 out["way"] = drawn.way(start, start, held["target_value"], None if held.get("line_ended") else plan,
                                        "From its start to its target", f"Nothing logged yet. From {said(start)} to {charts.together(charts._goal_target(held, units))}.")
+                out["facts"] += against_the_plan()
         else:
             out["facts"] = [("Started", formatting.day(held["start_date"], today))]
         return out
@@ -198,12 +216,7 @@ def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
     out["planned"] = not held.get("line_ended")
     out["way"] = drawn.way(start, now, held["target_value"], None if held.get("line_ended") else plan,
                            "From its start to its target", f"{figure} now, from {said(start)}. The goal is {aimed}.")
-    out["facts"] += [("Started at", f"{said(start)}, {started}")]
-    if not held.get("line_ended") and held.get("vs_plan") != "on the line":
-        out["facts"].append(("Plan for today", said(plan, wide)))
-    for term, value, none in (("Needed", held.get("needed_per_week"), "Not worked out yet"),
-                              ("So far", held.get("actual_per_week"), "Not enough data yet")):
-        out["facts"].append((term, none if value is None else charts.together(goal_rules.rate_a_week(held, value, units))))
+    out["facts"] += [("Started at", f"{said(start)}, {started}"), *against_the_plan()]
     path = held.get("path") or {}
     points = [(p["date"], drawn_at(p["value"])) for p in path.get("actual") or []]
     printed = {drawn_at(p["value"]): said(p["value"]) for p in path.get("actual") or []}
@@ -236,7 +249,7 @@ def limit(held: Mapping, today: date, units, words: Mapping) -> dict:
         levels = [(drawn_at(edge), held["ends"][side]) for side, edge in held["edges"].items()]
         first_edge = float(next(iter(held["edges"].values())))
         out["path"] = drawn.water(
-            [(p["date"], drawn_at(p["value"])) for p in points], f"goal-{held['goal_id']}", held["label"], held["line"], printed.__getitem__,
+            [(p["date"], drawn_at(p["value"])) for p in points], f"goal-{held['goal_id']}", held["label"], words["stands"], printed.__getitem__,
             today=today, height=136, small=drawn_at(goal_rules.small(held["kind"], held.get("measurement_kind"), first_edge)),
             breaks=held["path"].get("breaks") or (), levels=levels)
         out["ends"] = (formatting.day(points[0]["date"], today), "Today")
