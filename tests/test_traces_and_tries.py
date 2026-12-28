@@ -192,8 +192,8 @@ def test_the_page_takes_a_climb_with_no_tries_changes_it_and_says_nothing_of_the
         assert post(client, "/settings/climbing", **{**new, "attempts": wrong}, key=f"page-climb-{wrong}").status_code == 400
     day = page_of(client, f"/day/{DAY.isoformat()}")
     held = signed_in.panel(day, "Also logged")
-    assert signed_in.rows(held) == {"Climb, V": "V4"}
-    assert signed_in.text(signed_in.row(held, "Climb, V").find_all("p", "note")[0]) == "completed."
+    assert signed_in.rows(held) == {"V climb": "V4"}
+    assert signed_in.text(signed_in.row(held, "V climb").find_all("p", "note")[0]) == "Completed."
     assert "V4 (V), completed, on " in page_of(client, f"/entries/climb/{rows(uid)[0].id}/delete")
 
 
