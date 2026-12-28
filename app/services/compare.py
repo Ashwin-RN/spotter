@@ -324,6 +324,11 @@ def seen(name: str, value, units) -> int | float:
     return hours(value) if kind == "hours" else formatting.shown_number(value, kind, units=units)
 
 
+def as_seen(name: str, units) -> Callable[[float], int | float]:
+    """seen for one thing, for a figure and its target to be judged by as they are printed (targets.meets)."""
+    return lambda value: seen(name, float(value), units)
+
+
 def _middle(figures: dict[date, Decimal], shown: dict[date, int | float]) -> tuple[int | float, Decimal, bool]:
     """The middle day's figure, as shown and as kept, and whether it is that day's own."""
     ranked = sorted(shown.values())

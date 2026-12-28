@@ -304,8 +304,7 @@ def _amounts(s, user: User, today: calendar_day, wants: wants_kept.Wants, unsaid
         if done is None:
             out.append(f"{targets.said(name, aim)}: nothing logged yet today.")
             continue
-        done = compare.seen(name, done, units)
-        met = targets.SIDES[target.side](done, aim)
+        met, done = targets.meets(name, done, aim, compare.as_seen(name, units)), float(done)
         if review.tells(wants, not met):
             left = "met" if met else f"{formatting.show(aim - done, target.quantity)} to go"
             out.append(f"{targets.said(name, aim)}: {formatting.show(done, target.quantity)} so far, {left}.")

@@ -997,8 +997,8 @@ def _met_words(m: _Moment, name: str, *span: date, when: str = "") -> tuple[str,
         elif not m.is_over(name, b):
             still += _so_far_words(m, name, a, b, total)
         else:
-            whole[b] = compare.seen(name, float(total), m.units)  # as it is printed, so the count agrees with the figures
-    met, judged, without = m.held.met(name, whole)
+            whole[b] = total
+    met, judged, without = m.held.met(name, whole, compare.as_seen(name, m.units))  # as printed: the count agrees with the figures
     if not judged or not review.tells(m.wants, met < judged):
         return tuple(still)
     on, spans, each = SPAN_WORDS[target.days]
@@ -1019,7 +1019,7 @@ def _so_far_words(m: _Moment, name: str, first: date, last: date, total: Fractio
     aim, quantity = m.held.aim(name, last), compare.quantity(name)
     if aim is None:
         return []
-    met, *_ = m.held.met(name, {last: compare.seen(name, float(total), m.units)})
+    met, *_ = m.held.met(name, {last: total}, compare.as_seen(name, m.units))
     if not review.tells(m.wants, not met):
         return []
     away = m.number(abs(m.apart(aim, total, quantity)), quantity)

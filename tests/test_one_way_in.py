@@ -165,6 +165,29 @@ def test_todays_log_says_what_is_left_of_the_day(person):
         "10,000 steps a day or more: 7,200 steps so far, 2,800 steps to go.", "2,000 ml of water a day or more: nothing logged yet today."]
 
 
+@pytest.mark.parametrize("thing, aim, kind, value, says", [
+    ("sleep", 8, "sleep_hours", 6.5, "8 h of sleep a day or more: 6.5 h so far, 1.5 h to go."),
+    ("sleep", 7.17, "sleep_hours", 7.17, "7.17 h of sleep a day or more: 7.17 h so far, met."),
+    ("water", 2000, "water_ml", 1250, "2,000 ml of water a day or more: 1,250 ml so far, 750 ml to go."),
+])
+def test_a_day_is_judged_in_the_unit_of_its_amount(person, thing, aim, kind, value, says):
+    """A night of 6.5 hours is not 390 of the 8 asked for (a chat on Sonnet 5.6, 28 December 2026)."""
+    from app.services import log
+    ask(person, amount_of=thing, target_value=aim)
+    assert "error" not in services.log_measurement(person, {"kind": kind, "value": value}, "claude")
+    assert log.get_log_page(person)["standing"]["amounts"] == [says]
+
+
+def test_nights_short_of_the_sleep_asked_for_are_not_met(person):
+    set_on(person, "sleep", 8, ago(20))
+    for n, slept in enumerate((6.5, 6, 8, 7, 6.5, 6, 7), start=1):
+        out = services.log_measurement(person, {"kind": "sleep_hours", "value": slept, "date": ago(n).isoformat()}, "claude")
+        assert "error" not in out, out
+    assert "Sleep target met on 1 of 7 days" in text_of(person, "sleep")
+    from app.services import review
+    assert "sleep in the last 7 days" in review.get_trends(person)["summary"].lower()
+
+
 def test_the_review_says_an_amount_that_the_last_days_missed(person):
     """5 days of 8,000, 7,000, 9,000, 6,000 and 10,000 are 40,000, so 8,000 a day against 10,000. Today is not over."""
     set_on(person, "steps", 10000, ago(20))
