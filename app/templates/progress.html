@@ -66,8 +66,8 @@
 <div class="list">
   {% if cal %}
   {% call rows.row("Last 4 weeks", cal.avg_28d|show("kcal") if cal.avg_28d is not none else none, "No average") %}
-    <dl class="facts"><dt>Days logged</dt><dd>{{ cal.days_logged_28d|show("count") }}</dd>
-      <dt>Of the last 7 days</dt><dd>{{ cal.days_logged_7d|show("count") }}</dd>
+    <dl class="facts"><dt>Logged</dt><dd>{{ cal.days_logged_28d|show("count") }} day{{ "" if cal.days_logged_28d == 1 else "s" }}</dd>
+      <dt>Of the last 7</dt><dd>{{ cal.days_logged_7d|show("count") }} day{{ "" if cal.days_logged_7d == 1 else "s" }}</dd>
       {% if cal.estimated_share_pct_28d is not none %}<dt>From estimates</dt><dd>{{ cal.estimated_share_pct_28d|show("percent") }}</dd>{% endif %}</dl>
     <p class="note">Average a day{% if without[28] %}, without {{ without[28] }}{% endif %}.</p>
   {% endcall %}
@@ -105,7 +105,7 @@
   <p class="note keys"><span><i class="lift"></i>Lifting</span> <span><i class="cardio"></i>Any other training</span></p>{% endif %}
 <div class="list">
   {% call rows.row(sessions_4w|capitalize ~ " a week", ses.per_week_4w|show("count_avg") if known_4w else none, "Not known") %}
-    <dl class="facts"><dt>Last 7 days</dt><dd>{{ ses.this_week|show("count") if known_7 else "Not known" }}</dd>
+    <dl class="facts"><dt>Last 7 days</dt><dd>{{ ses.this_week|show("count") ~ " " ~ parts.sessions_word(ses.no_details, ses.this_week == 1) if known_7 else "Not known" }}</dd>
       {% if ses.no_details %}<dt>With no details</dt><dd>{{ ses.no_details|show("count") }}</dd>{% endif %}</dl>
     <p class="note">{{ "Average of the last 4 weeks" if known_4w else "No weekly average" }}{% if ses.no_details_4w %}, {{ ses.no_details_4w|show("count") }} with no details{% endif %}.{% if training_weeks and training_weeks.note %} {{ training_weeks.note }}{% endif %}</p>
   {% endcall %}
@@ -129,7 +129,7 @@
   {% for a in activities %}
   {% set pace = fastest.get(a.exercise) if units.distance == "mi" else a.fastest_pace %}
   {% call rows.row(a.exercise, a.minutes_28d|show("week_minutes")) %}
-    <dl class="facts"><dt>Sessions</dt><dd>{{ a.sessions_28d|show("count") }}</dd>
+    <dl class="facts"><dt>Logged</dt><dd>{{ a.sessions_28d|show("count") }} session{{ "" if a.sessions_28d == 1 else "s" }}</dd>
       {% if pace %}<dt>Fastest pace ever</dt><dd>{{ pace }} per {{ unit_word("distance", units) }}</dd>{% endif %}
       <dt>Last</dt><dd><a href="/day/{{ a.last_date }}">{{ a.last_date|day(today) }}</a></dd></dl>
   {% endcall %}

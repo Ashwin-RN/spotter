@@ -21,4 +21,4 @@
 
 {# The top of a page with nothing in it yet: a painting, the way to start, and the one line to send. #}
 {% macro hello(paint, title, lead, line=none, id="say") %}{% import "site/parts.html" as site %}{{ site.paint(paint) }}
-<section class="hello"><h2>{{ title }}</h2><p class="lead">{{ lead }}</p>{% if line %}{{ site.copy(id, line, "the line") }}{% endif %}{{ caller() }}</section>{% endmacro %}
+<section class="hello" aria-labelledby="hello-title"><h2 id="hello-title">{{ title }}</h2><p class="lead">{{ lead }}</p>{% if line %}{{ site.copy(id, line, "the line") }}{% endif %}{{ caller() }}</section>{% endmacro %}
