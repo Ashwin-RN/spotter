@@ -43,6 +43,13 @@ The other signed-in pages keep the look they had. No migration, no new package.
 19. **One line says how the goals stand, and never makes a goal that cannot be judged read as a miss** (`glance.standing`). "2 of 3 on track" only where every goal can be judged. Else it counts those that go well, "1 on track", and the small line under it names the rest: "1 too early to say, 2 with no date". With none going well it says how many goals there are.
 20. **A sheet or a script is kept a year under its own version, and every other file an hour** (`web.Static`). The version is in the address, so a changed file has a new one.
 21. **3 signs are shapes, so they stand without their colour.** A warm-up set is half as high as the others and an outline. A new best has a peak before its words and on top of its lift's weight. A goal that goes well has a tick, and there are as many ticks as the line at the top counts.
+22. **The other tabs load while a person reads the first.** The page opened is drawn whole. Then its script asks for the other 3, one after another, in the order of the tabs. A tap on one that has come shows it at once, Back and Forward too. A tap on one that has not goes the usual way, and the asking stops. The owner's, 28 December 2026: "make the first page load immediately, and then the other three load while the person is going through the first page."
+    - **What it may ask:** Spotter's own address, never one outside. The policy of these pages says `connect-src 'self'` for it, by his "Yes, allow it" of the same day. Every other page keeps the strict line. So does one of the 4 that answers a form, is Settings with the health data taken back, or has no time zone saved yet (`web.loads_ahead`).
+    - **Never an old page:** a copy lives 60 seconds in the page's memory and nowhere else, and every answer is `no-store`. All copies go when the person leaves for another window or app, or sends a form, since that is when something is logged. Past its minute one is asked for again at the next sign of life, so nothing is asked for a page that lies there unread. None is shown once the day is over.
+    - **Whose it is:** a copy counts only when it carries the same session's token and the same sheet and scripts as the open page. Signed out on another device, an open page can still show a copy for up to 60 seconds.
+    - **It is no visit:** it says so (`Spotter-Ahead: 1`), which only the 4 tabs heed. It does not lengthen the sign-in, and it has a count of its own, as large as the page limit and beside it.
+    - **Off** with data saving or a 2G line, where the browser says so. Safari does not. After a refusal or an error nothing is asked for a minute.
+23. **The amounts' form saves only what the person changed on it.** It carries what it was drawn with, so a page opened before the assistant changed the calories does not put the old ones back when only the protein is edited.
 
 ## How it is built
 
@@ -51,7 +58,7 @@ The other signed-in pages keep the look they had. No migration, no new package.
 | The frame of the 4 pages, on `base.html` | `app/templates/signed_in.html` |
 | The rows they are made of | `app/templates/_rows.html` |
 | The look, read alone | `app/static/site/signed-in.css` |
-| The tab that answers at once, picking a meal, reading a day along a line | `app/static/site/tabs.js` |
+| The tab that answers at once and the other 3 loaded ahead, picking a meal, reading a day along a line | `app/static/site/tabs.js` |
 | The drawings, figures in and SVG out | `app/drawn.py` |
 | Services' figures put in a page's order, with their words | `app/signed_in_web.py` |
 | The few sums a page prints that no other read gives | `app/services/glance.py` |

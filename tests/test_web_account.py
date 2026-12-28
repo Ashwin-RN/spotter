@@ -30,7 +30,7 @@ from . import signed_in
 from .conftest import settings
 from .test_pages_text import Node, parse, tables
 from .test_web import (  # noqa: F401 - fixtures
-    CSP, SITE, TOO_MANY, WEB, FakeSeam, calls, client, only_user, post, rows, seam, session_of, sign_in,
+    CSP, SITE, TABS_CSP, TOO_MANY, WEB, FakeSeam, calls, client, only_user, post, rows, seam, session_of, sign_in,
     post_as_drawn, stock, stock_food, today_of, user_count, web_client,
 )
 
@@ -1495,7 +1495,11 @@ def test_the_amounts_on_goals_hold_their_fields_the_add_back_row_and_save(signed
     pressed = signed_in.sends(form)
     assert re.fullmatch(r"[\w-]{22}", pressed.pop("key"))
     assert pressed == {"button": "Save", "to": "post /settings/targets#targets",
-                       "csrf_token": session_of(signed)["csrf"]}
+                       "csrf_token": session_of(signed)["csrf"],
+                       # What each was drawn with, so a save sends only what was changed (signed-in-look.md, 23).
+                       "drawn_calorie_target_kcal": "2200", "drawn_protein_target_g": "", "drawn_carbs_target_g": "",
+                       "drawn_fat_target_g": "", "drawn_target_sessions_per_week": "0",
+                       "drawn_target_cardio_minutes_per_week": "", "drawn_add_back_exercise_kcal": "on"}
 
 
 def test_the_time_zone_row_holds_the_grouped_list_and_save(signed):
@@ -1720,7 +1724,7 @@ def test_the_new_pages_carry_the_sites_2_scripts_and_the_same_policy(signed):
         r = signed.get(path)
         want = [] if path == "/settings/delete" else ["/static/site/page.js", "/static/site/tabs.js"]
         assert re.findall(r'<script src="([^"?]+)\?v=[0-9a-f]{12}" defer></script>', r.text) == want, path
-        assert r.headers["content-security-policy"] == CSP and r.text.count("<script") == len(want), path
+        assert r.headers["content-security-policy"] == (TABS_CSP if want else CSP) and r.text.count("<script") == len(want), path
         assert re.search(r"<[^>]+\son[a-z]+\s*=", r.text, re.I) is None and "style=" not in r.text, path
 
 

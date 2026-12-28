@@ -80,6 +80,7 @@
                               ("target_cardio_minutes_per_week", "Cardio a week (min)")] %}
       {{ parts.field(field, field, label, target_errors.get(field), targets[field], inputmode="numeric") }}
       {% endfor %}
+      {% for field, was in drawn.items() %}<input type="hidden" name="{{ DRAWN }}{{ field }}" value="{{ was }}">{% endfor %}
       <label class="choice">
         <input type="checkbox" name="add_back_exercise_kcal"{% if add_back %} checked{% endif %}>
         <span>Add cardio back: show a net total, food minus cardio calories</span>

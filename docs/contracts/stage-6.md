@@ -2204,3 +2204,5 @@ or no visible part of the fit leaves no projection line. The description keeps t
 
 Note, 2026-12-25: "Training always shows a number: 0 is a true zero" holds for a week somebody spoke for. Of a week nobody
 spoke for, the tile, its sheet and the Trends table say that the lift sessions are not known (`figures-phase-1.md`, "Days").
+
+Note, 2026-12-28: the page policy (section H) has one more part on Today, Progress, Goals and Settings, opened by a person who is set up: `connect-src 'self'`, by the owner's yes, so an open tab can ask for the other 3. Every other page keeps the line above word for word (`signed-in-look.md`, decision 22).
