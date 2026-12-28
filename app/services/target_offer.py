@@ -26,7 +26,7 @@ from sqlalchemy import func, select
 from app import formatting, metrics, shape_store, users, worked
 from app.fitness_store import FoodLog as FoodEntry
 from app.models import User
-from app.services import memory, subjects
+from app.services import memory, subjects, targets
 
 CALORIES, PROTEIN = "calorie_target", "protein_target"
 GENTLE = 0.007  # of body weight a week: athletes who lost this much kept their muscle, at 1% they did not (library, 36)
@@ -129,7 +129,7 @@ def _protein(g: dict) -> tuple[int, str]:
 
 
 def made(s, user: User, today: date) -> Offer | None:
-    if user.calorie_target_kcal is not None:
+    if targets.aim(user, "food") is not None:
         return None
     unsaid = memory.unsaid(s, user.id, today)
     if subjects.quiet("body weight", unsaid) or _declined(s, user, today):
@@ -142,14 +142,14 @@ def made(s, user: User, today: date) -> Offer | None:
         kcal, said = _calories(s, user, g, today)
         settings |= {"calorie_target_kcal": kcal} if kcal else {}
         says.append(said)
-    if user.protein_target_g is None and not subjects.quiet("protein", unsaid):
+    if targets.aim(user, "protein") is None and not subjects.quiet("protein", unsaid):
         settings["protein_target_g"], said = _protein(g)
         says.append(said)
     return Offer(settings, tuple(says)) if says else None
 
 
 def question(s, user: User, today: date, part: str) -> Offer | None:
-    if user.calorie_target_kcal is not None or (user.protein_target_g is not None or _asked(s, user, CALORIES) if part == PROTEIN
+    if targets.aim(user, "food") is not None or (targets.aim(user, "protein") is not None or _asked(s, user, CALORIES) if part == PROTEIN
                                                 else not _may_have_enough(s, user, today)):
         return None
     offer = made(s, user, today)

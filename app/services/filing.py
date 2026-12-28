@@ -23,6 +23,7 @@ CALLED = {rules.name_key(name.replace("_", " ")): thing for name, thing in (
     *((thing, thing) for thing in targets.OF), ("calories", "food"), ("kcal", "food"), ("sessions", "workouts"),
     ("cardio_weekly", "cardio"), *((target.measured, thing) for thing, target in targets.OF.items() if target.measured))}
 LIMIT_OF = {"or more": "low", "or less": "high"}  # an amount sent as a limit to keep, by the side that is good
+THE_WHOLE = "fitness"  # what words are about that name nothing Spotter knows, such as feel fitter: a note is about something
 NO_FIELD = {"target_date": "an amount is kept to every day or week, so it has no date",
             "start_value": "an amount has no start", "exercise": "an amount is of everything of its kind"}
 SAVED_WORDS = "Saved in your words. There is no number in it that Spotter counts, so it has no progress."
@@ -78,9 +79,14 @@ def amount(s, user, thing: str, data: dict, by: str, row=None) -> dict:
     kept = targets.row(s, user.id, thing)
     return {"kind": "goal", "shape": AMOUNT, "id": kept and kept.id, "saved": said, "summary": said,
             "amount": {"of": thing, "value": value, "was": was, "says": value is not None and held or None,
-                       "revision": kept and kept.revision},
+                       "revision": kept and kept.revision, "undo": _undo(thing, was) if moved else None},
             "warnings": [f"{name} was ignored: {why}." for name, why in NO_FIELD.items() if common.sent(data.get(name))],
             "links": {"goals": links.page("goals")}}
+
+
+def _undo(thing: str, was) -> dict:
+    """What set_goal takes to put an amount back as it was: the same for all of them, wherever one is kept."""
+    return {"amount_of": thing, **({"status": "dropped"} if was is None else {"target_value": was})}
 
 
 def is_words(data: dict) -> bool:
@@ -95,8 +101,8 @@ def words(user_id: int, data: dict, by: str) -> dict:
     out = {"kind": "context", "shape": WORDS, "warnings": [NUMBER_IN] if numbered else [], "links": {"goals": links.page("goals")}}
     if not memory.kept(user_id):
         return {**out, "saved": False, "summary": NOTES_OFF}
-    note = {"text": text, "kind": "aim", "about": subjects.spoken(text)[:subjects.ABOUT_MAX] if isinstance(text, str) else [],
-            "lasts": "until changed"}
+    about = subjects.spoken(text)[:subjects.ABOUT_MAX] if isinstance(text, str) else []
+    note = {"text": text, "kind": "aim", "about": about or [THE_WHOLE], "lasts": "until changed"}
     if common.sent(data.get("target_date")):
         note["for_date"] = data["target_date"]
     kept = memory.save(user_id, note, by)

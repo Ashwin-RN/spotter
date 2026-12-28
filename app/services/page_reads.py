@@ -63,6 +63,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from functools import cache, cached_property, partial
+from typing import NamedTuple
 
 from app import around, chance, day_rules, db, details, exercises, finish, formatting, grades, links, metrics, pieces, rules, shapes, times, users
 from app.models import User
@@ -653,14 +654,11 @@ class _Moment:
         return [row for row in rows if row[0] <= self.last]
 
     def weight_line(self) -> tuple:
-        """Weight's line (body.line): each day's weigh-ins, a day of several by their average, or over a long period each week's
-        average, called one. Its last day has the latest weigh-in only where that is the day's one: a sentence says that figure."""
+        """Weight's line (body.line): each day's weigh-in, the later of two, or over a long period each week's average, called one."""
         held = body.line(self.weighed, self.today, self.start, self.last)
 
         def mark(point: body.Point) -> tuple:
-            quantity = "weigh_in" if point.weigh_ins == 1 else "bodyweight_derived"
-            of = ", the average of its week" if held.by == "week" else "" if point.weigh_ins == 1 else (
-                f", the average of {formatting.show(point.weigh_ins, 'count')} weigh-ins")
+            quantity, of = "weigh_in" if point.weigh_ins == 1 else "bodyweight_derived", ", the average of its week" if held.by == "week" else ""
             return point.first, self.plotted(point.kg, quantity), self.number(point.kg, quantity) + of
         points = [mark(point) for point in held.points]
         if not points:
@@ -809,14 +807,46 @@ def _day_word(name: str) -> str:
     return "night" if pieces.figure_of(name).night else "day"
 
 
+def _went_from(m: _Moment, began: date) -> date | None:
+    """The first day that how a thing went over the period goes by, as metrics.windows takes it. began: its first day in the
+    record. One that begins inside the period has nothing before it, so its own first days are what its last are set beside."""
+    return None if m.first is None or began >= m.first else m.first
+
+
+def _average(held: Mapping[date, Decimal]) -> Fraction | None:
+    return sum(map(Fraction, held.values()), Fraction(0)) / len(held) if held else None
+
+
+def _went(m: _Moment, name: str) -> str:
+    """The sentence before a thing's others over the period, how it has gone: "Food: down 480 kcal a day since the average of 8 Sep
+    to 5 Oct, from 2,414 kcal to 1,934 kcal. " By its average, or by its figure a week where it is done on some days. "" where one
+    of the two stretches (metrics.windows) has fewer days to go by than a comparison takes (around.LEAST)."""
+    began, done = min(m.every(name)), pieces.done(pieces.piece(name.partition(":")[0]))
+    spans, ends = metrics.windows(_went_from(m, began), m.last, began), []
+    for span in spans or ():
+        held = m.figures(name, *span)
+        week = _a_week(m, name, held, *span) if done else None
+        if (week.days if done else len(held)) < around.LEAST:
+            return ""
+        ends.append(week.figure if done else _average(held))
+    if not ends:
+        return ""
+    quantity, (then, now) = compare.quantity(name, True), ends
+    change = m.change(m.apart(now, then, quantity), quantity)
+    since = f"since the {'weeks' if done else 'average'} of {formatting.days(*spans[0], m.today)}"
+    if change == "no change":
+        return f"{m.said(name)}: {change} {since}. "
+    return (f"{m.said(name)}: {change} a {'week' if done else _day_word(name)} {since}, from {m.number(then, quantity)} to "
+            f"{m.shown(name, now, True)}. ")
+
+
 def _daily_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
     """What a day has an amount of: food, sleep, steps, water."""
     said, days, growing = m.said(name), list(held), m.open_figure(name) is not None
     if len(days) == 1:
         one = "the one day that may be whole" if m.partly(name) else "the one day logged" + " before today" * growing
         return (f"{said}: {m.shown(name, held[days[0]])} on {m.on(days[0])}, {one} {m.within}.", *_left_out(m, name))
-    average = sum(map(Fraction, held.values()), Fraction(0)) / len(held)
-    out = [f"{said}: {m.shown(name, average, True)} a {_day_word(name)} on average, over "
+    out = [f"{_went(m, name)}{said}: {m.shown(name, _average(held), True)} a {_day_word(name)} on average, over "
            f"{_count(len(held), 'logged days')}, {m.dates}."]
     if "measurement" in pieces.piece(name).edits:
         first, last = held[days[0]], held[days[-1]]
@@ -871,6 +901,24 @@ def _holds_words(m: _Moment, name: str, first: date, last: date, when: str = "")
             *([f"Not counted{when}: {_list(beside)}."] if beside else []))
 
 
+class _Week(NamedTuple):
+    """What is done of a thing a week. weeks: those of the stretch, spoken: those spoken for, known: those it is known for, and days:
+    the days in these. figure: None with none."""
+    figure: Fraction | None
+    weeks: int
+    spoken: int
+    known: int
+    days: int
+
+
+def _a_week(m: _Moment, name: str, held: Mapping[date, Decimal], first: date, last: date) -> _Week:
+    """From first to last. A week nobody spoke for is not a week of nothing (trends.week_blocks)."""
+    weeks, spoken, _ = trends.week_blocks(m.trained, m.told, first, last)
+    _, known, over = trends.week_blocks(m.trained, m.told, first, last, held, compare.unsure(name, m.trained, m.s, m.user, today=m.today))
+    total = sum(map(Fraction, held.values()), Fraction(0))
+    return _Week(total * trends.WEEK_DAYS / over if over else None, weeks, spoken, known, over)
+
+
 def _done_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
     """What is done on some days: how much in all, and a week."""
     total = sum(map(Fraction, held.values()), Fraction(0))
@@ -879,18 +927,17 @@ def _done_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
     span = formatting.days(start, m.last, m.today)
     week = ""
     if days > trends.WEEK_DAYS:
-        weeks, spoken, _ = trends.week_blocks(m.trained, m.told, start, m.last)
-        _, known, over = trends.week_blocks(m.trained, m.told, start, m.last, held, compare.unsure(name, m.trained, m.s, m.user, today=m.today))
+        figure, weeks, spoken, known, _ = _a_week(m, name, held, start, m.last)
         others = trends.unknown_weeks(weeks, spoken, known, pieces.piece(name.partition(":")[0]).silent)
         m.tells_of(name, start, m.last)
-        week = f", {m.shown(name, total * trends.WEEK_DAYS / over, True)} a week" + (
+        week = f", {m.shown(name, figure, True)} a week" + (
             f" over {known} of {weeks} weeks, with " + _list([
                 f"{what} in {'' if len(others) > 1 else 'the other '}{n}" for n, what in others]) if others else "")
     if pieces.piece(name.partition(":")[0]).edits[0] != "cardio_entry":
-        return (f"{m.said(name)}: {m.shown(name, total)}{week}, on {_count(len(held), 'days')}, {span}.",
+        return (f"{_went(m, name)}{m.said(name)}: {m.shown(name, total)}{week}, on {_count(len(held), 'days')}, {span}.",
                 *_holds_words(m, name, start, m.last))
     rows = compare.rows(m.s, m.user, name, m.start, m.last, today=m.today)
-    out = [f"{m.said(name)}: {_count(len(rows), 'sessions')}, {m.shown(name, total)}{week}, {span}."]
+    out = [f"{_went(m, name)}{m.said(name)}: {_count(len(rows), 'sessions')}, {m.shown(name, total)}{week}, {span}."]
     far = far_words(m, name, rows)
     return (*out, f"{far}.") if far else tuple(out)
 
@@ -997,8 +1044,8 @@ def _met_words(m: _Moment, name: str, *span: date, when: str = "") -> tuple[str,
         elif not m.is_over(name, b):
             still += _so_far_words(m, name, a, b, total)
         else:
-            whole[b] = compare.seen(name, float(total), m.units)  # as it is printed, so the count agrees with the figures
-    met, judged, without = m.held.met(name, whole)
+            whole[b] = total
+    met, judged, without = m.held.met(name, whole, compare.as_seen(name, m.units))  # as printed: the count agrees with the figures
     if not judged or not review.tells(m.wants, met < judged):
         return tuple(still)
     on, spans, each = SPAN_WORDS[target.days]
@@ -1019,7 +1066,7 @@ def _so_far_words(m: _Moment, name: str, first: date, last: date, total: Fractio
     aim, quantity = m.held.aim(name, last), compare.quantity(name)
     if aim is None:
         return []
-    met, *_ = m.held.met(name, {last: compare.seen(name, float(total), m.units)})
+    met, *_ = m.held.met(name, {last: total}, compare.as_seen(name, m.units))
     if not review.tells(m.wants, not met):
         return []
     away = m.number(abs(m.apart(aim, total, quantity)), quantity)
@@ -1173,16 +1220,17 @@ def _span_words(m: _Moment, first: date, last: date) -> str:
     return f"{'on' if first == last else 'from'} {formatting.days(first, last, m.today)}"
 
 
-def _windows_words(m: _Moment, logged_first: date | None = None) -> str:
-    """Which days a lift's two figures are the best of. Over all there is, they are each lift's own first and last days."""
-    if m.first is None and logged_first is None:
+def _windows_words(m: _Moment) -> str:
+    """Which days the two figures of each of several lifts are the best of. Over all there is, they are each lift's own first and
+    last days."""
+    if m.first is None:
         return "A lift's two figures are its best in its first 28 days and in its last 28, or in each half of a shorter record."
-    windows = metrics.windows(m.first, m.last, logged_first or m.start)
-    if windows is None:
-        return ""
-    earlier, recent = (formatting.days(*w, m.today) for w in windows)
-    said = "Its two figures are its" if logged_first else "A lift's two figures are its"
-    return f"{said} best of {earlier} and of {recent}."
+    return _best_of(m, metrics.windows(m.first, m.last, m.start), "A lift's")
+
+
+def _best_of(m: _Moment, spans: tuple[tuple[date, date], tuple[date, date]], whose: str) -> str:
+    earlier, recent = (formatting.days(*span, m.today) for span in spans)
+    return f"{whose} two figures are its best of {earlier} and of {recent}."
 
 
 def _sessions_in(m: _Moment, exercise: str) -> int:
@@ -1194,20 +1242,50 @@ def _set_words(m: _Moment, exercise: str, rows: list[tuple]) -> str:
     return lifts.sets_text([(exercise, *row) for row in rows], m.units).removeprefix(f"{exercise} ")
 
 
-def _lift_sentence(m: _Moment, exercise: str) -> str:
-    moved = lifts.moved(m.lifts_then(exercise), exercise, m.first, m.last)
+def _lift_alone(m: _Moment, exercise: str) -> tuple[dict, tuple | None]:
+    """(how a lift by itself moved, as lifts.moved has it, the two stretches of days that is the best of, None without both)."""
+    history = m.lifts_then(exercise)
+    began = next((on for on, _, _ in history.sets.get(exercise, ())), m.last)
+    for first in (_went_from(m, began), m.first):  # its own first days, where both they and its last have a session
+        moved = lifts.moved(history, exercise, first, m.last)
+        if moved["now"] and moved["then"]:
+            return moved, metrics.windows(first, m.last, began)
+    return moved, None
+
+
+def _lift_sentence(m: _Moment, exercise: str, moved: dict | None = None) -> str:
+    moved = moved or lifts.moved(m.lifts_then(exercise), exercise, m.first, m.last)
     n = _sessions_in(m, exercise)
     return f"{m.called(exercise)}: {_moved_words(m, exercise, moved)}" + (f", {_count(n, 'sessions')} {m.within}." if n else ".")
 
 
-def _pace_of(m: _Moment, exercise: str, *, whole: bool) -> list[str]:
+def _lift_went(m: _Moment, exercise: str, moved: dict, spans: tuple | None) -> str:
+    """As _went, of a lift by itself: "Bench Press: up 4 kg since the best of 8 Sep to 5 Oct. "."""
+    if moved["change"] is None:
+        return ""
+    quantity = MEASURE_QUANTITY[moved["measure"]]
+    change = m.change(m.apart(moved["now"]["value"], moved["then"]["value"], quantity), quantity)
+    if moved["measure"] == "least_help" and change != "no change":
+        change += " of help"
+    return f"{m.called(exercise)}: {change} since the best of {formatting.days(*spans[0], m.today)}. "
+
+
+# How progress.moves begins a lift's change over a period of so many days: the same two stretches as metrics.windows.
+_CHANGE_OVER = {metrics.TWELVE_WEEKS_DAYS: "Over 12 weeks: ", metrics.A_YEAR_DAYS: "Over a year: "}
+
+
+def _pace_of(m: _Moment, exercise: str, *, whole: bool, opened: str | None = None) -> list[str]:
     """What an assistant has of how a lift goes, beside how it moved over the period: each of its measures' pace, and its change
-    over 12 weeks and over a year, up to the period's last day. whole: with the weeks the pace is over, for a lift by itself."""
+    over 12 weeks and over a year, up to the period's last day. whole: with the weeks the pace is over, for a lift by itself.
+    opened: the quantity whose change over this very period the answer has begun with (_lift_went): it is not said again."""
     held = progress.moves(exercise, m.lifts_then(exercise), m.last, m.units)
     over = f" over {metrics.PROJECTION_DAYS // 7} weeks."
     out = []
+    quantities = {measure: quantity for measure, _, quantity, _ in progress.MEASURES}
     for one in held:
-        said = [one.trend if whole or not one.trend else f"{one.trend.removesuffix(over)}.", *one.changes]
+        told = _CHANGE_OVER.get(m.days) if opened == quantities[one.measure] else None
+        said = [one.trend if whole or not one.trend else f"{one.trend.removesuffix(over)}.",
+                *(change for change in one.changes if not (told and change.startswith(told)))]
         text = " ".join(filter(None, said))
         out += [f"{one.best.partition(':')[0]}: {text}" if len(held) > 1 and text else text]
     return [text for text in out if text]
@@ -1265,12 +1343,13 @@ def _lift(m: _Moment, name: str) -> Read:
     if not rows:
         ever = m.lifts_ever(exercise).sets.get(exercise)
         return _read(m, name, (f"{m.said(name)}: none by {m.on(m.last)}.",)) if ever else _empty(m, name)
-    moved = lifts.moved(history, exercise, m.first, m.last)
-    says = [_lift_sentence(m, exercise)]
-    if moved["now"] and moved["then"]:
-        m.under[name] = _windows_words(m, m.counts_for(moved["first_logged"]))
+    moved, spans = _lift_alone(m, exercise)
+    went = _lift_went(m, exercise, moved, spans)
+    says = [went + _lift_sentence(m, exercise, moved)]
+    if spans:
+        m.under[name] = _best_of(m, spans, "Its")
         says.append(m.under[name])
-    says += [] if m.page else _pace_of(m, exercise, whole=True)
+    says += [] if m.page else _pace_of(m, exercise, whole=True, opened=MEASURE_QUANTITY[moved["measure"]] if went else None)
     says += filter(None, [_record_words(m, exercise)])
     held = m.lifted(exercise)
     if held["days"] and held["others"]:
@@ -1674,7 +1753,7 @@ def _day_weight(m: _Moment, on: date, block: dict) -> tuple:
     rows = block.get("readings") or ([block["weigh_in"]] if block["weigh_in"] else [])
     if not rows:
         return None, None
-    says = [f"Weight: {m.number(block['mean_kg'], 'bodyweight_derived')}, the mean of {len(rows)} weigh-ins."] if len(rows) > 1 else []
+    says = [f"Weight: {m.number(rows[-1]['kg'], 'weigh_in')}, the last of {len(rows)} weigh-ins."] if len(rows) > 1 else []
     return says, [_entry(m.number(r["kg"], "weigh_in"), "bodyweight", r, "Weight") for r in rows]
 
 
@@ -3065,7 +3144,11 @@ def answer(user_id: int, ask: Ask, missed: Iterable[dict] = (), begin: Callable 
             out["note"] = texts
         if wishes := wants_kept.wishes(m.wants):
             out["wishes"] = wishes
-        return beside(_less(out, m.unsaid)) if beside else out
+        out = beside(_less(out, m.unsaid)) if beside else out
+        lines = " ".join((*(line for row in out["results"] for line in row["says"]), *out.get("working_towards", ())))
+        if how := goals.how_said(g for g in m.known("goal_numbers", ()) if g["label"] in lines):
+            out["note"] = " ".join(filter(None, (out.get("note"), how)))
+        return out
     return _open(user_id, work)
 
 

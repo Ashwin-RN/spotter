@@ -304,8 +304,7 @@ def _amounts(s, user: User, today: calendar_day, wants: wants_kept.Wants, unsaid
         if done is None:
             out.append(f"{targets.said(name, aim)}: nothing logged yet today.")
             continue
-        done = compare.seen(name, done, units)
-        met = targets.SIDES[target.side](done, aim)
+        met, done = targets.meets(name, done, aim, compare.as_seen(name, units)), float(done)
         if review.tells(wants, not met):
             left = "met" if met else f"{formatting.show(aim - done, target.quantity)} to go"
             out.append(f"{targets.said(name, aim)}: {formatting.show(done, target.quantity)} so far, {left}.")
@@ -316,8 +315,8 @@ def standing(s, user: User, today: calendar_day, wants: wants_kept.Wants) -> dic
     """Where the person stands today, for the end of a day's log: {as_of, sessions, cardio[, not_known], trend, goals
     [{goal_id, label, plan_line, status}], nearest {goal_id, line} or None}. sessions, cardio and not_known are
     trends.get_trends' own, trend the sentences of this person's review without its goals, the goals get_goals' own, by id,
-    and nearest goals.nearest's. amounts, there with one set, is _amounts'. Every target and goal here is beside the day that was asked for (review.tells). No note, no
-    series. A read, in the caller's session."""
+    and nearest goals.nearest's. amounts, there with one set, is _amounts', and note goals.how_said's. Every target and goal here is
+    beside the day that was asked for (review.tells). None of the person's notes, no series. A read, in the caller's session."""
     from app.services import memory, review  # here, not above: review reads the record through data, which imports this module
     notes = memory.shared(s, user.id, today)
     unsaid = memory.unsaid_of(notes)
@@ -328,6 +327,7 @@ def standing(s, user: User, today: calendar_day, wants: wants_kept.Wants) -> dic
             **{part: held.figures[part] for part in ("sessions", "cardio", "not_known") if part in held.figures},
             **({"amounts": amounts} if amounts else {}), "trend": held.summary,
             "goals": [{k: g[k] for k in ("goal_id", "label", "plan_line", "status")} for g in numbers],
+            **({"note": how} if (how := goals.how_said(numbers)) else {}),
             "nearest": goals.nearest(numbers)}
 
 

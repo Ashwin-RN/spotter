@@ -237,13 +237,7 @@ def whoami(user_id: int) -> dict:
             "name": user.name,
             "time_zone": user.time_zone,
             "today": users.today_for(user).isoformat(),
-            "targets": {
-                "calorie_target_kcal": user.calorie_target_kcal,
-                **{field: getattr(user, field) for field in MACRO_TARGETS},
-                "target_sessions_per_week": user.target_sessions_per_week,
-                "target_cardio_minutes_per_week": user.target_cardio_minutes_per_week,
-            },
-            **targets.amounts(s, user),
+            "targets": targets.settings(user),
             "units": users.units_for(user)._asdict(),
             "claude_can": user.claude_can,
             "links": {"settings": links.page("settings"), "home": links.page("home"), "hi_there": links.page("hi_there")},
@@ -395,7 +389,11 @@ def _target(name: str, words: str, shown: Callable) -> Setting:
         if value is None or (isinstance(value, str) and not value.strip()):
             return None, None
         return rules.bounded(name, value)
-    return _column(name, check, lambda v: f"{words} cleared" if v is None else f"{words} set to {shown(v)}")
+
+    def write(s, user, value) -> None:
+        targets.put(s, user, targets.THINGS[name], value, "web")
+    return Setting(name, check, lambda v: f"{words} cleared" if v is None else f"{words} set to {shown(v)}",
+                   lambda s, user: targets.settings(user)[name], write)
 
 
 NOT_ASKED = object()
@@ -466,6 +464,7 @@ def _order_kept(s, user):
 def _keep_order(s, user, order) -> None:
     wants.keep(s, user.id, {wants.TOWARDS: order and wants.SAID})
     wants.put(s, user.id, order or ())
+    asks.told(s, user.id, bool(order))
 
 
 SETTABLE = {row.name: row for row in (
@@ -531,7 +530,6 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
             store.revoke(s, user.id)
             # first of all: what follows is dated by the day in it
             SETTABLE["time_zone"].write(s, user, values["time_zone"])
-        targets.changed(s, user, values)  # what each target was, kept for the days it held
         # said again too, not only a change
         more = [SETTABLE[field].write(s, user, value) for field, value in values.items()]
         if changed:
@@ -961,9 +959,7 @@ def _purge(s, user_id: int, admission, carried: list) -> dict:
         s.execute(delete(model).where(model.user_id == user.id).execution_options(synchronize_session=False))
     s.execute(update(CallLog).where(CallLog.user_id == user.id).values(user_id=None, app=None)
               .execution_options(synchronize_session=False))
-    cleared = [field for field in TARGETS if getattr(user, field) is not None]
-    for field in cleared:
-        setattr(user, field, None)
+    cleared = targets.cleared(user)
     if cleared:
         user.updated_at = db.utcnow()
     for kind, (since, times) in erased.items():  # D5: before the commit, what the erase removes still counts

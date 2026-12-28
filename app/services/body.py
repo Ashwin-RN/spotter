@@ -85,8 +85,14 @@ def latest(points: Sequence[tuple[date, float]], today: date) -> tuple[date, flo
     return (metrics.on_or_before(points[-1][0], today), points[-1][1]) if points else None
 
 
+def by_day(points: Sequence[tuple[date, float]], today: date) -> list[tuple[date, float]]:
+    """(day, kg) of each day with a weigh-in: of two on one day the later, as latest has it. A day's weight wherever one is shown;
+    series, a day's average, is for sums alone. points: in the one order."""
+    return list({metrics.on_or_before(d, today): kg for d, kg in points}.items())
+
+
 class Point(NamedTuple):
-    """A point of a line of body weight: the plain average of the weigh-ins from first to last, and how many they are."""
+    """A point of a line of body weight: the plain average of so many weigh-ins from first to last, 1 for a day's own (by_day)."""
     first: date
     last: date
     kg: float
@@ -100,15 +106,15 @@ class Line(NamedTuple):
 
 def line(points: Sequence[tuple[date, float]], today: date, first: date | None, last: date) -> Line:
     """The line of body weight from first to last, both in it; first None: from the first weigh-in. A period of up to LINE_DAYS
-    days has a point for each day with a weigh-in, and a longer one a point for each week, Monday to Sunday, cut at the period's
-    ends. A day or a week with none has no point. It is only drawn: no figure of now, no start of a goal and no pace is of it."""
+    days has a point for each day with a weigh-in, the day's own (by_day), and a longer one a point for each week, the average of all
+    its weigh-ins, Monday to Sunday, cut at the period's ends. A day or a week with none has no point. It is only drawn: no figure of now, no start of a goal and no pace is of it."""
     aged = [(on, kg) for d, kg in points if (on := metrics.on_or_before(d, today)) <= last and (first is None or on >= first)]
     if not aged:
         return Line("day", [])
     first = first or min(on for on, _ in aged)
     weekly = (last - first).days + 1 > LINE_DAYS
     held: dict[date, list[float]] = {}
-    for on, kg in aged:
+    for on, kg in aged if weekly else by_day(aged, today):
         held.setdefault(metrics.week_start(on) if weekly else on, []).append(kg)
     ends = {on: min(on + timedelta(days=6 if weekly else 0), last) for on in held}
     return Line("week" if weekly else "day", [

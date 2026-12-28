@@ -807,8 +807,8 @@ class GoalNumbers(BaseModel):
 
     goal_id: int = Field(description="The goal's id. set_goal takes it as goal_id to change or close the goal.")
     label: str = Field(
-        description="The goal in a few words, in the person's units, such as 'Back Squat 100 kg', 'Body weight "
-                    "75 kg', 'Waist 80 cm' or 'Outdoor Run 5 km in 28:00'.")
+        description="The goal in a few words, in the person's units, such as 'Back Squat 100 kg' or 'Outdoor Run 5 km "
+                    "in 28:00'.")
     kind: str = Field(description=GOAL_KINDS_TEXT)
     exercise: str | None = Field(
         description="The lift, for a lift goal; the cardio activity, for a cardio_best goal; else null.")
@@ -847,7 +847,7 @@ class GoalNumbers(BaseModel):
                     "enough data (too few entries, or a goal under 4 weeks old that would read behind). no date: it has none." + NEVER_BEHIND)
     needed_per_week: float | None = Field(
         description="The steady change per week from latest that reaches the target by its date, in unit. Signed. "
-                    "Worked out with or without a trend line; 0 once reached; null once the date has passed.")
+                    "0 once reached; null once the date has passed.")
     actual_per_week: float | None = Field(
         description="The pace so far, in unit per week, since the goal was set: over 6 to 26 weeks. Signed. A lift's "
                     "trend is the last 6 weeks only, so the two can differ: say the weeks with each.")
@@ -869,38 +869,33 @@ class GoalNumbers(BaseModel):
         default=None,
         description="Where the plan line is today, in unit: the straight line from start_value on start_date to "
                     "target_value on target_date. The target once the target date has passed, and the target when "
-                    "target_date is on or before start_date (the line has no length). Otherwise the start before "
-                    "the start date. Rounded to the unit's step: 1 decimal for kg or cm, whole bpm, minutes to "
-                    "2 decimals. It never carries an extra decimal.")
+                    "target_date is on or before start_date (the line has no length). Rounded to the unit's step: 1 "
+                    "decimal for kg or cm, whole bpm, minutes to 2 decimals.")
     ahead_by: float | None = Field(
         default=None,
         description="How far latest is ahead of the plan line, in unit. Positive is ahead and negative is behind, "
                     "whichever way the goal points. 0 on the line. Once the target date has passed, or when the "
                     "line has no length, it is measured against the target. Null when there is nothing logged to "
-                    "compare. Rounded as should_be_today is, with one more decimal when latest and should_be_today "
-                    "would otherwise read the same (never for a cardio_best time).")
+                    "compare.")
     days_ahead: int | None = Field(
         default=None,
-        description="ahead_by as days of the plan line's change, in whole days. Positive is ahead, negative is "
-                    "behind. 0 on the line while the line runs. 0 also comes with ahead or behind, when the gap is "
-                    "under half a day's change: read vs_plan, not this field, for whether the goal is on the line. "
-                    "Null when ahead_by is null, once the target date has passed, or when the line has no length.")
+        description="ahead_by as whole days of the plan line's change, signed. 0 on the line while the line runs. "
+                    "0 also comes with ahead or behind, when the gap is under half a day's change: read vs_plan, not "
+                    "this field, for whether the goal is on the line. Null when ahead_by is null, once the target "
+                    "date has passed, or when the line has no length.")
     vs_plan: str | None = Field(
         default=None,
         description="ahead, on the line or behind: where latest sits against the plan line, or against the target "
                     "once the target date has passed or when the line has no length. On the line when the gap "
-                    "rounds to 0 at the unit's step: under 0.05 for kg or cm, under 0.5 bpm, and for a cardio_best "
-                    "time under half a second. It can disagree with status, which asks if the target can "
-                    "still be reached by its date. Null when ahead_by is null." + NEVER_BEHIND)
+                    "rounds to 0: under 0.05 for kg or cm, under 0.5 bpm, and for a cardio_best "
+                    "time under half a second. status asks another thing. Null when ahead_by is null." + NEVER_BEHIND)
     plan_line: str | None = Field(
         default=None,
-        description="Where the goal stands, ready to say as written. Ahead of the plan line: the "
-                    "now figure, the plan figure and the gap, such as '107.9 kg now against 105.2 kg on the plan "
-                    "line today: 2.7 kg ahead.' On the line only the now figure prints: 'On the plan line today, "
-                    "at 80.3 kg.' When the now and plan figures would otherwise read the same, all three carry one "
-                    "more decimal here. Not on the line, or with no date: how far it has come and what is left, such as "
-                    "'80.9 kg now, from 84 kg: 2.9 kg to go by Tue 12 Jan.', and where the pace so far leads when that is not "
-                    "the target. At the target it reads '78 kg now, at the target.' Null with nothing logged to compare.")
+        description="Where the goal stands, in words ready to say as written. Ahead of the plan line, such as '107.9 kg now "
+                    "against 105.2 kg on the plan line today: 2.7 kg ahead.' Its figures carry one more decimal when two would "
+                    "read the same. Not on the line, or with no date: how far it has come and what is left, such as "
+                    "'80.9 kg now, from 84 kg: 2.9 kg to go by Tue 12 Jan.' At the target: '78 kg now, at the target.' Null with "
+                    "nothing logged to compare.")
 
 
 # ---------------------------------------------------------------- whoami
@@ -1205,6 +1200,8 @@ class Amount(BaseModel):
     was: float | None = Field(description="What it was before this call, or null.")
     says: str | None = Field(description="The amount in words, ready to quote.")
     revision: int | None = Field(default=None, description="Of the row goal_id names. Null for one kept with the settings.")
+    undo: dict | None = Field(default=None, description="What set_goal takes to put it back as it was, if they ask. Null when "
+                                                       "this call changed nothing.")
 
 
 class SetGoalResult(BaseModel):
@@ -1219,7 +1216,7 @@ class SetGoalResult(BaseModel):
     warnings: list[str] = Field(description="Things to tell the person, such as an ignored value or a second open "
                                             "goal for the same lift. Empty when none.")
     links: GoalLinks = Field(description="Pages to offer the person. Put links last in a reply.")
-    note: str | None = Field(default=None, description="Present when the goal is closed (hit or dropped).")
+    note: str | None = Field(default=None, description="Present when the goal is closed (hit or dropped), or says how to put where it stands.")
     limit: LimitNumbers | None = Field(default=None, description="Where an open goal with limits stands, in place of progress.")
     offer: str | None = Field(default=None, description="Present once, when a goal is reached: what to offer the person.")
     saved: bool | str | None = Field(default=None, description="What was saved and how it counts. Say it back in one "
@@ -3565,6 +3562,13 @@ def with_ask_field(base: type[BaseModel], words: str) -> type[BaseModel]:
 
 
 @functools.cache
+def with_worth_saying(base: type[BaseModel], words: str) -> type[BaseModel]:
+    """A kind's own answer to log, or ItemsResult, with worth_saying: what the log means (services/meaning.py)."""
+    return create_model(f"Worth{base.__name__}", __base__=base,
+                        worth_saying=(list[str] | None, Field(default=None, description=words)))
+
+
+@functools.cache
 def with_next(base: type[BaseModel], words: str) -> type[BaseModel]:
     """A result with next_step: what comes next in training, for a person who wants it unasked."""
     return create_model(f"Next{base.__name__}", __base__=base, next_step=(str | None, Field(default=None, description=words)))
@@ -3631,6 +3635,7 @@ class Standing(BaseModel):
         default=None, description="Today against each daily amount of steps, sleep and water they keep to, ready to quote. Absent with none.")
     trend: str = Field(description="How the person is doing as a whole without their goals, in a few lines, ready to quote.")
     goals: list[StandingGoal] = Field(description="The open goals, one line each.")
+    note: str | None = Field(default=None, description="How to say where a goal stands. For you, not for the person.")
     nearest: NearestGoal | None = Field(description="The open goal with the largest share done, or null.")
 
 

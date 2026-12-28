@@ -150,7 +150,7 @@ undoes a goal's last change, as another revision; an undo that would reopen a go
 
 import json
 from bisect import bisect_right
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -316,7 +316,7 @@ KINDS: dict[str, Kind] = {
         things=("lift",), on_line=True, reached="an estimated max of {}", rounds=True, paced=True),
     "bodyweight": Kind(
         "bodyweight", UNIT, "bodyweight_derived", *rules.BODYWEIGHT_KG, ("weigh_ins",),
-        lambda g, loaded, today: body.series(_scale(loaded), today),
+        lambda g, loaded, today: body.by_day(_scale(loaded), today),
         "weigh_in", "weight", lambda g, name, units: f"Body weight {_weight(g.target_value, units)}",
         {"latest_weigh_in": "the latest weigh-in, on {on}"},
         "weigh-in",
@@ -465,6 +465,8 @@ SIDES = {"low": Side("up", "above", "under", "must not go under {}"), "high": Si
 FIRST = "start_from"  # in the details of a goal set with nothing logged: its start is worked out at each read, from its first entry
 WAY = "way"  # beside it, up or down, where the person said the way and its kind goes both ways
 UNSAID = "behind"  # the one status that is never said to a person: they hear what is left, and by when (told, progress_line)
+# To an assistant, beside the lines of such a goal: it can work the word out from the figures, and said it (a chat, 2026-12-28).
+HOW_SAID = "Never say they are behind, even when asked: say what is left, by when, and where the pace so far leads."
 NO_DATE = "no date"  # the status of a goal to reach that has no date and is not reached: what they are aiming for
 # The one place that holds what a person is told a goal is: to reach by a date, to reach with none, and to keep inside limits.
 WORDS = {"dated": "goal", "undated": "aim", "kept": "limit"}
@@ -1402,7 +1404,7 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
 
 def _stood_at(g, points: list, loaded: dict, today: date) -> list[tuple[date, float]]:
     """How its now stood on each day it has a point, since the goal was set (metrics.goal_now_series). For one that goes by its
-    latest reading, the days' own points: of a day with several, their average, as a line of body weight has it (body.line)."""
+    latest reading, the days' own points: of a day with several weigh-ins, the later, as a line of body weight has it (body.by_day)."""
     if not metrics.NOWS[KINDS[g.kind].now][1]:
         return [(on, value) for d, value in points if (on := metrics.on_or_before(d, today)) >= g.start_date]
     if KINDS[g.kind].stood:
@@ -2295,10 +2297,15 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             out["saved"] = _saved(goal, loaded, today, units, data.get("goal_id") in (None, ""))
         for limit in rounded_limits(limit_numbers([goal], loaded, today, units=units)):
             out["limit"] = limit
+        if by == "claude" and goal.kind == "bodyweight" and goal.status == "open" and not offer:
+            from app.services import target_offer  # here, not above: it reads the goals
+            offer = target_offer.at_goal(s, user, today)
         if offer:
             out["offer"] = offer
         if goal.status != "open":
             out["note"] = f"This goal is {goal.status}: it no longer shows in progress."
+        elif by == "claude" and progress and (how := how_said([progress])):
+            out["note"] = how
         weighed = goal.kind in ROUNDED or "at_weight_kg" in _own(goal)
         lb_sent = weighed and weight_unit == "lb" and sent(data.get("weight_unit"))  # a weight goal's
         return with_units_note(out, user, lb_sent, sent(data.get("distance_mi")))
@@ -2332,6 +2339,11 @@ def _summary(numbers: list[dict], closed: list[dict], today: date, limits: list[
 def told(status: str) -> str:
     """A goal's status as a person hears it, "" for the one that is never said (UNSAID): its line says what is left."""
     return "" if status == UNSAID else status
+
+
+def how_said(numbers: Iterable[Mapping]) -> str | None:
+    """HOW_SAID for an answer that gives where these goals stand, None where none of them needs it."""
+    return HOW_SAID if any(not told(g["status"]) for g in numbers) else None
 
 
 def headline(g: dict, today: date) -> str:

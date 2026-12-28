@@ -201,3 +201,26 @@ measurement needs is pushed on nobody (`review.NOT_PUSHED`), and the rest hear t
 `needed_per_week`. The sentence is `goals.progress_line`, the word of a status is `goals.told`: `goals.standing` was a function's name.
 
 **Words with a number in them** are kept as a note too, and the answer tells the assistant how a target is sent.
+
+**After test chats on Sonnet 5.6, 28 December 2026.** With no word of it in any sentence, the assistant still opened with "You're behind plan on both goals": it worked it out from the figures, or read it in `status`. So an answer that says where such a goal stands carries `goals.HOW_SAID` beside it, in its note: `get_figures`, the day's log and `set_goal`. With it, 4 chats in 4 said what is left, also to "am I behind?". The same chats showed sleep judged in minutes against hours. An amount and its figure are now told apart in one place, `targets.meets`.
+
+**One place that knows where an amount is kept, 28 December 2026.** No migration goes in this push (the owner's yes). `targets.py` alone
+knows which of the 9 is in the account's columns: `now`, `aim` and `settings` read, `put` sets, `cleared` takes them away with the record.
+The settings form, the day's food, the trends, the offer of a calorie target, the export and `whoami` all go through it. `whoami` reads
+the amounts in the one read it had for the open goals.
+
+**Undo is one way for all 9.** The answer of `set_goal` carries `amount.undo`, what to send to put the amount back as it was, or null when
+the call changed nothing. `restore_entry` still undoes steps, sleep and water by their id.
+
+**A weight of a day is the later weigh-in.** A line of body weight, a goal's own points and the last figure of both give one weight for a day
+with 2 weigh-ins (`body.by_day`), the one the large figure has. A week's point is the average of all its weigh-ins and says so.
+
+## For later
+
+**The six amounts move to `plan_goal`** (left out of the push on 28 December 2026).
+- Why move them: an amount has 2 homes until then, and the history by day has 2 (`target_change` and `plan_change`).
+- What it takes: one migration that writes a row and its changes for each of the six that is set, then drops nothing; `targets.settings`,
+  `put`, `cleared`, `held` and `_now` read the rows. No other file of the services changes. Two places on the pages still read the
+  columns themselves and change with it: `web.py` (whether there is health data to erase) and `signed_in_web.amounts`. The form's and the export's names stay.
+- It writes in people's records, so it runs on PostgreSQL first, up and down, with a copy of rows made for it. That run needs the owner's word.
+- Old tests that then change: groups 2 and 3 above, those that set a column by hand and those that count reads or rows.

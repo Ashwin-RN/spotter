@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from app import fitness_store, formatting, measure_store, rules, shapes, users, weight_store
 from app.models import Base, Exercise, User
-from app.services import goals, programs
+from app.services import goals, programs, targets
 from app.services.data import AREAS, DATE, WINDOW
 
 MOST = 2_000  # bytes of the index as compact JSON, so always under 2 KB
@@ -93,15 +93,16 @@ def _statement(names: tuple[str, ...]):
     return union_all(*(read for name in names if (read := _read(AREAS[name])) is not None))
 
 
-def _goals(s: Session, user: User) -> list[str]:
-    """What each open goal is about, by id: its lift or activity and distance, its measurement, or else its kind."""
+def _open(s: Session, user: User) -> tuple[list[str], dict]:
+    """(what each open goal is about, targets.amounts), by id, in one read, as one table holds both. About: its lift or activity and
+    distance, its measurement, or else its kind."""
     goal, units = fitness_store.PlanGoal, users.units_for(user)
-    rows = s.execute(select(goal.kind, Exercise.name, goal.measurement_kind, goal.distance_km)
-                     .outerjoin(Exercise, Exercise.id == goal.exercise_id)
-                     .where(*fitness_store.goals_of(user.id, open_only=True)).order_by(goal.id))
-    return [" ".join(filter(None, (exercise, measured and goals.measurement_name(measured),
-                                   km and formatting.show(km, "km", units=units)))) or kind
-            for kind, exercise, measured, km in rows]
+    rows = s.execute(select(goal, Exercise.name).outerjoin(Exercise, Exercise.id == goal.exercise_id)
+                     .where(goal.user_id == user.id, goal.status == "open").order_by(goal.id)).all()
+    return [" ".join(filter(None, (exercise, g.measurement_kind and goals.measurement_name(g.measurement_kind),
+                                   g.distance_km and formatting.show(g.distance_km, "km", units=units)))) or g.kind
+            for g, exercise in rows if g.kind != fitness_store.AMOUNT], targets.amounts(
+                s, user, [g for g, _ in rows if g.kind == fitness_store.AMOUNT])
 
 
 def _size(value) -> int:
@@ -127,7 +128,8 @@ def of(s: Session, user: User, today: date) -> dict:
     rows = [row for row in s.execute(_statement(tuple(AREAS)), given) if row.first is not None]
     kinds, details = ({word for row in rows for word in text(row).split()}
                       for text in (lambda row: row.kinds, lambda row: row.details))
-    names = {"goals": _goals(s, user), "routines": [name for name, _ in programs.live_routines(s, user.id)]}
+    about, amounts = _open(s, user)
+    names = {"goals": about, "routines": [name for name, _ in programs.live_routines(s, user.id)]}
     program = programs.live_program(s, user.id)
     out = {"areas": {row.area: [*(day.isoformat() if AREAS[row.area].to_come else min(day, today).isoformat()
                                   for day in (row.first, row.last)), row.days] for row in rows},
@@ -135,4 +137,4 @@ def of(s: Session, user: User, today: date) -> dict:
            "details": [name for name in DETAILS if name in details],
            "program": program and program.name}
     out = _fitted({part: held for part, held in out.items() if held}, names)
-    return {"index": out} if out else {}
+    return {**amounts, **({"index": out} if out else {})}
