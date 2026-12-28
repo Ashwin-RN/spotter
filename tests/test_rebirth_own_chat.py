@@ -44,9 +44,10 @@ def test_an_unknown_lift_is_refused_with_the_choice_to_keep_it_and_nothing_is_ma
     out = call(client, token, "log", kind="lifts", parts=lifted((UNSURE, 60, 8)))
     assert out["error"] == "unknown_exercise"
     text = json.dumps(out)
-    assert f"keep '{UNSURE}' as one of their own exercises" in text and "movement" not in out["fix"]
+    assert f"'{UNSURE}' is kept under that name" in text and "movement" not in out["fix"]
     assert f"details.own '{UNSURE}'" in text
-    assert "Only when they say to keep it" in text and "Never pick one on a guess" in text
+    assert "Ask the person whether they mean one of these or something else" in text and "Never pick one on a guess" in text
+    assert "When it is something else, send the same call again" in text and "say nothing of a list" in text
     assert owned(uid) == []
 
 
@@ -66,7 +67,7 @@ def test_details_own_makes_the_lift_then_logs_the_set_under_it(site):
     out = call(client, token, "log", kind="lifts", parts=lifted((SLED, 60, 8), (SLED, 65, 6)),
                details={"own": SLED})
     assert "error" not in out, out
-    assert out["summary"].startswith(f"Made {SLED}, the person's own lift, recording reps.")
+    assert out["summary"].startswith(f"{SLED} 60 kg \u00d7 8, 65 \u00d7 6 on ") and "Made" not in out["summary"]  # no word that it was new
     assert owned(uid) == [(SLED, "lift", "reps", None, False)]
     listed_now = call(client, token, "list_exercises", search="zorbo")["exercises"]
     assert [(e["name"], e["own"]) for e in listed_now] == [(SLED, True)]
@@ -111,7 +112,7 @@ def test_an_unknown_cardio_activity_is_offered_then_kept_on_the_persons_say(site
     kept = call(client, token, "log", kind="cardio", parts=[{"movement": ROW, "minutes": 20}],
                 details={"own": ROW})
     assert "error" not in kept, kept
-    assert kept["summary"].startswith(f"Made {ROW}, the person's own cardio.")
+    assert kept["summary"].startswith(f"{ROW} on ") and "Made" not in kept["summary"]
     assert owned(uid) == [(ROW, "cardio", None, None, False)]
 
 

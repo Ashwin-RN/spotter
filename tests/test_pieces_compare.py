@@ -83,7 +83,7 @@ def test_calories_after_by_are_the_days_number_and_food_is_each_food(diary):
     assert [g["key"] for g in sides(diary.uid, "food", "food")["groups"]] == ["Dal", "Roti"]
 
 
-def test_a_level_is_averaged_within_a_day_and_an_amount_added_up(diary):
+def test_a_day_s_weight_is_its_last_weigh_in_and_an_amount_is_added_up(diary):
     diary.weigh(ago(1), 80.2)
     diary.weigh(ago(1), 80.6)
     diary.weigh(ago(2), 81)
@@ -94,7 +94,7 @@ def test_a_level_is_averaged_within_a_day_and_an_amount_added_up(diary):
     with db.new_session() as s:
         user = s.get(User, diary.uid)
         got = {name: compare.daily(s, user, name, ago(83), DAY, today=DAY) for name in ("weight", "food", "protein")}
-    assert {day: float(v) for day, v in got["weight"].items()} == {ago(2): 81, ago(1): 80.4}
+    assert {day: float(v) for day, v in got["weight"].items()} == {ago(2): 81, ago(1): 80.6}
     assert got["food"] == {ago(2): 500, ago(1): 700} and got["protein"] == {ago(2): 10}  # none logged is not 0 g
 
 

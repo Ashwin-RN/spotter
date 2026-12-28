@@ -18,7 +18,7 @@ from tests.test_setup_answers import mark
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
 PARTS = {  # how the sentence of each part begins
-    "food": "Calories ", "maintenance": "Maintenance", "body": "Body weight 80 kg now", "sessions": "1 lift session in",
+    "food": "Calories ", "maintenance": "Maintenance", "body": "Body weight 80 kg, the latest weigh-in", "sessions": "1 lift session in",
     "weeks": "Weeks with a workout", "lifts": "Back Squat: estimated max", "muscles": "Sets by muscle",
     "cardio": "30 cardio minutes in"}
 
@@ -262,15 +262,16 @@ def short(site):
 
 
 NAMED = "Goal: Back Squat 140 kg by Tue 26 Jan 2027."
-STANDS = "Goal: Back Squat 140 kg by Tue 26 Jan 2027, behind. 99.2 kg now against "
+LEFT = "99.2 kg now, from 90 kg: 40.8 kg to go by Tue 26 Jan 2027."  # nothing says "behind": it says what is left, and by when
+STANDS = f"{NAMED} {LEFT}"
 PACE = " a week from here."
 
 
 @pytest.mark.parametrize("pick, has, lacks", [
-    ("when_asked", [NAMED, "Left out until asked: "], ["behind", "plan line", PACE]),
-    ("briefly", [NAMED, "Short of target: Back Squat 140 kg, 99.2 kg now against "], [", behind. ", PACE]),
-    ("straight", [STANDS], [NAMED, "Short of target", PACE]),
-    ("push", [STANDS, "It needs +"], [NAMED, "Short of target"]),
+    ("when_asked", [NAMED, "Left out until asked: "], ["behind", "plan line", " to go", PACE]),
+    ("briefly", [NAMED, f"Short of target: Back Squat 140 kg, {LEFT}"], ["behind", "plan line", STANDS, PACE]),
+    ("straight", [STANDS], ["behind", "plan line", "Short of target", PACE]),
+    ("push", [STANDS, "It needs +"], ["behind", "plan line", "Short of target"]),
 ])
 def test_one_that_is_behind_stays_in_its_place_and_comes_up_as_they_picked(short, pick, has, lacks):
     with db.session_scope() as s:
@@ -288,7 +289,7 @@ def test_a_target_that_is_no_goal_comes_after_what_they_work_towards(monkeypatch
     monkeypatch.setattr(review, "BY_DAYS", {1: lambda s, user, today, by_day, held, name: review.Miss(
         name, "over target", f"{name} high", f"{name.capitalize()} is high.") if name == "food" else None})
     for pick, words in (("straight", ["Run 10 km", STANDS, "Food is high.", PARTS["cardio"]]),
-                        ("briefly", ["Run 10 km", NAMED, PARTS["cardio"], "Short of target: Back Squat", "over target: food high."])):
+                        ("briefly", ["Run 10 km", NAMED, PARTS["cardio"], "Short of target: Back Squat", "Over target: food high."])):
         with db.session_scope() as s:
             wants.keep(s, short[1], {"missed": pick})
         assert follows(whole(short), *words)

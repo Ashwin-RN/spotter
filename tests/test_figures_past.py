@@ -85,6 +85,7 @@ def in_the_past(text: str) -> str:
     if text.startswith(("Going by", "Too early", "Too far", "Nothing logged since")):  # when it may be reached: said of then
         text = f"As of Tue 30 Jun: {text[0].lower()}{text[1:]}"
     return (text.replace("Reached.", "Reached by 30 Jun.").replace(" now against", " then against").replace(" now.", " on 30 Jun.")
+            .replace(" now, from", " then, from").replace("At the pace so far it", "At the pace up to then it")
             .replace("plan line today", "plan line that day").replace("Best set ever", "Best set by 30 Jun")
             .replace("open goals, the", "open goals on 30 Jun, the").replace("Where it stands", "Where it stood on 30 Jun"))
 

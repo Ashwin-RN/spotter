@@ -147,8 +147,8 @@ def test_three_equal_sets_in_three_calls_are_one_session_of_three_sets_numbered_
     assert [r["duplicate"] for r in (first, second, third)] == [False] * 3
     assert numbers(third) == [("Bench Press", n, 80, 5) for n in (1, 2, 3)]
     mark = "First Bench Press session: estimated max 93.3 kg is the mark to beat."  # epley(80, 5), 93.33
-    # The account's first workout is the week's first too (workout-streak.md); an add never says it.
-    assert first["summary"] == f"Bench Press 1 × 5 at 80 kg on {shown(user)}. {mark} First workout since Monday."
+    # The account's first workout ever has no week before it to be told from, so it is not said to be the week's first.
+    assert first["summary"] == f"Bench Press 1 × 5 at 80 kg on {shown(user)}. {mark}"
     assert second["summary"] == (f"Added Bench Press 1 × 5 at 80 kg to the session on {shown(user)}. It now has 2 "
                                  f"sets. {mark}")
     assert third["summary"] == (f"Added Bench Press 1 × 5 at 80 kg to the session on {shown(user)}. It now has 3 "
@@ -427,7 +427,7 @@ def test_an_add_that_raises_the_session_s_estimated_max_reports_it_as_get_log_do
     today = log(user, ("Back Squat", 100, 5))                        # the same: no best
     # 7 days back is always last week: today's session is the week's first (workout-streak.md).
     assert today["new_bests"] == [] and today["summary"].endswith(
-        " No new bests. First workout since Monday: 2 weeks in a row with a workout.")
+        " No new bests. First workout this week: 2 weeks in a row with a workout.")
     added = log(user, ("Back Squat", 100, 8))                        # 126.67, at the same weight
     best = [("estimated_max", 126.7, 116.7, "Back Squat estimated max 126.7 kg, up from 116.7 kg")]
     assert reported(added) == best == logged_bests(user, today["id"], day(user))

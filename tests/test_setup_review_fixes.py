@@ -496,7 +496,7 @@ def test_that_the_last_day_is_not_known_stands_with_the_first_and_the_likely_one
 def test_with_no_workout_ever_an_aim_to_train_says_so_first_and_the_weeks_say_nothing(diary):  # noqa: F811
     diary.weigh(ago(1), 80)
     diary.save()
-    for first in ("Body weight 80 kg now", '"Train every week": '):
+    for first in ("Body weight 80 kg, the latest weigh-in", '"Train every week": '):
         for detail in ("full", "key_numbers", "takeaway"):
             keep(diary.uid, detail=detail)
             told = summary(diary.uid)

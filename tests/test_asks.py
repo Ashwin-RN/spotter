@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app import calllog, db, services, shape_store, users, web
 from app.models import User
-from app.services import asks
+from app.services import asks, wants
 from tests.test_day_facts import ago, send  # noqa: F401 - fixture
 from tests.test_rebirth_memory import DAY, ok, person, raw, site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
@@ -24,6 +24,8 @@ def clock(send, monkeypatch):
         monkeypatch.setattr(db, "utcnow", lambda: now)
         return now.date().isoformat()
     ok(send("log", kind="bodyweight", details={"kg": 80}))  # the first entry has an offer of its own
+    with db.session_scope() as s:  # what they work towards is said, else that is the question of a later day
+        wants.keep(s, send.uid, {"towards": "said"})
     return at
 
 

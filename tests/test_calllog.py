@@ -168,7 +168,8 @@ MARKED_CALLS = [
                   "target_date": MARKER, "text": MARKER, "start_value": 100, "status": MARKER,
                   "weight_unit": MARKER, "scale": MARKER, "grade": MARKER,  # units.md R12
                   "aim": MARKER, "low": MARKER, "high": MARKER,  # figures-phase-3.md, 3h
-                  "direction": MARKER}),  # first-chat.md, the second note of 2026-12-28
+                  "direction": MARKER,  # first-chat.md, the second note of 2026-12-28
+                  "amount_of": MARKER}),  # one-way-in.md: an amount to keep to each day or week
     # Each new kind, with its own string arguments marked: refused (not a measurement kind, not an activity).
     ("set_goal", {"kind": "measurement", "measurement_kind": MARKER, "target_value": 80, "target_date": LATER,
                   "text": MARKER, "start_value": 88}),
@@ -216,7 +217,8 @@ MARKED_CALLS = [
     # get_data's text arguments (data-on-request.md): refused, the marker is no area.
     ("get_data", {"area": MARKER, "from_date": MARKER, "to_date": MARKER, "order": MARKER, "cursor": MARKER}),
 ]
-REFUSED = 33  # the marked calls the services refuse. Was 17, before save_routine; 18 before get_data; 19 before log;
+REFUSED = 31  # the marked calls the services refuse. 33 before 2026-12-28: an activity Spotter does not know is kept as the
+# person's own, so set_goal's cardio_best and get_progress of that name are answered. Was 17, before save_routine; 18 before get_data; 19 before log;
 # 22 before save_program; 23 before the words of the stores the site uses,
 # and 30 before the last three of them. The five's seven calls, through log
 # since L6, are refused as they were: five of them
@@ -276,7 +278,7 @@ def test_a_marker_in_every_argument_reaches_no_log_row_and_no_log_line(make_clie
     for name, arguments in MARKED_CALLS:
         result = call(client, token, name, arguments)
         errors += result["isError"]
-    assert errors == REFUSED  # the marked calls refused; the other twelve succeed
+    assert errors == REFUSED  # the marked calls refused; the other 17 succeed
     logged = rows()
     assert len(logged) == len(MARKED_CALLS)
     for row in logged:

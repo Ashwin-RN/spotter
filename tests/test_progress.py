@@ -141,7 +141,7 @@ def test_a_change_of_time_zone_never_hides_what_was_logged(user, monkeypatch):
     assert services.get_entry(user.id, "bodyweight", weighed["id"])["entry"]["date"] == "2026-11-10"
     # A goal starts from those entries too.
     goal = services.set_goal(user.id, {"kind": "bodyweight", "target_value": 75, "target_date": "2026-12-31"}, "web")
-    assert goal["goal"]["start_value"] == 79.8 and goal["progress"]["latest"] == 79.8   # 79.75 at 1 dp
+    assert goal["goal"]["start_value"] == 80 and goal["progress"]["latest"] == 80   # the latest weigh-in, never an average
     # A write for the date the new zone calls the future is still refused.
     assert services.log_bodyweight(user.id, {"kg": 79, "date": "2026-11-10"}, "claude")["error"] == "date_in_future"
     assert services.log_lifts(user.id, {"date": "2026-11-10", "sets": [
@@ -178,31 +178,26 @@ def test_no_result_says_a_word_of_sample_data(user):
         assert "includes_sample" not in r and "sample" not in json.dumps(r).casefold()
 
 
-def test_the_body_weight_chart_draws_the_smoothed_line(user):
+def test_the_body_weight_chart_draws_each_days_weigh_in_as_get_trends_gives_it(user):
     from app.services import body
     from app.services.progress import bodyweight_chart
     for days_ago, kg in ((2, 80), (1, 81), (0, 79)):
         services.log_bodyweight(user.id, {"kg": kg, "date": day(user, -days_ago)}, "web")
     with db.new_session() as s:
         chart = bodyweight_chart(body.weigh_ins(s, user.id, users.today_for(user)), [], users.today_for(user))
-    # The same line get_trends reports: 80, 80.1, 79.99, each at 1 dp (D4): 79.99 is 80.0.
-    assert [(p["kg"], p["smoothed"]) for p in chart["points"]] == [(80, 80.0), (81, 80.1), (79, 80.0)]
-    assert [p["smoothed"] for p in chart["points"]] == [p["smoothed"] for p in
-                                                       services.get_trends(user.id)["bodyweight"]["series"]]
+    assert [(p["date"], p["kg"]) for p in chart["points"]] == [(day(user, -2), 80), (day(user, -1), 81), (day(user, 0), 79)]
+    assert chart["points"] == services.get_trends(user.id)["bodyweight"]["series"]
 
 
-def test_the_chart_rounds_its_smoothed_points_and_keeps_each_weigh_in(user):
-    """D4: the chart's smoothed line at 1 dp; a weigh-in's own kg as entered. The chart carries no 7-day average:
-    no page drew it (metrics.bodyweight_average keeps its own tests)."""
+def test_the_chart_keeps_each_weigh_in_as_entered_and_has_no_average_and_no_smoothed_line(user):
+    """The owner's word, 28 December 2026: a weight is what the scale said."""
     from app.services import body
     from app.services.progress import bodyweight_chart
     for days_ago, kg in ((2, 80), (1, 81), (0, 79.45)):
         services.log_bodyweight(user.id, {"kg": kg, "date": day(user, -days_ago)}, "web")
     with db.new_session() as s:
         chart = bodyweight_chart(body.weigh_ins(s, user.id, users.today_for(user)), [], users.today_for(user))
-    # Smoothed 80, 80.1, 80.1 + 0.1 x (79.45 - 80.1) = 80.035, kept as 80.03 or 80.04: 80.0 at 1 dp either way.
-    assert [p["smoothed"] for p in chart["points"]] == [80.0, 80.1, 80.0]
-    assert "average" not in chart
+    assert "average" not in chart and not any("smoothed" in p for p in chart["points"])
     assert [p["kg"] for p in chart["points"]] == [80, 81, 79.45] and chart["latest"]["kg"] == 79.45
 
 
@@ -214,7 +209,7 @@ def chart_of(user, since=None):
         return bodyweight_chart(body.weigh_ins(s, user.id, today), [], today, since)
 
 
-def test_a_day_s_weigh_ins_are_one_point_so_one_day_alone_draws_no_chart(user):
+def test_a_day_s_last_weigh_in_is_its_one_point_so_one_day_alone_draws_no_chart(user):
     def weigh(days_ago, kg):
         r = services.log_bodyweight(user.id, {"kg": kg, "date": day(user, -days_ago), "mode": "reading"}, "web")
         assert "error" not in r, r
@@ -223,12 +218,12 @@ def test_a_day_s_weigh_ins_are_one_point_so_one_day_alone_draws_no_chart(user):
     weigh(1, 81)
     assert chart_of(user) is None
     weigh(0, 80)
-    assert [(p["kg"], p.get("weigh_ins")) for p in chart_of(user)["points"]] == [(80.5, 2), (80, None)]
+    assert [(p["kg"], p.get("weigh_ins")) for p in chart_of(user)["points"]] == [(81, None), (80, None)]
 
 
-def test_since_draws_the_window_and_keeps_the_line_over_every_weigh_in(user):
-    """Section D: since draws only the weigh-ins dated on or after it; each smoothed value is still the line over
-    every weigh-in, so the 28-day window is exactly get_trends' series. Without since nothing changes."""
+def test_since_draws_the_weigh_ins_of_the_window_alone(user):
+    """Section D: since draws only the weigh-ins dated on or after it, so the 28-day window is exactly get_trends' series.
+    Without since nothing changes."""
     for days_ago, kg in ((40, 84), (28, 80), (27, 82), (10, 81), (0, 79)):
         services.log_bodyweight(user.id, {"kg": kg, "date": day(user, -days_ago)}, "web")
     since = users.today_for(user) - timedelta(days=27)
@@ -236,8 +231,7 @@ def test_since_draws_the_window_and_keeps_the_line_over_every_weigh_in(user):
     assert len(every["points"]) == 5 and window["points"] == every["points"][-3:]
     assert window["points"] == services.get_trends(user.id)["bodyweight"]["series"]   # on since: in; the day before: out
     assert [p["date"] for p in window["points"]] == [day(user, -27), day(user, -10), day(user, 0)]
-    # Smoothed over all five: 84, 83.6, 83.44, 83.196, 82.7764: the window's first is 83.44, 83.4 at 1 dp, not 82.
-    assert window["points"][0]["smoothed"] == 83.4
+    assert [p["kg"] for p in window["points"]] == [82, 81, 79]
     assert window["latest"] == every["latest"] == {"date": day(user, 0), "kg": 79}
     assert chart_of(user, users.today_for(user) - timedelta(days=5)) is None        # one weigh-in in the window
     assert chart_of(user, None) == every
@@ -521,7 +515,9 @@ def test_texts_from_the_offered_functions_name_no_other_function(user):
                 goal(goal_id=lift_goal["id"], status="open"), goal(goal_id=lift_goal["id"], target_value=90),
                 goal(goal_id=lift_goal["id"], target_value=50), goal(goal_id=lift_goal["id"]),
                 goal(goal_id=lift_goal["id"], kind="bodyweight"), goal(goal_id=987654, status="hit"),
-                goal(kind="bodyweight", target_value=80.25, target_date=day(user, 60)),  # the 7-day average
+                goal(kind="bodyweight", target_value=80.25, target_date=day(user, 60)),  # there already: saved as reached
+                goal(kind="measurement", measurement_kind="chest", start_value=100, target_value=100,
+                     target_date=day(user, 60)),  # the start given is the target
                 goal(kind="lift", exercise="Deadlift", target_value=100, target_date=day(user, 60)),
                 goal(kind="lift", exercise="Bak Squat", target_value=0, target_date=day(user, 0)),
                 goal(kind="calories"), goal(), goal(kind="bodyweight", status="hit", exercise="Deadlift"),

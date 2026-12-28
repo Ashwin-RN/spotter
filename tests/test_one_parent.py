@@ -50,10 +50,10 @@ def full(diary, monkeypatch):
     ok(services.save_routine(uid, {"name": "Push", "lifts": [{"exercise": "Bench Press", "sets": 1, "reps": 5, "weight_kg": 80}]}, "web"))
     ok(services.save_program(uid, {"name": "Strength", "start_on": ago(40).isoformat(), "blocks": [
         {"weeks": 12, "days": [{"weekday": "tuesday", "routine": "Push"}]}]}, "web"))
-    held = {}
+    held = {}  # the weight's near enough to have a day given for it: from 80.74 kg, its latest weigh-in, 78 is too far off
     for name, sent in {
             "bench": {"kind": "lift", "exercise": "Bench Press", "target_value": 120},
-            "weight": {"kind": "bodyweight", "target_value": 78}, "waist": {"kind": "measurement", "measurement_kind": "waist", "target_value": 82},
+            "weight": {"kind": "bodyweight", "target_value": 79}, "waist": {"kind": "measurement", "measurement_kind": "waist", "target_value": 82},
             "run": {"kind": "cardio_best", "exercise": "Outdoor Run", "distance_km": 5, "target_value": 25},
             "squat": {"kind": "lift", "exercise": "Back Squat", "target_value": 150}, "reps": {"kind": "reps", "exercise": "Pull-Up", "target_value": 15}}.items():
         held[name] = ok(goals.set_goal(uid, {**sent, "target_date": (DAY + timedelta(days=70)).isoformat()}, "web"))["id"]
@@ -165,6 +165,17 @@ def figure(g, value) -> str:
     return goals.figure(value, goals.goal_quantity(g["kind"], g["unit"]))
 
 
+def stands(g, value) -> str:
+    """Where they are, or began: a weight as the scale said it, any other as its goal shows it."""
+    return formatting.show(value, 'weigh_in') if g["kind"] == "bodyweight" else figure(g, value)
+
+
+def on_the_line(says):
+    """What stands of a goal beside its plan line. One short of it says what is left and by when, and nothing of the line or of
+    being behind (the owner's word, 28 December 2026)."""
+    return lambda a, v, g: (f" to go by {on(g['target_date'])}.", a.goal(g)) if g["status"] == "behind" else says(a, v, g)
+
+
 def edge(g, value) -> str:
     """A limit, or where they are beside it: a figure with its unit, or a grade."""
     return value if isinstance(value, str) else figure(g, value)
@@ -197,29 +208,29 @@ GOAL = {
     "grade": lambda a, v, g: (v, a.goal(g).split(" by ")[0]),
     "latest_grade": lambda a, v, g: (f"{v} now, the hardest done", a.goal(g)),
     "target_date": lambda a, v, g: (f" by {on(v)}.", a.goal(g)),
-    "start_value": lambda a, v, g: ("It started on " if "grade" in g else f"It started at {figure(g, v)} on ", a.goal(g)),
+    "start_value": lambda a, v, g: ("It started on " if "grade" in g else f"It started at {stands(g, v)} on ", a.goal(g)),
     "start_date": lambda a, v, g: (f" on {on(v)}.", a.goal(g).partition("It started")[2]),
-    "latest": lambda a, v, g: (f"{g['latest_grade']} now" if "grade" in g else f"from {figure(g, v)} now.", a.goal(g)),
-    "status": lambda a, v, g: (f"Where it stands: {v},", a.goal(g)),
-    "needed_per_week": lambda a, v, g: (f", {goals.rate_a_week(g, v)} needed,", a.goal(g)),
+    "latest": lambda a, v, g: (f"{g['latest_grade']} now" if "grade" in g else f"from {stands(g, v)} now.", a.goal(g)),
+    "status": on_the_line(lambda a, v, g: (f"Where it stands: {v},", a.goal(g))),
+    "needed_per_week": lambda a, v, g: (f"{'Where it stands:' if g['status'] == 'behind' else ','} {goals.rate_a_week(g, v)} needed,", a.goal(g)),
     "actual_per_week": lambda a, v, g: (f", {goals.rate_a_week(g, v)} so far,", a.goal(g)),
     "projected_note": lambda a, v, g: (v, a.goal(g)),
     "projected_range.from": lambda a, v, g: (on(v), a.goal(g)),
-    "should_be_today": lambda a, v, g: (f"against {figure(g, v)} on the plan line today", a.goal(g)),
-    "days_ahead": lambda a, v, g: (f"{abs(v)} days {'behind' if v < 0 else 'ahead of'} the plan line", a.goal(g)),
-    "vs_plan": lambda a, v, g: (v, a.goal(g)),
+    "should_be_today": on_the_line(lambda a, v, g: (f"against {figure(g, v)} on the plan line today", a.goal(g))),
+    "days_ahead": on_the_line(lambda a, v, g: (f"{v} days ahead of the plan line", a.goal(g))),
+    "vs_plan": on_the_line(lambda a, v, g: (v, a.goal(g))),
     "plan_line": lambda a, v, g: (v, a.goal(g)),
 }
 SAID = {
-    "bodyweight.now": lambda a, v, *_: (f"Body weight {formatting.show(v, 'weigh_in')} now", a.text("trends")),
-    "bodyweight.smoothed": lambda a, v, *_: (f"smoothed {formatting.show(v, 'weigh_in')}", a.text("trends")),
+    "bodyweight.now": lambda a, v, *_: (f"Body weight {formatting.show(v, 'weigh_in')}, the latest weigh-in", a.text("trends")),
+    "bodyweight.now_on": lambda a, v, *_: (f" kg on {on(v, False)}, the latest weigh-in", a.text("weight")),
     "bodyweight.rate_per_week": lambda a, v, *_: (f"{formatting.show(v, 'weight_rate')} kg a week", a.text("trends")),
     "bodyweight.rate_window.from": lambda a, v, w, *_: (
         f"rate is from {formatting.days(date.fromisoformat(v), date.fromisoformat(w['to']), DAY)}", a.text("trends")),
     "bodyweight.rate_window.to": lambda a, v, *_: (f"to {on(v, False)}, with", a.text("trends")),
     "bodyweight.weigh_ins_28d": lambda a, v, *_: (
         f" {v} weigh-in{'' if v == 1 else 's'} in the last 28 days", a.text("trends")),
-    "bodyweight.series[].kg": lambda a, v, row, *_: (f"{v:.2f}", day_mean(a, row["date"])),
+    "bodyweight.series[].kg": lambda a, v, row, *_: (f"{v:.2f}", day_last(a, row["date"])),
     "calories.avg_7d": lambda a, v, *_: (f"Calories {v:,} a day over ", a.text("trends")),
     "calories.days_logged_7d": lambda a, v, *_: (f"over {v} logged days of the last 7", a.text("trends")),
     "calories.avg_28d": lambda a, v, *_: (f", {v:,} over ", a.text("trends")),
@@ -263,7 +274,8 @@ SAID = {
     "limits[].distance_km": lambda a, v, g, *_: (formatting.show(v, "km"), a.goal(g).split(" must ")[0]),
     "limits[].latest": lambda a, v, g, *_: (f"now {edge(g, v)},", a.goal(g)),
     "limits[].since": lambda a, v, g, *_: (f"since {on(v)}", a.goal(g)),
-    "limits[].target_date": lambda a, v, g, *_: (f"until {on(v)}.", a.goal(g)),
+    "limits[].target_date": lambda a, v, g, *_: (  # not there yet: the day it is to be there by
+        f"The date is {on(v)}." if " to go to " in g["line"] else f"until {on(v)}.", a.goal(g)),
     "limits[].line": lambda a, v, g, *_: (v, a.goal(g)),
     "limits[].start_date": lambda a, v, g, *_: (f"It started on {on(v)}.", a.goal(g)),
 
@@ -283,7 +295,9 @@ SAID = {
     "lifts[].best_estimated_max_kg": lambda a, v, x, *_: (f"Best estimated max {formatting.show(v, 'estimated_max')} on",
                                                          a.line("personal bests", x["exercise"])),
     "lifts[].slope_per_week": lambda a, v, x, *_: (f"Trend {formatting.show(v, 'weight_rate')} kg a week.", a.line("progress", x["exercise"])),
-    "lifts[].goal_status": lambda a, v, x, *_: (f"Goal: {v}.", a.line("progress", x["exercise"])),
+    "lifts[].goal_status": lambda a, v, x, *_: (  # one short of its line has its words in place of "behind"
+        " to go by " if v == "behind" else f"Goal: {v}.", a.line("progress", x["exercise"]).partition("Goal: ")[2] if v == "behind" else
+        a.line("progress", x["exercise"])),
 
     "lift.exercise": lambda a, v, *_: (f"{v}: ", a.text(v)),
     "lift.sessions": lambda a, v, x, *_: (f", {v} sessions in all there is.", a.text(x["exercise"], over="all")),
@@ -359,10 +373,10 @@ def points(a, exercise, day) -> str:
     return a.text(exercise, first=(last - timedelta(days=77)).isoformat(), last=last.isoformat())
 
 
-def day_mean(a, day) -> str:
-    """The mean of a day's weigh-ins, from each as it is said."""
+def day_last(a, day) -> str:
+    """The last of a day's weigh-ins, from each as it is said."""
     said = [float(x) for x in re.findall(r"Weight: ([\d.]+) kg\.", a.text(f"weight {day}"))]
-    return f"{sum(said) / len(said) + 1e-9:.2f}"
+    return f"{said[-1]:.2f}"
 
 
 def again(a, x) -> str:
@@ -388,7 +402,7 @@ DAY_OF = "the day of the figure beside it, which is looked for by it"
 LEFT = {
     "how": WORKING, "today": "the last day of the period, under to", "summary": "made of the figures here",
     "bodyweight.rate_window.days": "the days between the two that are said", "bodyweight.series[].date": DAY_OF,
-    "bodyweight.series[].smoothed": "the line get_figures gives is the 7-day average; the smoothed figure now is said",
+    "bodyweight.rate_window.weighed": "how many days a pace rests on: guide, topic workings",
     "maintenance_note": "why there is no figure: said in its place when there is none (test_no_maintenance_figure_says_why)",
     "lifts[].moved[].measure": "the unit of the figures says it", "lift.moved[].measure": "the unit of the figures says it",
     "lifts[].moved[].best.date": DAY_OF, "lift.moved[].best.date": DAY_OF,
@@ -513,6 +527,7 @@ def test_get_figures_says_every_field_of_the_three(everyone):
     assert not missing, f"{len(missing)}:\n" + "\n".join(dict.fromkeys(missing))
     assert not SAID.keys() - used - {f"{at}{x}" for at in ("lift.goal.", "lift.goals[].") for x in GOAL}, "never looked at"
     assert not SAID.keys() & LEFT.keys()
+    assert not [uid for uid in everyone for show in ("trends", "goals", "progress") if "behind" in Said(uid).text(show)]
 
 
 # ================================================================ the words that reach it, and what they never say
@@ -630,11 +645,12 @@ def test_context_brings_the_notes_the_older_three_bring(full):
 
 def test_a_target_the_person_wants_only_when_they_ask_stays_out(full):
     """The calorie target, the goal beside a lift and the review: by the one rule (review.py), as in get_trends."""
-    assert "Calorie target" in Said(full).text("trends") and "Goal: behind." in Said(full).text("progress")
+    stands = "104.4 kg now: 20.6 kg to go by Thu 25 Feb 2027."  # the bench: 89.5 kg x 5, against 125 kg
+    assert "Calorie target" in Said(full).text("trends") and f"Goal: {stands}" in Said(full).text("progress")
     keep(full, missed="when_asked")
     said = Said(full)
-    assert "Calorie target" not in said.text("trends") and "Goal: behind." not in said.text("progress")
-    assert "Where it stands: behind" in said.text("goals")
+    assert "Calorie target" not in said.text("trends") and " to go by " not in said.text("progress")
+    assert stands in said.text("goals")
 
 
 
