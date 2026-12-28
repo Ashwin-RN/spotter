@@ -36,11 +36,16 @@ WORDS = {"1w": "the last 7 days", "1m": "the last 28 days", "3m": "the last 13 w
 # Days back from today: each frame's first day and the day before it, so a frame a day long or short shows.
 EDGES = (0, 6, 7, 27, 28, 90, 91, 364, 365, 700)  # logging takes 2 years
 JUNK = "zqxframe"  # a value no page knows, unlike any word a page says
-# EDGES' weigh-ins (80.9 kg 700 days back down to 80 kg today, 0.1 kg a step) smoothed by hand, s = s + 0.1 x (w - s),
-# by days back: as metrics.ewma gives them (2 dp, a lb page's), and at 1 dp (a kg page's, half up).
-SMOOTHED_EXACT = {700: 80.9, 365: 80.89, 364: 80.87, 91: 80.84, 90: 80.81, 28: 80.77, 27: 80.72, 7: 80.67, 6: 80.61,
-                  0: 80.55}
-SMOOTHED_KG = {700: 80.9, 365: 80.9, 364: 80.9, 91: 80.8, 90: 80.8, 28: 80.8, 27: 80.7, 7: 80.7, 6: 80.6, 0: 80.6}
+# EDGES' weigh-ins are 80.9 kg 700 days back down to 80 kg today, 0.1 kg a step. By the week, over 1Y and All, each week's plain
+# average by hand, from its Monday: (the weigh-ins in it, kg, as a kg page says it, as a lb page does). Over 1Y the first week
+# begins on Tuesday 11 Nov 2025, with 80.7 kg alone.
+WEEKS = {"Mon 9 Dec 2024": (1, 80.9, "80.9 kg", "178.4 lb"), "Mon 10 Nov 2025": (2, 80.75, "80.8 kg", "178 lb"),
+         "Mon 10 Aug": (2, 80.55, "80.6 kg", "177.6 lb"), "Mon 12 Oct": (2, 80.35, "80.4 kg", "177.1 lb"),
+         "Mon 2 Nov": (2, 80.15, "80.2 kg", "176.7 lb"), "Mon 9 Nov": (1, 80.0, "80 kg", "176.4 lb")}
+WEEKLY = {"all": WEEKS, "1y": {"Mon 10 Nov 2025": (1, 80.7, "80.7 kg", "177.9 lb"),
+                               **{on: WEEKS[on] for on in list(WEEKS)[2:]}}}
+FIRST = {"1w": "Wed 4 Nov", "1m": "Wed 14 Oct", "3m": "Wed 12 Aug", "1y": "Tue 11 Nov 2025", "all": "Tue 10 Dec 2024"}
+WENT = {"1w": "0.1", "1m": "0.3", "3m": "0.5", "1y": "0.7", "all": "0.9"}  # kg from the first weigh-in of each to today's 80
 # EDGES' Back Squat sessions (100 kg x 5 today up 2.5 kg a step), each Epley estimated max as the page shows it.
 SQUAT_DOTS = ["Tue 10 Dec 2024: 142.9 kg", "Mon 10 Nov 2025: 140 kg", "Tue 11 Nov 2025: 137.1 kg",
               "Tue 11 Aug: 134.2 kg", "Wed 12 Aug: 131.3 kg", "Tue 13 Oct: 128.3 kg", "Wed 14 Oct: 125.4 kg",
@@ -105,7 +110,7 @@ def weigh_ins(page: str) -> tuple[str, dict[str, str]]:
     return rows(held)["Weigh-ins"], facts(row(held, "Weigh-ins"))
 
 
-def trend_figure(page: str) -> str:
+def large_figure(page: str) -> str:
     """The figure printed large on the body weight panel."""
     [big] = weight_panel(page).find_all("p", "big")
     return text(big)
@@ -117,13 +122,13 @@ def under_the_figure(page: str) -> list[str]:
     return [text(n) for n in read.iter() if "note" in n.classes and "ends" not in n.classes]
 
 
-def rate(uid: int) -> dict[str, str]:
-    """The Weigh-ins row's line for get_trends' weekly rate, which no time frame moves."""
-    held = services.get_trends(uid)["bodyweight"]
-    window, a_week = held["rate_window"], held["rate_per_week"]
-    said = figure(abs(a_week), "weight_rate").lstrip("+")
-    way = "Down" if a_week < 0 else "Up"
-    return {f"Trend, {formatting.days(window['from'], window['to'], TODAY)}": f"{way} {said} kg a week"}
+def week_dots(key: str, units: int = 2) -> list[str]:
+    """The dots of 1Y and of All, by hand (WEEKS). units: 2 for a kg page, 3 for a lb one."""
+    return [f"Week of {on}: {held[units]}{f', average of {held[0]}' if held[0] > 1 else ''}" for on, held in WEEKLY[key].items()]
+
+
+def plain(said: str) -> str:
+    return said.replace(NB, " ")
 
 
 def undrawn(page: str) -> bool:
@@ -188,8 +193,7 @@ def spied(monkeypatch) -> dict:
 
 def test_the_opening_progress_page_draws_the_last_28_days(client, edges, monkeypatch):
     """No parameter, and 1M named: _trend read once as (user_id, today), the frame's read never, and the drawing the one
-    of bodyweight_view, the 28 days. 4 days of weigh-ins are 4 dots and no line. The panel's words and figures are
-    get_days' and get_trends'."""
+    of bodyweight_view, the 28 days. 4 days of weigh-ins are 4 dots on a line. Every figure of the panel is a weigh-in."""
     seen = spied(monkeypatch)
     page = client.get("/progress").text
     assert seen == {"trend": [((edges, TODAY), {})], "frame": []}
@@ -197,14 +201,13 @@ def test_the_opening_progress_page_draws_the_last_28_days(client, edges, monkeyp
     assert page.count(str(want)) == 1
     line = weight_line(weight_panel(page))
     assert line["dots"] == ["Wed 14 Oct: 80.3 kg", "Tue 3 Nov: 80.2 kg", "Wed 4 Nov: 80.1 kg", "Tue 10 Nov: 80 kg"]
-    assert line["lined"] is False
-    assert line["name"].replace(NB, " ") == ("Weight trend from 80.7 kg on Wed 14 Oct to 80.6 kg on Tue 10 Nov. "
+    assert line["lined"] is True
+    assert line["name"].replace(NB, " ") == ("Body weight. From 80.3 kg on Wed 14 Oct to 80 kg on Tue 10 Nov. "
                             "4 weigh-ins from Wed 14 Oct to Tue 10 Nov. Latest 80 kg on Tue 10 Nov.")
     count, said = weigh_ins(page)
     assert count == "4"
-    assert said == {"Latest, Tue 10 Nov": "80 kg", "Highest, Wed 14 Oct": "80.3 kg", "Lowest, Tue 10 Nov": "80 kg",
-                    "Trend, 14 Oct to 10 Nov": "Down 0.04 kg a week"} and rate(edges).items() <= said.items()
-    assert trend_figure(page) == "80.6 kg"
+    assert said == {"Latest, Tue 10 Nov": "80 kg", "Highest, Wed 14 Oct": "80.3 kg", "Lowest, Tue 10 Nov": "80 kg"}
+    assert large_figure(page) == "80 kg" and under_the_figure(page) == ["Down 0.3 kg since Wed 14 Oct"]
     assert nav_links(weight_panel(page)) == weight_links("1m")
     seen["trend"].clear()
     named = client.get("/progress?weight=1m").text
@@ -239,7 +242,8 @@ def test_the_opening_lift_page_draws_the_chart_it_drew_before(client, edges, mon
 @pytest.mark.parametrize("key", list(DAYS))
 def test_each_frame_draws_the_weigh_ins_of_its_days(client, edges, monkeypatch, key):
     """The five links, the one current; the drawn weigh-ins those whose effective date is in the frame, each frame
-    ending today; the frame's read is bodyweight_frame with the frame's days, and _trend is read only for 1M."""
+    ending today, a dot a day up to 3M and a dot a week over 1Y and All; the frame's read is bodyweight_frame with the
+    frame's days, and _trend is read only for 1M."""
     seen = spied(monkeypatch)
     r = client.get("/progress" if key == "1m" else f"/progress?weight={key}")
     assert r.status_code == 200
@@ -247,33 +251,40 @@ def test_each_frame_draws_the_weigh_ins_of_its_days(client, edges, monkeypatch, 
     card = weight_panel(page)
     assert nav_links(card) == weight_links(key)
     assert glued(card) == []
-    want = [f"{formatting.day(ago(n), TODAY)}: {formatting.show(80 + i / 10, 'weigh_in')}"
-            for i, n in reversed(list(enumerate(EDGES))) if in_frame(n, key)]
+    want = week_dots(key) if key in WEEKLY else [
+        f"{formatting.day(ago(n), TODAY)}: {formatting.show(80 + i / 10, 'weigh_in')}"
+        for i, n in reversed(list(enumerate(EDGES))) if in_frame(n, key)]
     line = weight_line(card)
-    assert line["dots"] == want and [day for _, _, day, *_ in line["reads"]] == [w.split(":")[0] for w in want]
-    assert line["lined"] is (len(want) >= 5)
+    assert [plain(dot) for dot in line["dots"]] == [plain(dot) for dot in want]
+    assert [day for _, _, day, *_ in line["reads"]] == [w.split(":")[0] for w in want]
+    assert line["lined"] is True and len(want) >= 2
     if key == "1m":
         assert seen == {"trend": [((edges, TODAY), {})], "frame": []}
     else:
         assert seen == {"trend": [], "frame": [((edges, TODAY, DAYS[key]), {})]}
 
 
-def test_the_smoothed_line_is_worked_out_over_every_weigh_in_on_every_frame(edges):
-    """The frame picks which points draw; each bounded frame's smoothed values are All's for the same weigh-ins,
-    worked out by hand over every weigh-in. Over the 1W frame's two weigh-ins alone they would be 80.1 and 80.1."""
-    every = progress_data.bodyweight_frame(edges, TODAY, None)["bodyweight"]["points"]
-    assert [(p["date"], p["smoothed"]) for p in every] == [(ago(n).isoformat(), SMOOTHED_KG[n]) for n in reversed(EDGES)]
-    by_date = {p["date"]: p["smoothed"] for p in every}
-    for key in ("1w", "1m", "3m", "1y"):
-        points = progress_data.bodyweight_frame(edges, TODAY, DAYS[key])["bodyweight"]["points"]
-        assert [p["date"] for p in points] == [ago(n).isoformat() for n in reversed(EDGES) if in_frame(n, key)]
-        assert [p["smoothed"] for p in points] == [by_date[p["date"]] for p in points] == \
-            [SMOOTHED_KG[n] for n in reversed(EDGES) if in_frame(n, key)], key
-    assert [p["smoothed"] for p in progress_data.bodyweight_frame(edges, TODAY, 7)["bodyweight"]["points"]] == \
-        [80.6, 80.6]
+def test_every_frames_points_are_the_weigh_ins_themselves_or_a_weeks_plain_average(edges):
+    """Up to 3M a point is a day's weigh-in as it was logged, over 1Y and All the average of its week's (WEEKS, by hand), and
+    nothing is smoothed. The first and the latest of each frame are weigh-ins, and the line breaks off where the record does,
+    after 335, 273 and 62 days of nothing, on every frame alike."""
+    for key in DAYS:
+        chart, logged = progress_data.bodyweight_frame(edges, TODAY, DAYS[key])["bodyweight"], [
+            {"date": ago(n).isoformat(), "kg": 80 + i / 10} for i, n in reversed(list(enumerate(EDGES))) if in_frame(n, key)]
+        assert (chart["first"], chart["latest"], chart["weigh_ins"]) == (logged[0], logged[-1], len(logged)), key
+        assert chart["breaks"] == [ago(n).isoformat() for n in (700, 364, 90)], key
+        if key not in WEEKLY:
+            assert (chart["by"], chart["points"]) == ("day", logged), key
+            continue
+        assert chart["by"] == "week" and [(p.get("weigh_ins", 1), round(p["kg"], 6)) for p in chart["points"]] == [
+            held[:2] for held in WEEKLY[key].values()], key
+        # A week is named by its first day in the frame: its Monday, or the day the frame begins.
+        assert [p["date"] for p in chart["points"]][:3] == {
+            "all": ["2024-12-10", "2025-11-10", "2026-08-10"], "1y": ["2025-11-11", "2026-08-10", "2026-10-12"]}[key]
+        assert not [p for p in chart["points"] if "smoothed" in p]
     # get_trends works its series out apart from the chart: the 28 days agree with it.
-    assert [p["smoothed"] for p in services.get_trends(edges)["bodyweight"]["series"]] == \
-        [SMOOTHED_KG[n] for n in reversed(EDGES) if in_frame(n, "1m")]
+    assert services.get_trends(edges)["bodyweight"]["series"] == [
+        {"date": ago(n).isoformat(), "kg": 80 + EDGES.index(n) / 10} for n in (27, 7, 6, 0)]
 
 
 def test_the_new_reads_chart_for_28_days_is_bodyweight_views(edges):
@@ -284,8 +295,9 @@ def test_the_new_reads_chart_for_28_days_is_bodyweight_views(edges):
 
 @pytest.mark.parametrize("key", ["1w", "3m", "1y", "all"])
 def test_high_latest_and_low_follow_the_frame(client, edges, key):
-    """The latest, the highest and the lowest are the frame's own read, each as entered with its date; the figure printed
-    large stays get_trends' smoothed weight. The count is the frame's."""
+    """The latest, the highest and the lowest are the frame's own read, each as entered with its date, and no weekly rate is
+    beside them. The figure printed large is the latest weigh-in, and the words beside it and at the line's start go by the
+    frame's first weigh-in, over 1Y and All too, where the dots are averages. The count is the frame's."""
     framed = progress_data.bodyweight_frame(edges, TODAY, DAYS[key])
     assert framed["weigh_ins"] == sum(1 for n in EDGES if in_frame(n, key))
     w = framed["weight"]
@@ -293,10 +305,13 @@ def test_high_latest_and_low_follow_the_frame(client, edges, key):
     count, said = weigh_ins(page)
     assert count == str(framed["weigh_ins"])
     assert said == {f"{name}, {formatting.day(w[held]['date'], TODAY)}": figure(w[held]["kg"], "weigh_in")
-                    for name, held in (("Latest", "latest"), ("Highest", "high"), ("Lowest", "low"))} | rate(edges)
-    assert trend_figure(page) == figure(services.get_trends(edges)["bodyweight"]["smoothed"], "bodyweight_derived")
+                    for name, held in (("Latest", "latest"), ("Highest", "high"), ("Lowest", "low"))}
     inside = [80 + i / 10 for i, n in enumerate(EDGES) if in_frame(n, key)]
     assert (w["high"]["kg"], w["low"]["kg"], w["latest"]["kg"]) == (max(inside), min(inside), 80.0)
+    assert large_figure(page) == "80 kg" and under_the_figure(page) == [
+        f"Down {WENT[key]} kg since {FIRST[key]}", *(["Average of each week"] if key in WEEKLY else [])]
+    [ends] = [p for p in weight_panel(page).find_all("p") if "ends" in p.classes]
+    assert [text(end) for end in ends.elements()] == [f"{FIRST[key]}, {max(inside):g}", "Today"]
 
 
 # ---------------------------------------------------------------- values the page does not know
@@ -319,7 +334,7 @@ def test_a_value_the_page_does_not_know_is_the_default(client, edges, monkeypatc
 def test_with_the_parameter_sent_twice_the_last_is_read(client, edges):
     page = client.get(f"/progress?weight={JUNK}&weight=1y").text
     assert nav_links(weight_panel(page)) == weight_links("1y") and JUNK not in page
-    assert len(weighed(page)) == sum(1 for n in EDGES if in_frame(n, "1y"))
+    assert [plain(dot) for dot in weighed(page)] == week_dots("1y")
 
 
 @pytest.mark.parametrize("query", ["range=", "range=1W", f"range={JUNK}", f"range=1w&range={JUNK}", "weight=1w"])
@@ -334,17 +349,17 @@ def test_a_lift_value_the_page_does_not_know_is_all(client, edges, query):
 # ---------------------------------------------------------------- empty frames, one weigh-in, none at all
 
 def test_an_empty_frame_with_older_weigh_ins_says_so_and_keeps_the_control(client, person):
+    """The figure printed large is still the latest weigh-in, with the row saying it is from before these days."""
     weigh(person, 40, 81)
     weigh(person, 45, 80)
-    trend = figure(services.get_trends(person)["bodyweight"]["smoothed"], "bodyweight_derived")
     for key in ("1w", "1m"):
         page = client.get("/progress" if key == "1m" else f"/progress?weight={key}").text
         assert nav_links(weight_panel(page)) == weight_links(key)
         assert undrawn(page) and under_the_figure(page) == [f"No weigh-ins in {WORDS[key]}."]
-        assert trend_figure(page) == trend
+        assert large_figure(page) == "81 kg"
         assert weigh_ins(page) == ("0", {"Latest, before these days": "81 kg"})
-    for key in ("3m", "all"):
-        assert len(weighed(client.get(f"/progress?weight={key}").text)) == 2
+    for key in ("3m", "all"):  # All holds 46 days, so it goes by the day
+        assert weighed(client.get(f"/progress?weight={key}").text) == ["Sat 26 Sep: 80 kg", "Thu 1 Oct: 81 kg"]
 
 
 def test_one_weigh_in_in_the_frame_says_the_chart_starts_from_the_second(client, person):
@@ -353,7 +368,8 @@ def test_one_weigh_in_in_the_frame_says_the_chart_starts_from_the_second(client,
     page = client.get("/progress?weight=1w").text
     assert undrawn(page)
     assert under_the_figure(page) == ["One weigh-in in the last 7 days. The chart starts from the second one."]
-    assert weigh_ins(page) == ("1", {f"{name}, Sat 7 Nov": "80.2 kg" for name in ("Latest", "Highest", "Lowest")} | rate(person))
+    assert weigh_ins(page) == ("1", {f"{name}, Sat 7 Nov": "80.2 kg" for name in ("Latest", "Highest", "Lowest")})
+    assert large_figure(page) == "80.2 kg"
     assert nav_links(weight_panel(page)) == weight_links("1w")
     assert len(weighed(client.get("/progress?weight=3m").text)) == 2
 
@@ -363,7 +379,7 @@ def test_all_with_one_weigh_in_names_no_frame(client, person):
     page = client.get("/progress?weight=all").text
     assert undrawn(page) and under_the_figure(page) == ["One weigh-in. The chart starts from the second one."]
     assert weigh_ins(page) == ("1", {f"{name}, Thu 1 Oct": "81 kg" for name in ("Latest", "Highest", "Lowest")})
-    assert text(row(weight_panel(page), "Weigh-ins").find_all("p", "note")[0]).startswith("Of every day you logged. ")
+    assert text(row(weight_panel(page), "Weigh-ins").find_all("p", "note")[0]) == "Of every day you logged."
 
 
 def test_all_with_every_weigh_in_gone_before_its_read_says_none_yet(client, person, monkeypatch):
@@ -381,7 +397,7 @@ def test_all_with_every_weigh_in_gone_before_its_read_says_none_yet(client, pers
     page = client.get("/progress?weight=all").text
     assert undrawn(page) and under_the_figure(page) == ["No weigh-ins yet."]
     assert nav_links(weight_panel(page)) == weight_links("all")
-    assert trend_figure(page) == "81 kg" and weigh_ins(page)[0] == "0"
+    assert large_figure(page) == "81 kg" and weigh_ins(page)[0] == "0"
     assert not [name for name in weigh_ins(page)[1] if name.startswith(("Highest", "Lowest"))]
 
 
@@ -430,37 +446,40 @@ def test_a_weigh_in_dated_after_today_counts_as_todays_in_every_frame(client, pe
         page = client.get(f"/progress?weight={key}").text
         assert under_the_figure(page) == [f"One weigh-in in {WORDS[key]}. The chart starts from the second one."]
         assert weigh_ins(page) == (
-            "1", {f"{name}, Wed 11 Nov": "70 kg" for name in ("Latest", "Highest", "Lowest")} | rate(person))
-    for key in ("3m", "1y", "all"):
+            "1", {f"{name}, Wed 11 Nov": "70 kg" for name in ("Latest", "Highest", "Lowest")})
+        assert large_figure(page) == "70 kg"
+    for key in ("3m", "1y", "all"):  # over 1Y a dot is a week, and today's is the week of Monday 9 November
         page = client.get(f"/progress?weight={key}").text
-        assert weighed(page) == ["Thu 1 Oct: 72 kg", "Wed 11 Nov: 70 kg"]
+        assert weighed(page) == (["Week of Mon 28 Sep: 72 kg", "Week of Mon 9 Nov: 70 kg"] if key == "1y" else
+                                 ["Thu 1 Oct: 72 kg", "Wed 11 Nov: 70 kg"])
+        assert under_the_figure(page)[0] == "Down 2 kg since Thu 1 Oct"
         assert progress_data.bodyweight_frame(person, TODAY, DAYS[key])["weigh_ins"] == 2
 
 
 def test_a_lb_account_sees_every_frame_in_lb(client, edges):
+    """Each figure is its own weigh-in in lb, to 0.05: 80 kg is 176.35 lb. A week's average is to 0.1 (WEEKS), and is worked
+    out of the weigh-ins, never of a kg page's rounded average."""
     set_units(edges, "lb", "mi")
-    lb = formatting.Units("lb", "mi")
+    in_lb = ["176.35", "176.6", "176.8", "177.05", "177.25", "177.45", "177.7", "177.9", "178.15", "178.35"]  # by EDGES, by hand
+    went = {"1w": "0.25", "1m": "0.7", "3m": "1.1", "1y": "1.55", "all": "2"}  # between the two figures as printed
     entered, names, notes = entered_text(edges), names_of(edges), entered_notes(edges)
     for key in DAYS:
         address = f"/progress?weight={key}"
         page = client.get(address).text
         card = weight_panel(page)
         assert not KG_OR_KM.search(visible(page)) and not KG_OR_KM.search(svg_text(page)), key
-        framed = progress_data.bodyweight_frame(edges, TODAY, DAYS[key])
-        w, points = framed["weight"], framed["bodyweight"]["points"]
-        # Exact, as metrics.ewma gives them: never the kg page's 1 dp, which would say 177.7 lb at the end.
-        assert [p["smoothed"] for p in points] == [SMOOTHED_EXACT[n] for n in reversed(EDGES) if in_frame(n, key)], key
-        line, first = weight_line(card), formatting.day(points[0]["date"], TODAY)
+        held = [(n, said) for n, said in reversed(list(zip(EDGES, in_lb, strict=True))) if in_frame(n, key)]
+        line, first = weight_line(card), FIRST[key]
+        counted, latest = ((f"{len(held)} weigh-ins in {len(WEEKLY[key])} weeks, each week's averaged,", "Latest weigh-in")
+                           if key in WEEKLY else (f"{len(held)} weigh-ins", "Latest"))
         assert line["name"].replace(NB, " ") == (
-            f"Weight trend from {figure(points[0]['smoothed'], 'bodyweight_derived', lb)} on {first} to 177.6 lb on Tue 10 Nov. "
-            f"{len(points)} weigh-ins from {first} to Tue 10 Nov. Latest 176.35 lb on Tue 10 Nov."), key
-        assert line["dots"] == [
-            f"{formatting.day(p['date'], TODAY)}: {formatting.show(p['kg'], 'weigh_in', units=lb)}" for p in points]
-        assert len(points) == sum(1 for n in EDGES if in_frame(n, key))
+            f"Body weight. From {held[0][1]} lb on {first} to 176.35 lb on Tue 10 Nov. "
+            f"{counted} from {first} to Tue 10 Nov. {latest} 176.35 lb on Tue 10 Nov."), key
+        assert [plain(dot) for dot in line["dots"]] == (
+            week_dots(key, 3) if key in WEEKLY else [f"{formatting.day(ago(n), TODAY)}: {said} lb" for n, said in held]), key
         assert not KG_OR_KM.search(" ".join(words for read in line["reads"] for words in read[2:])), key
-        assert trend_figure(page) == "177.6 lb"
-        highest = f"Highest, {formatting.day(w['high']['date'], TODAY)}"
-        assert weigh_ins(page)[1][highest] == figure(w["high"]["kg"], "weigh_in", lb)
+        assert large_figure(page) == "176.35 lb" and under_the_figure(page)[0] == f"Down {went[key]} lb since {first}", key
+        assert weigh_ins(page)[1][f"Highest, {first}"] == f"{held[0][1]} lb", key
         assert page_findings(address, page, entered, edges) == [], key
         assert step_4_findings(address, page, names, notes) == [], key
 
@@ -605,13 +624,19 @@ def weigh_daily(uid: int, days: int) -> None:
 
 
 def test_a_year_of_daily_weigh_ins_and_three_years_on_all_stay_inside_the_canvas(client, person):
-    """Every dot, every point of the trend and every place a finger reads stand inside the drawing."""
+    """A dot a week: 53 weeks of a year's 365 days, and 158 of 3 years' 1,095. Every dot, every point of the line and every
+    place a finger reads stand inside the drawing."""
     weigh_daily(person, 3 * 365)
-    for key, count in (("1y", 365), ("all", 3 * 365)):
+    for key, weeks, count in (("1y", 53, 365), ("all", 158, 3 * 365)):
         page = client.get(f"/progress?weight={key}").text
         line = weight_line(weight_panel(page))
-        assert len(line["dots"]) == len(line["reads"]) == count and line["lined"]
-        assert f". {count:,} weigh-ins from" in line["name"]
+        assert len(line["dots"]) == len(line["reads"]) == weeks and line["lined"]
+        assert f". {count:,} weigh-ins in {weeks} weeks, each week's averaged, from" in line["name"]
+        # The last two weeks by hand: 80.8 down to 80.2 kg is 80.5, and 80.1 and 80 kg are 80.05.
+        assert [[text(said) for said in read[2:]] for read in line["reads"][-2:]] == [
+            ["Week of Mon 2 Nov", "80.5 kg", "The average of 7 weigh-ins"],
+            ["Week of Mon 9 Nov", "80.1 kg", "The average of 2 weigh-ins"]]
+        assert large_figure(page) == "80 kg"
         [trail] = weight_panel(page).find_all("div", "trail")
         height = float(trail.find_all("svg")[0].attrs["height"])
         stands = [(float(c.attrs["cx"].rstrip("%")), float(c.attrs["cy"])) for c in trail.find_all("circle")]

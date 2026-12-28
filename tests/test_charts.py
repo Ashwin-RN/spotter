@@ -1,5 +1,6 @@
 """app/charts.py, and the chart data app.services.progress builds for it."""
 
+import json
 import re
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
@@ -8,7 +9,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app import charts, db, formatting, metrics, services, users
+from app import charts, db, drawn, formatting, services, users
 from app.charts import bodyweight_svg, chart_svg
 from tests.live import Goal
 from app.services import body, lifts
@@ -210,16 +211,23 @@ def test_the_bodyweight_chart_for_a_weight_loss_goal(make_user):
     assert "Goal 82 kg" in svg and len(list(root.iter(f"{SVG}circle"))) == 6
 
 
-def test_the_real_chart_data_carries_the_smoothed_line(make_user):
+def test_the_real_chart_data_is_the_weigh_ins_as_they_were_logged(make_user):
+    """A point a day, each the weigh-in itself, with nothing smoothed beside it, and the drawing reads each of them."""
     user = make_user()
-    for days_ago, kg in ((20, 88), (15, 87.2), (10, 86.5), (5, 86), (0, 85.5)):
+    logged = ((20, 88), (15, 87.2), (10, 86.5), (5, 86), (0, 85.55))
+    for days_ago, kg in logged:
         services.log_bodyweight(user.id, {"kg": kg, "date": day(user, -days_ago)}, "claude")
     _, weighed, goals, _, today = numbers_for(user)
     chart = bodyweight_chart(weighed, goals, today)
-    assert [p["smoothed"] for p in chart["points"]] == [formatting.rounded(s, "bodyweight_derived") for _, s in
-                                                        metrics.ewma([(b.date, b.kg) for b in weighed], today)]
-    root = ET.fromstring(str(bodyweight_svg(chart)))
-    assert polyline_values(root, chart) == [p["smoothed"] for p in chart["points"]]
+    assert chart["points"] == [{"date": day(user, -days_ago), "kg": kg} for days_ago, kg in logged]
+    assert (chart["by"], chart["first"], chart["latest"]) == ("day", chart["points"][0], chart["points"][-1])
+    assert [figure for _, _, _, figure in weight_reads(drawn.weight(chart, "w", today=today))] == [
+        "88\u00a0kg", "87.2\u00a0kg", "86.5\u00a0kg", "86\u00a0kg", "85.55\u00a0kg"]
+
+
+def weight_reads(drawing) -> list[list]:
+    """What a finger reads along a drawing of body weight: [[across, down, the day, the figure, ...]]."""
+    return json.loads(ET.fromstring(str(drawing)).get("data-points"))
 
 
 def test_no_bodyweight_chart_under_two_weigh_ins(make_user):
@@ -1058,21 +1066,14 @@ def desc_of(root) -> str:
     return root.find(f"{SVG}desc").text
 
 
-def test_the_weight_charts_from_get_trends(seeded):
-    trends = services.get_trends(seeded.id)
-    series, today = trends["bodyweight"]["series"], date.fromisoformat(trends["today"])
-    first, last = series[0], series[-1]
-    said = (f"Smoothed body weight over the last 4 weeks, from {formatting.show(first['smoothed'], 'bodyweight_derived')} "
-            f"on {formatting.day(first['date'], today)} to {formatting.show(last['smoothed'], 'bodyweight_derived')} "
-            f"on {formatting.day(last['date'], today)}.")
-    for draw in (charts.weight_small_svg, charts.weight_sheet_svg):
-        root = parsed(draw(series, today))
-        assert desc_of(root) == said
-        [line] = of_class(root, "polyline", "series")
-        assert len(line.get("points").split()) == len(series) == trends["bodyweight"]["weigh_ins_28d"]
-        page_text_is_clean(root)
-    assert formatting.show(last["smoothed"], "bodyweight_derived") == \
-        formatting.show(trends["bodyweight"]["smoothed"], "bodyweight_derived")
+def test_the_weight_of_get_trends_is_the_weigh_ins_as_they_were_logged(seeded):
+    """The seed's 28 weigh-ins, one a day: the series is each of them, now is the last one, and nothing is smoothed."""
+    weight = services.get_trends(seeded.id)["bodyweight"]
+    _, weighed, _, _, _ = numbers_for(seeded)
+    assert weight["series"] == [{"date": one.date.isoformat(), "kg": one.kg} for one in weighed]
+    assert len(weighed) == weight["weigh_ins_28d"] == 28
+    assert [weight["series"][n]["kg"] for n in (0, -1)] == [79.9, 78.6]
+    assert (weight["now"], weight["now_on"]) == (78.6, "2026-11-10") and "smoothed" not in weight
 
 
 def test_the_eaten_charts_from_get_days(seeded):
@@ -1101,16 +1102,19 @@ def test_the_body_weight_chart_as_progress_calls_it(seeded):
     trends = services.get_trends(seeded.id)
     assert chart["points"] == trends["bodyweight"]["series"]  # since 28 days back: the same points
     assert chart["points"][0]["date"] == "2026-10-14"
-    root = parsed(bodyweight_svg(chart, today=FIXED))
-    points, goal = chart["points"], chart["goal"]
-    assert desc_of(root) == (
-        f"{formatting.show(len(points), 'count')} weigh-ins from {formatting.day(points[0]['date'], FIXED)} to "
-        f"{formatting.day(points[-1]['date'], FIXED)}. Latest {formatting.show(chart['latest']['kg'], 'weigh_in')} on "
-        f"{formatting.day(chart['latest']['date'], FIXED)}. The line is the smoothed trend, now "
-        f"{formatting.show(trends['bodyweight']['smoothed'], 'bodyweight_derived')}. Goal "
-        f"{formatting.show(goal['target_kg'], 'goal_target')} kg by {formatting.day(goal['target_date'], FIXED)}.")
-    assert len(list(root.iter(f"{SVG}circle"))) == 28
-    page_text_is_clean(root)
+    drawing = drawn.weight(chart, "body-weight-line", today=FIXED, height=124)
+    trail = ET.fromstring(str(drawing))
+    [root] = trail.findall(f"{SVG}svg") or trail.findall("svg")
+    title, desc = list(root)[:2]
+    assert root.get("role") == "img" and title.text == "Body weight"
+    # From the first weigh-in of the 28 days to the latest one, each as it was logged.
+    assert desc.text == ("From 79.9 kg on Wed 14 Oct to 78.6 kg on Tue 10 Nov. Goal 77 kg. "
+                         "28 weigh-ins from Wed 14 Oct to Tue 10 Nov. Latest 78.6 kg on Tue 10 Nov.")
+    assert not tr.check(desc.text, "page"), tr.check(desc.text, "page")
+    assert len([c for c in root.iter() if c.tag.endswith("circle") and c.get("class") == "weighed"]) == 28
+    reads = weight_reads(drawing)
+    assert len(reads) == 28 and [read[2:] for read in (reads[0], reads[-1])] == [
+        ["Wed 14 Oct", "79.9\u00a0kg"], ["Tue 10 Nov", "78.6\u00a0kg"]]
 
 
 def test_of_two_open_body_weight_goals_the_progress_chart_draws_the_one_set_first(make_user, fixed_clock):
