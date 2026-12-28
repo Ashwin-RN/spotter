@@ -58,7 +58,6 @@ REWORDED = {
         "The new notes of a lift session, weigh-in, measurement, food entry, cardio entry, climb or kind of day, up to 2,000 "
         "characters.",
     "Returns the entry before and after, and its new revision.": "Returns it before and after.",
-    "Several weigh-ins can share a day, and water and steps keep each event:": "Weigh-ins, water and steps can share a day:",
     "A note's lift or activity; null clears it.": "A list of what it is about, 1 to 12 names: a lift or activity, a part of the body, kit such "
         "as dumbbell, a figure such as sleep, food or weight, or any word of the person's own, such as wedding or new job.",
     "A food entry's protein in grams, as the person stated them.": "A food entry's protein in grams, as stated.",

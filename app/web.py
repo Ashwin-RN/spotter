@@ -507,11 +507,10 @@ FIELDS_OF = {**EDIT_FIELDS, "saved_food": FOOD_FIELDS}
 # the switch does not stop: tests/test_web_account.py holds the two side by side. The stored values never change. No
 # text a connected model reads comes from these tables.
 CLAUDE_CAN_LINES = {
-    "log_delete": "Your assistant can log and import entries, edit and restore them, save foods, routines, "
-                  "programs and private notes, and set goals. It can change your time zone, units and targets, turn Spotter's "
+    "log_delete": "Your assistant can log and import entries, edit and restore them, save foods, routines "
+                  "and programs, and set goals. It can change your time zone, units and targets, turn Spotter's "
                   "questions off or on, and delete entries, saved foods, routines and programs. "
-                  "Before a delete it shows you the entry, and you say yes where you chose below. A private note, "
-                  "or something that happened, goes at once when you say so. A deleted "
+                  "Before a delete it shows you the entry, and you say yes where you chose below. A deleted "
                   "entry is hidden, so Undo brings it back.",
     "log": "Everything above except deleting. A second measurement of a kind with one value a day, such as "
            "waist or sleep, still replaces the first, which is kept. Every weigh-in stays, and water and "

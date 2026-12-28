@@ -422,8 +422,8 @@ DESCRIPTIONS = {
         "field's own words name the kind it is for. Returns it before and after. A "
         "food entry given another kcal, or an estimate given its own kcal again, becomes the person's own number, "
         "tagged you_said, and its macros become their own grams when every one held is sent. A saved or USDA food sent "
-        "the kcal it already has keeps its source. A cardio estimate is worked out again when the activity or the minutes change. Weigh-ins, water and steps "
-        "can share a day: change one by its own id. A wrong note is edited here. When "
+        "the kcal it already has keeps its source. A cardio estimate is worked out again when the activity or the minutes change. Several weigh-ins "
+        "can share a day, and water and steps keep each event: change one by its own id. A wrong note is edited here. When "
         "something in the person's life changed, save a new note with supersedes instead. restore_entry with "
         "undo_edit undoes the last edit. undo in the answer to items holds what restore_entry takes to put them all "
         "back."
@@ -566,8 +566,8 @@ EDIT_NOTES_WORDS = ("The new notes of a lift session, weigh-in, measurement, foo
                     "kind of day, up to 2,000 characters. null clears them. Not for a note, whose words are text.")
 NOTE_KIND_WORDS = "A note's kind: limit, aim, trying or fact. null clears it."
 NOTE_ABOUT_WORDS = "What a note is about: all of its names, as a list or one text with commas. Takes the place of the old ones."
-NOTE_UNSAID_WORDS = "A limit's figures never to bring up, such as calories: all of them. null clears them."
-NOTE_LASTS_WORDS = "How long a note holds: until changed, passing, or its last day as YYYY-MM-DD."
+NOTE_UNSAID_WORDS = "A limit's figures never to bring up, all of them. null clears them."
+NOTE_LASTS_WORDS = "How long a note holds: until changed, passing, or a last day, YYYY-MM-DD."
 DROP_ABOUT_WORDS = ("What the note or event is about, in place of entry_id, such as wedding, Dubai or left shoulder. With kind "
                     "context, or no kind.")
 DROP_ABOUT_FIX = "Or, for a note or an event, send about: what it is about."

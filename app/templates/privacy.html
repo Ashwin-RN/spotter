@@ -152,7 +152,7 @@
   <ul class="plain-list">
     <li>Your account and everything you log: until you delete it or your account.</li>
     <li>An entry you delete: hidden, and kept until you delete your account, so that Undo can bring it back. A new measurement of the same kind on the same day can take the place of the earlier one, which is then hidden in the same way. Weigh-ins, water and steps are each kept.</li>
-    <li>What an edit replaced: the newest {{ numbers.versions_kept|show("count") }} edits and the newest {{ numbers.versions_kept|show("count") }} other changes for each entry, each removed at the first clean-up after {{ numbers.version_days|show("count") }} days.</li>
+    <li>What an edit replaced: the newest {{ numbers.versions_kept|show("count") }} for each entry, each removed at the first clean-up after {{ numbers.version_days|show("count") }} days. What another change replaced, such as a delete or a restore, is kept the same way, its newest {{ numbers.versions_kept|show("count") }} apart from the edits.</li>
     <li>Changes to your goals and your program, the targets you had before, and what you want of Spotter: as long as your account.</li>
     <li>A set that waits for your yes: until you answer, or delete your account.</li>
     <li>The questions Spotter suggested: each removed at the first clean-up after {{ asked.days|show("count") }} days, but for the last {{ asked.kept|show("count") }} of each kind.</li>

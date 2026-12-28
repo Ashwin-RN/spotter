@@ -721,7 +721,7 @@ The search words and the foods that came back are removed at the first clean-up 
 
 - Your account and everything you log: until you delete it or your account.
 - An entry you delete: hidden, and kept until you delete your account, so that Undo can bring it back. A new measurement of the same kind on the same day can take the place of the earlier one, which is then hidden in the same way. Weigh-ins, water and steps are each kept.
-- What an edit replaced: the newest 10 edits and the newest 10 other changes for each entry, each removed at the first clean-up after 90 days.
+- What an edit replaced: the newest 10 for each entry, each removed at the first clean-up after 90 days. What another change replaced, such as a delete or a restore, is kept the same way, its newest 10 apart from the edits.
 - Changes to your goals and your program, the targets you had before, and what you want of Spotter: as long as your account.
 - A set that waits for your yes: until you answer, or delete your account.
 - The questions Spotter suggested: each removed at the first clean-up after 400 days, but for the last 2 of each kind.
