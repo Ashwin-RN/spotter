@@ -34,7 +34,7 @@ from evals.four_weeks import four_weeks
 from . import signed_in, site_frame
 from . import text_rules as tr
 from .test_pages_text import (ACCOUNTS, BUILT, CLAUDE_SKIPS, ENTRY_MODELS, ERROR_PAGES, FAVICON_LINKS, Node, _ids,
-                              _no_break_units, as_drawn, entered_notes, entered_text, estimate_findings, fixed_day_goals,
+                              as_drawn, entered_notes, entered_text, estimate_findings,
                               get_paths, names_of, page_findings, parse, render_error_page, route_of, step_4_findings,
                               structure_findings)
 from .test_web import FIXED_NOW, client, only_user, post, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
@@ -450,7 +450,7 @@ def page_rule_findings(s: Seen) -> list[str]:
 
 def goal_error_posts(today: str) -> list[tuple[str, dict]]:
     """The Goals form sent back with its errors on any account, one kind at a time: Body weight with a start typed
-    and a two-line note, Lift with two problems, Cardio time's distance, Measurement's sleep, and a post with no kind
+    and a two-line note, Lift with two problems, Cardio time's distance, Measurement's kind, and a post with no kind
     (its line at the top of the form). The target date is 60 days after the person's today."""
     by = (date.fromisoformat(today) + timedelta(days=60)).isoformat()
     return [("/goals", {"kind": "bodyweight", "target_value": "abc", "target_date": by, "start_value": "eighty",
@@ -458,7 +458,7 @@ def goal_error_posts(today: str) -> list[tuple[str, dict]]:
             ("/goals", {"kind": "lift", "exercise": "", "target_value": "lots", "target_date": by}),
             ("/goals", {"kind": "cardio_best", "exercise": "Outdoor Run", "distance_km": "900", "target_value": "27",
                         "target_date": by}),
-            ("/goals", {"kind": "measurement", "measurement_kind": "sleep_hours", "target_value": "8",
+            ("/goals", {"kind": "measurement", "measurement_kind": "wrist", "target_value": "8",
                         "target_date": by}),
             ("/goals", {"target_value": "75", "target_date": by})]
 
@@ -2434,54 +2434,6 @@ def test_the_closing_check_finds_what_it_names():
     assert unclosed_findings("<main><img src='/x'></img></main>")
     assert unclosed_findings("<main><span/></main>")
     assert unclosed_findings('<main><img src="/x"><br></main>') == []
-
-
-# The picture of What it looks like: one SVG file, served from /static, built once by a script: the body weight goal's
-# Goals card on the fixed day.
-PICTURE = STATIC / "landing-goals.svg"
-
-
-def picture_root() -> ET.Element:
-    return ET.fromstring(PICTURE.read_text(encoding="utf-8"))
-
-
-def _texts(node: ET.Element) -> list[str]:
-    return ["".join(t.itertext()) for t in node.iter(f"{{{SVG_NS}}}text")]
-
-
-def test_the_landing_picture_is_served_as_an_image_the_page_draws_at_its_own_size(client):
-    picture = web.LANDING_PICTURE
-    assert picture["src"] == "/static/" + PICTURE.name
-    r = client.get(picture["src"])
-    assert r.status_code == 200 and r.headers["content-type"].split(";")[0] == "image/svg+xml"
-    assert r.content == PICTURE.read_bytes()
-    root = picture_root()
-    width, height = root.get("width"), root.get("height")
-    assert root.get("viewBox") == f"0 0 {width} {height}"
-    assert (str(picture["width"]), str(picture["height"])) == (width, height)
-    assert 0 < len(picture["alt"]) <= 100 and not re.search(r"\d", picture["alt"])
-    assert svg_clean(PICTURE.read_text(encoding="utf-8")) == []  # no script and nothing from outside
-
-
-def test_the_landing_picture_is_the_body_weight_goals_card_on_the_fixed_day(client, make_user, monkeypatch):
-    """The card's words, read from the file in order: the label, the status tag, the date, then the rows, each label
-    with its own value as the Goals page prints it: the now figure and Plan line today from goal_charts, the figures
-    the reply's plan_line says, then Soonest it is reached, the first day of its range. The only date under the chart is the goal's own."""
-    listed, read = fixed_day_goals(make_user, monkeypatch)
-    goal, page_goal, today = listed["goals"][0], read["goals"][0], listed["today"]
-    assert goal["kind"] == page_goal["kind"] == "bodyweight"
-    by = formatting.day(goal["target_date"], today)
-    q, widened, now = web.goal_quantity(page_goal), web.now_widened(page_goal), web.now_words(page_goal)
-    rows = [now[0].upper() + now[1:], web.show_filter(page_goal["latest"], q, widened),
-            "Plan line today", web.show_filter(page_goal["should_be_today"], q, widened),
-            "Soonest it is reached", formatting.day(goal["projected_range"]["from"], today)]
-    root = picture_root()
-    [chart] = root.findall(f"{{{SVG_NS}}}svg")
-    shown, charted = _texts(root), _texts(chart)
-    assert shown[:3] == [_no_break_units(goal["label"]), web.STATUS_TAGS[goal["status"]], f"by {by}"]
-    assert shown[3 + len(charted):] == rows
-    assert f"{rows[1]} now against {rows[3]} on the plan line today:".replace(tr.NBSP, " ") in goal["plan_line"]
-    assert [t for t in charted if re.fullmatch(r"\w{3} \d{1,2} \w{3}(?: \d{4})?", t)] == [by]
 
 
 # ---------------------------------------------------------------- the food pages at 320 and 375 px (macros P4)

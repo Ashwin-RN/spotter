@@ -120,10 +120,11 @@ def test_goals_with_no_date_stand_in_a_group_of_their_own_with_no_plan_and_no_da
     weigh(80, 0)
     aimed, waits = aim(kind="bodyweight", target_value=72), aim(kind="measurement", measurement_kind="hips", target_value=90)
     page = client.get("/goals").text
-    assert "on track" not in text(signed_in.panel(page, "Your goals"))  # none has a date: none is counted
-    assert "on track" not in client.get("/today", follow_redirects=True).text
+    said, standing = text(signed_in.panel(page, "Your goals")), client.get("/today", follow_redirects=True).text
+    assert said.startswith("Your goals 2 goals 2 with no date. ") and "on track" not in said  # none has a date: none is judged
+    assert signed_in.rows(signed_in.panel(standing, "Goals and more"))["Goals"] == "2 goals" and "on track" not in standing
     held = signed_in.goal(page, aimed)
-    assert (held["verdict"], held["small"]) == ("8 kg to go", "80\u00a0kg 7-day average now") and held["way"]["mark"] is False
+    assert (held["verdict"], held["small"]) == ("8 kg to go", "80\u00a0kg now") and held["way"]["mark"] is False
     assert held["path"] is None and not {t for t, _ in held["facts"]} & {"Plan for today", "Needed", "So far"}
     held = signed_in.goal(page, waits)
     assert (held["verdict"], held["small"], held["way"], held["path"]) == ("Nothing logged yet", "", None, None)
@@ -241,26 +242,31 @@ def test_a_goal_has_one_verdict(more, said):
 
 
 def test_the_count_on_track_takes_the_limits_that_are_kept():
-    goals = [{"status": s} for s in ("on track", "reached", "behind", "not enough data")]
-    assert glance.on_track(goals, [{"kept": True}, {"kept": False}, {"kept": None}]) == (3, 7)
+    """"of" how many is said only where every goal can be judged: a limit nobody knows of yet is no miss."""
+    goals = [{"status": s, "latest": 80.0} for s in ("on track", "reached", "behind", "not enough data")]
+    kept, broken, unknown = ({"kept": k} for k in (True, False, None))
+    assert glance.standing(goals[:3], [kept, broken]) == ("3 of 5 on track", "1 reached")
+    assert glance.standing(goals, [kept, broken, unknown]) == (
+        "3 on track", "1 reached, 2 too early to say, 2 with more to go")
 
 
 def test_a_goal_with_no_date_is_on_no_track_until_it_is_reached():
     assert glance.verdict({**REPS, "status": "no date"}).replace("\u00a0", " ") == "4 reps to go"
-    goals = [{"status": s} for s in ("on track", "no date", "behind", "reached")]
-    assert glance.on_track(goals) == (2, 3) and glance.on_track([{"status": "no date"}]) == (0, 0)
+    goals = [{"status": s, "latest": 80.0} for s in ("on track", "no date", "behind", "reached")]
+    assert glance.standing(goals) == ("2 on track", "1 reached, 1 with no date, 1 with more to go")
+    assert glance.standing(goals[1:2]) == ("1 goal", "1 with no date")
 
 
 def test_what_is_left_is_never_under_0():
     assert glance.to_go(84, 90) == 6 and glance.to_go(100, 90) == 0
 
 
-def test_how_far_the_trend_went_is_between_the_two_printed_figures():
-    points = [{"date": "2026-12-01", "smoothed": 79.94}, {"date": "2026-12-28", "smoothed": 79.16}]
-    assert glance.moved(points, ON) == "Down 0.7 kg since Tue 1 Dec"
+def test_how_far_the_weight_went_is_between_the_two_printed_figures():
+    points = [{"date": "2026-12-01", "kg": 79.944}, {"date": "2026-12-10", "kg": 81}, {"date": "2026-12-28", "kg": 79.156}]
+    assert glance.moved(points, ON) == "Down 0.78\u00a0kg since Tue 1 Dec"  # 79.94 to 79.16, as printed
     assert glance.moved(points[:1], ON) is None
-    assert glance.moved([points[0], {**points[1], "smoothed": 79.91}], ON) == "The same as Tue 1 Dec"
-    assert (glance.rate(-0.24), glance.rate(0.0)) == ("Down 0.24 kg a week", "Level")
+    assert glance.moved([points[0], {**points[2], "kg": 79.941}], ON) == "The same as Tue 1 Dec"
+    assert (glance.rate(-0.24), glance.rate(0.0)) == ("Down 0.24\u00a0kg a week", "Level")
 
 
 def test_a_bar_past_its_goal_draws_what_is_over_apart():
@@ -296,7 +302,9 @@ def test_today_says_what_get_log_and_get_goals_say(full):
     said = main_of(full.get(f"/day/{today}").text).text().replace("\u00a0", " ")
     food = log["days"][0]["food"]
     assert f"{food['total_kcal']:,} kcal" in said and f"{food['remaining_kcal']:,} kcal left" in said
-    assert "{} of {} on track".format(*glance.on_track(held["goals"], held.get("limits") or [])) in said
+    standing = glance.standing(held["goals"], held.get("limits") or [])
+    assert signed_in.rows(signed_in.panel(full.get(f"/day/{today}").text, "Goals and more"))["Goals"] == standing.said
+    assert "on track" in standing.said
 
 
 def test_goals_says_each_goals_label_verdict_and_figure(full):
@@ -447,6 +455,7 @@ def test_a_day_that_is_not_today_has_neither_the_trend_nor_the_goals(full):
         r = full.get(f"/day/{day}")
         said = main_of(r.text).text().replace("\u00a0", " ")
         assert r.status_code == 200 and held in said and "Body weight" not in said and "on track" not in said, day
+        assert signed_in.panel(r.text, "Goals and more") is None and "Goals" not in signed_in.rows(r.text), day
 
 
 # ---------------------------------------------------------------- Settings: every refusal, and what was agreed to
@@ -708,7 +717,7 @@ def test_no_button_has_a_text_weight_or_size_of_its_own():
 # ---------------------------------------------------------------- each weigh-in on the weight line
 
 @pytest.mark.parametrize("which", [0, 1], ids=["today", "progress"])
-def test_each_weigh_in_is_a_dot_with_its_day_and_figure_and_the_trend_is_the_one_large_figure(client, which):
+def test_each_weigh_in_is_a_dot_with_its_day_and_figure_and_the_latest_is_the_one_large_figure(client, which):
     sign_in(client)
     uid, today = only_user().id, today_of(only_user())
     on = lambda n: formatting.day(today - timedelta(days=n), today)  # noqa: E731
@@ -717,23 +726,28 @@ def test_each_weigh_in_is_a_dot_with_its_day_and_figure_and_the_trend_is_the_one
     page = client.get(pages()[which]).text
     line = weight_line(page)
     assert line["dots"] == [f"{on(9)}: 80 kg", f"{on(7)}: 81 kg", f"{on(5)}: 79.5 kg", f"{on(3)}: 80.5 kg",
-                            f"{on(0)}: 81 kg, average of 2"]
-    assert [read[4] for read in line["reads"]] == [f"Weighed {dot.split(': ')[1]}" for dot in line["dots"]] and line["lined"]
-    assert f"6 weigh-ins on 5 days, each day's averaged, from {on(9)} to {on(0)}. Latest weigh-in 82 kg on {on(0)}." in line["name"]
-    trend = services.get_trends(uid)["bodyweight"]["smoothed"]
+                            f"{on(0)}: 82 kg"]
+    assert [": ".join(map(text, read[2:])) for read in line["reads"]] == line["dots"] and line["lined"]
+    assert line["name"] == (f"Body weight. From 80 kg on {on(9)} to 82 kg on {on(0)}. 6 weigh-ins on 5 days, "
+                            f"the later one of a day drawn, from {on(9)} to {on(0)}. Latest weigh-in 82 kg on {on(0)}.")
     [big] = [p for p in main_of(page).find_all("p") if "data-read-figure" in p.attrs and "kg" in p.text()]
-    assert big.text() == formatting.show(trend, "bodyweight_derived", page=True) == line["reads"][-1][3]
+    assert big.text() == "82\u00a0kg" == line["reads"][-1][3]
+    assert f"Up 2 kg since {on(9)}" in text(signed_in.panel(page, "Body weight"))
 
 
-def test_the_trend_is_a_line_from_the_5th_day_and_the_weigh_ins_are_dots_from_the_2nd(client):
+def test_the_weigh_ins_are_dots_on_a_line_from_the_2nd_day(client):
     sign_in(client)
     uid, today = only_user().id, today_of(only_user())
     for n in range(1, 7):
         ok(services.log_bodyweight(uid, {"kg": 80 + n / 10, "date": (today - timedelta(days=8 - n)).isoformat()}, "claude"))
-        if n > 1:
-            line, said = weight_line(page := client.get("/progress").text), " ".join(main_of(page).text().split())
-            assert (len(line["dots"]), line["lined"]) == (n, n >= 5) and "Dots are weigh-ins." in said
-            assert ("They are joined by a line from the 5th day." in said) == (n < 5)
+        page = client.get("/progress").text
+        if n == 1:  # one alone is no line and no dot: the panel says when there is one
+            assert not [c for c in main_of(page).find_all("circle") if "weighed" in c.classes]
+            assert "One weigh-in in the last 28 days. The chart starts from the second one." in text(main_of(page))
+            continue
+        line, said = weight_line(page), text(main_of(page))
+        assert (len(line["dots"]), line["lined"]) == (n, True) and "Dots are weigh-ins." in said
+        assert "joined by a line" not in said
 
 
 def test_how_far_the_weight_went_is_between_the_two_weigh_ins_as_logged():
@@ -771,16 +785,16 @@ def test_the_weight_line_goes_through_the_weigh_ins_and_nothing_on_it_is_smoothe
                                                                      if s.attrs.get("aria-labelledby") in ("weight-title", "body-weight-title")][0])
 
 
-def test_a_day_of_several_weigh_ins_says_its_average_and_the_large_figure_is_the_latest(client):
+def test_a_day_of_several_weigh_ins_is_the_later_one_and_so_is_the_large_figure(client):
+    """Whichever is the heavier: a day has one weight, the one logged last."""
     sign_in(client)
     uid, today = only_user().id, today_of(only_user())
-    for back, kg in ((2, 80), (1, 81), (0, 80), (0, 82)):
+    for back, kg in ((2, 80), (1, 81), (1, 79.4), (0, 80), (0, 82)):
         ok(services.log_bodyweight(uid, {"kg": kg, "date": (today - timedelta(days=back)).isoformat(), "mode": "reading"}, "claude"))
     page = client.get("/progress").text
-    reads = weight_line(page)["reads"]
-    assert [text(said) for said in reads[-1][3:]] == ["81 kg", "The average of 2"] and [len(read) for read in reads] == [4, 4, 5]
+    assert [[text(said) for said in read[3:]] for read in weight_line(page)["reads"]] == [["80 kg"], ["79.4 kg"], ["82 kg"]]
     [big] = [p for p in main_of(page).find_all("p") if "data-read-figure" in p.attrs and "kg" in p.text()]
-    assert text(big) == "82 kg"
+    assert text(big) == "82 kg" and "Each dot is a day, at its last weigh-in." in text(signed_in.panel(page, "Body weight"))
 
 
 def test_a_goal_behind_its_plan_says_what_is_left_and_why(client):
@@ -799,11 +813,13 @@ def test_a_goal_behind_its_plan_says_what_is_left_and_why(client):
     page = client.get("/goals").text
     [goal] = [d for d in main_of(page).find_all("details") if d.attrs.get("id") == f"goal-{held['goal_id']}"]
     said = text(goal)
-    assert said.startswith("Body weight 74 kg 6.1 kg to go") and "0 of 1 on track" in text(main_of(page))
+    assert said.startswith("Body weight 74 kg 6 kg to go")
+    assert text(signed_in.panel(page, "Your goals")).startswith("Your goals 1 goal ")
     assert "it is not moving towards the target" in said
     assert "Ask your assistant how to reach this target by its date." in said and "behind" not in said.casefold()
     assert facts(goal)["Plan for today"] == "77 kg" and {"Needed", "So far"} <= set(facts(goal))
-    assert client.get(pages()[0]).text.count("0 of 1 on track") == 1
+    assert signed_in.rows(signed_in.panel(client.get(pages()[0]).text, "Goals and more"))["Goals"] == "1 goal"
+    assert "on track" not in text(main_of(page))
 
 
 def test_what_stands_in_a_stretched_box_is_styled_by_a_class_of_its_own(full):
