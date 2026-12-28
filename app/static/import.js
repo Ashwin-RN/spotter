@@ -552,7 +552,7 @@
     { id: "hevy_workouts", app: "Hevy", source: "hevy", verified: true, kind: "lift", format: "dmy_text",
       test: function (h) { return all(h, ["title", "start_time", "exercise_title", "set_index", "set_type", "reps"]) && some(h, ["weight_kg", "weight_lbs"]); },
       fields: { title: "workout", start_time: "start", end_time: "end", description: "notes", exercise_title: "exercise", set_type: "set_type", weight_kg: "weight", weight_lbs: "weight", reps: "reps", distance_km: "distance", distance_miles: "distance", duration_seconds: "seconds",
-        superset_id: "keep_note", exercise_notes: "keep_note", rpe: "rpe" }, noted: ["rpe"],
+        superset_id: "superset", exercise_notes: "keep_note", rpe: "rpe" }, noted: ["superset_id", "rpe"],
       options: { warmups: true } },
     { id: "hevy_measurements", app: "Hevy", source: "hevy", verified: true, kind: "body", format: "dmy_text",
       test: function (h) { return h[0] === "date" && some(h, ["weight_kg", "weight_lbs"]) && h.indexOf("fat_percent") >= 0; },
@@ -695,7 +695,7 @@
     { id: "spotter_lift_sets", app: "Spotter", source: "spotter", verified: true, kind: "lift", units: { weight_unit: "kg" },
       test: function (h) { return all(h, ["session_id", "exercise", "set_number", "weight_kg", "reps"]); },
       fields: { session_id: "session", exercise: "exercise", weight_kg: "weight", reps: "reps", time_s: "seconds", distance_m: "distance_m",
-        reps_left: "reps_left", warm_up: "warmup", side: "side", rest_s: "rest_s", technique: "technique", setup: "setup" }, joined: true },
+        reps_left: "reps_left", warm_up: "warmup", same_set: "same_set", side: "side", rest_s: "rest_s", technique: "technique", setup: "setup" }, joined: true },
     { id: "spotter_food", app: "Spotter", source: "spotter", verified: true, kind: "food", format: "iso",
       test: function (h) { return all(h, ["id", "date", "meal", "description", "kcal", "deleted_at"]); },
       fields: { date: "date", meal: "meal", description: "description", kcal: "kcal", deleted_at: "deleted",
@@ -992,9 +992,13 @@
     rpe: { of: SET, as: "reps_left", words: "RPE of the set, kept as reps left", takes: spanOf(), number: true,
       read: function (text, rule) { var n = plainAmount(text, rule); return n === null ? null : exact(rule.zero + rule.by * n); } },
     warmup: { of: SET, as: "warm_up", takes: function () { return "true or false, or yes or no"; }, read: function (text) { return own(YES_NO, norm(text)); } },
+    // a drop or a rest-pause: the set before it going on. The first set of a lift is never one (lifts.begun)
+    same_set: { of: SET, words: "Part of the set before it, such as a drop, true or yes", takes: function () { return "true or false, or yes or no"; },
+      read: function (text) { return own(YES_NO, norm(text)); } },
     side: { of: SET, words: "Side, left or right", takes: listed, read: choice },
     rest_s: { of: SET, words: "Rest before the set, in seconds", takes: spanOf("seconds"), unit: "s", read: function (text, rule) { return amount(timeIn(text, 1), rule); } },
     technique: { of: SET, words: "How the set was done, such as paused", takes: ownWords, read: labels, join: together },
+    superset: { of: SET, as: "technique", words: "Superset, by its number", takes: ownWords, read: function (text, rule) { return labels("superset " + text, rule); }, join: together },
     setup: { of: SET, words: "Set-up, such as seat 4 or pin 12", takes: ownWords, read: labels, join: together },
     start: { of: EITHER, words: "When it started, with the date or beside it", takes: function () { return "a time of day, or a date with one, on the entry's own day"; }, join: earliest,
       read: function (text, rule, at) { var began = at.moment(text); return began && began.slice(0, 10) !== at.day && dayOf(began) !== at.day ? null : began; } },
@@ -1014,10 +1018,10 @@
     match: { of: ENTRY, words: "Match: who or what it was, such as doubles", takes: ownWords, read: labels, join: together },
     result: { of: ENTRY, words: "Result of the match: won, lost or drew", takes: listed, read: labels, join: together }
   };
-  // A word of a set type that says a detail, as the field and the cell that say the same. Any other word (a drop set)
-  // stays in the note.
-  var TYPE_SAYS = { warmup: ["warmup", "yes"], failure: ["reps_left", "0"] };
-  function typeSays(text) { return /warm/.test(norm(text)) ? TYPE_SAYS.warmup : own(TYPE_SAYS, norm(text)); }
+  // What a set type says, as the fields that say the same, each with its cell. Any other word stays in the note.
+  var TYPE_SAYS = { warmup: { warmup: "yes" }, failure: { reps_left: "0" }, dropset: { same_set: "yes", technique: "drop set" },
+    restpause: { same_set: "yes", technique: "rest-pause" } };
+  function typeSays(text) { return /warm/.test(norm(text)) ? TYPE_SAYS.warmup : own(TYPE_SAYS, norm(text).replace(/[^a-z]/g, "")); }
   // Each row of the table put in the lists every field is in: the choices of its kinds (before the units and the notes),
   // its words, its unit, and the numbers whose comma or dot is read by their column.
   Object.keys(DETAILS).forEach(function (f) {
@@ -1037,7 +1041,7 @@
       var row = DETAILS[f], name = row.as || f, given = [];
       if (row.of[kind] !== level) return;
       if (cells[f]) given.push([cells[f], cells.colOf[f]]);
-      if (type && type[0] === f) given.push([type[1], cells.colOf.set_type]);
+      if (type && own(type, f)) given.push([type[f], cells.colOf.set_type]);
       given.forEach(function (g) {
         var label = labelOf(entry.table, g[1]), text = String(raw[g[1]]).trim(), made = { turned: Object.create(null) }, rule = ruleOf(kind, level, f);
         var value = row.read(row.unit ? inOwnUnit(entry, { units: [] }, f, g[0], g[1], made) : g[0], rule, at, out.values);
@@ -1045,6 +1049,7 @@
         if (value === null) { out.kept.push([label, text, "It takes " + row.takes(rule) + "."]); return; }
         Object.keys(made.turned).forEach(function (k) { said.turned[k] = (said.turned[k] || 0) + made.turned[k]; });
         if (!out.values[name]) out.values[name] = { value: value, label: label, text: text };
+        else if (row.join === together && together([out.values[name].value, value])) out.values[name].value = together([out.values[name].value, value]);
         else if (!same(out.values[name].value, value)) out.kept.push([label, text, "Another column of the row says it otherwise."]);
       });
     });
