@@ -171,7 +171,7 @@ function meals(gauges, foods, tell, head) {
       const list = foods[i]?.map(([what, much, ...figures]) => [what, much, ...two.map(k => figures[k])]);
       head?.(...(name ? [name] : []));
       tell(name ?? '', two.map(k => gauges[k].dial.name), list, g.box.querySelector('.pick'));
-      return said[0] && [...two.map(k => said[k]), ...(list ?? []).map(f => f.join(', '))].join('; ');
+      return said[0] && [...two.map(k => said[k]), ...(list ?? []).map(f => f.join(', '))].join('. ');
     });
   }
 }
@@ -413,7 +413,7 @@ function asked({ _meta, structuredContent, isError }) {
   const card = _meta?.[KEY];
   if (card?.tiles?.length || card?.lines?.length) return card;
   const said = String(structuredContent?.summary ?? '').split(/(?<=\.) /)[0];
-  return { lines: [isError || structuredContent?.error ? { mark: 'none', name: 'Not logged', words: 'The chat says why.' } : { mark: 'new', name: 'Logged', words: said }] };
+  return { lines: [isError || structuredContent?.error ? { mark: 'none', name: 'One try did not go in', words: 'What went in has a card of its own.' } : { mark: 'new', name: 'Logged', words: said }] };
 }
 
 /** The seal round a card lets no font file in. One handed over as bytes is not a file. */

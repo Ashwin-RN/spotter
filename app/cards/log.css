@@ -241,9 +241,6 @@ h3 { font: 600 15px/20px var(--text); letter-spacing: -.012em; }
   }
 }
 
-/* words a person typed can be long: they are cut where their room ends, and the chat has them whole */
-.note, .lines b, .lines span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
-
 /* what has no graph: a plain row each. The mark at the left says what the words say too: new, there already, not in the record */
 .lines { border-radius: 16px; overflow: hidden; background: var(--ground); }
 .tiles + .lines { margin-top: 6px; }

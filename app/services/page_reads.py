@@ -170,7 +170,8 @@ class _Moment:
         self.unsaid: frozenset[str] = frozenset()  # figures the person never wants brought up (memory.unsaid), for an assistant
         self.last = ask.on[1] if ask.on else today  # before period, which can ask what goals there are
         self.first, self.last = self.period(ask)
-        self.under: dict[str, str] = {}  # Shown.under: _lift notes its own where the sentence is written, _gather the rest
+        self.under: dict[str, str] = {}  # Shown.under, noted by _gather
+        self.line_of_weight: body.Line | None = None  # the line of body weight, once it is drawn
         self.holes: dict[str, list[tuple[date, date]]] = {}  # the stretches of a thing's line with no figure, and
         self.began: dict[str, date] = {}  # the first day it has one of, by the thing's name, both noted where the line is made
         self.notes: dict[str, list[str]] = {}  # for a page, what goes with each strip's line (_noted)
@@ -664,6 +665,7 @@ class _Moment:
         if not points:
             return (("", ()),)
         own = self.figures("weight")
+        self.line_of_weight = held
         self.seek("weight", own, own, ("week", 1) if held.by == "week" else None)
         return (("", _one_line(points, day_rules.breaks(day for day, _ in self.weighed))),)
 
@@ -1224,12 +1226,8 @@ def _windows_words(m: _Moment) -> str:
     last days."""
     if m.first is None:
         return "A lift's two figures are its best in its first 28 days and in its last 28, or in each half of a shorter record."
-    return _best_of(m, metrics.windows(m.first, m.last, m.start), "A lift's")
-
-
-def _best_of(m: _Moment, spans: tuple[tuple[date, date], tuple[date, date]], whose: str) -> str:
-    earlier, recent = (formatting.days(*span, m.today) for span in spans)
-    return f"{whose} two figures are its best of {earlier} and of {recent}."
+    earlier, recent = (formatting.days(*span, m.today) for span in metrics.windows(m.first, m.last, m.start))
+    return f"A lift's two figures are its best of {earlier} and of {recent}."
 
 
 def _sessions_in(m: _Moment, exercise: str) -> int:
@@ -1254,19 +1252,22 @@ def _lift_alone(m: _Moment, exercise: str) -> tuple[dict, tuple | None]:
 
 def _lift_sentence(m: _Moment, exercise: str, moved: dict | None = None) -> str:
     moved = moved or lifts.moved(m.lifts_then(exercise), exercise, m.first, m.last)
-    n = _sessions_in(m, exercise)
-    return f"{m.called(exercise)}: {_moved_words(m, exercise, moved)}" + (f", {_count(n, 'sessions')} {m.within}." if n else ".")
+    n, began = _sessions_in(m, exercise), min((on for on, _, _ in m.lifts_then(exercise).sets.get(exercise, ())), default=m.start)
+    over = "so far" if began > m.start else m.within  # a period is never said to be longer than the record
+    return f"{m.called(exercise)}: {_moved_words(m, exercise, moved)}" + (f", {_count(n, 'sessions')} {over}." if n else ".")
 
 
 def _lift_went(m: _Moment, exercise: str, moved: dict, spans: tuple | None) -> str:
-    """As _went, of a lift by itself: "Bench Press: up 4 kg since the best of 8 Sep to 5 Oct. "."""
+    """As _went, of a lift by itself: "Bench Press: up 4 kg since 1 Oct. ", the first day the earlier of the two was reached."""
     if moved["change"] is None:
         return ""
     quantity = MEASURE_QUANTITY[moved["measure"]]
     change = m.change(m.apart(moved["now"]["value"], moved["then"]["value"], quantity), quantity)
     if moved["measure"] == "least_help" and change != "no change":
         change += " of help"
-    return f"{m.called(exercise)}: {change} since the best of {formatting.days(*spans[0], m.today)}. "
+    (first, last), kind = spans[0], lifts.best_kind(exercise)
+    since = next(on for on, _, sets in m.lifts_then(exercise).sets[exercise] if first <= on <= last and lifts._top(kind, sets) == moved["then"])
+    return f"{m.called(exercise)}: {change} since {m.on(since)}. "
 
 
 # How progress.moves begins a lift's change over a period of so many days: the same two stretches as metrics.windows.
@@ -1345,9 +1346,6 @@ def _lift(m: _Moment, name: str) -> Read:
     moved, spans = _lift_alone(m, exercise)
     went = _lift_went(m, exercise, moved, spans)
     says = [went + _lift_sentence(m, exercise, moved)]
-    if spans:
-        m.under[name] = _best_of(m, spans, "Its")
-        says.append(m.under[name])
     says += [] if m.page else _pace_of(m, exercise, whole=True, opened=MEASURE_QUANTITY[moved["measure"]] if went else None)
     says += filter(None, [_record_words(m, exercise)])
     held = m.lifted(exercise)
@@ -2913,7 +2911,8 @@ class Shown:
     person's day and clock. names: the link name of each lift and activity an entry's heading names, None for one no link
     can say. under: {the link name of a strip's thing: the sentences that go under what is drawn of it}. paragraphs: the lead
     in its paragraphs, where it is a review; () for any other, which is printed as it is. holes: {the link name of a line's thing:
-    the first and the last day of each stretch with no figure}, by the days logged and not by the marks (_Moment.seek)."""
+    the first and the last day of each stretch with no figure}, by the days logged and not by the marks (_Moment.seek). weighed:
+    (the body.Line of body weight, [the latest weigh-in, its day] in words), None where none is drawn."""
     title: str
     lead: str
     drawings: list[pieces.Drawing]
@@ -2926,10 +2925,18 @@ class Shown:
     under: dict[str, str]
     paragraphs: tuple[str, ...] = ()
     holes: Mapping[str, list[tuple[date, date]]] = field(default_factory=dict)
+    weighed: tuple[body.Line, list[str]] | None = None
 
 
 def _drawn(m: _Moment, page: bool) -> tuple[str, str, list[pieces.Drawing]]:
     return pieces.compose(m.ask, _merged(r for _, _, reads in _gather(m, page) for r in reads))
+
+
+def _weighed(m: _Moment) -> tuple[body.Line, list[str]] | None:
+    if m.line_of_weight is None:
+        return None
+    day, kg = body.latest(m.weighed, m.today)
+    return m.line_of_weight, [m.number(kg, "weigh_in"), formatting.day(day, m.today)]
 
 
 def shown(user_id: int, ask: Ask) -> Shown | dict:
@@ -2941,7 +2948,7 @@ def shown(user_id: int, ask: Ask) -> Shown | dict:
         headed = {e["heading"] for d in drawings for r in d.data for e in r.entries or () if e["kind"] in EXERCISED}
         return Shown(title, lead, drawings, m.start, m.last, own_first, today,
                      users.now_for(user).strftime("%H:%M"), {x: m.link(x) for x in headed if x}, m.under,
-                     m.whole.paragraphs if m.whole and lead == m.whole.summary else (), m.holes)
+                     m.whole.paragraphs if m.whole and lead == m.whole.summary else (), m.holes, _weighed(m))
     return _open(user_id, work)
 
 

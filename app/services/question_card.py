@@ -37,7 +37,7 @@ from types import SimpleNamespace
 
 from app import calllog, charts, db, formatting, pieces, users
 from app.models import User
-from app.services import body, memory, page_reads, subjects
+from app.services import cards, memory, page_reads, subjects
 
 log_ = logging.getLogger("spotter.cards")
 
@@ -60,12 +60,11 @@ def of(user_id: int, out: dict) -> dict | None:
         held = page_reads.shown(user_id, ask) if ask else None
         if held is None or isinstance(held, dict):
             return None
-        weight = any(read.piece.name == "weight" for drawing in held.drawings for read in drawing.data)
-        weighed = _weighed(user_id, ask, today) if weight else None
-        parts = [part for drawing in held.drawings if (part := _part(drawing, held, unsaid, weighed))]
+        parts = [part for drawing in held.drawings if (part := _part(drawing, held, unsaid))]
         if all(part["kind"] == "words" for part in parts):
             return None  # one sentence is the whole answer, and the chat has said it
-        return {"title": held.title, "lead": subjects.without(held.lead, unsaid), "view": view, "ask": _again(ask), "parts": parts}
+        return cards.stops({"title": held.title, "lead": subjects.without(held.lead, unsaid), "view": view, "ask": _again(ask),
+                            "parts": parts})
     except Exception as error:  # noqa: BLE001 - no answer fails for its card
         log_.error("A question's card could not be worked out: %s.", calllog.crash_text(error))
         return None
@@ -87,25 +86,20 @@ def _left_out(unsaid, out: dict) -> frozenset[str]:
     return frozenset(name for name in unsaid if not subjects.quiet(said, {name}))
 
 
-def _weighed(user_id: int, ask, today: date) -> dict:
-    """What the marks of a weight's line are, which the read has drawn (_Moment.weight_line): {by, latest, when}, by the same
-    body.line. by, latest: None unless each is a week's average. when: a week's first day to its days in words, and nothing of a
-    line by the day."""
-    with db.new_session() as s:
-        m = page_reads._Moment(s, s.get(User, user_id), ask, today)
-        line = body.line(m.weighed, today, m.start, m.last)
-        if line.by != "week" or not line.points:
-            return {"by": None, "latest": None, "when": {}}
-        when = {point.first: formatting.days(point.first, point.last, today) for point in line.points}
-        day, kg = body.latest(m.weighed, today)
-        return {"by": WEEKLY, "latest": [m.number(kg, "weigh_in"), formatting.day(day, today)], "when": when}
+def _weighed(held) -> dict:
+    """What the marks of a weight's line are, which the read has drawn (Shown.weighed): {by, latest, when}. by, latest: None unless
+    each is a week's average. when: a week's first day to its days in words, and nothing of a line by the day."""
+    line, latest = held.weighed
+    if line.by != "week":
+        return {"by": None, "latest": None, "when": {}}
+    return {"by": WEEKLY, "latest": latest, "when": {point.first: formatting.days(point.first, point.last, held.today) for point in line.points}}
 
 
-def _part(drawing, held, unsaid, weighed) -> dict | None:
+def _part(drawing, held, unsaid) -> dict | None:
     reads = [read for read in drawing.data if not subjects.quiet(read.said, unsaid)]
     if not reads:
         return None
-    lines = _lines(reads, held, unsaid, weighed) if drawing.picture == "strips" else []
+    lines = _lines(reads, held, unsaid) if drawing.picture == "strips" else []
     of_all = () if lines else (x for read in reads for x in read.says)  # what is said of one line goes with it
     says = _said((*drawing.says, *of_all), unsaid)
     part = {"id": drawing.id, "show": _about(reads[0]), "kind": KINDS[drawing.picture], "name": reads[0].said, "says": says}
@@ -150,7 +144,7 @@ def _row(group: dict) -> dict:
     return {"name": name, "number": None if number is None else float(number), "words": words}
 
 
-def _lines(reads: list, held, unsaid, weighed) -> list[dict]:
+def _lines(reads: list, held, unsaid) -> list[dict]:
     """A line for each thing in the part, and one for each kind of it, such as a grade of climb."""
     by_strip: dict[str, list] = {}
     for read in reads:
@@ -158,7 +152,7 @@ def _lines(reads: list, held, unsaid, weighed) -> list[dict]:
     out = []
     for name, some in by_strip.items():
         own = next((read for read in some if read.piece.about != "goal"), some[0])
-        weight = weighed if own.piece.name == "weight" and own.series else None
+        weight = _weighed(held) if own.piece.name == "weight" and held.weighed else None
         said = (*(x for read in some for x in read.says), *subjects.sentences(held.under.get(name, "")))
         note, says = _note(own.said, subjects.without(held.lead, unsaid), _said(said, unsaid))
         for row in charts._strip_rows(some, held.first, held.last):

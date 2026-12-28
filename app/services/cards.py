@@ -25,6 +25,8 @@ its version from before does not hold. So a call sent again shows what was there
 
 Every graph ends on the day of what was logged, so its last point is what was logged and never a later day. Figures the
 person never wants brought up are left off, as they are out of the answer (bears_on.at_save)."""
+import functools
+import itertools
 import json
 import logging
 import re
@@ -35,7 +37,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 
 from app import calllog, day_rules, db, details, fitness_store, formatting, metrics, rules, shapes, users
-from app.models import User
+from app.models import Exercise, User
 from app.services import (
     body, cardio, common, context_activity, day_facts, entries, food, goals, happened, lifts, measure, measurements, memory,
     page_reads, subjects, targets,
@@ -51,12 +53,20 @@ FIGURE_MOST = 26  # characters of a figure in tall letters: longer words go unde
 NAMED = 4  # foods named in a note
 BESIDE, ALONE = 4, 12  # the most lines under a graph, and on a card with none
 TOLD = ("on track", "reached")  # a goal's status that says something. Without a date or a start there is none
-# What a person reads when a write is refused, by the refusal's code. The answer's own words are for the assistant, which says
-# them better in the chat than a card can; a code that is not here says that. {day}: the first day the message names.
+# What a person reads when a write is refused for something that is theirs to settle, or to wait for, by the refusal's code.
+# {day}: the first day the message names. Any other refusal is of how the assistant wrote the call. It mends most of those by
+# itself, and then a card of what went in stands under this one: MENDED and SAYS_WHY hold whether it does or not.
 REFUSED = {"date_in_future": "{day} is still to come.", "date_too_old": "{day} is more than 2 years ago.",
            "too_many_writes": "Too much was sent in a few minutes. Wait a little, then send it again.",
            "database_unavailable": "Spotter could not be reached. Try again in a minute."}
-SAYS_WHY = "Nothing was written. The chat says why."
+MENDED, SAYS_WHY = "One try did not go in", "What went in has a card of its own."
+ASKS = "The chat asks about it first."
+CHANGES = 2  # of what a correction changed, how much a line says
+LONG = 140  # characters of a line's words. A longer text, such as a typed note, gives its first whole sentences
+# What a correction is told by, the first the first: a line's large figure, then what a person says of the entry. A session is
+# told by its sets, and a kind that is not here by the answer's own words.
+TOLD_BY = {food.KIND: ("kcal", "portion", "servings", "grams", "description", "meal", *food.MACRO_WORDS, "date"),
+           cardio.KIND: ("distance_km", "minutes", "date"), "bodyweight": ("kg", "date"), measure.KIND: ("value", "date")}
 VERBS = {"edit_entry": "changed", "delete_entry": "deleted", "restore_entry": "put back"}  # any other write: logged
 
 
@@ -65,7 +75,7 @@ def of(user_id: int, function: str, out: dict, started_at: datetime) -> dict | N
     try:
         with db.new_session() as s:
             user = s.get(User, user_id)
-            return None if user is None else _Card(s, user, function, out, started_at).drawn()
+            return None if user is None else stops(_Card(s, user, function, out, started_at).drawn())
     except Exception as error:  # noqa: BLE001 - the entry is saved: no answer fails for its card
         log_.error("A card could not be worked out: %s.", calllog.crash_text(error))
         return None
@@ -73,6 +83,25 @@ def of(user_id: int, function: str, out: dict, started_at: datetime) -> dict | N
 
 def _line(mark: str, name: str, words: str = "", figure: str = "") -> dict:
     return {"mark": mark, "name": name, **({"words": words} if words else {}), **({"figure": figure} if figure else {})}
+
+
+def stops(card):
+    """A card with no ";" in its words: what a service joins by one is a sentence of its own there."""
+    if isinstance(card, str):
+        return re.sub(r"; +(.)", lambda found: f". {found[1].upper()}", card)
+    if isinstance(card, dict):
+        return {key: stops(value) for key, value in card.items()}
+    return [stops(value) for value in card] if isinstance(card, list | tuple) else card
+
+
+def _whole(text: str) -> str:
+    """The first sentences of a text, as many as LONG holds and always one: a sentence is never cut."""
+    first, *rest = subjects.sentences(stops(text)) or [""]
+    for sentence in rest:
+        if len(first) + len(sentence) >= LONG:
+            break
+        first += f" {sentence}"
+    return first
 
 
 def _capital(text: str) -> str:
@@ -202,11 +231,13 @@ class _Card:
         code, message = self.out["error"], self.out.get("message", "")
         if code == "ask_first" and (asked := self._asked()):
             return asked
+        if code not in REFUSED:
+            return [_line(NONE, MENDED, SAYS_WHY)]
         named = re.search(r"\d{4}-\d\d-\d\d", message)
         day = formatting.day(date.fromisoformat(named[0]), self.today) if named else "That day"
         # A call of several is written whole or not at all, so what was right in it is not in the record either.
         name = "Nothing" if message.startswith("items[") else "Not"
-        return [_line(NONE, f"{name} {self.did}", REFUSED.get(code, SAYS_WHY).format(day=day))]
+        return [_line(NONE, f"{name} {self.did}", REFUSED[code].format(day=day))]
 
     def _asked(self) -> list[dict]:
         """What waits for the person's yes, and why, in the answer's own words."""
@@ -216,7 +247,7 @@ class _Card:
             quiet = self._quietly("bodyweight") is not None
             lines.append(_line(NONE, f"{name}: Body weight", "" if quiet else f"{self.out['message']} Is it right?",
                                "" if quiet else formatting.show(kg, "weigh_in", units=self.units)))
-        return lines or ([_line(NONE, name, SAYS_WHY)] if self.out.get("error") else [])
+        return lines or ([_line(NONE, name, ASKS)] if self.out.get("error") else [])
 
     def _lines(self, row: dict, found: list) -> list[dict]:
         """The lines of one saved row. found: its entries, all of one kind."""
@@ -229,6 +260,7 @@ class _Card:
         if not found:
             return []
         name, words, figure = SAYS.get(row["kind"], _Card._of_food)(self, found)
+        words = _whole(words)
         taped = rules.link_name(found[0].kind) if row["kind"] == measure.KIND else None
         kind_figure = self._quietly(row["kind"]) or (taped if taped in self.unsaid else None)
         if kind_figure:
@@ -240,24 +272,70 @@ class _Card:
         if self.did == "changed":
             if not row.get("changed"):
                 return [_line(SAME, f"Nothing to change: {name}", words, figure)]
-            change = "" if kind_figure else subjects.without(row.get("summary", "").partition(" changed: ")[2], self.unsaid)
-            for column, word in food.MACRO_WORDS.items():
-                change = change.replace(column, word.lower())
-            return [_line(NEW, f"Changed: {name}", " ".join(filter(None, (change or words, self._stands(row, found[0])))), figure)]
+            told = {} if kind_figure else self._changes(row["kind"], found[0], figure)
+            change = " ".join(told.values()) or ("" if kind_figure else _whole(re.sub(r"(?:^|(?<=\. ))[a-z]", lambda found: found[0].upper(),
+                subjects.without(row.get("summary", "").partition(" changed: ")[2], self.unsaid))))
+            return [_line(NEW, f"Changed: {name}", " ".join(filter(None, (change or words, self._stands(row, found[0], told)))), figure)]
         if self.did == "logged" and (row.get("duplicate") or not any(map(self._is_new, found))):
             return [_line(SAME, f"Already logged: {name}", "" if on else words, figure) | on]
         return [_line(NEW, name if self.did == "logged" else f"{_capital(self.did)}: {name}", "" if on else words, figure) | on]
 
-    def _stands(self, row: dict, entry) -> str:
-        """What is left of today, of each goal that a change of a food moved. A change among several does not say which field it
-        was, so it says nothing of this."""
-        if row["kind"] != food.KIND or entry.date != self.today or row["changed"] is True:
+    def _changes(self, kind: str, entry, figure: str) -> dict[str, str]:
+        """{what was changed: what it is and what it was, in a sentence}, the CHANGES that matter most, from the version the change
+        kept. Empty for a kind or a change with no such words: the answer's own then stand."""
+        was = self._was(entry)
+        pairs = self._sets_changed(entry, was.get("sets", [])) if kind == lifts.KIND else {
+            column: self._pair(entry, column, was[column], getattr(entry, column)) for column in TOLD_BY.get(kind, ())
+            if column in was and was[column] != getattr(entry, column)}
+        said = {}
+        for what, (old, now) in pairs.items():
+            name = food.MACRO_WORDS.get(what, "")
+            text = f"{name or 'It'} was {old}." if old and now in ("", figure) else f"{name} {now}".strip() + (f", was {old}." if old else ".")
+            if not self._quiet(text):
+                said[what] = _capital(text)
+        return dict(itertools.islice(said.items(), CHANGES))
+
+    def _pair(self, entry, column: str, *ends) -> tuple[str, str]:
+        """What it was and what it is, each in words, "" for none."""
+        quantity = "weigh_in" if column == "kg" else rules.NUMBER_QUANTITIES.get(column)
+        if column == "value":
+            return measurements.shown_pair(entry.kind, *ends)
+        if quantity and None not in ends:
+            old, now = common.pair(*ends, quantity, units=self.units)
+        else:
+            say = functools.partial(formatting.show, quantity=quantity, units=self.units) if quantity else (
+                lambda v: formatting.day(v, self.today)) if column == "date" else str
+            old, now = ("" if v is None else say(v) for v in ends)
+        return old, now
+
+    def _was(self, entry) -> dict:
+        """An entry's values before the change this call made: the newest version it kept."""
+        kept = common.newest_version(self.s, entry)
+        return common.read_version(type(entry), kept) if kept else {}
+
+    def _sets_changed(self, session, was: list) -> dict[str, tuple[str, str]]:
+        """{a lift: its sets as they were and as they are, in words}, of each lift whose sets were changed."""
+        rows = [common.version_sets(was), [lifts.set_row(x) for x in sorted(session.sets, key=lambda x: x.id)]]
+        names = dict(self.s.execute(select(Exercise.id, Exercise.name).where(Exercise.id.in_({x[0] for some in rows for x in some}))).all())
+        said = [{names[key]: lifts.sets_text([(names[key], *x[2:]) for x in some if x[0] == key], self.units)
+                 for key in dict.fromkeys(x[0] for x in some)} for some in rows]
+        out = {}
+        for name in {**said[1], **said[0]}:
+            old, now = (some.get(name, "") for some in said)
+            if old != now:  # a lift is named once: by the line where it is the only one, else by its sets now, or as they were
+                out[name] = (old.removeprefix(f"{name} ") if now else old, now.removeprefix(f"{name} ") if len(said[1]) == 1 else now)
+        return out
+
+    def _stands(self, row: dict, entry, told: dict) -> str:
+        """What is left of today, of each goal that a change of a food moved. told: what the words before it say was changed."""
+        if row["kind"] != food.KIND or entry.date != self.today:
             return ""
+        changed = {column for column, value in self._was(entry).items() if value != getattr(entry, column)}
         eaten, moved = food._day_rows(self.s, self.user.id, entry.date)
         day = food.day_numbers(self.user, eaten, moved, targets.held(self.s, self.user, self.today).on(entry.date))
         dials = {column: d for column, one in self._tracked(day, eaten).items()
-                 if (column in row["changed"] or "date" in row["changed"]) and "of" in (d := self._dial([], [], "today", *one))}
-        if len(dials) == 1 and next(iter(dials)) in row["changed"]:  # the words before it have named the figure
+                 if (column in changed or "date" in changed) and "of" in (d := self._dial([], [], "today", *one))}
+        if len(dials) == 1 and next(iter(dials)) in told:  # the words before it have named the figure
             return " ".join(f"{d['left']} {d['says'].removeprefix(d['unit'] + ' ')} today." for d in dials.values())
         return " ".join(f"{'' if d['unit'] == 'kcal' else d['name'] + ': '}{d['left']} {d['says']} today." for d in dials.values())
 
@@ -269,9 +347,9 @@ class _Card:
         if self.did == "changed":  # the answer holds the note as it now stands, an ended one too
             now = row["after"]
             if not row.get("changed"):
-                return _line(SAME, "Nothing to change: a note", now["text"])
-            return _line(NEW, "Note changed" if now["state"] == "active" else "Note ended", now["text"])
-        return _line(SAME, "Note kept already", text) if row.get("duplicate") else _line(NEW, "Note kept", text)
+                return _line(SAME, "Nothing to change: a note", _whole(now["text"]))
+            return _line(NEW, "Note changed" if now["state"] == "active" else "Note ended", _whole(now["text"]))
+        return _line(SAME, "Note kept already", _whole(text)) if row.get("duplicate") else _line(NEW, "Note kept", _whole(text))
 
     def _when(self, entry) -> str:
         return f"{formatting.day(entry.date, self.today)}."

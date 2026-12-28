@@ -13,7 +13,10 @@ Written 28 December 2026, from the code. If you change what a card shows or how 
 - Food, lifts, cardio and body weight have a graph. Everything else is 1 plain line: a refusal, a note, a repeat, a rest day, sleep, a correction. A card is never empty.
 - One message sent in one call is one card. The latest day with something to draw leads and has the graphs. Everything else it held is a line under them: first what waits for a yes, then what was logged, then what was there already.
 - Lines that differ only in their day are one line: "Rest days: Sat 26 and Sun 27 Dec." Under a graph there is room for 4 lines, alone for 12. The last one names what there was no room for.
-- A call is saved whole or not at all. When one part of it is refused, the card says "Nothing logged".
+- A call is saved whole or not at all. When a part of it is refused for something that is the person's to settle, such as a day still to come, the card says "Nothing logged" and why.
+- Any other refusal is of how the assistant wrote the call, which it mends by itself most of the time. Its card stands above the one that went in, and says only what stays true: "One try did not go in. What went in has a card of its own."
+- A correction says what it is and what it was: "It was 560 kcal. 150 g rice, was 200 g rice." At most 2 changes, those a person speaks of first. Then what is left of today.
+- No sentence is cut. A long text gives its first whole sentences, 140 characters at most, and always one. No card has a ";": what a service joins by one is a sentence of its own (`stops`).
 - Nothing on the card can be changed by hand yet, so no such change is kept.
 - `CARDS=0` turns all of it off. The answers' words are the same with cards and without.
 
@@ -38,7 +41,8 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 | Corrections have a card, and say what is left of today when they moved it | A card for a delete: on most accounts a delete only gives a link, so "Deleted" would be untrue |
 | The card shows what the person tracks. Protein, carbs and fat need a goal, or a food whose grams are the person's own | Showing them to everybody: an assistant is told to send its own estimate of all 3 |
 | The latest day leads, and other days are lines | A graph for every day: 3 days of squats drew the same line 3 times |
-| A line has the answer's own words. When one reads badly, the service that says it is put right | A second wording for the card, which could come to differ from the chat |
+| A line has the answer's own words. When one reads badly, the service that says it is put right. A correction is the one that has words of its own, from the version the edit kept, since the answer names fields for an assistant (28 December 2026) | A second wording for the card, which could come to differ from the chat |
+| A refusal always has a card | None at all: the app opens the card's frame for the function, before there is an answer |
 | Plain script and style, with the fonts inside the page | React, tried first on a drawn card: about 7 times the size, and a build step. The question card has it, for its moving parts |
 | Red means one thing on both cards: over something to stay under, such as calories or the high side of a range. Which goals those are is `OF` in `app/services/targets.py`. A new best and a goal reached are gold (the owner's word, 28 December 2026) | Red for whatever is past a mark: a new best and enough protein looked like a fault |
 | A weight's line goes through the weigh-ins themselves, and the large figure is the latest one: it is the person's actual data (the owner's word, 28 December 2026). Over more than 3 months (92 days) it has a point a week, and says "Average of each week" | A smoothed line and a 7-day average: they showed a weight that no scale had shown, and "Reached" stood above its goal line |
@@ -92,7 +96,7 @@ node build.mjs
 |---|---|
 | React and Motion for this card alone: parts come, go and move, and graphs glide from one period to another | The same for the logging card, which only draws once |
 | 2 pictures in the chat | All of them: 5 things came to over 2 screens of a phone |
-| The card says which days a lift's two figures are the best of. The earlier is of the 4 weeks before the graph begins, so it can be over the graph's lowest | The two figures alone: "80.2 to 92.5 kg" stood beside a graph from 75.8, and read as a mistake |
+| A lift's change names the day the earlier of its two figures was done: "Up 12.3 kg since 1 Oct." It can be a day before the graph begins. A record younger than the period is "so far", and no period is said that is longer than the record | "Its two figures are its best of 8 Sep to 5 Oct and of 1 to 28 Dec", and "2 sessions in these 12 weeks" to somebody 1 week in |
 | The server cuts the line, says the break and sets the height | The card doing it, which could then differ from the page behind the link |
 
 **The tests:** `tests/test_question_card.py` (the figures), `tests/test_answer_page.py` and `tests/browser/test_answer_page.py` (the page).
