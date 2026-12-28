@@ -25,6 +25,7 @@ from app.models import User
 from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, Measurement, Program, Routine, SavedFood
 from app.services import lifts
 
+from . import signed_in
 from . import text_rules as tr
 from .test_pages_text import edge_account, four_week_account
 from .test_web import FIXED_NOW, body_weight_card, client, only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
@@ -75,89 +76,117 @@ def trends_table(page: str) -> dict[str, list[tuple[str, str]]]:
     return out
 
 
-def test_the_trends_card_holds_get_trends_figures(client, account):
+def test_progress_holds_get_trends_figures(client, account):
+    """The weigh-ins, the food, the training and the cardio of get_trends, each in the panel that names it, row by row and
+    whole, so no figure stands under another's name. The two targets of a week are on Goals."""
     trends = services.get_trends(account)
-    page = client.get("/progress").text
-    table = trends_table(page)
+    page, today = client.get("/progress").text, trends["today"]
     bw, cal, ses, car, m = (trends["bodyweight"], trends["calories"], trends["sessions"], trends["cardio"],
                             trends["maintenance"])
-    assert bw is not None
+    assert bw is not None and cal is not None
+    assert signed_in.rows(signed_in.panel(page, "Body weight")) == {"Weigh-ins": show(bw["weigh_ins_28d"], "count")}
+
+    food = signed_in.panel(page, "Eaten a day")
+    [big] = food.find_all("p", "big")
+    averaged = cal["avg_7d"] is not None
+    assert big.text().strip() == (show(cal["avg_7d"], "kcal", page=True) if averaged else "No average")
+    [said] = [n for n in food.find_all("span", "note") if "data-read-note" in n.attrs]
+    assert signed_in.text(said) == ("Average, last 7 days" if averaged else "Last 7 days")
+    held = {"Last 4 weeks": show(cal["avg_28d"], "kcal")}
+    held |= {"To hold your weight, estimated": show(m["kcal"], "maintenance")} if m else {"To hold your weight": "Not known yet"}
+    assert signed_in.rows(food) == held
+    counted = {name: f"{n} day{'' if n == 1 else 's'}" for name, n in (("Logged", cal["days_logged_28d"]),
+                                                                      ("Of the last 7", cal["days_logged_7d"]))}
+    assert signed_in.facts(signed_in.row(food, "Last 4 weeks")) == {
+        **counted, "From estimates": show(cal["estimated_share_pct_28d"], "percent")}
+    aim = [signed_in.described(svg) for svg in food.find_all("svg") if svg.find_all("desc") and "goal" in svg.text()]
+    assert aim == ([] if cal["target_kcal"] is None else
+                   [f"Your goal. The dashed line is your goal, {show(cal['target_kcal'], 'kcal')} a day."])
+    assert [signed_in.text(t) for t in food.find_all("text", "goal-words")] == (
+        [] if cal["target_kcal"] is None else [f"Goal {show(cal['target_kcal'], 'kcal', unit=False)}"])
+    if m:
+        said = signed_in.text(signed_in.row(food, "To hold your weight, estimated"))
+        figure(said, m["days_logged"], "count")
+        assert holds(said, plain(days(m["from"], m["to"], today))) and "An estimate from what you ate" in said
+
+    training, runs = signed_in.panel(page, "Last 28 days"), signed_in.panel(page, "Cardio, last 28 days")
+    assert signed_in.rows(training) == {"Lift sessions a week": show(ses["per_week_4w"], "count_avg"),
+                                        "Cardio, last 7 days": show(car["minutes_this_week"], "week_minutes")}
+    week = signed_in.facts(signed_in.row(training, "Lift sessions a week"))
+    assert week == {"Last 7 days": f"{ses['this_week']} lift session{'' if ses['this_week'] == 1 else 's'}"}
+    assert signed_in.text(runs.find_all("span", "note")[0]) == f"{show(car['minutes_per_week_4w'], 'week_minutes')} a week"
+
+    aims = {"Lift sessions": (ses["this_week"], ses["target_per_week"], "count"),
+            "Cardio": (car["minutes_this_week"], car["target_minutes"], "week_minutes")}
+    targets = signed_in.panel(client.get("/goals").text, "Last 7 days")
+    drawn = [signed_in.described(svg) for svg in targets.find_all("svg")] if targets else []
+    assert drawn == [f"{name}, last 7 days. {show(now, quantity)} of {show(target, quantity)}"
+                     for name, (now, target, quantity) in aims.items() if target]
+    left = {name: show(max(target - now, 0), quantity) for name, (now, target, quantity) in aims.items() if target is not None}
+    assert [signed_in.text(row) for row in (targets.find_all("div", "row") if targets else [])] == [
+        f"{name} {'Done' if show(0, aims[name][2]) == more else f'{more} left'}" for name, more in left.items()]
+
+
+def test_the_body_weight_figure_and_its_line_hold_the_latest_weigh_in(client, account):
+    latest = services.get_trends(account)["bodyweight"]["series"][-1]
+    page = client.get("/progress").text
+    said, on = show(latest["kg"], "weigh_in"), day(latest["date"], services.get_trends(account)["today"])  # as entered
+    card, line = signed_in.panel(page, "Body weight"), signed_in.weight_line(page)
+    [big] = card.find_all("p", "big")
+    assert signed_in.text(big) == said == signed_in.facts(card)[f"Latest, {on}"]
+    assert [plain(part) for part in line["reads"][-1][2:4]] == [on, said] and line["dots"][-1] == f"{on}: {said}"
+    assert line["name"].endswith(f" Latest {said} on {on}.")
+    [svg] = [svg for svg in card.find_all("svg") if signed_in.described(svg) == line["name"]]
+    assert "\u00a0" not in signed_in.as_said(svg)
+
+
+def test_the_smoothed_weight_and_its_rate_are_get_trends_own(client, account):
+    trends = services.get_trends(account)
+    page = client.get("/progress").text
+    bw, table, card = trends["bodyweight"], trends_table(page), body_weight_card(page)
     figure(table["Smoothed trend"][0][0], bw["smoothed"], "bodyweight_derived")
     if bw["now"] is not None:
         [(now, _)] = table.get("7-day average", []) + table.get("Latest weigh-in", [])
         figure(now, bw["now"], "bodyweight_derived")
     rate, rate_remark = table["Weight rate"][0]
     if bw["rate_per_week"] is not None:
-        assert holds(rate, f"{show(bw['rate_per_week'], 'rate', page=True)} kg a week")
+        assert holds(rate, f"{show(bw['rate_per_week'], 'rate', page=True)}\u00a0kg a week")
         window = bw["rate_window"]
         assert rate_remark == days(window["from"], window["to"], trends["today"])
-    figure(table["Weigh-ins"][0][0], bw["weigh_ins_28d"], "count")
-    assert cal is not None
-    (week, week_remark), (month, month_remark) = table["Eaten a day"]
-    if cal["avg_7d"] is not None:
-        figure(week, cal["avg_7d"], "kcal")
-        # The whole remark, so a count is never matched by the 7 of "Last 7 days" or by the other window's count.
-        assert week_remark == f"Last 7 days, {show(cal['days_logged_7d'], 'count')} logged"
-    figure(month, cal["avg_28d"], "kcal")
-    assert month_remark == f"Last 28 days, {show(cal['days_logged_28d'], 'count')} logged"
-    if cal["target_kcal"] is not None:
-        figure(table["Calorie target"][0][0], cal["target_kcal"], "kcal")
-    figure(table["From estimates"][0][0], cal["estimated_share_pct_28d"], "percent")
-    figure(table["Lift sessions"][0][0], ses["this_week"], "count")
-    assert table["Lift sessions a week"][0][0] == f"{show(ses['per_week_4w'], 'count_avg', page=True)}\u00a0a week"
-    if ses["target_per_week"] is not None:
-        figure(table["Lift sessions"][0][1], ses["target_per_week"], "count")
-    figure(table["Cardio"][0][0], car["minutes_this_week"], "week_minutes")
-    figure(table["Cardio a week"][0][0], car["minutes_per_week_4w"], "week_minutes")
-    if car["target_minutes"] is not None:
-        figure(table["Cardio"][0][1], car["target_minutes"], "week_minutes")
-    if m:
-        value, remark = table["Maintenance"][0]
-        figure(value, m["kcal"], "maintenance")
-        figure(remark, m["days_logged"], "count")
-        assert holds(remark, days(m["from"], m["to"], trends["today"]))
-
-
-def test_the_body_weight_card_and_chart_hold_the_same_figures(client, account):
-    trends = services.get_trends(account)
-    page = client.get("/progress").text
-    card = body_weight_card(page)
-    latest = trends["bodyweight"]["series"][-1]
-    callout = text_of(re.search(r'<p class="figure">(.*?)</p>', card, re.S).group(1))  # the big figure
-    figure(callout, latest["kg"], "weigh_in")  # a weigh-in, as entered: the Trends row is the derived figure
-    assert holds(callout, day(latest["date"], trends["today"]))
     trend = text_of(re.search(r'<div class="is-key"><dt>Trend</dt><dd>(.*?)</dd></div>', card, re.S).group(1))
-    figure(trend, trends["bodyweight"]["smoothed"], "bodyweight_derived")  # the derived figure, at 1 dp
+    figure(trend, bw["smoothed"], "bodyweight_derived")  # the derived figure, at 1 dp
     desc = html.unescape(re.search(r'<desc id="bodyweight-chart-desc">(.*?)</desc>', page, re.S).group(1))
-    figure(desc, trends["bodyweight"]["smoothed"], "bodyweight_derived", page=False)  # never widened
-    figure(desc, latest["kg"], "weigh_in", page=False)
-    assert "\u00a0" not in desc
+    figure(desc, bw["smoothed"], "bodyweight_derived", page=False)  # never widened
 
 
 def test_the_lift_rows_hold_get_progress_figures(client, account):
-    rows = services.get_progress(account)["lifts"]
-    page = client.get("/progress").text
-    assert rows
-    for row in rows:
-        cells = re.search(rf'<td(?: class="lead")?><a href="/progress/[^"]+">{re.escape(row["exercise"])}</a></td>'
-                          r'(.*?)</tr>', page, re.S).group(1)
-        text = text_of(cells)
-        lift = services.get_progress(account, row["exercise"])["lift"]
+    """Every lift's row, whole: its figure, then its facts once it is open, each term its own figure. A lift with no
+    estimated max says which of the two reasons it is, told apart by lifts.history's reps_only, and never 0 kg."""
+    result = services.get_progress(account)
+    panel = signed_in.panel(client.get("/progress").text, "Lifts")
+    shown = signed_in.rows(panel)
+    assert result["lifts"] and set(shown) == {row["exercise"] for row in result["lifts"]}
+    for row in result["lifts"]:
+        name, opened = row["exercise"], signed_in.row(panel, row["exercise"])
+        text, best = signed_in.text(opened), services.get_progress(account, name)["lift"]["best_set"]
+        bare = reps_only(account).get(name)
         if row["current_estimated_max_kg"] is not None:
-            figure(text, row["current_estimated_max_kg"], "estimated_max")
-        else:  # the two reasons, told apart by lifts.history's reps_only; never a 0 kg
-            bare = reps_only(account).get(row["exercise"])
-            assert ("Needs added weight" if bare else "Needs a weighted set of 1 to 10 reps") in text
-            assert not re.search(r"(?<![\d.,])0 kg", text)
-            if bare:
-                assert holds(text, f"{show(bare['reps'], 'reps')} reps")
-        best = lift["best_set"]
-        if best:  # the best set, read from lifts.history on the page and from get_progress here
-            assert holds(text, f"{show(best['weight_kg'], 'weight_kg', page=True)} × {show(best['reps'], 'reps')}")
-        if row["slope_per_week"] is not None:  # the trend, get_progress' slope
-            assert holds(text, f"{show(row['slope_per_week'], 'rate', page=True)} kg a week")
+            assert shown[name] == show(row["current_estimated_max_kg"], "estimated_max")
+            assert "Estimated max:" not in text
         else:
-            assert "kg a week" not in text
+            reason = "needs added weight" if bare else "needs a weighted set of 1 to 10 reps"
+            assert text.count("Estimated max:") == 1 and f"Estimated max: {reason}." in text
+            assert not re.search(r"(?<![\d.,])0 kg", text)
+            assert shown[name] == (f"{show(bare['reps'], 'reps')} rep{'' if bare['reps'] == 1 else 's'}" if bare else "")
+        want = {}
+        if best:  # read from lifts.history on the page and from get_progress here
+            want["Best set"] = f"{show(best['weight_kg'], 'weight_kg')} \u00d7 {show(best['reps'], 'reps')}"
+        if row["slope_per_week"] is not None:
+            slope = show(row["slope_per_week"], "rate").lstrip("+-")
+            want["Trend"] = "Level" if slope == "0" else f"{'Up' if row['slope_per_week'] > 0 else 'Down'} {slope} kg a week"
+        want["Last trained"] = day(row["last_trained"], result["today"])
+        assert signed_in.facts(opened) == want, name
+        assert f"/progress/{links.slug(name)}" in [a.attrs.get("href") for a in opened.find_all("a")]
 
 
 def reps_only(user_id: int) -> dict:
@@ -166,28 +195,25 @@ def reps_only(user_id: int) -> dict:
         return lifts.history(s, user_id, users.today_for(s.get(User, user_id)))["reps_only"]
 
 
-def labelled_cells(cells: str) -> dict[str, str]:
-    """A row table's cells by their data-label, each cell's text as a person reads it."""
-    return {label: text_of(cell) for label, cell in re.findall(r'<td[^>]*data-label="([^"]+)"[^>]*>(.*?)</td>', cells,
-                                                               re.S)}
+def plain(text: str) -> str:
+    return text.replace("\u00a0", " ")
 
 
 def test_the_cardio_rows_hold_get_cardio_figures(client, account):
-    """Each Cardio row, by its activity's name, cell by cell by data-label: the last 28 days' sessions and minutes,
-    the fastest pace as get_cardio gives it, and the last day, each as the read has it. So Sessions and Time
-    swapped, or a count matched inside a day, fail."""
+    """Each Cardio row, by its activity's name, term by term: the last 28 days' minutes and sessions, the fastest pace as
+    get_cardio gives it, and the last day, which opens. So sessions and time swapped, or a count matched inside a day,
+    fail."""
     result = services.get_cardio(account)
-    page = client.get("/progress").text
+    panel = signed_in.panel(client.get("/progress").text, "Cardio, last 28 days")
     assert result["activities"]
-    paced = any(a["fastest_pace"] for a in result["activities"])
+    assert signed_in.rows(panel) == {a["exercise"]: show(a["minutes_28d"], "week_minutes") for a in result["activities"]}
     for a in result["activities"]:
-        cells = re.search(rf'<td class="lead">{re.escape(a["exercise"])}</td>(.*?)</tr>', page, re.S).group(1)
-        want = {"Sessions": show(a["sessions_28d"], "count", page=True),
-                "Time (min)": show(a["minutes_28d"], "week_minutes", page=True, unit=False),
-                **({"Fastest pace (per km)": a["fastest_pace"] or ""} if paced else {}),
+        opened = signed_in.row(panel, a["exercise"])
+        want = {"Logged": f"{a['sessions_28d']} session{'' if a['sessions_28d'] == 1 else 's'}",
+                **({"Fastest pace ever": f"{a['fastest_pace']} per km"} if a["fastest_pace"] else {}),
                 "Last": day(a["last_date"], result["today"])}
-        assert labelled_cells(cells) == want, a["exercise"]
-        assert f'href="/day/{a["last_date"]}"' in cells
+        assert signed_in.facts(opened) == want, a["exercise"]
+        assert [link.attrs["href"] for link in opened.find_all("a")] == [f"/day/{a['last_date']}"]
 
 
 def lift_tile(page: str, variant: str) -> str:
@@ -250,9 +276,11 @@ def test_a_lifts_page_holds_its_figures(client, monkeypatch, name):
 
 # ---------------------------------------------------------------- Goals, get_goals and goal_charts
 
-# By projection's tag words, by status (section L, Goals).
-STATUS_WORDS = {"reached": "Reached", "on track": "On track", "behind": "Behind", "not enough data": "Not enough data"}
-NOW_FIGURE = r'<span class="big">(.*?)</span> <span class="figure-label">'
+# What a goal's row says of it, where its status alone decides (signed-in-look.md), and the 2 that are drawn as going well.
+VERDICTS = {"reached": "Reached", "not enough data": "Too early to say"}
+WELL = ("reached", "on track")
+NAMED = {("bodyweight", "average_7d"): "7-day average", ("bodyweight", "latest_weigh_in"): "latest weigh-in",
+         ("lift", "best_28d"): "estimated max", ("lift", "latest"): "estimated max"}  # what a goal's figure is
 
 
 def test_each_goal_holds_get_goals_figures(client, account):
@@ -261,69 +289,59 @@ def test_each_goal_holds_get_goals_figures(client, account):
     page = client.get("/goals").text
     assert result["goals"]
     for g in result["goals"]:
-        item = re.search(rf'<li class="goal" id="goal-{g["goal_id"]}">(.*?)</li>', page, re.S).group(1)
-        text, card = text_of(item), facts(item)
-        q = GOAL_QUANTITY.get(g["kind"]) or ("bpm" if g["unit"] == "bpm" else "cm")
-        assert html.unescape(g["label"]) in text  # a label built in the service: plain spaces
-        assert holds(text, f"by {day(g['target_date'], today)}")
-        started = goal_cells(page, g["goal_id"])["Started"]  # the figure, then its day under it in span.sub
-        figure(started[0], g["start_value"], q)
-        assert started[1:] == [day(g["start_date"], today)]
-        if g["latest"] is not None:  # get_goals' latest, rounded: the now figure prints it, or the widened plan_line's
-            now = text_of(re.search(NOW_FIGURE, item, re.S).group(1))
-            assert holds(now, show(g["latest"], q, page=True)) or holds(g["plan_line"], now.replace("\u00a0", " "))
-        if g["vs_plan"] not in (None, "on the line"):  # Plan line today: the plan figure plan_line prints (rule 2)
-            assert holds(g["plan_line"], card["Plan line today"].replace("\u00a0", " ")), card["Plan line today"]
+        shown = signed_in.goal(page, g["goal_id"])
+        held, q = dict(shown["facts"]), GOAL_QUANTITY.get(g["kind"]) or ("bpm" if g["unit"] == "bpm" else "cm")
+        assert shown["name"] == html.unescape(g["label"])
+        by = day(g["target_date"], today)
+        assert held["Started at"] == f"{show(g['start_value'], q, page=True)}, {day(g['start_date'], today)}"
+        if g["latest"] is None:
+            assert (shown["small"], shown["verdict"]) == (f"By {by}", "Nothing logged yet")
+        else:  # get_goals' latest, rounded: the now figure prints it, or the widened plan_line's
+            now = shown["small"].removesuffix(f" now, by {by}")
+            assert now != shown["small"]
+            for name in NAMED.values():
+                now = now.removesuffix(f" {name}")
+            assert now == show(g["latest"], q, page=True) or holds(g["plan_line"], plain(now))
+            assert shown["verdict"] == VERDICTS.get(g["status"], shown["verdict"]) and shown["well"] == (g["status"] in WELL)
+            assert (g["status"] == "behind") == shown["verdict"].endswith(" to go")
+        if g["vs_plan"] not in (None, "on the line"):  # Plan for today: the plan figure plan_line prints (rule 2)
+            assert holds(g["plan_line"], plain(held["Plan for today"])), held["Plan for today"]
         else:
-            assert "Plan line today" not in card or g["vs_plan"] is None
+            assert "Plan for today" not in held or g["vs_plan"] is None
         pace = "time_pace" if g["kind"] == "cardio_best" else "rate"
         for name, value in (("Needed", g["needed_per_week"]), ("So far", g["actual_per_week"])):
             if value is None:
                 continue
             words = "" if pace == "time_pace" else f"\u00a0{g['unit']} a week"
-            assert holds(card[name], show(value, pace, page=True) + words), (name, card[name])
+            assert held[name] == show(value, pace, page=True) + words, (name, held[name])
         if g["projected_date"] and g["status"] != "reached":
-            assert card["When"] == g["projected_note"]
-        assert STATUS_WORDS[g["status"]] in text
+            assert shown["notes"][0] == g["projected_note"]
+    closed = signed_in.panel(page, "Your goals").find_all("li")
     for g in result["closed"]:
-        item = re.search(rf'<li class="entry-line" id="goal-{g["goal_id"]}">(.*?)</li>', page, re.S).group(1)
+        [item] = [li for li in closed if li.attrs.get("id") == f"goal-{g['goal_id']}"]
+        assert signed_in.text(item).startswith(plain(html.unescape(g["label"])))
         if g["closed_at"]:
-            assert holds(text_of(item), f"Closed {day_utc(g['closed_at'], zone, today)}")
+            [note] = item.find_all("span", "note")
+            assert signed_in.text(note).split(", ", 1)[1] == plain(day_utc(g["closed_at"], zone, today))
 
 
-def goal_cells(page: str, goal_id: int) -> dict[str, list[str]]:
-    """One open goal card's cells, each its own element's text as a person reads it: the head's label and date, the
-    now figure and its words, the plan box's heading and each line under it, the tag and what it means, each fact's
-    value and the line under it (span.sub), and the chart's desc. Nothing is read from a row's joined text."""
-    item = re.search(rf'<li class="goal" id="goal-{goal_id}">(.*?)</li>', page, re.S).group(1)
-    plan = re.search(r'<dt>Against the plan line</dt>\s*<dd( class="plain")?>(.*?)</dd>', item, re.S)
-    projection = re.search(r"<dt>By projection</dt>\s*<dd>(.*?)</dd>", item, re.S).group(1)
-
-    def cells(pattern: str, markup: str = item) -> list[str]:
-        return [text_of(m) for m in re.findall(pattern, markup, re.S)]
-
-    plain = bool(plan.group(1))
-    return {
-        "label": cells(r"<h2><strong>(.*?)</strong></h2>"), "by": cells(r'<p class="goal-by">(.*?)</p>'),
-        "now": cells(NOW_FIGURE), "now_words": cells(r'<span class="figure-label">(.*?)</span>'),
-        "plain": [text_of(plan.group(2))] if plain else [],
-        "heading": [] if plain else [text_of(plan.group(2).split("<span", 1)[0])],
-        "plan_lines": [] if plain else cells(r'<span class="means">(.*?)</span>', plan.group(2)),
-        "tag": cells(r'<span class="tag tag-status[^"]*">(.*?)</span>', projection),
-        "means": cells(r'<span class="means">(.*?)</span>', projection),
-        "desc": cells(rf'<desc id="chart-goal-{goal_id}-desc">(.*?)</desc>'),
-        **{dt: [text_of(dd.split("<span", 1)[0])] + cells(r'<span class="sub">(.*?)</span>', dd)
-           for dt, dd in re.findall(r'<dt>(Started|Plan line today|Needed|So far|When)</dt>'
-                                    r'<dd(?: class="words")?>(.*?)</dd>', item, re.S)},
-    }
+def verdict_of(g: dict, q: str) -> str:
+    """The one verdict of a goal by its status. One that is neither reached nor on track says how far there is to go, and
+    is never called behind."""
+    if g["status"] == "reached":
+        return "Reached"
+    if g["latest"] is None:
+        return "Nothing logged yet"
+    if g["status"] == "on track":
+        return "Ahead" if g["vs_plan"] == "ahead" else "On track"
+    return VERDICTS.get(g["status"]) or f"{show(abs(g['target_value'] - g['latest']), q, page=True)} to go"
 
 
 @pytest.mark.parametrize("name", sorted(ACCOUNTS))
-def test_each_goal_card_holds_goal_charts_figures_cell_by_cell(client, monkeypatch, name):
-    """Every open goal card on both accounts at the fixed day, cell by cell, against goal_charts' own unrounded
-    fields: each figure through show with page=True, the now figure widened exactly when formatting.widen is (rule
-    2) and so the one plan_line prints, the plan box's sentence the service's plan_line as written, and every day
-    worded against goal_charts' today."""
+def test_each_open_goal_holds_goal_charts_figures_term_by_term(client, monkeypatch, name):
+    """Every open goal on both accounts at the fixed day, term by term, against goal_charts' own unrounded fields: each
+    figure through show with page=True, the now and plan figures widened exactly when formatting.widen is (rule 2) and so
+    the ones plan_line prints, and every day worded against goal_charts' today."""
     monkeypatch.setattr(db, "utcnow", lambda: FIXED_NOW)
     sign_in(client)
     account = only_user().id
@@ -333,44 +351,34 @@ def test_each_goal_card_holds_goal_charts_figures_cell_by_cell(client, monkeypat
     page = client.get("/goals").text
     assert result["goals"]
     for g in result["goals"]:
-        cells = goal_cells(page, g["goal_id"])
+        shown = signed_in.goal(page, g["goal_id"])
         q = GOAL_QUANTITY.get(g["kind"]) or ("bpm" if g["unit"] == "bpm" else "cm")
-        assert cells["label"] == [html.unescape(g["label"])] and cells["by"] == [f"by {day(g['target_date'], today)}"]
-        assert cells["tag"] == [STATUS_WORDS[g["status"]]]
-        assert cells["Started"] == [show(g["start_value"], q, page=True), day(g["start_date"], today)]
+        assert shown["name"] == html.unescape(g["label"]) and shown["verdict"] == verdict_of(g, q)
+        assert shown["well"] == (g["status"] in WELL)
+        wide = g["latest"] is not None and widen([g["latest"], g["should_be_today"]], q)
+        start, by = show(g["start_value"], q, page=True), day(g["target_date"], today)
+        want = [("Started at", f"{start}, {day(g['start_date'], today)}")]
+        if g["vs_plan"] != "on the line" and not g["line_ended"]:  # rule 3, and rule 2: the figure plan_line prints
+            want.append(("Plan for today", show(g["should_be_today"], q, page=True, widened=wide)))
+            assert not g["plan_line"] or holds(g["plan_line"], plain(want[-1][1]))
         pace = "time_pace" if g["kind"] == "cardio_best" else "rate"
         for fact, value, missing in (("Needed", g["needed_per_week"], "Not worked out yet"),
                                      ("So far", g["actual_per_week"], "Not enough data yet")):
             words = "" if pace == "time_pace" else f"\u00a0{g['unit']} a week"
-            assert cells[fact] == ([show(value, pace, page=True) + words] if value is not None else [missing]), fact
-        if g["status"] == "reached":
-            assert cells["When"] == ["Reached"]
-        elif g["projected_date"]:
-            assert cells["When"] == [g["projected_note"]]
-        else:
-            assert cells["When"] == [g["projected_note"]]
-        # The chart's desc (T7): the start unwidened, then plan_line word for word, then the target.
-        said = g["plan_line"] or "Nothing logged yet."
-        start = f"Started {show(g['start_value'], q)} on {day(g['start_date'], today)}."
-        assert len(cells["desc"]) == 1 and cells["desc"][0].startswith(f"{start} {said} Target "), cells["desc"]
-        wide = g["latest"] is not None and widen([g["latest"], g["should_be_today"]], q)
-        if g["vs_plan"] == "on the line":  # rule 3
-            assert "Plan line today" not in cells
-        else:  # rule 2: the plan figure plan_line prints
-            assert cells["Plan line today"] == [show(g["should_be_today"], q, page=True, widened=wide)]
-            if g["plan_line"]:
-                assert holds(g["plan_line"], cells["Plan line today"][0].replace("\u00a0", " "))
+            want.append((fact, show(value, pace, page=True) + words if value is not None else missing))
+        assert [one for one in shown["facts"] if one[0] != "Now is"] == want
+        assert shown["notes"][0] == (g["projected_note"] or "The target is reached.")
         if g["latest"] is None:
-            assert cells["now"] == [] and cells["now_words"] == ["Nothing logged yet"]
-            assert cells["plain"] == ["Nothing logged yet"] and cells["heading"] == []
+            assert shown["small"] == f"By {by}" and "Now is" not in dict(shown["facts"])
+            assert shown["way"]["says"].startswith(f"Nothing logged yet. From {start} to ")
             continue
-        assert cells["now"] == [show(g["latest"], q, page=True, widened=wide)]
-        assert holds(g["plan_line"], cells["now"][0].replace("\u00a0", " "))
-        assert cells["plan_lines"][0] == g["plan_line"]
-        days = g["days_ahead"]
-        assert cells["plan_lines"][1:] == ([f"{show(abs(days), 'count')}\u00a0{'day' if abs(days) == 1 else 'days'} "
-                                            f"{g['vs_plan']}"] if days else [])
-        assert len(cells["heading"]) == len(cells["means"]) == len(cells["now_words"]) == 1
+        now = show(g["latest"], q, page=True, widened=wide)
+        named = NAMED.get((g["kind"], g["now_basis"]))
+        assert shown["small"] == f"{now}{f' {named}' if named else ''} now, by {by}"
+        assert holds(g["plan_line"], plain(now))
+        assert shown["way"]["says"].startswith(f"{now} now, from {start}. The goal is ")
+        assert shown["way"]["mark"] == (not g["line_ended"])
+        assert len(shown["notes"]) == (2 if g["status"] == "behind" and not g["line_ended"] else 1)
 
 
 # ---------------------------------------------------------------- Foods and list_saved_foods (pass B15)
@@ -432,20 +440,26 @@ KEPT_LINES = (("Activity, food and plan revisions", fitness_store.revisions),
 
 
 def test_settings_holds_the_user_rows_own_values_figure_by_figure(client, account):
-    """The account facts are the user row's name, email, time_zone, subject and id. Each target's input is its stored
-    value through formatting.field, empty when none is set. The add-back box and the checked switch are the row's."""
-    page = client.get("/settings").text
+    """The name, the email, the zone, the 2 ids and what the assistant may do are the user row's, on Settings. The amounts are
+    on Goals: each input is its stored value through formatting.field, empty when none is set, and the add-back box is the
+    row's."""
+    page, goals = client.get("/settings").text, client.get("/goals").text
     with db.session_scope() as s:
         user = s.get(User, account)
         row = {c.key: getattr(user, c.key) for c in User.__table__.columns}
-    assert facts(page) == {"Name": row["name"] or "Not given", "Email": row["email"] or "Not given",
-                           "Time zone": row["time_zone"], "Sign-in id": row["subject"], "Account id": str(row["id"])}
+    [who] = signed_in.main(page).find_all("div", "who")
+    assert [signed_in.text(p) for p in who.find_all("p")] == [row["name"] or "No name given", row["email"] or "No email given"]
+    assert signed_in.facts(signed_in.panel(page, "Your account")) == {"Sign-in id": row["subject"], "Account id": str(row["id"])}
+    zone = row["time_zone"]
+    assert signed_in.rows(signed_in.panel(page, "Units and time"))["Time zone"] == zone.split("/")[-1].replace("_", " ")
+    assert re.findall(r'<option value="([^"]*)" selected>', page) == [zone]
     for name, quantity in TARGET_FIELDS:
-        [tag] = re.findall(rf'<input id="{name}" name="{name}"[^>]*>', page)
+        [tag] = re.findall(rf'<input id="{name}" name="{name}"[^>]*>', goals)
         value = re.search(r' value="([^"]*)"', tag)
         want = None if row[name] is None else field(row[name], quantity)
         assert (value.group(1) if value else None) == want, (name, tag)
-    assert bool(re.search(r'name="add_back_exercise_kcal" checked', page)) == bool(row["add_back_exercise_kcal"])
+        assert f'name="{name}"' not in page  # one place to set it
+    assert bool(re.search(r'name="add_back_exercise_kcal" checked', goals)) == bool(row["add_back_exercise_kcal"])
     assert re.findall(r'name="claude_can" value="([a-z_]+)" checked', page) == [row["claude_can"]]
 
 

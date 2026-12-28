@@ -700,10 +700,10 @@ PAGES = {
         for name in ("batch_done", "batch_undone", "batch_staged", "batch_parts", "batch_ready", "batch_full")],
     "POST /consent": lambda b: [go("/consent", "answers", terms="yes", health="yes", assistant="yes")],  # given already
     "POST /sign-out": lambda b: [go("/sign-out")],
-    "POST /settings": lambda b: [go("/settings", **b.drawn("/settings", time_zone="Asia/Kolkata"))],
+    "POST /settings": lambda b: [go("/settings", **b.drawn("/settings", "/settings#zone", time_zone="Asia/Kolkata"))],
     "POST /settings/claude-can": lambda b: [go("/settings/claude-can", claude_can="log")],
     "POST /settings/delete-confirm": lambda b: [go("/settings/delete-confirm", delete_in_chat="page")],
-    "POST /settings/targets": lambda b: [go("/settings/targets", **b.drawn("/settings", "/settings/targets",
+    "POST /settings/targets": lambda b: [go("/settings/targets", **b.drawn("/goals", "/settings/targets",
                                                                             calorie_target_kcal="2050"))],
     "POST /settings/export": lambda b: [go("/settings/export", "answers", **more) for more in
                                         ({}, {"include_notes": "yes"}, {"legacy": "weight"})],

@@ -15,6 +15,7 @@ from app import calllog, db, services, short_list
 from app.models import CallLog
 from app.services import account, consent, context_activity, owner
 from migrations import notebook_v1
+from tests import signed_in
 from tests.conftest import HEADERS
 from tests.test_climbs_said import rows
 from tests.test_day_facts import send  # noqa: F401 - a fixture
@@ -190,8 +191,9 @@ def test_the_page_takes_a_climb_with_no_tries_changes_it_and_says_nothing_of_the
     for wrong in ("0", "1001", "2.5", "some"):
         assert post(client, "/settings/climbing", **{**new, "attempts": wrong}, key=f"page-climb-{wrong}").status_code == 400
     day = page_of(client, f"/day/{DAY.isoformat()}")
-    figures = re.search(r'id="climbs-title">.*?entry-figures">(.*?)</span>', day, re.S)[1]
-    assert figures == "completed"
+    held = signed_in.panel(day, "Also logged")
+    assert signed_in.rows(held) == {"Climb, V": "V4"}
+    assert signed_in.text(signed_in.row(held, "Climb, V").find_all("p", "note")[0]) == "completed."
     assert "V4 (V), completed, on " in page_of(client, f"/entries/climb/{rows(uid)[0].id}/delete")
 
 

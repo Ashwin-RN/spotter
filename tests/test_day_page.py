@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 
 from app import calllog, db, fitness_store, services, shape_store, shapes, web
 from app.services import account, day_facts
+from tests import signed_in
 from tests.test_rebirth_memory import DAY, NOW, ok, person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import post, seam, web_client  # noqa: F401 - fixtures
 
@@ -39,12 +40,13 @@ def words(answer):
 
 def test_the_day_page_has_what_was_said_with_a_delete_and_no_form(site):
     client, _, uid, _ = site
-    assert "Kind of day" not in client.get(f"/day/{ON}").text
+    assert signed_in.panels(client.get(f"/day/{ON}").text) == ["Eaten", "More"]
     entry = say(uid, "rest", notes="sore legs")
-    held = client.get(f"/day/{ON}")
-    assert "Kind of day Training rest day Notes sore legs Delete" in words(held)
-    card = held.text.split('id="kind-of-day-title"')[1].split("</section>")[0]
-    assert "<form" not in card and f'/entries/day/{entry["id"]}/delete' in card and "/edit" not in card
+    said = signed_in.panel(client.get(f"/day/{ON}").text, "Also logged")
+    assert signed_in.rows(said) == {"Training": "rest day"}
+    assert [signed_in.text(p) for p in said.find_all("p", "entry-note")] == ["Notes sore legs"]
+    assert [(signed_in.text(a), a.attrs["href"]) for a in said.find_all("a")] == [
+        ("Delete", f"/entries/day/{entry['id']}/delete")] and said.find_all("form") == []
     assert client.get(f"/entries/day/{entry['id']}/edit").status_code == 404
 
 
@@ -57,10 +59,11 @@ def test_delete_on_its_page_takes_it_out_and_undo_brings_it_back(site):
     gone = post(client, f"/entries/day/{entry['id']}/delete", revision=entry["entry"]["revision"])
     assert gone.status_code in (302, 303)
     day = client.get(gone.headers["location"])
-    assert "Kind of day deleted." in words(day) and "kind-of-day-title" not in day.text
+    assert "Kind of day deleted." in words(day) and signed_in.panels(day.text) == ["Eaten", "More"]
     revision = re.search(r'name="revision" value="(\d+)"', day.text)[1]
     back = post(client, f"/entries/day/{entry['id']}/restore", revision=revision)
-    assert "kind-of-day-title" in client.get(back.headers["location"]).text
+    again = client.get(back.headers["location"]).text
+    assert signed_in.rows(signed_in.panel(again, "Also logged")) == {"Training": "rest day"}
 
 
 def test_an_old_form_and_another_persons_entry_delete_nothing(site, make_user):

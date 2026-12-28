@@ -28,6 +28,7 @@ from app.services import log as log_service
 from evals import judge
 from evals.run import LocalServer, dates_for, person_rows
 
+from . import signed_in
 from . import text_rules as tr
 from .conftest import claims, rpc, settings, sign, whoami
 from .test_docs import top_level_pages
@@ -1002,7 +1003,7 @@ def test_the_note_goes_at_the_first_row_and_comes_back_when_it_goes(make_user, k
 
 @pytest.mark.parametrize("kind, close", STATES, ids=[f"{k} {c}" for k, c in STATES])
 def test_whoami_through_mcp_and_todays_card_agree_on_new_in_each_state(client, kind, close):
-    """The same account on the web and over MCP: Today's Nothing logged yet card shows exactly while whoami, as
+    """The same account on the web and over MCP: Today's Your record starts here shows exactly while whoami, as
     published, carries the note. The web's person has no time zone at first, so whoami carries both notes then. A log
     waits for the zone (rebirth.md, Stage 10, fewer calls), so it is set before the entry is made."""
     sign_in(client, zone=None)
@@ -1014,7 +1015,8 @@ def test_whoami_through_mcp_and_todays_card_agree_on_new_in_each_state(client, k
         held(who, new)
         assert ("time_zone_note" in who) is not zoned and services.account_empty(user_id) == {"empty": new}
         day = client.get(client.get("/today").headers["location"]).text
-        assert ('<h2 class="hero-title" id="today-card-title">Nothing logged yet</h2>' in day) is new
+        heads = [signed_in.text(h) for h in signed_in.main(day).find_all("h2")]
+        assert ("Your record starts here" in heads) is new and any(name.startswith("Eaten today") for name in heads) is not new
         assert missing(who) == (ASKED if zoned else ["time_zone", *ASKED])
 
     agree(True, zoned=False)

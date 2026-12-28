@@ -23,6 +23,7 @@ from sqlalchemy import func, select
 
 from app import calllog, db, memory_store, services, web
 from app.services import account, common, export, fields, memory
+from tests import signed_in
 from tests.test_rebirth_activity_surfaces import call, page_of
 from tests.test_rebirth_memory import (  # noqa: F401 - fixtures
     DETAILS, NOW, PLANTED, SHOULDER, choose, count, notes, ok, person, raw, save, site, switched,
@@ -313,10 +314,12 @@ def test_the_markdown_download_is_built_for_each_request_from_the_notes(site):
 def test_the_settings_page_links_the_notes_page_and_offers_the_export_box(site):
     client, _, _, _ = site
     page = page_of(client, "/settings")
-    assert '<a href="/settings/context">Your private notes</a>' in page
-    [form] = re.findall(r'<form method="post" action="/settings/export">.*?</form>', page, re.S)
-    assert '<input type="checkbox" name="include_notes" value="yes">' in form
-    assert "Include my private notes" in form and "checked" not in form
+    assert signed_in.row(signed_in.panel(page, "Your record"), "Private notes").attrs["href"] == "/settings/context"
+    [form] = signed_in.row(signed_in.panel(page, "Import and export"), "Export my data").find_all("form")
+    assert (form.attrs["method"], form.attrs["action"]) == ("post", "/settings/export")
+    [box] = [i.attrs for i in form.find_all("input") if i.attrs.get("type") == "checkbox"]
+    assert box == {"type": "checkbox", "name": "include_notes", "value": "yes"}  # not ticked
+    assert [signed_in.text(one) for one in form.find_all("label")] == ["Include my private notes"]
 
 
 # ---------------------------------------------------------------- the delete page a note's link names

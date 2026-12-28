@@ -249,7 +249,8 @@ def weight(chart: Mapping, name: str, *, today: date, units=None, height: int = 
     usual = sum(shown(kg) for _, kg in held) / len(held)
     line = [(shown(goal["target_kg"]), f"Goal {charts._goal_weight(float(goal['target_kg']), units)}")] if goal else []
     (d1, v1), (d2, v2) = held[0], held[-1]
-    desc = (f"From {said[shown(v1)]} on {formatting.day(d1, today)} to {said[shown(v2)]} on "
+    first, last = (formatting.show(kg, "weigh_in", units=units) for kg in (v1, v2))  # read out, so with plain spaces
+    desc = (f"From {first} on {formatting.day(d1, today)} to {last} on "
              f"{formatting.day(d2, today)}{f'. {line[0][1]}' if line else ''}. {counted}")
     return water([(d, shown(kg)) for d, kg in held], name, "Body weight", desc, said.__getitem__, today=today, height=height,
                  small=chance.small("weight", usual), breaks=chart["breaks"], levels=line, spells=spells,

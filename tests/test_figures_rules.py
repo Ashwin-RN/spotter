@@ -9,6 +9,7 @@ import pytest
 
 from app import chance, charts, day_rules, db, pieces, services, times
 from app.services import compare, goals, page_reads, progress
+from tests import signed_in
 from tests.test_charts import goal_like
 from tests.test_figures_limits import polylines
 from tests.test_figures_past import clock  # noqa: F401 - fixture
@@ -213,6 +214,12 @@ def lines(html: str, name: str) -> list[str]:
     return polylines(svg)
 
 
+def joined_dots(page: str) -> list[list[float]]:
+    """How far along each run of the weight line's dots stands, a run being the dots one line joins. A dot alone is a run."""
+    [svg] = [s for s in signed_in.main(page).find_all("svg") if s.find_all("circle", "weighed")]
+    return [[float(x) for x in re.findall(r"[ML](\d+(?:\.\d+)?) ", path.attrs["d"])] for path in svg.find_all("path", "ln")]
+
+
 @pytest.mark.parametrize("held", SILENT)
 def test_every_page_breaks_a_line_at_the_same_day(site, held):
     client, _, uid, _ = site
@@ -225,10 +232,13 @@ def test_every_page_breaks_a_line_at_the_same_day(site, held):
     assert services.get_days(uid)["weight_breaks"] == [last.isoformat()]
     assert progress.bodyweight_view(uid)["bodyweight"]["breaks"] == [last.isoformat()]
     assert services.get_progress(uid, "Back Squat", for_page=True)["lift"]["breaks"] == [last.isoformat()]
-    joined = sum(1 for n in SILENT[held] if 0 < n < 28) > 1  # the days before it are a line of their own, or 1 dot
-    shown = str(client.get(f"/day/{DAY}").text)
-    whole = client.get("/progress").text
-    assert len(lines(shown, "chart-weight-4w")) == len(lines(whole, "bodyweight-chart")) == joined
+    before = sum(1 for n in SILENT[held] if 0 < n < 28)
+    joined = before > 1  # the days before it are a line of their own, or 1 dot
+    for path, days in ((f"/day/{DAY}", before), ("/progress", before), ("/progress?weight=3m", len(SILENT[held]) - 1)):
+        page = client.get(path).text
+        line, runs = signed_in.weight_line(page), joined_dots(page)
+        assert len(line["dots"]) == days + 1 and line["lined"] == (days + 1 >= 5)  # under 5 days, dots alone
+        assert [len(run) for run in runs] == ([days, 1] if line["lined"] else []), path
     for frame in ("1m", "3m"):
         assert len(lines(client.get(f"/progress/back-squat?range={frame}").text, "progress-chart")) == (joined or frame == "3m")
     for name in ("weight", "lift:back-squat"):
