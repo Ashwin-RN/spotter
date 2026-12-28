@@ -233,17 +233,17 @@ def test_same_weeks_with_weigh_ins_and_food(uid):
     lifted(uid, 90, ("Back Squat", 70, 5))  # 12 weeks ago: a change over 12 weeks, so same_weeks
     lifted(uid, 2, ("Back Squat", 75, 5))
     weigh(uid, 0, 80)
-    weigh(uid, 6, 81)     # 80.5, the 7 days ending today
-    weigh(uid, 84, 82)    # 82, the 7 days ending 84 days ago
-    weigh(uid, 91, 99)    # outside both
+    weigh(uid, 6, 81)     # neither the latest nor near
+    weigh(uid, 84, 82)    # the one nearest 84 days ago: 80 - 82
+    weigh(uid, 91, 99)    # near it, and further off
     eat(uid, 0, 1200)
     eat(uid, 0, 800)      # today is not over, so its 2,000 is in no average (figures-phase-1.md, 1m)
     eat(uid, 83, 1500)    # the window's first day
     eat(uid, 84, 3000)    # outside
     r = services.get_progress(uid, "Back Squat")
-    assert r["lift"]["same_weeks"] == {"days": 84, "bodyweight_change_kg": -1.5, "kcal_average": 1500,
+    assert r["lift"]["same_weeks"] == {"days": 84, "bodyweight_change_kg": -2.0, "kcal_average": 1500,
                                        "kcal_days_logged": 1}
-    assert r["summary"].endswith(" In the same 12 weeks: body weight -1.5 kg, 1,500 kcal a day on 1 day logged, "
+    assert r["summary"].endswith(" In the same 12 weeks: body weight -2 kg since Mon 24 Aug to 80 kg now, 1,500 kcal a day on 1 day logged, "
                                  "without today, which is not over yet.")
 
 
@@ -327,7 +327,7 @@ def test_every_new_text_passes_the_text_rules(uid, make_user, make_client):
                  for name in ("Back Squat", "Pull-Up", "Plank", "Deadlift", "Bench Press")}
     assert "+2 reps (+33%)" in summaries["Pull-Up"] and "+30 s (+50%)" in summaries["Plank"]
     assert "0 kg (0%)" in summaries["Deadlift"] and "-11.7 kg (-12%)" in summaries["Bench Press"]
-    assert "In the same 12 weeks: body weight -1 kg, 1,900 kcal a day on 1 day logged." in summaries["Back Squat"]
+    assert "In the same 12 weeks: body weight -1 kg since Mon 24 Aug to 80 kg now, 1,900 kcal a day on 1 day logged." in summaries["Back Squat"]
     texts = {**summaries, "every": services.get_progress(uid)["summary"],
              "lb": services.get_progress(lb, "Back Squat")["summary"], "how": progress.MOVED_HOW,
              "description": registered_tools(make_client())["get_progress"]["description"]}
@@ -388,30 +388,30 @@ def both_ends(uid: int, name: str = "Back Squat") -> None:
     lifted(uid, 2, (name, 75, 5))
 
 
-def test_the_body_weight_change_rounds_an_exact_half_up(uid):
-    """The review's first probe: 80.1 and 80.0 average 80.05, against 80.0 twelve weeks before, is +0.05 kg, which
-    float noise read as 0.04999 and showed as 0 kg. At 2 dp, as metrics._weight_change's is, it reads +0.1 kg."""
+def test_the_body_weight_change_is_of_two_weigh_ins_with_no_noise(uid):
+    """80.1 today, whatever yesterday's 80.0 was, against 80.0 twelve weeks before is +0.1 kg: 80.1 - 80.0 in floats is
+    0.09999, and the exact read gives 0.1 too."""
     both_ends(uid)
     weigh(uid, 0, 80.1)
     weigh(uid, 1, 80.0)
     weigh(uid, 84, 80.0)
     r = services.get_progress(uid, "Back Squat")
     assert r["lift"]["same_weeks"]["bodyweight_change_kg"] == 0.1
-    assert services.get_progress(uid, "Back Squat", exact=True)["lift"]["same_weeks"]["bodyweight_change_kg"] == 0.05
-    assert r["summary"].endswith(" In the same 12 weeks: body weight +0.1 kg.")
+    assert services.get_progress(uid, "Back Squat", exact=True)["lift"]["same_weeks"]["bodyweight_change_kg"] == 0.1
+    assert r["summary"].endswith(" In the same 12 weeks: body weight +0.1 kg since Mon 24 Aug to 80.1 kg now.")
 
 
-def test_a_fall_of_one_lb_rounds_its_half_kg_away_from_zero(make_user):
+def test_a_fall_of_one_lb_is_said_as_one_lb(make_user):
     """The review's second probe: 181 lb (82.1 kg) twelve weeks ago to 180 lb (81.65 kg) today is -0.45 kg, which
-    float noise read as -0.44999 and rounded to -0.4. The field is -0.5 kg; a person in lb reads -1 lb."""
+    float noise read as -0.44999. The field is -0.45 kg, a weigh-in's own step; a person in lb reads -1 lb."""
     uid = make_user(time_zone=ZONE, weight_unit="lb").id
     both_ends(uid)
     for days_ago, lb in ((84, 181), (0, 180)):
         assert "error" not in services.log_bodyweight(uid, {"lb": lb, "date": ago(days_ago).isoformat()}, "web")
     r = services.get_progress(uid, "Back Squat")
-    assert r["lift"]["same_weeks"]["bodyweight_change_kg"] == -0.5
+    assert r["lift"]["same_weeks"]["bodyweight_change_kg"] == -0.45
     assert services.get_progress(uid, "Back Squat", exact=True)["lift"]["same_weeks"]["bodyweight_change_kg"] == -0.45
-    assert r["summary"].endswith(" In the same 12 weeks: body weight -1 lb.")
+    assert r["summary"].endswith(" In the same 12 weeks: body weight -1 lb since Mon 24 Aug to 180 lb now.")
 
 
 def test_a_change_is_at_2_dp_and_its_percent_has_no_float_noise():
@@ -521,7 +521,7 @@ def test_same_weeks_is_null_unless_a_moved_entry_has_a_12_week_change(uid):
     squat = services.get_progress(uid, "Back Squat")
     assert squat["lift"]["same_weeks"] == {"days": 84, "bodyweight_change_kg": -2.0, "kcal_average": 1800,
                                            "kcal_days_logged": 2}
-    assert squat["summary"].endswith(" In the same 12 weeks: body weight -2 kg, 1,800 kcal a day on 2 days logged.")
+    assert squat["summary"].endswith(" In the same 12 weeks: body weight -2 kg since Mon 24 Aug to 80 kg now, 1,800 kcal a day on 2 days logged.")
     assert "or null when no moved entry has a change_12_weeks" in LiftDetail.model_fields["same_weeks"].description
 
 

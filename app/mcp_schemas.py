@@ -1497,8 +1497,8 @@ MOVED = ("How the lift has moved, one entry per measure it has, in the order est
 class SameWeeks(BaseModel):
     days: int = Field(description="The window: the 84 days ending today.")
     bodyweight_change_kg: float | None = Field(
-        description="The 7-day average body weight ending today less the one ending 84 days before, in kg, or null "
-                    "when either has no weigh-in.")
+        description="The latest weigh-in less the one nearest to 84 days before today, in kg, or null with none within "
+                    "2 weeks of that day.")
     kcal_average: int | None = Field(description="The mean kcal of each day with food in the window, or null.")
     kcal_days_logged: int = Field(description="Days with food in the window.")
 

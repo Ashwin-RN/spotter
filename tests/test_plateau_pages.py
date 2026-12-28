@@ -11,6 +11,7 @@ import pytest
 
 from app import db, services
 from app.models import User
+from app.services import progress
 
 from . import text_rules as tr
 from .test_pages_text import parse
@@ -205,15 +206,15 @@ def test_a_null_figure_draws_no_line(person):
 
 def test_the_same_12_weeks_drawn_with_each_figure_and_absent_with_none(person):
     """Body weight and calories over the same 12 weeks as their own block after the measures: each line only with its
-    figure, and no block with neither."""
+    figure, and no block with neither. The weight now stands alone with no weigh-in near 12 weeks ago."""
     client, uid = person
     lifted(uid, 90, ("Back Squat", 70, 5))  # 12 weeks ago: a change over 12 weeks
     lifted(uid, 2, ("Back Squat", 75, 5), ("Deadlift", 100, 5))
     assert [b[0] for b in blocks(page(client, "back-squat"))] == ["Estimated max"]
-    weigh(uid, 0, 80)  # one end only: no change
+    weigh(uid, 0, 80)  # one end only: the weight now, and no change
     eat(uid, 10, 1800)
     assert blocks(page(client, "back-squat"))[1] == (
-        "The same 12 weeks", None, [f"Eaten: 1,800{NB}kcal a day on 1 day logged"])
+        "The same 12 weeks", None, [f"Body weight: 80{NB}kg now", f"Eaten: 1,800{NB}kcal a day on 1 day logged"])
     # A lift with no change over 12 weeks has no same 12 weeks, though food is logged: get_progress gives it null.
     assert [b[0] for b in blocks(page(client, "deadlift"))] == ["Estimated max"]
     weigh(uid, 6, 81)
@@ -221,10 +222,10 @@ def test_the_same_12_weeks_drawn_with_each_figure_and_absent_with_none(person):
     eat(uid, 0, 1200)
     eat(uid, 83, 1500)
     assert blocks(page(client, "back-squat"))[1] == ("The same 12 weeks", None, [
-        f"Body weight: -1.5{NB}kg, the 7-day average now against 12 weeks ago",
+        f"Body weight: 80{NB}kg now, -2{NB}kg since Mon 24 Aug",
         f"Eaten: 1,650{NB}kcal a day on 2 days logged, without today, which is not over yet"])  # 1,800 and 1,500
     summary = services.get_progress(uid, "Back Squat")["summary"]
-    assert "body weight -1.5 kg, 1,650 kcal a day on 2 days logged" in summary
+    assert "body weight -2 kg since Mon 24 Aug to 80 kg now, 1,650 kcal a day on 2 days logged" in summary
 
 
 def test_a_person_in_lb_sees_lb_from_the_unrounded_figures(person):
@@ -243,7 +244,7 @@ def test_a_person_in_lb_sees_lb_from_the_unrounded_figures(person):
         f"12 weeks ago: 180.1{NB}lb, +12.9{NB}lb (+7%) since",
         f"A year ago: 154.3{NB}lb, +38.6{NB}lb (+25%) since",
         "Sessions: 1 in the last 12 weeks, 1 in the 12 before"]
-    assert shown[1][2] == [f"Body weight: -4.4{NB}lb, the 7-day average now against 12 weeks ago"]
+    assert shown[1][2] == [f"Body weight: 176.35{NB}lb now, -4.4{NB}lb since Mon 24 Aug"]
     summary = services.get_progress(uid, "Back Squat")["summary"]
     for change in (f"+12.9{NB}lb (+7%)", f"+38.6{NB}lb (+25%)", f"-4.4{NB}lb"):
         assert change.replace(NB, " ") in summary
@@ -252,7 +253,7 @@ def test_a_person_in_lb_sees_lb_from_the_unrounded_figures(person):
 
 @pytest.mark.parametrize("unit", ["kg", "lb"])
 def test_a_half_rounds_up_and_a_change_that_shows_as_0_has_no_sign(person, unit):
-    """The fix round (the review of 2026-11-28): +0.05 kg of body weight reads +0.1, never 0; 116.7 kg to 116.4 kg,
+    """The fix round (the review of 2026-11-28): 80.0 kg to 80.1 kg of body weight reads +0.1 kg, or +0.2 lb; 116.7 kg to 116.4 kg,
     -0.26%, reads (0%), never (-0%); 116.7 kg to 116.68 kg reads 0 with no sign. In kg and in lb (the exact read)."""
     client, uid = person
     if unit == "lb":
@@ -266,7 +267,8 @@ def test_a_half_rounds_up_and_a_change_that_shows_as_0_has_no_sign(person, unit)
     squat, front = page(client, "back-squat"), page(client, "front-squat")
     assert f"12 weeks ago: {then}{NB}{unit}, {fall}{NB}{unit} (0%) since" in blocks(squat)[0][2]
     assert f"12 weeks ago: {then}{NB}{unit}, {flat}{NB}{unit} (0%) since" in blocks(front)[0][2]
-    assert blocks(squat)[1][2] == [f"Body weight: +0.1{NB}{unit}, the 7-day average now against 12 weeks ago"]
+    weighed = {"kg": f"80.1{NB}kg now, +0.1{NB}kg", "lb": f"176.6{NB}lb now, +0.2{NB}lb"}[unit]
+    assert blocks(squat)[1][2] == [f"Body weight: {weighed} since Mon 24 Aug"]
     for markup in (squat, front):
         assert not re.search(r"-0(?![.\d])", card_of(markup).text()), card_of(markup).text()
 
@@ -291,8 +293,9 @@ def test_each_figure_goes_through_its_filter(person, monkeypatch):
                   "now": 6, "twelve_weeks_ago": 5, "change_12_weeks": 1, "change_12_weeks_pct": 20.0,
                   "a_year_ago": None, "change_1_year": None, "change_1_year_pct": None,
                   "sessions_last_12_weeks": 1, "sessions_12_weeks_before": None}]
-        same = {"days": 84, "bodyweight_change_kg": 0.04, "kcal_average": 1680, "kcal_days_logged": 70}
-        return {**out, "lift": {**out["lift"], "moved": moved, "same_weeks": same}}
+        same = {"days": 84, "bodyweight_change_kg": 0.004, "kcal_average": 1680, "kcal_days_logged": 70}
+        return {**out, "lift": {**out["lift"], "moved": moved, "same_weeks": same},
+                "weighed": progress.Weighed(80.004, (TODAY - timedelta(days=84), 80.0))}
     monkeypatch.setattr(services, "get_progress", unrounded)
     assert blocks(page(client, "back-squat")) == [
         ("Estimated max", BASIS["Estimated max"], [
@@ -302,7 +305,7 @@ def test_each_figure_goes_through_its_filter(person, monkeypatch):
         ("Most reps with no added weight", BASIS["Most reps with no added weight"], [
             "Most reps 6 on Sat 14 Nov, 0 sessions since", f"Now: 6{NB}reps",
             f"12 weeks ago: 5{NB}reps, +1{NB}rep (+20%) since", "Sessions: 1 in the last 12 weeks"]),
-        ("The same 12 weeks", None, [f"Body weight: 0{NB}kg, the 7-day average now against 12 weeks ago",
+        ("The same 12 weeks", None, [f"Body weight: 80{NB}kg now, 0{NB}kg since Mon 24 Aug",
                                      f"Eaten: 1,680{NB}kcal a day on 70 days logged"])]
 
 

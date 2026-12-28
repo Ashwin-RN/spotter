@@ -513,14 +513,13 @@ BW_TOP, BW_BOTTOM = 30, 172
 
 def weighed(chart: Mapping, today: date, units=None) -> tuple[str, list[str]]:
     """A body weight chart's weigh-ins in words (chart: progress.bodyweight_chart's): how many there are, from which day to which,
-    and the latest, in 2 sentences; then each point's own figure, one that averages several weigh-ins said as one."""
+    and the latest, in 2 sentences; then each point's own figure, one that averages a week's said as one."""
     points, latest, weekly = chart["points"], chart["latest"], chart.get("by") == "week"
     held = [p.get("weigh_ins", 1) for p in points]
-    several = weekly or any(n > 1 for n in held)
-    counted = _count(sum(held), "weigh-in", "weigh-ins")
+    counted, several = _count(chart.get("weigh_ins", sum(held)), "weigh-in", "weigh-ins"), weekly or chart.get("weigh_ins", 0) > len(points)
     if several:
         counted += (f" in {_count(len(points), 'week', 'weeks')}, each week's averaged," if weekly else
-                    f" on {_count(len(points), 'day', 'days')}, each day's averaged,")
+                    f" on {_count(len(points), 'day', 'days')}, the later one of a day drawn,")
     first, last = (chart["first"], latest) if weekly else (points[0], points[-1])
     said = (f"{counted} from {formatting.day(first['date'], today)} to {formatting.day(last['date'], today)}. "
             f"Latest {'weigh-in ' if several else ''}{formatting.show(latest['kg'], 'weigh_in', units=units)} on "

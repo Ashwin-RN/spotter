@@ -34,7 +34,7 @@ and Settings.
     /entries/{kind}/{id}/restore   POST: undo a delete, back to the day; with undo_edit, undo the last edit,
                                    back to the day with "{Kind} edit undone."
     /progress                      one line per lift, the Trends card (get_trends), and the body weight
-                                   chart with its smoothed line; ?weight=1w, 1m, 3m, 1y or all picks the
+                                   chart, a line through the weigh-ins; ?weight=1w, 1m, 3m, 1y or all picks the
                                    chart's time frame (1m when missing or unknown)
     /progress/{lift}               one lift: its chart, bests and sessions; ?range=1w, 1m, 3m, 1y or all picks
                                    the chart's time frame (all when missing or unknown)
@@ -170,6 +170,7 @@ from jinja2 import Environment, FileSystemLoader, pass_context
 from sqlalchemy.exc import IntegrityError, InterfaceError, InternalError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import QueryParams
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -197,7 +198,7 @@ from app.services import export as export_service
 from app.services import feedback as feedback_service
 from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules, usda
 from app.services import import_parts, spells, targets as amounts_kept
-from app.services import wants as kept_wants
+from app.services import memory, wants as kept_wants
 from app.services.routines import page_read as routine_page_read
 from app.wants import QUESTIONS, Question
 
@@ -772,6 +773,8 @@ MCP_HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
 # /static only: an hour in the browser's cache, so the page cross-fade finds the stylesheet there. The
 # stylesheet's address carries its version, so a deploy is never hidden behind a cached copy.
 STATIC_CACHE = "public, max-age=3600"
+# A file asked for under its own version: its bytes never change at that address, so it is kept a year and never asked for again.
+VERSIONED_CACHE = "public, max-age=31536000, immutable"
 
 
 # ---------------------------------------------------------------- set-up
@@ -803,13 +806,30 @@ def public_site(settings: Settings) -> bool:
 
 def headers_for(settings: Settings, static: bool = False) -> dict[str, str]:
     """The fixed headers for web responses; HSTS only when the site is served over https. /static is
-    the same but for its cache line: pages are never stored, static files for an hour."""
+    the same but for its cache line: pages are never stored, static files for an hour (a year under their own version: Static)."""
     values = dict(PAGE_HEADERS)
     if static:
         values["Cache-Control"] = STATIC_CACHE
     if (settings.site_origin or "").startswith("https://"):
         values.update(HSTS)
     return values
+
+
+class Static(StaticFiles):
+    """/static: a file asked for under its own version, as a page's head names a sheet or a script, is kept a year. Under none, or
+    under another file's or an older one, it has the hour every static file has (headers_for)."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        asked = QueryParams(scope["query_string"]).get("v")
+        if asked is not None and response.status_code in (200, 206, 304) and asked == _version_at(self.lookup_path(path)[0]):
+            response.headers["Cache-Control"] = VERSIONED_CACHE
+        return response
+
+
+@lru_cache(maxsize=256)
+def _version_at(full_path: str) -> str | None:
+    return style_version(Path(full_path)) if full_path else None
 
 
 class SecurityHeaders:
@@ -2273,7 +2293,9 @@ HI_KEEPS = {"lifts": len(exercise_list.LIFTS), "cardio": len(exercise_list.CARDI
             "measurements": len(MEASUREMENT_KINDS),
             "measurement_words": in_words(measurements.kind_word(kind) for kind in MEASUREMENT_KINDS),
             "meals": in_words(MEALS), "goal_kinds": len(GOAL_KINDS),
-            "goal_words": in_words(words for _, words in GOAL_KINDS)}
+            "goal_words": in_words(words for _, words in GOAL_KINDS),
+            # What a person keeps to each day that is a measurement: steps, sleep and water.
+            "day_words": in_words(measurements.kind_word(one.measured).lower() for one in amounts_kept.OF.values() if one.measured)}
 # The function the feedback group asks the assistant to use, read from mcp_server.NEEDS at each render.
 FEEDBACK_FUNCTION = "send_feedback"
 
@@ -2323,8 +2345,7 @@ SAY_SHOWN = {"Log": SAY_EVERYDAY[0], "Ask": SAY_FIRST[0][0], "Fix": SAY_GROUPS[2
 # end, as metrics.epley gives a value from 1 rep, and the 2 days the fitted line needs its points on, as
 # metrics.projection asks for 2 different dates. A test holds each against the function.
 HI_WORKS = {"epley_min": 1, "epley_max": metrics.EPLEY_MAX_REPS, "recent_days": metrics.RECENT_BEST_DAYS,
-            "average_days": metrics.BODYWEIGHT_AVG_DAYS, "rate_latest_days": metrics.RATE_LATEST_DAYS,
-            "rate_from": metrics.RATE_REFERENCE_DAYS[0], "rate_to": metrics.RATE_REFERENCE_DAYS[1],
+            "average_days": metrics.BODYWEIGHT_AVG_DAYS, "pace_days": body.PACE_DAYS, "pace_weeks": body.PACE_WEEKS,
             "fit_weeks": metrics.PROJECTION_DAYS // 7, "fit_points": metrics.PROJECTION_MIN_POINTS, "fit_days": 2,
             "week_days": trend_rules.WEEK_DAYS, "window_days": trend_rules.WINDOW_DAYS, "maintenance_days": metrics.MAINTENANCE_DAYS,
             "maintenance_logged": metrics.MAINTENANCE_MIN_LOGGED, "maintenance_latest": metrics.BODYWEIGHT_AVG_DAYS,
@@ -3357,14 +3378,12 @@ def today_state(user_id: int) -> tuple[bool, int]:
     return not failed(state) and state["empty"], len(held_wants(user_id).unasked)
 
 
-def todays_log(user_id: int) -> tuple[dict, tuple[int, int] | None]:
-    """get_log undated, and how many of the open goals are on track and how many there are, None with none, for Today's one
-    line on them. One session answers both, so the lift history is worked out once."""
+def todays_log(user_id: int) -> tuple[dict, page_glance.Standing | None]:
+    """get_log undated, and how the open goals stand, None with none, for Today's one line on them. One session answers both, so the lift history is worked out once."""
     with db.new_session() as s:
         log = services.get_log(user_id, None, 1, climbs=True, session=s)
         held = services.get_goals(user_id, session=s)
-    going, whole = (0, 0) if failed(held) else page_glance.on_track(held["goals"], held.get("limits") or [])
-    return log, (going, whole) if whole else None
+    return log, None if failed(held) else page_glance.standing([*held["goals"], *(held.get("undated") or [])], held.get("limits") or [])
 
 
 async def day_page(request: Request, form_error: dict | None = None, status_code: int = 200,
@@ -4786,6 +4805,11 @@ def _amounts(user_id: int) -> dict[str, float]:
         return amounts_kept.now(session, session.get(User, user_id))
 
 
+def _wishes(user_id: int, today: date) -> list[str]:
+    """What the person works towards in words, with no number: their live notes of the kind aim."""
+    return [note["text"] for note in memory.own_notes(user_id, today)["active"] if note["kind"] == "aim"]
+
+
 def target_values(user: User) -> dict:
     """Each target as Goals' form of the amounts draws it: the stored one through formatting.field, nothing for one not set."""
     stored = {f: getattr(user, f) for f in TARGET_FIELDS}
@@ -5007,7 +5031,7 @@ async def progress_lift_page(request: Request) -> Response:
         if lift["estimated_max_over_time"] else None
     going_on = await _db(spells.happened, user.id, today) if chart else ()
     return page(request, "progress_lift.html", lift=lift, chart=charts.chart_svg(chart, today=today, units=units, spells=going_on),
-                chart_frames=chart_frames, food_without=result.get("food_without"),
+                chart_frames=chart_frames, food_without=result.get("food_without"), weighed=result.get("weighed"),
                 today=today, bare=bare, sessions=list(reversed(lift["estimated_max_over_time"])),
                 record=record, record_tile=record_tile(lift["exercise"], record, units) if record else None,
                 best_words=(result.get("best_words") or {}).get(lift["exercise"]),
@@ -5369,7 +5393,7 @@ async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, 
     return page(request, "goals.html", status_code=status_code, notes=notes,
                 rows_of=[signed_in_web.goal(g, today, units, words[g["goal_id"]]) for g in goals]
                 + [signed_in_web.limit(n, today, units, words[n["goal_id"]]) for n in limits],
-                standing=page_glance.on_track(goals, limits), undated_word=goal_rules.WORDS["undated"].capitalize(), weight_unit=GOAL_WEIGHT_UNIT,
+                standing=page_glance.standing(goals, limits), wishes=await _db(_wishes, user.id, today), notes_page=links.NOTES_PATH, undated_word=goal_rules.WORDS["undated"].capitalize(), weight_unit=GOAL_WEIGHT_UNIT,
                 amounts=signed_in_web.amounts(held), by_chat=_DAILY_WORDS,
                 week=[] if failed(trends) else signed_in_web.week_targets(trends),
                 target_card=TARGETS_CARD, targets=targets_typed if targets_typed is not None else target_values(user),
@@ -6210,7 +6234,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
     # The icon at the site's root too, where favicon crawlers look (icon-addresses.md): static's headers, no
     # session, no database, no page limit, in both arms.
     built.append(Route("/favicon.ico", root_favicon, methods=["GET"], middleware=static))
-    built.append(Mount("/static", app=StaticFiles(directory=str(HERE / "static")), name="static", middleware=static))
+    built.append(Mount("/static", app=Static(directory=str(HERE / "static")), name="static", middleware=static))
     return built
 
 
