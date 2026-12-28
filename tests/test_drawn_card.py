@@ -78,13 +78,13 @@ def test_the_big_figure_the_read_out_and_the_desc_agree(client, weighed, key, un
     card, line = signed_in.panel(page, "Body weight"), signed_in.weight_line(page)
     [big] = card.find_all("p", "big")
     value, when = big.text().strip(), line["reads"][-1][2]
-    assert when == formatting.day(latest["date"], TODAY) == "Sun 8 Nov"
+    assert when == formatting.on_day(latest["date"], TODAY) == "8 Nov"
     assert value == line["reads"][-1][3] == formatting.show(latest["kg"], "weigh_in", page=True, units=units)
     said = value.replace(NB, " ")  # text inside an SVG keeps a plain space
     assert said == ("80.25 kg" if units is None else formatting.show(80.25, "weigh_in", units=LB_MI))
     assert line["dots"][-1].replace(NB, " ") == f"{when}: {said}"
     assert line["name"].replace(NB, " ").endswith(f" Latest {said} on {when}.")
-    assert signed_in.facts(card)[f"Latest, {when}"] == said
+    assert signed_in.facts(card)["Latest"] == f"{said} on {when}"
     if units:
         assert said.endswith(" lb") and not KG_OR_KM.search(card.text() + line["name"] + str(line["reads"]))
 
@@ -385,7 +385,7 @@ def test_the_body_weight_legend_takes_the_charts_colours_and_goals_keep_theirs(c
     goals = client.get("/goals").text
     assert not re.findall(r'class="(key[^"]*|legend)"', progress_fixed + goals)
     dots = signed_in.weight_line(progress_fixed)["dots"]
-    assert len(dots) == 28 and all(re.fullmatch(r"\w{3} \d{1,2} \w{3}: \d+(\.\d+)?\skg", said) for said in dots)
+    assert len(dots) == 28 and all(re.fullmatch(r"\d{1,2} \w{3}: \d+(\.\d+)?\skg", said) for said in dots)
 
 
 # ---------------------------------------------------------------- a lift's card
@@ -429,7 +429,7 @@ def test_the_three_figures_are_plain(css, progress_fixed):
         assert css.find(part) and not [r.selector for r in css.find(part) if r.get("font-family")]
     assert not css.find(".bw-wrap", (LAPTOP,))  # no column beside the chart on a laptop
     card, line = signed_in.panel(progress_fixed, "Body weight"), signed_in.weight_line(progress_fixed)
-    said = [(name.split(",")[0], figure) for name, figure in signed_in.facts(card).items()
+    said = [(name, figure.split(" on ")[0]) for name, figure in signed_in.facts(card).items()
             if name.startswith(("Latest", "Highest", "Lowest"))]
     figures = [float(read[3].split(NB)[0]) for read in line["reads"]]
     assert said == [("Latest", f"{figures[-1]:g} kg"), ("Highest", f"{max(figures):g} kg"), ("Lowest", f"{min(figures):g} kg")]

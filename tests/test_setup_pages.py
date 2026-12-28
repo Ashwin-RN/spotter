@@ -282,10 +282,10 @@ def test_the_line_is_on_today_alone_while_a_question_was_not_asked(client, sendi
         if answered:
             answer(**answered)
         if sending:
-            then = f"It asks you {asks}. After that, tell" if asks else "Then tell"
-            assert said(today) == (f"Send this to your AI. {then} it what you ate, lifted or did.", [])
+            then = f"It asks you {asks}. Then tell" if asks else "Then tell"
+            assert said(today) == (f"Send this to your AI. {then} it what you eat, lift or do.", [])
         else:
-            assert said(today) == ("Sending to your AI is off. What you add by hand below shows here.",
+            assert said(today) == ("Sending to your AI is off. You can add things by hand below.",
                                    [(href, f"{words}: {asks}")] if asks else [])
         assert said("/day/2026-01-05")[1] == []
     with db.session_scope() as s:  # none of them asked, as a new person's

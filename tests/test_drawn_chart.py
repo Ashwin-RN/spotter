@@ -283,11 +283,11 @@ def test_in_lb_the_read_out_is_in_lb(client, person):
     for n, kg in ((20, 100), (10, 105), (0, 110)):
         assert "error" not in services.log_lifts(person, {"date": ago(n), "sets": [
             {"exercise": "Back Squat", "weight_kg": kg, "reps": 5}]}, "claude")
-    assert signed_in.weight_line(client.get("/progress").text)["reads"][-1][2:] == ["Tue 10 Nov", "80.31\u00a0kg"]
+    assert signed_in.weight_line(client.get("/progress").text)["reads"][-1][2:] == ["10 Nov", "80.31\u00a0kg"]
     set_units(person, "lb", "mi")
     session = services.get_progress(person, "Back Squat", for_page=True)["lift"]["estimated_max_over_time"][-1]
     weight = signed_in.weight_line(client.get("/progress").text)
-    assert weight["reads"][-1][2:] == ["Tue 10 Nov", "177.05\u00a0lb"]
+    assert weight["reads"][-1][2:] == ["10 Nov", "177.05\u00a0lb"]
     assert weight["reads"][-1][3] == formatting.show(80.31, "weigh_in", page=True, units=LB_MI)
     assert not KG_OR_KM.search(" ".join([weight["name"], *weight["dots"], *(read[3] for read in weight["reads"])]))
     expected = {

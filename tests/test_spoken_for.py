@@ -106,8 +106,7 @@ def test_a_page_with_no_training_draws_none_of_it_and_says_how_to_log_it(send, s
         return signed_in.panels(site[0].get(PAGES[page]).text), send.page(PAGES[page])
     empty, starts = read()
     assert empty == {"Progress": [], "Today": ["More"]}[page]
-    assert {"Progress": "Your weight, your lifts, your food and your cardio each get a graph here, from the first time you "
-                        "log one.",
+    assert {"Progress": "Log your weight, lifts, food or cardio. Each gets its own graph.",
             "Today": "Your record starts here Send this to your AI."}[page] in starts
     send.record.weigh(ago(2), 80)
     send.record.save()
@@ -115,7 +114,7 @@ def test_a_page_with_no_training_draws_none_of_it_and_says_how_to_log_it(send, s
     assert drawn == {"Progress": ["Body weight"], "Today": ["Eaten today", "Body weight", "More"]}[page]
     assert "0 lift" not in starts + says and "0 min" not in starts + says
     if page == "Today":
-        assert "Not logged today Food, lifts, cardio, a weigh-in and measurements. Tell your AI and it shows here." in says
+        assert "Not logged today Food, lifts, cardio, a weigh-in and measurements." in says
 
 
 # ================================================================ a chart that is not there

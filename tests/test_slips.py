@@ -359,7 +359,7 @@ def test_the_day_page_shows_it_with_a_yes_and_a_no(squats):
     assert "Is this right?" not in client.get(f"/day/{ago(0)}").text
     log(squats, sets(171))
     page = client.get(f"/day/{ago(0)}")
-    assert "Back Squat 1 \u00d7 5 at 171 kg on Thu 17 Dec" in words(page) and "Not saved" in words(page)
+    assert "Back Squat 1 \u00d7 5 at 171 kg on Thu 17 Dec" in words(page) and "This is not saved yet." in words(page)
     assert "Yes, save it" in words(page) and "No, leave it out" in words(page)
     address, token = form(page)
     done = post(client, address, proposal=token, action="confirm")
