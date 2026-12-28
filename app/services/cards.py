@@ -41,7 +41,7 @@ from sqlalchemy import select
 from app import calllog, day_rules, db, details, fitness_store, formatting, lifting, metrics, rules, shapes, users
 from app.models import Exercise, User
 from app.services import (
-    body, cardio, common, context_activity, day_facts, entries, food, goals, happened, lifts, measure, measurements, memory,
+    body, cardio, common, context_activity, day_facts, entries, food, glance, goals, happened, lifts, measure, measurements, memory,
     page_reads, subjects, targets,
 )
 from app.services.bears_on import ENTRY_OF
@@ -320,7 +320,11 @@ class _Card:
         if row.get("waiting"):
             if any(asked["what"] in row.get("summary", "") for asked in self.out.get("held") or ()):
                 return []  # _asked says it, with why
-            return [_line(NONE, "Not logged yet", "" if self._quietly(row["kind"]) else row.get("summary", ""))]
+            if self._quietly(row["kind"]):
+                return [_line(NONE, "Not logged yet")]
+            if row.get("note"):  # something was left out of it (items._lacks), which the answer names by its field, for an assistant
+                return [_line(NONE, f"Not logged yet: {row['summary'].partition(': ')[0]}", ASKS)]
+            return [_line(NONE, "Not logged yet", row.get("summary", ""))]
         if not found:
             return []
         name, words, figure = SAYS.get(row["kind"], _Card._of_food)(self, found)
@@ -690,8 +694,7 @@ class _Card:
         goal = next((g for g in self._goals() if g["kind"] == "bodyweight"), None)
         if goal is not None and on == self.today:  # what the goal is stands at its line
             if goal["status"] != "reached":
-                notes.append(f"{goals.figure(abs(goal['target_value'] - entry.kg), 'bodyweight_derived', units=self.units)} to go"
-                             f"{page_reads.by_day(goal, self.today)}.")
+                notes.append(f"{glance.left({**goal, 'latest': entry.kg}, self.units)}{page_reads.by_day(goal, self.today)}.")
             if goal.get("status") in TOLD:
                 out["best"] = _capital(goal["status"])
         if len(every) == len(found) == 1:

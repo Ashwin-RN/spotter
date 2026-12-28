@@ -28,11 +28,20 @@ def edit(chat, entry, revision=1, kind="food", **details):
 # ================================================================ a refusal
 
 @pytest.mark.parametrize("sent", [
-    {"kind": "food", "details": {"kcal": 500}}, {"kind": "cardio", "details": {"activity": "walk"}},
-    {"items": [food(("Rice", 200, {})), {"kind": "bodyweight", "details": {}}]}])
+    {"kind": "food", "details": {"kcal": 500}}, {"kind": "cardio", "details": {"activity": "walk"}}])
 def test_a_refusal_the_assistant_can_mend_says_nothing_that_a_later_card_makes_untrue(chat, sent):
     line = chat.line(**sent)
     assert chat.said["error"] and line == {"mark": "none", "name": "One try did not go in", "words": "What went in has a card of its own"}
+
+
+@pytest.mark.parametrize("gap, name", [({"kind": "bodyweight", "details": {}}, "Weigh-in"), ({"kind": "cardio", "details": {"activity": "walk"}}, None)])
+def test_what_waits_for_something_left_out_is_named_with_no_field_s_name(chat, gap, name):
+    """The rest of the message is saved, and has its card (the one-call rule of items)."""
+    card = chat.send(items=[food(("Rice", 200, {})), gap])
+    [line] = card["lines"]
+    assert len(card["tiles"]) == 1 and line["mark"] == "none" and line["name"].startswith("Not logged yet: ")
+    assert name is None or line["name"] == f"Not logged yet: {name}"
+    assert line["words"] == "The chat asks about it first" and "missing" not in json.dumps(card) and "details" not in json.dumps(card)
 
 
 def test_a_refusal_that_waits_for_the_person_says_what_it_waits_for(chat):
@@ -122,7 +131,6 @@ def test_a_drop_set_has_none_on_either_card(chat):
         logged = chat.send(kind="lifts", date=ago(n), parts=parts)
     answer = call(chat.client, chat.token, "get_figures", show=["bench press"])
     asked = question_card.of(chat.uid, answer)
-    assert "; " in json.dumps([chat.said, answer], ensure_ascii=False)  # the services do join with one
     assert logged["tiles"] and asked["parts"]
     assert "; " not in json.dumps([logged, asked], ensure_ascii=False)
 

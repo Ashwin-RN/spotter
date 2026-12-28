@@ -69,8 +69,8 @@ from typing import NamedTuple
 from app import around, chance, day_rules, db, details, exercises, finish, formatting, grades, links, metrics, pieces, rules, shapes, times, users
 from app.models import User
 from app.pieces import Ask, Piece, Read, Want
-from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, due, fields, goals, happened, lifts, log, memory, progress,
-                          reads_around, reads_details, reads_labels, reads_worked, review, spells, subjects, targets, towards, trends,
+from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, due, fields, glance, goals, happened, lifts, log, memory,
+                          progress, reads_around, reads_details, reads_labels, reads_worked, review, spells, subjects, targets, towards, trends,
                           wants as wants_kept)
 from app.services.context_queries import _snapshot
 from app.services.days import Counted
@@ -1484,7 +1484,7 @@ def _goal_went(m: _Moment, g: dict, quantity: str) -> Went:
     if g["status"] == "reached":
         says.append("Reached.")
     elif isinstance(now, int | float | Decimal) and isinstance(g["target_value"], int | float | Decimal) and goals.KINDS[g["kind"]].amount:
-        says.append(f"{goals.figure(abs(Decimal(str(g['target_value'])) - Decimal(str(now))), quantity, units=m.units)} to go.")
+        says.append(f"{glance.left(g, m.units)}.")
     if g["status"] != "reached" and g.get("target_date") and (told := goals.told(g["status"])):
         says.append(f"{_upper(told)}.")
     return Went(" ".join(says), goals.stands_figure(now, quantity, units=m.units), about=about)

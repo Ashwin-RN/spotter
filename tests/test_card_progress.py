@@ -175,6 +175,15 @@ def test_a_lift_s_other_lines_have_a_card_and_no_change_of_the_lift_s_own(chat):
     assert " since " not in chat.said["summary"]
 
 
+def test_a_little_to_go_is_said_as_the_goals_page_says_it_and_never_as_0(chat):
+    """A real goal with no date, and a weigh-in after it."""
+    chat.send(**weigh(76, n=3))
+    chat.send("set_goal", kind="bodyweight", target_value=75, weight_unit="kg")
+    tile = chat.tile(**weigh(75.04))
+    assert tile["note"] == "0.04 kg to go" and tile["figure"] == "75.04 kg"
+    assert ask(chat, "goals")["parts"][0]["says"] == ["Body weight 75 kg", "Now 75.04 kg. 0.04 kg to go"]
+
+
 def test_goals_have_no_row_of_periods_as_a_period_changes_nothing_in_them(chat):
     chat.send(**weigh(80))
     chat.send("set_goal", kind="bodyweight", target_value=75, weight_unit="kg")
