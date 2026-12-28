@@ -41,8 +41,8 @@ it, and notes of what they say about themselves, and works out numbers from what
 - **The person's own numbers,** with `write_log` and kind `number`: energy, mood, hunger and sleep quality from 0 to 10,
   and tests they do the same way each time, such as grip or balance, in a length, a weight, a time or a count. A
   test keeps the unit of its first entry. Figures from before, during and after training are kept apart.
-- **Goals:** a target to reach by a date, a limit not to pass, or a range to stay between, each of eight kinds
-  (below).
+- **Goals:** a target to reach, by a date or with none, a limit not to pass, or a range to stay between, each of
+  eight kinds (below).
 - **Targets:** calories a day, protein, carbs and fat in grams a day, lift sessions a week and cardio
   minutes a week. A daily or weekly amount is a target set with `update_settings`, not a goal: it has no
   start and no date. A past day keeps the target it had, from the first change made since 24 December 2026.
@@ -126,22 +126,29 @@ Quote these numbers. Do not work out your own.
 
 ## Goals: eight kinds
 
-A goal to reach has a start, a target, a date and a direction, and comes back in that shape from
-`set_goal`. One to keep has limits. `get_figures` says where each of them stands, in sentences, with `show` goals.
+A goal to reach has a start, a target and a direction, and a date where the person gave one. It comes back in
+that shape from `set_goal`, with `saved`, a sentence that says what was saved and how it counts. One to keep has limits. `get_figures` says where each of them stands, in sentences, with `show` goals.
 
 | Kind | Target | Unit | "Now" | Direction |
 |---|---|---|---|---|
 | `lift` | An estimated one-rep max | kg | The best session in the last 28 days, else the latest session's | Up |
-| `bodyweight` | A body weight | kg | Body weight now: the 7-day average, else the latest weigh-in | From the target against the start |
-| `measurement` | waist, hips, chest, arm, thigh or resting_hr | cm or bpm | The latest value of that kind | From the target against the start |
+| `bodyweight` | A body weight | kg | Body weight now: the 7-day average, else the latest weigh-in | From the target against the start, or as the person said it |
+| `measurement` | waist, hips, chest, arm, thigh or resting_hr | cm or bpm | The latest value of that kind | From the target against the start, or as the person said it |
 | `cardio_best` | A time for a distance in one cardio activity | minutes | The best time for the distance in the last 28 days, else the latest | Down: faster |
 | `reps` | Reps of a lift in one set, at a weight or more | reps | The most in a set at that weight in the last 28 days, else the latest | Up |
 | `distance` | A distance in one session of an activity | km | The longest session in the last 28 days, else the latest | Up |
 | `climb` | A grade in one scale | the grade | The hardest climb completed in that scale in the last 28 days, else on the latest day with one | Up |
 | `times_weight` | A lift's estimated max as a multiple of body weight | times | The estimated max over the 7-day average weight | Up |
 
-- **A goal starts from "now"** on the day it is set. With nothing logged, the person's own start value
-  is needed, in the goal's unit. A target equal to the start is refused.
+- **A goal starts from "now"** on the day it is set. A target equal to the start is refused.
+- **With nothing logged yet a goal is saved too.** It starts from the first entry that counts for it, or from the
+  person's own start value where they gave one. Until then its start is blank, and it has no plan line and no pace. A
+  climb and reps at a weight start at nothing done. When a first entry is at the target already, or past it, the goal is
+  reached. A body weight or a measurement goes from its first figure towards the target, unless the person said up
+  or down. An entry that is corrected, deleted or logged for an earlier day moves the start with it.
+- **A goal with no date** is something the person is aiming for. It says how far it has come and what is left. It has
+  no plan line, no pace and no day, and it is never on track or behind: its status is "no date" until it is reached. A
+  date can be added later, and `target_date` "none" takes it away.
 - **A measurement goal** is a size or a resting heart rate to reach once. Steps, sleep hours and water
   are a day's amount, met every day, so they cannot be goals.
 - **A cardio_best time** counts a session at or over the goal's distance. Its time for the goal
@@ -156,7 +163,7 @@ A goal to reach has a start, a target, a date and a direction, and comes back in
   dropped. With no number said, nothing is set and Spotter suggests one to ask about. The aim of a goal cannot be
   changed, its limits can.
 - **By the end of a month** means the last day of that month, the next one after today.
-- **Each open goal** shows the pace it needs per week against the pace so far, and one status:
+- **Each open goal with a date** shows the pace it needs per week against the pace so far, and one status:
   reached, on track, behind, or not enough data.
 - **When a goal may be reached** is a first day and, with enough history, a last day, meant to hold the true
   day 8 times in 10. `projected_note` says them, or why there are none: entries on under 6 days or over
@@ -164,7 +171,7 @@ A goal to reach has a start, a target, a date and a direction, and comes back in
   history. A pace that has changed lately counts in it, so it need not follow the pace so far. Claude says it
   as written, and never one day alone. `projected_date` is the middle day.
 - **The plan line** is a straight line from the goal's start to its target, by their dates. Each open
-  goal says where that line is today (`should_be_today`), how far ahead or behind it the person is
+  goal that has one says where that line is today (`should_be_today`), how far ahead or behind it the person is
   (`ahead_by`, and `days_ahead` in days), the word for it (`vs_plan`: ahead, on the line or behind),
   and one sentence to say as written (`plan_line`).
 - **A goal is closed, not deleted.** `set_goal` with its `goal_id` marks it hit or dropped, or opens it

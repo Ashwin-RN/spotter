@@ -1,9 +1,9 @@
-"""Goals: something to reach by a date, or to keep inside limits. One table of kinds (KINDS), one shape for every kind.
+"""Goals: something to reach, by a date or with none, or to keep inside limits. One table of kinds (KINDS), one shape for every kind.
 
 set_goal(user_id, data, by)
-    A new goal of one of the kinds of KINDS. Every kind needs target_value and target_date
-    (after today, and at most 5 years on: rules.goal_latest, else date_too_far); text is optional, up to 2,000
-    characters. Every range is checked on the value as sent, then kept at its step, halves away from zero.
+    A new goal of one of the kinds of KINDS. Every kind needs target_value. target_date is optional
+    (after today, and at most 5 years on: rules.goal_latest, else date_too_far), as is text, up to 2,000
+    characters. No goal is refused because nothing is logged yet or because it has no date. Every range is checked on the value as sent, then kept at its step, halves away from zero.
       lift         exercise (a lift name, of a lift that records reps: a hold, a carry or a sled is refused,
                    contract exercise-list.md R10; a band or an assisted lift too, note (bf)). A plain word, such as
                    bench, takes the lift the person's live sets point to among its candidates that take a lift
@@ -46,16 +46,23 @@ set_goal(user_id, data, by)
                    reps, a distance: the most in one set, the longest one session, of the last 28 days, else the latest.
                    a climb: the hardest done in the scale, by the same days, as its place in the order (_rank); 0 with none.
                    times_weight: the estimated max now over body weight now, as the two goals of those have them.
-                   With nothing logged yet, start_value must be given, in the goal's unit, but for a climb
-                   and for reps at a weight, which start at 0 (Kind.empty).
+                   With nothing logged yet: start_value, in the goal's unit, where it is given; 0 for a climb
+                   and for reps at a weight (Kind.empty); and for any other the first entry that counts.
       start_date   today.
       direction    a lift, reps, a distance, a climb and times_weight: up, so the target must be above the start. A cardio
                    best: down, so below it.
                    Body weight and a measurement: down when the target is below the start, up when
-                   above; a target equal to the start is refused.
+                   above, or as sent (direction); a target equal to the start is refused.
       unit         kg, cm or bpm (the measurement's own), min, reps, km, grade or times.
       details      what no column holds: at_weight_kg of a reps goal, scale and grade of a climb (app.details). A name there
                    that this table does not know is left as it is.
+    A goal that starts from its first entry is marked so in its details (FIRST), with the way where the person said it (WAY).
+    Its columns then hold a 0 and a way that nobody reads: _begun works the start, its day and the way out at each read, from
+    what is logged by then, and writes nothing. Until there is an entry, start_value is null, with no plan line and no share.
+    A first entry at the target or past it: reached, with no plan line.
+    With no target_date the status is "no date" until it is reached; there is no pace, no plan line, no day and no behind, and
+    plan_line says how far it has come (progress_line). target_date can be given later, and the word none takes it away.
+    saved, on the answer: what was saved and how it counts (_saved), in the words of WORDS.
     The direction is never worked out again. An edit that would point the target the other way is
     refused: drop the goal and set a new one. A second open goal for the same thing (kind, exercise,
     measurement kind, distance) is warned about, not refused. The same goal again (the same thing, target,
@@ -91,7 +98,7 @@ load_numbers(s, user_id, today, goals, lift_history=None) -> dict
     all read through it, so the three never disagree.
 
 goal_numbers(goals, loaded, today, charts=False, units=None, asked=None, names=None)
-    For each open goal with a target and a date: where it stands, in one shape for every kind.
+    For each open goal with a target: where it stands, in one shape for every kind.
     latest is the measure above, and needed_per_week and "reached" read that same value. When the target may be
     reached is worked out once (_ahead, from app.finish): the pace so far (actual_per_week), the range
     (projected_range, null without a first day; its to null without a last), its middle (projected_date, null without a
@@ -123,7 +130,7 @@ goal_charts(user_id, units=None)
     now_basis and line_ended]}. now_basis names the measure latest is:
     average_7d, latest_weigh_in, best_28d or latest; null with nothing logged. line_ended is
     metrics.goal_path's ended: the plan figure is the target, so the page says "the target" as
-    plan_line does. units: the person's, for label and plan_line, as get_goals words them; None is kg and km. In lb,
+    plan_line does. A goal with no date is under undated, in place of goals: it has no line to draw to. units: the person's, for label and plan_line, as get_goals words them; None is kg and km. In lb,
     a lift goal's actual_per_week is the pace before its 2 dp, converted once.
 
 Every write here locks the user row first (common.lock_user), then checks the write limit
@@ -195,7 +202,7 @@ class Kind:
     whose least change is its own (chance.small), or that change; things: the names of the pieces it is the goal of, when one
     is asked for with no goal; of, the piece it is about, where neither an exercise nor a measurement says it; on_line, whether
     its figures are those of that thing's own line, so that one chart can hold both; none(g, loaded, units), what there is no entry of, when not every entry of its thing counts;
-    empty(details), where it starts with nothing logged, when what the goal is of says it: None, and the person is asked. least:
+    empty(details), where it starts with nothing logged, when what the goal is of says it: None, and the first entry does. least:
     the lowest its start may be, where that is under any target: 0, for what they can not do yet.
 
     When it may be reached: amount, whether its figures can be added and taken away. Those of a grade are its place in an
@@ -203,8 +210,8 @@ class Kind:
     at the target when the person stands within half a step of it. trials(points, today): the entries that say something of
     what the person can do, where not all of them do, and counts, what those are called.
 
-    How it is said: label(g, name, units); since, what its now is, by now_basis; nothing, the message and the fix with nothing
-    to start from; reached, what the session that reached it holds, "" when it takes more than one; word, what stands after its
+    How it is said: label(g, name, units); since, what its now is, by now_basis; first, the entry it starts from when it was
+    set with nothing logged; reached, what the session that reached it holds, "" when it takes more than one; word, what stands after its
     figure when the quantity has no unit; shown(g, loaded, today), its now in words, when no figure says it; tells(g, loaded,
     today, units, then), what its line says beside the plan; how, what get_goals says of it. rounds: its start and its
     now are rounded in a result, to its quantity's step. paced: in another unit than it is kept in, a pace on a page is of the
@@ -224,7 +231,7 @@ class Kind:
     small: str | float
     label: Callable
     since: dict[str, str]
-    nothing: tuple[str, str]
+    first: str
     sent_as: str = "goal_target"
     above: bool = False
     whole: bool = False
@@ -294,8 +301,7 @@ KINDS: dict[str, Kind] = {
         lambda g, loaded, today: loaded["lifts"]["points"].get(g.exercise.name, []),
         "lift", "lift", lambda g, name, units: f"{name} {_weight(g.target_value, units)}",
         {"best_28d": f"the best session {BEST_DAYS}", "latest": "the latest session, on {on}"},
-        ("There is no logged {exercise} to start this goal from.", "Log a session with {exercise} first, or give start_value: "
-         "the person's current one-rep max in {unit}."),
+        "session with {exercise}",
         sent_as="weight_target", above=True, direction="up", exercise="lift", measures=("weight", "reps"),
         things=("lift",), on_line=True, reached="an estimated max of {}", rounds=True, paced=True),
     "bodyweight": Kind(
@@ -303,8 +309,7 @@ KINDS: dict[str, Kind] = {
         lambda g, loaded, today: body.series([(b.date, b.kg) for b in loaded["weigh_ins"]], today),
         "bodyweight", "weight", lambda g, name, units: f"Body weight {_weight(g.target_value, units)}",
         {"average_7d": "the 7-day average", "latest_weigh_in": "the latest weigh-in, on {on}"},
-        ("There is no weigh-in to start this goal from.", "Log a weigh-in first, or give start_value: today's body weight in "
-         "{unit}."),
+        "weigh-in",
         sent_as="weight_target", things=("weight",), of="weight", on_line=True, rounds=True,
         stands=lambda g, loaded, today: body.current([(b.date, b.kg) for b in loaded["weigh_ins"]], today),
         thing="Body weight"),
@@ -315,8 +320,7 @@ KINDS: dict[str, Kind] = {
         "measurement", "", lambda g, name, units: (f"{measurement_name(g.measurement_kind)} "
                                                    f"{formatting.show(g.target_value, 'goal_target')} {g.unit}"),
         {"latest": "the latest {name}, on {on}"},
-        ("There is no {name} measurement to start this goal from.", "Log one first, or give start_value: the person's {name} "
-         "now, in {unit}."),
+        "{name} measurement",
         measured=True, on_line=True, things=tuple(rules.link_name(kind) for kind in GOAL_MEASUREMENTS)),
     # cardio.cardio_times is the one rule for a time at a distance (bests use it too): date and minutes.
     "cardio_best": Kind(
@@ -327,8 +331,7 @@ KINDS: dict[str, Kind] = {
         "cardio_best", "lift", lambda g, name, units: (f"{name} {formatting.show(g.distance_km, 'km', units=units)} in "
                                                        f"{formatting.show(g.target_value, 'goal_time')}"),
         {"best_28d": f"the best time {BEST_DAYS}", "latest": "the latest time, on {on}"},
-        ("There is no {exercise} session of {distance} or more to start this goal from.", "Log one first, with its distance, or "
-         "give start_value: the person's time for {distance} now, in minutes."),
+        "{exercise} session of {distance} or more",
         places=1, given="as the minutes for the goal's distance", missing="in minutes for the distance", direction="down",
         exercise="cardio", distance="the distance the time is for", things=("activity",), reached="a time of {}"),
     "reps": Kind(
@@ -336,12 +339,11 @@ KINDS: dict[str, Kind] = {
         lambda g, loaded, today: _most_reps(g, loaded), "lift", 1,  # no less than 1 rep can be logged
         lambda g, name, units: " at ".join([f"{name} {figure(g.target_value, 'reps')}", *_at_weight(g, units)]),
         {"best_28d": f"the most in one set {BEST_DAYS}", "latest": "the most in one set on {on}"},
-        ("There is no {none} logged to start this goal from.", "Log one first, or give start_value: the most reps the person can "
-         "do in one set now, 0 when they can not do one yet."),
+        "set of {exercise}",
         whole=True, given="as reps in one set", missing="as reps", direction="up", exercise="lift", measures=("reps",),
         asks=("at_weight",), held=("at_weight_kg",), takes=lambda *sent: _weight_of(*sent),
         key=lambda details: details.get("at_weight_kg", 0), step=1, word="reps", reached="a set of {}",
-        # A weight nobody has logged a set at is one not lifted yet. With no weight said, how many they can do is not known.
+        # A weight nobody has logged a set at is one not lifted yet. With no weight said, the first set says how many they can do.
         empty=lambda details: 0.0 if details.get("at_weight_kg") else None, least=0,
         none=lambda g, loaded, units: " of ".join([f"set of {g.exercise.name}", *(f"{x} or more" for x in _at_weight(g, units))]),
         how="A reps goal: the most reps in one set at its weight or more, the best of 28 days, else the latest session's."),
@@ -350,8 +352,7 @@ KINDS: dict[str, Kind] = {
         lambda g, loaded, today: [(c.date, c.distance_km) for c in loaded["cardio"].get(g.exercise_id, [])], "lift", "activity",
         lambda g, name, units: f"{name} {formatting.show(g.target_value, 'km', units=units)}",
         {"best_28d": f"the longest session {BEST_DAYS}", "latest": "the latest session, on {on}"},
-        ("There is no {none} logged to start this goal from.", "Log one first, or give start_value: the longest the person can go "
-         "in one session now, in {unit}."),
+        "session of {exercise} with a distance",
         sent_as="km", direction="up", exercise="cardio", distance="how far to go in one session", far=True, reached="{}",
         paced=True,
         none=lambda g, loaded, units: f"session of {g.exercise.name} with a distance",
@@ -363,7 +364,7 @@ KINDS: dict[str, Kind] = {
         "climb", "grade", "goal_target", 0, 0, ("climbs",),
         lambda g, loaded, today: [(c.date, c.rank) for c in _hardest(g, loaded, today)], "lift", 0,
         lambda g, name, units: f"Climb {_grade(_details(g))}",
-        {"best_28d": f"the hardest done {BEST_DAYS}", "latest": "the hardest done on {on}"}, ("", ""),
+        {"best_28d": f"the hardest done {BEST_DAYS}", "latest": "the hardest done on {on}"}, "",
         direction="up", asks=("scale", "grade"), held=("scale", "grade"), takes=lambda *sent: _grade_of(*sent),
         key=lambda details: grades.reached_from(details["scale"], details["grade"]),
         aim=lambda details: _rank(grades.reached_from(details["scale"], details["grade"])), amount=False,
@@ -382,8 +383,7 @@ KINDS: dict[str, Kind] = {
         lambda g, name, units: f"{name} {figure(g.target_value, 'goal_target')}",
         {"best_28d": f"the best session {BEST_DAYS} over body weight now",
          "latest": "the latest session, on {on}, over body weight now"},
-        ("There is no {none} logged to start this goal from.", "Log one first, or give start_value: the person's one-rep max over "
-         "their body weight, both now."),
+        "session with {exercise} and a weigh-in",
         above=True, given="as times their body weight", direction="up", exercise="lift", measures=("weight", "reps"),
         word="times body weight", rounds=True, pace=3,
         stands=lambda g, loaded, today: _times_now(g, loaded, today)[0],
@@ -424,7 +424,9 @@ GOALS_HOW = (
     "alone that comes too near to tell anything. status: reached; on track (the target can still be "
     f"reached by the date); behind (the chance to reach it by the date is under {finish.BEHIND[0]} in {finish.BEHIND[1]}, going "
     "by the entries and how much they vary; a pace that is flat or points away has no chance); or not "
-    f"enough data, which a goal in its first {finish.YOUNG_DAYS // 7} weeks says in place of behind. Quote these "
+    f"enough data, which a goal in its first {finish.YOUNG_DAYS // 7} weeks says in place of behind. A goal with no date is "
+    "what they are aiming for: status is no date until it is reached, and plan_line says how far it has come. Never call it on "
+    "track or behind, and give it no day. Quote these "
     "numbers; do not work out your own.")
 
 
@@ -446,6 +448,11 @@ class Side:
 
 
 SIDES = {"low": Side("up", "above", "under", "must not go under {}"), "high": Side("down", "under", "over", "must not go over {}")}
+FIRST = "start_from"  # in the details of a goal set with nothing logged: its start is worked out at each read, from its first entry
+WAY = "way"  # beside it, up or down, where the person said the way and its kind goes both ways
+NO_DATE = "no date"  # the status of a goal to reach that has no date and is not reached: what they are aiming for
+# The one place that holds what a person is told a goal is: to reach by a date, to reach with none, and to keep inside limits.
+WORDS = {"dated": "goal", "undated": "aim", "kept": "limit"}
 OFFERED = "offered"  # in the details of a goal to reach: its answer has offered to stay there
 SILENT_DAYS = metrics.RECENT_BEST_DAYS  # with nothing logged in as many, nobody knows whether a limit is kept
 LIMITS_HOW = (
@@ -932,6 +939,61 @@ def _source(g, points: list, today: date) -> str:
     return row.since[now_basis(g.kind, points, today)].format(name=row.name, on=on)
 
 
+# ---------------------------------------------------------------- where a goal starts, when nothing was logged as it was set
+
+def _with(g, **values) -> SimpleNamespace:
+    """A goal's row to read, with some of it said another way. Nothing of it is written."""
+    return SimpleNamespace(**{column.key: getattr(g, column.key) for column in Goal.__table__.columns} | values, exercise=g.exercise)
+
+
+def start_unsaid(kind: str, held: dict) -> dict:
+    """What a goal's row says of its start, by its columns, when it takes it from its first entry (FIRST): no figure, and the
+    way only where it is known. {} for any other, whose columns say it. held: its details."""
+    return {"start_value": None, "direction": KINDS[kind].direction or held.get(WAY)} if held.get(FIRST) else {}
+
+
+def _waiting(g):
+    """A goal as its row alone has it."""
+    unsaid = start_unsaid(g.kind, _details(g))
+    return _with(g, **unsaid) if unsaid else g
+
+
+def _begun(g, loaded: dict, today: date):
+    """The goal with its start: itself when it was set with one. One that takes it from its first entry starts where the
+    person stood on the day it was set, if the record knows that by now, else on the first day after with a figure of it. So
+    an entry corrected, deleted or added for an earlier day is followed, and with none left it waits again. A kind that goes
+    both ways goes from the first figure that is not the target towards it, unless the person said the way: with every figure
+    at the target there is none yet."""
+    at = _waiting(g)
+    if at is g or aim_of(g) != REACH:
+        return at
+    row, points = KINDS[g.kind], _points(g, loaded, today)
+    days = {metrics.on_or_before(d, today) for d, _ in points}
+    if row.stood and "weigh_ins" in row.reads:
+        days |= {metrics.on_or_before(b.date, today) for b in loaded["weigh_ins"]}
+    days = sorted({min(g.start_date, today), today, *(day for day in days if day >= g.start_date)})
+    stood = row.stood(g, loaded, today, days[0], on=days) if row.stood \
+        else metrics.goal_now_series(row.now, points, today, days[0], on=days)
+    if not stood:
+        return at
+    off = next((value for _, value in stood if rules.keep(value, 2) != rules.keep(g.target_value, 2)), None)
+    way = at.direction or (None if off is None else "down" if off > g.target_value else "up")
+    return _with(g, start_date=stood[0][0], start_value=stood[0][1], direction=way)
+
+
+def _ahead_of_it(g) -> bool:
+    """Whether the target lies the goal's way from its start, and is not there already: only then has it a line to be on."""
+    return None not in (g.start_value, g.direction) and not reached(g.start_value, g.target_value, g.direction == "down")
+
+
+def _starts_from(g, units=None) -> str:
+    """What a goal with no start waits for: "No start yet: it counts from the first weigh-in."."""
+    row = _row(g)
+    at = row.first.format(exercise=g.exercise and g.exercise.name, name=row.name,
+                          distance=g.distance_km and formatting.show(g.distance_km, "km", units=units))
+    return f"No start yet: it counts from the first {at}."
+
+
 # ---------------------------------------------------------------- where a goal stands
 
 def _rounded(value, kind: str):
@@ -940,10 +1002,13 @@ def _rounded(value, kind: str):
     return formatting.rounded(value, row.quantity) if row and row.rounds and value is not None else value
 
 
-def goal_dict(g: Goal) -> dict:
-    """The row for an answer. What it holds beside its columns stands under the names its kind has for it."""
+def goal_dict(g: Goal, loaded: dict | None = None, today: date | None = None) -> dict:
+    """The row for an answer. What it holds beside its columns stands under the names its kind has for it. loaded and today:
+    where the caller has them, for the start of a goal that takes it from its first entry; else that start is not said."""
+    at = _waiting(g) if loaded is None else _begun(g, loaded, today)
     out = {name: value for name, value in row_dict(g).items() if name != "details"}
-    return {**out, "exercise": g.exercise.name if g.exercise else None, "start_value": _rounded(g.start_value, g.kind), **_own(g)}
+    return {**out, "exercise": g.exercise.name if g.exercise else None, "start_date": at.start_date.isoformat(),
+            "start_value": _rounded(at.start_value, g.kind), "direction": at.direction, **_own(g)}
 
 
 def _rounded_plan(n: dict) -> dict:
@@ -1004,6 +1069,24 @@ def plan_line(now: float | None, should: float, ahead: float | None, vs_plan: st
     return f"{now_text} {then} against {against}: {gap_text} {vs_plan}."
 
 
+def progress_line(g, now: float | None, quantity: str, units=None, past: bool = False) -> str:
+    """How far a goal with no plan line has come, in one sentence, from the unrounded figures: '82 kg now, from 85 kg: 7 kg to
+    go.', and at its target '74 kg now, from 85 kg: the target of 75 kg is reached.' g: the goal with its start (_begun)."""
+    if g.start_value is None or now is None:
+        return _starts_from(g, units) if g.start_value is None else "Nothing logged yet."
+    left = g.target_value - now
+    wide = formatting.widen([now, g.target_value], quantity, units=units)
+    now_text, start, target = (figure(x, quantity, wide, units) for x in (now, g.start_value, g.target_value))
+    came = "" if start == now_text else f", from {start}"
+    if reached(now, g.target_value, g.direction == "down"):
+        rest = f"the target of {target} is reached"
+    elif formatting.is_zero(left, quantity):  # shown as the target, and a hair from it
+        rest = "at the target"
+    else:
+        rest = f"{figure(abs(left), quantity, wide, units)} to go"
+    return f"{now_text} {'then' if past else 'now'}{came}: {rest}."
+
+
 def label(g, units=None, names: dict[int, str] | None = None) -> str:
     """'Back Squat 100 kg', 'Body weight 75 kg', 'Waist 80 cm', 'Outdoor Run 5 km in 28:00'. In the person's
     units: 'Back Squat 315 lb', 'Outdoor Run 3.1 mi in 28:00'. A measurement's own unit never converts. names: names_on's, for
@@ -1036,9 +1119,8 @@ def _whole(g) -> bool:
 
 
 def _counts(g) -> bool:
-    """A goal goal_numbers can work out: open, whole and to be reached, with a target and a date."""
-    return (g.status == "open" and _whole(g) and aim_of(g) == REACH and g.target_value is not None
-            and g.target_date is not None)
+    """A goal goal_numbers can work out: open, whole and to be reached, with a target."""
+    return g.status == "open" and _whole(g) and aim_of(g) == REACH and g.target_value is not None
 
 
 def _so_far(g, found, charts: bool, units) -> float | None:
@@ -1084,7 +1166,7 @@ def _now_words(g, now: float, loaded: dict, today: date, units) -> str:
 
 
 def _ahead(g, points: list, now: float | None, should: float | None, loaded: dict, today: date, units, asked: date) -> dict:
-    """When a goal may be reached, from one working (finish.ahead), and every figure and word that says so: found (the
+    """When a goal with a date may be reached, from one working (finish.ahead), and every figure and word that says so: found (the
     working), status, needed, projected_date, projected_range, projected_note, projection, note and fit. The card's
     sentence, its chart's dashed line, the pace and the status all read this. should: the plan line today. asked: the day it
     is read on. Said of an earlier day, the note begins with that day. projected_date is between two days, so it is given
@@ -1101,7 +1183,8 @@ def _ahead(g, points: list, now: float | None, should: float | None, loaded: dic
     if reached(now, g.target_value, lower):
         status, said = "reached", _reached_by(g, points, now, loaded, today, units, asked)
     else:
-        lately = finish.lately(trials, today, found, lower, small(g.kind, g.measurement_kind, should))
+        lately = finish.lately(trials, today, found, lower,
+                               small(g.kind, g.measurement_kind, g.target_value if should is None else should))
         status = finish.status(found, today, g.target_date, g.start_date,
                                metrics.reached(projected, aim, lower))
         none = f"No {row.none(g, loaded, units)}" if row.none else "Nothing"
@@ -1124,19 +1207,30 @@ def _ahead(g, points: list, now: float | None, should: float | None, loaded: dic
                 found, today, days[1] or g.target_date, aim, lower)}}
 
 
-NO_LINE = {"plan": [], "actual": [], "should_be_today": None, "ahead_by": None, "days_ahead": None, "vs_plan": None}
+def _aimed(g, points: list, now: float | None, loaded: dict, today: date, units, asked: date) -> dict:
+    """What _ahead gives, for a goal with no date: whether it is reached, and by which session. There is no day to be there
+    by, so there is no pace needed, no day it may come and nothing to be behind."""
+    there = reached(now, g.target_value, g.direction == "down")
+    return {**dict.fromkeys(("found", "needed", "projected_date", "projected_range", "projection", "note", "fit")),
+            "status": "reached" if there else NO_DATE,
+            "projected_note": _reached_by(g, points, now, loaded, today, units, asked) if there else None}
+
+
+NO_LINE = {"plan": [], "should_be_today": None, "ahead_by": None, "days_ahead": None, "vs_plan": None}
 
 
 def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, units=None, *, asked: date | None = None,
                  names: dict[int, str] | None = None) -> list[dict]:
-    """Where each open goal stands, one shape for every kind. The stored direction says which way is
-    better. loaded: load_numbers for these goals. charts: add the path, now_basis, line_ended and fit.
+    """Where each open goal stands, one shape for every kind. Its direction says which way is
+    better. loaded: load_numbers for these goals. charts: add the path, now_basis, line_ended and fit. A goal with no start
+    yet, no date or a start at its target has no plan line: progress_line says how far it has come.
     units: the person's, for label, plan_line and projected_note; every number stays in kg and km.
     asked: the day it is read on, when today is an earlier one; names: names_on's of that day."""
     out, asked = [], asked or today
-    for g in goals:
-        if not _counts(g):
+    for kept in goals:
+        if not _counts(kept):
             continue
+        g = _begun(kept, loaded, today)
         row, points = KINDS[g.kind], _points(g, loaded, today)
         # One meaning of "where the person is now" for latest, reached, the needed pace and the plan line.
         lower = g.direction == "down"
@@ -1145,11 +1239,15 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
         # The series is the chart's actual line alone: built only for goal_charts. now is passed, so the plan
         # line reads nothing else from it.
         series = _stood_at(g, points, loaded, today) if charts and row.amount else []
+        lined = row.amount and g.target_date is not None and _ahead_of_it(g)
         path = metrics.goal_path(g.start_date, g.start_value, g.target_date, g.target_value, series, today, lower,
-                                 quantity, now=now) if row.amount else {**NO_LINE, "ended": today > g.target_date}
-        to = _ahead(g, points, now, path["should_be_today"], loaded, today, units, asked)
+                                 quantity, now=now) if lined else {
+            **NO_LINE, "actual": [{"date": d.isoformat(), "value": v} for d, v in series],
+            "ended": g.target_date is not None and today > g.target_date}
+        to = _aimed(g, points, now, loaded, today, units, asked) if g.target_date is None else \
+            _ahead(g, points, now, path["should_be_today"], loaded, today, units, asked)
         line = plan_line(now, path["should_be_today"], path["ahead_by"], path["vs_plan"], quantity, path["ended"], units,
-                         asked > today)
+                         asked > today) if lined else progress_line(g, now, quantity, units, asked > today) if row.amount else None
         more = row.tells(g, loaded, today, units, "then" if asked > today else "now") if row.tells and now is not None else None
         numbers = {
             "goal_id": g.id, "label": label(g, units, names), "kind": g.kind,
@@ -1158,11 +1256,11 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
             "distance_km": g.distance_km if row.over else None,
             "unit": g.unit,
             "start_value": g.start_value, "start_date": g.start_date.isoformat(), "direction": g.direction,
-            "target_value": g.target_value, "target_date": g.target_date.isoformat(),
+            "target_value": g.target_value, "target_date": g.target_date and g.target_date.isoformat(),
             "latest": now,
             "status": to["status"],
             "needed_per_week": to["needed"],
-            "actual_per_week": _so_far(g, to["found"], charts, units),
+            "actual_per_week": to["found"] and _so_far(g, to["found"], charts, units),
             **{key: to[key] for key in ("projected_date", "projected_range", "projected_note", "projection", "note")},
             "should_be_today": path["should_be_today"], "ahead_by": path["ahead_by"],
             "days_ahead": path["days_ahead"], "vs_plan": path["vs_plan"],
@@ -1171,8 +1269,8 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
         }
         if row.shown:
             numbers["latest_grade"] = None if now is None else row.shown(g, loaded, today)
-        if isinstance(g, Goal):  # one as it stood on an earlier day (_stood) is no row to change
-            numbers["revision"] = g.revision
+        if isinstance(kept, Goal):  # one as it stood on an earlier day (_stood) is no row to change
+            numbers["revision"] = kept.revision
         if charts:
             numbers["path"] = {"plan": path["plan"], "actual": path["actual"], "breaks": [
                 day.isoformat() for day in day_rules.breaks(metrics.on_or_before(d, today) for d, _ in points)]}
@@ -1366,7 +1464,7 @@ def _offered(s, g, values: dict, loaded: dict, today: date, units) -> str | None
     if _details(g).get(OFFERED) or target is None or not _whole(g) or status == "dropped":
         return None
     row, now = _row(g), _current(g, _points(g, loaded, today), loaded, today)
-    if status != "hit" and not reached(now, target, g.direction == "down"):
+    if status != "hit" and not reached(now, target, _begun(g, loaded, today).direction == "down"):
         return None
     if any(aim_of(other) != REACH and _of(row, _details(other)) == _of(row, _details(g)) for other in _same(s, g)):
         return None
@@ -1432,6 +1530,28 @@ def _limits_sent(row: Kind, aim: str, had: dict, data: dict, own: dict, exercise
         return {}, [rules.error("invalid_field", f"{why}.", f"Give {rules.either(_sides(row))} alone. To stay inside two "
                                 "limits, set a new goal with aim between.", field=wrong or list(out)[-1])]
     return out, []
+
+
+def _way(value, row: Kind | None, aim: str, warnings: list) -> tuple[str | None, dict | None]:
+    """The way the person said a goal goes, for a kind that goes either way. Any other has its own."""
+    if not sent(value):
+        return None, None
+    way = value.strip().casefold() if isinstance(value, str) else None
+    if way not in ("up", "down"):
+        return None, rules.error("invalid_field", f"direction '{rules.quote(value)}' is not up or down.",
+                                 "Use up or down, or leave it out.", field="direction")
+    if row and (row.direction or aim != REACH):
+        if way != row.direction:
+            warnings.append(f"direction '{way}' was ignored: " + (
+                f"{row.a} goes {row.direction}." if aim == REACH else f"a {aim} goal has limits and goes no way."))
+        return None, None
+    return way, None
+
+
+def _no_date(value) -> bool:
+    """Whether target_date says that there is none. A field left out says nothing, so this is a word."""
+    return isinstance(value, str) and value.strip().casefold() == "none"
+
 
 def _future_date(value, today: date) -> tuple[date | None, dict | None]:
     parsed = rules.to_date(value)
@@ -1604,7 +1724,7 @@ def _identity(s, user_id: int, kind: str, data: dict, units, errors: list, warni
         if present("exercise"):
             warnings.append(f"exercise '{rules.quote(data['exercise'])}' was ignored: only {_only('exercise')} has an exercise.")
     elif row.exercise == "cardio":
-        exercise, err = cardio.match_cardio(s, data.get("exercise"), user_id)
+        exercise, err = cardio.match_cardio(s, data.get("exercise"), user_id, plain=True)
         if err and err["error"] == "missing_field":
             err = {**err, "message": f"{_first(row.a)} needs an activity: " + err["message"], "field": "exercise"}
         elif err:
@@ -1692,20 +1812,11 @@ def _another_distance(goal: Goal, sent, unit: str) -> bool:
     return km is None or goal.distance_km is None or rules.keep(km, 2) != goal.distance_km
 
 
-def _no_start(g, loaded: dict, units=None) -> dict:
-    """missing_field for a new goal with nothing logged to start from, naming what to log or send. units: the
-    call's, the unit start_value is read in."""
-    row = _row(g)
-    message, fix = (text.format(
-        exercise=g.exercise and g.exercise.name, name=row.name, unit=_unit(row, units),
-        none=row.none and row.none(g, loaded, units), distance=g.distance_km and formatting.show(g.distance_km, "km")) for text in row.nothing)
-    return rules.error("missing_field", message, fix, field="start_value")
-
-
 def _start(g, loaded: dict, given, today: date, warnings: list,
            units=None) -> tuple[float | None, str | None, dict | None]:
-    """Where a new goal starts, and where that number came from: the person's own numbers, or
-    start_value when nothing is logged yet. units: the call's, the unit start_value is read and said in."""
+    """Where a new goal starts, and where that number came from: the person's own numbers, or start_value when nothing is
+    logged yet. None with neither: it starts from its first entry (_begun). units: the call's, the unit start_value is read
+    and said in."""
     points = _points(g, loaded, today)
     current = _current(g, points, loaded, today)
     if current is not None:
@@ -1723,8 +1834,6 @@ def _start(g, loaded: dict, given, today: date, warnings: list,
     elif given not in (None, ""):
         value, err = _value(given, "start_value", row if row.least is None else replace(row, low=row.least), units, g.distance_km)
         return value, "the start_value given", err
-    if empty is None:
-        return None, None, _no_start(g, loaded, units)
     return empty, "nothing logged", None
 
 
@@ -1773,6 +1882,25 @@ def _done_already(g, loaded: dict, today: date) -> dict | None:
 
 # ---------------------------------------------------------------- set_goal
 
+def _saved(g, loaded: dict, today: date, units, new: bool) -> str:
+    """What was saved and how it counts, for the assistant to say back: "Saved as a goal, with a date: Body weight 75 kg by
+    Tue 5 Jan 2027. It starts from 82 kg.", "Now an aim, with no date: ..."."""
+    kept, row = aim_of(g) != REACH, KINDS[g.kind]
+    word = WORDS["kept" if kept else "dated" if g.target_date else "undated"]
+    a = f"{'an' if word[0] in 'aeiou' else 'a'} {word}"
+    how = "" if kept else ", with a date" if g.target_date else ", with no date"
+    by = f" by {formatting.day(g.target_date, today)}" if g.target_date and not kept else ""
+    said = f"{'Saved as' if new else 'Now'} {a}{how}: {label(g, units)}{by}."
+    if kept:
+        return said
+    at = _begun(g, loaded, today)
+    if at.start_value is None:
+        said += f" {_starts_from(g, units)}"
+    elif row.amount:
+        said += f" It starts from {figure(at.start_value, goal_quantity(g.kind, g.unit), units=units)}."
+    return said if g.target_date else f"{said} It shows how far they have come, and is never behind."
+
+
 # D37: the most open goals an account keeps. Every open goal is worked out on every read of get_goals and the Goals
 # page: at 100, get_goals takes 0.06 s and the page 0.44 s. A cap named before any data; revisited from the count of
 # too_many_goals in the call log.
@@ -1802,12 +1930,12 @@ def _far(data: dict, units) -> tuple[dict, formatting.Units]:
 def set_goal(user_id: int, data: dict | None, by: str) -> dict:
     """Add a goal, or change one (goal_id). See the module notes.
 
-    Returns {kind, id, goal, progress, warnings, links[, limit][, offer][, note]} or {error, message, fix}. progress is the
-    goal's entry from goal_numbers (status "reached", "on track", "behind" or "not enough data"), or None for a goal
-    that is not open, and for one with limits, whose entry from limit_numbers is limit. offer: _offered's. Every validation
-    failure comes back at once.
+    Returns {kind, id, goal, progress, warnings, links[, saved][, limit][, offer][, note]} or {error, message, fix}. progress
+    is the goal's entry from goal_numbers (status "reached", "on track", "behind", "not enough data" or "no date"), or None
+    for a goal that is not open, and for one with limits, whose entry from limit_numbers is limit. saved: _saved's, for an
+    open one. offer: _offered's. Every validation failure comes back at once.
     A refusal about one input carries field, that input's name (kind, exercise, measurement_kind,
-    distance_km, target_value, target_date, start_value, text or status), so the Goals page places it
+    distance_km, target_value, target_date, start_value, direction, text or status), so the Goals page places it
     by that. A refusal about the whole request (data, by, the account, the write limit, nothing to
     change) carries none, and so does not_found, which is get_entry's own. rules.combine puts the
     first problem's field at the top.
@@ -1867,7 +1995,12 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                                           "Mark this goal dropped (goal_id and status dropped) and set a new one.",
                                           field=renamed))
             if data.get("start_value") not in (None, ""):
-                warnings.append("start_value was ignored: a goal keeps the start it was set with.")
+                warnings.append("start_value was ignored: " + (
+                    "this goal starts from its first entry, so log that." if _details(goal).get(FIRST)
+                    else "a goal keeps the start it was set with."))
+            if sent(data.get("direction")) and data["direction"] != _waiting(goal).direction:
+                warnings.append("direction was ignored: a goal keeps the way it was set with. To aim the other way, mark it "
+                                "dropped and set a new one.")
         else:
             given = data.get("kind") or None
             kind = given if isinstance(given, str) and given in KINDS else None
@@ -1887,6 +2020,8 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
         ranged = bool(row) and (not row.measured or measurement_kind is not None)
         target = target_date = None
         limited, had, limits = aim != REACH, _limits(_details(goal)) if goal is not None else {}, {}
+        way, err = _way(data.get("direction"), row or None, aim, warnings) if goal is None else (None, None)
+        errors += [err] if err else []
         if ranged and not renamed:
             limits, wrong = _limits_sent(row, aim, had, data, own if goal is None else _details(goal),
                                          exercise if goal is None else goal.exercise, said_in,
@@ -1909,17 +2044,14 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             target, err = _value(data["target_value"], "target_value", row, said_in,
                                  goal.distance_km if goal is not None else distance)
             errors += [err] if err else []
-        if data.get("target_date") not in (None, ""):
+        undated = _no_date(data.get("target_date"))
+        if data.get("target_date") not in (None, "") and not undated:
             target_date, err = _future_date(data["target_date"], today)
             errors += [err] if err else []
-        if goal is None and row and not limited:
-            for field, value in (("target_value", target), ("target_date", target_date)):
-                if value is None and data.get(field) in (None, "") and not (told and field == "target_value"):
-                    how = (" (YYYY-MM-DD, after today)." if field == "target_date"
-                           else "." if not ranged
-                           else f" {(row.missing or row.given).format(unit=_unit(row, said_in))}.")
-                    errors.append(rules.error("missing_field", f"A {kind} goal needs {field}.", f"Give {field}{how}",
-                                              field=field))
+        if goal is None and row and not limited and not told and target is None and data.get("target_value") in (None, ""):
+            how = f" {(row.missing or row.given).format(unit=_unit(row, said_in))}" if ranged else ""
+            errors.append(rules.error("missing_field", f"A {kind} goal needs target_value.", f"Give target_value{how}.",
+                                      field="target_value"))
         # cannot_change_kind already says what to do; "nothing to change" beside it would contradict it.
         # On what was sent, not on what passed: a refused target_value is its own refusal alone.
         if goal is not None and not renamed and status is None and data.get("target_value") in (None, "") and not further \
@@ -1947,25 +2079,30 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                 return err
             if limited:  # for a hold, the way it is not to lose
                 direction = SIDES[next(iter(limits))].way if AIMS[aim] == 1 else row.direction or "up"
-            elif row.direction:
-                direction = row.direction
+            elif row.direction or start is None:  # with neither known, the first entry says the way (_begun)
+                direction = row.direction or way or "up"
             elif target == start:
                 return rules.error("target_is_start", f"target_value {said(target, goal.unit, said_in)} is the "
                                    f"start itself ({source}).",
                                    f"Give a target above or below {said(start, goal.unit, said_in)}.",
                                    field="target_value")
             else:
-                direction = "down" if target < start else "up"
-            err = None if limited else _wrong_way(row, direction, start, target, said_in, distance) if row.amount \
-                else _done_already(goal, loaded, today)
+                direction = way or ("down" if target < start else "up")
+            err = None if limited or start is None else _wrong_way(row, direction, start, target, said_in, distance) \
+                if row.amount else _done_already(goal, loaded, today)
             if err:
                 return err
+            if start is None:  # the columns hold a number and a way: what is read is worked out from this
+                start, own = 0.0, {**own, FIRST: "first entry", **({WAY: way} if way else {})}
+                goal.details = details.dump(own)
             alike = _of if limited else lambda row, held: row.key(held)
             same = [g for g in _same(s, goal) if (aim_of(g) != REACH) == limited and alike(row, _details(g)) == alike(row, own)]
             since = db.utcnow() - timedelta(minutes=DUPLICATE_MINUTES)
+            begins = lambda held: (held.get(FIRST), held.get(WAY))  # noqa: E731
             new = (target, target_date, text or "", start)  # with what it is of, what makes it the same goal
             first = next((g for g in same if g.created_at >= since
                           and (g.target_value, g.target_date, g.text, g.start_value) == new
+                          and begins(_details(g)) == begins(own)
                           and (aim_of(g), _limits(_details(g))) == (aim, limits)), None)
             if first is not None:  # the same goal as one set a moment ago: the guard the logs have
                 goal = first
@@ -1984,17 +2121,19 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
         else:
             loaded = load_numbers(s, user.id, today, [goal])
             if target is not None:
-                err = _wrong_way(row, goal.direction, goal.start_value, target, said_in, goal.distance_km)
+                at = _begun(goal, loaded, today)
+                err = _wrong_way(row, at.direction, at.start_value, target, said_in, goal.distance_km) \
+                    if at.direction and at.start_value is not None else None
                 if err:
                     return err
             if status == "open" and goal.status != "open" and _open_goals(s, user.id) >= GOALS_OPEN:
                 return too_many_goals()  # D37: a reopen past the cap
-            if status == "open" and goal.status != "open" and target_date is None and goal.target_date and not limited \
-                    and goal.target_date <= today:
+            if status == "open" and goal.status != "open" and target_date is None and not undated and goal.target_date \
+                    and not limited and goal.target_date <= today:
                 warnings.append(f"Reopened, but its target date {goal.target_date.isoformat()} has passed: "
                                 "give a new target_date, or the projection has nothing to aim at.")
             values = {"target_value": target if target is not None else goal.target_value,
-                      "target_date": target_date or goal.target_date,
+                      "target_date": None if undated else target_date or goal.target_date,
                       "text": text if text is not None else goal.text}
             if status is not None and status != goal.status:
                 values.update(closed_at=None if status == "open" else db.utcnow(), status=status)
@@ -2010,8 +2149,10 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             fitness_store.note_changes(s, goal, today, before)
 
         progress = next(iter(rounded_numbers(goal_numbers([goal], loaded, today, units=units))), None)
-        out = {"kind": KIND, "id": goal.id, "goal": goal_dict(goal), "progress": progress, "warnings": warnings,
+        out = {"kind": KIND, "id": goal.id, "goal": goal_dict(goal, loaded, today), "progress": progress, "warnings": warnings,
                "links": {"goals": links.page("goals")}}
+        if stands(goal):
+            out["saved"] = _saved(goal, loaded, today, units, data.get("goal_id") in (None, ""))
         for limit in rounded_limits(limit_numbers([goal], loaded, today, units=units)):
             out["limit"] = limit
         if offer:
@@ -2049,18 +2190,20 @@ def _summary(numbers: list[dict], closed: list[dict], today: date, limits: list[
 
 
 def headline(g: dict, today: date) -> str:
-    """'Body weight 77 kg by Tue 5 Jan 2027, on track.'"""
-    return f"{g['label']} by {formatting.day(g['target_date'], today)}, {g['status']}."
+    """'Body weight 77 kg by Tue 5 Jan 2027, on track.', 'Body weight 77 kg, no date.'"""
+    by = f" by {formatting.day(g['target_date'], today)}" if g["target_date"] else ""
+    return f"{g['label']}{by}, {g['status']}."
 
 
 def _share(g: dict) -> Fraction | None:
     """How much of the way from its start to its target a goal has come, unrounded; None without a figure of each, or
-    with nothing between them. The way a goal points is in the signs, so one that counts down, or a time, is the same."""
+    with nothing between them, as for a goal whose first entry was at its target or past it. The way a goal points is in the
+    signs, so one that counts down, or a time, is the same."""
     start, now, target = (None if g[k] is None else Fraction(str(g[k])) for k in ("start_value", "latest", "target_value"))
     row = KINDS.get(g.get("kind"))
     if None in (start, now, target) or target == start or (row and not row.amount):  # a place in an order has no share
         return None
-    return (now - start) / (target - start)
+    return None if (target > start) == (g.get("direction") == "down") else (now - start) / (target - start)
 
 
 def by_nearness(numbers: list[dict]) -> list[dict]:
@@ -2086,8 +2229,9 @@ def said_line(g: dict) -> str:
 
 def pace_words(g: dict, day: date, units=None) -> str:
     """How an open goal's pace stands on a day, after its status: "9 days behind the plan line, +2 kg a week needed, +1.13 kg
-    a week so far, 8.6 weeks left". "" for one that is reached, and each part only where Spotter has it. g: goal_numbers'."""
-    if g["status"] == "reached":
+    a week so far, 8.6 weeks left". "" for one that is reached or has no date, and each part only where Spotter has it. g:
+    goal_numbers'."""
+    if g["status"] == "reached" or not g["target_date"]:
         return ""
     needed, so_far = (None if g[name] is None else rate_a_week(g, g[name], units) for name in ("needed_per_week", "actual_per_week"))
     left = metrics.weeks_left(date.fromisoformat(g["target_date"]), day)
@@ -2099,7 +2243,9 @@ def pace_words(g: dict, day: date, units=None) -> str:
 
 def start_words(g: dict, day: date, units=None) -> str:
     """Where and when a goal began: "It started at 80 kg on Sun 15 Nov." A climb's, and one with limits, has its day
-    alone."""
+    alone. One with no start yet was set, and has not begun."""
+    if g.get("start_value", 0) is None:
+        return f"It was set on {formatting.day(g['start_date'], day)}."
     at = f" at {figure(g['start_value'], goal_quantity(g['kind'], g['unit']), units=units)}" if (
         KINDS[g["kind"]].amount and "start_value" in g) else ""
     return f"It started{at} on {formatting.day(g['start_date'], day)}."
@@ -2275,7 +2421,8 @@ def goal_charts(user_id: int, units=None) -> dict:
 
     Returns {today, goals [goal numbers + path {plan [{date, value}], actual [{date, value}], breaks [the last day before
     each break in all its points (day_rules.breaks)]},
-    now_basis, line_ended], closed [get_goals' closed goals, as include_closed gives them]} or {error, message, fix}:
+    now_basis, line_ended], undated [the same of those with no date; there only with one], limits, closed [get_goals'
+    closed goals, as include_closed gives them]} or {error, message, fix}:
     the Goals page's one read (hardening D6), so the page works a lift history out once. Read through
     load_numbers and goal_numbers, as get_goals is, so the two never disagree: rounded_numbers of these
     goals, without path, now_basis and line_ended, is get_goals' goals, but for a lift goal's actual_per_week in
@@ -2289,7 +2436,8 @@ def goal_charts(user_id: int, units=None) -> dict:
                               .options(selectinload(Goal.exercise))))
         open_goals = [g for g in rows if g.status == "open"]
         loaded = load_numbers(s, user.id, today, open_goals)
-        limits = limit_numbers(open_goals, loaded, today, charts=True, units=units)
-        return {"today": today.isoformat(), "goals": goal_numbers(open_goals, loaded, today, charts=True,
-                                                                   units=units), **({"limits": limits} if limits else {}),
+        numbers, limits = (of(open_goals, loaded, today, charts=True, units=units) for of in (goal_numbers, limit_numbers))
+        undated = [n for n in numbers if not n["target_date"]]
+        return {"today": today.isoformat(), "goals": [n for n in numbers if n["target_date"]],
+                **({"undated": undated} if undated else {}), **({"limits": limits} if limits else {}),
                 "closed": [_closed(g, units) for g in rows if g.status != "open"]}
