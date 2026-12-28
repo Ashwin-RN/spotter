@@ -111,6 +111,20 @@ takes the place of B 2's "a number and a date is a goal", and of the line above 
 
 Tests: `tests/test_goals_as_said.py`.
 
+## 2026-12-28: a person who skipped the set-up is asked once more, twice at most
+
+The owner's word. In place of "a skip is never asked again" (A, 2) and of piece 5 in `first-time-set-up.md`, for the first open question alone:
+
+- A person who logs and has said nothing of what they work towards is asked "What are you working towards?" beside a log on a later
+  day (`services/follow_up.py`). Passed over, it comes once more, 3 days later or more. After 2 passes it stops for good.
+- Never for a person who answered any question of the set-up, or has an open goal or an aim, and never with questions switched off.
+- It is one of the questions of `services/asks.py`, so it shares the one question a day with the others.
+- A pass is one the assistant told of: before it asks, it sends `update_settings` with `towards` null. An offer nobody told of
+  is made once more in place of itself, and then counts. So an assistant that never tells can ask 4 times at most.
+- The set-up itself is as it was: a skip there is not asked again by `whoami`.
+
+Tests: `tests/test_replies_later.py`.
+
 ## Note of 2026-12-28, the third: a goal they are at already is saved too
 
 This takes the place of "a target the person is at or past already" in the list above of what is still refused.

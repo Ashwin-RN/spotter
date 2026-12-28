@@ -43,25 +43,30 @@ OLD_NAMES = {"log": Old("write_log", same=True), "get_log": Old("read_log", same
 WRITE_LOG = (
     "Records what the person did, ate or measured: everything one message holds in one call, one item each. An item has a "
     "kind, and:\n"
-    "lifts: parts, one a set: {movement, weight_kg or weight_lb, reps}\n"
+    "lifts: parts, one a set: {movement (with its equipment: band row), weight_kg or weight_lb, reps}, and what they say of "
+    "that set, never in notes: warm_up, side, reps_left (0: to failure), setup (a band's colour), or technique, their words for how\n"
     "cardio: parts: [{movement, minutes, distance_km or distance_mi}]\n"
     "bodyweight: details: {kg or lb}\n"
-    "food: details: {entries: [{description, meal, portion, kcal, estimated, protein_g, carbs_g, fat_g}]}. When the number "
-    "they give does not fit their word for it, such as a splash of oil, 100 ml, one of the two is a slip: log the other "
+    "food: details: {entries: [{description, meal, portion, kcal, estimated, protein_g, carbs_g, fat_g}]}, or from "
+    "find_food: {usda_fdc_id, grams} or {saved_food_id, servings}. When the number "
+    "they give does not fit their word for it, such as a splash of oil, 100 ml, log the other "
     "foods, not that one, and ask which they meant\n"
     "measurement: details: {kind, value}, such as waist, sleep_hours, steps\n"
-    "climb: details: {scale, grade, attempts, completed}, one item a climb; attempts only when they say how many, and never asked for. "
-    "Ask once for any other they left out\n"
+    "climb: details: {scale, grade, attempts, completed}; attempts only when they say how many, and never asked for. "
+    "Ask once for any other left out\n"
     "context: details: {text, kind, about, lasts, unsaid}: what they say of themselves that would change a later answer: a limit, an "
-    "aim, a passing illness, a trip, a lasting preference, something they try. Save it without being asked, and say so in your "
-    "reply. Never a joke, a mood, somebody else's business, or your own guess. text: their sentence. kind: limit (cannot, or do "
-    "not want), aim, trying (a change they make to see if it helps) or fact. about: names, such as knee, run or food, or any "
-    "word of theirs, such as wedding. lasts: \"until changed\" (an aim, a rule, a habit, anything that holds until they say "
-    "otherwise), \"passing\" (a sore knee, a cold: gone in 2 weeks), or its last day as YYYY-MM-DD, such as the day a trip "
-    "ends. unsaid, on a limit: figures never to bring up, such as calories. What only sets up the question they are asking now is no note\n"
-    "date only when it was not today; notes for what they said about it. For anything else (a hold, a saved food, an event, "
-    "a rest day), read guide with that topic first: lifts, food, event, day, or write_log for "
-    "all of it.")
+    "aim, an illness, a trip, a preference, something they try. Save it unasked, and say so. "
+    "Never a joke, a mood, somebody else's business, or your own guess. text: their sentence. kind: limit (cannot, or do "
+    "not want), aim, trying (a change to see if it helps) or fact. about: any "
+    "word of theirs, such as knee, run, food or wedding. lasts: \"until changed\" (an aim, a rule, a "
+    "habit), \"passing\" (a sore knee, a cold: gone in 2 weeks), or its last day as YYYY-MM-DD. "
+    "unsaid, on a limit: figures never to bring up, such as calories. No note: what only sets up their question now; "
+    "a number or grade to reach, even some day: use set_goal\n"
+    "day: details: {state: rest, missed or trained}; off sick or away is rest, why in notes\n"
+    "date only when it was not today; notes for what they said of all of it. For anything else (a hold, an event), "
+    "read guide first: lifts, food, event, or write_log for all.\n"
+    "Say worth_saying as written and the summary's line on a week's first workout: no other best or total. With neither, "
+    "one short line.")
 _TEXT, _OBJECT = {"type": "string"}, {"type": "object"}
 WRITE_LOG_INPUTS = {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {
     "type": "object", "required": ["kind"], "properties": {
@@ -101,7 +106,7 @@ LIST = {
                                         "from_date": "", "to_date": "", "context": ""},
                open=True),),
     "Plan": (
-        Listed("set_goal", "Sets, changes or closes a goal with a target and a date.",
+        Listed("set_goal", "Saves, changes or closes a goal: a number or grade to reach, with a date or none.",
                ("kind", "exercise", "target_value", "target_date")),
         Listed("save_routine", "Saves or changes a workout they repeat, by its name.", ("name", "lifts")),
         Listed("save_program", "Saves which routine goes on which day of the week.", ("name", "blocks")),
@@ -111,7 +116,7 @@ LIST = {
         Listed("save_food", "Saves a food or a meal they eat often.", ("name",)),
         Listed("list_exercises", "The names of lifts and activities.", ("search", "kind"))),
     "Put it right": (
-        Listed("edit_entry", "Corrects one entry already logged.", ("kind", "entry_id", "revision")),
+        Listed("edit_entry", "Corrects a logged entry.", ("kind", "entry_id", "revision")),
         Listed("delete_entry", "Deletes one thing the person named: a note or event at once, by about. Else the first call only "
                                "shows it and gives a link where they delete it.", ("about", "kind", "entry_id", "revision", "confirm")),
         Listed("restore_entry", "Brings back something deleted, or undoes the last change.",

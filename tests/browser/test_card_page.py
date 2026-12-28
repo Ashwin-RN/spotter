@@ -117,3 +117,49 @@ def test_each_point_of_a_line_is_a_dot_where_there_is_room(draw, days, dotted):
     frame = draw({"tiles": [{**LIFT, "trail": {**LIFT["trail"], "points": points, "breaks": []}}], "lines": []})
     seen = frame.eval_on_selector(".dots", "e => getComputedStyle(e).display !== 'none' && (e.getAttribute('d').match(/M/g) || []).length")
     assert seen == (len(points) if dotted else False)
+
+
+DROP = {"says": "Set 3: 80 kg × 8, then 60 × 6, then 40 × 8", "parts": [["8", 80], ["6", 60], ["8", 40]]}
+STEPS = """[...document.querySelectorAll('.steps i')].map(e => { const r = e.getBoundingClientRect(); return [r.height, r.bottom, r.left, r.right] })"""
+
+
+def bench(*blocks, **more):
+    return {"kind": "lift", "name": "Bench Press", "sets": {"blocks": list(blocks), "load": "up to 80 kg", "says": ["Estimated max", "100 kg"]}, **more}
+
+
+@pytest.mark.parametrize("many", [False, True], ids=["one lift", "2 lifts"])
+def test_a_drop_set_is_one_block_that_steps_down_on_one_base_line(draw, many):
+    one = bench("8", "8", DROP)
+    tile = {"kind": "lift", "name": "2 lifts", "rows": [one, bench("5", "5")]} if many else {**one, "figure": "3 sets"}
+    frame = draw({"tiles": [tile], "lines": []})
+    assert frame.locator(".blocks").first.evaluate("e => e.children.length") == 3
+    high, middle, low = frame.evaluate(STEPS)
+    full = frame.evaluate("document.querySelector('.blocks > i').getBoundingClientRect().height")
+    assert high[0] == full and middle[0] == pytest.approx(full * .75, abs=.5) and low[0] == pytest.approx(max(18, full / 2), abs=.5)
+    assert high[1] == middle[1] == low[1] and high[3] == middle[2] and middle[3] == low[2]  # one base line, and no gap
+
+
+@pytest.mark.parametrize("parts, same", [([["8", 80], ["3", 80]], True), ([["8", 0], ["4", 0]], True), ([["8", -20], ["4", -25]], False),
+                                         ([["8", 0], ["4", -20]], False)], ids=["rest-pause", "no weight", "more help", "help after none"])
+def test_a_part_is_as_high_as_its_weight(draw, parts, same):
+    first, then = draw({"tiles": [bench({"says": "Set 1", "parts": parts}, figure="1 set")], "lines": []}).evaluate(STEPS)
+    assert (first[0] == then[0]) == same and first[0] >= then[0] >= 18
+
+
+@pytest.mark.parametrize("many", [False, True], ids=["one lift", "2 lifts"])
+def test_a_drop_set_says_itself_when_touched_and_nothing_moves(draw, many):
+    one = bench("8", "8", DROP)
+    tile = {"kind": "lift", "name": "2 lifts", "rows": [bench("5"), one]} if many else {**one, "figure": "3 sets"}
+    frame = draw({"tiles": [tile], "lines": []})
+    said = lambda: frame.get_attribute("[role=slider]", "aria-valuetext")
+    size = "JSON.stringify(document.querySelector('.log').getBoundingClientRect())"
+    before, rest, box = frame.evaluate(size), said(), frame.query_selector(".steps").bounding_box()
+    draw.page.mouse.move(box["x"] + box["width"] * .8, box["y"] + box["height"] * .9)
+    assert DROP["says"] in said() and frame.inner_text(".tag") == DROP["says"] and frame.evaluate(size) == before
+    draw.page.mouse.move(1, 1)
+    assert said() == rest and not frame.is_visible(".tag")
+    frame.focus("[role=slider]")
+    draw.page.keyboard.press("End")
+    assert DROP["says"] in said()
+    draw.page.keyboard.press("ArrowLeft")
+    assert "Estimated max" in said() and not frame.is_visible(".tag")

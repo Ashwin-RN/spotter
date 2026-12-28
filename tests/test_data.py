@@ -52,7 +52,8 @@ INPUTS = {
     "cursor": "more from the last answer, as it came, with the same query.",
 }
 LIFT_SETS_FIELDS = ("date, session_id, exercise, family, category, region, muscle, set_number, weight_kg, reps, "
-                    "time_s, distance_m, estimated_max_kg, volume_kg, reps_left, warm_up, side, rest_s, technique, setup, sets")
+                    "time_s, distance_m, estimated_max_kg, volume_kg, reps_left, warm_up, side, rest_s, technique, setup, "
+                    "same_set, sets")
 
 
 def ago(n: int) -> date:
@@ -235,12 +236,13 @@ def test_every_area_has_its_count_field_and_every_field_its_totals_among_the_sev
 def test_the_regions_and_muscles_cover_every_lift_by_the_rule():
     # Since the exercise list (contract exercise-list.md, "Muscles and region"): every lift has muscles, Suitcase
     # Carry too, and every lift in the carry category, the carries and the sleds, is full_body.
-    assert set(exercises.REGIONS) == set(exercises.MUSCLES) == set(LIFT_NAMES) and len(LIFT_NAMES) == 242
+    assert set(exercises.REGIONS) == set(exercises.MUSCLES) == set(LIFT_NAMES) and len(LIFT_NAMES) == 469
     assert set(exercises.REGIONS.values()) <= {"upper", "lower", "core", "full_body"}
     regions = {r: sum(1 for v in exercises.REGIONS.values() if v == r) for r in ("lower", "upper", "core", "full_body")}
-    assert regions == {"lower": 86, "upper": 129, "core": 22, "full_body": 5}
+    assert regions == {"lower": 176, "upper": 239, "core": 45, "full_body": 9}
     carries = {name for name, category in exercises.LIFTS if category == "carry"}
-    assert carries == {"Farmer's Carry", "Suitcase Carry", "Sled Push", "Sled Pull", "Sled Drag"}
+    assert carries == {"Farmer's Carry", "Suitcase Carry", "Sled Push", "Sled Pull", "Sled Drag", "Dumbbell Overhead Carry",
+                       "Trap Bar Carry", "Sandbag Carry", "Yoke Walk"}
     for name, worked in exercises.MUSCLES.items():
         assert set(worked) <= set(exercises.MUSCLE_NAMES) and set(worked.values()) <= {1.0, 0.5}, name
         primary = [m for m, w in worked.items() if w == 1]
@@ -584,7 +586,7 @@ ERRORS = [
                                                                    "region, "
                                                                    "muscle, set_number, weight_kg, reps, time_s, "
                                                                    "distance_m, estimated_max_kg, volume_kg, reps_left, "
-                                                                   "warm_up, side, rest_s, technique, setup, sets.")),
+                                                                   "warm_up, side, rest_s, technique, setup, same_set, sets.")),
     ({"area": "weigh_ins", "filters": {"kind": "waist"}}, ("invalid_field", "'kind' is not a filter of weigh_ins.",
                                                            "weigh_ins filters on: weight_kg, weigh_ins.")),
     ({"area": "lift_sets", "filters": {"exercise": []}}, (
@@ -614,7 +616,7 @@ ERRORS = [
     ({"area": "lift_sets", "group_by": ["colour"]}, (
         "invalid_field", "'colour' is not a group of lift_sets.",
         "lift_sets groups by: day, week, month, exercise, family, category, region, muscle, warm_up, side, "
-        "technique, setup.")),
+        "technique, setup, same_set.")),
     ({"area": "lift_sets", "group_by": ["week", "month"]}, (
         "invalid_field", "group_by holds week and month: one of day, week and month at most.",
         "Keep one of day, week and month in group_by.")),
@@ -678,7 +680,7 @@ def test_a_from_date_before_the_oldest_day_reads_from_that_day_and_says_so(perso
 def test_the_name_refusals_are_their_own_functions_words(person):
     err = services.get_data(person, {"area": "cardio", "filters": {"activity": "Basketball"}})
     assert err["errors"] == [rules.unknown_exercise("Basketball", CARDIO_NAMES, "filters.activity: ")]
-    assert err["message"] == "filters.activity: 'Basketball' is not on the exercise list."
+    assert err["message"] == "filters.activity: 'Basketball' is not clear yet."
     err = services.get_data(person, {"area": "lift_sessions", "filters": {"exercises": ["Bench Press", "Benchh"]}})
     assert err["errors"] == [rules.unknown_exercise("Benchh", LIFT_NAMES, "filters.exercises: ")]
     err = services.get_data(person, {"area": "measurements", "filters": {"kind": "wasit"}})

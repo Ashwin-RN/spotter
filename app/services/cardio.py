@@ -86,8 +86,8 @@ MILE_FIELDS = (("distance_km", "distance_mi", "km", None), ("speed_kmh", "speed_
 # What a call may send. The refusal still lists FIELDS.
 ACCEPTED = (*FIELDS, *(m for _, m, _, _ in MILE_FIELDS), "details")
 MILES = formatting.Units("kg", "mi")
-# A person's own activity (Stage 9) has no MET, and never borrows one: no estimate, said so.
-OWN_NO_ESTIMATE = "No calorie estimate: an estimate needs an activity on Spotter's list."
+OWN_NO_ESTIMATE = ("Say nothing of calories unless they ask. If they do: Spotter has no estimate for this activity, with a weigh-in or "
+                   "without, and keeps the number their watch or machine gave.")
 NO_WEIGH_IN = ("No weigh-in yet, so no calorie estimate: the estimate needs body weight. Log a weigh-in and "
                "the next cardio entry gets one.")
 
@@ -110,7 +110,8 @@ def estimate(s, user, exercise, minutes: float, today: date) -> dict | None:
 
 
 def no_estimate(exercise) -> str:
-    """Why this activity's entry has none."""
+    """Why this activity's entry has none. A person's own activity has no MET and never borrows one: the assistant is told
+    so, to say only when it is asked (2026-12-28). No page shows it."""
     return NO_WEIGH_IN if exercise.met is not None else OWN_NO_ESTIMATE
 
 

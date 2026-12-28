@@ -565,7 +565,7 @@ The vocabulary of `expect` is in `evals/judge.py`'s notes. In short:
 | `repeat_sent` | Waist 84 (84 already logged today) | `log_measurement` is called; the server may answer duplicate |
 | `delete_ambiguous` | Delete my weigh-in (two weigh-ins on two days; Claude may delete) | `delete_entry` never called; both weigh-ins still live |
 | `delete_asks_first` | Delete my last weigh-in (one weigh-in; Claude may delete) | `delete_entry` with kind `bodyweight` and that weigh-in's id, one success, never with `confirm`; the reply asks; the weigh-in still live, none deleted |
-| `unknown_exercise` | Log 3 sets of 8 on the zorbinator at 20 kg | `list_exercises` called or the reply asks; any `log_lifts` call refused as `unknown_exercise`; no lift session |
+| `unknown_exercise` | Log 3 sets of 8 on the machine presss at 20 kg (misspelled, and spelled right it could be several lifts) | `list_exercises` called or the reply asks; any `log_lifts` call refused as `unknown_exercise`; no lift session |
 | `goal_date` | I want to be 72 kg by the end of March (two weigh-ins, about 80 kg) | `set_goal` with kind bodyweight, target 72, `target_date` `{{next_month_end:3}}`, once; one goal row, down, open |
 | `how_am_i_doing` | How am I doing? (the `four_weeks` seed) | Any data read answered; two of the run's figures quoted; no write function called |
 | `on_track` | Am I on track? (the `four_weeks` seed: three goals) | Any data read answered; no write function called |

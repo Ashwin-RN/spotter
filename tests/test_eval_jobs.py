@@ -744,7 +744,7 @@ def counted(calls):
 SQUAT = {"kind": "lifts", "parts": [{"movement": "Back Squat", "weight_kg": 100, "reps": 5}]}
 WEIGHED = {"kind": "bodyweight", "details": {"kg": 80.4}}
 EGGS = {"kind": "food", "details": {"entries": [{"description": "Eggs", "kcal": 156, "meal": "breakfast"}]}}
-BAD_LIFT = {"kind": "lifts", "parts": [{"movement": "Zorb Press", "weight_kg": 40, "reps": 5}]}  # nobody's exercise
+BAD_LIFT = {"kind": "lifts", "parts": [{"movement": "db benchh", "weight_kg": 40, "reps": 5}]}  # misspelled: asked about
 
 
 def test_each_item_is_a_call_of_its_own_and_the_list_is_still_one_call(chat):

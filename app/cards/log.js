@@ -285,27 +285,54 @@ function trail({ says, reads, points, breaks = [], goal, aim, passed }, tell) {
 
 // ---------------------------------------------------------------- sets
 
-/** Each set is a block with what was done cut into it. */
-const blocks = sets => make('span', 'blocks', ...sets.blocks.map(word => make('i', '', word)));
+/** Each set is a block with what was done cut into it. A set that went on, such as a drop set, is one block of its parts, joined on one
+    base line, each as high as its weight is of the heaviest. */
+const blocks = sets => make('span', 'blocks', ...sets.blocks.map(one => {
+  if (typeof one === 'string') return make('i', '', one);
+  const top = Math.max(...one.parts.map(p => p[1]));
+  return make('span', 'steps', ...one.parts.map(([word, weight]) => {
+    const part = make('i', '', word);
+    part.style.setProperty('--share', String(1 - (top - weight) / (Math.abs(top) || 1)));
+    return part;
+  }));
+}));
+
+/** What a hand finds in rows of sets: a row, then each set in it that went on. list: what holds the rows. lines: [{row, sets, tell}],
+    tell(name, figure) for a row's own words, or with nothing for at rest. A set's words stand over it, so nothing moves. */
+function reach(list, label, lines, name) {
+  const tag = make('p', 'tag'), stops = lines.flatMap((l, i) => [{ i }, ...l.sets.blocks.map((one, n) => ({ i, says: one.says, on: l.row.querySelector('.blocks').children[n] })).filter(s => s.says)]);
+  list.append(tag);
+  const find = (x, y) => {
+    const over = stops.findIndex(s => s.on && (r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)(s.on.getBoundingClientRect()));
+    const i = lines.findIndex(l => y < l.row.getBoundingClientRect().bottom);
+    return over < 0 ? stops.findIndex(s => s.i === (i < 0 ? lines.length - 1 : i)) : over;
+  };
+  touch(list, label, stops.length, find, at => {
+    const { i, says, on } = stops[at] ?? {};
+    lines.forEach((l, n) => l.tell(...(n === i && !says && l.sets.says || [])));
+    stops.forEach(s => s.on?.classList.toggle('picked', s.on === on));
+    list.classList.toggle('tagged', !!says);
+    tag.textContent = says ?? '';
+    if (says) tag.style.bottom = `${list.getBoundingClientRect().bottom - on.getBoundingClientRect().top + 8}px`;
+    return at < 0 ? '' : [name(i), says ?? lines[i].sets.says?.join(' ') ?? lines[i].sets.load].filter(Boolean).join(', ');
+  });
+}
 
 /** Lifts in one message, a row each. */
 function rows(all) {
   const lines = all.map(({ name, sets }) => {
-    const called = make('span', '', name), load = make('b', '', sets.load);
-    return { li: make('li', '', called, blocks(sets), load), name: swap(called), load: swap(load), says: sets.says };
-  }), list = make('ul', 'rows', ...lines.map(l => l.li));
-  const find = (_, y) => { const i = lines.findIndex(l => y < l.li.getBoundingClientRect().bottom); return i < 0 ? all.length - 1 : i; };
-  touch(list, 'Lifts', all.length, find, at => {
-    lines.forEach((l, i) => { const says = i === at ? l.says : undefined; l.name(...(says ? [says[0]] : [])); l.load(...(says ? [says[1]] : [])); });
-    return at < 0 ? '' : [all[at].name, lines[at].says?.join(' ') ?? all[at].sets.load].filter(Boolean).join(', ');
-  });
-  return list;
+    const called = make('span', '', name), load = make('b', '', sets.load), row = make('li', '', called, blocks(sets), load), put = [swap(called), swap(load)];
+    return { row, sets, tell: (...says) => put.forEach((p, i) => p(...(says[i] ? [says[i]] : []))) };
+  }), box = make('div', 'rows', make('ul', '', ...lines.map(l => l.row)));
+  reach(box, 'Lifts', lines, i => all[i].name);
+  return box;
 }
 
 /** Sets with no line to stand on yet. */
-function alone(sets, tell) {
-  const box = make('div', 'alone', blocks(sets));
-  if (sets.says) touch(box, `${sets.blocks.length} sets`, 1, () => 0, i => { tell(...(i < 0 ? [] : sets.says)); return i < 0 ? '' : sets.says.join(' '); });
+function alone(own, tell) {
+  const row = blocks(own), box = make('div', 'alone', row), line = make('div', '', row);
+  box.append(line);
+  if (own.says || own.blocks.some(b => b.says)) reach(box, `${own.blocks.length} sets`, [{ row: line, sets: own, tell }], () => '');
   return box;
 }
 

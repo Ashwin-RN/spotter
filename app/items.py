@@ -33,7 +33,7 @@ from typing import Callable
 
 from sqlalchemy import func, select
 
-from app import db, details, fitness_store, formatting, log_shape, reading, rules, shapes, users
+from app import db, details, fitness_store, formatting, lifting, log_shape, reading, rules, shapes, users
 from app.fitness_store import ActivitySet as Set
 from app.models import User
 from app.services import body, cardio, common, context_activity, day_facts, entries, food, happened, lifts, measure, measurements, memory, slips, targets
@@ -632,7 +632,8 @@ def _in_short(d: Done, held: list, today) -> str:
         return f"{LABELS[d.kind]} of {on}."
     sets = d.sets or [_set(x) for x in held[0].sets]
     done = "The edit was undone: " if d.out.get("undone") else "Restored: " if d.restored else ""
-    return f"{done}{_n(len(sets), 'set')} of {_n(len({x[0] for x in sets}), 'lift')} on {on}."
+    n = len(lifting.whole(sets, lambda x: x[0], lambda x: x[5] if x[5:] and x[5] else {}))
+    return f"{done}{_n(n, 'set')} of {_n(len({x[0] for x in sets}), 'lift')} on {on}."
 
 
 def _waits(i: int, change: dict, today, units) -> dict:
@@ -642,8 +643,7 @@ def _waits(i: int, change: dict, today, units) -> dict:
     kg = change["kg"] if edits else body.check_weight(change)[0]
     what = f"{shown(change['before']['kg'])} to {shown(kg)}" if edits else shown(kg)
     return {"item": i, "kind": WEIGH_IN, **({"id": change["entry_id"]} if edits else {}), "waiting": True,
-            "summary": f"{what} on {formatting.day(change['date'], today)}: more than 3% from the recent daily "
-                       "average, so it waits for the person's answer."}
+            "summary": f"{what} on {formatting.day(change['date'], today)}: more than 3% from your recent daily average."}
 
 
 def _units_notes(done: list[Done], results: list[dict]) -> None:

@@ -411,8 +411,8 @@ def test_a_lift_of_ones_own_counts_as_what_it_is_a_kind_of_for_its_person_alone(
     uid, other = person, make_user().id
     for user_id, linked in ((uid, "Back Squat"), (other, "Bench Press")):
         own = Diary(user_id)
-        own.mine("SSB Squat", linked=linked)
-        own.lift(ago(2), ("SSB Squat", 100, 5), ("SSB Squat", 100, 5))
+        own.mine("Zorb Squat", linked=linked)
+        own.lift(ago(2), ("Zorb Squat", 100, 5), ("Zorb Squat", 100, 5))
         own.save()
         keep(user_id, detail="full")
     for first, then in ((uid, other), (other, uid), (None, uid)):

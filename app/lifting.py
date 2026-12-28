@@ -9,7 +9,10 @@ it is never 0 and never "no", so each answer has a Said, for how many it was giv
 attempts: None where nobody said how many tries it took.
 
 What a set counts for
-  share(x)            0 for a warm-up, a half for one side, else 1. The one home of both rules
+  whole(rows)         rows as sets: a drop or a rest-pause is a part of the set before it. The one home of that rule
+  numbers(rows)       the number of the set each row is of
+  share(x)            0 for a warm-up, a half for one side, else 1: what a row's volume counts for. The one home of both rules
+  counts(x)           what it counts for as a set: its share, and 0 for a part, whose set is counted already
   counted(sets)       how many sets these are
 Two sides, each by phase 1's rule for a claim (app.chance)
   left_right(workouts, today, of)             left against right, and each against its own start
@@ -68,17 +71,61 @@ def _exact(value) -> Fraction:
     return Fraction(str(value))
 
 
+# ---------------------------------------------------------------- which rows are one set
+
+SAME_SET = "same_set"  # the detail of a row that is the set before it going on (shapes.DETAILS)
+
+
+def goes_on(said: Mapping) -> bool:
+    """Whether what was said of a row makes it a part of the set before it."""
+    return bool(said.get(SAME_SET))
+
+
+def whole(rows: Iterable, lift: Callable = lambda x: x.exercise, said: Callable = lambda x: x.details) -> list[list]:
+    """The rows of one workout, in order, as its sets in the order they began: each a list, the set's first row and then
+    every part of it. A part is of the last set of its own lift, so another lift between them parts nothing. One that has
+    none before it is a set."""
+    out, last = [], {}
+    for x in rows:
+        of = lift(x)
+        if of in last and goes_on(said(x)):
+            last[of].append(x)
+        else:
+            last[of] = [x]
+            out.append(last[of])
+    return out
+
+
+def numbers(rows: Iterable[tuple[Hashable, int, Mapping]]) -> list[int]:
+    """For each row of one workout, in order, the number of its set: a part has its set's, and the next set the next one.
+    rows: (its lift, the number it is kept under, what was said of it). Each row is kept under a number of its own, so a
+    workout with no part in it has the numbers it is kept under."""
+    out, last, parts = [], {}, Counter()
+    for lift, number, said in rows:
+        if lift in last and goes_on(said):
+            parts[lift] += 1
+        else:
+            last[lift] = number - parts[lift]
+        out.append(last[lift])
+    return out
+
+
 # ---------------------------------------------------------------- what a set counts for
 
 def share(x) -> Fraction:
-    """What a set counts for wherever sets are counted or their volume added up: nothing when it is said to be a warm-up,
-    a half when it is said to be of one side, so that left and right are one set together, else 1. One of which nothing was
-    said counts whole. A best is no count: a weight lifted was lifted."""
+    """What a row's work counts for wherever volume is added up: nothing when it is said to be a warm-up, a half when it is
+    said to be of one side, so that left and right are one set together, else 1. One of which nothing was said counts whole.
+    A best is no count: a weight lifted was lifted."""
     return Fraction(0) if x.details.get("warm_up") else Fraction(1, 2) if x.details.get("side") else Fraction(1)
 
 
+def counts(x) -> Fraction:
+    """What a row counts for wherever sets are counted: its share, and nothing for a part of the set before it."""
+    return Fraction(0) if goes_on(x.details) else share(x)
+
+
 def counted(sets: Iterable) -> Fraction:
-    return sum(map(share, sets), Fraction(0))
+    return sum(map(counts, sets), Fraction(0))
 
 
 def warm_ups(sets: Iterable) -> int:
@@ -278,9 +325,11 @@ class Hard(NamedTuple):
 
     @staticmethod
     def of(sets: Iterable) -> "Hard":
-        """What these sets come to, each by its share."""
-        held = Counter(("unsaid" if left is None else "near" if left <= NEAR else "far", share(x))
-                       for x in sets for left in [x.details.get("reps_left")])
+        """What these sets come to, each by its share. A set given with its parts (then) went as near failure as the
+        nearest of them."""
+        held = Counter(("unsaid" if left is None else "near" if left <= NEAR else "far", counts(x))
+                       for x in sets for left in [min((one.details["reps_left"] for one in (x, *getattr(x, "then", ()))
+                                                       if _told(one, "reps_left")), default=None)])
         return Hard(**{place: sum((part * n for (at, part), n in held.items() if at == place), Fraction(0)) for place in Hard._fields})
 
     def plus(self, other: "Hard", part: Fraction = Fraction(1)) -> "Hard":

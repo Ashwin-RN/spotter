@@ -18,6 +18,7 @@ from tests.test_rebirth_memory import ok, site, switched  # noqa: F401 - fixture
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
 SLED = "Zorbo Sled Drive"
+UNSURE = "Paused Sled Drive"  # a word of how it was done beside a listed lift's: asked about, not kept unasked
 ROW = "Zorbo Rower Sprint"
 
 
@@ -40,11 +41,11 @@ def lifted(*sets):
 
 def test_an_unknown_lift_is_refused_with_the_choice_to_keep_it_and_nothing_is_made(site):
     client, token, uid, _ = site
-    out = call(client, token, "log", kind="lifts", parts=lifted((SLED, 60, 8)))
+    out = call(client, token, "log", kind="lifts", parts=lifted((UNSURE, 60, 8)))
     assert out["error"] == "unknown_exercise"
     text = json.dumps(out)
-    assert f"keep '{SLED}' as one of their own exercises" in text and "movement" not in out["fix"]
-    assert f"details.own '{SLED}'" in text
+    assert f"keep '{UNSURE}' as one of their own exercises" in text and "movement" not in out["fix"]
+    assert f"details.own '{UNSURE}'" in text
     assert "Only when they say to keep it" in text and "Never pick one on a guess" in text
     assert owned(uid) == []
 
@@ -214,5 +215,5 @@ def test_a_name_with_a_word_of_how_it_was_done_is_told_its_lift_first_and_where_
 
 def test_the_lift_some_of_the_words_name_takes_no_close_name_s_place(site):
     client, token, uid, _ = site
-    out = call(client, token, "log", kind="lifts", parts=lifted(("one-arm rows", 30, 8)))
+    out = call(client, token, "log", kind="lifts", parts=lifted(("one-arm bent rows", 30, 8)))
     assert {"Dumbbell Row", "Single-Arm Cable Row"} <= set(out["errors"][0]["closest"]) and owned(uid) == []
