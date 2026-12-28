@@ -1,6 +1,7 @@
 """The question card drawn in Chromium, in a frame sealed as the MCP Apps standard seals one, with a stand-in chat app around it that
 answers when the card asks for more."""
 import copy
+import re
 
 import pytest
 
@@ -167,3 +168,13 @@ def test_a_line_of_averages_rests_on_the_latest_figure_and_gives_a_week_s_when_t
     frame.focus("[role=slider]")
     frame.press("[role=slider]", "Home")
     assert frame.inner_text(".big") == "81kg" and said(frame) == "81 kg, 1 Dec"
+
+
+@pytest.mark.parametrize("days, dots", [((1, 4, 8, 12), 4), ((1, 2, 3, 30), 4), (range(1, 31), 0)], ids=["room", "3 close days", "a month of days"])
+def test_each_point_of_a_line_is_a_dot_where_there_is_room(draw, days, dots):
+    frame = draw(card(line("weight", "Weight", [(day, 80 + day % 3) for day in days])))
+    assert len(re.findall("M", frame.get_attribute(".dots", "d") or "")) == dots
+
+
+def test_bars_have_no_dots(draw):
+    assert draw(card(FOOD)).locator(".dots").count() == 0

@@ -58,7 +58,7 @@ These are details. Rule 7 below holds for each of them.
 
 | Thing | How it adds up | Shortest time | Small change | Take care |
 |---|---|---|---|---|
-| Body weight | reading | 2 weeks with 4 weigh-ins or more in each | From one day to the next, 0.5% of body weight P [21] | Use the 7-day average. No figure is set yet for a small change in that average. One weigh-in is never a trend |
+| Body weight | reading | 2 weeks with 4 weigh-ins or more in each | From one day to the next, 0.5% of body weight P [21] | Show the weigh-ins themselves, with the latest as the figure. Over 12 weeks, show each week's plain average (`pictures.md`, **line**). No figure is set yet for a small change in that average. One weigh-in is never a trend |
 | Waist, hips, chest, arm, thigh | reading | 4 weeks with 2 readings each time | Under 1 cm P. For the waist, two readings each time give a better figure [22] | Same spot, same time of day |
 | Resting heart rate | reading | The last 7 days against the 28 before | Under 3 beats P [23] | Heat, alcohol and illness move it [23, 48] |
 

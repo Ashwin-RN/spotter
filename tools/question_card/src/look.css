@@ -50,6 +50,7 @@ svg text { font: 460 13px var(--text); fill: var(--ink-2); font-variant-numeric:
 .line { fill: none; stroke: var(--mine); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
 .bars { fill: var(--mine); } .bars.soft { fill: var(--field); }
 .goal { fill: none; stroke: var(--goal); stroke-width: 1.8; stroke-dasharray: 6 5; }
+.dots { fill: none; stroke: var(--mine); stroke-width: 7; stroke-linecap: round; }
 .sun { fill: var(--mine); stroke: var(--ground); stroke-width: 3; }
 .hair { stroke: var(--ink); stroke-width: 1; opacity: .7; }
 .under { stroke: var(--ink); stroke-width: 2; }

@@ -240,6 +240,7 @@ function together(all, when) {
 // ---------------------------------------------------------------- a line on its water
 
 const WATER = [['field', 0], ['field-2', 13], ['field-3', 30]]; // 3 flat blocks of colour that take the line's own shape, like a wave cut in wood
+const APART = 9; // px between the points of a line, on average, for each to have its dot: closer, the dots would run together
 let made = 0;
 function trail({ says, reads, points, breaks = [], goal, aim, passed }, tell) {
   const W = 300, H = 124, FLOOR = 62, END = 280, v = points.map(p => p[1]), last = points.length - 1;
@@ -253,7 +254,9 @@ function trail({ says, reads, points, breaks = [], goal, aim, passed }, tell) {
   // Where the record breaks off the pen is lifted: nobody knows what was between.
   const line = v.map((_, i) => i && !breaks.includes(i - 1) ? `L${step(i)}` : `M${step(i)}h0`).join('');
   const level = goal === undefined ? '' : `<path class="goal" d="M0 ${y(goal).toFixed(1)}H${W}"/>`;
-  const box = drawn('trail', `<clipPath id="${id}c"><path id="${id}" d="${shore}H${W}V${H}H0Z"/></clipPath><g clip-path="url(#${id}c)">${WATER.map(([c, down]) => `<use href="#${id}" y="${down}" class="${c}"/>`).join('')}</g>${level}<path class="line" d="${line}"/>`, W, H, 'preserveAspectRatio="none"');
+  const box = drawn('trail', `<clipPath id="${id}c"><path id="${id}" d="${shore}H${W}V${H}H0Z"/></clipPath><g clip-path="url(#${id}c)">${WATER.map(([c, down]) => `<use href="#${id}" y="${down}" class="${c}"/>`).join('')}</g>${level}<path class="line" d="${line}"/><path class="dots" d="${v.map((_, i) => `M${step(i)}h0`).join('')}"/>`, W, H, 'preserveAspectRatio="none"');
+  const dots = box.querySelector('.dots');
+  new ResizeObserver(() => { dots.style.display = box.clientWidth * END / W / last < APART ? 'none' : ''; }).observe(box);
   const sun = make('i', passed ? 'sun passed' : 'sun');
   sun.style.left = `${END / W * 100}%`; sun.style.top = `${y(v[last]) / H * 100}%`;
   box.append(sun, make('p', 'says', says, make('span', '', `: ${reads}`)));

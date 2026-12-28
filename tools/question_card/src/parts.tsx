@@ -47,6 +47,7 @@ function Plot({ label, says, w, h, xs, days, at, children }: { label: string; sa
 }
 
 const WATER = [['field', 0], ['field-2', 13], ['field-3', 30]] as const; // 3 flat blocks that take the line's own shape, like a wave cut in wood
+const APART = 9; // px between the points of a line, on average, for each to have its dot: closer, the dots would run together
 const UNDER = 24, TOP = 14, DEEP = 30; // the room for the days, over the highest mark, and for the water under the lowest
 
 function Graph({ line, w, h, points, at, resting, says }: { line: Line; w: number; h: number; points: Point[]; at: number; resting: boolean; says: string }) {
@@ -57,7 +58,8 @@ function Graph({ line, w, h, points, at, resting, says }: { line: Line; w: numbe
   // Bars stand as far apart as their days, each as wide as the closest 2 let it be.
   const near = days.slice(1).reduce((a, t, i) => Math.min(a, t - days[i]), Infinity), step = line.adds ? (w - left) / ((end - from) / near + 1 || 1) : 0, bar = Math.min(36, step * .66);
   const X = scale(from, end, left + (line.adds ? step / 2 : 4), w - (line.adds ? step / 2 : 10)), xs = days.map(X), told = known.map(p => ({ t: time(p), v: [X(time(p)), Y(p[1]!)] })), now = days[at];
-  const cuts = new Set(line.breaks.map(b => days[b.after])), ink = useRef<SVGPathElement>(null), soft = useRef<SVGPathElement>(null), fill = useRef<SVGPathElement>(null);
+  const cuts = new Set(line.breaks.map(b => days[b.after])), ink = useRef<SVGPathElement>(null), soft = useRef<SVGPathElement>(null), fill = useRef<SVGPathElement>(null), dots = useRef<SVGPathElement>(null);
+  const dotted = xs.at(-1)! - xs[0] >= APART * (xs.length - 1);
   useGlide(told, w, m => [m.v[0], base], drawn => {
     if (line.adds) {
       const block = (x: number, y: number) => base - y < .4 ? '' : `M${(x - bar / 2).toFixed(1)} ${base}V${y.toFixed(1)}h${bar.toFixed(1)}V${base}Z`;
@@ -65,6 +67,7 @@ function Graph({ line, w, h, points, at, resting, says }: { line: Line; w: numbe
       ink.current!.setAttribute('d', of(true)); soft.current!.setAttribute('d', of(false));
       return;
     }
+    dots.current!.setAttribute('d', dotted ? drawn.map(m => `M${m.v[0].toFixed(1)} ${m.v[1].toFixed(1)}h0`).join('') : '');
     // Where the record breaks off the pen is lifted: nobody knows what was between.
     const runs: string[][] = [[]], sides: number[][] = [[]];
     for (const { t, v: [x, y] } of drawn) { runs.at(-1)!.push(`${x.toFixed(1)} ${y.toFixed(1)}`); sides.at(-1)!.push(x); if (cuts.has(t)) { runs.push([]); sides.push([]); } }
@@ -82,7 +85,7 @@ function Graph({ line, w, h, points, at, resting, says }: { line: Line; w: numbe
     {sides.map((q, i) => <text key={i} x="0" y={heights[i] + 4.5}>{split(q[2])[0]}</text>)}
     {(both || points.length < 2) && points.length > 1 && <text x={left} y={h - 4}>{first}</text>}<text x={w} y={h - 4} textAnchor="end">{last}</text>
     {line.adds && points.map((q, i) => q[1] === null && points.length < 60 && <circle key={q[0]} className="unknown" cx={xs[i]} cy={base - 6} r={Math.min(3, step / 3)} />)}
-    <path ref={soft} className="bars soft" /><path ref={ink} className={line.adds ? 'bars' : 'line'} />
+    <path ref={soft} className="bars soft" /><path ref={ink} className={line.adds ? 'bars' : 'line'} />{!line.adds && <path ref={dots} className="dots" />}
     {line.plans.map(q => <path key={q.label} className="goal" d={`M${q.points.map(r => `${X(time(r)).toFixed(1)} ${Y(r[1]!).toFixed(1)}`).join('L')}`} />)}
     {line.adds ? !resting && <path className="under" d={`M${xs[at] - bar / 2} ${base + 3}h${bar}`} /> : <>{!resting && <path className="hair" d={`M${xs[at]} ${TOP - 6}V${base}`} />}<circle className="sun" cx={xs[at]} cy={y} r={resting ? 8 : 6} /></>}
   </Plot>;
