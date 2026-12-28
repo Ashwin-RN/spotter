@@ -120,7 +120,7 @@ day. `tests/test_sixteen_weeks.py` checks every one through Spotter's own reads 
   is left out, as it is not over.
 - Cardio stops 21 days back: 2 entries in the last 28 days against 8 in the 28 days before, 26 in all. A waist
   each week, and nothing else measured: no sleep.
-- Goals: body weight 78 kg, 1.6 kg behind the plan line; Back Squat 150 kg, 3.3 kg behind.
+- Goals: body weight 78 kg, 3.1 kg to go from the last weigh-in, 81.1 kg; Back Squat 150 kg, 33.3 kg to go from 116.7 kg.
 - No figure a reply must say carries a thousands comma.
 
 **How they judge, since 17 November 2026.** The owner's aim is a description full enough for the model to build a

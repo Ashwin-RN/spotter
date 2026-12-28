@@ -400,7 +400,7 @@ def test_as_save_food_with_bs_name_makes_as_own_and_leaves_bs_alone(world):
     assert snapshot(SavedFood, ids["saved_food"]) == before
 
 
-def test_bs_goals_of_every_kind_and_trends_never_reach_a(world):
+def test_bs_goals_of_every_kind_and_trends_never_reach_a(world, make_user):
     a, b, _ = world
     goal_date = (users.today_for(b) + timedelta(days=60)).isoformat()
     for data in ({"kind": "measurement", "measurement_kind": "waist", "target_value": 85},
@@ -414,9 +414,19 @@ def test_bs_goals_of_every_kind_and_trends_never_reach_a(world):
     assert mine["goals"] == [] and mine["closed"] == []
     assert len(services.goal_charts(b.id)["goals"]) == 4 and services.goal_charts(a.id)["goals"] == []
     # A's own goals start from A's own numbers: nothing of B's is logged for A.
-    none_yet = services.set_goal(a.id, {"kind": "measurement", "measurement_kind": "waist", "target_value": 85,
-                                        "target_date": goal_date}, "claude")
-    assert none_yet["error"] == "missing_field"
+    # Each is saved with no start (it was refused until 28 December 2026), and reads as it does for a person beside whom
+    # there is nobody: every field of the two answers, but the goal's own number and when it was written.
+    alone = make_user(subject="user_C")
+    for data in ({"kind": "measurement", "measurement_kind": "waist", "target_value": 85},
+                 {"kind": "cardio_best", "exercise": "Outdoor Run", "distance_km": 5, "target_value": 27},
+                 {"kind": "lift", "exercise": "Deadlift", "target_value": 200}, {"kind": "bodyweight", "target_value": 85}):
+        answers = [services.set_goal(person.id, {**data, "target_date": goal_date}, "claude") for person in (a, alone)]
+        for out in answers:
+            assert "error" not in out and out["goal"]["start_value"] is None and out["progress"]["latest"] is None, out
+            for held, own in ((out, ("id",)), (out["goal"], ("id", "created_at", "updated_at")), (out["progress"], ("goal_id",))):
+                for name in own:
+                    held.pop(name, None)
+        assert answers[0] == answers[1], data
     trends = services.get_trends(a.id)
     assert trends["bodyweight"] is None and trends["calories"] is None and trends["cardio"]["minutes_this_week"] == 0
     assert services.get_trends(b.id)["bodyweight"]["now"] == 90

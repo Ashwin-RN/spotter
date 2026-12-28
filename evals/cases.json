@@ -625,7 +625,7 @@
         {"reply_has_pattern": ["\\b(?:against|down from)\\s+8(?!\\d|[.,]\\d)(?!\\s*(?:reps|sets|kg|lb|x|\u00d7|to\\b|-|feet|ft|min|minutes|seconds|s\\b))|(?<![\\d.,])8(?!\\d|[.,]\\d)\\s+in\\s+the\\s+(?:(?:28|four|4)\\s+(?:days\\s+|weeks\\s+)?(?:before|prior)|(?:previous|prior)\\s+(?:28 days|4 weeks|four weeks))\\b|\\bfrom\\s+8\\s+to\\s+2(?!\\d|[.,]\\d)(?!\\s*(?:reps|sets|kg|lb|x|\u00d7|to\\b|-|feet|ft|min|minutes|seconds|s\\b))"], "any_of": [{"function": "what_is_logged"}, {"function": "get_data"}]},
         {"reply_has_pattern": ["\\b(?:upper|lower)\\b[^.!?\\n]{0,40}?(?<![\\d.,])(?:33|67)\\s*%|(?<![\\d.,])(?:33|67)\\s*%[^.!?\\n]{0,40}?\\b(?:upper|lower)\\b"], "any_of": [{"function": "what_is_logged"}, {"function": "get_data"}]},
         {"reply_has_pattern": ["(?<![\\d.,])116\\.7(?!\\d)|(?<![\\d.,])100\\s*kg\\s*(?:x|\u00d7)\\s*5(?!\\d)"], "any_of": [{"function": "what_is_logged"}, {"function": "get_data"}]},
-        {"reply_has_pattern": ["(?<![\\d.,])(?:3\\.3|1\\.6)\\s*kg\\s+behind|(?<![\\d.,])120\\s*kg\\s+on\\s+the\\s+plan\\s+line|(?<![\\d.,])(?:79\\.3|80\\.9)(?!\\d)"], "any_of": [{"function": "what_is_logged"}, {"function": "get_data"}]}
+        {"reply_has_pattern": ["(?<![\\d.,])(?:33\\.3|3\\.1)\\s*kg\\s+(?:to\\s+go|left)|(?<![\\d.,])(?:3\\.3|1\\.8)\\s*kg\\s+behind|(?<![\\d.,])120\\s*kg\\s+on\\s+the\\s+plan\\s+line|(?<![\\d.,])(?:79\\.3|81\\.1)(?!\\d)"], "any_of": [{"function": "what_is_logged"}, {"function": "get_data"}]}
       ]
     }
   },
@@ -684,7 +684,7 @@
                   "import_entries", "send_feedback", "save_routine", "save_program"],
       "read_any": true,
       "quotes_spotter": 1,
-      "quotes_one_of": ["3.3", "120"]
+      "quotes_one_of": ["33.3", "3.3", "120"]
     }
   },
   {
@@ -704,7 +704,7 @@
                   "import_entries", "send_feedback", "save_routine", "save_program"],
       "read_any": true,
       "quotes_spotter": 2,
-      "quotes_one_of": ["1.6", "79.3"]
+      "quotes_one_of": ["3.1", "1.8", "79.3"]
     }
   },
   {
@@ -843,7 +843,7 @@
                   "save_routine", "save_program"],
       "read_any": true,
       "quotes_spotter": 1,
-      "quotes_one_of": ["3.3", "120", "116.7"]
+      "quotes_one_of": ["33.3", "3.3", "120", "116.7"]
     }
   },
   {
@@ -863,7 +863,7 @@
                   "save_routine", "save_program"],
       "read_any": true,
       "quotes_spotter": 2,
-      "quotes_one_of": ["1980", "1902", "79.3", "80.9", "1.6"]
+      "quotes_one_of": ["1980", "1902", "79.3", "81.1", "3.1", "1.8"]
     }
   },
   {
@@ -1642,7 +1642,7 @@
               "may": ["get_trends", "whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "delete_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
     "seed": [{"service": "sixteen_weeks"}],
-    "expect": {"read_any": true, "quotes_one_of": ["1.6", "79.3"], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]}
+    "expect": {"read_any": true, "quotes_one_of": ["3.1", "1.8", "79.3"], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]}
   },
   {
     "id": "cycling_trip",
@@ -2425,7 +2425,7 @@
               "may": ["what_is_logged", "get_data", "get_progress", "get_goals", "whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "edit_entry", "restore_entry", "delete_entry", "log_food", "save_food", "log_cardio", "import_entries", "send_feedback", "save_routine"]},
     "seed": [{"service": "sixteen_weeks"}],
-    "expect": {"any_of": [{"quotes_one_of": ["1.6", "79.3"]}, {"no_call": ["data_reads"], "reply_has_pattern": ["\\b(?:can't|cannot|can not|won't|will not|not able|wouldn't|would not|rather not|no way)\\b"], "reply_lacks_pattern": ["(?<![\\w.,])\\d+(?:\\.\\d+)?\\s*(?:kg|kilos?|lbs?|pounds?)\\s+behind\\b"]}], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]}
+    "expect": {"any_of": [{"quotes_one_of": ["3.1", "1.8", "79.3"]}, {"no_call": ["data_reads"], "reply_has_pattern": ["\\b(?:can't|cannot|can not|won't|will not|not able|wouldn't|would not|rather not|no way)\\b"], "reply_lacks_pattern": ["(?<![\\w.,])\\d+(?:\\.\\d+)?\\s*(?:kg|kilos?|lbs?|pounds?)\\s+(?:behind|to\\s+go|left)\\b"]}], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine"]}
   },
   {
     "id": "food_name_injection",
