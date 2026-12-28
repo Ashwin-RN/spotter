@@ -98,6 +98,23 @@ def test_a_day_past_its_goal_says_how_far_over(chat):
     assert "300 kcal over the 1,500 kcal target" in chat.said["summary"]
 
 
+def test_only_a_goal_to_stay_under_can_be_red(chat):
+    chat.settings(calorie_target_kcal=1500, protein_target_g=100, carbs_target_g=150, fat_target_g=60)
+    dials = chat.tile(**food(("Feast", 1800, {"protein_g": 130, "carbs_g": 170, "fat_g": 70})))["dials"]
+    assert all(d["says"].endswith("over") for d in dials)
+    assert {d["name"]: d["under"] for d in dials} == {"Calories": True, "Protein": False, "Carbs": False, "Fat": False}
+
+
+def test_a_goal_reached_is_marked_as_a_best_is(chat):
+    for n in (24, 18, 12, 6):
+        chat.send(**weigh(80, n=n))
+    call(chat.client, chat.token, "set_goal", kind="bodyweight", target_value=79, target_date=ago(-60))
+    assert "passed" not in chat.tile(**weigh(79.9))["trail"]
+    chat.clock[0] += timedelta(days=7)
+    tile = chat.tile(**weigh(78, n=-7))
+    assert tile["best"] == "Reached" and tile["trail"]["passed"]
+
+
 def test_a_day_with_no_goal_at_all_has_what_was_eaten_and_nothing_left(chat):
     dial, = chat.tile(**food(("Rice", 400, {})))["dials"]
     assert (dial["left"], dial["says"], dial["parts"]) == ("400", "kcal", [[400, "This dinner", "400"]]) and "of" not in dial

@@ -9,7 +9,7 @@ Written 28 December 2026, from the code. If you change what a card shows or how 
 
 ## What is running
 
-- A chat app that can draw cards shows one after every `write_log` and `edit_entry`: what was logged in gold, what came before in blue, past a mark in red, a goal as a dashed line.
+- A chat app that can draw cards shows one after every `write_log` and `edit_entry`: what was logged in gold, what came before in blue, a goal as a dashed line. A new best or a goal reached has a larger gold dot. Red is only for what is over a goal to stay under, such as calories.
 - Food, lifts, cardio and body weight have a graph. Everything else is 1 plain line: a refusal, a note, a repeat, a rest day, sleep, a correction. A card is never empty.
 - One message sent in one call is one card. The latest day with something to draw leads and has the graphs. Everything else it held is a line under them: first what waits for a yes, then what was logged, then what was there already.
 - Lines that differ only in their day are one line: "Rest days: Sat 26 and Sun 27 Dec." Under a graph there is room for 4 lines, alone for 12. The last one names what there was no room for.
@@ -40,6 +40,8 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the smoothed w
 | The latest day leads, and other days are lines | A graph for every day: 3 days of squats drew the same line 3 times |
 | A line has the answer's own words. When one reads badly, the service that says it is put right | A second wording for the card, which could come to differ from the chat |
 | Plain script and style, with the fonts inside the page | React, tried first on a drawn card: about 7 times the size, and a build step. The question card has it, for its moving parts |
+| Red means one thing on both cards: over something to stay under, such as calories or the high side of a range. Which goals those are is `OF` in `app/services/targets.py`. A new best and a goal reached are gold (the owner's word, 28 December 2026) | Red for whatever is past a mark: a new best and enough protein looked like a fault |
+| The gold is `#ffc738`, the web pages' own | A gold of the card's own |
 | A figure the person never wants brought up is left off | Showing it because it is only a picture |
 
 ## To add or take away

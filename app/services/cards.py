@@ -7,9 +7,11 @@ of(user_id, function, out, started_at)
 
     tile: {kind, name, and what it has of: figure, best, note, trail, sets, rows, dials, foods, when}
         trail   {says, reads, points [[day, place, name, figure]], breaks [index of the last point before one], goal, aim, passed}
+                passed: it ends on a new best or on a goal reached
         sets    {blocks [a word a set], load, says [name, figure]}
         rows    [{name, sets}], a row a lift
-        dials   [{name, now, add, of, left, says, whole, unit, parts [[size, name, figure, unit]]}], a thing the person tracks each
+        dials   [{name, now, add, of, under, left, says, whole, unit, parts [[size, name, figure, unit]]}], a thing the person tracks
+                each. under: its goal is one to stay under, so what goes past it is red (targets.OF says which)
         foods   [[[what, how much, a figure a dial]]], a list a meal, in the order of every dial's parts
     line: {mark, name, words, figure}, for what has no graph. mark: new, same (it was there already) or none (not in the record).
 
@@ -404,9 +406,9 @@ class _Card:
             notes += [f"{_capital(was)}."] if was else []
         elif history["logged"].get(name) == 1 and not old:
             notes.append("Your first one logged.")
-        if on == self.today:
-            notes += [f"Goal reached: {g['label']}." for g in self._goals(history) if g["exercise"] == name and g["status"] == "reached"]
-        trail = self._strength(name, history, on, hit is not None)
+        reached = [g["label"] for g in self._goals(history) if g["exercise"] == name and g["status"] == "reached"] if on == self.today else []
+        notes += [f"Goal reached: {label}." for label in reached]
+        trail = self._strength(name, history, on, hit is not None or bool(reached))
         kept = subjects.without(" ".join(notes), self.unsaid)
         return {**out, **({"note": kept} if kept else {}),
                 **({"trail": trail} if trail else {"sets": self._blocks(name, new, history, on)})}
@@ -521,6 +523,8 @@ class _Card:
         if len(shown) >= POINTS:
             out["trail"] = self._trail("Smoothed", self._span(smoothed[0][0], start, WEIGHT_WEEKS), shown, [day for day, _ in smoothed],
                                        goal, "bodyweight_derived")
+            if out["trail"] and "best" in out and goal["status"] == "reached":
+                out["trail"]["passed"] = True
         return [{"kind": "weight", "name": "Body weight" + self._on(on),
                  "figure": formatting.show(entry.kg, "weigh_in", units=self.units), **({"note": " ".join(notes)} if notes else {}), **out}]
 
@@ -558,13 +562,13 @@ class _Card:
         return much + (", estimated" if e.source == "claude_estimate" else "")
 
     def _tracked(self, day: dict, eaten: list) -> dict[str, tuple]:
-        """What the person tracks, by its column: (name, unit, an entry's value, its words, the day's total, the goal, what is left, the foods with
-        none). Calories, which every food has. Protein, carbs and fat with a goal for the day, and without one when the grams of a
+        """What the person tracks, by its column: (name, unit, an entry's value, its words, the day's total, the goal, whether it is one to stay under, what is left,
+        the foods with none). Calories, which every food has. Protein, carbs and fat with a goal for the day, and without one when the grams of a
         food of that day are the person's own: an assistant sends its estimate of them for everybody, and a USDA food has all 3."""
         out = {}
         if "food" not in self.unsaid:
             out["kcal"] = ("Calories", "kcal", lambda e: int(e.kcal), lambda v: formatting.show(v, "kcal"), day["total_kcal"],
-                           day["target_kcal"], day["remaining_kcal"], 0)
+                           day["target_kcal"], _under("food"), day["remaining_kcal"], 0)
         for column, key in food.MACRO_NAMES.items():
             held = (day.get("macros") or {}).get(key)
             if held is None or key in self.unsaid or held["target_g"] is None and not any(
@@ -572,12 +576,12 @@ class _Card:
                 continue
             out[column] = (food.MACRO_WORDS[column], "g", lambda e, column=column: getattr(e, column),
                            lambda v: "not logged" if v is None else formatting.show(v, "grams"), held["g"] or 0, held["target_g"],
-                           held["left_g"], held["entries_without"])
+                           _under(key), held["left_g"], held["entries_without"])
         return out
 
     @staticmethod
-    def _dial(meals: list, mine: list, when: str, name: str, unit: str, value: Callable, said: Callable, now, goal, left,
-              without: int) -> dict:
+    def _dial(meals: list, mine: list, when: str, name: str, unit: str, value: Callable, said: Callable, now, goal, under: bool,
+              left, without: int) -> dict:
         """One thing the person tracks, over the day. With foods nobody knows it of, what is left is the most it can be."""
         def total(rows) -> float | None:
             known = [v for e in rows if (v := value(e)) is not None]
@@ -592,7 +596,11 @@ class _Card:
         over, room = left < 0, number(abs(left))
         words = ("over" if not without else "over at least") if over else ("left" if not without else "left at most")
         parts.append([max(0, left), "Over the goal" if over else f"Left {when}", room])
-        return {**out, "of": goal, "left": room, "says": f"{unit} {words}", "whole": said(goal)}
+        return {**out, "of": goal, "under": under, "left": room, "says": f"{unit} {words}", "whole": said(goal)}
+
+
+def _under(thing: str) -> bool:
+    return targets.OF[thing].side == "or less"
 
 
 # The kinds with a graph, and how each is drawn from its new entries. Any other kind is a line.

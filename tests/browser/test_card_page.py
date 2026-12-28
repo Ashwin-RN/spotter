@@ -65,6 +65,18 @@ def test_what_a_person_typed_is_shown_as_typed(draw):
     assert frame.query_selector("img") is None and frame.title() == "Spotter"
 
 
+def test_red_is_for_what_is_over_a_goal_to_stay_under_and_for_nothing_else(draw):
+    """The same on a dial and on a bar; a new best is gold."""
+    red = """[...document.querySelectorAll('.log *')].filter(e => (e.localName !== 'path' ? getComputedStyle(e).backgroundColor
+        : e.getAttribute('d') && getComputedStyle(e).stroke) === 'rgb(229, 73, 45)').length"""
+    past = lambda under: {**FOOD["dials"][0], "now": 2300, "under": under, "parts": [[1600, "Lunch", "1,600"], [700, "This dinner", "700"], [0, "Over the goal", "300"]]}
+    for many in (1, 4):
+        for under, seen in ((True, 1), (False, 0)):
+            frame = draw({"tiles": [{**FOOD, "dials": [past(True)][:many - 1] + [past(under)] * min(many, 3), "foods": []}], "lines": []})
+            assert frame.evaluate(red) == (seen if many == 1 else 1 + 3 * seen), (many, under)
+    assert draw({"tiles": [{**LIFT, "trail": {**LIFT["trail"], "passed": True}}], "lines": []}).evaluate(red) == 0
+
+
 @pytest.mark.parametrize("card, last", [(FOOD, "Left today, 780 kcal"), (LIFT, "15 Dec, 116.7 kg")], ids=["a dial", "a line"])
 def test_a_graph_answers_to_mouse_finger_and_keys(draw, card, last):
     frame = draw({"tiles": [card], "lines": []})

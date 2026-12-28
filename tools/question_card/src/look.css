@@ -3,7 +3,7 @@
    dashed. The same by day and by night. The tall letters (--tall and its 3) come from TALL in app/cards/__init__.py. */
 :root {
   --ground: #07080b; --ink: #f3f5f9; --ink-2: #b4b9c6; --track: #23293a;
-  --mine: #f4b431; --goal: #f1e8d2;
+  --mine: #ffc738; --goal: #f1e8d2;
   --field: #3373da; --field-2: #1f4f98; --field-3: #143566; --skin: #1b1e27; --muscle: #3b4152; --bone: #59607a;
   --text: "DM Sans", system-ui, sans-serif;
 }

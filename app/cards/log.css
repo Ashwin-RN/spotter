@@ -1,10 +1,10 @@
 /* The logging card's sheet. Every colour and letter is a name in :root, and a graph reads only these names. One rule for colour, on
-   every graph: --mine is what was just logged; --field, --field-2 and --field-3 are what came before, and the ground a graph stands
-   on; --past is what has gone past a mark; --goal is the mark, always dashed. The same by day and by night. The tall letters
-   (--tall and its 3) come from TALL in app/cards/__init__.py. */
+   every graph: --mine is what was just logged, and a best or a goal it reached; --field, --field-2 and --field-3 are what came
+   before, and the ground a graph stands on; --past is what is over a goal to stay under, and nothing else; --goal is the mark,
+   always dashed. The same by day and by night. The tall letters (--tall and its 3) come from TALL in app/cards/__init__.py. */
 :root {
   --ground: #07080b; --ink: #f3f5f9; --ink-2: #b4b9c6; --track: #23293a; --bubble: #20242f;
-  --mine: #f4b431; --on-mine: #17130a; --past: #e5492d; --goal: #f1e8d2;
+  --mine: #ffc738; --on-mine: #17130a; --past: #e5492d; --goal: #f1e8d2;
   --field: #3373da; --field-2: #1f4f98; --field-3: #143566; --on-field: #f3f5f9;
   --text: "DM Sans", system-ui, sans-serif;
 }
@@ -37,7 +37,7 @@ h3 { font: 600 15px/20px var(--text); letter-spacing: -.012em; }
 .line { fill: none; stroke: var(--mine); stroke-width: 3.4; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .goal { fill: none; stroke: var(--goal); stroke-width: 1.8; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
 .sun { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--mine); box-shadow: 0 0 0 3px var(--ground); }
-.sun.passed { width: 26px; height: 26px; margin: -13px 0 0 -13px; background: var(--past); }
+.sun.passed { width: 26px; height: 26px; margin: -13px 0 0 -13px; }
 .aim { position: absolute; left: var(--side); font-size: 13px; line-height: 18px; font-weight: 560; color: var(--goal); }
 [data-goal="above"] .aim { transform: translateY(-21px); }
 [data-goal="below"] .aim { transform: translateY(5px); }
@@ -57,7 +57,9 @@ h3 { font: 600 15px/20px var(--text); letter-spacing: -.012em; }
 .past { stroke: var(--past); background: var(--past); }
 .face { fill: none; }
 .seams { stroke: var(--ground); stroke-width: 2; }
+/* a goal's mark stands on a strip of the ground, so it is seen on gold too */
 .mark { stroke: var(--goal); stroke-width: 4; stroke-dasharray: 6 3; }
+.bed { stroke: var(--ground); stroke-width: 8; }
 .needle { transform: rotate(var(--at)); transform-origin: 100px 100px; }
 .dial .needle path { fill: var(--ink); stroke: var(--ground); stroke-width: 2; }
 .left { color: var(--ink-2); font-size: 14px; line-height: 18px; }
@@ -68,7 +70,7 @@ h3 { font: 600 15px/20px var(--text); letter-spacing: -.012em; }
 .of b { font-weight: 560; color: var(--ink); }
 /* or as a bar */
 .bar { position: relative; display: flex; height: 22px; margin-top: 6px; background: var(--track); border-radius: 3px; }
-.bar::after { content: ""; position: absolute; left: calc(100% / 1.2 - 1px); top: -4px; bottom: -4px; border-left: 3px dashed var(--goal); }
+.bar::after { content: ""; position: absolute; left: calc(100% / 1.2 - 1px); top: -4px; bottom: -4px; border-left: 3px dashed var(--goal); background: var(--ground); box-shadow: 0 0 0 2px var(--ground); }
 .bar i { flex-basis: 0; }
 /* no goal: nothing to pass */
 .bar.open::after { display: none; }
@@ -104,7 +106,7 @@ h3 { font: 600 15px/20px var(--text); letter-spacing: -.012em; }
 .row .left .read { direction: rtl; }
 .row .left .read > * { direction: ltr; }
 .aims { grid-column: 2; position: relative; z-index: 1; pointer-events: none; }
-.aims::after { content: ""; position: absolute; left: calc(100% / 1.2 - 2px); top: -2px; bottom: 3px; border-left: 3px dashed var(--goal); }
+.aims::after { content: ""; position: absolute; left: calc(100% / 1.2 - 2px); top: -2px; bottom: 3px; border-left: 3px dashed var(--goal); background: var(--ground); box-shadow: 0 0 0 2px var(--ground); }
 .aims.free { display: none; }
 .row.free { position: relative; z-index: 2; background: var(--ground); box-shadow: 0 0 0 1px var(--ground); }
 .row.free > .bar { height: 8px; align-self: center; }
