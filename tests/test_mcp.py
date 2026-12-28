@@ -518,6 +518,10 @@ def _every_result(client: TestClient, token: str, held: list[type]) -> dict[str,
     keep("find_food", {"query": "roti"})  # a saved hit and a recent entry
     keep("update_settings", {"calorie_target_kcal": 2200, "target_cardio_minutes_per_week": 150,
                              "add_back_exercise_kcal": True})  # a target: remaining and net are numbers
+    keep("set_goal", {"amount_of": "steps", "target_value": 10000})  # an amount for each day: amount (one-way-in.md)
+    keep("whoami")  # with an amount to keep to: amounts
+    keep("what_is_logged")  # and here
+    keep("get_data", {"area": "food", "limit": 1})  # and here
     keep("log", {"kind": "food", "details": {"entries": [{"description": "Roti", "saved_food_id": roti["id"],
                                                           "servings": 2, "meal": "Dinner"}]}}, into="log_food")
     cardio = keep("log", {"kind": "cardio", "parts": [{"movement": "Treadmill Run", "minutes": 25, "distance_km": 4.5}],
@@ -714,8 +718,9 @@ def test_the_arguments_are_typed_parameters(http):
     assert schemas["log_lifts"]["required"] == ["sets"]
     assert list(schemas["log_bodyweight"]["properties"]) == ["kg", "lb", "date", "allow_repeat", "key", "intent", "mode",
                                                              "action", "proposal", "occurred_at"]
-    assert list(schemas["set_goal"]["properties"]) == ["kind", "exercise", "measurement_kind", "distance_km",
-                                                       "distance_mi", "target_value", "at_weight", "scale", "grade",
+    assert list(schemas["set_goal"]["properties"]) == ["kind", "amount_of", "exercise",  # one-way-in.md: a day's or week's amount
+                                                       "measurement_kind", "distance_km", "distance_mi",
+                                                       "target_value", "at_weight", "scale", "grade",
                                                        "aim", "low", "high",  # figures-phase-3.md, 3h
                                                        "target_date", "text", "start_value",
                                                        "direction",  # first-chat.md, the second note of 2026-12-28
@@ -1162,7 +1167,8 @@ OPTIONAL_ARGUMENTS = {
                  "distance_mi": 3.4, "target_value": 150.5, "target_date": "2099-01-01", "text": "Text",
                  "start_value": 100.5, "weight_unit": "lb", "goal_id": 7, "status": "open", "revision": 3,
                  "at_weight": 80.5, "scale": "V", "grade": "V6", "aim": "hold", "low": 95, "high": "V6",
-                 "direction": "up"},  # first-chat.md, the second note of 2026-12-28
+                 "direction": "up",  # first-chat.md, the second note of 2026-12-28
+                 "amount_of": "steps"},  # one-way-in.md
     "get_progress": {"exercise": "Back Squat", "plan": True, "recovery_gap": "sleep", "from_date": "2026-01-02",
                      "to_date": "2026-01-03", "scale": "V", "context": True},
     "update_settings": {"time_zone": "Asia/Kolkata", "calorie_target_kcal": 2200, "target_sessions_per_week": 4,
@@ -1178,6 +1184,7 @@ OPTIONAL_ARGUMENTS = {
                    "distance_km": 3.5, "distance_mi": 2.2, "incline_pct": 2.0, "speed_kmh": 7.0, "speed_mph": 4.3,
                    "avg_hr": 130, "machine_kcal": 210, "protein_g": 30.5, "carbs_g": 40.5, "fat_g": 10.5,
                    "portion": "a bowl",  # macros-and-asking.md
+                   "grams": 150.5, "servings": 1.5,  # the note of 2026-12-28: an amount corrected takes its numbers with it
                    "scale": "V", "grade": "V5", "attempts": 3, "completed": True},  # Stage 8: a climb's
     "restore_entry": {"undo_edit": True, "revision": 3},
     "delete_entry": {"confirm": "0123456789ab", "revision": 3},  # switch decision 7: the second call's code
@@ -1381,7 +1388,8 @@ def test_every_argument_sent_through_log_reaches_the_kind_s_service_and_no_other
 # The fields an edit of each kind takes.
 EDITED = {
     "lift_session": ["date", "notes", "sets"], "bodyweight": ["date", "kg", "lb"], "measurement": ["date", "value"],
-    "food_entry": ["date", "meal", "description", "kcal", "estimated", "protein_g", "carbs_g", "fat_g", "portion"],
+    "food_entry": ["date", "meal", "description", "kcal", "estimated", "protein_g", "carbs_g", "fat_g", "portion", "grams",
+                   "servings"],
     "cardio_entry": ["date", "notes", "exercise", "minutes", "distance_km", "distance_mi", "incline_pct", "speed_kmh",
                      "speed_mph", "avg_hr", "machine_kcal"],
     "climb": ["date", "scale", "grade", "attempts", "completed"],
@@ -2211,9 +2219,9 @@ KIND_KEYS = {"at_weight_kg", "scale", "grade", "latest_grade"}
 CONTRACT_KEYS = {
     "GetTrendsResult": {"today", "bodyweight", "calories", "sessions", "cardio", "maintenance", "maintenance_note",
                         "how", "summary", "links", "note"},
-    "BodyweightTrends": {"now", "smoothed", "rate_per_week", "rate_window", "weigh_ins_28d", "series"},
-    "RateWindow": {"from", "to", "days"},
-    "SmoothedPoint": {"date", "kg", "smoothed"},
+    "BodyweightTrends": {"now", "now_on", "rate_per_week", "rate_window", "weigh_ins_28d", "series"},
+    "RateWindow": {"from", "to", "days", "weighed"},
+    "WeighedDay": {"date", "kg"},  # the weight is what the scale said: nothing in it is smoothed
     "CaloriesTrends": {"avg_7d", "days_logged_7d", "avg_28d", "days_logged_28d", "estimated_share_pct_28d",
                        "target_kcal", "target_left_out"},  # first-time-set-up.md: a target said only when asked for
     "SessionsTrends": {"this_week", "target_per_week", "per_week_4w", "target_left_out"},
@@ -2259,8 +2267,8 @@ TRENDS_EMPTY = {
 }
 TRENDS_NO_RATE = {
     **TRENDS_EMPTY,
-    "bodyweight": {"now": 80.2, "smoothed": 80.2, "rate_per_week": None, "rate_window": None, "weigh_ins_28d": 1,
-                   "series": [{"date": "2026-11-10", "kg": 80.2, "smoothed": 80.2}]},
+    "bodyweight": {"now": 80.2, "now_on": "2026-11-10", "rate_per_week": None, "rate_window": None, "weigh_ins_28d": 1,
+                   "series": [{"date": "2026-11-10", "kg": 80.2}]},
     "calories": {"avg_7d": None, "days_logged_7d": 0, "avg_28d": 2100, "days_logged_28d": 3,
                  "estimated_share_pct_28d": 0.0, "target_kcal": None},
     "maintenance_note": "Needs weigh-ins in the last 7 days and around 21 days ago.",
@@ -2268,10 +2276,9 @@ TRENDS_NO_RATE = {
 }
 TRENDS_FULL = {
     "today": "2026-11-10",
-    "bodyweight": {"now": 79.1, "smoothed": 79.4, "rate_per_week": -0.31,
-                   "rate_window": {"from": "2026-10-13", "to": "2026-11-10", "days": 28}, "weigh_ins_28d": 28,
-                   "series": [{"date": "2026-11-09", "kg": 79.2, "smoothed": 79.43},
-                              {"date": "2026-11-10", "kg": 79.0, "smoothed": 79.4}]},
+    "bodyweight": {"now": 79.0, "now_on": "2026-11-10", "rate_per_week": -0.31,
+                   "rate_window": {"from": "2026-10-13", "to": "2026-11-10", "days": 28, "weighed": 28}, "weigh_ins_28d": 28,
+                   "series": [{"date": "2026-11-09", "kg": 79.2}, {"date": "2026-11-10", "kg": 79.0}]},
     "calories": {"avg_7d": 2190, "days_logged_7d": 7, "avg_28d": 2205, "days_logged_28d": 28,
                  "estimated_share_pct_28d": 21.5, "target_kcal": 2200},
     "sessions": {"this_week": 3, "target_per_week": 4, "per_week_4w": 3.2},
@@ -2333,7 +2340,11 @@ def test_the_contracts_shapes_validate_with_their_nulls_and_nothing_else_does(na
     model.model_validate(result)
     with pytest.raises(ValueError):
         model.model_validate({**result, "surprise": 1})
-    for key in set(result) - {"note"}:
+    # An amount for each day and words kept as a note have no goal of their own (one-way-in.md): set_goal's three may be left out.
+    may_go = {"note"} | ({"id", "goal", "progress"} if name == "set_goal" else set())
+    for key in set(result) & may_go:
+        model.model_validate({k: v for k, v in result.items() if k != key})
+    for key in set(result) - may_go:
         with pytest.raises(ValueError):
             model.model_validate({k: v for k, v in result.items() if k != key})
 
@@ -2678,11 +2689,11 @@ def test_can_and_cant_states_the_goal_kinds_the_trends_and_the_settings_clicks()
     text = " ".join(CAN_AND_CANT.read_text(encoding="utf-8").split())
     for words in ("`lift`", "`bodyweight`", "`measurement`", "`cardio_best`",
                   "The best session in the last 28 days, else the latest session's",
-                  "the 7-day average, else the latest weigh-in", "The latest value of that kind",
+                  "| kg | The latest weigh-in |", "The latest value of that kind",
                   "The best time for the distance in the last 28 days, else the latest",
                   "Steps, sleep hours and water are a day's amount", "the last day of that month",
-                  "exponentially weighted moving average", "alpha 0.1",
-                  "the latest, dated in the last 7 days, and the last one dated 14 to 42 days before today",
+                  "Nothing in it is smoothed", "a straight line through the weigh-ins of the last 6 weeks",
+                  "It needs 4 days with a weigh-in",
                   "food logged on at least 14 of the last 21 days", "7,700 kcal a kg",
                   "it never sets the calorie target", "When a goal may be reached",
                   "a day further off than twice the history",
@@ -2777,14 +2788,14 @@ def test_set_goal_refusals_carry_fixes_that_work(http):
     token = sign()
     today = date.fromisoformat(whoami(http, token)["today"])
     by = (today + timedelta(days=90)).isoformat()
-    steps = failed(http, token, "set_goal", {"kind": "measurement", "measurement_kind": "steps", "target_value": 10000,
-                                             "target_date": by})
-    assert steps["fix"] and "waist" in steps["fix"]
-    bare = failed(http, token, "set_goal", {"kind": "measurement", "measurement_kind": "waist", "target_value": 80,
-                                            "target_date": by})
-    assert "start_value" in bare["fix"]  # nothing logged to start from
-    ok(http, token, "set_goal", {"kind": "measurement", "measurement_kind": "waist", "target_value": 80,
-                                 "target_date": by, "start_value": 88})
+    steps = ok(http, token, "set_goal", {"kind": "measurement", "measurement_kind": "steps", "target_value": 10000,
+                                         "target_date": by})  # one-way-in.md: a day's amount, kept as one, with no day it ends
+    assert (steps["shape"], steps["amount"]["of"], steps["amount"]["value"], steps.get("goal")) == ("amount", "steps", 10000, None)
+    bare = ok(http, token, "set_goal", {"kind": "measurement", "measurement_kind": "waist", "target_value": 80,
+                                        "target_date": by})
+    assert bare["shape"] == "reach" and bare["goal"]["start_value"] is None  # nothing logged yet: it starts from the first entry
+    no_number = failed(http, token, "set_goal", {"kind": "measurement", "measurement_kind": "waist", "target_date": by})
+    assert "target_value" in no_number["fix"]
     no_distance = failed(http, token, "set_goal", {"kind": "cardio_best", "exercise": "Outdoor Run", "target_value": 28,
                                                    "target_date": by, "start_value": 31})
     assert "distance_km" in no_distance["fix"]

@@ -1826,7 +1826,7 @@ class RateWindow(BaseModel):
 
 class WeighedDay(BaseModel):
     date: str = Field(description="A day with a weigh-in, YYYY-MM-DD.")
-    kg: float = Field(description="That day's weigh-in, or the average of its weigh-ins, in kg.")
+    kg: float = Field(description="That day's weigh-in, of two the later, in kg.")
 
 
 class BodyweightTrends(BaseModel):

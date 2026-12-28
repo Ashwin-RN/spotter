@@ -203,7 +203,7 @@ def test_the_context_guide_places_a_sentence_and_draws_the_line_on_notes(site):
     client, token, _, _ = site
     how = call(client, token, "guide", topic="context")["how"]
     assert how == agent_text.CONTEXT_HOW
-    for words in ("a goal, with set_goal", "a target, with update_settings", "a setting, with update_settings",
+    for words in ("a goal, with set_goal", "set_goal too, with amount_of", "set_goal, with their words as text", "a setting, with update_settings",
                   "an entry, with write_log", "a note, with write_log, kind context, without being asked",
                   "Unless they ask for it, never a joke, a mood, somebody else's business, or your own guess.",
                   "change it with edit_entry", "save a new note with supersedes",

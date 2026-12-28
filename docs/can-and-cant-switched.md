@@ -200,7 +200,7 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
   sleep, waist or energy: ask for each with `get_figures`.
 
 - **Body weight as a whole** starts from the latest weigh-in and its day. `series` gives each day of the last 28 with
-  a weigh-in, a day of several by their average. Nothing in it is smoothed.
+  a weigh-in, of two on one day the later. Nothing in it is smoothed.
 - **The rate per week** is a straight line through the weigh-ins of the last 6 weeks, a day of several by
   their average. It needs 4 days with a weigh-in, and starts again after a long break. Without them it is
   null, and a note says what it needs.
@@ -291,7 +291,7 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 ## Cardio: the calorie estimate
 
 - **The formula:** MET x 3.5 x body weight in kg / 200 x minutes, rounded to a whole number.
-- **The body weight** is the person's body weight now: the 7-day average, or the latest weigh-in. With
+- **The body weight** here is the 7-day average, or the latest weigh-in when the last 7 days have none. With
   no weigh-in there is no estimate, and the result says why.
 - **The machine's number** is kept beside the estimate, labelled as the machine's.
 - **MET values** come from the 2024 Adult Compendium of Physical Activities, for the activities

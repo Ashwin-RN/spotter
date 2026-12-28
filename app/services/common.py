@@ -1297,6 +1297,14 @@ def changed_by(s: Session, row) -> set[str]:
     return set(s.scalars(select(kept.by).where(*_versions(kept, fitness_store.kind_of(row), row), kept.why.in_(UNDOABLE))))
 
 
+def first_version(s: Session, row) -> dict:
+    """An entry as it stood before its first change, of the versions kept (version_of), for a kind of the shared history. {} with none."""
+    kept = fitness_store.Revision
+    before = s.scalar(select(kept.before).where(*_versions(kept, fitness_store.kind_of(row), row), kept.why.in_(UNDOABLE))
+                      .order_by(kept.id).limit(1))
+    return json.loads(before) if before else {}
+
+
 def read_version(model, version) -> dict:
     """A version's values as the row holds them: a date column's text is a date again. Never NOT_KEPT, which a history
     of its own (OWN_HISTORY) has with the rest of the row."""
