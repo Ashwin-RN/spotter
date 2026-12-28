@@ -9,6 +9,6 @@
   <link rel="stylesheet" href="{{ site_files["signed-in.css"] }}">
   <script src="{{ site_files["page.js"] }}" defer></script>
   <script src="{{ site_files["tabs.js"] }}" defer></script>{% endblock %}
-{% block main_id %} id="main"{% endblock %}
+{% block main_id %} id="main"{% if today_is %} data-today="{{ today_is[0] }}" data-today-lasts="{{ today_is[1] }}"{% endif %}{% endblock %}
 {% block skip %}<a class="skip" href="#main">Skip to the page</a>{% endblock %}
 {% block foot %}<div class="list foot"><details><summary><span>About Spotter</span></summary>{% include "_footer.html" %}</details></div>{% endblock %}

@@ -32,7 +32,7 @@ The whole list, with what each address takes, is `PAGES`, `OWNER_PAGES` and `rou
 
 ## The look
 
-**Today and any other day, Progress, Goals and Settings** are always dark, in the public pages' type: `app/templates/signed_in.html`, the rows in `_rows.html`, `app/static/site/signed-in.css` and `tabs.js`. `app/signed_in_web.py` puts the figures in the page's order and `app/drawn.py` draws them. What was decided: [signed-in-look](contracts/signed-in-look.md).
+**Today and any other day, Progress, Goals and Settings** are always dark, in the public pages' type: `app/templates/signed_in.html`, the rows in `_rows.html`, `app/static/site/signed-in.css` and `tabs.js`. `app/signed_in_web.py` puts the figures in the page's order and `app/drawn.py` draws them. A pressed tab gets a line over it at once, until its page is there. Today's goes to the day itself, with no stop at `/today`, while the open page is still of that day. What was decided: [signed-in-look](contracts/signed-in-look.md).
 
 **Every other signed-in page:** `app/templates/base.html` and `app/static/style.css`: cream paper by day, charcoal by night, by the phone's own setting. Colours are named at the top of the stylesheet, and `tests/test_css.py` holds their contrast. The public pages share none of that sheet: see `docs/website.md`.
 

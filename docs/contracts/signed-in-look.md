@@ -44,7 +44,7 @@ The other signed-in pages keep the look they had. No migration, no new package.
 | The frame of the 4 pages, on `base.html` | `app/templates/signed_in.html` |
 | The rows they are made of | `app/templates/_rows.html` |
 | The look, read alone | `app/static/site/signed-in.css` |
-| Picking a meal, reading a day along a line | `app/static/site/tabs.js` |
+| The tab that answers at once, picking a meal, reading a day along a line | `app/static/site/tabs.js` |
 | The drawings, figures in and SVG out | `app/drawn.py` |
 | Services' figures put in a page's order, with their words | `app/signed_in_web.py` |
 | The few sums a page prints that no other read gives | `app/services/glance.py` |

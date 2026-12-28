@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import html
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from app import db, drawn, formatting, services, signed_in_web, wants, web
+from app.models import User
 from app.services import consent, day_facts, glance, happened, lifts
 from app.services import goals as goal_rules
 from evals.four_weeks import four_weeks
@@ -49,6 +50,25 @@ def main_of(page: str):
 
 
 # ---------------------------------------------------------------- the frame
+
+def test_an_open_page_knows_where_today_is_so_its_tab_takes_one_trip(full):
+    """The tab still leads to /today with scripts off. The script goes to the day itself, the same one /today names."""
+    sent = full.get("/today", follow_redirects=False).headers["location"]
+    for path in pages():
+        page = full.get(path).text
+        assert re.findall(r'data-today="([^"]+)" data-today-lasts="(\d+)"', page)[0][0] in sent, path
+        assert '<a class="tab tab-today" href="/today"' in page, path
+
+
+@pytest.mark.parametrize("zone, at, day, left", [
+    ("Asia/Kolkata", datetime(2026, 12, 28, 18, 29, 59, tzinfo=timezone.utc), "2026-12-28", 1),
+    ("Asia/Kolkata", datetime(2026, 12, 28, 18, 30, tzinfo=timezone.utc), "2026-12-29", 24 * 3600),
+    ("America/New_York", datetime(2026, 11, 1, 4, 0, tzinfo=timezone.utc), "2026-11-01", 25 * 3600),  # the clocks go back
+])
+def test_today_lasts_until_the_persons_own_midnight(monkeypatch, zone, at, day, left):
+    monkeypatch.setattr(db, "utcnow", lambda: at)
+    assert web.today_is(User(time_zone=zone)) == (web.links.page("day", date=date.fromisoformat(day)), left)
+
 
 def test_the_4_pages_are_dark_in_the_sites_type_and_load_nothing_else(full):
     for path in pages():

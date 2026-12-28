@@ -23,6 +23,8 @@ ul { list-style: none; } a { color: inherit; } fieldset { border: 0; } button, i
 .brand, .top .sign-out { display: none; }
 .tabs { position: fixed; inset: auto 0 0; z-index: 5; display: flex; padding: 5px 8px calc(8px + env(safe-area-inset-bottom)); background: var(--page); border-top: 1px solid var(--line); }
 .tab { flex: 1; min-height: 48px; display: flex; align-items: center; justify-content: center; font-size: min(1rem, 4.6vw); color: var(--ink-2); text-decoration: none; } .tab[aria-current] { color: var(--ink); font-weight: 600; }
+/* A tab that was pressed: a line over it at once, until its page is there. */
+.tab { position: relative; } .tab:is(:active, .going) { color: var(--ink); } .tab:is(:active, .going)::before { content: ""; position: absolute; inset: 0 12px auto; height: 3px; border-radius: 2px; background: var(--ink); } .tabs:has(.going) .tab:not(.going) { color: var(--ink-2); }
 .head { position: sticky; top: 0; z-index: 4; padding: 0 var(--side); background: var(--page); } .head h1 { font-size: 2.25rem; }
 .head summary, .head.plain { min-height: 60px; } .head.plain { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .head em { font-style: normal; color: var(--ink-2); } .head details > .note { padding: 8px 0 4px; }
 .day-nav { display: flex; justify-content: space-between; padding: 0 var(--side); } .head .day-nav { padding: 0 0 8px; } .day-nav a { display: inline-flex; align-items: center; min-height: 44px; font-size: .875rem; text-underline-offset: 4px; } .day-nav .next { margin-left: auto; }

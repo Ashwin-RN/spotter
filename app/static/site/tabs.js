@@ -5,6 +5,16 @@
 const unfold = () => { for (let at = location.hash && document.getElementById(location.hash.slice(1)); at; at = at.parentElement) if (at.tagName === 'DETAILS') at.open = true; };
 addEventListener('hashchange', unfold); unfold();
 
+// A tab answers the touch at once, while its page is on the way. Today's goes to the day itself while it is still that day,
+// one trip to the server and not the two that /today takes.
+const tabs = [...document.querySelectorAll('.tab')], { today, todayLasts } = document.querySelector('main').dataset, opened = Date.now();
+for (const tab of tabs) tab.addEventListener('click', event => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (tab.matches('.tab-today') && today && Date.now() - opened < todayLasts * 1000) tab.href = today;
+  for (const other of tabs) other.classList.toggle('going', other === tab);
+});
+addEventListener('pageshow', () => { for (const tab of tabs) tab.classList.remove('going'); });
+
 // What a page says at rest, and the way back to it.
 const words = place => {
   const kept = [...place.childNodes];

@@ -1131,6 +1131,8 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
         "attribution": ATTRIBUTION if context.pop("shows_estimate", False) else None,
         # The person's own date, for the date filters. A view passes the date its read was worked out on.
         "today": users.today_for(user) if user is not None and "today" not in context else None,
+        # Where today is, and for how long: the 4 pages' script takes the tab there with no redirect.
+        "today_is": today_is(user) if user is not None else None,
         # The person's units (contract units.md R15): every figure the show filter writes, and every unit word.
         "units": users.units_for(user) if user is not None else formatting.KG_KM,
         # The site footer, on every page (consent-and-policy.md, K4 Footer).
@@ -1138,6 +1140,14 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
         **context,
     }
     return templates.TemplateResponse(request, name, values, status_code=status_code)
+
+
+def today_is(user: User) -> tuple[str, int]:
+    """(the address of the person's own today, the seconds it still lasts). /today redirects there, one more trip to the
+    server: a page that is open can go at once, for as long as it is still that day."""
+    now = users.now_for(user)
+    ends = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), now.tzinfo)
+    return links.page("day", date=now.date()), int((ends.astimezone(timezone.utc) - now.astimezone(timezone.utc)).total_seconds())
 
 
 def message(request: Request, title: str, text: str, fix: str | None = None, status_code: int = 200,
