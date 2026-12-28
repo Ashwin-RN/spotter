@@ -11,7 +11,7 @@ old models and, with migration 0038, the 16 old tables. The last commit that has
 
 | Still how it works | Overtaken |
 |---|---|
-| How a database stands. What a switched entry has. The bound import, the import page, own exercises, undo, what an import keeps, an import written in parts. What a round trip does not bring back. Fewer calls. The page a link opens | "What is built" stops at migration 0035: the last is 0040. What a note holds, in "What a switched entry has" and "Stage 10, notes": `docs/contracts/notebook.md`. The functions' names in "The switched surface": `app/short_list.py`. The table of gaps under package P5. Stage 11: 20 functions are offered now, and no site is partly moved |
+| How a database stands. What a switched entry has. The bound import, the import page, own exercises, undo, what an import keeps, an import written in parts. What a round trip does not bring back. Fewer calls. The page a link opens | "What is built" stops at migration 0035: the last is 0040. What a note holds, in "What a switched entry has" and "Stage 10, notes": `docs/contracts/notebook.md`. The functions' names in "The switched surface": `app/short_list.py`. In package PX-B, that a name new to Spotter is refused in a chat until the person says to keep it: it is kept in the same call, `docs/exercises.md`. In "Stage 10, fewer calls", that a list is written whole or not at all: an entry with something left out waits, and the rest is written, `docs/logging.md`. The table of gaps under package P5. Stage 11: 20 functions are offered now, and no site is partly moved |
 
 ## What is built
 

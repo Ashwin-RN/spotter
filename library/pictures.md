@@ -25,7 +25,7 @@ This file holds each way an answer can be shown (its "form"), how much data it n
 
 ## The forms
 
-The last column says where Spotter draws the form on 26 December 2026. "Page" is the web page a link opens. "Card" is the design for a card inside the chat, which is not in Spotter yet.
+The last column says where Spotter draws the form on 26 December 2026. "Page" is the web page a link opens. "Card" is the design for a card inside the chat. Since 28 December 2026 Spotter has two, one after a log and one for an answer, and `docs/card.md` says what each draws today: less than this column does.
 
 | Form | Use it to show | What it looks like | Data it needs | Drawn in |
 |---|---|---|---|---|

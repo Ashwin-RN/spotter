@@ -61,7 +61,7 @@ Use the person's own words for the goal. When a goal changes, Spotter keeps the 
 
 **A goal needs no date** [S]. With one, it has a plan line and says whether it is on track. With none, it is something the person is aiming for: it says how far it has come and what is left, and it is never "on track". It needs nothing logged first either: it starts from the first entry that counts.
 
-**A goal can also be a limit** [S]: it must not get worse than one figure, or it stays between two. It needs no date, and stands until the person closes it. Its status is kept, not kept, or, when nothing was logged in the last 28 days, not known. Never call it "reached". When a goal to reach is met, Spotter offers a range around it, once.
+**A goal can also be a limit** [S]: it must not get worse than one figure, or it stays between two. It needs no date, and stands until the person closes it. A range the person has not been in yet is first something to reach, and Spotter says what is left to it. From the first day inside, it is something to keep. Its status is kept, not kept, or, when nothing was logged in the last 28 days, not known. Never call it "reached". When a goal to reach is met, Spotter offers a range around it, once.
 
 Staying at something needs a range, not one number. People took up a range again more readily than a single figure [55]. The person decides how wide it is.
 

@@ -53,8 +53,22 @@ A new sport is a page in layer 2 and rows in layer 4, as climbs are: `write_log`
 | 5 | One service does the work: it writes, or it reads and works out | `services/` |
 | 6 | The sums. They touch no database | `metrics.py`, `lifting.py`, `worked.py`, `usual.py`, `chance.py`, `finish.py`, `around.py` |
 | 7 | The figures become sentences, the same ones on a page and in a chat | `services/page_reads.py`, `formatting.py` |
+| 8 | For an app that can draw one, a card's figures go beside the answer. The words are the same without it | `services/cards.py`, `services/question_card.py`, `cards/` |
 
 The pages behind sign-in (`web.py`, `view_web.py`, `context_web.py`, `signed_in_web.py`, `charts.py`, `drawn.py`) join at step 4, so a page and a chat can not disagree.
+
+## How one part works today
+
+A short page each: what is running, how it works step by step, why, and how to add to it.
+
+| To change | Read |
+|---|---|
+| How a log is read, kept, answered or undone | `docs/logging.md` |
+| Goals, daily and weekly amounts, body weight, the words on where somebody stands | `docs/goals.md` |
+| The list of exercises, how a name is found, a name that is new | `docs/exercises.md` |
+| The card after a log, the card of an answer | `docs/card.md` |
+| Today, Progress, Goals, Settings and the rest behind sign-in | `docs/pages.md` |
+| The public pages | `docs/website.md` |
 
 ## What lets the functions work together
 
@@ -64,6 +78,8 @@ The pages behind sign-in (`web.py`, `view_web.py`, `context_web.py`, `signed_in_
   one list, `pieces.py`: a thing added there is known everywhere.
 - **One place for each word an assistant reads:** `agent_text.py`, with the fields' own words in `mcp_schemas.py`.
 - **What travels with a read:** where targets and goals stand, what comes next in training, and how the person likes to be answered.
+- **What travels with a log:** the 1 or 2 things worth saying about it, the next step if they want one, a limit of theirs that it meets, and at most
+  one question a day.
 
 | First | Gives | Then |
 |---|---|---|
@@ -81,9 +97,10 @@ The pages behind sign-in (`web.py`, `view_web.py`, `context_web.py`, `signed_in_
 | Folder or file | Holds |
 |---|---|
 | `app/short_list.py` | The list an app reads at the start, one line a function, and the names a function had before |
-| `app/services/` | One file a subject: `lifts`, `cardio`, `food`, `weight`, `measure`, `happened`, `goals`, `routines`, `programs`, `memory` (notes), `imports`, `data`, `review`; `bears_on` (what goes along with the answer to a question: limits first, then the goals, notes and figures that fit it), `towards` (what a person works towards, in their order), `subjects` (what a note, a goal or a question is about) |
+| `app/services/` | One file a subject: `lifts`, `cardio`, `food`, `weight`, `measure`, `happened`, `goals`, `routines`, `programs`, `memory` (notes), `imports`, `data`, `review`; `bears_on` (what goes along with the answer to a question: limits first, then the goals, notes and figures that fit it), `towards` (what a person works towards, in their order), `subjects` (what a note, a goal or a question is about); `filing` (where a wish is kept), `targets` (the 9 amounts of a day or a week), `exercises_own` (names that are new), `meaning` (what a log means), `asks` (the one question a day) |
 | `app/*_store.py`, `app/models.py` | The tables, one file a store. `migrations/` changes them |
 | `app/exercise_rows.py`, `app/services/fields.py`, `app/shapes.py`, `app/pieces.py` | Lists as data: lifts, fields, kinds of day, things that can be asked. Growing Spotter is mostly a row here |
+| `app/cards/`, `tools/question_card/` | The pages of the 2 cards, and what the second is built from: `docs/card.md` |
 | `app/templates/`, `app/static/` | The pages behind sign-in: `docs/pages.md` |
 | `app/site.py`, `app/site_apps.py`, `app/templates/site/`, `app/static/site/` | The public pages: `docs/website.md` |
 | `library/` | The rules for answers and pictures. `library/CONTEXT.md` says which file to read |
