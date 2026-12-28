@@ -8,7 +8,7 @@ from app import formatting
 from app.services import question_card
 from tests.test_card_drop_sets import done, send
 from tests.test_card_words import edit, on
-from tests.test_cards import ago, chat, food, weigh  # noqa: F401 - fixtures
+from tests.test_cards import ago, chat, food, run, weigh  # noqa: F401 - fixtures
 from tests.test_question_card import ask, line
 from tests.test_rebirth_activity_surfaces import call
 from tests.test_rebirth_memory import ok, site, switched  # noqa: F401 - fixtures
@@ -129,7 +129,7 @@ def test_the_words_are_the_change_the_graph_shows_and_the_answer_names_its_own(c
         chat.send(**chat.lifts(BENCH, kg, n=n, reps=1))
     one = line(ask(chat, "bench press"))
     assert one["points"][0][2:] == ["50 kg", on(80)] and one["note"] == f"Up 30 kg since {on(80)}"
-    assert chat.said["results"][0]["says"][0].startswith(f"{BENCH}: its best is up 20 kg since {on(90)}. ")
+    assert chat.said["results"][0]["says"][0].startswith(f"{BENCH}: up 30 kg since {on(80)}. {BENCH}: its best is up 20 kg since {on(90)}. ")
 
 
 def test_bars_are_set_beside_each_other_by_the_week_and_never_a_day_beside_a_day(chat):
@@ -141,6 +141,38 @@ def test_bars_are_set_beside_each_other_by_the_week_and_never_a_day_beside_a_day
     assert weeks["note"] == f"Down {first - last} kcal a day since {formatting.days(began, began, began)}"
     days = question_card.of(chat.uid, call(chat.client, chat.token, "get_figures", show=["food"], over="4w"))["parts"][0]["lines"][0]
     assert days["points"][-1][1] and days["note"] == ""
+
+
+def test_the_answer_begins_with_the_change_on_the_card(chat):
+    """One screen, one change: the same figure since the same day in the words of the chat and under the graph's name."""
+    for n in range(0, 64, 7):
+        chat.send(items=[chat.lifts(BENCH, 90 - n / 4, n=n), weigh(80 + n / 10, n=n), run(5, 30 + n, n=n)])
+    for n in range(0, 80, 10):
+        chat.send(items=[food(("Rice", 2000 + 10 * day, {}), n=day) for day in range(n, n + 10)])
+    for asked, over in (("bench press", "12w"), ("bench press", "4w"), ("weight", "12w"), ("weight", "1y"), ("food", "1y"), ("run", "12w"), ("run", "1y")):
+        out = call(chat.client, chat.token, "get_figures", show=[asked], over=over)
+        note = question_card.of(chat.uid, out)["parts"][0]["lines"][0]["note"].partition(". ")[0]
+        change, _, since = note.partition(" since ")
+        assert since, (asked, over)
+        for said in (out["summary"], out["results"][0]["says"][0]):
+            head = said.partition(". ")[0] if note[:1].lower() + note[1:] in said else said.partition(" from ")[0]
+            assert f"{change[:1].lower()}{change[1:]} since " in head and since in head, (asked, over, note, said)
+
+
+def test_a_bar_of_nothing_before_the_first_run_is_no_start(chat):
+    for n in range(0, 40, 2):
+        chat.send(**run(5, 60 - n / 2, n=n))
+    note = line(ask(chat, "run", over="1y"))["note"]
+    assert note.startswith("Up ") and float(note.split()[1]) < 200
+
+
+def test_a_lift_s_other_lines_have_a_card_and_no_change_of_the_lift_s_own(chat):
+    for n in (20, 16, 12, 9, 6, 3):
+        chat.send(**chat.lifts(BENCH, 80, n=n, reps_left=1))
+    card = ask(chat, "lift:bench-press~reps-left")
+    lines = [one for part in card["parts"] for one in part.get("lines", ())]
+    assert any(len(one["points"]) > 1 for one in lines) and not any(" since " in one["note"] for one in lines)
+    assert " since " not in chat.said["summary"]
 
 
 def test_goals_have_no_row_of_periods_as_a_period_changes_nothing_in_them(chat):

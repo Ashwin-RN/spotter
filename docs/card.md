@@ -68,7 +68,7 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 
 ## What it shows
 
-- One rule for every question on how a thing goes: the answer, then the graph, with the least words (the owner's word, 28 December 2026). The answer is the latest figure, large, and one line on how far it moved: "Up 14.2 kg since 9 Oct". That is the graph's own change, from the first figure drawn to the last, so the words and the picture agree. Where the graph went higher than it ends, the line says so: "Best: 92.5 kg on 18 Dec". The answer in the chat sets the best of 4 weeks beside the best of 4 before, and says that it is a best. Bars of a day each, and a week that is not over, get no such line. A goal says "Now 78.6 kg. 1.6 kg to go". The peak before it says that the last session set a new best.
+- One rule for every question on how a thing goes: the answer, then the graph, with the least words (the owner's word, 28 December 2026). The answer is the latest figure, large, and one line on how far it moved: "Up 14.2 kg since 9 Oct". That is the graph's own change, from the first figure drawn to the last, so the words and the picture agree. Where the graph went higher than it ends, the line says so: "Best: 92.5 kg on 18 Dec". The answer in the chat begins with the same change, so one screen has one. After it a lift's best of 4 weeks stands beside its best of the 4 before, and says that it is a best. Bars of a day each, and a week that is not over, get no such line. A goal says "Now 78.6 kg. 1.6 kg to go". The peak before it says that the last session set a new best.
 - A lift asked for alone has its last 3 sessions between the two, the latest first, in the logging card's blocks. They stand in place of the bars set by set.
 - Of the answer's sentences only the first of a thing stands on the card, and only one that is short (`ROW`, 110 characters) and names it. How a figure is made, what was not counted and long lists of muscles are the chat's to say.
 - A thing with one entry has its figure and no graph.
@@ -105,7 +105,7 @@ node build.mjs
 |---|---|
 | React and Motion for this card alone: parts come, go and move, and graphs glide from one period to another | The same for the logging card, which only draws once |
 | 2 pictures in the chat | All of them: 5 things came to over 2 screens of a phone |
-| A lift's change names the day the earlier of its two figures was done: "Its best is up 12.3 kg since 1 Oct." It can be a day before the graph begins, and is the answer's alone. A record younger than the period is "so far", and no period is said that is longer than the record | "Its two figures are its best of 8 Sep to 5 Oct and of 1 to 28 Dec", and "2 sessions in these 12 weeks" to somebody 1 week in |
+| A lift's change names the day the earlier of its two figures was done: "Its best is up 12.3 kg since 1 Oct." It can be a day before the graph begins, and stands in the answer alone, after the change of the line. A record younger than the period is "so far", and no period is said that is longer than the record | "Its two figures are its best of 8 Sep to 5 Oct and of 1 to 28 Dec", and "2 sessions in these 12 weeks" to somebody 1 week in |
 | The server cuts the line, says the break and sets the height | The card doing it, which could then differ from the page behind the link |
 
 **The tests:** `tests/test_question_card.py` (the figures), `tests/test_answer_page.py` and `tests/browser/test_answer_page.py` (the page).

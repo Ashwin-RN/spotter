@@ -178,20 +178,6 @@ def _said(texts, unsaid) -> list[str]:
     return [said for text in texts if (said := subjects.without(text, unsaid))]
 
 
-def _along(change: str, points: list, spans: dict, total: bool, adds: bool, today: date) -> str:
-    """How a thing went, by the graph under the words (28 December 2026): from the first figure drawn to the last,
-    "Up 14.2 kg since 9 Oct". Bars are set beside each other where each is of several days, and what is added up in them of as many: a
-    day of food against another says nothing of how it goes, and a week that has begun is less than a whole one."""
-    ends = [day for day, number, _ in points if number is not None]
-    if not change or not ends:
-        return ""
-    long = [(spans.get(day, day) - day).days for day in (ends[0], ends[-1])]
-    if adds and (not spans or total and long[0] != long[1]):
-        return ""
-    each = " a day" if adds and not total and change != "no change" else ""
-    return f"{change[:1].upper()}{change[1:]}{each} since {_day(ends[0], today)}"
-
-
 def _best(points: list, when, least: bool) -> str:
     """The best of a lift's line, where that is not its latest: "Best: 92.5 kg on 18 Dec"."""
     held = [point for point in points if point[1] is not None]
@@ -231,7 +217,7 @@ def _lines(reads: list, held, unsaid, sets) -> list[dict]:
                 when = lambda day, own=weight["when"]: own.get(day) or _day(day, held.today)  # noqa: E731
                 if weight["by"]:  # what each is an average of is said once, by the line
                     points = [(day, number, words.partition(", ")[0]) for day, number, words in points]
-            note = [_along(held.moved.get(pieces.read_name(own), ""), points, spans, total, adds, held.today),
+            note = [held.moved.get(pieces.read_name(own), ""),
                     _best(points, when, own.figure == "least_help") if own.piece.name == "lift" else ""] if first else ()
             breaks = _breaks(points, held.today, held.holes.get(pieces.read_name(own), ()))
             latest = weight["latest"][0] if weight and weight["latest"] else next((words for _, n, words in reversed(points) if n is not None), "")

@@ -53,6 +53,7 @@ drawn the lines are the answer.
 
 How somebody is doing as a whole is app/services/review.py's: its sentences lead the trends page and answer, its order is
 theirs, and a goal or a target put beside what was asked for goes by its rule (review.beside, review.tells)."""
+import itertools
 import json
 import logging
 import re
@@ -1309,7 +1310,7 @@ def _lift_went(m: _Moment, exercise: str, moved: dict, spans: tuple | None) -> s
     since = next((on for on, _, some in sets if first <= on <= last and lifts._top(kind, some) == moved["then"]), first)
     name = m.lift(exercise)
     m.went[name] = m.went[name]._replace(text=_upper(f"{change} since {m.on(since)}"))
-    # The best of some weeks beside the best of some before: a card has another change, from end to end of its graph (_along).
+    # The best of some weeks beside the best of some before, and named as that: the change of its line goes first (_opened).
     return f"{m.called(exercise)}: its best {'has not changed' if change == 'no change' else f'is {change}'} since {m.on(since)}. "
 
 
@@ -2980,7 +2981,7 @@ class Shown:
     the first and the last day of each stretch with no figure}, by the days logged and not by the marks (_Moment.seek). weighed:
     (the body.Line of body weight, [the latest weigh-in, its day] in words), None where none is drawn. went: {the link name of a
     thing: how it went over the period}. sets: {the link name of a lift asked for by itself, or set by set: _last_sets}. moved: {the
-    link name of a thing with a line: how far that goes from its first figure to its last, "up 14.2 kg"}."""
+    link name of a thing with a line: how far that goes from its first figure to its last, "Up 14.2 kg since 9 Oct"}."""
     title: str
     lead: str
     drawings: list[pieces.Drawing]
@@ -3003,18 +3004,43 @@ def _drawn(m: _Moment, page: bool) -> tuple[str, str, list[pieces.Drawing]]:
     return pieces.compose(m.ask, _merged(r for _, _, reads in _gather(m, page) for r in reads))
 
 
-def _along(m: _Moment, read: Read) -> str:
-    """How far a thing's own line goes, from the first figure on it to the last, by the two as they are said. "" with under 2."""
-    ends = [number for label, points in read.series or () if not label for _, number, _ in points if number is not None]
-    if len(ends) < 2 or read.piece.about == "goal":
-        return ""
-    name = pieces.read_name(read)
+def _along(m: _Moment, read: Read) -> tuple[str, str] | None:
+    """How a thing went by its own line, and since when: ("up 14.2 kg", "9 Oct"), from the first figure on it to the last, by the
+    two as they are said. The card has it under the line, and the answer first, so a person is told one change (28 December 2026).
+    Bars are set beside each other where each is of several days, and what is added up in them of as many: a day of food against
+    another says nothing of how it goes, and a week that has begun is less than a whole one. None there, with under 2, and for a
+    line that is not the thing's own, such as how long its workouts were (its name has a "~")."""
+    held = [(day, number) for label, points in read.series or () if not label for day, number, _ in points if number is not None]
+    name, adds, total = pieces.read_name(read), read.piece.daily == "amount", pieces.done(read.piece)
+    if total:  # what is done begins with the first bar that has any: one of 0 before it is no start to go by
+        held = list(itertools.dropwhile(lambda mark: not mark[1], held))
+    if len(held) < 2 or read.piece.about == "goal" or "~" in name:
+        return None
+    days, ends = zip(held[0], held[-1])
+    if adds:
+        unit, size = m.cut(pieces.MARKS + 1, total)  # what a long line of this period is cut in, whether or not this one was
+        spans = {} if unit == "day" else dict(m._spans(unit, size))
+        if not all(day in spans for day, _ in held) or total and spans[days[0]] - days[0] != spans[days[1]] - days[1]:
+            return None
     lift = read.piece.name == "lift"
-    quantity = MEASURE_QUANTITY[read.figure] if lift else compare.quantity(name, True)
+    weighed = read.piece.name == "weight" and m.line_of_weight.by != "week"  # each a weigh-in, as the answer says it, and no average
+    quantity = MEASURE_QUANTITY[read.figure] if lift else compare.quantity(name, not weighed)
     change = m.change((ends[-1] - ends[0]) / formatting.convert(1, quantity, m.units), quantity)
-    if change == "no change":
-        return change
-    return f"{change} of help" if read.figure == "least_help" else _noun(change, counts(name)) if not lift and compare.counted(name) else change
+    if change != "no change":
+        change = f"{change} of help" if read.figure == "least_help" else _noun(change, counts(name)) if not lift and compare.counted(name) else change
+        change += " a day" if adds and not total else ""
+    return change, formatting.days(days[0], days[0], m.today)
+
+
+def _opened(m: _Moment, read: Read) -> Read:
+    """Where a thing's sentences begin with how it went over the period (Went.text), the change its line shows goes before that,
+    unless it is the same one. No other answer begins with a change, so none is added."""
+    went = m.went.get(pieces.read_name(read))
+    since = went.text.partition(" since ")[2] if went else ""
+    along = _along(m, read) if since and read.says and since in read.says[0] else None
+    if along is None or all(words in read.says[0] for words in along):
+        return read
+    return replace(read, says=(f"{read.said}: {' since '.join(along)}. {read.says[0]}", *read.says[1:]))
 
 
 def _weighed(m: _Moment) -> tuple[body.Line, list[str]] | None:
@@ -3024,10 +3050,12 @@ def _weighed(m: _Moment) -> tuple[body.Line, list[str]] | None:
     return m.line_of_weight, [m.number(kg, "weigh_in"), formatting.days(day, day, m.today)]
 
 
-def _sets_asked(m: _Moment) -> dict[str, list[tuple]]:
+def _sets_asked(m: _Moment, drawings: list[pieces.Drawing]) -> dict[str, list[tuple]]:
+    """Of the lifts that were read: where a lift could not be, the rest of the page still stands (_gather)."""
+    there = {pieces.read_name(r).partition("~")[0] for d in drawings for r in d.data if r.state != "failed"}
     lifts_asked = {pieces.link_name(replace(want, by=None)) for want in m.ask.wants
                    if want.name == "lift" and not want.out and want.day is None and want.by in (None, "inside")}
-    return {name: _last_sets(m, exercise) for name in lifts_asked if (exercise := m.exercise(name))}
+    return {name: _last_sets(m, exercise) for name in lifts_asked & there if (exercise := m.exercise(name))}
 
 
 def shown(user_id: int, ask: Ask) -> Shown | dict:
@@ -3039,8 +3067,8 @@ def shown(user_id: int, ask: Ask) -> Shown | dict:
         headed = {e["heading"] for d in drawings for r in d.data for e in r.entries or () if e["kind"] in EXERCISED}
         return Shown(title, lead, drawings, m.start, m.last, own_first, today,
                      users.now_for(user).strftime("%H:%M"), {x: m.link(x) for x in headed if x}, m.under,
-                     m.whole.paragraphs if m.whole and lead == m.whole.summary else (), m.holes, _weighed(m), m.went, _sets_asked(m),
-                     {pieces.read_name(r): text for d in drawings for r in d.data if (text := _along(m, r))})
+                     m.whole.paragraphs if m.whole and lead == m.whole.summary else (), m.holes, _weighed(m), m.went, _sets_asked(m, drawings),
+                     {pieces.read_name(r): _upper(" since ".join(went)) for d in drawings for r in d.data if (went := _along(m, r))})
     return _open(user_id, work)
 
 
@@ -3217,7 +3245,7 @@ def answer(user_id: int, ask: Ask, missed: Iterable[dict] = (), begin: Callable 
                                        _compare_note(ask, none))))
         room -= _size(texts)
         for at, (name, ready, reads) in enumerate(held):
-            reads = [_named(m, name, r) for r in reads if r is not None]
+            reads = [_opened(m, _named(m, name, r)) for r in reads if r is not None]
             said.append(reads)
             show = reads[0].said if name.startswith(f"{pieces.QUESTION.name}:") and reads else name
             later = sum(_least(after, m.whole if after == "trends" else None) for after, _, _ in held[at + 1:])

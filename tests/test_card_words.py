@@ -146,7 +146,7 @@ def test_since_names_the_day_the_earlier_best_was_done(chat):
     for n, kg in ((95, 70), (90, 80), (86, 75), (30, 85), (2, 90)):
         chat.send(**chat.lifts(BENCH, kg, n=n, reps=1))
     said = call(chat.client, chat.token, "get_figures", show=["bench press"], over="12w")["results"][0]["says"][0]
-    assert said == f"{BENCH}: its best is up 10 kg since {on(90)}. {BENCH}: estimated max from 80 kg to 90 kg, 2 sessions in these 12 weeks."
+    assert said == f"{BENCH}: up 5 kg since {on(30)}. {BENCH}: its best is up 10 kg since {on(90)}. {BENCH}: estimated max from 80 kg to 90 kg, 2 sessions in these 12 weeks."
 
 
 # ================================================================ one weight a day
