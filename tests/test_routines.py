@@ -507,7 +507,7 @@ REFUSALS = {
     "no exercise": ({"name": "Push day", "lifts": [GOOD, {"sets": 3, "reps": 8}]},
                     one("Lift 2: exercise is missing.", "Give an exercise name on lift 2.", "missing_field")),
     "a name not on the list": ({"name": "Push day", "lifts": [GOOD, lift("Zorbinator")]},
-                               one("Lift 2: 'Zorbinator' is not on the exercise list.",
+                               one("Lift 2: 'Zorbinator' is not clear yet.",
                                    "No close name found. Use a name exactly as list_exercises gives it.",
                                    "unknown_exercise")),
     "sets 11": ({"name": "Push day", "lifts": [GOOD, lift(sets=11)]},
@@ -1762,7 +1762,7 @@ def test_the_statement_count_holds_with_nothing_logged_with_last_and_with_items_
 # 2026-11-21 and pinned: a typical account, and every limit at once. Measured again with C5b's fields on 2026-11-22
 # (time_s to speed_kmh, null where the kind has none, and log_with on every item): 25,129 and 2,295,023 before. rebirth.md, stage 8: each routine's revision, 13 bytes
 # (,"revision":1) for each of the 6 and the 20 routines: 30,937 and 2,343,423 before.
-TYPICAL_BYTES = 30937 + 6 * 13
+TYPICAL_BYTES = 30673 + 6 * 13  # 2026-12-28: 30,937 before; the list's first 48 lifts are other lifts, some with fewer words
 LIMITS_BYTES = 2343423 + 20 * 13
 
 

@@ -99,7 +99,7 @@ from app.fitness_store import (
     ActivityCardio as CardioEntry, ActivitySession as LiftSession, ActivitySet as LiftSet, PlanRoutine as Routine,
 )
 from app.models import Exercise, User
-from app.services import cardio, lifts, programs
+from app.services import cardio, exercises_own, lifts, programs
 from app.services.common import (
     check_by, check_data, check_write_limit, exercises, keep_version, lock_user, no_account, not_authorized, own,
     sent, turn, with_units_note,
@@ -464,6 +464,21 @@ def _weight(raw: dict, n: int, where: str, name, band: bool) -> tuple[float | No
     return weight, errors
 
 
+def _looks(given: set[str]) -> str | None:
+    """What an item's own fields point to, for a name that reaches no row: cardio's numbers and no sets or reps, a lift's
+    fields, or neither."""
+    return ("cardio" if given & {*TIME_FORMS, *CARDIO_ONLY} and not given & {"sets", "reps"}
+            else "lift" if given & set(LIFT_ONLY) else None)
+
+
+def named(data) -> list[tuple[str, str, str]]:
+    """The exercises a routine names, as sent, each with its kind and what its sets record: [(name, kind, records)], for
+    exercises_own.keeping."""
+    items = data.get("lifts") if isinstance(data, dict) and isinstance(data.get("lifts"), list) else []
+    return [(x["exercise"], "cardio" if _looks({k for k in LIFT_FIELDS if sent(x.get(k))}) == "cardio" else "lift",
+             exercises_own.records_of([x])) for x in items if isinstance(x, dict) and isinstance(x.get("exercise"), str)]
+
+
 def _lift(raw, n: int, names: list[str], cardio_names: list[str]) -> tuple[dict, list[dict]]:
     """One item, checked by its kind (decisions 4 to 6, R5): a lift {exercise, sets, reps, weight_kg}, a hold
     {exercise, sets, time_s, weight_kg}, a carry or a sled {exercise, sets, distance_m, time_s, weight_kg}, cardio
@@ -478,10 +493,7 @@ def _lift(raw, n: int, names: list[str], cardio_names: list[str]) -> tuple[dict,
     name_sent = raw.get("exercise")
     name_sent = name_sent.strip() if isinstance(name_sent, str) else ("" if name_sent is None else name_sent)
     given = {k for k in LIFT_FIELDS if sent(raw.get(k))}
-    # What the item's own fields point to, for a name that reaches no row: cardio's numbers and no sets or reps, a
-    # lift's fields, or neither.
-    looks = ("cardio" if given & {*TIME_FORMS, *CARDIO_ONLY} and not given & {"sets", "reps"}
-             else "lift" if given & set(LIFT_ONLY) else None)
+    looks = _looks(given)
     name, kind = None, None
     if not name_sent:
         errors.append(rules.error("missing_field", f"{where}: exercise is missing.",

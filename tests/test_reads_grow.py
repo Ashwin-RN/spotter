@@ -17,8 +17,8 @@ from tests.test_rebirth_memory import DAY, ok, person, site  # noqa: F401 - fixt
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
 # One lift of each kind of bests, one with no added weight, and one of the person's own.
-OF_REPS = ("Back Squat", "Bench Press", "Pull-Up", "Assisted Pull-Up", "Band Pull-Apart", "Tyre Flip")
-OWN = "Tyre Flip"
+OF_REPS = ("Back Squat", "Bench Press", "Pull-Up", "Assisted Pull-Up", "Band Pull-Apart", "Zorb Flip")
+OWN = "Zorb Flip"
 
 
 def a_set(dice: random.Random, name: str) -> tuple:
@@ -169,7 +169,7 @@ def test_a_lift_asked_for_later_is_joined_to_those_read_before(diary, read):
     assert len(ids) == len(set(ids)) == sum(len(t.sets) for t in fresh[None]["sessions"])
 
 
-SHOWN = (["bench press"], ["bench press", "squat", "tyre flip"], ["bench press", "body"], ["progress", "squat"], ["sleep by bests"],
+SHOWN = (["bench press"], ["bench press", "squat", "zorb flip"], ["bench press", "body"], ["progress", "squat"], ["sleep by bests"],
          ["bench press by sleep"], ["bench press this month against last month"], ["squat to 140 kg"], ["squat", "goals"])
 
 

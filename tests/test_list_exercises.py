@@ -33,7 +33,7 @@ ORDER = [m.name for m in exercises.MOVEMENTS]  # the list's own order
 LIFTS = [m.name for m in exercises.MOVEMENTS if m.kind == "lift"]
 CARDIO = [m.name for m in exercises.MOVEMENTS if m.kind == "cardio"]
 DEFAULTS = [n for n in LIFTS if n in {w["default"] for w in exercises.WORDS.values()}]
-NOTE = ("The person's logged exercises, the usual lifts and every cardio activity, of 267. Send search with a word, "
+NOTE = ("The person's logged exercises, the usual lifts and every cardio activity, of 494. Send search with a word, "
         "such as row, for the other lifts.")
 ALIASES = {a for m in exercises.MOVEMENTS for a in m.aliases}
 
@@ -87,12 +87,12 @@ def reversed_ids() -> None:
 
 # ---------------------------------------------------------------- the bare call
 
-def test_a_new_account_sees_the_46_usual_lifts_then_the_25_cardio_activities_with_the_count_and_the_note(uid):
+def test_a_new_account_sees_the_57_usual_lifts_then_the_25_cardio_activities_with_the_count_and_the_note(uid):
     r = services.list_exercises(uid)
-    assert len(DEFAULTS) == 46 and len(CARDIO) == 25
+    assert len(DEFAULTS) == 57 and len(CARDIO) == 25
     assert names(r) == DEFAULTS + CARDIO
-    assert r["count"] == 267 == len(ORDER) and r["note"] == NOTE
-    assert len(set(names(r))) == len(names(r)) == 71
+    assert r["count"] == 494 == len(ORDER) and r["note"] == NOTE
+    assert len(set(names(r))) == len(names(r)) == 82
     ExercisesResult.model_validate(r)
     assert tr.check(r["note"], tr.CLAUDE) == []
 
@@ -110,7 +110,7 @@ def test_the_person_s_own_lifts_and_activities_come_first_in_list_order_then_the
     assert names(r)[4:] == [n for n in DEFAULTS + CARDIO if n not in own]
     assert "Pendulum Squat" not in names(r)  # another account's lift is never in it
     assert names(r).count("Elliptical") == 1 and names(r).index("Elliptical") > names(r).index("Back Squat")
-    assert len(names(r)) == 73 and r["count"] == 267 and r["note"] == NOTE
+    assert len(names(r)) == 84 and r["count"] == 494 and r["note"] == NOTE
     assert names(services.list_exercises(other))[:2] == ["Pendulum Squat", "Elliptical"]
 
 
@@ -124,7 +124,7 @@ def test_a_deleted_session_or_cardio_entry_counts_as_not_logged_and_a_retired_li
         s.scalar(select(Exercise).where(Exercise.name == "Pendulum Squat")).retired = True
     r = services.list_exercises(uid)
     assert "Hack Squat" not in names(r) and "Pendulum Squat" not in names(r)
-    assert names(r) == DEFAULTS + CARDIO and r["count"] == 266  # Rowing Machine in its place among the cardio
+    assert names(r) == DEFAULTS + CARDIO and r["count"] == 493  # Rowing Machine in its place among the cardio
 
 
 def test_every_listing_is_in_the_list_s_order_whatever_the_ids(uid):
@@ -139,7 +139,8 @@ def test_every_listing_is_in_the_list_s_order_whatever_the_ids(uid):
         m.name for m in exercises.MOVEMENTS if m.category == "squat"]
     assert names(services.all_exercises()) == ORDER
     assert names(services.list_exercises(uid, search="hip thrust")) == [
-        "Hip Thrust", "Smith Hip Thrust", "Plate-Loaded Hip Thrust", "Dumbbell Hip Thrust"]
+        "Hip Thrust", "Smith Hip Thrust", "Plate-Loaded Hip Thrust", "Dumbbell Hip Thrust",
+        "Bodyweight Hip Thrust", "Single-Leg Hip Thrust", "Band Hip Thrust"]
 
 
 def test_a_lift_row_says_its_equipment_how_its_weight_is_logged_and_what_a_set_records(uid):
@@ -179,7 +180,7 @@ def test_a_lift_row_says_its_equipment_how_its_weight_is_logged_and_what_a_set_r
 def test_a_kind_or_a_category_alone_gives_every_row_of_it_with_its_count_and_no_note(uid):
     lift(uid, "Hack Squat")
     lifts = services.list_exercises(uid, "lift")
-    assert names(lifts) == LIFTS and lifts["count"] == 242 and "note" not in lifts
+    assert names(lifts) == LIFTS and lifts["count"] == 469 and "note" not in lifts
     assert names(services.list_exercises(uid, "cardio")) == CARDIO
     squat = services.list_exercises(uid, None, "squat")
     assert names(squat) == [m.name for m in exercises.MOVEMENTS if m.category == "squat"]
@@ -225,7 +226,8 @@ def test_a_search_finds_names_then_aliases_then_a_word_s_candidates_at_most_10_w
     assert row["count"] == len(expected("row")) > 10 and names(row) == held[:10]
     assert "note" not in row
     assert names(services.list_exercises(uid, search="Hip Thrusts")) == [  # plural and case forgiven
-        "Hip Thrust", "Smith Hip Thrust", "Plate-Loaded Hip Thrust", "Dumbbell Hip Thrust"]
+        "Hip Thrust", "Smith Hip Thrust", "Plate-Loaded Hip Thrust", "Dumbbell Hip Thrust",
+        "Bodyweight Hip Thrust", "Single-Leg Hip Thrust", "Band Hip Thrust"]
     smith = services.list_exercises(uid, search="smith")
     assert smith["count"] == len(expected("smith")) > 10 and len(names(smith)) == 10
     assert all("Smith" in n for n in names(smith))
@@ -361,7 +363,7 @@ def test_an_account_that_is_gone_is_no_account(uid):
 def test_all_exercises_is_every_row_not_retired_and_retired_too_for_the_pages(uid):
     lift(uid, "Hack Squat")
     every = services.all_exercises()
-    assert names(every) == ORDER and len(ORDER) == 267
+    assert names(every) == ORDER and len(ORDER) == 494
     assert names(services.all_exercises("lift")) == LIFTS and names(services.all_exercises("cardio")) == CARDIO
     with db.session_scope() as s:
         s.scalar(select(Exercise).where(Exercise.name == "Pendulum Squat")).retired = True
@@ -421,7 +423,7 @@ def test_through_mcp_the_function_takes_search_and_answers_as_the_service_does(w
     assert ok(http, token, "list_exercises") == {**bare, "summary": f"{len(bare['exercises'])} exercises listed."}
     assert ok(http, token, "list_exercises", {"search": "row"}) == {
         **row, "summary": f"{len(row['exercises'])} exercises listed."}
-    assert ok(http, token, "list_exercises", {"kind": "lift", "search": "hip thrust"})["count"] == 4
+    assert ok(http, token, "list_exercises", {"kind": "lift", "search": "hip thrust"})["count"] == 7
     assert failed(http, token, "list_exercises", {"search": "."})["error"] == "invalid_field"
 
 
@@ -463,7 +465,7 @@ def test_each_answer_s_size_is_printed_for_the_hand_over(uid, make_user, capsys)
         s.add_all(LiftSet(user_id=full, session_id=session.id, exercise_id=ids[n], set_number=1, weight_kg=0, reps=5)
                   for n in LIFTS)
     every = services.list_exercises(full)
-    assert len(every["exercises"]) == 267 and names(every) == ORDER
+    assert len(every["exercises"]) == 494 and names(every) == ORDER
     sizes = {"bare, empty account": size(empty), "bare, every row logged": size(every),
              "search row": size(services.list_exercises(uid, search="row")),
              "search hip thrust": size(services.list_exercises(uid, search="hip thrust")),
