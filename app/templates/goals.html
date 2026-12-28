@@ -27,11 +27,13 @@
 {% if not fresh %}
 <section class="panel whole" aria-labelledby="goals-title"><h2 id="goals-title">Your goals</h2>
 {% if rows_of %}
-  <p class="big">{{ standing[0]|show("count") }} of {{ standing[1]|show("count") }} on track</p>
+  {% if standing[1] %}<p class="big">{{ standing[0]|show("count") }} of {{ standing[1]|show("count") }} on track</p>{% endif %}
   {% if rows_of|selectattr("planned")|list %}<p class="note">Dashed mark: today's plan.</p>{% endif %}
-<ul class="list" aria-label="Open goals">
-  {% for g in rows_of %}
-  <li><details class="goal of-{{ g.area }}" id="goal-{{ g.id }}"><summary><strong>{{ g.label }}</strong> <em{% if not g.good %} class="open"{% endif %}>{{ g.verdict }}</em> {{ g.way }} <small>{{ g.small }}</small></summary><div class="inside{% if g.path %} split" data-read{% else %}"{% endif %}>
+{% for some in rows_of|rejectattr("undated", "true")|list, rows_of|selectattr("undated", "true")|list if some %}
+{% if some[0].undated %}<h3 class="group" id="undated-title">{{ undated_word }}s, no date</h3>{% endif %}
+<ul class="list"{% if some[0].undated %} aria-labelledby="undated-title"{% else %} aria-label="Open goals"{% endif %}>
+  {% for g in some %}
+  <li><details class="goal of-{{ g.area }}" id="goal-{{ g.id }}"><summary><strong>{{ g.label }}</strong> <em{% if not g.good %} class="open"{% endif %}>{{ g.verdict }}</em> {{ g.way }} {% if g.small %}<small>{{ g.small }}</small>{% endif %}</summary><div class="inside{% if g.path %} split" data-read{% else %}"{% endif %}>
     {% if g.path %}<div>{{ g.path }}<p class="ends note"><span data-read-name>{{ g.ends[0] }}</span> <span data-read-figure>{{ g.ends[1] }}</span></p></div>{% endif %}
     <div><dl class="facts">{% for term, value in g.facts %}{{ rows.fact(term, value) }}{% endfor %}</dl>
     {% if g.when %}<p class="note">{{ g.when }}</p>{% endif %}{% if g.ask %}<p class="note">{{ g.ask }}</p>{% endif %}
@@ -39,6 +41,7 @@
   </div></details></li>
   {% endfor %}
 </ul>
+{% endfor %}
 {% else %}<p class="note">No open goals.</p>
 {% endif %}
 {% if closed %}<div class="list">
@@ -118,7 +121,7 @@
     {{ parts.field("goal-start", "start_value", start_label, errors.get("start_value"), typed.get("start_value"), inputmode="decimal", hint=minutes_hint) }}
     {% endif %}
     {% if kind not in ("distance", "climb") %}{# their target is the distance and the grade #}{{ parts.field("goal-target", "target_value", target_label, errors.get("target_value"), typed.get("target_value"), inputmode="decimal", hint=minutes_hint) }}{% endif %}
-    {{ parts.field("goal-date", "target_date", "By", errors.get("target_date"), typed.get("target_date"), type="date") }}
+    {{ parts.field("goal-date", "target_date", "By", errors.get("target_date"), typed.get("target_date"), type="date", hint="Leave it empty for no date") }}
     {{ parts.field("goal-text", "text", "Notes", errors.get("text"), typed.get("text"), rows=2) }}
     {# The grey line only when Where you are now is not shown: beside it, the goal starts from the number given. #}
     {% if kind == "bodyweight" and not shows_start %}<p class="small">The goal starts from your 7-day average today.</p>

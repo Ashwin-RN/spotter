@@ -1,12 +1,14 @@
 """What Today, Progress and Goals draw (contract signed-in-look.md): services' figures put in the page's order, each with its
 words and its drawing. app/web.py reads and calls these; the templates only place what they give. No figure is worked out
 here: a sum, a difference or what is left is app/services/glance.py's."""
+import re
 from collections.abc import Mapping
 from datetime import date
 
 from app import charts, drawn, formatting
 from app.services import glance
 from app.services import goals as goal_rules
+from app.services.lifts import whole_sets
 
 # A day's training, by what it holds, drawn as a block: a lift day whole, any other training half. A climb or a workout said
 # with no details is drawn as cardio is, and named for what it holds.
@@ -19,6 +21,7 @@ DAY_KEYS = {"protein_g": "protein", "carbs_g": "carbs", "fat_g": "fat"}
 AREAS = {**dict.fromkeys(("lift", "reps", "times_weight"), "lifts"),
          **dict.fromkeys(("cardio_best", "distance", "climb"), "cardio"),
          **dict.fromkeys(("bodyweight", "measurement"), "body")}
+UNIT_SPACE = re.compile(r"(?<=\d) (?=[a-z])")  # between a number and its unit, where a line may not break
 PAST = "The date is past, and the target was not reached."
 # What a goal's figure is, right after it, where the figure alone could be taken for another one on the pages.
 NOW_IS = {("bodyweight", "average_7d"): "7-day average", ("bodyweight", "latest_weigh_in"): "latest weigh-in",
@@ -80,20 +83,6 @@ def macro(food: Mapping, field: str, held: list) -> dict:
 
 # ---------------------------------------------------------------- a session's lifts
 
-def set_words(one: Mapping, units=None) -> str:
-    """A set in full: "52.5 kg × 5", "6 reps", "20 kg, 60 s"."""
-    weight = show(one["weight_kg"], "weight_kg", units) if one.get("weight_kg") else ""
-    reps = one.get("reps")
-    if reps is not None:
-        reps = show(reps, "reps")
-        first = f"{weight} × {reps}" if weight else f"{reps} {'rep' if reps == '1' else 'reps'}"
-    else:
-        first = weight
-    rest = [show(one[field], quantity) for field, quantity in (("time_s", "seconds"), ("distance_m", "metres"))
-            if one.get(field) is not None]
-    return ", ".join(filter(None, [first, *rest]))
-
-
 def block_words(one: Mapping) -> str:
     """What stands in a set's block: its reps, or its time or distance where it has none."""
     for field, quantity in (("reps", "reps"), ("time_s", "seconds"), ("distance_m", "metres")):
@@ -102,9 +91,21 @@ def block_words(one: Mapping) -> str:
     return ""
 
 
+def _set(one: Mapping) -> dict:
+    """One of lifts.whole_sets as Today draws it: says, its number and what the whole of it was; text, all of it in a line;
+    parts, each {figure: "60 kg × 6", beside: what was said of that part, block: what stands in its block, high: the
+    height of the block, in tenths of the set's heaviest part, so that a drop steps down}. A plain set is one part."""
+    heaviest, parts = max((part["weight_kg"] or 0 for part in one["parts"]), default=0), []
+    for part in one["parts"]:
+        figure, _, beside = UNIT_SPACE.sub("\u00a0", part["words"]).partition(", ")
+        high = 10 if heaviest <= 0 else max(5, round((part["weight_kg"] or 0) / heaviest * 10))
+        parts.append({"figure": figure, "beside": beside, "block": block_words(part), "high": high})
+    return {"says": one["text"].partition(": ")[0], "text": one["text"], "parts": parts}
+
+
 def lifts(session: Mapping, units=None) -> list[dict]:
-    bests = session.get("new_bests") or []
-    return [{"name": done.exercise, "sets": done.sets, "blocks": [block_words(one) for one in done.sets],
+    bests, whole = session.get("new_bests") or [], whole_sets(session["sets"], units)
+    return [{"name": done.exercise, "sets": [_set(one) for one in whole if one["exercise"] == done.exercise],
              "weight": show(done.heaviest, "weight_kg", units) if done.heaviest else "", "even": done.even,
              "bests": [b for b in bests if b["exercise"] == done.exercise]} for done in glance.lifts_done(session["sets"])]
 
@@ -165,8 +166,9 @@ def week_targets(trends: Mapping) -> list[dict]:
 # ---------------------------------------------------------------- goals
 
 def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
-    """One open goal's row: its verdict, its way from start to target, and once opened its path and its facts. words:
-    web.goal_words'. Every figure is goal_charts' own, as its plan_line prints it (widened together)."""
+    """One open goal's row: its verdict, its way from start to target, and once opened its path and its facts. One with no
+    date has no plan: no mark on its way, and its target a level line across its path, where a date's plan comes down to a day.
+    words: web.goal_words'. Every figure is goal_charts' own, as its plan_line prints it (widened together)."""
     quantity, wide = goal_rules.goal_quantity(held["kind"], held["unit"]), words["widened"]
 
     def said(value, widened=False) -> str:
@@ -176,16 +178,18 @@ def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
         return formatting.convert(float(value), quantity, units)
 
     now, plan, start = held.get("latest"), held.get("should_be_today"), held.get("start_value")
-    by = formatting.day(held["target_date"], today)
+    by = formatting.day(held["target_date"], today) if held["target_date"] else None
     out = {"id": held["goal_id"], "area": AREAS[held["kind"]], "label": held["label"], "verdict": glance.verdict(held, units), "way": "", "path": "",
-           "good": held["status"] in glance.GOING_WELL, "facts": [], "small": f"By {by}", "revision": held.get("revision"),
-           "when": held.get("projected_note") or words["means"]}
+           "good": held["status"] in glance.GOING_WELL, "facts": [], "small": f"By {by}" if by else "", "revision": held.get("revision"),
+           "undated": by is None, "when": held.get("projected_note") or words["means"]}
     if held.get("line_ended") and held["status"] != "reached":  # a date gone by is said first: no day to come says it
         out["when"] = PAST
     elif held["status"] == "behind":
         out["ask"] = "Ask your assistant how to reach this target by its date."
     def against_the_plan() -> list[tuple[str, str]]:
         """Where today's plan is, the pace the goal needs and the pace so far, each said when it is not known."""
+        if by is None:
+            return []
         paces = (("Needed", held.get("needed_per_week"), "Not worked out yet"), ("So far", held.get("actual_per_week"), "Not enough data yet"))
         on_plan = held.get("line_ended") or held.get("vs_plan") == "on the line"
         return [*([] if on_plan else [("Plan for today", said(plan, wide))]),
@@ -195,32 +199,38 @@ def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
         # Nothing logged since it was set: where it starts is known all the same.
         if start is not None:
             out["facts"] = [("Started at", f"{said(start)}, {formatting.day(held['start_date'], today)}")]
-            if plan is not None:
-                out["planned"] = not held.get("line_ended")
+            if plan is not None or by is None:
+                out["planned"] = plan is not None and not held.get("line_ended")
                 out["way"] = drawn.way(start, start, held["target_value"], None if held.get("line_ended") else plan,
                                        "From its start to its target", f"Nothing logged yet. From {said(start)} to {charts.together(charts._goal_target(held, units))}.")
                 out["facts"] += against_the_plan()
         else:
-            out["facts"] = [("Started", formatting.day(held["start_date"], today))]
+            out["facts"], out["when"] = [("Set", formatting.day(held["start_date"], today))], held["plan_line"]
         return out
     figure = held["latest_grade"] if held.get("latest_grade") else said(now, wide)
     named = NOW_IS.get((held["kind"], held.get("now_basis")))
-    out["small"] = f"{figure}{f' {named}' if named else ''} now, by {by}"
+    out["small"] = f"{figure}{f' {named}' if named else ''} now{f', by {by}' if by else ''}"
     if words["now"]:
         out["facts"].append(("Now is", words["now"].removeprefix("now, ")))
     started = formatting.day(held["start_date"], today)
-    if plan is None or start is None:
+    if start is None or plan is None and by:
         out["facts"].append(("Started", started))
         return out
     aimed = charts.together(charts._goal_target(held, units))
-    out["planned"] = not held.get("line_ended")
+    out["planned"] = plan is not None and not held.get("line_ended")
     out["way"] = drawn.way(start, now, held["target_value"], None if held.get("line_ended") else plan,
                            "From its start to its target", f"{figure} now, from {said(start)}. The goal is {aimed}.")
     out["facts"] += [("Started at", f"{said(start)}, {started}"), *against_the_plan()]
     path = held.get("path") or {}
     points = [(p["date"], drawn_at(p["value"])) for p in path.get("actual") or []]
     printed = {drawn_at(p["value"]): said(p["value"]) for p in path.get("actual") or []}
-    if points and path.get("plan"):
+    if len(points) > 1 and by is None:
+        out["path"] = drawn.water(
+            points, f"goal-{held['goal_id']}", held["label"], f"From {started} to today. The goal, {aimed}, is a level dashed line, with no date.",
+            printed.__getitem__, today=today, height=136, breaks=path.get("breaks") or (), levels=[(drawn_at(held["target_value"]), aimed)],
+            small=drawn_at(goal_rules.small(held["kind"], held.get("measurement_kind"), float(held["target_value"]))))
+        out["ends"] = (formatting.day(points[0][0], today), "Today")
+    elif points and path.get("plan"):
         out["path"] = drawn.water(
             points, f"goal-{held['goal_id']}", held["label"], f"From {started} to {by}, with the plan as a dashed line.", printed.__getitem__, today=today,
             height=136, small=drawn_at(goal_rules.small(held["kind"], held.get("measurement_kind"), float(held["target_value"]))),

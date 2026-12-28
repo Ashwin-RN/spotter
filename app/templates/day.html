@@ -84,9 +84,9 @@
 {% for session in day.sessions %}
 <div class="list">
   {% for lift in lifts[loop.index0] %}
-  <details><summary class="lift"><span>{{ lift.name }}</span> <span class="blocks"><span class="sr">Sets of </span>{% for words in lift.blocks %}<i{% if lift.bests %} class="best"{% endif %}>{{ words }}</i> {% endfor %}</span> {% if lift.weight %}<b>{% if not lift.even %}<small>up to</small> {% endif %}{{ lift.weight }}</b>{% endif %}</summary><div class="inside">
+  <details><summary class="lift"><span>{{ lift.name }}</span> <span class="blocks"><span class="sr">Sets of </span>{% for s in lift.sets %}{% if s.parts|length == 1 %}<i{% if lift.bests %} class="best"{% endif %}>{{ s.parts[0].block }}</i>{% else %}<span class="sr">{{ s.text }}</span><span class="steps{% if lift.bests %} best{% endif %}" aria-hidden="true">{% for part in s.parts %}<i class="h{{ part.high }}">{{ part.block }}</i>{% endfor %}</span>{% endif %} {% endfor %}</span> {% if lift.weight %}<b>{% if not lift.even %}<small>up to</small> {% endif %}{{ lift.weight }}</b>{% endif %}</summary><div class="inside">
     {% for b in lift.bests %}<p class="won">New best: {{ b.text if b.text else b.exercise ~ " " ~ b.value|show("estimated_max" if b.kind == "estimated_max" else "weight_kg") }}</p>{% endfor %}
-    <dl class="facts">{% for s in lift.sets %}{{ rows.fact("Set " ~ s.set_number|show("count"), set_words(s), details_words(s.details) if s.details else "") }}{% endfor %}</dl>
+    <dl class="facts">{% for s in lift.sets %}{% for part in s.parts %}{% if loop.first %}{{ rows.fact(s.says, part.figure, part.beside) }}{% else %}<dt class="then">then</dt> <dd>{{ part.figure }}{{ rows.beside(part.beside) }}</dd>{% endif %}{% endfor %}{% endfor %}</dl>
   </div></details>
   {% endfor %}
   {% call rows.row("The whole session" if day.sessions|length == 1 else "Session " ~ loop.index|show("count") ~ ", whole") %}

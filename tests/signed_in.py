@@ -100,7 +100,8 @@ def goal(page, goal_id: int) -> dict:
     it sends."""
     [held] = [d for d in panel(page, "Your goals").find_all("details") if d.attrs.get("id") == f"goal-{goal_id}"]
     head, inside = held.elements()
-    [name], [verdict], [small] = (head.find_all(tag) for tag in ("strong", "em", "small"))
+    [name], [verdict] = (head.find_all(tag) for tag in ("strong", "em"))
+    [small] = head.find_all("small") or [None]  # none under a goal with no date and nothing logged
     ways, trails = head.find_all("svg", "way"), inside.find_all("div", "trail")
     assert len(ways) < 2 and len(trails) < 2
     ends = [p for p in inside.find_all("p") if "ends" in p.classes]
@@ -108,7 +109,7 @@ def goal(page, goal_id: int) -> dict:
                        "reads": [(day, figure) for _, _, day, figure in json.loads(trails[0].attrs["data-points"])],
                        "plan": bool(trails[0].find_all("path", "plan")),
                        "words": [t.text() for t in trails[0].find_all("text", "goal-words")]}
-    return {"name": name.text(), "verdict": verdict.text(), "well": "open" not in verdict.classes, "small": small.text(),
+    return {"name": name.text(), "verdict": verdict.text(), "well": "open" not in verdict.classes, "small": small.text() if small else "",
             "way": {"says": as_said(ways[0], "desc"), "mark": bool(ways[0].find_all("line", "mark"))} if ways else None,
             "facts": [(t.text(), v.text()) for t, v in zip(inside.find_all("dt"), inside.find_all("dd"), strict=True)],
             "notes": [p.text() for p in inside.find_all("p", "note") if p not in ends],

@@ -617,8 +617,8 @@ GOAL_FIELDS = ("kind", "exercise", "measurement_kind", "distance_km", "target_va
 # a bare value from the web as kg, so a kg form carries none and is as it was. With distances in miles its distance
 # is drawn and posted as distance_mi (form_field).
 GOAL_WEIGHT_UNIT = "weight_unit"
-# Each kind's fields, in the form's order. Where you are now (start_value) joins them before the target only when
-# set_goal refused for want of a start, or the person typed one.
+# Each kind's fields, in the form's order. No start is asked for: with nothing logged the goal
+# starts from its first entry. One that was typed (start_value) is drawn before the target, with its own line.
 GOAL_KIND_FIELDS = {"bodyweight": ("target_value", "target_date", "text"),
                     "lift": ("exercise", "target_value", "target_date", "text"),
                     "cardio_best": ("exercise", "distance_km", "target_value", "target_date", "text"),
@@ -638,9 +638,6 @@ _DISTANCE_SPAN = rules.span(*goal_rules.DISTANCE_KM, "goal_target")
 _KIND_LINE = f"Choose a kind of goal above: {rules.either(words for _, words in GOAL_KINDS)}."
 _EXERCISE_LINE = {kind: {"lift": "Choose a lift from the list.", "cardio": "Choose an activity from the list."}[row.exercise]
                   for kind, row in goal_rules.KINDS.items() if row.exercise}
-_NOW = {"reps": "No set of this lift at this weight or more is logged yet: give the most reps you can do now, or log one first.",
-        "distance": "No session of this activity with a distance is logged yet: give the longest you can go now, or log one first.",
-        "times_weight": "It takes a session of this lift and a weigh-in: log them first, or give where you are now."}
 _SPANS = {"reps": "Give reps as a whole number, 1 to 100.", "times_weight": "Give how many times your body weight, more than 0 and at most 10."}
 _MEASUREMENT_LINE = "Choose a measurement from the list."
 _DAILY = [measurements.kind_word(k).lower() for k in goal_rules.DAILY_AMOUNTS]  # steps, sleep, water: not goals
@@ -683,16 +680,9 @@ GOAL_ERROR_WORDS: dict[tuple[str, str], str | dict[str, str]] = {
     ("missing_field", "at_weight"): "Give the weight the reps are at.",
     ("invalid_field", "at_weight"): "Give a weight this lift takes, or leave it empty for a lift done with none added.",
     ("target_is_start", "target_value"): "That target is where you are now: give one above or below it.",
-    ("missing_field", "target_date"): "Choose the day you aim to reach it by.",
     ("invalid_date", "target_date"): "That is not a day: choose one after today.",
     ("date_not_in_future", "target_date"): "Choose a day after today.",
     ("date_too_far", "target_date"): f"Choose a day at most {rules.GOAL_YEARS} years from today.",
-    ("missing_field", "start_value"): {
-        "bodyweight": "Nothing is logged to start from yet: give your weight now, or log a weigh-in first.",
-        "lift": "No session of this lift is logged yet: give your estimated max now, or log a session first.",
-        "cardio_best": "No session of this activity at this distance or longer is logged yet: give your time for it "
-                       "now, or log one first.",
-        "measurement": "No {what} measurement is logged yet: give where you are now, or log one first.", **_NOW},
     ("invalid_field", "start_value"): {
         "bodyweight": f"Give your weight now in kg, from {_BODYWEIGHT_SPAN}.",
         "lift": f"Give your estimated max now in kg, more than 0 and at most {_LIFT_MOST}.",
@@ -3439,7 +3429,6 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 weight_line=signed_in_web.weight(weighed["bodyweight"] and {**weighed["bodyweight"], "goal": None}, "weight",
                                                  today, users.units_for(user)),
                 lifts=[signed_in_web.lifts(session, users.units_for(user)) for session in day.get("sessions") or []],
-                set_words=partial(signed_in_web.set_words, units=users.units_for(user)),
                 week=signed_in_web.day_blocks(glance["days"]["days"][-7:], today) if glance else [],
                 standing=standing if on == today else None,
                 sends=choices_of(request)["assistant"] is not None,
@@ -5419,13 +5408,13 @@ async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, 
         return not_found_page(request)
     saved = GOAL_SAVED.get(request.query_params.get("saved") or "") if status_code == 200 else None
     notes = goal_notes_shown(request.query_params.get("notes")) if saved else []
-    goals, limits, today = charted.get("goals") or [], charted.get("limits") or [], date.fromisoformat(charted["today"])
+    goals, limits, today = [*(charted.get("goals") or []), *(charted.get("undated") or [])], charted.get("limits") or [], date.fromisoformat(charted["today"])
     words = {g["goal_id"]: goal_words(g, units) for g in goals} | {n["goal_id"]: limit_words(n, units) for n in limits}
     trends = await _db(services.get_trends, user.id)
     return page(request, "goals.html", status_code=status_code, notes=notes,
                 rows_of=[signed_in_web.goal(g, today, units, words[g["goal_id"]]) for g in goals]
                 + [signed_in_web.limit(n, today, units, words[n["goal_id"]]) for n in limits],
-                standing=page_glance.on_track(goals, limits), weight_unit=GOAL_WEIGHT_UNIT,
+                standing=page_glance.on_track(goals, limits), undated_word=goal_rules.WORDS["undated"].capitalize(), weight_unit=GOAL_WEIGHT_UNIT,
                 amounts=signed_in_web.amounts(user),
                 week=[] if failed(trends) else signed_in_web.week_targets(trends),
                 target_card=TARGETS_CARD, targets=targets_typed if targets_typed is not None else target_values(user),

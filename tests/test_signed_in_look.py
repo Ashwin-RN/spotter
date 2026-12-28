@@ -16,6 +16,8 @@ from app.services import consent, day_facts, glance, happened, lifts
 from app.services import goals as goal_rules
 from evals.four_weeks import four_weeks
 from tests import test_web_account as account
+from tests import signed_in
+from tests.live import Goal
 from tests.signed_in import described, facts, text, weight_line
 from tests.test_pages_text import parse
 from tests.test_web import client, only_user, post, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
@@ -62,6 +64,89 @@ def test_what_was_said_of_one_set_stands_under_that_set_alone(client):
     assert [(text(dd), [text(s) for s in dd.find_all("small")]) for dd in sets.find_all("dd")] == [
         ("40 kg × 10, warm-up", ["warm-up"]), ("80 kg × 8", []),
         ("80 kg × 7, 1 rep left, 3 min rest, <b>paused</b>, seat 4", ["1 rep left, 3 min rest, <b>paused</b>, seat 4"])]
+
+
+def lift_row(client, *sets):
+    sign_in(client)
+    ok(services.log_lifts(only_user().id, {"sets": [{"exercise": "Bench Press", **one} for one in sets]}, "claude"))
+    [row] = [d for d in main_of(client.get(pages()[0]).text).find_all("details") if d.find_all("summary", "lift")]
+    [blocks], [facts_] = row.find_all("span", "blocks"), row.find_all("dl", "facts")
+    return blocks, [(t.classes, text(t), text(d)) for t, d in zip(facts_.find_all("dt"), facts_.find_all("dd"), strict=True)]
+
+
+def test_a_drop_set_is_one_joined_block_that_steps_down_and_3_sets_read_as_3(client):
+    going_on = {"details": {"same_set": True}}
+    blocks, said = lift_row(client, {"weight_kg": 80, "reps": 8}, {"weight_kg": 80, "reps": 8},
+                            {"weight_kg": 80, "reps": 8, "details": {"technique": ["drop set"]}},
+                            {"weight_kg": 60, "reps": 6, **going_on}, {"weight_kg": 40, "reps": 8, **going_on},
+                            {"weight_kg": 80, "reps": 5})
+    held = [one for one in blocks.elements() if one.classes != ["sr"]]
+    assert [(one.tag, one.classes, text(one)) for one in held if one.tag == "i"] == [("i", [], "8"), ("i", [], "8"), ("i", [], "5")]
+    [steps] = [one for one in held if one.tag != "i"]
+    assert held.index(steps) == 2 and steps.classes == ["steps"] and steps.attrs["aria-hidden"] == "true"
+    assert [(part.classes, text(part)) for part in steps.elements()] == [(["h10"], "8"), (["h8"], "6"), (["h5"], "8")]
+    assert [text(one) for one in blocks.find_all("span", "sr")][1:] == ["Set 3, drop set: 80 kg × 8, then 60 × 6, then 40 × 8"]
+    assert said == [([], "Set 1", "80 kg × 8"), ([], "Set 2", "80 kg × 8"), ([], "Set 3, drop set", "80 kg × 8"),
+                    (["then"], "then", "60 kg × 6"), (["then"], "then", "40 kg × 8"), ([], "Set 4", "80 kg × 5")]
+
+
+def test_a_rest_pause_is_joined_and_level_and_each_part_keeps_what_was_said_of_it(client):
+    blocks, said = lift_row(client, {"weight_kg": 80, "reps": 8, "details": {"technique": ["rest-pause"]}},
+                            {"weight_kg": 80, "reps": 3, "details": {"same_set": True, "rest_s": 15}})
+    [steps] = blocks.find_all("span", "steps")
+    assert [(part.classes, text(part)) for part in steps.elements()] == [(["h10"], "8"), (["h10"], "3")]
+    assert said == [([], "Set 1, rest-pause", "80 kg × 8"), (["then"], "then", "80 kg × 3, 15 s rest")]
+
+
+def test_every_height_a_part_can_have_is_in_the_sheet_and_lower_than_the_one_before():
+    sheet = Path(web.HERE, "static/site/signed-in.css").read_text(encoding="utf-8")
+    high = [float(re.search(rf"\.steps \.h{n} {{ height: ([\d.]+)rem", sheet).group(1)) for n in (9, 8, 7, 6, 5)]
+    assert high == sorted(high, reverse=True) and len(set(high)) == 5
+    assert high[0] < float(re.search(r"\.blocks i {[^}]* height: ([\d.]+)rem", sheet).group(1))
+    parts = [{"weight_kg": kg, "reps": 5, "words": f"{kg} kg × 5"} for kg in (100, 90, 74, 51, 20, 0)]
+    assert [p["high"] for p in signed_in_web._set({"text": "Set 1: x", "parts": parts})["parts"]] == [10, 9, 7, 5, 5, 5]
+
+
+def test_goals_with_no_date_stand_in_a_group_of_their_own_with_no_plan_and_no_day(client):
+    sign_in(client)
+    uid, today = only_user().id, today_of(only_user())
+
+    def weigh(kg, ago):
+        ok(services.log_bodyweight(uid, {"kg": kg, "date": (today - timedelta(days=ago)).isoformat()}, "claude"))
+
+    def aim(**more) -> int:
+        return ok(services.set_goal(uid, more, "claude"))["id"]
+
+    weigh(80, 0)
+    aimed, waits = aim(kind="bodyweight", target_value=72), aim(kind="measurement", measurement_kind="hips", target_value=90)
+    page = client.get("/goals").text
+    assert "on track" not in text(signed_in.panel(page, "Your goals"))  # none has a date: none is counted
+    assert "on track" not in client.get("/today", follow_redirects=True).text
+    held = signed_in.goal(page, aimed)
+    assert (held["verdict"], held["small"]) == ("8 kg to go", "80\u00a0kg 7-day average now") and held["way"]["mark"] is False
+    assert held["path"] is None and not {t for t, _ in held["facts"]} & {"Plan for today", "Needed", "So far"}
+    held = signed_in.goal(page, waits)
+    assert (held["verdict"], held["small"], held["way"], held["path"]) == ("Nothing logged yet", "", None, None)
+    assert [t for t, _ in held["facts"]] == ["Set"] and held["notes"] == ["No start yet: it counts from the first hips measurement."]
+    dated = aim(kind="bodyweight", target_value=75, target_date=(today + timedelta(days=60)).isoformat())
+    lists = [(ul.attrs.get("aria-label") or ul.attrs.get("aria-labelledby"), [d.attrs["id"] for d in ul.find_all("details")])
+             for ul in signed_in.panel(client.get("/goals").text, "Your goals").find_all("ul") if ul.classes == ["list"]]
+    assert lists == [("Open goals", [f"goal-{dated}"]), ("undated-title", [f"goal-{aimed}", f"goal-{waits}"])]
+
+
+def test_the_path_of_a_goal_with_no_date_ends_today_with_its_target_as_a_level_line(client):
+    sign_in(client)
+    uid, today = only_user().id, today_of(only_user())
+    made = ok(services.set_goal(uid, {"kind": "measurement", "measurement_kind": "waist", "target_value": 80}, "claude"))["id"]
+    with db.new_session() as s:  # set 9 days ago, so what was measured since is its path
+        s.query(Goal).filter_by(id=made).one().start_date = today - timedelta(days=9)
+        s.commit()
+    for ago, cm in ((8, 90), (4, 88), (0, 87)):
+        ok(services.log_measurement(uid, {"kind": "waist", "value": cm, "date": (today - timedelta(days=ago)).isoformat()}, "claude"))
+    held = signed_in.goal(client.get("/goals").text, made)
+    assert held["verdict"] == "7 cm to go" and held["ends"] == [formatting.day(today - timedelta(days=8), today), "Today"]
+    assert [figure for _, figure in held["path"]["reads"]] == ["90\u00a0cm", "88\u00a0cm", "87\u00a0cm"]
+    assert held["path"]["plan"] is False and held["path"]["words"] == ["80\u00a0cm"]
 
 
 # ---------------------------------------------------------------- the frame
@@ -158,6 +243,12 @@ def test_a_goal_has_one_verdict(more, said):
 def test_the_count_on_track_takes_the_limits_that_are_kept():
     goals = [{"status": s} for s in ("on track", "reached", "behind", "not enough data")]
     assert glance.on_track(goals, [{"kept": True}, {"kept": False}, {"kept": None}]) == (3, 7)
+
+
+def test_a_goal_with_no_date_is_on_no_track_until_it_is_reached():
+    assert glance.verdict({**REPS, "status": "no date"}).replace("\u00a0", " ") == "4 reps to go"
+    goals = [{"status": s} for s in ("on track", "no date", "behind", "reached")]
+    assert glance.on_track(goals) == (2, 3) and glance.on_track([{"status": "no date"}]) == (0, 0)
 
 
 def test_what_is_left_is_never_under_0():

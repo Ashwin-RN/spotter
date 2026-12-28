@@ -73,7 +73,8 @@ def verdict(goal: Mapping, units=None) -> str:
 
 
 def on_track(goals: Iterable[Mapping], limits: Iterable[Mapping] = ()) -> tuple[int, int]:
-    going = [*(goal["status"] in GOING_WELL for goal in goals), *(limit["kept"] is True for limit in limits)]
+    """A goal with no date is on no line, so it is not counted until it is reached."""
+    going = [*(goal["status"] in GOING_WELL for goal in goals if goal["status"] != goal_rules.NO_DATE), *(limit["kept"] is True for limit in limits)]
     return sum(going), len(going)
 
 

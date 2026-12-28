@@ -74,6 +74,13 @@ summary.lift { flex-wrap: wrap; background: none; } summary.lift > span:first-ch
 .mark-bands { opacity: .3; } .mark-bands rect { fill: var(--ink); } .mark-line, .mark-edge { stroke: var(--ink-2); stroke-width: 1; vector-effect: non-scaling-stroke; } .mark-says { padding: 8px 0 0; font-size: .875rem; line-height: 1.43; color: var(--ink-2); }
 .segments { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; } .segments a { min-height: 44px; display: grid; place-items: center; border-radius: 8px; color: var(--ink-2); font-size: .875rem; text-decoration: none; } .segments [aria-current] { background: var(--press); color: var(--ink); font-weight: 600; } .segments.kinds { display: flex; flex-wrap: wrap; margin: 8px 0; } .kinds a { padding: 0 12px; }
 
+.group { padding: 18px 0 6px; font-size: .875rem; font-weight: 600; color: var(--ink-2); }
+/* A set with parts, a drop set or a rest-pause: one block, no gap, each part as high as its weight, like stairs going down.
+   Opened, "then" and a line at the left tie its parts to the set. */
+.blocks { align-items: flex-end; } .steps { display: flex; align-items: flex-end; } .blocks .steps i { min-width: 1.4rem; padding: 0 3px; border-radius: 0; } summary.lift:has(.steps) > span:first-child { flex-basis: 5.6em; } .steps i + i { border-left: 1.5px solid var(--panel); } .blocks .steps i:first-child { min-width: 1.6rem; border-radius: 4px 0 0 4px; } .blocks .steps i:last-child { border-radius: 0 4px 4px 0; }
+.steps .h9 { height: 1.6rem; } .steps .h8 { height: 1.45rem; font-size: 1.375rem; } .steps .h7 { height: 1.3rem; font-size: 1.25rem; } .steps .h6 { height: 1.15rem; font-size: 1.125rem; } .steps .h5 { height: 1rem; font-size: 1rem; }
+.facts .then { margin-top: -8px; padding: 8px 0 0 10px; border-left: 2px solid var(--hue); }
+
 /* Progress: 7 days of food as bars, 28 days of training as blocks. */
 .days7 { position: relative; margin-top: 12px; } .days7 a { display: grid; gap: 6px; text-align: center; text-decoration: none; font-size: min(.875rem, 4.6vw); line-height: 1.3; color: var(--ink-2); } .days7 a svg { display: block; width: 100%; } .days7 a svg { overflow: visible; } .days7 rect { fill: var(--hue); } .days7 .open rect { fill: color-mix(in oklab, var(--hue) 28%, var(--panel)); stroke: var(--hue); stroke-width: 1.5; } .days7 .on { color: var(--ink); } .days7 .on rect { fill: var(--mine); stroke: none; } .aim { position: absolute; inset: 0 0 auto; width: 100%; overflow: visible; pointer-events: none; }
 .month { margin-top: 12px; } .month p { margin-bottom: 4px; } .month a { display: block; height: 44px; border-radius: 3px; } .month p span { text-align: center; font-size: .875rem; line-height: 1.3; color: var(--ink-2); } .keys { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 10px; } .keys span { display: flex; align-items: center; gap: 8px; } .keys i { width: 16px; height: 16px; border-radius: 2px; }
@@ -100,7 +107,7 @@ summary.lift { flex-wrap: wrap; background: none; } summary.lift > span:first-ch
 /* The site's own foot, in the last row, and the line naming where cardio's figures come from. */
 .foot { margin: 12px var(--side) 0; padding: 0; } .foot + .attribution { padding: 12px var(--side) 16px; font-size: .875rem; line-height: 1.43; color: var(--ink-2); } .site-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; padding-bottom: 16px; } .site-foot a { display: flex; align-items: center; min-height: 44px; text-underline-offset: 4px; } .site-foot .by { grid-column: 1 / -1; padding-top: 6px; font-size: .875rem; color: var(--ink-2); }
 
-@media (max-width: 350px) { .dial { flex-basis: 8rem; } .big { font-size: 2.5rem; } .left b { font-size: 1.875rem; } summary.lift { gap: 8px; } summary.lift > span:first-child { flex-basis: 5.6em; } .blocks { gap: 3px; } .blocks i { min-width: 1.5rem; } }
+@media (max-width: 350px) { .dial { flex-basis: 8rem; } .big { font-size: 2.5rem; } .left b { font-size: 1.875rem; } summary.lift { gap: 8px; } summary.lift > span:first-child { flex-basis: 5.6em; } .blocks { gap: 3px; } .blocks i { min-width: 1.5rem; } summary.lift:has(.steps) > span:first-child { flex-basis: 4em; } }
 @media (max-width: 599px) { .tiles { grid-template-columns: 1fr 1fr; } .tiles > :last-child:nth-child(odd) { grid-column: 1 / -1; } }
 @media (min-width: 720px) {
   .panel { flex-basis: calc(50% - var(--gap)); } .panel.whole { flex-basis: 100%; }

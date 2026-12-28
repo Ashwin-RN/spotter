@@ -142,7 +142,7 @@ def test_goals_with_none_leads_to_the_body_weight_form(signed, fake_goals):
     assert form["hidden"][:2] == [("csrf_token", session_of(signed)["csrf"]), ("kind", "bodyweight")]
     assert [name for name, _ in form["hidden"]] == ["csrf_token", "kind", "key"]  # the form's key, its last field
     assert form["fields"] == FORM_FIELDS["bodyweight"]
-    assert '<input id="goal-date" name="target_date" type="date" autocomplete="off">' in page
+    assert '<input id="goal-date" name="target_date" type="date" autocomplete="off" aria-describedby="goal-date-hint">' in page
 
 
 def test_goals_shows_every_kind_with_its_numbers_and_buttons(signed, fake_goals):
@@ -330,6 +330,7 @@ SEGMENTS = [("bodyweight", "Body weight"), ("lift", "Lift"), ("cardio_best", "Ca
             ("times_weight", "Times body weight")]
 GREY = "The goal starts from your 7-day average today."
 HINT = "Minutes, such as 27.5 for 27:30"
+NO_DATE = "Leave it empty for no date"
 # The Measurement choices, each named by web.kind_with_unit: its word, then its unit in brackets.
 MEASURE_CHOICES = [("waist", "Waist (cm)"), ("hips", "Hips (cm)"), ("chest", "Chest (cm)"), ("arm", "Arm (cm)"),
                    ("thigh", "Thigh (cm)"), ("resting_hr", "Resting heart rate (bpm)")]
@@ -381,7 +382,7 @@ def test_each_kinds_form_holds_its_fields_in_order_its_empty_choice_and_its_own_
              "measurement": ("measurement_kind", [("", "No measurement"), *MEASURE_CHOICES])}
     assert form["options"] == ({empty[kind][0]: empty[kind][1]} if kind in empty else {})
     assert form["grey"] == ([GREY] if kind == "bodyweight" else [])
-    assert form["hints"] == ({"goal-target-hint": HINT} if kind == "cardio_best" else {})
+    assert form["hints"] == ({"goal-target-hint": HINT} if kind == "cardio_best" else {}) | {"goal-date-hint": NO_DATE}
     assert form["described"]["target_value"] == ("goal-target-hint" if kind == "cardio_best" else None)
     assert "No lift or activity" not in str(form)
 
@@ -517,23 +518,12 @@ ERROR_ROWS = [
      "bodyweight", "target_value", "That target is where you are now: give one above or below it."),
     ("waist at the start", {**FORM_WAIST, "target_value": "88", "start_value": "88"}, ("target_is_start", "target_value"),
      "measurement", "target_value", "That target is where you are now: give one above or below it."),
-    ("no date", {**FORM_WEIGHT, "target_date": ""}, ("missing_field", "target_date"), "bodyweight", "target_date",
-     "Choose the day you aim to reach it by."),
     ("not a date", {**FORM_LIFT, "target_date": "31/12/2027"}, ("invalid_date", "target_date"), "lift", "target_date",
      "That is not a day: choose one after today."),
     ("today", {**FORM_RUN, "target_date": "TODAY"}, ("date_not_in_future", "target_date"), "cardio_best", "target_date",
      "Choose a day after today."),
     ("too far", {**FORM_WEIGHT, "target_date": "FAR"}, ("date_too_far", "target_date"), "bodyweight", "target_date",
      "Choose a day at most 5 years from today."),  # inputs.md D15
-    ("weight, nothing to start from", FORM_WEIGHT, ("missing_field", "start_value"), "bodyweight", "start_value",
-     "Nothing is logged to start from yet: give your weight now, or log a weigh-in first."),
-    ("lift, nothing to start from", FORM_LIFT, ("missing_field", "start_value"), "lift", "start_value",
-     "No session of this lift is logged yet: give your estimated max now, or log a session first."),
-    ("cardio, nothing to start from", FORM_RUN, ("missing_field", "start_value"), "cardio_best", "start_value",
-     "No session of this activity at this distance or longer is logged yet: give your time for it now, or log one "
-     "first."),
-    ("waist, nothing to start from", FORM_WAIST, ("missing_field", "start_value"), "measurement", "start_value",
-     "No waist measurement is logged yet: give where you are now, or log one first."),
     ("weight start not a number", {**FORM_WEIGHT, "start_value": "eighty"}, ("invalid_field", "start_value"), "bodyweight",
      "start_value", "Give your weight now in kg, from 20 to 400."),
     ("lift start out of range", {**FORM_LIFT, "start_value": "0"}, ("invalid_field", "start_value"), "lift",
@@ -588,8 +578,6 @@ ERROR_ROWS = [
     ("reps start out of range", {**FORM_REPS, "start_value": "900"},
      ("invalid_field", "start_value"), "reps", "start_value",
      "Give reps as a whole number, 1 to 100."),
-    ("reps, nothing to start from", FORM_REPS, ("missing_field", "start_value"), "reps", "start_value",
-     "No set of this lift at this weight or more is logged yet: give the most reps you can do now, or log one first."),
     ("reps under the start", {**FORM_REPS, "start_value": "12"},
      ("wrong_direction", "target_value"), "reps", "target_value",
      "A reps goal aims above the most you do now, and this target is not above it."),
@@ -608,8 +596,6 @@ ERROR_ROWS = [
     ("times start out of range", {**FORM_TIMES, "start_value": "40"},
      ("invalid_field", "start_value"), "times_weight", "start_value",
      "Give how many times your body weight, more than 0 and at most 10."),
-    ("times, nothing to start from", FORM_TIMES, ("missing_field", "start_value"), "times_weight", "start_value",
-     "It takes a session of this lift and a weigh-in: log them first, or give where you are now."),
     ("times under the start", {**FORM_TIMES, "start_value": "3"},
      ("wrong_direction", "target_value"), "times_weight", "target_value",
      "This goal aims above where you are now, and this target is not above it."),
@@ -619,8 +605,6 @@ ERROR_ROWS = [
     ("a run start out of range", {**FORM_FAR, "start_value": "900"},
      ("invalid_field", "start_value"), "distance", "start_value",
      "Give the longest you can go now, as a distance."),
-    ("a run, nothing to start from", FORM_FAR, ("missing_field", "start_value"), "distance", "start_value",
-     "No session of this activity with a distance is logged yet: give the longest you can go now, or log one first."),
     ("a run under the start", {**FORM_FAR, "start_value": "30"},
      ("wrong_direction", "target_value"), "distance", "top",
      "A distance goal aims above your longest session now, and this target is not above it."),
@@ -704,41 +688,30 @@ def test_a_grade_done_already_is_said_under_its_field(signed, real_set_goal):
     assert form["errors"]["grade"] == "You have done that grade already: give a harder one." and form["top"] == []
 
 
-# Each measurement the form's list offers: (its kind, a target inside its range, its two start lines). The lines name
+# Each measurement the form's list offers: (its kind, a target inside its range, the line of a start out of range). The line names
 # it as a measurement, one form for every kind (rev_b14 R3 V1: "No hips is logged yet", "where your hips is now").
 MEASUREMENT_START_LINES = {
-    "waist": ("80", "No waist measurement is logged yet: give where you are now, or log one first.",
-              "Give your waist measurement now, in cm, from 30 to 300."),
-    "hips": ("95", "No hips measurement is logged yet: give where you are now, or log one first.",
-             "Give your hips measurement now, in cm, from 30 to 300."),
-    "chest": ("100", "No chest measurement is logged yet: give where you are now, or log one first.",
-              "Give your chest measurement now, in cm, from 30 to 300."),
-    "arm": ("38", "No arm measurement is logged yet: give where you are now, or log one first.",
-            "Give your arm measurement now, in cm, from 10 to 100."),
-    "thigh": ("60", "No thigh measurement is logged yet: give where you are now, or log one first.",
-              "Give your thigh measurement now, in cm, from 20 to 150."),
-    "resting_hr": ("52", "No resting heart rate measurement is logged yet: give where you are now, or log one first.",
-                   "Give your resting heart rate measurement now, in bpm, from 20 to 250, as a whole number."),
+    "waist": ("80", "Give your waist measurement now, in cm, from 30 to 300."),
+    "hips": ("95", "Give your hips measurement now, in cm, from 30 to 300."),
+    "chest": ("100", "Give your chest measurement now, in cm, from 30 to 300."),
+    "arm": ("38", "Give your arm measurement now, in cm, from 10 to 100."),
+    "thigh": ("60", "Give your thigh measurement now, in cm, from 20 to 150."),
+    "resting_hr": ("52", "Give your resting heart rate measurement now, in bpm, from 20 to 250, as a whole number."),
 }
 
 
 @pytest.mark.parametrize("what", sorted(MEASUREMENT_START_LINES))
 def test_each_measurements_start_lines_name_it_as_a_measurement(signed, real_set_goal, what):
-    """Both of Where you are now's lines for every measurement the form offers, each a real set_goal refusal posted
-    through the form with nothing logged: no start (missing_field), then a start below the range (invalid_field)."""
+    """Where you are now's line for every measurement the form offers, a real set_goal refusal posted through the form."""
     assert sorted(MEASUREMENT_START_LINES) == sorted(web.GOAL_MEASUREMENTS)
-    target, missing, invalid = MEASUREMENT_START_LINES[what]
-    form = {**FORM_WAIST, "measurement_kind": what, "target_value": target}
-    for data, key, line in ((form, ("missing_field", "start_value"), missing),
-                            ({**form, "start_value": "5"}, ("invalid_field", "start_value"), invalid)):
-        real_set_goal.clear()
-        r = post(signed, "/goals", **filled(data))
-        assert r.status_code == 400
-        [result] = real_set_goal
-        assert [(e["error"], e.get("field")) for e in problems(result)] == [key], what
-        parts = form_parts(r.text)
-        assert parts["errors"]["start_value"] == line and parts["top"] == [], what
-        assert services_words_shown(r.text, result) == []
+    target, line = MEASUREMENT_START_LINES[what]
+    r = post(signed, "/goals", **filled({**FORM_WAIST, "measurement_kind": what, "target_value": target, "start_value": "5"}))
+    assert r.status_code == 400
+    [result] = real_set_goal
+    assert [(e["error"], e.get("field")) for e in problems(result)] == [("invalid_field", "start_value")], what
+    parts = form_parts(r.text)
+    assert parts["errors"]["start_value"] == line and parts["top"] == [], what
+    assert services_words_shown(r.text, result) == []
 
 
 @pytest.mark.parametrize("what, start", [("sleep_hours", "Sleep cannot be a goal"),
@@ -851,7 +824,6 @@ SERVICE_REFUSALS = {
     ("_grade_of", "invalid_field", "grade"): [("invalid_field", "grade")],
     ("_done_already", "wrong_direction", "grade"): [("wrong_direction", "grade")],
     ("set_goal", "cannot_change_kind", "<?>"): NO_GOAL_ID,  # at_weight, scale or grade
-    ("_no_start", "missing_field", "start_value"): [("missing_field", "start_value")],
     ("_wrong_way", "wrong_direction", "target_value"): [("wrong_direction", "target_value")],
     ("set_goal", "<check_data>", None): NOT_FROM_THE_FORM + ": the web always sends an object",
     ("set_goal", "<check_by>", None): NOT_FROM_THE_FORM + ": the web always sends by web",
@@ -868,9 +840,9 @@ SERVICE_REFUSALS = {
     ("set_goal", "cannot_change_kind", "distance_km"): NO_GOAL_ID,
     ("set_goal", "cannot_change_kind", "distance_mi"): NO_GOAL_ID,
     ("set_goal", "missing_field", "target_value"): [("missing_field", "target_value")],
-    ("set_goal", "missing_field", "target_date"): [("missing_field", "target_date")],
     ("set_goal", "target_is_start", "target_value"): [("target_is_start", "target_value")],
     ("_aim", "invalid_field", "aim"): NO_AIM,
+    ("_way", "invalid_field", "direction"): NOT_FROM_THE_FORM + ": the form sends no direction",
     ("_value", "<_at>", "<?>"): NO_AIM,  # low or high, as is each "<?>" here
     ("_value", "invalid_field", "<?>"): NO_AIM,
     ("_limits_sent", "invalid_field", "<?>"): NO_AIM,
@@ -1078,25 +1050,48 @@ def test_the_reader_reads_a_bare_error_call_and_skips_only_a_dropped_refusal():
     assert not [key for key in found if key[1] == "<match_kind>"]
 
 
-def test_where_you_are_now_shows_only_for_its_refusal_or_when_typed(signed, real_set_goal):
-    """Not on a fresh form, nor after a refusal about another field with none typed. With its own refusal it shows
-    before the target, with the line under it. Typed, it shows with what was typed and no line."""
+FORMS = {"bodyweight": FORM_WEIGHT, "lift": FORM_LIFT, "cardio_best": FORM_RUN, "measurement": FORM_WAIST, "reps": FORM_REPS,
+         "distance": FORM_FAR, "climb": FORM_CLIMB, "times_weight": FORM_TIMES}
+
+
+@pytest.mark.parametrize("by", ["BY", ""], ids=["dated", "no date"])
+@pytest.mark.parametrize("kind", list(FORMS))
+def test_a_goal_is_set_with_nothing_logged_and_with_the_date_left_empty(signed, kind, by):
+    """Neither a start nor a day is asked for. With nothing logged the goal has no start, and its
+    row says so: only a climb and reps start from 0 (Kind.empty)."""
+    assert set(FORMS) == {k for k, _ in web.GOAL_KINDS}
+    r = post(signed, "/goals", **filled({**FORMS[kind], "target_date": by}))
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/goals?saved=goal#top"
+    drawn = services.goal_charts(only_user().id)
+    [goal] = drawn["goals" if by else "undated"]
+    assert goal["kind"] == kind and (goal["target_date"] is None) is (by == "")
+    from_0 = kind in ("climb", "reps")
+    assert goal["start_value"] == (0 if from_0 else None)
+    page = signed.get(r.headers["location"]).text
+    assert ('id="undated-title">Aims, no date<' in page) is (by == "")
+    [row] = [d for d in signed_in.main(page).find_all("details") if "goal" in d.classes]
+    assert from_0 or "No start yet: it counts from the first" in row.text()
+
+
+def test_where_you_are_now_is_never_asked_for_and_shows_only_when_typed(signed, real_set_goal):
+    """Not on a fresh form, nor after a refusal about another field with none typed. Typed, it shows before the target with
+    what was typed: with its own line when it is refused, and with none when another field is."""
     for kind in FORM_FIELDS:
         assert "start_value" not in form_parts(signed.get(f"/goals?kind={kind}").text)["values"], kind
-    form = form_parts(post(signed, "/goals", **filled({**FORM_WEIGHT, "target_value": "lots"})).text)
-    assert "start_value" not in form["values"] and form["errors"]["target_value"]
     for kind, data in (("bodyweight", FORM_WEIGHT), ("lift", FORM_LIFT), ("cardio_best", FORM_RUN), ("measurement", FORM_WAIST)):
-        form = form_parts(post(signed, "/goals", **filled(data)).text)
+        form = form_parts(post(signed, "/goals", **filled({**data, "target_value": "lots"})).text)
+        assert "start_value" not in form["values"] and form["errors"]["target_value"], kind
+        form = form_parts(post(signed, "/goals", **filled({**data, "start_value": "eighty"})).text)
         start = (START_LABELS[kind], "input", "start_value")
         assert form["fields"] == FORM_FIELDS[kind][:-3] + [start] + FORM_FIELDS[kind][-3:], kind
-        assert form["errors"]["start_value"] and form["values"]["start_value"] is None
+        assert form["errors"]["start_value"] and form["values"]["start_value"] == "eighty"
         assert form["described"]["start_value"] == ("goal-start-error goal-start-hint" if kind == "cardio_best"
                                                      else "goal-start-error") and form["invalid"] == {"start_value"}
     form = form_parts(post(signed, "/goals", **filled({**FORM_WEIGHT, "target_value": "lots", "start_value": "80"})).text)
     assert form["values"]["start_value"] == "80" and form["errors"]["start_value"] is None
     assert form["fields"][0] == ("Where you are now (kg)", "input", "start_value")
-    assert [r["error"] for r in real_set_goal] == ["invalid_field", "missing_field", "missing_field", "missing_field",
-                                                   "missing_field", "invalid_field"]
+    assert [(r["error"], r["field"]) for r in real_set_goal] == [
+        ("invalid_field", "target_value"), ("invalid_field", "start_value")] * 4 + [("invalid_field", "target_value")]
 
 
 @pytest.mark.parametrize("data", [
@@ -1141,13 +1136,10 @@ def test_a_goal_of_each_kind_set_from_its_own_form_ends_on_goals_with_goal_set(s
     assert (goal.kind, goal.status) == (data["kind"], "open")
 
 
-def test_a_body_weight_goal_with_nothing_logged_asks_where_you_are_now_then_is_set(signed):
-    uid = only_user().id
-    r = post(signed, "/goals", **filled(FORM_WEIGHT))
-    assert r.status_code == 400 and form_parts(r.text)["errors"]["start_value"]
+def test_a_body_weight_goal_with_nothing_logged_is_set_and_starts_from_a_number_that_was_typed(signed):
     r = post(signed, "/goals", **filled({**FORM_WEIGHT, "start_value": "80"}))
     assert r.status_code == 303 and r.headers["location"] == SITE + "/goals?saved=goal#top"
-    [goal] = rows(Goal, uid)
+    [goal] = rows(Goal, only_user().id)
     assert (goal.start_value, goal.target_value, goal.direction) == (80, 75, "down")
 
 
@@ -1166,7 +1158,7 @@ def test_a_hint_and_an_error_on_one_field_are_both_tied_to_it(signed, real_set_g
     r = post(signed, "/goals", **filled({**FORM_RUN, "target_value": "700"}))
     form = form_parts(r.text)
     assert form["described"]["target_value"] == "goal-target-error goal-target-hint"
-    assert form["hints"] == {"goal-target-hint": HINT} and form["invalid"] == {"target_value"}
+    assert form["hints"] == {"goal-target-hint": HINT, "goal-date-hint": NO_DATE} and form["invalid"] == {"target_value"}
     assert '<div class="field has-error">\n  <label for="goal-target">Target time (min)</label>' in \
         r.text.replace("\r\n", "\n")
 
@@ -1177,33 +1169,32 @@ def test_cardio_times_where_you_are_now_has_the_targets_hint_tied_to_it_with_its
     form = form_parts(post(signed, "/goals", **filled({**FORM_RUN, "start_value": "0.5"})).text)
     assert form["errors"]["start_value"] == "Give your time now in minutes, from 5 to 600."  # inputs.md D16: 5 km
     assert form["described"]["start_value"] == "goal-start-error goal-start-hint"
-    assert form["hints"] == {"goal-start-hint": HINT, "goal-target-hint": HINT} and form["invalid"] == {"start_value"}
+    assert form["hints"] == {"goal-start-hint": HINT, "goal-target-hint": HINT, "goal-date-hint": NO_DATE} and form["invalid"] == {"start_value"}
     form = form_parts(post(signed, "/goals", **filled({**FORM_RUN, "start_value": "30", "target_value": "lots"})).text)
     assert form["described"] == {**form["described"], "start_value": "goal-start-hint",
                                  "target_value": "goal-target-error goal-target-hint"}
     for data in (FORM_WEIGHT, FORM_LIFT, FORM_WAIST):
-        form = form_parts(post(signed, "/goals", **filled(data)).text)
+        form = form_parts(post(signed, "/goals", **filled({**data, "start_value": "eighty"})).text)
         assert form["errors"]["start_value"] and form["described"]["start_value"] == "goal-start-error", data["kind"]
         assert "goal-start-hint" not in form["hints"], data["kind"]
-    assert [r["error"] for r in real_set_goal] == ["invalid_field", "invalid_field"] + ["missing_field"] * 3
+    assert [r["error"] for r in real_set_goal] == ["invalid_field"] * 5
 
 
 def test_the_grey_line_shows_only_while_where_you_are_now_is_not_shown(signed, real_set_goal):
-    """Body weight's grey line says the goal starts from the 7-day average. Beside Where you are now, asked for or
+    """Body weight's grey line says the goal starts from the 7-day average. Beside a start that was
     typed, the goal starts from the number given, so the line is not drawn (rev_b14 M2, the lead's ruling A3)."""
     fresh = form_parts(signed.get("/goals?kind=bodyweight").text)
     assert fresh["grey"] == [GREY] and "start_value" not in fresh["values"]
     other = form_parts(post(signed, "/goals", **filled({**FORM_WEIGHT, "target_value": "lots"})).text)
     assert other["grey"] == [GREY] and "start_value" not in other["values"]
-    asked = form_parts(post(signed, "/goals", **filled(FORM_WEIGHT)).text)
-    assert asked["errors"]["start_value"] == "Nothing is logged to start from yet: give your weight now, or log a " \
-                                             "weigh-in first."
+    asked = form_parts(post(signed, "/goals", **filled({**FORM_WEIGHT, "start_value": "eighty"})).text)
+    assert asked["errors"]["start_value"] == "Give your weight now in kg, from 20 to 400."
     assert asked["grey"] == []
     typed = form_parts(post(signed, "/goals",
                             **filled({**FORM_WEIGHT, "target_value": "lots", "start_value": "80"})).text)
     assert typed["values"]["start_value"] == "80" and typed["grey"] == []
     assert [(r["error"], r["field"]) for r in real_set_goal] == [
-        ("invalid_field", "target_value"), ("missing_field", "start_value"), ("invalid_field", "target_value")]
+        ("invalid_field", "target_value"), ("invalid_field", "start_value"), ("invalid_field", "target_value")]
 
 
 @pytest.mark.parametrize("measurement", ["", "wrist"], ids=["none chosen", "one the page does not know"])
@@ -1236,8 +1227,8 @@ def test_the_form_posts_to_its_card_and_a_set_goal_lands_at_the_top_with_no_auto
     for kind in FORM_FIELDS:
         page = signed.get(f"/goals?kind={kind}").text
         assert form_parts(page)["form"] == ("post", "/goals#set-goal", ["goal-form"]) and autofocused(page) == []
-    for data in (FORM_WEIGHT, FORM_LIFT, FORM_RUN, FORM_WAIST, {"target_value": "75", "target_date": "BY"}):
-        r = post(signed, "/goals", **filled(data))
+    for data in (FORM_WEIGHT, FORM_LIFT, FORM_RUN, FORM_WAIST, {"target_date": "BY"}):
+        r = post(signed, "/goals", **filled({**data, "target_value": "lots"}))
         assert r.status_code == 400 and form_parts(r.text)["form"][1] == "/goals#set-goal" and autofocused(r.text) == []
         assert 'id="set-goal"' in r.text
     r = post(signed, "/goals", **filled({**FORM_WEIGHT, "start_value": "80"}))
