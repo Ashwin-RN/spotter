@@ -1471,7 +1471,7 @@ def _said(e: Edit, field: str) -> str:
 
         if field == "sets":
             return f"sets from {written(old)} to {written(new)}"
-        return "; ".join(_said_now(f"{name_of.get(now[0], '?')} set {n}", set_said(was), set_said(now), units)
+        return ". ".join(_said_now(f"{name_of.get(now[0], '?')} set {n}", set_said(was), set_said(now), units)
                          for was, now, n in zip(old, new, lifts.set_numbers(old)) if was != now)
     if field == "details":
         return _said_now("details", old, new, units)
@@ -1516,7 +1516,7 @@ def _cardio_speed(row: CardioEntry, new: dict, changed: list) -> tuple[dict, dic
         if cardio.speed_disagrees({"speed_kmh": row.speed_kmh, "distance_km": distance, "minutes": minutes}):
             worked = metrics.speed(distance, minutes)
             return {}, error("invalid_field",
-                             f"{cardio.ran(distance, minutes)} is {formatting.show(worked, 'speed')}; the speed you "
+                             f"{cardio.ran(distance, minutes)} is {formatting.show(worked, 'speed')}. The speed you "
                              f"gave, {formatting.field(row.speed_kmh, 'speed')}, no longer fits.",
                              "Send speed_kmh too, or speed_kmh as null to have it worked out from distance and "
                              "minutes.")

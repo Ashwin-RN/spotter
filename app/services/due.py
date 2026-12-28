@@ -160,8 +160,8 @@ def _last(m) -> list[str]:
 def _longest_ago(m) -> str:
     """The muscles trained longest ago, by the rule of the days since each (lifting.days_since)."""
     rows = lifting.days_since(reads_labels.worked(reads_labels._lifted(m)), m.today)[:MUSCLES]
-    said = [f"{x.name}, {'today' if not x.days else page_reads._count(x.days, 'days') + ' ago'}" for x in rows]
-    return (f"Trained longest ago, of the muscles trained on {lifting.TIMES} days or more: {'; '.join(said)}." if said else "")
+    said = [f"{x.name} {'today' if not x.days else page_reads._count(x.days, 'days') + ' ago'}" for x in rows]
+    return (f"Trained longest ago, of the muscles trained on {lifting.TIMES} days or more: {', '.join(said)}." if said else "")
 
 
 def _now(m):
@@ -253,7 +253,7 @@ def lifts_of(m, ids: Collection[int]) -> list[str]:
 def _after(m, lifts: Collection[str]) -> Due:
     """The next weight of each lift of a workout, or, with none to give, the program's next day."""
     given = [f"{m.called(x)} {weight}" for x in lifts if (weight := _short(m, x, _aim(m, x)))]
-    said = f"Next time, by the usual rule of 2009: {'; '.join(given)}." if given else _next_day(m) if lifts else ""
+    said = f"Next time, by the usual rule of 2009: {', '.join(given)}." if given else _next_day(m) if lifts else ""
     return Due([said] if said else ())
 
 

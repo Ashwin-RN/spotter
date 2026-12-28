@@ -683,7 +683,7 @@ def alias(user_id: int, words, exercise, by: str = "claude") -> dict:
         if err:
             return err
         if len(kept) > WORDS_LENGTH:
-            return rules.error("invalid_field", f"words is {len(kept)} characters; the most is {WORDS_LENGTH}.",
+            return rules.error("invalid_field", f"words is {len(kept)} characters, and the most is {WORDS_LENGTH}.",
                                f"Shorten words to {WORDS_LENGTH} characters or fewer.")
         key = rules.name_key(kept)
         held = s.scalar(select(ExerciseAlias).where(ExerciseAlias.user_id == user.id, ExerciseAlias.words_key == key))

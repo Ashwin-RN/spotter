@@ -1013,7 +1013,7 @@ def _not_known(s, user: User, plan: Plan, kept: list, table: list, counts: Count
     if not area.of_training:  # a row is a day: those that a filter leaves out are in no figure
         training &= {r[DATE] for rows, f, _ in figures if f.of_training for r in rows}
     named = [f"{_named_days(some, query.today)} ({why})" for why, some in food.items()]
-    says = [f"Food may not be whole, so its figure is only what was logged: {'; '.join(named)}."] if named else []
+    says = [f"Food may not be whole, so its figure is only what was logged: {', '.join(named)}."] if named else []
     if training:
         was, held = ("was", "it") if len(training) == 1 else ("were", "they")
         says.append(f"{_plural(len(training), DAY, PERIOD_DAYS)} of training {was} said with no details, so what {held} held is in "

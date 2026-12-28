@@ -579,6 +579,8 @@ def _row(d: Done, held: list, today, units) -> dict:
         row["note"] = _or(d.out["hand_check"], f"{each}: both hands together are above the bar lift's heaviest set. "
                           "Ask the person once: is the weight for one hand, or for both? If for both, halve it with "
                           "edit_entry.", NOTE_BYTES)
+    if d.kind == food.KIND and d.wrote and "day" in d.out and (asked := food.asked(held, d.out["day"])):
+        row["note"] = _or(asked, "", NOTE_BYTES)
     return row
 
 

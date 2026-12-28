@@ -1728,9 +1728,9 @@ def _measurement_kind(value) -> tuple[str | None, dict | None]:
 
 # A lift sent for a goal of a cardio activity, and the other way about: what it is, what the goal needs, and what to do.
 WRONG_LIST = {
-    "lift": ("{hit} is a cardio activity; {a} needs a lift.", "Use a lift from list_exercises with kind lift. For a time over a "
+    "lift": ("{hit} is a cardio activity, and {a} needs a lift.", "Use a lift from list_exercises with kind lift. For a time over a "
              "distance in {hit}, set kind cardio_best with distance_km."),
-    "cardio": ("{hit} is a lift; {a} needs a cardio activity.", "Use an activity from list_exercises with kind cardio. For an "
+    "cardio": ("{hit} is a lift, and {a} needs a cardio activity.", "Use an activity from list_exercises with kind cardio. For an "
                "estimated max in {hit}, set kind lift.")}
 
 
@@ -2154,7 +2154,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                     data, said_in = _far(data, said_in)
                 exercise, measurement_kind, distance, own = _identity(s, user.id, kind, data, said_in, errors, warnings, aim)
             if status_ok and status not in (None, "open"):
-                errors.append(rules.error("invalid_field", f"A new goal starts open; status '{status}' needs goal_id.",
+                errors.append(rules.error("invalid_field", f"A new goal starts open. Status '{status}' needs goal_id.",
                                           "Leave status out to set a goal, or give goal_id to close one.",
                                           field="status"))
 
@@ -2262,8 +2262,8 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                 s.flush()
                 offer = _further(goal, loaded, today, units) if there and by == "claude" else None
                 for g in same:
-                    warnings.append(f"There is already an open goal {_text(g, units)} (id {g.id}). Both are kept; "
-                                    f"if the new one replaces it, mark goal {g.id} dropped.")
+                    warnings.append(f"There is already an open goal {_text(g, units)} (id {g.id}). Both are kept. "
+                                    f"If the new one replaces it, mark goal {g.id} dropped.")
         else:
             loaded = load_numbers(s, user.id, today, [goal])
             if target is not None:
