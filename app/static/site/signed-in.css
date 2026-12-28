@@ -66,9 +66,10 @@ summary b { font-size: 1.5rem; text-align: right; min-width: min-content; } summ
 summary.lift { flex-wrap: wrap; background: none; } summary.lift > span:first-child { flex: 0 1 7.7em; margin-right: 0; line-height: 1.25; } .blocks { flex: 1 1 0; min-width: min-content; display: flex; flex-wrap: wrap; gap: 4px; } .blocks i { display: grid; place-items: center; min-width: 1.75rem; height: 1.75rem; padding: 0 5px; border-radius: 4px; background: var(--hue); color: var(--page); font-size: 1.5rem; font-style: normal; }
 
 /* 3 signs that a shape tells, so they stand without the colour. A warm-up: half as high, an outline and no fill. A new best: a peak
-   before its words and its lift's weight. A goal that goes well: a tick, one for each that the line at the top counts. */
+   before its words, and on top of its lift's weight, where it takes no width from the sets. A goal that goes well: a tick, one for each that the line at the top counts. */
 .blocks .warm { min-width: 1.5rem; height: .875rem; background: none; box-shadow: inset 0 0 0 1.5px var(--hue); color: var(--ink); font-size: .875rem; }
 .won::before, summary.lift:has(.best) b::before { content: ""; display: inline-block; width: 11px; height: 9px; margin-right: 6px; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+summary.lift:has(.best) b { position: relative; } summary.lift:has(.best) b::before { position: absolute; right: 1.2em; bottom: calc(100% + 1px); margin: 0; }
 .goal summary em:not(.open)::before { content: ""; display: inline-block; width: 6px; height: 11px; margin: 0 10px 2px 0; border: solid currentColor; border-width: 0 2.5px 2.5px 0; transform: rotate(42deg); }
 
 /* A line on its water, to both edges of its panel. The box stretches, the line and the dots do not. */

@@ -147,7 +147,8 @@ def test_every_page_of_a_lb_and_mi_account_says_lb_and_mi_and_never_kg_or_km(lb_
         assert step_4_findings(path, r.text, names, notes) == [], name
     nb = " "
     weight, run = panel(pages["today"], "Body weight"), facts(row(panel(pages["run day"], "Cardio"), "Outdoor Run"))
-    assert big(weight) == "174.7 lb" and "Down 0.54 lb a week" in text(weight) and "Weight (lb)" in visible(pages["today"])
+    assert big(weight) == "173.3 lb" and "Down 2.85 lb since Wed 14 Oct" in text(weight)
+    assert "Weight (lb)" in visible(pages["today"])
     assert "Distance (mi)" in visible(pages["run day"]) and (run["Distance"], run["Pace per mi"]) == ("3.11 mi", "9:30")
     assert "Weight (lb)" in visible(pages["lift day"])
     sets = services.get_log(uid, LIFT_DAY, 1)["days"][0]["sessions"][0]["sets"]
@@ -687,13 +688,13 @@ def _plain(markup: str) -> str:
     return plain(visible(markup))
 
 
-def trends_said(user_id: int) -> tuple[str, str, str, str]:
-    """get_trends' summary's body weight now, smoothed and rate a week, and the unit it says them in."""
+def trends_said(user_id: int) -> tuple[str, str, str]:
+    """get_trends' summary's body weight, the latest weigh-in, its rate a week, and the unit it says them in."""
     summary = services.get_trends(user_id)["summary"]
-    found = re.match(r"Body weight (\S+) (lb|kg) now, smoothed (\S+) \2, (\S+) \2 a week\.", summary)
+    found = re.match(r"Body weight (\S+) (lb|kg), the latest weigh-in, (\S+) \2 a week\.", summary)
     assert found, summary
-    now, unit, smoothed, rate = found.groups()
-    return now, smoothed, rate, unit
+    now, unit, rate = found.groups()
+    return now, rate, unit
 
 
 def lifts_said(user_id: int) -> dict[str, tuple[str, str | None]]:
@@ -713,30 +714,31 @@ def lifts_said(user_id: int) -> dict[str, tuple[str, str | None]]:
 
 @pytest.mark.parametrize("weight, distance", [("lb", "mi"), ("lb", "km"), ("kg", "mi")])
 def test_every_body_weight_figure_on_today_and_progress_is_the_trends_summarys(pinned, weight, distance):
-    """The four weeks, whose smoothed weight is 174.7 lb and its rate -0.54 lb a week in the summary: the figure printed
-    large, the words beside it, the drawing's name and what a finger reads on its last day, on Today and on Progress, and
-    Progress' Weigh-ins row each say the summary's figure, never the kg result's figure shown again in lb (174.6 and -0.53)."""
+    """The four weeks, from 79.9 kg on 14 Oct to 78.6 kg on 10 Nov: the figure printed large, the words beside it, the
+    drawing's name and what a finger reads on its last day, on Today and on Progress, and Progress' Weigh-ins row each say the
+    weigh-in in the unit in use, the latest as the summary says it. The rate a week is the summary's alone, on neither page."""
     uid = only_user().id
     stock(uid)
     set_units(uid, weight, distance)
-    now, smoothed, rate, w = trends_said(uid)
-    if (weight, distance) == ("lb", "mi"):
-        assert (now, smoothed, rate) == ("173.3", "174.7", "-0.54")  # now: the last weigh-in, 78.6 kg
+    now, rate, w = trends_said(uid)
+    first, latest, apart, high, goal, pace = {"lb": ("176.15", "173.3", "2.85", "176.6", "169.75", "-0.63"),
+                                              "kg": ("79.9", "78.6", "1.3", "80.1", "77", "-0.29")}[weight]
+    assert (now, rate, w) == (latest, pace, weight)
     today = panel(pinned.get(f"/day/{DAY}").text, "Body weight")
     progress = panel(pinned.get("/progress").text, "Body weight")
     for held in (today, progress):
         line = weight_line(held)
-        assert big(held) == f"{smoothed} {w}"
-        assert f" to {smoothed} {w} on Tue 10 Nov. " in plain(line["name"])
-        assert plain(line["name"]).endswith(f"28 weigh-ins from Wed 14 Oct to Tue 10 Nov. Latest {now} {w} on Tue 10 Nov.")
-        assert [plain(said) for said in line["reads"][-1][2:]] == ["Tue 10 Nov", f"{smoothed} {w}", f"Weighed {now} {w}"]
-        assert plain(line["dots"][-1]) == f"Tue 10 Nov: {now} {w}"
-    [beside] = [n for n in today.iter() if "data-read-note" in n.attrs]
-    assert text(beside) == moving(rate, w)
-    assert signed_in.rows(today) == {"Weigh-in today": f"{now} {w}"}
-    assert signed_in.rows(progress) == {"Weigh-ins": "28"}
-    said = facts(row(progress, "Weigh-ins"))
-    assert said["Latest, Tue 10 Nov"] == f"{now} {w}" and said["Trend, 27 Oct to 10 Nov"] == moving(rate, w)
+        assert big(held) == f"{latest} {w}"
+        assert plain(line["name"]).startswith(f"Body weight. From {first} {w} on Wed 14 Oct to {latest} {w} on Tue 10 Nov. ")
+        assert plain(line["name"]).endswith(f"28 weigh-ins from Wed 14 Oct to Tue 10 Nov. Latest {latest} {w} on Tue 10 Nov.")
+        assert [plain(said) for said in line["reads"][-1][2:]] == ["Tue 10 Nov", f"{latest} {w}"]
+        assert (plain(line["dots"][0]), plain(line["dots"][-1])) == (f"Wed 14 Oct: {first} {w}", f"Tue 10 Nov: {latest} {w}")
+        [beside] = [n for n in held.iter() if "data-read-note" in n.attrs]
+        assert text(beside) == f"Down {apart} {w} since Wed 14 Oct" and "a week" not in text(held)
+    assert signed_in.rows(today) == {"Weigh-in today": f"{latest} {w}"}
+    assert signed_in.rows(progress) == {"Weigh-ins": "28"} and f"Goal {goal} {w}. " in plain(weight_line(progress)["name"])
+    assert facts(row(progress, "Weigh-ins")) == {
+        "Latest, Tue 10 Nov": f"{latest} {w}", "Highest, Fri 16 Oct": f"{high} {w}", "Lowest, Tue 10 Nov": f"{latest} {w}"}
 
 
 @pytest.mark.parametrize("weight, distance", [("lb", "mi"), ("lb", "km"), ("kg", "mi")])

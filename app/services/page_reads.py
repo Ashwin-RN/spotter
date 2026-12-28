@@ -1129,14 +1129,16 @@ def _climbs(m: _Moment) -> Read:
 # ------------------------------------------------ weight and tape
 
 def _weight_words(m: _Moment) -> str:
-    """Body weight as the scale said it (body.latest), with its day, and how far it is from the first weigh-in of the period."""
+    """Body weight as the scale said it, with its day, and how far it is from the period's first day with one, each day's as
+    body.by_day has it."""
     readings = [p for p in m.weighed if p[0] >= m.start]
     if not readings:
         if not m.weighed:
             return f"Weight: none {m.within}."
         day, kg = body.latest(m.weighed, m.today)
         return f"Weight: none {m.within}. The last was {m.number(kg, 'weigh_in')} on {m.on(day)}."
-    (first_day, first), (last_day, latest) = readings[0], readings[-1]
+    days = body.by_day(readings, m.today)
+    (first_day, first), (last_day, latest) = days[0], days[-1]
     now = f"Weight {m.number(latest, 'weigh_in')} on {m.on(last_day)}"
     if (m.last - last_day).days > 6:  # none in the last 7 days: said as an old one, with no change up to now
         return f"{now}, the last weigh-in."

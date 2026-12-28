@@ -28,7 +28,7 @@ from app.services import lifts
 from . import signed_in
 from . import text_rules as tr
 from .test_pages_text import edge_account, four_week_account
-from .test_web import FIXED_NOW, body_weight_card, client, only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
+from .test_web import FIXED_NOW, client, only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 ACCOUNTS = {"four weeks": four_week_account, "edge": edge_account}
 # A goal's figures take the goal unit's quantity (contract section C).
@@ -64,17 +64,6 @@ def account(request, client):
 
 
 # ---------------------------------------------------------------- Progress and get_trends
-
-def trends_table(page: str) -> dict[str, list[tuple[str, str]]]:
-    """Progress' Trends table: {quantity: [(value, remark), ...]}, each cell's text as a person reads it, the rows of
-    one quantity in their order."""
-    card = re.search(r'<section class="card trends"[^>]*>(.*?)</section>', page, re.S).group(1)
-    out: dict[str, list[tuple[str, str]]] = {}
-    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", card, re.S)[1:]:  # the header row first
-        quantity, value, remark = (text_of(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S))
-        out.setdefault(quantity, []).append((value, remark))
-    return out
-
 
 def test_progress_holds_get_trends_figures(client, account):
     """The weigh-ins, the food, the training and the cardio of get_trends, each in the panel that names it, row by row and
@@ -140,23 +129,29 @@ def test_the_body_weight_figure_and_its_line_hold_the_latest_weigh_in(client, ac
     assert "\u00a0" not in signed_in.as_said(svg)
 
 
-def test_the_smoothed_weight_and_its_rate_are_get_trends_own(client, account):
-    trends = services.get_trends(account)
-    page = client.get("/progress").text
-    bw, table, card = trends["bodyweight"], trends_table(page), body_weight_card(page)
-    figure(table["Smoothed trend"][0][0], bw["smoothed"], "bodyweight_derived")
-    if bw["now"] is not None:
-        [(now, _)] = table.get("7-day average", []) + table.get("Latest weigh-in", [])
-        figure(now, bw["now"], "bodyweight_derived")
-    rate, rate_remark = table["Weight rate"][0]
-    if bw["rate_per_week"] is not None:
-        assert holds(rate, f"{show(bw['rate_per_week'], 'rate', page=True)}\u00a0kg a week")
-        window = bw["rate_window"]
-        assert rate_remark == days(window["from"], window["to"], trends["today"])
-    trend = text_of(re.search(r'<div class="is-key"><dt>Trend</dt><dd>(.*?)</dd></div>', card, re.S).group(1))
-    figure(trend, bw["smoothed"], "bodyweight_derived")  # the derived figure, at 1 dp
-    desc = html.unescape(re.search(r'<desc id="bodyweight-chart-desc">(.*?)</desc>', page, re.S).group(1))
-    figure(desc, bw["smoothed"], "bodyweight_derived", page=False)  # never widened
+# Each account's weigh-ins of the last 28 days: the first, the latest, and what the panel says of the two.
+WENT = {"four weeks": (79.9, 78.6, "Down 1.3 kg since"), "edge": (80, 80, "The same as")}
+
+
+@pytest.mark.parametrize("name", sorted(ACCOUNTS))
+def test_the_change_of_the_weight_is_between_get_trends_own_first_and_latest_weigh_in(client, name):
+    """The words beside the large figure and the figure at the line's start are weigh-ins of get_trends' series. Nothing is
+    smoothed, and no weekly rate of the weight is on the page."""
+    sign_in(client)
+    account = only_user().id
+    ACCOUNTS[name](account)
+    trends, (first, latest, went) = services.get_trends(account), WENT[name]
+    bw = trends["bodyweight"]
+    assert (bw["series"][0]["kg"], bw["series"][-1]["kg"], bw["now"]) == (first, latest, latest) and "smoothed" not in bw
+    held, on = signed_in.panel(client.get("/progress").text, "Body weight"), day(bw["series"][0]["date"], trends["today"])
+    [beside] = [n for n in held.find_all("span", "note") if "data-read-note" in n.attrs]
+    assert signed_in.text(beside) == f"{went} {on}"
+    [ends] = [p for p in held.find_all("p") if "ends" in p.classes]
+    assert [signed_in.text(end) for end in ends.elements()] == [f"{on}, {first}", "Today"]
+    assert signed_in.weight_line(held)["name"].startswith(
+        f"Body weight. From {first} kg on {on} to {latest} kg on {day(trends['today'], trends['today'])}. ")
+    said = signed_in.text(held)
+    assert "Weigh-ins" in said and "a week" not in said and "trend" not in said.casefold()
 
 
 def test_the_lift_rows_hold_get_progress_figures(client, account):
@@ -279,8 +274,8 @@ def test_a_lifts_page_holds_its_figures(client, monkeypatch, name):
 # What a goal's row says of it, where its status alone decides (signed-in-look.md), and the 2 that are drawn as going well.
 VERDICTS = {"reached": "Reached", "not enough data": "Too early to say"}
 WELL = ("reached", "on track")
-NAMED = {("bodyweight", "average_7d"): "7-day average", ("bodyweight", "latest_weigh_in"): "latest weigh-in",
-         ("lift", "best_28d"): "estimated max", ("lift", "latest"): "estimated max"}  # what a goal's figure is
+# What a goal's figure is, where its row says so: a body weight is the latest weigh-in, which only the fact Now is says.
+NAMED = {("lift", "best_28d"): "estimated max", ("lift", "latest"): "estimated max"}
 
 
 def test_each_goal_holds_get_goals_figures(client, account):
@@ -372,6 +367,7 @@ def test_each_open_goal_holds_goal_charts_figures_term_by_term(client, monkeypat
             assert shown["small"] == f"By {by}" and "Now is" not in dict(shown["facts"])
             assert shown["way"]["says"].startswith(f"Nothing logged yet. From {start} to ")
             continue
+        assert g["kind"] != "bodyweight" or dict(shown["facts"])["Now is"] == "the latest weigh-in"
         now = show(g["latest"], q, page=True, widened=wide)
         named = NAMED.get((g["kind"], g["now_basis"]))
         assert shown["small"] == f"{now}{f' {named}' if named else ''} now, by {by}"

@@ -57,7 +57,7 @@ FOUR = [
     numbers(2, label="Body weight 75 kg", kind="bodyweight", exercise=None, start_value=80.4, latest=79.6,
             direction="down", target_value=75.0, needed_per_week=-0.42, actual_per_week=-0.3, status="behind",
             should_be_today=79.0, ahead_by=-0.6, days_ahead=-5, vs_plan="behind", **NO_DAY,
-            plan_line="79.6 kg now against 79 kg on the plan line today: 0.6 kg behind.", now_basis="average_7d",
+            plan_line="79.6 kg now, from 80.4 kg: 4.6 kg to go by Tue 2 Feb 2027.", now_basis="latest_weigh_in",
             fit={"today": 79.5, "per_day": -0.3 / 7}),
     numbers(3, label="Waist 80 cm", kind="measurement", exercise=None, measurement_kind="waist", unit="cm",
             start_value=88.0, direction="down", target_value=80.0, needed_per_week=None,
@@ -157,9 +157,9 @@ def test_goals_shows_every_kind_with_its_numbers_and_buttons(signed, fake_goals)
                       ("Plan for today", f"82{NB}kg"), ("Needed", f"+1.25{NB}kg a week"), ("So far", f"+2.5{NB}kg a week")],
             "notes": [BETWEEN]},
         2: {"name": "Body weight 75 kg", "verdict": "4.6 kg to go", "well": False,
-            "small": f"79.6{NB}kg 7-day average now, by Tue 2 Feb 2027",
+            "small": f"79.6{NB}kg now, by Tue 2 Feb 2027",
             "way": {"says": f"79.6{NB}kg now, from 80.4{NB}kg. The goal is 75{NB}kg.", "mark": True},
-            "facts": [("Now is", "the 7-day average"), ("Started at", f"80.4{NB}kg, Sun 1 Nov"),
+            "facts": [("Now is", "the latest weigh-in"), ("Started at", f"80.4{NB}kg, Sun 1 Nov"),
                       ("Plan for today", f"79{NB}kg"), ("Needed", f"-0.42{NB}kg a week"), ("So far", f"-0.3{NB}kg a week")],
             "notes": ["Going by the entries so far no day can be given: it is not moving towards the target.", ASK]},
         3: {"name": "Waist 80 cm", "verdict": "Nothing logged yet", "well": False, "small": "By Tue 2 Feb 2027",
@@ -177,7 +177,9 @@ def test_goals_shows_every_kind_with_its_numbers_and_buttons(signed, fake_goals)
     for goal_id, goal in shown.items():
         assert without_keys(goal.pop("forms")) == goal_forms(goal_id, token, ("I hit it", "hit"), ("Drop it", "dropped"))
         assert (goal.pop("path"), goal.pop("ends")) == (None, [])  # a stand-in read with no plan draws no path
-    assert "2 of 4 on track" in signed_in.text(signed_in.panel(page, "Your goals"))
+    # One is too early to judge, so no "of 4": the line under it names the others.
+    assert signed_in.text(signed_in.panel(page, "Your goals")).startswith(
+        "Your goals 2 on track 1 reached, 1 too early to say, 1 with more to go. Dashed mark: today's plan. ")
     assert closed_rows(page) == [
         ("goal-9", "Bench Press 80 kg", "Hit, Thu 5 Nov", goal_forms(9, token, ("Reopen", "open"))),
         ("goal-10", "Waist 85 cm", "Dropped, Fri 6 Nov", goal_forms(10, token, ("Reopen", "open")))]
@@ -328,7 +330,7 @@ START_LABELS = {"bodyweight": "Where you are now (kg)", "lift": "Where you are n
 SEGMENTS = [("bodyweight", "Body weight"), ("lift", "Lift"), ("cardio_best", "Cardio time"),
             ("measurement", "Measurement"), ("reps", "Reps"), ("distance", "Distance"), ("climb", "Climb"),
             ("times_weight", "Times body weight")]
-GREY = "The goal starts from your 7-day average today."
+GREY = "The goal starts from your latest weigh-in."
 HINT = "Minutes, such as 27.5 for 27:30"
 NO_DATE = "Leave it empty for no date"
 # The Measurement choices, each named by web.kind_with_unit: its word, then its unit in brackets.
@@ -447,11 +449,9 @@ WRONG_WAY = {"lift": "A lift goal aims above your estimated max now, and this ta
              "cardio_best": "A cardio time goal aims below your time now, and this target is not below it."}
 # set_goal's own ends: a 5 km time's least is 5 minutes, 60 km/h (inputs.md D16; was TARGETS' 1, any distance)
 LIFT_TOP, TIME_LEAST = goal_rules.TARGETS["lift"][1], goal_rules.time_limits(5)[0]
-DAILY_LINE = "Choose a measurement from the list. Steps, sleep and water are daily amounts, not goals to reach by a date."
 ERROR_ROWS = [
     ("kind missing", {"target_value": "75", "target_date": "BY"}, ("missing_field", "kind"), "bodyweight", "top",
      KIND_LINE),
-    ("kind a setting", {**FORM_WEIGHT, "kind": "sessions"}, ("invalid_field", "kind"), "bodyweight", "top", KIND_LINE),
     ("kind unknown", {**FORM_WEIGHT, "kind": "x"}, ("invalid_field", "kind"), "bodyweight", "top", KIND_LINE),
     ("lift with no lift", {**FORM_LIFT, "exercise": ""}, ("missing_field", "exercise"), "lift", "exercise",
      "Choose a lift from the list."),
@@ -479,12 +479,15 @@ ERROR_ROWS = [
      "measurement_kind", "Choose a measurement from the list."),
     ("measurement unknown", {**FORM_WAIST, "measurement_kind": "wrist"}, ("invalid_kind", "measurement_kind"),
      "measurement", "measurement_kind", "Choose a measurement from the list."),
-    ("sleep as a goal", {**FORM_WAIST, "measurement_kind": "sleep_hours"}, ("invalid_field", "measurement_kind"),
-     "measurement", "measurement_kind", DAILY_LINE),
-    ("water as a goal", {**FORM_WAIST, "measurement_kind": "water_ml"}, ("invalid_field", "measurement_kind"),
-     "measurement", "measurement_kind", DAILY_LINE),
-    ("steps as a goal", {**FORM_WAIST, "measurement_kind": "steps"}, ("invalid_field", "measurement_kind"),
-     "measurement", "measurement_kind", DAILY_LINE),
+    # A daily amount is kept as one, so only its figure is refused, by the range of the thing it is of.
+    ("sleep out of range", {**FORM_WAIST, "measurement_kind": "sleep_hours"}, ("invalid_field", "target_value"),
+     "measurement", "target_value", "Give a target for your sleep in h, from 0 to 24."),
+    ("water out of range", {**FORM_WAIST, "measurement_kind": "water_ml", "target_value": "20001"},
+     ("invalid_field", "target_value"), "measurement", "target_value",
+     "Give a target for your water in ml, from 0 to 20,000, as a whole number."),
+    ("steps out of range", {**FORM_WAIST, "measurement_kind": "steps", "target_value": "200001"},
+     ("invalid_field", "target_value"), "measurement", "target_value",
+     "Give a target for your steps in steps, from 0 to 200,000, as a whole number."),
     ("weight with no target", {**FORM_WEIGHT, "target_value": ""}, ("missing_field", "target_value"), "bodyweight",
      "target_value", "Give the weight you aim for, in kg."),
     ("lift with no target", {**FORM_LIFT, "target_value": ""}, ("missing_field", "target_value"), "lift", "target_value",
@@ -671,21 +674,26 @@ def test_the_rows_drive_every_line_of_the_table_and_no_other():
     """Each (code, field) of web.GOAL_ERROR_WORDS, and each kind of a line that differs by kind, is driven by a row
     above: no line goes unproved, and no row lands on a line the table lacks."""
     driven = {(key, kind) for _, _, key, kind, _, _ in ERROR_ROWS}
-    logged_first = {("too_many_goals", None), ("wrong_direction", "grade")}  # each has a test of its own
+    logged_first = {("too_many_goals", None)}  # it has a test of its own
     assert {key for key, _ in driven} | logged_first == set(web.GOAL_ERROR_WORDS)
     by_kind = {(key, kind) for key, words in web.GOAL_ERROR_WORDS.items() if isinstance(words, dict) for kind in words}
     assert {(key, kind) for key, kind in driven if isinstance(web.GOAL_ERROR_WORDS[key], dict)} == by_kind
 
 
-def test_a_grade_done_already_is_said_under_its_field(signed, real_set_goal):
+def test_a_grade_done_already_is_set_and_stands_as_reached(signed, real_set_goal):
+    """It is no refusal: the goal is kept, and its row says the day it was reached and the grade that did it."""
     uid = only_user().id
     context_activity.record_climb(uid, on=today_of(only_user()), scale="V", grade="V7", attempts=1, completed=True, key="climb-0001",
                                   approved=True)
     r = post(signed, "/goals", **filled(FORM_CLIMB))
-    assert r.status_code == 400
-    assert [(e["error"], e.get("field")) for e in problems(real_set_goal[0])] == [("wrong_direction", "grade")]
-    form = form_parts(r.text)
-    assert form["errors"]["grade"] == "You have done that grade already: give a harder one." and form["top"] == []
+    assert (r.status_code, r.headers["location"]) == (303, SITE + "/goals?saved=goal#top")
+    assert "error" not in real_set_goal[0]
+    page, today = signed.get("/goals").text, today_of(only_user())
+    goal = signed_in.goal(page, real_set_goal[0]["id"])
+    by = formatting.day(today + timedelta(days=60), today)
+    assert (goal["name"], goal["verdict"], goal["well"], goal["small"]) == ("Climb V6", "Reached", True, f"V7 now, by {by}")
+    assert goal["notes"] == [f"Reached on {formatting.day(today, today)}, in one session: V7."]
+    assert signed_in.text(signed_in.panel(page, "Your goals")).startswith("Your goals 1 of 1 reached ")
 
 
 # Each measurement the form's list offers: (its kind, a target inside its range, the line of a start out of range). The line names
@@ -714,15 +722,25 @@ def test_each_measurements_start_lines_name_it_as_a_measurement(signed, real_set
     assert services_words_shown(r.text, result) == []
 
 
-@pytest.mark.parametrize("what, start", [("sleep_hours", "Sleep cannot be a goal"),
-                                         ("water_ml", "Water cannot be a goal")])
-def test_sleep_and_water_land_beside_the_measurement_field_by_their_field(signed, real_set_goal, what, start):
-    """Contract lines 748 and 1693: placed by the refusal's field, measurement_kind, never by its words."""
-    r = post(signed, "/goals", **filled({**FORM_WAIST, "measurement_kind": what}))
+@pytest.mark.parametrize("sent, of, value, panel, said", [
+    ({**FORM_WAIST, "measurement_kind": "sleep_hours", "target_value": "8"}, "sleep", 8, "Every day", "Sleep 8 h"),
+    ({**FORM_WAIST, "measurement_kind": "water_ml", "target_value": "2000"}, "water", 2000, "Every day", "Water 2,000 ml"),
+    ({**FORM_WAIST, "measurement_kind": "steps", "target_value": "9000"}, "steps", 9000, "Every day", "Steps 9,000"),
+    ({**FORM_WEIGHT, "kind": "sessions", "target_value": "4"}, "workouts", 4, "Last 7 days", "Lift sessions 4 goal"),
+], ids=["sleep", "water", "steps", "workouts"])
+def test_an_amount_of_a_day_or_a_week_sent_through_the_form_is_kept_as_one_and_is_no_goal(
+        signed, real_set_goal, sent, of, value, panel, said):
+    """One way in: nothing is refused for being an amount. It has no date, which the page says, and it stands with the other
+    amounts and in no row of the goals."""
+    r = post(signed, "/goals", **filled(sent))
     [result] = real_set_goal
-    assert result["message"].startswith(start) and result["field"] == "measurement_kind"
-    form = form_parts(r.text)
-    assert form["errors"]["measurement_kind"] == DAILY_LINE and form["top"] == [] and start not in r.text
+    assert r.status_code == 303 and "error" not in result and "goal" not in result
+    assert (result["amount"]["of"], result["amount"]["value"], result["amount"]["was"]) == (of, value, None)
+    page = signed.get(r.headers["location"]).text
+    assert re.findall(r'<p class="notice goal-note">(.*?)</p>', page) == ["Fields this kind of goal does not use were left out."]
+    assert said in signed_in.text(signed_in.panel(page, panel))
+    assert not signed_in.main(page).find_all("details", "goal") and "No open goals." in signed_in.text(signed_in.main(page))
+    assert services.goal_charts(only_user().id)["goals"] == []
 
 
 def test_three_problems_at_once_each_go_under_their_own_field(signed, real_set_goal):
@@ -792,7 +810,6 @@ SERVICE_REFUSALS = {
     ("_kind_error", "invalid_field", "kind"): [("invalid_field", "kind")],
     ("_kind_error", "missing_field", "kind"): [("missing_field", "kind")],
     ("_measurement_kind", "missing_field", "measurement_kind"): [("missing_field", "measurement_kind")],
-    ("_measurement_kind", "invalid_field", "measurement_kind"): [("invalid_field", "measurement_kind")],
     ("_measurement_kind", "invalid_kind", "measurement_kind"): [("invalid_kind", "measurement_kind")],
     ("_wrong_kind", "invalid_field", "exercise"): [("invalid_field", "exercise")],
     # exercise-list.md R10: a hold, a carry or a sled, and since its note of 2026-11-20 a band or an assisted lift,
@@ -822,9 +839,12 @@ SERVICE_REFUSALS = {
     ("_grade_of", "missing_field", "grade"): [("missing_field", "grade")],
     ("_grade_of", "invalid_field", "scale"): [("invalid_field", "scale")],
     ("_grade_of", "invalid_field", "grade"): [("invalid_field", "grade")],
-    ("_done_already", "wrong_direction", "grade"): [("wrong_direction", "grade")],
     ("set_goal", "cannot_change_kind", "<?>"): NO_GOAL_ID,  # at_weight, scale or grade
     ("_wrong_way", "wrong_direction", "target_value"): [("wrong_direction", "target_value")],
+    # An amount of a day or a week: its value out of range, or none given.
+    ("set_goal", "<amount>", None): [("invalid_field", "target_value"), ("missing_field", "target_value")],
+    ("set_goal", "<amount_of>", None): NOT_FROM_THE_FORM + ": the form sends no amount_of",
+    ("set_goal", "<words>", None): NOT_FROM_THE_FORM + ": the form always sends a kind, so its notes are a goal's",
     ("set_goal", "<check_data>", None): NOT_FROM_THE_FORM + ": the web always sends an object",
     ("set_goal", "<check_by>", None): NOT_FROM_THE_FORM + ": the web always sends by web",
     ("set_goal", "<check_write_limit>", None): NOT_FROM_THE_FORM + ": the too many writes page answers it",
@@ -855,7 +875,7 @@ SERVICE_REFUSALS = {
     ("goal_charts", "<no_account>", None): NOT_FROM_THE_FORM + ": goal_charts, not set_goal",
 }
 # How many times each is built, where more than once: a second copy of one is a new refusal too.
-SERVICE_REFUSAL_COUNTS = {("_kind_error", "invalid_field", "kind"): 2,
+SERVICE_REFUSAL_COUNTS = {("set_goal", "<amount>", None): 2,  # one named by its thing, and one by its goal_id
                           ("_distance", "<_at>", "distance_km"): 2,  # units.md R6: one_of's both, and the range
                           ("_wrong_way", "wrong_direction", "target_value"): 2,
                           ("set_goal", "invalid_field", "status"): 3,  # and hit, of a goal with limits
@@ -867,7 +887,10 @@ OUTSIDE_CODES = {"check_by": {"invalid_by"}, "check_data": {"invalid_field"}, "c
                  "no_account": {"no_account"}, "not_found": {"not_found"}, "text": {"invalid_field"},
                  "unknown_exercise": {"unknown_exercise"}, "match_kind": {"invalid_kind"},
                  "one_of": {"invalid_field", "missing_field"},  # units.md R6: the pair's check
-                 "goal_lift": {"pick_lift"}}  # exercise-list.md note (bp)
+                 "goal_lift": {"pick_lift"},  # exercise-list.md note (bp)
+                 "amount": {"invalid_field", "missing_field"}, "amount_of": {"invalid_field"},
+                 "words": {"invalid_date", "invalid_field", "missing_field", "no_account", "not_allowed", "not_found",
+                           "time_zone_not_set", "too_many_writes"}}  # a note's own, as it is saved
 
 
 def _named(node):
@@ -1181,7 +1204,7 @@ def test_cardio_times_where_you_are_now_has_the_targets_hint_tied_to_it_with_its
 
 
 def test_the_grey_line_shows_only_while_where_you_are_now_is_not_shown(signed, real_set_goal):
-    """Body weight's grey line says the goal starts from the 7-day average. Beside a start that was
+    """Body weight's grey line says the goal starts from the latest weigh-in. Beside a start that was
     typed, the goal starts from the number given, so the line is not drawn (rev_b14 M2, the lead's ruling A3)."""
     fresh = form_parts(signed.get("/goals?kind=bodyweight").text)
     assert fresh["grey"] == [GREY] and "start_value" not in fresh["values"]
@@ -1318,8 +1341,8 @@ def sweep_posts() -> list[dict]:
     out += [{**run, "start_value": s(start), "target_value": s(target)}
             for start, target in ((30, 25), (30, 35), (30, 30), (t_lo, 5), (t_lo, t_lo), (t_hi, t_lo))]
     out += [{"kind": "measurement", "target_date": ""}, {"kind": "measurement", "measurement_kind": "wrist"},
-            *({"kind": "measurement", "measurement_kind": daily, "target_value": "5"}
-              for daily in goal_rules.DAILY_AMOUNTS)]
+            *({"kind": "measurement", "measurement_kind": daily, "target_value": value}
+              for daily in goal_rules.DAILY_AMOUNTS for value in ("5", "", "lots", "-1", "300000"))]
     for kind in goal_rules.GOAL_MEASUREMENTS:
         _, lo, hi, whole = rules.MEASUREMENTS[kind]
         given = {"kind": "measurement", "measurement_kind": kind}
@@ -1335,14 +1358,15 @@ def test_each_kinds_form_through_real_set_goal_meets_no_refusal_without_a_line(s
     """rev_b14 T1 and T4, by the service itself: which kinds can reach which refusal is not in the source. Every
     refusal set_goal gives a sweep of each kind's form has the page's own line for that kind, and so the general line
     never shows. The sweep reaches what it is for: the wrong way for a lift and a cardio time, inside the range and
-    at its end; a target at the start for a body weight and a measurement; a body weight goal set either way."""
+    at its end; a target at the start for a body weight and a measurement; a body weight goal set either way; and an
+    amount of a day, kept as one."""
     reached, set_ = set(), []
     for data in sweep_posts():
         real_set_goal.clear()
         r = post(signed, "/goals", **filled({"target_date": "BY", **data}))
         [result] = real_set_goal
         if r.status_code == 303:
-            set_.append((data["kind"], result["goal"]["direction"]))
+            set_.append((data["kind"], result["amount"]["of"] if "amount" in result else result["goal"]["direction"]))
             continue
         assert r.status_code == 400, (data, r.status_code)
         kind = web.goal_kind(data["kind"])
@@ -1354,7 +1378,9 @@ def test_each_kinds_form_through_real_set_goal_meets_no_refusal_without_a_line(s
             ("bodyweight", "target_is_start", "target_value"), ("measurement", "target_is_start", "target_value"),
             ("measurement", "invalid_field", "target_value"), ("cardio_best", "invalid_field", "distance_km"),
             ("lift", "invalid_field", "exercise"), ("cardio_best", "unknown_exercise", "exercise")} <= reached
-    assert {("bodyweight", "up"), ("bodyweight", "down"), ("measurement", "up"), ("measurement", "down")} <= set(set_)
+    assert {("bodyweight", "up"), ("bodyweight", "down"), ("measurement", "up"), ("measurement", "down"),
+            *(("measurement", daily) for daily in ("steps", "sleep", "water"))} <= set(set_)
+    assert ("measurement", "missing_field", "target_value") in reached
 
 
 def test_a_real_goal_set_from_the_form(signed):
@@ -1460,10 +1486,9 @@ def test_signed_out_goal_posts_are_refused(client, capture_set_goal):
 
 TRENDS = {
     "today": "2026-11-10",
-    "bodyweight": {"now": 79.4, "smoothed": 79.12, "rate_per_week": -0.31,
+    "bodyweight": {"now": 79.4, "now_on": "2026-11-09", "rate_per_week": -0.31,
                    "rate_window": {"from": "2026-10-13", "to": "2026-11-09", "days": 27}, "weigh_ins_28d": 25,
-                   "series": [{"date": "2026-10-20", "kg": 80.1, "smoothed": 80.0},
-                              {"date": "2026-11-09", "kg": 79.2, "smoothed": 79.12}]},
+                   "series": [{"date": "2026-10-20", "kg": 80.1}, {"date": "2026-11-09", "kg": 79.4}]},
     "calories": {"avg_7d": 2150, "days_logged_7d": 6, "avg_28d": 2210, "days_logged_28d": 1,
                  "estimated_share_pct_28d": 12.5, "target_kcal": 2200},
     "sessions": {"this_week": 3, "target_per_week": 4, "per_week_4w": 2.8},
@@ -1494,18 +1519,20 @@ NB = " "
 
 def test_the_trends_show_every_number(signed, monkeypatch):
     """Every figure of get_trends on Progress, through show, each in the panel of what it is of, in the panels' order. The one
-    left for Goals, how it stands against a week's targets, is there."""
+    left for Goals, how it stands against a week's targets, is there. The weight's rate a week is on no page."""
     page = trends_page(signed, monkeypatch, TRENDS)
     assert signed_in.panels(page) == ["Body weight", "Eaten a day", "Lifts", "Last 28 days"]
     weight, food, days = (signed_in.panel(page, name) for name in ("Body weight", "Eaten a day", "Last 28 days"))
-    assert signed_in.text(weight.find_all("p", "big")[0]) == "79.1 kg"  # 1 dp
+    assert signed_in.text(weight.find_all("p", "big")[0]) == "79.4 kg"  # the latest weigh-in
     assert signed_in.rows(weight) == {"Weigh-ins": "25"}
-    assert signed_in.facts(weight) == {"Latest, before these days": "79.4 kg",
-                                       "Trend, 13 Oct to 9 Nov": "Down 0.31 kg a week"}
+    assert signed_in.facts(weight) == {"Latest": "79.4 kg"}
+    assert "a week" not in signed_in.text(weight) and "0.31" not in page
     assert "Of the last 28 days." in signed_in.text(signed_in.row(weight, "Weigh-ins"))
     assert signed_in.text(food.find_all("p", "big")[0]) == "2,150 kcal"
     assert signed_in.text(food.find_all("span", "note")[0]) == "Average, last 7 days"
-    assert "The dashed line is your goal, 2,200 kcal a day." in signed_in.text(food)
+    [aim] = food.find_all("svg", "aim")  # the goal's dashed line, said to a screen reader and named beside it
+    assert signed_in.described(aim) == "Your goal. The dashed line is your goal, 2,200 kcal a day."
+    assert "Goal 2,200" in signed_in.text(food)
     assert signed_in.rows(food) == {"Last 4 weeks": "2,210 kcal", "To hold your weight, estimated": "2,480 kcal"}
     # A percent is whole.
     assert signed_in.facts(food) == {"Logged": "1 day", "Of the last 7": "6 days", "From estimates": "13%"}
@@ -1546,9 +1573,9 @@ def test_the_trends_without_a_rate_or_a_week_of_food(signed, monkeypatch):
               "note": "The weekly rate needs a weigh-in from 14 to 42 days ago."}
     page = trends_page(signed, monkeypatch, trends)
     weight, food = (signed_in.panel(page, name) for name in ("Body weight", "Eaten a day"))
-    # The service's own note, as written, and no trend a week beside it.
-    assert "The weekly rate needs a weigh-in from 14 to 42 days ago." in signed_in.text(signed_in.row(weight, "Weigh-ins"))
-    assert signed_in.facts(weight) == {"Latest, before these days": "79.4 kg"}
+    # No page gives the weight's rate, so none says what one needs.
+    assert signed_in.facts(weight) == {"Latest": "79.4 kg"} and "weekly rate" not in page
+    assert signed_in.text(signed_in.row(weight, "Weigh-ins")) == "Weigh-ins 25 Latest 79.4 kg Of the last 28 days."
     assert signed_in.text(food.find_all("p", "big")[0]) == "No average"
     assert "No food logged in the last 7 days." in signed_in.text(food)
     assert signed_in.rows(food) == {"Last 4 weeks": "2,210 kcal", "To hold your weight": "Not known yet"}
@@ -1566,49 +1593,48 @@ def test_a_trends_failure_leaves_the_rest_of_progress(signed, monkeypatch):
     assert "The first line starts it" not in page
 
 
-def test_the_progress_chart_draws_the_smoothed_line_and_the_panels_figure_is_the_reads(signed, monkeypatch):
+def test_the_progress_chart_draws_its_reads_points_and_the_large_figure_is_the_latest_weigh_in(signed, monkeypatch):
+    """The line is what the read says of each day. The figure printed large is the latest weigh-in, and never read off the end of
+    the line: the stand-in's ends at 85.4, so a page that printed the line's figure fails."""
     uid = only_user().id
     today = today_of(only_user())
     for days_ago, kg in ((4, 80.0), (3, 80.5), (2, 80.0), (1, 81.0), (0, 79.0)):
         services.log_bodyweight(uid, {"kg": kg, "date": (today - timedelta(days=days_ago)).isoformat()}, "claude")
+    line = signed_in.weight_line(signed.get("/progress").text)
+    assert line["lined"] and [read[3:] for read in line["reads"]] == [[f"{kg}{NB}kg"] for kg in ("80", "80.5", "80", "81", "79")]
     real = web.progress_data.bodyweight_chart
     stood_in = (84.6, 84.8, 85.0, 85.2, 85.4)
 
-    def with_smoothed(*args):
+    def with_others(*args):
         chart = real(*args)
-        chart["points"] = [{**p, "smoothed": s} for p, s in zip(chart["points"], stood_in, strict=True)]
+        chart["points"] = [{**p, "kg": kg} for p, kg in zip(chart["points"], stood_in, strict=True)]
         return chart
 
-    monkeypatch.setattr(web.progress_data, "bodyweight_chart", with_smoothed)
+    monkeypatch.setattr(web.progress_data, "bodyweight_chart", with_others)
     page = signed.get("/progress").text
-    line = signed_in.weight_line(page)
-    assert line["lined"] and [figure for _, _, _, figure, _ in line["reads"]] == [f"{kg:g}{NB}kg" for kg in stood_in]
-    assert [weighed for *_, weighed in line["reads"]] == [f"Weighed {kg:g} kg" for kg in (80, 80.5, 80, 81, 79)]
-    # The panel's own figure is the read's: get_trends' smoothed weight, not the chart's. The stand-in ends at 85.4, which
-    # the read's smoothed weight never does here (rev_b8 finding 6), so a page that printed the chart's figure fails.
-    smoothed = formatting.show(services.get_trends(uid)["bodyweight"]["smoothed"], "bodyweight_derived")
-    assert smoothed != "85.4 kg"
+    assert [read[3:] for read in signed_in.weight_line(page)["reads"]] == [[f"{kg:g}{NB}kg"] for kg in stood_in]
     weight = signed_in.panel(page, "Body weight")
-    assert signed_in.text(weight.find_all("p", "big")[0]) == smoothed
-    assert "7-day average" not in signed_in.text(weight)
-    assert "The line is your trend, which evens out the swings from day to day." in signed_in.text(weight)
+    assert signed_in.text(weight.find_all("p", "big")[0]) == "79 kg"
+    assert f"Down 1 kg since {formatting.day(today - timedelta(days=4), today)}" in signed_in.text(weight)
+    assert "Dots are weigh-ins." in signed_in.text(weight) and "trend" not in signed_in.text(weight).casefold()
 
 
 def test_the_real_trends(signed):
+    """A weigh-in every 2 days, up 0.02 kg a day. The 28 days hold 14 of them, from 79.48 kg 26 days ago to 80 kg today."""
     uid = only_user().id
     today = today_of(only_user())
     for days_ago in range(0, 30, 2):
         services.log_bodyweight(uid, {"kg": 80 - days_ago * 0.02, "date": (today - timedelta(days=days_ago))
                                       .isoformat()}, "claude")
     trends = services.get_trends(uid)["bodyweight"]
+    assert (trends["now"], trends["weigh_ins_28d"], trends["rate_per_week"]) == (80, 14, 0.14)  # 7 days of 0.02 kg
     page = signed.get("/progress").text
-    weight = signed_in.panel(page, "Body weight")
-    assert signed_in.text(weight.find_all("p", "big")[0]) == formatting.show(trends["smoothed"], "bodyweight_derived")
-    window = trends["rate_window"]
-    assert trends["rate_per_week"] > 0  # up 0.02 kg a day
-    assert signed_in.facts(weight)[f"Trend, {formatting.days(window['from'], window['to'], today)}"] == \
-        f"Up {formatting.show(trends['rate_per_week'], 'rate').lstrip('+')} kg a week"
-    assert signed_in.rows(weight)["Weigh-ins"] == str(trends["weigh_ins_28d"]) and signed_in.weight_line(page)["lined"]
+    weight, first = signed_in.panel(page, "Body weight"), formatting.day(today - timedelta(days=26), today)
+    assert signed_in.text(weight.find_all("p", "big")[0]) == "80 kg" and f"Up 0.52 kg since {first}" in signed_in.text(weight)
+    now = formatting.day(today, today)
+    assert signed_in.facts(weight) == {f"Latest, {now}": "80 kg", f"Highest, {now}": "80 kg", f"Lowest, {first}": "79.48 kg"}
+    assert "a week" not in signed_in.text(weight)
+    assert signed_in.rows(weight)["Weigh-ins"] == "14" and signed_in.weight_line(page)["lined"]
 
 
 # ================================================================ review fixes
@@ -1684,10 +1710,18 @@ def test_a_field_of_only_spaces_is_left_out(signed, capture_set_goal):
 
 @pytest.mark.parametrize("rate, shown", [(0, "Level"), (0.0, "Level"), (0.004, "Level"), (-0.004, "Level"),
                                          (1.5, "Up 1.5 kg a week"), (-0.25, "Down 0.25 kg a week")])
-def test_the_weekly_rate_says_its_way_and_zero_has_none(signed, monkeypatch, rate, shown):
-    trends = {**TRENDS, "bodyweight": {**TRENDS["bodyweight"], "rate_per_week": rate}}
-    weight = signed_in.panel(trends_page(signed, monkeypatch, trends), "Body weight")
-    assert signed_in.facts(weight)["Trend, 13 Oct to 9 Nov"] == shown
+def test_a_lifts_weekly_rate_says_its_way_and_zero_has_none(signed, monkeypatch, rate, shown):
+    """The one weekly rate on Progress is a lift's: the weight has none."""
+    real = web.every_lift
+
+    def with_rate(*args):
+        result, points = real(*args)
+        return {**result, "lifts": [{**one, "slope_per_week": rate} for one in result["lifts"]]}, points
+
+    monkeypatch.setattr(web, "every_lift", with_rate)
+    page = trends_page(signed, monkeypatch, TRENDS)
+    assert signed_in.facts(signed_in.row(signed_in.panel(page, "Lifts"), "Back Squat"))["Trend"] == shown
+    assert "a week" not in signed_in.text(signed_in.panel(page, "Body weight"))
 
 
 def test_the_estimate_share_row_shows_0_percent_when_none_is_estimated(signed, monkeypatch):
@@ -1701,9 +1735,9 @@ def test_the_estimate_share_row_shows_0_percent_when_none_is_estimated(signed, m
 
 def test_now_is_named_the_latest_weigh_in_without_one_in_the_last_7_days(signed, monkeypatch):
     old = {**TRENDS, "bodyweight": {**TRENDS["bodyweight"], "now": 80.1,
-                                    "series": [{"date": "2026-10-20", "kg": 80.1, "smoothed": 80.0}]}}
+                                    "now_on": "2026-10-20", "series": [{"date": "2026-10-20", "kg": 80.1}]}}
     weight = signed_in.panel(trends_page(signed, monkeypatch, old), "Body weight")
-    assert signed_in.facts(weight)["Latest, before these days"] == "80.1 kg"
+    assert signed_in.facts(weight) == {"Latest": "80.1 kg"} and signed_in.text(weight.find_all("p", "big")[0]) == "80.1 kg"
     assert "7-day average" not in signed_in.text(weight)
 
 
@@ -1727,8 +1761,7 @@ HEART = {**WAIST, "label": "Resting heart rate 52 bpm", "measurement_kind": "res
 
 
 @pytest.mark.parametrize("values, basis, now, words", [
-    (WEIGHT, "average_7d", f"79.6{NB}kg 7-day average", "the 7-day average"),
-    (WEIGHT, "latest_weigh_in", f"79.6{NB}kg latest weigh-in", "the latest weigh-in"),
+    (WEIGHT, "latest_weigh_in", f"79.6{NB}kg", "the latest weigh-in"),
     ({}, "best_28d", f"85{NB}kg estimated max", "the best estimated max in 28 days"),
     ({}, "latest", f"85{NB}kg estimated max", "the latest session's estimated max"),
     (RUN, "best_28d", "29:30", f"the best 5{NB}km time in 28 days"),
@@ -1736,7 +1769,7 @@ HEART = {**WAIST, "label": "Resting heart rate 52 bpm", "measurement_kind": "res
     ({**RUN, "distance_km": 10.55}, "latest", "29:30", f"the latest 10.55{NB}km time"),
     (WAIST, "latest", f"86.5{NB}cm", "the latest waist"),
     (HEART, "latest", f"57{NB}bpm", "the latest resting heart rate"),
-], ids=["weight-average", "weight-latest", "lift-best", "lift-latest", "run-best", "run-latest", "run-10.55",
+], ids=["weight-latest", "lift-best", "lift-latest", "run-best", "run-latest", "run-10.55",
         "waist", "resting-hr"])
 def test_the_now_figure_says_what_it_is_by_its_now_basis(signed, fake_goals, values, basis, now, words):
     """Section L's now table, each kind and now_basis: the figure in the goal's unit on its row, named where it could be
@@ -1824,11 +1857,13 @@ def test_a_note_shows_only_as_not_enough_datas_meaning(signed, fake_goals):
 
 
 def test_the_now_figure_prints_what_plan_line_prints_widened_when_it_is(signed, fake_goals):
-    """Rule 2: through show with page=True, widened exactly when formatting.widen([latest, should_be_today]) is."""
+    """Rule 2: through show with page=True, widened exactly when formatting.widen([latest, should_be_today]) is. A body weight
+    is a weigh-in, shown as it was logged whether the plan's figure beside it is widened or not."""
     wide = one_goal(signed, fake_goals, **{**WEIGHT, "latest": 79.01, "should_be_today": 78.9566})
     assert now_of(wide) == f"79.01{NB}kg"
     plain = one_goal(signed, fake_goals, **{**WEIGHT, "latest": 79.01, "should_be_today": 78.5})
-    assert now_of(plain) == f"79{NB}kg"
+    assert now_of(plain) == f"79.01{NB}kg"
+    assert [dict(goal["facts"])["Plan for today"] for goal in (wide, plain)] == [f"78.96{NB}kg", f"78.5{NB}kg"]
     run = one_goal(signed, fake_goals, **{**RUN, "latest": 29.5 + 0.4 / 60, "should_be_today": 29.5 - 0.4 / 60})
     assert now_of(run) == "29:30.4"  # the two print 29:30, 0.8 s apart: tenths of a second
     assert formatting.widen([79.01, 78.9566], "bodyweight_derived")
@@ -1903,7 +1938,7 @@ def test_each_card_on_the_page_is_its_goal_charts_goal(signed, monkeypatch, stat
 
 @pytest.mark.parametrize("state", ["four weeks", "edge", "line ended"])
 def test_rule_2_on_the_real_page_the_now_figure_is_plan_lines(signed, monkeypatch, state):
-    """Each real goal, on the four-week account (one widens), the edge account (every kind, on the line) and past its
+    """Each real goal, on the four-week account, the edge account (every kind, on the line) and past its
     date: the now figure, its no-break space made plain, is the figure plan_line gives for now."""
     goals_page_state(state, monkeypatch)
     page = signed.get("/goals").text
@@ -1911,25 +1946,29 @@ def test_rule_2_on_the_real_page_the_now_figure_is_plan_lines(signed, monkeypatc
     assert goals
     for g in goals:
         now = now_of(signed_in.goal(page, g["goal_id"])).replace(NB, " ")
-        said = re.match(r"(?:On the plan line today, at )?(.+?)(?: now against | now, at the target\.|\.$)",
+        said = re.match(r"(?:On the plan line today, at )?(.+?)(?: now against | now, at the target\.| now, from |\.$)",
                         g["plan_line"]).group(1)
         assert now == said, (now, g["plan_line"])
     if state == "four weeks":
-        assert now_of(signed_in.goal(page, 1)) == f"79.01{NB}kg"
+        assert now_of(signed_in.goal(page, 1)) == f"78.6{NB}kg"  # the last weigh-in of the 28
     if state == "edge":
         assert {g["kind"] for g in goals} == {"bodyweight", "lift", "cardio_best", "measurement"}
 
 
 def test_a_goal_on_track_and_short_of_todays_plan_says_one_verdict(signed, monkeypatch):
-    """Section E1's case on the fixed day: short of the plan line today, and on track by projection. One verdict, never
-    behind (signed-in-look.md, decision 2), with the plan's own figure for today inside the goal."""
+    """Section E1's case on the fixed day, with a second weigh-in today of 79.3 kg: short of the plan line today, and on track
+    by projection. One verdict, never behind (signed-in-look.md, decision 2), with the plan's figure for today in the goal."""
     from .test_pages_text import parse, tr  # noqa: PLC0415 - test_pages_text imports test_web
 
-    goals_page_state("four weeks", monkeypatch)
+    uid = goals_page_state("four weeks", monkeypatch)
+    assert "error" not in services.log_bodyweight(uid, {"kg": 79.3, "date": "2026-11-10", "mode": "reading"}, "claude")
+    [held] = [g for g in services.goal_charts(uid)["goals"] if g["goal_id"] == 1]
+    assert (held["status"], held["vs_plan"]) == ("on track", "behind")
     [goal] = [d for d in parse(signed.get("/goals").text).find_all("details", "goal") if d.attrs["id"] == "goal-1"]
     said = tr.squash(goal.text()).replace(NB, " ")
-    assert said.startswith("Body weight 77 kg On track") and "ehind" not in said
-    assert [v.text().replace(NB, " ") for t, v in zip(goal.find_all("dt"), goal.find_all("dd")) if t.text() == "Plan for today"] == ["78.96 kg"]
+    assert said.startswith("Body weight 77 kg On track") and "ehind" not in said and "79.3 kg now, by Tue 5 Jan 2027" in said
+    # 79.9 kg less 27 of the plan's 83 days of 2.9 kg is 78.957 kg.
+    assert signed_in.facts(goal)["Plan for today"] == "79 kg"
 
 
 def test_a_goal_past_its_date_says_the_target_and_no_days(signed, monkeypatch):
@@ -1939,7 +1978,7 @@ def test_a_goal_past_its_date_says_the_target_and_no_days(signed, monkeypatch):
     goal = signed_in.goal(signed.get("/goals").text, g["goal_id"])
     assert (goal["verdict"], goal["well"]) == ("4 kg to go", False)
     assert goal["way"] == {"says": f"79{NB}kg now, from 80{NB}kg. The goal is 75{NB}kg.", "mark": False}  # no plan of today
-    assert goal["small"] == f"79{NB}kg latest weigh-in now, by Fri 13 Nov"
+    assert goal["small"] == f"79{NB}kg now, by Fri 13 Nov"
     assert goal["facts"][0] == ("Now is", "the latest weigh-in")
     # Nothing is left to be done by that date, so it does not say to ask.
     assert goal["notes"] == ["The date is past, and the target was not reached."]
@@ -2137,19 +2176,20 @@ def test_each_goal_chart_is_its_read_drawn_on_the_pages_today(signed, monkeypatc
 
 
 def test_the_four_week_charts_on_the_fixed_day(signed, monkeypatch):
-    """The three goals of the four weeks: each a line of its days, and the body weight goal in full. Its now figure and its
-    plan for today are the widened plan_line's, while its start and its days stay unwidened."""
+    """The three goals of the four weeks: each a line of its days, and the body weight goal in full, by hand. It goes from 79.9
+    kg to 78.6, its last weigh-in. The plan is 2.9 kg over 83 days: 78.957 kg on day 27, so it is ahead, and 1.6 kg over the
+    8 weeks left is 0.2 a week."""
     goals_page_state("four weeks", monkeypatch)
     page = signed.get("/goals").text
     assert [len(signed_in.goal(page, goal_id)["path"]["reads"]) for goal_id in (1, 2, 3)] == [28, 6, 4]
     weight = signed_in.goal(page, 1)
-    assert weight["path"].pop("reads")[-1] == ("Tue 10 Nov", f"79{NB}kg") and len(weight.pop("forms")) == 2
+    assert weight["path"].pop("reads")[-1] == ("Tue 10 Nov", f"78.6{NB}kg") and len(weight.pop("forms")) == 2
     assert weight == {
-        "name": "Body weight 77 kg", "verdict": "On track", "well": True,
-        "small": f"79.01{NB}kg 7-day average now, by Tue 5 Jan 2027",
-        "way": {"says": f"79.01{NB}kg now, from 79.9{NB}kg. The goal is 77{NB}kg.", "mark": True},
-        "facts": [("Now is", "the 7-day average"), ("Started at", f"79.9{NB}kg, Wed 14 Oct"), ("Plan for today", f"78.96{NB}kg"),
-                  ("Needed", f"-0.25{NB}kg a week"), ("So far", f"-0.29{NB}kg a week")],
+        "name": "Body weight 77 kg", "verdict": "Ahead", "well": True,
+        "small": f"78.6{NB}kg now, by Tue 5 Jan 2027",
+        "way": {"says": f"78.6{NB}kg now, from 79.9{NB}kg. The goal is 77{NB}kg.", "mark": True},
+        "facts": [("Now is", "the latest weigh-in"), ("Started at", f"79.9{NB}kg, Wed 14 Oct"), ("Plan for today", f"79{NB}kg"),
+                  ("Needed", f"-0.2{NB}kg a week"), ("So far", f"-0.29{NB}kg a week")],
         "notes": ["Going by the entries so far it is reached on Sun 13 Dec at the soonest. "
                   "It is as likely as not by Mon 28 Dec. How late it can be is not clear yet."],
         "path": {"name": "Body weight 77 kg. From Wed 14 Oct to Tue 5 Jan 2027, with the plan as a dashed line.", "plan": True, "words": [f"77{NB}kg"]},
@@ -2295,8 +2335,8 @@ def test_the_facts_words_for_each_missing_fact_and_a_reached_goal(signed, fake_g
 
 
 def test_plan_for_today_prints_the_figure_plan_line_prints_widened_and_not(signed, fake_goals):
-    """Rule 2: Plan for today is the plan figure plan_line prints, widened exactly when the now figure is."""
-    for state, plan, now in (("weight widened", f"78.96{NB}kg", f"79.01{NB}kg"), ("weight plain", f"78.5{NB}kg", f"79{NB}kg"),
+    """Rule 2: Plan for today is the plan figure plan_line prints, widened when it would read the same as the figure for now."""
+    for state, plan, now in (("weight widened", f"78.96{NB}kg", f"79.01{NB}kg"), ("weight plain", f"78.5{NB}kg", f"79.01{NB}kg"),
                              ("run widened", "29:29.6", "29:30.4")):
         goal = one_goal(signed, fake_goals, **FACT_STATES[state])
         assert (dict(goal["facts"])["Plan for today"], now_of(goal)) == (plan, now), state
@@ -2305,8 +2345,8 @@ def test_plan_for_today_prints_the_figure_plan_line_prints_widened_and_not(signe
 @pytest.mark.parametrize("state", ["four weeks", "edge", "line ended"])
 def test_plan_for_today_on_the_real_page_is_the_plan_figure_plan_line_says(signed, monkeypatch, state):
     """Each real goal off its plan: Plan for today, its no-break space made plain, is the plan figure in plan_line. On the
-    line there is none (rule 3), and none once the date is past: the figure plan_line gives then is the target, which the
-    way to it says."""
+    line there is none (rule 3), and none once the date is past: plan_line then says how far there was to go and the date, and
+    the way to it says the target."""
     uid = goals_page_state(state, monkeypatch)
     page = signed.get("/goals").text
     goals = services.goal_charts(uid)["goals"]
@@ -2316,13 +2356,14 @@ def test_plan_for_today_on_the_real_page_is_the_plan_figure_plan_line_says(signe
         if g["vs_plan"] == "on the line":
             assert plan is None and len(goal["facts"]) == 4
             continue
-        said = re.search(r" now against (?:the target of )?(.+?)(?: on the plan line today)?: ", g["plan_line"]).group(1)
         if g["line_ended"]:
-            assert plan is None and goal["way"]["says"].replace(NB, " ").endswith(f"The goal is {said}.")
+            assert g["plan_line"] == "79 kg now, from 80 kg: 4 kg to go. The date was Fri 13 Nov."
+            assert plan is None and goal["way"]["says"].replace(NB, " ").endswith("The goal is 75 kg.")
             continue
+        said = re.search(r" now against (?:the target of )?(.+?)(?: on the plan line today)?: ", g["plan_line"]).group(1)
         assert plan.replace(NB, " ") == said, (goal["facts"], g["plan_line"])
     if state == "four weeks":
-        assert dict(signed_in.goal(page, 1)["facts"])["Plan for today"] == f"78.96{NB}kg"
+        assert dict(signed_in.goal(page, 1)["facts"])["Plan for today"] == f"79{NB}kg"
     if state == "edge":
         assert {g["vs_plan"] for g in goals} == {"on the line"}
 
