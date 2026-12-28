@@ -89,13 +89,14 @@ def _left_out(unsaid, out: dict) -> frozenset[str]:
 
 def _weighed(user_id: int, ask, today: date) -> dict:
     """What the marks of a weight's line are, which the read has drawn (_Moment.weight_line): {by, latest, when}, by the same
-    body.line. by, latest: None unless each is a week's average. when: each mark's first day to its days in words."""
+    body.line. by, latest: None unless each is a week's average. when: a week's first day to its days in words, and nothing of a
+    line by the day."""
     with db.new_session() as s:
         m = page_reads._Moment(s, s.get(User, user_id), ask, today)
         line = body.line(m.weighed, today, m.start, m.last)
-        when = {point.first: formatting.days(point.first, point.last, today) for point in line.points}
         if line.by != "week" or not line.points:
-            return {"by": None, "latest": None, "when": when}
+            return {"by": None, "latest": None, "when": {}}
+        when = {point.first: formatting.days(point.first, point.last, today) for point in line.points}
         day, kg = body.latest(m.weighed, today)
         return {"by": WEEKLY, "latest": [m.number(kg, "weigh_in"), formatting.day(day, today)], "when": when}
 
