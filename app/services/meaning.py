@@ -7,7 +7,8 @@ points(s, user, rows, today) -> [Point]
     its kind and its id or ids. Each kind has its reader in READERS, and a new kind is a new row there:
         a workout       a new best with the day of the one it beat, else how close it is to the best, else up on last time
         food            what is left of today's targets, or how far over them
-        a weigh-in      the pace of the smoothed weight, when there is a weigh-in to measure it from
+        a weigh-in      the first one at or past the target of a goal; else the pace of the smoothed weight, when there is a
+                        weigh-in to measure it from
         a measurement   what it did since the one before, or that it is outside the usual range
         cardio          the longest or the fastest so far, and what is left of the week's target
         a climb         the hardest done so far
@@ -31,7 +32,7 @@ from datetime import date, timedelta
 
 from sqlalchemy import select
 
-from app import calllog, fitness_store, formatting, grades, measure_store, metrics, users, usual
+from app import calllog, fitness_store, formatting, grades, measure_store, metrics, users, usual, weight_store
 from app.fitness_store import ActivityCardio as CardioEntry, ActivitySession as LiftSession
 from app.models import User
 from app.services import (body, cardio, common, food, goals, lifts, measure, measurements, memory, page_reads, subjects, targets,
@@ -42,7 +43,7 @@ NEAR_PCT = 5      # a figure this close to the best, in % of the best, is said t
 WORTH_SAYING = "worth_saying"
 
 # In what order they are said, the first the most worth it.
-REACHED, BEST, LEFT, NEAR, TO_GO, UP, PACE = range(7)
+REACHED, SCALE_THERE, BEST, LEFT, NEAR, TO_GO, UP, PACE = range(8)
 
 # How each of a lift's measures (lifts.MOVES) is said: its quantity (app.formatting), its words after the figure, and
 # the gap that is close whatever the best is: 1 rep.
@@ -227,11 +228,44 @@ def _food(now: _Saved) -> list[Point]:
 
 # ================================================================ body weight and measurements
 
+def _held_kg(now: _Saved) -> list[tuple[date, float]]:
+    """(day, kg) of each weigh-in this call corrected, or replaced with a later one of its day, as it stood before."""
+    kept = weight_store.history.c
+    return [(date.fromisoformat(held["date"]), held["kg"]) for held in map(json.loads, now.s.scalars(select(kept.snapshot).where(
+        kept.user_id == now.user.id, kept.request_id == calllog.REQUEST_ID.get())))]
+
+
+def _scale_there(now: _Saved, g: dict, held: list, basis: str) -> Point | None:
+    """The first weigh-in at or past a goal's target since the goal was chosen, when this call wrote it: a goal goes by its own
+    figure (basis), which gets there days later, so the day itself is said. Read off the weigh-ins as they stand, so one that is
+    deleted or corrected counts no more. At the target is by the figure the scale shows, in the person's unit."""
+    if g["direction"] is None or g["status"] == "reached":
+        return None
+    since, target, lower = date.fromisoformat(g["start_date"]), g["target_value"], g["direction"] == "down"
+    level = lambda kg: formatting.is_zero(kg - target, "weigh_in", units=now.units)  # noqa: E731
+    there = lambda day, kg: metrics.on_or_before(day, now.today) >= since and (  # noqa: E731
+        level(kg) or metrics.reached(kg, target, lower))
+    mine = {row.id for row in now.rows}
+    first = next((row for row in held if row.id in mine and there(row.date, row.kg)), None)
+    if first is None or any(there(row.date, row.kg) for row in held if row.id not in mine) or any(
+            there(*was) for was in _held_kg(now)):
+        return None
+    day = metrics.on_or_before(first.date, now.today)
+    shows = f"The scale shows {now.show(first.kg, 'weigh_in')}" if day == now.today else \
+        f"On {now.on(day)} the scale showed {now.show(first.kg, 'weigh_in')}"
+    goal = "your goal weight" if level(first.kg) else f"past your goal weight of {now.show(target, 'weigh_in')}"
+    return Point(weight.KIND, g["label"], f"{shows}, {goal}, for the first time since you chose it. Your {basis} is "
+                 f"{_latest(now, g)}, and the goal counts as reached once that gets there.", SCALE_THERE,
+                 {**_figures(g), "scale": first.kg, "scale_on": day})
+
+
 def _weigh_in(now: _Saved) -> list[Point]:
     """An open goal of body weight has the word. With none, the pace of the smoothed weight."""
-    to_go = _goals(now, weight.KIND, lambda g: g["kind"] == "bodyweight")
-    points = [(row.date, row.kg) for row in body.weigh_ins(now.s, now.user.id, now.today)]
-    pace = metrics.trend_rate(metrics.ewma(body.series(points, now.today), now.today), now.today)
+    held = body.weigh_ins(now.s, now.user.id, now.today)
+    points = body.series([(row.date, row.kg) for row in held], now.today)
+    to_go = [_scale_there(now, g, held, basis) or _to_go(now, weight.KIND, g, basis)
+             for g in _open(now, lambda g: g["kind"] == "bodyweight") for basis in [_basis(g, points, now.today)]]
+    pace = metrics.trend_rate(metrics.ewma(points, now.today), now.today)
     if to_go or pace is None:
         return to_go
     zero = formatting.is_zero(pace["per_week"], "weight_rate", units=now.units)
@@ -329,24 +363,48 @@ def _climb(now: _Saved) -> list[Point]:
 
 # ================================================================ goals
 
+def _open(now: _Saved, meant: Callable[[dict], bool]) -> list[dict]:
+    """The open goals these entries are of, each with where the person is on it."""
+    return [g for g in goals.open_numbers(now.s, now.user, now.today) if meant(g) and g["latest"] is not None]
+
+
 def _goals(now: _Saved, of: str, meant: Callable[[dict], bool]) -> list[Point]:
-    """What is left to each open goal these entries are of. A goal of a grade has no amount left: its line says where it is."""
-    out = []
-    for g in goals.open_numbers(now.s, now.user, now.today):
-        if not meant(g) or g["latest"] is None:
-            continue
-        figures = {name: g[name] for name in ("goal_id", "latest", "target_value", "target_date", "status", "vs_plan")}
-        by = f" by {now.on(date.fromisoformat(g['target_date']))}" if g["target_date"] else ""
-        if g["status"] == "reached":
-            out.append(Point(of, g["label"], f"You have reached your goal, {g['label']}.", REACHED, figures))
-        elif goals.KINDS[g["kind"]].amount:
-            quantity = goals.goal_quantity(g["kind"], g["unit"])
-            gap = goals.figure(abs(g["target_value"] - g["latest"]), "time_gap" if quantity == "goal_time" else quantity,
-                               units=now.units)
-            basis = (f", from your 7-day average of {goals.figure(g['latest'], quantity, units=now.units)}"
-                     if g["kind"] == "bodyweight" else "")
-            out.append(Point(of, g["label"], f"{gap} to go to your goal, {g['label']}{by}{basis}.", TO_GO, figures))
-    return out
+    """What is left to each open goal these entries are of."""
+    return [point for g in _open(now, meant) if (point := _to_go(now, of, g))]
+
+
+def _to_go(now: _Saved, of: str, g: dict, basis: str = "") -> Point | None:
+    """What is left to a goal. One of a grade has no amount left: its line says where it is. basis: the name of the figure it
+    goes by, where that is not the entry just logged."""
+    if g["status"] == "reached":
+        return Point(of, g["label"], f"You have reached your goal, {g['label']}.", REACHED, _figures(g))
+    if not goals.KINDS[g["kind"]].amount:
+        return None
+    by = f" by {now.on(date.fromisoformat(g['target_date']))}" if g["target_date"] else ""
+    quantity = goals.goal_quantity(g["kind"], g["unit"])
+    gap = goals.figure(abs(g["target_value"] - g["latest"]), "time_gap" if quantity == "goal_time" else quantity,
+                       _close(now, g), now.units)
+    read = f", from your {basis} of {_latest(now, g)}" if basis else ""
+    return Point(of, g["label"], f"{gap} to go to your goal, {g['label']}{by}{read}.", TO_GO, _figures(g))
+
+
+def _figures(g: dict) -> dict:
+    return {name: g[name] for name in ("goal_id", "latest", "target_value", "target_date", "status", "vs_plan")}
+
+
+def _close(now: _Saved, g: dict) -> bool:
+    """Whether what is left would show as 0: then a goal's figures are shown one step finer, as 0 left is a goal reached."""
+    return formatting.is_zero(g["target_value"] - g["latest"], goals.goal_quantity(g["kind"], g["unit"]), units=now.units)
+
+
+def _latest(now: _Saved, g: dict) -> str:
+    return goals.figure(g["latest"], goals.goal_quantity(g["kind"], g["unit"]), _close(now, g), now.units)
+
+
+def _basis(g: dict, points: list, today: date) -> str:
+    """The name of the figure a goal goes by, as the goals have it: smoothed trend."""
+    since = goals.KINDS[g["kind"]].since[goals.now_basis(g["kind"], points, today)]
+    return since.partition(",")[0].removeprefix("the ")
 
 
 # ================================================================ the answer
