@@ -19,6 +19,7 @@ from app import agent_text, site, site_apps, web
 from app.services import account
 
 from . import site_frame, text_rules as tr
+from .conftest import started
 from .test_pages_text import ERROR_PAGES, Node, page_findings, parse, render_error_page
 from .test_web import CSP, NO_WEB, PRIVACY_LINE, SITE, client, only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -100,7 +101,7 @@ def test_the_signed_in_pages_keep_their_own_frame(client):
     sign_in(client)
     for path in ("/settings", "/progress", "/goals"):
         page = client.get(path).text
-        assert "/static/site/" not in page and "/static/style.css" in page, path
+        assert "/static/site/signed-in.css" in page and "/static/site/base.css" not in page and "/static/style.css" not in page, path
 
 
 @pytest.mark.parametrize("old, new", [
@@ -376,6 +377,7 @@ def test_every_set_up_step_of_first_day_is_shown_or_folded_once(client):
 
 def test_a_visitor_reads_no_database(client):
     from .test_page_rules import statements_during  # noqa: PLC0415
+    started(client)  # the app's own start-up read ends first, so it is not counted as the visitor's
     for path in PAGES:
         client.cookies.clear()
         r, statements = statements_during(lambda p=path: client.get(p))
@@ -387,3 +389,24 @@ def test_every_page_answers_head_and_refuses_a_post(client):
         head = client.head(path)
         assert head.status_code == 200 and head.content == b"", path
         assert client.post(path).status_code in (403, 404, 405), path
+
+
+def test_the_menu_names_places_that_are_there_and_the_story_cuts_to_each(client):
+    home = client.get("/").text
+    for address, _ in site.MENU:
+        path, _, place = address.partition("#")
+        assert client.get(path).status_code == 200 and (not place or f'id="{place}"' in home), address
+    script = (web.HERE / "static/site/story.js").read_text(encoding="utf-8")
+    for address, _ in site.MENU:
+        assert "#" not in address or address.partition("#")[2] in script, address
+
+
+def test_home_opens_as_plain_words_until_its_script_is_here(client):
+    """The story holds its room, 15 screens of scroll, only once .on is there, which its script puts on. Without that a slow
+    first load is a page that does not answer a scroll."""
+    home = client.get("/").text
+    assert re.search(r'<div class="story" id="story"', home) and 'src="/static/site/img/paint/lifter-first.webp"' in home
+    sheet = (web.HERE / "static/site/base.css").read_text(encoding="utf-8")
+    assert re.search(r"(?m)^\.on \{ height: \d+svh; \}", sheet) and not re.search(r"(?m)^\.story \{", sheet)
+    for name in ("lifter-first", "lifter-first-tall"):
+        assert (web.HERE / f"static/site/img/paint/{name}.webp").stat().st_size < 30_000, name

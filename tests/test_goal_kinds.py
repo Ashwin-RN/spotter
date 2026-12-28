@@ -14,6 +14,7 @@ from app import db, details, finish, formatting, grades, mcp_schemas, metrics, s
 from app.fitness_store import PlanGoal
 from app.models import User
 from app.services import goals, lifts
+from tests import signed_in
 from tests.test_figures_past import clock  # noqa: F401 - fixture
 from tests.test_pieces_areas import Diary, ago, diary  # noqa: F401 - fixtures
 from tests.test_rebirth_memory import DAY, ok, person, site, switched  # noqa: F401 - fixtures
@@ -540,26 +541,28 @@ def test_every_new_kind_is_true_of_every_record(person, diary, clock, who):
 
 # ================================================================ the page
 
-def test_the_page_says_a_climb_by_its_grade_and_draws_no_line(site, clock):
+def test_the_page_says_a_climb_by_its_grade_and_draws_nothing(site, clock):
+    """A grade has no distance to the next: no way, no path, no plan, no pace, and no figure of the store's own scale."""
     client, _, uid, _ = site
     clock(DAY)
     made = Diary(uid)
     made.climb(ago(4), "V4")
     made.save()
-    ok(ask(uid, kind="climb", scale="V", grade="V6"))
-    html = client.get("/goals").text
-    [card] = re.findall(r'<li class="goal".*?</li>', html, re.S)
-    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", card))
-    assert "V4 now" in text and "The goal is V6." in text and "Where it stands" in text
-    for gone in ("None", "Needed", "So far", "Plan line", "<svg", "5.5"):
-        assert gone not in card, gone
+    goal_id = ok(ask(uid, kind="climb", scale="V", grade="V6"))["id"]
+    goal = signed_in.goal(client.get("/goals").text, goal_id)
+    assert [form["button"] for form in goal.pop("forms")] == ["I hit it", "Drop it"]
+    assert goal == {
+        "name": "Climb V6", "verdict": "Too early to say", "well": False, "small": "V4 now, by Wed 17 Mar 2027",
+        "way": None, "path": None, "ends": [],
+        "facts": [("Now is", "the hardest done in 28 days"), ("Started", "Thu 17 Dec")],
+        "notes": ["No day is given for a grade: grades have an order, and no distance from one to the next."]}
 
 
 @pytest.mark.parametrize("units", [None, POUNDS])
-def test_the_page_says_each_figure_with_its_word(site, clock, monkeypatch, units):
-    """goals.html alone: the chart's own steps are of another file."""
+def test_the_page_says_each_figure_with_its_word(site, clock, units):
+    """Now, the start, today's plan, the target and the pace, each as goal_charts' own sentence and figures say it, in the
+    person's unit."""
     client, _, uid, _ = site
-    monkeypatch.setattr(web, "goal_chart", lambda *a, **more: {"svg": "", "legend": []})
     clock(ago(80))
     if units:
         ok(services.update_settings(uid, {"weight_unit": "lb", "distance_unit": "mi"}, "web"))
@@ -568,13 +571,22 @@ def test_the_page_says_each_figure_with_its_word(site, clock, monkeypatch, units
         ok(ask(uid, kind=kind, **NEW[kind]))
     clock(DAY)
     held = {g["kind"]: g for g in goals.goal_charts(uid, units)["goals"]}
-    html = client.get("/goals").text.replace("\xa0", " ").replace("&nbsp;", " ")
-    cards = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", card)) for card in re.findall(r'<li class="goal".*?</li>', html, re.S)]
-    for card, kind in zip(cards, held):
-        assert "None" not in card and held[kind]["plan_line"] in card, kind
-    assert "8 reps now" in cards[0] and re.search(r"Needed\+\d\S* reps a week", cards[0])
-    assert re.search(rf"Needed\+0\.\d+ {'mi' if units else 'km'} a week", cards[1])
-    assert re.search(r"Needed\+0\.\d{3} times a week", cards[2]) and "times body weight now against" in cards[2]
+    page = client.get("/goals").text
+    distance = "mi" if units else "km"
+    shown = {}
+    for kind, g in held.items():
+        goal = shown[kind] = signed_in.goal(page, g["goal_id"])
+        now, plan = (said.replace("\xa0", " ") for said in (goal["way"]["says"].split(" now, from ")[0],
+                                                            dict(goal["facts"])["Plan for today"]))
+        assert g["plan_line"].startswith(f"{now} now against {plan} on the plan line today: "), (kind, g["plan_line"])
+        assert goal["small"].startswith(goal["way"]["says"].split(" now, ")[0] + " now, by ") and "None" not in str(goal)
+    assert shown["reps"]["small"].replace("\xa0", " ").startswith("8 reps now, ")
+    pace = {kind: dict(goal["facts"])["Needed"].replace("\xa0", " ") for kind, goal in shown.items()}
+    assert re.fullmatch(r"\+0\.\d+ reps a week", pace["reps"])
+    assert re.fullmatch(rf"\+0\.\d+ {distance} a week", pace["distance"])
+    assert re.fullmatch(r"\+0\.\d{3} times a week", pace["times_weight"])
+    assert " times body weight now, " in shown["times_weight"]["small"].replace("\xa0", " ")
+    assert f" {distance} now, " in shown["distance"]["small"].replace("\xa0", " ")
 
 
 @pytest.mark.parametrize("kind, drawn", [

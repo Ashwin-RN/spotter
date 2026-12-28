@@ -41,7 +41,7 @@
   {% else %}
   <header class="top-out">
     <a class="brand" href="/">Spotter</a>
-    <nav aria-label="Site">{% if web_ready %}<a href="/sign-in">Sign in</a>{% endif %}<a class="line" href="/setup">Add Spotter</a></nav>
+    {{ site.menu(request.url.path, ("/sign-in", "Sign in") if web_ready else none, "/setup") }}
   </header>
   {% endif %}{% endblock %}
   <div id="main" tabindex="-1"></div>

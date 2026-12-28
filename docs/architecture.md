@@ -54,7 +54,7 @@ A new sport is a page in layer 2 and rows in layer 4, as climbs are: `write_log`
 | 6 | The sums. They touch no database | `metrics.py`, `lifting.py`, `worked.py`, `usual.py`, `chance.py`, `finish.py`, `around.py` |
 | 7 | The figures become sentences, the same ones on a page and in a chat | `services/page_reads.py`, `formatting.py` |
 
-The pages behind sign-in (`web.py`, `view_web.py`, `context_web.py`, `charts.py`) join at step 4, so a page and a chat can not disagree.
+The pages behind sign-in (`web.py`, `view_web.py`, `context_web.py`, `signed_in_web.py`, `charts.py`, `drawn.py`) join at step 4, so a page and a chat can not disagree.
 
 ## What lets the functions work together
 

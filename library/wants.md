@@ -13,39 +13,39 @@ A new person is asked 3 questions, once. This file holds the questions, what eac
 
 ### `next_step`: Should your AI suggest what to do next in training?
 
-Whether a next step comes with an answer. You can always ask for one.
+Whether answers include a next step. You can always ask.
 
 | Answer | Kept as | What Spotter then does |
 |---|---|---|
 | No, only my numbers | `no` | Adds no next step. |
-| Only from my program or my coach | `program` | Goes by the program you saved, and nothing else. |
-| Yes, when I ask about a lift or about today | `when_asked` | The answer brings the next step with it. |
+| Only from my program or my coach | `program` | Uses only your saved program. |
+| Yes, when I ask about a lift or about today | `when_asked` | It comes with the answer. |
 | Yes, without waiting | `always` | Also after each workout you log. |
 
 A skip means: the same as `no`.
 
 ### `detail`: How detailed should answers be?
 
-How much Spotter hands your AI when you ask how you are doing.
+How much your AI gets when you ask how you are doing.
 
 | Answer | Kept as | What Spotter then does |
 |---|---|---|
-| Only the takeaway | `takeaway` | The few sentences that answer you. |
-| Takeaway and key numbers | `key_numbers` | Those, and the figures behind them. |
-| Full detail | `full` | Also how each number was worked out. |
+| Only the takeaway | `takeaway` | A few sentences. |
+| Takeaway and key numbers | `key_numbers` | Adds the figures behind it. |
+| Full detail | `full` | Adds how each number was worked out. |
 
 A skip means: the same as `full`.
 
 ### `missed`: If you miss a target, how should it come up?
 
-Where a missed target stands when you ask how you are doing.
+For when you ask how you are doing.
 
 | Answer | Kept as | What Spotter then does |
 |---|---|---|
-| Only when I ask | `when_asked` | It is left out until you ask about it. |
-| Briefly, at the end | `briefly` | One sentence, last. |
-| Tell me straight | `straight` | Said plainly: a goal in its place, a target after your goals. |
-| Push me | `push` | Said plainly, with what is left to do. Never about food or body weight. |
+| Only when I ask | `when_asked` | Left out until then. |
+| Briefly, at the end | `briefly` | 1 sentence. |
+| Tell me straight | `straight` | Said plainly, with your goals or right after them. |
+| Push me | `push` | Adds what is left to do. Never about food or body weight. |
 
 A skip means: the same as `briefly`.
 

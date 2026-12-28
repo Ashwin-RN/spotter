@@ -10,6 +10,8 @@ Read against `time-frames` at `58fd978`, 2026-12-04, before that branch is merge
 this design built in full as a mutation: 44 test files that read these pages, the charts or the stylesheet, run
 whole.
 
+**28 December 2026:** the body weight card on Progress is drawn by [signed-in-look](signed-in-look.md) now. A lift's page keeps this card.
+
 ## For the owner
 
 | What | Today (`58fd978`) | After |

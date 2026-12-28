@@ -19,7 +19,7 @@ from .test_web import CSP, client, seam, web_client  # noqa: F401 - fixtures
 
 @pytest.mark.parametrize("name", sorted(f"{n}.woff2" for n in FONTS) + sorted(OFL_FILES))
 def test_each_font_file_and_its_licence_answers_from_static(client, name):
-    r = client.get(f"/static/fonts/{name}")
+    r = client.get(f"/static/site/fonts/{name}")
     assert r.status_code == 200, name
     assert r.content == (FONTS_DIR / name).read_bytes()
     assert r.headers["content-security-policy"] == CSP
@@ -42,12 +42,16 @@ THEME = ['<meta name="color-scheme" content="light dark">',
 _THEME_META = re.compile(r'<meta name="(?:color-scheme|theme-color)"[^>]*>')
 
 
-# The public pages' frame is dark by day and by night (2026-12-27): one scheme, one bar colour.
+# The public pages' frame is dark by day and by night (2026-12-27): one scheme, one bar colour. So are the 4 pages behind
+# the tabs (2026-12-28), each also as the answer to a form of its own sent back with its error, and no other page.
+ALWAYS_DARK = ("/day/{date}", "/progress", "/goals", "/settings",
+               "/day/{date}/food", "/day/{date}/cardio", "/day/{date}/weigh-in", "/day/{date}/measurement",
+               "/settings/targets", "/settings/claude-can")
 PUBLIC_THEME = ['<meta name="color-scheme" content="dark">', '<meta name="theme-color" content="#07080b">']
 
 
 def theme_of(markup: str) -> list[str]:
-    return PUBLIC_THEME if 'href="/static/site/base.css?v=' in markup else THEME
+    return PUBLIC_THEME if re.search(r'href="/static/site/(?:base|signed-in)\.css\?v=', markup) else THEME
 
 
 def theme_metas(markup: str) -> list[str]:
@@ -67,7 +71,8 @@ def test_every_page_carries_the_day_and_night_metas_in_order(client, monkeypatch
     seen = sweep(client, "four weeks")
     assert len(seen) >= 20
     wrong = [s.address for s in seen if theme_metas(s.markup) != theme_of(s.markup)]
-    assert {s.address for s in seen if theme_of(s.markup) == PUBLIC_THEME and not s.message} == {"/", "/hi"}
+    dark = {s.address.split("?")[0] for s in seen if theme_of(s.markup) == PUBLIC_THEME and not s.message}
+    assert {re.sub(r"\d{4}-\d\d-\d\d", "{date}", address) for address in dark} == {"/", "/hi", *ALWAYS_DARK}
     assert not wrong, wrong
 
 

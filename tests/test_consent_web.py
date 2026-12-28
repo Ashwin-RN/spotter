@@ -5,10 +5,10 @@ The provider is FakeSeam (tests/test_web.py): nothing touches the network. Its i
 point is an account with no yes makes its row with agreed=False and says so before it acts.
 """
 
+import html
 import re
 import time
 from datetime import timedelta
-from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlparse
 
@@ -16,13 +16,13 @@ import pytest
 from sqlalchemy import func, select
 from starlette.testclient import TestClient
 
-from app import calllog, db, services, web, web_auth
+from app import calllog, db, formatting, services, web, web_auth
 from app.main import create_app
 from app.models import CallLog, ConsentEvent, User, WriteKey
 from tests.live import Bodyweight, FoodEntry, SavedFood, weigh_in
 from app.services import account as account_checks, common, consent, owner as owner_service
 
-from . import text_rules as tr
+from . import signed_in, text_rules as tr
 from .conftest import claims, settings, sign, started
 from .test_mcp import failed, ok
 from .test_policy_pages import FILLED
@@ -36,6 +36,7 @@ HELD_KEYS = {web.NEW_SUBJECT, web.NEW_EMAIL, web.NEW_NAME, web.PROVIDER_SESSION,
 SESSION_KEYS = {web.USER, "csrf", web.PROVIDER_SESSION, web.SIGNED_IN_AT}
 ALL = ("terms", "health", "assistant")
 FORM_TOKEN = "t"
+RESTRICTED = ["Export", "What you agreed to", "Your account"]  # the panels of Settings with box 1 and not box 2
 
 
 @pytest.fixture(autouse=True)
@@ -98,9 +99,23 @@ def count(model) -> int:
         return s.scalar(select(func.count()).select_from(model))
 
 
-def card_titles(page: str) -> list[str]:
-    main = page[page.index("<main"):page.index("</main>")]
-    return re.findall(r"<h2 id=\"[^\"]+\">([^<]+)</h2>", main)
+def agreed(page: str) -> dict:
+    """What you agreed to on Settings, as a person reads it: {a box's label: (its date or Not given, whether its row is open,
+    what its row leads to, each as (words, where))}. The labels are held in their order."""
+    panel, out = signed_in.panel(page, "What you agreed to"), {}
+    for label, said in signed_in.rows(panel).items():
+        row = signed_in.row(panel, label)
+        forms = [signed_in.sends(form) for form in row.find_all("form")]
+        out[label] = (said, "open" in row.attrs, [(a.text(), a.attrs["href"]) for a in row.find_all("a")]
+                      + [(form["button"], form["to"]) for form in forms])
+    assert list(out) == ["Terms", "Your health data", "Sending to your assistant"]
+    return out
+
+
+def saved_over_choices(page: str) -> str:
+    """The saved line that stands right over the list Settings' choices address leads to."""
+    [said] = re.findall(r'<p class="ok">([^<]+)</p>\s*<div class="list" id="choices">', page)
+    return html.unescape(said)
 
 
 def form_key(page: str, action: str) -> str:
@@ -154,7 +169,7 @@ def test_box_1_alone_makes_the_account_with_logging_off(client):
     assert given(user.id)["terms"] is not None and given(user.id)["health"] is None
     assert to_consent(client.get("/today"))
     page = client.get("/settings")
-    assert page.status_code == 200 and card_titles(page.text) == ["Your choices", "Your data", "More"]
+    assert page.status_code == 200 and signed_in.panels(page.text) == RESTRICTED
     assert 'href="/foods"' not in page.text.split("<main")[1].split("</main>")[0]
 
 
@@ -257,8 +272,9 @@ def test_an_agreed_account_goes_to_today_and_sees_its_dates(client, make_user):
     assert r.headers["location"] == SITE + "/today"
     page = client.get("/consent").text  # open to an agreed account too: each box ticked, with its date
     assert len(re.findall(r'value="yes" checked', page)) == 3 and page.count("Agreed on ") == 3
-    settings_page = client.get("/settings").text
-    assert settings_page.count("Agreed on ") == 3 and "Not given." not in settings_page
+    today = today_of(only_user())
+    dates = [formatting.day_utc(at, only_user().time_zone, today) for at in given(user.id).values()]
+    assert len(dates) == 3 and [said for said, *_ in agreed(client.get("/settings").text).values()] == dates
     assert user.id == only_user().id
 
 
@@ -509,8 +525,9 @@ def test_stop_sending_to_the_assistant_takes_back_box_3_once(client):
     assert first.headers["location"] == SITE + "/settings?saved=stop_assistant#choices"
     assert given(user.id)["assistant"] is None and given(user.id)["health"] is not None
     shown = client.get(first.headers["location"]).text
-    assert "Sending to your assistant stopped." in shown and 'action="/settings/stop-assistant#choices"' not in shown
-    assert "Not given." in shown
+    assert saved_over_choices(shown).startswith("Sending to your assistant stopped.")
+    assert 'action="/settings/stop-assistant#choices"' not in shown
+    assert agreed(shown)["Sending to your assistant"] == ("Not given", True, [("Give it", "/consent")])
     again = post(client, "/settings/stop-assistant", key=key)
     assert again.headers["location"] == SITE + "/settings?saved=unchanged#choices"
     assert events()[-1] == ("assistant", "take_back") and len(events()) == 4
@@ -546,7 +563,7 @@ def test_stop_keeping_health_erases_the_log_and_keeps_the_account(client):
     assert (kept.time_zone, kept.weight_unit) == ("Asia/Kolkata", "lb")  # zone and units stay
     assert given(user.id)["health"] is None and given(user.id)["terms"] is not None
     shown = client.get(first.headers["location"]).text
-    assert "Your health log is erased." in shown and card_titles(shown) == ["Your choices", "Your data", "More"]
+    assert saved_over_choices(shown).startswith("Your health log is erased.") and signed_in.panels(shown) == RESTRICTED
     assert to_consent(client.get("/today"))
     again = post(client, "/settings/stop-health", key=key)
     assert again.headers["location"] == SITE + "/settings?saved=unchanged#choices"
@@ -565,21 +582,23 @@ def test_the_erase_on_an_account_that_never_gave_box_2_erases_its_old_rows(clien
     assert not [e for e in events() if e[1] == "take_back"]  # nothing to take back: only the erase
 
 
-def test_the_settings_card_draws_each_box_and_its_way_back(client, make_user):
+def test_settings_draws_each_box_and_its_way_back(client, make_user):
     user = make_user(subject=SUBJECT, agreed=False, time_zone="UTC")
     consent.agree(user.id, ("terms", "health"))
     sign_in(client, agree=False)
     page = client.get("/settings").text
-    card = re.search(r'<section class="card" id="choices".*?</section>', page, re.S).group(0)
-    assert re.findall(r'<li class="entry-line"><span>([^<]+)</span>', card) == [
-        "Terms", "Your health data", "Sending to your assistant"]
-    assert "<dt>" not in card  # the page's dl is the account's own facts (tests/test_consistency.py)
-    assert card.count("Agreed on ") == 2 and card.count("Not given.") == 1
-    assert '<a class="plain-link" href="/consent">Give it</a>' in card
-    assert '<a class="action" href="/settings/stop-health">Stop keeping my health data</a>' in card
-    assert 'action="/settings/stop-assistant' not in card  # box 3 not given: nothing to stop
-    more = re.search(r'<section class="card" aria-labelledby="more-title">.*?</section>', page, re.S).group(0)
-    assert "Signs you out of these pages on every device. It does not stop your assistant." in more
+    held, today = given(user.id), today_of(only_user())
+    terms, health = (formatting.day_utc(held[box], "UTC", today) for box in ("terms", "health"))
+    assert agreed(page) == {  # box 3 is not given: its row is open on the way to give it, and there is nothing to stop
+        "Terms": (terms, False, [("Read them", "/terms")]),
+        "Your health data": (health, False, [("Stop keeping my health data", "/settings/stop-health")]),
+        "Sending to your assistant": ("Not given", True, [("Give it", "/consent")])}
+    choices = signed_in.panel(page, "What you agreed to")
+    assert not choices.find_all("dt")  # the page's dl is the account's own facts (tests/test_consistency.py)
+    assert [signed_in.text(p) for p in choices.find_all("p", "note")] == [
+        "Without it, logging is off.", "Without it, your assistant cannot read or log."]
+    [form] = [f for f in signed_in.panel(page, "Your account").find_all("form") if f.attrs["action"] == "/sign-out"]
+    assert signed_in.text(form) == "Signs you out on every device. Your assistant keeps working. Sign out"
 
 
 # ---------------------------------------------------------------- an erase that fails after the take-back
@@ -600,27 +619,27 @@ def test_an_erase_that_fails_after_the_take_back_says_so_and_a_second_press_eras
     key = form_key(client.get("/settings/stop-health").text, "/settings/stop-health")
     r = post(client, "/settings/stop-health", key=key)
     assert r.status_code == 500 and "location" not in r.headers
-    card = re.search(r'<section class="card" id="choices".*?</section>', r.text, re.S).group(0)
-    assert f'<p class="error" id="choices-error">{web.NOT_ERASED}</p>' in card
+    [error] = [p for p in signed_in.panel(r.text, "What you agreed to").find_all("p", "error")]
+    assert (error.attrs["id"], error.text()) == ("choices-error", web.NOT_ERASED)
     assert tr.check(web.NOT_ERASED, tr.PAGE) == []
     assert given(user.id)["health"] is None  # the take-back went through: logging is off
     assert (count(Bodyweight), count(SavedFood), count(FoodEntry)) == held  # the erase did not
-    assert card_titles(r.text) == ["Your choices", "Your data", "More"]  # restricted, as it now is
-    assert '<a class="action" href="/settings/stop-health">Stop keeping my health data</a>' in card
+    assert signed_in.panels(r.text) == RESTRICTED  # as it now is
+    still = ("Not given", True, [("Give it", "/consent"), ("Stop keeping my health data", "/settings/stop-health")])
+    assert agreed(r.text)["Your health data"] == still
     with db.session_scope() as s:
         row = s.scalars(select(CallLog).where(CallLog.function == "stop_health")).one()
         assert (row.ok, row.error_code) == (False, "internal_error")
 
     monkeypatch.setattr(account_checks, "purge", real)
     assert count(Bodyweight) == 1 and count(WriteKey) == 0  # the failed erase freed its form's key
-    shown = client.get("/settings").text  # the link is still there, with the data
-    assert '<a class="action" href="/settings/stop-health">Stop keeping my health data</a>' in shown
+    assert agreed(client.get("/settings").text)["Your health data"] == still  # the link is still there, with the data
     again = post(client, "/settings/stop-health", key=key)  # the same form again: it runs the erase again
     assert again.headers["location"] == SITE + "/settings?saved=stop_health#choices"
     assert (count(Bodyweight), count(SavedFood), count(FoodEntry)) == (0, 0, 0)
     assert [e for e in events() if e[1] == "take_back"] == [("health", "take_back")]  # one take-back in all
-    after = client.get("/settings").text
-    assert "/settings/stop-health" not in after.split('id="choices"')[1].split("</section>")[0]  # nothing left
+    after = agreed(client.get("/settings").text)["Your health data"]
+    assert after == ("Not given", True, [("Give it", "/consent")])  # nothing left to erase
 
 
 def test_an_erase_whose_account_went_goes_to_sign_in(client, monkeypatch):
@@ -641,22 +660,29 @@ DELETE_LINK = '<p><a class="action is-danger" href="/settings/delete">Delete my 
 
 def test_an_account_with_no_box_1_can_export_and_delete_from_the_choices_page(client, make_user):
     """The Terms: one who does not agree can download their data and delete their account. /consent offers both, as
-    Settings draws them, to a person who has an account."""
+    Settings does, to a person who has an account."""
     user = make_user(subject=SUBJECT, agreed=False)
     services.log_bodyweight(user.id, {"kg": 80}, "claude")
     callback(client)
     page = client.get("/consent").text
     [token] = EXPORT_FORM.findall(page)
     assert page.index('action="/consent"') < page.index('action="/settings/export"') < page.index(DELETE_LINK)
-    settings_source = (Path(web.HERE) / "templates" / "settings.html").read_text(encoding="utf-8")
-    for words in ('<button class="secondary">Export my data</button>', DELETE_LINK,  # Settings' own, word for word
-                  '<p class="small">A zip of CSV files: everything you have logged, deleted entries included.</p>',
-                  '<p class="small">You see what goes before anything is deleted.</p>'):
-        assert words in page and words in settings_source, words
+    before = "You see what goes before anything is deleted."  # the same words on both pages
+    for words in ("A zip of CSV files: everything you have logged, deleted entries included.", before):
+        assert f'<p class="small">{words}</p>' in page, words
     assert to_consent(client.get("/settings"))  # Settings itself waits for box 1
     zipped = client.post("/settings/export", data={"csrf_token": token})
     assert zipped.status_code == 200 and zipped.headers["content-type"] == "application/zip"
     assert client.get("/settings/delete").status_code == 200
+    # With box 1 and no other, Settings offers the same 2 ways out.
+    consent.agree(user.id, ("terms",))
+    shown = client.get("/settings").text
+    export = signed_in.row(signed_in.panel(shown, "Export"), "Export my data")
+    assert [form["to"] for form in map(signed_in.sends, export.find_all("form"))] == ["post /settings/export"]
+    assert "A zip of CSV files with everything you logged, deleted entries too." in signed_in.text(export)
+    account = signed_in.panel(shown, "Your account")
+    assert [(a.text().strip(), a.attrs["href"]) for a in account.find_all("a")] == [("Delete my account", "/settings/delete")]
+    assert account.find_all("p", "last")[0].text() == before
 
 
 def test_a_new_person_sees_neither_export_nor_delete(client):
@@ -702,16 +728,15 @@ def test_a_new_person_is_not_told_a_box_stays(client):
 
 
 @pytest.mark.parametrize("state, drawn", [("terms", True), ("terms and health", False), ("all", False)])
-def test_the_restricted_settings_says_logging_is_off_once_in_its_choices_card(client, make_user, state, drawn):
+def test_the_restricted_settings_says_logging_is_off_once_over_its_choices(client, make_user, state, drawn):
     user = make_user(subject=SUBJECT, agreed=False, time_zone="UTC")
     consent.agree(user.id, STATES[state])
     sign_in(client, agree=False)
     page = client.get("/settings").text
-    card = re.search(r'<section class="card" id="choices".*?</section>', page, re.S).group(0)
-    line = f'<p class="muted">{web.LOGGING_OFF}</p>'
-    assert page.count(web.LOGGING_OFF) == (1 if drawn else 0) and card.count(line) == (1 if drawn else 0)
-    if drawn:  # first in the card, under its heading
-        assert card.index('<h2 id="choices-title">Your choices</h2>') < card.index(line) < card.index("<ul")
+    first, second, *_ = signed_in.panel(page, "What you agreed to").elements()
+    assert first.text() == "What you agreed to" and page.count(web.LOGGING_OFF) == (1 if drawn else 0)
+    # First in the panel, under its heading.
+    assert (second.tag, second.classes, second.text()) == ("p", ["note"], web.LOGGING_OFF) if drawn else second.is_("div", "list")
 
 
 def test_the_stop_assistant_saved_line_says_the_assistant_can_no_longer_read_or_log(client):
@@ -719,8 +744,7 @@ def test_the_stop_assistant_saved_line_says_the_assistant_can_no_longer_read_or_
     page = client.get("/settings").text
     r = post(client, "/settings/stop-assistant", key=form_key(page, "/settings/stop-assistant#choices"))
     shown = client.get(r.headers["location"]).text
-    card = re.search(r'<section class="card" id="choices".*?</section>', shown, re.S).group(0)
-    assert "Sending to your assistant stopped. It can no longer read or log for you." in card
+    assert saved_over_choices(shown) == "Sending to your assistant stopped. It can no longer read or log for you."
 
 
 # ---------------------------------------------------------------- the fix pass of the final reviews (2026-12-05)

@@ -5,9 +5,9 @@
 .stack { display: grid; gap: 22px; justify-items: start; } .form-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
 .small, .muted { color: var(--ink-2); font-size: 16px; line-height: 1.5; max-width: 62ch; text-wrap: pretty; } .muted { font-size: 18px; }
 .plain-link { color: var(--ink); text-underline-offset: 4px; display: inline-block; padding: 11px 0; margin: -11px 0; } .page p { text-wrap: pretty; overflow-wrap: break-word; }
-.page button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding: 0 28px; border-radius: 8px; font-size: 19px; font-weight: 580; text-decoration: none; }
-.page .primary { background: #20252f; box-shadow: inset 0 0 0 1px #434a58; } .page .primary:hover { background: #2b313d; } .page .secondary { box-shadow: inset 0 0 0 1px #4a505d; } .page .secondary:hover { box-shadow: inset 0 0 0 1px var(--ink); }
-.action { color: var(--ink); display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 4px; } .is-danger, div.error p { color: #ff8a70; } div.error { border-left: 3px solid #ff5a36; padding: 4px 0 4px 16px; font-weight: 560; }
+.page button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding: 0 28px; border-radius: 8px; text-decoration: none; }
+.page :is(.primary, .secondary) { background: #20252f; box-shadow: inset 0 0 0 1px #434a58; } .page :is(.primary, .secondary):hover { background: #2b313d; }
+.action { color: var(--ink); display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 4px; } .is-danger, div.error p { color: #ff8b9d; } div.error { border-left: 3px solid #ff8b9d; padding: 4px 0 4px 16px; font-weight: 560; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); font-size: 1px; line-height: 1px; }
 
 /* A box to tick: the whole row takes the tap. */

@@ -16,6 +16,7 @@ import pytest
 from app import charts, formatting, services
 from app.charts import bodyweight_svg, chart_svg
 
+from . import signed_in
 from .test_charts import DAYS, SERIES, SESSIONS, SVG, TODAY, classes, extent, goal_like, grid_ys, of_class, parsed
 from .test_units_pages import KG_OR_KM, LB_MI, set_units
 from .test_web import (  # noqa: F401 - fixtures
@@ -275,20 +276,21 @@ def person(client, pinned):
 
 
 def test_in_lb_the_read_out_is_in_lb(client, person):
-    """An lb account's two framed charts: the read-out is the latest point in lb, at the weigh-in's own places
-    (decision 8a), and no kg is left anywhere in either chart."""
+    """An lb account's weight line and a lift's framed chart: the last read is the latest point in lb, at the weigh-in's
+    own places (decision 8a), and no kg is left anywhere in either."""
     for n, kg in ((20, "80.4"), (10, "80.2"), (0, "80.31")):
         assert "error" not in services.log_bodyweight(person, {"kg": kg, "date": ago(n)}, "claude")
     for n, kg in ((20, 100), (10, 105), (0, 110)):
         assert "error" not in services.log_lifts(person, {"date": ago(n), "sets": [
             {"exercise": "Back Squat", "weight_kg": kg, "reps": 5}]}, "claude")
-    in_kg = ET.fromstring(svg_of(client.get("/progress").text, "bodyweight-chart"))
-    assert slider(in_kg)[1].text == "80.31 kg, Tue 10 Nov"
+    assert signed_in.weight_line(client.get("/progress").text)["reads"][-1][2:] == ["Tue 10 Nov", "80.31\u00a0kg"]
     set_units(person, "lb", "mi")
     session = services.get_progress(person, "Back Squat", for_page=True)["lift"]["estimated_max_over_time"][-1]
+    weight = signed_in.weight_line(client.get("/progress").text)
+    assert weight["reads"][-1][2:] == ["Tue 10 Nov", "177.05\u00a0lb"]
+    assert weight["reads"][-1][3] == formatting.show(80.31, "weigh_in", page=True, units=LB_MI)
+    assert not KG_OR_KM.search(" ".join([weight["name"], *weight["dots"], *(read[3] for read in weight["reads"])]))
     expected = {
-        "bodyweight-chart": ("/progress", "177.05 lb, Tue 10 Nov",
-                             f"{formatting.show(80.31, 'weigh_in', units=LB_MI)}, Tue 10 Nov"),
         "progress-chart": ("/progress/back-squat", "282.9 lb, Tue 10 Nov",
                            f"{formatting.show(session['estimated_max_kg'], 'estimated_max', units=LB_MI)}, Tue 10 Nov"),
     }

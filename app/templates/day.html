@@ -1,487 +1,207 @@
-{% extends "base.html" %}
+{% extends "signed_in.html" %}
 {% block title %}{% if on == today %}Today{% else %}{{ on|day(today) }}{% endif %} · Spotter{% endblock %}
 {% block main %}
-{% import "_parts.html" as parts %}{# What was said of a workout, cardio or a climb beside its numbers, in words. A set's stand
-   under its table. #}{% macro said_of(details=none) %}{% if details %}<p class="entry-note">{{ details_words(details) }}</p>{% endif %}{% endmacro %}
-{% set on_today = on == today %}
-{# The h1 is day_heading's words: "Today, Tuesday 10 November" reads as one line, shown as Today with the
-   day under it. A day with no lead word ("Sunday 8 November") is its date alone. #}
-{% set heading = on|day_heading(today) %}
-{% set lead, comma, date_words = heading.partition(", ") %}
-<div class="page-head">
-  <h1>{% if date_words %}{{ lead }}<span class="sr">,</span> <span class="h1-date">{{ date_words }}</span>{% else %}{{ heading }}{% endif %}</h1>
-  {% if prev_day or next_day %}
-  <nav class="day-nav" aria-label="Days">
+{% import "_parts.html" as parts %}{% import "_rows.html" as rows %}
+{# A day, and today's (contract signed-in-look.md). Every figure is a service's, through the filters. What was never logged is
+   not drawn: More names it, and holds the 4 forms. Today alone has the last 7 days in its head, the weight line and the
+   goals' line: they are of now, and would mislead on another day. #}
+{% macro said_of(details=none) %}{% if details %}<p class="entry-note">{{ details_words(details) }}</p>{% endif %}{% endmacro %}
+{% macro acts(kind, one, confirm=false) %}{{ parts.entry_actions(kind, one.id, csrf_token, confirm=confirm, revision=one.revision|default(none)) }}{% endmacro %}
+{% macro way_out(kind, id) %}<span class="entry-actions"><a class="action" href="/entries/{{ kind }}/{{ id }}/delete">Delete</a></span>{% endmacro %}
+{% macro days_nav() %}{% if prev_day or next_day %}<nav class="day-nav" aria-label="Days">
     {% if prev_day %}<a class="back" href="/day/{{ prev_day.isoformat() }}" rel="prev">Previous day</a>{% endif %}
-    {% if next_day %}<a class="back" href="/day/{{ next_day.isoformat() }}" rel="next">Next day</a>{% endif %}
-  </nav>
-  {% endif %}
-  {# The questions a person is asked once, on today's page only, until each is answered or skipped: the way to the page
-     that leads to them (web.asked_on). #}
-  {% if unasked %}<p class="lede"><a class="plain-link" href="{{ asked_href }}">{{ asked_words }}: {{ unasked|show("count") }} question{{ "" if unasked == 1 else "s" }}</a></p>{% endif %}
-</div>
-
-{# get_log's import_note (P6): an import still being written for this day, so its figures may grow. Absent
-   otherwise. #}
+    {% if next_day %}<a class="next" href="/day/{{ next_day.isoformat() }}" rel="next">Next day</a>{% endif %}
+  </nav>{% endif %}{% endmacro %}
+{% set on_today = on == today %}
+{% set lead, comma, date_words = (on|day_heading(today)).partition(", ") %}
+{% if on_today and week and not new_account %}
+<header class="head"><details><summary><h1>Today</h1><em>{{ on|day(today) }}</em></summary>
+  <nav class="week" aria-label="The last 7 days"><ul>{% for d in week %}<li><a href="/day/{{ d.date }}"{% if loop.last %} aria-current="date"{% endif %}><i class="{{ d.block }}"></i> <span aria-hidden="true">{{ (d.date|day(today))[:3] }}</span> <span class="sr">{{ d.words }}.</span></a></li>{% endfor %}</ul></nav>
+  <p class="note">A whole block is a day with lifts, half a block is any other training.</p>
+  {{ days_nav() }}
+</details></header>
+{% else %}
+<header class="head plain"><h1>{{ lead if date_words else on|day_heading(today) }}</h1>{% if date_words %}<em>{{ on|day(today) }}</em>{% endif %}</header>
+{% if not new_account %}{{ days_nav() }}{% endif %}
+{% endif %}
+{% if on_today and not new_account and not glance %}{{ rows.unread() }}{% endif %}
+{# get_log's import_note (P6): an import still being written for this day, so its figures may grow. #}
 {% if import_note %}<p class="notice">{{ import_note }}</p>{% endif %}
-
 {% if strip and strip.undo %}
 {{ parts.undo_strip(strip.words, "/entries/" ~ strip.undo[0] ~ "/" ~ strip.undo[1] ~ "/restore", csrf_token, strip.fields|default(()), strip.revision|default(none)) }}
 {% elif strip %}
 {{ parts.saved_line(strip.words) }}
 {% endif %}
 
-{# The rolling number, on the Today card's one big number only: the plain number stays in flow, and over it
-   sit the digit columns, one per digit, each moved by its class d0 to d9. The columns are hidden from reading
-   and shown by the stylesheet only when motion is allowed and the page is not calm. A comma stays a comma. #}
-{% macro rolling(text) %}<span class="rolling"><span class="rolling-text">{{ text }}</span><span class="roll" aria-hidden="true" hidden>{% for c in text %}{% if c.isdigit() %}<span class="reel d{{ c }}"><span class="strip">{% for n in range(10) %}<span>{{ n }}</span>{% endfor %}</span></span>{% else %}<span>{{ c }}</span>{% endif %}{% endfor %}</span></span>{% endmacro %}
-
-{# The Today card: a new account's first step, or the day's food with its chips. It shows entries and adds
-   nothing up. #}
 {% if new_account %}
-<section class="card hero" aria-labelledby="today-card-title">
-  <p class="eyebrow">Today</p>
-  <h2 class="hero-title" id="today-card-title">Nothing logged yet</h2>
-  <p class="muted">Tell your assistant what you ate, lifted or did, and it shows here.</p>
-  <ul class="chips" aria-label="Logged today">
-    <li class="chip chip-food is-missing">No food yet</li>
-    <li class="chip chip-weight is-missing">No weigh-in yet</li>
-    <li class="chip chip-lifts is-missing">No lifts yet</li>
-  </ul>
-</section>
-{% else %}
-{% set yet = " yet" if on_today else "" %}
-<section class="card hero" aria-labelledby="today-card-label">
-  <p class="eyebrow" id="today-card-label">{{ ("Eaten today so far" if glance and glance.days.food_not_over else "Eaten today") if on_today else "Eaten" }}</p>
-  {% if has_food %}
-  <p class="big">{{ rolling(food.total_kcal|show("kcal", unit=False)) }}&nbsp;<span class="unit">kcal</span></p>
-  {% else %}
-  <p class="big words">{{ "Not known" if food and food.not_known else "Nothing eaten" if nothing_eaten else "No food" ~ yet }}</p>
-  {% endif %}
-  <p class="figure-label">{% if not food or food.target_kcal is none %}No calorie target set{% else %}{{ food.target_kcal|show("kcal") }} target{% if food.remaining_kcal is not none %}, {{ food.remaining_kcal|show("kcal_left") }}{% endif %}{% endif %}</p>
-  <ul class="chips" aria-label="{{ "Logged today" if on_today else "Logged on this day" }}">
-    {% if day.weigh_in %}
-    <li class="chip chip-weight"><span class="chip-label">Weigh-in</span> <b>{{ day.weigh_in.kg|show("weigh_in") }}</b></li>
-    {% else %}
-    <li class="chip chip-weight is-missing">No weigh-in{{ yet }}</li>
-    {% endif %}
-    {% if day.sessions %}
-    <li class="chip chip-lifts">Lifts logged</li>
-    {% elif no_details %}
-    <li class="chip chip-lifts">Trained, no details</li>
-    {% else %}
-    <li class="chip chip-lifts is-missing">No lifts{{ yet }}</li>
-    {% endif %}
-    {% if day.climbs %}<li class="chip chip-lifts">Climbs logged</li>{% endif %}
-    {% if cardio %}
-    <li class="chip chip-cardio"><span class="chip-label">{{ cardio[0].exercise }}</span> <b>{{ cardio[0].minutes|show("session_time") }}</b></li>
-    {% else %}
-    <li class="chip chip-cardio is-missing">No cardio{{ yet }}</li>
-    {% endif %}
-  </ul>
-  <a class="button primary wide" href="/day/{{ on.isoformat() }}?add=food#add-food">Add food</a>
-</section>
+{% call rows.hello("lifter", "Your record starts here", "Send this to your AI. " ~ ("It asks you " ~ unasked|show("count") ~ " question" ~ ("" if unasked == 1 else "s") ~ ". After that, tell" if unasked else "Then tell") ~ " it what you ate, lifted or did." if sends else "Sending to your AI is off. What you add by hand below shows here.", "Hey, can you help me set up Spotter?" if sends else none) %}
+  {% if sends %}<a class="first" href="/setup">Not added yet? How to add it</a>{% endif %}
+  {% if unasked and not sends %}<a class="first" href="{{ asked_href }}">{{ asked_words }}: {{ unasked|show("count") }} question{{ "" if unasked == 1 else "s" }}</a>{% endif %}
+{% endcall %}
 {% endif %}
 
-{# The glance block, today's page only: the three tiles, then the sheets they open, drawn by the parts Progress
-   draws too. A tile with a sheet is a button and its twin link to Progress, with the same words. Every figure
-   is get_trends' or get_days' own, through the filters. #}
-{% if glance %}
-{% set trends, grid = glance.trends, glance.days %}
-{% set bw, cal = trends.bodyweight, trends.calories %}
-{% set eaten_week = cal and cal.avg_7d is not none %}
-<div class="glance">
-  <div class="tiles">
-    {{ parts.glance_tiles(glance, "/progress#body-weight", "/progress#trends", units) }}
-  </div>
-  {{ parts.glance_sheets(glance, today, "/progress#body-weight", "/progress#trends", units, training_weeks) }}
-  {# The Last 28 days card: a pill a day, oldest first, each a link to its day. A day with a lift session is a
-     lift day, with cardio, a climb or training said with no details and no lift session drawn as a cardio day and named
-     for what it holds, else no training logged. The key names climbs, and no details, only when the 28 days hold one. The last is today. The
-     weekday letters sit over the columns from the first day shown, hidden from reading: each link says its day. #}
-  {% set pill_words = {"lift": "lift session", "cardio": "cardio only", "climb": "climbs only", "both": "cardio and climbs", "said": "trained, no details", "none": "no training logged"} %}
-  <section class="card daygrid" aria-labelledby="days-title">
-    <div class="card-head">
-      <h2 id="days-title">Last 28 days</h2>
-      <span class="aside">{{ grid.lift_sessions_28d|show("count") }} {{ "lift session" if grid.lift_sessions_28d == 1 else "lift sessions" }}{% if grid.no_details_28d %}, {{ grid.no_details_28d|show("count") }} with no details{% endif %}</span>
-    </div>
-    <div class="week-head" aria-hidden="true">
-      {% for d in grid.days[:7] %}<span>{{ d.date|weekday_letter }}</span>{% if not loop.last %}
-      {% endif %}{% endfor %}
-    </div>
-    <ol class="days">
-      {% for d in grid.days %}{% set kind = "lift" if d.lift_sessions else (("both" if d.climbs else "cardio") if d.cardio_entries else ("climb" if d.climbs else "said" if d.no_details else "none")) %}
-      <li><a class="pill is-{{ "cardio" if kind in ("climb", "both", "said") else kind }}{% if loop.last %} is-today{% endif %}" href="/day/{{ d.date }}"><span class="sr">{{ d.date|day(today) }}{% if loop.last %}, today{% endif %}: {{ pill_words[kind] }}</span></a></li>
-      {% endfor %}
-    </ol>
-    <ul class="legend" aria-label="Key">
-      <li><span class="key is-lift" aria-hidden="true"></span>Lift session</li>
-      <li><span class="key is-cardio" aria-hidden="true"></span>{{ "Cardio or climbs only" if grid.days|selectattr("climbs", "defined")|list else "Cardio only" }}{{ ", or no details" if grid.no_details_28d }}</li>
-      <li><span class="key is-none" aria-hidden="true"></span>No training logged</li>
-      <li><span class="key is-today" aria-hidden="true"></span>Today</li>
-    </ul>
-  </section>
-  {# The chart pair: the smoothed weight over 4 weeks and the 7-day average of what was eaten, each with its
-     compact chart. A card with no chart is empty and says why, in the chart's own words. #}
-  {% set weight_drawn = bw and glance.weight_small %}
-  {% set eaten_drawn = eaten_week and glance.eaten_small %}
-  <div class="pair">
-    {{ parts.chart_card("weight", "weight-card-title", "Weight", "Trend, 4 weeks",
-                        glance.weight_small if weight_drawn else none,
-                        bw.smoothed|show("bodyweight_derived", unit=False) if weight_drawn else none, unit_word("weight", units),
-                        parts.no_weight_chart(bw.weigh_ins_28d if bw else 0, bw.series|length if bw else 0, "the last 28 days")) }}
-    {{ parts.chart_card("calories", "eaten-card-title", "Eaten a day", "Average, 7 days",
-                        glance.eaten_small if eaten_drawn else none,
-                        cal.avg_7d|show("kcal", unit=False) if eaten_drawn else none, "kcal",
-                        grid.food_only[7] ~ ", so there is no average yet." if (grid.food_only or {})[7] else "No food logged in the last 7 days.") }}
-  </div>
+{# The questions a person is asked once, on today's page until each is answered or skipped. #}
+{% if unasked and not new_account %}<p class="note asked"><a href="{{ asked_href }}">{{ asked_words }}: {{ unasked|show("count") }} question{{ "" if unasked == 1 else "s" }}</a></p>{% endif %}
+<div class="board">
+{% if not new_account %}
+{% set aim_link %}<a href="/goals#targets">Set one</a>{% endset %}
+{% set net = food.net_kcal if food else none %}
+<section class="panel of-food{% if eaten %} whole split{% endif %}" aria-labelledby="food-title"{% if eaten %} data-eaten{% endif %}><div>
+  <div class="eaten{% if not (eaten and eaten.dial) %} alone{% endif %}"><div>
+    <h2 id="food-title">{{ ("Eaten today so far" if glance and glance.days.food_not_over else "Eaten today") if on_today else "Eaten" }}</h2>
+    {% if eaten %}<p class="big" data-big>{{ food.total_kcal|show("kcal") }}</p>
+    <p class="note" data-note>{% if food.target_kcal is not none %}of {{ food.target_kcal|show("kcal") }}{% else %}No calorie target set{% if on_today %}. {{ aim_link }}{% endif %}{% endif %}{% if has_estimate %}<br>{{ food.estimated_kcal|show("kcal") }} estimated{% if food.estimated_share_pct is not none %}, {{ food.estimated_share_pct|show("percent") }}{% endif %}{% endif %}</p>
+    {% else %}<p class="big">{{ "Not known" if food and food.not_known else "Nothing eaten" if nothing_eaten else "No food yet" if on_today else "No food logged" }}</p>
+    {% if food and food.target_kcal is not none %}<p class="note">{{ food.target_kcal|show("kcal") }} is the target</p>{% else %}<p class="note">No calorie target set{% if on_today %}. {{ aim_link }}{% endif %}</p>{% endif %}{% endif %}
+  </div>{% if eaten and eaten.dial %}<div class="dial">{{ eaten.dial }}{% if food.remaining_kcal is not none %}<p class="left"><b>{{ food.remaining_kcal|abs|show("kcal", unit=False) }}</b> {{ "kcal left" if food.remaining_kcal >= 0 else "kcal over" }}</p>{% endif %}</div>{% endif %}</div>
+  {% if eaten and eaten.macros %}<div class="bars">{% for m in eaten.macros %}{{ rows.against(m) }}{% endfor %}</div>
+  {% if eaten.so_far %}<p class="note">So far: some of the food has no protein, carbs or fat logged.</p>{% endif %}{% endif %}
+  {% if net is not none and eaten %}<p class="note">{{ net|show("net_kcal") }} net, food minus cardio.</p>{% endif %}
 </div>
-{% endif %}
-
-{# The laptop's two columns place whole wrappers: col-main holds Food, col-side the four cards after it. The
-   glance block goes between the Today card and col-main, on today's page only. #}
-<div class="col-main">
-{# The Food card: the day's entries by meal, the totals under them, then the Add food fold-out. An entry's
-   name, its kcal with how much was eaten and its portion in the person's words, its macros, and a differing
-   description each take a line. A macro not logged says so, never 0 g (web.macro_line). Its source tag has
-   its own slot, apart from every figure. Confirm shows on an estimate of the kcal or of the macros. #}
-<section class="card" aria-labelledby="food-title">
-  <div class="card-head">
-    <h2 id="food-title">Food</h2>
-    <a class="aside" href="/foods">Saved foods</a>
-  </div>
-  {% if has_food %}
-  {% for meal in meals %}
-  {% set entries = food.meals.get(meal) or [] %}
-  <div class="meal{% if not entries %} empty{% endif %}">
-    <h3>{{ meal.capitalize() }}</h3>
-    {% if entries %}
-    <ul class="entries">
-      {% for f in entries %}
-      {% set served = serving_words(f) %}
-      {% set note = food_note(f) %}
-      {% set macros = macro_line(f, day_holds_macros) %}
-      <li class="entry-line{% if f.notes %} noted{% endif %}">
-        {# Whitespace between the lines, so text read without the stylesheet keeps the name apart from its kcal. #}
-        <div class="entry-main">
-          <span class="entry-name">{{ food_name(f) }}</span>
-          <span class="entry-figures">{{ f.kcal|show("kcal") }}{% if served %}, {{ served }}{% endif %}{% if f.portion %}, {{ f.portion }}{% endif %}</span>
-          {% if macros %}<span class="entry-macros">{{ macros }}</span>{% endif %}
-          {% if note %}<span class="entry-note">{{ note }}</span>{% endif %}{{ parts.entry_note(f.notes) }}
-        </div>
-        <span class="entry-tags"><span class="tag tag-{{ f.source }}">{{ source_words.get(f.source, f.source) }}</span></span>
-        {{ parts.entry_actions("food_entry", f.id, csrf_token, confirm=confirmable(f), revision=f.revision|default(none)) }}
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}
-    <p class="small">Nothing logged.</p>
-    {% endif %}
-  </div>
-  {% endfor %}
-  <dl class="facts totals">
-    <dt class="total">Total</dt><dd class="total">{{ food.total_kcal|show("kcal") }}</dd>
-    {% if has_estimate %}
-    <dt>From estimates</dt><dd>{{ food.estimated_kcal|show("kcal") }}</dd>
-    <dt>Share from estimates</dt><dd>{{ food.estimated_share_pct|show("percent") }}</dd>
-    {% endif %}
-    {% if food.target_kcal is not none %}
-    <dt>Target</dt><dd>{{ food.target_kcal|show("kcal") }}</dd>
-    <dt>Left</dt><dd>{{ food.remaining_kcal|show("kcal_left") }}</dd>
-    {% endif %}
-    {% for term, value in macro_rows %}
-    <dt>{{ term }}</dt><dd>{{ value }}</dd>
+{% if eaten %}
+<div class="list meals">
+  {% for meal in eaten.meals %}
+  <details data-meal="{{ loop.index0 }}" data-name="{{ meal.name|capitalize }}" data-figure="{{ meal.kcal|show("kcal") }}"><summary><span>{{ meal.name|capitalize }}</span> <b>{{ meal.kcal|show("kcal", unit=False) }}<span class="sr"> kcal</span></b></summary><ul class="inside">
+    {% for f in meal.entries %}
+    {% set served, note, macros, source = serving_words(f), food_note(f), macro_line(f, day_holds_macros), source_words.get(f.source, f.source) %}
+    <li><span class="entry-name">{{ food_name(f) }}</span> <span>{{ f.kcal|show("kcal") }}</span>
+      <small>{% if served or f.portion %}{{ [served, f.portion]|select|join(", ") }}. {% endif %}{% if macros %}{{ macros }}. {% endif %}{{ source[:1]|upper }}{{ source[1:] }}.{% if note %} {{ note }}{% endif %}</small>
+      {{ parts.entry_note(f.notes) }}{{ acts("food_entry", f, confirmable(f)) }}</li>
     {% endfor %}
-    {% if food.net_kcal is not none %}
-    <dt>Net (food minus cardio)</dt><dd>{{ food.net_kcal|show("net_kcal") }}</dd>
-    {% endif %}
-  </dl>
+  </ul></details>
+  {% endfor %}
   {# Where a USDA number shows, the line naming its source (consent-and-policy.md, appendix D and decision 17). #}
-  {% set usda = namespace(shown=false) %}{% for entries in food.meals.values() %}{% for f in entries if f.source == "usda" %}{% set usda.shown = true %}{% endfor %}{% endfor %}
-  {% if usda.shown %}{{ parts.usda_line() }}{% endif %}
-  {% else %}
-  <p class="empty-line">No food logged on this day. Tell your assistant what you ate, or add it below.</p>
-  {% endif %}
-  {# Closed unless the address carries ?add=food (the Today card's Add food) or its form came back with an
-     error. A refusal the form has no field for sits above the fields. What was typed stays. #}
-  {% set errors = form_error.get("food_entry", {}) %}
-  {% set kept = typed.get("food_entry", {}) %}
-  {% call parts.foldout("add-food", "Add food", errors or "food" in adding) %}
-  <form method="post" action="/day/{{ on.isoformat() }}/food#add-food">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {% for field, text in errors.items() if field not in ("description", "kcal", "meal", "portion", "protein_g", "carbs_g", "fat_g") %}
-    <div class="error"><p>{{ text }}</p></div>
-    {% endfor %}
-    {{ parts.field("food-description", "description", "Food", errors.get("description"), kept.get("description"), required=true, maxlength=200) }}
-    <div class="field-row">
-      {{ parts.field("food-kcal", "kcal", "Calories (kcal)", errors.get("kcal"), kept.get("kcal"), inputmode="numeric", required=true) }}
-      {{ parts.field("food-meal", "meal", "Meal", errors.get("meal"), kept.get("meal"), choices=meal_choices, empty="By the clock") }}
-    </div>
-    {{ parts.field("food-portion", "portion", "How much you had", errors.get("portion"), kept.get("portion"), maxlength=portion_limit, hint="Optional, such as a big bowl") }}
-    {# Protein, carbs and fat in grams, each optional: what is typed here is the person's own number. #}
-    <div class="field-row">
-      {{ parts.field("food-protein_g", "protein_g", "Protein (g)", errors.get("protein_g"), kept.get("protein_g"), inputmode="decimal") }}
-      {{ parts.field("food-carbs_g", "carbs_g", "Carbs (g)", errors.get("carbs_g"), kept.get("carbs_g"), inputmode="decimal") }}
-      {{ parts.field("food-fat_g", "fat_g", "Fat (g)", errors.get("fat_g"), kept.get("fat_g"), inputmode="decimal") }}
-    </div>
-    <div class="form-actions"><button class="primary">Save food</button></div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
-  </form>
-  {% endcall %}
-</section>
+{% if "usda" in (eaten.meals|map(attribute="entries")|sum(start=[])|map(attribute="source")) %}<div class="last">{{ parts.usda_line() }}</div>{% endif %}
 </div>
+{% endif %}
+</section>
+{% endif %}
 
-<div class="col-side">
-{# The Lifts card: each session's line with its actions, its sets in a table, each new best on
-   a line of its own, then its notes on theirs. A set at 0 kg leaves its weight cell blank, and a session with
-   no weighted set shows no Weight column. No fold-out: lifts are logged through the assistant this stage. #}
-<section class="card" aria-labelledby="lifts-title">
-  <h2 id="lifts-title">Lifts</h2>
-  {% if day.sessions %}
-  {% for session in day.sessions %}
-  <div class="session">
-    <div class="entry-line">
-      <div class="entry-main"><span class="entry-name">Lift session</span></div>
-      {{ parts.entry_actions("lift_session", session.id, csrf_token, revision=session.revision|default(none)) }}
-    </div>
-    {{ parts.sets_table(session.sets, units) }}{{ said_of(session.details) }}{% set told = session.sets|selectattr("details", "defined")|list %}{% if told %}
-    <ul class="bests">
-      {% for s in told %}<li>{{ s.exercise }}, set {{ s.set_number|show("count") }}: {{ details_words(s.details) }}</li>{% endfor %}
-    </ul>{% endif %}
-    {% if session.new_bests %}
-    <ul class="bests">
-      {% for b in session.new_bests %}<li>New best: {{ b.text if b.text else b.exercise ~ " " ~ b.value|show("estimated_max" if b.kind == "estimated_max" else "weight_kg") }}</li>{% endfor %}
-    </ul>
-    {% endif %}
-    {{ parts.entry_note(session.notes) }}
-  </div>
+{% if day.sessions or no_details %}
+{% set bests = day.sessions|selectattr("new_bests", "defined")|map(attribute="new_bests")|select|sum(start=[])|length %}
+<section class="panel of-lifts" aria-labelledby="lifts-title">{{ rows.head("Lifts", (bests|show("count")) ~ (" new best" if bests == 1 else " new bests") if bests else none, "lifts-title", true) }}
+  {% if not day.sessions %}<p class="note">Trained, no details.</p>{% endif %}
+{% for session in day.sessions %}
+<div class="list">
+  {% for lift in lifts[loop.index0] %}
+  <details><summary class="lift"><span>{{ lift.name }}</span> <span class="blocks"><span class="sr">Sets of </span>{% for s in lift.sets %}{% if s.parts|length == 1 %}<i{% if lift.bests %} class="best"{% endif %}>{{ s.parts[0].block }}</i>{% else %}<span class="sr">{{ s.text }}</span><span class="steps{% if lift.bests %} best{% endif %}" aria-hidden="true">{% for part in s.parts %}<i class="h{{ part.high }}">{{ part.block }}</i>{% endfor %}</span>{% endif %} {% endfor %}</span> {% if lift.weight %}<b>{% if not lift.even %}<small>up to</small> {% endif %}{{ lift.weight }}</b>{% endif %}</summary><div class="inside">
+    {% for b in lift.bests %}<p class="won">New best: {{ b.text if b.text else b.exercise ~ " " ~ b.value|show("estimated_max" if b.kind == "estimated_max" else "weight_kg") }}</p>{% endfor %}
+    <dl class="facts">{% for s in lift.sets %}{% for part in s.parts %}{% if loop.first %}{{ rows.fact(s.says, part.figure, part.beside) }}{% else %}<dt class="then">then</dt> <dd>{{ part.figure }}{{ rows.beside(part.beside) }}</dd>{% endif %}{% endfor %}{% endfor %}</dl>
+  </div></details>
   {% endfor %}
-  <p class="small">Lifts are logged through your assistant.</p>
-  {% else %}
-  <p class="empty-line">No lifts logged on this day. Tell your assistant what you lifted and it shows here.</p>
-  {% endif %}
-</section>
-
-{# The Cardio card: the activity on line one, then its labelled figures. A figure the entry lacks is left out,
-   but the calorie estimate says No estimate. The estimate tag has its own slot. #}
-<section class="card" aria-labelledby="cardio-title">
-  <h2 id="cardio-title">Cardio</h2>
-  {% if cardio %}
-  <ul class="entries">
-    {% for c in cardio %}
-    {% set time = c.minutes|show("session_time") %}
-    <li class="entry-line{% if c.notes %} noted{% endif %}">
-      <div class="entry-main">
-        <span class="entry-name">{{ c.exercise }}</span>
-        <dl class="figures">
-          <div><dt>{{ "Time (h:mm:ss)" if time.count(":") == 2 else "Time (m:ss)" }}</dt><dd>{{ time }}</dd></div>
-          {% if c.distance_km is not none %}<div><dt>Distance ({{ unit_word("distance", units) }})</dt><dd>{{ c.distance_km|show("km", unit=False) }}</dd></div>{% endif %}
-          {% if c.pace %}<div><dt>Pace (per {{ unit_word("distance", units) }})</dt><dd>{{ cardio_pace(c, units) }}</dd></div>{% endif %}
-          <div><dt>Calories (kcal)</dt><dd>{% if c.estimate %}{{ c.estimate.kcal|show("kcal", unit=False) }}{% else %}No estimate{% endif %}</dd></div>
-          {% if c.machine_kcal is not none %}<div><dt>Machine (kcal)</dt><dd>{{ c.machine_kcal|show("kcal", unit=False) }}</dd></div>{% endif %}
-        </dl>
-        {{ said_of(c.details) }}{{ parts.entry_note(c.notes) }}
-      </div>
-      {% if c.estimate %}<span class="entry-tags"><span class="tag tag-estimate">estimate</span></span>{% endif %}
-      {{ parts.entry_actions("cardio_entry", c.id, csrf_token, revision=c.revision|default(none)) }}
-    </li>
-    {% endfor %}
-  </ul>
-  {% if lacks_estimate %}
-  <p class="small">No calorie estimate on a row that says No estimate: there was no weigh-in when it was logged. Log a weigh-in and new cardio gets one.</p>
-  {% endif %}
-  {% else %}
-  <p class="empty-line">No cardio logged on this day. Tell your assistant what you did, or add it below.</p>
-  {% endif %}
-  {# Closed unless the address carries ?add=cardio or its form came back with an error. What was typed stays. #}
-  {% set errors = form_error.get("cardio_entry", {}) %}
-  {% set kept = typed.get("cardio_entry", {}) %}{% set distance = form_field("distance_km", units) %}
-  {% call parts.foldout("add-cardio", "Add cardio", errors or "cardio" in adding) %}
-  <form method="post" action="/day/{{ on.isoformat() }}/cardio#add-cardio">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {% for field, text in errors.items() if field not in ("exercise", "minutes", distance) %}
-    <div class="error"><p>{{ text }}</p></div>
-    {% endfor %}
-    {{ parts.field("cardio-exercise", "exercise", "Activity", errors.get("exercise"), kept.get("exercise"), choices=activity_choices, required=true) }}
-    <div class="field-row">
-      {{ parts.field("cardio-minutes", "minutes", "Time (min)", errors.get("minutes"), kept.get("minutes"), inputmode="decimal", required=true) }}
-      {{ parts.field("cardio-distance", distance, "Distance (" ~ unit_word("distance", units) ~ ")", errors.get(distance), kept.get(distance), inputmode="decimal") }}
-    </div>
-    <div class="form-actions"><button class="primary">Save cardio</button></div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
-  </form>
+  {% call rows.row("The whole session" if day.sessions|length == 1 else "Session " ~ loop.index|show("count") ~ ", whole") %}
+    {{ said_of(session.details) }}{{ parts.entry_note(session.notes) }}
+    <p class="note">Edit and Delete are for every lift of it.</p>{{ acts("lift_session", session) }}
   {% endcall %}
-</section>
-
-{# The card of the sets that wait for the person's yes (services/slips.py): drawn on a day that has one. They are in no
-   figure of this page or any other until the yes. #}
-{% if day.held %}
-<section class="card" aria-labelledby="held-title">
-  <h2 id="held-title">Is this right?</h2>
-  <ul class="entries">
-    {% for held in day.held %}
-    <li class="entry-line asks">
-      <div class="entry-main">
-        <span class="entry-name">{{ held.what }}</span>
-        <span class="entry-figures">Not saved</span>
-        <p class="small">{{ held.why }}</p>
-      </div>
-      <span class="entry-actions">
-        {% for action, word in (("confirm", "Yes, save it"), ("cancel", "No, leave it out")) %}
-        <form method="post" action="/day/{{ on.isoformat() }}/sets" class="inline">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <input type="hidden" name="proposal" value="{{ held.log_if_yes.details.proposal }}">
-          <button class="link" name="action" value="{{ action }}">{{ word }}</button>
-          <input type="hidden" name="key" value="{{ form_key() }}">
-        </form>
-        {% endfor %}
-      </span>
-    </li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
-
-{# The Kind of day card: drawn on a day the person said something of (app/shapes.py). It
-   is said to the assistant, so the card has no form; Delete goes to the entry's own page. #}
-{% if day.kind_of_day %}
-<section class="card" aria-labelledby="kind-of-day-title">
-  <h2 id="kind-of-day-title">Kind of day</h2>
-  <ul class="entries">
-    {% for d in day.kind_of_day %}
-    <li class="entry-line{% if d.notes or d.note %} noted{% endif %}">
-      <div class="entry-main">
-        <span class="entry-name">{{ said_label(d.about) }}</span>
-        <span class="entry-figures">{{ d.shown }}</span>
-        {{ parts.entry_note(d.notes) }}
-        {% if d.note %}<p class="small">{{ d.note }}</p>{% endif %}
-      </div>
-      <span class="entry-actions"><a class="action" href="/entries/day/{{ d.id }}/delete">Delete</a></span>
-    </li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
-
-{# What the person said happened, and the numbers of their own (app/services/happened.py): said to the assistant, so there is
-   no form. Delete goes to the entry's own page. #}
-{% for kind, title, rows in (("event", "What happened", day.events), ("number", "Your numbers", day.numbers)) if rows %}
-<section class="card" aria-labelledby="{{ kind }}s-title">
-  <h2 id="{{ kind }}s-title">{{ title }}</h2>
-  <ul class="entries">
-    {% for d in rows %}
-    <li class="entry-line{% if d.notes %} noted{% endif %}">
-      <div class="entry-main">
-        <span class="entry-name">{{ d.shown }}</span>
-        {% if d.dates %}<span class="entry-figures">{{ d.dates }}</span>{% endif %}
-        {{ parts.entry_note(d.notes) }}
-      </div>
-      <span class="entry-actions"><a class="action" href="/entries/{{ kind }}/{{ d.id }}/delete">Delete</a></span>
-    </li>
-    {% endfor %}
-  </ul>
-</section>
+</div>
 {% endfor %}
-
-{# The Climbs card: drawn on a day that holds one. A climb is logged and changed on the
-   climbing page, which lists the latest; Delete goes to the climb's own page, so an old one can go too. #}
-{% if day.climbs %}
-<section class="card" aria-labelledby="climbs-title">
-  <h2 id="climbs-title">Climbs</h2>
-  <ul class="entries">
-    {% for c in day.climbs %}
-    <li class="entry-line{% if c.notes %} noted{% endif %}">
-      <div class="entry-main">
-        <span class="entry-name">{{ c.grade }} ({{ c.scale }})</span>
-        <span class="entry-figures">{% if c.attempts is not none %}{{ c.attempts|show("count") }} {{ "attempt" if c.attempts == 1 else "attempts" }}, {% endif %}{{ "completed" if c.completed else "not completed" }}</span>
-        {{ said_of(c.details) }}{{ parts.entry_note(c.notes) }}
-      </div>
-      <span class="entry-actions"><a class="action" href="/entries/climb/{{ c.id }}/delete">Delete</a></span>
-    </li>
-    {% endfor %}
-  </ul>
-  <p class="small">Climbs are logged and changed on <a href="/settings/climbing">the climbing page</a>.</p>
 </section>
 {% endif %}
 
-{# The Weigh-in card: the day's one weight, large, with its actions. Its fold-out replaces it
-   when there is one, and its summary and its button say the same. #}
-<section class="card" aria-labelledby="weigh-in-title">
-  <h2 id="weigh-in-title">Weigh-in</h2>
-  {% if day.weigh_in %}
-  {% if day.readings is defined and day.readings|length > 1 %}
-  <p>Daily average {{ day.mean_kg|show("weigh_in") }}</p>
-  {% endif %}
-  {% for reading in day.readings|default([day.weigh_in]) %}
-  <div class="entry-line">
-    <div class="entry-main"><span class="entry-big">{{ reading.kg|show("weigh_in", unit=False) }}&nbsp;<span class="unit">{{ unit_word("weight", units) }}</span></span>{{ parts.entry_note(reading.notes) }}</div>
-    {{ parts.entry_actions("bodyweight", reading.id, csrf_token, revision=reading.revision|default(none)) }}
-  </div>
+{# The sets that wait for the person's yes (services/slips.py). They are in no figure of any page until then. #}
+{% if day.held %}
+<section class="panel" aria-labelledby="held-title">{{ rows.head("Is this right?", id="held-title") }}
+<ul class="list asks">
+  {% for held in day.held %}
+  <li><p>{{ held.what }}</p><p class="note">Not saved. {{ held.why }}</p>
+    <span class="entry-actions">
+      {% for action, word in (("confirm", "Yes, save it"), ("cancel", "No, leave it out")) %}
+      <form method="post" action="/day/{{ on.isoformat() }}/sets" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="proposal" value="{{ held.log_if_yes.details.proposal }}">
+        <button class="link" name="action" value="{{ action }}">{{ word }}</button>
+        <input type="hidden" name="key" value="{{ form_key() }}">
+      </form>
+      {% endfor %}
+    </span></li>
   {% endfor %}
-  {% else %}
-  <p class="empty-line">No weigh-in on this day.</p>
-  {% endif %}
-  {% set errors = form_error.get("bodyweight", {}) %}
-  {% set kept = typed.get("bodyweight", {}) %}
-  {% set weight = form_field("kg", units) %}
-  {% call parts.foldout("add-weigh-in", "Add weigh-in", errors or "weigh-in" in adding) %}
-  <form method="post" action="/day/{{ on.isoformat() }}/weigh-in#add-weigh-in">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="mode" value="reading">
-    {% for field, text in errors.items() if field != weight %}
-    <div class="error"><p>{{ text }}</p></div>
-    {% endfor %}
-    {{ parts.field(weight, weight, "Weight (" ~ unit_word("weight", units) ~ ")", errors.get(weight), kept.get(weight), inputmode="decimal", required=true) }}
-    <div class="form-actions"><button class="primary">Add weigh-in</button></div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
-  </form>
-  {% endcall %}
-</section>
+</ul></section>
+{% endif %}
 
-{# The Measurements card: each kind's name from measurements.kind_word, then the value and its unit. #}
-<section class="card" aria-labelledby="measurements-title">
-  <h2 id="measurements-title">Measurements</h2>
-  {% if day.measurements %}
-  <ul class="entries">
-    {% for m in day.measurements %}{% if m.events is defined %}
-    {# The adding kinds (measure_store.ADDING): the day's total, then each event in its order, each with
-       its own Edit and Delete. The total line has none: it is what the events come to. #}
-    <li class="entry-line">
-      <div class="entry-main"><span class="entry-name">{{ kind_word(m.kind) }}</span>
-        <span class="entry-figures">Day's total {{ m.value|show(measurement_quantity(m.kind)) }}</span></div>
-    </li>
-    {% for e in m.events %}
-    <li class="entry-line">
-      <div class="entry-main"><span class="entry-name">{{ "Added" if e.mode == "increment" else "Set the day's total" }}</span>
-        <span class="entry-figures">{{ e.value|show(measurement_quantity(m.kind)) }}</span>{{ parts.entry_note(e.notes) }}</div>
-      {{ parts.entry_actions("measurement", e.id, csrf_token, revision=e.revision) }}
-    </li>
-    {% endfor %}{% else %}
-    <li class="entry-line">
-      <div class="entry-main"><span class="entry-name">{{ kind_word(m.kind) }}</span>
-        <span class="entry-figures">{{ m.value|show(measurement_quantity(m.kind)) }}</span>{{ parts.entry_note(m.notes) }}</div>
-      {{ parts.entry_actions("measurement", m.id, csrf_token, revision=m.revision|default(none)) }}
-    </li>{% endif %}
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="empty-line">No measurements on this day.</p>
-  {% endif %}
-  {% set errors = form_error.get("measurement", {}) %}
-  {% set kept = typed.get("measurement", {}) %}
-  {% call parts.foldout("add-measurement", "Add measurement", errors or "measurement" in adding) %}
-  <form method="post" action="/day/{{ on.isoformat() }}/measurement#add-measurement">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {% for field, text in errors.items() if field not in ("kind", "value", "mode") %}
-    <div class="error"><p>{{ text }}</p></div>
-    {% endfor %}
-    {{ parts.field("measurement-kind", "kind", "Kind", errors.get("kind"), kept.get("kind"), choices=kind_choices, required=true) }}
-    {{ parts.field("measurement-value", "value", "Value", errors.get("value"), kept.get("value"), inputmode="decimal", required=true) }}
-    {{ parts.field("measurement-mode", "mode", mode_words.label, errors.get("mode"), kept.get("mode"), choices=mode_choices, empty=mode_words.left, hint="Other measurements keep one value a day.") }}
-    <div class="form-actions"><button class="primary">Save measurement</button></div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
-  </form>
+{% if cardio %}
+<section class="panel of-cardio" aria-labelledby="cardio-title">{{ rows.head("Cardio", id="cardio-title") }}
+<div class="list">
+  {% for c in cardio %}
+  {% set time = c.minutes|show("session_time") %}
+  {% call rows.row(c.exercise, time) %}
+    <dl class="facts">{{ rows.fact("Time (h:mm:ss)" if time.count(":") == 2 else "Time (m:ss)", time) }}
+      {% if c.distance_km is not none %}{{ rows.fact("Distance", c.distance_km|show("km")) }}{% endif %}
+      {% if c.pace %}{{ rows.fact("Pace per " ~ unit_word("distance", units), cardio_pace(c, units)) }}{% endif %}
+      {{ rows.fact("Calories, estimated" if c.estimate else "Calories", c.estimate.kcal|show("kcal") if c.estimate else "No estimate") }}
+      {% if c.machine_kcal is not none %}{{ rows.fact("Machine said", c.machine_kcal|show("kcal")) }}{% endif %}</dl>
+    {% if not c.estimate %}<p class="note">There was no weigh-in when it was logged. Log a weigh-in and new cardio gets an estimate.</p>{% endif %}
+    {{ said_of(c.details) }}{{ parts.entry_note(c.notes) }}{{ acts("cardio_entry", c) }}
   {% endcall %}
+  {% endfor %}
+</div></section>
+{% endif %}
+
+{# Body weight, today only: 28 days, edge to edge. A finger along it reads a day (tabs.js). #}
+{% set bw = glance.trends.bodyweight if glance else none %}
+{% set readings = day.readings|default([day.weigh_in] if day.weigh_in else []) %}
+{% macro weigh_ins() %}{% call rows.row("Weigh-in today" if on_today else "Weigh-in", (day.mean_kg if readings|length > 1 else readings[0].kg)|show("weigh_in")) %}
+    {% if readings|length > 1 %}<p class="note">The average of {{ readings|length|show("count") }}.</p>{% endif %}
+    {% for reading in readings %}<div class="one-of">{% if readings|length > 1 %}<p>{{ reading.kg|show("weigh_in") }}</p>{% endif %}{{ parts.entry_note(reading.notes) }}{{ acts("bodyweight", reading) }}</div>{% endfor %}
+  {% endcall %}{% endmacro %}
+{% if bw %}
+<section class="panel of-body" aria-labelledby="weight-title"><div data-read>
+  <div class="hrow"><h2 id="weight-title" data-read-name>Body weight</h2> {% if weight_line and weight_line.moved %}<span class="note" data-read-note>{{ weight_line.moved }}</span>{% endif %}</div>
+  <p class="big" data-read-figure>{{ latest_weight }}</p>
+  {% if not weight_line %}{{ parts.no_weight_chart(bw.weigh_ins_28d, bw.series|length, "the last 28 days", "note") }}{% endif %}
+  {% if weight_line %}{{ weight_line.svg }}{{ rows.ends(weight_line.from, weight_line.to) }}{% endif %}
+</div>
+{% if readings %}<div class="list">{{ weigh_ins() }}</div>{% endif %}
 </section>
+{% endif %}
+
+{# What else the day holds: weigh-ins, measurements and climbs as tiles, then what the person said of the day as rows. #}
+{% set measured = (readings and not bw) or day.measurements or day.climbs %}
+{% set said = day.kind_of_day or day.events or day.numbers %}
+{% if measured or said %}
+<section class="panel of-body" aria-labelledby="also-title">{{ rows.head("Also logged", id="also-title") }}
+{% if measured %}<div class="tiles">
+  {% if readings and not bw %}{{ weigh_ins() }}{% endif %}
+  {% for m in day.measurements %}
+  {% call rows.row(kind_word(m.kind), m.value|show(measurement_quantity(m.kind))) %}
+    {% if m.events is defined %}
+    <p class="note">The day's total.</p>
+    {% for e in m.events %}<div class="one-of"><p>{{ "Added" if e.mode == "increment" else "Set the day's total" }} {{ e.value|show(measurement_quantity(m.kind)) }}</p>{{ parts.entry_note(e.notes) }}{{ acts("measurement", e) }}</div>{% endfor %}
+    {% else %}{{ parts.entry_note(m.notes) }}{{ acts("measurement", m) }}{% endif %}
+  {% endcall %}
+  {% endfor %}
+  {% for c in day.climbs|default([]) %}
+  {% call rows.row("Climb, " ~ c.scale, c.grade) %}
+    <p class="note">{% if c.attempts is not none %}{{ c.attempts|show("count") }} {{ "attempt" if c.attempts == 1 else "attempts" }}, {% endif %}{{ "completed" if c.completed else "not completed" }}.</p>
+    {{ said_of(c.details) }}{{ parts.entry_note(c.notes) }}
+    <p class="note">Climbs are logged and changed on <a href="/settings/climbing">the climbing page</a>.</p>{{ way_out("climb", c.id) }}
+  {% endcall %}
+  {% endfor %}
+</div>{% endif %}
+{% if said %}<div class="list">
+  {% for d in day.kind_of_day or [] %}
+  {% call rows.row(said_label(d.about), words=d.shown) %}{{ parts.entry_note(d.notes) }}{% if d.note %}<p class="note">{{ d.note }}</p>{% endif %}{{ way_out("day", d.id) }}{% endcall %}
+  {% endfor %}
+  {% for kind, held in (("event", day.events), ("number", day.numbers)) %}{% for d in held or [] %}
+  {% call rows.row(d.shown) %}{% if d.dates %}<p class="note">{{ d.dates }}</p>{% endif %}{{ parts.entry_note(d.notes) }}{{ way_out(kind, d.id) }}{% endcall %}
+  {% endfor %}{% endfor %}
+</div>{% endif %}
+</section>
+{% endif %}
+
+<section class="panel" aria-labelledby="more-title"><h2 class="sr" id="more-title">{{ "Goals and more" if standing else "More" }}</h2><div class="list on">
+  {% if standing %}{{ rows.go("Goals", "/goals", standing[0]|show("count") ~ " of " ~ standing[1]|show("count") ~ " on track") }}{% endif %}
+  {# More: what is not logged, and the 4 forms, for a day with no assistant at hand. Open when the address asks for a form
+     (?add=food) or one came back with its error: what was typed stays. #}
+  {% set wanting = namespace(rows=[]) %}
+  {% for name, there in (("food", has_food or nothing_eaten), ("lifts", day.sessions or no_details), ("cardio", cardio), ("a weigh-in", readings), ("measurements", day.measurements)) if not there %}{% set wanting.rows = wanting.rows + [name] %}{% endfor %}
+  {% call rows.row("More", open=(adding or form_error)|length > 0, id="more") %}
+    {% if wanting.rows and not new_account %}<h3>{{ "Not logged today" if on_today else "Not logged on this day" }}</h3>
+    <p class="note">{{ (wanting.rows[:-1]|join(", ") ~ " and " ~ wanting.rows[-1] if wanting.rows|length > 1 else wanting.rows[0])|capitalize }}. Tell your AI and it shows here.</p>{% endif %}
+    <h3>Add by hand</h3>
+    {% include "_day_forms.html" %}
+    <p class="note">Lifts are logged through your AI.</p>
+    {{ rows.go("Saved foods", "/foods") }}
+  {% endcall %}
+</div></section>
 </div>
 {% endblock %}

@@ -21,7 +21,9 @@ from tests.live import Bodyweight, CardioEntry, Goal
 from app.services import cardio, goals, lifts
 from evals.four_weeks import four_weeks
 
+from . import signed_in
 from . import text_rules as tr
+from .signed_in import facts, panel, row, text, weight_line
 from .test_pages_text import entered_notes, entered_text, names_of, page_findings, parse, step_4_findings
 from .test_web import (  # noqa: F401 - fixtures
     FIXED_NOW, SITE, calls, client, only_user, post, rows, seam, session_of, sign_in, web_client,
@@ -97,6 +99,18 @@ def svg_text(markup: str) -> str:
     return "\n".join(re.findall(r"<svg.*?</svg>", markup, re.S))
 
 
+def big(held) -> str:
+    """The figure a panel prints large."""
+    [said] = held.find_all("p", "big")
+    return text(said)
+
+
+def moving(rate: str, unit: str) -> str:
+    """A summary's signed rate as a page's row says it: "-0.54" is "Down 0.54 lb a week"."""
+    assert float(rate), rate
+    return f"{'Down' if rate.startswith('-') else 'Up'} {rate.lstrip('+-')} {unit} a week"
+
+
 def form_values(page: str, action_part: str) -> dict[str, str]:
     """The fields of the form whose action holds action_part, as the page drew them: what a person sends when they
     change nothing. The csrf token is post's own."""
@@ -132,25 +146,29 @@ def test_every_page_of_a_lb_and_mi_account_says_lb_and_mi_and_never_kg_or_km(lb_
         assert page_findings(path, r.text, entered, uid) == [], name
         assert step_4_findings(path, r.text, names, notes) == [], name
     nb = " "
-    today, run_day, lift_day = (visible(pages[k]) for k in ("today", "run day", "lift day"))
-    assert "lb trend" in today and f"lb a week" in today and "Weight (lb)" in today
-    assert "Distance (mi)" in run_day and "Pace (per mi)" in run_day and "\n3.11\n" in run_day
-    assert "Weight (lb)" in lift_day
+    weight, run = panel(pages["today"], "Body weight"), facts(row(panel(pages["run day"], "Cardio"), "Outdoor Run"))
+    assert big(weight) == "174.7 lb" and "Down 0.54 lb a week" in text(weight) and "Weight (lb)" in visible(pages["today"])
+    assert "Distance (mi)" in visible(pages["run day"]) and (run["Distance"], run["Pace per mi"]) == ("3.11 mi", "9:30")
+    assert "Weight (lb)" in visible(pages["lift day"])
     sets = services.get_log(uid, LIFT_DAY, 1)["days"][0]["sessions"][0]["sets"]
     heavy = next(s for s in sets if s["weight_kg"])
     cell = formatting.show(heavy["weight_kg"], "weight_kg", unit=False, units=LB_MI)
     assert cell != formatting.show(heavy["weight_kg"], "weight_kg", unit=False)
-    for page in (pages["lift day"], pages["session edit"]):  # each set's weight in lb under its lb header
-        assert f'<td class="num">{cell}</td>' in page
-    progress = visible(pages["progress"])
-    assert "Fastest pace (per mi)" in progress and f"Goal 169.75{nb}lb" in progress
+    # Each set's weight in lb: beside it on the day, and under its lb header on the edit page.
+    assert facts(row(panel(pages["lift day"], "Lifts"), heavy["exercise"]))[f"Set {heavy['set_number']}"] == \
+        f"{cell} lb × {heavy['reps']}"
+    assert f'<td class="num">{cell}</td>' in pages["session edit"]
+    progress = panel(pages["progress"], "Body weight")
+    assert text(progress.find_all("text", "goal-words")[0]) == "Goal 169.75 lb"
+    assert ". Goal 169.75 lb. " in weight_line(progress)["name"]
     # The Outdoor Run's fastest, 5 km in 29.5 minutes (5:54 per km), per mile: the activity's own read's number.
-    assert re.search(r"\nOutdoor Run\n\d+\n[\d,]+\n9:30\n", progress)
+    cardio_panel = panel(pages["progress"], "Cardio, last 28 days")
+    assert facts(row(cardio_panel, "Outdoor Run"))["Fastest pace ever"] == "9:30 per mi"
+    assert signed_in.rows(cardio_panel)["Outdoor Run"] == "121 min"
     assert f"lb, estimated max now" in visible(pages["squat"])
-    goals = visible(pages["goals"])
-    for label in ("Body weight 169.75 lb", "Back Squat 264.55 lb", "Outdoor Run 3.11 mi in 27:00"):
-        assert label in goals, label
-    assert "now, the best 3.11 mi time in 28 days" in goals
+    held = panel(pages["goals"], "Your goals")
+    assert list(signed_in.rows(held)) == ["Body weight 169.75 lb", "Back Squat 264.55 lb", "Outdoor Run 3.11 mi in 27:00"]
+    assert facts(row(held, "Outdoor Run 3.11 mi in 27:00"))["Now is"] == "the best 3.11 mi time in 28 days"
     # routines-and-programs.md C5a: a card a routine, each lift's Item cell, then its Plan cell
     assert (f'<td class="lead">Bench Press</td><td class="wide-cell" data-label="Plan">3 × 8 at 137.8{nb}lb</td>'
             in pages["routines"])
@@ -165,8 +183,12 @@ def test_each_setting_follows_on_its_own(lb_mi, weight, distance):
     client, uid = lb_mi["client"], lb_mi["uid"]
     set_units(uid, weight, distance)
     lift_day, run_day = client.get(f"/day/{LIFT_DAY}").text, client.get(f"/day/{RUN_DAY}").text
-    assert f"Weight ({weight})" in visible(lift_day)
-    assert f"Distance ({distance})" in visible(run_day) and f"Pace (per {distance})" in visible(run_day)
+    assert f"Weight ({weight})" in visible(lift_day) and f"Distance ({distance})" in visible(run_day)
+    assert signed_in.rows(panel(lift_day, "Lifts"))["Deadlift"] == f"Sets of 5 {'275.6 lb' if weight == 'lb' else '125 kg'}"
+    run = facts(row(panel(run_day, "Cardio"), "Outdoor Run"))
+    assert run["Distance"] == ("3.11 mi" if distance == "mi" else "5 km")
+    assert {t: v for t, v in run.items() if t.startswith("Pace")} == {
+        f"Pace per {distance}": "9:30" if distance == "mi" else "5:54"}
     weigh = form_values(client.get(f"/entries/bodyweight/{lb_mi['weigh_in']}/edit").text, "/edit")
     run = form_values(client.get(f"/entries/cardio_entry/{lb_mi['run']}/edit").text, "/edit")
     assert (weight == "lb") == ("lb" in weigh) == ("kg" not in weigh)
@@ -205,8 +227,8 @@ def test_the_weigh_in_form_on_a_lb_account_saves_185_as_83_91_kg(pinned):
     assert r.status_code == 303, r.text[:300]
     [row] = rows(Bodyweight, uid)
     assert row.kg == 185 * LB  # 83.91 kg to the 0.01 kg an answer gives
-    shown = visible(pinned.get(f"/day/{DAY}").text)
-    assert "Weigh-in 185 lb" in shown and "\n185 lb\n" in shown  # the chip, and the Weigh-in card
+    held = panel(pinned.get(f"/day/{DAY}").text, "Body weight")
+    assert signed_in.rows(held) == {"Weigh-in today": "185 lb"} and big(held) == "185 lb"
 
 
 LB_LINE = "That weight was not saved: give it in lb, from 44.1 to 881.84."
@@ -228,14 +250,14 @@ def test_the_cardio_form_on_a_mi_account_saves_3_mi_as_4_83_km_and_its_pace_is_t
     set_units(uid, None, "mi")
     r = post(pinned, f"/day/{DAY}/cardio", exercise="Outdoor Run", minutes="27", distance_mi="3")
     assert r.status_code == 303, r.text[:300]
-    [row] = rows(CardioEntry, uid)
-    assert row.distance_km == 4.83
+    [kept] = rows(CardioEntry, uid)
+    assert kept.distance_km == 4.83
     with db.session_scope() as s:
-        entry = s.get(CardioEntry, row.id)
+        entry = s.get(CardioEntry, kept.id)
         summary = cardio.summary(entry, entry.date, users.units_for(s.get(User, uid)))
     assert "3 mi, pace 9:00 per mi" in summary
-    card = visible(pinned.get(f"/day/{DAY}").text)
-    assert "Distance (mi)\n3\nPace (per mi)\n9:00" in card
+    said = facts(row(panel(pinned.get(f"/day/{DAY}").text, "Cardio"), "Outdoor Run"))
+    assert (said["Distance"], said["Pace per mi"]) == ("3 mi", "9:00")
 
 
 @pytest.mark.parametrize("sent", ["900", "lots"])
@@ -326,7 +348,7 @@ def test_the_goal_form_on_a_lb_account_sets_a_lb_target(pinned, data, target, st
     assert r.status_code == 303, r.text[:400]
     [goal] = rows(Goal, uid)
     assert (goal.target_value, goal.start_value, goal.unit) == (target, start, "kg")
-    assert f"<h2><strong>{label}</strong></h2>" in pinned.get("/goals").text
+    assert list(signed_in.rows(panel(pinned.get("/goals").text, "Your goals"))) == [label]
 
 
 GOAL_LB_ROWS = [
@@ -376,45 +398,69 @@ def test_a_goal_distance_in_miles_is_kept_in_km_and_its_label_says_miles(pinned)
     assert r.status_code == 303, r.text[:400]
     [goal] = rows(Goal, uid)
     assert goal.distance_km == 4.99
-    assert "<h2><strong>Outdoor Run 3.1 mi in 27:00</strong></h2>" in pinned.get("/goals").text
+    assert list(signed_in.rows(panel(pinned.get("/goals").text, "Your goals"))) == ["Outdoor Run 3.1 mi in 27:00"]
 
 
 def test_the_goals_page_says_the_services_own_label_and_plan_line_in_lb(lb_mi):
-    """goal_charts words its goals in the units the page hands it, by the service's own label and plan_line, so
-    each card and its chart say what get_goals says. A waist goal keeps its cm on a lb account."""
+    """goal_charts words its goals in the units the page hands it, by the service's own label and plan_line, so each row
+    says get_goals' label, its figure now and its plan for today, on the line as in words. A waist goal keeps its cm on a
+    lb account."""
     client, uid = lb_mi["client"], lb_mi["uid"]
     assert "error" not in services.set_goal(uid, {"kind": "measurement", "measurement_kind": "waist",
                                                   "target_value": 80, "target_date": BY}, "claude")
-    page = client.get("/goals").text
+    page = panel(client.get("/goals").text, "Your goals")
     listed = services.get_goals(uid)["goals"]
-    assert len(listed) == 4
+    assert len(listed) == 4 and [g["label"] for g in listed] == list(signed_in.rows(page))
+    against = 0
     for g in listed:
-        card = re.search(rf'<li class="goal" id="goal-{g["goal_id"]}">(.*?)</li>\s*(?=<li class="goal"|</ul>)',
-                         page, re.S).group(1)
-        assert f"<h2><strong>{g['label']}</strong></h2>" in card
-        assert f'<span class="means">{g["plan_line"]}</span>' in card
-        assert f"{g['plan_line']}" in re.search(r"<desc[^>]*>(.*?)</desc>", card, re.S).group(1)
+        held = row(page, g["label"])
+        assert held.attrs["id"] == f"goal-{g['goal_id']}"
+        small, said = text(held.find_all("small")[0]), facts(held)
+        on_line = re.fullmatch(r"On the plan line today, at (.+)\.", g["plan_line"])
+        apart = re.fullmatch(r"(.+) now against (.+) on the plan line today: .+ (?:ahead|behind)\.", g["plan_line"])
+        now, plan = (on_line.group(1), None) if on_line else apart.groups()
+        against += plan is not None
+        read = rf"{re.escape(now)}(?: 7-day average| latest weigh-in| estimated max)? now, by "
+        assert re.match(read, small), (g["label"], small)
+        assert said.get("Plan for today") == plan, g["label"]
+        [way] = [s for s in held.find_all("svg", "way")]
+        assert plain(signed_in.as_said(way, "desc")).startswith(f"{now} now, from "), g["label"]
+    assert against
     waist = next(g for g in listed if g["kind"] == "measurement")
-    assert waist["label"] == "Waist 80 cm" and '<span class="unit">cm</span>' in page
+    assert waist["label"] == "Waist 80 cm" and " cm now, by " in text(row(page, "Waist 80 cm"))
+    assert not re.search(r"\blb\b", text(row(page, "Waist 80 cm")))
 
 
 # ---------------------------------------------------------------- the Units card (R16)
 
+def units_forms(page: str) -> dict[str, dict]:
+    """The Units rows of Settings: {row: its form's hidden values, and the choice picked}."""
+    held, out = panel(page, "Units and time"), {}
+    for name, field in (("Weights", "weight_unit"), ("Distances", "distance_unit")):
+        inputs = row(held, name).find_all("input")
+        assert all(i.attrs["name"] == field for i in inputs if i.attrs["type"] == "radio")
+        [picked] = [i.attrs["value"] for i in inputs if i.attrs["type"] == "radio" and "checked" in i.attrs]
+        out[name] = {**{i.attrs["name"]: i.attrs["value"] for i in inputs if i.attrs["type"] == "hidden"}, field: picked}
+        out[name].pop("csrf_token"), out[name].pop("key")
+    return out
+
+
 def test_the_units_card_saves_both_settings_and_its_next_render_shows_lb(pinned):
+    """A row and a form for each unit, each carrying the other as it is, so saving one after the other saves both."""
     uid = only_user().id
     page = pinned.get("/settings").text
-    drawn = form_values(page, "#units")
-    assert drawn == {"card": "units", "key": drawn["key"]}
-    checked = re.findall(r'name="(weight_unit|distance_unit)" value="(\w+)" checked', page)
-    assert checked == [("weight_unit", "kg"), ("distance_unit", "km")]  # the units in use while none is chosen
-    r = post(pinned, "/settings", card="units", weight_unit="lb", distance_unit="mi")
-    assert r.headers["location"] == SITE + "/settings?saved=units#units"
-    assert stored(uid) == ("lb", "mi") and calls(uid)[-1] == ("update_settings", True, None)
-    page = pinned.get(r.headers["location"]).text
-    card = re.search(r'<section class="card" id="units".*?</section>', page, re.S).group(0)
-    assert '<p class="ok">Units saved.</p>' in card and page.count('class="ok') == 1
-    assert re.findall(r'name="(weight_unit|distance_unit)" value="(\w+)" checked', page) == [
-        ("weight_unit", "lb"), ("distance_unit", "mi")]
+    in_use = {"card": "units", "weight_unit": "kg", "distance_unit": "km"}  # the units in use while none is chosen
+    assert units_forms(page) == {"Weights": in_use, "Distances": in_use}
+    for name, field, unit, both in (("Weights", "weight_unit", "lb", ("lb", "km")),
+                                    ("Distances", "distance_unit", "mi", ("lb", "mi"))):
+        r = post(pinned, "/settings", **{**units_forms(pinned.get("/settings").text)[name], field: unit})
+        assert r.headers["location"] == SITE + "/settings?saved=units#units"
+        assert stored(uid) == both and calls(uid)[-1] == ("update_settings", True, None)
+        page = pinned.get(r.headers["location"]).text
+        held = panel(page, "Units and time")
+        assert [text(p) for p in held.find_all("p", "ok")] == ["Units saved."] and page.count('class="ok') == 1
+        saved = {"card": "units", "weight_unit": both[0], "distance_unit": both[1]}
+        assert units_forms(page) == {"Weights": saved, "Distances": saved}
     assert "Weight (lb)" in visible(pinned.get(f"/day/{DAY}").text)
     r = post(pinned, "/settings", card="units", weight_unit="lb", distance_unit="mi")
     assert r.headers["location"] == SITE + "/settings?saved=unchanged#units"
@@ -432,8 +478,16 @@ def test_a_refused_units_post_keeps_the_units_and_says_the_cards_line(pinned):
     uid = only_user().id
     r = post(pinned, "/settings", card="units", weight_unit="stone", distance_unit="mi")
     assert r.status_code == 400 and stored(uid) == (None, None)
-    card = re.search(r'<section class="card" id="units".*?</section>', r.text, re.S).group(0)
-    assert f'<p class="error" id="units-error">{web.UNITS_ERROR_GENERAL}</p>' in card
+    held = panel(r.text, "Units and time")
+    for name, field in (("Weights", "weight_unit"), ("Distances", "distance_unit")):
+        one = row(held, name)
+        [said] = one.find_all("p", "error")
+        assert "open" in one.attrs and (said.attrs["id"], text(said)) == (f"{field}-error", web.UNITS_ERROR_GENERAL)
+        picks = [i for i in one.find_all("input") if i.attrs.get("name") == field]
+        assert len(picks) == 2 and all((i.attrs["aria-invalid"], i.attrs["aria-describedby"]) == ("true", f"{field}-error")
+                                       for i in picks)
+    unchanged = {"card": "units", "weight_unit": "kg", "distance_unit": "km"}
+    assert units_forms(r.text) == {"Weights": unchanged, "Distances": unchanged}
     assert "stone" not in visible(r.text)
 
 
@@ -625,8 +679,12 @@ def test_each_chart_places_its_points_in_lb_and_mi_and_its_grid_spans_them():
 
 # ---------------------------------------------------------------- a page says the summary's figure (the U2 review)
 
+def plain(words: str) -> str:
+    return words.replace("\u00a0", " ")
+
+
 def _plain(markup: str) -> str:
-    return visible(markup).replace(" ", " ")
+    return plain(visible(markup))
 
 
 def trends_said(user_id: int) -> tuple[str, str, str, str]:
@@ -655,34 +713,35 @@ def lifts_said(user_id: int) -> dict[str, tuple[str, str | None]]:
 
 @pytest.mark.parametrize("weight, distance", [("lb", "mi"), ("lb", "km"), ("kg", "mi")])
 def test_every_body_weight_figure_on_today_and_progress_is_the_trends_summarys(pinned, weight, distance):
-    """The four weeks, whose smoothed weight is 174.7 lb and its rate -0.54 lb a week in the summary: the tiles,
-    the Weight sheet, its chart and the small chart, Progress' Body weight card and its chart, and the Trends table
-    each say the summary's figure, never the kg result's figure shown again in lb (174.6 and -0.53)."""
+    """The four weeks, whose smoothed weight is 174.7 lb and its rate -0.54 lb a week in the summary: the figure printed
+    large, the words beside it, the drawing's name and what a finger reads on its last day, on Today and on Progress, and
+    Progress' Weigh-ins row each say the summary's figure, never the kg result's figure shown again in lb (174.6 and -0.53)."""
     uid = only_user().id
     stock(uid)
     set_units(uid, weight, distance)
     now, smoothed, rate, w = trends_said(uid)
     if (weight, distance) == ("lb", "mi"):
         assert (now, smoothed, rate) == ("173.3", "174.7", "-0.54")  # now: the last weigh-in, 78.6 kg
-    tile = f"Weight: {smoothed} {w} trend {rate} {w} a week"
-    sheet = [f"The trend moved {rate} {w} a week from",
-             f"The latest weigh-in is {now} {w}. 28 weigh-ins in the last 28 days.",
-             f"Smoothed trend\n{smoothed} {w}\nEvens out day-to-day swings\nLatest weigh-in\n{now} {w}\nTue 10 Nov\n"
-             f"Rate\n{rate} {w} a week\n", f"to {smoothed} {w} on Tue 10 Nov."]
-    today = _plain(pinned.get(f"/day/{DAY}").text)
-    for words in [tile, *sheet, f"Trend, 4 weeks\n{smoothed} {w}\nWeight, last 4 weeks\n"]:
-        assert words in today, words
-    assert today.count(f"to {smoothed} {w} on Tue 10 Nov.") == 2  # the sheet's chart and the small chart
-    progress = _plain(pinned.get("/progress").text)
-    for words in [tile, *sheet, f"The line is the smoothed trend, now {smoothed} {w}.",
-                  f"Trend\n{smoothed} {w} Smoothed",
-                  f"Smoothed trend\n{smoothed} {w}\nLatest weigh-in\n{now} {w}\nWeight rate\n{rate} {w} a week\n"]:
-        assert words in progress, words
+    today = panel(pinned.get(f"/day/{DAY}").text, "Body weight")
+    progress = panel(pinned.get("/progress").text, "Body weight")
+    for held in (today, progress):
+        line = weight_line(held)
+        assert big(held) == f"{smoothed} {w}"
+        assert f" to {smoothed} {w} on Tue 10 Nov. " in plain(line["name"])
+        assert plain(line["name"]).endswith(f"28 weigh-ins from Wed 14 Oct to Tue 10 Nov. Latest {now} {w} on Tue 10 Nov.")
+        assert [plain(said) for said in line["reads"][-1][2:]] == ["Tue 10 Nov", f"{smoothed} {w}", f"Weighed {now} {w}"]
+        assert plain(line["dots"][-1]) == f"Tue 10 Nov: {now} {w}"
+    [beside] = [n for n in today.iter() if "data-read-note" in n.attrs]
+    assert text(beside) == moving(rate, w)
+    assert signed_in.rows(today) == {"Weigh-in today": f"{now} {w}"}
+    assert signed_in.rows(progress) == {"Weigh-ins": "28"}
+    said = facts(row(progress, "Weigh-ins"))
+    assert said["Latest, Tue 10 Nov"] == f"{now} {w}" and said["Trend, 27 Oct to 10 Nov"] == moving(rate, w)
 
 
 @pytest.mark.parametrize("weight, distance", [("lb", "mi"), ("lb", "km"), ("kg", "mi")])
 def test_every_lift_figure_on_progress_and_a_lifts_page_is_the_progress_summarys(pinned, weight, distance):
-    """The four weeks' Lifts table, whose estimated maxes read 174.5, 321.5 and 135 lb in the summary, says each
+    """The four weeks' lifts, whose estimated maxes read 174.5, 321.5 and 135 lb in the summary: Progress' row of each says the
     lift's estimated max and trend as get_progress' summaries say them; and the Back Squat page's tile, chart card
     and chart desc say its estimated max now."""
     uid = only_user().id
@@ -692,10 +751,10 @@ def test_every_lift_figure_on_progress_and_a_lifts_page_is_the_progress_summarys
     w = "lb" if weight == "lb" else "kg"
     if (weight, distance) == ("lb", "mi"):
         assert [said[n][0] for n in ("Barbell Row", "Deadlift", "Overhead Press")] == ["174.5", "321.5", "135"]
-    progress = _plain(pinned.get("/progress").text)
+    held = panel(pinned.get("/progress").text, "Lifts")
     for name, (most, trend) in said.items():
-        assert re.search(rf"\n{re.escape(name)}\n{re.escape(most)} {w}\n[^\n]+\n{re.escape(trend)} {w} a week\n",
-                         progress), (name, most, trend)
+        assert signed_in.rows(held)[name] == f"{most} {w}", name
+        assert facts(row(held, name))["Trend"] == moving(trend, w), name
     squat = _plain(pinned.get("/progress/back-squat").text)
     most = said["Back Squat"][0]
     for words in [f"Estimated max now: {most} {w}, estimated max now",
@@ -730,7 +789,7 @@ def test_bench_225_lb_for_5_reads_262_5_lb_on_its_page_as_in_every_summary(pinne
     assert f"Mon 9 Nov: estimated max {most} lb" in lines and "Mon 2 Nov: estimated max 262.5 lb" in lines
     for text in words:
         assert text.replace("Bench Press ", "Mon 9 Nov: ", 1) in lines, text
-    assert f"\nBench Press\n{most} lb\n" in _plain(pinned.get("/progress").text)
+    assert signed_in.rows(panel(pinned.get("/progress").text, "Lifts")) == {"Bench Press": f"{most} lb"}
 
 
 def test_only_a_lb_account_reads_the_services_unrounded():
@@ -807,23 +866,23 @@ def test_an_edit_page_posted_after_a_units_switch_is_read_in_its_own_units(pinne
 
 # ---------------------------------------------------------------- Progress' Cardio card (the U2 review)
 
-def cardio_row(page: str, activity: str) -> str:
-    return re.search(rf'<tr><td class="lead">{activity}</td>.*?</tr>', page, re.S).group(0)
+def cardio_row(page: str, activity: str):
+    return row(panel(page, "Cardio, last 28 days"), activity)
 
 
-def test_a_row_with_no_fastest_pace_leaves_its_cell_empty_and_a_paced_row_shows_its_own_number_per_mile(lb_mi):
+def test_a_row_with_no_fastest_pace_says_none_and_a_paced_row_shows_its_own_number_per_mile(lb_mi):
     """With distances in miles each pace is the row's own fastest_min_per_km, shown per mi. A row with no fastest
-    pace (no distance logged) leaves its cell empty, and a paced row never shows get_cardio's per km pace under the
-    per mi header."""
+    pace (no distance logged) has no line for one, and a paced row never shows get_cardio's per km pace."""
     client, uid = lb_mi["client"], lb_mi["uid"]
-    rows = {a["exercise"]: a for a in services.get_cardio(uid)["activities"]}
-    run, bike = rows["Outdoor Run"], rows["Stationary Bike"]
+    held = {a["exercise"]: a for a in services.get_cardio(uid)["activities"]}
+    run, bike = held["Outdoor Run"], held["Stationary Bike"]
     assert run["fastest_min_per_km"] is not None and bike["fastest_pace"] is None and bike["fastest_min_per_km"] is None
     page = client.get("/progress").text
     per_mile = formatting.show(run["fastest_min_per_km"], "pace", units=LB_MI)
-    assert f'<td class="num" data-label="Fastest pace (per mi)">{per_mile}</td>' in cardio_row(page, "Outdoor Run")
-    assert run["fastest_pace"] != per_mile and run["fastest_pace"] not in cardio_row(page, "Outdoor Run")
-    assert '<td class="num" data-label="Fastest pace (per mi)"></td>' in cardio_row(page, "Stationary Bike")
+    assert facts(cardio_row(page, "Outdoor Run")) == {
+        "Logged": f"{run['sessions_28d']} sessions", "Fastest pace ever": f"{per_mile} per mi", "Last": "Sat 7 Nov"}
+    assert run["fastest_pace"] != per_mile and run["fastest_pace"] not in text(cardio_row(page, "Outdoor Run"))
+    assert facts(cardio_row(page, "Stationary Bike")) == {"Logged": f"{bike['sessions_28d']} sessions", "Last": "Thu 5 Nov"}
 
 
 def test_the_per_mile_pace_is_drawn_with_no_read_for_each_activity(lb_mi, monkeypatch):
@@ -839,7 +898,8 @@ def test_the_per_mile_pace_is_drawn_with_no_read_for_each_activity(lb_mi, monkey
     page = client.get("/progress").text
     assert calls == [()]
     run = next(a for a in real(uid)["activities"] if a["exercise"] == "Outdoor Run")
-    assert formatting.show(run["fastest_min_per_km"], "pace", units=LB_MI) in cardio_row(page, "Outdoor Run")
+    assert facts(cardio_row(page, "Outdoor Run"))["Fastest pace ever"] == \
+        f"{formatting.show(run['fastest_min_per_km'], 'pace', units=LB_MI)} per mi"
 
 
 # ---------------------------------------------------------------- goal_charts takes the units (the U2 review)
@@ -877,9 +937,8 @@ def seeded_lifts(user_id: int, seed: int) -> None:
 
 @pytest.mark.parametrize("seed", [0, 1, 2, 3, 4, 5, 6, 7])
 def test_a_lift_goals_so_far_on_goals_is_the_trend_of_progress_and_of_the_summary(pinned, seed):
-    """On a lb account the Goals card's So far and its chart's desc say the lift's Trend as get_progress' one-lift
-    summary and the Progress page say it, never the 2 dp kg slope shown again in lb. get_goals and a kg goal_charts
-    keep the 2 dp kg figure."""
+    """On a lb account a goal's So far says the lift's Trend as get_progress' one-lift summary and the Progress page say
+    it, never the 2 dp kg slope shown again in lb. get_goals and a kg goal_charts keep the 2 dp kg figure."""
     uid = only_user().id
     set_units(uid, "lb", None)
     seeded_lifts(uid, seed)
@@ -890,14 +949,10 @@ def test_a_lift_goals_so_far_on_goals_is_the_trend_of_progress_and_of_the_summar
     for name in GOAL_LIFTS:
         trend = said[name][1]
         assert trend is not None, name
-        card = re.search(rf'<li class="goal" id="goal-{listed[name]["goal_id"]}">.*?</li>', goals_page, re.S)
-        assert card, name
-        cell = re.search(r"<dt>So far</dt><dd>(\S+?)&nbsp;lb a week</dd>", card.group(0))
-        desc = re.search(r"So far (\S+) lb a week\.", card.group(0))
-        row = re.search(rf'>{re.escape(name)}</a></td>.*?data-label="Trend">(\S+?)&nbsp;lb a week</td>',
-                        progress_page, re.S)
-        assert cell and desc and row, name
-        assert (cell.group(1), desc.group(1), row.group(1)) == (trend, trend, trend), (seed, name)
+        goal = row(panel(goals_page, "Your goals"), listed[name]["label"])
+        assert goal.attrs["id"] == f"goal-{listed[name]['goal_id']}"
+        assert facts(goal)["So far"] == f"{trend} lb a week", (seed, name)
+        assert facts(row(panel(progress_page, "Lifts"), name))["Trend"] == moving(trend, "lb"), (seed, name)
         slope = listed[name]["actual_per_week"]
         assert slope == round(slope, 2) == in_kg[name]["actual_per_week"]
 

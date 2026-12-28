@@ -149,7 +149,7 @@ def resource_findings(s: Seen) -> list[str]:
 
 def script_findings(s: Seen) -> list[str]:
     """The one script is time-zone.js, empty, only on a page for a person with no time zone saved."""
-    if site_frame.drawn(s):  # a public page, since 2026-12-27: its frame has rules of its own
+    if site_frame.drawn(s) or site_frame.board(s):  # the site's look, public or signed in: its frame has rules of its own
         return site_frame.script_findings(s)
     scripts = s.dom.find_all("script")
     want = 1 if s.signed_in and s.zone_missing else 0
@@ -191,7 +191,7 @@ def head_findings(s: Seen) -> list[str]:
     """The head holds exactly HEAD: dark only, the favicon set, and the one stylesheet linked once with its
     version query (section H). The landing's holds LANDING_HEAD: HEAD and its own description and link-preview
     tags, og:url naming a site's address."""
-    if site_frame.drawn(s):  # a public page, since 2026-12-27: its frame has rules of its own
+    if site_frame.drawn(s) or site_frame.board(s):  # the site's look, public or signed in: its frame has rules of its own
         return site_frame.head_findings(s)
     heads = s.dom.find_all("head")
     if len(heads) != 1:
@@ -480,9 +480,8 @@ def error_posts(today: str, user_id: int) -> dict[str, list[tuple[str, dict]]]:
                    ("/foods", {"name": "Idli", "serving_label": "", "kcal_per_serving": "58",
                                "grams_per_serving": "0"})],
         "/settings": [("/settings", {"time_zone": "Not/AZone"}),
-                      ("/settings/targets", {"calorie_target_kcal": "abc"}),
                       ("/settings/claude-can", {"claude_can": "admin"})],
-        "/goals": goal_error_posts(today),
+        "/goals": [*goal_error_posts(today), ("/settings/targets", {"calorie_target_kcal": "abc"})],  # the amounts are on Goals
     }
     if foods:
         out["/foods/{food_id}/edit"] = [(f"/foods/{foods[0]}/edit",
@@ -1007,7 +1006,7 @@ def test_the_page_after_every_write_is_calm(client):
     write("delete a saved food", f"/foods/{food}/delete")
     write("restore a saved food", f"/foods/{food}/restore")
     write("the targets", "/settings/targets", calorie_target_kcal="2000")
-    assert write("unchanged targets", "/settings/targets", calorie_target_kcal="2000") == "/settings?saved=unchanged"
+    assert write("unchanged targets", "/settings/targets", calorie_target_kcal="2000") == "/goals?saved=unchanged"
     write("the switch", "/settings/claude-can", claude_can="log")  # switch decision 1: was read
     write("the zone", "/settings", time_zone="Asia/Kolkata")
     later = (today_of(only_user()) + timedelta(days=365)).isoformat()  # inputs.md D15: 5 years at most. Was 2099
@@ -1388,7 +1387,7 @@ def titled_card_findings(s: Seen) -> list[str]:
     and no other goal, holds no sheet, and is the home of its own one h2, which sits in its own div.goal-head.
     Every section in main is a card, and every h2 in main sits in a card, a sheet or, on those routes, an open
     goal. No id repeats."""
-    if site_frame.drawn(s):  # a public page, since 2026-12-27: its frame has rules of its own
+    if site_frame.drawn(s) or site_frame.board(s):  # the site's look, public or signed in: its frame has rules of its own
         return site_frame.section_findings(s)
     out = []
     goals = s.route in GOAL_ROUTES
@@ -1591,10 +1590,10 @@ def test_the_card_and_pill_checks_catch_each_break_on_the_real_page(client, monk
 # ---------------------------------------------------------------- Progress (passes B8 and B9)
 
 # The titled cards on Progress, in markup order: (classes, id, its h2's id, its h2's words). Section L's order.
-PROGRESS_CARDS = [(["card", "bw-card"], "body-weight", "body-weight-title", "Body weight"),
-                  (["card", "trends"], "trends", "trends-title", "Trends"),
-                  (["card", "cardio-card"], None, "cardio-title", "Cardio"),
-                  (["card", "lifts-card"], None, "lifts-title", "Lifts")]
+# What each account's Progress draws, in order: a panel for what was logged and none for what was not.
+PROGRESS_PANELS = {"empty": [], "macros": ["Eaten a day"],
+                   **dict.fromkeys(("four weeks", "edge"), ["Body weight", "Eaten a day", "Lifts", "Last 28 days",
+                                                            "Cardio, last 28 days"])}
 
 
 def built_findings(s: Seen, user_id: int) -> list[str]:
@@ -1604,25 +1603,23 @@ def built_findings(s: Seen, user_id: int) -> list[str]:
             + structure_findings(s.address, s.markup, entered_notes(user_id), s.dom))
 
 
-def progress_cards(s: Seen) -> list[tuple]:
-    """Each card in Progress' main, in order, as PROGRESS_CARDS reads it, less is-empty."""
+def progress_panels(s: Seen) -> list[str]:
+    """The name of each panel in Progress' main, in order."""
     [main] = s.dom.find_all("main")
-    return [([c for c in card.classes if c != "is-empty"], card.attrs.get("id"), card.attrs.get("aria-labelledby"),
-             next(iter(card.find_all("h2"))).text()) for card in main.elements() if card.is_(cls="card")]
+    return [next(iter(panel.find_all("h2"))).text() for panel in main.find_all("section", "panel")]
 
 
 @pytest.mark.parametrize("account", sorted(ACCOUNTS))
 def test_progress_keeps_the_card_rule_on_the_whole_page(client, account):
-    """On each account: the tiles' sheets and every card keep the card rule (a titled card is a section named by its
-    own h2, no card in a card, every h2 in a card or a sheet) and no id repeats, with nothing left over. The four
-    cards run Body weight, Trends, Cardio, Lifts."""
+    """On each account: every section is named by its own heading and no id repeats, with nothing left over. The panels
+    run as PROGRESS_PANELS (signed-in-look.md, decision 3)."""
     sign_in(client)
     ACCOUNTS[account](only_user().id)
     r = client.get("/progress")
-    assert r.status_code == 200 and '<section class="card bw-card' in r.text
+    assert r.status_code == 200
     s = Seen("/progress", r.text, True, today=today_of(only_user()).isoformat())
     assert titled_card_findings(s) == []
-    assert progress_cards(s) == PROGRESS_CARDS
+    assert progress_panels(s) == PROGRESS_PANELS[account]
     assert "/progress" in BUILT and "/progress" not in CLAUDE_SKIPS
     assert built_findings(s, only_user().id) == []
 
@@ -1775,7 +1772,7 @@ def test_goals_in_each_state_keeps_every_rule_a_built_route_keeps(client, monkey
     uid = goals_page_state(state, monkeypatch)
     today = services.goal_charts(uid)["today"]
     seen = goals_renders(client, today, nothing_logged=state in ("nothing logged", "no goals"))
-    assert ('<li class="goal"' in seen[0].markup) == (state != "no goals")
+    assert ('<details class="goal ' in seen[0].markup) == (state != "no goals")
     assert len(seen) == (14 if state in ("nothing logged", "no goals") else 10)
     findings = []
     for s in seen:
@@ -2099,14 +2096,10 @@ def test_the_save_a_food_fold_out_keeps_its_rule_on_the_real_page(client):
 
 SETTINGS_STATES = {"no zone, nothing logged": ACCOUNTS["empty"], "four weeks": ACCOUNTS["four weeks"],
                    "edge": ACCOUNTS["edge"]}
-SETTINGS_CARD_SHAPES = [("section", ["card"], card_id, f"{name}-title") for card_id, name in
-                        [(None, "context"),  # spotter-rebuild.md: the private notes' card
-                         ("account", "account"), ("zone", "zone"), ("units", "units"),  # units.md R16: the new card
-                         ("targets", "targets"), ("assistant", "assistant"),
-                         ("answers", "answers"),  # first-time-set-up.md, piece 5
-                         ("questions", "questions"),  # figures-phase-1.md, 1n: the switch for the questions
-                         ("choices", "choices"),  # consent-and-policy.md, K4: Your choices
-                         (None, "data"), (None, "more")]]
+SETTINGS_PANELS = [f"{name}-title" for name in ("assistant", "record", "data", "units", "choices", "account")]
+
+
+AMOUNTS_ON = {"/settings/targets": "/goals"}  # signed-in-look.md: the daily and weekly amounts are on Goals
 
 
 def settings_card_shapes(s: Seen) -> list[tuple]:
@@ -2135,7 +2128,7 @@ def settings_renders(client, monkeypatch, uid: int, today: str) -> list[Seen]:
     for address, data in posts:
         r = post(client, address, **data)
         assert r.status_code == 400, (address, data, r.status_code)
-        out.append(Seen(address, r.text, True, zone_missing=zone(), calm=True, today=today, posted_to="/settings"))
+        out.append(Seen(address, r.text, True, zone_missing=zone(), calm=True, today=today, posted_to=AMOUNTS_ON.get(address, "/settings")))
     general = []
     with monkeypatch.context() as m:  # update_settings refuses claude_can sent with the zone: not_allowed
         real = services.update_settings
@@ -2153,7 +2146,7 @@ def settings_renders(client, monkeypatch, uid: int, today: str) -> list[Seen]:
                         web.SWITCH_ERROR_GENERAL))
     for address, r, line in general:
         assert r.status_code == 400 and line in r.text, address
-        out.append(Seen(address, r.text, True, zone_missing=zone(), calm=True, today=today, posted_to="/settings"))
+        out.append(Seen(address, r.text, True, zone_missing=zone(), calm=True, today=today, posted_to=AMOUNTS_ON.get(address, "/settings")))
     other = "Europe/London" if only_user().time_zone != "Europe/London" else "Asia/Kolkata"
     switch = "log" if only_user().claude_can != "log" else "log_delete"  # switch decision 1: was read
     landed = [follow(client, post(client, "/settings", time_zone=other)),
@@ -2163,7 +2156,7 @@ def settings_renders(client, monkeypatch, uid: int, today: str) -> list[Seen]:
               follow(client, post(client, "/settings/claude-can", claude_can=switch)),
               follow(client, post(client, "/settings/claude-can", claude_can=switch))]
     assert [address for address, _ in landed] == ["/settings?saved=time_zone", "/settings?saved=unchanged",
-                                                  "/settings?saved=targets", "/settings?saved=unchanged",
+                                                  "/goals?saved=targets", "/goals?saved=unchanged",
                                                   "/settings?saved=claude_can", "/settings?saved=unchanged"]
     out += [Seen(address, markup, True, zone_missing=zone(), today=today_of(only_user()).isoformat())
             for address, markup in landed]
@@ -2189,11 +2182,12 @@ def test_settings_and_delete_my_account_in_each_state_keep_every_rule_a_built_ro
         findings += page_findings(s.address, s.markup, entered, uid, route=s.posted_to or None)
         findings += step_4_findings(s.address, s.markup, names, notes, route=s.posted_to or None)
         if s.route == "/settings":
-            if settings_card_shapes(s) != SETTINGS_CARD_SHAPES:
-                findings.append(f"{s.address}: the cards are {settings_card_shapes(s)}")
+            panels = [p.attrs.get("aria-labelledby") for p in s.dom.find_all("section", "panel")]
+            if panels != SETTINGS_PANELS:
+                findings.append(f"{s.address}: the panels are {panels}")
             if " required" in s.markup or "autofocus" in s.markup:
                 findings.append(f"{s.address}: a required or autofocus attribute")
-        elif settings_card_shapes(s) != [("div", ["card"], None, None)]:
+        elif s.route == "/settings/delete" and settings_card_shapes(s) != [("div", ["card"], None, None)]:
             findings.append(f"{s.address}: the cards are {settings_card_shapes(s)}")
     assert not findings, "\n".join(findings)
     errors = [s for s in seen if s.posted_to]

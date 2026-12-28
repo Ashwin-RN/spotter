@@ -1,0 +1,74 @@
+{# The 4 forms of the day page, as they were: food, cardio, a weigh-in and a measurement. Each fold is closed unless the
+   address carries ?add= its name, or its form came back with an error. A refusal the form has no field for sits above the
+   fields, and what was typed stays. Included by day.html, with its context. #}
+  {% set errors = form_error.get("food_entry", {}) %}
+  {% set kept = typed.get("food_entry", {}) %}
+  {% call parts.foldout("add-food", "Add food", errors or "food" in adding) %}
+  <form method="post" action="/day/{{ on.isoformat() }}/food#add-food">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for field, text in errors.items() if field not in ("description", "kcal", "meal", "portion", "protein_g", "carbs_g", "fat_g") %}
+    <div class="error"><p>{{ text }}</p></div>
+    {% endfor %}
+    {{ parts.field("food-description", "description", "Food", errors.get("description"), kept.get("description"), required=true, maxlength=200) }}
+    <div class="field-row">
+      {{ parts.field("food-kcal", "kcal", "Calories (kcal)", errors.get("kcal"), kept.get("kcal"), inputmode="numeric", required=true) }}
+      {{ parts.field("food-meal", "meal", "Meal", errors.get("meal"), kept.get("meal"), choices=meal_choices, empty="By the clock") }}
+    </div>
+    {{ parts.field("food-portion", "portion", "How much you had", errors.get("portion"), kept.get("portion"), maxlength=portion_limit, hint="Optional, such as a big bowl") }}
+    {# Protein, carbs and fat in grams, each optional: what is typed here is the person's own number. #}
+    <div class="field-row">
+      {{ parts.field("food-protein_g", "protein_g", "Protein (g)", errors.get("protein_g"), kept.get("protein_g"), inputmode="decimal") }}
+      {{ parts.field("food-carbs_g", "carbs_g", "Carbs (g)", errors.get("carbs_g"), kept.get("carbs_g"), inputmode="decimal") }}
+      {{ parts.field("food-fat_g", "fat_g", "Fat (g)", errors.get("fat_g"), kept.get("fat_g"), inputmode="decimal") }}
+    </div>
+    <div class="form-actions"><button class="primary">Save food</button></div>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+  {% endcall %}
+  {% set errors = form_error.get("cardio_entry", {}) %}
+  {% set kept = typed.get("cardio_entry", {}) %}{% set distance = form_field("distance_km", units) %}
+  {% call parts.foldout("add-cardio", "Add cardio", errors or "cardio" in adding) %}
+  <form method="post" action="/day/{{ on.isoformat() }}/cardio#add-cardio">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for field, text in errors.items() if field not in ("exercise", "minutes", distance) %}
+    <div class="error"><p>{{ text }}</p></div>
+    {% endfor %}
+    {{ parts.field("cardio-exercise", "exercise", "Activity", errors.get("exercise"), kept.get("exercise"), choices=activity_choices, required=true) }}
+    <div class="field-row">
+      {{ parts.field("cardio-minutes", "minutes", "Time (min)", errors.get("minutes"), kept.get("minutes"), inputmode="decimal", required=true) }}
+      {{ parts.field("cardio-distance", distance, "Distance (" ~ unit_word("distance", units) ~ ")", errors.get(distance), kept.get(distance), inputmode="decimal") }}
+    </div>
+    <div class="form-actions"><button class="primary">Save cardio</button></div>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+  {% endcall %}
+  {% set errors = form_error.get("bodyweight", {}) %}
+  {% set kept = typed.get("bodyweight", {}) %}
+  {% set weight = form_field("kg", units) %}
+  {% call parts.foldout("add-weigh-in", "Add weigh-in", errors or "weigh-in" in adding) %}
+  <form method="post" action="/day/{{ on.isoformat() }}/weigh-in#add-weigh-in">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="mode" value="reading">
+    {% for field, text in errors.items() if field != weight %}
+    <div class="error"><p>{{ text }}</p></div>
+    {% endfor %}
+    {{ parts.field(weight, weight, "Weight (" ~ unit_word("weight", units) ~ ")", errors.get(weight), kept.get(weight), inputmode="decimal", required=true) }}
+    <div class="form-actions"><button class="primary">Add weigh-in</button></div>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+  {% endcall %}
+  {% set errors = form_error.get("measurement", {}) %}
+  {% set kept = typed.get("measurement", {}) %}
+  {% call parts.foldout("add-measurement", "Add measurement", errors or "measurement" in adding) %}
+  <form method="post" action="/day/{{ on.isoformat() }}/measurement#add-measurement">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for field, text in errors.items() if field not in ("kind", "value", "mode") %}
+    <div class="error"><p>{{ text }}</p></div>
+    {% endfor %}
+    {{ parts.field("measurement-kind", "kind", "Kind", errors.get("kind"), kept.get("kind"), choices=kind_choices, required=true) }}
+    {{ parts.field("measurement-value", "value", "Value", errors.get("value"), kept.get("value"), inputmode="decimal", required=true) }}
+    {{ parts.field("measurement-mode", "mode", mode_words.label, errors.get("mode"), kept.get("mode"), choices=mode_choices, empty=mode_words.left, hint="Other measurements keep one value a day.") }}
+    <div class="form-actions"><button class="primary">Save measurement</button></div>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+  {% endcall %}

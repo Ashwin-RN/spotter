@@ -55,7 +55,7 @@ way, the latest keeping its own.
 
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date, timedelta
 from fractions import Fraction
 
@@ -70,11 +70,17 @@ SVG_NS = "http://www.w3.org/2000/svg"
 # largest any chart text is drawn at. tests/test_css.py holds the stylesheet to these.
 AXIS = 15
 SMALL_AXIS = 30
-# A character's width in ems, by kind, at least IBM Plex Sans 400's widest of each kind as measured
-# 2026-12-02 (digits 0.6, narrow 0.4, capitals 0.71, lower case 0.58): figures are tabular. M, W, m and w
-# are wider than other letters (Plex's W is 0.9 em), so they take their own width. Text set at 600 and up
-# is a little wider.
+# The room a label is given is what it takes in DM Sans, and at least this for a character of each kind, in ems, so none is
+# crowded. Text set at 600 and up is a little wider.
 EMS = {"digit": 0.6, "narrow": 0.4, "upper": 0.71, "lower": 0.58, "wide": 0.94}
+# Each character's own width in hundredths of an em, rounded up: DM Sans 400 as measured in Chromium 2026-12-28. Its figures
+# are not of one width (1 is 0.31, 0 is 0.69): a kind taken at its widest made a label that fits one that does not. By code point: the minus sign and the en dash.
+OWN = {ch: hundredths / 100 for hundredths, held in {
+    16: "'", 19: ",", 20: ".·", 21: ":", 23: ";l", 24: "Ii", 25: "j", 27: " \u00a0", 32: "1", 34: "f", 37: "r", 38: "()", 40: "/t",
+    46: "z", 50: "x", 51: "Jks", 53: "Lv", 54: "7F", 55: "+-Za×" + chr(0x2212), 56: "gy", 57: "ETe", 58: "2PSYchnu", 59: "K", 60: "3Ro",
+    61: "458BX", 63: "69bdpq", 66: "U", 67: "AV" + chr(0x2013), 69: "0DH", 70: "N", 72: "C", 76: "G", 77: "w", 78: "OQ", 79: "%", 85: "M",
+    90: "m", 97: "W",
+}.items() for ch in held}
 WIDE = frozenset("MWmw")
 BOLDER = 1.06
 ROOM = 4  # headroom beyond a label's estimated width
@@ -109,7 +115,7 @@ def _on(d: date, today: date | None) -> date:
     return d if today is None or d <= today else today
 
 
-def _em(ch: str) -> float:
+def _least(ch: str) -> float:
     if ch.isdigit():
         return EMS["digit"]
     if ch in " ,.:;'-":
@@ -119,9 +125,13 @@ def _em(ch: str) -> float:
     return EMS["upper"] if ch.isupper() else EMS["lower"]
 
 
+def _em(ch: str) -> float:
+    return max(_least(ch), OWN.get(ch, 0))
+
+
 def text_width(text: str, size: float = AXIS, bold: bool = False) -> float:
-    """A label's estimated width in chart units."""
-    return sum(_em(ch) for ch in text) * size * (BOLDER if bold else 1)
+    """The room a label is given, in chart units: what its characters take together, and never under the least."""
+    return max(sum(map(_least, text)), sum(OWN.get(ch) or _least(ch) for ch in text)) * size * (BOLDER if bold else 1)
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -501,6 +511,22 @@ BW_W, BW_H = 360, 214
 BW_TOP, BW_BOTTOM = 30, 172
 
 
+def weighed(chart: Mapping, today: date, units=None) -> tuple[str, list[str]]:
+    """A body weight chart's weigh-ins in words (chart: as bodyweight_svg's): how many there are, from which day to which, and
+    the latest, in 2 sentences; then each point's own figure, one that averages several weigh-ins said as one."""
+    points, latest = chart["points"], chart["latest"]
+    held = [p.get("weigh_ins", 1) for p in points]
+    several = any(n > 1 for n in held)
+    counted = _count(sum(held), "weigh-in", "weigh-ins")
+    if several:
+        counted += f" on {_count(len(points), 'day', 'days')}, each day's averaged,"
+    said = (f"{counted} from {formatting.day(points[0]['date'], today)} to {formatting.day(points[-1]['date'], today)}. "
+            f"Latest {'weigh-in ' if several else ''}{formatting.show(latest['kg'], 'weigh_in', units=units)} on "
+            f"{formatting.day(latest['date'], today)}.")
+    return said, [formatting.show(p["kg"], "weigh_in", units=units)
+                  + (f", average of {formatting.show(n, 'count')}" if n > 1 else "") for p, n in zip(points, held)]
+
+
 def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", today: date | None = None,
                    units=None, spells=()) -> Markup:
     """A red dot per weigh-in, the latest larger, the smoothed trend as a line, labelled grid lines in whole kg (or whole lb),
@@ -518,15 +544,10 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
 
     raw = [(_date(p["date"]), float(p["kg"]), p.get("smoothed")) for p in chart["points"]]
     today = _date(today) if today else max(d for d, _, _ in raw)
-    several = {_date(p["date"]): p["weigh_ins"] for p in chart["points"] if p.get("weigh_ins", 1) > 1}
-
-    def figure(kg: float, d: date) -> str:  # a dot's figure in words
-        words = formatting.show(kg, "weigh_in", units=units)
-        return f"{words}, average of {formatting.show(several[d], 'count')}" if d in several else words
-
-    rows = sorted(((_on(d, today), kg, sm, d) for d, kg, sm in raw), key=lambda r: r[0])
-    pts = [(d, shown(kg), real, kg) for d, kg, _, real in rows]
-    smooth = [(d, shown(float(sm)), float(sm)) for d, _, sm, _ in rows if sm is not None]
+    desc, figures = weighed(chart, today, units)
+    rows = sorted(((_on(d, today), kg, sm, d, words) for (d, kg, sm), words in zip(raw, figures)), key=lambda r: r[0])
+    pts = [(d, shown(kg), real, words) for d, kg, _, real, words in rows]
+    smooth = [(d, shown(float(sm)), float(sm)) for d, _, sm, _, _ in rows if sm is not None]
     goal = chart.get("goal") or None
     stored_target = float(goal["target_kg"]) if goal and goal.get("target_kg") is not None else None
     target = shown(stored_target) if stored_target is not None else None
@@ -539,14 +560,6 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
     y = _scale(ticks[0], ticks[-1], BW_TOP, BW_BOTTOM)
     x = _dates(first, last, left + 6, right - 6)
 
-    latest = chart["latest"]
-    counted = _count(len(pts) - len(several) + sum(several.values()), "weigh-in", "weigh-ins")
-    if several:
-        counted += f" on {_count(len(pts), 'day', 'days')}, each day's averaged,"
-    desc = (f"{counted} from {formatting.day(raw[0][0], today)} to "
-            f"{formatting.day(raw[-1][0], today)}. "
-            f"Latest {'weigh-in ' if several else ''}{formatting.show(latest['kg'], 'weigh_in', units=units)} on "
-            f"{formatting.day(latest['date'], today)}.")
     if len(smooth) > 1:
         desc += (" The line is the smoothed trend, now "
                  f"{formatting.show(smooth[-1][2], 'bodyweight_derived', units=units)}.")
@@ -558,16 +571,16 @@ def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", tod
     axis_x = _dates(first, last, left, right)
     _end_dates(out, (first, axis_x(first)), (last, axis_x(last)), BW_H - 8, BW_W, today)
     at_x = x(pts[-1][0])
-    said = f"{figure(pts[-1][3], pts[-1][2])}, {formatting.day(pts[-1][2], today)}"
+    said = f"{pts[-1][3]}, {formatting.day(pts[-1][2], today)}"
     readout = _readout(said, at_x, left, BW_W, BW_TOP - 8)
     if target is not None:
         out.append(f'<line class="goal" x1="{_c(left)}" x2="{_c(right)}" y1="{_c(y(target))}" y2="{_c(y(target))}" />')
         _goal_words(out, f"Goal {_goal_weight(stored_target, units)}", y(target), 7, at_x, left, right, readout, then)
     _rest(out, said, at_x, readout, y(ticks[0]))
-    for i, (d, v, real, stored) in enumerate(pts):
+    for i, (d, v, real, words) in enumerate(pts):
         kind, r = ("dot weigh-in is-latest", 4) if i == len(pts) - 1 else ("dot weigh-in", 3)
         out.append(f'<circle class="{kind}" cx="{_c(x(d))}" cy="{_c(y(v))}" r="{r}"><title>'
-                   f'{formatting.day(real, today)}: {figure(stored, real)}'
+                   f'{formatting.day(real, today)}: {words}'
                    '</title></circle>')
     _drawn(out, [[(x(p[0]), y(p[1])) for p in run] for run in runs], "series smoothed")
     return _shut(out, then)

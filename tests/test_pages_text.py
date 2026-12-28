@@ -34,6 +34,7 @@ Step 4 adds, on the same pages:
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from html.parser import HTMLParser
@@ -88,14 +89,10 @@ def counted(trends: dict) -> bool:
 
 
 def glance_zeros(user_id: int, address: str, tag: str) -> int:
-    """The true zeros Today's glance block shows, read from get_trends and get_days, never from the page: the
-    Training sheet's number (a p), its weeks' lift sessions and cardio minutes and the Weight sheet's weigh-ins
-    (each a td), and the Calories sheet chart's figure over each of the last 7 days logged at 0 kcal (a text),
-    counted where they show as "0". The chart's count is at most: crowded figures give way. Its sheet is drawn
-    only with food in the last 7 days. A week nobody spoke for shows no figure, so it holds no zero
-    (figures-phase-1.md, 1e). Today's page and its error renders only: a past day has no glance
-    block, so it allows none. Progress draws the same three sheets from the same reads at its one address
-    (its Maintenance sheet shows no bare figure), so it holds the same zeros."""
+    """The 0s of training and weigh-ins get_trends and get_days hold for today, counted where they show as "0", not where they
+    equal it: the week's lift sessions (tag p), each week's lift sessions and cardio and the weigh-ins (td), and each of the
+    last 7 days logged at 0 kcal (text). A week nobody spoke for shows no figure, so it holds no zero (figures-phase-1.md,
+    1e). None for a day before today. What a page shows of them, and where: zeros_held."""
     trends, grid = services.get_trends(user_id), services.get_days(user_id)
     if route_of(address) != "/progress" and address.split("?")[0].split("/")[2:3] != [trends["today"]]:
         return 0
@@ -114,32 +111,99 @@ def glance_zeros(user_id: int, address: str, tag: str) -> int:
     return weeks + int(bool(weight) and zero(weight["weigh_ins_28d"], "count"))
 
 
-def trends_zeros(user_id: int, address: str, tag: str, row: str | None = None) -> int:
-    """The true zeros Progress' Trends table shows, read from get_trends, never from the page: Weigh-ins (when there
-    is a weigh-in at all) and Lift sessions, each a td, counted where they show as "0". Its other figures carry a
-    unit or words ("0 min", "0%", "0 kg a week", "0 a week"), so none of them is a bare 0. row: the one row's,
-    "Weigh-ins" or "Lift sessions"; None, both."""
-    if tag != "td":
-        return 0
-    trends = services.get_trends(user_id)
-    zero = lambda value, quantity: formatting.show(value, quantity, unit=False) == "0"  # noqa: E731
-    weight, sessions = trends["bodyweight"], trends["sessions"]
-    held = {"Weigh-ins": int(bool(weight) and zero(weight["weigh_ins_28d"], "count")),
-            "Lift sessions": int(counted(trends) and zero(sessions["this_week"], "count"))}
-    return sum(held.values()) if row is None else held[row]
+def zeros_held(user_id: int, address: str) -> Counter:
+    """The true zeros Progress and today's page show, each by its place, (panel, row, words), counted from the reads and never
+    from the page. Progress: training, weigh-ins, cardio and food, each 0 in its own row, and the 4 weeks one by one by their
+    last day. A week or a count nobody spoke for shows no figure, so it holds no zero (figures-phase-1.md, 1e). Today: the
+    food's calories alone, since the count of training stands on Progress. Any other day holds what its own food does."""
+    route, held = route_of(address), Counter()
+    zero = lambda value, quantity: value is not None and formatting.show(value, quantity, unit=False) == "0"  # noqa: E731
 
+    def hold(panel: str, row: str, words: str, value, quantity: str, known: bool = True) -> None:
+        held[(panel, row, words)] += int(known and zero(value, quantity))
 
-def cardio_zeros(user_id: int, address: str, tag: str, label: str | None = None) -> int:
-    """The true zeros Progress' Cardio table shows, read from get_cardio: the Sessions and Time (min) of an activity
-    with no session in the last 28 days, each a td, counted where they show as "0". label: the one column's,
-    "Sessions" or "Time (min)"; None, both."""
-    if tag != "td":
-        return 0
-    zero = lambda value, quantity: formatting.show(value, quantity, unit=False) == "0"  # noqa: E731
+    if route == "/day/{date}":
+        [day] = services.get_log(user_id, address.split("?")[0].split("/")[2])["days"]
+        meals = (day.get("food") or {}).get("meals") or {}
+        for name, foods in meals.items():
+            if foods:
+                hold("Eaten", name.capitalize(), "0 kcal", sum(f["kcal"] for f in foods), "kcal")
+            for food in foods:
+                hold("Eaten", name.capitalize(), "0 kcal", food["kcal"], "kcal")
+        if any(meals.values()):
+            hold("Eaten", "", "0 kcal", day["food"]["total_kcal"], "kcal")
+        return +held
+    if route != "/progress":
+        return held
+    trends, grid = services.get_trends(user_id), services.get_days(user_id)
+    weight, food, lifts, cardio = (trends[name] for name in ("bodyweight", "calories", "sessions", "cardio"))
+    said = lambda name: name not in trends.get("not_known", ())  # noqa: E731
+    if weight:
+        hold("Body weight", "Weigh-ins", "0", weight["weigh_ins_28d"], "count")
+    if food:
+        hold("Eaten a day", "", "0 kcal", food["avg_7d"], "kcal")
+        hold("Eaten a day", "Last 4 weeks", "0 kcal", food["avg_28d"], "kcal")
+        hold("Eaten a day", "Last 4 weeks", "0 days", food["days_logged_7d"], "count")
+        hold("Eaten a day", "Last 4 weeks", "0%", food["estimated_share_pct_28d"], "percent")
+        for day in grid["days"][-7:]:
+            hold("Eaten a day", formatting.day(day["date"], trends["today"]), "0 kcal", day["kcal"], "kcal")
+    if any(day["lift_sessions"] or day["cardio_entries"] or day.get("climbs") or day.get("no_details")
+           for day in grid["days"][-28:]):
+        month = "Last 28 days"
+        hold(month, "", "0 lift sessions", grid["lift_sessions_28d"], "count")
+        hold(month, "Lift sessions a week", "0", lifts["per_week_4w"], "count_avg", said("sessions.per_week_4w"))
+        hold(month, "Lift sessions a week", "0 lift sessions", lifts["this_week"], "count", counted(trends))
+        hold(month, "Cardio, last 7 days", "0 min", cardio["minutes_this_week"], "week_minutes", said("cardio.minutes_this_week"))
+        known = services.trends.training_weeks(user_id, date.fromisoformat(trends["today"]))["weeks"]
+        for week, (lifted, moved) in zip(grid["weeks"], known, strict=True):
+            to = formatting.day(week["to"], trends["today"])
+            hold(month, to, "0 lift sessions", week["lift_sessions"], "count", lifted)
+            hold(month, to, "0 min cardio", week["cardio_minutes"], "week_minutes", moved)
     activities = services.get_cardio(user_id)["activities"]
-    held = {"Sessions": sum(zero(a["sessions_28d"], "count") for a in activities),
-            "Time (min)": sum(zero(a["minutes_28d"], "week_minutes") for a in activities)}
-    return sum(held.values()) if label is None else held[label]
+    if activities:
+        hold("Cardio, last 28 days", "", "0 min a week", cardio["minutes_per_week_4w"], "week_minutes",
+             said("cardio.minutes_per_week_4w"))
+    for one in activities:
+        hold("Cardio, last 28 days", one["exercise"], "0 min", one["minutes_28d"], "week_minutes")
+        hold("Cardio, last 28 days", one["exercise"], "0 sessions", one["sessions_28d"], "count")
+    return +held
+
+
+def zeros_drawn(markup: str) -> Counter:
+    """Every 0 that stands as a figure on a page of panels, with or without its unit, by its place: (panel, row, words). A
+    figure is a panel's large one, the note beside its name, a row's, a fact's, one of a list's line, and a drawn day's name
+    for a reader who cannot see its bar. The row is the innermost: a week or a day of a list is one of its own."""
+    out: Counter = Counter()
+    words = lambda node: tr.squash(node.text().replace("\u00a0", " "))  # noqa: E731
+    for panel in [n for n in parse(markup).find_all("section") if "panel" in n.classes]:
+        named = [words(h) for h in panel.find_all("h2")][:1] or [panel.attrs.get("aria-label", "")]
+        title = "Eaten" if named[0].startswith("Eaten today") else named[0]
+        for node in panel.iter():
+            inside = [a for a in node.ancestors() if a.tag == "details"]
+            top = inside[0].find_all("summary")[0] if inside else None
+            row = words((top.elements() or [top])[0]) if top else ""
+            if node.tag == "a" and node.attrs.get("aria-label") and "data-kcal" in node.attrs:
+                row, _, text = node.attrs["aria-label"].replace("\u00a0", " ").partition(": ")
+            elif node.is_("p", "big") or node.is_("p", None) and not node.elements() or node.tag == "dd" \
+                    or node.tag == "b" and node.parent.tag == "summary" or node.is_("span", "note") or node.tag == "td":
+                text = words(node)
+            elif node.tag == "span" and node.parent.tag == "li" and node is not node.parent.elements()[0]:
+                text = words(node)
+                row = row if node.parent.find_all("span", "entry-name") else words(node.parent.elements()[0])
+            else:
+                continue
+            for part in text.split(", "):
+                if re.fullmatch(r"0(?:%| .+)?", part):
+                    out[(title, row, part)] += 1
+    return out
+
+
+def zero_findings(address: str, markup: str, user_id: int) -> list[str]:
+    """Each place of the page that shows more zeros than the reads hold there: an invented figure, or one moved from the
+    place it is true of."""
+    held = zeros_held(user_id, address)
+    return [f"{address}: {seen} zeros at {place}, but the data holds {held[place]} true zeros"
+            for place, seen in zeros_drawn(markup).items() if seen > held[place]]
 
 
 def foods_zeros(user_id: int, address: str, tag: str, column: str | None = None) -> int:
@@ -160,7 +224,7 @@ def foods_zeros(user_id: int, address: str, tag: str, column: str | None = None)
 
 # Where a bare "0" is a true count the page reads from the data, and how many the account holds there: by
 # route, the piece's tag and, on a route with places (ZERO_PLACES), the place it sits in, a function of the
-# account and the address. Training's 0 is a true zero (section L, "Training always shows a number").
+# account and the address.
 TRUE_ZEROS = {
     # Foods' Saved foods table, held cell by cell since pass B15: a zero only in a cell of its own column (kcal, Times
     # logged), counted from list_saved_foods column by column.
@@ -170,23 +234,6 @@ TRUE_ZEROS = {
     **{("/foods", "td", "saved-foods", label): (lambda user_id, address, label=label: foods_zeros(user_id, address,
                                                                                                  "td", label))
        for label in ("Protein (g)", "Carbs (g)", "Fat (g)")},
-    ("/day/{date}", "p", "glance"): lambda user_id, address: glance_zeros(user_id, address, "p"),
-    ("/day/{date}", "td", "glance"): lambda user_id, address: glance_zeros(user_id, address, "td"),
-    ("/day/{date}", "text", "glance"): lambda user_id, address: glance_zeros(user_id, address, "text"),
-    # Progress' Weight, Calories and Training sheets are Today's, drawn by the same parts from the same reads.
-    ("/progress", "p", "glance"): lambda user_id, address: glance_zeros(user_id, address, "p"),
-    ("/progress", "td", "glance"): lambda user_id, address: glance_zeros(user_id, address, "td"),
-    ("/progress", "text", "glance"): lambda user_id, address: glance_zeros(user_id, address, "text"),
-    # Progress' Trends table and Cardio table, each counted from its own read and held cell by cell: a Trends zero to
-    # the Value cell of its own row, a Cardio zero to a cell of its own column (data-label).
-    ("/progress", "td", "trends", "Weigh-ins"): lambda user_id, address: trends_zeros(user_id, address, "td",
-                                                                                      "Weigh-ins"),
-    ("/progress", "td", "trends", "Lift sessions"): lambda user_id, address: trends_zeros(user_id, address, "td",
-                                                                                          "Lift sessions"),
-    ("/progress", "td", "cardio", "Sessions"): lambda user_id, address: cardio_zeros(user_id, address, "td",
-                                                                                     "Sessions"),
-    ("/progress", "td", "cardio", "Time (min)"): lambda user_id, address: cardio_zeros(user_id, address, "td",
-                                                                                       "Time (min)"),
 }
 
 
@@ -202,13 +249,6 @@ def _block(markup: str, opening: str, tag: str) -> tuple[int, int] | None:
         if depth == 0:
             return start, start + m.end()
     return None
-
-
-def _block_lines(markup: str, opening: str, tag: str) -> tuple[int, int] | None:
-    """The first and last line of the element the opening text starts, by counting its tag from there. None when
-    the markup holds no such opening."""
-    span = _block(markup, opening, tag)
-    return None if span is None else (markup.count("\n", 0, span[0]) + 1, markup.count("\n", 0, span[1]) + 1)
 
 
 class _Rows(HTMLParser):
@@ -254,31 +294,6 @@ def _zero_cells(markup: str, opening: str, named) -> dict[int, list[str]] | None
     return out
 
 
-# The Trends rows whose Value cell may hold a true zero, and the Cardio columns. "Lift sessions a week" reads
-# "{average} a week", so its cell is never a bare 0: TRUE_ZEROS holds no zero for it, and a bare 0 there fails.
-TRENDS_ZERO_ROWS = ("Weigh-ins", "Lift sessions", "Lift sessions a week")
-CARDIO_ZERO_LABELS = ("Sessions", "Time (min)")
-
-
-def trends_cells(markup: str) -> dict[int, list[str]] | None:
-    """Progress' Trends card's places for a true zero: the Value cell (the second, td.num) of a row whose first cell
-    names one of TRENDS_ZERO_ROWS, where it holds a bare 0. Its remarks, its other rows and its closing line hold
-    none."""
-    def named(row):
-        quantity = tr.squash("".join(row[0][2])) if row else ""
-        if quantity in TRENDS_ZERO_ROWS and len(row) > 1 and "num" in row[1][1].get("class", "").split():
-            yield row[1], quantity
-    return _zero_cells(markup, '<section class="card trends"', named)
-
-
-def cardio_cells(markup: str) -> dict[int, list[str]] | None:
-    """Progress' Cardio card's places for a true zero: a cell whose data-label is one of CARDIO_ZERO_LABELS, where it
-    holds a bare 0. Its name, pace and day cells and its closing line hold none."""
-    def named(row):
-        yield from ((cell, cell[1]["data-label"]) for cell in row if cell[1].get("data-label") in CARDIO_ZERO_LABELS)
-    return _zero_cells(markup, '<section class="card cardio-card"', named)
-
-
 # The Saved foods columns whose cells may hold a true zero, by their headers.
 FOODS_ZERO_COLUMNS = ("kcal", "Times logged")
 # The macro columns a true 0 g a serving may sit in (macros-and-asking.md): (the food's field, the column's label).
@@ -304,30 +319,11 @@ def foods_cells(markup: str) -> dict[int, list[str]] | None:
     return _zero_cells(markup, SAVED_FOODS_CARD, named)
 
 
-def glance_lines(markup: str) -> tuple[int, int] | None:
-    """The first and last line of Today's div.glance in the markup, or of Progress' (its tiles and sheets), by
-    counting div tags from its start. None when the page draws no glance block."""
-    return _block_lines(markup, '<div class="glance">', "div")
-
-
-def trends_lines(markup: str) -> tuple[int, int] | None:
-    """The first and last line of Progress' Trends card, or None."""
-    return _block_lines(markup, '<section class="card trends"', "section")
-
-
-def cardio_lines(markup: str) -> tuple[int, int] | None:
-    """The first and last line of Progress' Cardio card, or None."""
-    return _block_lines(markup, '<section class="card cardio-card"', "section")
-
-
-# Where a route's true zeros may sit, by place, each place with its own allowance: the day page's only in its
-# glance block; Progress' in its glance block, and in its Trends and Cardio cards cell by cell (trends_cells,
-# cardio_cells), each cell's name with its own allowance; Foods' in its Saved foods card, cell by cell by column
-# (foods_cells). A bare 0 anywhere else on the page is an empty figure,
-# and a zero lost in one place, row or column never pays for a stray one in another.
-ZERO_PLACES = {"/day/{date}": {"glance": glance_lines},
-               "/progress": {"glance": glance_lines, "trends": trends_cells, "cardio": cardio_cells},
-               "/foods": {"saved-foods": foods_cells}}
+# Where a route's bare 0 may sit as a true zero, by place, each place with its own allowance: Foods' in its Saved foods card,
+# cell by cell by column (foods_cells). Today and Progress say each 0 with its name or its unit, so a bare 0 there has no
+# place and is an empty figure: their true zeros are held by zeros_held and zeros_drawn. A zero lost in one place, row or
+# column never pays for a stray one in another.
+ZERO_PLACES = {"/day/{date}": {}, "/progress": {}, "/foods": {"saved-foods": foods_cells}}
 
 
 def _holds_line(span, line: int) -> bool:
@@ -372,6 +368,28 @@ def rest_days(user_id: int) -> None:
     today = today_of(only_user())
     for n in range(28):
         _ok(day_facts.log_day(user_id, {"state": "rest", "date": (today - timedelta(days=n)).isoformat()}, "claude"))
+
+
+def rested_since_a_walk(user_id: int) -> None:
+    """A walk 27 days ago, and each day since said to be a rest day: training was logged, each of the four weeks is spoken
+    for, and all but that walk is a true 0."""
+    today = today_of(only_user())
+    ago = lambda n: (today - timedelta(days=n)).isoformat()  # noqa: E731
+    _ok(services.log_cardio(user_id, {"exercise": "Outdoor Walk", "minutes": 30, "date": ago(27)}, "claude"))
+    for n in range(27):
+        _ok(day_facts.log_day(user_id, {"state": "rest", "date": ago(n)}, "claude"))
+
+
+def with_one_more(markup: str, panel: str, more: str) -> str:
+    """The page with this markup put in right under a panel's name."""
+    heads = re.findall(rf'<h2\b[^>]*>{panel}</h2>[^\n]*', markup)
+    assert len(heads) == 1, (panel, heads)
+    return markup.replace(heads[0], heads[0] + more)
+
+
+def once(markup: str, old: str, new: str) -> str:
+    assert markup.count(old) == 1 and old != new, old
+    return markup.replace(old, new)
 
 
 def four_week_account(user_id: int) -> None:
@@ -765,6 +783,9 @@ def parse(markup: str) -> Node:
     tree.feed(markup)
     tree.close()
     return tree.root
+
+
+from . import signed_in  # noqa: E402 - it reads Node and parse, above
 
 
 def head_of(dom: Node) -> Node | None:
@@ -1199,34 +1220,35 @@ def test_a_bare_zero_passes_only_as_a_true_count(client):
     assert any("empty_figure" in f for f in page_findings("/progress", "<dl><dd>0</dd></dl>", [], user_id))
 
 
-def test_the_glance_zeros_pass_on_todays_page_only_and_only_as_many_as_the_data_holds(client):
-    """A new account's Training sheet and its four weeks, which nobody spoke for, read no 0; said to be rest days, the
-    sheet's number and each of the weeks' cells read 0. Those zeros pass on today's page and its
-    error renders. One more 0 is an invented figure,
-    the same zeros at a past day's address are too, and a form sent back reads them by its page's route."""
+def test_the_zeros_of_training_pass_on_progress_only_and_only_as_many_as_the_data_holds(client):
+    """A person with one walk 27 days ago whose other days nobody spoke for reads no 0 for a week nobody spoke of; said to be
+    rest days, each week's count, the week's and the average read 0. Those zeros pass on Progress. One more 0 is an invented
+    figure, and the same figures on today's page, which holds no count of training, are too."""
     sign_in(client)
     user_id = only_user().id
-    today = today_of(only_user())
-    address, yesterday = f"/day/{today.isoformat()}", f"/day/{(today - timedelta(days=1)).isoformat()}"
-    page = client.get(address).text
-    assert page.count('<td class="num">0</td>') == 0 and page.count('<p class="giant">0</p>') == 0
-    assert (glance_zeros(user_id, address, "td"), glance_zeros(user_id, address, "p")) == (0, 0)
-    invented = page.replace('<td class="num">Not known</td>', '<td class="num">0</td>', 1)
-    assert invented != page and any("true zeros" in f for f in page_findings(address, invented, [], user_id))
-    rest_days(user_id)
-    page = client.get(address).text
-    assert page.count('<td class="num">0</td>') == 8 and page.count('<p class="giant">0</p>') == 1
-    assert (glance_zeros(user_id, address, "td"), glance_zeros(user_id, address, "p")) == (8, 1)
-    assert glance_zeros(user_id, yesterday, "td") == glance_zeros(user_id, yesterday + "?saved=bodyweight", "p") == 0
-    assert page_findings(address, page, [], user_id) == []
-    assert page_findings(address + "?saved=bodyweight", page, [], user_id) == []
-    assert page_findings(f"{address}/weigh-in", page, [], user_id, route="/day/{date}") == []
-    for extra in (page.replace('<p class="giant">0</p>', '<p class="giant">0</p><p>0</p>'),
-                  page.replace('<td class="num">0</td>', '<td class="num">0</td><td>0</td>', 1)):
-        assert any("true zeros" in f for f in page_findings(address, extra, [], user_id))
-    assert any("true zeros" in f for f in page_findings(yesterday, page, [], user_id))
-    # Without its route, a form sent back is read by the address it was posted to, which allows no zero.
-    assert any("empty_figure" in f for f in page_findings(f"{address}/weigh-in", page, [], user_id))
+    today = f"/day/{today_of(only_user()).isoformat()}"
+    page = client.get("/progress").text
+    assert zeros_drawn(page) == zeros_held(user_id, "/progress") == Counter() and "The first line starts it" in page
+    rested_since_a_walk(user_id)
+    page = client.get("/progress").text
+    drawn = zeros_drawn(page)
+    weeks = [formatting.day(week["to"], today_of(only_user())) for week in services.get_days(user_id)["weeks"]]
+    month = "Last 28 days"
+    assert drawn == zeros_held(user_id, "/progress") == Counter({
+        (month, "", "0 lift sessions"): 1, (month, "Lift sessions a week", "0"): 1,
+        (month, "Lift sessions a week", "0 lift sessions"): 1, (month, "Cardio, last 7 days", "0 min"): 1,
+        **{(month, to, "0 lift sessions"): 1 for to in weeks}, **{(month, to, "0 min cardio"): 1 for to in weeks[1:]}})
+    assert zero_findings("/progress", page, user_id) == page_findings("/progress", page, [], user_id) == []
+    day = client.get(today).text
+    assert zeros_drawn(day) == Counter() and signed_in.panels(day)  # training's count stands on Progress alone
+    assert zero_findings(today, page, user_id)
+    for extra in (once(page, "0 lift sessions, 30\u00a0min cardio", "0 lift sessions, 0\u00a0min cardio"),
+                  with_one_more(page, month, '<span class="note">0 lift sessions</span>')):
+        [finding] = zero_findings("/progress", extra, user_id)
+        assert "true zeros" in finding
+    # A 0 with no unit that is no row's figure is an empty figure on either page.
+    for address, markup, panel in (("/progress", page, month), (today, day, "Eaten today")):
+        assert any("empty_figure" in f for f in page_findings(address, with_one_more(markup, panel, "<p>0</p>"), [], user_id))
     # Foods holds its zeros in its own card's columns: a 0 in a table outside it counts nowhere.
     assert page_findings("/foods?saved=1", '<table><tr><td>0</td></tr></table>', [], user_id)
 
@@ -1249,9 +1271,14 @@ def test_a_zone_name_is_masked_and_a_bare_confirmation_fails(client):
     user_id = only_user().id
     _ok(services.update_settings(user_id, {"time_zone": "America/New_York"}, "web"))
     page = client.get("/settings").text
-    assert "America/New_York" in page
+    # The page says the zone as words, so it passes with nothing masked.
+    assert signed_in.rows(signed_in.panel(page, "Units and time"))["Time zone"] == "New York"
+    assert "New_York" not in signed_in.text(signed_in.main(page)) and '<option value="America/New_York" selected>' in page
     assert page_findings("/settings", page, entered_text(user_id), user_id) == []
-    assert any("New_York" in f for f in page_findings("/settings", page, [], user_id))
+    stored = page.replace("<em>New York</em>", "<em>America/New_York</em>")  # the name as it is kept: the person's own, masked
+    assert stored != page and page_findings("/settings", stored, entered_text(user_id), user_id) == []
+    assert any("New_York" in f for f in page_findings("/settings", stored, [], user_id))
+    assert not any("New_York" in f for f in page_findings("/settings", page, [], user_id))
     bare = '<div class="ok undo">\n  Deleted.\n  <form></form></div>'
     assert any("does not name its subject" in f for f in page_findings("/day/x", bare, [], user_id))
     # Foods' bare "Saved." had a skip until pass B15: now it fails as any bare confirmation does.
@@ -1568,123 +1595,125 @@ def _log_kcal(user_id: int, days_back: int, kcal: int) -> None:
                                     "entries": [{"description": "Black coffee", "kcal": kcal}]}, "claude"))
 
 
-def test_a_0_kcal_days_chart_figure_is_a_true_zero_counted_from_the_reads(client):
-    """The Calories sheet chart writes a 0 kcal day's figure "0" (section L: "A 0 kcal day gets its figure and
-    no bar"). It passes as often as the last 7 days of get_days hold a day that shows 0 kcal, and only while the
-    sheet is drawn: no food in the last 7 days, no sheet, no allowance. The compact Eaten chart writes no figure."""
-    sign_in(client)
-    user_id = only_user().id
-    address = f"/day/{today_of(only_user()).isoformat()}"
-    _log_kcal(user_id, 10, 0)  # food in 28 days, none in 7: no Calories sheet
-    assert glance_zeros(user_id, address, "text") == 0
-    _log_kcal(user_id, 1, 0)  # yesterday: today alone gives no average, so no sheet
-    page = client.get(address).text
-    assert page.count(">0</text>") == 1 and glance_zeros(user_id, address, "text") == 1
-    assert page_findings(address, page, [], user_id) == []
-    one_more = page.replace(">0</text>", ">0</text><text>0</text>")
-    assert any("<text>" in f and "true zeros" in f for f in page_findings(address, one_more, [], user_id))
-    for n in (0, *range(2, 7)):  # every one of the 7 days at 0 kcal: seven figures, seven true zeros
-        _log_kcal(user_id, n, 0)
-    page = client.get(address).text
-    assert page.count(">0</text>") == 7 and glance_zeros(user_id, address, "text") == 7
-    assert page_findings(address, page, [], user_id) == []
-    yesterday = f"/day/{(today_of(only_user()) - timedelta(days=1)).isoformat()}"
-    assert glance_zeros(user_id, yesterday, "text") == 0
-
-
-def test_the_glance_zeros_pass_only_inside_the_glance_block(client):
-    """The allowance is the glance block's, not the page's: a true zero lost in the glance and a stray 0 in the
-    Food card do not cancel out. A page with no glance block allows none."""
+def test_a_0_kcal_days_bar_is_a_true_zero_counted_from_the_reads(client):
+    """Progress names each of the last 7 days' bars with its figure, 0 kcal for a day logged at 0 and Nothing logged for one
+    that was not, and the two look different: a day of 0 has a hair of a bar. Each 0 passes as often as get_days holds it."""
     sign_in(client)
     user_id = only_user().id
     today = today_of(only_user())
+    named = lambda n: formatting.day(today - timedelta(days=n), today)  # noqa: E731
+
+    def bars(page: str) -> dict[str, tuple[str, bool]]:
+        """{a day: (its figure, whether its bar has any height)}"""
+        links = [a for a in signed_in.panel(page, "Eaten a day").find_all("a") if "data-kcal" in a.attrs]
+        assert [a.attrs["aria-label"] for a in links] == [f"{a.attrs['data-day']}: {a.attrs['data-kcal']}" for a in links]
+        return {a.attrs["data-day"]: (a.attrs["data-kcal"].replace("\u00a0", " "),
+                                      any(float(r.attrs["height"]) > 0 for r in a.find_all("rect"))) for a in links}
+
+    _log_kcal(user_id, 10, 0)  # food in 28 days, none in 7
+    assert set(bars(client.get("/progress").text).values()) == {("Nothing logged", False)}
+    _log_kcal(user_id, 1, 0)  # yesterday
+    page = client.get("/progress").text
+    assert bars(page) == {named(n): ("0 kcal", True) if n == 1 else ("Nothing logged", False) for n in range(7)}
+    assert zeros_drawn(page)[("Eaten a day", named(1), "0 kcal")] == 1
+    assert zero_findings("/progress", page, user_id) == page_findings("/progress", page, [], user_id) == []
+    one_more = once(page, f'aria-label="{named(2)}: Nothing logged"', f'aria-label="{named(2)}: 0 kcal"')
+    [finding] = zero_findings("/progress", one_more, user_id)
+    assert named(2) in finding and "true zeros" in finding
+    for n in (0, *range(2, 7)):  # every one of the 7 days at 0 kcal: seven figures, seven true zeros
+        _log_kcal(user_id, n, 0)
+    page = client.get("/progress").text
+    assert bars(page) == {named(n): ("0 kcal", True) for n in range(7)} and zero_findings("/progress", page, user_id) == []
     address = f"/day/{today.isoformat()}"
-    rest_days(user_id)
     page = client.get(address).text
-    first, last = glance_lines(page)
-    lines = page.splitlines()
-    main_col = next(n for n, line in enumerate(lines, 1) if '<div class="col-main">' in line)
-    assert lines[first - 1].strip() == '<div class="glance">' and lines[last - 1].strip() == "</div>"
-    assert first < last < main_col and all("food-title" not in line for line in lines[first - 1:last])
-    assert page_findings(address, page, [], user_id) == []
-    food = '<section class="card" aria-labelledby="food-title">'
-    assert page.count(food) == 1 and page.count('<td class="num">0</td>') == 8
-    swapped = page.replace('<td class="num">0</td>', '<td class="num">1</td>', 1).replace(
-        food, food + "<table><tr><td>0</td></tr></table>")
-    assert any("empty_figure" in f for f in page_findings(address, swapped, [], user_id))
-    stray = page.replace(food, food + "<p>0</p>")
-    assert any("empty_figure" in f for f in page_findings(address, stray, [], user_id))
-    # Just before the glance block: a stray 0 at the end of the Today card is an empty figure too, though the
-    # glance starts a few lines later.
-    hero_end = page.index("</section>", page.index('<section class="card hero"'))
-    before = page[:hero_end] + "<p>0</p>" + page[hero_end:]
-    assert 0 < first - (before.count("\n", 0, hero_end) + 1) <= 40
-    assert any("empty_figure" in f for f in page_findings(address, before, [], user_id))
-    past = client.get(f"/day/{(today - timedelta(days=1)).isoformat()}").text
-    assert glance_lines(past) is None and not placed("/day/{date}", 1, {"/day/{date}": {"glance": None}})
-    # A route with no places keeps its allowance anywhere on its page. Foods has its place since pass B15: a 0 on a
-    # line with no Saved foods cell left counts nowhere.
-    assert placed("/nowhere", 1, {"/day/{date}": {"glance": None}})
+    assert zeros_drawn(page) == zeros_held(user_id, address) != Counter() and page_findings(address, page, [], user_id) == []
+
+
+def test_a_true_zero_lost_in_one_place_does_not_pay_for_a_stray_one_in_another(client):
+    """The allowance is a place's, not the page's: a week's true zero that is gone and a stray 0 in another panel, another row
+    or another week do not cancel out. A page with no panel holds none."""
+    sign_in(client)
+    user_id = only_user().id
+    rested_since_a_walk(user_id)
+    page = client.get("/progress").text
+    assert zero_findings("/progress", page, user_id) == []
+    first = formatting.day(services.get_days(user_id)["weeks"][0]["to"], today_of(only_user()))
+    lost = once(page, "0 lift sessions, 30\u00a0min cardio", "1 lift session, 30\u00a0min cardio")
+    assert zeros_drawn(page) - zeros_drawn(lost) == Counter({("Last 28 days", first, "0 lift sessions"): 1})
+    assert zero_findings("/progress", lost, user_id) == []  # fewer than the data holds is no invented figure
+    cardio = "Cardio, last 28 days"
+    for moved, place in ((with_one_more(lost, cardio, '<span class="note">0 lift sessions</span>'), cardio),
+                         (with_one_more(lost, "Last 28 days", '<span class="note">0 lift sessions</span>'), "Last 28 days"),
+                         (once(lost, "<b>30\u00a0min</b>", "<b>0\u00a0min</b>"), "Outdoor Walk")):
+        [finding] = zero_findings("/progress", moved, user_id)
+        assert place in finding and "true zeros" in finding
+    assert any("empty_figure" in f for f in page_findings("/progress", with_one_more(lost, cardio, "<p>0</p>"), [], user_id))
+    # The page rules' own places. A route with none keeps its allowance anywhere on its page. Foods has its place since
+    # pass B15: a 0 on a line with no Saved foods cell left counts nowhere.
+    assert placed("/nowhere", 1, {"/foods": {"saved-foods": None}}) and not placed("/foods", 1, {"/foods": {"saved-foods": None}})
     assert not placed("/foods", 1, {"/foods": {"saved-foods": {}}})
 
 
-def test_the_glance_zeros_are_none_on_an_account_whose_figures_are_all_above_0(client):
-    """The four-week account's today: sessions, weigh-ins, food on every day, cardio every week. Its glance shows
-    no bare 0, and the allowance is 0 for every tag, so one would fail."""
+def test_an_account_whose_figures_are_all_above_0_shows_no_zero(client):
+    """The four-week account: sessions, weigh-ins, food on every day, cardio every week. Neither Today nor Progress shows a 0,
+    and the allowance is 0 at every place, so one would fail."""
     sign_in(client)
     user_id = only_user().id
     ACCOUNTS["four weeks"](user_id)
-    address = f"/day/{today_of(only_user()).isoformat()}"
-    assert [glance_zeros(user_id, address, tag) for tag in ("p", "td", "text")] == [0, 0, 0]
-    page = client.get(address).text
-    assert page_findings(address, page, entered_text(user_id), user_id) == []
-    giant = re.search(r'<p class="giant">\d+</p>', page).group(0)
-    broken = page.replace(giant, '<p class="giant">0</p>', 1)
-    assert any("true zeros" in f for f in page_findings(address, broken, entered_text(user_id), user_id))
+    entered = entered_text(user_id)
+    for address in (f"/day/{today_of(only_user()).isoformat()}", "/progress"):
+        page = client.get(address).text
+        assert zeros_drawn(page) == zeros_held(user_id, address) == Counter()
+        assert page_findings(address, page, entered, user_id) == []
+        figures = re.findall(r'<p class="big"[^>]*>[^<]+</p>|</span> ?<b>[^<]+<|<dd>[^<]+</dd>', page)
+        assert len(figures) >= 8
+        for figure in {*figures[:4], *figures[-4:]}:
+            broken = page.replace(figure, re.sub(r">[^<>]+(</p>|<|</dd>)$", r">0\1", figure), 1)
+            assert any("true zeros" in f for f in zero_findings(address, broken, user_id)), figure
 
 
-def test_progress_holds_the_glance_zeros_inside_its_glance_block_only(client):
-    """Progress draws Today's Training sheet, so a new account's Progress shows no 0 of it and, once its days are said to
-    be rest days, its number's 0 and the four weeks' eight, counted from the reads as Today's are. They pass inside Progress'
-    glance block only: one more fails, a
-    stray 0 in the Body weight card fails, and a page with no glance block allows none. (The Trends table's two 0s,
-    lift sessions, is its own: test_progress_holds_each_tables_zeros_in_its_own_card.)"""
+def test_progress_holds_each_weeks_zeros_to_that_week(client):
+    """The four weeks one by one, each by its last day with its lift sessions and its cardio: a week nobody spoke for says so
+    and holds no 0, one spoken for holds its own. One more fails, and so does one moved from a week to another."""
     sign_in(client)
-    user_id = only_user().id
+    user_id, today = only_user().id, today_of(only_user())
+    _ok(services.log_cardio(user_id, {"exercise": "Outdoor Walk", "minutes": 30,
+                                      "date": (today - timedelta(days=27)).isoformat()}, "claude"))
+
+    def weeks(page: str) -> dict[str, str]:
+        row = signed_in.row(signed_in.panel(page, "Last 28 days"), "Cardio, last 7 days")
+        assert [h.text() for h in row.find_all("h3")] == ["Each week, up to its last day"]
+        return {signed_in.text(li.elements()[0]): signed_in.text(li.elements()[1]) for li in row.find_all("li")}
+
+    ends = [formatting.day(today - timedelta(days=n), today) for n in (0, 7, 14, 21)]
     page = client.get("/progress").text
-    assert page.count('<p class="giant">0</p>') == 0 and page.count('<td class="num">0</td>') == 0
-    rest_days(user_id)
+    known = services.trends.training_weeks(user_id, today)["weeks"]
+    assert [bool(cardio) for _, cardio in known] == [True, False, False, False]
+    first = "0 lift sessions" if known[0][0] else "Lifts not known"
+    assert weeks(page) == {**dict.fromkeys(ends[:3], "Lifts not known, cardio not known"), ends[3]: f"{first}, 30 min cardio"}
+    assert zeros_drawn(page) == zeros_held(user_id, "/progress") and zero_findings("/progress", page, user_id) == []
+    unsaid = once(page, page[page.index(f"<li><span>{ends[1]}<"):page.index(f"<li><span>{ends[2]}<")],
+                  f"<li><span>{ends[1]}</span> <span>0 lift sessions, cardio not known</span></li>")
+    [finding] = zero_findings("/progress", unsaid, user_id)  # nobody spoke for it: a 0 is invented
+    assert ends[1] in finding and "holds 0 true zeros" in finding
+    for n in range(27):
+        _ok(day_facts.log_day(user_id, {"state": "rest", "date": (today - timedelta(days=n)).isoformat()}, "claude"))
     page = client.get("/progress").text
-    assert page.count('<p class="giant">0</p>') == 1 and page.count('<td class="num">0</td>') == 8 + 1
-    assert [glance_zeros(user_id, "/progress", tag) for tag in ("p", "td", "text")] == [1, 8, 0]
-    assert page_findings("/progress", page, [], user_id) == []
-    first, last = glance_lines(page)
-    lines = page.splitlines()
-    assert lines[first - 1].strip() == '<div class="glance">' and lines[last - 1].strip() == "</div>"
-    assert all("bw-card" not in line for line in lines[first - 1:last])
-    extra = page.replace('<p class="giant">0</p>', '<p class="giant">0</p><p>0</p>')
-    assert any("true zeros" in f for f in page_findings("/progress", extra, [], user_id))
-    # One more td 0 inside the glance block, beside one of its eight: the td allowance is exactly the read's.
-    zero = '<td class="num">0</td>'
-    at = next(n for n, line in enumerate(lines, 1) if first <= n <= last and zero in line)
-    extra_td = "\n".join(lines[:at - 1] + [lines[at - 1].replace(zero, zero + zero, 1)] + lines[at:])
-    assert glance_lines(extra_td) == (first, last)
-    assert any("<td> in its glance" in f and "true zeros" in f for f in page_findings("/progress", extra_td, [], user_id))
-    card = '<section class="card bw-card is-empty" id="body-weight" aria-labelledby="body-weight-title">'
-    assert page.count(card) == 1
-    swapped = page.replace('<td class="num">0</td>', '<td class="num">1</td>', 1).replace(
-        card, card + "<table><tr><td>0</td></tr></table>")
-    assert any("empty_figure" in f for f in page_findings("/progress", swapped, [], user_id))
-    without = page[:page.index('<div class="glance">')] + page[page.index(card):]
-    assert glance_lines(without) is None
-    assert any("empty_figure" in f for f in page_findings("/progress", without + "<p>0</p>", [], user_id))
+    assert weeks(page) == {**dict.fromkeys(ends[:3], "0 lift sessions, 0 min cardio"), ends[3]: "0 lift sessions, 30 min cardio"}
+    assert zero_findings("/progress", page, user_id) == page_findings("/progress", page, [], user_id) == []
+    extra = once(page, f"<li><span>{ends[1]}</span> <span>0 lift", f"<li><span>{ends[1]}</span> <span>0 lift sessions, 0 lift")
+    [finding] = zero_findings("/progress", extra, user_id)
+    assert ends[1] in finding and "holds 1 true zeros" in finding
+    # Without its panel, the page holds none of them.
+    start = page.index('<section class="panel of-lifts" aria-labelledby="days-title"')
+    without = page[:start] + page[page.index("</section>", start) + len("</section>"):]
+    assert signed_in.panel(without, "Last 28 days") is None and zeros_drawn(without) == Counter()
 
 
-def test_progress_holds_each_tables_zeros_in_its_own_card(client, monkeypatch):
-    """The Trends table's bare 0s (Weigh-ins, Lift sessions) are counted from get_trends and
-    pass in the Trends card only; the Cardio table's (an activity's Sessions and Time with no session in 28 days)
-    from get_cardio, in the Cardio card only. One more fails, a 0 moved from one card to the other fails though
-    the page's total is the same, and a 0 in the Lifts card is an empty figure."""
+def test_progress_holds_each_panels_zeros_in_its_own_panel(client, monkeypatch):
+    """The 0 of Weigh-ins is counted from get_trends and passes in the Body weight panel alone; an activity's time and sessions with
+    none in 28 days from get_cardio, in Cardio alone. One more fails, a 0 moved from one panel to the other fails though the
+    page's total is the same, and a 0 in Lifts fails."""
     monkeypatch.setattr(db, "utcnow", lambda: FIXED_NOW)
     sign_in(client)
     user_id = only_user().id
@@ -1693,50 +1722,30 @@ def test_progress_holds_each_tables_zeros_in_its_own_card(client, monkeypatch):
     _ok(services.log_lifts(user_id, {"date": "2026-10-01", "sets": [{"exercise": "Back Squat", "weight_kg": 60,
                                                                      "reps": 5}]}, "claude"))
     page = client.get("/progress").text
-    assert [trends_zeros(user_id, "/progress", tag) for tag in ("p", "td", "text")] == [0, 1, 0]
-    assert [cardio_zeros(user_id, "/progress", tag) for tag in ("p", "td", "text")] == [0, 2, 0]
-    trends, cardio = trends_lines(page), cardio_lines(page)
-    lines = page.splitlines()
-    assert lines[trends[0] - 1].strip().startswith('<section class="card trends"') and trends[1] < cardio[0]
-    assert lines[cardio[0] - 1].strip().startswith('<section class="card cardio-card"')
-    assert [lines[n - 1].strip() for n in (trends[1], cardio[1])] == ["</section>", "</section>"]
-    zero = '<td class="num">0</td>'
-    in_trends = sum(line.count(zero) for line in lines[trends[0] - 1:trends[1]])
-    in_cardio = sum(line.count('data-label="Sessions">0</td>') + line.count('data-label="Time (min)">0</td>')
-                    for line in lines[cardio[0] - 1:cardio[1]])
-    assert (in_trends, in_cardio) == (1, 2)  # nobody spoke for the week, so its lift sessions are no 0
-    assert page_findings("/progress", page, [], user_id) == []
-    lifts = '<section class="card lifts-card" aria-labelledby="lifts-title">'
-    walk = '<td class="lead">Outdoor Walk</td>'
-    weigh_ins = '<td>Weigh-ins</td><td class="num">0</td><td class="remark">Last 28 days</td>'  # not the sheet's
-    assert page.count(lifts) == page.count(walk) == page.count(weigh_ins) == 1
-    # One more beside a true zero's cell sits in no place of its own (pass Progress batch: cell by cell).
-    one_more = page.replace(weigh_ins, weigh_ins + "<td>0</td>")
-    assert any("empty_figure" in f for f in page_findings("/progress", one_more, [], user_id))
-    one_more = page.replace(walk, walk + "<td>0</td>")
-    assert any("empty_figure" in f for f in page_findings("/progress", one_more, [], user_id))
-    moved = page.replace(weigh_ins, weigh_ins.replace(">0<", ">1<")).replace(walk, walk + "<td>0</td>")
-    assert any("empty_figure" in f for f in page_findings("/progress", moved, [], user_id))
-    # One more in a true zero's own cell, a second row of that name: more than the read holds.
-    weigh_row = "<tr>" + weigh_ins + "</tr>"
-    walk_row = re.search(r"<tr>" + re.escape(walk) + r".*?</tr>", page).group(0)
-    assert page.count(weigh_row) == 1
-    one_more = page.replace(weigh_row, weigh_row + weigh_row)
-    assert any("in its trends, Weigh-ins" in f and "true zeros" in f
-               for f in page_findings("/progress", one_more, [], user_id))
-    one_more = page.replace(walk_row, walk_row + walk_row)
-    assert any("in its cardio, Sessions" in f and "true zeros" in f
-               for f in page_findings("/progress", one_more, [], user_id))
-    stray = page.replace(lifts, lifts + "<p>0</p>")
-    assert any("empty_figure" in f for f in page_findings("/progress", stray, [], user_id))
+    assert signed_in.panels(page) == ["Body weight", "Lifts", "Cardio, last 28 days"]  # no training to draw a month of
+    walk = ("Cardio, last 28 days", "Outdoor Walk")
+    assert zeros_drawn(page) == zeros_held(user_id, "/progress") == Counter({
+        ("Body weight", "Weigh-ins", "0"): 1, (*walk, "0 min"): 1, (*walk, "0 sessions"): 1})
+    assert zero_findings("/progress", page, user_id) == page_findings("/progress", page, [], user_id) == []
+    weigh_ins, minutes = "<span>Weigh-ins</span> <b>0</b>", "<span>Outdoor Walk</span> <b>0\u00a0min</b>"
+    lift = re.search(r"<b>70\u00a0kg</b>", page).group(0)
+    cases = {
+        "one more in the walk's row": (once(page, "<dd>0 sessions</dd>", "<dd>0 sessions</dd><dt>x</dt><dd>0 sessions</dd>"), 1),
+        "a second row of its name": (once(page, weigh_ins, weigh_ins + "<b>0</b>"), 1),
+        "moved from Weigh-ins to Cardio": (once(once(page, weigh_ins, weigh_ins.replace(">0<", ">1<")), minutes,
+                                                minutes.replace("0\u00a0min", "0")), 1),
+        "in Lifts": (once(page, lift, "<b>0\u00a0kg</b>"), 1),
+        "beside the name of Lifts": (with_one_more(page, "Lifts", '<span class="note">0</span>'), 1),
+    }
+    assert {name: len(zero_findings("/progress", markup, user_id)) for name, (markup, _) in cases.items()} == {
+        name: found for name, (_, found) in cases.items()}
+    assert any("empty_figure" in f for f in page_findings("/progress", with_one_more(page, "Lifts", "<p>0</p>"), [], user_id))
 
 
-def test_progress_holds_each_true_zero_to_its_own_cell(client, monkeypatch):
-    """The reviewer's section 5 cases on today's page (Weigh-ins 0, Lift sessions 0, Outdoor Walk's Sessions and
-    Time 0 beside Outdoor Run's 1 and 20): each true zero is held to its own cell. A Trends zero only in the Value
-    cell of its own row (Weigh-ins, Lift sessions); a Cardio zero only in a cell of its own column (Sessions, Time
-    (min)). A 0 moved into a remark, another value cell, the closing line, a pace cell or a name cell fails, and so
-    does a 0 moved from one true-zero row or column to another, though each card's count is the same."""
+def test_progress_holds_each_true_zero_to_its_own_figure(client, monkeypatch):
+    """Weigh-ins 0, lift sessions 0, Outdoor Walk's time and sessions 0 beside Outdoor Run's 20 and 1: each true zero is held
+    to its own figure. One moved to another row, another fact, another activity or a panel's name fails, though the page's
+    count is the same."""
     monkeypatch.setattr(db, "utcnow", lambda: FIXED_NOW)
     sign_in(client)
     user_id = only_user().id
@@ -1747,75 +1756,46 @@ def test_progress_holds_each_true_zero_to_its_own_cell(client, monkeypatch):
     _ok(services.log_lifts(user_id, {"date": "2026-10-01", "sets": [{"exercise": "Back Squat", "weight_kg": 60,
                                                                      "reps": 5}]}, "claude"))
     page = client.get("/progress").text
-    assert page_findings("/progress", page, [], user_id) == []
-    trends, cardio = trends_cells(page), cardio_cells(page)
-    assert sorted(n for names in trends.values() for n in names) == ["Lift sessions", "Weigh-ins"]
-    assert sorted(n for names in cardio.values() for n in names) == ["Sessions", "Time (min)"]
-    assert [trends_zeros(user_id, "/progress", "td", row) for row in ("Weigh-ins", "Lift sessions")] == [1, 1]
-    assert [cardio_zeros(user_id, "/progress", "td", label) for label in CARDIO_ZERO_LABELS] == [1, 1]
-
-    def once(markup: str, old: str, new: str) -> str:
-        assert markup.count(old) == 1, old
-        return markup.replace(old, new)
-
-    weigh = '<td>Weigh-ins</td><td class="num">0</td><td class="remark">Last 28 days</td>'
-    sess = '<tr class="group"><td>Lift sessions</td><td class="num">0</td><td class="remark">Last 7 days</td>'
-    week = '<td>Lift sessions a week</td><td class="num">0&nbsp;a week</td>'
-    target = '<td>Calorie target</td><td class="num"></td>'
-    walk = ('<td class="lead">Outdoor Walk</td><td class="num" data-label="Sessions">0</td><td class="num" '
-            'data-label="Time (min)">0</td><td class="num" data-label="Fastest pace (per km)"></td>')
-    run = '<td class="lead">Outdoor Run</td><td class="num" data-label="Sessions">1</td>'
-    one = lambda cell: cell.replace(">0<", ">1<", 1)  # noqa: E731 - a true zero drawn as 1
-    close = page.index("</section>", page.index('<section class="card trends"')) + len("</section>")
-    cases = {  # name: (the page, the words its finding must hold)
-        "into a remark": (once(page, sess, one(sess).replace("Last 7 days", "0")), "empty_figure"),
-        "into another value cell": (once(once(page, sess, one(sess)), target, target.replace("></td>", ">0</td>")),
-                                    "empty_figure"),
-        "into Lift sessions a week, bare": (once(once(page, sess, one(sess)), week, week.replace("0&nbsp;a week", "0")),
-                                            "empty_figure"),
-        "onto the card's closing line": (once(page[:close] + "<table><tr><td>0</td></tr></table>" + page[close:],
-                                              weigh, one(weigh)), "empty_figure"),
-        "into a pace cell": (once(page, walk, walk.replace('"Sessions">0<', '"Sessions">1<').replace(
-            '"Fastest pace (per km)"></td>', '"Fastest pace (per km)">0</td>')), "empty_figure"),
-        "into a name cell": (once(page, walk, walk.replace('"Sessions">0<', '"Sessions">1<').replace(
-            "Outdoor Walk</td>", "Outdoor Walk</td><td>0</td>")), "empty_figure"),
-        "from Time to another activity's Sessions": (once(once(page, walk, walk.replace('"Time (min)">0<',
-                                                                                         '"Time (min)">5<')),
-                                                          run, run.replace(">1<", ">0<")),
-                                                     "in its cardio, Sessions, but the data holds 1 true zeros"),
-        "into the Lifts card": (page.replace('<section class="card lifts-card" aria-labelledby="lifts-title">',
-                                             '<section class="card lifts-card" aria-labelledby="lifts-title">'
-                                             "<table><tr><td>0</td></tr></table>"), "empty_figure"),
+    assert zero_findings("/progress", page, user_id) == page_findings("/progress", page, [], user_id) == []
+    drawn, month = zeros_drawn(page), "Last 28 days"
+    assert drawn == zeros_held(user_id, "/progress")
+    for place in (("Body weight", "Weigh-ins", "0"), (month, "", "0 lift sessions"), (month, "Lift sessions a week", "0"),
+                  (month, "Lift sessions a week", "0 lift sessions"), ("Cardio, last 28 days", "Outdoor Walk", "0 min"),
+                  ("Cardio, last 28 days", "Outdoor Walk", "0 sessions")):
+        assert drawn[place] == 1, place
+    weigh, week = "<span>Weigh-ins</span> <b>0</b>", "<span>Lift sessions a week</span> <b>0</b>"
+    walk, run = "<span>Outdoor Walk</span> <b>0\u00a0min</b>", "<span>Outdoor Run</span> <b>20\u00a0min</b>"
+    lost = once(page, weigh, weigh.replace(">0<", ">1<"))  # a true zero drawn as 1
+    still = once(page, walk, walk.replace(">0\u00a0min<", ">5\u00a0min<"))
+    cases = {  # name: (the page, the place its finding must name)
+        "into another row": (once(lost, "<b>70\u00a0kg</b>", "<b>0</b>"), "('Lifts', 'Back Squat', '0')"),
+        "beside a panel's name": (with_one_more(lost, "Lifts", '<span class="note">0</span>'), "('Lifts', '', '0')"),
+        "from the walk to the run": (once(still, run, run.replace(">20\u00a0min<", ">0\u00a0min<")), "'Outdoor Run', '0 min'"),
+        "from the walk's sessions to the run's": (once(once(page, "<dd>0 sessions</dd>", "<dd>1 session </dd>"),
+                                                       "<dd>1 session</dd>", "<dd>0 sessions</dd>"), "'Outdoor Run', '0 sessions'"),
+        "into the walk's pace": (once(still, "<dd>5:00 per km</dd>", "<dd>0 min</dd>"), "'Outdoor Run', '0 min'"),
     }
-    missed = {name: page_findings("/progress", markup, [], user_id) for name, (markup, said) in cases.items()
-              if not any(said in f for f in page_findings("/progress", markup, [], user_id))}
-    assert not missed, missed
-    # The places themselves name only the true-zero rows and columns, whatever else holds a 0.
-    names = lambda cells: sorted(n for found in cells.values() for n in found)  # noqa: E731
-    assert names(trends_cells(cases["into another value cell"][0])) == ["Weigh-ins"]
-    assert names(cardio_cells(cases["into a pace cell"][0])) == ["Time (min)"]
-    # From one Trends row to another: Lift sessions logged this week, Weigh-ins still 0, then the two swapped.
+    # Into a fact of its own row: no fact there reads a bare 0, so the page rules find it.
+    fact = page_findings("/progress", once(lost, "<dd>80\u00a0kg</dd>", "<dd>0</dd>"), [], user_id)
+    assert len(fact) == 1 and "empty_figure" in fact[0]
+    for name, (markup, place) in cases.items():
+        [finding] = zero_findings("/progress", markup, user_id)
+        assert place in finding and "holds 0 true zeros" in finding, (name, finding)
+    # From one row to another: lifts logged this week, Weigh-ins still 0, then the two swapped.
     _ok(services.log_lifts(user_id, {"date": "2026-11-09", "sets": [{"exercise": "Back Squat", "weight_kg": 60,
                                                                      "reps": 5}]}, "claude"))
     later = client.get("/progress").text
-    assert page_findings("/progress", later, [], user_id) == []
-    lifted = '<tr class="group"><td>Lift sessions</td><td class="num">1</td>'
-    swapped = once(once(later, weigh, one(weigh)), lifted, lifted.replace(">1<", ">0<"))
-    assert any("in its trends, Lift sessions, but the data holds 0 true zeros" in f
-               for f in page_findings("/progress", swapped, [], user_id))
-    # A card that never closes, or a second card of the class, holds no place: its zeros fail.
-    unclosed = page[:close - len("</section>")] + page[close:]
-    assert trends_cells(unclosed) is None
-    assert sum("empty_figure" in f for f in page_findings("/progress", unclosed, [], user_id)) == 2
-    start = page.index('<section class="card trends"')
-    twice = page[:close] + page[start:close] + page[close:]
-    assert sum("empty_figure" in f for f in page_findings("/progress", twice, [], user_id)) == 2
+    assert zero_findings("/progress", later, user_id) == [] and week not in later
+    lifted = re.search(r"<span>Lift sessions a week</span> <b>[^<]+</b>", later).group(0)
+    swapped = once(once(later, weigh, weigh.replace(">0<", ">1<")), lifted, week)
+    [finding] = zero_findings("/progress", swapped, user_id)
+    assert "'Lift sessions a week', '0'" in finding and "holds 0 true zeros" in finding
 
 
 def test_the_weekly_average_is_never_a_true_zero(client, monkeypatch):
-    """T6 (rev_b9): one lift session today, a walk in each of the 3 weeks before and no weigh-in. Lift sessions reads 1, and Lift sessions a week a
-    fraction ("0.3 a week" here), which a whole count would show as 0. The Trends table's allowance is 0: the weekly
-    average is never counted, so a bare 0 there fails."""
+    """T6 (rev_b9): one lift session today, a walk in each of the 3 weeks before and no weigh-in. The last 7 days read 1, and
+    Lift sessions a week a fraction (0.3 here), which a whole count would show as 0. The average is held by what it shows, so
+    a bare 0 there fails."""
     monkeypatch.setattr(db, "utcnow", lambda: FIXED_NOW)
     sign_in(client)
     user_id = only_user().id
@@ -1825,12 +1805,25 @@ def test_the_weekly_average_is_never_a_true_zero(client, monkeypatch):
     sessions = services.get_trends(user_id)["sessions"]
     assert sessions["this_week"] == 1 and 0 < sessions["per_week_4w"] < 0.5
     assert formatting.show(sessions["per_week_4w"], "count") == "0"  # what a whole count would show
-    assert trends_zeros(user_id, "/progress", "td") == 0
     page = client.get("/progress").text
-    week = f'<td>Lift sessions a week</td><td class="num">{formatting.show(sessions["per_week_4w"], "count_avg")}'
-    assert week + "&nbsp;a week</td>" in page and page_findings("/progress", page, [], user_id) == []
-    assert any("empty_figure" in f for f in page_findings("/progress", page.replace(
-        week + "&nbsp;a week</td>", '<td>Lift sessions a week</td><td class="num">0</td>'), [], user_id))
+    month, average = signed_in.panel(page, "Last 28 days"), formatting.show(sessions["per_week_4w"], "count_avg")
+    assert signed_in.rows(month)["Lift sessions a week"] == average != "0"
+    assert signed_in.facts(signed_in.row(month, "Lift sessions a week")) == {"Last 7 days": "1 lift session"}
+    assert zero_findings("/progress", page, user_id) == page_findings("/progress", page, [], user_id) == []
+    broken = once(page, f"<b>{average}</b>", "<b>0</b>")
+    [finding] = zero_findings("/progress", broken, user_id)
+    assert "'Lift sessions a week', '0'" in finding and "true zeros" in finding
+
+
+@pytest.mark.parametrize("account", sorted(ACCOUNTS))
+def test_every_zero_on_today_and_progress_is_a_true_one(client, account):
+    """The two pages of figures, on each of the sweep's accounts: no place shows a 0 the reads do not hold there."""
+    sign_in(client)
+    user_id = only_user().id
+    ACCOUNTS[account](user_id)
+    for address in (f"/day/{today_of(only_user()).isoformat()}", "/progress"):
+        page = client.get(address).text
+        assert zero_findings(address, page, user_id) == [] and zeros_drawn(page) == zeros_held(user_id, address), address
 
 
 def test_foods_holds_each_true_zero_to_its_own_column(client):
