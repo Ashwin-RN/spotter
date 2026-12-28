@@ -17,7 +17,7 @@
 {% macro ends(first, last) %}<p class="ends note"><span>{{ first }}</span><span>{{ last }}</span></p>{% endmacro %}
 
 {# A row of a bar: name, bar, figure (signed_in_web.macro and week_targets). #}
-{% macro against(row) %}<div class="row"{% if row.picks %} data-picks="{{ row.picks|join("|") }}"{% endif %}><span>{{ row.name }}</span>{{ row.bar or "" }}<span class="said">{% if row.number %}<b>{{ row.number }}</b> {% endif %}{{ row.after }}</span></div>{% endmacro %}
+{% macro against(row) %}<div class="row{% if row.area %} of-{{ row.area }}{% endif %}"{% if row.picks %} data-picks="{{ row.picks|join("|") }}"{% endif %}><span>{{ row.name }}</span>{{ row.bar or "" }}<span class="said">{% if row.number %}<b>{{ row.number }}</b> {% endif %}{{ row.after }}</span></div>{% endmacro %}
 
 {# The top of a page with nothing in it yet: a painting, the way to start, and the one line to send. #}
 {% macro hello(paint, title, lead, line=none, id="say") %}{% import "site/parts.html" as site %}{{ site.paint(paint) }}

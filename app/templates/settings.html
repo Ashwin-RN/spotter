@@ -12,14 +12,14 @@
 {% macro refusal(id, words=none) %}{% if words %}<div class="error"><p class="error" id="{{ id }}">{{ words }}</p></div>{% endif %}{% endmacro %}
 {% macro saved_at(card) %}{% if saved_card == card %}{{ parts.saved_line(saved_words) }}{% endif %}{% endmacro %}
 <header class="head plain"><h1>Settings</h1></header>
-{% if not restricted %}<div class="part who"><p>{{ user.name or "No name given" }}</p><p class="note">{{ user.email or "No email given" }}</p></div>{% endif %}
-<div class="cols"><div class="col">
+{% if not restricted %}<div class="who"><p>{{ user.name or "No name given" }}</p><p class="note">{{ user.email or "No email given" }}</p></div>{% endif %}
+<div class="board">
 {% if not restricted %}
 {# What the assistant may do and how it answers. The switch's words are web.CLAUDE_CAN_LABELS and CLAUDE_CAN_LINES, the
    person's only: the assistant is never offered it. The br at a label's end says in the markup that its line is another. #}
-<section class="part" aria-labelledby="assistant-title"><h2 id="assistant-title">Your assistant</h2></section>
+<section class="panel" aria-labelledby="assistant-title"><h2 id="assistant-title">Your assistant</h2>
 {{ saved_at(cards.claude_can) }}
-<div class="list under" id="{{ cards.claude_can }}">
+<div class="list" id="{{ cards.claude_can }}">
   {% call rows.row("Allowed to", words=allowed_words, open=switch_error) %}
     <form class="stack" method="post" action="/settings/claude-can#{{ cards.claude_can }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ refusal("claude-can-error", switch_error) }}
@@ -100,12 +100,39 @@
       <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
   {% endcall %}
-</div>
+</div></section>
 
+<section class="panel" aria-labelledby="record-title"><h2 id="record-title">Your record</h2>
+<div class="list">
+  {# The daily and weekly amounts are set on Goals. An assistant's answers lead here for them. #}
+  {{ rows.go("Daily and weekly amounts", "/goals#targets") }}
+  {{ rows.go("Private notes", "/settings/context") }}
+  {{ rows.go("Saved foods", foods_href) }}
+  {{ rows.go("Saved routines", routines_href) }}
+  {{ rows.go("Your exercises", "/settings/exercises") }}
+  {{ rows.go("Log a climb", "/settings/climbing") }}
+</div></section>
+{% endif %}
+
+<section class="panel whole" aria-labelledby="data-title"><h2 id="data-title">{{ "Export" if restricted else "Import and export" }}</h2>
+<div class="list in-columns">
+  {% if not restricted %}{{ rows.go("Import a file", "/settings/import") }}{% endif %}
+  {% call rows.row("Export my data") %}
+    <form class="stack" method="post" action="/settings/export">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <p class="note">A zip of CSV files: everything you have logged, deleted entries included.</p>
+      <label class="choice"><input type="checkbox" name="include_notes" value="yes">
+        <span>Include my private notes</span></label>
+      <div class="form-actions"><button class="primary">Export</button></div>
+    </form>
+  {% endcall %}
+</div></section>
+
+{% if not restricted %}
 {# Units and time (contract units.md R16). A unit's form carries the other's, as it is: the two are stored together. #}
-<section class="part" aria-labelledby="units-title"><h2 id="units-title">Units and time</h2></section>
+<section class="panel third" aria-labelledby="units-title"><h2 id="units-title">Units and time</h2>
 {{ saved_at(cards.units) }}{{ saved_at(cards.time_zone) }}
-<div class="list under" id="{{ cards.units }}">
+<div class="list" id="{{ cards.units }}">
   {% for field, label, options in unit_choices %}
   {% call rows.row(label, words=dict(options)[unit_values[field]], open=units_error) %}
     <form class="stack" method="post" action="/settings#{{ cards.units }}">
@@ -150,40 +177,16 @@
       <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
   {% endcall %}
-</div>
+</div></section>
 {% endif %}
-</div><div class="col">
-
-<section class="part" aria-labelledby="data-title"><h2 id="data-title">Your record</h2></section>
-<div class="list under">
-  {% if not restricted %}
-  {# The daily and weekly amounts are set on Goals. An assistant's answers lead here for them. #}
-  {{ rows.go("Daily and weekly amounts", "/goals#targets") }}
-  {{ rows.go("Private notes", "/settings/context") }}
-  {{ rows.go("Saved foods", foods_href) }}
-  {{ rows.go("Saved routines", routines_href) }}
-  {{ rows.go("Your exercises", "/settings/exercises") }}
-  {{ rows.go("Log a climb", "/settings/climbing") }}
-  {{ rows.go("Import a file", "/settings/import") }}
-  {% endif %}
-  {% call rows.row("Export my data") %}
-    <form class="stack" method="post" action="/settings/export">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <p class="note">A zip of CSV files: everything you have logged, deleted entries included.</p>
-      <label class="choice"><input type="checkbox" name="include_notes" value="yes">
-        <span>Include my private notes</span></label>
-      <div class="form-actions"><button class="primary">Export</button></div>
-    </form>
-  {% endcall %}
-</div>
 
 {# What you agreed to (contract consent-and-policy.md, K4): each box by its label, with the date of its yes or "Not given"
    and the way to give it. In the health data's row, the page that stops keeping it; in the assistant's, the form that stops
    sending to it. The labels are web.CHOICE_LABELS, each date in the person's own zone. #}
-<section class="part" aria-labelledby="choices-title"><h2 id="choices-title">What you agreed to</h2>{% if restricted %}<p class="note">{{ logging_off }}</p>{% endif %}</section>
+<section class="panel third" aria-labelledby="choices-title"><h2 id="choices-title">What you agreed to</h2>{% if restricted %}<p class="note">{{ logging_off }}</p>{% endif %}
 {{ saved_at(cards.stop_assistant) }}
-{% if choices_error %}<div class="part tight">{{ refusal("choices-error", choices_error) }}</div>{% endif %}
-<div class="list under" id="{{ cards.stop_assistant }}">
+{% if choices_error %}{{ refusal("choices-error", choices_error) }}{% endif %}
+<div class="list" id="{{ cards.stop_assistant }}">
   {% for box, label, at in consent_rows %}
   {% call rows.row(label, words=at|day_utc(user.time_zone, today) if at else "Not given", open=not at or (choices_error and box == "health")) %}
     {% if box != "terms" %}<p class="note">{{ "Without it, logging is off." if box == "health" else "Without it, your assistant can not read or log." }}</p>{% endif %}
@@ -193,10 +196,10 @@
     {%- elif box == "assistant" and at %}{{ parts.stop_assistant_form(csrf_token, cards.stop_assistant) }}{% endif %}</span>
   {% endcall %}
   {% endfor %}
-</div>
+</div></section>
 
-<section class="part" aria-labelledby="account-title"><h2 id="account-title">Your account</h2></section>
-<div class="list under end" id="account">
+<section class="panel third" aria-labelledby="account-title"><h2 id="account-title">Your account</h2>
+<div class="list" id="account">
   {% if not restricted %}
   {% call rows.row("Account ids") %}
     <dl class="facts"><dt>Sign-in id</dt><dd><code>{{ user.subject }}</code></dd><dt>Account id</dt><dd><code>{{ user.id }}</code></dd></dl>
@@ -211,6 +214,6 @@
     </form>
   {% endcall %}
   {{ rows.go("Delete my account", "/settings/delete", danger=true) }}
+</div></section>
 </div>
-</div></div>
 {% endblock %}

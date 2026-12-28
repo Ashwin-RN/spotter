@@ -5,7 +5,7 @@ figures in, SVG out. Pure: nothing is read, and no figure a person reads is work
   bar(now, target, parts)      the same thing flat: protein, carbs and fat, and a week's targets
   water(points, ...)           a line over days on its water, edge to edge: body weight, a goal's path, a limit
   days(rows, target)           what was eaten on each of 7 days
-  spark(values)                a lift's estimated max, beside its name
+  spark(values, widest)        a lift's estimated max, beside its name
   way(goal)                    from a goal's start to its target: where it is, and where today's plan is
 
 The pages' policy refuses a style attribute, so every place is an SVG attribute, and a length across is a share of the
@@ -70,7 +70,8 @@ def dial(total: float, target: float, parts: Sequence[float], label: str) -> Mar
     seams = "".join(f"M{_at(n / BLOCKS / ROOM, 70)}L{_at(n / BLOCKS / ROOM, 94)}"
                     for n in range(1, int(BLOCKS * ROOM)) if n != BLOCKS)
     turned = _c(FROM + now * TURN + 90)
-    out.append(f'<path class="seams" d="{seams}"/><path class="mark" d="M{_at(aim, 66)}L{_at(aim, 99)}"/>'
+    out.append(f'<path class="seams" d="{seams}"/><path class="under" d="M{_at(aim, 70)}L{_at(aim, 94)}"/>'
+               f'<path class="mark" d="M{_at(aim, 66)}L{_at(aim, 99)}"/>'
                f'<g transform="rotate({turned} 100 100)"><path class="needle" d="M95.8 37L100 2L104.2 37Z"/></g></svg>')
     return Markup("".join(out))
 
@@ -80,8 +81,10 @@ def _rect(kind: str, start: float, end: float, more: str = "") -> str:
                                     'y="5" height="22"/>')
 
 
-def _dashed(kind: str, across: float, top: float, bottom: float) -> str:
-    return f'<line class="{kind}" x1="{_c(across)}%" x2="{_c(across)}%" y1="{_c(top)}" y2="{_c(bottom)}"/>'
+def _dashed(across: float, top: float, bottom: float) -> str:
+    """The goal's mark over a bar, on a gap cut out of it, so it shows on a bar of any colour."""
+    place = f'x1="{_c(across)}%" x2="{_c(across)}%" y1="{_c(top)}" y2="{_c(bottom)}"'
+    return f'<line class="under" {place}/><line class="mark" {place}/>'
 
 
 def bar(now: float, target: float, parts: Sequence[float] = (), label: str = "") -> Markup:
@@ -92,7 +95,7 @@ def bar(now: float, target: float, parts: Sequence[float] = (), label: str = "")
     out = [f'<svg class="bar" height="32" role="img" aria-label="{escape(label)}">', _rect("track", 0, 1),
            _rect("eaten", 0, min(far, aim)), _rect("over", aim, far)]
     out += [_rect("picked", start, end, f' data-pick="{i}" hidden') for i, (start, end) in enumerate(_stretches(parts, target))]
-    return Markup("".join(out) + _dashed("mark", AIM, 0, 32) + "</svg>")
+    return Markup("".join(out) + _dashed(AIM, 0, 32) + "</svg>")
 
 
 # ---------------------------------------------------------------- a line over days, on its water
@@ -178,14 +181,22 @@ def days(kcals: Sequence[float | None], target: float | None, target_words: str 
                         f'{escape(target_words)}</text></svg>')
 
 
-def spark(values: Sequence[float]) -> Markup:
-    """The shape of a lift alone, no scale: its figure is beside it. Nothing under 2 sessions."""
+def reach(lines: Iterable[Sequence[float]]) -> float:
+    """The widest any of these lines goes, as a share of its own lowest: what the lines beside each other are all drawn to."""
+    return max((max(line) / min(line) - 1 for line in lines if line and min(line) > 0), default=0)
+
+
+def spark(values: Sequence[float], widest: float = 0) -> Markup:
+    """The shape of a lift alone, its figure beside it. widest: reach() of every lift drawn with it, so a lift that rose
+    twice as much is drawn twice as steep. The line's box stretches, its last session's dot does not. Nothing under 2."""
     if len(values) < 2:
         return Markup("")
     low, high = min(values), max(values)
-    step, tall = 58 / (len(values) - 1), (high - low) or 1
-    line = "L".join(f"{_c(n * step)} {_c(23 - (v - low) / tall * 20)}" for n, v in enumerate(values))
-    return Markup(f'<svg class="spark" viewBox="0 0 58 26" aria-hidden="true"><path d="M{line}"/></svg>')
+    step, tall = 58 / (len(values) - 1), max(high - low, widest * low) or 1
+    at = [(n * step, 23 - (v - low) / tall * 20) for n, v in enumerate(values)]
+    line = "L".join(f"{_c(x)} {_c(y)}" for x, y in at)
+    return Markup(f'<svg class="spark" height="26" aria-hidden="true"><svg viewBox="0 0 58 26" preserveAspectRatio="none" aria-hidden="true">'
+                  f'<path d="M{line}"/></svg><circle cx="100%" cy="{_c(at[-1][1])}" r="3"/></svg>')
 
 
 def way(start: float, now: float, target: float, plan: float | None, label: str) -> Markup:
@@ -194,7 +205,7 @@ def way(start: float, now: float, target: float, plan: float | None, label: str)
     if not whole:
         return Markup("")
     far = [min(max((v - start) / whole, 0), 1) for v in (now, start if plan is None else plan)]
-    mark = "" if plan is None else _dashed("mark", min(max(far[1] * 100, .6), 99.4), 0, 26)
+    mark = "" if plan is None else _dashed(min(max(far[1] * 100, .6), 99.4), 0, 26)
     return Markup(f'<svg class="way" height="26" role="img" aria-label="{escape(label)}"><rect class="track" y="4" width="100%" height="18"/>'
                   f'<rect class="eaten" y="4" width="{_c(far[0] * 100)}%" height="18"/>{mark}</svg>')
 

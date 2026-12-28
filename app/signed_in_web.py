@@ -15,6 +15,10 @@ KIND_WORDS = {"lift": "lift session", "cardio": "cardio only", "climb": "climbs 
 BLOCKS = {"lift": "lift", "none": "none"}  # any other kind is a half block
 MACROS = {"protein_g": "Protein", "carbs_g": "Carbs", "fat_g": "Fat"}
 DAY_KEYS = {"protein_g": "protein", "carbs_g": "carbs", "fat_g": "fat"}
+# The area a goal is of, which is its colour on the page (static/site/signed-in.css).
+AREAS = {**dict.fromkeys(("lift", "reps", "times_weight"), "lifts"),
+         **dict.fromkeys(("cardio_best", "distance", "climb"), "cardio"),
+         **dict.fromkeys(("bodyweight", "measurement"), "body")}
 # What a goal's figure is, right after it, where the figure alone could be taken for another one on the pages.
 NOW_IS = {("bodyweight", "average_7d"): "7-day average", ("bodyweight", "latest_weigh_in"): "latest weigh-in",
           ("lift", "best_28d"): "estimated max", ("lift", "latest"): "estimated max"}
@@ -129,17 +133,17 @@ def food_days(grid: Mapping, target, today: date) -> dict:
 def week_targets(trends: Mapping) -> list[dict]:
     """The 2 targets of a week, each with its last 7 days. A figure that is not known is not drawn."""
     out, unknown = [], trends.get("not_known") or []
-    for name, block, field, aim, quantity in (("Lift sessions", "sessions", "this_week", "target_per_week", "count"),
-                                              ("Cardio", "cardio", "minutes_this_week", "target_minutes", "week_minutes")):
+    for name, area, block, field, aim, quantity in (("Lift sessions", "lifts", "sessions", "this_week", "target_per_week", "count"),
+                                                    ("Cardio", "cardio", "cardio", "minutes_this_week", "target_minutes", "week_minutes")):
         held = trends.get(block) or {}
         target, now = held.get(aim), held.get(field)
         if target is None:
             continue
         if f"{block}.{field}" in unknown:
-            out.append({"name": name, "bar": None, "number": "", "after": "Not known"})
+            out.append({"name": name, "area": area, "bar": None, "number": "", "after": "Not known"})
             continue
         left = glance.to_go(now, target)
-        out.append({"name": name, "bar": drawn.bar(now, target, (), f"{name}: {show(now, quantity)} of {show(target, quantity)}"),
+        out.append({"name": name, "area": area, "bar": drawn.bar(now, target, (), f"{name}: {show(now, quantity)} of {show(target, quantity)}"),
                     "number": show(left, quantity) if left else "", "after": "left" if left else "Done"})
     return out
 
@@ -159,7 +163,7 @@ def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
 
     now, plan, start = held.get("latest"), held.get("should_be_today"), held.get("start_value")
     by = formatting.day(held["target_date"], today)
-    out = {"id": held["goal_id"], "label": held["label"], "verdict": glance.verdict(held, units), "way": "", "path": "",
+    out = {"id": held["goal_id"], "area": AREAS[held["kind"]], "label": held["label"], "verdict": glance.verdict(held, units), "way": "", "path": "",
            "good": held["status"] in glance.GOING_WELL, "facts": [], "small": f"By {by}", "revision": held.get("revision"),
            "when": held.get("projected_note") or words["means"]}
     if now is None:
@@ -203,7 +207,7 @@ def limit(held: Mapping, today: date, units, words: Mapping) -> dict:
     def drawn_at(value) -> float:
         return formatting.convert(float(value), quantity, units)
 
-    out = {"id": held["goal_id"], "label": held["label"], "verdict": words["tag"], "good": held["kept"] is True,
+    out = {"id": held["goal_id"], "area": AREAS[held["kind"]], "label": held["label"], "verdict": words["tag"], "good": held["kept"] is True,
            "small": words["stands"], "path": "", "limit": True, "revision": held.get("revision"), "facts": [("Set", formatting.day(held["start_date"], today))]}
     if words["now"]:
         out["facts"].append(("Now is", words["now"].removeprefix("now, ")))

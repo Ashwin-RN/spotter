@@ -23,31 +23,41 @@
 {% if not asked %}<a class="first" href="/goals?kind={{ kind }}#set-goal">{{ "Or set one by hand" if sends else "Set a goal by hand" }}</a>{% endif %}
 {% endcall %}
 {% endif %}
-<div class="cols"><div class="col">
+<div class="board">
+{% if not fresh %}
+<section class="panel whole" aria-labelledby="goals-title"><h2 id="goals-title">Your goals</h2>
 {% if rows_of %}
-<section class="part" aria-labelledby="goals-title"><h2 id="goals-title">Your goals</h2>
   <p class="big">{{ standing[0]|show("count") }} of {{ standing[1]|show("count") }} on track</p>
-  {% if rows_of|selectattr("planned")|list %}<p class="note">Dashed mark: today's plan.</p>{% endif %}</section>
-<ul class="list under" aria-label="Open goals">
+  {% if rows_of|selectattr("planned")|list %}<p class="note">Dashed mark: today's plan.</p>{% endif %}
+<ul class="list" aria-label="Open goals">
   {% for g in rows_of %}
-  <li><details class="goal" id="goal-{{ g.id }}"><summary><strong>{{ g.label }}</strong><em{% if not g.good %} class="open"{% endif %}>{{ g.verdict }}</em>{{ g.way }}<small>{{ g.small }}</small></summary><div class="inside"{% if g.path %} data-read{% endif %}>
-    {% if g.path %}{{ g.path }}<p class="ends note"><span data-read-name>{{ g.ends[0] }}</span><span data-read-figure>{{ g.ends[1] }}</span></p>{% endif %}
-    <dl class="facts">{% for term, value in g.facts %}{{ rows.fact(term, value) }}{% endfor %}</dl>
+  <li><details class="goal of-{{ g.area }}" id="goal-{{ g.id }}"><summary><strong>{{ g.label }}</strong><em{% if not g.good %} class="open"{% endif %}>{{ g.verdict }}</em>{{ g.way }}<small>{{ g.small }}</small></summary><div class="inside{% if g.path %} split" data-read{% else %}"{% endif %}>
+    {% if g.path %}<div>{{ g.path }}<p class="ends note"><span data-read-name>{{ g.ends[0] }}</span><span data-read-figure>{{ g.ends[1] }}</span></p></div>{% endif %}
+    <div><dl class="facts">{% for term, value in g.facts %}{{ rows.fact(term, value) }}{% endfor %}</dl>
     {% if g.when %}<p class="note">{{ g.when }}</p>{% endif %}
-    <span class="entry-actions">{% if g.limit %}{{ status_form(g.id, "dropped", "Close it", g.revision) }}{% else %}{{ status_form(g.id, "hit", "I hit it", g.revision) }}{{ status_form(g.id, "dropped", "Drop it", g.revision) }}{% endif %}</span>
+    <span class="entry-actions">{% if g.limit %}{{ status_form(g.id, "dropped", "Close it", g.revision) }}{% else %}{{ status_form(g.id, "hit", "I hit it", g.revision) }}{{ status_form(g.id, "dropped", "Drop it", g.revision) }}{% endif %}</span></div>
   </div></details></li>
   {% endfor %}
 </ul>
 {% endif %}
-</div><div class="col">
+{% if closed %}<div class="list">
+  {% call rows.row("Closed goals", closed|length|show("count")) %}<ul>
+    {% for g in closed %}
+    <li id="goal-{{ g.goal_id }}"><span>{{ g.label }}</span><span class="note">{{ closed_words.get(g.status, g.status) }}{% if g.closed_at %}, {{ g.closed_at|day_utc(zone, today) }}{% endif %}</span>
+      <span class="entry-actions">{{ status_form(g.goal_id, "open", "Reopen", g.revision|default(none)) }}</span></li>
+    {% endfor %}
+  </ul>{% endcall %}
+</div>{% endif %}
+{% if not asked %}<p class="note last">{% if sends %}A new goal: tell your AI what you want, in your own words. It sets it with you. <a href="/goals?kind={{ kind }}#set-goal">Or set it by hand.</a>{% else %}<a href="/goals?kind={{ kind }}#set-goal">Set a goal by hand.</a>{% endif %}</p>{% endif %}
+</section>
+{% endif %}
 {% if week %}
-<section class="part" aria-labelledby="week-title"><h2 id="week-title">Last 7 days</h2><div class="bars week-bars">{% for one in week %}{{ rows.against(one) }}{% endfor %}</div></section>
+<section class="panel" aria-labelledby="week-title"><h2 id="week-title">Last 7 days</h2><div class="bars week-bars">{% for one in week %}{{ rows.against(one) }}{% endfor %}</div></section>
 {% endif %}
-{% if amounts %}
-<section class="part" aria-labelledby="amounts-title"><h2 id="amounts-title">Every day</h2>
-  <dl class="four">{% for figure, word in amounts %}<div><dt>{{ word }}</dt><dd>{{ figure }}</dd></div>{% endfor %}</dl></section>
-{% endif %}
-<div class="list end">
+{% if amounts %}<section class="panel of-food" aria-labelledby="amounts-title"><h2 id="amounts-title">Every day</h2>
+  <dl class="four">{% for figure, word in amounts %}<div><dt>{{ word }}</dt><dd>{{ figure }}</dd></div>{% endfor %}</dl>
+{% else %}<section class="panel" aria-label="Daily and weekly amounts">{% endif %}
+<div class="list">
   {# Each amount is the stored value through formatting.field, or what was typed when the form comes back. #}
   {% call rows.row("Change these amounts" if amounts or week else "Set daily and weekly amounts", open=targets_open, id=target_card) %}
     <p class="note">Leave one empty to have none.</p>
@@ -70,18 +80,9 @@
       <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
   {% endcall %}
-  {% if closed %}
-  {% call rows.row("Closed goals", closed|length|show("count")) %}<ul>
-    {% for g in closed %}
-    <li id="goal-{{ g.goal_id }}"><span>{{ g.label }}</span><span class="note">{{ closed_words.get(g.status, g.status) }}{% if g.closed_at %}, {{ g.closed_at|day_utc(zone, today) }}{% endif %}</span>
-      <span class="entry-actions">{{ status_form(g.goal_id, "open", "Reopen", g.revision|default(none)) }}</span></li>
-    {% endfor %}
-  </ul>{% endcall %}
-  {% endif %}
-  {% if not fresh and not asked %}<p class="note last">{% if sends %}A new goal: tell your AI what you want, in your own words. It sets it with you. <a href="/goals?kind={{ kind }}#set-goal">Or set it by hand.</a>{% else %}<a href="/goals?kind={{ kind }}#set-goal">Set a goal by hand.</a>{% endif %}</p>{% endif %}
-</div>
+</div></section>
 {% if asked %}
-<aside class="part end set-goal" id="set-goal" aria-labelledby="set-goal-title">
+<aside class="panel whole set-goal" id="set-goal" aria-labelledby="set-goal-title">
   <h2 id="set-goal-title">Set a goal</h2>
   {# One kind at a time (section L, Set a goal): the segments are links, the current one the form's kind. The form
      shows only that kind's fields, each error under its own field in the page's own words (web.goal_errors), and
@@ -126,5 +127,5 @@
   </form>
 </aside>
 {% endif %}
-</div></div>
+</div>
 {% endblock %}

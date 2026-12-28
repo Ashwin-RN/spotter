@@ -2684,12 +2684,17 @@ def skipped_words(question: Question) -> str:
     return f'Spotter goes by "{question.of(question.skipped).words}".'
 
 
+def answer_row(question: Question) -> tuple[str, dict]:
+    """A question's name as a row and the choices said shorter there; one with no short name goes by what it asks."""
+    return ANSWER_ROWS.get(question.name, (question.asks, {}))
+
+
 def answer_words(question: Question, held: kept_wants.Wants) -> str:
     """What a question's row says it is set to: the answer kept, in a row's words, or why there is none."""
     kept = held.held.get(question.name)
     if kept is None:
         return NO_ANSWER if question.name in held.held else NOT_ASKED
-    return ANSWER_ROWS[question.name][1].get(kept.value, kept.words)
+    return answer_row(question)[1].get(kept.value, kept.words)
 
 
 def question_rows(held: kept_wants.Wants, typed: dict | None = None) -> list[dict]:
@@ -2698,7 +2703,7 @@ def question_rows(held: kept_wants.Wants, typed: dict | None = None) -> list[dic
     while there is none. One never asked has nothing chosen."""
     given = {name: choice and choice.value for name, choice in held.held.items()} | (typed or {})
     return [{"question": question, "given": given.get(question.name), "refused": question.name in (typed or {}), "asked": question.name in held.held,
-             "name": ANSWER_ROWS[question.name][0], "set_to": answer_words(question, held),
+             "name": answer_row(question)[0], "set_to": answer_words(question, held),
              "no_answer": NO_ANSWER, "skipped": skipped_words(question)} for question in QUESTIONS]
 
 
@@ -4921,7 +4926,7 @@ async def progress_page(request: Request) -> Response:
     return page(request, "progress.html", lifts=result["lifts"], best_sets=result.get("best_sets") or {},
                 reps_only=result.get("reps_only") or {}, records=result.get("records") or {},
                 record_words=record_words, no_estimate=lifts.NO_ESTIMATE,
-                glance=glance, points=points, spark=drawn.spark, slug=links.slug,
+                glance=glance, points=points, spark=drawn.spark, reach=drawn.reach(points.values()), slug=links.slug,
                 chart=signed_in_web.weight((trend["bodyweight"] or {}).get("points"), "body-weight-line", today, units,
                                             breaks=(trend["bodyweight"] or {}).get("breaks") or (),
                                             goal=(trend["bodyweight"] or {}).get("goal"), height=124, spells=going_on),

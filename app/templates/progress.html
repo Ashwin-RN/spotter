@@ -17,17 +17,17 @@
 <a class="first" href="/today">Start on Today</a>
 {% endcall %}
 {% else %}
-<div class="cols"><div class="col">
+<div class="board">
 {# Body weight over the time asked for (contract time-frames.md). The figure is the trend, which evens out the swings. #}
 {% if bw %}
 {% set w = framed.weight if framed is not none else grid.weight if grid else none %}
 {% set counted = framed.weigh_ins if framed is not none else bw.weigh_ins_28d %}
-<div data-read id="body-weight">
-<section class="part" aria-labelledby="body-weight-title"><div class="hrow"><h2 id="body-weight-title" data-read-name>Weight trend</h2>{% if chart and chart.moved %}<span class="note" data-read-note>{{ chart.moved }}</span>{% endif %}</div>
+<section class="panel of-body" aria-labelledby="body-weight-title"><div data-read id="body-weight">
+  <div class="hrow"><h2 id="body-weight-title" data-read-name>Weight trend</h2>{% if chart and chart.moved %}<span class="note" data-read-note>{{ chart.moved }}</span>{% endif %}</div>
   <p class="big" data-read-figure>{{ bw.smoothed|show("bodyweight_derived") }}</p>
-  {% if not chart %}{{ parts.no_weight_chart(counted, framed.days if framed is not none else bw.series|length, time_frame.words, "note") }}{% endif %}</section>
+  {% if not chart %}{{ parts.no_weight_chart(counted, framed.days if framed is not none else bw.series|length, time_frame.words, "note") }}{% endif %}
 {% if chart %}{{ chart.svg }}{{ rows.ends(chart.from, chart.to) }}{% endif %}
-<div class="part tight">{{ parts.frame_links(weight_frames) }}</div>
+{{ parts.frame_links(weight_frames) }}
 </div>
 <div class="list">
   {% call rows.row("Weigh-ins", counted|show("count")) %}
@@ -39,16 +39,15 @@
     </dl>
     <p class="note">Of {{ time_frame.words }}. The line is your trend, which evens out the swings from day to day.{% if bw.rate_per_week is none %} {{ rate_note(trends) }}{% endif %}</p>
   {% endcall %}
-</div>
+</div></section>
 {% endif %}
 
 {# Food: the 7 days, each a bar that opens its day, then the 4 weeks and what holds the weight. #}
 {% if cal or only %}
-<section class="part" aria-labelledby="food-title" data-week><div class="hrow"><h2 id="food-title" data-read-name>Eaten a day</h2><span class="note" data-read-note>{{ "Average, last 7 days" if cal and cal.avg_7d is not none else "Last 7 days" }}</span><a class="day-link" data-day-link hidden href="/today">Open the day</a></div>
+<section class="panel of-food" aria-labelledby="food-title" data-week><div class="hrow"><h2 id="food-title" data-read-name>Eaten a day</h2><span class="note" data-read-note>{{ "Average, last 7 days" if cal and cal.avg_7d is not none else "Last 7 days" }}</span><a class="day-link" data-day-link hidden href="/today">Open the day</a></div>
   <p class="big" data-read-figure>{% if cal and cal.avg_7d is not none %}{{ cal.avg_7d|show("kcal") }}{% else %}No average{% endif %}</p>
   {% if not cal or cal.avg_7d is none %}<p class="note">{{ only[7] or "No food logged in the last 7 days" }}.</p>{% endif %}
   {% if food_days %}<div class="days7">{{ food_days.aim }}<ul>{% for d in food_days.bars %}<li><a href="/day/{{ d.date }}" data-day="{{ d.day }}" data-kcal="{{ d.kcal }}"{% if d.open %} class="open"{% endif %} aria-label="{{ d.day }}: {{ d.kcal }}">{{ d.svg }}<span aria-hidden="true">{{ d.letter }}</span></a></li>{% endfor %}</ul></div>{% endif %}
-</section>
 <div class="list">
   {% if cal %}
   {% call rows.row("Last 4 weeks", cal.avg_28d|show("kcal") if cal.avg_28d is not none else none, "No average") %}
@@ -65,17 +64,17 @@
   {% elif trends %}
   {% call rows.row("To hold your weight", words="Not known yet") %}<p class="note">{{ trends.maintenance_note or "Not enough logged yet for an estimate." }}</p>{% endcall %}
   {% endif %}
-</div>
+</div></section>
 {% endif %}
-</div><div class="col">
 
 {# Lifts: get_progress' row for every lift logged, by name. A lift with no estimated max says why once it is open. #}
 {% if lifts %}
-<section class="part" aria-labelledby="lifts-title">{{ rows.head("Lifts", "Estimated max", "lifts-title") }}</section>
-<div class="list under">
+{# More lifts than the 28 days beside them are high take the whole row, side by side. #}
+<section class="panel of-lifts{% if lifts|length > 8 %} whole{% endif %}" aria-labelledby="lifts-title">{{ rows.head("Lifts", "Estimated max", "lifts-title") }}
+<div class="list drawn-rows{% if lifts|length > 8 %} in-columns{% endif %}">
   {% for row in lifts %}
   {% set best, bare, rec = best_sets.get(row.exercise), reps_only.get(row.exercise), records.get(row.exercise) %}
-  <details><summary><span>{{ row.exercise }}</span>{% if row.current_estimated_max_kg is not none %}{{ spark(points.get(row.exercise, [])) }}<b>{{ row.current_estimated_max_kg|show("estimated_max") }}</b>{% elif rec %}<b>{{ record_words(row.exercise, rec, units) }}</b>{% elif bare %}<b>{{ bare.reps|show("reps") }}&nbsp;{{ "rep" if bare.reps == 1 else "reps" }}</b>{% endif %}</summary><div class="inside">
+  <details><summary><span>{{ row.exercise }}</span>{% if row.current_estimated_max_kg is not none %}{{ spark(points.get(row.exercise, []), reach) }}<b>{{ row.current_estimated_max_kg|show("estimated_max") }}</b>{% elif rec %}<b>{{ record_words(row.exercise, rec, units) }}</b>{% elif bare %}<b>{{ bare.reps|show("reps") }}&nbsp;{{ "rep" if bare.reps == 1 else "reps" }}</b>{% endif %}</summary><div class="inside">
     <dl class="facts">
       {% if best %}<dt>Best set</dt><dd>{{ best.weight_kg|show("weight_kg") }} × {{ best.reps|show("reps") }}</dd>{% endif %}
       {% if row.slope_per_week is not none %}<dt>Trend</dt><dd>{{ rate_words(row.slope_per_week, units) }}</dd>{% endif %}
@@ -85,29 +84,29 @@
     <span class="entry-actions"><a href="/progress/{{ slug(row.exercise) }}">Open its page</a></span>
   </div></details>
   {% endfor %}
-</div>
+</div></section>
 {% endif %}
 
 {# The last 28 days: a block a day, which opens it, then what a week of them holds. #}
 {% if trained and ses %}
 {% set sessions_7, sessions_4w = parts.sessions_word(ses.no_details), parts.sessions_word(training_weeks and training_weeks.no_details) %}
 {% set known_7, known_4w = "sessions.this_week" not in not_known, "sessions.per_week_4w" not in not_known %}
-<section class="part" aria-labelledby="days-title">{{ rows.head("Last 28 days", grid.lift_sessions_28d|show("count") ~ " lift session" ~ ("" if grid.lift_sessions_28d == 1 else "s") ~ (", " ~ grid.no_details_28d|show("count") ~ " with no details" if grid.no_details_28d else ""), "days-title") }}
+<section class="panel of-lifts" aria-labelledby="days-title">{{ rows.head("Last 28 days", grid.lift_sessions_28d|show("count") ~ " lift session" ~ ("" if grid.lift_sessions_28d == 1 else "s") ~ (", " ~ grid.no_details_28d|show("count") ~ " with no details" if grid.no_details_28d else ""), "days-title") }}
   <div class="month"><p aria-hidden="true">{% for d in blocks[:7] %}<span>{{ d.date|weekday_letter }}</span>{% endfor %}</p><ul>{% for d in blocks %}<li><a href="/day/{{ d.date }}"{% if loop.last %} aria-current="date"{% endif %} class="{{ d.block }}"><span class="sr">{{ d.words }}.</span></a></li>{% endfor %}</ul></div>
-  <p class="note keys"><span><i class="lift"></i>Lifting</span><span><i class="cardio"></i>Any other training</span></p></section>
+  <p class="note keys"><span><i class="lift"></i>Lifting</span><span><i class="cardio"></i>Any other training</span></p>
 <div class="list">
   {% call rows.row(sessions_4w|capitalize ~ " a week", ses.per_week_4w|show("count_avg") if known_4w else none, "Not known") %}
     <dl class="facts"><dt>Last 7 days</dt><dd>{{ ses.this_week|show("count") if known_7 else "Not known" }}</dd>
       {% if ses.no_details %}<dt>With no details</dt><dd>{{ ses.no_details|show("count") }}</dd>{% endif %}</dl>
     <p class="note">{{ "Average of the last 4 weeks" if known_4w else "No weekly average" }}{% if ses.no_details_4w %}, {{ ses.no_details_4w|show("count") }} with no details{% endif %}.{% if training_weeks and training_weeks.note %} {{ training_weeks.note }}{% endif %}</p>
   {% endcall %}
-</div>
+</div></section>
 {% endif %}
 
 {# Cardio: get_cardio's row for every activity logged. Sessions and time are the last 28 days', the fastest pace the best ever. #}
 {% if activities %}
-<section class="part" aria-labelledby="cardio-title">{{ rows.head("Cardio, last 28 days", (car.minutes_per_week_4w|show("week_minutes") ~ " a week") if car and "cardio.minutes_per_week_4w" not in not_known else "No weekly average", "cardio-title") }}</section>
-<div class="list under end">
+<section class="panel of-cardio" aria-labelledby="cardio-title">{{ rows.head("Cardio, last 28 days", (car.minutes_per_week_4w|show("week_minutes") ~ " a week") if car and "cardio.minutes_per_week_4w" not in not_known else "No weekly average", "cardio-title") }}
+<div class="tiles">
   {% for a in activities %}
   {% set pace = fastest.get(a.exercise) if units.distance == "mi" else a.fastest_pace %}
   {% call rows.row(a.exercise, a.minutes_28d|show("week_minutes")) %}
@@ -117,8 +116,9 @@
   {% endcall %}
   {% endfor %}
 </div>
-{% if car and "cardio.minutes_this_week" in not_known %}<div class="part tight"><p class="note">The last 7 days are not known, {{ cardio_unsaid(ses) }}.</p></div>{% endif %}
+{% if car and "cardio.minutes_this_week" in not_known %}<p class="note">The last 7 days are not known, {{ cardio_unsaid(ses) }}.</p>{% endif %}
+</section>
 {% endif %}
-</div></div>
+</div>
 {% endif %}
 {% endblock %}

@@ -1679,7 +1679,7 @@ ul.import-own { display: grid; gap: 4px; }
 .mark-edge, .strip-line .mark-edge { fill: none; stroke: var(--text-3); stroke-opacity: .7; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .mark-line, .strip-line .mark-line { fill: none; stroke: var(--text-3); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .strip-marks { grid-column: 2; max-width: none; margin-top: 4px; overflow: visible; }
-.strip-marks .mark-word { fill: var(--text-2); font-size: 12px; }
+.strip-marks .mark-word { fill: var(--text-2); font-family: var(--font); font-size: 12px; }
 .strip-marks .mid { text-anchor: middle; }
 .strip-marks .end { text-anchor: end; }
 .mark-says { grid-column: 1 / -1; margin-top: 8px; color: var(--text-2); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }

@@ -39,10 +39,10 @@
 {% endcall %}
 {% endif %}
 
-<div class="cols"><div class="col">
+<div class="board">
 {% if not new_account %}
 {% set net = food.net_kcal if food else none %}
-<section class="part" aria-labelledby="food-title"{% if eaten %} data-eaten{% endif %}>
+<section class="panel of-food{% if eaten %} whole split{% endif %}" aria-labelledby="food-title"{% if eaten %} data-eaten{% endif %}><div>
   <div class="eaten{% if not (eaten and eaten.dial) %} alone{% endif %}"><div>
     <h2 id="food-title">{{ "Eaten today" if on_today else "Eaten" }}</h2>
     {% if eaten %}<p class="big" data-big>{{ food.total_kcal|show("kcal") }}</p>
@@ -53,7 +53,7 @@
   {% if eaten and eaten.macros %}<div class="bars">{% for m in eaten.macros %}{{ rows.against(m) }}{% endfor %}</div>
   {% if eaten.so_far %}<p class="note">So far: some of the food has no protein, carbs or fat logged.</p>{% endif %}{% endif %}
   {% if net is not none and eaten %}<p class="note">{{ net|show("net_kcal") }} net, food minus cardio.</p>{% endif %}
-</section>
+</div>
 {% if eaten %}
 <div class="list meals">
   {% for meal in eaten.meals %}
@@ -66,19 +66,19 @@
     {% endfor %}
   </ul></details>
   {% endfor %}
+  {# Where a USDA number shows, the line naming its source (consent-and-policy.md, appendix D and decision 17). #}
+{% if "usda" in (eaten.meals|map(attribute="entries")|sum(start=[])|map(attribute="source")) %}<div class="last">{{ parts.usda_line() }}</div>{% endif %}
 </div>
-{# Where a USDA number shows, the line naming its source (consent-and-policy.md, appendix D and decision 17). #}
-{% if "usda" in (eaten.meals|map(attribute="entries")|sum(start=[])|map(attribute="source")) %}<div class="part tight">{{ parts.usda_line() }}</div>{% endif %}
 {% endif %}
+</section>
 {% endif %}
-</div><div class="col">
 
 {% if day.sessions or no_details %}
 {% set bests = day.sessions|selectattr("new_bests", "defined")|map(attribute="new_bests")|select|sum(start=[])|length %}
-<section class="part" aria-labelledby="lifts-title">{{ rows.head("Lifts", (bests|show("count")) ~ (" new best" if bests == 1 else " new bests") if bests else none, "lifts-title", true) }}
-  {% if not day.sessions %}<p class="note">Trained, no details.</p>{% endif %}</section>
+<section class="panel of-lifts" aria-labelledby="lifts-title">{{ rows.head("Lifts", (bests|show("count")) ~ (" new best" if bests == 1 else " new bests") if bests else none, "lifts-title", true) }}
+  {% if not day.sessions %}<p class="note">Trained, no details.</p>{% endif %}
 {% for session in day.sessions %}
-<div class="list under">
+<div class="list">
   {% for lift in lifts[loop.index0] %}
   <details><summary class="lift"><span>{{ lift.name }}</span><span class="blocks"><span class="sr">Sets of </span>{% for words in lift.blocks %}<i{% if lift.bests %} class="best"{% endif %}>{{ words }}</i> {% endfor %}</span>{% if lift.weight %}<b>{% if not lift.even %}<small>up to</small> {% endif %}{{ lift.weight }}</b>{% endif %}</summary><div class="inside">
     {% for b in lift.bests %}<p class="won">New best: {{ b.text if b.text else b.exercise ~ " " ~ b.value|show("estimated_max" if b.kind == "estimated_max" else "weight_kg") }}</p>{% endfor %}
@@ -91,12 +91,13 @@
   {% endcall %}
 </div>
 {% endfor %}
+</section>
 {% endif %}
 
 {# The sets that wait for the person's yes (services/slips.py). They are in no figure of any page until then. #}
 {% if day.held %}
-<section class="part" aria-labelledby="held-title">{{ rows.head("Is this right?", id="held-title") }}</section>
-<ul class="list under asks">
+<section class="panel" aria-labelledby="held-title">{{ rows.head("Is this right?", id="held-title") }}
+<ul class="list asks">
   {% for held in day.held %}
   <li><p>{{ held.what }}</p><p class="note">Not saved. {{ held.why }}</p>
     <span class="entry-actions">
@@ -110,12 +111,12 @@
       {% endfor %}
     </span></li>
   {% endfor %}
-</ul>
+</ul></section>
 {% endif %}
 
 {% if cardio %}
-<section class="part" aria-labelledby="cardio-title">{{ rows.head("Cardio", id="cardio-title") }}</section>
-<div class="list under">
+<section class="panel of-cardio" aria-labelledby="cardio-title">{{ rows.head("Cardio", id="cardio-title") }}
+<div class="list">
   {% for c in cardio %}
   {% set time = c.minutes|show("session_time") %}
   {% call rows.row(c.exercise, time) %}
@@ -128,31 +129,34 @@
     {{ said_of(c.details) }}{{ parts.entry_note(c.notes) }}{{ acts("cardio_entry", c) }}
   {% endcall %}
   {% endfor %}
-</div>
+</div></section>
 {% endif %}
 
 {# The weight trend, today only: 28 days, edge to edge. A finger along it reads a day (tabs.js). #}
 {% set bw = glance.trends.bodyweight if glance else none %}
-{% if bw %}
-<div data-read>
-<section class="part" aria-labelledby="weight-title"><div class="hrow"><h2 id="weight-title" data-read-name>Weight trend</h2><span class="note">{{ rate_words(bw.rate_per_week, units) if bw.rate_per_week is not none else "No weekly rate yet" }}</span></div>
-  <p class="big" data-read-figure>{{ bw.smoothed|show("bodyweight_derived") }}</p>
-  {% if not glance.weight %}{{ parts.no_weight_chart(bw.weigh_ins_28d, bw.series|length, "the last 28 days", "note") }}{% endif %}</section>
-{% if glance.weight %}{{ glance.weight.svg }}{{ rows.ends(glance.weight.from, glance.weight.to) }}{% endif %}
-</div>
-{% endif %}
-
-{# What else the day holds, a row each: weigh-ins, measurements, climbs, and what the person said of the day. #}
 {% set readings = day.readings|default([day.weigh_in] if day.weigh_in else []) %}
-{% set also = readings or day.measurements or day.climbs or day.kind_of_day or day.events or day.numbers %}
-{% if also and not (bw or new_account) %}<section class="part">{{ rows.head("Also logged") }}</section>{% endif %}
-<div class="list{% if bw or also %} under{% endif %} end">
-  {% if readings %}
-  {% call rows.row("Weigh-in today" if on_today else "Weigh-in", (day.mean_kg if readings|length > 1 else readings[0].kg)|show("weigh_in")) %}
+{% macro weigh_ins() %}{% call rows.row("Weigh-in today" if on_today else "Weigh-in", (day.mean_kg if readings|length > 1 else readings[0].kg)|show("weigh_in")) %}
     {% if readings|length > 1 %}<p class="note">The average of {{ readings|length|show("count") }}.</p>{% endif %}
     {% for reading in readings %}<div class="one-of">{% if readings|length > 1 %}<p>{{ reading.kg|show("weigh_in") }}</p>{% endif %}{{ parts.entry_note(reading.notes) }}{{ acts("bodyweight", reading) }}</div>{% endfor %}
-  {% endcall %}
-  {% endif %}
+  {% endcall %}{% endmacro %}
+{% if bw %}
+<section class="panel of-body" aria-labelledby="weight-title"><div data-read>
+  <div class="hrow"><h2 id="weight-title" data-read-name>Weight trend</h2><span class="note">{{ rate_words(bw.rate_per_week, units) if bw.rate_per_week is not none else "No weekly rate yet" }}</span></div>
+  <p class="big" data-read-figure>{{ bw.smoothed|show("bodyweight_derived") }}</p>
+  {% if not glance.weight %}{{ parts.no_weight_chart(bw.weigh_ins_28d, bw.series|length, "the last 28 days", "note") }}{% endif %}
+  {% if glance.weight %}{{ glance.weight.svg }}{{ rows.ends(glance.weight.from, glance.weight.to) }}{% endif %}
+</div>
+{% if readings %}<div class="list">{{ weigh_ins() }}</div>{% endif %}
+</section>
+{% endif %}
+
+{# What else the day holds: weigh-ins, measurements and climbs as tiles, then what the person said of the day as rows. #}
+{% set measured = (readings and not bw) or day.measurements or day.climbs %}
+{% set said = day.kind_of_day or day.events or day.numbers %}
+{% if measured or said %}
+<section class="panel of-body" aria-labelledby="also-title">{{ rows.head("Also logged", id="also-title") }}
+{% if measured %}<div class="tiles">
+  {% if readings and not bw %}{{ weigh_ins() }}{% endif %}
   {% for m in day.measurements %}
   {% call rows.row(kind_word(m.kind), m.value|show(measurement_quantity(m.kind))) %}
     {% if m.events is defined %}
@@ -168,12 +172,19 @@
     <p class="note">Climbs are logged and changed on <a href="/settings/climbing">the climbing page</a>.</p>{{ way_out("climb", c.id) }}
   {% endcall %}
   {% endfor %}
+</div>{% endif %}
+{% if said %}<div class="list">
   {% for d in day.kind_of_day or [] %}
   {% call rows.row(said_label(d.about), words=d.shown) %}{{ parts.entry_note(d.notes) }}{% if d.note %}<p class="note">{{ d.note }}</p>{% endif %}{{ way_out("day", d.id) }}{% endcall %}
   {% endfor %}
   {% for kind, held in (("event", day.events), ("number", day.numbers)) %}{% for d in held or [] %}
   {% call rows.row(d.shown) %}{% if d.dates %}<p class="note">{{ d.dates }}</p>{% endif %}{{ parts.entry_note(d.notes) }}{{ way_out(kind, d.id) }}{% endcall %}
   {% endfor %}{% endfor %}
+</div>{% endif %}
+</section>
+{% endif %}
+
+<section class="panel" aria-label="{{ "Goals and more" if standing else "More" }}"><div class="list on">
   {% if standing %}{{ rows.go("Goals", "/goals", standing[0]|show("count") ~ " of " ~ standing[1]|show("count") ~ " on track") }}{% endif %}
   {# The questions a person is asked once, until each is answered or skipped: the way to where they are asked (web.asked_on). #}
   {% if unasked and not new_account %}{{ rows.go(asked_words, asked_href, unasked|show("count") ~ (" question" if unasked == 1 else " questions")) }}{% endif %}
@@ -190,6 +201,6 @@
     <p class="note">Lifts are logged through your AI.</p>
     {{ rows.go("Saved foods", "/foods") }}
   {% endcall %}
+</div></section>
 </div>
-</div></div>
 {% endblock %}

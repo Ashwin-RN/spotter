@@ -6,11 +6,13 @@ from __future__ import annotations
 import html
 import re
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 
 from app import db, drawn, services, signed_in_web, wants, web
 from app.services import consent, day_facts, glance, happened, lifts
+from app.services import goals as goal_rules
 from evals.four_weeks import four_weeks
 from tests import test_web_account as account
 from tests.test_pages_text import parse
@@ -466,3 +468,35 @@ def test_an_average_says_which_days_and_workouts_it_leaves_out(client):
     said = " ".join(main_of(client.get("/progress").text).text().split())
     assert "without 1 day that may not be whole and today, which is not over yet." in said
     assert "with no details" in said and "The weekly averages of training leave out 3 weeks of the last 4" in said
+
+
+# ---------------------------------------------------------------- panels, areas and one font
+
+STATIC = Path(web.__file__).parent / "static"
+
+
+def test_every_kind_of_goal_is_of_an_area_the_sheet_colours():
+    sheet = (STATIC / "site" / "signed-in.css").read_text(encoding="utf-8")
+    assert set(signed_in_web.AREAS) == set(goal_rules.KINDS)
+    for area in {*signed_in_web.AREAS.values(), "food"}:
+        assert re.search(rf"\.of-{area} {{ --hue: var\(--{area}\); }}", sheet) and re.search(rf"--{area}: #[0-9a-f]{{6}};", sheet), area
+
+
+def test_a_question_added_to_the_table_is_a_row_named_for_what_it_asks():
+    tone = wants.Question("tone", "How should it sound?", "The words.", (wants.Choice("plain", "Plain", "Short words.", "They like plain words."),), "plain")
+    assert web.answer_row(tone) == ("How should it sound?", {})
+    assert {web.answer_row(q)[0] for q in wants.QUESTIONS} == {name for name, _ in web.ANSWER_ROWS.values()}
+
+
+def test_lifts_drawn_together_share_one_scale():
+    widest = drawn.reach([[100, 110], [50, 60], [], [80]])
+    rises = [float(re.search(r"L\S+ (\S+)\"/>", drawn.spark(line, widest))[1]) for line in ([100, 110], [50, 60])]
+    assert widest == pytest.approx(.2) and [round(23 - at, 2) for at in rises] == [10, 20]
+    assert drawn.spark([80], widest) == "" and "NaN" not in drawn.spark([0, 0], 0)
+
+
+@pytest.mark.parametrize("sheet", ["style.css", "site/base.css", "site/home.css", "site/pages.css", "site/app-pages.css", "site/signed-in.css"])
+def test_a_sheet_names_one_font_and_controls_take_it(sheet):
+    text = (STATIC / sheet).read_text(encoding="utf-8")
+    named = {name for value in re.findall(r"(?:font(?:-family)?|--font):([^;}]*)", text) for name in re.findall(r'"([^"]+)"', value)}
+    assert named - {"Segoe UI", "Helvetica Neue"} <= {"DM Sans"} and "monospace" not in text
