@@ -5,7 +5,7 @@ import * as m from 'motion/react-m';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { bitsOf, kept, type Card } from './card';
+import { bitsOf, kept, things, type Card } from './card';
 import { able, connect, notify, request, type Context, type Result } from './host';
 import './look.css';
 import { SPRING } from './motion';
@@ -52,7 +52,7 @@ function App({ first }: { first: Result }) {
     if (mine !== turn.current) return;
     setBusy('');
     const next = r && !r.isError ? cardOf(r) : undefined;
-    if (!next) return setSorry('That did not come through. Ask in the chat.');
+    if (!next) return setSorry('That did not come through. Ask in the chat');
     setCard(next); setPictures(PICTURES); day.free();
     tell(bitsOf(next, off, 0).map(b => b.name), saidIn(r!));
   }
@@ -63,7 +63,7 @@ function App({ first }: { first: Result }) {
   function change() {
     setOpen(!open);
     if (open || others || !asks) return;
-    ask([HOW_YOU_ARE], null).then(r => setOthers(bitsOf(cardOf(r) ?? { parts: [] } as unknown as Card, new Set(), 0).map(b => [b.show, b.name])), () => setOthers([]));
+    ask([HOW_YOU_ARE], null).then(r => setOthers([...things(cardOf(r))]), () => setOthers([]));
   }
   function take(show: string) { const next = new Set([...off, show]); setOff(next); tell(bitsOf(card!, next, 0).map(b => b.name)); }
   function add(show: string) {
@@ -72,21 +72,21 @@ function App({ first }: { first: Result }) {
   }
 
   const asks = able('serverTools') && !!card?.ask.show.length, room = full ? 'inline' : 'fullscreen', opens = context.availableDisplayModes?.includes(room);
-  if (!card) return <article ref={panel} className="card" aria-label="Spotter"><section className="bit words-bit"><p className="note">{failed ? 'Not read. The chat says why.' : kept(words.split(/(?<=\.) /)[0] || 'Nothing to draw. The chat has the answer.')}</p></section></article>;
-  const has = new Set(bits.map(b => b.show)), chips = [...new Map([...card.parts.flatMap(p => p.kind === 'line' ? p.lines.map(l => [l.show, l.name] as const) : [[p.show, p.name] as const]).filter(([s]) => off.has(s)), ...(others ?? [])])].filter(([s]) => !has.has(s));
+  if (!card) return <article ref={panel} className="card" aria-label="Spotter"><section className="bit words-bit"><p className="note">{failed ? 'Not read. The chat says why' : kept(words.split(/(?<=\.) /)[0] || 'Nothing to draw. The chat has the answer').replace(/\.$/, '')}</p></section></article>;
+  const has = new Set(bits.map(b => b.show)), chips = [...new Map([...[...things(card)].filter(([s]) => off.has(s)), ...(others ?? [])])].filter(([s]) => !has.has(s));
   return <LazyMotion features={domMax} strict><ReadDay value={day}><article ref={panel} className="card" aria-label="Spotter" aria-busy={!!busy} data-room={full ? 'full' : 'chat'}>
-    {card.title !== bits[0]?.name && bits.length > 1 && <h2>{card.title}</h2>}
+    {bits.length > 1 && card.title !== bits[0].name && !card.title.startsWith(`${bits[0].name}, with `) && <h2>{card.title}</h2>}
     <div className="bits"><AnimatePresence initial={false} mode="popLayout">{bits.map(b =>
       <m.section key={b.id} layout="position" className={`bit ${'line' in b ? b.picture ? 'line-bit' : 'number' : b.picture ? `${b.part.kind}-bit` : 'words-bit'}`} data-show={b.show} aria-label={b.name} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ ...SPRING, opacity: { duration: .2 } }}>
         <Draw bit={b} />
         {open && bits.length > 1 && <button type="button" className="off" aria-label={`Take off ${b.name}`} onClick={() => take(b.show)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg></button>}
       </m.section>)}</AnimatePresence></div>
     {(asks || opens) && <div className="bar">
-      {asks && <div className="times" role="group" aria-label="How far back">{TIMES.map(([over, name]) => <button type="button" key={over} aria-label={name} aria-pressed={over === card.ask.over} data-busy={busy === over || undefined} onClick={() => { if (over !== card.ask.over || busy) again(over, card.ask.show, over); }}><span className="long">{name}</span><span className="brief">{over === 'all' ? name : over}</span></button>)}</div>}
+      {asks && card.ask.over && <div className="times" role="group" aria-label="How far back">{TIMES.map(([over, name]) => <button type="button" key={over} aria-label={name} aria-pressed={over === card.ask.over} data-busy={busy === over || undefined} onClick={() => { if (over !== card.ask.over || busy) again(over, card.ask.show, over); }}><span className="long">{name}</span><span className="brief">{over === 'all' ? name : over}</span></button>)}</div>}
       <span className="ends">{asks && <button type="button" aria-expanded={open} onClick={change}>{open ? 'Done' : 'Change'}</button>}
         {opens && <button type="button" aria-label={full ? 'Back to the chat' : 'Open the full page'} onClick={() => request<{ mode: Context['displayMode'] }>('ui/request-display-mode', { mode: room }).then(r => { context = { ...context, displayMode: r.mode }; dress?.(); }, () => {})}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={full ? 'M10 4v6H4M10 10L4 4M14 20v-6h6M14 14l6 6' : 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'} /></svg></button>}</span>
     </div>}
-    {open && <div className="more"><p>{others ? chips.length ? 'Add to this card' : 'All you log most is on it' : 'Looking at what you log'}</p><div>{chips.map(([show, name]) => <button type="button" key={show} data-busy={busy === show || undefined} onClick={() => add(show)}>{name}</button>)}</div></div>}
+    {open && <div className="more"><p>{others ? chips.length ? 'Add to this card' : 'Everything you log most is here' : 'Looking at what you log'}</p><div>{chips.map(([show, name]) => <button type="button" key={show} data-busy={busy === show || undefined} onClick={() => add(show)}>{name}</button>)}</div></div>}
     {sorry && <p className="sorry" role="status">{sorry}</p>}
   </article></ReadDay></LazyMotion>;
 }

@@ -171,7 +171,7 @@ function meals(gauges, foods, tell, head) {
       const list = foods[i]?.map(([what, much, ...figures]) => [what, much, ...two.map(k => figures[k])]);
       head?.(...(name ? [name] : []));
       tell(name ?? '', two.map(k => gauges[k].dial.name), list, g.box.querySelector('.pick'));
-      return said[0] && [...two.map(k => said[k]), ...(list ?? []).map(f => f.join(', '))].join('; ');
+      return said[0] && [...two.map(k => said[k]), ...(list ?? []).map(f => f.join(', '))].join('. ');
     });
   }
 }
@@ -211,7 +211,7 @@ function bar(d, when) {
     return i;
   }), pick), share = v => `${Math.min(1, v / top) * 100}%`;
   return {
-    dial: d, box: make('div', 'gauge', make('p', 'left', make('b', '', left), says), way, make('p', 'of', make('b', '', name), whole ? ` of ${whole}` : ` ${when}`)),
+    dial: d, box: make('div', 'gauge', make('p', 'left', make('b', '', left), says), way, make('p', 'of', ...(whole ? [make('b', '', name), ` of ${whole}`] : [d.unit === 'kcal' ? `Eaten ${when}` : `${name} eaten ${when}`]))),
     at: x => { const r = way.getBoundingClientRect(); return between(0, (x - r.left) / r.width, 1) * top; },
     mark: (a, b) => { pick.style.left = share(a); pick.style.right = `calc(100% - ${share(b)})`; },
   };
@@ -242,7 +242,7 @@ function together(all, when) {
 const WATER = [['field', 0], ['field-2', 13], ['field-3', 30]]; // 3 flat blocks of colour that take the line's own shape, like a wave cut in wood
 const APART = 9; // px between the points of a line, on average, for each to have its dot: closer, the dots would run together
 let made = 0;
-function trail({ says, reads, points, breaks = [], goal, aim, passed }, tell) {
+function trail({ says, reads, points, breaks = [], goal, aim, passed }) {
   const W = 300, H = 124, FLOOR = 62, END = 280, v = points.map(p => p[1]), last = points.length - 1;
   const all = goal === undefined ? v : [...v, goal], low = Math.min(...all), high = Math.max(...all), TOP = goal === high ? 24 : 14;
   const y = n => TOP + (1 - (high === low ? .5 : (n - low) / (high - low))) * (H - FLOOR - TOP);
@@ -266,8 +266,8 @@ function trail({ says, reads, points, breaks = [], goal, aim, passed }, tell) {
     box.dataset.goal = y(v[0]) > y(goal) ? 'above' : 'below';
     box.append(g);
   }
-  const at = make('i', 'at', make('i'));
-  box.append(at);
+  const at = make('i', 'at', make('i')), here = make('p', 'here');
+  box.append(at, here);
   const find = px => {
     const r = box.getBoundingClientRect(), to = (px - r.left) / r.width * W;
     return points.reduce((a, _, i) => Math.abs(x(i) - to) <= Math.abs(x(a) - to) ? i : a, 0);
@@ -275,9 +275,12 @@ function trail({ says, reads, points, breaks = [], goal, aim, passed }, tell) {
   touch(box, `${says}: ${reads}`, points.length, find, i => {
     const p = points[i];
     box.classList.toggle('on', !!p);
-    if (!p) { tell(); return ''; }
-    tell(p[2], p[3]);
+    if (!p) return '';
     at.style.left = `${x(i) / W * 100}%`; at.style.setProperty('--y', `${y(p[1]) / H * 100}%`);
+    // Its day and its figure stand over the point: the large figure is the latest one, and stays.
+    here.replaceChildren(make('b', '', p[3]), p[2]);
+    const half = here.offsetWidth / 2, wide = box.clientWidth;
+    here.style.left = `${between(half + 6, x(i) / W * wide, wide - half - 6)}px`; here.style.top = `${y(p[1]) / H * box.clientHeight - 16}px`;
     return `${p[2]}, ${p[3]}`;
   });
   return box;
@@ -286,19 +289,24 @@ function trail({ says, reads, points, breaks = [], goal, aim, passed }, tell) {
 // ---------------------------------------------------------------- sets
 
 /** Each set is a block with what was done cut into it. A set that went on, such as a drop set, is one block of its parts, joined on one
-    base line, each as high as its weight is of the heaviest. */
-const blocks = sets => make('span', 'blocks', ...sets.blocks.map(one => {
-  if (typeof one === 'string') return make('i', '', one);
-  const top = Math.max(...one.parts.map(p => p[1]));
-  return make('span', 'steps', ...one.parts.map(([word, weight]) => {
-    const part = make('i', '', word);
-    part.style.setProperty('--share', String(1 - (top - weight) / (Math.abs(top) || 1)));
-    return part;
+    base line, each as high as its weight is of the heaviest. A weight that is not the large one stands under its block. */
+const blocks = sets => {
+  const told = sets.under?.some(set => set.some(Boolean));
+  return make('span', told ? 'blocks told-under' : 'blocks', ...sets.blocks.map((one, n) => {
+    const parts = typeof one === 'string' ? [[one, 0]] : one.parts, top = Math.max(...parts.map(p => p[1]));
+    return make('span', parts.length > 1 ? 'set steps' : 'set', ...parts.map(([word, weight], k) => {
+      const block = make('i', '', word), under = sets.under?.[n]?.[k];
+      block.style.setProperty('--share', String(1 - (top - weight) / (Math.abs(top) || 1)));
+      return make('span', 'part', block, ...(under ? [make('em', '', k ? make('span', 'then', 'then ') : '', under)] : []));
+    }));
   }));
-}));
+};
+/** The sign of a new best, the same on both cards: a small peak, and the word for it. */
+const peak = () => make('span', 'new-best', drawn('peak', '<path d="M6 1L11.5 11H.5Z"/>', 12, 12), 'New best');
 
-/** What a hand finds in rows of sets: a row, then each set in it that went on. list: what holds the rows. lines: [{row, sets, tell}],
-    tell(name, figure) for a row's own words, or with nothing for at rest. A set's words stand over it, so nothing moves. */
+/** What a hand finds in rows of sets: a row, then each set in it that more is said of. list: what holds the rows. lines: [{row, sets, tell}],
+    tell(name, figure) for a row's own words, or with nothing for at rest; with no tell they stand over the row, as a set's words
+    stand over the set, so nothing moves. */
 function reach(list, label, lines, name) {
   const tag = make('p', 'tag'), stops = lines.flatMap((l, i) => [{ i }, ...l.sets.blocks.map((one, n) => ({ i, says: one.says, on: l.row.querySelector('.blocks').children[n] })).filter(s => s.says)]);
   list.append(tag);
@@ -308,8 +316,9 @@ function reach(list, label, lines, name) {
     return over < 0 ? stops.findIndex(s => s.i === (i < 0 ? lines.length - 1 : i)) : over;
   };
   touch(list, label, stops.length, find, at => {
-    const { i, says, on } = stops[at] ?? {};
-    lines.forEach((l, n) => l.tell(...(n === i && !says && l.sets.says || [])));
+    const stop = stops[at] ?? {}, { i } = stop, line = lines[i], own = line && !stop.says && !line.tell;
+    const says = own ? line.sets.says?.join(' ') : stop.says, on = own ? line.row : stop.on;
+    lines.forEach((l, n) => l.tell?.(...(n === i && !says && l.sets.says || [])));
     stops.forEach(s => s.on?.classList.toggle('picked', s.on === on));
     list.classList.toggle('tagged', !!says);
     tag.textContent = says ?? '';
@@ -320,21 +329,28 @@ function reach(list, label, lines, name) {
 
 /** Lifts in one message, a row each. */
 function rows(all) {
-  const lines = all.map(({ name, sets }) => {
-    const called = make('span', '', name), load = make('b', '', sets.load), row = make('li', '', called, blocks(sets), load), put = [swap(called), swap(load)];
+  const lines = all.map(({ name, sets, best }) => {
+    const called = make('span', '', make('span', '', name), ...(best ? [peak()] : [])), load = make('b', '', sets.load), row = make('li', '', called, blocks(sets), load), put = [swap(called), swap(load)];
     return { row, sets, tell: (...says) => put.forEach((p, i) => p(...(says[i] ? [says[i]] : []))) };
   }), box = make('div', 'rows', make('ul', '', ...lines.map(l => l.row)));
-  reach(box, 'Lifts', lines, i => all[i].name);
+  reach(box, 'Lifts', lines, i => all[i].best ? `${all[i].name}, new best` : all[i].name);
   return box;
 }
 
-/** The sets of the one lift: its graph while it has no line yet, or under its words when it has. */
-function alone(own, tell) {
-  const row = blocks(own), box = make('div', 'alone', row), line = make('div', '', row);
-  box.append(line);
-  if (own.says || own.blocks.some(b => b.says)) reach(box, `${own.blocks.length} sets`, [{ row: line, sets: own, tell }], () => '');
+/** The sets of the one lift, under its figure. */
+function alone(own) {
+  const line = make('div', '', blocks(own)), box = make('div', 'alone', line);
+  if (own.says || own.blocks.some(b => b.says)) reach(box, own.text || `${own.blocks.length} sets`, [{ row: line, sets: own }], () => '');
   return box;
 }
+
+/** A new best in one row: its sign, what it is, what it is now and what it was. */
+const rise = ({ what, now, was }, says) => {
+  const row = make('p', 'rise', peak(), make('b', '', now), make('small', '', what), make('small', '', `Was ${was}`));
+  row.setAttribute('role', 'img');
+  row.setAttribute('aria-label', `${says}. Was ${was}`);
+  return row;
+};
 
 // ---------------------------------------------------------------- the card
 
@@ -342,20 +358,13 @@ function tile(t, only) {
   const name = make('h3', '', t.name), figure = make('p', 'figure', t.figure ?? ''), words = make('div', 'words', name), box = make('section', 'tile', words);
   box.dataset.kind = t.kind;
   if (t.figure) { figure.style.setProperty('--letters', String(t.figure.length)); words.append(figure); }
-  if (t.best) words.append(make('p', 'best', t.best));
+  if (t.sets) words.append(alone(t.sets));
+  if (t.rise) words.append(rise(t.rise, t.best));
+  else if (t.best && !t.rows) words.append(make('p', 'best', t.best));
   if (t.note) words.append(make('p', 'note', t.note));
-  const up = t.trail || t.sets ? [swap(name), swap(figure)] : [], tell = (...says) => up.forEach((put, i) => put(...(says[i] ? [says[i]] : [])));
   let graph;
-  if (t.trail) {
-    graph = trail(t.trail, tell);
-    if (t.sets?.blocks.some(b => b.parts)) {
-      const own = alone(t.sets, tell);
-      own.classList.replace('alone', 'above');
-      words.append(own);
-    }
-  }
+  if (t.trail) graph = trail(t.trail);
   else if (t.rows) graph = rows(t.rows);
-  else if (t.sets) graph = alone(t.sets, tell);
   else if (t.dials?.length) {
     const own = only ? t.dials : t.dials.slice(0, 1), big = d => d.of ? dial(d) : bar(d, t.when);
     if (own.length < 3) {
@@ -373,10 +382,14 @@ function tile(t, only) {
   return box;
 }
 
-/** What has no graph: a plain row each. */
-const plain = lines => make('ul', 'lines', ...lines.map(({ mark, name, words, figure }) => {
-  const li = make('li', '', make('p', '', make('b', '', name), ...(words ? [make('span', '', words)] : [])), ...(figure ? [make('strong', '', figure)] : []));
+/** What has no graph: a plain row each. A correction is drawn in its parts: what it is, large, and what it was under that. */
+const plain = lines => make('ul', 'lines', ...lines.map(({ mark, name, words, figure, was, estimated, pairs = [], left }) => {
+  const parted = was || pairs.length, small = text => make('small', '', text);
+  const said = parted ? pairs.map(([now, old]) => make('span', 'pair', ...(now ? [now] : []), ...(old ? [small(`Was ${old}`)] : []))) : words ? [make('span', '', words)] : [];
+  const li = make('li', '', make('p', '', make('b', '', name), ...said),
+    ...(figure ? [make('strong', '', figure, ...(was ? [small(`Was ${was}`)] : []), ...(parted && estimated ? [small('Estimated')] : []))] : []), ...(parted && left ? [make('p', 'today', left)] : []));
   li.dataset.mark = mark;
+  if (parted) li.classList.add('parted');
   return li;
 }));
 
@@ -412,8 +425,8 @@ function fit() {
 function asked({ _meta, structuredContent, isError }) {
   const card = _meta?.[KEY];
   if (card?.tiles?.length || card?.lines?.length) return card;
-  const said = String(structuredContent?.summary ?? '').split(/(?<=\.) /)[0];
-  return { lines: [isError || structuredContent?.error ? { mark: 'none', name: 'Not logged', words: 'The chat says why.' } : { mark: 'new', name: 'Logged', words: said }] };
+  const said = String(structuredContent?.summary ?? '').split(/(?<=\.) /)[0].replace(/\.$/, '');
+  return { lines: [isError || structuredContent?.error ? { mark: 'none', name: 'One try did not go in', words: 'What went in has a card of its own' } : { mark: 'new', name: 'Logged', words: said }] };
 }
 
 /** The seal round a card lets no font file in. One handed over as bytes is not a file. */
