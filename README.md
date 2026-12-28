@@ -14,14 +14,15 @@ Live: https://spottermcp.com
 - **Numbers worked out in code.** Bests, trends and goal pace come from your own log. Every food number is tagged with who supplied it: you, a saved food, the USDA table, or the assistant's estimate.
 - **Your record, not the assistant's.** It lives in Spotter under your sign-in, so the same data is there from any assistant you connect. Use more than one, or switch, with nothing to export or import.
 - **You set the limit.** The assistant can read, log and delete. One switch on Settings turns deleting off. By default the assistant shows you the entry and a link, and you press Delete on that page. On Settings you can choose to say yes in the chat instead. A private note, or something that happened, goes at once when you say so. Anything deleted can be restored.
-- **See it and take it with you.** A web app on the same account (Today, Progress with a page per lift, Goals, Foods, Routines, Settings, How Spotter answers, Set up your AI, Your exercises, Climbs, Private notes, Import, Privacy, Health data, Terms). From Settings you can export your log as a zip, mostly CSV files, or delete the account. Your private notes go in the zip when you tick their box.
+- **See it and take it with you.** A web app on the same account (Today, Progress with a page per lift, Goals, Foods, Routines, Settings, Set up, Your exercises, Climbs, Private notes, Import, Privacy, Health data, Terms). From Settings you can export your log as a zip, mostly CSV files, or delete the account. Your private notes go in the zip when you tick their box.
 
 ## Set up
 
 1. **Add Spotter in your assistant** as a remote MCP server. Some call it a custom connector. The address is `https://spottermcp.com/mcp`. The steps for each app are under Your assistant below.
 2. **Sign in through the assistant.** There is no key to paste: the assistant opens Spotter's sign-in page, and you sign in with Google. Your account is made the first time you sign in on Spotter's own page and agree to the Terms. Your time zone is saved when you first open a Spotter page, or your assistant sets it.
-3. **Set up your AI** at `https://spottermcp.com/your-ai`: one rule to paste into its own instructions, so it looks in Spotter and logs without being told.
-4. **Paste the starter prompt** below into a new chat.
+3. **Paste the starter prompt** below into a new chat.
+
+If your AI forgets to use Spotter, the end of https://spottermcp.com/setup has a rule to paste into its own instructions.
 
 New accounts are capped each day. The home page, https://spottermcp.com, says whether Spotter is taking new accounts.
 

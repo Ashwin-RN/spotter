@@ -3,8 +3,8 @@
 {% block sheets %}<link rel="stylesheet" href="{{ site_files["pages.css"] }}">
   <script src="{{ site_files["page.js"] }}" defer></script>{% endblock %}
 {# Set up: every app's steps, all open, from app/site_apps.py. The apps with pictures of their screens (seen) keep their name and
-   the address in view while the steps go by. The rule is agent_text.PASTE_RULE and its places web.rule_places, as on Set up
-   your AI. #}
+   the address in view while the steps go by. The rule is agent_text.PASTE_RULE and its places web.rule_places, which Private
+   notes shows too. #}
 {% macro guide(app) %}<p class="sub">{{ {"yes": "Tried with Spotter.", "web": ""}.get(app.tried, "Not tried yet. From") }} <a href="{{ app.link }}" target="_blank" rel="noreferrer">{{ app.name }}'s guide</a></p>{% endmacro %}
 {% macro picture(name) %}{% set alt, size, small = pictures[name] %}<picture>{% if small %}<source media="(max-width: 700px)" srcset="/static/site/img/steps/{{ name }}-small.webp" width="{{ small[0] }}" height="{{ small[1] }}">{% endif %}<img src="/static/site/img/steps/{{ name }}.webp" alt="{{ alt }}" width="{{ size[0] }}" height="{{ size[1] }}"></picture>{% endmacro %}
 {% block main %}

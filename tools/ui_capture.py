@@ -122,7 +122,6 @@ APP_PAGES = (
     ("setup", None, "/setup", 200),
     ("hi", None, "/hi", 200),
     ("faq", None, "/faq", 200),
-    ("your-ai", None, "/your-ai", 200),
     ("sign-in", None, "/sign-in", 200),
     ("privacy", None, "/privacy", 200),
     ("health-data", None, "/health-data", 200),
@@ -139,12 +138,6 @@ APP_PAGES = (
     # newest live row of that kind, filled once the four weeks are seeded (entry_ids).
     ("full-delete-session", "full", "/entries/lift_session/{lift_session}/delete", 200),
     ("full-delete-food", "full", "/entries/food_entry/{food_entry}/delete", 200),
-    # The questions a person is asked once, and setting up their AI (contract first-time-set-up.md): the full account
-    # answered 3 and skipped 1, the new one was never asked.
-    ("full-start", "full", "/start", 200),
-    ("full-your-ai", "full", "/your-ai", 200),
-    ("new-start", "new", "/start", 200),
-    ("new-your-ai", "new", "/your-ai?saved=answers", 200),
     ("new-settings", "new", "/settings", 200),
     ("new-today", "new", "/today", 200),
     ("new-progress", "new", "/progress", 200),

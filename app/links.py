@@ -2,7 +2,7 @@
 
 The origin is the site address from the settings (the origin of MCP_RESOURCE_URL). It never comes
 from a request, so a forged Host header cannot change a link. Four pages are open: home, sign_in,
-hi_there and your_ai. consent is the choices page, a sign-up step: a refused assistant call hands it out (consent-and-policy.md).
+hi_there and setup. consent is the choices page, a sign-up step: a refused assistant call hands it out (consent-and-policy.md).
 privacy, health_data and terms are the three policy pages, open to everyone (consent-and-policy.md, K4).
 Every other page is behind sign-in, and no link carries an id that grants access, a token
 or a secret: a link only says where to go.
@@ -45,8 +45,7 @@ _PATHS = {
     "privacy": "/privacy",  # the three policy pages (consent-and-policy.md, appendices A to C)
     "health_data": "/health-data",
     "terms": "/terms",
-    "start": "/start",  # the questions a new person is asked once (contract first-time-set-up.md)
-    "your_ai": "/your-ai",  # setting up the person's own AI: the rule to paste, open to everyone
+    "setup": "/setup",  # adding Spotter to the person's own AI, open to everyone
     "settings": "/settings",
     "today": "/today",
     "day": "/day/{date}",

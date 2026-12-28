@@ -326,3 +326,8 @@ Each one changed is listed for the owner with its reason.
   - **`new_account_note` no longer offers the set-up** (piece 6). It is offered when the person greets Spotter or asks to set it up, and once with the first entry the account ever holds.
   - **The offer of `/your-ai` is out** (pieces 5 and 6): `links.your_ai` and the sentence on it in `setup.how`. The page is still served here. What a person sends their AI is one line.
   - **The rule to paste says that what a person says about themselves goes in Spotter as a note** (piece 5), and that they are told when notes are off there. It has 519 characters. The new sentence was not tried with a real assistant.
+- 28 December 2026, with the new public pages: **`/start` and `/your-ai` are out** (pieces 5 and 6), as `first-chat.md`, part A, 8 said they would be.
+  - The questions are asked by the person's own AI, and stand on Settings, How Spotter answers. Skip all went with `/start`.
+  - The rule to paste stands on `/setup`, as one closed line at its end: a backup for an AI that forgets Spotter. Private notes links to it, at `/setup#forgets`.
+  - After the choices page: `/setup` while sending to the AI is on and a question was never asked, else Today. Today's line leads to `/setup` too, or to Settings' card while sending is off.
+  - Gone with `/your-ai`: the links that open Claude or ChatGPT with the message typed in, and the list of what is on for that person, which Settings shows.
