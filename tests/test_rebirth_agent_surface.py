@@ -26,34 +26,35 @@ from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - 
 # (first-time-set-up.md): the functions' newer names, climbs, what get_figures answers for, guide's pages; and again
 # (notebook.md): what a note is about and how long it lasts, its kinds, and one kept or dropped in one call. And on 2026-12-28
 # (one-read.md, first-chat.md): a question, the order they work towards, the open questions, climbs with no tries.
+# On 2026-12-29 (one-way-in.md): any goal by set_goal, weight as it was weighed, a new name kept, "undo that", drops in a set.
 SWITCHED_TOOLS = {
-    "whoami": "87d72c7392f881ce85a2cada9925aed6721e1001c08d9b46d3254e39026f2a53",
-    "list_exercises": "97d2a9635acd8a78538b32f8e9e4116680df2f7488397cb53139f31137ccbb45",
-    "log": "20d71dedd11ef30698d000f7bbae8daf62c91b978c5f9a6f3de27c51f593af55",
+    "whoami": "e08fcede089b1a967ee0d68c9053ae47b5ae63123a96351a3e63ceb8dcbf2837",
+    "list_exercises": "21d5e46e2bc419ac65b19b3ec4cbbd998ed466b18bdb4986a05c407d470e8350",
+    "log": "cd05da239ec99eb57a69c8e7f3ef8e9dc131192d34614c1f16ef3533f4d1d809",
     "guide": "3e8349b4451db1421649e1d1bd367115d5cd09636f75378ebbeb061b6ffd86e2",
-    "set_goal": "4b65f76b871103f0fe3f8bfa33b79b90218dc0ec35a3c3229290b7f0c7a78c78",
-    "get_progress": "d8ff548f263e6fa00b4f695c89990bcd7312cbc366ec9937c39379d4b34215e1",
+    "set_goal": "73b4c8e9d81a60f2c1975ba6906580bc375eb5dcd0f91c37924f2625711c3746",
+    "get_progress": "12410de38f62438dd25f358b1d8089c9835104411beeb3526a86a956d7a0498d",
     "update_settings": "a7a65fdf1a95230ab8242611d6e551d5a17b8746ea806ed2ef85261154db9646",
-    "get_log": "4ace98af9cd2566f105b4ce1d491a0d98ad9b50ab43a174ec1b5fa932d158e5b",
-    "edit_entry": "1f0073da41c3f6e318a8ca32fbcc54148e74060ef943b95362561773e28c0c33",
-    "restore_entry": "cd92c303a768598d9eafeec9d04c038cdfcac3d55ce649faeb6948a5bcdc23e5",
-    "delete_entry": "5aec54999b18abafd0da44f64e83d49c2c1001ac18fc43d7939dac488d095732",
+    "get_log": "36962975c10efc794ffd3d87a64e2c1fb697e010344feb7c84c3016c77ee2fff",
+    "edit_entry": "04d0eaa813df64f59562fcd57e084581fe73baeb7a237215b4a57f2dd2084763",
+    "restore_entry": "ca778934d449571b20830a7604eccc37afbc5e0369fab7f8658d4ba195fc62c5",
+    "delete_entry": "f047457c01bb20fb347096e66633c65a1ef3d14aa14d943215e1d5fed98b6504",
     "find_food": "ef7b6c4de0f011d6f24fdc129ba031dc9676e7ee281d45c2df28ac7490fcc3cf",
-    "save_food": "52c2d0fd3bcd98b25ac02912a674195d392c9aeba12589e4f8845c1421e3a1f7",
-    "get_trends": "48d68ab96ce5369c9cb1f0ccb9440b20a5881db7b316a9e40b59285c5fb0406f",
-    "get_figures": "1b3e7316c1146a057366a47d42975fdf701fd1da790207ab4009ac5b6afd9c02",
-    "get_goals": "ace961bb9062a1234c03b71bbfb1e981fe8c361ffea7673e41abc052a2d32ef8",
-    "import_entries": "cde2c1d0f294c8a412b180cab38cbf28852094b92edacb04db7b04312fb618a9",
+    "save_food": "fe63d789cad7c03b27b407a362ff191e8e97307c46a00b77b231e5d60da5f744",
+    "get_trends": "a81814d9221fa530110c5bb8aaa169c1639037a5ec9dcebe5e76610ed41fae89",
+    "get_figures": "7d45c97e0d72d423cf1d198bd31ebc49788a019d4b13018589c345c2c78cd418",
+    "get_goals": "0aab44dbed53e61ca5ead6100f536029adab06473de74c9f0821509374ec3509",
+    "import_entries": "3e675a11365b07bc3d91ef9439c502008318168b7378c67c339cb343be0412f9",
     "send_feedback": "1f6ddad12fa712924928c62513df7895713ebe6b511ac6bbf7eb4a2c85cb86f1",
-    "save_routine": "b2bc0ed9fa271eea20f23a3deb692ac183c9a46ae2fc1f336576c8d6df53ddea",
-    "save_program": "a65b1b4c72b393fa0b29515097ad73bd05548a2ea018e4f6226d0ad0482c1e0e",
-    "get_routines": "03e46b53e19f60608bfa56dc01b43c4928d47e1da25e30a21f6865cc8eccb8a9",
-    "what_is_logged": "5b5be883ac15a07d3ae3c0e19bf335bde9a53afb0b54c8d1dc99b01fe20b8a90",
-    "get_data": "b8c71ebe66030746cc7448e4b83994764ee9e8dc79270a7356dcec8c9ba2f569",
+    "save_routine": "eeac2e395b5013ec8c12dffa561e68f4df1348c792a26a4990a00fa445094969",
+    "save_program": "b313741a2d0e3aa957768b77223276d8350442410a90b3791883c2eff4284f67",
+    "get_routines": "f3b63f9a997444486c7fc082d81a43a5f0d9840654c1393786095e8c469db0cc",
+    "what_is_logged": "83a0593439c6d59b349889bab1e00bf74348c0aeca2aab5b05c1035654423aa7",
+    "get_data": "c0cff0f3d26a2c9007ef7efd691c882f3146b5cca728e5e5cf16e78269e40db3",
 }
-SWITCHED_INSTRUCTIONS = "cf9e9187d1cd051baf029a1f0541a6f721a4684f1cd8e15b596435022ced84f7"
+SWITCHED_INSTRUCTIONS = "62af7d731ff443a2a01ee044e41e741318eb1278f395251df2194fefe5ce3288"
 # The list an app is given, whole: 20 functions, most of them as one line (app/short_list.py).
-GIVEN_LIST = "5033e8da9bcf3473167064f3c68e9e81d435b63f649699137e05a8b54d3ebf04"
+GIVEN_LIST = "958f6b01242799615937bb7dc4eb754006dc9636d2a09f4ff79282387ce37009"
 
 # The mixed states: some stores switched, not all six. Each keeps the old words.
 SIZES = {"activity": ACTIVITY, "food": FOOD, "plan": PLAN, "memory": {"note": 0}}
