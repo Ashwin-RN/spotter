@@ -240,8 +240,8 @@ def way(start: float, now: float, target: float, plan: float | None, title: str,
 
 
 def weight(chart: Mapping, name: str, *, today: date, units=None, height: int = 104, spells: Iterable = ()) -> Markup:
-    """Body weight: a line through the weigh-ins as they were logged, a day that holds several by their average, or over a long
-    time through the average of each week, and the goal's line where there is one. What is read out of it as a whole goes from the
+    """Body weight: a line through the weigh-ins as they were logged, the later one of a day, or over a long time through the
+    average of each week, and the goal's line where there is one. What is read out of it as a whole goes from the
     first weigh-in to the latest one. chart: progress.bodyweight_chart's."""
     def shown(kg):
         return formatting.convert(float(kg), "weigh_in", units)
@@ -257,10 +257,8 @@ def weight(chart: Mapping, name: str, *, today: date, units=None, height: int = 
     desc = f"From {first} to {last}{f'. {line[0][1]}' if line else ''}. {counted}"
 
     def noted(weigh_ins: int) -> str:
-        if weekly:
-            return "1 weigh-in" if weigh_ins == 1 else f"The average of {formatting.show(weigh_ins, 'count')} weigh-ins"
-        return "" if weigh_ins == 1 else f"The average of {formatting.show(weigh_ins, 'count')}"
+        return "1 weigh-in" if weigh_ins == 1 else f"The average of {formatting.show(weigh_ins, 'count')} weigh-ins"
     return water([(d, shown(kg)) for d, kg in held], name, "Body weight", desc, said.__getitem__, today=today, height=height,
                  small=chance.small("weight", usual), breaks=chart["breaks"], levels=line, spells=spells,
-                 dots=weighed, notes=[noted(p.get("weigh_ins", 1)) for p in chart["points"]],
+                 dots=weighed, notes=[noted(p.get("weigh_ins", 1)) for p in chart["points"]] if weekly else (),
                  names=[f"Week of {formatting.day(metrics.week_start(_day(d)), today)}" for d, _ in held] if weekly else ())

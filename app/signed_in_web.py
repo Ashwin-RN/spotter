@@ -130,7 +130,7 @@ def weight(chart: Mapping | None, name: str, today: date, units=None, **more) ->
     ends = [formatting.day(p["date"], today) for p in (first, latest)]
     return {"svg": drawn.weight(chart, name, today=today, units=units, **more), "moved": glance.moved((first, latest), today, units),
             "weekly": chart["by"] == "week",
-            "lined": len(held) >= drawn.LINE_FROM, "averaged": any(p.get("weigh_ins", 1) > 1 for p in held),
+            "lined": len(held) >= drawn.LINE_FROM, "several": chart["weigh_ins"] > len(held),
             "from": f"{ends[0]}, {show(first['kg'], 'weigh_in', units, unit=False)}",
             "to": "Today" if latest["date"] == str(today) else ends[1]}
 

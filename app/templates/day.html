@@ -139,8 +139,8 @@
 {# Body weight, today only: 28 days, edge to edge. A finger along it reads a day (tabs.js). #}
 {% set bw = glance.trends.bodyweight if glance else none %}
 {% set readings = day.readings|default([day.weigh_in] if day.weigh_in else []) %}
-{% macro weigh_ins() %}{% call rows.row("Weigh-in today" if on_today else "Weigh-in", (day.mean_kg if readings|length > 1 else readings[0].kg)|show("weigh_in")) %}
-    {% if readings|length > 1 %}<p class="note">The average of {{ readings|length|show("count") }}.</p>{% endif %}
+{% macro weigh_ins() %}{% call rows.row("Weigh-in today" if on_today else "Weigh-in", readings[-1].kg|show("weigh_in")) %}
+    {% if readings|length > 1 %}<p class="note">The last of {{ readings|length|show("count") }}.</p>{% endif %}
     {% for reading in readings %}<div class="one-of">{% if readings|length > 1 %}<p>{{ reading.kg|show("weigh_in") }}</p>{% endif %}{{ parts.entry_note(reading.notes) }}{{ acts("bodyweight", reading) }}</div>{% endfor %}
   {% endcall %}{% endmacro %}
 {% if bw %}

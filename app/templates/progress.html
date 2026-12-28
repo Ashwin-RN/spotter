@@ -49,7 +49,7 @@
       <dt>Highest, {{ w.high.date|day(today) }}</dt> <dd>{{ w.high.kg|show("weigh_in") }}</dd>
       <dt>Lowest, {{ w.low.date|day(today) }}</dt> <dd>{{ w.low.kg|show("weigh_in") }}</dd>{% elif latest_weight %}<dt>{{ "Latest" if counted else "Latest, before these days" }}</dt> <dd>{{ latest_weight }}</dd>{% endif %}
     </dl>
-    <p class="note">Of {{ time_frame.words or "every day you logged" }}. {% if chart %}{% if chart.weekly %}Each dot is a week: the average of its weigh-ins. The line stops where a week has none.{% else %}{{ "Each dot is a day: its weigh-in, or the average of its weigh-ins." if chart.averaged else "Dots are weigh-ins." }}{% endif %}{% if not chart.lined %} They are joined by a line from the 5th {{ "week" if chart.weekly else "day" }}.{% endif %}{% endif %}</p>
+    <p class="note">Of {{ time_frame.words or "every day you logged" }}. {% if chart %}{% if chart.weekly %}Each dot is a week: the average of its weigh-ins. A week with none has no dot.{% else %}{{ "Each dot is a day, at its last weigh-in." if chart.several else "Dots are weigh-ins." }}{% endif %}{% if not chart.lined %} They are joined by a line from the 5th {{ "week" if chart.weekly else "day" }}.{% endif %}{% endif %}</p>
   {% endcall %}
   {% if not (cal or only) %}{{ hold() }}{% endif %}
 </div></section>

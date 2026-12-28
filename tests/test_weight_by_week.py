@@ -4,8 +4,10 @@ from datetime import timedelta
 
 import pytest
 
-from app import formatting, metrics, services
-from tests.signed_in import main, panel, text, weight_line
+from app import db, formatting, metrics, services
+from app.models import User
+from app.services import weight
+from tests.signed_in import main, panel, row, text, weight_line
 from tests.test_signed_in_look import ok
 from tests.test_web import client, only_user, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
 
@@ -37,13 +39,32 @@ def test_a_long_time_is_drawn_by_the_week_and_every_figure_said_of_it_is_a_weigh
     assert text(big) == "79.06 kg" and f"Down 2.94 kg since {first}" in said and f"{first}, 82 Today" in said
     assert f"From 82 kg on {first} to 79.06 kg on {last}. 7 weigh-ins in 5 weeks, each week's averaged, from {first} to {last}. " \
            f"Latest weigh-in 79.06 kg on {last}." in line["name"]
-    assert "Average of each week" in said and "The line stops where a week has none." in said
+    assert "Average of each week" in said and "A week with none has no dot." in said
 
 
-def test_the_line_is_not_joined_across_a_week_with_no_weigh_in(client, weighed):
-    [trail] = [d for d in main(client.get("/progress?weight=all").text).find_all("div", "trail")]
-    runs = [p.attrs["d"].count("L") + 1 for p in trail.find_all("path") if "ln" in p.classes]
-    assert runs == [2, 1, 2]
+def parts(page) -> list[int]:
+    """How many points each piece of the line joins."""
+    [trail] = [d for d in main(page).find_all("div", "trail")]
+    return [p.attrs["d"].count("L") + 1 for p in trail.find_all("path") if "ln" in p.classes]
+
+
+def test_the_weekly_line_stops_where_the_record_breaks_off_and_not_at_one_empty_week(client, weighed):
+    assert parts(client.get("/progress?weight=all").text) == [3, 2]
+
+
+@pytest.mark.parametrize("on, joined", [
+    (range(0, 364, 14), [26]),                                            # every 2 weeks for a year: every other week has none
+    ([n for n in range(0, 140) if not 64 <= n < 71], [20]),               # each day, and one week off, Monday to Sunday
+    ([n for n in range(0, 210) if not 70 <= n < 130], [12, 11]),          # each day, and 60 days off
+], ids=["every 2 weeks", "1 week off", "2 months off"])
+def test_a_person_who_weighs_now_and_then_has_one_line_and_a_long_break_makes_2(client, on, joined):
+    sign_in(client)
+    monday = metrics.week_start(today_of(only_user()))
+    with db.session_scope() as s:
+        for n in on:
+            s.add(weight.new(s, s.query(User).one(), monday - timedelta(days=n), 80 + n % 3 / 10, "claude", f"d{n}"))
+            s.flush()
+    assert parts(client.get("/progress?weight=1y").text) == joined
 
 
 def test_3_months_go_by_the_day_and_say_nothing_of_a_week(client, weighed):
@@ -69,3 +90,21 @@ def test_every_amount_of_a_day_is_on_goals_the_3_the_form_does_not_set_too(clien
     assert "Steps, sleep and water: tell your AI." in text(panel(client.get("/goals").text, "Every day"))
     ok(services.set_goal(uid, {"amount_of": "steps", "target_value": 12000}, "claude"))
     assert amounts(client)["Steps"] == "12,000"
+
+
+def test_a_day_of_2_weigh_ins_is_the_later_one_on_the_line_in_its_row_and_in_the_large_figure(client):
+    sign_in(client)
+    uid, today = only_user().id, today_of(only_user())
+    yesterday = today - timedelta(days=1)
+    for day, kg in ((yesterday, 80), (yesterday, 80.6), (today, 81), (today, 82.4)):
+        ok(services.log_bodyweight(uid, {"kg": kg, "date": day.isoformat(), "mode": "reading"}, "claude"))
+    then = formatting.day(yesterday, today)
+    for path in ("/progress", f"/day/{today}"):
+        page = client.get(path).text
+        line, body = weight_line(page), panel(page, "Body weight")
+        assert line["dots"] == [f"{then}: 80.6 kg", f"{formatting.day(today, today)}: 82.4 kg"]
+        assert [text(p) for p in body.find_all("p", "big")] == ["82.4 kg"] and f"Up 1.8 kg since {then}" in text(body)
+        assert "4 weigh-ins on 2 days, the later one of a day drawn, from" in line["name"]
+    assert "Each dot is a day, at its last weigh-in." in text(panel(client.get("/progress").text, "Body weight"))
+    said = text(row(panel(client.get(f"/day/{today}").text, "Body weight"), "Weigh-in today"))
+    assert said.startswith("Weigh-in today 82.4 kg The last of 2. 81 kg") and "81.7" not in said
