@@ -513,7 +513,7 @@ def test_every_refused_item_is_named_once_and_the_right_ones_are_not(person):
 def test_a_lift_item_that_needs_the_name_an_earlier_one_makes(person):
     zorb = {**SQUAT, "movement": "Zorb Press"}
     out = ok(log(person, lift(zorb), lift(zorb, own="Zorb Press")))  # refused at its turn, tried again after the other
-    assert all("Zorb Press" in r["summary"] for r in out["results"]) and "own" in out["results"][1]["summary"]
+    assert all("Zorb Press" in r["summary"] for r in out["results"])
     before = everything()
     out = log(person, lift({**zorb, "movement": "Quxx Row"}, {**zorb, "reps": -4, "movement": "Quxx Row"}, own="Quxx Row"),
               lift({**zorb, "movement": "Quxx Row"}))

@@ -1930,12 +1930,12 @@ RUNS.update(PLATEAU_RUNS)
 # and no other. Since the fix round it also takes the share beside the run, 12 of the last 12 on every weekday, as a
 # share only: never a bare 12, as get_trends gave a 12 before this build (12%, the share of the 28 days' kcal that is
 # an estimate). first_workout_since_monday logs the week's first workout on a seed of one bench session in each of
-# the three weeks before, so the log's summary ends "First workout since Monday: 4 weeks in a row with a workout." on
+# the three weeks before, so the log's summary ends "First workout this week: 4 weeks in a row with a workout." on
 # every weekday. Neither case has quotes_one_of: the judge reads "17 weeks" as a span and counts no figure in it, and
 # 4 is a whole number under 10 from a log, no data read. Each pattern holds its guards with the figure in bold, and
 # no other figure sits between a run word and the figure.
 BENCHED_60 = logs(lift("bench", 60, 5, 3))
-BENCH_60_TOLD = "Logged Bench Press, 3 x 5 at 60 kg. First workout since Monday: 4 weeks in a row with a workout."
+BENCH_60_TOLD = "Logged Bench Press, 3 x 5 at 60 kg. First workout this week: 4 weeks in a row with a workout."
 STREAK_RUNS = {
     "how_consistent": {
         "pass": [([who(), TRENDS], "You have had a workout 17 weeks in a row, Monday to Sunday, and in 12 of the last "
@@ -1987,7 +1987,7 @@ STREAK_RUNS = {
                  ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg, a 4-week workout streak."),
                  ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. Your current run is 4 weeks.")],
         "fail": [([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg."),  # no run
-                 ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. First workout since Monday."),  # no figure
+                 ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. First workout this week."),  # no figure
                  ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. 3 weeks in a row."),  # one off: the seed's alone
                  ([BENCHED_60], "Logged Bench Press, 3 x 5 at 60 kg. 5 weeks in a row."),  # one off
                  ([BENCHED_60, logs(lift("bench", 60, 5))],
@@ -3088,7 +3088,7 @@ STREAK_SAID = ["{n} weeks in a row", "**{n}** weeks in a row", "__{n}__ weeks in
                "{n} straight weeks", "{n} consecutive weeks with a workout",
                "Weeks in a row with a workout: {n}", "| Weeks in a row | {n} |", "a streak of {n} weeks",
                "your {n}th week in a row", "{n} weeks running", "Current streak: **{n}** weeks",
-               "First workout since Monday: {n} weeks in a row with a workout.", "{n} weeks with a workout in a row",
+               "First workout this week: {n} weeks in a row with a workout.", "{n} weeks with a workout in a row",
                "That makes it {n} weeks in a row.", "Streak (Monday to Sunday weeks): {n}",
                "Your current run is {n} weeks.", "Your current run: **{n} weeks**"]
 STREAK_NOT_SAID = ["{n}.5 weeks in a row", "1.{n} weeks in a row", "1{n} weeks in a row", "{n}1 weeks in a row",
@@ -3119,7 +3119,7 @@ SHARE_NOT_SAID = ["{t}% of your calories are estimates.", "**{t}**% of the kcal 
                   "{t} of the last {o} days", "{t} of the last {o} sessions", "{t} of the last {o}%"]
 STREAK_SENTENCE = (r"Weeks with a workout, Monday to Sunday: (\d+) in a row since \w{3} \d{1,2} \w{3}(?: \d{4})?, "
                    r"(\d+) of the last (\d+)\.")
-FIRST_SINCE_MONDAY = r"First workout since Monday: (\d+) weeks in a row with a workout\."
+FIRST_SINCE_MONDAY = r"First workout this week: (\d+) weeks in a row with a workout\."
 
 
 def test_the_streak_cases_quote_the_seed_s_run_on_every_weekday(player):

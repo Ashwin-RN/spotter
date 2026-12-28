@@ -2612,8 +2612,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         portion: Annotated[str | None, Field(
             description="A food entry's portion, how much was eaten, in the person's words. null clears it.")]
             = not_sent(),
-        grams: Annotated[Number | None, Field(description=agent_text.EDIT_GRAMS_WORDS)] = None,
-        servings: Annotated[Number | None, Field(description=agent_text.EDIT_SERVINGS_WORDS)] = None,
+        grams: Annotated[Number | None, Field(description=agent_text.EDIT_GRAMS_WORDS, json_schema_extra=shortly)] = None,
+        servings: Annotated[Number | None, Field(description=agent_text.EDIT_SERVINGS_WORDS, json_schema_extra=shortly)] = None,
         exercise: Annotated[str | None, Field(
             description="A cardio entry's activity, as list_exercises gives it.")] = not_sent(),
         minutes: Annotated[Number | None, Field(description="A cardio entry's minutes, 1 to 600.")] = None,
