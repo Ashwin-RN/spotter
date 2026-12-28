@@ -143,8 +143,8 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
 
 - **A goal starts from "now"** on the day it is set. A target the person is at already, or past, is saved
   too: the goal is reached, the answer says since when, and it offers one further on. It has no plan line.
-- **A body weight goal is reached the day the scale first shows the target**, or past it, and stays reached: a
-  heavier morning after does not take it back. The answer names that day, and gives the weight of now beside it.
+- **A body weight or measurement goal is reached the day one entry first shows the target**, or past it, and stays
+  reached: a heavier morning after does not take it back. The answer names that day, and gives where they are now beside it.
 - **With nothing logged yet a goal is saved too.** It starts from the first entry that counts for it, or from the
   person's own start value where they gave one. Until then its start is blank, and it has no plan line and no pace. A
   climb and reps at a weight start at nothing done. When a first entry is at the target already, or past it, the goal is

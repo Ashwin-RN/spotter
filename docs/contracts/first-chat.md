@@ -152,6 +152,8 @@ average in "where they are now", for a goal of body weight and in an answer's wo
   after does not take it back, and a weigh-in that is deleted or corrected does (`goals._day_there`). `projected_note` names the
   day and the figure, and `plan_line` gives the weight of now beside it. Of the day the goal starts on, only the last weigh-in
   counts.
+- **A measurement goal** goes by the same rule (`Kind.readings`): a waist, an arm or a resting heart rate is reached the day one
+  measurement first shows the target, and stays so.
 - **The line** (`body.line`) has a point for each day with a weigh-in, a day of several by their average. Over a period of more
   than 92 days it has one a week, Monday to Sunday, the plain average of that week's weigh-ins, and is called that. A week with
   none has no point.

@@ -146,3 +146,21 @@ def test_the_words_give_the_latest_weigh_in_its_day_and_the_change(diary):
     text = " ".join(weight["says"])
     assert text.startswith("Weight 80.25 kg on ") and "the latest weigh-in: down 0.75 kg since 81 kg" in text
     assert "7-day" not in text and "average" not in text
+
+
+@pytest.mark.parametrize("kind, start, then, now, by", [("waist", 90, 79.5, 81, "79.5 cm"), ("arm", 34, 36, 35.5, "36 cm"),
+                                                        ("resting_hr", 64, 55, 58, "55 bpm")])
+def test_a_measurement_goal_stays_reached_too(person, diary, kind, start, then, now, by):
+    diary.measure(ago(0), kind, start)
+    diary.save()
+    target = {"waist": 80, "arm": 36, "resting_hr": 56}[kind]
+    ref = ok(say(person, kind="measurement", measurement_kind=kind, target_value=target))["id"]
+    from app.fitness_store import PlanGoal
+    with db.session_scope() as s:
+        s.get(PlanGoal, ref).start_date = ago(20)
+    diary.measure(ago(9), kind, then)
+    diary.measure(ago(0), kind, now)
+    diary.save()
+    held = one(person)
+    assert (held["status"], held["latest"]) == ("reached", now)
+    assert held["projected_note"] == f"Reached on {goals.formatting.day(ago(9), DAY)}: {by}."

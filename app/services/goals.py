@@ -225,7 +225,7 @@ class Kind:
     it, else its name. most(details), as aim: the highest figure still at the target they say, where aim gives the lowest.
     says(details): that target in words.
 
-    readings(loaded): each single reading, (day, value), for a kind that is reached the day one of them first shows the target or
+    readings(g, loaded): each single reading, (day, value), for a kind that is reached the day one of them first shows the target or
     past it, and stays so (_day_there). None for one that is reached while its now is at the target."""
     name: str
     unit: str
@@ -321,16 +321,16 @@ KINDS: dict[str, Kind] = {
         sent_as="weight_target", things=("weight",), of="weight", on_line=True, rounds=True,
         stands=lambda g, loaded, today: metrics.goal_now("weigh_in", _scale(loaded), today),
         stood=lambda g, loaded, today, since, on=None: metrics.goal_now_series("weigh_in", _scale(loaded), today, since, on),
-        readings=lambda loaded: _scale(loaded), thing="Body weight"),
+        readings=lambda g, loaded: _scale(loaded), thing="Body weight"),
     # Its name, unit and range are the measurement's own (row_of).
     "measurement": Kind(
         "measurement", "", "", 0, 0, ("measurements",),
-        lambda g, loaded, today: [(m.date, m.value) for m in loaded["measurements"].get(g.measurement_kind, [])],
+        lambda g, loaded, today: _taped(g, loaded),
         "measurement", "", lambda g, name, units: (f"{measurement_name(g.measurement_kind)} "
                                                    f"{formatting.show(g.target_value, 'goal_target')} {g.unit}"),
         {"latest": "the latest {name}, on {on}"},
         "{name} measurement",
-        measured=True, on_line=True, things=tuple(rules.link_name(kind) for kind in GOAL_MEASUREMENTS)),
+        readings=lambda g, loaded: _taped(g, loaded), measured=True, on_line=True, things=tuple(rules.link_name(kind) for kind in GOAL_MEASUREMENTS)),
     # cardio.cardio_times is the one rule for a time at a distance (bests use it too): date and minutes.
     "cardio_best": Kind(
         "cardio_best", "min", "goal_time", 1, 600, ("cardio",),
@@ -417,7 +417,8 @@ AS_LOGGED = {row.quantity: "weigh_in" for row in KINDS.values() if row.now == "w
 GOALS_HOW = (
     "Where each goal is now (latest), the same measure its start used: a lift, the best session estimated max "
     f"(Epley) in the last {metrics.RECENT_BEST_DAYS} days, else the latest session; body weight, the latest "
-    "weigh-in, and it is reached the day one first shows the target or past it, whatever later ones say; a measurement, its latest value; a cardio best, the best (lowest) time "
+    "weigh-in; a measurement, its latest value. Those two are reached the day one first shows the target or past it, whatever "
+    "later ones say. A cardio best, the best (lowest) time "
     f"in the last {metrics.RECENT_BEST_DAYS} days, else the latest, from sessions at or over the goal's distance, "
     "each one's pace x the goal distance. needed_per_week is the steady change from latest that reaches the "
     "target by its date; actual_per_week is the pace so far, a straight line through the entries since the goal was "
@@ -641,6 +642,11 @@ def _climb_line(g, loaded: dict, today: date, then: str) -> str:
 def _scale(loaded: dict) -> list[tuple[date, float]]:
     """What the scale said, each weigh-in by itself, in the one order."""
     return [(b.date, b.kg) for b in loaded["weigh_ins"]]
+
+
+def _taped(g, loaded: dict) -> list[tuple[date, float]]:
+    """Each measurement of a goal's own kind."""
+    return [(m.date, m.value) for m in loaded["measurements"].get(g.measurement_kind, [])]
 
 
 def _times(g, loaded: dict, today: date) -> list[tuple[date, float]]:
@@ -1205,7 +1211,7 @@ def _day_there(g, loaded: dict, today: date) -> tuple[date, float] | None:
     row = KINDS[g.kind]
     if row.readings is None or g.start_value is None:
         return None
-    read = [(metrics.on_or_before(d, today), value) for d, value in row.readings(loaded)]
+    read = [(metrics.on_or_before(d, today), value) for d, value in row.readings(g, loaded)]
     if _there(g.start_value, g.target_value, g.direction):
         since = _there_since(g, loaded, today, g.start_date)
         read = [one for one in read if one[0] >= since]
