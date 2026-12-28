@@ -144,10 +144,10 @@
   {% endcall %}{% endmacro %}
 {% if bw %}
 <section class="panel of-body" aria-labelledby="weight-title"><div data-read>
-  <div class="hrow"><h2 id="weight-title" data-read-name>Weight trend</h2><span class="note">{{ rate_words(bw.rate_per_week, units) if bw.rate_per_week is not none else "No weekly rate yet" }}</span></div>
+  <div class="hrow"><h2 id="weight-title" data-read-name>Weight trend</h2><span class="note" data-read-note>{{ rate_words(bw.rate_per_week, units) if bw.rate_per_week is not none else "No weekly rate yet" }}</span></div>
   <p class="big" data-read-figure>{{ bw.smoothed|show("bodyweight_derived") }}</p>
-  {% if not glance.weight %}{{ parts.no_weight_chart(bw.weigh_ins_28d, bw.series|length, "the last 28 days", "note") }}{% endif %}
-  {% if glance.weight %}{{ glance.weight.svg }}{{ rows.ends(glance.weight.from, glance.weight.to) }}{% endif %}
+  {% if not weight_line %}{{ parts.no_weight_chart(bw.weigh_ins_28d, bw.series|length, "the last 28 days", "note") }}{% endif %}
+  {% if weight_line %}{{ weight_line.svg }}{{ rows.ends(weight_line.from, weight_line.to) }}{% endif %}
 </div>
 {% if readings %}<div class="list">{{ weigh_ins() }}</div>{% endif %}
 </section>

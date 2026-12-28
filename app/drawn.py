@@ -3,7 +3,8 @@ figures in, SVG out. Pure: nothing is read, and no figure a person reads is work
 
   dial(food, meals)            the day's kcal round a dial, its goal at 5/6 of the way
   bar(now, target, parts)      the same thing flat: protein, carbs and fat, and a week's targets
-  water(points, ...)           a line over days on its water, edge to edge: body weight, a goal's path, a limit
+  water(points, ...)           a line over days on its water, edge to edge: a goal's path, a limit
+  weight(chart, ...)           the same for body weight, with each weigh-in a faint dot under its trend
   days(rows, target)           what was eaten on each of 7 days
   spark(values, widest)        a lift's estimated max, beside its name
   way(goal)                    from a goal's start to its target: where it is, and where today's plan is
@@ -13,7 +14,7 @@ width. Colours, strokes and motion are app/static/site/signed-in.css's, through 
 and a dot its roundness however wide the page is: the line is drawn in a box that stretches, the dots and words outside it.
 
 A thing the script picks out (static/site/tabs.js) is drawn hidden, with data-pick; what a finger reads along a line is
-in data-points, each [across in %, down, its day, its figure], written by the server."""
+in data-points, each [across in %, down, its day, its figure, what was read that day], written by the server."""
 import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
@@ -100,48 +101,59 @@ def bar(now: float, target: float, parts: Sequence[float] = (), label: str = "")
 
 # ---------------------------------------------------------------- a line over days, on its water
 
-WIDE, LINE_END = 300, 280        # the box that stretches, and where the last day stands, so its dot is whole
+WIDE = 300                       # the box that stretches
+LINE = 8, 280                    # where its first and last day stand, so their dots are whole
 WATER = (("w1", 0), ("w2", 13), ("w3", 30))  # the 3 flat blocks, each the line's own shape lower down
 HEAD, FOOT = 14, 50              # kept free over the line and under it, in px
+LINE_FROM = 5                    # the days a trend takes to be drawn as a line (library/pictures.md, line)
 
 
-def _stretched(runs: list[list[tuple[float, float]]], name: str, height: int, reach: float) -> list[str]:
-    """The water and its line. reach: how far across the water goes past the last point."""
-    out = []
+def _stretched(runs: list[list[tuple[float, float]]], name: str, height: int, reach: tuple[float, float] | None) -> tuple[list[str], list[str]]:
+    """(the water, the line on it). reach: how far the water goes before the first point and past the last, or None."""
+    out, lines = [], []
     for n, run in enumerate(runs):
         line = "L".join(f"{_c(x)} {_c(y)}" for x, y in run)
-        last = max(reach, run[-1][0]) if n == len(runs) - 1 else run[-1][0]
-        level = f"{line}L{_c(last)} {_c(run[-1][1])}"
+        first = reach[0] if reach and n == 0 else run[0][0]
+        last = reach[1] if reach and n == len(runs) - 1 else run[-1][0]
+        level = f"{_c(first)} {_c(run[0][1])}L{line}L{_c(last)} {_c(run[-1][1])}"
         shape = f"{name}-{n}"
-        out.append(f'<clipPath id="{shape}c"><path id="{shape}" d="M{level}V{height + 60}H{_c(run[0][0])}Z"/></clipPath>'
+        out.append(f'<clipPath id="{shape}c"><path id="{shape}" d="M{level}V{height + 60}H{_c(first)}Z"/></clipPath>'
                    f'<g clip-path="url(#{shape}c)">'
-                   + "".join(f'<use href="#{shape}" y="{down}" class="{kind}"/>' for kind, down in WATER) + "</g>"
-                   f'<path class="ln" d="M{line}{"h.01" if len(run) == 1 else ""}"/>')
-    return out
+                   + "".join(f'<use href="#{shape}" y="{down}" class="{kind}"/>' for kind, down in WATER) + "</g>")
+        lines.append(f'<path class="ln" d="M{line}{"h.01" if len(run) == 1 else ""}"/>')
+    return out, lines
 
 
 def water(points: Iterable[tuple], name: str, label: str, words, *, today: date, height: int = 104, small=None, breaks=(),
           levels: Sequence[tuple[float, str]] = (), plan: Sequence[tuple] = (), until: date | None = None,
-          target: str = "", spells: Iterable = ()) -> Markup:
+          target: str = "", spells: Iterable = (), dots: Sequence[tuple[float, str]] = ()) -> Markup:
     """points: (day, figure) in order, the figures in the unit they are shown in. name: the drawing's own, for its ids.
     words(figure) says one. small: the least change that matters, so a wobble is never drawn as a wave. levels: (figure,
     its words), each a dashed line across. plan: a goal's two ends, drawn dashed, with target's words at its last.
     until: the last day of the drawing, where that is after the last point's. spells: what was going on, as marks.over
-    takes them. Nothing with no point."""
+    takes them. dots: what was read on each point's own day, (figure, its words), drawn faint with the line over them, or by
+    themselves where the points are too few for a line. Nothing with no point."""
     held = [(charts._on(_day(day), today), float(figure), _day(day)) for day, figure in points]
     if not held:
         return Markup("")
     plan = [(_day(day), float(figure)) for day, figure in plan]
-    beside = [figure for figure, _ in levels] + [figure for _, figure in plan]
+    beside = [figure for figure, _ in levels] + [figure for _, figure in plan] + [figure for figure, _ in dots]
+    lined = not dots or len(held) >= LINE_FROM
     runs, ends = charts._line(held, small, beside, breaks)
     first, last = min([held[0][0], *(d for d, _ in plan)]), max([held[-1][0], until or held[-1][0], *(d for d, _ in plan)])
-    edge = WIDE if plan else LINE_END
-    x, y = charts._dates(first, last, 0, edge), charts._scale(*ends, HEAD, height - FOOT)
-    out = [f'<svg class="water" height="{height}" role="img" aria-label="{escape(label)}">',
-           f'<svg viewBox="0 0 {WIDE} {height}" height="{height}" preserveAspectRatio="none" aria-hidden="true">']
+    start, edge = (0, WIDE) if plan else LINE
+    x, y = charts._dates(first, last, start, edge), charts._scale(*ends, HEAD, height - FOOT)
+    across = 100 / WIDE
+    box = f'<svg viewBox="0 0 {WIDE} {height}" height="{height}" preserveAspectRatio="none" aria-hidden="true">'
     then = marks.over(spells, first, min(last, today), today)
-    out += _stretched([[(x(d), y(v)) for d, v, _ in run] for run in runs], name, height, 0 if plan else WIDE)
-    out += marks.under(then, marks.Plot(x, 0, edge, WIDE), 0, height)
+    under, over = (_stretched([[(x(d), y(v)) for d, v, _ in run] for run in runs], name, height, None if plan else (0, WIDE))
+                   if lined else ([], []))
+    out = [f'<svg class="water" height="{height}" role="img" aria-label="{escape(label)}">', box, *under,
+           *marks.under(then, marks.Plot(x, 0, edge, WIDE), 0, height), "</svg>"]
+    dot = 'weighed" r="3"' if lined else 'weighed alone" r="6"'
+    out += [f'<circle class="{dot} cx="{_c(x(d) * across)}%" cy="{_c(y(figure))}">'
+            f'<title>{formatting.day(real, today)}: {escape(said)}</title></circle>' for (d, _, real), (figure, said) in zip(held, dots)]
+    out += [box, *over]
     if len(plan) > 1:
         out.append(f'<path class="plan" d="M{_c(x(plan[0][0]))} {_c(y(plan[0][1]))}L{_c(x(plan[-1][0]))} {_c(y(plan[-1][1]))}"/>')
     out.append("</svg>")
@@ -155,10 +167,10 @@ def water(points: Iterable[tuple], name: str, label: str, words, *, today: date,
         rises = down < y(plan[0][1])
         out.append(f'<circle class="dot" cx="100%" cy="{_c(down)}" r="6" transform="translate(-9 0)"/><text class="goal-words end" x="100%" '
                    f'y="{_c(down + (26 if rises else -14))}">{escape(target)}</text>')
-    across = 100 / WIDE
-    sun = held[-1]
-    out.append(f'<circle class="sun" cx="{_c(x(sun[0]) * across)}%" cy="{_c(y(sun[1]))}" r="9"/></svg>')
-    read = [[round(x(d) * across, 2), round(y(v), 1), formatting.day(real, today), words(v)] for d, v, real in held]
+    stands = [y(v) if lined else y(dots[n][0]) for n, (_, v, _) in enumerate(held)]  # where a day is read: on its line, or its dot
+    out.append(f'<circle class="sun" cx="{_c(x(held[-1][0]) * across)}%" cy="{_c(stands[-1])}" r="9"/></svg>')
+    read = [[round(x(d) * across, 2), round(down, 1), formatting.day(real, today), words(v), *(f"Weighed {said}" for _, said in dots[n:n + 1])]
+            for n, ((d, v, real), down) in enumerate(zip(held, stands))]
     return Markup(f'<div class="trail" data-points="{escape(json.dumps(read, ensure_ascii=False, separators=(",", ":")))}">'
                   f'{"".join(out)}</div>') + marks.words(then)
 
@@ -211,20 +223,21 @@ def way(start: float, now: float, target: float, plan: float | None, label: str)
                   f'<rect class="eaten" y="4" width="{_c(far[0] * 100)}%" height="18"/>{mark}</svg>')
 
 
-def weight(points: Iterable[Mapping], name: str, *, today: date, units=None, breaks=(), goal: Mapping | None = None,
-           height: int = 104, spells: Iterable = ()) -> Markup:
-    """Body weight's trend: each day's smoothed figure, with the goal's line where there is one. points: [{date, smoothed}]."""
+def weight(chart: Mapping, name: str, *, today: date, units=None, height: int = 104, spells: Iterable = ()) -> Markup:
+    """Body weight: each day's weigh-in as a faint dot, the trend over them, and the goal's line where there is one. chart:
+    progress.bodyweight_chart's."""
     def shown(kg):
         return formatting.convert(float(kg), "bodyweight_derived", units)
 
-    held = [(p["date"], float(p["smoothed"])) for p in points if p.get("smoothed") is not None]
-    if not held:
-        return Markup("")
+    goal, held = chart["goal"], [(p["date"], float(p["smoothed"])) for p in chart["points"]]
+    counted, weighed = charts.weighed(chart, today, units)
     said = {shown(kg): formatting.show(kg, "bodyweight_derived", page=True, units=units) for _, kg in held}
     usual = sum(shown(kg) for _, kg in held) / len(held)
     line = [(shown(goal["target_kg"]), f"Goal {charts._goal_weight(float(goal['target_kg']), units)}")] if goal else []
     (d1, v1), (d2, v2) = held[0], held[-1]
     label = (f"Weight trend from {said[shown(v1)]} on {formatting.day(d1, today)} to {said[shown(v2)]} on "
-             f"{formatting.day(d2, today)}{f'. {line[0][1]}' if line else ''}")
+             f"{formatting.day(d2, today)}{f'. {line[0][1]}' if line else ''}. {counted}")
     return water([(d, shown(kg)) for d, kg in held], name, label, said.__getitem__, today=today, height=height,
-                 small=chance.small("weight", usual), breaks=breaks, levels=line, spells=spells)
+                 small=chance.small("weight", usual), breaks=chart["breaks"], levels=line, spells=spells,
+                 dots=[(formatting.convert(float(p["kg"]), "weigh_in", units), said)
+                       for p, said in zip(chart["points"], weighed)])

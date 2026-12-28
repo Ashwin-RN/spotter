@@ -4,13 +4,14 @@ figures their rows stand on, and the forms that moved or were split. Made-up dat
 from __future__ import annotations
 
 import html
+import json
 import re
 from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
-from app import db, drawn, services, signed_in_web, wants, web
+from app import db, drawn, formatting, services, signed_in_web, wants, web
 from app.services import consent, day_facts, glance, happened, lifts
 from app.services import goals as goal_rules
 from evals.four_weeks import four_weeks
@@ -568,3 +569,42 @@ def test_no_button_has_a_text_weight_or_size_of_its_own():
     for rule in re.findall(r"([^{}]+)\{([^{}]*)\}", sheet):
         if re.search(r"\.(primary|secondary|action|link)\b|\.copy button", rule[0]) and not rule[0].strip().startswith("@"):
             assert "font-weight" not in rule[1] and "font-size" not in rule[1], rule[0]
+
+
+# ---------------------------------------------------------------- each weigh-in on the weight line
+
+def weight_line(page: str) -> dict:
+    """The weight drawing of a page: its dots' own words, whether its trend is a line, what a finger reads, and its name."""
+    [trail] = [d for d in main_of(page).find_all("div") if "trail" in d.classes and "data-points" in d.attrs]
+    dots = [c.find_all("title")[0].text() for c in trail.find_all("circle") if "weighed" in c.classes]
+    return {"dots": dots, "lined": bool([p for p in trail.find_all("path") if "ln" in p.classes]),
+            "reads": json.loads(trail.attrs["data-points"]), "name": trail.find_all("svg")[0].attrs["aria-label"]}
+
+
+@pytest.mark.parametrize("which", [0, 1], ids=["today", "progress"])
+def test_each_weigh_in_is_a_dot_with_its_day_and_figure_and_the_trend_is_the_one_large_figure(client, which):
+    sign_in(client)
+    uid, today = only_user().id, today_of(only_user())
+    on = lambda n: formatting.day(today - timedelta(days=n), today)  # noqa: E731
+    for back, kg in ((9, 80), (7, 81), (5, 79.5), (3, 80.5), (0, 80), (0, 82)):
+        ok(services.log_bodyweight(uid, {"kg": kg, "date": (today - timedelta(days=back)).isoformat(), "mode": "reading"}, "claude"))
+    page = client.get(pages()[which]).text
+    line = weight_line(page)
+    assert line["dots"] == [f"{on(9)}: 80 kg", f"{on(7)}: 81 kg", f"{on(5)}: 79.5 kg", f"{on(3)}: 80.5 kg",
+                            f"{on(0)}: 81 kg, average of 2"]
+    assert [read[4] for read in line["reads"]] == [f"Weighed {dot.split(': ')[1]}" for dot in line["dots"]] and line["lined"]
+    assert f"6 weigh-ins on 5 days, each day's averaged, from {on(9)} to {on(0)}. Latest weigh-in 82 kg on {on(0)}." in line["name"]
+    trend = services.get_trends(uid)["bodyweight"]["smoothed"]
+    [big] = [p for p in main_of(page).find_all("p") if "data-read-figure" in p.attrs and "kg" in p.text()]
+    assert big.text() == formatting.show(trend, "bodyweight_derived", page=True) == line["reads"][-1][3]
+
+
+def test_the_trend_is_a_line_from_the_5th_day_and_the_weigh_ins_are_dots_from_the_2nd(client):
+    sign_in(client)
+    uid, today = only_user().id, today_of(only_user())
+    for n in range(1, 7):
+        ok(services.log_bodyweight(uid, {"kg": 80 + n / 10, "date": (today - timedelta(days=8 - n)).isoformat()}, "claude"))
+        if n > 1:
+            line, said = weight_line(page := client.get("/progress").text), " ".join(main_of(page).text().split())
+            assert (len(line["dots"]), line["lined"]) == (n, n >= 5) and "Dots are weigh-ins." in said
+            assert ("It is drawn as a line from the 5th day." in said) == (n < 5)

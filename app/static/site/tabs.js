@@ -34,15 +34,15 @@ for (const box of document.querySelectorAll('[data-read]')) {
   const trail = box.querySelector('.trail');
   if (!trail) continue;
   const points = JSON.parse(trail.dataset.points), sun = trail.querySelector('.sun'), last = points.length - 1;
-  const name = words(box.querySelector('[data-read-name]')), figure = words(box.querySelector('[data-read-figure]')), note = box.querySelector('[data-read-note]');
+  const name = words(box.querySelector('[data-read-name]')), figure = words(box.querySelector('[data-read-figure]')), noted = box.querySelector('[data-read-note]'), note = noted && words(noted), dots = trail.querySelectorAll('.weighed');
   let at = null;
   const read = i => {
     at = i;
-    const [across, down, on, said] = points[i ?? last];
+    const [across, down, on, said, weighed] = points[i ?? last];
     sun.setAttribute('cx', `${across}%`); sun.setAttribute('cy', down); sun.classList.toggle('read', i !== null);
-    if (note) note.toggleAttribute('hidden', i !== null);
-    if (i === null) { name.rest(); figure.rest(); } else { name.say(on); figure.say(said); }
-    trail.setAttribute('aria-valuenow', i ?? last); trail.setAttribute('aria-valuetext', `${on}: ${said}`);
+    dots.forEach((dot, n) => dot.classList.toggle('read', n === i));
+    if (i === null) { name.rest(); figure.rest(); note?.rest(); } else { name.say(on); figure.say(said); note?.say(weighed ?? ''); }
+    trail.setAttribute('aria-valuenow', i ?? last); trail.setAttribute('aria-valuetext', `${on}: ${said}${weighed ? `. ${weighed}` : ''}`);
   };
   const near = event => {
     const { left, width } = trail.getBoundingClientRect(), x = (event.clientX - left) / width * 100;

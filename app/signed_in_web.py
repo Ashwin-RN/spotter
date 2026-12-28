@@ -111,13 +111,14 @@ def lifts(session: Mapping, units=None) -> list[dict]:
 
 # ---------------------------------------------------------------- body weight and food over time
 
-def weight(points: list, name: str, today: date, units=None, **more) -> dict | None:
-    """The trend's drawing with the words at its two ends. None under 2 days: the page then says why."""
-    held = [p for p in points or [] if p.get("smoothed") is not None]
+def weight(chart: Mapping | None, name: str, today: date, units=None, **more) -> dict | None:
+    """The drawing of progress.bodyweight_chart with the words at its two ends. None under 2 days: the page then says why."""
+    held = (chart or {}).get("points") or []
     if len(held) < 2:
         return None
     ends = [formatting.day(p["date"], today) for p in (held[0], held[-1])]
-    return {"svg": drawn.weight(held, name, today=today, units=units, **more), "moved": glance.moved(held, today, units),
+    return {"svg": drawn.weight(chart, name, today=today, units=units, **more), "moved": glance.moved(held, today, units),
+            "lined": len(held) >= drawn.LINE_FROM, "averaged": any(p.get("weigh_ins", 1) > 1 for p in held),
             "from": f"{ends[0]}, {show(held[0]['smoothed'], 'bodyweight_derived', units, unit=False)}",
             "to": "Today" if held[-1]["date"] == str(today) else ends[1]}
 

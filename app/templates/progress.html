@@ -51,7 +51,7 @@
       <dt>Lowest, {{ w.low.date|day(today) }}</dt><dd>{{ w.low.kg|show("weigh_in") }}</dd>{% elif bw.now is not none %}<dt>Latest, before these days</dt><dd>{{ bw.now|show("bodyweight_derived") }}</dd>{% endif %}
       {% if bw.rate_per_week is not none %}<dt>Trend, {{ bw.rate_window.from|days(bw.rate_window.to, today) }}</dt><dd>{{ rate_words(bw.rate_per_week, units) }}</dd>{% endif %}
     </dl>
-    <p class="note">Of {{ time_frame.words or "every day you logged" }}. The line is your trend, which evens out the swings from day to day.{% if bw.rate_per_week is none %} {{ rate_note(trends) }}{% endif %}</p>
+    <p class="note">Of {{ time_frame.words or "every day you logged" }}. {% if chart %}{{ "Each dot is a day: its weigh-in, or the average of its weigh-ins." if chart.averaged else "Dots are weigh-ins." }} {{ "The line is your trend, which evens out the swings from day to day." if chart.lined else "Your trend evens out the swings from day to day. It is drawn as a line from the 5th day." }}{% endif %}{% if bw.rate_per_week is none %} {{ rate_note(trends) }}{% endif %}</p>
   {% endcall %}
   {% if not (cal or only) %}{{ hold() }}{% endif %}
 </div></section>

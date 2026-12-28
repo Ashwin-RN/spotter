@@ -3420,9 +3420,12 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     said = {(row["about"], row["state"]) for row in day.get("kind_of_day") or ()}  # of the day, by the person
     # The glance block, on today's page only: "now" figures, which would mislead on a past day.
     glance = await glance_of(user.id, users.units_for(user)) if on == today else None
+    weighed = await _db(_trend, user.id, today) if glance else {"bodyweight": None}  # as Progress reads it, without its goal
     return page(request, "day.html", status_code=status_code, day=day, on=on, today=today, import_note=import_note,
                 said_label=lambda about: getattr(shapes.named(about), "label", about),  # what was said of the day
                 glance=glance, rate_words=page_glance.rate, eaten=signed_in_web.eaten(food),
+                weight_line=signed_in_web.weight(weighed["bodyweight"] and {**weighed["bodyweight"], "goal": None}, "weight",
+                                                 today, users.units_for(user)),
                 lifts=[signed_in_web.lifts(session, users.units_for(user)) for session in day.get("sessions") or []],
                 set_words=partial(signed_in_web.set_words, units=users.units_for(user)),
                 week=signed_in_web.day_blocks(glance["days"]["days"][-7:], today) if glance else [],
@@ -3471,10 +3474,8 @@ def exact_read(function, units=None):
 
 async def glance_of(user_id: int, units=None) -> dict | None:
     """What Today and Progress read of the last 28 days: get_trends and get_days as they come back, the words for what
-    bodyweight.now is and for a missing rate, and the weight trend drawn. The web works out no figure. None when either read
-    fails: the pages then draw none of it.
-    units: the person's. get_trends is read as exact_read reads it, and the weight trend is drawn in them (contract units.md
-    R17).
+    bodyweight.now is and for a missing rate. The web works out no figure. None when either read fails: the pages then draw
+    none of it. units: the person's. get_trends is read as exact_read reads it (contract units.md R17).
 
     Each read takes the person's date from the clock. Read across their midnight, the two can name two dates,
     so both are read once more. If they still differ, the page draws none of it for that one render."""
@@ -3488,9 +3489,7 @@ async def glance_of(user_id: int, units=None) -> dict | None:
     else:
         return None
     today = date.fromisoformat(trends["today"])
-    series, breaks = (trends.get("bodyweight") or {}).get("series"), days.get("weight_breaks", ())
-    return {"trends": trends, "days": days, "basis": weight_now_label(trends), "rate_words": rate_note(trends),
-            "weight": signed_in_web.weight(series, "weight", today, units, breaks=breaks)}
+    return {"trends": trends, "days": days, "basis": weight_now_label(trends), "rate_words": rate_note(trends)}
 
 
 def cardio_pace(entry: dict, units=None) -> str | None:
@@ -4921,9 +4920,7 @@ async def progress_page(request: Request) -> Response:
                 reps_only=result.get("reps_only") or {}, records=result.get("records") or {},
                 record_words=record_words, no_estimate=lifts.NO_ESTIMATE,
                 glance=glance, points=points, spark=drawn.spark, reach=drawn.reach(points.values()), slug=links.slug,
-                chart=signed_in_web.weight((trend["bodyweight"] or {}).get("points"), "body-weight-line", today, units,
-                                            breaks=(trend["bodyweight"] or {}).get("breaks") or (),
-                                            goal=(trend["bodyweight"] or {}).get("goal"), height=124, spells=going_on),
+                chart=signed_in_web.weight(trend["bodyweight"], "body-weight-line", today, units, height=124, spells=going_on),
                 rate_words=page_glance.rate,
                 food_days=signed_in_web.food_days(glance["days"], ((trends.get("calories") or {}).get("target_kcal")
                                                                    if not failed(trends) else None), today) if glance else None,
