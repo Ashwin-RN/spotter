@@ -78,6 +78,10 @@ def an_item_of_edits(send):
 SHAPES = pytest.mark.parametrize("shape", [as_one, beside_others, one_item, two_items, an_edit, an_item_of_edits])
 
 
+# What the call sent once more says of the 171 kg: a lift's sets say the unit once, on the first of them.
+SAID_AFTER = {shape: "60 kg \u00d7 5, 171 \u00d7 5" if shape is an_edit else "171 kg" for shape in SHAPES.args[1]}
+
+
 @SHAPES
 def test_the_same_call_sent_again_is_the_same_question_then_saved_and_writes_nothing_twice(squats, shape):
     sent = shape(squats)
@@ -88,7 +92,7 @@ def test_the_same_call_sent_again_is_the_same_question_then_saved_and_writes_not
     assert 171 in [kg for *_, rows in record for *_, kg in rows]
     after = ok(squats(**sent, key=KEY))
     assert sessions(squats.uid) == record and waiting(squats.uid) == 0
-    assert "held" not in after and "171 kg" in json.dumps(after, ensure_ascii=False) and "Not saved" not in json.dumps(after)
+    assert "held" not in after and SAID_AFTER[shape] in json.dumps(after, ensure_ascii=False) and "Not saved" not in json.dumps(after)
     assert not any(row.get("waiting") for row in after.get("results", ()))
 
 
@@ -148,8 +152,9 @@ def test_one_question_names_every_weight_with_the_heaviest_of_its_lift_and_a_yes
     ok(log(squats, sets(50, lift="bench"), 5))
     out = ok(log(squats, [*sets(171, 70, 180), *sets(110, lift="bench")]))
     [held] = out["held"]
+    assert "Back Squat 171 kg \u00d7 5, 180 \u00d7 5 and Bench Press 1 \u00d7 5 at 110 kg" in held["what"]  # a weight's unit once a lift
     for kg in ("171 kg", "180 kg", "110 kg"):
-        assert kg in held["what"] and kg in held["ask"], kg
+        assert kg in held["ask"], kg
     assert "71 kg" in held["why"] and "50 kg" in held["why"] and "Bench Press" in held["why"]
     assert today(squats.uid) == [("", squat((2, 70)))] and waiting(squats.uid) == 1
     ok(yes(squats, held))

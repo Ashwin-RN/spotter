@@ -35,7 +35,7 @@ def test_get_trends_and_a_logs_trend_give_weights_at_two_decimals(site):
         weigh(client, token, back, lb=lb)
     trend = weigh(client, token, 0, lb=151)["trend"]
     series = call(client, token, "get_trends")["bodyweight"]["series"]
-    assert [p["kg"] for p in series] == [68.17, 68.61, 68.49]  # the middle one a day's mean
+    assert [p["kg"] for p in series] == [68.17, 68.58, 68.49]  # the middle one the last of its day, 151.2 lb
     assert (trend["first"], trend["latest"]) == ({"date": on(3), "kg": 68.17}, {"date": on(0), "kg": 68.49})
     assert all(places(kg) <= 2 for kg in (trend["change_kg"], trend["now_avg"]))
     # a page works in the person's unit from what was logged, not from the rounded kg
@@ -63,10 +63,11 @@ def test_a_logs_change_is_its_latest_less_its_first(site, logged, change, method
 
 
 @pytest.mark.parametrize("unit, logged, said", [
-    ("kg", [(6, 80.05), (0, 80.4)], "80.05 kg on 11 Dec, the latest 80.4 kg on 17 Dec: up 0.35 kg."),
-    ("kg", [(6, 80), (6, 82), (0, 80)], "80 kg on 11 Dec, the latest 80 kg on 17 Dec: no change."),
-    ("kg", [(6, 80.26), (0, 80)], "80.26 kg on 11 Dec, the latest 80 kg on 17 Dec: down 0.26 kg."),
-    ("lb", [(6, 150.35), (0, 151.2)], "150.35 lb on 11 Dec, the latest 151.2 lb on 17 Dec: up 0.85 lb."),
+    ("kg", [(6, 80.05), (0, 80.4)], "Weight 80.4 kg on 17 Dec, the latest weigh-in: up 0.35 kg since 80.05 kg on 11 Dec."),
+    ("kg", [(6, 80), (6, 82), (0, 80)], "Weight 80 kg on 17 Dec, the latest weigh-in: down 2 kg since 82 kg on 11 Dec."),
+    ("kg", [(6, 82), (6, 80), (0, 80)], "Weight 80 kg on 17 Dec, the latest weigh-in: no change since 80 kg on 11 Dec."),
+    ("kg", [(6, 80.26), (0, 80)], "Weight 80 kg on 17 Dec, the latest weigh-in: down 0.26 kg since 80.26 kg on 11 Dec."),
+    ("lb", [(6, 150.35), (0, 151.2)], "Weight 151.2 lb on 17 Dec, the latest weigh-in: up 0.85 lb since 150.35 lb on 11 Dec."),
 ])
 def test_the_weight_pages_change_is_the_two_readings_apart(site, unit, logged, said):
     client, token, uid, _ = site
@@ -75,7 +76,7 @@ def test_the_weight_pages_change_is_the_two_readings_apart(site, unit, logged, s
         weigh(client, token, back, **{unit: amount})
     ask, _ = page_reads.asked(uid, ["weight"], None, None)
     words = page_reads.answer(uid, ask)["results"][0]["says"][0]
-    assert words.endswith(said), words
-    first, latest = (Decimal(x) for x in re.findall(r"([\d.]+) (?:kg|lb) on", words)[1:3])
+    assert words == said
+    latest, first = (Decimal(x) for x in re.findall(r"([\d.]+) (?:kg|lb) on", words))
     moved = re.search(r"(up|down) ([\d.]+)", words)
     assert abs(latest - first) == (Decimal(moved.group(2)) if moved else 0)

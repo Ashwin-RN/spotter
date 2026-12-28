@@ -74,7 +74,7 @@ def test_day_order_and_projection(person):
     assert progress.bodyweight_view(person)["bodyweight"] is None  # three readings of one day are one point
     weigh(person, 80.5, on="2026-12-16")
     chart = progress.bodyweight_view(person)["bodyweight"]
-    assert [p["kg"] for p in chart["points"]] == [80.5, 81]
+    assert [p["kg"] for p in chart["points"]] == [80.5, 82]  # a day's last weigh-in
     assert chart["latest"]["kg"] == 82
     assert services.get_trends(person)["bodyweight"]["now"] == 82
     assert "error" in weigh(person, 81, occurred_at=DAY + "T23:00:00-08:00")

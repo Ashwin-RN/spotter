@@ -56,7 +56,9 @@ def test_past_it_the_way_that_was_said_is_there_and_the_other_way_is_a_goal_ahea
     assert weigh(person, direction="down")["progress"]["status"] == "reached"
     ahead = weigh(person)
     assert ahead["progress"]["status"] == goals.NO_DATE and ahead["progress"]["direction"] == "up"
-    assert "offer" not in ahead and "It starts from 72 kg." in ahead["saved"]
+    # One ahead gets no goal further on. A new goal of weight gets the daily target that leads there: 1.6 g x 72 kg = 115 g.
+    assert "further on" not in ahead["offer"] and "115 g of protein" in ahead["offer"]
+    assert "It starts from 72 kg." in ahead["saved"]
 
 
 def test_the_day_is_the_first_of_the_run_up_to_now(person, diary):

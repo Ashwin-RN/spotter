@@ -492,6 +492,11 @@ def test_over_120_made_up_workouts_no_number_moves_and_nothing_said_is_lost(pers
     after = entries(person)
     assert [numbers(x) for x in after] == [numbers(x) for x in before] and batch != second
     filled = 0
+    for row in again:  # a lift's first set has none before it to go on from, so there it is not kept
+        for lift in (SQUAT, BENCH):
+            first_set = next((x for x in row["sets"] if x["exercise"] == lift), {})
+            if first_set.get("same_set"):
+                del first_set["same_set"]
     for was, now, row in zip(before, after, sorted(again, key=lambda x: x["date"])):
         for old, new, came in zip([said_of(was), *said_in(was)], [said_of(now), *said_in(now)],
                                   [{k: v for k, v in row.items() if k not in ("kind", "date", "sets")}, *(

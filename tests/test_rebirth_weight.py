@@ -60,14 +60,14 @@ def test_raw_daily_trend_and_legacy_safety(person):
     assert day["weigh_in"]["kg"] == 82 and day["mean_kg"] == 81
     assert [r["kg"] for r in day["readings"]] == [80, 82]
     trend = services.get_trends(person)["bodyweight"]
-    assert [p["kg"] for p in trend["series"]] == [79, 81]
+    assert [p["kg"] for p in trend["series"]] == [79, 82]  # a day's weight is its last weigh-in
     assert trend["weigh_ins_28d"] == 3
     assert services.log_bodyweight(person, {"kg": 81}, "claude")["error"] == "ambiguous_weight"
     assert weigh(person, 82)["duplicate"]
     assert not weigh(person, 82, allow_repeat=True)["duplicate"]
     assert len(services.get_data(person, {"area": "weigh_ins"})["rows"]) == 4
     rows = services.get_data(person, {"area": "days", "fields": ["date", "weight_kg"]})["rows"]
-    assert rows[:2] == [[DAY, 81.33], [YESTERDAY, 79]]
+    assert rows[:2] == [[DAY, 82], [YESTERDAY, 79]]
 
 
 def test_stale_edit_undo_delete_restore_and_owner(person, make_user):

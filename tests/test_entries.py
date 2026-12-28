@@ -313,7 +313,7 @@ def test_editing_a_food_entrys_kcal_makes_it_the_persons_number(user):
     r = edit(user, "food_entry", guess["ids"][0], kcal=150)
     assert r["changed"] == ["kcal"] and r["after"]["kcal"] == 150
     assert (r["before"]["source"], r["after"]["source"], r["after"]["estimated"]) == ("claude_estimate", "you_said", False)
-    assert r["summary"] == "Food entry changed: kcal from 180 to 150." and "you_said" in r["note"]
+    assert r["summary"] == "Food entry changed: It was 180 kcal." and "you_said" in r["note"]
     roti = services.save_food(user.id, {"name": "Roti", "serving_label": "1", "kcal_per_serving": 120}, "web")
     by_id = meal_of(user, saved_food_id=roti["id"], servings=2)
     r = edit(user, "food_entry", by_id["ids"][0], kcal=250)
@@ -538,7 +538,7 @@ def test_a_speed_worked_out_in_an_edit_is_summarised_as_stored(user):
 
 # ---------------------------------------------------------------- log's kind words (log-and-guide.md, decision 52)
 
-def test_a_delete_previewed_by_log_s_word_is_confirmed_by_the_table_word_and_the_other_way(user):
+def test_a_delete_previewed_by_log_s_word_is_confirmed_by_the_table_word_and_the_other_way(user, older_entries):
     assert "error" not in services.set_delete_in_chat(user.id, "chat")  # 2026-12-15, delete by link: chat mode
     session = log_session(user)
     preview = services.delete_entry(user.id, "lifts", session["id"], "claude")

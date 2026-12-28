@@ -97,7 +97,7 @@ def test_a_row_says_the_note_it_had_only_where_that_was_another(page):
         [row] = page.sent(text, *chosen)["rows"]
         assert row["notes_before"] == note
     [row] = page.sent(hevy(("normal", ""), ("dropset", "")))["rows"]
-    assert "notes_before" not in row and row["notes"] == "set_type, Back Squat: set 2 dropset"
+    assert row["notes_before"] == "set_type, Back Squat: set 2 dropset" and "notes" not in row  # a drop is said on its set
     [row] = page.sent(HEVY + 'Ride,"12 Dec 2026, 18:30",,,Cycling,,,0,normal,,,3.5,900,8\n')["rows"]
     assert row["notes"] == "rpe: 8" and "notes_before" not in row  # a ride keeps it in its note, as it did
 

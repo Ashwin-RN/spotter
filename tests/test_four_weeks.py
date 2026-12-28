@@ -173,8 +173,8 @@ def test_get_goals_numbers_for_the_fixed_day(user):
     r = services.get_goals(user.id)
     assert r["today"] == "2026-11-10" and r["closed"] == [] and "note" not in r
     weight, squat, run = r["goals"]
-    # A body weight or lift goal's start_value and latest come back at 1 dp (stage 6, section D): the
-    # 7-day average 79.01 is 79.0, the squat's 93.33 and 107.92 are 93.3 and 107.9. The pace, the
+    # A body weight goal's latest is the latest weigh-in, 78.6, never an average: (77 - 78.6) / 8 weeks is -0.2 a week needed.
+    # A lift goal's start_value and latest come back at 1 dp (stage 6, section D): the squat's 93.33 and 107.92 are 93.3 and 107.9. The pace, the
     # projection and the dates are worked out from the unrounded figures, so they do not move. The
     # run, a cardio time goal, keeps its precision.
     assert {k: weight[k] for k in ("label", "kind", "unit", "start_value", "start_date", "direction", "target_value",
@@ -182,7 +182,7 @@ def test_get_goals_numbers_for_the_fixed_day(user):
                                    "projected_date")} == {
         "label": "Body weight 77 kg", "kind": "bodyweight", "unit": "kg", "start_value": 79.9,
         "start_date": "2026-10-14", "direction": "down", "target_value": 77.0, "target_date": "2027-01-05",
-        "latest": 79.0, "status": "on track", "needed_per_week": -0.25, "actual_per_week": -0.29,
+        "latest": 78.6, "status": "on track", "needed_per_week": -0.2, "actual_per_week": -0.29,
         "projected_date": None}  # a first day alone has no middle day
     assert weight["projection"]["projected"] == 76.66 and weight["projection"]["points_used"] == 28
     assert {k: squat[k] for k in ("label", "exercise", "start_value", "start_date", "target_date", "latest", "status",
@@ -199,7 +199,7 @@ def test_get_goals_numbers_for_the_fixed_day(user):
         "target_date": "2027-01-05", "latest": 29.5, "status": "on track", "needed_per_week": -0.31,
         "actual_per_week": -0.5, "projected_date": None}
     assert run["projection"]["projected"] == 25.29
-    assert weight["projection"]["latest"] == 79.0 and squat["projection"]["latest"] == 107.9
+    assert weight["projection"]["latest"] == 78.6 and squat["projection"]["latest"] == 107.9
     assert run["projection"]["latest"] == 29.5
     assert r["summary"] == ("3 open goals: Body weight 77 kg by Tue 5 Jan 2027, on track. Back Squat 120 kg by "
                             "Tue 2 Feb 2027, on track. Outdoor Run 5 km in 27:00 by Tue 5 Jan 2027, on track.")
@@ -207,7 +207,7 @@ def test_get_goals_numbers_for_the_fixed_day(user):
 
 def test_the_plan_line_of_the_three_goals_on_the_fixed_day(user):
     """Stage 6, E1, worked out a second way: the straight line from each goal's start to its target, read
-    on 2026-11-10, against the goal's now (79.01, 107.92 and 29.5 from the test above)."""
+    on 2026-11-10, against the goal's now (78.6, 107.92 and 29.5 from the test above)."""
     added(user)
     weight, squat, run = services.get_goals(user.id)["goals"]
     today = NOW.date()
@@ -219,14 +219,13 @@ def test_the_plan_line_of_the_three_goals_on_the_fixed_day(user):
         return start + (target - start) * (today - a).days / (b - a).days, abs(target - start) / (b - a).days
 
     # Body weight: 79.9 on 14 Oct to 77 on 5 Jan is 83 days; 27 are gone. 79.9 - 2.9 x 27 / 83 = 78.9566.
-    # A down goal: ahead_by = plan - now = 78.9566 - 79.01 = -0.0534, behind. Now and plan both print 79 kg,
-    # and the gap is real at 1 dp: close-call rule 2, so the sentence and ahead_by carry 2 dp. -0.0534 kg
-    # over 2.9 / 83 = 0.0349 kg a day is -1.53 days: -2. The tag says on track: the two disagree (E1).
+    # A down goal: ahead_by = plan - now = 78.9566 - 78.6 = 0.3566, 0.4 kg ahead.
+    # 0.3566 kg over 2.9 / 83 = 0.0349 kg a day is 10.21 days: 10.
     plan, per_day = line(79.9, "2026-10-14", 77.0, "2027-01-05")
-    assert abs(plan - 78.95663) < 1e-5 and abs((plan - 79.01) / per_day - -1.5276) < 1e-4
+    assert abs(plan - 78.95663) < 1e-5 and abs((plan - 78.6) / per_day - 10.2069) < 1e-4
     assert {k: weight[k] for k in ("should_be_today", "ahead_by", "days_ahead", "vs_plan", "plan_line")} == {
-        "should_be_today": 79.0, "ahead_by": -0.05, "days_ahead": -2, "vs_plan": "behind",
-        "plan_line": "79.01 kg now against 78.96 kg on the plan line today: 0.05 kg behind."}
+        "should_be_today": 79.0, "ahead_by": 0.4, "days_ahead": 10, "vs_plan": "ahead",
+        "plan_line": "78.6 kg now against 79 kg on the plan line today: 0.4 kg ahead."}
     assert weight["status"] == "on track"
     # Back Squat: 93.33 on 14 Oct to 120 on 2 Feb is 111 days; 27 gone. 93.33 + 26.67 x 27 / 111 = 99.8173.
     # Up: 107.92 - 99.8173 = 8.1027 ahead, 8.1 kg; over 26.67 / 111 = 0.2403 kg a day, 33.72 days: 34.
@@ -248,14 +247,16 @@ def test_get_trends_numbers_for_the_fixed_day(user):
     added(user)
     r = services.get_trends(user.id)
     bw = r["bodyweight"]
-    # now is the latest weigh-in, the seed's 28th draw, 78.6 (seeded_weights), not the 7-day average. The smoothed
-    # figures are at 1 dp: 79.22 is 79.2, 79.71 is 79.7. The rate is worked out
-    # from the unrounded line, so it does not move.
-    assert {k: bw[k] for k in ("now", "smoothed", "rate_per_week", "rate_window", "weigh_ins_28d")} == {
-        "now": 78.6, "smoothed": 79.2, "rate_per_week": -0.24,
-        "rate_window": {"from": "2026-10-27", "to": "2026-11-10", "days": 14}, "weigh_ins_28d": 28}
-    assert bw["series"][0] == {"date": "2026-10-14", "kg": 79.9, "smoothed": 79.9}
-    assert bw["series"][-15] == {"date": "2026-10-27", "kg": 79.4, "smoothed": 79.7}
+    # now is the latest weigh-in, the seed's 28th draw, 78.6 (seeded_weights), not the 7-day average. The rate is the straight
+    # line through all 28 of them, least squares, worked out here a second way: -0.2866 a week.
+    drawn = seeded_weights()
+    mean = sum(drawn) / 28
+    assert round(7 * sum((n - 13.5) * (kg - mean) for n, kg in enumerate(drawn)) / sum((n - 13.5) ** 2 for n in range(28)), 2) == -0.29
+    assert {k: v for k, v in bw.items() if k != "series"} == {
+        "now": 78.6, "now_on": "2026-11-10", "rate_per_week": -0.29,
+        "rate_window": {"from": "2026-10-14", "to": "2026-11-10", "days": 27, "weighed": 28}, "weigh_ins_28d": 28}
+    assert bw["series"][0] == {"date": "2026-10-14", "kg": 79.9} and [p["kg"] for p in bw["series"]] == drawn
+    assert bw["series"][-15] == {"date": "2026-10-27", "kg": 79.4}
     # Food adds up through a day, so today, not over yet, is in no average (figures-phase-1.md, 1m): 6 of the last 7
     # days and 27 of the last 28. seeded_day_totals works each of these out again from the seed's own draws.
     assert r["calories"] == {"avg_7d": 2228, "days_logged_7d": 6, "avg_28d": 2198, "days_logged_28d": 27,
@@ -271,7 +272,7 @@ def test_get_trends_numbers_for_the_fixed_day(user):
     assert r["maintenance_note"] is None and "note" not in r   # a rate, so nothing to say
     # The field keeps whole kcal; the summary says the nearest 10 (D11): 2516 is "about 2,520 kcal".
     assert "Maintenance about 2,520 kcal a day, from 20 logged days of the last 21." in r["summary"]
-    assert r["summary"].startswith("Body weight 78.6 kg now, smoothed 79.2 kg, -0.24 kg a week. Calories 2,228 a day "
+    assert r["summary"].startswith("Body weight 78.6 kg, the latest weigh-in, -0.29 kg a week. Calories 2,228 a day "
                                    "over 6 logged days of the last 7, 2,198 over 27 of the last 28, without "
                                    "today, which is not over yet.")
 
@@ -281,7 +282,7 @@ def test_goal_charts_agrees_with_get_goals(user):
     added(user)
     charts, listed = services.goal_charts(user.id), services.get_goals(user.id)
     assert set(charts) == {"today", "goals", "closed"} and "note" not in listed  # closed: hardening D6
-    assert [n["now_basis"] for n in charts["goals"]] == ["average_7d", "best_28d", "best_28d"]
+    assert [n["now_basis"] for n in charts["goals"]] == ["latest_weigh_in", "best_28d", "best_28d"]
     assert [n["plan_line"] for n in charts["goals"]] == [n["plan_line"] for n in listed["goals"]]
 
 

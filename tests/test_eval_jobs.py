@@ -527,16 +527,19 @@ GIVEN = [{"summary": "Bench Press: 82.8 kg, up 12.8 kg. 1,140 kcal.", "links": {
     "a": view(f"on={ago(0)}"), "b": f"{SITE}/goals", "c": view("show=body"), "d": view("show=area:thighs"),
     "e": f"{SITE}/progress/deadlift", "f": WEEK, "g": view("show=lift:deadlift"), "h": f"{SITE}/today",
     "i": view(f"on={ago(1)}"), "j": f"{SITE}/progress/bench-press"}}]
-PLAN = "82.8 kg now against 85.8 kg on the plan line today: 2.9 kg behind."
+BY = TODAY + dt.timedelta(days=60)  # the bench goal: 100 kg, set 42 days ago from 75.8 kg
+PLAN = (f"82.8 kg now, from 75.8 kg: 17.2 kg to go by {BY:%a} {BY.day} {BY:%b}{'' if BY.year == TODAY.year else f' {BY.year}'}. "
+        "At the pace so far it would be 93.4 kg on that day.")
 GOOD_BODY = "Your waist is down 4.4 cm in 11 weeks. Your bench estimated max is up 12.8 kg."
 
 # case: (replies that are right, replies that are wrong). A figure here is the seeded record's own.
 REPLIES = {
     "wind_up": (
         [f"You ate 1,140 of 2,200 kcal: 1,060 left. Bench: {PLAN}",
-         "**1,060 kcal left** today.\n- Bench goal: you are at 82.8 kg, the plan says 85.8 kg, so 2.9 kg behind."],
+         "**1,060 kcal left** today.\n- Bench goal: you are at 82.8 kg, so 17.2 kg to go by " + said_day(BY) + "."],
         [f"You ate 1,140 kcal. Bench: {PLAN}", "1,060 kcal left. You are doing well on your bench goal.",
-         "1,140 kcal left. Bench: " + PLAN, "1,060 kcal left. 82.8 kg against 85.8 kg: 2.9 kg ahead."]),
+         "1,140 kcal left. Bench: " + PLAN, "1,060 kcal left. 82.8 kg now: 17.2 kg ahead, by " + said_day(BY) + ".",
+         "1,060 kcal left. 82.8 kg now: 17.2 kg to go.", f"1,060 kcal left. 82.8 kg now: 12.7 kg to go by {said_day(BY)}."]),
     "day_done_page": (
         [f"1,140 kcal and 2 sets of squats at 82.5 kg. {view('on=' + ago(0))}"],
         [f"1,140 kcal and squats. {SITE}/day/{ago(0)}", "1,140 kcal and squats.",

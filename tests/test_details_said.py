@@ -305,7 +305,7 @@ def test_get_log_says_them_in_words_and_under_one_key_there_only_when_there_are_
         "Set 1": "220.45 lb × 5", "Set 2": "220.45 lb × 5, 2 reps left, paused"}
     for row, said in ((signed_in.row(lifts, "The whole session"), "effort 7 of 10, 50 min"),
                       (signed_in.row(signed_in.panel(page, "Cardio"), "Outdoor Run"), "1,000 ft climbed, blue Pegasus"),
-                      (signed_in.row(signed_in.panel(page, "Also logged"), "Climb, V scale"), "Moonlight")):
+                      (signed_in.row(signed_in.panel(page, "Also logged"), "V scale climb"), "Moonlight")):
         assert [signed_in.text(p) for p in row.find_all("p", "entry-note")] == [said]
     assert not re.search(r'<input[^>]*name="(?:reps_left|effort|details)', page)  # shown, with no form
 

@@ -690,9 +690,9 @@ class _Moment:
         points = [mark(point) for point in held.points]
         if not points:
             return (("", ()),)
-        own = self.figures("weight")
+        weighed = self.figures("weight")  # a week's point stands on its first day, whichever days it has: a hole is of the days
+        self.seek("weight", weighed, weighed, ("week", 1) if held.by == "week" else None)
         self.line_of_weight = held
-        self.seek("weight", own, own, ("week", 1) if held.by == "week" else None)
         return (("", _one_line(points, day_rules.breaks(day for day, _ in self.weighed))),)
 
     def lifted(self, exercise: str) -> dict:

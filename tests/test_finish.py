@@ -186,7 +186,7 @@ def test_a_first_day_alone_is_said_from_a_third_of_the_way_to_the_middle(first, 
 
 def test_a_goal_under_4_weeks_old_with_days_enough_says_why_it_has_no_status():
     found = finish.ahead(line(range(0, 100, 2)), on(99), 70.0, True, since=D0)
-    why = " This goal is under 4 weeks old: too early to call it on track or behind."
+    why = " This goal is under 4 weeks old: too early to say whether it comes by its date."
     assert finish.said(found, on(99), "not enough data") == finish.said(found, on(99), "behind") + why
 
 

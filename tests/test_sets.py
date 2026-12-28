@@ -413,17 +413,17 @@ def test_a_lift_goal_refuses_a_band_lift_and_an_assisted_lift_even_with_a_sessio
         assert s.scalars(select(Goal)).all() == []
 
 
-def test_a_pull_up_or_push_up_goal_behaves_as_before(uid, make_user):
-    # Not changed by the note of 2026-11-20. Logged at 0 kg alone there is no estimated max to start from, so the goal
-    # is refused as nothing logged to start from; a start_value, or a set with added weight, starts it.
+def test_a_pull_up_or_push_up_goal_starts_from_added_weight_alone(uid, make_user):
+    # Logged at 0 kg alone there is no estimated max to start from, so the goal is saved with no start yet (28 December
+    # 2026; it was refused); a start_value, or a set with added weight, starts it.
     goal = {"kind": "lift", "target_value": 100, "target_date": "2027-03-31"}
     for name in ("Pull-Up", "Push-Up"):
         out = services.log_lifts(uid, {"date": DAY, "sets": [{"exercise": name, "exact": True, "weight_kg": 0,
                                                               "reps": 10}]}, "claude")
         assert "error" not in out, out
         r = services.set_goal(uid, {**goal, "exercise": name}, "claude")
-        assert (r["error"], r["message"], r["field"]) == (
-            "missing_field", f"There is no logged {name} to start this goal from.", "start_value"), r
+        assert "error" not in r and (r["goal"]["start_value"], r["progress"]["latest"]) == (None, None), r
+        assert r["saved"].endswith(f"No start yet: it counts from the first session with {name}."), r
         started = services.set_goal(uid, {**goal, "exercise": name, "start_value": 20}, "claude")
         assert "error" not in started, started
     other = make_user(time_zone="UTC").id

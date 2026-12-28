@@ -46,11 +46,11 @@ def test_sets_under_the_goal_s_weight_leave_it_at_0_and_one_at_it_moves_it(site)
     assert held["latest"] == 1
 
 
-def test_a_goal_of_reps_with_no_weight_still_asks_and_takes_0(site):
+def test_a_goal_of_reps_with_no_weight_waits_for_the_first_set_and_takes_0(site):
     client, token, _, _ = site
-    asked = goal(client, token, exercise="Pull-Up", target_value=5)
-    assert asked["error"] == "missing_field" and asked["errors"][0]["field"] == "start_value" if "errors" in asked \
-        else asked["field"] == "start_value"
+    waits = ok(goal(client, token, exercise="Pull-Up", target_value=5))           # a goal needs no first entry
+    assert waits["goal"]["start_value"] is None
+    assert waits["saved"].endswith("No start yet: it counts from the first set of Pull-Up.")
     assert ok(goal(client, token, exercise="Pull-Up", target_value=5, start_value=0))["goal"]["start_value"] == 0
 
 
@@ -128,10 +128,10 @@ def test_a_new_lift_holds_up_nothing_else_that_was_said(site):
     assert owned(uid) == [NEW] and "Made" not in again["results"][0]["summary"]
 
 
-def test_a_new_activity_is_asked_about(site):
+def test_a_new_activity_is_kept_as_theirs(site):
     client, token, uid, _ = site
     out = call(client, token, "log", kind="cardio", parts=[{"movement": "Zorbo Glide", "minutes": 20}])
-    assert out["error"] == "unknown_exercise" and owned(uid) == []
+    assert "error" not in out and owned(uid) == ["Zorbo Glide"]
 
 
 def test_a_refused_log_keeps_no_name(site):

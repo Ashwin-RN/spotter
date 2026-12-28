@@ -138,10 +138,13 @@ def test_the_first_entry_offers_the_setup_once_and_again_never(site):
 
 def test_the_offer_comes_with_items_too_and_only_when_something_was_written(site):
     client, token, uid, _ = site
-    refused = call(client, token, "log", items=[FIRST["food"][0], {"kind": "food", "details": {}}])
+    wrong = {"kind": "food", "details": {"entries": [{"description": "rice", "kcal": -5}]}}
+    refused = call(client, token, "log", items=[FIRST["food"][0], wrong])
     assert "error" in refused and "first_log" not in refused
-    out = ok(call(client, token, "log", items=[FIRST["food"][0], FIRST["lifts"][0]]))
-    assert out["first_log"] == OFFER and len(out["results"]) == 2
+    waits = call(client, token, "log", items=[{"kind": "food", "details": {}}])  # nothing whole in it: nothing written
+    assert "first_log" not in waits
+    out = ok(call(client, token, "log", items=[FIRST["food"][0], {"kind": "food", "details": {}}, FIRST["lifts"][0]]))
+    assert out["first_log"] == OFFER and [bool(r.get("waiting")) for r in out["results"]] == [False, True, False]
     assert "first_log" not in ok(call(client, token, "log", items=[FIRST["bodyweight"][0]]))
 
 

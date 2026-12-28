@@ -1,6 +1,7 @@
 """What the end review of the figures rebuild found in what is worked out (contracts figures-phase-1, -2 and -3): each fault as
 the rule it broke, on a record worked out by hand."""
 import random
+import re
 from dataclasses import replace
 from datetime import date, timedelta
 from fractions import Fraction
@@ -160,9 +161,9 @@ def test_under_a_week_there_is_no_figure_a_week(diary):  # noqa: F811
     from dataclasses import replace
     ask, _ = page_reads.asked(uid, ["sets~near-failure"])
     [day] = page_reads.answer(uid, replace(ask, on=(ago(2), ago(2))))["results"]
-    assert "a week" not in " ".join(day["says"]) and "chest 7;" in " ".join(day["says"])
+    assert "a week" not in " ".join(day["says"]) and re.search(r"chest 7\.(?!\d)", " ".join(day["says"]))
     [week] = page_reads.answer(uid, replace(ask, on=(ago(6), ago(0))))["results"]
-    assert "a week" in " ".join(week["says"]) and "chest 7;" in " ".join(week["says"])
+    assert "a week" in " ".join(week["says"]) and re.search(r"chest 7\.(?!\d)", " ".join(week["says"]))
 
 
 def test_hard_sets_are_a_number_of_the_day_like_any_other(diary):  # noqa: F811

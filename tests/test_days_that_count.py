@@ -8,7 +8,7 @@ import pytest
 
 from app import agent_text, day_rules, db, mcp_schemas, shape_store
 from app.models import User
-from app.services import days, page_reads, trends
+from app.services import days, page_reads, trends, wants
 from tests import signed_in
 from tests.test_day_page import words
 from tests.test_day_people import PEOPLE, crosses_zones, never_says, one_entry, steady
@@ -241,7 +241,7 @@ def test_one_climb_and_one_day_said_trained_hold_the_same_weeks_as_a_lift(send):
     told(send, "trained", 4)                    # Sun 13 Dec
     assert "Weeks with a workout, Monday to Sunday: 3 in a row since Mon 23 Nov, 3 of 3 weeks" in send("get_trends")["summary"]
     logged = send("log", kind="lifts", parts=[{"movement": "squat", "weight": 60, "reps": 5}])
-    assert "First workout since Monday: 4 weeks in a row with a workout." in logged["summary"]     # the first workout of this week
+    assert "First workout this week: 4 weeks in a row with a workout." in logged["summary"]     # the first workout of this week
     told(send, "trained", 0)
     assert send("get_trends")["sessions"]["this_week"] == 2 and "no_details" in send("get_trends")["sessions"]
 
@@ -388,6 +388,8 @@ def test_a_yes_that_brings_a_question_back_says_so(send):
     def ate():
         return send("log", kind="food", allow_repeat=True, details={"entries": [{"description": "Dal", "kcal": 500}]})
     ate()  # the first entry has an offer of its own
+    with db.session_scope() as s:  # what they work towards is said, else that is the question of a later day
+        wants.keep(s, send.uid, {"towards": "said"})
     for day in (17, 18):
         send.clock[0] = datetime(2026, 12, day, 21, tzinfo=timezone.utc)
         assert "ask" in ate()

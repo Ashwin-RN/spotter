@@ -125,10 +125,14 @@ def test_a_weight_in_lb_is_met_by_a_set_that_says_the_same_in_lb(person, diary):
     ({"exercise": "Pull-Up", "target_value": 101}, [("invalid_field", "target_value")]),
     ({"exercise": "Pull-Up", "target_value": 8.5}, [("invalid_field", "target_value")]),
     ({"exercise": "Back Squat", "at_weight": 501, "target_value": 5}, [("invalid_field", "at_weight")]),
-    ({"exercise": "Back Squat", "at_weight": "heavy", "target_value": 5}, [("invalid_field", "at_weight")]),
-    ({"exercise": "Pull-Up", "target_value": 8}, [("missing_field", "start_value")])])
+    ({"exercise": "Back Squat", "at_weight": "heavy", "target_value": 5}, [("invalid_field", "at_weight")])])
 def test_what_a_reps_goal_refuses(person, sent, wrong):
     assert problems(ask(person, kind="reps", **sent)) == wrong
+
+
+def test_a_reps_goal_with_nothing_logged_waits_for_the_first_set(person):
+    out = ok(ask(person, kind="reps", exercise="Pull-Up", target_value=8))      # refused for its start until 28 December 2026
+    assert out["goal"]["start_value"] is None and out["saved"].endswith("No start yet: it counts from the first set of Pull-Up.")
 
 
 def test_one_rep_is_one_rep_and_a_reached_goal_names_its_set(person, diary, clock):
@@ -165,11 +169,13 @@ def test_a_distance_in_miles_is_kept_in_km_and_said_in_miles(person, diary):
     ok(services.update_settings(person, {"distance_unit": "mi"}, "web"))
     goal = one(person)
     assert goal["label"] == "Outdoor Run 6.2 mi" and goal["plan_line"] == "On the plan line today, at 3 mi."
-    refused = ask(person, kind="distance", exercise="Outdoor Run", distance_mi=2)
+    refused = ask(person, goal_id=goal["goal_id"], distance_mi=2)            # a goal on its way keeps its way
     assert problems(refused) == [("wrong_direction", "target_value")] and "above 3 and at most 186.41 mi" in refused["fix"]
     diary.cardio(ago(0), "Outdoor Run", 60, 9.98)       # 6.2 mi, as the log keeps it
     diary.save()
     assert one(person)["status"] == "reached"
+    done = ok(ask(person, kind="distance", exercise="Outdoor Run", distance_mi=2))      # run already: saved, and reached
+    assert (done["progress"]["status"], done["progress"]["label"]) == ("reached", "Outdoor Run 2 mi")
 
 
 def test_the_target_comes_in_one_field_and_can_be_changed_in_either(person, diary):
@@ -189,9 +195,9 @@ def test_the_target_comes_in_one_field_and_can_be_changed_in_either(person, diar
 
 
 def test_with_nothing_logged_the_start_is_in_the_unit_the_target_came_in(person):
-    refused = ask(person, kind="distance", exercise="Outdoor Run", distance_mi=6)
-    assert problems(refused) == [("missing_field", "start_value")] and "in mi" in refused["fix"]
-    assert "session of Outdoor Run with a distance" in refused["message"]
+    waits = ok(ask(person, kind="distance", exercise="Outdoor Run", distance_mi=6))
+    assert waits["goal"]["start_value"] is None and waits["goal"]["target_value"] == 9.66       # 6 x 1.609344
+    assert waits["saved"].endswith("No start yet: it counts from the first session of Outdoor Run with a distance.")
     assert ok(ask(person, kind="distance", exercise="Outdoor Run", distance_mi=6, start_value=3))["goal"]["start_value"] == 4.83
 
 
@@ -292,12 +298,12 @@ def test_a_grade_that_can_not_be_read_is_said_and_never_guessed(person, diary):
     assert problems(ask(person, kind="climb")) == [("missing_field", "scale"), ("missing_field", "grade")]
 
 
-def test_a_grade_done_already_is_refused_by_its_name(person, diary):
+def test_a_grade_done_already_is_saved_as_reached_by_its_name(person, diary):
     diary.climb(ago(3), "5.10a", scale="YDS")
     diary.save()
-    out = ask(person, kind="climb", scale="YDS", grade="5.10")
-    assert problems(out) == [("wrong_direction", "grade")]
-    assert out["message"] == "5.10 is done already: 5.10a is the hardest done in the last 28 days."
+    out = ok(ask(person, kind="climb", scale="YDS", grade="5.10"))
+    assert (out["progress"]["status"], out["progress"]["latest_grade"]) == ("reached", "5.10a")
+    assert "Climb 5.10 " in out["saved"] and "They are there already. " in out["saved"] and "5.10a" in out["saved"]
 
 
 def test_a_grade_that_more_scales_have_is_said_with_its_scale(person):
@@ -345,22 +351,35 @@ def test_each_session_goes_by_the_body_weight_of_its_day(person, diary):
 def test_what_a_times_weight_goal_lacks_is_named(person, diary):
     diary.lift(ago(3), ("Back Squat", 90, 10))
     diary.save()
-    refused = ask(person, kind="times_weight", exercise="Back Squat", target_value=2)
-    assert refused["message"] == "There is no weigh-in logged to start this goal from."
+    waits = ok(ask(person, kind="times_weight", exercise="Back Squat", target_value=2))
+    assert waits["goal"]["start_value"] is None
+    assert waits["saved"].endswith("No start yet: it counts from the first session with Back Squat and a weigh-in.")
+    ok(ask(person, goal_id=waits["id"], status="dropped"))
     ok(ask(person, kind="times_weight", exercise="Back Squat", target_value=2, start_value=1.5))
     assert one(person)["note"] == "No weigh-in logged yet, so no day can be given."
     diary.weigh(ago(1), 80)
     diary.save()
     assert one(person)["note"] == "No set of Back Squat since the first weigh-in logged yet, so no day can be given."
-    assert "no set of Deadlift logged" in ask(person, kind="times_weight", exercise="Deadlift", target_value=2)["message"]
+    other = ok(ask(person, kind="times_weight", exercise="Deadlift", target_value=2))
+    assert other["goal"]["start_value"] is None and other["progress"]["note"].startswith("No set of Deadlift logged yet")
 
 
-@pytest.mark.parametrize("target, wrong", [(0, "invalid_field"), (10.01, "invalid_field"), (1.2, "wrong_direction")])
+@pytest.mark.parametrize("target, wrong", [(0, "invalid_field"), (10.01, "invalid_field")])
 def test_what_a_times_weight_goal_refuses(person, diary, target, wrong):
     diary.lift(ago(3), ("Back Squat", 90, 10))
     diary.weigh(ago(1), 80)
     diary.save()
     assert problems(ask(person, kind="times_weight", exercise="Back Squat", target_value=target)) == [(wrong, "target_value")]
+
+
+def test_a_times_weight_goal_under_where_they_are_is_reached_and_one_on_its_way_keeps_its_way(person, diary):
+    diary.lift(ago(3), ("Back Squat", 90, 10))                                  # 90 x (1 + 10 / 30) = 120, over 80: 1.5
+    diary.weigh(ago(1), 80)
+    diary.save()
+    done = ok(ask(person, kind="times_weight", exercise="Back Squat", target_value=1.2))
+    assert (done["progress"]["status"], done["progress"]["latest"]) == ("reached", 1.5)
+    way = ok(ask(person, kind="times_weight", exercise="Back Squat", target_value=2))["id"]
+    assert problems(ask(person, goal_id=way, target_value=1.2)) == [("wrong_direction", "target_value")]
 
 
 # ================================================================ what a goal is of
@@ -578,7 +597,13 @@ def test_the_page_says_each_figure_with_its_word(site, clock, units):
         goal = shown[kind] = signed_in.goal(page, g["goal_id"])
         now, plan = (said.replace("\xa0", " ") for said in (goal["way"]["says"].removeprefix("Now ").split(". It started at ")[0],
                                                             dict(goal["facts"])["Plan for today"]))
-        assert g["plan_line"].startswith(f"{now} now against {plan} on the plan line today: "), (kind, g["plan_line"])
+        # Behind the line the goal's sentence says what is left and by when, and the plan's figure is the page's own fact: it is
+        # the goal's, as its sentence would say it.
+        assert g["vs_plan"] == "behind" and g["plan_line"].startswith(f"{now} now"), (kind, g["plan_line"])
+        assert f" to go by {formatting.day(date.fromisoformat(g['target_date']), DAY)}." in g["plan_line"], g["plan_line"]
+        said = goals.plan_line(g["latest"], g["should_be_today"], g["ahead_by"], g["vs_plan"],
+                               goals.goal_quantity(kind, g["unit"]), False, units)
+        assert said.startswith(f"{now} now against {plan} on the plan line today: "), (kind, said, plan)
         assert goal["small"].startswith(goal["way"]["says"].split(" It started at ")[0] + " ") and "None" not in str(goal)
     assert shown["reps"]["small"].replace("\xa0", " ").startswith("Now 8 reps. ")
     pace = {kind: dict(goal["facts"])["Pace needed"].replace("\xa0", " ") for kind, goal in shown.items()}

@@ -86,7 +86,8 @@ GET_DESCRIPTION = (
 # workout is"
 KEY_WORDS = mcp_server.KEY_DESCRIPTION
 # C5b: a time and a distance in log's part words, a cardio number in log_cardio's, each the constant itself
-LIFT_IN = {"exercise": "The lift or the cardio activity, exactly as list_exercises gives it.",
+LIFT_IN = {"exercise": ("The lift or the cardio activity in the person's own words. One that is new is kept under them: no "
+                        "search first."),
            "sets": "How many sets of a lift, hold or carry, 1 to 10. Leave out for cardio.",
            "reps": "Reps in each set, a whole number from 1 to 100. Leave out for a hold, a carry or cardio.",
            "weight_kg": ("The weight in kg of a lift, a hold or a carry, 0 to 500, only when the person gave one. Help "
@@ -1762,8 +1763,10 @@ def test_the_statement_count_holds_with_nothing_logged_with_last_and_with_items_
 # 2026-11-21 and pinned: a typical account, and every limit at once. Measured again with C5b's fields on 2026-11-22
 # (time_s to speed_kmh, null where the kind has none, and log_with on every item): 25,129 and 2,295,023 before. rebirth.md, stage 8: each routine's revision, 13 bytes
 # (,"revision":1) for each of the 6 and the 20 routines: 30,937 and 2,343,423 before.
-TYPICAL_BYTES = 30673 + 6 * 13  # 2026-12-28: 30,937 before; the list's first 48 lifts are other lifts, some with fewer words
-LIMITS_BYTES = 2343423 + 20 * 13
+# 2026-12-28, a lift's sets say a weight once: 17 bytes fewer for each of 38 of the 48 lifts and 22 for the 10 said "each",
+# and at the limits 3 (" kg") for each of the 59 sets after the first, in 400 lifts. 30,751 and 2,343,683 before.
+TYPICAL_BYTES = 30673 + 6 * 13 - 38 * 17 - 10 * 22  # 2026-12-28: 30,937 before; the list's first 48 lifts are other lifts, some with fewer words
+LIMITS_BYTES = 2343423 + 20 * 13 - 400 * 59 * 3
 
 
 def answer_bytes(person_id: int) -> int:

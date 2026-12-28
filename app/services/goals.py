@@ -211,7 +211,8 @@ class Kind:
     empty(details), where it starts with nothing logged, when what the goal is of says it: None, and the first entry does. least:
     the lowest its start may be, where that is under any target: 0, for what they can not do yet.
 
-    When it may be reached: amount, whether its figures can be added and taken away. Those of a grade are its place in an
+    When it may be reached: food_leads, whether an amount of food a day leads there, so that one is offered (target_offer);
+    amount, whether its figures can be added and taken away. Those of a grade are its place in an
     order: they have no plan line, no pace and no day ahead. step: what one entry is logged in whole numbers of: a figure is
     at the target when the person stands within half a step of it. trials(points, today): the entries that say something of
     what the person can do, where not all of them do, and counts, what those are called.
@@ -242,6 +243,7 @@ class Kind:
     since: dict[str, str]
     first: str
     sent_as: str = "goal_target"
+    food_leads: bool = False
     above: bool = False
     whole: bool = False
     places: int = 2
@@ -320,7 +322,7 @@ KINDS: dict[str, Kind] = {
         "weigh_in", "weight", lambda g, name, units: f"Body weight {_weight(g.target_value, units)}",
         {"latest_weigh_in": "the latest weigh-in, on {on}"},
         "weigh-in",
-        sent_as="weight_target", things=("weight",), of="weight", on_line=True, rounds=True,
+        sent_as="weight_target", things=("weight",), of="weight", on_line=True, rounds=True, food_leads=True,
         stands=lambda g, loaded, today: metrics.goal_now("weigh_in", _scale(loaded), today),
         stood=lambda g, loaded, today, since, on=None: metrics.goal_now_series("weigh_in", _scale(loaded), today, since, on),
         readings=lambda g, loaded: _scale(loaded), thing="Body weight"),
@@ -2319,9 +2321,9 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
         for limit in rounded_limits(limit_numbers([goal], loaded, today, units=units)):
             out["limit"] = limit
         # One offer an answer, by where the goal stands. There already: _further's or _offered's, about the goal. Still on the way
-        # to a body weight: the daily target that leads there, when the goal is new or its figure or its date was sent.
+        # to one that food leads to: the daily target for it, when the goal is new or its figure or its date was sent.
         aimed = data.get("goal_id") in (None, "") or target is not None or target_date is not None or undated
-        if by == "claude" and goal.kind == "bodyweight" and aimed and progress and progress["status"] != "reached":
+        if by == "claude" and KINDS[goal.kind].food_leads and aimed and progress and progress["status"] != "reached":
             from app.services import target_offer  # here, not above: it reads the goals
             offer = target_offer.at_goal(s, user, today)
         if offer:

@@ -241,8 +241,13 @@ def test_a_new_goal_for_a_starts_from_as_numbers_not_bs(http, bob):
     later = (date.fromisoformat(ok(http, t, "whoami")["today"]) + timedelta(days=365)).isoformat()  # D15: was 2099
     result = call(http, t, "set_goal", {"kind": "lift", "exercise": "Back Squat", "target_value": 150,
                                         "target_date": later})
-    assert result["isError"] is True and result["structuredContent"]["error"] == "missing_field"
-    assert "start_value" in result["structuredContent"]["fix"]  # A has no squat to start from; B's is not used
+    # A has no squat to start from, and B's is not used: saved with no start (it was refused until 28 December 2026).
+    out = result["structuredContent"]
+    assert not result.get("isError") and out["goal"]["start_value"] is None and out["progress"]["latest"] is None
+    assert out["saved"].endswith("No start yet: it counts from the first session with Back Squat.")
+    figures = set(re.findall(r"\d+(?:\.\d+)?", str(result)))
+    assert "150" in figures and not figures & {"120", "120.0", "140", "140.0", "180", "180.0"}  # B's set, his max and his goal
+    assert "Bob" not in str(result)
 
 
 # ---------------------------------------------------------------- stage 5: goals of every kind, and the trends

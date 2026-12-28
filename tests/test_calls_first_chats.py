@@ -153,7 +153,13 @@ def test_the_words_are_no_name_or_alias_and_every_activity_is_on_the_list():
         assert activity in names and rules.name_key(word) not in listed_names, word
 
 
-@pytest.mark.parametrize("word", ["bike", "biking", "cycling", "cycle", "ride", "treadmill", "walkk", "jogg", "stroll"])
+def test_a_word_no_activity_is_near_is_kept_as_theirs(send):
+    out = run(send, "stroll")
+    assert activity_of(out) == "stroll" and out["summary"].startswith("stroll on Thu 17 Dec for 30:00.")
+    assert out["estimate"] is None and out["entry"]["estimated_kcal"] is None  # its calories are not known, and none are made up
+
+
+@pytest.mark.parametrize("word", ["bike", "biking", "cycling", "cycle", "ride", "treadmill", "walkk", "jogg"])
 def test_a_word_for_activities_that_cost_different_calories_or_none_is_refused_as_before(send, word):
     before = everything()
     out = run(send, word)

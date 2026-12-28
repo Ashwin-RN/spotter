@@ -38,6 +38,8 @@ from tests.conftest import TEST_DIR, claims, rpc, sign
 from tests.test_mcp import registered_tools
 from tests.test_web import seam, session_of, sign_in, web_client  # noqa: F401 - seam and web_client are fixtures
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 NOW = datetime(2026, 12, 17, 21, 30, tzinfo=timezone.utc)  # an evening, when Spotter may ask of the day's food
 STEM = {"A": "wkmja", "B": "qzvxb", "C": "vhgjc"}  # each word a person types begins with theirs, and no other word does
 KINDS = ("bodyweight", "lift_session", "cardio_entry", "measurement", "food_entry", *shapes.SHAPES, "context")  # what log takes

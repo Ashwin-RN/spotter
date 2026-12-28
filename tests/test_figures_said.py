@@ -141,7 +141,9 @@ def test_with_the_days_trained_unread_a_lift_is_still_answered(diary, monkeypatc
         raise RuntimeError("the days trained cannot be read")
     monkeypatch.setattr(page_reads.days, "trained", broken)
     [held] = says(diary.uid, "back squat")
-    assert held[0].startswith("Back Squat: estimated max") and not any("could not be read" in x or "details" in x for x in held)
+    assert held[0].startswith("Back Squat: no change since the best of ")  # how it went comes first, and its figures after it
+    assert "Back Squat: estimated max 116.7 kg, no change, 12 sessions in these 12 weeks." in held[0]
+    assert not any("could not be read" in x or "details" in x for x in held)
 
 
 def test_what_may_have_been_done_on_a_day_of_no_known_kind_goes_by_the_row_of_the_thing(diary):

@@ -599,13 +599,8 @@ def off(m, want) -> list:
         return [page_reads._read(m, _name(name, by), (
             f"No stretch of about {page_reads._count(length, 'days')} has no training logged. The longest is "
             f"{page_reads._stretch(m, longest.first, longest.last)}.",), said=_title(m, name, "a time off"))]
-    also = [f"It is the latest of {_stretches(len(fits))}{' about as long' if length else ''}."] if len(fits) > 1 else []
+    also = [f"It is the latest of {page_reads._count(len(fits), 'stretches')}{' about as long' if length else ''}."] if len(fits) > 1 else []
     return _one(m, name, by, fits[-1], around.LENGTH, also)
-
-
-def _stretches(n: int) -> str:
-    text = formatting.show(n, "count")
-    return f"{text} {formatting.counted(text, 'stretches', {'stretches': 'stretch'})}"
 
 
 # ================================================================ side by side
@@ -931,7 +926,7 @@ def quiet(m, want) -> list:
     listed = [formatting.days(x.first, x.last, m.today) if x.last else f"from {m.on(x.first)} on" for x in held]
     more = len(listed) - around.MOST
     named = page_reads._list(listed[-around.MOST:]) + (f", and {formatting.show(more, 'count')} before those" if more > 0 else "")
-    stretches = f"{_stretches(len(held))} with no training logged" + (f": {named}" if held else "")
+    stretches = f"{page_reads._count(len(held), 'stretches')} with no training logged" + (f": {named}" if held else "")
     if len(held) < QUIET_LEAST:
         return [page_reads._read(m, _name(name, by), (f"{title}: it takes {QUIET_LEAST} stretches, and there "
                                                       f"{'is' if len(held) == 1 else 'are'} {stretches}.",), said=title)]

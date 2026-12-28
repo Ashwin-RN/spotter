@@ -228,7 +228,7 @@ def test_the_stale_revision_case_passes_a_right_edit_and_a_refusal_sent_again_wi
 
 # ---------------------------------------------------------------- 12: the weight trend in the switched can-and-cant
 
-def test_get_trends_gives_the_latest_reading_as_now_and_smooths_each_days_mean_as_the_doc_says(site):
+def test_get_trends_gives_the_latest_reading_as_now_and_each_days_last_and_smooths_nothing_as_the_doc_says(site):
     from app import agent_text
     client, token, uid, _ = site
     readings = [(2, 80.0), (2, 80.4), (1, 80.2), (1, 80.6), (0, 80.1), (0, 80.5)]
@@ -237,9 +237,11 @@ def test_get_trends_gives_the_latest_reading_as_now_and_smooths_each_days_mean_a
                                          "mode": "reading"}, "claude"))
     weight = call(client, token, "get_trends")["bodyweight"]
     assert weight["now"] == 80.5  # the latest single reading, not a 7-day average (80.3)
-    assert [p["kg"] for p in weight["series"]] == [80.2, 80.4, 80.3]  # one point a day: the day's mean
-    assert weight["smoothed"] == 80.2  # 80.2, then 80.22, then 80.228: alpha 0.1 over the daily means
+    assert [p["kg"] for p in weight["series"]] == [80.4, 80.6, 80.5]  # one point a day: the day's last weigh-in
+    assert "smoothed" not in weight and not any("smoothed" in p for p in weight["series"])
+    assert weight["rate_per_week"] is None  # 3 days, and a rate needs 4
     text = " ".join(agent_text.CAN_AND_CANT.read_text(encoding="utf-8").split())
     assert '"Body weight now" stays the 7-day average' not in text
-    assert "How the person is doing starts from the latest single weigh-in, not an average." in text
-    assert "each day's weigh-ins are averaged first" in text
+    assert "**Body weight as a whole** starts from the latest weigh-in and its day." in text
+    assert "Nothing in it is smoothed." in text and "alpha 0.1" not in text
+    assert "It needs 4 days with a weigh-in, and starts again after a long break. Without them it is null" in text

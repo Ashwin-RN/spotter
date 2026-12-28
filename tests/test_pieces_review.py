@@ -306,7 +306,7 @@ def test_two_of_one_day_count_as_the_store_counts_two(diary):
     held = answered(diary.uid, "day")["results"][0]["says"]
     assert held[0] == "800 kcal so far." and "Food: 800 kcal so far." in held and len([x for x in held if x.startswith("Food: ")]) == 1
     assert "Waist: 85 cm." in held and "Waist: 84 cm." not in held and "Sleep: 7 hours." in held
-    assert "Weight: 80.5 kg, the mean of 2 weigh-ins." in held
+    assert "Weight: 81 kg, the last of 2 weigh-ins." in held
     assert answered(diary.uid, "waist")["summary"].startswith("Waist 85 cm on 17 Dec. One measurement so far")
     assert answered(diary.uid, "sleep")["summary"].startswith("Sleep: 7 hours on 17 Dec, the one day logged")
 
