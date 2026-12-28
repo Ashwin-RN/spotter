@@ -5,7 +5,7 @@ one set of figures. Nothing is worked out here but how a line is cut and how hig
 
 - A line stops where its record breaks off, at the mark of no figure the page's line has there, and says for how long.
 - What the answer left out, since the person never wants it brought up, is not drawn either.
-- A graph is never less high than a few times the least change that matters (charts._line), so a small wobble stays small.
+- A graph is never less high than a few times the least change that matters (plots._line), so a small wobble stays small.
 
 of(user_id, out)
     out: the finished answer of get_figures.
@@ -39,7 +39,7 @@ import logging
 from datetime import date, timedelta
 from types import SimpleNamespace
 
-from app import calllog, charts, db, formatting, pieces, users
+from app import calllog, db, formatting, pieces, plots, users
 from app.models import User
 from app.services import cards, memory, page_reads, subjects
 
@@ -147,7 +147,7 @@ def _part(drawing, held, unsaid, sets, drawn) -> dict | None:
         says.clear()  # a sentence of how figures are made, and of no thing
     if part["kind"] == "body":
         groups = [group for read in reads for group in read.groups or ()]
-        drawn = charts.body_figure(groups, part["name"])
+        drawn = plots.body_figure(groups, part["name"])
         order = [group["key"] for group in groups if group.get("key") in drawn["muscles"]]
         part["muscles"] = {name: [drawn["muscles"][name][key] for key in ("said", "shade")] for name in (*order, *drawn["muscles"])}
         part["shades"] = [list(one) for one in drawn["ranges"]]
@@ -193,7 +193,7 @@ def _day(day: date, today: date) -> str:
 
 
 def _row(group: dict) -> dict:
-    name, number, words = charts._group(group)
+    name, number, words = plots._group(group)
     return {"name": name, "number": None if number is None else float(number), "words": words}
 
 
@@ -209,9 +209,9 @@ def _lines(reads: list, held, unsaid, sets) -> list[dict]:
         went = held.went.get(pieces.read_name(own)) if own.piece.about != "goal" else None
         says = _said((f"{aim.about}. {aim.text}".strip() for read in some if read.piece.about == "goal" and (aim := held.went.get(pieces.read_name(read)))), unsaid)
         own_sets, first = _of_one(sets, name), True
-        for row in charts._strip_rows(some, held.first, held.last):
+        for row in plots._strip_rows(some, held.first, held.last):
             points, adds, total = row["points"], own.piece.daily == "amount", pieces.done(own.piece)
-            low, high = charts._line(points, row["small"], [number for plan in row["plans"] for _, number, _ in plan])[1]
+            low, high = plots._line(points, row["small"], [number for plan in row["plans"] for _, number, _ in plan])[1]
             when, spans = _when(points, total, held)
             if weight:
                 when = lambda day, own=weight["when"]: own.get(day) or _day(day, held.today)  # noqa: E731
