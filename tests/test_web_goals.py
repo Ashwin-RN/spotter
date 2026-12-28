@@ -190,14 +190,16 @@ def test_goals_text_is_escaped(signed, fake_goals):
     assert "<script>x" not in page and "&lt;script&gt;x&lt;/script&gt;" in page and "&lt;b&gt;n" in page
 
 
-def test_goals_page_needs_sign_in_and_has_no_script(client, fake_goals):
+def test_goals_page_needs_sign_in_and_has_the_sites_2_scripts(client, fake_goals):
     fake_goals(FOUR, CLOSED)
     r = client.get("/goals")
     assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
     sign_in(client)
     services.update_settings(only_user().id, {"time_zone": "Asia/Kolkata"}, "web")
     r = client.get("/goals")
-    assert r.headers["content-security-policy"] == CSP and "<script" not in r.text
+    assert r.headers["content-security-policy"] == CSP and r.text.count("<script") == 2
+    assert re.findall(r'<script src="([^"?]+)\?v=[0-9a-f]{12}" defer></script>', r.text) == [
+        "/static/site/page.js", "/static/site/tabs.js"]
     assert re.search(r"<[^>]+\son[a-z]+\s*=", r.text, re.I) is None and "style=" not in r.text
     assert '<a class="tab tab-goals" href="/goals" aria-current="page">Goals</a>' in r.text  # in the navigation
 
@@ -1933,16 +1935,16 @@ def test_rule_2_on_the_real_page_the_now_figure_is_plan_lines(signed, monkeypatc
         assert {g["kind"] for g in goals} == {"bodyweight", "lift", "cardio_best", "measurement"}
 
 
-def test_the_two_statements_disagree_on_the_four_week_body_weight_goal_and_both_show(signed, monkeypatch):
-    """Section E1's case on the fixed day: behind the plan line today, and on track by projection."""
+def test_a_goal_on_track_and_short_of_todays_plan_says_one_verdict(signed, monkeypatch):
+    """Section E1's case on the fixed day: short of the plan line today, and on track by projection. One verdict, never
+    behind (signed-in-look.md, decision 2), with the plan's own figure for today inside the goal."""
+    from .test_pages_text import parse, tr  # noqa: PLC0415 - test_pages_text imports test_web
+
     goals_page_state("four weeks", monkeypatch)
-    card = goal_card(signed.get("/goals").text, 1)
-    assert card["label"] == ["Body weight 77 kg"]
-    assert card["heading"] == "Behind the plan line today"
-    assert card["plan_lines"] == ["79.01 kg now against 78.96 kg on the plan line today: 0.05 kg behind.",
-                                  f"2{NB}days behind"]
-    assert card["tag"] == (["tag", "tag-status", "tag-good"], "On track")
-    assert card["means"] == ["The target can still be reached by the date."] and card["ask"] == []  # 28 days give no middle day
+    [goal] = [d for d in parse(signed.get("/goals").text).find_all("details", "goal") if d.attrs["id"] == "goal-1"]
+    said = tr.squash(goal.text()).replace(NB, " ")
+    assert said.startswith("Body weight 77 kg On track") and "ehind" not in said
+    assert [v.text().replace(NB, " ") for t, v in zip(goal.find_all("dt"), goal.find_all("dd")) if t.text() == "Plan for today"] == ["78.96 kg"]
 
 
 def test_a_goal_past_its_date_says_the_target_and_no_days(signed, monkeypatch):

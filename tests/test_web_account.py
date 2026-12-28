@@ -1183,7 +1183,7 @@ def test_each_post_that_changes_nothing_lands_on_its_card_marked_unchanged_with_
               location_of(post(signed, "/settings/targets", calorie_target_kcal=" 2000.0 ",
                                add_back_exercise_kcal="on")),
               location_of(post(signed, "/settings/claude-can", claude_can="log_delete"))]  # switch 2: the default
-    assert landed == [SITE + "/settings?saved=unchanged#zone"] * 2 + [SITE + "/settings?saved=unchanged#targets"] * 2 \
+    assert landed == [SITE + "/settings?saved=unchanged#zone"] * 2 + [SITE + "/goals?saved=unchanged#top"] * 2 \
         + [SITE + "/settings?saved=unchanged#assistant"]
     assert only_user().updated_at == before[0]
     assert [c[:2] for c in calls(uid)[before[1]:]] == [("update_settings", True)] * 2 + [("set_claude_can", True)]
@@ -1197,7 +1197,7 @@ def test_targets_update_settings_finds_unchanged_are_marked_unchanged(signed, mo
     assert "error" not in services.update_settings(uid, {"calorie_target_kcal": 2000}, "web")
     monkeypatch.setattr(web, "targets_from_form", lambda form, user: {"calorie_target_kcal": "2000"})
     assert location_of(post(signed, "/settings/targets", calorie_target_kcal="2000")) == \
-        SITE + "/settings?saved=unchanged#targets"
+        SITE + "/goals?saved=unchanged#top"
     assert calls(uid)[-1] == ("update_settings", True, None)
 
 
@@ -1208,15 +1208,18 @@ def test_each_form_posts_to_its_cards_anchor_and_each_redirect_names_it(signed):
     page = signed.get("/settings").text
     dom = parse(page)
     actions = [f.attrs.get("action") for f in dom.find_all("form")]
-    assert actions == ["/sign-out", "/settings#zone", "/settings#units", "/settings/targets#targets",
-                       "/settings/claude-can#assistant",
+    assert actions == ["/sign-out", "/settings/claude-can#assistant",
                        "/settings/delete-confirm#assistant",  # 2026-12-15, delete by link: a second form in the card
-                       "/settings#answers",  # first-time-set-up.md, piece 5
+                       *["/settings#answers"] * 3,  # first-time-set-up.md, piece 5: a form for each question
                        "/settings#questions",  # figures-phase-1.md, 1n
+                       "/settings/export", *["/settings#units"] * 2, "/settings#zone",  # a form for each unit
                        "/settings/stop-assistant#choices",  # consent-and-policy.md
-                       "/settings/export", "/sign-out", "/settings"]
+                       "/sign-out", "/settings"]
     ids = {n.attrs.get("id") for n in dom.iter()}
-    assert {"zone", "units", "targets", "assistant", "choices"} <= ids
+    assert {"zone", "units", "assistant", "choices"} <= ids
+    goals = parse(signed.get("/goals").text)  # signed-in-look.md: the daily and weekly amounts are on Goals
+    assert "/settings/targets#targets" in [f.attrs.get("action") for f in goals.find_all("form")]
+    assert "targets" in {n.attrs.get("id") for n in goals.iter()}
     assert re.search(r'<form id="auto-time-zone" method="post" action="/settings" hidden>', page)
     assert "autofocus" not in page
     [card] = [f for f in dom.find_all("form") if f.attrs.get("action") == "/settings#zone"]
@@ -1226,7 +1229,7 @@ def test_each_form_posts_to_its_cards_anchor_and_each_redirect_names_it(signed):
     assert location_of(post(signed, "/settings", time_zone="Europe/London", card="zone")) == \
         SITE + "/settings?saved=time_zone#zone"
     assert location_of(post(signed, "/settings/targets", target_sessions_per_week="3")) == \
-        SITE + "/settings?saved=targets#targets"
+        SITE + "/goals?saved=targets#top"
     assert location_of(post(signed, "/settings/claude-can", claude_can="log")) == \
         SITE + "/settings?saved=claude_can#assistant"  # switch decision 1: was read
     assert location_of(post(signed, "/settings/stop-assistant")) == \
@@ -1598,7 +1601,7 @@ def test_each_targets_accepted_ends_are_saved_through_the_form(signed, field, va
     """rev_b16 T4: each end of each range, posted through the form, is saved and marked so."""
     lo, hi, _ = web.rules.NUMBERS[field]
     assert stored in (lo, hi)  # the service's own ends
-    assert location_of(post(signed, "/settings/targets", **{field: value})) == SITE + "/settings?saved=targets#targets"
+    assert location_of(post(signed, "/settings/targets", **{field: value})) == SITE + "/goals?saved=targets#top"
     assert getattr(only_user(), field) == stored
     assert calls(only_user().id)[-1] == ("update_settings", True, None)
 
@@ -1615,16 +1618,16 @@ def test_a_refusal_posted_to_an_address_with_a_saved_mark_shows_no_saved_line(si
     assert parse(r.text).find_all(cls="error")
 
 
-@pytest.mark.parametrize("address, card", [("/settings/targets", "targets"), ("/settings/claude-can", "assistant")])
+@pytest.mark.parametrize("address, card", [("/settings/targets", "/goals#targets"), ("/settings/claude-can", "/settings#assistant")])
 def test_a_get_of_a_cards_post_address_goes_to_its_card(signed, address, card):
     """rev_b16, the look's 1.5.7: a refused post leaves its own address in the bar, and a GET of it (a reload, the
-    address typed) goes to Settings at that card's anchor rather than a 404. Its post is as it was."""
+    address typed) goes to that card on its page rather than a 404. Its post is as it was."""
     r = signed.get(address)
-    assert r.status_code == 303 and r.headers["location"] == SITE + f"/settings#{card}"
+    assert r.status_code == 303 and r.headers["location"] == SITE + card
     assert signed.get(r.headers["location"]).status_code == 200
     signed.cookies.clear()
     r = signed.get(address)
-    assert r.status_code == 303 and r.headers["location"] == SITE + f"/settings#{card}"
+    assert r.status_code == 303 and r.headers["location"] == SITE + card
     assert signed.get(r.headers["location"]).headers["location"] == SITE + "/sign-in"
 
 
@@ -1684,11 +1687,13 @@ def test_delete_goes_through_at_the_write_limit(signed, provider_delete):
     assert provider_delete["subjects"] == ["user_01WEB"]
 
 
-def test_the_new_pages_carry_no_script_and_the_same_policy(signed):
+def test_the_new_pages_carry_the_sites_2_scripts_and_the_same_policy(signed):
     services.update_settings(only_user().id, {"time_zone": "Asia/Kolkata"}, "web")
     for path in ("/settings", "/settings/delete", "/goals", "/progress", f"/day/{today_of(only_user()).isoformat()}"):
         r = signed.get(path)
-        assert r.headers["content-security-policy"] == CSP and "<script" not in r.text, path
+        want = [] if path == "/settings/delete" else ["/static/site/page.js", "/static/site/tabs.js"]
+        assert re.findall(r'<script src="([^"?]+)\?v=[0-9a-f]{12}" defer></script>', r.text) == want, path
+        assert r.headers["content-security-policy"] == CSP and r.text.count("<script") == len(want), path
         assert re.search(r"<[^>]+\son[a-z]+\s*=", r.text, re.I) is None and "style=" not in r.text, path
 
 

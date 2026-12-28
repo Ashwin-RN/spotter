@@ -2765,7 +2765,7 @@ def test_settings_sets_the_targets_and_add_back(client):
     sign_in(client)
     r = post(client, "/settings/targets", calorie_target_kcal="2200", target_sessions_per_week="4",
              target_cardio_minutes_per_week="150", add_back_exercise_kcal="on")
-    assert r.status_code == 303 and r.headers["location"] == SITE + "/settings?saved=targets#targets"
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/goals?saved=targets#top"
     user = only_user()
     assert (user.calorie_target_kcal, user.target_sessions_per_week, user.target_cardio_minutes_per_week,
             user.add_back_exercise_kcal) == (2200, 4, 150, True)
@@ -3414,11 +3414,11 @@ def test_undo_is_marked_restored_with_its_kind(client, fed):
 
 def test_unchanged_targets_and_an_unchanged_food_are_never_marked_saved(client, fed):
     r = post(client, "/settings/targets", calorie_target_kcal="")
-    assert location(r) == SITE + "/settings?saved=unchanged#targets"
+    assert location(r) == SITE + "/goals?saved=unchanged#top"
     assert 'class="ok' not in client.get(location(r)).text
     # A real change keeps its own mark and its words.
     r = post(client, "/settings/targets", calorie_target_kcal="2000")
-    assert location(r) == SITE + "/settings?saved=targets#targets"
+    assert location(r) == SITE + "/goals?saved=targets#top"
     assert '<p class="ok">Targets saved.</p>' in client.get(location(r)).text
     r = post_as_drawn(client, f"/foods/{fed['roti']}/edit", serving_label="1 roti", kcal_per_serving="120")
     assert location(r) == SITE + "/foods?saved=unchanged"
@@ -4278,10 +4278,14 @@ def test_a_set_at_0_kg_leaves_its_weight_blank_and_a_session_with_none_weighted_
                                 [["Deadlift", "1", "100", "5"], ["Pull-Up", "1", "", "8"]])
 
 
-def test_the_lifts_card_has_no_fold_out(client, stocked):
-    card = side_card(day_of(client, f"{stocked['today'].isoformat()}?add=lifts"), "Lifts")
+def test_each_lift_is_a_row_that_opens_and_no_form_logs_one(client, stocked):
+    from .test_pages_text import parse  # noqa: PLC0415
+
+    page = parse(day_of(client, f"{stocked['today'].isoformat()}?add=lifts"))
+    [card] = [s for s in page.find_all("section", "panel") if s.attrs.get("aria-labelledby") == "lifts-title"]
     forms = card.find_all("form")
-    assert not card.find_all("details") and not card.find_all("select")
+    assert [d.find_all("summary")[0].text().split("Sets")[0] for d in card.find_all("details")] == ["Back Squat", "The whole session"]
+    assert not card.find_all("select")
     assert [f.attrs["action"] for f in forms] == [f"/entries/lift_session/{stocked['session']}/delete"]
 
 
@@ -5805,20 +5809,16 @@ def test_the_last_28_days_card_on_the_fixed_day(fixed_day):
     assert pieces and not any(re.search(r"claude", t, re.I) for t in pieces)
 
 
-def test_a_new_account_shows_28_days_of_nothing_and_0_lift_sessions(client):
-    """Section L: a new account shows 28 is-none pills and "0 lift sessions". The 0 sits in one piece of text
-    with its words, so it needs no true-zero allowance: the page's text rules pass as they are."""
+def test_a_new_account_shows_no_empty_28_days_and_no_0(client):
+    """What was never logged is not drawn (signed-in-look.md, decision 3): a new account's Today has no 28 days and no
+    count of sessions. It says how to start, and the page's text rules pass as they are."""
     from .test_pages_text import page_findings  # noqa: PLC0415
 
     sign_in(client)
     today = today_of(only_user())
     page = day_of(client, today.isoformat())
-    grid = daygrid_of(page)
-    assert grid["head"][1] == ("span", ["aside"], None, "0 lift sessions")
-    pills = grid["pills"]
-    assert [p["classes"] for p in pills] == [["pill", "is-none"]] * 27 + [["pill", "is-none", "is-today"]]
-    assert pills[-1]["words"] == f"{formatting.day(today, today)}, today: no training logged"
-    assert all(p["words"].endswith(": no training logged") for p in pills)
+    assert "Your record starts here" in page
+    assert "no training logged" not in page and "lift session" not in page
     assert page_findings(f"/day/{today.isoformat()}", page, [], only_user().id) == []
 
 
@@ -8252,7 +8252,7 @@ def test_settings_sets_the_three_daily_goals_beside_the_calories(client):
     sign_in(client)
     r = post(client, "/settings/targets", calorie_target_kcal="2200", protein_target_g="150", carbs_target_g="250",
              fat_target_g="70", target_sessions_per_week="", target_cardio_minutes_per_week="")
-    assert r.status_code == 303 and r.headers["location"] == SITE + "/settings?saved=targets#targets"
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/goals?saved=targets#top"
     user = only_user()
     assert (user.calorie_target_kcal, user.protein_target_g, user.carbs_target_g, user.fat_target_g) == \
         (2200, 150, 250, 70)

@@ -11,12 +11,12 @@ import re
 
 STATIC = "/static/site/"
 VERSION = re.compile(r"\?v=[0-9a-f]{12}")
-HOME, WORDS, FORMS = "home", "words", "forms"
+HOME, WORDS, FORMS, BOARD = "home", "words", "forms", "board"
 # The pages with an address of their own, and which kind of page each is. Any other page in this frame is one of FORMS.
 KINDS = {"/": HOME, "/setup": WORDS, "/hi": WORDS, "/faq": WORDS}
 SHEETS = {HOME: ["base.css", "home.css"], WORDS: ["base.css", "pages.css"],
-          FORMS: ["base.css", "pages.css", "app-pages.css"]}
-SCRIPTS = {HOME: ["story.js", "page.js"], WORDS: ["page.js"], FORMS: []}
+          FORMS: ["base.css", "pages.css", "app-pages.css"], BOARD: ["signed-in.css"]}
+SCRIPTS = {HOME: ["story.js", "page.js"], WORDS: ["page.js"], FORMS: [], BOARD: ["page.js", "tabs.js"]}
 TIME_ZONE = "/static/time-zone.js"
 METAS = [("viewport", "width=device-width, initial-scale=1, viewport-fit=cover"), ("referrer", "no-referrer"),
          ("color-scheme", "dark"), ("theme-color", "#07080b")]
@@ -37,8 +37,13 @@ def drawn(s) -> bool:
     return f'href="{STATIC}base.css?v=' in s.markup
 
 
+def board(s) -> bool:
+    """True for one of the 4 pages behind the tabs, which share the site's black, type and page.js (signed-in-look.md)."""
+    return f'href="{STATIC}signed-in.css?v=' in s.markup
+
+
 def kind_of(s) -> str:
-    return FORMS if s.message else KINDS.get(s.address.split("?")[0], FORMS)
+    return BOARD if board(s) else FORMS if s.message else KINDS.get(s.address.split("?")[0], FORMS)
 
 
 def _files(addresses: list[str]) -> tuple[list[str], list[str]]:
@@ -71,11 +76,11 @@ def head_findings(s) -> list[str]:
     if rest != ICONS + FONTS:
         out.append(f"the other links are {rest}")
     said = dict(metas)
-    want = ["charset", *(name for name, _ in METAS)] + ([] if kind == FORMS else SEARCH + (SHARED if canonical else []))
+    want = ["charset", *(name for name, _ in METAS)] + ([] if kind in (FORMS, BOARD) else SEARCH + (SHARED if canonical else []))
     if sorted(name for name, _ in metas) != sorted(want):
         out.append(f"the metas are {sorted(name for name, _ in metas)}, not {sorted(want)}")
     out += [f"{name} says {said.get(name)!r}" for name, value in METAS if said.get(name) != value]
-    if kind == FORMS:
+    if kind in (FORMS, BOARD):
         return out + (["a canonical address on a page with none"] if canonical else [])
     [title] = head.find_all("title")
     if said.get("og:title") != title.text() or said.get("og:description") != said.get("description"):
@@ -150,6 +155,8 @@ def section_findings(s) -> list[str]:
     ids = [n.attrs["id"] for n in s.dom.iter() if "id" in n.attrs]
     out = [f"the id {i!r} is on the page {ids.count(i)} times" for i in sorted(set(ids)) if ids.count(i) > 1]
     for section in main.find_all("section"):
+        if board(s) and section.attrs.get("aria-label"):
+            continue  # a panel whose name is said and not drawn
         named = [n for n in section.iter() if n.attrs.get("id") == section.attrs.get("aria-labelledby")]
         if [n.tag for n in named] not in (["h1"], ["h2"]):
             out.append(f"a section with no heading of its own: {section.attrs}")

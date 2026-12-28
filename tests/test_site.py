@@ -100,7 +100,7 @@ def test_the_signed_in_pages_keep_their_own_frame(client):
     sign_in(client)
     for path in ("/settings", "/progress", "/goals"):
         page = client.get(path).text
-        assert "/static/site/" not in page and "/static/style.css" in page, path
+        assert "/static/site/signed-in.css" in page and "/static/site/base.css" not in page and "/static/style.css" not in page, path
 
 
 @pytest.mark.parametrize("old, new", [

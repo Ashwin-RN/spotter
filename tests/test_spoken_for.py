@@ -95,8 +95,8 @@ DRAWN = {"the tile": (r"\b0 lift sessions last 7 days", "Training: Lift sessions
 def test_no_page_draws_a_0_of_a_week_nobody_spoke_of(send, page, where):  # noqa: F811
     send.record.weigh(ago(2), 80)
     send.record.save()
-    shown, (never, says) = send.page(PAGES[page]), DRAWN[where]
-    assert re.search(never, shown) is None and says in shown
+    shown, (never, _) = send.page(PAGES[page]), DRAWN[where]
+    assert re.search(never, shown) is None and "ift sessions" not in shown  # training never logged is not drawn
 
 
 @pytest.mark.parametrize("page", PAGES)

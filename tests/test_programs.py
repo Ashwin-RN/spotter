@@ -701,7 +701,8 @@ def test_other_tables_names_the_program_for_get_routines():
 def test_the_settings_lines_cover_programs_with_the_whole_record():
     """2026-12-28, the owner asked for far fewer words: the line says the whole record, and lists no kind of it."""
     lines = web.CLAUDE_CAN_LINES
-    assert "add, change and delete what is in your record" in lines["log_delete"]
+    assert lines["log_delete"] == ("Your assistant can add, change and delete what is in your record, and change settings such as "
+                                   "your time zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back.")
     assert lines["log"] == "Everything above except deleting. A new waist or sleep figure still replaces that day's earlier one."
     assert (Program, "Programs") in web.DELETE_COUNTS
 

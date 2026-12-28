@@ -270,7 +270,8 @@ def test_settings_draws_the_box_as_it_is_with_one_line_and_saves_both_ways(send)
 def test_the_card_of_what_an_assistant_may_do_says_it_can_change_settings(send):
     """2026-12-28, the owner asked for far fewer words: turning the questions off is one of the settings it can change."""
     now = web.CLAUDE_CAN_LINES["log_delete"]
-    assert "change settings such as" in now and "Most deletes need your yes first." in now
+    assert now == ("Your assistant can add, change and delete what is in your record, and change settings such as "
+                   "your time zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back.")
     assert now.replace("'", "&#39;") in send.client.get("/settings").text
 
 
