@@ -1,5 +1,7 @@
 # Data on request contract: any question about a person's own data gets Spotter's numbers
 
+Note, 2026-12-28: the sizes given here for the function list are of the full list of that day. The list an assistant reads now is `app/short_list.py`.
+
 Note, 2026-12-24: on the new stores `get_data` takes 1 to 5 queries in one call, in `queries`, and has an area `context` for the person's notes; see `docs/rebirth.md`, "The switched surface".
 
 **Goal: when a question is one the other reads do not answer ("how do I get better at basketball?", "where do I cut calories day to day?"), the assistant calls `what_is_logged` to see what is there, then `get_data` for the rows and totals it needs, and quotes Spotter's figures. Spotter works out every number. Nothing is written.**

@@ -1,5 +1,7 @@
 # Stage 4 contract: food and cardio
 
+Note, 2026-12-28: mostly overtaken, by `macros-and-asking.md`, `usda-steady.md` and `docs/rebirth.md`.
+
 **Goal: a person says what they ate and what they did, in one message, and every number that lands carries an honest tag saying who supplied it: the person, the app, the USDA table, or Claude's guess.**
 
 ## The first-use path, walked first

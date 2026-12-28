@@ -7,7 +7,7 @@ or a migration.
 
 | Kind | Example | Check |
 |---|---|---|
-| Docs only | README, a contract, BUILD_LOG | The tests that read docs: `test_docs`, `test_mcp`, `test_web`, `test_switch`, `test_text_rules` (README), `test_evals`, `test_switch` (`docs/evals.md`), `test_data` (`docs/contracts/data-on-request.md`), `test_policy_pages`, `test_web` (`docs/contracts/consent-and-policy.md`) |
+| Docs only | README, a contract, BUILD_LOG | The tests that read docs: `test_docs`, `test_mcp`, `test_web`, `test_switch`, `test_text_rules` (README), `test_evals`, `test_switch` (`docs/evals.md`), `test_data` (`docs/contracts/data-on-request.md`), `test_policy_pages`, `test_web` (`docs/contracts/consent-and-policy.md`), `test_kept_and_offered` (`library/wants.md`), `tests/browser/test_import_p5.py` (`docs/rebirth.md`), `test_rebirth_review_fixes` (`CONTEXT.md`), `test_rebirth_agent_surface` (`playbooks/plateau.md`) |
 | Code | A service, a page | The test files for the code touched, plain and with `-W error`. The whole suite runs by hand before the push |
 | Model-read text | A function's description, the server's instructions, `docs/can-and-cant-switched.md`, text inside a result such as a note or a fix line | As code, and `python -m evals.need main` says yes: an eval run is owed at the release. It does not read `CONTEXT.md` or `playbooks/plateau.md`: a change to one of those is owed a `--switched` run whatever it says |
 | Migration | A new table or column | As code, and one run on a local Postgres: up, down, up, over a written row |
@@ -17,7 +17,7 @@ run app code from the repo root without a database set: it leaves a `spotter.db`
 
 ## How an item is built
 
-1. **Contract.** `docs/contracts/<name>.md`, read against the code as it is now: decisions, what exists,
+1. **Contract.** `docs/contracts/<name>.md`, with its row in `docs/contracts/README.md`, read against the code as it is now: decisions, what exists,
    what changes, the files of each package, the tests, the eval cases, the exit check.
 2. **Build.** One `builder` agent per package. It touches only its package's files, runs its own test
    files, and never commits.
@@ -71,8 +71,8 @@ empty database (`BUILD_LOG.md`, "The rebuild: the live move"), and migration 003
 the six writer variables and `SPOTTER_REBUILD` are last in commit `4e4ba23`, with the steps of the move in this file. A
 variable of them that is still set on the server is ignored: it can be taken out at any time.
 
-**Before 0038 runs on a database with people in it:** a backup, as the 16 tables come back from one alone, and every process
-stopped. 0038 counts first. With one row of an old table that is not in the new stores it stops, names the table and the count,
+**0038 has run on the live database.** On any other that still holds entries of before: a backup first, as the 16 tables come back
+from one alone, and every process stopped. 0038 counts first. With one row of an old table that is not in the new stores it stops, names the table and the count,
 and changes nothing: the pre-deploy step fails and the old build goes on.
 
 | Seen | Means | Then |

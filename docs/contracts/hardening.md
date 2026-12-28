@@ -1,5 +1,7 @@
 # Hardening contract: a small request does a small amount of work, and the database keeps its own rules
 
+Note, 2026-12-28: partly overtaken. H1 holds: the export's gate, the sweep, `/ready`. H2's rules were on tables that migration 0038 dropped: see `docs/rebirth.md`.
+
 **Goal: what one call or one page costs stays small as a history grows, a delete stops when deleting is turned off, the export cannot be run in a loop, retention cleanup leaves the calls alone, and the database itself refuses a row no service would write.**
 
 From a database review of 2026-11-17, read finding by finding against `main` at `a575a02` on 2026-11-17. The owner's order, the same day: "hardening first, then F, then G2". Two packages: H1 with no migration, H2 with migration `0012`.

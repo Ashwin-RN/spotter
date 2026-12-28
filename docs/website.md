@@ -1,0 +1,42 @@
+# The public pages, as they work today
+
+Written 28 December 2026, from the code. Change this page in the same commit as a public page.
+
+The public pages are what anybody can read without signing in, with sign-in, the choices and every message in the same frame. They have a look of their own: black, two typefaces, painted pictures. The pages behind sign-in do not share it: see `docs/pages.md`.
+
+## Which page is made of what
+
+| Address | Template | Its words come from |
+|---|---|---|
+| `/` Home | `home.html`, with the story from `app/templates/site/story.html` | The story from its built files. The list of apps from `app/site_apps.py` |
+| `/setup` Set up | `setup.html` | `app/site_apps.py`: each app's steps, pictures, and the day they were last changed |
+| `/hi` First day | `hi.html` | `FIRST_DAY` and `SAY_GROUPS` in `app/web.py`, laid out by `site.first_day` |
+| `/faq` Questions | `faq.html` | `QUESTIONS` in `app/site.py` |
+| `/privacy`, `/health-data`, `/terms` | The template of that name | `docs/contracts/consent-and-policy.md`, word for word. A test holds the two equal |
+| `/sign-in`, `/consent`, messages | `sign_in.html`, `consent.html`, `message.html` | The same contract for the choices |
+
+| Shared part | Where |
+|---|---|
+| The frame: the bar, the foot, the search and share tags | `app/templates/site/base.html` |
+| The copy button, a painting, an app's mark, the notice about new accounts | `app/templates/site/parts.html` |
+| The look | `app/static/site/`: `base.css` for all, then `pages.css`, `app-pages.css`, or `home.css` on Home alone |
+| Pictures | `app/static/site/img/`: the paintings, the pictures of each step, and `share.jpg` |
+
+## Rules a change has to keep
+
+- **The story on Home is a built pair.** `app/templates/site/story.html` holds the words, and `app/static/site/story.js` plays them. Neither is changed by hand. The files they are built from are not in this repo, so a change to the story goes through the owner.
+- **The line a person sends first is said in 2 places,** `SETUP_SAY` in `app/web.py` and `SETUP_MESSAGE` in `app/agent_text.py`. Change both.
+- **An app's steps live in `app/site_apps.py` alone.** `tried` says how far they were tried with Spotter. Change `LAST_CHANGED` with them.
+- **Numbers on a page are read from the code** when it is drawn, never typed into a template.
+- **Each page has to read with scripts off.**
+- A new public page goes into `PAGES` in `app/site.py` for the foot, into `routes` in `app/web.py`, and into `PUBLIC_PAGES` there for the sitemap. `robots.txt` closes every signed-in page by itself.
+
+## Check a change
+
+`tests/test_site.py`, `tests/test_pages_text.py`, `tests/test_hi_there.py`, `tests/test_policy_pages.py` and `tests/test_robots_and_sitemap.py`. Then `python tools/ui_capture.py app`, and look at its pictures.
+
+## Known and left
+
+The old Home's lists, counts and picture (`LANDING_*` and what stands beside them in `app/web.py`, `app/static/landing-goals.svg`) are drawn on no page. Old tests still read them.
+
+How the pages came to be: `BUILD_LOG.md`, "The new public pages".

@@ -1,5 +1,7 @@
 # HEAD writes nothing contract
 
+Note, 2026-12-28: a finished record of one repair. `tests/test_head_writes.py` holds it.
+
 **Goal: a request that is not a POST never runs a page's write. A HEAD to Delete my account, Foods or Goals is
 answered as their GET is, and deletes, saves and sets nothing.**
 

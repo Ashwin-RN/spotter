@@ -1,6 +1,6 @@
 # The 16 kinds of question
 
-This file holds the groups that people's questions fall into, why each is a group of its own, and how to place a new question. Which picture answers each kind is in `playbooks/picture.md`. Words such as "record" and "kind" are explained in `CONTEXT.md`.
+This file holds the groups that people's questions fall into, why each is a group of its own, and how to place a new question. Which picture answers each kind is in `library/steps/picture.md`. Words such as "record" and "kind" are explained in `CONTEXT.md`.
 
 ## How questions are grouped
 

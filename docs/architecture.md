@@ -1,21 +1,21 @@
 # How Spotter is laid out for an assistant, and why
 
-Agreed by the owner 2026-12-27. What is marked "agreed" is not built yet: this note changes as each part goes in.
+Agreed by the owner 2026-12-27, and built. This note changes with the code.
 
 A person talks to their own assistant. Spotter keeps the record, works out the numbers, and hands over only what the job in hand
 needs. It runs no assistant of its own. So the assistant's words get better without a change here, and the numbers never depend on it.
 
 ## Five layers
 
-| Layer | What is in it | Why it is apart | State |
-|---|---|---|---|
-| 1. Read at the start | The everyday functions in full, every other as one line | An app reads it in every chat, so each word costs every time | built |
-| 2. Opened when needed | One page a function and one a kind of entry, from `guide` | A rare job pays for its own words, and only then | built |
-| 3. Worked out | Every figure, in `app/services/`. Beside a read, a short brief: limits, goals, what the person said lately | Advice fits the person only when what they said travels with the answer | figures built; the brief agreed |
-| 4. Kept | The log, dated. The person's own words, dated. How they like to be answered | A new fact ends an old one and does not erase it | log built; one place for their words agreed |
-| 5. Traces | Which function, whether it worked, how long, which app. Never what was said or logged | They say what to build next | built; the app's name agreed |
+| Layer | What is in it | Why it is apart |
+|---|---|---|
+| 1. Read at the start | The everyday functions in full, every other as one line | An app reads it in every chat, so each word costs every time |
+| 2. Opened when needed | One page a function and one a kind of entry, from `guide` | A rare job pays for its own words, and only then |
+| 3. Worked out | Every figure, in `app/services/`. Beside a read, a short brief: limits, goals, what the person said lately | Advice fits the person only when what they said travels with the answer |
+| 4. Kept | The log, dated. The person's own words, dated. How they like to be answered | A new fact ends an old one and does not erase it |
+| 5. Traces | Which function, whether it worked, how long, which app. Never what was said or logged | They say what to build next |
 
-A new sport is a page in layer 2 and rows in layer 4, as climbs are: `write_log` takes one, and `guide` alone gives its fields. A new job is a line in layer 1, in `app/short_list.py`, and its page is made from the function itself. Neither makes the start much longer.
+A new sport is a page in layer 2 and rows in layer 4, as climbs are: `write_log` takes one, and the climb's page in `guide` gives every field. A new job is a line in layer 1, in `app/short_list.py`, and its page is made from the function itself. Neither makes the start much longer.
 
 ## The functions, by what a person wants
 
@@ -54,7 +54,7 @@ A new sport is a page in layer 2 and rows in layer 4, as climbs are: `write_log`
 | 6 | The sums. They touch no database | `metrics.py`, `lifting.py`, `worked.py`, `usual.py`, `chance.py`, `finish.py`, `around.py` |
 | 7 | The figures become sentences, the same ones on a page and in a chat | `services/page_reads.py`, `formatting.py` |
 
-The pages (`web.py`, `view_web.py`, `context_web.py`, `charts.py`) join at step 4, so a page and a chat can not disagree.
+The pages behind sign-in (`web.py`, `view_web.py`, `context_web.py`, `charts.py`) join at step 4, so a page and a chat can not disagree.
 
 ## What lets the functions work together
 
@@ -74,7 +74,7 @@ The pages (`web.py`, `view_web.py`, `context_web.py`, `charts.py`) join at step 
 | `save_routine` | a saved name | `save_program` puts it on a day |
 | `what_is_logged` | the areas and fields that hold something | `get_data` |
 | `import_entries`, a dry run | what would be written | the person's yes, then the same again to write it |
-| `delete_entry`, the first call | what would go, and a link | the person deletes it on the page |
+| `delete_entry`, the first call | what would go, and a link. A note or an event goes at once | the person deletes it on the page |
 
 ## Where things are
 
@@ -84,8 +84,10 @@ The pages (`web.py`, `view_web.py`, `context_web.py`, `charts.py`) join at step 
 | `app/services/` | One file a subject: `lifts`, `cardio`, `food`, `weight`, `measure`, `happened`, `goals`, `routines`, `programs`, `memory` (notes), `imports`, `data`, `review`; `bears_on` (what goes along with the answer to a question: limits first, then the goals, notes and figures that fit it), `towards` (what a person works towards, in their order), `subjects` (what a note, a goal or a question is about) |
 | `app/*_store.py`, `app/models.py` | The tables, one file a store. `migrations/` changes them |
 | `app/exercise_rows.py`, `app/services/fields.py`, `app/shapes.py`, `app/pieces.py` | Lists as data: lifts, fields, kinds of day, things that can be asked. Growing Spotter is mostly a row here |
-| `app/templates/`, `app/static/` | The pages |
-| `docs/contracts/` | What was agreed for each piece, and what changed since |
+| `app/templates/`, `app/static/` | The pages behind sign-in: `docs/pages.md` |
+| `app/site.py`, `app/site_apps.py`, `app/templates/site/`, `app/static/site/` | The public pages: `docs/website.md` |
+| `library/` | The rules for answers and pictures. `library/CONTEXT.md` says which file to read |
+| `docs/contracts/` | What was agreed for each piece, and what changed since. `docs/contracts/README.md` sorts them |
 | `evals/` | Test chats with real assistants. `tests/` is the suite, with no network |
 
 ## What never bends

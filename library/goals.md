@@ -1,6 +1,6 @@
 # Goals: what a goal needs from the record
 
-This file holds the 8 types of goal, what to log for each, what to keep in front of the person, what to do when two aims pull against each other, and how to look back over years. How to answer one question is in `playbooks/picture.md`. A person's own goals never go here.
+This file holds the 8 types of goal, what to log for each, what to keep in front of the person, what to do when two aims pull against each other, and how to look back over years. How to answer one question is in `library/steps/picture.md`. A person's own goals never go here.
 
 Words and marks such as "main measure", "action", "guard", P and [S] are explained in `CONTEXT.md`. "Not kept" means Spotter has no place for it on 26 December 2026.
 
@@ -29,7 +29,7 @@ Three sorts of question come up only with goals:
 
 Keep both the actions and the main measure. Tracking an action improves the action, and tracking a result improves the result [49]. Put how to do the next session above the far target [S]: in sport, goals about how to do the task helped more than goals about a personal best or about winning [50].
 
-Which goal to offer someone who has none yet goes by what they said matters most to them now: `wants.md`.
+Someone who has none yet is offered any goal with a date, in their own words: `wants.md`.
 
 Use the person's own words for the goal. When a goal changes, Spotter keeps the date, the old figure and the new one, but not the reason. Ask for the reason and quote it.
 

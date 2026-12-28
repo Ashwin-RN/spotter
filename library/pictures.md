@@ -1,6 +1,6 @@
 # The 18 ways to show an answer
 
-This file holds each way an answer can be shown (its "form"), how much data it needs, and how to draw it. Which question gets which form is in `playbooks/picture.md`. Words and marks such as P and [S] are explained in `CONTEXT.md`.
+This file holds each way an answer can be shown (its "form"), how much data it needs, and how to draw it. Which question gets which form is in `library/steps/picture.md`. Words and marks such as P and [S] are explained in `CONTEXT.md`.
 
 ## Rules for every picture
 

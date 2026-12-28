@@ -7,6 +7,12 @@ tables. This note says what they are. Written 2026-12-19.
 old models and, with migration 0038, the 16 old tables. The last commit that has them is `4e4ba23`. Where a section below says
 "switched" or "folded", it is every database there is now; what it says of any other is how it was.
 
+**Note, 2026-12-28. What to read here.** Code and tests name this file's sections, so they stand as they were built.
+
+| Still how it works | Overtaken |
+|---|---|
+| How a database stands. What a switched entry has. The bound import, the import page, own exercises, undo, what an import keeps, an import written in parts. What a round trip does not bring back. Fewer calls. The page a link opens | "What is built" stops at migration 0035: the last is 0040. What a note holds, in "What a switched entry has" and "Stage 10, notes": `docs/contracts/notebook.md`. The functions' names in "The switched surface": `app/short_list.py`. The table of gaps under package P5. Stage 11: 20 functions are offered now, and no site is partly moved |
+
 ## What is built
 
 | Stage | Area | Migration | New tables | Setting |
@@ -27,7 +33,7 @@ old models and, with migration 0038, the 16 old tables. The last commit that has
 
 ## How a database stands
 
-- A database at the last migration, 0038, has every store and a counter for each kind of entry (`fitness_writer`; on
+- A database at the last migration has every store and a counter for each kind of entry (`fitness_writer`; on
   PostgreSQL a sequence for each kind gives the numbers). A process starts only at that migration.
 - 0038 counts before it drops: a row of an old table that has none of its own in the new stores stops it, and nothing changes.
   No row was ever copied by the move, so a database moved with entries in it is stopped too. The live one moved empty.

@@ -1,5 +1,7 @@
 # Stage 1 contract: the sign-in test
 
+Note, 2026-12-28: a finished record of the sign-in test. Sign-in today is in `security-part-2.md`.
+
 **Goal: prove the sign-in chain end to end on a bare server, before any feature is built on it.**
 
 Spotter is an OAuth resource server. It never issues tokens and never stores passwords.

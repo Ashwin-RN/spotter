@@ -1,5 +1,7 @@
 # The notebook
 
+Note, 2026-12-28: the PostgreSQL run that waits in this file was made on 28 December 2026, before the code went live: 64 checks, 0 failed. Notes are on from the day of joining: see `first-chat.md`, A10.
+
 Written 2026-12-27, from the design the owner agreed that day.
 
 **Goal: what a person says about themselves is kept as they said it, with what it is about and how long it holds, in the same message as their workout, and taken back in one step.**

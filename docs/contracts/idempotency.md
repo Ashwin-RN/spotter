@@ -1,5 +1,7 @@
 # Idempotency contract: every write safe to send twice
 
+Note, 2026-12-28: the new stores keep the first answer of a keyed write in `fitness_receipt`. `write_key`, named here, holds the rest.
+
 **Goal: a write that is sent twice is done once. A caller can send a key with any write, and the same key again gets the first answer and writes nothing. A web form cannot be submitted twice. The key has the shape the confirm card's draft id will have, so the card can use the same field later.**
 
 Approved by the owner on 2026-11-14. Where this text was silent the build made three calls, put to the owner the same day and approved: on the web a form sent again with a field changed is a new write (decision 11), a send that arrives while the first is still running waits for its answer (decision 5), and expired keys are swept hourly (decision 9). The review's rulings are in decisions 8, 12 and 14 and under "Known limits".

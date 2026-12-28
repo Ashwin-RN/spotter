@@ -1,5 +1,7 @@
 # Exercise list contract: every lift by its own name, a plain word taken as the person means it
 
+Note, 2026-12-28: where this says "on the folded surface only", that is every database now: see `docs/rebirth.md`.
+
 Note, 2026-12-25: a set logged with no weight, of a lift whose load is the body or a band, is kept as 0 kg and not refused (`rules.needs_no_load`): a pull-up, a push-up, a plank. An assisted lift, and a name sent as weighted, still need their weight. The owner's word that day. It takes the place of note (ak) for `log`.
 
 **Goal: Spotter knows every lift a gym-goer does, Hyrox's movements among them, by a stable key. A plain word such as "squat" or "bench" is logged as the lift the person means, from their own history. A set can be a hold or a carry, up to 100 reps, or a lift with help. Volume counts both hands and both sides. A dumbbell total sent as one hand's weight is caught by one question, never by a changed number.**

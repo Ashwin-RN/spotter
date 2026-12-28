@@ -180,7 +180,7 @@ Spotter never receives a photo. The assistant reads a photo of a meal and sends 
 | `docs/rebirth.md` | The new stores: what is on them |
 | `library/CONTEXT.md` | The rules an answer, a picture and a goal go by, and which page holds which |
 | `docs/evals.md` | How the evals run and what they do not prove |
-| `docs/domain-move.md` | The steps that moved the site to spottermcp.com, and the checks after |
+| `docs/records/domain-move.md` | The steps that moved the site to spottermcp.com, and the checks after |
 | `BUILD_LOG.md` | How each stage was built, reviewed and checked live |
 | `docs/contracts/` | Each stage's and each item's contract: what it had to do, fixed before its builders started |
 | `tools/probe.py` | Checks a running server from outside, without a token |

@@ -1,5 +1,7 @@
 # The first chat, what leads, and what a trace holds
 
+Note, 2026-12-28: `/your-ai`, said here to stay, is out. Its rule to paste is one closed line on `/setup`: see `docs/website.md`.
+
 Written 2026-12-28, agreed by the owner's decisions of 27 and 28 December. It follows `notebook.md` and `one-read.md`. 3 parts, built side by side: A by one builder, B by another, C by a third. Each lists the files it owns.
 
 What a person gets:

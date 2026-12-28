@@ -1,6 +1,6 @@
 # Build log
 
-**How Spotter is built:** `CLAUDE.md` holds the process. This file records what each stage or item did and what it found out. An entry's process lines say how it was built at the time.
+**How Spotter is built:** `docs/building.md` holds the process. This file records what each stage or item did and what it found out. An entry's process lines say how it was built at the time.
 
 ## Stage 1: the sign-in test
 
@@ -2862,6 +2862,8 @@ Written 2026-12-28. Built 27 and 28 December 2026 on the branch `build/website`,
 | Check | Result |
 |---|---|
 | Page pictures: 22 pages in 3 or 5 views, phone and laptop, day and night, some with scripts off | 84 captures, 0 red. Home, `/setup` and `/faq` once more after the last words changed: 15, 0 red |
+| The whole suite on a clean export of the commit, on this PC | 19,649 passed, 0 failed. 7 test files could not open their database in the first pass, and passed when run again |
+| The browser tests | 324 passed, 5 skipped |
 | One outside review of the joined code | 10 findings. 2 put right: when the 3 boxes are ticked (the AI gives the link in the first chat), and that a note about the person goes at once. The other 8 are about a server of one's own with no address set, rare cases, and unused code of the old Home |
 
 ### Open

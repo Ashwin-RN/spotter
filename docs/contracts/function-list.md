@@ -1,5 +1,7 @@
 # Function list contract (B6): one read for data, a lean list, evals on every vendor
 
+Note, 2026-12-28: mostly overtaken. Its first gate, the evals, holds (`docs/evals.md`). The list an assistant reads is `app/short_list.py`, and why it is short is in `docs/architecture.md`.
+
 ## For the owner (one page)
 
 **What changes for a person using Spotter.** Nothing they can see on the pages. In a chat, the assistant gets

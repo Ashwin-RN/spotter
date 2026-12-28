@@ -2,13 +2,13 @@
 
 Use this page when a person asks something about their own record.
 
-- **Two things have to be compared or explained** (kinds Why, Event, Versus and Together below): do step 1 here, then go on with `playbooks/together.md`. Come back for steps 2 to 4 once you know which days you are comparing.
-- **A goal is being set, has been met, or is being talked about as a whole:** use `playbooks/goal.md`. "Will I make it by the date?" stays here, as Ahead.
+- **Two things have to be compared or explained** (kinds Why, Event, Versus and Together below): do step 1 here, then go on with `library/steps/together.md`. Come back for steps 2 to 4 once you know which days you are comparing.
+- **A goal is being set, has been met, or is being talked about as a whole:** use `library/steps/goal.md`. "Will I make it by the date?" stays here, as Ahead.
 
 ## What you need
 
 - The person's question, in their own words.
-- The figures, from the function named in step 1. Call it again only when the row says so, or when the first answer names something missing.
+- The figures, from the function named in step 1. With get_figures, send the person's words as `question`: the answer then also brings the limits, goals and notes that bear on it. Call it again only when the row says so, or when the first answer names something missing.
 - `library/today.md`: what Spotter can not do yet, and what to do instead.
 - Their goal or target for this thing, if the read gives one.
 

@@ -1,0 +1,39 @@
+# The pages behind sign-in, as they work today
+
+Written 28 December 2026, from the code. Change this page in the same commit as a page's place or purpose.
+
+A person logs by talking. These pages show the record and put it right. The bar has 4 tabs: Today, Progress, Goals, Settings (`TABS` in `app/web.py`).
+
+## Which page holds what
+
+| Address | What it is for | Drawn by |
+|---|---|---|
+| `/today`, `/day/{date}` | One day: food, lifts, cardio, climbs, the weigh-in, measurements, and what kind of day it was | `web.day_page`, `day.html` |
+| `/progress` | Body weight, trends, cardio, and every lift | `web.progress_page`, `progress.html` |
+| `/progress/{lift}` | One lift: how it has moved, its bests, its sessions | `web.progress_lift_page`, `progress_lift.html` |
+| `/goals` | Open and closed goals, and setting one | `web.goals_page`, `goals.html` |
+| `/foods`, `/routines` | Saved foods. Saved workouts and the program | `web.py`, `foods.html`, `routines.html` |
+| `/entries/{kind}/{id}/edit`, `/delete` | One entry: change it, or delete it from the link an assistant gave | `web.py`, `edit.html`, `delete_entry.html` |
+| `/view` | What a link from a chat opens: one page about whatever was asked | `app/view_web.py`, `view.html` |
+| `/settings` | Account, time zone, units, targets, what an assistant may do, how Spotter answers, the questions, the choices, the person's data | `web.settings_page`, `settings.html` |
+| `/settings/context` | Private notes | `app/context_web.py`, `memory_notes.html` |
+| `/settings/climbing`, `/settings/exercises` | Log a climb. A person's own exercises | `app/context_web.py` |
+| `/settings/import` | Bring a history over from another app | `app/context_web.py`, `import_file.html`, `static/import.js` |
+| `/owner/accounts`, `/owner/calls`, `/owner/feedback` | For the owner alone | `web.py`, `owner_*.html` |
+
+The whole list, with what each address takes, is `PAGES`, `OWNER_PAGES` and `routes` in `app/web.py`.
+
+## How a page gets its figures
+
+- **No page works a figure out.** `app/services/` does, and `app/services/page_reads.py` turns figures into the sentences that a page and a chat both say.
+- **`/view` has no fixed parts.** What can be asked for is one list, `app/pieces.py`: a row added there is known to the page, the links and the answers. Its pictures are drawn by `app/charts.py`.
+- **A page and an assistant write by the same path,** so what one refuses the other refuses. Each form carries the entry's revision, and an old one changes nothing.
+- **Before a picture, a chart or a goal's page:** `library/CONTEXT.md` says which file to read.
+
+## The look
+
+`app/templates/base.html` and `app/static/style.css`: cream paper by day, charcoal by night, by the phone's own setting. Colours are named at the top of the stylesheet, and `tests/test_css.py` holds their contrast. The public pages share none of it: see `docs/website.md`.
+
+## Check a change
+
+The tests of the page touched, `tests/test_page_rules.py` and `tests/test_pages_text.py`. Then `python tools/ui_capture.py app`, with `--switched` for Settings, notes, the import and `/view`, and look at its pictures.

@@ -1,5 +1,7 @@
 # Hi there contract: the page an assistant shares with a new person
 
+Note, 2026-12-28: mostly overtaken. The page behind `/hi` is new: see `docs/website.md`.
+
 **Goal: a new person's assistant hands them one link in its first reply. The page behind it says what to say, what Spotter keeps and how to bring history over. Nothing on it is typed in by the person, and nothing on it can fall behind the code.**
 
 The owner's words that bind it. 2026-11-12: "There should be an easy way to onboard. Let it be AI native only through the AI itself, but maybe share a link that they can read through what are the capabilities." The same day, on a guide: "how to port information from outside, how to set it up properly, what are the things that you can really use". 2026-11-13: "We also need to make a hi there page that the AI itself shares with the new user". The brief for this build (2026-11-14) puts it last: "Its content (goal types, inputs, import steps) comes from the input catalogue ... If that is not approved yet, build the page frame and the link only."

@@ -1,6 +1,6 @@
 # Set a goal, or say how one is going
 
-Use this page when a person says what they want over weeks, months or years, asks what to log for it, asks how it is going as a whole, or has reached it. For one question about one thing, use `playbooks/picture.md`.
+Use this page when a person says what they want over weeks, months or years, asks what to log for it, asks how it is going as a whole, or has reached it. For one question about one thing, use `library/steps/picture.md`.
 
 Three words used below. The **main measure** is the one number that says the goal is reached. An **action** is something the person does to get there, such as 3 workouts a week. A **guard** is something that must not get worse on the way, such as strength while losing weight.
 

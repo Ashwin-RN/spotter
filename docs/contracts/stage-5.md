@@ -1,5 +1,7 @@
 # Stage 5 contract: goals and trends
 
+Note, 2026-12-28: mostly overtaken, by `figures-phase-1.md`.
+
 Note, 2026-12-24: on the new stores the smoothed weight line runs over each day's average weigh-in, not over every weigh-in (decision 5); see `docs/can-and-cant-switched.md`.
 
 Note, 2026-12-25: a goal's pace runs over 6 to 26 weeks, not the last 6 weeks only, and gives a first day and a last day in place of one projected day (decision 8); a weekly average leaves out the weeks nothing was logged or said of; see `docs/contracts/figures-phase-1.md`.

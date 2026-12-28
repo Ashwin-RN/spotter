@@ -1,5 +1,7 @@
 # Tidy contract: four tidy-ups
 
+Note, 2026-12-28: a finished record of 4 small repairs.
+
 **Goal: four small repairs and the join review's fixes, built as one package. The test suite passes on Postgres as on SQLite. Each count of functions and cases lives in one place, and the README states none. The landing says, under each assistant's name, what it needs. The site's Contact gives a private address once the owner sets one.**
 
 Approved by the owner on 2026-11-15, with every pick of its card: "save your picks as the decisions and lets clean up the repo and get our things in order." Read at `76df357` on 2026-11-15: gym logging, first day and routines, all merged and live. The builder reads each "What exists" row again on the commit it starts from.

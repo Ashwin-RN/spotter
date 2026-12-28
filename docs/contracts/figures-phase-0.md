@@ -1,5 +1,7 @@
 # The figures rebuild, phase 0: 16 questions with known answers
 
+Note, 2026-12-28: a finished record: the 16 questions, with their answers. How they are run is in `docs/evals.md`, "The figures cases".
+
 Approved by the owner on 24 December 2026. Nothing under `app/` changes in this phase.
 
 **Goal: 16 questions, one for each kind in `library/questions.md`, asked to a real assistant on the new stores, before and after phase 1. The right answers are known because the person was made up from them.**

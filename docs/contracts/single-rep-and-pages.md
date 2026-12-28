@@ -1,5 +1,7 @@
 # Single rep and two page lines contract
 
+Note, 2026-12-28: a finished record. What it ruled stands in `stage-6.md`, `data-on-request.md` and `first-day.md`, as dated notes there.
+
 **Goal: a set of one rep counts as its own weight. The weight sentence on Today and Progress stops tying the 28-day count to the 7-day average. The Goals chart draws its projection along the fitted line it states.**
 
 From the logic audit's second pass, 2026-11-26, read against `main` at `e23f05c`. Approved by the owner the same day, with the picks under "Decisions". Line numbers are from `e23f05c`: the builder reads each line again on the tree it starts from.

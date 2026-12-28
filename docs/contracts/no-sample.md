@@ -1,5 +1,7 @@
 # No sample data: the contract
 
+Note, 2026-12-28: a finished record. There is no sample data, and a test holds that.
+
 **Goal: Spotter has no sample data. No button adds it, no button removes it, no page or reply mentions it, and no table carries a mark for it. The four weeks of data stay only as a seed the tests and evals use, outside `app/`.**
 
 What exists before this work, read in the code on `cd2590e`:

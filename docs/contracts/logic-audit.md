@@ -1,5 +1,7 @@
 # Logic audit contract: one home for each rule, and the write paths agree
 
+Note, 2026-12-28: a finished record. What it ruled stands in the other contracts, as dated notes there.
+
 **Goal: code nothing reads is gone. Log, edit and import key and check an entry alike where they differ today, and a test keeps it so. Two saves that lose a value stop losing it. The pages ask the services for every figure. The pages, the README and the older contracts say what is built.**
 
 From a review of the logic on 2026-11-24, read row by row against `main` at `4e9c4fb`. Approved by the owner on 2026-11-24 and 2026-11-25, with the picks under "Decisions". Line numbers are from `4e9c4fb`: each builder reads each line again on the tree it starts from.

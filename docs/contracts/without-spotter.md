@@ -1,5 +1,7 @@
 # Without Spotter contract: the same model, with Spotter and without it
 
+Note, 2026-12-28: a finished record of one comparison. The runner is `evals/without.py`, and `docs/evals.md` says how to run it.
+
 **Goal: on questions about a person's own weeks, measure whether the same model quotes the right number more often
 with Spotter than when it is told the same weeks in chat, and whether it makes up fewer. The same run shows where
 Spotter itself still slips.**

@@ -2,17 +2,17 @@
 
 These files say how to answer a person's question about their fitness record, in words and in pictures.
 
-- **Answering a person?** Start in `playbooks/`. A playbook is one page of steps, and it names the few rows it needs from here.
+- **Answering a person?** Start in `steps/`. Each file there is one page of steps, and it names the few rows it needs from here.
 - **Building a chart, a card or a page?** Start here, with the table below.
 
-On 26 December 2026 no assistant can open these files through Spotter. They are read by the people and agents who build it.
+No assistant can open these files through Spotter (`playbooks/plateau.md` is the one it can open). They are read by the people and agents who build it.
 
 ## Which file for which job
 
 | Your job | Read | You do not need |
 |---|---|---|
-| Answer a question about the record | `playbooks/picture.md`. For two things in one answer, `playbooks/together.md` after it. Then `today.md` | The rest of this folder, except the rows a playbook names |
-| Set a goal with a person, or say how one is going | `playbooks/goal.md`, then `today.md` | The rest of this folder, except the rows it names in `goals.md` |
+| Answer a question about the record | `library/steps/picture.md`. For two things in one answer, `library/steps/together.md` after it. Then `today.md` | The rest of this folder, except the rows a page of steps names |
+| Set a goal with a person, or say how one is going | `library/steps/goal.md`, then `today.md` | The rest of this folder, except the rows it names in `goals.md` |
 | Know what a person wants of Spotter, what their answers change, or which goal to offer first | `wants.md` | The rest |
 | Fix something that Spotter can not do yet | `today.md`, then the page that holds the rule | |
 | Build a page or card that follows a goal, or shows several years | `goals.md`, then `pictures.md` | `questions.md` |
@@ -59,4 +59,4 @@ On 26 December 2026 no assistant can open these files through Spotter. They are 
 
 - Each rule stands in one file. Other files point to it.
 - Always quote the figure that Spotter's code gives. Never work one out yourself, even when a rule here would work it out in another way. There is one exception: the limit of a guard that Spotter can not keep as a goal (`goals.md`), and then you say how you got it. `today.md` lists the differences that are known. If you find a new one, report it: either the rule or the code is out of date, and a person decides which.
-- A page in `playbooks/` stays under 80 lines, and a page in this folder under 200.
+- A page in `steps/` stays under 80 lines, and a page in this folder under 200.

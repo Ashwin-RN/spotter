@@ -1,5 +1,7 @@
 # Switch contract: two settings, and a delete that asks first
 
+Note, 2026-12-28: a note about the person and an event now go in one call, with no preview (`notebook.md`, E). At "Read and log" they are refused, as every delete is.
+
 Note, 2026-12-24: on the new stores `delete_entry` and `restore_entry` also need the entry's revision, and with none answer with the entry and its revision; see `docs/rebirth.md`, "The switched surface".
 
 **Goal: the setting for what an assistant may do has two values, not three. Read only goes. Every account, new or old, starts with deleting on, and a person can turn it off. A delete through an assistant takes two calls: the first shows the entry and deletes nothing, and Spotter holds that order itself.**

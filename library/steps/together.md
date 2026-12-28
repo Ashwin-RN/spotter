@@ -1,6 +1,6 @@
 # Compare or explain two or more things
 
-Use this page when an answer needs two or more things from the record. You come here from `playbooks/picture.md`, after its step 1. Its steps 2 to 4 (is it kept, which dates, is there enough) still apply, once you know which days you are comparing.
+Use this page when an answer needs two or more things from the record. You come here from `library/steps/picture.md`, after its step 1. Its steps 2 to 4 (is it kept, which dates, is there enough) still apply, once you know which days you are comparing.
 
 ## What you need
 

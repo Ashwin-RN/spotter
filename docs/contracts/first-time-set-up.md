@@ -1,5 +1,7 @@
 # The first-time set-up
 
+Note, 2026-12-28: read the notes at the end first. `focus`, `/start` and `/your-ai`, which the body speaks of, are gone.
+
 Written on 26 December 2026, from the plan the owner approved that day with all 6 of its picks.
 
 **Goal: a new person's AI uses Spotter from the first chat, Spotter knows what they want and how they like it, and its code applies that to every answer, so that no AI has to remember it.**

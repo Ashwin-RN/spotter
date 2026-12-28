@@ -1,5 +1,7 @@
 # New look, slice 1: the reskin contract
 
+Note, 2026-12-28: partly overtaken. Its colours still dress the signed-in pages. The public pages, sign-in, the choices and the policies have a frame of their own (`docs/website.md`), and the charts follow `drawn-chart-card.md`.
+
 **Goal: every existing page in the owner's new look, day and night by the phone's setting: the cream paper, the
 sticker cards, IBM Plex, the yellow main button and lit tab by day, charcoal and grey at night. No markup, word,
 form, route or data changes: the drawn layouts and every new behaviour are later items (section 9).**

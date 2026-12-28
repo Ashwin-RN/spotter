@@ -1,5 +1,7 @@
 # Gym logging contract: a day's sets go into that day's session
 
+Note, 2026-12-28: `log_lifts`, named throughout, has left. Sets go through `write_log`, by the same rule.
+
 Note, 2026-12-24: on the new stores a set sent with its number in the session is written once however often it is sent (decision 3); a set with no number is still added each time; see `docs/rebirth.md`, "What a switched entry has".
 
 **Goal: a person can say each set at the gym as they do it. Every `log_lifts` call for a date adds its sets to that date's session, so a workout said set by set is one session, and a set said again is never questioned.**

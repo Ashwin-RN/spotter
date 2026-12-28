@@ -1,5 +1,7 @@
 # Stage 2 contract: one person, one account
 
+Note, 2026-12-28: a finished record. One person still has one account, but the tables here are gone: see `docs/rebirth.md`.
+
 **Goal: every signed-in person gets exactly one account, sees only their own data, and reaches the same account from Claude and from the web.**
 
 Spotter started from a trainer's notebook. This stage moves in the parts that fit one person (lifts, bodyweight, goals, the numbers worked out from them) and leaves the trainer-shaped parts out.

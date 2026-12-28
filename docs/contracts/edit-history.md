@@ -1,5 +1,7 @@
 # Edit history contract: an edit keeps the old value
 
+Note, 2026-12-28: earlier versions are kept in the new stores, not in the one table named here, which migration 0038 dropped: see `docs/rebirth.md`, "What a switched entry has".
+
 Note, 2026-12-24: on the new stores an edit, a delete or a restore by an assistant needs the entry's revision, and a goal, a routine and the program can be undone too; see `docs/rebirth.md`, "What a switched entry has".
 
 Note, 2026-12-25: an entry moved to another day by an edit takes no time of day with it, and the person's time zone of now: the old time was said of the old day. It holds for every kind.

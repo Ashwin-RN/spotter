@@ -1,5 +1,7 @@
 # First day contract: the setup page, and setup led by the assistant
 
+Note, 2026-12-28: mostly overtaken. The page behind `/hi` is new (`docs/website.md`), and the questions of a first chat are in `first-chat.md` and `first-time-set-up.md`.
+
 Note, 2026-12-24: on the new stores the page behind `/hi` says otherwise on stones, inches, unknown names, notes, climbs and how several weigh-ins a day count; see `docs/can-and-cant-switched.md`.
 
 Note, 2026-12-25: the page's words on a goal's pace, on when it is reached and on on track or behind follow the goal's range of days; see `docs/contracts/figures-phase-1.md`.
