@@ -41,7 +41,7 @@
 {% endif %}
 
 {# The questions a person is asked once, on today's page until each is answered or skipped. #}
-{% if unasked and not new_account %}<p class="note asked"><a href="{{ asked_href }}">{{ asked_words }}: {{ unasked|show("count") }} question{{ "" if unasked == 1 else "s" }}</a></p>{% endif %}
+{% if unasked and not new_account %}<p class="note asked"><a class="day-link" href="{{ asked_href }}">{{ asked_words }}: {{ unasked|show("count") }} question{{ "" if unasked == 1 else "s" }}</a></p>{% endif %}
 <div class="board">
 {% if not new_account %}
 {% set aim_link %}<a href="/goals#targets">Set one</a>{% endset %}
@@ -84,7 +84,7 @@
 {% for session in day.sessions %}
 <div class="list">
   {% for lift in lifts[loop.index0] %}
-  <details><summary class="lift"><span>{{ lift.name }}</span> <span class="blocks"><span class="sr">Sets of </span>{% for s in lift.sets %}{% if s.parts|length == 1 %}<i{% if lift.bests %} class="best"{% endif %}>{{ s.parts[0].block }}</i>{% else %}<span class="sr">{{ s.text }}</span><span class="steps{% if lift.bests %} best{% endif %}" aria-hidden="true">{% for part in s.parts %}<i class="h{{ part.high }}">{{ part.block }}</i>{% endfor %}</span>{% endif %} {% endfor %}</span> {% if lift.weight %}<b>{% if not lift.even %}<small>up to</small> {% endif %}{{ lift.weight }}</b>{% endif %}</summary><div class="inside">
+  <details><summary class="lift"><span>{{ lift.name }}</span> <span class="blocks"><span class="sr">Sets of </span>{% for s in lift.sets %}{% if s.parts|length == 1 %}<i{% if s.warm %} class="warm"{% elif lift.bests %} class="best"{% endif %}>{{ s.parts[0].block }}</i>{% else %}<span class="sr">{{ s.text }}</span><span class="steps{% if lift.bests %} best{% endif %}" aria-hidden="true">{% for part in s.parts %}<i class="h{{ part.high }}">{{ part.block }}</i>{% endfor %}</span>{% endif %} {% endfor %}</span> {% if lift.weight %}<b>{% if not lift.even %}<small>up to</small> {% endif %}{{ lift.weight }}{% if lift.pair %} <small class="pair">each</small>{% endif %}</b>{% endif %}</summary><div class="inside">
     {% for b in lift.bests %}<p class="won">New best: {{ b.text if b.text else b.exercise ~ " " ~ b.value|show("estimated_max" if b.kind == "estimated_max" else "weight_kg") }}</p>{% endfor %}
     <dl class="facts">{% for s in lift.sets %}{% for part in s.parts %}{% if loop.first %}{{ rows.fact(s.says, part.figure, part.beside) }}{% else %}<dt class="then">then</dt> <dd>{{ part.figure }}{{ rows.beside(part.beside) }}</dd>{% endif %}{% endfor %}{% endfor %}</dl>
   </div></details>
@@ -139,8 +139,8 @@
 {# Body weight, today only: 28 days, edge to edge. A finger along it reads a day (tabs.js). #}
 {% set bw = glance.trends.bodyweight if glance else none %}
 {% set readings = day.readings|default([day.weigh_in] if day.weigh_in else []) %}
-{% macro weigh_ins() %}{% call rows.row("Weigh-in today" if on_today else "Weigh-in", (day.mean_kg if readings|length > 1 else readings[0].kg)|show("weigh_in")) %}
-    {% if readings|length > 1 %}<p class="note">The average of {{ readings|length|show("count") }}.</p>{% endif %}
+{% macro weigh_ins() %}{% call rows.row("Weigh-in today" if on_today else "Weigh-in", readings[-1].kg|show("weigh_in")) %}
+    {% if readings|length > 1 %}<p class="note">The last of {{ readings|length|show("count") }}.</p>{% endif %}
     {% for reading in readings %}<div class="one-of">{% if readings|length > 1 %}<p>{{ reading.kg|show("weigh_in") }}</p>{% endif %}{{ parts.entry_note(reading.notes) }}{{ acts("bodyweight", reading) }}</div>{% endfor %}
   {% endcall %}{% endmacro %}
 {% if bw %}
@@ -189,7 +189,7 @@
 {% endif %}
 
 <section class="panel" aria-labelledby="more-title"><h2 class="sr" id="more-title">{{ "Goals and more" if standing else "More" }}</h2><div class="list on">
-  {% if standing %}{{ rows.go("Goals", "/goals", standing[0]|show("count") ~ " of " ~ standing[1]|show("count") ~ " on track") }}{% endif %}
+  {% if standing %}{{ rows.go("Goals", "/goals", standing.said) }}{% endif %}
   {# More: what is not logged, and the 4 forms, for a day with no assistant at hand. Open when the address asks for a form
      (?add=food) or one came back with its error: what was typed stays. #}
   {% set wanting = namespace(rows=[]) %}

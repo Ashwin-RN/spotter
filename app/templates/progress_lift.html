@@ -73,12 +73,12 @@
   </div>
   {% endfor %}
   {% set same = lift.same_weeks %}
-  {% if same and (same.bodyweight_change_kg is not none or same.kcal_average is not none) %}
+  {% if same and (weighed or same.kcal_average is not none) %}
   <div class="moved">
     <h3>The same 12 weeks</h3>
     <ul class="entries">
-      {% if same.bodyweight_change_kg is not none %}
-      <li class="entry-line"><span>Body weight: {{ signed_change(same.bodyweight_change_kg, "bodyweight_derived") }}, the 7-day average now against 12 weeks ago</span></li>
+      {% if weighed %}
+      <li class="entry-line"><span>Body weight: {{ weighed.now|show("weigh_in") }} now{% if weighed.then %}, {{ signed_change(same.bodyweight_change_kg, "weigh_in") }} since {{ weighed.then[0]|day(today) }}{% endif %}</span></li>
       {% endif %}
       {% if same.kcal_average is not none %}
       <li class="entry-line"><span>Eaten: {{ same.kcal_average|show("kcal") }} a day on {{ same.kcal_days_logged|show("count") }} {{ "day" if same.kcal_days_logged == 1 else "days" }} logged{% if food_without %}, without {{ food_without }}{% endif %}</span></li>

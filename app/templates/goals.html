@@ -17,7 +17,7 @@
 <header class="head plain"><h1>Goals</h1></header>
 {% if saved %}{{ parts.saved_line(saved) }}{% endif %}
 {% for note in notes %}<p class="notice goal-note">{{ note }}</p>{% endfor %}
-{% set fresh = not (rows_of or closed or amounts or week) %}
+{% set fresh = not (rows_of or wishes or closed or amounts or week) %}
 {% if fresh %}
 {% call rows.hello("runner", "What are you after?", "Stronger, lighter, faster: say it in your own words. Your AI sets the goal with you, and it shows here." if sends else "Sending to your AI is off. You can set a goal by hand, and it shows here.", "Hey, help me set a goal in Spotter." if sends else none) %}
 {% if not asked %}<a class="first" href="/goals?kind={{ kind }}#set-goal">{{ "Or set one by hand" if sends else "Set a goal by hand" }}</a>{% endif %}
@@ -27,8 +27,8 @@
 {% if not fresh %}
 <section class="panel whole" aria-labelledby="goals-title"><h2 id="goals-title">Your goals</h2>
 {% if rows_of %}
-  {% if standing[1] %}<p class="big">{{ standing[0]|show("count") }} of {{ standing[1]|show("count") }} on track</p>{% endif %}
-  {% if rows_of|selectattr("planned")|list %}<p class="note">Dashed mark: today's plan.</p>{% endif %}
+  <p class="big">{{ standing.said }}</p>
+  {% set marked = rows_of|selectattr("planned")|list %}{% if standing.rest or marked %}<p class="note">{% if standing.rest %}{{ standing.rest }}. {% endif %}{% if marked %}Dashed mark: today's plan.{% endif %}</p>{% endif %}
 {% for some in rows_of|rejectattr("undated", "true")|list, rows_of|selectattr("undated", "true")|list if some %}
 {% if some[0].undated %}<h3 class="group" id="undated-title">{{ undated_word }}s, no date</h3>{% endif %}
 <ul class="list"{% if some[0].undated %} aria-labelledby="undated-title"{% else %} aria-label="Open goals"{% endif %}>
@@ -42,8 +42,12 @@
   {% endfor %}
 </ul>
 {% endfor %}
-{% else %}<p class="note">No open goals.</p>
+{% elif not wishes %}<p class="note">No open goals.</p>
 {% endif %}
+{# A wish has no number, so no bar and no word for how it stands: it is quoted, and the mark of a quotation is its cue. #}
+{% if wishes %}<h3 class="group" id="wishes-title">In your words</h3>
+<ul class="list wishes" aria-labelledby="wishes-title">{% for wish in wishes %}<li><q class="entry-note">{{ wish }}</q></li>{% endfor %}</ul>
+<p class="note last">Your AI goes by {{ "this" if wishes|length == 1 else "these" }}. <a href="{{ notes_page }}">Change {{ "it" if wishes|length == 1 else "them" }} in Private notes.</a></p>{% endif %}
 {% if closed %}<div class="list">
   {% call rows.row("Closed goals", closed|length|show("count")) %}<ul>
     {% for g in closed %}
