@@ -27,7 +27,7 @@ def test_the_same_on_the_logging_card(draw_log):
 
 
 def test_the_answer_then_the_sets_then_the_graph(draw_answer):
-    frame = draw_answer(answer.card({**answer.BENCH, "note": "Up 10 kg since 1 Dec", "best": True, "sets": SETS}))
+    frame = draw_answer(answer.card({**answer.BENCH, "note": "Up 10 kg since 1 Dec.", "best": True, "sets": SETS}))
     tops = [frame.query_selector(x).bounding_box()["y"] for x in (".big", ".went", ".sessions", "[role=slider]")]
     assert tops == sorted(tops) and frame.query_selector(".went .peak") is not None
     first, drop = frame.query_selector_all(".steps i")
@@ -39,11 +39,18 @@ def test_a_thing_with_no_line_has_no_graph(draw_answer):
     assert frame.query_selector("[role=slider]") is None and frame.inner_text(".big").startswith("90 kg")
 
 
-def test_the_page_takes_the_chat_app_s_own_light_or_dark(draw_answer, draw_log):
-    """Else a browser paints white behind it, which shows at the round corners."""
-    for draw, one in ((draw_answer, answer.card(answer.BENCH)), (draw_log, {"tiles": [log.LIFT], "lines": []})):
+def test_what_a_person_typed_is_shown_as_typed_in_the_line_under_the_figure(draw_answer):
+    frame = draw_answer(answer.card({**answer.BENCH, "name": answer.BAD, "note": answer.BAD}))
+    assert answer.BAD in frame.inner_text("h3") and frame.inner_text(".went") == answer.BAD
+    assert frame.query_selector("img") is None and frame.title() == "Spotter"
+    assert frame.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_both_cards_are_in_one_font_and_no_word_is_under_16_px(draw_answer, draw_log):
+    """What a figure of a set is cut to in its block (--cut) is by the block's height, and no word."""
+    small = """[...document.querySelectorAll('body *')].filter(e => !e.closest('.blocks i, script') && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()))
+        .map(e => getComputedStyle(e)).filter(s => parseFloat(s.fontSize) < 16 || !s.fontFamily.startsWith('"Bebas Neue"')).length"""
+    for draw, one in ((draw_answer, answer.card({**answer.BENCH, "note": "Up 10 kg since 1 Dec.", "sets": SETS}, answer.WEIGHT)),
+                      (draw_log, {"tiles": [log.LIFT], "lines": [{"mark": "new", "name": "Sleep", "words": "7 h."}]})):
         frame = draw(one)
-        assert frame.evaluate("document.documentElement.style.colorScheme") == ""
-        draw.page.evaluate("document.querySelector('iframe').contentWindow.postMessage({ jsonrpc: '2.0', "
-                           "method: 'ui/notifications/host-context-changed', params: { theme: 'dark' } }, '*')")
-        frame.wait_for_function("document.documentElement.style.colorScheme === 'dark'")
+        assert frame.evaluate(small) == 0 and frame.evaluate("document.fonts.size") == 1

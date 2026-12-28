@@ -33,7 +33,7 @@ def test_a_lift_says_what_was_lifted_and_each_weight_that_differs_stands_under_i
 def test_a_new_best_is_one_row_with_what_it_was_and_its_day(chat):
     chat.send(**chat.lifts(BENCH, 70, n=6))
     tile = chat.tile(**chat.lifts(BENCH, 72.5))
-    assert tile["rise"] == {"what": "Estimated max", "now": "84.6 kg", "was": f"81.7 kg, {on(6)}"}
+    assert tile["rise"] == {"what": "Estimated max", "now": "84.6 kg", "was": f"81.7 kg on {on(6)}"}
     assert not chat.tile(**chat.lifts(BENCH, 60)).get("rise")
 
 
@@ -53,7 +53,7 @@ def test_a_lift_asked_for_has_its_answer_and_its_last_3_sessions_the_latest_firs
     chat.send(**send(done(72.5, 5), done(72.5, 4), done(60, 8, True)))
     one = line(ask(chat, "bench press"))
     # From the best of the first half of a record this short (metrics.windows), 75.8 kg.
-    assert one["points"][-1][2] == "84.6 kg" and one["note"] == f"Up 8.8 kg since {on(13)}" and one["best"] is True
+    assert one["points"][-1][2] == "84.6 kg" and one["note"] == f"Up 8.8 kg since {on(13)}." and one["best"] is True
     assert [(x["when"], x["figure"]) for x in one["sets"]] == [(on(0), "72.5 kg"), (on(6), "70 kg"), (on(13), "65 kg")]
     assert one["sets"][0]["blocks"][1]["parts"] == [["4", 72.5], ["8", 60]] and one["sets"][0]["under"][1] == ["", "60 kg"]
 
@@ -70,7 +70,7 @@ def test_a_figure_that_is_not_the_one_it_moved_to_says_which_it_was(chat):
     for n, kg in ((20, 60), (6, 72.5), (0, 70)):
         chat.send(**chat.lifts(BENCH, kg, n=n))
     one = line(ask(chat, "bench press"))
-    assert one["points"][-1][2] == "81.7 kg" and one["note"] == f"Up 14.6 kg since {on(20)}, to 84.6 kg on {on(6)}" and not one["best"]
+    assert one["points"][-1][2] == "81.7 kg" and one["note"] == f"Up 14.6 kg since {on(20)}. It was 84.6 kg on {on(6)}." and not one["best"]
 
 
 def test_a_lift_done_once_has_its_figure_and_its_sets_and_no_graph(chat):
@@ -84,7 +84,7 @@ def test_several_lifts_say_how_each_went_and_none_has_its_sets(chat):
         chat.send(**chat.lifts(BENCH, kg, n=n))
         chat.send(**chat.lifts("Back Squat", kg + 20, n=n))
     lines = [one for part in ask(chat, "progress")["parts"] for one in part.get("lines", ())]
-    assert [(one["note"], one["best"], one["sets"]) for one in lines] == [(f"Up 2.9 kg since {on(6)}", True, [])] * 2
+    assert [(one["note"], one["best"], one["sets"]) for one in lines] == [(f"Up 2.9 kg since {on(6)}.", True, [])] * 2
 
 
 def test_no_sentence_on_the_card_is_long_or_of_how_a_figure_is_made(chat):
@@ -108,4 +108,13 @@ def test_goals_alone_are_a_line_each_with_where_they_stand(chat):
         assert "error" not in chat.said, chat.said
     parts = ask(chat, "goals")["parts"]
     assert len(parts) == 2 and all(part["says"] for part in parts)
-    assert any("75 kg" in x and "79 kg now" in x for part in parts for x in part["says"])
+    assert ["Body weight 75 kg.", "Now 79 kg. 4 kg to go."] in [part["says"] for part in parts]
+
+
+def test_a_goal_stands_under_its_own_name_where_what_it_is_about_is_drawn_already(chat):
+    for n in (9, 6, 3):
+        chat.send(items=[chat.lifts(BENCH, 80, n=n), weigh(80 + n / 10, n=n)])
+    chat.send("set_goal", kind="bodyweight", target_value=75, weight_unit="kg")
+    parts = ask(chat, "bench press", "weight")["parts"]
+    assert [one["name"] for part in parts for one in part.get("lines", ())] == [BENCH, "Weight"]
+    assert parts[-1]["says"] == ["Body weight 75 kg.", "Now 80.3 kg. 5.3 kg to go."]

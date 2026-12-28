@@ -152,6 +152,14 @@ def _hours(value) -> str:
     return " ".join(parts) or "0 hours"
 
 
+def by_day(g: Mapping, today: date) -> str:
+    """' by 5 Mar', the day a goal is for on a card, with its year where it is a year away or more. "" for a goal with none."""
+    if not g.get("target_date"):
+        return ""
+    until = date.fromisoformat(str(g["target_date"])[:10])
+    return f" by {formatting.days(until, until, until if abs((until - today).days) < 365 else today)}"
+
+
 def shades(top) -> tuple[tuple[float, float], ...]:
     """The set ranges of the figure's 3 steps past none: thirds of the top muscle's sets, in halves, as a set counts 1 or
     0.5. A step that holds no number of sets is left out."""
@@ -163,13 +171,14 @@ def shades(top) -> tuple[tuple[float, float], ...]:
 class Went(NamedTuple):
     """How a thing went over the period, for a card, which has room for the answer alone. text: "Up 2.9 kg since 22 Dec", "" with
     nothing to compare. to: the figure it went to, in words, and on, its day, None for an average. Of a lift too: measure and value,
-    what the figure is, and best, whether the last session set it as a new best."""
+    what the figure is, and best, whether the last session set it as a new best. Of a goal: about, the goal in words."""
     text: str
     to: str
     on: date | None = None
     measure: str = ""
     value: float | None = None
     best: bool = False
+    about: str = ""
 
 
 class _Moment:
@@ -796,6 +805,7 @@ def _over_time(m: _Moment, name: str) -> Read:
         return _read(m, name, (_none_whole(m, name, m.partly(name)), *_left_out(m, name)[1:]))
     if not held and m.open_figure(name) is not None:
         alone = "" if m.start == m.last else f", the one day logged {m.within}"
+        m.went[name] = Went("", m.shown(name, m.open_figure(name)), m.last, "so_far_today")
         return _read(m, name, (f"{m.said(name)}: {m.shown(name, m.open_figure(name))} today so far{alone}.",
                                "There is no average until the day is over."), series=m.line(name))
     if not held:
@@ -1434,8 +1444,7 @@ def _goal(m: _Moment, name: str, *, line: str = "whole", beside: bool = False) -
         left = abs(Decimal(str(g["target_value"])) - Decimal(str(g["latest"])))
         says.append(f"{goals.figure(left, quantity, units=m.units)} left, from "
                     f"{goals.stands_figure(g['latest'], quantity, units=m.units)} {f'on {m.on(m.last)}' if m.past else 'now'}.")
-    short = goals.told(g["status"]) if g["status"] != "reached" and g.get("target_date") else ""
-    m.went[name] = Went(" ".join([*says, *([g["plan_line"]] if len(says) == 1 and g["plan_line"] else [f"{_upper(short)}."] if short else [])]), "")
+    m.went[name] = _goal_went(m, g, quantity)
     if g["projected_note"]:  # when it may be reached, or the session that reached it: of the period's last day, as all here is
         says.append(g["projected_note"])
     where, told = f"Where it stood on {m.on(m.last)}" if m.past else "Where it stands", goals.told(g["status"])
@@ -1464,6 +1473,21 @@ def _goal(m: _Moment, name: str, *, line: str = "whole", beside: bool = False) -
     return [_read(m, name, says, series=tuple(series) or None, said=m.said(about) if about else g["label"], of=about, aside=aside)]
 
 
+def _goal_went(m: _Moment, g: dict, quantity: str) -> Went:
+    """Where a goal stands, for a card: to is its figure now, text "1.6 kg to go. On track.", and about the goal with its day."""
+    about, now = f"{g['label']}{by_day(g, m.today)}", g["latest"]
+    if now is None:
+        return Went("Nothing logged yet.", "", about=about)
+    says = []
+    if g["status"] == "reached":
+        says.append("Reached.")
+    elif isinstance(now, int | float | Decimal) and isinstance(g["target_value"], int | float | Decimal) and goals.KINDS[g["kind"]].amount:
+        says.append(f"{goals.figure(abs(Decimal(str(g['target_value'])) - Decimal(str(now))), quantity, units=m.units)} to go.")
+    if g["status"] != "reached" and g.get("target_date") and (told := goals.told(g["status"])):
+        says.append(f"{_upper(told)}.")
+    return Went(" ".join(says), goals.stands_figure(now, quantity, units=m.units), about=about)
+
+
 def _plan(m: _Moment, g: dict) -> list[dict]:
     """The plan line where it crosses the period: metrics.goal_path's own figure on the first and the last day."""
     start, target = date.fromisoformat(g["start_date"]), date.fromisoformat(g["target_date"])
@@ -1486,7 +1510,7 @@ def _about(m: _Moment, g: dict) -> str | None:
 def _closed_goal(m: _Moment, name: str, beside: bool = False) -> Read:
     g = next((g for g in m.closed_goals if str(g["goal_id"]) == name.partition(":")[2]), None)
     if g is None and (kept := next((n for n in m.limits if str(n["goal_id"]) == name.partition(":")[2]), None)):
-        m.went[name] = Went(kept["line"], "")
+        m.went[name] = Went(kept["line"], "", about=kept["label"])
         more = () if m.page or beside else (goals.start_words(kept, m.today, m.units), goals.to_change(kept))
         return _read(m, name, (kept["line"],), said=kept["label"], aside=more)
     if g is None and m.unsaid and name.partition(":")[2] in goals.ids(m.s, m.user):

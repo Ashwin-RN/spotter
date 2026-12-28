@@ -1,6 +1,6 @@
 // The card's side of its talk with the chat app around it: MCP Apps, 2026-01-26, in plain messages.
 export type Mode = 'inline' | 'fullscreen' | 'pip';
-export type Context = { theme?: string; displayMode?: Mode; availableDisplayModes?: Mode[]; containerDimensions?: { maxHeight?: number }; safeAreaInsets?: Partial<Record<'top' | 'right' | 'bottom' | 'left', number>> };
+export type Context = { displayMode?: Mode; availableDisplayModes?: Mode[]; containerDimensions?: { maxHeight?: number }; safeAreaInsets?: Partial<Record<'top' | 'right' | 'bottom' | 'left', number>> };
 export type Result = { structuredContent?: Record<string, unknown>; _meta?: Record<string, unknown>; isError?: boolean };
 type Hello = { hostCapabilities?: Record<string, unknown>; hostContext?: Context };
 

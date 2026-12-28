@@ -223,7 +223,7 @@ class _Card:
         return out
 
     def _days(self, on: list[date]) -> str:
-        """'Sun 27 Dec', 'Sat 26 and Sun 27 Dec', '22 to 27 Dec': 3 days in a row or more are a range."""
+        """'27 Dec', '26 and 27 Dec', '22 to 27 Dec': 3 days in a row or more are a range."""
         runs: list[list[date]] = []
         for day in on:
             if runs and (day - runs[-1][-1]).days == 1:
@@ -231,7 +231,7 @@ class _Card:
             else:
                 runs.append([day])
         said = [(text, run[-1]) for run in runs for text in (
-            [formatting.days(run[0], run[-1], self.today)] if len(run) > 2 else [formatting.day(d, self.today) for d in run])]
+            [formatting.days(run[0], run[-1], self.today)] if len(run) > 2 else [self._day(d) for d in run])]
         months = {f" {formatting.days(day, day, self.today).partition(' ')[2]}" for _, day in said}
         month = months.pop() if len(months) == 1 else ""  # said once, at the end, when it is the same for all
         return lifts._joined([text.removesuffix(month) for text, _ in said]) + month
@@ -274,7 +274,11 @@ class _Card:
 
     def _on(self, day: date) -> str:
         """The day of an entry in a tile's name, only when it is not today."""
-        return "" if day >= self.today else f", {formatting.day(day, self.today)}"
+        return "" if day >= self.today else f" on {self._day(day)}"
+
+    def _day(self, day: date) -> str:
+        """'26 Dec': a card has no room for the weekday."""
+        return formatting.days(day, day, self.today)
 
     # ------------------------------------------------ what has no graph: 1 plain line
 
@@ -285,7 +289,7 @@ class _Card:
         if code not in REFUSED:
             return [_line(NONE, MENDED, SAYS_WHY)]
         named = re.search(r"\d{4}-\d\d-\d\d", message)
-        day = formatting.day(date.fromisoformat(named[0]), self.today) if named else "That day"
+        day = self._day(date.fromisoformat(named[0])) if named else "That day"
         # A call of several is written whole or not at all, so what was right in it is not in the record either.
         name = "Nothing" if message.startswith("items[") else "Not"
         return [_line(NONE, f"{name} {self.did}", REFUSED[code].format(day=day))]
@@ -355,7 +359,7 @@ class _Card:
     def _sentence(name: str, old: str, now: str, figure: str) -> str:
         """One of them in a sentence. figure: the line's own, which is not said twice."""
         return _capital(f"{name or 'It'} was {old}." if old and now in ("", figure) else
-                        f"{name} {now}".strip() + (f", was {old}." if old else "."))
+                        f"{name} {now}".strip() + (f". It was {old}." if old else "."))
 
     def _pair(self, entry, column: str, *ends) -> tuple[str, str]:
         """What it was and what it is, each in words, "" for none."""
@@ -366,7 +370,7 @@ class _Card:
             old, now = common.pair(*ends, quantity, units=self.units)
         else:
             say = functools.partial(formatting.show, quantity=quantity, units=self.units) if quantity else (
-                lambda v: formatting.day(v, self.today)) if column == "date" else str
+                self._day) if column == "date" else str
             old, now = ("" if v is None else say(v) for v in ends)
         return old, now
 
@@ -400,12 +404,12 @@ class _Card:
 
     @staticmethod
     def _left_words(dials: dict[str, dict]) -> str:
-        """The same in one line: "Left today: 1,744 kcal, 63 g protein"."""
+        """The same in one line: "Left today: 1,744 kcal and 63 g protein"."""
         out: dict[str, list[str]] = {}
         for d in dials.values():
             out.setdefault(_capital(d["says"].removeprefix(f"{d['unit']} ")), []).append(
                 f"{d['left']} {d['unit']}{'' if d['unit'] == 'kcal' else ' ' + d['name'].lower()}")
-        return ". ".join(f"{word} today: {', '.join(some)}" for word, some in out.items())
+        return ". ".join(f"{word} today: {lifts._joined(some)}" for word, some in out.items())
 
     @staticmethod
     def _stands(dials: dict[str, dict], told: dict) -> str:
@@ -417,7 +421,7 @@ class _Card:
     def _note(self, row: dict) -> dict:
         """A note, with its words only where the person lets an assistant read them."""
         if row.get("saved") is False:
-            return _line(NONE, "Note not kept", "Notes are off, under Settings.")
+            return _line(NONE, "Note not kept", "Notes are off in Settings.")
         text = next((note.text for note in self.notes if note.id == row.get("id")), "")
         if self.did == "changed":  # the answer holds the note as it now stands, an ended one too
             now = row["after"]
@@ -427,7 +431,7 @@ class _Card:
         return _line(SAME, "Note kept already", _whole(text)) if row.get("duplicate") else _line(NEW, "Note kept", _whole(text))
 
     def _when(self, entry) -> str:
-        return f"{formatting.day(entry.date, self.today)}."
+        return f"{self._day(entry.date)}."
 
     def _of_food(self, found: list) -> tuple[str, str, str]:
         one = len({e.meal for e in found}) == 1
@@ -469,7 +473,7 @@ class _Card:
 
     def _of_happened(self, found: list) -> tuple[str, str, str]:
         e = found[0]
-        dates = happened.dates(e, self.today) if e.shape == happened.EVENT else formatting.day(e.on_date, self.today)
+        dates = happened.dates(e, self.today) if e.shape == happened.EVENT else self._day(e.on_date)
         return happened.said(e), f"{_capital(dates)}.", ""
 
     # ------------------------------------------------ a line on its water
@@ -482,7 +486,7 @@ class _Card:
             return None
         ends = set(day_rules.breaks(every))
         (began, _, unit), stands = shown[0][3].partition(" "), shown[-1][3]
-        out = {"says": f"{what}, {span}", "reads": f"{began if stands.endswith(f' {unit}') else shown[0][3]} to {stands}",
+        out = {"says": f"{what} {span}", "reads": f"{began if stands.endswith(f' {unit}') else shown[0][3]} to {stands}",
                "points": [[day.isoformat(), place, name, figure] for day, place, name, figure in shown],
                "breaks": [i for i, (one, later) in enumerate(zip(shown, shown[1:])) if any(one[0] <= end < later[0] for end in ends)]}
         if goal is not None and goal.get("target_value") is not None:
@@ -492,7 +496,7 @@ class _Card:
 
     def _span(self, first: date, start: date, weeks: int) -> str:
         """How far back a line goes: its weeks, or since the first entry there is, when that is later."""
-        return f"{weeks} weeks" if first <= start else f"since {formatting.days(first, first, self.today)}"
+        return f"over {weeks} weeks" if first <= start else f"since {formatting.days(first, first, self.today)}"
 
     def _goals(self, history=None) -> list[dict]:
         """Every open goal as it stands today, once a card."""
@@ -557,7 +561,7 @@ class _Card:
             out["best"], what = f"New best: {best}", lifts.BEST_LABELS[hit["kind"]]
             day = self._beaten(name, hit, session, history)
             out["rise"] = {"what": _capital(what), "now": best.removeprefix(f"{what} "),
-                           "was": was + (f", {formatting.days(day, day, self.today)}" if day else "")}
+                           "was": was + (f" on {self._day(day)}" if day else "")}
         elif history["logged"].get(name) == 1 and not old:
             notes.append("Your first one logged.")
         reached = [g["label"] for g in self._goals(history) if g["exercise"] == name and g["status"] == "reached"] if on == self.today else []
@@ -634,8 +638,8 @@ class _Card:
         time = formatting.show(entry.minutes, "session_time")
         far = formatting.show(entry.distance_km, "km", units=self.units) if entry.distance_km else ""
         parts = [part.removeprefix(f"{far}, ") for part in cardio.summary_parts(entry, self.today, self.units)[1:]]
-        said = _capital(", ".join(part for part in parts if not self._quiet(part)))
-        return entry.exercise.name, f"{far} in {time}" if far else time, f"{said}." if said else ""
+        said = " ".join(f"{_capital(part)}." for part in parts if not self._quiet(part))
+        return entry.exercise.name, f"{far} in {time}" if far else time, said
 
     def _runs(self, found: list) -> list[dict]:
         """A tile an activity, its line ending on the last of those logged."""
@@ -658,9 +662,9 @@ class _Card:
                                    f"{metrics.pace(e.distance_km / mile, e.minutes)} per {word}"))
                 else:
                     points.append((on, e.minutes, f"{day}, {name.lower()}", formatting.show(e.minutes, "session_time")))
-            trail = self._trail("Pace" if entry.distance_km else "Time", f"last {formatting.show(len(shown), 'count')} sessions", points,
+            trail = self._trail("Pace" if entry.distance_km else "Time", f"over the last {formatting.show(len(shown), 'count')} sessions", points,
                                 [metrics.on_or_before(e.date, self.today) for e in upto])
-        more = [f"{formatting.show(len(found), 'count')} logged, this is the last."] if len(found) > 1 else []
+        more = [f"The last of {formatting.show(len(found), 'count')} logged."] if len(found) > 1 else []
         note = " ".join([said, *more, *(["Your first one logged."] if first and len(found) == 1 else [])]).strip()
         return {"kind": "run", "name": name + self._on(entry.date), "figure": figure, **({"note": note} if note else {}),
                 **({"trail": trail} if trail else {})}
@@ -675,10 +679,10 @@ class _Card:
         weighed = [day for d, _ in every if (day := metrics.on_or_before(d, self.today)) <= on]
         start, notes, out = on - timedelta(weeks=WEIGHT_WEEKS) + timedelta(days=1), [], {}
         goal = next((g for g in self._goals() if g["kind"] == "bodyweight"), None)
-        if goal is not None and on == self.today:
-            aim = f"Goal: {formatting.show(goal['target_value'], 'bodyweight_derived', units=self.units)}"
-            until = goal.get("target_date")
-            notes.append(f"{aim} by {formatting.days(until, until, self.today)}." if until else f"{aim}.")
+        if goal is not None and on == self.today:  # what the goal is stands at its line
+            if goal["status"] != "reached":
+                notes.append(f"{goals.figure(abs(goal['target_value'] - entry.kg), 'bodyweight_derived', units=self.units)} to go"
+                             f"{page_reads.by_day(goal, self.today)}.")
             if goal.get("status") in TOLD:
                 out["best"] = _capital(goal["status"])
         if len(every) == len(found) == 1:

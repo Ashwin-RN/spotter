@@ -20,7 +20,7 @@ of(user_id, out)
 
     part: {id, show, kind, name, says}, and by its kind. show: the name get_figures has for it, or for what a goal is about
         line    lines  [{show, name, note, best, sets, says, of, by, latest, adds, points [[day, number, words, when]], breaks [{after, says}], low, high, plans}]
-                       note: how it went, "Up 2.9 kg since 22 Dec" (Shown.went), "" for none. best: its last session is a new best.
+                       note: how it went, "Up 2.9 kg since 22 Dec." (Shown.went), "" for none. best: its last session is a new best.
                        sets: of the one lift asked for, its last sessions, {when} and cards.drawn_sets each. says: where a goal of
                        it stands. of: what the figures are, when the name does not say it, such as an estimated max.
                        by: for a line of each week's average, what its points are. latest: [words, day] of the figure that stands
@@ -30,7 +30,7 @@ of(user_id, out)
         body    muscles {name: [its words, its shade]}, the answer's first one first, shades [[shade, words]]: 0 for none, then 1 to 3
         bars    rows   [{name, number, words}]
         list    rows   [text], the latest first
-        words          its first sentences, ROW characters of them at most, and none where the first is longer: that is the chat's to
+        words          of a goal, 2 says: the goal with its day, and where it stands. Of anything else its first sentences, ROW characters of them at most, and none where the first is longer: that is the chat's to
                        say. A thing with none has its name alone, so that it can still be offered
 """
 
@@ -133,15 +133,16 @@ def _part(drawing, held, unsaid, sets, drawn) -> dict | None:
         if of in drawn:  # its sets stand under its own figure
             return None
         lines = [_figure(first, of, [sets[of][0]["figure"], sets[of][0]["when"]], sets=sets[of])]
-    elif drawing.picture in (None, "entries") and (went := held.went.get(of)) and went.to:
-        when = formatting.day(went.on, held.today) if went.on else ""
-        what = went.measure.replace("_", " ") or ("" if went.on else "a week" if pieces.done(first.piece) else "a day, on average")
-        lines = [_figure(first, of, [" ".join(went.to.split(" ")[:2]), when], of=what, note=went.text, best=went.best, sets=_of_one(sets, of))]
+    elif drawing.picture in (None, "entries") and first.piece.about != "goal" and (went := held.went.get(of)) and went.to:
+        when = _day(went.on, held.today) if went.on else ""
+        what = went.measure.replace("_", " ") or ("" if went.on else "a week" if pieces.done(first.piece) else "a day on average")
+        lines = [_figure(first, of, [" ".join(went.to.split(" ")[:2]), when], of=what, note=_went(went, went.to, held.today), best=went.best, sets=_of_one(sets, of))]
     if lines:
         return {**part, "kind": "line", "lines": lines}
-    goal = [held.went[name].text for read in reads if (name := pieces.read_name(read)) in held.went and read.piece.about == "goal"]
-    texts = _said(goal or (*drawing.says, *(x for read in reads for x in read.says)), unsaid)
-    says = part["says"] = _short(texts if goal else subjects.sentences(texts[0])[:1] if texts else ())
+    goal = next((held.went[name] for read in reads if read.piece.about == "goal" and (name := pieces.read_name(read)) in held.went), None)
+    texts = _said((f"{goal.about}.", f"Now {goal.to}. {goal.text}".strip() if goal.to else goal.text) if goal else
+                  (*drawing.says, *(x for read in reads for x in read.says)), unsaid)
+    says = part["says"] = texts if goal else _short(subjects.sentences(texts[0])[:1] if texts else ())
     if part["kind"] == "words" and says and not goal and first.said.casefold() not in says[0].casefold():
         says.clear()  # a sentence of how figures are made, and of no thing
     if part["kind"] == "body":
@@ -178,12 +179,16 @@ def _said(texts, unsaid) -> list[str]:
 
 
 def _went(went, latest: str, today: date) -> str:
-    """How a thing went in a line under its large figure. Where it went to another figure than that, such as the best of 4 weeks,
-    it says which."""
-    if went is None or not went.text or went.to.startswith(latest):
-        return went.text if went else ""
-    on = f" on {formatting.days(went.on, went.on, today)}" if went.on else ""
-    return f"{went.text}, {'at' if went.text.startswith('No change') else 'to'} {went.to}{on}"
+    """How a thing went, in a sentence under its large figure. A lift goes by its best of some weeks: where that is another figure than
+    the latest, a second sentence says which day it was."""
+    if went is None or not went.text:
+        return ""
+    other = went.on and not went.to.startswith(latest)
+    return f"{went.text}." + (f" It was {went.to} on {_day(went.on, today)}." if other else "")
+
+
+def _day(day: date, today: date) -> str:
+    return formatting.days(day, day, today)
 
 
 def _row(group: dict) -> dict:
@@ -201,25 +206,25 @@ def _lines(reads: list, held, unsaid, sets) -> list[dict]:
         own = next((read for read in some if read.piece.about != "goal"), some[0])
         weight = _weighed(held) if own.piece.name == "weight" and held.weighed else None
         went = held.went.get(pieces.read_name(own)) if own.piece.about != "goal" else None
-        says = _said((held.went[key].text for read in some if read.piece.about == "goal" and (key := pieces.read_name(read)) in held.went), unsaid)
+        says = _said((f"{aim.about}. {aim.text}".strip() for read in some if read.piece.about == "goal" and (aim := held.went.get(pieces.read_name(read)))), unsaid)
         own_sets = _of_one(sets, name)
         for row in charts._strip_rows(some, held.first, held.last):
             points, adds, total = row["points"], own.piece.daily == "amount", pieces.done(own.piece)
             low, high = charts._line(points, row["small"], [number for plan in row["plans"] for _, number, _ in plan])[1]
             when, spans = _when(points, total, held)
             if weight:
-                when = lambda day, own=weight["when"]: own.get(day) or formatting.day(day, held.today)  # noqa: E731
+                when = lambda day, own=weight["when"]: own.get(day) or _day(day, held.today)  # noqa: E731
                 if weight["by"]:  # what each is an average of is said once, by the line
                     points = [(day, number, words.partition(", ")[0]) for day, number, words in points]
             breaks = _breaks(points, held.today, held.holes.get(pieces.read_name(own), ()))
             latest = weight["latest"][0] if weight and weight["latest"] else next((words for _, n, words in reversed(points) if n is not None), "")
             out.append({"show": name, "name": f"{own.said}, {row['label']}" if row["label"] else own.said, "says": says,
                         "note": subjects.without(_went(went, latest, held.today), unsaid), "best": bool(went and went.best), "sets": own_sets,
-                        "of": "a day, on average" if adds and spans and not total else (own.figure or "").replace("_", " "),
+                        "of": "a day on average" if adds and spans and not total else (own.figure or "").replace("_", " "),
                         "adds": adds, "by": weight and weight["by"], "latest": weight and weight["latest"],
                         "points": _points(points, when), "breaks": breaks,
                         "low": 0.0 if adds else float(low), "high": float(high),
-                        "plans": [{"label": label, "points": _points(plan, functools.partial(formatting.day, today=held.today))}
+                        "plans": [{"label": label, "points": _points(plan, functools.partial(_day, today=held.today))}
                                   for label, plan in zip(row["keys"], row["plans"])]})
             went, says, own_sets = None, [], []  # said once, under the first
     return out
@@ -239,7 +244,7 @@ def _when(points: list, total: bool, held) -> tuple:
     spans = {} if unit == "day" else dict(page_reads._Moment._spans(SimpleNamespace(start=held.first, last=held.last), unit, size))
     if spans and all(day in spans for day, number, _ in points if number is not None):
         return lambda day: formatting.days(day, spans.get(day, day), held.today), True
-    return lambda day: formatting.day(day, held.today), False
+    return lambda day: _day(day, held.today), False
 
 
 def _breaks(points: list, today: date, holes) -> list[dict]:
@@ -253,7 +258,6 @@ def _breaks(points: list, today: date, holes) -> list[dict]:
         if any(words == pieces.NO_FIGURE for _, _, words in between):
             first = between[0][0]
             last = dict(holes).get(first, day - timedelta(days=1))
-            long = formatting.show((last - first).days + 1, "count")
-            out.append({"after": at, "says": f"No figure for {long} days, {formatting.days(first, last, today)}"})
+            out.append({"after": at, "says": f"No figure {'on' if first == last else 'from'} {formatting.days(first, last, today)}."})
         at = place
     return out

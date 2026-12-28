@@ -22,16 +22,11 @@ function hear({ source, data }) {
     waiting.delete(id);
     if (error) asked?.no(new Error('refused')); else asked?.ok(result);
   } else if (method === 'ui/notifications/tool-result') show(params ?? {});
-  else if (method === 'ui/notifications/host-context-changed') dress(params ?? {});
   else if (id !== undefined) {
     const known = method === 'ping' || method === 'ui/resource-teardown';
     post(known ? { id, result: {} } : { id, error: { code: -32601, message: 'Not known here' } });
   }
 }
-
-/** A frame whose page is not of the chat's own light or dark is painted white or black behind it, which shows at the card's round
-    corners: so the page says it is of whichever the chat says. */
-const dress = ({ theme } = {}) => { if (theme === 'light' || theme === 'dark') document.documentElement.style.colorScheme = theme; };
 
 // ---------------------------------------------------------------- small things every part uses
 
@@ -351,9 +346,9 @@ function alone(own) {
 
 /** A new best in one row: its sign, what it is, what it is now and what it was. */
 const rise = ({ what, now, was }, says) => {
-  const row = make('p', 'rise', make('span', '', peak(), what), make('b', '', now), make('small', '', `was ${was}`));
+  const row = make('p', 'rise', make('span', '', peak(), what), make('b', '', now), make('small', '', `Was ${was}.`));
   row.setAttribute('role', 'img');
-  row.setAttribute('aria-label', `${says}, was ${was}`);
+  row.setAttribute('aria-label', `${says}. Was ${was}.`);
   return row;
 };
 
@@ -390,9 +385,9 @@ function tile(t, only) {
 /** What has no graph: a plain row each. A correction is drawn in its parts: what it is, large, and what it was under that. */
 const plain = lines => make('ul', 'lines', ...lines.map(({ mark, name, words, figure, was, estimated, pairs = [], left }) => {
   const parted = was || pairs.length, small = text => make('small', '', text);
-  const said = parted ? pairs.map(([now, old]) => make('span', 'pair', ...(now ? [now] : []), ...(old ? [small(`was ${old}`)] : []))) : words ? [make('span', '', words)] : [];
+  const said = parted ? pairs.map(([now, old]) => make('span', 'pair', ...(now ? [now] : []), ...(old ? [small(`Was ${old}.`)] : []))) : words ? [make('span', '', words)] : [];
   const li = make('li', '', make('p', '', make('b', '', name), ...said),
-    ...(figure ? [make('strong', '', figure, ...(was ? [small(`was ${was}`)] : []), ...(parted && estimated ? [small('estimated')] : []))] : []), ...(parted && left ? [make('p', 'today', left)] : []));
+    ...(figure ? [make('strong', '', figure, ...(was ? [small(`Was ${was}.`)] : []), ...(parted && estimated ? [small('Estimated')] : []))] : []), ...(parted && left ? [make('p', 'today', left)] : []));
   li.dataset.mark = mark;
   if (parted) li.classList.add('parted');
   return li;
@@ -457,4 +452,4 @@ function size() {
 new ResizeObserver(size).observe(root);
 addEventListener('message', hear);
 request('ui/initialize', { appInfo: { name: 'Spotter', version: '1' }, appCapabilities: { availableDisplayModes: ['inline'] }, protocolVersion: '2026-01-26' })
-  .then(hello => dress(hello?.hostContext)).then(() => notify('ui/notifications/initialized'), () => {});
+  .then(() => notify('ui/notifications/initialized'), () => {});

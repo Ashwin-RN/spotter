@@ -86,7 +86,7 @@ function App({ first }: { first: Result }) {
       <span className="ends">{asks && <button type="button" aria-expanded={open} onClick={change}>{open ? 'Done' : 'Change'}</button>}
         {opens && <button type="button" aria-label={full ? 'Back to the chat' : 'Open the full page'} onClick={() => request<{ mode: Context['displayMode'] }>('ui/request-display-mode', { mode: room }).then(r => { context = { ...context, displayMode: r.mode }; dress?.(); }, () => {})}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={full ? 'M10 4v6H4M10 10L4 4M14 20v-6h6M14 14l6 6' : 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'} /></svg></button>}</span>
     </div>}
-    {open && <div className="more"><p>{others ? chips.length ? 'Add to this card' : 'All you log most is on it' : 'Looking at what you log'}</p><div>{chips.map(([show, name]) => <button type="button" key={show} data-busy={busy === show || undefined} onClick={() => add(show)}>{name}</button>)}</div></div>}
+    {open && <div className="more"><p>{others ? chips.length ? 'Add to this card' : 'Everything you log most is here' : 'Looking at what you log'}</p><div>{chips.map(([show, name]) => <button type="button" key={show} data-busy={busy === show || undefined} onClick={() => add(show)}>{name}</button>)}</div></div>}
     {sorry && <p className="sorry" role="status">{sorry}</p>}
   </article></ReadDay></LazyMotion>;
 }
@@ -104,8 +104,6 @@ async function show(result: Result) {
 }
 connect({ result: show, context: next => {
   context = { ...context, ...next };
-  // A frame whose page is not of the chat's own light or dark is painted white or black behind it, which shows at the round corners.
-  if (next.theme === 'light' || next.theme === 'dark') document.documentElement.style.colorScheme = next.theme;
   for (const [side, px] of Object.entries(next.safeAreaInsets ?? {})) document.documentElement.style.setProperty(`--safe-${side}`, `${Number(px)}px`);
   dress?.();
 } }).catch(() => {});

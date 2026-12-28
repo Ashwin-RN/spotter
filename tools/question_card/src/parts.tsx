@@ -11,7 +11,7 @@ export type Day = { t: number | null; kept: number | null; read: (t: number, kee
 export const ReadDay = createContext<Day>({ t: null, kept: null, read() {}, leave() {}, free() {} });
 
 const pen = document.createElement('canvas').getContext('2d')!;
-const wide = (text: string, font = '460 13px') => { pen.font = `${font} "DM Sans", system-ui, sans-serif`; return pen.measureText(text).width; };
+const wide = (text: string) => { pen.font = '16px "Bebas Neue", system-ui, sans-serif'; return pen.measureText(text).width + text.length * .32; };  // as `svg text` in the sheet
 const scale = (a: number, b: number, p: number, q: number) => (v: number) => b === a ? (p + q) / 2 : p + (v - a) / (b - a) * (q - p);
 const closest = (of: number[], to: number) => of.reduce((a, v, i) => Math.abs(v - to) < Math.abs(of[a] - to) ? i : a, 0);
 
@@ -78,13 +78,13 @@ function Graph({ line, w, h, points, at, resting, says }: { line: Line; w: numbe
     fill.current!.setAttribute('d', held.map(([r, s]) => r.length > 1 ? `M${r.join('L')}V${base}H${s[0].toFixed(1)}Z` : `M${s[0] - 3} ${r[0].split(' ')[1]}h6V${base}h-6Z`).join(''));
   });
   const p = points[at], y = p[1] === null ? base : Y(p[1]), heights = sides.map(q => Y(q[1]!));
-  if (heights.length > 1 && heights[1] - heights[0] < 17) { const middle = (heights[0] + heights[1]) / 2; heights[0] = middle - 8.5; heights[1] = middle + 8.5; }
+  if (heights.length > 1 && heights[1] - heights[0] < 18) { const middle = (heights[0] + heights[1]) / 2; heights[0] = middle - 9; heights[1] = middle + 9; }
   const [first, last] = [points[0][3], points.at(-1)![3]], both = wide(first) + wide(last) + 16 < w - left;
   return <Plot {...{ label: line.name, says, w, h, xs, days, at }}>
     {!line.adds && <><defs><path ref={fill} id={`${id}f`} /><clipPath id={`${id}w`}><use href={`#${id}f`} /></clipPath></defs>
       <g clipPath={`url(#${id}w)`}>{WATER.map(([c, down]) => <use key={c} href={`#${id}f`} y={down} className={c} />)}</g></>}
     <path className="axis" d={`M${left} ${base}H${w}`} />
-    {sides.map((q, i) => <text key={i} x="0" y={heights[i] + 4.5}>{split(q[2])[0]}</text>)}
+    {sides.map((q, i) => <text key={i} x="0" y={heights[i] + 5.5}>{split(q[2])[0]}</text>)}
     {(both || points.length < 2) && points.length > 1 && <text x={left} y={h - 4}>{first}</text>}<text x={w} y={h - 4} textAnchor="end">{last}</text>
     {line.adds && points.map((q, i) => q[1] === null && points.length < 60 && <circle key={q[0]} className="unknown" cx={xs[i]} cy={base - 6} r={Math.min(3, step / 3)} />)}
     <path ref={soft} className="bars soft" /><path ref={ink} className={line.adds ? 'bars' : 'line'} />{!line.adds && <path ref={dots} className="dots" />}
@@ -96,7 +96,7 @@ function Graph({ line, w, h, points, at, resting, says }: { line: Line; w: numbe
 
 /** The day and the figure of the point being read, over it, and inside the graph's own width. */
 function Here({ x, y, w, words, when }: { x: number; y: number; w: number; words: string; when: string }) {
-  const figure = wide(words, '600 14px'), broad = figure + wide(when) + 32, left = Math.max(0, Math.min(w - broad, x - broad / 2)), top = y - 46;
+  const figure = wide(words), broad = figure + wide(when) + 32, left = Math.max(0, Math.min(w - broad, x - broad / 2)), top = y - 46;
   return <g className="here"><rect x={left} y={top} width={broad} height={30} rx={10} /><text x={left + 12} y={top + 20}><tspan>{words}</tspan><tspan dx={8}>{when}</tspan></text></g>;
 }
 
@@ -133,7 +133,7 @@ function Drawn({ line, lead }: { line: Line; lead: boolean }) {
     {line.by && <p className="by">{line.by}</p>}
     {line.plans.map(q => <p className="key" key={q.label}>{q.label}</p>)}
     {broken.map(b => <p className="gone" key={b.after}>{kept(b.says)}</p>)}{more > 0 && <p className="gone">{more} more {more > 1 ? 'breaks' : 'break'} before that</p>}
-    {points.some(q => q[1] === null) && <p className="unsaid">Not known: nothing was logged or said</p>}
+    {points.some(q => q[1] === null) && <p className="unsaid">An empty ring is a day with nothing logged.</p>}
     <Says of={line.says} />
   </>;
 }
@@ -181,5 +181,5 @@ export function Draw({ bit }: { bit: Bit }) {
   if ('line' in bit) return bit.picture ? <Drawn line={bit.line} lead={bit.lead} /> : <Figure line={bit.line} />;
   const { part } = bit;
   if (part.kind === 'body' && !bit.picture) return <Says of={[Object.values(part.muscles)[0][0]]} />;
-  return part.kind === 'body' ? <Body part={part} /> : part.kind === 'bars' ? <Rows part={part} /> : part.kind === 'list' ? <List part={part} /> : <Says of={part.says} />;
+  return part.kind === 'body' ? <Body part={part} /> : part.kind === 'bars' ? <Rows part={part} /> : part.kind === 'list' ? <List part={part} /> : part.says.length > 1 ? <><h3>{part.says[0].replace(/\.$/, '')}</h3><Says of={part.says.slice(1)} /></> : <Says of={part.says} />;  // a goal, and where it stands
 }

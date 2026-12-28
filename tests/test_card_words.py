@@ -50,13 +50,13 @@ def test_a_changed_food_says_what_it_is_and_what_it_was(chat):
     chat.send(**food(("Chicken curry with rice", 560, {"protein_g": 30, "carbs_g": 64, "fat_g": 18, "portion": "200 g rice"})))
     line = edit(chat, chat.said["ids"][0], kcal=495, protein_g=29, carbs_g=50, fat_g=17, portion="150 g rice", estimated=True)
     assert line["figure"] == "495 kcal"
-    assert line["words"] == "It was 560 kcal. 150 g rice, was 200 g rice. Protein: 91 g left today."
+    assert line["words"] == "It was 560 kcal. 150 g rice. It was 200 g rice. Protein: 91 g left today."
 
 
 def test_a_change_of_one_thing_says_that_one(chat):
     chat.send(**food(("Peanuts", 136, {"protein_g": 6})))
     nuts = chat.said["ids"][0]
-    assert edit(chat, nuts, 1, protein_g=10)["words"] == "Protein 10 g, was 6 g."
+    assert edit(chat, nuts, 1, protein_g=10)["words"] == "Protein 10 g. It was 6 g."
     assert edit(chat, nuts, 2, portion="2 handfuls")["words"] == "2 handfuls."
     began = db.utcnow()
     out = entries.edit_entry(chat.uid, "food_entry", nuts, {"protein_g": None}, "web")
@@ -71,7 +71,7 @@ def test_corrections_in_one_call_each_say_what_they_were(chat):
     card = chat.send("edit_entry", items=[
         {"kind": "food", "entry_id": pizza, "revision": 1, "details": {"kcal": 900, "portion": "3 slices"}},
         {"kind": "food", "entry_id": beer, "revision": 1, "details": {"kcal": 150, "portion": "1"}}])
-    assert [line["words"] for line in card["lines"]] == ["It was 1,200 kcal. 3 slices, was 4 slices.", "It was 300 kcal. 1, was 2."]
+    assert [line["words"] for line in card["lines"]] == ["It was 1,200 kcal. 3 slices. It was 4 slices.", "It was 300 kcal. 1. It was 2."]
 
 
 def test_a_changed_workout_says_the_lift_that_changed(chat):
@@ -79,7 +79,7 @@ def test_a_changed_workout_says_the_lift_that_changed(chat):
     session = chat.said["id"]
     line = chat.line("edit_entry", kind="lifts", entry_id=session, revision=1,
                      parts=[{"movement": BENCH, "weight_kg": 85, "reps": 5}] * 3)
-    assert line["words"] == "3 × 5 at 85 kg, was 3 × 5 at 80 kg."
+    assert line["words"] == "3 × 5 at 85 kg. It was 3 × 5 at 80 kg."
 
 
 def test_a_lift_put_in_place_of_another_names_the_one_that_went(chat):
@@ -136,9 +136,9 @@ def test_a_lift_is_never_said_over_more_time_than_its_record(chat, days, over):
         chat.send(**chat.lifts(BENCH, 72.5 if n == days[-1] else 70, n=n, reps=5))
     answer = call(chat.client, chat.token, "get_figures", show=["bench press"], over=over)
     [part] = question_card.of(chat.uid, answer)["parts"]
-    assert part["lines"][0]["note"] == (
-        f"Up 2.9 kg since {on(days[0])}. Estimated max from 81.7 kg to 84.6 kg, {len(days)} sessions so far.")
+    assert part["lines"][0]["note"] == f"Up 2.9 kg since {on(days[0])}."
     told = " ".join(answer["results"][0]["says"])
+    assert f"from 81.7 kg to 84.6 kg, {len(days)} sessions so far." in told
     assert "weeks" not in told and "two figures" not in told
 
 
