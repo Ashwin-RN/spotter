@@ -18,6 +18,13 @@ weigh_ins(s, user_id, today)
     Every live weigh-in, whatever its date, in the one order (effective date, the known time, then id; see
     metrics.on_or_before). today orders; it never drops a row.
 
+What a person's weight is, for every page, card and answer: what the scale said (the owner's word, 28 December 2026).
+    latest   the latest weigh-in, as it was logged
+    line     the weigh-ins of a period, a point a day, or a point a week over a period longer than LINE_DAYS
+    pace     how fast it moves, in kg a week, from the weigh-ins
+None of them is rounded: whoever shows one does that. current, a 7-day average, is only for a sum such as the calories of a run,
+and is never shown as their weight.
+
 The trend's now_avg and then_avg come back at 1 dp (D4), on a copy; change_kg and every weigh-in's own kg as they are.
 
 Every write here locks the user row first (common.lock_user), then checks the write limit
@@ -25,18 +32,21 @@ Every write here locks the user row first (common.lock_user), then checks the wr
 """
 
 from collections import Counter
-from datetime import date
+from collections.abc import Sequence
+from datetime import date, timedelta
+from typing import NamedTuple
 
 from sqlalchemy import Row, select
 from sqlalchemy.orm import Session
 
-from app import db, formatting, metrics, rules
+from app import db, finish, formatting, metrics, rules
 from app.log_shape import answers_nothing
 from app.services import weight
 from app.services.common import check_by, check_data, check_write_limit, dedupe_key, in_range, lock_user, no_account
 from app.weight_store import Weight
 
 RECENT_WEIGH_INS = 5
+LINE_DAYS = 92  # 3 months at their longest: over a longer period a line of body weight has a point a week
 
 
 def weigh_ins(s: Session, user_id: int, today: date) -> list[Row]:
@@ -69,8 +79,65 @@ def sent_kg(kg: float | None) -> float | None:
     return None if kg is None else formatting.rounded(kg, "weigh_in")
 
 
+def latest(points: Sequence[tuple[date, float]], today: date) -> tuple[date, float] | None:
+    """(day, kg) of the latest weigh-in, whatever its age: a person's weight now. Of two on one day, the later. points: in the one
+    order, as weigh_ins gives them. None with none."""
+    return (metrics.on_or_before(points[-1][0], today), points[-1][1]) if points else None
+
+
+class Point(NamedTuple):
+    """A point of a line of body weight: the plain average of the weigh-ins from first to last, and how many they are."""
+    first: date
+    last: date
+    kg: float
+    weigh_ins: int
+
+
+class Line(NamedTuple):
+    by: str  # "day" or "week", which each point is of
+    points: list[Point]
+
+
+def line(points: Sequence[tuple[date, float]], today: date, first: date | None, last: date) -> Line:
+    """The line of body weight from first to last, both in it; first None: from the first weigh-in. A period of up to LINE_DAYS
+    days has a point for each day with a weigh-in, and a longer one a point for each week, Monday to Sunday, cut at the period's
+    ends. A day or a week with none has no point. It is only drawn: no figure of now, no start of a goal and no pace is of it."""
+    aged = [(on, kg) for d, kg in points if (on := metrics.on_or_before(d, today)) <= last and (first is None or on >= first)]
+    if not aged:
+        return Line("day", [])
+    first = first or min(on for on, _ in aged)
+    weekly = (last - first).days + 1 > LINE_DAYS
+    held: dict[date, list[float]] = {}
+    for on, kg in aged:
+        held.setdefault(metrics.week_start(on) if weekly else on, []).append(kg)
+    ends = {on: min(on + timedelta(days=6 if weekly else 0), last) for on in held}
+    return Line("week" if weekly else "day", [
+        Point(max(on, first), ends[on], sum(some) / len(some), len(some)) for on, some in sorted(held.items())])
+
+
+PACE_DAYS, PACE_WEEKS = metrics.PROJECTION_MIN_POINTS, finish.LEAST_DAYS // 7
+
+
+def pace(points: Sequence[tuple[date, float]], today: date) -> dict | None:
+    """How fast body weight moves, in kg a week, signed: the straight line through the days' weigh-ins of the last PACE_WEEKS weeks,
+    each day's averaged, as a lift's trend and a goal's pace are worked out (finish.pace). Days before the record last broke off
+    are left out. Returns {per_week, from, to, days, weighed}: the first and the last day it goes through, the days between them,
+    and on how many of them there was a weigh-in. None with fewer than PACE_DAYS such days, or when the record has gone silent."""
+    daily = series(points, today)
+    found = finish.pace(daily, today)
+    if found is None:
+        return None
+    held = [d for d, _ in finish.held(daily, today)]
+    return {"per_week": found.per_week, "from": held[0].isoformat(), "to": held[-1].isoformat(),
+            "days": (held[-1] - held[0]).days, "weighed": len(held)}
+
+
+NO_PACE = f"The weekly rate needs weigh-ins on {PACE_DAYS} days of the last {PACE_WEEKS} weeks, with no long break since."
+
+
 def current(points, today):
-    """The seven-day basis used for goals and calorie estimates, with latest fallback."""
+    """The 7-day average, else the latest weigh-in: the body weight a sum is worked out by, such as the calories of a run. It is
+    never shown as their weight (latest)."""
     avg = metrics.bodyweight_average(series(points, today), today)
     return points[-1][1] if avg is None and points else avg
 

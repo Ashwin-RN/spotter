@@ -22,8 +22,8 @@ A Read (pieces.Read) holds, beside its sentences:
              added up, none being 0, or not known when nobody spoke of its days (trends.spoken_for); an amount (food, sleep,
              steps, water) is averaged over its logged days, and a mark with none has no figure; today's own is so far, and is
              in no mark of several days until the day is over (compare.amounts); a level (tape, a lift) is averaged, and a
-             mark with none is left out. Weight is its 7-day average, as it stood. Where the record of a thing breaks off
-             (day_rules.breaks) there is a mark with no figure too.
+             mark with none is left out. Weight is its weigh-ins, and over more than 3 months each
+             week's average (body.line). Where the record of a thing breaks off (day_rules.breaks) there is a mark with no figure too.
     groups   {key, said, value, words, days, share, text}: words its figure, days those an average rests on, text all of it
              in a sentence's words; for the body figure muscle, area, step (0 none, then 1 to 3, thirds of the top muscle:
              shades) and unit too.
@@ -56,7 +56,6 @@ theirs, and a goal or a target put beside what was asked for goes by its rule (r
 import json
 import logging
 import re
-from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
@@ -653,33 +652,21 @@ class _Moment:
         rows = [(self.counts_for(b.date), b.kg) for b in body.weigh_ins(self.s, self.user.id, self.today)]
         return [row for row in rows if row[0] <= self.last]
 
-    def weight_line(self, *, weighed: bool = False) -> tuple:
-        """Weight's line. Each weigh-in's day has the 7-day average as it stood, and the last point is the figure
-        _weight_words says, so a page never gives two weights for one day. weighed: the days' own weigh-ins, ending with
-        the latest, which is what get_trends calls now."""
-        days = [d for d in self.figures("weight")]
-        if not days:
-            return (("", ()),)
-        every = [(d, float(v)) for d, v in self.every("weight").items()]
-        dates, week = [d for d, _ in every], timedelta(days=metrics.BODYWEIGHT_AVG_DAYS - 1)
-        raw = self.weighed
-        if weighed:
-            kept = {**{d: float(self.every("weight")[d]) for d in days}, days[-1]: raw[-1][1]}
-        else:
-            kept = {d: metrics.bodyweight_average(every[bisect_left(dates, d - week):bisect_right(dates, d)], d) for d in days}
-            if days[-1] < self.last - week:
-                kept[days[-1]] = raw[-1][1]  # said as the last weigh-in
-            elif len(days) > 1:
-                kept[self.last] = body.current(raw, self.last)
-        alone = None if weighed or days[-1] >= self.last - week else days[-1]  # a weigh-in, said as it was logged
-        named = alone is not None and sum(d == alone for d, _ in raw) > 1  # it ends a line of averages, and is none
+    def weight_line(self) -> tuple:
+        """Weight's line (body.line): each day's weigh-ins, a day of several by their average, or over a long period each week's
+        average, called one. Its last day has the latest weigh-in only where that is the day's one: a sentence says that figure."""
+        held = body.line(self.weighed, self.today, self.start, self.last)
 
-        def point(d, kg):
-            quantity = "weigh_in" if d == alone else "bodyweight_derived"
-            words = self.number(kg, quantity) + (", the last weigh-in" if d == alone and named else "")
-            return d, formatting.shown_number(kg, quantity, units=self.units), words
-        return (("", self.stood("weight", [point(d, kg) for d, kg in kept.items()],
-                                day_rules.breaks(d for d in dates if d <= self.last))),)
+        def mark(point: body.Point) -> tuple:
+            quantity = "weigh_in" if point.weigh_ins == 1 else "bodyweight_derived"
+            of = ", the average of its week" if held.by == "week" else "" if point.weigh_ins == 1 else (
+                f", the average of {formatting.show(point.weigh_ins, 'count')} weigh-ins")
+            return point.first, self.plotted(point.kg, quantity), self.number(point.kg, quantity) + of
+        points = [mark(point) for point in held.points]
+        if not points:
+            return (("", ()),)
+        self.seek("weight", self.figures("weight"), [p[0] for p in points], ("week", 1) if held.by == "week" else None)
+        return (("", _one_line(points, day_rules.breaks(day for day, _ in self.weighed))),)
 
     def lifted(self, exercise: str) -> dict:
         """A lift's figure on each day of the period (lifts.by_day), all in one of its measures."""
@@ -1095,36 +1082,23 @@ def _climbs(m: _Moment) -> Read:
 # ------------------------------------------------ weight and tape
 
 def _weight_words(m: _Moment) -> str:
-    """Body weight now by the basis goals use (body.current), and called what it was worked out from: a weigh-in is
-    quoted as it was logged (m.weighed), and a figure of several is called their average."""
-    points = m.weighed
-    readings = [p for p in points if p[0] >= m.start]
-    held = body.series(readings, m.today)
-    week = timedelta(days=metrics.BODYWEIGHT_AVG_DAYS - 1)
-    if not held:
-        if not points:
+    """Body weight as the scale said it (body.latest), with its day, and how far it is from the first weigh-in of the period."""
+    readings = [p for p in m.weighed if p[0] >= m.start]
+    if not readings:
+        if not m.weighed:
             return f"Weight: none {m.within}."
-        day, kg = points[-1]
+        day, kg = body.latest(m.weighed, m.today)
         return f"Weight: none {m.within}. The last was {m.number(kg, 'weigh_in')} on {m.on(day)}."
-    last_day, latest = readings[-1]
-    if last_day < m.last - week:
-        return f"Weight {m.number(latest, 'weigh_in')} on {m.on(last_day)}, the last weigh-in."
-    now = body.current(points, m.last)
-    first_day, first = readings[0]
-    if first_day + week >= m.last - week:  # the two averages would share a day
-        if first_day == last_day and len(readings) > 1:
-            return (f"Weight {m.number(held[-1][1], 'bodyweight_derived')} on {m.on(last_day)}, the average of that day's "
-                    f"{_count(len(readings), 'weigh-ins')}. There are no others {m.within}, so no change to show.")
-        if first_day == last_day:
-            return f"Weight {m.number(latest, 'weigh_in')} on {m.on(last_day)}. One weigh-in {m.within}, so no change to show."
-        change = m.change(m.apart(latest, first, "weigh_in"), "weigh_in")
-        return (f"Weight, 7-day average, {m.number(now, 'bodyweight_derived')} on {m.on(m.last)}. The first weigh-in was "
-                f"{m.number(first, 'weigh_in')} on {m.on(first_day)}, the latest {m.number(latest, 'weigh_in')} on "
-                f"{m.on(last_day)}: {change}.")
-    then = metrics.bodyweight_average(held, first_day + week)
-    change = m.change(Decimal(str(now)) - Decimal(str(then)), "bodyweight_derived")
-    return (f"Weight, 7-day average, {m.number(now, 'bodyweight_derived')} on {m.on(m.last)}, {change} since the average of "
-            f"{formatting.days(first_day, first_day + week, m.today)}.")
+    (first_day, first), (last_day, latest) = readings[0], readings[-1]
+    now = f"Weight {m.number(latest, 'weigh_in')} on {m.on(last_day)}"
+    if (m.last - last_day).days > 6:  # none in the last 7 days: said as an old one, with no change up to now
+        return f"{now}, the last weigh-in."
+    if len(readings) == 1:
+        return f"{now}. One weigh-in {m.within}, so no change to show."
+    if first_day == last_day:
+        return f"{now}, the last of that day's {_count(len(readings), 'weigh-ins')}. There are no others {m.within}."
+    change = m.change(m.apart(latest, first, "weigh_in"), "weigh_in")
+    return f"{now}, the latest weigh-in: {change} since {m.number(first, 'weigh_in')} on {m.on(first_day)}."
 
 
 def _tape(m: _Moment, kind: str) -> dict:
@@ -1345,7 +1319,7 @@ def _goal(m: _Moment, name: str, *, line: str = "whole", beside: bool = False) -
     elif g["latest"] is not None and g["should_be_today"] is not None:  # a grade has no distance left: its line says it
         left = abs(Decimal(str(g["target_value"])) - Decimal(str(g["latest"])))
         says.append(f"{goals.figure(left, quantity, units=m.units)} left, from "
-                    f"{goals.figure(g['latest'], quantity, units=m.units)} {f'on {m.on(m.last)}' if m.past else 'now'}.")
+                    f"{goals.stands_figure(g['latest'], quantity, units=m.units)} {f'on {m.on(m.last)}' if m.past else 'now'}.")
     if g["projected_note"]:  # when it may be reached, or the session that reached it: of the period's last day, as all here is
         says.append(g["projected_note"])
     stands = (f"Where it stood on {m.on(m.last)}" if m.past else "Where it stands") + f": {g['status']}"
@@ -1356,7 +1330,7 @@ def _goal(m: _Moment, name: str, *, line: str = "whole", beside: bool = False) -
         says += filter(None, (g["plan_line"], f"{', '.join(filter(None, (stands, goals.pace_words(g, m.last, m.units))))}."))
         aside = goals.start_words(g, m.today, m.units), goals.to_change(g)
 
-    def points(rows):
+    def points(rows, quantity):
         out = []
         for row in rows:
             day = date.fromisoformat(str(row["date"])[:10])
@@ -1366,10 +1340,10 @@ def _goal(m: _Moment, name: str, *, line: str = "whole", beside: bool = False) -
         return tuple(out)
     series = []
     if line == "whole" and (g["should_be_today"] is not None or g["path"]["actual"]):
-        actual = [p for p in points(g["path"]["actual"]) if m.start <= p[0] <= m.last]
+        actual = [p for p in points(g["path"]["actual"], goals.AS_LOGGED.get(quantity, quantity)) if m.start <= p[0] <= m.last]
         series.append(("", m.stood(name, actual, map(date.fromisoformat, g["path"]["breaks"]))))
     if line != "none" and g["should_be_today"] is not None:
-        series.append(("plan", points(_plan(m, g))))
+        series.append(("plan", points(_plan(m, g), quantity)))
     return [_read(m, name, says, series=tuple(series) or None, said=m.said(about) if about else g["label"], of=about, aside=aside)]
 
 
@@ -2682,7 +2656,7 @@ def _review_reads(m: _Moment, names: list[str], led: bool, page: bool) -> list[R
         if at >= pieces.PICKED:
             read = replace(read, series=None, groups=None)
         elif said and name == "weight":
-            read = replace(read, series=m.weight_line(weighed=True))
+            read = replace(read, series=m.weight_line())
         out.append(replace(read, says=()) if said and (at < pieces.PICKED or not page) else read)
     return out
 
@@ -2915,7 +2889,7 @@ def lines(read: Read, today: date, *, points: bool, notes: bool = True, aside: b
             says.append((f"{e['heading']}: " if e["heading"] else "") + words.rstrip(".") + ".")
     if points and pieces._runs(read):
         for label, marks in read.series:
-            name = read.said + (f", {label}" if label else ", 7-day average" if read.piece.name == "weight" else "")
+            name = read.said + (f", {label}" if label else "")
             says.append(f"{name}, from the day given: " + ", ".join(
                 f"{formatting.days(p[0], p[0], today)} {p[2]}" for p in marks if p[1] is not None) + ".")
     return tuple(says)

@@ -82,16 +82,17 @@ has at most 500, hidden ones included, and renames or hides them on Your exercis
   band, more reps; on an assisted lift, less help, then more reps at it. A hold's longer time counts at
   its weight, and a carry's heavier load at its distance. A lift's first session has nothing to beat, so
   it sets the mark and is never a new best; the summary says so.
-- **Body weight now** is the 7-day average, each day's weigh-ins averaged first, or the latest weigh-in
-  when the last 7 days have none. Goals and calorie estimates use it. How the person
-  is doing as a whole gives the latest single weigh-in instead.
+- **Body weight now** is what the scale said: the latest weigh-in, of two on one day the later. A goal, its
+  start and an answer all give that one. A line of it goes through the weigh-ins, a day of several by their
+  average, and over more than 3 months through each week's average, which is called one. A calorie estimate is
+  worked out by the 7-day average instead, or the latest weigh-in when the last 7 days have none.
 - **A lift's trend** is a straight line through the last 6 weeks. **A goal's pace** is the same line since
   the goal was set, over 6 to 26 weeks, so the two can differ. Both need 4 points. They say where the line
   goes, not whether that pace is realistic.
 - **Rounded figures:** the smoothed weight, the 7-day average and the estimated max come back at
   1 decimal place, wherever a result names them. They round whatever they were worked out from, so
-  body weight now, the start of a body weight or lift goal and a cardio estimate's body weight round
-  even when they come from a single weigh-in. A cardio entry's `estimate_weight_kg` is rounded with
+  the start of a lift goal and a cardio estimate's body weight round even when they come from a single
+  entry. A body weight goal's start and now are weigh-ins, and stay as logged. A cardio entry's `estimate_weight_kg` is rounded with
   `estimate.weight_kg`, so the two read the same. A weigh-in's own `kg` stays as entered. A best of kind
   `estimated_max` and the one it beat carry 2 decimal places when 1 would read the same. A goal's
   `should_be_today` and `ahead_by` round at the goal unit's step: 1 decimal for kg and cm, whole bpm,
@@ -132,16 +133,18 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
 | Kind | Target | Unit | "Now" | Direction |
 |---|---|---|---|---|
 | `lift` | An estimated one-rep max | kg | The best session in the last 28 days, else the latest session's | Up |
-| `bodyweight` | A body weight | kg | Body weight now: the 7-day average, else the latest weigh-in | From the target against the start, or as the person said it |
+| `bodyweight` | A body weight | kg | The latest weigh-in | From the target against the start, or as the person said it |
 | `measurement` | waist, hips, chest, arm, thigh or resting_hr | cm or bpm | The latest value of that kind | From the target against the start, or as the person said it |
 | `cardio_best` | A time for a distance in one cardio activity | minutes | The best time for the distance in the last 28 days, else the latest | Down: faster |
 | `reps` | Reps of a lift in one set, at a weight or more | reps | The most in a set at that weight or more in the last 28 days, else the latest | Up |
 | `distance` | A distance in one session of an activity | km | The longest session in the last 28 days, else the latest | Up |
 | `climb` | A grade in one scale | the grade | The hardest climb completed in that scale in the last 28 days, else on the latest day with one | Up |
-| `times_weight` | A lift's estimated max as a multiple of body weight | times | The estimated max over the 7-day average weight | Up |
+| `times_weight` | A lift's estimated max as a multiple of body weight | times | The estimated max over the latest weigh-in | Up |
 
 - **A goal starts from "now"** on the day it is set. A target the person is at already, or past, is saved
   too: the goal is reached, the answer says since when, and it offers one further on. It has no plan line.
+- **A body weight goal is reached the day the scale first shows the target**, or past it, and stays reached: a
+  heavier morning after does not take it back. The answer names that day, and gives the weight of now beside it.
 - **With nothing logged yet a goal is saved too.** It starts from the first entry that counts for it, or from the
   person's own start value where they gave one. Until then its start is blank, and it has no plan line and no pace. A
   climb and reps at a weight start at nothing done. When a first entry is at the target already, or past it, the goal is

@@ -51,7 +51,7 @@ Use the person's own words for the goal. When a goal changes, Spotter keeps the 
 | Kind | Such as | Take care |
 |---|---|---|
 | A lift | Bench 100 kg | It goes by the estimated max |
-| Body weight | 75 kg | It goes by the 7-day average |
+| Body weight | 75 kg | It goes by the latest weigh-in, and is reached the day the scale first shows it |
 | A tape measurement or resting heart rate | Waist 80 cm | Steps, sleep and water are met daily, so they are targets |
 | A time over a distance | 5 km in 25 minutes | |
 | Reps at a weight | 10 pull-ups, 100 kg for 5 | The most in one set |
