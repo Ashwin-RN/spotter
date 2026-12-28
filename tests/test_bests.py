@@ -20,6 +20,7 @@ from app.mcp_schemas import Best, NewBest
 from app.models import Exercise
 from app.services import fields, lifts
 
+from . import signed_in
 from . import text_rules as tr
 from .test_data import area_of, field_row, table
 from .test_idempotency import writer  # noqa: F401 - a fixture
@@ -382,18 +383,18 @@ def test_the_progress_page_and_each_lift_page_say_the_record(client):
     log(person, day(5), one("Back Squat", 100, 5))
     progress = client.get("/progress")
     assert progress.status_code == 200
-    rows = {re.sub(r"<[^>]+>", "", m).strip() for m in re.findall(r"<tr><td class=\"lead\">(.*?)</tr>", progress.text,
-                                                                  re.S)}
-    plank = next(r for r in rows if r.startswith("Plank"))
-    assert "Not worked out for a hold" in plank and f"90{NB}s" in plank
-    helped = next(r for r in rows if r.startswith("Assisted Pull-Up"))
-    assert "Not worked out with help" in helped and f"8{NB}reps with 20{NB}kg help" in helped
-    carry = next(r for r in rows if r.startswith("Farmer"))
-    assert "Not worked out for distance" in carry and f"20{NB}m at 40{NB}kg each in 20{NB}s" in carry
-    band = next(r for r in rows if r.startswith("Band"))
-    assert "Not worked out for a band" in band and f"20{NB}reps" in band
-    squat = next(r for r in rows if r.startswith("Back Squat"))
-    assert f"100{NB}kg × 5" in squat  # a lift of reps reads as before
+    panel = signed_in.panel(progress.text, "Lifts")
+    shown = {"Plank": ("for a hold", f"90{NB}s"), "Assisted Pull-Up": ("with help", f"8{NB}reps with 20{NB}kg help"),
+             "Farmer's Carry": ("for distance", f"20{NB}m at 40{NB}kg each in 20{NB}s"),
+             "Band Pull-Apart": ("for a band", f"20{NB}reps")}
+    assert set(signed_in.rows(panel)) == {*shown, "Back Squat"}
+    for lift, (why, record) in shown.items():
+        row = signed_in.row(panel, lift)
+        assert [b.text() for b in row.find_all("b")] == [record], lift
+        assert f"Estimated max: not worked out {why}." in [signed_in.text(p) for p in row.find_all("p")], lift
+    squat = signed_in.row(panel, "Back Squat")  # a lift of reps reads as before
+    assert signed_in.rows(panel)["Back Squat"] == "116.7 kg" and "Estimated max:" not in squat.text()
+    assert squat.find_all("dd")[0].text() == f"100{NB}kg × 5" and signed_in.facts(squat)["Best set"] == "100 kg × 5"
     page = client.get("/progress/plank")
     assert page.status_code == 200
     assert "Longest hold" in page.text and "s, longest hold" in page.text and "Estimated max" not in page.text
@@ -404,8 +405,9 @@ def test_the_progress_page_and_each_lift_page_say_the_record(client):
     assert f"most reps 8 with 20{NB}kg help, up from 6" in helped.text
     squat = client.get("/progress/back-squat")
     assert "Estimated max" in squat.text and "Longest hold" not in squat.text
-    lifts_card = re.search(r'<section class="card lifts-card".*?</section>', progress.text, re.S).group(0)
-    for markup in (lifts_card, page.text, helped.text):  # the Lifts card: the Trends card is test_pages_text's
+    lifts_panel = re.search(r'<section class="panel[^"]*" aria-labelledby="lifts-title">.*?</section>', progress.text,
+                            re.S).group(0)
+    for markup in (lifts_panel, page.text, helped.text):  # the Lifts panel: the others are test_pages_text's
         for piece in tr.html_text(markup):
             assert tr.check(piece.text, tr.TITLE if piece.kind == "title" else tr.PAGE) == [], piece
 

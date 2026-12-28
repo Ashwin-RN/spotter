@@ -196,7 +196,7 @@ from app.services import progress as progress_data
 from app.services import export as export_service
 from app.services import feedback as feedback_service
 from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules, usda
-from app.services import import_parts, spells
+from app.services import import_parts, spells, targets as amounts_kept
 from app.services import wants as kept_wants
 from app.services.routines import page_read as routine_page_read
 from app.wants import QUESTIONS, Question
@@ -640,7 +640,7 @@ _EXERCISE_LINE = {kind: {"lift": "Choose a lift from the list.", "cardio": "Choo
                   for kind, row in goal_rules.KINDS.items() if row.exercise}
 _SPANS = {"reps": "Give reps as a whole number, 1 to 100.", "times_weight": "Give how many times your body weight, more than 0 and at most 10."}
 _MEASUREMENT_LINE = "Choose a measurement from the list."
-_DAILY = [measurements.kind_word(k).lower() for k in goal_rules.DAILY_AMOUNTS]  # steps, sleep, water: not goals
+_DAILY = [measurements.kind_word(k).lower() for k in goal_rules.DAILY_AMOUNTS]  # steps, sleep, water: amounts the form does not set
 _DAILY_WORDS = (", ".join(_DAILY[:-1]) + " and " + _DAILY[-1]).capitalize()
 GOAL_ERROR_WORDS: dict[tuple[str, str], str | dict[str, str]] = {
     ("missing_field", "kind"): _KIND_LINE,
@@ -652,8 +652,7 @@ GOAL_ERROR_WORDS: dict[tuple[str, str], str | dict[str, str]] = {
     ("invalid_field", "distance_km"): f"Give the distance in km, from {_DISTANCE_SPAN}.",
     ("missing_field", "measurement_kind"): _MEASUREMENT_LINE,
     ("invalid_kind", "measurement_kind"): _MEASUREMENT_LINE,
-    ("invalid_field", "measurement_kind"): f"{_MEASUREMENT_LINE} {_DAILY_WORDS} are daily amounts, not goals to "
-                                           "reach by a date.",
+    ("invalid_field", "measurement_kind"): _MEASUREMENT_LINE,
     ("missing_field", "target_value"): {
         "bodyweight": "Give the weight you aim for, in kg.",
         "lift": "Give the estimated max you aim for, in kg.",
@@ -747,8 +746,6 @@ GOAL_NOTES = (
 )
 GOAL_NOTE_TEXT = {code: text for code, _, text in GOAL_NOTES}
 CLOSED_WORDS = {"hit": "Hit", "dropped": "Dropped"}  # a closed goal's tag (section L, Closed goals)
-STATUS_CLASSES = {"reached": "tag-good", "on track": "tag-good", "behind": "tag-behind",
-                  "not enough data": "tag-nodata"}
 
 # What Delete my account says goes, by count: the one table of its words (a cardio entry is a "Cardio session", as
 # PAGE_WORDS spells it). Deleted rows count: they go too.
@@ -3472,8 +3469,7 @@ def exact_read(function, units=None):
 
 
 async def glance_of(user_id: int, units=None) -> dict | None:
-    """What Today and Progress read of the last 28 days: get_trends and get_days as they come back, the words for what
-    bodyweight.now is and for a missing rate. The web works out no figure. None when either read fails: the pages then draw
+    """What Today and Progress read of the last 28 days: get_trends and get_days as they come back. The web works out no figure. None when either read fails: the pages then draw
     none of it. units: the person's. get_trends is read as exact_read reads it (contract units.md R17).
 
     Each read takes the person's date from the clock. Read across their midnight, the two can name two dates,
@@ -3488,7 +3484,7 @@ async def glance_of(user_id: int, units=None) -> dict | None:
     else:
         return None
     today = date.fromisoformat(trends["today"])
-    return {"trends": trends, "days": days, "basis": weight_now_label(trends), "rate_words": rate_note(trends)}
+    return {"trends": trends, "days": days}
 
 
 def cardio_pace(entry: dict, units=None) -> str | None:
@@ -4784,6 +4780,12 @@ async def delete_entry_page(request: Request) -> Response:
 
 # ---------------------------------------------------------------- the daily and weekly amounts, on Goals
 
+def _amounts(user_id: int) -> dict[str, float]:
+    """Every amount a person keeps to, by targets.now: those the form does not set too."""
+    with db.session_scope() as session:
+        return amounts_kept.now(session, session.get(User, user_id))
+
+
 def target_values(user: User) -> dict:
     """Each target as Goals' form of the amounts draws it: the stored one through formatting.field, nothing for one not set."""
     stored = {f: getattr(user, f) for f in TARGET_FIELDS}
@@ -4944,30 +4946,8 @@ def fastest_in_miles(activities: list | None, units) -> dict[str, str]:
             for row in activities if row.get("fastest_min_per_km") is not None}
 
 
-def weight_now_label(trends: dict) -> str:
-    """What bodyweight.now is: the latest weigh-in as logged. The 7-day average is a goal's figure (goals.now_basis)."""
-    return "latest weigh-in" if trends.get("bodyweight") else "now"
-
-
-def weight_now_remark(trends: dict) -> str:
-    """The words beside that figure in the weight sheet's table: its day, when it falls in the last 7 days."""
-    series = (trends.get("bodyweight") or {}).get("series") or []
-    if series:
-        today, on = date.fromisoformat(trends["today"]), date.fromisoformat(series[-1]["date"])
-        if on > today - timedelta(days=metrics.BODYWEIGHT_AVG_DAYS):
-            return formatting.day(on, today)
-    return "No weigh-in in the last 7 days"
-
-
-templates.env.globals["weight_now_remark"] = weight_now_remark  # read by _parts.html's weight sheet
 templates.env.globals["today_is"] = today_is  # asked by signed_in.html alone
-templates.env.globals["cardio_unsaid"] = trend_rules.cardio_unsaid  # read by its training sheet and by Progress
-
-
-def rate_note(trends: dict) -> str:
-    """Why there is no weekly rate, in the service's words: its note."""
-    note = str(trends.get("note") or "").strip()
-    return note or "No weekly rate yet: it needs more weigh-ins."
+templates.env.globals["cardio_unsaid"] = trend_rules.cardio_unsaid  # read by Progress
 
 
 async def lift_names(user_id: int | None = None) -> dict[str, str]:
@@ -5133,7 +5113,6 @@ def goal_quantity(goal: dict) -> str:
 # A goal card's words (section L, Goals), each keyed by goal_charts' own fields. What the now figure is, by the
 # goal's kind and its now_basis: a cardio time names its distance, a measurement its kind's word, lowered.
 NOW_WORDS = {
-    ("bodyweight", "average_7d"): "now, the 7-day average",
     ("bodyweight", "latest_weigh_in"): "now, the latest weigh-in",
     ("lift", "best_28d"): "now, the best estimated max in 28 days",
     ("lift", "latest"): "now, the latest session's estimated max",
@@ -5149,15 +5128,7 @@ NOW_WORDS = {
     ("times_weight", "best_28d"): "now, the best estimated max in 28 days over your weight",
     ("times_weight", "latest"): "now, the latest session's estimated max over your weight",
 }
-# The heading of Against the plan line, by vs_plan and line_ended: the plan line today while it runs, the target
-# once it has ended or has no length.
-PLAN_HEADINGS = {
-    ("ahead", False): "Ahead of the plan line today", ("ahead", True): "Ahead of the target",
-    ("on the line", False): "On the plan line today", ("on the line", True): "At the target",
-    ("behind", False): "Behind the plan line today", ("behind", True): "Behind the target",
-}
-# By projection: the tag for each status, and what it means. Not enough data means the goal's own note.
-STATUS_TAGS = {"reached": "Reached", "on track": "On track", "behind": "Behind", "not enough data": "Not enough data"}
+# By projection: what each status means. Not enough data means the goal's own note.
 STATUS_MEANS = {"reached": "The target is reached.", "on track": "Going by your entries, the target is likely reached by the date.",
                 "behind": "Going by your entries, the target is not likely reached by the date."}
 # On track says that the target can still be reached by the date. Where the middle of the days given is later than that, or
@@ -5188,25 +5159,10 @@ def now_widened(goal: dict, units=None) -> bool:
                                                                           units=units)
 
 
-def days_words(goal: dict) -> str | None:
-    """'3 days ahead', '1 day behind': days_ahead through show, the word from vs_plan. None when days_ahead is 0 or
-    null: the box then shows the gap alone, in plan_line."""
-    days = goal.get("days_ahead")
-    if not days or goal.get("vs_plan") not in ("ahead", "behind"):
-        return None
-    return f"{formatting.show(abs(days), 'count')}{NBSP}{'day' if abs(days) == 1 else 'days'} {goal['vs_plan']}"
-
-
 def goal_words(goal: dict, units=None) -> dict:
-    """One open goal card's words and its now figure's widening, from goal_charts' own fields: the now words, the
-    heading of Against the plan line, the days line, the By projection tag, its class and what it means. The page
-    builds no comparison and never works out whether the line has ended: vs_plan and line_ended say both."""
-    status = goal.get("status")
-    return {"now": now_words(goal, units), "widened": now_widened(goal, units),
-            "heading": PLAN_HEADINGS.get((goal.get("vs_plan"), bool(goal.get("line_ended")))),
-            "days": days_words(goal), "tag": STATUS_TAGS.get(status, status),
-            "tag_class": STATUS_CLASSES.get(status, ""),
-            "means": status_means(goal)}
+    """One open goal's words and its now figure's widening, from goal_charts' own fields: the now words and what its status
+    means. The page builds no comparison and never works out whether the line has ended: vs_plan and line_ended say both."""
+    return {"now": now_words(goal, units), "widened": now_widened(goal, units), "means": status_means(goal)}
 
 
 def status_means(goal: dict) -> str | None:
@@ -5409,12 +5365,12 @@ async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, 
     notes = goal_notes_shown(request.query_params.get("notes")) if saved else []
     goals, limits, today = [*(charted.get("goals") or []), *(charted.get("undated") or [])], charted.get("limits") or [], date.fromisoformat(charted["today"])
     words = {g["goal_id"]: goal_words(g, units) for g in goals} | {n["goal_id"]: limit_words(n, units) for n in limits}
-    trends = await _db(services.get_trends, user.id)
+    trends, held = await _db(services.get_trends, user.id), await _db(_amounts, user.id)
     return page(request, "goals.html", status_code=status_code, notes=notes,
                 rows_of=[signed_in_web.goal(g, today, units, words[g["goal_id"]]) for g in goals]
                 + [signed_in_web.limit(n, today, units, words[n["goal_id"]]) for n in limits],
                 standing=page_glance.on_track(goals, limits), undated_word=goal_rules.WORDS["undated"].capitalize(), weight_unit=GOAL_WEIGHT_UNIT,
-                amounts=signed_in_web.amounts(user),
+                amounts=signed_in_web.amounts(held), by_chat=_DAILY_WORDS,
                 week=[] if failed(trends) else signed_in_web.week_targets(trends),
                 target_card=TARGETS_CARD, targets=targets_typed if targets_typed is not None else target_values(user),
                 target_errors=targets_refused or {}, targets_loose=targets_loose or [],

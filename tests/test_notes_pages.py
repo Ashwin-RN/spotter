@@ -9,6 +9,7 @@ import pytest
 
 from app import agent_text, db, fitness_store, measure_store, rules, services, web, weight_store
 from app.services import memory
+from tests import signed_in
 from tests.test_css import CSS_PATH, Sheet
 from tests.test_notes_entries import climb, eat, edit, log_run, log_waist, log_water, log_weight
 from tests.test_pages_text import Node, claude_hits, parse
@@ -259,11 +260,14 @@ def test_the_day_shows_the_note_of_every_entry_that_has_one(site):
     page = page_of(client, f"/day/{TODAY}")
     assert sorted(day_notes(page)) == sorted([*(f"{kind}\n{NOTE}" for kind in kinds), "first glass", "with salt"])
     for note in parse(page).find_all("p", "entry-note"):  # each on the line of its own entry
-        line = next(n for n in note.ancestors() if n.is_("", "entry-line") or n.is_("", "session"))
+        line = next(n for n in note.ancestors() if n.tag in ("li", "details") or "one-of" in n.classes)
         kind = raw(note).split()[0]
-        assert ("noted" in line.classes) == (kind in ("food_entry", "cardio_entry"))  # the lines that carry a tag
+        assert line.find_all("p", "entry-note") == [note]
         if kind in ids:
-            assert any(a.attrs.get("href") == address(kind, ids[kind]) for a in line.find_all("a")), kind
+            edits = [a.attrs["href"] for a in line.find_all("a") if a.attrs["href"].endswith("/edit")]
+            assert edits == [address(kind, ids[kind])], kind
+        else:
+            assert signed_in.text(line).startswith({"first": "Added 500 ml", "with": "Added 250 ml"}[kind])
 
 
 def test_a_note_keeps_its_line_breaks_on_the_screen_and_the_entrys_buttons_at_the_top():

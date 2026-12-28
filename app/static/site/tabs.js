@@ -45,8 +45,10 @@ for (const box of document.querySelectorAll('[data-read]')) {
   if (!trail) continue;
   const points = JSON.parse(trail.dataset.points), sun = trail.querySelector('.sun'), last = points.length - 1;
   const name = words(box.querySelector('[data-read-name]')), figure = words(box.querySelector('[data-read-figure]')), noted = box.querySelector('[data-read-note]'), note = noted && words(noted), dots = trail.querySelectorAll('.weighed');
+  const head = box.querySelector('.hrow');
   let at = null;
   const read = i => {
+    if (i === null) head.style.minHeight = ''; else if (at === null) head.style.minHeight = `${head.offsetHeight}px`;  // so the line stays under the finger
     at = i;
     const [across, down, on, said, weighed] = points[i ?? last];
     sun.setAttribute('cx', `${across}%`); sun.setAttribute('cy', down); sun.classList.toggle('read', i !== null);

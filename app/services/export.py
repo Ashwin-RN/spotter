@@ -116,7 +116,7 @@ from app import details, fitness_store, import_store, measure_store, memory_stor
 from app import weight_store as store
 from app import db, formatting, lifting, users
 from app.models import Exercise, ExerciseAlias, Feedback, User
-from app.services import goals, wants as kept_wants
+from app.services import goals, targets, wants as kept_wants
 from app.services.common import VERSION_DAYS, no_account, version_sets
 from app.want_store import PersonWant
 
@@ -624,8 +624,7 @@ def _files(s, user: User, names: dict, climbs, words: dict):
     _climbs'. words: _readme's, for _batch_rows."""
     from app.services import asks  # here, not above: it reads day_facts, a writer
     account = [user.id, user.email, user.name, user.time_zone, user.weight_unit, user.distance_unit,
-               user.calorie_target_kcal, user.protein_target_g, user.carbs_target_g, user.fat_target_g,
-               user.target_sessions_per_week, user.target_cardio_minutes_per_week, user.add_back_exercise_kcal,
+               *targets.settings(user).values(), user.add_back_exercise_kcal,
                user.claude_can, user.delete_in_chat, user.created_at, asks.choice(s, user.id)[0]]
     exercises = names["exercise"]
     for name in ORDER:

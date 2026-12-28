@@ -9,7 +9,8 @@ now(s, user)               {thing: its value} of those that are set
 said(thing, value)         "10,000 steps a day or more", in one way everywhere
 check(thing, value)        a value as it is kept, or what is wrong with it
 put(s, user, thing, value, by) -> bool   sets one, None takes it away: whether anything changed. In the caller's locked transaction.
-changed(s, user, values)   update_settings', before it sets the six of the account: each that moves is written down, dated the
+settings(user), aim(user, thing)   the six that are settings of the account too, and one of them
+changed(s, user, values)   put's, before it sets one of those six: each that moves is written down, dated the
                            person's own day, in the zone they have as they make the change. The first time one
                            moves, the value it had is written too with no day: it held before, since when is not known.
                            A second change on one day takes the place of the first. A target cleared changes to none.
@@ -86,8 +87,11 @@ def check(thing: str, value) -> tuple[float | int | None, dict | None]:
 
 def _rows_of(s, user_id: int) -> dict[str, PlanGoal]:
     """{thing: its row} of the amounts that have one, those taken away too."""
-    rows = s.scalars(select(PlanGoal).where(PlanGoal.user_id == user_id, PlanGoal.kind == AMOUNT).order_by(PlanGoal.id))
-    return {details.load(row.details)["of"]: row for row in rows}
+    return _by_thing(s.scalars(select(PlanGoal).where(PlanGoal.user_id == user_id, PlanGoal.kind == AMOUNT).order_by(PlanGoal.id)))
+
+
+def _by_thing(rows: Iterable[PlanGoal]) -> dict[str, PlanGoal]:
+    return {thing_of(row): row for row in rows}
 
 
 def row(s, user_id: int, thing: str) -> PlanGoal | None:
@@ -103,7 +107,7 @@ def thing_of(row: PlanGoal) -> str:
 def put(s, user: User, thing: str, value: float | None, by: str) -> bool:
     target = OF[thing]
     if not target.measured:
-        if getattr(user, target.column) == value:
+        if aim(user, thing) == value:
             return False
         changed(s, user, {target.column: value})
         setattr(user, target.column, value)
@@ -130,20 +134,40 @@ def put(s, user: User, thing: str, value: float | None, by: str) -> bool:
     return True
 
 
-def now(s, user: User) -> dict[str, float]:
-    every = _now(user, _rows_of(s, user.id))
+def settings(user: User) -> dict[str, int | None]:
+    """{column: value or None} of the six that are settings of the account too, by the names whoami, the form and the export have
+    for them. Nothing else reads where they are kept."""
+    return {name: getattr(user, name) for name in TARGETS}
+
+
+def aim(user: User, thing: str) -> int | None:
+    """What one of those six is now, None for none."""
+    return settings(user)[OF[thing].column]
+
+
+def cleared(user: User) -> list[str]:
+    """Takes the six away, with the account's record: the columns that held one. What they were goes with its own rows."""
+    held = [name for name, value in settings(user).items() if value is not None]
+    for name in held:
+        setattr(user, name, None)
+    return held
+
+
+def now(s, user: User, rows: Iterable[PlanGoal] | None = None) -> dict[str, float]:
+    """rows: the amounts' own rows, for a caller that has read the open ones already."""
+    every = _now(user, _rows_of(s, user.id) if rows is None else _by_thing(rows))
     return {thing: held for thing, target in OF.items() if (held := every.get(target.column)) is not None}
 
 
-def amounts(s, user: User) -> dict[str, dict[str, str]]:
-    """{amounts: {thing: what it is, in words}} for an answer, {} with none set."""
-    held = {thing: said(thing, value) for thing, value in now(s, user).items()}
+def amounts(s, user: User, rows: Iterable[PlanGoal] | None = None) -> dict[str, dict[str, str]]:
+    """{amounts: {thing: what it is, in words}} for an answer, {} with none set. rows as now's."""
+    held = {thing: said(thing, value) for thing, value in now(s, user, rows).items()}
     return {"amounts": held} if held else {}
 
 
 def _now(user, rows: Mapping[str, PlanGoal]) -> dict[str, float | None]:
     """{target: its value or None}: the six of the account, and each of the others that was ever set."""
-    return {name: getattr(user, name) for name in TARGETS} | {
+    return settings(user) | {
         OF[thing].column: _plain(row.target_value) if row.status == "open" else None for thing, row in rows.items()}
 
 

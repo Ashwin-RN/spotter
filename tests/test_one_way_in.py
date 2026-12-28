@@ -98,6 +98,18 @@ def test_an_amount_is_changed_by_its_id_and_an_edit_of_it_is_undone(person):
     assert "error" not in back and held(person) == {"steps": 8000}
 
 
+@pytest.mark.parametrize("thing, first, then", [("food", 2000, 1800), ("workouts", 4, 5), ("sleep", 7.5, 8), ("water", 2000, 3000)])
+def test_any_amount_is_put_back_as_it_was_by_what_its_answer_says_to_send(person, thing, first, then):
+    set_ = ask(person, amount_of=thing, target_value=first)
+    changed = ask(person, amount_of=thing, target_value=then)
+    assert held(person) == {thing: then} and changed["amount"]["undo"] == {"amount_of": thing, "target_value": first}
+    ask(person, **changed["amount"]["undo"])
+    assert held(person) == {thing: first}
+    assert ask(person, amount_of=thing, target_value=first)["amount"]["undo"] is None  # nothing changed, nothing to put back
+    ask(person, **set_["amount"]["undo"])
+    assert held(person) == {} and set_["amount"]["undo"] == {"amount_of": thing, "status": "dropped"}
+
+
 @pytest.mark.parametrize("sent, field, words", [
     ({"amount_of": "alcohol", "target_value": 2}, "amount_of", "is not an amount Spotter keeps"),
     ({"amount_of": "steps"}, "target_value", "is missing"),

@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app import charts, db, services, shape_store, users
 from app.models import User
 from app.services import account, page_reads, targets
+from tests import signed_in
 from tests.test_pieces_areas import ago, diary, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_memory import DAY, ok, person, site  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
@@ -239,7 +240,8 @@ def test_the_day_page_judges_a_past_day_by_its_own_target(site, clock):
     clock()
     setting(uid, calorie_target_kcal=2600)
     ok(services.log_food(uid, {"entries": [{"description": "rice", "kcal": 100}]}, "claude"))
-    past, today = (client.get(at, follow_redirects=True).text.replace("&nbsp;", " ").replace("\xa0", " ")
-                   for at in (f"/day/{ago(5).isoformat()}", "/today"))
-    assert "2,000 kcal target" in past and "2,600" not in past
-    assert "2,600 kcal target" in today
+    past, today = (client.get(at, follow_redirects=True).text for at in (f"/day/{ago(5).isoformat()}", "/today"))
+    assert signed_in.text(signed_in.panel(past, "Eaten")) == "Eaten No food logged 2,000 kcal is the target"
+    assert "2,600" not in signed_in.text(signed_in.main(past))
+    eaten = signed_in.text(signed_in.panel(today, "Eaten today so far"))
+    assert eaten.startswith("Eaten today so far 100 kcal of 2,600 kcal 2,500 kcal left ")

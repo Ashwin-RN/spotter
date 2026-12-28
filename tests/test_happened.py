@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from app import agent_text, calllog, db, fitness_store, log_shape, mcp_schemas, services, shape_store, shapes, web, web_auth
 from app.models import CallLog, User
 from app.services import account, entries, happened, page_reads
-from tests import text_rules
+from tests import signed_in, text_rules
 from tests.test_day_facts import send  # noqa: F401 - a fixture
 from tests.test_day_page import words
 from tests.test_pieces_areas import Diary, diary  # noqa: F401 - a fixture among them
@@ -268,11 +268,15 @@ def test_every_reader_that_lists_days_holds_an_event_a_year_ahead(send, tell):
 def test_the_day_page_shows_what_happened_and_deletes_it_with_no_form(site):
     client, _, uid, _ = site
     flu, energy = said(uid, "ill", "flu", 3, 1, notes="in <b>bed</b>"), score(uid, 2, moment="before")
-    held = client.get(f"/day/{ago(2).isoformat()}")
-    assert "What happened Ill: flu 14 to 16 Dec Notes in bed Delete" in words(held) and "in &lt;b&gt;bed&lt;/b&gt;" in held.text
-    assert "Your numbers Energy 7 of 10, before training Delete" in words(held)
-    card = held.text.split('id="events-title"')[1].split("</section>")[0]
-    assert "<form" not in card and f"/entries/event/{flu}/delete" in card and f"/entries/number/{energy}/delete" in held.text
+    page = client.get(f"/day/{ago(2).isoformat()}").text
+    held = signed_in.panel(page, "Also logged")
+    ill, number = "Ill: flu", "Energy 7 of 10, before training"
+    assert signed_in.rows(held) == {ill: "", number: ""} and held.find_all("form") == []
+    assert signed_in.text(signed_in.row(held, ill)) == "Ill: flu 14 to 16 DecNotes in <b>bed</b>Delete"  # as typed
+    assert "in &lt;b&gt;bed&lt;/b&gt;" in page and "<b>bed" not in page
+    assert signed_in.text(signed_in.row(held, number)) == f"{number} Delete"
+    assert [[a.attrs["href"] for a in signed_in.row(held, one).find_all("a")] for one in (ill, number)] == [
+        [f"/entries/event/{flu}/delete"], [f"/entries/number/{energy}/delete"]]
     for kind, entry_id, name in (("event", flu, "Event"), ("number", energy, "Number")):
         asked = client.get(f"/entries/{kind}/{entry_id}/delete")
         assert asked.status_code == 200 and client.get(f"/entries/{kind}/{entry_id}/edit").status_code == 404

@@ -219,7 +219,7 @@ def _bodyweight(weighed: list, today, start) -> tuple[dict | None, str | None, d
     out = {"now": body.sent_kg(kg), "now_on": on.isoformat(),
            "rate_per_week": round(pace["per_week"], 2) + 0.0 if pace else None,
            "rate_window": {k: pace[k] for k in ("from", "to", "days", "weighed")} if pace else None,
-           "weigh_ins_28d": sum(p.weigh_ins for p in drawn),
+           "weigh_ins_28d": sum(metrics.on_or_before(d, today) >= start for d, _ in pts),
            "series": [{"date": p.first.isoformat(), "kg": body.sent_kg(p.kg)} for p in drawn]}
     raw = {"now": kg, "rate_per_week": pace and pace["per_week"], "kg": [p.kg for p in drawn]}
     return out, None if pace else body.NO_PACE, raw
@@ -317,7 +317,7 @@ def _calories(user, eaten: list, today, food: days.Counted) -> tuple[dict | None
     return {"avg_7d": int(round(sum(week) / len(week))) if week else None, "days_logged_7d": len(week),
             "avg_28d": int(round(whole / len(totals))), "days_logged_28d": len(totals),
             "estimated_share_pct_28d": round(100 * estimated / whole) if whole else 0,
-            "target_kcal": user.calorie_target_kcal}, totals, left
+            "target_kcal": targets.aim(user, "food")}, totals, left
 
 
 # What how adds, here and in get_progress, when today has food and is left out, as it is not over (day_rules.not_over).
@@ -514,12 +514,12 @@ def read(user_id: int, *, exact: bool = False, today: date | None = None, sessio
         sessions_4w = figures.a_week("sessions.per_week_4w", len(lifted), weeks.sessions)
         minutes_4w = figures.a_week("cardio.minutes_per_week_4w", sum(c.minutes for c in moved), weeks.cardio)
         sessions = {"this_week": figures.total("sessions.this_week", sum(day >= week for day in lifted), weeks.sessions[-1:]),
-                    "target_per_week": user.target_sessions_per_week, "per_week_4w": sessions_4w}
+                    "target_per_week": targets.aim(user, "workouts"), "per_week_4w": sessions_4w}
         sessions |= {name: n for name, first in (("no_details", week), ("no_details_4w", start))
                      if (n := sum(day >= first for day in unsure))}
         minutes_week = sum(c.minutes for c in moved if metrics.on_or_before(c.date, today) >= week)
         cardio = {"minutes_this_week": figures.total("cardio.minutes_this_week", round(minutes_week, 1), weeks.cardio[-1:]),
-                  "target_minutes": user.target_cardio_minutes_per_week, "minutes_per_week_4w": minutes_4w}
+                  "target_minutes": targets.aim(user, "cardio"), "minutes_per_week_4w": minutes_4w}
         points = body.series([(b.date, b.kg) for b in weighed], today)
         so_far, intake = day_rules.NOT_OVER in {food.left[day] for day in uncounted}, sorted(counted.items())
         left = _why_left(food, today - timedelta(days=metrics.MAINTENANCE_DAYS - 1))
