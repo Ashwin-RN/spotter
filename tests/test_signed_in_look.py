@@ -439,3 +439,30 @@ def test_what_was_going_on_is_marked_on_the_weight_line_and_said_in_words(client
     page = client.get("/progress").text
     [said] = [e for e in main_of(page).find_all("ul") if "mark-says" in e.classes]
     assert "flu" in said.text() and "old trip" not in page and "mark-band" in page
+
+
+def test_a_week_nobody_spoke_of_is_not_known_and_never_drawn_as_0(client):
+    sign_in(client)
+    uid, today = only_user().id, today_of(only_user())
+    ok(services.update_settings(uid, {"target_sessions_per_week": 3, "target_cardio_minutes_per_week": 90}, "web"))
+    ok(services.log_cardio(uid, {"exercise": "Outdoor Walk", "minutes": 40, "date": (today - timedelta(days=10)).isoformat()}, "claude"))
+    goals, progress = (" ".join(main_of(client.get(path).text).text().split()) for path in ("/goals", "/progress"))
+    assert goals.count("Not known") == 2 and "3 left" not in goals and "90 min left" not in goals
+    assert "The last 7 days are not known, as no training is logged, or said for all 7 days." in progress
+    ok(services.log_cardio(uid, {"exercise": "Outdoor Walk", "minutes": 30}, "claude"))
+    goals, progress = (" ".join(main_of(client.get(path).text).text().split()) for path in ("/goals", "/progress"))
+    assert "Not known" not in goals and "60 min left" in goals.replace("\u00a0", " ") and "are not known" not in progress
+
+
+def test_an_average_says_which_days_and_workouts_it_leaves_out(client):
+    sign_in(client)
+    uid, today = only_user().id, today_of(only_user())
+    ago = lambda n: (today - timedelta(days=n)).isoformat()  # noqa: E731
+    for n in range(6):
+        ok(services.log_food(uid, {"entries": [{"description": "Dal", "kcal": 2000}], "date": ago(n)}, "claude"))
+    ok(day_facts.log_day(uid, {"about": "food", "state": "part", "date": ago(3)}, "claude"))
+    ok(services.log_lifts(uid, {"date": ago(2), "sets": [{"exercise": "Bench Press", "weight_kg": 60, "reps": 5}]}, "claude"))
+    ok(day_facts.log_day(uid, {"about": "training", "state": "trained", "date": ago(4)}, "claude"))
+    said = " ".join(main_of(client.get("/progress").text).text().split())
+    assert "without 1 day that may not be whole and today, which is not over yet." in said
+    assert "with no details" in said and "The weekly averages of training leave out 3 weeks of the last 4" in said
