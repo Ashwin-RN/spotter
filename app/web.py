@@ -1121,8 +1121,6 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
         "attribution": ATTRIBUTION if context.pop("shows_estimate", False) else None,
         # The person's own date, for the date filters. A view passes the date its read was worked out on.
         "today": users.today_for(user) if user is not None and "today" not in context else None,
-        # Where today is, and for how long: the 4 pages' script takes the tab there with no redirect.
-        "today_is": today_is(user) if user is not None else None,
         # The person's units (contract units.md R15): every figure the show filter writes, and every unit word.
         "units": users.units_for(user) if user is not None else formatting.KG_KM,
         # The site footer, on every page (consent-and-policy.md, K4 Footer).
@@ -4962,6 +4960,7 @@ def weight_now_remark(trends: dict) -> str:
 
 
 templates.env.globals["weight_now_remark"] = weight_now_remark  # read by _parts.html's weight sheet
+templates.env.globals["today_is"] = today_is  # asked by signed_in.html alone
 templates.env.globals["cardio_unsaid"] = trend_rules.cardio_unsaid  # read by its training sheet and by Progress
 
 
