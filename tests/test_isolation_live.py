@@ -678,7 +678,7 @@ ALL = (*KINDS[:-1], "climb")  # and all that the pages delete and bring back bes
 PAGES = {
     **{f"GET {path}": (lambda b, path=path: [go(path)]) for path in (
         "/", "/setup", "/hi", "/faq", "/privacy", "/health-data", "/terms", "/sign-in", "/sign-in/go", "/settings", "/today", "/foods", "/routines",
-        "/progress", "/goals", "/start", "/your-ai", "/settings/stop-health", "/settings/delete", "/settings/climbing", "/settings/exercises",
+        "/progress", "/goals", "/settings/stop-health", "/settings/delete", "/settings/climbing", "/settings/exercises",
         "/settings/weigh-in-confirm", "/settings/targets", "/settings/claude-can", "/settings/delete-confirm", "/health", "/ready",
         "/favicon.ico", "/robots.txt", "/sitemap.xml", "/consent")},
     "GET /auth/callback": lambda b: [go("/auth/callback", "refused", query={"code": "code-1", "state": b.held["cursor"]})],
@@ -700,7 +700,6 @@ PAGES = {
         for name in ("batch_done", "batch_undone", "batch_staged", "batch_parts", "batch_ready", "batch_full")],
     "POST /consent": lambda b: [go("/consent", "answers", terms="yes", health="yes", assistant="yes")],  # given already
     "POST /sign-out": lambda b: [go("/sign-out")],
-    "POST /start": lambda b: [go("/start", detail="takeaway")],
     "POST /settings": lambda b: [go("/settings", **b.drawn("/settings", time_zone="Asia/Kolkata"))],
     "POST /settings/claude-can": lambda b: [go("/settings/claude-can", claude_can="log")],
     "POST /settings/delete-confirm": lambda b: [go("/settings/delete-confirm", delete_in_chat="page")],

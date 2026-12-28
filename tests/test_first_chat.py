@@ -123,7 +123,7 @@ def test_the_open_questions_and_the_picks_are_each_missing_by_themselves(chat):
     with db.session_scope() as s:
         for row in s.scalars(select(PersonWant).where(PersonWant.user_id == uid)):
             s.delete(row)
-    ok(account.skip_questions(uid))  # /start's Skip all: a page that does not ask the open ones skips none of them
+    ok(ask("update_settings", **dict.fromkeys(PICKS)))  # a skip of each pick skips none of the open ones
     setup = ok(ask("whoami"))["setup"]
     assert setup["missing"] == ["towards"] and "questions" not in setup
     assert account.SETUP_FIRST in setup["how"] and account.SETUP_ASK not in setup["how"]

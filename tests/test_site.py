@@ -98,7 +98,7 @@ def test_every_message_keeps_the_frame(case, web_client, seam, monkeypatch):
 
 def test_the_signed_in_pages_keep_their_own_frame(client):
     sign_in(client)
-    for path in ("/settings", "/progress", "/goals", "/your-ai"):
+    for path in ("/settings", "/progress", "/goals"):
         page = client.get(path).text
         assert "/static/site/" not in page and "/static/style.css" in page, path
 

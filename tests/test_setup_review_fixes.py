@@ -22,7 +22,6 @@ from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - 
 from tests.test_rebirth_activity_surfaces import call
 from tests.test_rebirth_memory import DAY, ok, person, site  # noqa: F401 - fixtures
 from tests.test_review import MISSED, aims_to, chat, eats, full as full_of, keep, page, said_in  # noqa: F401
-from tests.test_setup_pages import NAMES, answer, held, only_user, post, sign_in
 from tests.test_web import NO_WEB, client, seam, web_client  # noqa: F401 - fixtures
 
 
@@ -106,28 +105,7 @@ def test_the_words_say_which_side_a_next_weight_goes_by(diary):  # noqa: F811
     assert "with no weight that each side lifted for reps." in chat(uid, "next weight for Bench Press for 8 reps")["results"][0]["says"][0]
 
 
-# ================================================================ 2 and 3. Skip all, and the day of an answer
-
-def test_skip_all_leaves_an_answer_given_in_a_chat_meanwhile(client, monkeypatch):  # noqa: F811
-    sign_in(client)
-    uid, read = only_user().id, web.held_wants
-
-    def then_a_chat(user_id):
-        out = read(user_id)
-        answer(next_step="always", detail=None)
-        return out
-    monkeypatch.setattr(web, "held_wants", then_a_chat)
-    assert post(client, "/start", skip="all", missed="push").status_code == 303
-    assert held(uid) == {**dict.fromkeys(NAMES), "next_step": "always"}
-
-
-def test_skip_all_with_every_question_asked_changes_nothing(client):  # noqa: F811
-    sign_in(client)
-    uid = answer(**dict.fromkeys(NAMES))
-    answer(missed="push")
-    assert post(client, "/start", skip="all").headers["location"].endswith("?saved=unchanged")
-    assert held(uid)["missed"] == "push"
-
+# ================================================================ 3. The day of an answer
 
 def test_the_day_of_an_answer_is_that_of_its_last_change(person, monkeypatch):  # noqa: F811
     now = [datetime(2026, 12, 1, 9, tzinfo=timezone.utc)]

@@ -638,7 +638,7 @@ def test_the_sweep_through_every_form(client, monkeypatch):
     today = today_of(only_user())
     ids = form_seeds(uid, today)
     pages = [f"/day/{today.isoformat()}", *[f"/entries/{k}/{i}/edit" for k, i in ids["entries"].items()], "/foods",
-             f"/foods/{ids['saved_food']}/edit", "/routines", "/settings", "/settings/delete", "/start",
+             f"/foods/{ids['saved_food']}/edit", "/routines", "/settings", "/settings/delete",
              *[f"/goals?kind={k}" for k in ("bodyweight", "lift", "cardio_best", "measurement")]]
     forms: dict[tuple, tuple[str, list[dict]]] = {}
     for page in pages:

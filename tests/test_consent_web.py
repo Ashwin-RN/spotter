@@ -125,7 +125,7 @@ def test_a_new_person_is_held_in_the_session_until_box_1_makes_the_account(clien
     assert page.status_code == 200 and "checked" not in page.text
     assert [b for b in ALL if f'name="{b}" value="yes"' in page.text] == list(ALL)
     done = send_boxes(client, ALL)
-    assert done.status_code == 303 and done.headers["location"] == SITE + "/your-ai"
+    assert done.status_code == 303 and done.headers["location"] == SITE + "/setup"
     user = only_user()
     assert (user.subject, user.email, user.name) == (SUBJECT, "asha@example.com", "Asha Web")
     assert all(at is not None for at in given(user.id).values())
@@ -233,7 +233,7 @@ def test_a_legacy_account_meets_the_boxes_and_keeps_its_rows(client, make_user):
     exported = post(client, "/settings/export")
     assert exported.status_code == 200 and exported.headers["content-type"] == "application/zip"
     assert client.get("/settings/delete").status_code == 200
-    assert send_boxes(client, ALL).headers["location"] == SITE + "/your-ai"
+    assert send_boxes(client, ALL).headers["location"] == SITE + "/setup"
     assert [b.kg for b in rows_of(Bodyweight, legacy.id)] == [80]
 
 
@@ -265,7 +265,7 @@ def test_an_agreed_account_goes_to_today_and_sees_its_dates(client, make_user):
 def test_an_account_gives_only_the_boxes_it_ticks_and_takes_none_back_here(client, make_user):
     user = make_user(subject=SUBJECT, agreed=False)
     callback(client)
-    assert send_boxes(client, ("terms", "health")).headers["location"] == SITE + "/start"
+    assert send_boxes(client, ("terms", "health")).headers["location"] == SITE + "/today"
     assert given(user.id)["assistant"] is None
     token, _ = form_of(client.get("/consent").text)
     client.post("/consent", data={"csrf_token": token, "assistant": "yes"})  # box 1 given before: enough
@@ -749,7 +749,7 @@ def test_a_held_sign_in_after_the_last_sign_out_still_gives_its_yeses(client, ma
     user = make_user(subject=SUBJECT, agreed=False, signed_out_at=db.utcnow() - timedelta(minutes=5))
     held_session(client, int(time.time()) - 30)
     r = client.post("/consent", data={"csrf_token": FORM_TOKEN, **{box: "yes" for box in ALL}})
-    assert r.status_code == 303 and r.headers["location"] == SITE + "/your-ai"
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/setup"
     assert all(at is not None for at in given(user.id).values()) and session_of(client)[web.USER] == user.id
 
 
@@ -773,7 +773,7 @@ def test_a_given_box_is_drawn_ticked_and_is_not_sent_again(client, make_user):
     sent = submitted(form)
     assert "terms" not in sent and sent["csrf_token"] == session_of(client)["csrf"]
     r = client.post("/consent", data={**sent, "health": "yes"})  # box 1 given before counts: not refused
-    assert r.status_code == 303 and r.headers["location"] == SITE + "/start"
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/today"
     assert given(user.id)["health"] is not None and given(user.id)["assistant"] is None
     assert [box for box, action in events()] == ["terms", "health"]
 
@@ -958,7 +958,7 @@ def test_post_consent_works_once_all_four_policy_settings_are_set(web_client):
     client = web_client(**FILLED)
     assert callback(client).headers["location"] == SITE + "/consent"
     r = send_boxes(client, ALL)
-    assert r.status_code == 303 and r.headers["location"] == SITE + "/your-ai"
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/setup"
     user = only_user()
     assert count(ConsentEvent) == 3 and all(at is not None for at in given(user.id).values())
     assert session_of(client)[web.USER] == user.id

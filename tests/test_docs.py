@@ -24,8 +24,8 @@ NUMBER = r"(\d[\d,]*|" + "|".join(sorted(WORDS, key=len, reverse=True)) + r")"
 
 # A page name for each links._PATHS name, where the name alone does not give it.
 PAGE_NAMES = {"today": "Today", "progress": "Progress", "goals": "Goals", "foods": "Foods",
-              "settings": "Settings", "start": "How Spotter answers", "your_ai": "Set up your AI"}  # first-time-set-up.md, 5
-NOT_PAGES = ("home", "hi_there", "sign_in", "consent")  # open pages, like the landing: none is an account's page
+              "settings": "Settings"}
+NOT_PAGES = ("home", "hi_there", "setup", "sign_in", "consent")  # open pages, like the landing: none is an account's page
 
 
 def number(text: str) -> int:
@@ -143,8 +143,7 @@ def test_the_policy_pages_are_required_now_they_are_links():
     pages = top_level_pages()
     assert {"Privacy", "Health data", "Terms"} <= set(pages)
     assert missing_pages("Today, Progress, Goals, Foods, Routines, Settings", pages) == [
-        "Privacy", "Health data", "Terms",  # routines.md: Routines is a links name
-        "How Spotter answers", "Set up your AI"]  # first-time-set-up.md, piece 5
+        "Privacy", "Health data", "Terms"]  # routines.md: Routines is a links name
 
 
 def test_an_extra_name_in_the_list_is_not_a_fault():

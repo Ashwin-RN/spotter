@@ -869,11 +869,9 @@ def test_the_route_tables_differ_from_before_by_hi_alone(state):
                        (("/settings/claude-can", "GET HEAD", False), ("/settings/delete-confirm", "GET HEAD", False))):
         at = joined.index(after) + 1
         joined = joined[:at] + [row] + joined[at:]
-    start_at = joined.index(("/settings/targets", "POST", True))
-    joined = joined[:start_at] + [("/start", "GET HEAD POST", True)] + joined[start_at:]  # first-time-set-up.md, piece 5
     before = joined if state == "signed out" else [(p, m, False) for p, m, _ in joined]
     assert route_rows(OVERRIDES[state]) == before[:1] + [
-        (path, "GET HEAD", False) for path in ("/setup", "/hi", "/faq", "/your-ai")] + POLICY_ROUTES + before[1:]
+        (path, "GET HEAD", False) for path in ("/setup", "/hi", "/faq")] + POLICY_ROUTES + before[1:]
 
 
 def test_a_load_of_the_page_writes_nothing(client):

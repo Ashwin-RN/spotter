@@ -556,7 +556,6 @@ def get_paths(user_id: int) -> dict[str, list[str]]:
         "/settings": ["/settings", "/settings?saved=time_zone", "/settings?saved=claude_can",
                       "/settings?saved=targets", "/settings?saved=unchanged"],
         "/today": ["/today"],
-        "/start": ["/start"],
         "/day/{date}": [f"/day/{d}" for d in dates] + undo + strips,
         # Foods: each strip it has words for, the mark that only makes it calm, and the old mark it no longer reads.
         "/foods": ["/foods", "/foods?saved=saved_food", "/foods?restored=saved_food", "/foods?saved=unchanged",
@@ -664,7 +663,7 @@ def page_findings(path: str, markup: str, entered: list[str], user_id: int | Non
 # routes only. A pass adds its own route here when its page lands.
 BUILT: frozenset[str] = frozenset({"/", "/day/{date}", "/entries/{kind}/{entry_id}/edit", "/progress",
                                    "/progress/{lift}", "/goals", "/foods", "/foods/{food_id}/edit", "/settings",
-                                   "/settings/delete", "/hi", "/routines", "/start",
+                                   "/settings/delete", "/hi", "/routines",
                                    "/settings/stop-health",  # consent-and-policy.md, K4
                                    "/entries/{kind}/{entry_id}/delete"})  # 2026-12-15, delete by link
 
@@ -783,7 +782,7 @@ TITLE_SHAPE = re.compile(r"\S(?:.*\S)?" + re.escape(SEPARATOR))
 LANDING = "A fitness log you keep by talking to your assistant"
 # Section L's titles table, for the pages named by a fixed word.
 NAMED = {"/": LANDING, "/progress": "Progress", "/goals": "Goals", "/foods": "Foods", "/settings": "Settings",
-         "/settings/delete": "Delete my account", "/hi": "Hi there", "/routines": "Routines", "/start": "How Spotter answers",
+         "/settings/delete": "Delete my account", "/hi": "Hi there", "/routines": "Routines",
          "/settings/stop-health": "Stop keeping my health data"}  # consent-and-policy.md, K4
 # The public pages, since 2026-12-27: each title is whole as it stands, written for a search engine and a shared link.
 PUBLIC_TITLES = {"/": "Spotter: free AI fitness tracker for Claude and ChatGPT", "/hi": "Your first day with Spotter: what to say"}

@@ -62,7 +62,6 @@ FRAME = {
     "/routines": ("settings", {"foods-page"}),  # contract routines.md, R15: the frame class of Foods
     "/settings": ("settings", {"settings-page"}),
     "/settings/delete": ("settings", {"notice-page"}),
-    "/start": (None, {"form-page"}),  # first-time-set-up.md, piece 5
     "/settings/stop-health": ("settings", {"notice-page"}),  # consent-and-policy.md, K4: as Delete my account
     "/entries/{kind}/{entry_id}/delete": ("today", {"notice-page"}),  # 2026-12-15, delete by link: an entry's
 }
