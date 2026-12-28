@@ -32,6 +32,9 @@ The other signed-in pages keep the look they had. No migration, no new package.
 8. **Panels of a row end level,** and one that stands alone takes the whole row, so a page with little logged leaves no empty half.
 9. **A colour is never the only sign:** each area is named, a day still going is hollow, a goal is dashed.
 10. **The foot of the site** is the last row, closed, on each of the 4 pages: the policies stay one tap away.
+11. **One button and one text for it.** Every button is dark with a thin edge, its words in the size and weight of the text beside it. The line to copy sits in the same quiet box, no longer in gold. Gold is what is picked, the day a line stands on, and a new best. The owner's, 28 December 2026.
+12. **What the old pages said and the first build left out is back:** the cardio of the last 7 days and the 4 weeks one by one, the last weigh-in of a longer time ago, what a missing maintenance figure needs, the grams eaten beside what is left, the goal of a macro not logged yet, the share of the day's food from estimates, the way to set a calorie target, a goal's start before its first entry, a goal's date that has passed, "so far" while a day's food is not over, and the questions still to answer. A read that fails is said, and is never taken for an empty record.
+13. **Settings in short sentences,** each line under a choice in the size of the choice. What an assistant may do says the whole record and the settings, and lists no kind of either. The owner's, 28 December 2026.
 
 ## How it is built
 

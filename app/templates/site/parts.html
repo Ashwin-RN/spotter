@@ -3,6 +3,15 @@
 {% macro copy(id, words, label, lit=false) -%}
 <div class="copy{{ ' lit' if lit }}"><code id="{{ id }}">{{ words }}</code><button type="button" data-copy-for="{{ id }}" aria-label="Copy {{ label }}" aria-live="polite" hidden>Copy</button></div>
 {%- endmacro %}
+{# The bar's menu, the way in and Add Spotter. The names stand in the bar where there is room, and behind the Menu button where
+   there is not; the browser opens and closes it, so it needs no script. here: this page's own address. #}
+{% macro menu(here, way_in, add) -%}
+<nav id="menu" popover aria-labelledby="menu-name">
+      {%- for href, words in site_menu %}<a href="{{ href|replace("/#", "#") if here == "/" else href }}"{% if href == here %} aria-current="page"{% endif %}>{{ words }}</a>{% endfor %}
+      {%- if way_in %}<a class="way-in" href="{{ way_in[0] }}">{{ way_in[1] }}</a>{% endif %}</nav>
+    <a class="line" href="{{ add }}"{% if add == here %} aria-current="page"{% endif %}>Add Spotter</a>
+    <button type="button" class="menu" id="menu-name" popovertarget="menu">Menu</button>
+{%- endmacro %}
 {# A still of one of Home's paintings: the whole scene on a wide screen, the subject alone on a narrow one. #}
 {% macro paint(name, later=false) -%}
 <picture class="paint"><source media="(max-width: 900px)" srcset="/static/site/img/paint/{{ name }}-tall.webp" width="1000" height="750"><img src="/static/site/img/paint/{{ name }}.webp" alt="" width="1920" height="1080"{% if later %} loading="lazy"{% endif %}></picture>

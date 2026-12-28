@@ -14,7 +14,7 @@ VERSION = re.compile(r"\?v=[0-9a-f]{12}")
 HOME, WORDS, FORMS = "home", "words", "forms"
 # The pages with an address of their own, and which kind of page each is. Any other page in this frame is one of FORMS.
 KINDS = {"/": HOME, "/setup": WORDS, "/hi": WORDS, "/faq": WORDS}
-SHEETS = {HOME: ["base.css", "home.css", "noscript.css"], WORDS: ["base.css", "pages.css"],
+SHEETS = {HOME: ["base.css", "home.css"], WORDS: ["base.css", "pages.css"],
           FORMS: ["base.css", "pages.css", "app-pages.css"]}
 SCRIPTS = {HOME: ["story.js", "page.js"], WORDS: ["page.js"], FORMS: []}
 TIME_ZONE = "/static/time-zone.js"
@@ -105,8 +105,9 @@ def script_findings(s) -> list[str]:
 
 
 def nav_findings(s) -> list[str]:
-    """Signed out: the name, Sign in while web sign-in is set up, and Add Spotter. Signed in: the name, the 4 tabs and Sign
-    out. Home keeps its own bar in both: the name, Pause, the way in (Today or Sign in) and Add Spotter."""
+    """Signed out: the name, the menu (4 parts of Home, First day, Questions), Sign in while web sign-in is set up, and Add
+    Spotter. Signed in: the name, the 4 tabs and Sign out. Home keeps its own bar in both: the menu's 4 parts are its own, and
+    the way in is Today or Sign in. The Menu button opens the menu, and the one button that stops the motion is in the story."""
     bars = s.dom.find_all("header")
     if len(bars) != 1:
         return [f"{len(bars)} headers"]
@@ -114,14 +115,21 @@ def nav_findings(s) -> list[str]:
     links = [(a.attrs.get("href"), a.text()) for a in bar.find_all("a")]
     way_in = [("/today", "Today")] if s.signed_in else [("/sign-in", "Sign in")] if s.web_ready else []
     posts = [(f.attrs.get("method"), f.attrs.get("action")) for f in bar.find_all("form")]
-    if kind_of(s) == HOME:
-        if links != way_in + [("#set-it-up", "Add Spotter")] or posts:
+    home = kind_of(s) == HOME
+    menu = [(("" if home else "/") + f"#{part}", words) for part, words in (("your-day", "Your day"), ("switch-ai", "Switch AI"),
+            ("progress", "Progress"), ("price", "Price"))] + [("/hi", "First day"), ("/faq", "Questions")]
+    if home or not s.signed_in:
+        if [(b.text(), b.attrs.get("popovertarget")) for b in bar.find_all("button")] != [("Menu", "menu")] or \
+                [n.attrs.get("id") for n in bar.find_all("nav")] != ["menu"]:
+            out.append("the bar's menu has no button that opens it")
+    if home:
+        if links != menu + way_in + [("#set-it-up", "Add Spotter")] or posts:
             out.append(f"Home's bar holds {links} and {posts}")
-        if [(b.attrs.get("id"), b.text()) for b in bar.find_all("button")] != [("pause", "Pause")]:
-            out.append("Home's bar has no Pause")
+        if [b.attrs.get("aria-label") for b in s.dom.find_all("button", cls="hold")] != ["Hold the picture still"]:
+            out.append("Home has no one button that stops its motion")
         return out
     if not s.signed_in:
-        if links != [("/", "Spotter")] + way_in + [("/setup", "Add Spotter")] or posts or bar.find_all(cls="tab"):
+        if links != [("/", "Spotter")] + menu + way_in + [("/setup", "Add Spotter")] or posts or bar.find_all(cls="tab"):
             out.append(f"the signed-out bar holds {links}")
         return out
     tab, _ = s.expected()

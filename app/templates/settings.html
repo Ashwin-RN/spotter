@@ -32,7 +32,7 @@
         </label>
         {% endfor %}
       </fieldset>
-      <p class="note">Only you can change this, here: your assistant is never offered this switch.</p>
+      <p class="note">Only you can change this, not your assistant.</p>
       <div class="form-actions"><button class="primary">Save</button></div>
       <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
@@ -94,7 +94,7 @@
       {{ refusal("questions-error", questions_error) }}
       <label class="choice">
         <input type="checkbox" name="suggest_questions" value="on"{% if questions_on %} checked{% endif %}{% if questions_error %} aria-invalid="true" aria-describedby="questions-error"{% endif %}>
-        <span><strong>Let Spotter suggest a question<br></strong> Now and then, after you log something, your assistant may ask one short question, such as whether that was all your food today. At most one a day.</span>
+        <span><strong>Let Spotter suggest a question<br></strong> Your assistant may ask after you log, at most 1 a day.</span>
       </label>
       <div class="form-actions"><button class="primary">Save</button></div>
       <input type="hidden" name="key" value="{{ form_key() }}">
@@ -120,7 +120,7 @@
   {% call rows.row("Export my data") %}
     <form class="stack" method="post" action="/settings/export">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <p class="note">A zip of CSV files: everything you have logged, deleted entries included.</p>
+      <p class="note">A zip of CSV files with everything you logged, deleted entries too.</p>
       <label class="choice"><input type="checkbox" name="include_notes" value="yes">
         <span>Include my private notes</span></label>
       <div class="form-actions"><button class="primary">Export</button></div>
@@ -131,7 +131,7 @@
 {% if not restricted %}
 {# Units and time (contract units.md R16). A unit's form carries the other's, as it is: the two are stored together. #}
 <section class="panel third" aria-labelledby="units-title"><h2 id="units-title">Units and time</h2>
-{{ saved_at(cards.units) }}{{ saved_at(cards.time_zone) }}
+{{ saved_at(cards.units) }}
 <div class="list" id="{{ cards.units }}">
   {% for field, label, options in unit_choices %}
   {% call rows.row(label, words=dict(options)[unit_values[field]], open=units_error) %}
@@ -149,7 +149,7 @@
         </label>
         {% endfor %}
       </fieldset>
-      <p class="note">Your pages and your assistant show {{ label|lower }} this way. Switching changes no entry.</p>
+      <p class="note">Spotter and your assistant show {{ label|lower }} this way. Your entries do not change.</p>
       <div class="form-actions"><button class="primary">Save</button></div>
       <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
@@ -157,6 +157,7 @@
   {% endfor %}
   {# The row's own field: only a post that carries it lands back here (web.ZONE_CARD_FIELD). The automatic zone save posts to
      /settings too, without it. #}
+  {{ saved_at(cards.time_zone) }}
   {% call rows.row("Time zone", words=user.time_zone.split("/")[-1].replace("_", " ") if user.time_zone else "Not chosen yet", open=zone_error, id=cards.time_zone) %}
     <form class="stack" method="post" action="/settings#{{ cards.time_zone }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -189,7 +190,7 @@
 <div class="list" id="{{ cards.stop_assistant }}">
   {% for box, label, at in consent_rows %}
   {% call rows.row(label, words=at|day_utc(user.time_zone, today) if at else "Not given", open=not at or (choices_error and box == "health")) %}
-    {% if box != "terms" %}<p class="note">{{ "Without it, logging is off." if box == "health" else "Without it, your assistant can not read or log." }}</p>{% endif %}
+    {% if box != "terms" %}<p class="note">{{ "Without it, logging is off." if box == "health" else "Without it, your assistant cannot read or log." }}</p>{% endif %}
     <span class="entry-actions">{% if box == "terms" %}<a class="action" href="/terms">Read them</a>{% endif %}{% if not at %}<a class="action" href="{{ consent_href }}">Give it</a>{% endif %}
     {#- The erase while box 2 is given, and after its take-back while anything it erases is still there. #}
     {%- if box == "health" and health_held %}<a class="action" href="{{ stop_health_href }}">Stop keeping my health data</a>
@@ -203,17 +204,18 @@
   {% if not restricted %}
   {% call rows.row("Account ids") %}
     <dl class="facts"><dt>Sign-in id</dt><dd><code>{{ user.subject }}</code></dd><dt>Account id</dt><dd><code>{{ user.id }}</code></dd></dl>
-    <p class="note">When your assistant is connected to this account, asking it who you are shows the same two ids.</p>
+    <p class="note">Ask your assistant "who am I". Connected here, it shows these 2 ids.</p>
   {% endcall %}
   {% endif %}
   {% call rows.row("Sign out") %}
     <form class="stack" method="post" action="/sign-out">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <p class="note">Signs you out of these pages on every device. It does not stop your assistant.</p>
+      <p class="note">Signs you out on every device. Your assistant keeps working.</p>
       <div class="form-actions"><button class="primary">Sign out</button></div>
     </form>
   {% endcall %}
   {{ rows.go("Delete my account", "/settings/delete", danger=true) }}
+  <p class="note last">You see what goes before anything is deleted.</p>
 </div></section>
 </div>
 {% endblock %}

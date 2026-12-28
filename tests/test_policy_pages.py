@@ -317,7 +317,7 @@ def test_the_export_readme_starts_with_its_line():
 
 
 def test_a_deleted_entry_is_hidden_in_the_page_lines():
-    assert web.CLAUDE_CAN_LINES["log_delete"].endswith("A deleted entry is hidden, so Undo brings it back.")
+    assert web.CLAUDE_CAN_LINES["log_delete"].endswith("Undo brings a deleted entry back.")
     said = [said for _, rows in web.SAY_GROUPS for said in rows if isinstance(said, tuple)]
     assert ("Bring back the lunch I deleted.", "A deleted entry is hidden, so Undo brings it back.") in said
     for path in ("templates/home.html", "templates/hi.html", "web.py"):

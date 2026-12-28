@@ -2,23 +2,32 @@
    scroll story in oil, ink and woodblock. pages.css and app-pages.css are read after it, home.css on Home alone. */
 @font-face { font-family: "Bebas Neue"; src: url("fonts/bebas-neue.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: "DM Sans"; src: url("fonts/dm-sans.woff2") format("woff2"); font-weight: 100 1000; font-display: swap; }
-:root { color-scheme: dark; --page: #07080b; --ink: #f3f5f9; --ink-2: #a9aebb; --ink-3: #9096a5; --lead: #f4b431; --ease: cubic-bezier(.2, .7, .2, 1); --edge: clamp(20px, 5vw, 88px); }
+:root { color-scheme: dark; --page: #07080b; --ink: #f3f5f9; --ink-2: #a9aebb; --ink-3: #9096a5; --lead: #ffc738; --ease: cubic-bezier(.2, .7, .2, 1); --edge: clamp(20px, 5vw, 88px); }
 * { box-sizing: border-box; min-width: 0; margin: 0; padding: 0; }
 html { background: var(--page); -webkit-text-size-adjust: 100%; }
 body { background: var(--page); color: var(--ink); font: 430 18px/1.5 "DM Sans", system-ui, sans-serif; letter-spacing: -.006em; font-variant-numeric: tabular-nums; overflow-x: clip; -webkit-font-smoothing: antialiased; }
 ul { list-style: none; } a { color: inherit; } button, input, select, textarea, code { font: inherit; } button { color: inherit; letter-spacing: inherit; background: none; border: 0; cursor: pointer; touch-action: manipulation; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
-header { position: fixed; inset: 0 0 auto; z-index: 5; display: flex; justify-content: space-between; align-items: center; padding: 10px var(--edge) 14px; pointer-events: none; background: linear-gradient(var(--page) 72%, transparent); } header > span { font-size: 21px; font-weight: 640; } nav { display: flex; align-items: center; gap: clamp(12px, 2vw, 28px); pointer-events: auto; } nav > * { min-width: 48px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); font-size: 16px; text-decoration: none; white-space: nowrap; } nav > :hover { color: var(--ink); } nav .line { color: var(--ink); font-weight: 580; }
+header { position: fixed; inset: 0 0 auto; z-index: 5; display: flex; justify-content: space-between; align-items: center; padding: 10px var(--edge) 14px; pointer-events: none; background: linear-gradient(var(--page) 72%, transparent); } header > span { font-size: 21px; font-weight: 640; } nav { display: flex; align-items: center; gap: clamp(12px, 2vw, 28px); pointer-events: auto; } nav > *, header > .line, .menu { min-width: 48px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); font-size: 16px; text-decoration: none; white-space: nowrap; } nav > :hover, .menu:hover, nav [aria-current] { color: var(--ink); } header > .line, .menu { pointer-events: auto; } header > .line { margin-left: clamp(12px, 2vw, 28px); color: var(--ink); font-weight: 580; }
+/* The menu: names in the bar on a laptop, a panel the Menu button opens on anything narrower. */
+#menu { inset: auto; margin: 0 0 0 auto; padding: 0; border: 0; width: auto; height: auto; overflow: visible; background: none; color: inherit; } .menu { display: none; }
+@media (min-width: 1000px) { #menu { position: static; } #menu [aria-current] { box-shadow: inset 0 -2px var(--lead); } }
+@media (max-width: 999px) {
+  .menu { display: inline-flex; margin-left: 12px; } header > .line { margin-left: auto; } #menu:not(:popover-open) { display: none; }
+  #menu { position: fixed; inset: 60px var(--edge) auto auto; width: min(300px, 100vw - 2 * var(--edge)); max-height: calc(100svh - 72px); overflow: auto; flex-direction: column; align-items: stretch; gap: 0; padding: 8px 20px; border-radius: 14px; background: #12151d; box-shadow: 0 0 0 1px #2b2f38, 0 18px 50px #000; } #menu > * { justify-content: flex-start; min-height: 48px; font-size: 17px; color: var(--ink); } #menu > * + * { border-top: 1px solid #20242e; } #menu [aria-current] { color: var(--lead); }
+}
 .skip { position: fixed; left: 12px; top: 8px; z-index: 9; padding: 12px 18px; background: var(--ink); color: var(--page); border-radius: 8px; } .skip:not(:focus) { transform: translateY(-80px); }
 h1, h2, .sea b { font-family: "Bebas Neue", sans-serif; font-weight: 400; letter-spacing: -.005em; line-height: .92; text-transform: uppercase; }
 h1, h2 { text-wrap: balance; font-size: clamp(38px, min(7.4vw, 14svh), 124px); } h2 { font-size: clamp(36px, min(6.2vw, 11.5svh), 104px); }
 .lead { margin-top: 20px; max-width: 25em; font-size: clamp(17px, 1.5vw, 23px); line-height: 1.4; color: var(--ink-2); text-wrap: balance; }
 .btn { display: inline-flex; align-items: center; min-height: 56px; margin-top: 30px; padding: 0 28px; border-radius: 8px; background: #20252f; color: var(--ink); box-shadow: inset 0 0 0 1px #434a58; font-size: 19px; font-weight: 580; text-decoration: none; } .btn:hover { background: #2b313d; }
 
-/* One screen that stays put for the whole story, and the scroll room it needs. */
-.story { height: 1572svh; } .stage { position: sticky; top: 0; height: 100svh; overflow: clip; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); column-gap: 4vw; padding: clamp(56px, 10svh, 88px) var(--edge) 28px; align-items: center; }
+/* The story. It opens as plain words, the first part a screen tall and the others under it, so the page is read and scrolled before
+   its script is here, and with none. story.js then puts .on on it: one screen that stays put, and the scroll room it needs. */
+.stage { --over: clamp(56px, 10svh, 88px); --under: 40px; position: relative; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); column-gap: 4vw; padding: var(--over) var(--edge) var(--under); align-items: center; }
+.on { height: 1572svh; } .on .stage { position: sticky; top: 0; height: 100svh; overflow: clip; }
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.scene { grid-area: 1 / 1; position: relative; z-index: 1; opacity: 0; pointer-events: none; transition: opacity .3s; } .scene[data-on="true"] { opacity: 1; pointer-events: auto; transition-delay: .12s; }
+.scene { grid-area: 1 / 1; position: relative; z-index: 1; } .scene:focus { outline: none; } .on .scene { opacity: 0; pointer-events: none; } .fades .scene { transition: opacity .3s; } .on .scene[data-on="true"] { opacity: 1; pointer-events: auto; } .fades .scene[data-on="true"] { transition-delay: .12s; }
 .figure { grid-area: 1 / 2; align-self: stretch; }
 .swap, .trend { grid-area: 1 / 1 / 2 / 3; align-self: stretch; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: clamp(12px, 3svh, 28px); }
 .say { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 0 40px; } .say .lead { margin-top: 10px; }
@@ -41,7 +50,7 @@ blockquote { margin-top: 24px; max-width: 27em; font-size: clamp(17px, 1.5vw, 22
 .frames p { grid-area: 2 / 1 / 3 / -1; min-height: 6.9em; padding-top: 4px; opacity: 0; transition: opacity .3s; font-size: clamp(16px, 1.25vw, 18px); line-height: 1.42; } .frames small { font-size: inherit; color: var(--ink-2); } .frames [data-on="true"] p { opacity: 1; }
 .setup .screen { opacity: 0; transition: opacity .35s; } .setup[data-on="true"] .screen { opacity: 1; transition-delay: .35s; }
 .setup .screen { width: 100%; max-height: 62svh; }
-.copy { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-block: 1px solid #2b2f38; } .copy code { font-weight: 500; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-user-select: all; user-select: all; padding: 10px 0; } .copy button { flex: none; min-width: 76px; min-height: 48px; text-align: right; font-weight: 600; } .copy button:hover { color: var(--lead); }
+.copy { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-block: 1px solid #2b2f38; } .copy code { font-weight: 500; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-user-select: all; user-select: all; padding: 10px 0; } .copy button { flex: none; min-width: 76px; min-height: 48px; text-align: right; font-weight: 580; } .copy button:hover { text-decoration: underline; text-underline-offset: 5px; }
 
 /* Under the story: plain words, plain scroll. */
 .after { padding: clamp(56px, 10svh, 110px) var(--edge) 0; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 20px clamp(40px, 6vw, 96px); align-items: start; scroll-margin-top: 20px; } .after:focus { outline: none; } .after h2 { font-size: clamp(36px, min(4.6vw, 10svh), 76px); } .after p { margin-top: 14px; color: var(--ink-2); max-width: 60ch; } .after a { color: var(--ink); display: inline-block; padding: 10px 0; }
@@ -50,7 +59,7 @@ details > div { padding: 4px 0 30px; } details .copy { margin-top: 14px; } detai
 .site-foot { display: contents; } .foot { margin-top: clamp(56px, 10svh, 110px); padding: 28px var(--edge) 48px; color: var(--ink-2); font-size: 16px; display: grid; gap: 10px; overflow-wrap: anywhere; } .links { display: flex; flex-wrap: wrap; gap: 0 24px; } .links a { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; }
 
 @media (max-width: 820px) and (min-height: 481px) {
-  .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); row-gap: clamp(8px, 2svh, 18px); padding: 64px var(--edge) 16px; align-items: start; } .figure { grid-area: 2 / 1; } .swap, .trend { grid-area: 1 / 1 / 3 / 2; }
+  .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); row-gap: clamp(8px, 2svh, 18px); --over: 64px; --under: 38px; align-items: start; } .figure { grid-area: 2 / 1; } .swap, .trend { grid-area: 1 / 1 / 3 / 2; }
   h1, h2 { font-size: clamp(34px, min(12.4vw, 6.4svh), 84px); } .lead { margin-top: 12px; } .btn { margin-top: 18px; min-height: 52px; } blockquote { margin-top: 14px; line-height: 1.36; } .kept { margin-top: 12px; max-width: none; } .kept div { padding: 3px 0; font-size: 15px; gap: 10px; }
   .sea { align-items: end; } .sea ul { gap: 0; } .sea b { font-size: clamp(52px, 14vw, 104px); }
   .chart div { grid-template-columns: auto auto; } .chart dd { grid-column: 2; margin: 0; text-align: right; font-size: 16px; } .chart i { grid-area: 2 / 1 / 3 / 3; margin-top: 6px; } .chart p { margin-left: 0; } .free h2 { font-size: clamp(60px, min(19vw, 13svh), 130px); }
@@ -60,13 +69,18 @@ details > div { padding: 4px 0 30px; } details .copy { margin-top: 14px; } detai
 /* 3 app names on one line wherever their column is narrow */
 @media (max-width: 389px), (min-width: 821px) and (max-width: 1120px) { .apps, .setup .apps { gap: 0 12px; } .apps button { font-size: 16px; gap: 7px; } }
 @media (max-width: 389px) { .sea p { font-size: 13px; } }
-@media (max-width: 359px) { header > span { font-size: 18px; } nav { gap: 6px; } nav > * { font-size: 14px; } .apps svg { display: none; } .frames { column-gap: 6px; } .frames button, .copy code { font-size: 14px; } .setup .copy button { min-width: 56px; } }
+@media (max-width: 359px) { header > span { font-size: 18px; } .apps svg { display: none; } .frames { column-gap: 6px; } .frames button, .copy code { font-size: 14px; } .setup .copy button { min-width: 56px; } }
 /* a phone on its side */
 @media (max-height: 480px) {
-  header { padding-block: 2px; } .stage { grid-template-rows: minmax(0, 1fr); padding: 46px var(--edge) 12px; } h1, h2 { font-size: clamp(28px, 10.5svh, 48px); } .lead, blockquote { margin-top: 8px; font-size: 15px; line-height: 1.35; } .btn { margin-top: 14px; min-height: 46px; font-size: 16px; } .kept { margin-top: 8px; } .kept div { padding: 2px 0; font-size: 14px; }
+  header { padding-block: 2px; } .stage { grid-template-rows: minmax(0, 1fr); --over: 46px; --under: 34px; } h1, h2 { font-size: clamp(28px, 10.5svh, 48px); } .lead, blockquote { margin-top: 8px; font-size: 15px; line-height: 1.35; } .btn { margin-top: 14px; min-height: 46px; font-size: 16px; } .kept { margin-top: 8px; } .kept div { padding: 2px 0; font-size: 14px; }
   .swap, .trend { gap: 6px; } .say .lead { margin-top: 4px; } .sea ul { gap: 0; } .sea button { min-height: 44px; font-size: 17px; } .sea p { font-size: 13px; } .sea b { font-size: clamp(34px, 13svh, 60px); } .chart { gap: 6px; } .chart div { grid-template-columns: 150px minmax(0, 1fr); } .chart dt, .chart dd, .chart p { font-size: 14px; line-height: 1.2; } .chart dd { margin-top: 0; } .chart p { margin-left: 174px; } .free h2 { font-size: clamp(48px, 24svh, 100px); }
   .setup { column-gap: 48px; padding-right: 24px; } .setup h2 { font-size: 28px; } .apps { margin: 2px 0; gap: 0 14px; } .apps, .setup .apps { gap: 0 8px; } .apps button { min-height: 44px; font-size: 15px; gap: 6px; } .apps svg { width: 17px; height: 17px; } .frames button { min-height: 44px; font-size: 14px; } .frames p { font-size: 14px; line-height: 1.3; min-height: 6.6em; padding: 0; } .copy code { font-size: 14px; } .setup .screen { max-height: 74svh; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* The small way to stop the motion, in the corner of the picture. */
+.hold { position: absolute; z-index: 2; right: calc(var(--edge) - 12px); bottom: 0; width: 44px; height: 44px; display: grid; place-items: center; color: var(--ink-3); } .hold:hover { color: var(--ink); } .hold svg { margin-top: 10px; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .hold { display: none; } }
+/* The story as plain words, until its script is here. */
+.story:not(.on) { & .stage { grid-template-rows: minmax(calc(100svh - var(--over) - var(--under)), auto); row-gap: 0; } & .scene:not(.hero) { grid-area: auto / 1 / auto / -1; margin-top: 72px; scroll-margin-top: 72px; } & canvas, & .figure, & .screen, & .copy button, & .apps, & .hold { display: none; }
+  & .kept div, & .frames p { opacity: 1; } & .sea p { position: static; translate: none; text-align: left; margin-left: 40px; } & .setup, & .frames, & .frames li { display: block; } & .frames p { min-height: 0; margin-bottom: 12px; } }
 /* A notice of the server's own set-up, which stands in the story too (.live), and a link inside a sentence. */
 .live { display: contents; } .after .in-line { padding: 11px 0; margin: -11px 0; } .notice { display: block; max-width: 34em; margin-top: 14px; font-size: 15px; line-height: 1.4; color: var(--ink); }

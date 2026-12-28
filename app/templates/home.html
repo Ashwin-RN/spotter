@@ -1,15 +1,18 @@
 {% extends "site/base.html" %}
 {# Home: the story (site/story.html, played by story.js as the page is scrolled), then plain words. With scripts off the story
-   is its words, one part after another. The bar's Pause and Add Spotter are worked by story.js. #}
+   is its words, one part after another; so it is too until story.js is here, over a still of its first picture (.first). The
+   bar's links to a part of the story are worked by story.js. #}
 {% block search %}{{ site.search("Spotter: free AI fitness tracker for Claude and ChatGPT", "A free AI fitness tracker and a second brain for fitness, outside your AI. Log workouts, food, weight and runs by chatting with Claude, ChatGPT or Antigravity.", "/", origin) }}{% endblock %}
 {% block sheets %}<link rel="stylesheet" href="{{ site_files["home.css"] }}">
-  <noscript><link rel="stylesheet" href="{{ site_files["noscript.css"] }}"></noscript>
   <script type="module" src="{{ site_files["story.js"] }}"></script>
   <script src="{{ site_files["page.js"] }}" defer></script>{% endblock %}
 {% block bar %}<a class="skip" href="#more">Skip to every app, step by step</a>
-  <header class="{{ "top" if signed_in else "top-out" }}"><span>Spotter</span><nav aria-label="Page"><button type="button" id="pause" aria-pressed="false">Pause</button>{% if signed_in %}<a href="/today">Today</a>{% elif web_ready %}<a href="/sign-in">Sign in</a>{% endif %}<a class="line" href="#set-it-up">Add Spotter</a></nav></header>{% endblock %}
+  <header class="{{ "top" if signed_in else "top-out" }}"><span>Spotter</span>
+    {{ site.menu("/", ("/today", "Today") if signed_in else ("/sign-in", "Sign in") if web_ready else none, "#set-it-up") }}
+  </header>{% endblock %}
 {% block main %}
 <div class="story" id="story" data-address="{{ address }}">{% include "site/story.html" %}</div>
+<div class="first">{{ site.paint("lifter-first") }}</div>
 <section class="after" aria-labelledby="h-hello">
   <h2 id="h-hello">Say hello</h2>
   <div>{{ site.copy("hello", "Hey Spotter, what can you do for me?", "the greeting") }}

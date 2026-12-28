@@ -105,3 +105,8 @@
 @keyframes film-tick { from { background: transparent; border-color: var(--ink-2); } }
 @keyframes film-track { from { background: #5a606e; } }
 @keyframes film-slide { from { left: .15em; background: var(--ink); } }
+
+/* The first picture as a still, under the words until the story paints its own. */
+html { overflow-anchor: none; } main { position: relative; isolation: isolate; }
+.first { position: absolute; z-index: -1; inset: 0 0 auto; height: 100svh; overflow: clip; transition: opacity .6s, visibility .6s; } .on + .first { opacity: 0; visibility: hidden; }
+.first img { position: absolute; top: 50%; translate: 0 -50%; width: 100%; height: auto; mask: linear-gradient(90deg, transparent 26%, #000 50%); }

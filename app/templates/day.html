@@ -33,22 +33,25 @@
 {% endif %}
 
 {% if new_account %}
-{% call rows.hello("lifter", "Your record starts here", "Send this to your AI. It asks you 3 questions. After that, tell it what you ate, lifted or did." if sends else "Sending to your AI is off. What you add by hand below shows here.", "Hey, can you help me set up Spotter?" if sends else none) %}
+{% call rows.hello("lifter", "Your record starts here", "Send this to your AI. " ~ ("It asks you " ~ unasked|show("count") ~ " question" ~ ("" if unasked == 1 else "s") ~ ". After that, tell" if unasked else "Then tell") ~ " it what you ate, lifted or did." if sends else "Sending to your AI is off. What you add by hand below shows here.", "Hey, can you help me set up Spotter?" if sends else none) %}
   {% if sends %}<a class="first" href="/setup">Not added yet? How to add it</a>{% endif %}
   {% if unasked and not sends %}<a class="first" href="{{ asked_href }}">{{ asked_words }}: {{ unasked|show("count") }} question{{ "" if unasked == 1 else "s" }}</a>{% endif %}
 {% endcall %}
 {% endif %}
 
+{# The questions a person is asked once, on today's page until each is answered or skipped. #}
+{% if unasked and not new_account %}<p class="note asked"><a href="{{ asked_href }}">{{ asked_words }}: {{ unasked|show("count") }} question{{ "" if unasked == 1 else "s" }}</a></p>{% endif %}
 <div class="board">
 {% if not new_account %}
+{% set aim_link %}<a href="/goals#targets">Set one</a>{% endset %}
 {% set net = food.net_kcal if food else none %}
 <section class="panel of-food{% if eaten %} whole split{% endif %}" aria-labelledby="food-title"{% if eaten %} data-eaten{% endif %}><div>
   <div class="eaten{% if not (eaten and eaten.dial) %} alone{% endif %}"><div>
-    <h2 id="food-title">{{ "Eaten today" if on_today else "Eaten" }}</h2>
+    <h2 id="food-title">{{ ("Eaten today so far" if glance and glance.days.food_not_over else "Eaten today") if on_today else "Eaten" }}</h2>
     {% if eaten %}<p class="big" data-big>{{ food.total_kcal|show("kcal") }}</p>
-    <p class="note" data-note>{% if food.target_kcal is not none %}of {{ food.target_kcal|show("kcal") }}{% else %}No calorie target set{% endif %}{% if has_estimate %}<br>{{ food.estimated_kcal|show("kcal") }} estimated{% endif %}</p>
+    <p class="note" data-note>{% if food.target_kcal is not none %}of {{ food.target_kcal|show("kcal") }}{% else %}No calorie target set{% if on_today %}. {{ aim_link }}{% endif %}{% endif %}{% if has_estimate %}<br>{{ food.estimated_kcal|show("kcal") }} estimated{% if food.estimated_share_pct is not none %}, {{ food.estimated_share_pct|show("percent") }}{% endif %}{% endif %}</p>
     {% else %}<p class="big">{{ "Not known" if food and food.not_known else "Nothing eaten" if nothing_eaten else "No food yet" if on_today else "No food logged" }}</p>
-    {% if food and food.target_kcal is not none %}<p class="note">{{ food.target_kcal|show("kcal") }} is the target</p>{% endif %}{% endif %}
+    {% if food and food.target_kcal is not none %}<p class="note">{{ food.target_kcal|show("kcal") }} is the target</p>{% else %}<p class="note">No calorie target set{% if on_today %}. {{ aim_link }}{% endif %}</p>{% endif %}{% endif %}
   </div>{% if eaten and eaten.dial %}<div class="dial">{{ eaten.dial }}{% if food.remaining_kcal is not none %}<p class="left"><b>{{ food.remaining_kcal|abs|show("kcal", unit=False) }}</b>{{ "kcal left" if food.remaining_kcal >= 0 else "kcal over" }}</p>{% endif %}</div>{% endif %}</div>
   {% if eaten and eaten.macros %}<div class="bars">{% for m in eaten.macros %}{{ rows.against(m) }}{% endfor %}</div>
   {% if eaten.so_far %}<p class="note">So far: some of the food has no protein, carbs or fat logged.</p>{% endif %}{% endif %}
@@ -59,9 +62,9 @@
   {% for meal in eaten.meals %}
   <details data-meal="{{ loop.index0 }}" data-name="{{ meal.name|capitalize }}" data-figure="{{ meal.kcal|show("kcal") }}"><summary><span>{{ meal.name|capitalize }}</span><b>{{ meal.kcal|show("kcal", unit=False) }}<span class="sr"> kcal</span></b></summary><ul class="inside">
     {% for f in meal.entries %}
-    {% set served, note, macros = serving_words(f), food_note(f), macro_line(f, day_holds_macros) %}
+    {% set served, note, macros, source = serving_words(f), food_note(f), macro_line(f, day_holds_macros), source_words.get(f.source, f.source) %}
     <li><span class="entry-name">{{ food_name(f) }}</span> <span>{{ f.kcal|show("kcal") }}</span>
-      <small>{% if served or f.portion %}{{ [served, f.portion]|select|join(", ") }}. {% endif %}{% if macros %}{{ macros }}. {% endif %}{{ source_words.get(f.source, f.source)|capitalize }}.{% if note %} {{ note }}{% endif %}</small>
+      <small>{% if served or f.portion %}{{ [served, f.portion]|select|join(", ") }}. {% endif %}{% if macros %}{{ macros }}. {% endif %}{{ source[:1]|upper }}{{ source[1:] }}.{% if note %} {{ note }}{% endif %}</small>
       {{ parts.entry_note(f.notes) }}{{ acts("food_entry", f, confirmable(f)) }}</li>
     {% endfor %}
   </ul></details>

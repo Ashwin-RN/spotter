@@ -306,7 +306,7 @@ def _environment() -> Environment:
     env.globals["style_href"] = style_href()
     env.globals["form_key"] = form_key
     # The public pages' own (templates/site).
-    env.globals.update(site_files=site.FILES, site_pages=site.PAGES, site_questions=site.QUESTIONS, site_answers=site.ANSWERS)
+    env.globals.update(site_files=site.FILES, site_pages=site.PAGES, site_menu=site.MENU, site_questions=site.QUESTIONS, site_answers=site.ANSWERS)
     env.filters.update(yours=site.yours, quoted=site.quoted)
     env.globals["unit_word"] = formatting.unit_word  # "Weight ({{ unit_word('weight', units) }})"
     env.globals["form_field"] = form_field  # the name a form field is drawn and posted under, in units
@@ -501,19 +501,14 @@ FIELDS_OF = {**EDIT_FIELDS, "saved_food": FOOD_FIELDS}
 
 # The switch's words, the person's only (section L, Settings): its label, then what each of the two settings lets the
 # person's assistant do, in one line each, which does not repeat the label drawn right above it. The default comes
-# first (models.CLAUDE_CAN): its line says all that mcp_server.NEEDS lets it call, and the other's says what it takes
+# first (models.CLAUDE_CAN): its line says in short what mcp_server.NEEDS lets it call, and the other's says what it takes
 # away, deleting, and what a second log still replaces, a kind of measurement with one value a day (measure.py), a log
 # the switch does not stop: tests/test_web_account.py holds the two side by side. The stored values never change. No
 # text a connected model reads comes from these tables.
 CLAUDE_CAN_LINES = {
-    "log_delete": "Your assistant can log and import entries, edit and restore them, save foods, routines "
-                  "and programs, and set goals. It can change your time zone, units and targets, turn Spotter's "
-                  "questions off or on, and delete entries, saved foods, routines and programs. "
-                  "Before most deletes it shows you the entry, and you say yes where you chose below. A deleted "
-                  "entry is hidden, so Undo brings it back.",
-    "log": "Everything above except deleting. A second measurement of a kind with one value a day, such as "
-           "waist or sleep, still replaces the first, which is kept. Every weigh-in stays, and water and "
-           "steps add up.",
+    "log_delete": "Your assistant can add, change and delete what is in your record, and change settings such as your "
+                  "time zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back.",
+    "log": "Everything above except deleting. A new waist or sleep figure still replaces that day's earlier one.",
 }
 CLAUDE_CAN_LABELS = {"log_delete": "Read, log and delete", "log": "Read and log"}
 
@@ -579,11 +574,10 @@ SWITCH_ERROR_GENERAL = "What your assistant may do was not saved. Choose one of 
 # set_delete_in_chat takes the two values. No text a connected model reads comes from these.
 DELETE_CONFIRM_LEGEND = "Where you confirm a delete"
 DELETE_CONFIRM_CHOICES = (
-    ("page", "On a Spotter page", "For most entries, your assistant shows you the entry and a link. You press Delete on that page."),
-    ("chat", "In the chat", "For most entries, your assistant shows you the entry, asks you, and deletes it when you say yes."),
+    ("page", "On a Spotter page", "For most entries, your assistant gives you a link. You press Delete there."),
+    ("chat", "In the chat", "For most entries, your assistant asks, then deletes when you say yes."),
 )
-DELETE_CONFIRM_WARNING = ("In the chat, your assistant can delete after asking you there. An assistant that runs on "
-                          "its own could then delete with nobody watching.")
+DELETE_CONFIRM_WARNING = ('With "In the chat", an assistant running on its own could delete with nobody watching.')
 DELETE_CONFIRM_ERROR = "Where you confirm a delete was not saved. Choose one of the two and try again."
 
 
@@ -5170,7 +5164,7 @@ STATUS_MEANS = {"reached": "The target is reached.", "on track": "Going by your 
 # On track says that the target can still be reached by the date. Where the middle of the days given is later than that, or
 # no day is given, the page says no more than that.
 STILL_MEANS = "The target can still be reached by the date."
-PAST_MEANS = "The date is past, and the target was not reached."
+PAST_MEANS = signed_in_web.PAST
 
 
 def now_words(goal: dict, units=None) -> str | None:

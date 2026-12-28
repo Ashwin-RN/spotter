@@ -19,6 +19,7 @@ DAY_KEYS = {"protein_g": "protein", "carbs_g": "carbs", "fat_g": "fat"}
 AREAS = {**dict.fromkeys(("lift", "reps", "times_weight"), "lifts"),
          **dict.fromkeys(("cardio_best", "distance", "climb"), "cardio"),
          **dict.fromkeys(("bodyweight", "measurement"), "body")}
+PAST = "The date is past, and the target was not reached."
 # What a goal's figure is, right after it, where the figure alone could be taken for another one on the pages.
 NOW_IS = {("bodyweight", "average_7d"): "7-day average", ("bodyweight", "latest_weigh_in"): "latest weigh-in",
           ("lift", "best_28d"): "estimated max", ("lift", "latest"): "estimated max"}
@@ -66,13 +67,14 @@ def macro(food: Mapping, field: str, held: list) -> dict:
     """One macro's row: its word, its bar when it has a goal, and its figure in two parts, the number and what follows."""
     day, name = food["macros"][DAY_KEYS[field]], MACROS[field]
     grams, target, left = day.get("g"), day.get("target_g"), day.get("left_g")
+    of = f"{show(target, 'grams')} goal" if target is not None else ""
     picks = ["none" if m.grams[field] is None else show(m.grams[field], "grams") for m in held]
     if grams is None:
-        return {"name": name, "bar": None, "number": "", "after": "Not logged", "picks": picks}
+        return {"name": name, "bar": None, "number": "", "after": "Not logged", "picks": picks, "of": of}
     if target is None or left is None:
         return {"name": name, "bar": None, "number": show(grams, "grams"), "after": "", "picks": picks}
     label = f"{name}: {show(grams, 'grams')} of {show(target, 'grams')}"
-    return {"name": name, "bar": drawn.bar(grams, target, [m.grams[field] or 0 for m in held], label),
+    return {"name": name, "of": f"{show(grams, 'grams', unit=False)} of {show(target, 'grams')}", "bar": drawn.bar(grams, target, [m.grams[field] or 0 for m in held], label),
             "number": show(abs(left), "grams"), "after": "left" if left >= 0 else "over", "picks": picks}
 
 
@@ -166,7 +168,20 @@ def goal(held: Mapping, today: date, units, words: Mapping) -> dict:
     out = {"id": held["goal_id"], "area": AREAS[held["kind"]], "label": held["label"], "verdict": glance.verdict(held, units), "way": "", "path": "",
            "good": held["status"] in glance.GOING_WELL, "facts": [], "small": f"By {by}", "revision": held.get("revision"),
            "when": held.get("projected_note") or words["means"]}
+    if held.get("line_ended") and held["status"] != "reached":  # a date gone by is said first: no day to come says it
+        out["when"] = PAST
+    elif held["status"] == "behind":
+        out["ask"] = "Ask your assistant how to reach this target by its date."
     if now is None:
+        # Nothing logged since it was set: where it starts is known all the same.
+        if start is not None:
+            out["facts"] = [("Started at", f"{said(start)}, {formatting.day(held['start_date'], today)}")]
+            if plan is not None:
+                out["planned"] = not held.get("line_ended")
+                out["way"] = drawn.way(start, start, held["target_value"], None if held.get("line_ended") else plan,
+                                       f"Nothing logged yet. From {said(start)} to {charts.together(charts._goal_target(held, units))}.")
+        else:
+            out["facts"] = [("Started", formatting.day(held["start_date"], today))]
         return out
     figure = held["latest_grade"] if held.get("latest_grade") else said(now, wide)
     named = NOW_IS.get((held["kind"], held.get("now_basis")))

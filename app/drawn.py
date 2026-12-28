@@ -169,10 +169,11 @@ DAYS_HIGH, ABOVE = 106, 1.25  # px, and the room over the tallest, where the goa
 
 
 def days(kcals: Sequence[float | None], target: float | None, target_words: str = "") -> tuple[list[Markup], Markup]:
-    """(a bar for each day, the goal's line across them all). The same scale for each: the tallest, or the goal."""
+    """(a bar for each day, the goal's line across them all). The same scale for each: the tallest, or the goal. A day of 0 kcal
+    keeps a hair of a bar, so it is not taken for one with nothing logged, which has none."""
     top = max([k for k in kcals if k] + [target or 0, 1]) * ABOVE
-    bars = [Markup(f'<svg height="{DAYS_HIGH}" aria-hidden="true"><rect y="{_c(DAYS_HIGH * (1 - (k or 0) / top))}" width="100%" '
-                   f'height="{_c(DAYS_HIGH * (k or 0) / top)}" rx="3"/></svg>') for k in kcals]
+    bars = [Markup(f'<svg height="{DAYS_HIGH}" aria-hidden="true"><rect y="{_c(DAYS_HIGH - tall)}" width="100%" height="{_c(tall)}" rx="{_c(min(3, tall / 2))}"/></svg>')
+            for tall in (0 if k is None else max(DAYS_HIGH * k / top, 2) for k in kcals)]
     if not target:
         return bars, Markup("")
     at = DAYS_HIGH * (1 - target / top)
@@ -224,6 +225,6 @@ def weight(points: Iterable[Mapping], name: str, *, today: date, units=None, bre
     line = [(shown(goal["target_kg"]), f"Goal {charts._goal_weight(float(goal['target_kg']), units)}")] if goal else []
     (d1, v1), (d2, v2) = held[0], held[-1]
     label = (f"Weight trend from {said[shown(v1)]} on {formatting.day(d1, today)} to {said[shown(v2)]} on "
-             f"{formatting.day(d2, today)}")
+             f"{formatting.day(d2, today)}{f'. {line[0][1]}' if line else ''}")
     return water([(d, shown(kg)) for d, kg in held], name, label, said.__getitem__, today=today, height=height,
                  small=chance.small("weight", usual), breaks=breaks, levels=line, spells=spells)

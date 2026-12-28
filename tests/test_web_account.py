@@ -1529,15 +1529,11 @@ SWITCH_EVERYTHING = {"whoami", "list_exercises", "get_progress", "get_log", "fin
                      "get_figures"}  # rebirth.md, Stage 10, the page a link opens
 SWITCH_ALLOWS = {
     "log_delete": (SWITCH_EVERYTHING | {"delete_entry"},
-                   "Your assistant can log and import entries, edit and restore them, save foods, routines and "
-                   "programs, and set goals. It can change your time zone, units and targets, turn Spotter's questions "
-                   "off or on, and delete entries, saved foods, routines and programs. Before most deletes it shows you the entry, and you say yes where "
-                   "you chose below. A deleted entry is hidden, so Undo brings it back."),  # units.md R16;
-    # routines-and-programs.md; 2026-12-15, the owner's yes (delete by link): the delete's yes is where they chose
-    # figures-phase-1.md, 1n: the questions. rebirth.md: a day keeps every weigh-in, and water and steps are events.
+                   "Your assistant can add, change and delete what is in your record, and change settings such as your time "
+                   "zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back."),
+    # 2026-12-28, the owner asked for far fewer words: the whole record and the settings, with no list of each.
     "log": (SWITCH_EVERYTHING,
-            "Everything above except deleting. A second measurement of a kind with one value a day, such as waist or "
-            "sleep, still replaces the first, which is kept. Every weigh-in stays, and water and steps add up."),
+            "Everything above except deleting. A new waist or sleep figure still replaces that day's earlier one."),
 }
 
 

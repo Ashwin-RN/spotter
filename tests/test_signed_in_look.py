@@ -500,3 +500,71 @@ def test_a_sheet_names_no_font_but_the_sites_two(sheet):
     text = (STATIC / sheet).read_text(encoding="utf-8")
     named = {name for value in re.findall(r"(?:font(?:-family)?|--font):([^;}]*)", text) for name in re.findall(r'"([^"]+)"', value)}
     assert named - {"Segoe UI", "Helvetica Neue"} <= {"DM Sans", "Bebas Neue"} and "monospace" not in text
+
+
+# ---------------------------------------------------------------- what the pages before them said, and these must
+
+def test_progress_says_the_cardio_of_the_last_7_days_and_each_of_the_4_weeks(full):
+    held = ok(services.get_days(only_user().id))["weeks"]
+    said = main_of(full.get("/progress").text).text()
+    minutes = ok(services.get_trends(only_user().id))["cardio"]["minutes_this_week"]
+    assert re.search(rf"Cardio, last 7 days {signed_in_web.show(minutes, 'week_minutes')}", said)
+    for one in held:
+        lifted = one["lift_sessions"]
+        assert f"{lifted} lift session{'' if lifted == 1 else 's'}, {signed_in_web.show(one['cardio_minutes'], 'week_minutes')} cardio" in said
+
+
+@pytest.mark.parametrize("read", ["get_trends", "get_days", "get_cardio"])
+def test_a_read_that_fails_is_said_and_never_taken_for_an_empty_record(client, monkeypatch, read):
+    sign_in(client)
+    ok(services.log_bodyweight(only_user().id, {"kg": 80}, "web"))
+    unread = "Some of your figures could not be read."
+    assert unread not in client.get("/progress").text
+    monkeypatch.setattr(services, read, lambda *a, **k: NO_ACCOUNT)
+    page = client.get("/progress").text
+    assert unread in page and "The first line starts it" not in page
+
+
+def test_a_macro_says_what_was_eaten_beside_what_is_left_and_its_goal_before_any_is_logged():
+    food = {"total_kcal": 500, "target_kcal": 2000, "macros": {"protein": {"g": 92, "target_g": 150, "left_g": 58},
+                                                               "carbs": {"g": None, "target_g": 80, "left_g": None}}}
+    eaten = signed_in_web.macro(food, "protein_g", [])
+    assert (eaten["of"], eaten["number"], eaten["after"]) == ("92 of 150\xa0g", "58\xa0g", "left")
+    none = signed_in_web.macro(food, "carbs_g", [])
+    assert (none["of"], none["after"]) == ("80\xa0g goal", "Not logged")
+
+
+def test_a_day_of_0_kcal_has_a_hair_of_a_bar_and_a_day_with_nothing_logged_has_none():
+    [nothing, zero, some], _ = drawn.days([None, 0, 900], None)
+    assert ['height="0"' in str(bar) for bar in (nothing, zero, some)] == [True, False, False]
+
+
+def test_a_goal_with_nothing_logged_says_its_start_and_one_past_its_date_says_so(client):
+    sign_in(client)
+    uid = only_user().id
+    today = today_of(only_user())
+    ok(services.set_goal(uid, {"kind": "measurement", "measurement_kind": "waist", "target_value": 80, "start_value": 88,
+                               "target_date": (today + timedelta(days=60)).isoformat()}, "web"))
+    said = main_of(client.get("/goals").text).text().replace("\xa0", " ")
+    assert "Nothing logged yet" in said and "Started at 88 cm" in said
+    [held] = ok(services.goal_charts(uid))["goals"]
+    late = signed_in_web.goal({**held, "line_ended": True}, today, None, web.goal_words(held))
+    assert late["when"] == signed_in_web.PAST == web.PAST_MEANS
+
+
+def test_a_source_keeps_its_capitals_on_today():
+    source = (Path(web.__file__).parent / "templates/day.html").read_text(encoding="utf-8")
+    assert "|capitalize }}.{% if note" not in source and web.SOURCE_WORDS["usda"] == "USDA"
+
+
+def test_what_the_assistant_may_do_is_said_in_few_words():
+    assert all(len(line.split()) <= 36 for line in web.CLAUDE_CAN_LINES.values())
+    assert all(len(line.split()) <= 14 for question in wants.QUESTIONS for line in (question.changes, *(c.does for c in question.choices)))
+
+
+def test_no_button_has_a_text_weight_or_size_of_its_own():
+    """One text for every button: the words around it. A size of its own is how one comes to stick out."""
+    sheet = re.sub(r"/\*.*?\*/", "", (web.HERE / "static/site/signed-in.css").read_text(encoding="utf-8"), flags=re.S)
+    for rule in re.findall(r"([^{}]+)\{([^{}]*)\}", sheet):
+        if re.search(r"\.(primary|secondary|action|link)\b|\.copy button", rule[0]) and not rule[0].strip().startswith("@"):
+            assert "font-weight" not in rule[1] and "font-size" not in rule[1], rule[0]

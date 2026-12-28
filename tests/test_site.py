@@ -387,3 +387,24 @@ def test_every_page_answers_head_and_refuses_a_post(client):
         head = client.head(path)
         assert head.status_code == 200 and head.content == b"", path
         assert client.post(path).status_code in (403, 404, 405), path
+
+
+def test_the_menu_names_places_that_are_there_and_the_story_cuts_to_each(client):
+    home = client.get("/").text
+    for address, _ in site.MENU:
+        path, _, place = address.partition("#")
+        assert client.get(path).status_code == 200 and (not place or f'id="{place}"' in home), address
+    script = (web.HERE / "static/site/story.js").read_text(encoding="utf-8")
+    for address, _ in site.MENU:
+        assert "#" not in address or address.partition("#")[2] in script, address
+
+
+def test_home_opens_as_plain_words_until_its_script_is_here(client):
+    """The story holds its room, 15 screens of scroll, only once .on is there, which its script puts on. Without that a slow
+    first load is a page that does not answer a scroll."""
+    home = client.get("/").text
+    assert re.search(r'<div class="story" id="story"', home) and 'src="/static/site/img/paint/lifter-first.webp"' in home
+    sheet = (web.HERE / "static/site/base.css").read_text(encoding="utf-8")
+    assert re.search(r"(?m)^\.on \{ height: \d+svh; \}", sheet) and not re.search(r"(?m)^\.story \{", sheet)
+    for name in ("lifter-first", "lifter-first-tall"):
+        assert (web.HERE / f"static/site/img/paint/{name}.webp").stat().st_size < 30_000, name

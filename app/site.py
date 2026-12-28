@@ -19,6 +19,11 @@ FILES = {path.name: f"/static/site/{path.name}?v={sha256(path.read_bytes()).hexd
 # The pages a visitor goes through, in order, as every foot lists them: (address, name).
 PAGES = (("/", "Home"), ("/setup", "Set up"), ("/hi", "First day"), ("/faq", "Questions"))
 
+# The bar's menu, the same on every page a visitor meets: (where it goes, its name). The first 4 are parts of Home's story
+# (site/story.html), which its script cuts to; from another page the browser opens Home there.
+MENU = (("/#your-day", "Your day"), ("/#switch-ai", "Switch AI"), ("/#progress", "Progress"), ("/#price", "Price"),
+        ("/hi", "First day"), ("/faq", "Questions"))
+
 # What stands for the address on a server that has none yet. Its pages say so too (the macro notice in site/parts.html).
 NO_ADDRESS = "https://your-server/mcp"
 

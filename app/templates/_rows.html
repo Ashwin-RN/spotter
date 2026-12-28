@@ -2,22 +2,22 @@
    part sees only its arguments. A row is a details: its name at the left, its figure at the right, and all else inside. #}
 
 {# A part of a page: its name, and a quiet line at its right. #}
-{% macro head(title, note=none, id=none, won=false) %}<div class="hrow"><h2{% if id %} id="{{ id }}"{% endif %}>{{ title }}</h2>{% if note %}<span class="{{ "won" if won else "note" }}">{{ note }}</span>{% endif %}</div>{% endmacro %}
+{% macro head(title, note=none, id=none, won=false) %}<div class="hrow"><h2{% if id %} id="{{ id }}"{% endif %}>{{ title }}</h2> {% if note %}<span class="{{ "won" if won else "note" }}">{{ note }}</span>{% endif %}</div>{% endmacro %}
 
 {# A row that opens. figure: in the tall type. words: a state, in the quiet one. #}
-{% macro row(name, figure=none, words=none, open=false, id=none, saved=false) %}<details{% if id %} id="{{ id }}"{% endif %}{% if saved %} class="saved"{% endif %}{% if open %} open{% endif %}><summary><span>{{ name }}</span>{% if figure %}<b>{{ figure }}</b>{% elif words %}<em>{{ words }}</em>{% endif %}</summary><div class="inside">{{ caller() }}</div></details>{% endmacro %}
+{% macro row(name, figure=none, words=none, open=false, id=none, saved=false) %}<details{% if id %} id="{{ id }}"{% endif %}{% if saved %} class="saved"{% endif %}{% if open %} open{% endif %}><summary><span>{{ name }}</span> {% if figure %}<b>{{ figure }}</b>{% elif words %}<em>{{ words }}</em>{% endif %}</summary><div class="inside">{{ caller() }}</div></details>{% endmacro %}
 
 {# A row that leads to another page. #}
-{% macro go(name, href, words=none, danger=false) %}<a class="go" href="{{ href }}"><span{% if danger %} class="danger"{% endif %}>{{ name }}</span>{% if words %}<em>{{ words }}</em>{% endif %}</a>{% endmacro %}
+{% macro go(name, href, words=none, danger=false) %}<a class="go" href="{{ href }}"><span{% if danger %} class="danger"{% endif %}>{{ name }}</span> {% if words %}<em>{{ words }}</em>{% endif %}</a>{% endmacro %}
 
 {# A line of a facts list, with its quiet end. #}
-{% macro fact(term, value) %}<dt>{{ term }}</dt><dd>{{ value }}</dd>{% endmacro %}
+{% macro fact(term, value) %}<dt>{{ term }}</dt> <dd>{{ value }}</dd>{% endmacro %}
 
 {# A trail's 2 ends in words, under it. #}
-{% macro ends(first, last) %}<p class="ends note"><span>{{ first }}</span><span>{{ last }}</span></p>{% endmacro %}
+{% macro ends(first, last) %}<p class="ends note"><span>{{ first }}</span> <span>{{ last }}</span></p>{% endmacro %}
 
 {# A row of a bar: name, bar, figure (signed_in_web.macro and week_targets). #}
-{% macro against(row) %}<div class="row{% if row.area %} of-{{ row.area }}{% endif %}"{% if row.picks %} data-picks="{{ row.picks|join("|") }}"{% endif %}><span>{{ row.name }}</span>{{ row.bar or "" }}<span class="said">{% if row.number %}<b>{{ row.number }}</b> {% endif %}{{ row.after }}</span></div>{% endmacro %}
+{% macro against(row) %}<div class="row{% if row.area %} of-{{ row.area }}{% endif %}"{% if row.picks %} data-picks="{{ row.picks|join("|") }}"{% endif %}><span>{{ row.name }}{% if row.of %} <small>{{ row.of }}</small>{% endif %}</span> {{ row.bar or "" }} <span class="said">{% if row.number %}<b>{{ row.number }}</b> {% endif %}{{ row.after }}</span></div>{% endmacro %}
 
 {# The top of a page with nothing in it yet: a painting, the way to start, and the one line to send. #}
 {% macro hello(paint, title, lead, line=none, id="say") %}{% import "site/parts.html" as site %}{{ site.paint(paint) }}
