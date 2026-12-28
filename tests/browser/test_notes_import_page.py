@@ -220,7 +220,7 @@ def test_one_cell_past_2000_characters_on_notes_is_sent_whole_and_refused_by_spo
     send(page)
     assert [len(r["notes"]) for r in staged_rows(served.user_id)] == [2001, 4, 2001]
     assert "notes_cut" not in rows_field(page.posts[-1])
-    assert "notes is 2001 characters; the most is 2000." in page.page.inner_text("main")
+    assert "notes is 2001 characters, and the most is 2000." in page.page.inner_text("main")
     with page.page.expect_navigation():
         page.page.click("button[value=confirm]")
     assert notes_of(served.user_id, "bodyweight") == ["fine"] and notes_of(served.user_id, "measurement") == []

@@ -122,8 +122,8 @@ def hevy_with_notes(note: str) -> bytes:
 def test_hevy_columns_with_no_field_are_kept_as_a_note_on_the_entry_labelled_by_column(page, served):
     pick(page, "workouts.csv", hevy_with_notes("Slow tempo"))
     assert tags(page) == ["Hevy: recognised"]
-    # superset_id and exercise_notes: no Spotter field, kept as a note by default. rpe is a detail of its set
-    for col, field in ((5, "keep_note"), (6, "keep_note"), (13, "rpe")):
+    # exercise_notes: no Spotter field, kept as a note by default. superset_id and rpe are details of their set
+    for col, field in ((5, "superset"), (6, "keep_note"), (13, "rpe")):
         assert page.page.input_value(f"#field-0-{col}") == field, col
     page.page.select_option("#unit-weight_unit", "lb")
     send(page)
