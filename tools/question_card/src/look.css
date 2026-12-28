@@ -1,0 +1,99 @@
+/* The question card's sheet, in the logging card's look (app/cards/log.css): its colours have the same names and the same meaning.
+   --mine is the thing asked about; --field, --field-2 and --field-3 are the ground a line stands on; --goal is a goal's way, always
+   dashed. The same by day and by night. The tall letters (--tall and its 3) come from TALL in app/cards/__init__.py. */
+:root {
+  --ground: #07080b; --ink: #f3f5f9; --ink-2: #b4b9c6; --track: #23293a;
+  --mine: #ffc738; --goal: #f1e8d2;
+  --field: #3373da; --field-2: #1f4f98; --field-3: #143566; --skin: #1b1e27; --muscle: #3b4152; --bone: #59607a;
+  --text: "DM Sans", system-ui, sans-serif;
+}
+/* a card asks for its own height, so the chat never needs a bar to scroll it; where a chat gives it less, it still scrolls */
+html { scrollbar-width: none; }
+* { box-sizing: border-box; min-width: 0; margin: 0; padding: 0; }
+body { background: transparent; -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+ul { list-style: none; } svg { display: block; } i { font-style: normal; }
+button { font: inherit; color: inherit; background: none; border: 0; min-height: 44px; min-width: 40px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 4px; }
+.chart:focus-visible, .body:focus-visible { outline-offset: 3px; }
+
+.card { --side: 22px; container: card / inline-size; overflow: hidden; border-radius: 16px; background: var(--ground); color: var(--ink); font: 440 15px/21px var(--text); letter-spacing: -.006em; font-variant-numeric: tabular-nums; }
+[data-room="full"] body { background: var(--ground); }
+.card[data-room="full"] { border-radius: 0; max-width: 1200px; margin: auto; padding: var(--safe-top, 0) var(--safe-right, 0) var(--safe-bottom, 0) var(--safe-left, 0); }
+.card[aria-busy="true"] .bits { opacity: .55; transition: opacity .2s .15s; }
+h2 { padding: 18px var(--side) 0; font: 600 18px/24px var(--text); letter-spacing: -.014em; overflow-wrap: anywhere; }
+
+/* Parts stand side by side where both have room, and a picture is never narrower than it reads at. */
+.bits { position: relative; display: flex; flex-wrap: wrap; }
+.bit { position: relative; flex: 1 1 300px; max-width: 100%; padding: 18px var(--side) 14px; }
+[data-room="full"] .bit { flex-basis: 340px; }
+.number { flex: 1 1 150px; }
+.words-bit { flex: 1 1 100%; padding-block: 6px 10px; }
+.words-bit:only-child { padding-block: 16px; }
+.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+h3 { font: 600 15px/20px var(--text); letter-spacing: -.012em; overflow-wrap: anywhere; }
+h3 span { font-weight: 440; color: var(--ink-2); }
+.when { color: var(--ink-2); font-size: 14px; white-space: nowrap; }
+.big { font: var(--tall-weight) calc(60px * var(--tall-size)) / 1 var(--tall); letter-spacing: var(--tall-gap); margin: 6px 0 2px -.02em; white-space: nowrap; }
+.big small { margin-left: 6px; font: 460 17px/1 var(--text); letter-spacing: -.01em; color: var(--ink-2); }
+.number .big { font-size: calc(40px * var(--tall-size)); } .number .big small { font-size: 14px; }
+.big.word { color: var(--ink-2); }
+.note { max-width: 62ch; color: var(--ink-2); font-size: 14px; line-height: 20px; text-wrap: pretty; overflow-wrap: anywhere; }
+.words-bit .note:first-child { color: var(--ink); }
+
+/* the graphs */
+.plot { margin: 12px 0 4px; }
+.chart { touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-tap-highlight-color: transparent; overflow: visible; }
+svg text { font: 460 13px var(--text); fill: var(--ink-2); font-variant-numeric: tabular-nums; }
+.field { fill: var(--field); } .field-2 { fill: var(--field-2); } .field-3 { fill: var(--field-3); }
+.chart use[class] { stroke: var(--ground); stroke-width: 1.5; }
+.axis { stroke: var(--track); }
+.line { fill: none; stroke: var(--mine); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.bars { fill: var(--mine); } .bars.soft { fill: var(--field); }
+.goal { fill: none; stroke: var(--goal); stroke-width: 1.8; stroke-dasharray: 6 5; }
+.dots { fill: none; stroke: var(--mine); stroke-width: 7; stroke-linecap: round; }
+.sun { fill: var(--mine); stroke: var(--ground); stroke-width: 3; }
+.hair { stroke: var(--ink); stroke-width: 1; opacity: .7; }
+.under { stroke: var(--ink); stroke-width: 2; }
+.unknown { fill: none; stroke: var(--ink-2); stroke-width: 1.4; }
+.key, .gone, .unsaid { position: relative; padding-left: 26px; font-size: 13px; line-height: 19px; color: var(--ink-2); }
+.by { font-size: 13px; line-height: 19px; color: var(--ink-2); }
+.key::first-letter { text-transform: uppercase; }
+.key::before { content: ""; position: absolute; left: 0; top: 9px; width: 19px; border-top: 2px dashed var(--goal); }
+.gone::before { content: ""; position: absolute; left: 0; top: 9px; width: 19px; height: 2px; background: linear-gradient(90deg, var(--mine) 5px, transparent 0 14px, var(--mine) 0); }
+.unsaid::before { content: ""; position: absolute; left: 6px; top: 6px; width: 7px; height: 7px; border: 1.4px solid var(--ink-2); border-radius: 50%; }
+
+/* the body */
+.shades { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 6px; font-size: 13px; line-height: 19px; color: var(--ink-2); }
+.shades span { display: flex; align-items: center; gap: 6px; } .shades i { width: 10px; height: 10px; border-radius: 3px; }
+.body { width: 100%; height: 300px; margin-top: 8px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.body path { stroke-linejoin: round; stroke-linecap: round; }
+.skin { fill: var(--skin); stroke: var(--bone); stroke-width: 1.8; } .head { fill: var(--muscle); stroke: var(--muscle); } .detail { stroke: var(--bone); stroke-width: 2; fill: none; }
+.body [data-m] { stroke: var(--ground); stroke-width: 2.2; transition: fill .3s; }
+.shade-0 { fill: var(--muscle); background: var(--muscle); } .shade-1 { fill: var(--field-2); background: var(--field-2); } .shade-2 { fill: var(--field); background: var(--field); } .shade-3 { fill: var(--mine); background: var(--mine); }
+.body .chosen { stroke: var(--ink); stroke-width: 3; }
+.pick { display: flex; align-items: center; } .pick p { flex: 1; text-align: center; font-weight: 570; }
+button svg { width: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.rows, .list { margin: 8px 0 4px; font-size: 14px; }
+.rows li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 5px 0 6px; }
+.rows span { overflow-wrap: anywhere; } .rows b { font-weight: 570; text-align: right; }
+.rows i { grid-column: 1 / -1; height: 7px; border-radius: 2px; background: linear-gradient(90deg, var(--mine) calc(var(--is) * 100%), var(--track) 0); }
+.list li { padding: 6px 0; overflow-wrap: anywhere; } .list li + li { border-top: 1px solid var(--track); }
+
+/* how far back, and what is on the card */
+.bar { display: flex; align-items: center; justify-content: space-between; padding: 2px calc(var(--side) - 12px) 4px; border-top: 1px solid var(--track); font-size: 14px; font-weight: 530; color: var(--ink-2); }
+.times, .ends { display: flex; } .ends { margin-left: auto; }
+.bar button { padding-inline: 11px; border-radius: 8px; white-space: nowrap; }
+.bar [aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 -2px var(--mine); border-radius: 0; }
+.brief { display: none; }
+[data-busy] { animation: busy .7s infinite alternate; } @keyframes busy { to { opacity: .4; } }
+.more { padding: 8px var(--side) 16px; font-size: 14px; color: var(--ink-2); } .more div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.more button { padding: 0 14px; border: 1px solid var(--bone); border-radius: 12px; color: var(--ink); overflow-wrap: anywhere; }
+.sorry { padding: 0 var(--side) 14px; font-size: 14px; }
+.off { position: absolute; top: 6px; right: 6px; z-index: 1; min-width: 44px; } .off svg { width: 24px; height: 24px; padding: 4px; border-radius: 50%; background: var(--ink); stroke: var(--ground); stroke-width: 3; }
+.bit:has(.off) .top, .bit:has(.off) > h3 { padding-right: 34px; }
+@media (hover: hover) { button:hover { color: var(--ink); } .body [data-m]:hover { stroke: var(--ink); } }
+@media (prefers-reduced-motion: reduce) { [data-busy] { animation: none; opacity: .5; } .body [data-m] { transition: none; } }
+@container card (max-width: 559px) { .brief { display: inline; } .long { display: none; } }
+@container card (max-width: 400px) { .bar button { padding-inline: 8px; min-width: 36px; } }
+@container card (max-width: 330px) { .bar button { padding-inline: 5px; min-width: 32px; } }

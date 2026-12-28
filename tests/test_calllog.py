@@ -167,7 +167,8 @@ MARKED_CALLS = [
     ("set_goal", {"kind": MARKER, "exercise": MARKER, "measurement_kind": MARKER, "target_value": 150,
                   "target_date": MARKER, "text": MARKER, "start_value": 100, "status": MARKER,
                   "weight_unit": MARKER, "scale": MARKER, "grade": MARKER,  # units.md R12
-                  "aim": MARKER, "low": MARKER, "high": MARKER}),  # figures-phase-3.md, 3h
+                  "aim": MARKER, "low": MARKER, "high": MARKER,  # figures-phase-3.md, 3h
+                  "direction": MARKER}),  # first-chat.md, the second note of 2026-12-28
     # Each new kind, with its own string arguments marked: refused (not a measurement kind, not an activity).
     ("set_goal", {"kind": "measurement", "measurement_kind": MARKER, "target_value": 80, "target_date": LATER,
                   "text": MARKER, "start_value": 88}),

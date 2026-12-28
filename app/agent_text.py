@@ -386,6 +386,8 @@ DESCRIPTIONS = {
         "Sets a goal with a target and a date: lift (an estimated one-rep max to reach), bodyweight, measurement (a "
         "body size or resting heart rate), cardio_best (a time for a distance in one activity), reps (in one set, at a "
         "weight), distance (in one session), climb (a grade) or times_weight (an estimated max over body weight). "
+        "Save it as they say it, however far off: no date is needed, and nothing need be logged first. saved in the answer "
+        "is what to say back. "
         "Spotter stores where it starts and which way it points, and returns where it stands. With goal_id, changes one of the person's goals instead: its target, date, text, or status (hit, "
         "dropped, open), with its revision, as set_goal or get_figures, with show goals, last gave it: an old one changes nothing. "
         "restore_entry with undo_edit undoes the last change. A weekly amount, such as sessions or cardio minutes a "

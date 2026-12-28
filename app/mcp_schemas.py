@@ -823,14 +823,16 @@ class GoalNumbers(BaseModel):
     scale: str | None = Field(default=None, description=GOAL_SCALE_TEXT)
     grade: str | None = Field(default=None, description=GOAL_GRADE_TEXT)
     latest_grade: str | None = Field(default=None, description="The hardest grade done lately.")
-    start_value: float = Field(
-        description="Where the goal started, measured the same way as latest, on the day it was set.")
-    start_date: str = Field(description="The date the goal was set, YYYY-MM-DD.")
-    direction: str = Field(
+    start_value: float | None = Field(
+        description="Where the goal started, measured the same way as latest, on the day it was set. With nothing logged "
+                    "then, the first entry that counts; null until there is one.")
+    start_date: str = Field(description="The date the goal was set, YYYY-MM-DD. With nothing logged then, the first entry's.")
+    direction: str | None = Field(
         description="up or down: which way the goal points. It never changes. A lift is up; a cardio_best is down "
-                    "(a faster time).")
+                    "(a faster time). Null until the first entry says it.")
     target_value: float = Field(description="The target, in unit.")
-    target_date: str = Field(description="The date to reach it by, YYYY-MM-DD.")
+    target_date: str | None = Field(
+        description="The date to reach it by, YYYY-MM-DD. Null with none: then no pace, no plan line and never behind.")
     latest: float | None = Field(
         description="Where the person is now. A lift: the best session estimated max in the last 28 days, else "
                     "the latest session's. Body weight: the 7-day average, else the latest weigh-in. A measurement: "
@@ -841,7 +843,7 @@ class GoalNumbers(BaseModel):
         description="reached (latest is at or past the target), on track (the target can still be reached by the "
                     "date), behind (the chance to reach it by the date is under 1 in 4, going by the entries so far "
                     "and how much they swing; a pace that is flat or points away has no chance), or not "
-                    "enough data (too few entries, or a goal under 4 weeks old that would read behind).")
+                    "enough data (too few entries, or a goal under 4 weeks old that would read behind). no date: it has none.")
     needed_per_week: float | None = Field(
         description="The steady change per week from latest that reaches the target by its date, in unit. Signed. "
                     "Worked out with or without a trend line; 0 once reached; null once the date has passed.")
@@ -897,7 +899,8 @@ class GoalNumbers(BaseModel):
                     "at 80.3 kg.' When the now and plan figures would otherwise read the same, all three carry one "
                     "more decimal here. Once the target date has passed, or when the line has no length, it "
                     "compares latest with the target, such as '76.4 kg now against the target of 75 kg: 1.4 kg "
-                    "behind.', and at the target it reads '78 kg now, at the target.' Null when ahead_by is null.")
+                    "behind.', and at the target it reads '78 kg now, at the target.' Null when ahead_by is null. "
+                    "With no date it says how far it has come and what is left.")
 
 
 # ---------------------------------------------------------------- whoami
@@ -1173,13 +1176,13 @@ class Goal(BaseModel):
     aim: str | None = Field(default=None, description=GOAL_AIM_TEXT)
     low: LimitOut | None = Field(default=None, description=GOAL_LOW_TEXT)
     high: LimitOut | None = Field(default=None, description=GOAL_HIGH_TEXT)
-    start_value: float = Field(description="Where the goal started, in unit. See get_figures, with show goals, for how it is measured.")
+    start_value: float | None = Field(description="Where the goal started, in unit. Null until the first entry that counts. See get_figures, with show goals, for how it is measured.")
     start_date: str = Field(description="The date the goal was set, YYYY-MM-DD.")
-    direction: str = Field(description="up or down. It never changes; to aim the other way, drop it and set a new one.")
+    direction: str | None = Field(description="up or down. It never changes; to aim the other way, drop it and set a new one. Null until the first entry says it.")
     target_value: float | None = Field(
         description="The target, in unit. A lift goal is an estimated one-rep max; a cardio_best goal is minutes "
                     "for the distance.")
-    target_date: str | None = Field(description="The date to reach it by, YYYY-MM-DD.")
+    target_date: str | None = Field(description="The date to reach it by, YYYY-MM-DD. Null: none.")
     status: str = Field(description="open, hit or dropped.")
     text: str = Field(description="The goal in the person's words; empty when none.")
     created_at: str = Field(description="When it was set, UTC.")
@@ -1204,6 +1207,7 @@ class SetGoalResult(BaseModel):
     note: str | None = Field(default=None, description="Present when the goal is closed (hit or dropped).")
     limit: LimitNumbers | None = Field(default=None, description="Where an open goal with limits stands, in place of progress.")
     offer: str | None = Field(default=None, description="Present once, when a goal is reached: what to offer the person.")
+    saved: str | None = Field(default=None, description="What was saved and how it counts. Say it back in one short sentence.")
     units_note: str | None = Field(default=None, description=UNITS_NOTE)
 
 
@@ -2272,8 +2276,8 @@ Cell = str | int | float | bool | None
 class OpenGoal(BaseModel):
     goal_id: int = Field(description="The goal's id, as get_figures, with show goals, gives it.")
     label: str = Field(description="The goal in a few words, in the person's units, as get_figures, with show goals, gives it.")
-    status: str = Field(description="reached, on track, behind or not enough data, as get_figures, with show goals, gives it.")
-    target_date: str = Field(description="The date to reach it by, YYYY-MM-DD.")
+    status: str = Field(description="reached, on track, behind or not enough data, as get_figures, with show goals, gives it. no date: it has none.")
+    target_date: str | None = Field(description="The date to reach it by, YYYY-MM-DD, or null.")
     plan_line: str | None = Field(
         description="Where the goal stands against its plan line, ready to say as written. Null with nothing to "
                     "compare.")

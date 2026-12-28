@@ -110,7 +110,7 @@ ANSWERS = build()
 # first-time-set-up.md): what their own how says to a person who wants no workings is that it is here.
 WHERE_LINE = (
     "Where each thing the person says belongs. A number to reach by a date, such as bench 100 kg by June: a goal, "
-    "with set_goal. A daily or weekly amount, such as 2,000 kcal a day or 3 sessions a week: a target, with "
+    "with set_goal, and so is one with no date. A daily or weekly amount, such as 2,000 kcal a day or 3 sessions a week: a target, with "
     "update_settings. A time zone or units: a setting, with update_settings. Something done or measured, with its "
     "numbers: an entry, with write_log and its kind. Something about the person that will shape later advice, such as a "
     "sore shoulder, training at home or a race in May: a note, with write_log, kind context, without being asked. "

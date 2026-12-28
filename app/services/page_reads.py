@@ -1339,7 +1339,7 @@ def _goal(m: _Moment, name: str, *, line: str = "whole", beside: bool = False) -
         g = review.beside(m.wants, g, m.units) or g
     about = _about(m, g)
     quantity = goals.goal_quantity(g["kind"], g["unit"])
-    says = [f"{g['label']} by {formatting.day(g['target_date'], m.today)}."]
+    says = [f"{review.called(g, m.today)}."]
     if g["status"] == "reached":
         says.append(f"Reached by {m.on(m.last)}." if m.past else "Reached.")
     elif g["latest"] is not None and g["should_be_today"] is not None:  # a grade has no distance left: its line says it
@@ -1365,12 +1365,10 @@ def _goal(m: _Moment, name: str, *, line: str = "whole", beside: bool = False) -
             out.append((day, shown, goals.figure(value, quantity, units=m.units)))
         return tuple(out)
     series = []
-    if line == "whole":
+    if line == "whole" and (g["should_be_today"] is not None or g["path"]["actual"]):
         actual = [p for p in points(g["path"]["actual"]) if m.start <= p[0] <= m.last]
         series.append(("", m.stood(name, actual, map(date.fromisoformat, g["path"]["breaks"]))))
-    if g["should_be_today"] is None:
-        series = []
-    elif line != "none":
+    if line != "none" and g["should_be_today"] is not None:
         series.append(("plan", points(_plan(m, g))))
     return [_read(m, name, says, series=tuple(series) or None, said=m.said(about) if about else g["label"], of=about, aside=aside)]
 

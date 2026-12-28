@@ -17,3 +17,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 CLAUDE.local.md
+
+# The packages the question card is built with (tools/question_card)
+node_modules/

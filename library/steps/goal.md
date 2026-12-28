@@ -26,10 +26,11 @@ Do not load `library/evidence.md`, `library/pictures.md` or `library/questions.m
    - If they gave no guard and this goal usually has one, ask: "What must not get worse on the way?"
    - If two aims matter equally, both are main measures, and each is the other's guard.
 
-4. **Say what Spotter can keep.** Spotter keeps a number to reach by a date, a limit that must not be passed, and a range to stay between. The last two need no date. The 8 kinds of number are in `library/goals.md`. It can not keep a season, or a link between two goals. Say so in half a sentence, and say what to use in its place: a target, a second goal, or a note.
+4. **Say what Spotter can keep.** Spotter keeps a number to reach, by a date or with none, a limit that must not be passed, and a range to stay between. The 8 kinds of number are in `library/goals.md`. It can not keep a season, or a link between two goals. Say so in half a sentence, and say what to use in its place: a target, a second goal, or a note.
    - The person chooses the number. Show where they stand and what they managed in an earlier stretch of the same length, then ask.
    - For a guard, Spotter suggests a limit from where they stand now.
-   - If a number to reach has no date, ask for one, or offer a daily or weekly target, which needs none.
+   - If a number to reach has no date, save it with none: it is something they are aiming for. It shows how far they have come, and is never on track or behind. They can add a date later.
+   - If nothing is logged for it yet, save it all the same. It starts from the first entry that counts.
    - Set a goal or a target only when they say yes.
 
 5. **Say where they start:** the main measure and each guard today, with dates. If there are too few entries, the first 2 weeks become the starting point.
@@ -45,7 +46,7 @@ Give one sentence for each of these, in this order:
 
 1. If there was a break: the break first, in their words if they wrote any. Where they were before it, and where they are now.
 2. A guard that is past its limit, with both figures. If it is inside its limit, leave it for the end and say it in a word or two.
-3. The main measure, against the plan or the range.
+3. The main measure, against the plan or the range. A goal with no date has no plan: say how far it has come and what is left.
 4. This week's actions: how many they did, out of how many were planned.
 5. Something missing, but only if it stops you from answering.
 

@@ -59,6 +59,8 @@ Use the person's own words for the goal. When a goal changes, Spotter keeps the 
 | A climbing grade | V6 | No day is worked out ahead: grades have an order, but no size |
 | A lift as times body weight | Squat 1.5 times my weight | Say both parts: it also moves when only the weight does |
 
+**A goal needs no date** [S]. With one, it has a plan line and says whether it is on track. With none, it is something the person is aiming for: it says how far it has come and what is left, and it is never "on track" or "behind". It needs nothing logged first either: it starts from the first entry that counts.
+
 **A goal can also be a limit** [S]: it must not get worse than one figure, or it stays between two. It needs no date, and stands until the person closes it. Its status is kept, not kept, or, when nothing was logged in the last 28 days, not known. Never call it "reached" or "behind". When a goal to reach is met, Spotter offers a range around it, once.
 
 Staying at something needs a range, not one number. People took up a range again more readily than a single figure [55]. The person decides how wide it is.
