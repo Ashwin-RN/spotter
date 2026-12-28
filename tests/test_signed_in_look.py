@@ -3,18 +3,21 @@ figures their rows stand on, and the forms that moved or were split. Made-up dat
 
 from __future__ import annotations
 
+import html
 import re
 from datetime import date, timedelta
 
 import pytest
 
-from app import db, drawn, services, signed_in_web, wants
-from app.services import day_facts, glance, lifts
+from app import db, drawn, services, signed_in_web, wants, web
+from app.services import consent, day_facts, glance, lifts
 from evals.four_weeks import four_weeks
+from tests import test_web_account as account
 from tests.test_pages_text import parse
 from tests.test_web import client, only_user, post, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
 
 ON = date(2026, 12, 28)
+SUBJECT = "user_01WEB"  # the stand-in sign-in's identity
 
 
 def ok(result: dict) -> dict:
@@ -316,3 +319,109 @@ def test_a_day_that_is_not_today_has_neither_the_trend_nor_the_goals(full):
         r = full.get(f"/day/{day}")
         said = main_of(r.text).text().replace("\u00a0", " ")
         assert r.status_code == 200 and held in said and "Weight trend" not in said and "on track" not in said, day
+
+
+# ---------------------------------------------------------------- Settings: every refusal, and what was agreed to
+
+def the_row(page: str, name: str):
+    """The one row, a details, that is open and holds this id or this heading."""
+    [row] = [d for d in parse(page).find_all("details") if d.attrs.get("id") == name or
+             d.elements()[0].elements()[0].text() == name]
+    return row
+
+
+def refused(row, line: str, field: str) -> None:
+    """The row came back open, with the page's own line, tied to each control of the field."""
+    assert "open" in row.attrs
+    [said] = row.find_all("p", "error")
+    assert html.unescape(said.text()) == line
+    controls = [n for tag in ("input", "select") for n in row.find_all(tag) if n.attrs.get("name") == field]
+    assert controls and all((n.attrs.get("aria-invalid"), n.attrs.get("aria-describedby")) == ("true", said.attrs["id"])
+                            for n in controls)
+
+
+@pytest.mark.parametrize("data", [row[1] for row in account.ZONE_ROWS], ids=[row[0] for row in account.ZONE_ROWS])
+def test_each_zone_refusal_comes_back_in_its_own_row(client, data):
+    sign_in(client, zone=None)
+    r = post(client, "/settings", **data)
+    assert r.status_code == 400 and only_user().time_zone is None and "<b>Mars" not in r.text
+    refused(the_row(r.text, "Time zone"), account.ZONE_EMPTY if data == {"time_zone": ""} else account.ZONE_LINE, "time_zone")
+
+
+@pytest.mark.parametrize("data", [row[1] for row in account.SWITCH_ROWS], ids=[row[0] for row in account.SWITCH_ROWS])
+def test_each_switch_refusal_comes_back_in_its_own_row_with_the_stored_choice(client, data):
+    sign_in(client)
+    r = post(client, "/settings/claude-can", **data)
+    assert r.status_code == 400 and only_user().claude_can == "log_delete" and "<b>read" not in r.text
+    row = the_row(r.text, "Allowed to")
+    refused(row, account.SWITCH_LINE, "claude_can")
+    assert [i.attrs["value"] for i in row.find_all("input") if "checked" in i.attrs] == ["log_delete"]
+
+
+@pytest.mark.parametrize("data, lines", [row[1:] for row in account.TARGET_ROWS], ids=[row[0] for row in account.TARGET_ROWS])
+def test_each_amount_refused_says_its_line_under_its_field_and_keeps_what_was_typed(client, data, lines):
+    sign_in(client)
+    r = post(client, "/settings/targets", **data)
+    assert r.status_code == 400 and only_user().calorie_target_kcal is None and "<b>x</b>" not in r.text
+    row = the_row(r.text, "targets")
+    assert "open" in row.attrs
+    assert {p.attrs["id"].removesuffix("-error"): html.unescape(p.text()) for p in row.find_all("p", "error")} == lines
+    for field in web.TARGET_FIELDS:
+        [box] = [i for i in row.find_all("input") if i.attrs.get("name") == field]
+        assert box.attrs.get("value", "") == data.get(field, "") and ("aria-invalid" in box.attrs) == (field in lines)
+    [check] = [i for i in row.find_all("input") if i.attrs.get("type") == "checkbox"]
+    assert ("checked" in check.attrs) == ("add_back_exercise_kcal" in data)
+
+
+def test_a_reload_of_a_refused_post_goes_to_where_its_form_is(client):
+    sign_in(client)
+    for address, home in (("/settings/targets", "/goals#targets"), ("/settings/claude-can", "/settings#assistant")):
+        r = client.get(address)
+        assert r.status_code == 303 and r.headers["location"].endswith(home)
+        page = client.get(home).text
+        assert f'id="{home.partition("#")[2]}"' in page
+
+
+@pytest.mark.parametrize("boxes, given, ways", [
+    (("terms", "health", "assistant"), 3, {"stop-health", "stop-assistant"}), (("terms", "health"), 2, {"stop-health", "consent"}),
+    (("terms",), 1, {"consent"})])
+def test_what_was_agreed_to_has_its_day_and_its_way_back(client, make_user, boxes, given, ways):
+    user = make_user(subject=SUBJECT, agreed=False, time_zone="UTC")
+    consent.agree(user.id, boxes)
+    sign_in(client, agree=False)
+    page = client.get("/settings").text
+    main = main_of(page)
+    rows = {n: [d for d in main.find_all("details") if d.elements()[0].elements()[0].text() == n]
+            for n in ("Terms", "Your health data", "Sending to your assistant")}
+    day = f"{today_of(only_user()):%a} {today_of(only_user()).day} "
+    assert all(len(held) == 1 for held in rows.values())
+    assert sum(day in held[0].elements()[0].text() for held in rows.values()) == given
+    assert {way for way in ("stop-health", "stop-assistant", "consent")
+            if re.search(rf'(?:href|action)="/(?:settings/)?{way}[#"]', page)} == ways
+    logging_off = "health" not in boxes
+    assert page.count(web.LOGGING_OFF) == logging_off
+    assert ('href="/foods"' in page) != logging_off
+    for stays in ("/settings/export", "/settings/delete", "/sign-out"):  # a person's own ways out, whatever they agreed to
+        assert stays in page, stays
+
+
+def test_taking_back_the_third_box_says_so_in_its_own_row(client):
+    sign_in(client)
+    page = client.get("/settings").text
+    [form] = [f for f in parse(page).find_all("form") if f.attrs["action"].startswith("/settings/stop-assistant")]
+    [key] = [i.attrs["value"] for i in form.find_all("input") if i.attrs["name"] == "key"]
+    r = post(client, "/settings/stop-assistant", key=key)
+    shown = main_of(client.get(r.headers["location"]).text).text()
+    assert "Sending to your assistant stopped. It can no longer read or log for you." in shown
+
+
+@pytest.mark.parametrize("lift, one, said", [
+    ("Plank", {"weight_kg": 0, "time_s": 90}, "90 s"), ("Farmer's Carry", {"weight_kg": 36, "distance_m": 40}, "36 kg"),
+    ("Assisted Pull-Up", {"weight_kg": -20, "reps": 8}, "20 kg"), ("Band Pull-Apart", {"reps": 20}, "20"),
+    ("Pull-Up", {"weight_kg": 0, "reps": 6}, "6 reps")])
+def test_a_lift_with_no_estimated_max_says_its_own_best_on_progress(client, lift, one, said):
+    sign_in(client)
+    ok(services.log_lifts(only_user().id, {"sets": [{"exercise": lift, **one}]}, "claude"))
+    [row] = [d for d in main_of(client.get("/progress").text).find_all("details")
+             if d.elements()[0].elements()[0].text() == lift]
+    assert said in row.elements()[0].text().replace("\u00a0", " ")
