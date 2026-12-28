@@ -1,0 +1,218 @@
+"""The drawings of the 4 signed-in pages: Today, Progress, Goals and Settings (contract signed-in-look.md). Services'
+figures in, SVG out. Pure: nothing is read, and no figure a person reads is worked out here. What is here is geometry.
+
+  dial(food, meals)            the day's kcal round a dial, its goal at 5/6 of the way
+  bar(now, target, parts)      the same thing flat: protein, carbs and fat, and a week's targets
+  water(points, ...)           a line over days on its water, edge to edge: body weight, a goal's path, a limit
+  days(rows, target)           what was eaten on each of 7 days
+  spark(values)                a lift's estimated max, beside its name
+  way(goal)                    from a goal's start to its target: where it is, and where today's plan is
+
+The pages' policy refuses a style attribute, so every place is an SVG attribute, and a length across is a share of the
+width. Colours, strokes and motion are app/static/site/signed-in.css's, through the class names. A line keeps its thickness
+and a dot its roundness however wide the page is: the line is drawn in a box that stretches, the dots and words outside it.
+
+A thing the script picks out (static/site/tabs.js) is drawn hidden, with data-pick; what a finger reads along a line is
+in data-points, each [across in %, down, its day, its figure], written by the server."""
+import json
+import math
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import date
+
+from markupsafe import Markup, escape
+
+from app import chance, charts, formatting, marks
+
+_c, _day = charts._c, charts._date
+
+# ---------------------------------------------------------------- the day against its goal
+
+ROOM = 1.2                       # a dial and a bar run to 1.2 times the goal, so there is room to be over it
+AIM = 100 / ROOM                 # where the goal stands, in % of the way
+FROM, TURN, RADIUS = -200, 220, 82  # the dial: its start and its sweep in degrees, its radius in a 200 wide box
+BLOCKS = 10                      # seams a goal: each tenth of it is a block
+
+
+def _far(value: float, target: float) -> float:
+    """How far along a dial or a bar a figure stands, from 0 to 1, held at its end."""
+    return min(max(value / (target * ROOM), 0), 1) if target > 0 else 0
+
+
+def _at(far: float, radius: float) -> str:
+    turn = math.radians(FROM + far * TURN)
+    return f"{_c(100 + radius * math.cos(turn))} {_c(100 + radius * math.sin(turn))}"
+
+
+def _arc(kind: str, start: float, end: float, more: str = "") -> str:
+    if end <= start:
+        return ""
+    return (f'<path class="arc {kind}"{more} d="M{_at(start, RADIUS)}A{RADIUS} {RADIUS} 0 '
+            f'{int((end - start) * TURN > 180)} 1 {_at(end, RADIUS)}"/>')
+
+
+def _stretches(parts: Sequence[float], target: float) -> list[tuple[float, float]]:
+    """Where each part of a whole stands along it, one after the other."""
+    out, so_far = [], 0.0
+    for part in parts:
+        out.append((_far(so_far, target), _far(so_far + part, target)))
+        so_far += part
+    return out
+
+
+def dial(total: float, target: float, parts: Sequence[float], label: str) -> Markup:
+    """parts: each meal's share of total, in the page's order. label: the drawing in words."""
+    if target <= 0:
+        return Markup("")
+    now, aim = _far(total, target), 1 / ROOM
+    out = [f'<svg viewBox="0 0 200 136" role="img" aria-label="{escape(label)}">', _arc("track", 0, 1),
+           _arc("eaten", 0, min(now, aim)), _arc("over", aim, now)]
+    out += [_arc("picked", start, end, f' data-pick="{i}" hidden') for i, (start, end) in enumerate(_stretches(parts, target))]
+    seams = "".join(f"M{_at(n / BLOCKS / ROOM, 70)}L{_at(n / BLOCKS / ROOM, 94)}"
+                    for n in range(1, int(BLOCKS * ROOM)) if n != BLOCKS)
+    turned = _c(FROM + now * TURN + 90)
+    out.append(f'<path class="seams" d="{seams}"/><path class="mark" d="M{_at(aim, 66)}L{_at(aim, 99)}"/>'
+               f'<g transform="rotate({turned} 100 100)"><path class="needle" d="M95.8 37L100 2L104.2 37Z"/></g></svg>')
+    return Markup("".join(out))
+
+
+def _rect(kind: str, start: float, end: float, more: str = "") -> str:
+    return "" if end <= start else (f'<rect class="{kind}"{more} x="{_c(start * 100)}%" width="{_c((end - start) * 100)}%" '
+                                    'y="5" height="22"/>')
+
+
+def _dashed(kind: str, across: float, top: float, bottom: float) -> str:
+    return f'<line class="{kind}" x1="{_c(across)}%" x2="{_c(across)}%" y1="{_c(top)}" y2="{_c(bottom)}"/>'
+
+
+def bar(now: float, target: float, parts: Sequence[float] = (), label: str = "") -> Markup:
+    """32 px high, the width of its place. parts: as dial's."""
+    if target <= 0:
+        return Markup("")
+    far, aim = _far(now, target), 1 / ROOM
+    out = [f'<svg class="bar" height="32" role="img" aria-label="{escape(label)}">', _rect("track", 0, 1),
+           _rect("eaten", 0, min(far, aim)), _rect("over", aim, far)]
+    out += [_rect("picked", start, end, f' data-pick="{i}" hidden') for i, (start, end) in enumerate(_stretches(parts, target))]
+    return Markup("".join(out) + _dashed("mark", AIM, 0, 32) + "</svg>")
+
+
+# ---------------------------------------------------------------- a line over days, on its water
+
+WIDE, LINE_END = 300, 280        # the box that stretches, and where the last day stands, so its dot is whole
+WATER = (("w1", 0), ("w2", 13), ("w3", 30))  # the 3 flat blocks, each the line's own shape lower down
+HEAD, FOOT = 14, 50              # kept free over the line and under it, in px
+
+
+def _stretched(runs: list[list[tuple[float, float]]], name: str, height: int, reach: float) -> list[str]:
+    """The water and its line. reach: how far across the water goes past the last point."""
+    out = []
+    for n, run in enumerate(runs):
+        line = "L".join(f"{_c(x)} {_c(y)}" for x, y in run)
+        last = max(reach, run[-1][0]) if n == len(runs) - 1 else run[-1][0]
+        level = f"{line}L{_c(last)} {_c(run[-1][1])}"
+        shape = f"{name}-{n}"
+        out.append(f'<clipPath id="{shape}c"><path id="{shape}" d="M{level}V{height + 60}H{_c(run[0][0])}Z"/></clipPath>'
+                   f'<g clip-path="url(#{shape}c)">'
+                   + "".join(f'<use href="#{shape}" y="{down}" class="{kind}"/>' for kind, down in WATER) + "</g>"
+                   f'<path class="ln" d="M{line}{"h.01" if len(run) == 1 else ""}"/>')
+    return out
+
+
+def water(points: Iterable[tuple], name: str, label: str, words, *, today: date, height: int = 104, small=None, breaks=(),
+          levels: Sequence[tuple[float, str]] = (), plan: Sequence[tuple] = (), until: date | None = None,
+          target: str = "", spells: Iterable = ()) -> Markup:
+    """points: (day, figure) in order, the figures in the unit they are shown in. name: the drawing's own, for its ids.
+    words(figure) says one. small: the least change that matters, so a wobble is never drawn as a wave. levels: (figure,
+    its words), each a dashed line across. plan: a goal's two ends, drawn dashed, with target's words at its last.
+    until: the last day of the drawing, where that is after the last point's. spells: what was going on, as marks.over
+    takes them. Nothing with no point."""
+    held = [(charts._on(_day(day), today), float(figure), _day(day)) for day, figure in points]
+    if not held:
+        return Markup("")
+    plan = [(_day(day), float(figure)) for day, figure in plan]
+    beside = [figure for figure, _ in levels] + [figure for _, figure in plan]
+    runs, ends = charts._line(held, small, beside, breaks)
+    first, last = min([held[0][0], *(d for d, _ in plan)]), max([held[-1][0], until or held[-1][0], *(d for d, _ in plan)])
+    edge = WIDE if plan else LINE_END
+    x, y = charts._dates(first, last, 0, edge), charts._scale(*ends, HEAD, height - FOOT)
+    out = [f'<svg class="water" height="{height}" role="img" aria-label="{escape(label)}">',
+           f'<svg viewBox="0 0 {WIDE} {height}" height="{height}" preserveAspectRatio="none" aria-hidden="true">']
+    then = marks.over(spells, first, min(last, today), today)
+    out += _stretched([[(x(d), y(v)) for d, v, _ in run] for run in runs], name, height, 0 if plan else WIDE)
+    out += marks.under(then, marks.Plot(x, 0, edge, WIDE), 0, height)
+    if len(plan) > 1:
+        out.append(f'<path class="plan" d="M{_c(x(plan[0][0]))} {_c(y(plan[0][1]))}L{_c(x(plan[-1][0]))} {_c(y(plan[-1][1]))}"/>')
+    out.append("</svg>")
+    for figure, said in levels:
+        at = _c(y(figure))
+        under = y(figure) + 19 < height - 26 or y(figure) < 26  # its words stand under it, or over it near the foot
+        out.append(f'<line class="goal" x1="0" x2="100%" y1="{at}" y2="{at}"/><text class="goal-words" x="20" '
+                   f'y="{_c(y(figure) + (19 if under else -8))}">{escape(said)}</text>')
+    if plan:
+        down = y(plan[-1][1])
+        rises = down < y(plan[0][1])
+        out.append(f'<circle class="dot" cx="100%" cy="{_c(down)}" r="6" transform="translate(-9 0)"/><text class="goal-words end" x="100%" '
+                   f'y="{_c(down + (26 if rises else -14))}">{escape(target)}</text>')
+    across = 100 / WIDE
+    sun = held[-1]
+    out.append(f'<circle class="sun" cx="{_c(x(sun[0]) * across)}%" cy="{_c(y(sun[1]))}" r="9"/></svg>')
+    read = [[round(x(d) * across, 2), round(y(v), 1), formatting.day(real, today), words(v)] for d, v, real in held]
+    return Markup(f'<div class="trail" data-points="{escape(json.dumps(read, ensure_ascii=False, separators=(",", ":")))}">'
+                  f'{"".join(out)}</div>') + marks.words(then)
+
+
+# ---------------------------------------------------------------- 7 days, a lift, and the way to a goal
+
+DAYS_HIGH, ABOVE = 106, 1.25  # px, and the room over the tallest, where the goal's words stand
+
+
+def days(kcals: Sequence[float | None], target: float | None, target_words: str = "") -> tuple[list[Markup], Markup]:
+    """(a bar for each day, the goal's line across them all). The same scale for each: the tallest, or the goal."""
+    top = max([k for k in kcals if k] + [target or 0, 1]) * ABOVE
+    bars = [Markup(f'<svg height="{DAYS_HIGH}" aria-hidden="true"><rect y="{_c(DAYS_HIGH * (1 - (k or 0) / top))}" width="100%" '
+                   f'height="{_c(DAYS_HIGH * (k or 0) / top)}" rx="3"/></svg>') for k in kcals]
+    if not target:
+        return bars, Markup("")
+    at = DAYS_HIGH * (1 - target / top)
+    return bars, Markup(f'<svg class="aim" height="{DAYS_HIGH}" aria-hidden="true"><line class="goal" x1="0" x2="100%" '
+                        f'y1="{_c(at)}" y2="{_c(at)}"/><text class="goal-words end" x="100%" y="{_c(max(at - 6, 13))}">'
+                        f'{escape(target_words)}</text></svg>')
+
+
+def spark(values: Sequence[float]) -> Markup:
+    """The shape of a lift alone, no scale: its figure is beside it. Nothing under 2 sessions."""
+    if len(values) < 2:
+        return Markup("")
+    low, high = min(values), max(values)
+    step, tall = 58 / (len(values) - 1), (high - low) or 1
+    line = "L".join(f"{_c(n * step)} {_c(23 - (v - low) / tall * 20)}" for n, v in enumerate(values))
+    return Markup(f'<svg class="spark" viewBox="0 0 58 26" aria-hidden="true"><path d="M{line}"/></svg>')
+
+
+def way(start: float, now: float, target: float, plan: float | None, label: str) -> Markup:
+    """From a goal's start, at the left, to its target, at the right. A goal that went the wrong way stands at its start."""
+    whole = target - start
+    if not whole:
+        return Markup("")
+    far = [min(max((v - start) / whole, 0), 1) for v in (now, start if plan is None else plan)]
+    mark = "" if plan is None else _dashed("mark", min(max(far[1] * 100, .6), 99.4), 0, 26)
+    return Markup(f'<svg class="way" height="26" role="img" aria-label="{escape(label)}"><rect class="track" y="4" width="100%" height="18"/>'
+                  f'<rect class="eaten" y="4" width="{_c(far[0] * 100)}%" height="18"/>{mark}</svg>')
+
+
+def weight(points: Iterable[Mapping], name: str, *, today: date, units=None, breaks=(), goal: Mapping | None = None,
+           height: int = 104, spells: Iterable = ()) -> Markup:
+    """Body weight's trend: each day's smoothed figure, with the goal's line where there is one. points: [{date, smoothed}]."""
+    def shown(kg):
+        return formatting.convert(float(kg), "bodyweight_derived", units)
+
+    held = [(p["date"], float(p["smoothed"])) for p in points if p.get("smoothed") is not None]
+    if not held:
+        return Markup("")
+    said = {shown(kg): formatting.show(kg, "bodyweight_derived", page=True, units=units) for _, kg in held}
+    usual = sum(shown(kg) for _, kg in held) / len(held)
+    line = [(shown(goal["target_kg"]), f"Goal {charts._goal_weight(float(goal['target_kg']), units)}")] if goal else []
+    (d1, v1), (d2, v2) = held[0], held[-1]
+    label = (f"Weight trend from {said[shown(v1)]} on {formatting.day(d1, today)} to {said[shown(v2)]} on "
+             f"{formatting.day(d2, today)}")
+    return water([(d, shown(kg)) for d, kg in held], name, label, said.__getitem__, today=today, height=height,
+                 small=chance.small("weight", usual), breaks=breaks, levels=line, spells=spells)

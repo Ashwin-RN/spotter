@@ -22,6 +22,7 @@ Read these only for how a thing came to be: [hi-there](hi-there.md). Each says a
 |---|---|
 | [drawn-chart-card](drawn-chart-card.md) | The body weight card and the chart card of a lift |
 | [time-frames](time-frames.md) | 1W, 1M, 3M, 1Y and All on those two charts |
+| [signed-in-look](signed-in-look.md) | The look of Today, Progress, Goals and Settings, and where the amounts are set |
 
 Read these only for how a thing came to be: [new-look-slice-1](new-look-slice-1.md), [stage-3](stage-3.md), [stage-6](stage-6.md). Each says at its top what took its place.
 

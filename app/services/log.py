@@ -134,7 +134,7 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
         user = s.get(User, user_id)
         if user is None:
             return no_account()
-        history_of = lifts.history if today is None else lifts.once
+        history_of = lifts.history if session is None else lifts.once
         today = today or users.today_for(user)
         units = users.units_for(user)
         if date is None or (isinstance(date, str) and not date.strip()):

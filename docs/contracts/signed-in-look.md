@@ -1,0 +1,46 @@
+# The signed-in look contract
+
+**Goal: Today (and any other day), Progress, Goals and Settings take the type, the black and the drawings of the public pages. They show the same record, from the same reads.**
+
+Built 28 December 2026 against `main` at `f01a2f5`.
+
+## For the owner
+
+| What | Before | After |
+|---|---|---|
+| The look | Cream paper by day, charcoal by night | Always dark, as the public pages |
+| A page | Cards, tables, tiles and sheets | One list. A row says a thing and its figure, and opens in place |
+| Food against its goals | Words | A dial and 3 bars. The goal is the dashed mark |
+| A goal | Its plan line, its projection, and Behind | One verdict: Reached, Ahead, On track, or what is left of it |
+| Daily and weekly amounts | On Settings | On Goals. Settings has a row that leads there |
+| Setting a goal | A form on Goals | Told to an assistant. The form is one link away, at `/goals?kind=` |
+| Trends, on Progress | A table | Each figure beside its own graph |
+| Anything an assistant reads | | Nothing changes |
+
+The other signed-in pages keep the look they had. No migration, no new package.
+
+## Decisions
+
+1. **Always dark**, whatever the phone's own setting. The owner's.
+2. **Never behind.** A goal that is neither reached nor on track says how far there is to go. A grade has no amount between two, so it says Not there yet.
+3. **A figure stands in one place on a page.** What was never logged is not drawn, and what is not known says so.
+4. **Edit and Delete of lifts** stand in a row of their own, The whole session, since each changes every lift of it.
+5. **A question's form asks one question** and names it (`asks`), so saving one answer leaves the others as they are. A form that names none asked them all.
+6. **A unit's form sends the other unit as it is,** since `update_settings` keeps the two together.
+7. **The foot of the site** is the last row, closed, on each of the 4 pages: the policies stay one tap away.
+
+## How it is built
+
+| Piece | Where |
+|---|---|
+| The frame of the 4 pages, on `base.html` | `app/templates/signed_in.html` |
+| The rows they are made of | `app/templates/_rows.html` |
+| The look, read alone | `app/static/site/signed-in.css` |
+| Picking a meal, reading a day along a line | `app/static/site/tabs.js` |
+| The drawings, figures in and SVG out | `app/drawn.py` |
+| Services' figures put in a page's order, with their words | `app/signed_in_web.py` |
+| The few sums a page prints that no other read gives | `app/services/glance.py` |
+
+- The page's policy refuses a style attribute, so a drawing places everything with SVG attributes, in shares of the width.
+- With scripts off, every row still opens, every link still leads and every form still saves.
+- A figure the script shows is one the server wrote, in words, in the page.

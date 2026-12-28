@@ -1,252 +1,213 @@
-{% extends "base.html" %}
+{% extends "signed_in.html" %}
 {% block title %}Settings · Spotter{% endblock %}
 {% block main %}
-{% import "_parts.html" as parts %}
-{# Settings (section L): the page head, then nine titled cards in this order, which is the markup
-   order: Your account, Time zone, Units, Targets, What your assistant may do, How Spotter answers, Your choices, Your data, More.
-   Questions stands apart from What your assistant may do, whose first line is not true of it. On a laptop they sit two to a row
-   (.settings-page > .card), and How Spotter answers across both, its questions two to a row. Each of the forms posts to its own card's anchor (web.SETTINGS_CARDS),
-   and its saved line sits in that card alone, one at most on the page. A refusal is said in the page's own words: in the
-   card for the time zone and the switch, under its field for a target, or at the top of the targets form for one tied to
-   none of its fields. What was typed stays. No field is required: the page speaks, not the browser.
+{% import "_parts.html" as parts %}{% import "_rows.html" as rows %}
+{% from "_questions.html" import choice %}
+{# Settings (contract signed-in-look.md): a row for each thing that is set, saying what it is set to, which opens on its form.
+   Each form posts to its own group's anchor (web.SETTINGS_CARDS), whose saved line sits over that group, one at most on the
+   page. A refusal is said in the page's own words in its own row, which comes back open with what was chosen. No field is
+   required: the page speaks, not the browser. The daily and weekly amounts are on Goals.
    restricted (contract consent-and-policy.md, decision 6): the Terms given and not the health data, so logging is off.
-   Then only Your choices, Your data and More's Sign out are drawn. #}
-<div class="page-head">
-  <h1>Settings</h1>
+   Then only What you agreed to, the export and the account's own ways out are drawn. #}
+{% macro token() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endmacro %}
+{% macro save() %}<div class="form-actions"><button class="primary">Save</button></div>
+      <input type="hidden" name="key" value="{{ form_key() }}">{% endmacro %}
+{% macro refusal(id, words=none) %}{% if words %}<div class="error"><p class="error" id="{{ id }}">{{ words }}</p></div>{% endif %}{% endmacro %}
+{% macro saved_at(card) %}{% if saved_card == card %}{{ parts.saved_line(saved_words) }}{% endif %}{% endmacro %}
+<header class="head plain"><h1>Settings</h1></header>
+{% if not restricted %}<div class="part who"><p>{{ user.name or "No name given" }}</p><p class="note">{{ user.email or "No email given" }}</p></div>{% endif %}
+<div class="cols"><div class="col">
+{% if not restricted %}
+{# What the assistant may do and how it answers. The switch's words are web.CLAUDE_CAN_LABELS and CLAUDE_CAN_LINES, the
+   person's only: the assistant is never offered it. The br at a label's end says in the markup that its line is another. #}
+<section class="part" aria-labelledby="assistant-title"><h2 id="assistant-title">Your assistant</h2></section>
+{{ saved_at(cards.claude_can) }}
+<div class="list under" id="{{ cards.claude_can }}">
+  {% call rows.row("Allowed to", words=allowed_words, open=switch_error) %}
+    <form class="stack" method="post" action="/settings/claude-can#{{ cards.claude_can }}">
+      {{ token() }}{{ refusal("claude-can-error", switch_error) }}
+      <fieldset class="choices">
+        <legend class="sr">What your assistant may do</legend>
+        {% for value, label, line in choices %}
+        <label class="choice">
+          <input type="radio" name="claude_can" value="{{ value }}"{% if user.claude_can == value %} checked{% endif %}{% if switch_error %} aria-invalid="true" aria-describedby="claude-can-error"{% endif %}>
+          <span><strong>{{ label }}<br></strong> {{ line }}</span>
+        </label>
+        {% endfor %}
+      </fieldset>
+      <p class="note">Only you can change this, here: your assistant is never offered this switch.</p>
+      {{ save() }}
+    </form>
+  {% endcall %}
+  {# Where a delete is confirmed (BACKLOG DELETE-LINK): the page first, the default; the warning under both, tied to the
+     chat choice. Its words from web.DELETE_CONFIRM_LEGEND, DELETE_CONFIRM_CHOICES and DELETE_CONFIRM_WARNING. #}
+  {% call rows.row("Confirm a delete", words=confirm_words, open=delete_confirm_error) %}
+    <form class="stack" method="post" action="/settings/delete-confirm#{{ cards.delete_in_chat }}">
+      {{ token() }}{{ refusal("delete-confirm-error", delete_confirm_error) }}
+      <fieldset class="choices">
+        <legend class="sr">{{ delete_confirm_legend }}</legend>
+        {% for value, label, line in delete_confirm_choices %}
+        {% set described = (["delete-confirm-error"] if delete_confirm_error else []) + (["delete-confirm-warning"] if value == "chat" else []) %}
+        <label class="choice">
+          <input type="radio" name="delete_in_chat" value="{{ value }}"{% if delete_confirm == value %} checked{% endif %}{% if delete_confirm_error %} aria-invalid="true"{% endif %}{% if described %} aria-describedby="{{ described|join(" ") }}"{% endif %}>
+          <span><strong>{{ label }}<br></strong> {{ line }}</span>
+        </label>
+        {% endfor %}
+      </fieldset>
+      <p class="note" id="delete-confirm-warning">{{ delete_confirm_warning }}</p>
+      {{ save() }}
+    </form>
+  {% endcall %}
+</div>
+{# The questions a person is asked once (app/wants.py, contract first-time-set-up.md, piece 5), a row and a form each: a form
+   names the question it asks, so saving one leaves the others as they are. One asked before can be put back to No answer. #}
+{{ saved_at(cards.answers) }}
+<div class="list on" id="{{ cards.answers }}">
+  {% for row in asked_rows %}
+  {% set name, error = row.question.name, answers_error if row.refused else none %}
+  {% call rows.row(row.name, words=row.set_to, open=row.refused) %}
+    <form class="stack" method="post" action="/settings#{{ cards.answers }}">
+      {{ token() }}
+      <input type="hidden" name="{{ card_field }}" value="{{ cards.answers }}">
+      <input type="hidden" name="asks" value="{{ name }}">
+      {{ refusal("answers-error", error) }}
+      <fieldset class="choices" aria-describedby="{{ name }}-changes">
+        <legend>{{ row.question.asks }}</legend>
+        <p class="note" id="{{ name }}-changes">{{ row.question.changes }}</p>
+        {% for one in row.question.choices %}
+        {{ choice(name, one.value, one.words, one.does, row.given == one.value, error) }}
+        {% endfor %}
+        {% if row.asked %}{{ choice(name, "", row.no_answer, row.skipped, row.given is none, error) }}{% endif %}
+      </fieldset>
+      {{ save() }}
+    </form>
+  {% endcall %}
+  {% endfor %}
+</div>
+{# Whether Spotter may suggest a question (contract figures-phase-1.md, 1n): one box, on until the person turns it off. #}
+{{ saved_at(cards.questions) }}
+<div class="list on" id="{{ cards.questions }}">
+  {% call rows.row("Ask me questions", words="Yes" if questions_on else "No", open=questions_error) %}
+    <form class="stack" method="post" action="/settings#{{ cards.questions }}">
+      {{ token() }}
+      <input type="hidden" name="{{ card_field }}" value="{{ cards.questions }}">
+      {{ refusal("questions-error", questions_error) }}
+      <label class="choice">
+        <input type="checkbox" name="suggest_questions" value="on"{% if questions_on %} checked{% endif %}{% if questions_error %} aria-invalid="true" aria-describedby="questions-error"{% endif %}>
+        <span><strong>Let Spotter suggest a question<br></strong> Now and then, after you log something, your assistant may ask one short question, such as whether that was all your food today. At most one a day.</span>
+      </label>
+      {{ save() }}
+    </form>
+  {% endcall %}
 </div>
 
-{% if not restricted %}
-<section class="card" aria-labelledby="context-title">
-  <h2 id="context-title">Fitness context</h2>
-  <p><a href="/settings/context">Your private notes</a></p>
-  <p><a href="/settings/climbing">Log a climb</a></p>
-  <p><a href="/settings/import">Import a CSV</a></p>
-  <p><a href="/settings/exercises">Your exercises</a></p>
-</section>
-{% endif %}
-{% if not restricted %}
-{# The user row's own words: name, email, zone, the sign-in provider's id and the account's own. #}
-<section class="card" id="account" aria-labelledby="account-title">
-  <h2 id="account-title">Your account</h2>
-  <dl class="facts">
-    <dt>Name</dt><dd>{{ user.name or "Not given" }}</dd>
-    <dt>Email</dt><dd>{{ user.email or "Not given" }}</dd>
-    <dt>Time zone</dt><dd>{{ user.time_zone or "Not chosen yet: today is counted in UTC" }}</dd>
-    <dt>Sign-in id</dt><dd><code>{{ user.subject }}</code></dd>
-    <dt>Account id</dt><dd><code>{{ user.id }}</code></dd>
-  </dl>
-  <p class="small">When your assistant is connected to this account, asking it who you are shows the same two ids.</p>
-</section>
-
-<section class="card" id="{{ cards.time_zone }}" aria-labelledby="zone-title">
-  <h2 id="zone-title">Time zone</h2>
-  {% if saved_card == cards.time_zone %}{{ parts.saved_line(saved_words) }}{% endif %}
-  {% if user.time_zone %}
-  <p class="muted">Your time zone is set. If it is wrong, choose yours here.</p>
-  {% else %}
-  <p class="muted">No time zone yet, so today is counted in UTC. Choose yours from the list.</p>
-  {% endif %}
-  {# The card's own field: only a post that carries it lands back on this card (web.ZONE_CARD_FIELD). The automatic
-     zone save posts to /settings too, without it. #}
-  <form class="stack" method="post" action="/settings#{{ cards.time_zone }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="{{ card_field }}" value="{{ cards.time_zone }}">
-    {% if zone_error %}<div class="error"><p class="error" id="time-zone-error">{{ zone_error }}</p></div>{% endif %}
-    <div class="field{% if zone_error %} has-error{% endif %}">
-      <label for="time-zone">Time zone</label>
-      <select id="time-zone" name="time_zone"{% if zone_error %} aria-invalid="true" aria-describedby="time-zone-error"{% endif %}>
-        {% if not selected_zone %}<option value="" selected>Choose your time zone</option>{% endif %}
-        {% for region, zones in zone_groups %}
-        <optgroup label="{{ region }}">
-          {% for name, label in zones %}<option value="{{ name }}"{% if name == selected_zone %} selected{% endif %}>{{ label }}</option>{% endfor %}
-        </optgroup>
+{# Units and time (contract units.md R16). A unit's form carries the other's, as it is: the two are stored together. #}
+<section class="part" aria-labelledby="units-title"><h2 id="units-title">Units and time</h2></section>
+{{ saved_at(cards.units) }}{{ saved_at(cards.time_zone) }}
+<div class="list under" id="{{ cards.units }}">
+  {% for field, label, options in unit_choices %}
+  {% call rows.row(label, words=dict(options)[unit_values[field]], open=units_error) %}
+    <form class="stack" method="post" action="/settings#{{ cards.units }}">
+      {{ token() }}
+      <input type="hidden" name="{{ card_field }}" value="{{ cards.units }}">
+      {% for other, value in unit_values.items() if other != field %}<input type="hidden" name="{{ other }}" value="{{ value }}">{% endfor %}
+      {{ refusal(field ~ "-error", units_error) }}
+      <fieldset class="choices">
+        <legend class="sr">{{ label }}</legend>
+        {% for value, words in options %}
+        <label class="choice">
+          <input type="radio" name="{{ field }}" value="{{ value }}"{% if unit_values[field] == value %} checked{% endif %}{% if units_error %} aria-invalid="true" aria-describedby="{{ field }}-error"{% endif %}>
+          <span>{{ words }}</span>
+        </label>
         {% endfor %}
-      </select>
-    </div>
-    <div class="form-actions"><button class="primary">Save time zone</button></div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
-  </form>
-</section>
-
-{# The Units card (contract units.md R16): the units in use, kg and km while none is chosen, each a choice of
-   update_settings' own values (web.UNIT_CHOICES). Its form posts to /settings with the card's own field, so it lands
-   back on this card. #}
-<section class="card" id="{{ cards.units }}" aria-labelledby="units-title">
-  <h2 id="units-title">Units</h2>
-  {% if saved_card == cards.units %}{{ parts.saved_line(saved_words) }}{% endif %}
-  <p class="muted">Your pages and your assistant show weights and distances in these units. Switching changes no entry.</p>
-  <form class="stack" method="post" action="/settings#{{ cards.units }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="{{ card_field }}" value="{{ cards.units }}">
-    {% if units_error %}<div class="error"><p class="error" id="units-error">{{ units_error }}</p></div>{% endif %}
-    {% for field, label, options in unit_choices %}
-    <fieldset class="choices">
-      <legend>{{ label }}</legend>
-      {% for value, words in options %}
-      <label class="choice">
-        <input type="radio" name="{{ field }}" value="{{ value }}"{% if unit_values[field] == value %} checked{% endif %}{% if units_error %} aria-invalid="true" aria-describedby="units-error"{% endif %}>
-        <span>{{ words }}</span>
-      </label>
-      {% endfor %}
-    </fieldset>
-    {% endfor %}
-    <div class="form-actions"><button class="primary">Save units</button></div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
-  </form>
-</section>
-
-{# Each target is the stored value through formatting.field, or what was typed when the form comes back. The daily
-   protein, carbs and fat goals sit beside the calories (contract macros-and-asking.md, decision 2 A). #}
-<section class="card" id="{{ cards.targets }}" aria-labelledby="targets-title">
-  <h2 id="targets-title">Targets</h2>
-  {% if saved_card == cards.targets %}{{ parts.saved_line(saved_words) }}{% endif %}
-  <p class="muted">Leave a target empty to have none: totals then show with nothing to compare against.</p>
-  <form class="stack" method="post" action="/settings/targets#{{ cards.targets }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {% if targets_loose %}<div class="error">{% for words in targets_loose %}<p>{{ words }}</p>{% endfor %}</div>{% endif %}
-    {% for field, label in [("calorie_target_kcal", "Calories a day (kcal)"),
-                            ("protein_target_g", "Protein a day (g)"),
-                            ("carbs_target_g", "Carbs a day (g)"),
-                            ("fat_target_g", "Fat a day (g)"),
-                            ("target_sessions_per_week", "Lift sessions a week"),
-                            ("target_cardio_minutes_per_week", "Cardio a week (min)")] %}
-    {{ parts.field(field, field, label, target_errors.get(field), targets[field], inputmode="numeric") }}
-    {% endfor %}
-    <label class="choice">
-      <input type="checkbox" name="add_back_exercise_kcal"{% if add_back %} checked{% endif %}>
-      <span>Add cardio back: show a net total, food minus cardio calories</span>
-    </label>
-    <div class="form-actions"><button class="primary">Save targets</button></div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
-  </form>
-</section>
-
-{# The switch: its stored values as they are, its words from web.CLAUDE_CAN_LABELS and CLAUDE_CAN_LINES. The label
-   is drawn on a line of its own above its line (label.choice strong is a block), and the br at its end says so in
-   the markup, so the label and its line are read as two lines, as they are seen, not as one sentence. #}
-<section class="card" id="{{ cards.claude_can }}" aria-labelledby="assistant-title">
-  <h2 id="assistant-title">What your assistant may do</h2>
-  {% if saved_card == cards.claude_can %}{{ parts.saved_line(saved_words) }}{% endif %}
-  <p class="muted">Only you can change this, here: your assistant is never offered this switch.</p>
-  <form class="stack" method="post" action="/settings/claude-can#{{ cards.claude_can }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {% if switch_error %}<div class="error"><p class="error" id="claude-can-error">{{ switch_error }}</p></div>{% endif %}
-    <fieldset class="choices">
-      <legend class="sr">What your assistant may do</legend>
-      {% for value, label, line in choices %}
-      <label class="choice">
-        <input type="radio" name="claude_can" value="{{ value }}"{% if user.claude_can == value %} checked{% endif %}{% if switch_error %} aria-invalid="true" aria-describedby="claude-can-error"{% endif %}>
-        <span><strong>{{ label }}<br></strong> {{ line }}</span>
-      </label>
-      {% endfor %}
-    </fieldset>
-    <div class="form-actions"><button class="primary">Save</button></div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
-  </form>
-  {# Where a delete is confirmed (BACKLOG DELETE-LINK), beside the switch: its own form, posting to its own address and
-     landing on this card. The page first, the default; the warning under both, tied to the chat choice. Its words
-     from web.DELETE_CONFIRM_LEGEND, DELETE_CONFIRM_CHOICES and DELETE_CONFIRM_WARNING. #}
-  <form class="stack" method="post" action="/settings/delete-confirm#{{ cards.delete_in_chat }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {% if delete_confirm_error %}<div class="error"><p class="error" id="delete-confirm-error">{{ delete_confirm_error }}</p></div>{% endif %}
-    <fieldset class="choices">
-      <legend>{{ delete_confirm_legend }}</legend>
-      {% for value, label, line in delete_confirm_choices %}
-      {% set described = (["delete-confirm-error"] if delete_confirm_error else []) + (["delete-confirm-warning"] if value == "chat" else []) %}
-      <label class="choice">
-        <input type="radio" name="delete_in_chat" value="{{ value }}"{% if delete_confirm == value %} checked{% endif %}{% if delete_confirm_error %} aria-invalid="true"{% endif %}{% if described %} aria-describedby="{{ described|join(" ") }}"{% endif %}>
-        <span><strong>{{ label }}<br></strong> {{ line }}</span>
-      </label>
-      {% endfor %}
-    </fieldset>
-    <p class="muted" id="delete-confirm-warning">{{ delete_confirm_warning }}</p>
-    <div class="form-actions"><button class="primary">Save</button></div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
-  </form>
-</section>
-
-{# How Spotter answers (contract first-time-set-up.md, piece 5): the questions of app/wants.py, with
-   the answers kept. One already asked can be put back to No answer. #}
-<section class="card" id="{{ cards.answers }}" aria-labelledby="answers-title">
-  {% import "_questions.html" as asked %}
-  <h2 id="answers-title">How Spotter answers</h2>
-  {% if saved_card == cards.answers %}{{ parts.saved_line(saved_words) }}{% endif %}
-  <form class="stack" method="post" action="/settings#{{ cards.answers }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="{{ card_field }}" value="{{ cards.answers }}">
-    {{ asked.questions(rows, answers_error) }}
-    <div class="form-actions"><button class="primary">Save answers</button></div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
-  </form>
-</section>
-
-{# Whether Spotter may suggest a question (contract figures-phase-1.md, 1n): one box, on until the person turns it off.
-   It posts to /settings with the card's own field, as Units does. The line under the box is the box's own, so it is
-   read with it. #}
-<section class="card" id="{{ cards.questions }}" aria-labelledby="questions-title">
-  <h2 id="questions-title">Questions</h2>
-  {% if saved_card == cards.questions %}{{ parts.saved_line(saved_words) }}{% endif %}
-  <form class="stack" method="post" action="/settings#{{ cards.questions }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="{{ card_field }}" value="{{ cards.questions }}">
-    {% if questions_error %}<div class="error"><p class="error" id="questions-error">{{ questions_error }}</p></div>{% endif %}
-    <label class="choice">
-      <input type="checkbox" name="suggest_questions" value="on"{% if questions_on %} checked{% endif %}{% if questions_error %} aria-invalid="true" aria-describedby="questions-error"{% endif %}>
-      <span><strong>Let Spotter suggest a question<br></strong> Now and then, after you log something, your assistant may ask one short question, such as whether that was all your food today. At most one a day.</span>
-    </label>
-    <div class="form-actions"><button class="primary">Save</button></div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
-  </form>
-</section>
-
+      </fieldset>
+      <p class="note">Your pages and your assistant show {{ label|lower }} this way. Switching changes no entry.</p>
+      {{ save() }}
+    </form>
+  {% endcall %}
+  {% endfor %}
+  {# The row's own field: only a post that carries it lands back here (web.ZONE_CARD_FIELD). The automatic zone save posts to
+     /settings too, without it. #}
+  {% call rows.row("Time zone", words=user.time_zone.split("/")[-1].replace("_", " ") if user.time_zone else "Not chosen yet", open=zone_error, id=cards.time_zone) %}
+    <form class="stack" method="post" action="/settings#{{ cards.time_zone }}">
+      {{ token() }}
+      <input type="hidden" name="{{ card_field }}" value="{{ cards.time_zone }}">
+      {{ refusal("time-zone-error", zone_error) }}
+      <div class="field{% if zone_error %} has-error{% endif %}">
+        <label for="time-zone">{{ "Your time zone" if user.time_zone else "None yet, so today is counted in UTC" }}</label>
+        <select id="time-zone" name="time_zone"{% if zone_error %} aria-invalid="true" aria-describedby="time-zone-error"{% endif %}>
+          {% if not selected_zone %}<option value="" selected>Choose your time zone</option>{% endif %}
+          {% for region, zones in zone_groups %}
+          <optgroup label="{{ region }}">
+            {% for name, label in zones %}<option value="{{ name }}"{% if name == selected_zone %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </div>
+      {{ save() }}
+    </form>
+  {% endcall %}
+</div>
 {% endif %}
+</div><div class="col">
 
-{# Your choices (contract consent-and-policy.md, K4): each box by its label, with the date of its yes or "Not given." and
-   a link to give it. Beside the health data's date, the page that stops keeping it; beside the assistant's, the form
-   that stops sending to it. The labels are web.CHOICE_LABELS, each date in the person's own zone. #}
-<section class="card" id="{{ cards.stop_assistant }}" aria-labelledby="choices-title">
-  <h2 id="choices-title">Your choices</h2>
-  {% if restricted %}<p class="muted">{{ logging_off }}</p>{% endif %}
-  {% if saved_card == cards.stop_assistant %}{{ parts.saved_line(saved_words) }}{% endif %}
-  {% if choices_error %}<div class="error"><p class="error" id="choices-error">{{ choices_error }}</p></div>{% endif %}
-  {# One row a box, as Delete my account's counts: the label at the left, the date or "Not given." at the right, and
-     under them the way to give it or take it back. Rows, not a dl: the page's dl holds the account's own facts. #}
-  <ul class="entries">
-    {% for box, label, at in consent_rows %}
-    <li class="entry-line"><span>{{ label }}</span><strong>{% if at %}Agreed on {{ at|day_utc(user.time_zone, today) }}.{% else %}Not given.{% endif %}</strong>
-      {%- if not at %}<span><a class="plain-link" href="{{ consent_href }}">Give it</a></span>{% endif %}
-      {#- The erase while box 2 is given, and after its take-back while anything it erases is still there. #}
-      {%- if box == "health" and health_held %}<span><a class="action" href="{{ stop_health_href }}">Stop keeping my health data</a></span>
-      {%- elif box == "assistant" and at %}{{ parts.stop_assistant_form(csrf_token, cards.stop_assistant) }}{% endif %}</li>
-    {% endfor %}
-  </ul>
-</section>
-
-<section class="card" aria-labelledby="data-title">
-  <h2 id="data-title">Your data</h2>
-  <form method="post" action="/settings/export">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label class="choice"><input type="checkbox" name="include_notes" value="yes">
-      <span>Include my private notes</span></label>
-    <button class="secondary">Export my data</button>
-  </form>
-  <p class="small">A zip of CSV files: everything you have logged, deleted entries included.</p>
-  <p><a class="action is-danger" href="/settings/delete">Delete my account</a></p>
-  <p class="small">You see what goes before anything is deleted.</p>
-</section>
-
-{# More: Saved foods, Saved routines, and a second copy of the top bar's Sign out form. The stylesheet shows this one on a phone
-   only (.card .sign-out) and the top bar's on a laptop only (.top .sign-out). #}
-<section class="card" aria-labelledby="more-title">
-  <h2 id="more-title">More</h2>
+<section class="part" aria-labelledby="data-title"><h2 id="data-title">Your record</h2></section>
+<div class="list under">
   {% if not restricted %}
-  <p><a class="action" href="{{ foods_href }}">Saved foods</a></p>
-  <p><a class="action" href="{{ routines_href }}">Saved routines</a></p>
+  {# The daily and weekly amounts are set on Goals. An assistant's answers lead here for them. #}
+  {{ rows.go("Daily and weekly amounts", "/goals#targets") }}
+  {{ rows.go("Private notes", "/settings/context") }}
+  {{ rows.go("Saved foods", foods_href) }}
+  {{ rows.go("Saved routines", routines_href) }}
+  {{ rows.go("Your exercises", "/settings/exercises") }}
+  {{ rows.go("Log a climb", "/settings/climbing") }}
+  {{ rows.go("Import a file", "/settings/import") }}
   {% endif %}
-  <form class="sign-out" method="post" action="/sign-out">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button class="secondary">Sign out</button>
-  </form>
-  <p class="small">Signs you out of these pages on every device. It does not stop your assistant.</p>
-</section>
+  {% call rows.row("Export my data") %}
+    <form class="stack" method="post" action="/settings/export">
+      {{ token() }}
+      <p class="note">A zip of CSV files: everything you have logged, deleted entries included.</p>
+      <label class="choice"><input type="checkbox" name="include_notes" value="yes">
+        <span>Include my private notes</span></label>
+      <div class="form-actions"><button class="primary">Export</button></div>
+    </form>
+  {% endcall %}
+</div>
+
+{# What you agreed to (contract consent-and-policy.md, K4): each box by its label, with the date of its yes or "Not given"
+   and the way to give it. In the health data's row, the page that stops keeping it; in the assistant's, the form that stops
+   sending to it. The labels are web.CHOICE_LABELS, each date in the person's own zone. #}
+<section class="part" aria-labelledby="choices-title"><h2 id="choices-title">What you agreed to</h2>{% if restricted %}<p class="note">{{ logging_off }}</p>{% endif %}</section>
+{{ saved_at(cards.stop_assistant) }}
+{% if choices_error %}<div class="part tight">{{ refusal("choices-error", choices_error) }}</div>{% endif %}
+<div class="list under" id="{{ cards.stop_assistant }}">
+  {% for box, label, at in consent_rows %}
+  {% call rows.row(label, words=at|day_utc(user.time_zone, today) if at else "Not given", open=not at or (choices_error and box == "health")) %}
+    {% if box != "terms" %}<p class="note">{{ "Without it, logging is off." if box == "health" else "Without it, your assistant can not read or log." }}</p>{% endif %}
+    <span class="entry-actions">{% if box == "terms" %}<a class="action" href="/terms">Read them</a>{% endif %}{% if not at %}<a class="action" href="{{ consent_href }}">Give it</a>{% endif %}
+    {#- The erase while box 2 is given, and after its take-back while anything it erases is still there. #}
+    {%- if box == "health" and health_held %}<a class="action" href="{{ stop_health_href }}">Stop keeping my health data</a>
+    {%- elif box == "assistant" and at %}{{ parts.stop_assistant_form(csrf_token, cards.stop_assistant) }}{% endif %}</span>
+  {% endcall %}
+  {% endfor %}
+</div>
+
+<section class="part" aria-labelledby="account-title"><h2 id="account-title">Your account</h2></section>
+<div class="list under end" id="account">
+  {% if not restricted %}
+  {% call rows.row("Account ids") %}
+    <dl class="facts"><dt>Sign-in id</dt><dd><code>{{ user.subject }}</code></dd><dt>Account id</dt><dd><code>{{ user.id }}</code></dd></dl>
+    <p class="note">When your assistant is connected to this account, asking it who you are shows the same two ids.</p>
+  {% endcall %}
+  {% endif %}
+  {% call rows.row("Sign out") %}
+    <form class="stack" method="post" action="/sign-out">
+      {{ token() }}
+      <p class="note">Signs you out of these pages on every device. It does not stop your assistant.</p>
+      <div class="form-actions"><button class="primary">Sign out</button></div>
+    </form>
+  {% endcall %}
+  {{ rows.go("Delete my account", "/settings/delete", danger=true) }}
+</div>
+</div></div>
 {% endblock %}

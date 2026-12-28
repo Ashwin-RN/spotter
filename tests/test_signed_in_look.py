@@ -1,0 +1,318 @@
+"""Today, Progress, Goals and Settings in the signed-in look (contract signed-in-look.md): the frame of the 4 pages, the
+figures their rows stand on, and the forms that moved or were split. Made-up data, no network."""
+
+from __future__ import annotations
+
+import re
+from datetime import date, timedelta
+
+import pytest
+
+from app import db, drawn, services, signed_in_web, wants
+from app.services import day_facts, glance, lifts
+from evals.four_weeks import four_weeks
+from tests.test_pages_text import parse
+from tests.test_web import client, only_user, post, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
+
+ON = date(2026, 12, 28)
+
+
+def ok(result: dict) -> dict:
+    assert "error" not in result, result
+    return result
+
+
+@pytest.fixture
+def full(client):
+    """A person with 4 weeks of entries, 3 goals and every daily and weekly amount."""
+    sign_in(client)
+    uid = only_user().id
+    ok(four_weeks(uid))
+    ok(services.update_settings(uid, {"calorie_target_kcal": 2400, "protein_target_g": 120, "target_sessions_per_week": 3,
+                                      "target_cardio_minutes_per_week": 90}, "web"))
+    return client
+
+
+def pages() -> list[str]:
+    return [f"/day/{today_of(only_user()).isoformat()}", "/progress", "/goals", "/settings"]
+
+
+def main_of(page: str):
+    [main] = parse(page).find_all("main")
+    return main
+
+
+# ---------------------------------------------------------------- the frame
+
+def test_the_4_pages_are_dark_in_the_sites_type_and_load_nothing_else(full):
+    for path in pages():
+        page = full.get(path).text
+        assert re.findall(r'<meta name="color-scheme" content="([^"]+)">', page) == ["dark"], path
+        assert re.findall(r'<link rel="stylesheet" href="([^"?]+)\?v=[0-9a-f]{12}">', page) == ["/static/site/signed-in.css"], path
+        assert re.findall(r'<script src="([^"?]+)\?v=[0-9a-f]{12}" defer></script>', page) == [
+            "/static/site/page.js", "/static/site/tabs.js"], path
+        assert page.count("<script") == 2 and "style=" not in page and "/static/style.css" not in page, path
+
+
+def test_every_other_signed_in_page_keeps_the_frame_it_had(full):
+    for path in ("/foods", "/routines", "/progress/back-squat", "/settings/delete"):
+        page = full.get(path).text
+        assert "/static/style.css" in page and "/static/site/" not in page and 'id="main"' not in page, path
+
+
+def test_every_drawing_is_named_or_hidden_from_a_reader(full):
+    for path in pages():
+        for svg in parse(full.get(path).text).find_all("svg"):
+            named = svg.attrs.get("role") == "img" and svg.attrs.get("aria-label")
+            assert named or svg.attrs.get("aria-hidden") == "true", (path, svg.attrs)
+
+
+def test_no_figure_is_called_behind(full):
+    for path in pages()[:3]:  # Settings has a choice about the figures behind an answer
+        assert "behind" not in main_of(full.get(path).text).text().casefold(), path
+
+
+def test_today_and_progress_each_work_the_lift_history_out_once(full, monkeypatch):
+    calls, real = [], lifts.history
+    monkeypatch.setattr(lifts, "history", lambda *a, **k: calls.append(1) or real(*a, **k))
+    for path in pages()[:3]:
+        calls.clear()
+        assert full.get(path).status_code == 200 and calls == [1], path
+
+
+# ---------------------------------------------------------------- the figures
+
+def test_a_meals_figures_are_the_sum_of_its_entries():
+    food = {"meals": {"lunch": [{"kcal": 180, "protein_g": 9.0}, {"kcal": 290, "protein_g": None}], "breakfast": [{"kcal": 380}],
+                      "dinner": []}}
+    held = glance.meals(food)
+    assert [(m.name, m.kcal) for m in held] == [("breakfast", 380), ("lunch", 470)]
+    assert held[0].grams["protein_g"] is None and held[1].grams["protein_g"] == 9.0
+    assert glance.meals(None) == []
+
+
+def test_a_sessions_sets_stand_by_lift_with_the_heaviest_weight():
+    sets = [{"exercise": "Bench Press", "weight_kg": 60}, {"exercise": "Pull-Up", "weight_kg": None},
+            {"exercise": "Bench Press", "weight_kg": 70}]
+    bench, pull = glance.lifts_done(sets)
+    assert (bench.exercise, len(bench.sets), bench.heaviest, bench.even) == ("Bench Press", 2, 70, False)
+    assert (pull.exercise, pull.heaviest, pull.even) == ("Pull-Up", None, True)
+
+
+REPS = {"kind": "reps", "unit": "reps", "target_value": 10.0, "latest": 6.0}
+
+
+@pytest.mark.parametrize("more, said", [
+    ({"status": "reached"}, "Reached"),
+    ({"status": "on track", "vs_plan": "ahead"}, "Ahead"),
+    ({"status": "on track", "vs_plan": "behind"}, "On track"),
+    ({"status": "behind"}, "4 reps to go"),
+    ({"status": "not enough data"}, "Too early to say"),
+    ({"status": "not enough data", "latest": None}, "Nothing logged yet"),
+    ({"status": "behind", "latest_grade": "V4"}, "Not there yet"),
+])
+def test_a_goal_has_one_verdict(more, said):
+    assert glance.verdict({**REPS, **more}).replace("\u00a0", " ") == said
+
+
+def test_the_count_on_track_takes_the_limits_that_are_kept():
+    goals = [{"status": s} for s in ("on track", "reached", "behind", "not enough data")]
+    assert glance.on_track(goals, [{"kept": True}, {"kept": False}, {"kept": None}]) == (3, 7)
+
+
+def test_what_is_left_is_never_under_0():
+    assert glance.to_go(84, 90) == 6 and glance.to_go(100, 90) == 0
+
+
+def test_how_far_the_trend_went_is_between_the_two_printed_figures():
+    points = [{"date": "2026-12-01", "smoothed": 79.94}, {"date": "2026-12-28", "smoothed": 79.16}]
+    assert glance.moved(points, ON) == "Down 0.7 kg since Tue 1 Dec"
+    assert glance.moved(points[:1], ON) is None
+    assert glance.moved([points[0], {**points[1], "smoothed": 79.91}], ON) == "The same as Tue 1 Dec"
+    assert (glance.rate(-0.24), glance.rate(0.0)) == ("Down 0.24 kg a week", "Level")
+
+
+def test_a_bar_past_its_goal_draws_what_is_over_apart():
+    under, over = str(drawn.bar(60, 120, (), "a")), str(drawn.bar(130, 120, (), "a"))
+    assert 'class="over"' not in under and 'class="over"' in over
+    assert drawn.bar(60, 0) == "" and drawn.dial(60, 0, [], "") == ""
+
+
+def test_a_goals_bar_stands_at_its_start_when_it_went_the_wrong_way():
+    assert 'width="0%"' in str(drawn.way(80, 81, 75, 79, "a"))
+    assert 'width="20%"' in str(drawn.way(80, 79, 75, 79, "a"))
+
+
+def test_a_label_is_escaped_in_every_drawing():
+    for svg in (drawn.bar(1, 2, (), "<b>"), drawn.dial(1, 2, [1], "<b>"), drawn.way(1, 2, 3, 2, "<b>")):
+        assert "<b>" not in svg and "&lt;b&gt;" in svg
+
+
+@pytest.mark.parametrize("day, kind", [
+    ({"lift_sessions": 1, "cardio_entries": 1}, "lift"), ({"cardio_entries": 1}, "cardio"),
+    ({"cardio_entries": 1, "climbs": 1}, "both"), ({"climbs": 1}, "climb"), ({"no_details": 1}, "said"), ({}, "none")])
+def test_a_days_block_says_what_the_day_holds(day, kind):
+    assert signed_in_web.day_kind(day) == kind
+    [block] = signed_in_web.day_blocks([{**day, "date": "2026-12-28"}], ON)
+    assert block["words"] == f"Mon 28 Dec, today: {signed_in_web.KIND_WORDS[kind]}"
+
+
+# ---------------------------------------------------------------- the pages say the services' figures
+
+def test_today_says_what_get_log_and_get_goals_say(full):
+    uid, today = only_user().id, today_of(only_user())
+    log, held = ok(services.get_log(uid, today.isoformat())), ok(services.get_goals(uid))
+    said = main_of(full.get(f"/day/{today}").text).text().replace("\u00a0", " ")
+    food = log["days"][0]["food"]
+    assert f"{food['total_kcal']:,} kcal" in said and f"{food['remaining_kcal']:,}kcal left" in said
+    assert "{} of {} on track".format(*glance.on_track(held["goals"], held.get("limits") or [])) in said
+
+
+def test_goals_says_each_goals_label_verdict_and_figure(full):
+    charted = ok(services.goal_charts(only_user().id))
+    page = parse(full.get("/goals").text)
+    for goal in charted["goals"]:
+        [row] = [d for d in page.find_all("details", "goal") if d.attrs["id"] == f"goal-{goal['goal_id']}"]
+        [summary] = row.find_all("summary")
+        assert goal["label"] in summary.text() and glance.verdict(goal) in summary.text()
+        assert {b.text() for b in row.find_all("button")} == {"I hit it", "Drop it"}
+
+
+def test_progress_counts_a_workout_with_no_details_apart(client):
+    sign_in(client)
+    uid, today = only_user().id, today_of(only_user())
+    ok(day_facts.log_day(uid, {"state": "trained", "date": today.isoformat()}, "claude"))
+    assert "0 lift sessions, 1 with no details" in main_of(client.get("/progress").text).text()
+
+
+# ---------------------------------------------------------------- the forms that moved or were split
+
+def test_the_amounts_are_set_on_goals_and_settings_leads_there(full):
+    [form] = [f for f in parse(full.get("/goals").text).find_all("form") if f.attrs["action"].startswith("/settings/targets")]
+    assert {i.attrs["name"]: i.attrs.get("value") for i in form.find_all("input")}["calorie_target_kcal"] == "2400"
+    settings = full.get("/settings").text
+    assert "calorie_target_kcal" not in settings and 'href="/goals#targets"' in settings
+    saved = post(full, "/settings/targets", calorie_target_kcal="2300", protein_target_g="")
+    assert saved.status_code == 303 and "/goals?saved=targets" in saved.headers["location"]
+    assert only_user().calorie_target_kcal == 2300 and only_user().protein_target_g is None
+
+
+def test_a_refused_amount_comes_back_on_goals_open_as_typed(full):
+    refused = post(full, "/settings/targets", calorie_target_kcal="2,300", protein_target_g="120")
+    assert refused.status_code == 400 and only_user().calorie_target_kcal == 2400
+    [row] = [d for d in parse(refused.text).find_all("details") if d.attrs.get("id") == "targets"]
+    [box] = [i for i in row.find_all("input") if i.attrs["name"] == "calorie_target_kcal"]
+    assert "open" in row.attrs and box.attrs["value"] == "2,300" and box.attrs["aria-invalid"] == "true"
+
+
+def test_saving_one_answer_leaves_the_others_as_they_are(full):
+    uid = only_user().id
+    first, second = wants.QUESTIONS[0], wants.QUESTIONS[1]
+    ok(services.update_settings(uid, {first.name: first.choices[0].value, second.name: second.choices[0].value}, "web"))
+    sent = post(full, "/settings", card="answers", asks=second.name, **{second.name: second.choices[1].value})
+    assert sent.status_code == 303
+    page = parse(full.get("/settings").text)
+    chosen = {i.attrs["name"]: i.attrs["value"] for i in page.find_all("input") if "checked" in i.attrs and i.attrs["type"] == "radio"}
+    assert (chosen[first.name], chosen[second.name]) == (first.choices[0].value, second.choices[1].value)
+
+
+def test_saving_one_unit_leaves_the_other_as_it_is(full):
+    ok(services.update_settings(only_user().id, {"weight_unit": "lb", "distance_unit": "mi"}, "web"))
+    [form] = [f for f in parse(full.get("/settings").text).find_all("form")
+              if any(i.attrs.get("name") == "weight_unit" and i.attrs["type"] == "radio" for i in f.find_all("input"))]
+    hidden = {i.attrs["name"]: i.attrs["value"] for i in form.find_all("input") if i.attrs["type"] == "hidden"}
+    assert hidden["distance_unit"] == "mi"
+    assert post(full, "/settings", **{**hidden, "weight_unit": "kg"}).status_code == 303
+    assert (only_user().weight_unit, only_user().distance_unit) == ("kg", "mi")
+
+
+def test_a_new_account_gets_one_line_to_send_and_no_empty_figure(client):
+    sign_in(client)
+    today, progress, goals, _ = (main_of(client.get(path).text) for path in pages())
+    assert "Hey, can you help me set up Spotter?" in today.text() and "Hey, help me set a goal in Spotter." in goals.text()
+    for main in (today, progress, goals):
+        assert not main.find_all("p", "big") and not [s for s in main.find_all("svg") if s.attrs.get("role") == "img"]
+
+
+def test_every_row_that_opens_works_with_no_script(full):
+    """A row is a details, so it opens by itself, and each figure the script shows is already written in the page."""
+    for path in pages():
+        for details in main_of(full.get(path).text).find_all("details"):
+            assert details.elements()[0].tag == "summary", path
+    days = [a.attrs["href"] for a in main_of(full.get("/progress").text).find_all("a") if "data-kcal" in a.attrs]
+    today = today_of(only_user())
+    assert days == [f"/day/{today - timedelta(days=n)}" for n in range(6, -1, -1)]
+
+
+# ---------------------------------------------------------------- a read that fails, and midnight between two reads
+
+NO_ACCOUNT = {"error": "no_account", "message": "x", "fix": "y"}
+
+
+@pytest.mark.parametrize("read, path, gone, stays", [
+    ("get_trends", "today", "Weight trend", "Breakfast"), ("get_days", "today", "Weight trend", "Breakfast"),
+    ("get_goals", "today", "on track", "Breakfast"), ("get_trends", "progress", "Eaten a day", "Back Squat"),
+    ("get_days", "progress", "Last 28 days", "Eaten a day"), ("get_cardio", "progress", "Outdoor Run", "Back Squat")])
+def test_a_read_that_fails_leaves_out_its_own_part_and_the_page_answers(full, monkeypatch, read, path, gone, stays):
+    address = pages()[0] if path == "today" else "/progress"
+    before = main_of(full.get(address).text).text()
+    assert gone in before and stays in before
+    monkeypatch.setattr(services, read, lambda *a, **k: NO_ACCOUNT)
+    r = full.get(address)
+    said = main_of(r.text).text()
+    assert r.status_code == 200 and gone not in said and stays in said
+
+
+def test_a_failed_empty_read_is_not_a_new_account(client, monkeypatch):
+    sign_in(client)
+    [today, *_] = pages()
+    first = "Hey, can you help me set up Spotter?"
+    assert first in client.get(today).text
+    monkeypatch.setattr(services, "account_empty", lambda *a: NO_ACCOUNT)
+    r = client.get(today)
+    assert r.status_code == 200 and first not in r.text
+
+
+def test_cardio_read_after_midnight_is_never_drawn_under_the_pages_day(client, monkeypatch):
+    """get_cardio is read once more when its day is not the page's; still another day, its part is left out."""
+    sign_in(client)
+    uid, clock = only_user().id, {"now": db.utcnow()}
+    ok(services.log_cardio(uid, {"exercise": "Outdoor Run", "minutes": 20}, "claude"))
+    monkeypatch.setattr(db, "utcnow", lambda: clock["now"])
+    real, now, later = services.get_cardio, clock["now"], clock["now"] + timedelta(days=1)
+    for at, reads, is_drawn in (([now], 1, True), ([later, now], 2, True), ([later, later], 2, False)):
+        seen = []
+
+        def cardio(user_id, *args, at=at, seen=seen):
+            clock["now"] = at[min(len(seen), len(at) - 1)]
+            seen.append(1)
+            out = real(user_id, *args)
+            clock["now"] = now
+            return out
+
+        monkeypatch.setattr(services, "get_cardio", cardio)
+        said = main_of(client.get("/progress").text).text()
+        assert len(seen) == reads and ("Outdoor Run" in said) == is_drawn, at
+
+
+def test_a_refused_weigh_in_keeps_the_page_and_what_was_typed(full):
+    [today, *_] = pages()
+    r = post(full, f"{today}/weigh-in", kg="abc<b>")
+    said = main_of(r.text).text()
+    assert r.status_code == 400 and "Weight trend" in said and "Breakfast" in said
+    assert 'value="abc&lt;b&gt;"' in r.text and "abc<b>" not in r.text
+
+
+def test_a_day_that_is_not_today_has_neither_the_trend_nor_the_goals(full):
+    """A day before today, and one after it, which has a page only when a change of time zone left an entry there."""
+    uid = only_user().id
+    ok(services.update_settings(uid, {"time_zone": "Pacific/Kiritimati"}, "web"))  # UTC+14
+    later = today_of(only_user())
+    ok(services.log_bodyweight(uid, {"kg": 79}, "claude"))
+    ok(services.update_settings(uid, {"time_zone": "Pacific/Pago_Pago"}, "web"))  # UTC-11
+    today = today_of(only_user())
+    assert later > today
+    for day, held in ((today - timedelta(days=2), "Breakfast"), (later, "79 kg")):
+        r = full.get(f"/day/{day}")
+        said = main_of(r.text).text().replace("\u00a0", " ")
+        assert r.status_code == 200 and held in said and "Weight trend" not in said and "on track" not in said, day

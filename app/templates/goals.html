@@ -1,158 +1,94 @@
-{% extends "base.html" %}
+{% extends "signed_in.html" %}
 {% block title %}Goals · Spotter{% endblock %}
 {% block main %}
-{% import "_parts.html" as parts %}
-{#- A goal's unit word, and a figure with it: reps and times body weight have none of their own (goals.KINDS). A distance is
-   in the person's unit. #}
-{%- macro unit_of(g) %}{{ unit_word("distance", units) if g.unit == "km" else goal_unit(g) }}{% endmacro %}
-{%- macro figure(g, value, widened=False) %}{% set text = value|show(goal_quantity(g), widened) %}{{ text }}{% if g.unit in ("reps", "times") %}&nbsp;{{ "rep" if g.unit == "reps" and text == "1" else unit_of(g) }}{% endif %}{% endmacro %}
-{% macro pace(g, value) %}{% if g.kind == "cardio_best" %}{{ value|show("time_pace") }}{% elif g.unit == "km" %}{{ "+" if value > 0 }}{{ value|show("km") }} a week{% elif g.unit == "times" %}{{ value|show("rate", True) }}&nbsp;{{ unit_of(g) }} a week{% else %}{{ value|show("weight_rate" if g.kind in ("bodyweight", "lift") else "rate", units=units) }}&nbsp;{{ goal_unit(g) }} a week{% endif %}{% endmacro %}
-
-{% macro status_form(goal_id, status, label, button="link", revision=none) %}
+{% import "_parts.html" as parts %}{% import "_rows.html" as rows %}
+{# Goals (contract signed-in-look.md): a row for each open goal with its one verdict and its way from start to target, which
+   opens on its path; then the week's targets, the day's amounts and the form that sets both; then the closed goals. A goal
+   is set by telling the assistant. The form that sets one by hand is drawn at ?kind=, or when it comes back refused. Every
+   word and figure of a goal is signed_in_web.goal's and limit's, from goal_charts' own fields. #}
+{% macro status_form(goal_id, status, label, revision=none) %}
 <form method="post" action="/goals/{{ goal_id }}/status" class="inline">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="status" value="{{ status }}">{% if revision %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
-  <button class="{{ button }}">{{ label }}</button>
+  <button class="link">{{ label }}</button>
   <input type="hidden" name="key" value="{{ form_key() }}">
 </form>
 {% endmacro %}
-
-{# Goals (section L): the page head, then in div.goals-main the strips and each open goal as its own
-   card, then the Closed goals card; Set a goal beside it. Each open goal reads goal_charts, unrounded: its now
-   figure and Plan line today print what plan_line prints (close-call rule 2), its words come from its own fields
-   (web.goal_words), and its path chart is charts.goal_svg of the same goal on the page's one today, with a legend
-   of what the chart draws (web.goal_chart). On the plan line, no Plan line today row (rule 3). #}
-<div class="page-head">
-  <h1>Goals</h1>
-</div>
-<div class="goals-main">
-  {% if saved %}{{ parts.saved_line(saved) }}{% endif %}
-  {% for note in notes %}<p class="notice goal-note">{{ note }}</p>{% endfor %}
-  {% if goals %}
-  <ul class="goals" aria-label="Open goals">
-    {% for g in goals %}
-    {% set q, w, chart = goal_quantity(g), words[g.goal_id], charts[g.goal_id] %}
-    <li class="goal" id="goal-{{ g.goal_id }}">
-      <div class="goal-head">
-        <div>
-          <h2><strong>{{ g.label }}</strong></h2>
-          <p class="goal-by">by {{ g.target_date|day(today) }}</p>
-        </div>
-      </div>
-      {% if g.latest is not none %}
-      <p class="goal-now figure"><span class="big">{% if g.latest_grade %}{{ g.latest_grade }}{% else %}{{ g.latest|show(q, w.widened, unit=False) }}{% if g.kind != "cardio_best" %}&nbsp;<span class="unit">{{ unit_of(g) }}</span>{% endif %}{% endif %}</span> <span class="figure-label">{{ w.now or "" }}</span></p>
-      {% else %}
-      <p class="goal-now figure"><span class="figure-label">Nothing logged yet</span></p>
-      {% endif %}
-      <dl class="standing">
-        <div>
-          <dt>{{ "Where it stands" if g.should_be_today is none else "Against the plan line" }}</dt>
-          {% if g.latest is none %}<dd class="plain">Nothing logged yet</dd>
-          {% else %}<dd>{{ w.heading or "" }}<span class="means">{{ g.plan_line }}</span>{% if w.days %}<span class="means">{{ w.days }}</span>{% endif %}</dd>
-          {% endif %}
-        </div>
-        <div>
-          <dt>By projection</dt>
-          <dd><span class="tag tag-status {{ w.tag_class }}">{{ w.tag }}</span>{% if w.means %}<span class="means">{{ w.means }}</span>{% endif %}</dd>
-        </div>
-      </dl>
-      {% if chart.svg %}
-      <figure class="goal-chart">
-        {{ chart.svg }}
-        <p class="legend" aria-hidden="true">{% for key, item in chart.legend %}<span><span class="{{ key }}"></span>{{ item }}</span>{% endfor %}</p>
-      </figure>
-      {% endif %}
-      <dl class="goal-facts">
-        <dt>Started</dt><dd>{% if g.start_value is not none and g.should_be_today is not none %}{{ figure(g, g.start_value) }}{% endif %}<span class="sub">{{ g.start_date|day(today) }}</span></dd>
-        {% if g.should_be_today is not none %}{% if g.vs_plan != "on the line" %}<dt>Plan line today</dt><dd>{{ figure(g, g.should_be_today, w.widened) }}</dd>{% endif %}
-        <dt>Needed</dt>{% if g.needed_per_week is not none %}<dd>{{ pace(g, g.needed_per_week) }}</dd>{% else %}<dd class="words">Not worked out yet</dd>{% endif %}
-        <dt>So far</dt>{% if g.actual_per_week is not none %}<dd>{{ pace(g, g.actual_per_week) }}</dd>{% else %}<dd class="words">Not enough data yet</dd>{% endif %}{% endif %}
-        <dt>When</dt>{% if g.status == "reached" %}<dd class="words">Reached</dd>{% elif g.projected_range %}<dd>{{ g.projected_note }}</dd>{% else %}<dd class="words">{{ g.projected_note }}</dd>{% endif %}
-      </dl>
-      {% if g.status == "behind" and not g.line_ended %}<p class="goal-ask">Ask your assistant how to reach this target by its date.</p>{% endif %}
-      <div class="goal-actions">
-        {{ status_form(g.goal_id, "hit", "Hit", "secondary", g.revision|default(none)) }}
-        {{ status_form(g.goal_id, "dropped", "Drop", revision=g.revision|default(none)) }}
-      </div>
-    </li>
-    {% endfor %}
-  </ul>
-  {% elif not limits %}
-  <div class="card is-empty">
-    <p class="empty-line">No open goals. Set one, or tell your assistant what you are aiming for.</p>
-  </div>
-  {% endif %}
-
-  {# A goal with limits: something to keep, with no target, no plan line and no day. It never says reached or behind. #}
-  {% if limits %}
-  <ul class="goals" aria-label="Limits">
-    {% for g in limits %}
-    {% set w, chart = words[g.goal_id], charts[g.goal_id] %}
-    <li class="goal" id="goal-{{ g.goal_id }}">
-      <div class="goal-head">
-        <div>
-          <h2><strong>{{ g.label }}</strong></h2>
-        </div>
-      </div>
-      {% if g.latest is none %}
-      <p class="goal-now figure"><span class="figure-label">Nothing logged yet</span></p>
-      {% else %}
-      <p class="goal-now figure"><span class="big">{% if g.unit == "grade" %}{{ g.latest }}{% else %}{{ g.latest|show(goal_quantity(g), g.widened, unit=False) }}{% if g.unit != "min" %}&nbsp;<span class="unit">{{ unit_of(g) }}</span>{% endif %}{% endif %}</span> <span class="figure-label">{{ w.now or "" }}</span></p>
-      {% endif %}
-      <dl class="standing">
-        <div>
-          <dt>Inside {{ "its limits" if g.aim == "between" else "its limit" }}</dt>
-          <dd><span class="tag tag-status {{ w.tag_class }}">{{ w.tag }}</span></dd>
-        </div>
-        <div>
-          <dt>Where it stands</dt>
-          <dd class="plain">{{ w.stands }}</dd>
-        </div>
-      </dl>
-      {% if chart.svg %}
-      <figure class="goal-chart">
-        {{ chart.svg }}
-        <p class="legend" aria-hidden="true">{% for key, item in chart.legend %}<span><span class="{{ key }}"></span>{{ item }}</span>{% endfor %}</p>
-      </figure>
-      {% endif %}
-      <dl class="goal-facts">
-        <dt>Set</dt><dd>{{ g.start_date|day(today) }}</dd>
-        {% if g.ends.low %}<dt>Least</dt><dd>{{ g.ends.low }}</dd>{% endif %}
-        {% if g.ends.high %}<dt>Most</dt><dd>{{ g.ends.high }}</dd>{% endif %}
-        <dt>Until</dt><dd>{% if g.target_date %}{{ g.target_date|day(today) }}{% else %}You close it{% endif %}</dd>
-      </dl>
-      <div class="goal-actions">
-        {{ status_form(g.goal_id, "dropped", "Close", "secondary", g.revision) }}
-      </div>
-    </li>
-    {% endfor %}
-  </ul>
-  {% endif %}
-
-  {% if closed %}
-  <section class="card" aria-labelledby="closed-goals-title">
-    <h2 id="closed-goals-title">Closed goals</h2>
-    <ul class="entries">
-      {% for g in closed %}
-      <li class="entry-line" id="goal-{{ g.goal_id }}">
-        <div class="entry-main"><span class="entry-name">{{ g.label }}</span>{% if g.closed_at %}<span class="entry-figures">Closed {{ g.closed_at|day_utc(zone, today) }}</span>{% endif %}</div>
-        <span class="entry-tags"><span class="tag tag-closed">{{ closed_words.get(g.status, g.status) }}</span></span>
-        <span class="entry-actions">{{ status_form(g.goal_id, "open", "Reopen", revision=g.revision|default(none)) }}</span>
-      </li>
+<header class="head plain"><h1>Goals</h1></header>
+{% if saved %}{{ parts.saved_line(saved) }}{% endif %}
+{% for note in notes %}<p class="notice goal-note">{{ note }}</p>{% endfor %}
+{% set fresh = not (rows_of or closed or amounts or week) %}
+{% if fresh %}
+{% call rows.hello("runner", "What are you after?", "Stronger, lighter, faster: say it in your own words. Your AI sets the goal with you, and it shows here." if sends else "Sending to your AI is off. You can set a goal by hand, and it shows here.", "Hey, help me set a goal in Spotter." if sends else none) %}
+{% if not asked %}<a class="first" href="/goals?kind={{ kind }}#set-goal">{{ "Or set one by hand" if sends else "Set a goal by hand" }}</a>{% endif %}
+{% endcall %}
+{% endif %}
+<div class="cols"><div class="col">
+{% if rows_of %}
+<section class="part" aria-labelledby="goals-title"><h2 id="goals-title">Your goals</h2>
+  <p class="big">{{ standing[0]|show("count") }} of {{ standing[1]|show("count") }} on track</p>
+  {% if rows_of|selectattr("planned")|list %}<p class="note">Dashed mark: today's plan.</p>{% endif %}</section>
+<ul class="list under" aria-label="Open goals">
+  {% for g in rows_of %}
+  <li><details class="goal" id="goal-{{ g.id }}"><summary><strong>{{ g.label }}</strong><em{% if not g.good %} class="open"{% endif %}>{{ g.verdict }}</em>{{ g.way }}<small>{{ g.small }}</small></summary><div class="inside"{% if g.path %} data-read{% endif %}>
+    {% if g.path %}{{ g.path }}<p class="ends note"><span data-read-name>{{ g.ends[0] }}</span><span data-read-figure>{{ g.ends[1] }}</span></p>{% endif %}
+    <dl class="facts">{% for term, value in g.facts %}{{ rows.fact(term, value) }}{% endfor %}</dl>
+    {% if g.when %}<p class="note">{{ g.when }}</p>{% endif %}
+    <span class="entry-actions">{% if g.limit %}{{ status_form(g.id, "dropped", "Close it", g.revision) }}{% else %}{{ status_form(g.id, "hit", "I hit it", g.revision) }}{{ status_form(g.id, "dropped", "Drop it", g.revision) }}{% endif %}</span>
+  </div></details></li>
+  {% endfor %}
+</ul>
+{% endif %}
+</div><div class="col">
+{% if week %}
+<section class="part" aria-labelledby="week-title"><h2 id="week-title">Last 7 days</h2><div class="bars week-bars">{% for one in week %}{{ rows.against(one) }}{% endfor %}</div></section>
+{% endif %}
+{% if amounts %}
+<section class="part" aria-labelledby="amounts-title"><h2 id="amounts-title">Every day</h2>
+  <dl class="four">{% for figure, word in amounts %}<div><dt>{{ word }}</dt><dd>{{ figure }}</dd></div>{% endfor %}</dl></section>
+{% endif %}
+<div class="list end">
+  {# Each amount is the stored value through formatting.field, or what was typed when the form comes back. #}
+  {% call rows.row("Change these amounts" if amounts or week else "Set daily and weekly amounts", open=targets_open, id=target_card) %}
+    <p class="note">Leave one empty to have none.</p>
+    <form class="stack amounts" method="post" action="/settings/targets#{{ target_card }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if targets_loose %}<div class="error">{% for words in targets_loose %}<p>{{ words }}</p>{% endfor %}</div>{% endif %}
+      {% for field, label in [("calorie_target_kcal", "Calories a day (kcal)"),
+                              ("protein_target_g", "Protein a day (g)"),
+                              ("carbs_target_g", "Carbs a day (g)"),
+                              ("fat_target_g", "Fat a day (g)"),
+                              ("target_sessions_per_week", "Lift sessions a week"),
+                              ("target_cardio_minutes_per_week", "Cardio a week (min)")] %}
+      {{ parts.field(field, field, label, target_errors.get(field), targets[field], inputmode="numeric") }}
       {% endfor %}
-    </ul>
-  </section>
+      <label class="choice">
+        <input type="checkbox" name="add_back_exercise_kcal"{% if add_back %} checked{% endif %}>
+        <span>Add cardio back: show a net total, food minus cardio calories</span>
+      </label>
+      <div class="form-actions"><button class="primary">Save</button></div>
+      <input type="hidden" name="key" value="{{ form_key() }}">
+    </form>
+  {% endcall %}
+  {% if closed %}
+  {% call rows.row("Closed goals", closed|length|show("count")) %}<ul>
+    {% for g in closed %}
+    <li id="goal-{{ g.goal_id }}"><span>{{ g.label }}</span><span class="note">{{ closed_words.get(g.status, g.status) }}{% if g.closed_at %}, {{ g.closed_at|day_utc(zone, today) }}{% endif %}</span>
+      <span class="entry-actions">{{ status_form(g.goal_id, "open", "Reopen", g.revision|default(none)) }}</span></li>
+    {% endfor %}
+  </ul>{% endcall %}
   {% endif %}
+  {% if not fresh and not asked %}<p class="note last">{% if sends %}A new goal: tell your AI what you want, in your own words. It sets it with you. <a href="/goals?kind={{ kind }}#set-goal">Or set it by hand.</a>{% else %}<a href="/goals?kind={{ kind }}#set-goal">Set a goal by hand.</a>{% endif %}</p>{% endif %}
 </div>
-
-<aside class="card set-goal" id="set-goal" aria-labelledby="set-goal-title">
+{% if asked %}
+<aside class="part end set-goal" id="set-goal" aria-labelledby="set-goal-title">
   <h2 id="set-goal-title">Set a goal</h2>
   {# One kind at a time (section L, Set a goal): the segments are links, the current one the form's kind. The form
      shows only that kind's fields, each error under its own field in the page's own words (web.goal_errors), and
      one not tied to a field the form draws at the top. Where you are now shows only for its own error or when the
-     person typed one. The action's #set-goal lands a refused post on this card. The redirect after a goal is set
+     person typed one. The action's #set-goal lands a refused post on this form. The redirect after a goal is set
      names #top (web.GOAL_POST_LANDS), so "Goal set." is in view. #}
-  <nav class="segments" aria-label="Kind of goal">
+  <nav class="segments kinds" aria-label="Kind of goal">
     {% for value, words in kinds %}<a href="/goals?kind={{ value }}#set-goal"{% if value == kind %} aria-current="true"{% endif %}>{{ words }}</a>
     {% endfor %}
   </nav>
@@ -189,4 +125,6 @@
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
 </aside>
+{% endif %}
+</div></div>
 {% endblock %}
