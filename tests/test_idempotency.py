@@ -1164,7 +1164,7 @@ def test_a_weigh_in_between_the_two_sends_moves_the_start_so_the_second_is_anoth
     user = make_user()
     services.log_bodyweight(user.id, {"kg": 80}, "claude")
     first = services.set_goal(user.id, {**GOALS["bodyweight"], "start_value": None}, "claude")
-    services.log_bodyweight(user.id, {"kg": 82, "date": day(-1)}, "claude")  # the 7-day average is now 81
+    services.log_bodyweight(user.id, {"kg": 81}, "claude")  # weighed again: the latest weigh-in is now 81
     other = services.set_goal(user.id, {**GOALS["bodyweight"], "start_value": None}, "claude")
     assert (first["goal"]["start_value"], other["goal"]["start_value"]) == (80, 81) and count(Goal) == 2
     assert other["id"] != first["id"] and "Both are kept" in other["warnings"][0]
