@@ -65,6 +65,18 @@ def test_what_a_person_typed_is_shown_as_typed(draw):
     assert frame.query_selector("img") is None and frame.title() == "Spotter"
 
 
+def test_red_is_for_what_is_over_a_goal_to_stay_under_and_for_nothing_else(draw):
+    """The same on a dial and on a bar; a new best is gold."""
+    red = """[...document.querySelectorAll('.log *')].filter(e => (e.localName !== 'path' ? getComputedStyle(e).backgroundColor
+        : e.getAttribute('d') && getComputedStyle(e).stroke) === 'rgb(229, 73, 45)').length"""
+    past = lambda under: {**FOOD["dials"][0], "now": 2300, "under": under, "parts": [[1600, "Lunch", "1,600"], [700, "This dinner", "700"], [0, "Over the goal", "300"]]}
+    for many in (1, 4):
+        for under, seen in ((True, 1), (False, 0)):
+            frame = draw({"tiles": [{**FOOD, "dials": [past(True)][:many - 1] + [past(under)] * min(many, 3), "foods": []}], "lines": []})
+            assert frame.evaluate(red) == (seen if many == 1 else 1 + 3 * seen), (many, under)
+    assert draw({"tiles": [{**LIFT, "trail": {**LIFT["trail"], "passed": True}}], "lines": []}).evaluate(red) == 0
+
+
 @pytest.mark.parametrize("card, last", [(FOOD, "Left today, 780 kcal"), (LIFT, "15 Dec, 116.7 kg")], ids=["a dial", "a line"])
 def test_a_graph_answers_to_mouse_finger_and_keys(draw, card, last):
     frame = draw({"tiles": [card], "lines": []})
@@ -95,3 +107,13 @@ def test_a_graph_answers_to_mouse_finger_and_keys(draw, card, last):
     ({}, "Logged")], ids=["a log", "a refusal", "nothing at all"])
 def test_a_card_whose_figures_were_kept_back_is_1_plain_line(draw, answer, words):
     assert " ".join(draw(**answer).inner_text(".lines").split()) == words
+
+
+@pytest.mark.parametrize("days, dotted", [(range(1, 29, 3), True), (range(1, 29), True), ([d / 3 for d in range(3, 85)], False)],
+                         ids=["every third day", "every day", "too many"])
+def test_each_point_of_a_line_is_a_dot_where_there_is_room(draw, days, dotted):
+    stamps = [f"2026-11-{int(d):02}" for d in days]
+    points = [[day, 80 + n % 3, day, f"{80 + n % 3} kg"] for n, day in enumerate(stamps)]
+    frame = draw({"tiles": [{**LIFT, "trail": {**LIFT["trail"], "points": points, "breaks": []}}], "lines": []})
+    seen = frame.eval_on_selector(".dots", "e => getComputedStyle(e).display !== 'none' && (e.getAttribute('d').match(/M/g) || []).length")
+    assert seen == (len(points) if dotted else False)

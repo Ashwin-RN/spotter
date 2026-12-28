@@ -98,6 +98,23 @@ def test_a_day_past_its_goal_says_how_far_over(chat):
     assert "300 kcal over the 1,500 kcal target" in chat.said["summary"]
 
 
+def test_only_a_goal_to_stay_under_can_be_red(chat):
+    chat.settings(calorie_target_kcal=1500, protein_target_g=100, carbs_target_g=150, fat_target_g=60)
+    dials = chat.tile(**food(("Feast", 1800, {"protein_g": 130, "carbs_g": 170, "fat_g": 70})))["dials"]
+    assert all(d["says"].endswith("over") for d in dials)
+    assert {d["name"]: d["under"] for d in dials} == {"Calories": True, "Protein": False, "Carbs": False, "Fat": False}
+
+
+def test_a_goal_reached_is_marked_as_a_best_is(chat):
+    for n in (24, 18, 12, 6):
+        chat.send(**weigh(80, n=n))
+    call(chat.client, chat.token, "set_goal", kind="bodyweight", target_value=79, target_date=ago(-60))
+    assert "passed" not in chat.tile(**weigh(79.9))["trail"]
+    chat.clock[0] += timedelta(days=7)
+    tile = chat.tile(**weigh(78, n=-7))
+    assert tile["best"] == "Reached" and tile["trail"]["passed"]
+
+
 def test_a_day_with_no_goal_at_all_has_what_was_eaten_and_nothing_left(chat):
     dial, = chat.tile(**food(("Rice", 400, {})))["dials"]
     assert (dial["left"], dial["says"], dial["parts"]) == ("400", "kcal", [[400, "This dinner", "400"]]) and "of" not in dial
@@ -220,13 +237,15 @@ def test_cardio_with_no_distance_has_its_time_and_never_a_pace(chat):
     assert tile["figure"] == "45:00" and tile["trail"]["reads"] == "40:00 to 45:00" and tile["trail"]["says"] == "Time, last 2 sessions"
 
 
-def test_a_weigh_in_has_its_smoothed_line_and_its_goal(chat):
+def test_a_weigh_in_is_on_the_line_of_the_weigh_ins_themselves_with_its_goal(chat):
     for n in range(20, 0, -2):
         chat.send(**weigh(80 + n / 20, n=n))
     ok(call(chat.client, chat.token, "set_goal", kind="bodyweight", target_value=78, weight_unit="kg", target_date="2027-03-04"))
     tile = chat.tile(**weigh(79.9))
     assert tile["figure"] == "79.9 kg" and tile["note"] == "Goal: 78 kg by 4 Mar 2027."
-    assert tile["trail"]["aim"] == "Goal 78 kg" and tile["trail"]["says"] == "Smoothed, since 27 Nov"
+    assert tile["trail"]["aim"] == "Goal 78 kg" and tile["trail"]["says"] == "Weigh-ins, since 27 Nov"
+    assert [p[1] for p in tile["trail"]["points"]] == [*(80 + n / 20 for n in range(20, 0, -2)), 79.9]
+    assert tile["trail"]["points"][-1][3] == tile["figure"] and "average" not in json.dumps(tile) and "mooth" not in json.dumps(tile)
     progress = call(chat.client, chat.token, "get_goals")["goals"][0]
     assert tile.get("best", "").lower() in ("", progress["status"])  # no more than the goal's own page says
 
@@ -305,7 +324,7 @@ def test_a_repeat_and_a_call_sent_again_are_there_already(chat):
 
 
 @pytest.mark.parametrize("sent, words", [
-    ({"date": "2027-02-03"}, "That day is still to come."), ({"date": "2020-01-01"}, "That day is more than 2 years ago."),
+    ({"date": "2027-02-03"}, "Wed 3 Feb 2027 is still to come."), ({"date": "2020-01-01"}, "Wed 1 Jan 2020 is more than 2 years ago."),
     ({"parts": [{"movement": "Bench Press", "reps": 8, "weight_kg": -900}]}, cards.SAYS_WHY)])
 def test_a_refusal_is_1_plain_line_and_no_field_name(chat, sent, words):
     assert chat.line(**{**chat.lifts("Back Squat", 100), **sent}) == {"mark": "none", "name": "Not logged", "words": words}
@@ -314,10 +333,14 @@ def test_a_refusal_is_1_plain_line_and_no_field_name(chat, sent, words):
 def test_what_waits_for_a_yes_is_not_logged_yet(chat):
     chat.send(**chat.lifts("Bench Press", 80, n=3))
     line = chat.line(**chat.lifts("Bench Press", 180, sets=1))
-    assert line == {"mark": "none", "name": "Not logged yet", "words": "Bench Press 1 × 5 at 180 kg on Thu 17 Dec. Is it right?"}
+    assert line == {"mark": "none", "name": "Not logged yet", "words":
+                    f"{chat.said['held'][0]['why']} Is it right?"}
+    assert "80 kg" in line["words"] and "180 kg" in line["words"]
     for n in range(5, 0, -1):
         chat.send(**weigh(80, n=n))
-    assert chat.line(**weigh(95))["words"] == "Body weight 95 kg. Is it right?"
+    line = chat.line(**weigh(95))
+    assert line["name"] == "Not logged yet: Body weight" and line["figure"] == "95 kg"
+    assert line["words"] == f"{chat.said['message']} Is it right?"
     card = chat.send(items=[weigh(95), food(("Rice", 200, {}))])
     assert [t["kind"] for t in card["tiles"]] == ["food"] and card["lines"][0]["mark"] == "none"
 
@@ -343,9 +366,9 @@ def test_a_correction_of_today_s_food_says_what_is_left_of_the_goals_it_moved(ch
     chat.send(**food(("Banana", 105, {}), ("Peanuts", 136, {"protein_g": 6})))
     banana, peanuts = chat.said["ids"]
     fix = lambda entry, revision, **details: chat.line("edit_entry", kind="food", entry_id=entry, revision=revision, details=details)
-    assert fix(banana, 1, kcal=120)["words"] == "kcal from 105 to 120. 1,744 kcal left today."
-    assert fix(peanuts, 1, kcal=2500)["words"] == "kcal from 136 to 2,500. 620 kcal over today."
-    assert fix(peanuts, 2, protein_g=10)["words"] == "protein from 6 to 10. Protein: 90 g left at most today."
+    assert fix(banana, 1, kcal=120)["words"] == "kcal from 105 to 120. 1,744 left today."
+    assert fix(peanuts, 1, kcal=2500)["words"] == "kcal from 136 to 2,500. 620 over today."
+    assert fix(peanuts, 2, protein_g=10)["words"] == "protein from 6 to 10. 90 left at most today."
     assert "left" not in fix(peanuts, 3, portion="2 handfuls")["words"]
     assert fix(peanuts, 4, portion="2 handfuls") == {
         "mark": "same", "name": "Nothing to change: Peanuts", "words": "Thu 17 Dec.", "figure": "2,500 kcal"}
@@ -405,3 +428,57 @@ def test_a_card_that_cannot_be_worked_out_costs_nothing_but_the_card(chat, monke
     monkeypatch.setattr(cards.food, "day_numbers", broken)
     assert cards.of(chat.uid, "log", chat.said, chat.clock[0]) is None
     assert "A card could not be worked out" in logs.text and "Salmon" not in logs.text
+
+
+# ================================================================ one message, one card
+
+def rest(n):
+    return {"kind": "day", "date": ago(n), "details": {"about": "training", "state": "rest day"}}
+
+
+def tape(kind, value):
+    return {"kind": "measurement", "details": {"kind": kind, "value": value}}
+
+
+def shape(card):
+    return [tile["name"] for tile in card["tiles"]], [(line["mark"], line["name"], line.get("words", "")) for line in card["lines"]]
+
+
+@pytest.mark.parametrize("days, name, words", [
+    ((2, 1), "Rest days", "Tue 15 and Wed 16 Dec."), ((1,), "Rest day", "Wed 16 Dec."), ((6, 5, 4, 3, 2, 1), "Rest days", "11 to 16 Dec."),
+    ((6, 4, 1), "Rest days", "Fri 11, Sun 13 and Wed 16 Dec."), ((9, 8, 7, 1), "Rest days", "8 to 10 and Wed 16 Dec."),
+    ((18, 17, 1), "Rest days", "Sun 29 Nov, Mon 30 Nov and Wed 16 Dec.")])
+def test_rest_days_are_1_line_with_their_days_alone_and_under_a_workout(chat, days, name, words):
+    assert shape(chat.send(items=[rest(n) for n in days])) == ([], [("new", name, words)])
+    again = chat.send(items=[*(rest(n) for n in days), chat.lifts("Back Squat", 100)])
+    assert shape(again) == (["Back Squat"], [("same", f"Already logged: {name}", words)])
+
+
+def test_the_latest_day_with_something_to_draw_leads_and_another_day_is_a_line(chat):
+    card = chat.send(items=[food(("Dal", 300, {}), ("Rice", 250, {}), n=1), run(5, 30)])
+    assert shape(card) == (["Outdoor Run"], [("new", "Dinner, Wed 16 Dec", "Dal, Rice.")]) and card["lines"][0]["figure"] == "550 kcal"
+    card = chat.send(items=[chat.lifts("Back Squat", 90 + n, n=n) for n in (5, 3, 1)] + [rest(2)])
+    assert shape(card) == (["Back Squat, Wed 16 Dec"], [
+        ("new", "Back Squat, Sat 12 Dec", "3 × 5 at 95 kg."), ("new", "Back Squat, Mon 14 Dec", "3 × 5 at 93 kg."),
+        ("new", "Rest day", "Tue 15 Dec.")])
+
+
+def test_what_waits_is_said_once_and_first_beside_what_was_saved(chat):
+    chat.send(**chat.lifts("Bench Press", 80, n=3))
+    card = chat.send(items=[run(5, 30), tape("sleep_hours", 7.5), chat.lifts("Bench Press", 180, sets=1)])
+    assert [tile["name"] for tile in card["tiles"]] == ["Outdoor Run"]
+    assert [(line["mark"], line["name"]) for line in card["lines"]] == [("none", "Not logged yet"), ("new", "Sleep")]
+
+
+def test_a_part_that_is_refused_says_that_nothing_of_the_message_was_logged(chat):
+    line = chat.line(items=[run(5, 30), {**chat.lifts("Back Squat", 100), "date": ago(-1)}])
+    assert line == {"mark": "none", "name": "Nothing logged", "words": "Fri 18 Dec is still to come."}
+
+
+def test_more_than_there_is_room_for_is_named_in_the_last_line(chat):
+    small = [tape("sleep_hours", 7.5), tape("waist", 84), tape("steps", 8400), rest(1), tape("hips", 95)]
+    assert len(chat.send(items=small)["lines"]) == 5  # alone they all have room
+    card = chat.send(items=[run(5, 30), tape("chest", 100), tape("arm", 38), tape("thigh", 58), rest(2), tape("steps", 9100)])
+    assert len(card["lines"]) == cards.BESIDE
+    last = card["lines"][-1]
+    assert last["name"] == "And 2 more" and len(last["words"].split(", ")) == 2

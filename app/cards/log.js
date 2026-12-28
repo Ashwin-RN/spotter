@@ -176,16 +176,19 @@ function meals(gauges, foods, tell, head) {
   }
 }
 
+/** Where red begins: past a goal to stay under, and nowhere else. Red has no other meaning on a card. */
+const redFrom = d => d.under ? d.of : Infinity;
+
 /** A part of the day's goal, as a speedometer. A tenth is one block. The mark stands at 5/6 of the way round, so there is room to
     go past it. */
 function dial(d) {
-  const { name, now, add, of, left, says, whole } = d, FULL = full(d), FROM = -200, TURN = 220, R = 82, before = now - add;
+  const { name, now, add, of, left, says, whole } = d, FULL = full(d), FROM = -200, TURN = 220, R = 82, before = now - add, red = redFrom(d);
   const at = v => FROM + between(0, v / FULL, 1) * TURN;
   const p = (deg, r) => `${(100 + r * Math.cos(deg * Math.PI / 180)).toFixed(2)} ${(100 + r * Math.sin(deg * Math.PI / 180)).toFixed(2)}`;
   const round = (a, b, r) => at(b) - at(a) < .3 ? '' : `M${p(at(a), r)}A${r} ${r} 0 ${at(b) - at(a) > 180 ? 1 : 0} 1 ${p(at(b), r)}`;
   const arc = (kind, a, b) => `<path class="${kind}" d="${round(a, b, R)}"/>`;
   const seams = Array.from({ length: 11 }, (_, i) => i + 1).filter(i => i !== 10).map(i => `M${p(at(i * of / 10), 70)}L${p(at(i * of / 10), 94)}`).join('');
-  const box = drawn('dial', `<circle class="face" cx="100" cy="100" r="62"/>${arc('track', 0, FULL)}${arc('before', 0, Math.min(before, of))}${arc('mine', Math.min(before, of), Math.min(now, of))}${arc('past', of, now)}<path class="seams" d="${seams}"/><path class="mark" d="M${p(at(of), 66)}L${p(at(of), 99)}"/><path class="pick"/><g class="needle" style="--at:${(at(now) + 90).toFixed(1)}deg;--from:${FROM + 90}deg"><path d="M95.8 37L100 2L104.2 37Z"/></g>`, 200, 136);
+  const box = drawn('dial', `<circle class="face" cx="100" cy="100" r="62"/>${arc('track', 0, FULL)}${arc('before', 0, Math.min(before, red))}${arc('mine', Math.min(before, red), Math.min(now, red))}${arc('past', red, now)}<path class="seams" d="${seams}"/><path class="bed" d="M${p(at(of), 70)}L${p(at(of), 94)}"/><path class="mark" d="M${p(at(of), 66)}L${p(at(of), 99)}"/><path class="pick"/><g class="needle" style="--at:${(at(now) + 90).toFixed(1)}deg;--from:${FROM + 90}deg"><path d="M95.8 37L100 2L104.2 37Z"/></g>`, 200, 136);
   box.append(make('p', 'left', make('b', '', left), says));
   const svg = box.querySelector('svg'), pick = box.querySelector('.pick');
   return {
@@ -200,8 +203,8 @@ function dial(d) {
 
 /** The same as a bar: for a thing with no goal, and for a row of many. */
 function bar(d, when) {
-  const { name, now, add, left, says, whole } = d, of = d.of ?? Infinity, top = full(d), old = now - add; // the dial's own scale and mark
-  const cut = [['before', Math.min(old, of)], ['mine', Math.min(now, of) - Math.min(old, of)], ['past', Math.min(now, top) - of], ['', top - now]];
+  const { name, now, add, left, says, whole } = d, red = redFrom(d), top = full(d), old = Math.min(now - add, top), shown = Math.min(now, top); // the dial's own scale and mark
+  const cut = [['before', Math.min(old, red)], ['mine', Math.min(shown, red) - Math.min(old, red)], ['past', shown - red], ['', top - now]];
   const pick = make('i', 'pick'), way = make('div', d.of ? 'bar' : 'bar open', ...cut.filter(x => x[1] > 0).map(([kind, v]) => {
     const i = make('i', kind);
     i.style.flexGrow = String(v);
@@ -237,6 +240,7 @@ function together(all, when) {
 // ---------------------------------------------------------------- a line on its water
 
 const WATER = [['field', 0], ['field-2', 13], ['field-3', 30]]; // 3 flat blocks of colour that take the line's own shape, like a wave cut in wood
+const APART = 9; // px between the points of a line, on average, for each to have its dot: closer, the dots would run together
 let made = 0;
 function trail({ says, reads, points, breaks = [], goal, aim, passed }, tell) {
   const W = 300, H = 124, FLOOR = 62, END = 280, v = points.map(p => p[1]), last = points.length - 1;
@@ -250,7 +254,9 @@ function trail({ says, reads, points, breaks = [], goal, aim, passed }, tell) {
   // Where the record breaks off the pen is lifted: nobody knows what was between.
   const line = v.map((_, i) => i && !breaks.includes(i - 1) ? `L${step(i)}` : `M${step(i)}h0`).join('');
   const level = goal === undefined ? '' : `<path class="goal" d="M0 ${y(goal).toFixed(1)}H${W}"/>`;
-  const box = drawn('trail', `<clipPath id="${id}c"><path id="${id}" d="${shore}H${W}V${H}H0Z"/></clipPath><g clip-path="url(#${id}c)">${WATER.map(([c, down]) => `<use href="#${id}" y="${down}" class="${c}"/>`).join('')}</g>${level}<path class="line" d="${line}"/>`, W, H, 'preserveAspectRatio="none"');
+  const box = drawn('trail', `<clipPath id="${id}c"><path id="${id}" d="${shore}H${W}V${H}H0Z"/></clipPath><g clip-path="url(#${id}c)">${WATER.map(([c, down]) => `<use href="#${id}" y="${down}" class="${c}"/>`).join('')}</g>${level}<path class="line" d="${line}"/><path class="dots" d="${v.map((_, i) => `M${step(i)}h0`).join('')}"/>`, W, H, 'preserveAspectRatio="none"');
+  const dots = box.querySelector('.dots');
+  new ResizeObserver(() => { dots.style.display = box.clientWidth * END / W / last < APART ? 'none' : ''; }).observe(box);
   const sun = make('i', passed ? 'sun passed' : 'sun');
   sun.style.left = `${END / W * 100}%`; sun.style.top = `${y(v[last]) / H * 100}%`;
   box.append(sun, make('p', 'says', says, make('span', '', `: ${reads}`)));

@@ -9,7 +9,7 @@ This file holds each way an answer can be shown (its "form"), how much data it n
 3. A day with nothing logged is unknown. Draw a gap, a short dash or, in a calendar, an empty outline. Never draw a 0 [6, S].
 4. One picture has one scale. For two units, draw two charts on the same dates, one above the other [4, S].
 5. Bars start at 0. A line chart never zooms in so far that normal wobble fills it: its height covers at least 4 small changes (`data.md`). The words give the change with its unit [9, 10, S].
-6. Show the days behind an average: faint dots under a trend line, and dots instead of two average bars [13, 14].
+6. Draw day by day readings, such as body weight, as they are: the line goes through the readings themselves. Show the days behind an average, with dots instead of two average bars [13, 14]. This rule used to ask for faint dots under a trend line, from the same two sources. The owner chose otherwise on 28 December 2026, because a smoothed weight ran behind the scale.
 7. Say how much data it rests on: "18 of 28 days logged" [6, S].
 8. Call an estimate an estimate, on the picture too [S].
 9. A title gives the thing and the dates. It does not give a verdict [11].
@@ -31,7 +31,7 @@ The last column says where Spotter draws the form on 26 December 2026. "Page" is
 |---|---|---|---|---|
 | sentence | One fact | Words only | 1 entry | page, card |
 | list | The entries that match a search | Rows, newest first | 1 entry | page, card |
-| line | How a value moved over time | Dates across, value up | 2 entries for dots, 5 for a trend line | page, card |
+| line | How a value moved over time | Dates across, value up | 2 entries for dots, 5 for a line | page, card |
 | bars | An amount for each day or week | Dates across, bars up from 0 | 2 logged days | page, card |
 | days | Which days something was done, planned or logged | A calendar grid, one mark a day | 1 week | card |
 | clock | Which weekday or hour something happens | A column for each weekday, or a grid of weekday by hour | 5 days in a column to mark its middle, fewer as dots | page, as a row of dots for each weekday or a bar for each hour. Card, weekday only |
@@ -54,9 +54,9 @@ The last column says where Spotter draws the form on 26 December 2026. "Page" is
 
 **list.** Date, thing, figure. Show 5 rows in a chat and the rest on the page. Show the word that matched the search.
 
-**line.** Draw each reading as a faint dot and the trend as one solid line, 2 px wide. Print the figure at the first and the last point. When a gap is over 3 times the usual gap, break the line there and say how many days are missing. With 2 to 4 readings, show dots and the change, and no line. A session result, such as an estimated max, is drawn as joined dots with the best one marked. It is never smoothed.
+**line.** Draw one solid line, 2 px wide, through the readings themselves. Each reading is a small dot where there is room, and where the dots would run together it is the plain line: the space between the points decides, not the range. Only for a range over 3 months (92 days), draw one point a week, that week's plain average, and say so on the picture: "Average of each week". Print the figure at the first and the last point. When a gap is over 3 times the usual gap, break the line there and say how many days are missing. With 2 to 4 readings, show dots and the change, and no line. A session result, such as an estimated max, is drawn as joined dots with the best one marked. It is never smoothed.
 
-**bars.** Draw one bar a day for up to 4 weeks, and one bar a week for longer. For food, sleep, steps and water, a week's bar is the average of its logged days. For minutes, kilometres and sets it is the total. The target is a dashed line across. The day or week still going on is hollow. A bar over the target keeps the same colour.
+**bars.** Draw one bar a day for up to 4 weeks, and one bar a week for longer. For food, sleep, steps and water, a week's bar is the average of its logged days. For minutes, kilometres and sets it is the total. The target is a dashed line across. The day or week still going on is hollow. A bar over the target keeps the same colour. On a card in the chat, the part that is over a target to stay under, such as calories, is red. Past any other target it keeps its colour.
 
 **days.** A calendar grid of weeks, Monday first. Filled means done. A ring means planned, with nothing logged. A small dot means nothing planned and nothing logged. When the question is whether enough was logged, filled means something was logged and an empty outline means nothing was. Once Spotter records it, filled means everything was logged and half means part of it. Do not count streaks and do not show a broken chain [16, S].
 
@@ -66,7 +66,7 @@ The last column says where Spotter draws the form on 26 December 2026. "Page" is
 
 **body.** Draw the front and back of a body in 3 steps of one colour, with sets a week in words beside each part. Use it only for weeks or months, and only when the question is about muscles [S].
 
-**path.** The plan is a dashed line from start to target. What happened is dots and a trend line. What may come is a widening range, never one line to one date: a narrow range for what is likely, inside a wide one for what is possible [12, S]. Both stop at the target, or after twice the length of time they are based on. In words: "between 3 and 24 March, if it goes on like the last 6 weeks".
+**path.** The plan is a dashed line from start to target. What happened is drawn as **line** says: through the entries themselves. What may come is a widening range, never one line to one date: a narrow range for what is likely, inside a wide one for what is possible [12, S]. Both stop at the target, or after twice the length of time they are based on. In words: "between 3 and 24 March, if it goes on like the last 6 weeks".
 
 **band.** Shade the person's usual range: their own last 28 days before today, without about the lowest tenth and the highest tenth P. With 28 days it runs from the 3rd lowest to the 3rd highest. Under 20 days there is no range. Today is a filled dot. Say what was, never a chance: "between 52 and 58 on 24 of your last 28 days". Days close together are alike, so a day outside the range is common. State it without alarm. State three in a row too, and never call it a sign of anything. Use the person's own range and no other: people differ by up to 70 beats in resting heart rate [81].
 
