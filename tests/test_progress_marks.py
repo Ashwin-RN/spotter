@@ -9,6 +9,7 @@ from app import db, services
 from app.models import User
 from app.services import happened, spells
 
+from .test_pages_text import parse
 from .test_time_frames import TODAY, ago, squat, weigh
 from .test_web import client, only_user, pinned, seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -43,7 +44,10 @@ def test_what_was_going_on_in_the_chart_s_days_is_marked_and_said(signed_in, add
     event(uid, "ill", "flu", 14, 10)
     event(uid, "away", "old trip", 400, 390)  # before the chart's first day
     marked = page.get(address).text
-    assert marked.count("mark-word") == 1 and "flu" in marked and "old trip" not in marked
+    # The days are shaded once on the chart, and the words stand under it. A lift's chart carries the word on it too.
+    [bands], [said] = (parse(marked).find_all(tag, name) for tag, name in (("g", "mark-bands"), ("ul", "mark-says")))
+    assert len(bands.find_all("rect")) == 1 and [li.text().split(":")[1].strip() for li in said.find_all("li")] == ["flu"]
+    assert marked.count("mark-word") == (1 if address == "/progress/back-squat" else 0) and "old trip" not in marked
 
 
 def test_only_what_the_person_said_happened_is_marked(signed_in):
@@ -53,13 +57,15 @@ def test_only_what_the_person_said_happened_is_marked(signed_in):
     for goal in (2000, 2200):
         assert "error" not in services.update_settings(uid, {"calorie_target_kcal": goal}, "web")
     assert {"off", "target"} <= {x.source for x in every(uid)}
-    assert all("mark-word" not in page.get(address).text for address in PAGES)
+    assert all("mark-word" not in page.get(address).text and "mark-says" not in page.get(address).text for address in PAGES)
 
 
 def test_another_person_s_is_not(signed_in, make_user):
     page, _ = signed_in
     event(make_user().id, "ill", "flu", 14, 10)
-    assert all("mark-word" not in page.get(address).text for address in PAGES)
+    for address in PAGES:
+        text = page.get(address).text
+        assert "mark-word" not in text and "mark-says" not in text and "mark-bands" not in text and "flu" not in text, address
 
 
 def test_a_lift_with_no_chart_marks_nothing(client, pinned):  # noqa: F811
@@ -68,4 +74,5 @@ def test_a_lift_with_no_chart_marks_nothing(client, pinned):  # noqa: F811
     assert "error" not in services.log_lifts(uid, {"date": (TODAY - timedelta(days=1)).isoformat(),
                                                    "sets": [{"exercise": "Pull Up", "weight_kg": 0, "reps": 8}]}, "claude")
     event(uid, "ill", "flu", 5, 0)
-    assert "mark-word" not in client.get("/progress/pull-up").text
+    bare = client.get("/progress/pull-up").text
+    assert "mark-word" not in bare and "mark-says" not in bare

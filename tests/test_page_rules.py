@@ -1592,7 +1592,7 @@ def test_the_card_and_pill_checks_catch_each_break_on_the_real_page(client, monk
 # The titled cards on Progress, in markup order: (classes, id, its h2's id, its h2's words). Section L's order.
 # What each account's Progress draws, in order: a panel for what was logged and none for what was not.
 PROGRESS_PANELS = {"empty": [], "macros": ["Eaten a day"],
-                   **dict.fromkeys(("four weeks", "edge"), ["Weight trend", "Eaten a day", "Lifts", "Last 28 days",
+                   **dict.fromkeys(("four weeks", "edge"), ["Body weight", "Eaten a day", "Lifts", "Last 28 days",
                                                             "Cardio, last 28 days"])}
 
 

@@ -77,6 +77,7 @@ def test_several_weigh_ins_on_the_only_day_are_not_no_weigh_ins(site):
     client, _, uid, _ = site
     weigh(uid, 0, 80)
     weigh(uid, 0, 81)
-    page = text(client.get("/today", follow_redirects=True).text)
-    assert page.count("2 weigh-ins in the last 28 days, all on one day. The chart starts from the second day.") == 2
-    assert "No weigh-ins in the last 28 days" not in page
+    for path in ("/today", "/progress"):
+        page = text(client.get(path, follow_redirects=True).text)
+        assert page.count("2 weigh-ins in the last 28 days, all on one day. The chart starts from the second day.") == 1, path
+        assert "No weigh-ins in the last 28 days" not in page, path

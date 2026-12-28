@@ -14,6 +14,7 @@ import pytest
 from app import formatting, services
 from app.services import progress as progress_data
 
+from . import signed_in
 from .test_charts import SVG, classes, grid_ys, of_class, parsed
 from .test_css import CHART_SELECTOR, CSS_PATH, DARK, LAPTOP, NO_PREFERENCE, PLACED, Layout, Sheet, _matches, root
 from .test_drawn_chart import NEAR, PAPER_MOST, even, paper_of, plot, slider
@@ -22,8 +23,7 @@ from .test_time_frames import (  # noqa: F401 - fixtures
 )
 from .test_units_pages import KG_OR_KM, LB_MI, set_units
 from .test_web import (  # noqa: F401 - fixtures
-    NB, body_weight_card, bw_node, callouts_of, client, figure_of, only_user, pinned, progress_fixed, seam, shape,
-    sign_in, today_of, web_client,
+    NB, client, only_user, pinned, progress_fixed, seam, shape, sign_in, today_of, web_client,
 )
 
 FRAMED = ("#bodyweight-chart", "#progress-chart")  # the two charts that take the drawn look (decision 1)
@@ -68,42 +68,43 @@ def weighed(person):
 @pytest.mark.parametrize("units", [None, LB_MI], ids=["kg", "lb"])
 @pytest.mark.parametrize("key", list(DAYS))
 def test_the_big_figure_the_read_out_and_the_desc_agree(client, weighed, key, units):
-    """On every frame the big figure, the slider's read-out and the desc's Latest are one weigh-in: the frame's
-    latest, as entered, with its date (decisions 8, 8a and 11)."""
+    """On every frame the large figure, the line's last read and its Latest in words are one weigh-in: the frame's
+    latest, as entered, with its date (decisions 8, 8a and 11; signed-in-look.md, 14)."""
     if units:
         set_units(weighed, "lb", "mi")
     page = client.get("/progress" if key == "1m" else f"/progress?weight={key}").text
     latest = progress_data.bodyweight_frame(weighed, TODAY, DAYS[key])["weight"]["latest"]
     assert (latest["kg"], latest["date"]) == (80.25, "2026-11-08")
-    value, when = figure_of(body_weight_card(page))
+    card, line = signed_in.panel(page, "Body weight"), signed_in.weight_line(page)
+    [big] = card.find_all("p", "big")
+    value, when = big.text().strip(), line["reads"][-1][2]
     assert when == formatting.day(latest["date"], TODAY) == "Sun 8 Nov"
-    assert value == formatting.show(latest["kg"], "weigh_in", page=True, units=units)
+    assert value == line["reads"][-1][3] == formatting.show(latest["kg"], "weigh_in", page=True, units=units)
     said = value.replace(NB, " ")  # text inside an SVG keeps a plain space
     assert said == ("80.25 kg" if units is None else formatting.show(80.25, "weigh_in", units=LB_MI))
-    chart = parsed(svg_of(page, "bodyweight-chart"))
-    _, words = slider(chart)
-    assert words.text == f"{said}, {when}"
-    assert f"Latest {said} on {when}. " in chart.find(f"{SVG}desc").text
+    assert line["dots"][-1].replace(NB, " ") == f"{when}: {said}"
+    assert line["name"].replace(NB, " ").endswith(f" Latest {said} on {when}.")
+    assert signed_in.facts(card)[f"Latest, {when}"] == said
     if units:
-        assert said.endswith(" lb") and not KG_OR_KM.search(body_weight_card(page))
+        assert said.endswith(" lb") and not KG_OR_KM.search(card.text() + line["name"] + str(line["reads"]))
 
 
-def test_the_big_figure_is_set_in_plex_mono_with_its_date_small_beside_it(css, progress_fixed):
-    """Decisions 11 and 12: 44 px on body weight, 52 px on a lift, Plex Mono 600, the unit in Plex Sans at 15 px
-    after a narrowed space; the date at 13 px in --text-3."""
+def test_the_big_figure_is_in_the_text_font_with_its_unit_small_beside_it(client, css, edges):
+    """Decisions 11 and 12: 44 px on a weight card, 52 px on a lift, weight 600 in the page's one text font, the unit at
+    15 px; a date at 13 px in --text-3. A lift's page draws it."""
     for card, size in ((".bw-card .figure .tile-value", "44px"), (".lift-page .chart-card .tile-value", "52px")):
-        assert css.value(card, "font-family") == "var(--mono)" and css.value(card, "font-weight") == "600"
-        assert css.value(card, "font-size") == size and css.value(card, "word-spacing") == "-.42em"
+        assert css.value(card, "font-weight") == "600" and css.value(card, "font-size") == size
         unit = decls(css.find(f"{card} .unit")[-1])
-        assert (unit["font-family"], unit["font-size"], unit["word-spacing"]) == ("var(--font)", "15px", "0")
+        assert unit["font-size"] == "15px"
+        assert not [r.selector for part in (card, f"{card} .unit") for r in css.find(part) if r.get("font-family")]
     assert not css.find(".bw-card .figure .tile-value", (LAPTOP,))  # the same at every width
     assert not css.find(".lift-page .chart-card .tile-value", (LAPTOP,))
     when = decls(css.find(".bw-card .figure .when")[-1])
     assert (when["color"], when["font-size"]) == ("var(--text-3)", "13px")
-    [figure] = bw_node(progress_fixed).find_all("p", "figure")
-    assert [shape(e) for e in figure.elements()] == [("span", "tile-value"), ("span", "when")]
+    [figure] = chart_card(client.get("/progress/back-squat").text).find_all("p", "figure")
+    assert [shape(e) for e in figure.elements()] == [("span", "tile-value")]
     [value] = figure.find_all("span", "tile-value")
-    assert [shape(e) for e in value.elements()] == [("span", "unit")] and value.text() == f"78.6{NB}kg"
+    assert [shape(e) for e in value.elements()] == [("span", "unit")] and value.text() == f"125.4{NB}kg"
 
 
 # ---------------------------------------------------------------- the chip
@@ -186,14 +187,14 @@ def charts_on(page: str) -> dict:
 
 
 def test_the_paper_is_drawn_by_the_chart(client, css, progress_fixed):
-    """Decision 4: each framed chart on its page holds one path.paper before its keys, lined up with them, no square
-    cut at an edge; no other chart on any page has one. The stylesheet strokes it in --paper, and the two charts
+    """Decision 4: a lift's framed chart holds one path.paper before its keys, lined up with them, no square cut at an
+    edge; the 4 pages in the site's look draw no chart of this kind. The stylesheet strokes it in --paper, and the two charts
     carry no outline and no background of their own."""
-    pages = {path: client.get(path).text for path in (f"/day/{TODAY.isoformat()}", "/progress/back-squat", "/goals")}
-    pages["/progress"] = progress_fixed
-    drawn = {name: chart for page in pages.values() for name, chart in charts_on(page).items()}
-    assert {"bodyweight-chart", "progress-chart", "chart-weight-4w", "chart-calories-7d"} <= set(drawn)
-    assert len(drawn) >= 7  # Today's two, their sheets, the goals' paths and the two framed charts
+    for path in (f"/day/{TODAY.isoformat()}", "/progress", "/goals", "/settings"):
+        page = client.get(path).text
+        assert 'class="chart' not in page and 'class="paper' not in page, path
+    drawn = charts_on(client.get("/progress/back-squat").text)
+    assert set(drawn) == {"progress-chart"}
     for name, chart in drawn.items():
         if f"#{name}" not in FRAMED:
             assert not of_class(chart, "path", "paper"), name
@@ -233,7 +234,7 @@ def test_the_paper_is_drawn_by_the_chart(client, css, progress_fixed):
 SHARED = {
     "svg.chart": "width: 100%; max-width: 336px; height: auto; margin-inline: auto; overflow: visible",
     "svg.chart.small": "max-width: 149px",
-    "svg.chart text": "font-family: var(--font); font-variant-numeric: tabular-nums",
+    "svg.chart text": "font-variant-numeric: tabular-nums",
     "svg.chart .grid": "stroke: var(--line); stroke-width: 1",
     "svg.chart .axis": "fill: var(--text-3); font-size: 15px; font-weight: 400",
     "svg.chart .axis.value": "fill: var(--text-2); font-weight: 600",
@@ -342,10 +343,9 @@ def test_only_the_two_framed_charts_take_the_drawn_look(css):
 
 
 def test_the_framed_charts_draw_what_the_stylesheet_colours(client, progress_fixed):
-    """The classes the drawn rules name are on the two charts as the pages draw them: the keys with the lowest
-    first, the dots with one latest, larger, the line, the slider."""
-    lift_page = client.get("/progress/back-squat").text
-    for name, page in (("bodyweight-chart", progress_fixed), ("progress-chart", lift_page)):
+    """The classes the drawn rules name are on the chart as a lift's page draws it: the keys with the lowest first, the
+    dots with one latest, larger, the line, the slider."""
+    for name, page in (("progress-chart", client.get("/progress/back-squat").text),):
         chart = parsed(svg_of(page, name))
         keys = of_class(chart, "line", "grid")
         assert [el for el in chart.iter(f"{SVG}line")][0] is keys[0]  # line.grid:first-of-type is a key
@@ -381,14 +381,11 @@ def test_the_body_weight_legend_takes_the_charts_colours_and_goals_keep_theirs(c
     assert not [r.selector for r in css.rules if ".key" in r.selector and r not in own
                 and re.search(r"--(point|fill)\b", " ".join(v for _, v, _ in r.decls))
                 and r.selector != ".key.is-lift"]
-    # The pages: the three keys stand in the body weight card, Goals' keys outside any such card.
-    card = bw_node(progress_fixed)
-    [legend] = card.find_all("ul", "legend")
-    assert [k.classes for li in legend.elements() for k in li.elements()] == [
-        ["key", "dot-key"], ["key", "line"], ["key", "line", "goal"]]
-    assert len(card.find_all("span", "key")) == 3
+    # The pages: neither draws a key. On Progress each dot names its day and figure, and Goals says its plan in words.
     goals = client.get("/goals").text
-    assert {"key line", "key line plan"} <= set(re.findall(r'class="(key[^"]*)"', goals)) and "bw-card" not in goals
+    assert not re.findall(r'class="(key[^"]*|legend)"', progress_fixed + goals)
+    dots = signed_in.weight_line(progress_fixed)["dots"]
+    assert len(dots) == 28 and all(re.fullmatch(r"\w{3} \d{1,2} \w{3}: \d+(\.\d+)?\skg", said) for said in dots)
 
 
 # ---------------------------------------------------------------- a lift's card
@@ -417,22 +414,22 @@ BOXING = re.compile(r"^(background|border|box-shadow|outline|padding)")
 
 
 def test_the_three_figures_are_plain(css, progress_fixed):
-    """Decision 11: High, Low and Trend in that order under the chart, three in a row at every width, Plex Mono 600
-    at 16 px, with no box: no fill, no border, no corner radius, no padding."""
+    """Decision 11: three figures in a row under a chart at every width, weight 600 at 16 px in the page's one text font,
+    with no box: no fill, no border, no corner radius, no padding. Progress says Latest, Highest and Lowest, in that
+    order, under the line."""
     rules = [r for r in css.rules if "callouts" in r.selector]
     assert rules and not [(r.selector, p) for r in rules for p, _, _ in r.decls if BOXING.match(p)]
     assert not [r.selector for r in css.rules if ".is-key" in r.selector]  # Trend's class carries no look
     assert {r.context for r in rules} == {()}  # one layout at every width
     assert css.value("dl.callouts", "grid-template-columns") == "repeat(3, minmax(0, 1fr))"
     figure = decls(css.find("dl.callouts dd")[-1])
-    assert (figure["font-family"], figure["font-size"], figure["font-weight"]) == ("var(--mono)", "16px", "600")
+    assert (figure["font-size"], figure["font-weight"]) == ("16px", "600")
     assert figure["white-space"] == "nowrap"
     for part in ("dl.callouts dd .unit", "dl.callouts .when"):
-        assert css.value(part, "font-family") == "var(--font)" and css.value(part, "word-spacing") == "0"
+        assert css.find(part) and not [r.selector for r in css.find(part) if r.get("font-family")]
     assert not css.find(".bw-wrap", (LAPTOP,))  # no column beside the chart on a laptop
-    card = bw_node(progress_fixed)
-    [wrap] = card.find_all("div", "bw-wrap")
-    assert [shape(e)[:2] for e in wrap.elements()] == [("svg", "chart"), ("dl", "callouts")]
-    assert [c[:2] for c in callouts_of(body_weight_card(progress_fixed))] == [
-        ([], "High"), ([], "Low"), (["is-key"], "Trend")]
-    assert "Latest" not in [dt.text() for dt in card.find_all("dt")]
+    card, line = signed_in.panel(progress_fixed, "Body weight"), signed_in.weight_line(progress_fixed)
+    said = [(name.split(",")[0], figure) for name, figure in signed_in.facts(card).items()
+            if name.startswith(("Latest", "Highest", "Lowest"))]
+    figures = [float(read[3].split(NB)[0]) for read in line["reads"]]
+    assert said == [("Latest", f"{figures[-1]:g} kg"), ("Highest", f"{max(figures):g} kg"), ("Lowest", f"{min(figures):g} kg")]

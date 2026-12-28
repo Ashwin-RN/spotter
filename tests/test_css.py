@@ -469,30 +469,31 @@ def test_value_cells_never_break_and_line_up(css):
     assert css.value("table.rows td.num", "white-space", (STACKED,)) == "nowrap"
 
 
-# The four font files under /static/fonts/, by name: (the family, the weights its @font-face declares). Each ships
-# unmodified with its family's OFL file.
-FONTS_DIR = STATIC / "fonts"
-FONTS = {"ibm-plex-sans-latin": ("IBM Plex Sans", "400 700"), "ibm-plex-mono-500-latin": ("IBM Plex Mono", "500"),
-         "ibm-plex-mono-600-latin": ("IBM Plex Mono", "600"), "caveat-latin": ("Caveat", "600")}
-OFL_FILES = ("OFL-ibmplexsans.txt", "OFL-ibmplexmono.txt", "OFL-caveat.txt")
+# The two font files under /static/site/fonts/, by name: (the family, the weights its @font-face declares), and the one of
+# them this stylesheet sets text in. Bebas Neue is the headings' of the pages in the site's look. Each ships with its OFL file.
+FONTS_DIR = STATIC / "site" / "fonts"
+FONTS = {"dm-sans": ("DM Sans", "100 1000"), "bebas-neue": ("Bebas Neue", "400")}
+TEXT_FONT = {"dm-sans": FONTS["dm-sans"]}
+OFL_FILES = ("OFL-bebas-neue.txt", "OFL-dm-sans.txt")
 SYSTEM_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif'
 SYSTEM_MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'
 
 
-def test_the_plex_fonts_from_static_with_the_system_fonts_behind(css):
-    assert root(css).get("--font") == f'"IBM Plex Sans", {SYSTEM_SANS}'
-    assert root(css).get("--mono") == f'"IBM Plex Mono", {SYSTEM_MONO}'
+def test_the_one_text_font_from_static_with_the_system_fonts_behind(css):
+    assert root(css).get("--font") == f'"DM Sans", {SYSTEM_SANS}'
     assert css.value("body", "font") == "400 16px/1.5 var(--font)"
-    assert css.value("code", "font-family") == "var(--mono)"
+    assert css.value("code", "font") == "inherit"
     faces = [r for r in css.rules if r.selector == "@font-face"]
-    assert len(faces) == css.text.count("@font-face") == 4 and all(r.context == () for r in faces)
+    assert len(faces) == css.text.count("@font-face") == 1 and all(r.context == () for r in faces)
     declared = {}
     for face in faces:
-        src = re.fullmatch(r'url\(/static/fonts/([a-z0-9-]+)\.woff2\) format\("woff2"\)', face.get("src") or "")
+        src = re.fullmatch(r'url\(/static/site/fonts/([a-z0-9-]+)\.woff2\) format\("woff2"\)', face.get("src") or "")
         assert src, face.get("src")
         assert face.get("font-display") == "swap" and face.get("font-style") == "normal", src.group(1)
         declared[src.group(1)] = (face.get("font-family").strip('"'), face.get("font-weight"))
-    assert declared == FONTS
+    assert declared == TEXT_FONT
+    # No other font is named anywhere, so a second text font cannot come back unseen.
+    assert not [r.selector for r in css.rules if r not in faces and r.get("font-family") not in (None, "var(--font)")]
     assert sorted(p.name for p in FONTS_DIR.iterdir()) == sorted([f"{n}.woff2" for n in FONTS] + list(OFL_FILES))
     assert all((FONTS_DIR / name).is_file() for name in OFL_FILES)
     assert not re.search(r"\.(woff|ttf|otf)\b", css.text)
@@ -567,15 +568,15 @@ def test_every_icon_url_names_a_file_that_exists(css):
     assert len(urls) == css.text.count("url(") and urls
     icons, fonts = [], []
     for url in urls:
-        if url.startswith("/static/fonts/"):
-            assert re.fullmatch(r"/static/fonts/[a-z0-9-]+\.woff2", url), url
+        if url.startswith("/static/site/fonts/"):
+            assert re.fullmatch(r"/static/site/fonts/[a-z0-9-]+\.woff2", url), url
             fonts.append(url)
         else:
             assert re.fullmatch(r"/static/icons/[a-z-]+\.svg", url), url
             icons.append(url)
         assert (STATIC / url.removeprefix("/static/")).is_file(), url
     assert {Path(u).stem for u in icons} == ICON_NAMES
-    assert sorted(Path(u).stem for u in fonts) == sorted(FONTS)
+    assert sorted(Path(u).stem for u in fonts) == sorted(TEXT_FONT)
     assert not re.search(r"data:|https?:", re.sub(r"\"[^\"]*\"", "", css.text))
 
 
@@ -1485,15 +1486,15 @@ def test_only_the_page_paints_the_paper_colour_so_the_dots_show(css):
         assert not [p for r in css.find(footer) for p, _, _ in r.decls if p.startswith("background")], footer
 
 
-def test_every_weight_is_one_plex_sans_draws(css):
-    """Plex Sans is declared for 400 to 700: a weight above it would be faked or clamped."""
+def test_every_weight_is_one_the_text_font_draws(css):
+    """DM Sans is declared for 100 to 1000, so none is faked. The look uses 400 to 700 of them."""
     weights = [(r.selector, v) for r in css.rules if r.selector != "@font-face"
                for p, v, _ in r.decls if p == "font-weight"]
     weights += [(r.selector, v.split()[0]) for r in css.rules for p, v, _ in r.decls
                 if p == "font" and v.split()[0].isdigit()]
     assert len(weights) > 50
     assert not [(s, v) for s, v in weights if not 400 <= int(v) <= 700]
-    assert dict(FONTS.values())["IBM Plex Sans"] == "400 700"
+    assert dict(FONTS.values())["DM Sans"] == "100 1000"
 
 
 def test_the_back_link_has_the_secondary_buttons_edge(css):
