@@ -135,7 +135,7 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
 | `bodyweight` | A body weight | kg | Body weight now: the 7-day average, else the latest weigh-in | From the target against the start, or as the person said it |
 | `measurement` | waist, hips, chest, arm, thigh or resting_hr | cm or bpm | The latest value of that kind | From the target against the start, or as the person said it |
 | `cardio_best` | A time for a distance in one cardio activity | minutes | The best time for the distance in the last 28 days, else the latest | Down: faster |
-| `reps` | Reps of a lift in one set, at a weight or more | reps | The most in a set at that weight in the last 28 days, else the latest | Up |
+| `reps` | Reps of a lift in one set, at a weight or more | reps | The most in a set at that weight or more in the last 28 days, else the latest | Up |
 | `distance` | A distance in one session of an activity | km | The longest session in the last 28 days, else the latest | Up |
 | `climb` | A grade in one scale | the grade | The hardest climb completed in that scale in the last 28 days, else on the latest day with one | Up |
 | `times_weight` | A lift's estimated max as a multiple of body weight | times | The estimated max over the 7-day average weight | Up |
@@ -163,8 +163,9 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
   dropped. With no number said, nothing is set and Spotter suggests one to ask about. The aim of a goal cannot be
   changed, its limits can.
 - **By the end of a month** means the last day of that month, the next one after today.
-- **Each open goal with a date** shows the pace it needs per week against the pace so far, and one status:
-  reached, on track, behind, or not enough data.
+- **Each open goal to reach that has a date** shows the pace it needs per week against the pace so far, and one
+  status: reached, on track, behind, or not enough data. Until its first entry it has no pace and no plan line,
+  and a climb goal has neither at any time.
 - **When a goal may be reached** is a first day and, with enough history, a last day, meant to hold the true
   day 8 times in 10. `projected_note` says them, or why there are none: entries on under 6 days or over
   under 4 weeks, a long silence, a pace that is flat or points away, or a day further off than twice the
@@ -304,7 +305,8 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 - **Several at once.** `write_log`, `edit_entry` and `restore_entry` take `items`, 1 to 20 entries in one call,
   each with its own fields. A `kind` said once beside `items` is every item's, and so is a `date` of
   `write_log` and `edit_entry`; an item that says another is refused. All of them are written, or none: one refused item
-  refuses the call, and the answer names it. `results` gives each entry's id and revision, and the answer to
+  refuses the call, and the answer names it. An item that waits for a yes
+  is not refused: the others are written. `results` gives each entry's id and revision, and the answer to
   edits gives `undo`, what `restore_entry` takes to put them all back. A new note goes in the items of
   `write_log` beside the entries said with it. A change of a note, a goal, a saved food, a routine and a
   delete each take a call of their own.
@@ -325,7 +327,7 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   same key with a different call is refused with `key_reused`. A key whose first answer was not kept
   answers `already_done`: read the entry back before sending anything new. Keys are kept for a day.
   A new write takes a new key. With no key, the 10-minute rule above is the only guard, and lifts
-  have none.
+  have none, unless each set carries its number.
 - **Several weigh-ins a day.** Each weigh-in is kept beside any others that day: none replaces another.
   One that was wrong is corrected with `edit_entry`.
 - **Unusual weights.** A weigh-in, or an edit of one, more than 3% from the recent daily average is held,
@@ -527,7 +529,8 @@ person to review are covered by their yes to the preview. An import needs the pe
   than 5 sets a session.
 - `times` on a set counts repeats: 3 sets of 5 at 100 kg is one item. A session holds at most 60 sets
   once `times` is counted.
-- A call over a cap is refused whole, and nothing is written.
+- A call with more rows, sets or foods than one call may carry is refused whole, and nothing is written. The
+  24-hour cap refuses nothing: the rest is written later, as above.
 
 ### Already there, and day taken
 
@@ -683,8 +686,8 @@ Each answer holds after a change of time zone too.
   sets of 5 reps at 100 kg or more.
 - **Totals** are Spotter's: sum, avg, max, min, count, per_day and share. per_day divides by the days
   with an entry in the area, or for a measurement by the days with that kind. Today's food, water and steps
-  are in no per_day, nor in the avg and min of a day's own figure, until the day is over. A day whose food may
-  not be whole is out of them too, and a day of nothing eaten is in them as 0. `days_logged` beside those is
+  are in no per_day, nor in the avg and min of a day's own figure, until the day is over. Today's food counts
+  sooner, once the person says it is all they ate. A day whose food may not be whole is out of them too, and a day of nothing eaten is in them as 0. `days_logged` beside those is
   the days they rest on, and the note says what is left out. A share is a whole percent,
   and the shares sum to 100. A pace over a range is total minutes over total distance.
 - **Ranges.** Left out, the last 28 days. Weeks run Monday to Sunday and months are calendar months.
