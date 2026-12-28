@@ -259,6 +259,11 @@ def sentences(text: str) -> list[str]:
     return re.split(r"(?<=[.?]) +(?=[^a-z ])", text)
 
 
+def full_stops(text: str) -> str:
+    """A text of Spotter's with no ";": what one joined is a sentence of its own."""
+    return re.sub(r"; +(.)", lambda found: f". {found[1].upper()}", text)
+
+
 def without(value, unsaid_):
     """An answer of Spotter's, or a part of one, without its sentences and its fields about these figures. What the person typed
     stays as it is."""

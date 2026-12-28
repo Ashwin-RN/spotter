@@ -102,7 +102,7 @@ def worded(card):
 def stops(card):
     """A card with no ";" in its words: what a service joins by one is a sentence of its own there."""
     if isinstance(card, str):
-        return re.sub(r"; +(.)", lambda found: f". {found[1].upper()}", card)
+        return subjects.full_stops(card)
     if isinstance(card, dict):
         return {key: stops(value) for key, value in card.items()}
     return [stops(value) for value in card] if isinstance(card, list | tuple) else card
