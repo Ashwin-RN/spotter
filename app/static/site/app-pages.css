@@ -1,6 +1,6 @@
 /* Sign in, Your choices, the 3 policies and every message, on base.html's own class names. Read after pages.css. Nothing moves here. */
 .page { position: relative; isolation: isolate; padding: 96px var(--edge) clamp(56px, 10svh, 110px); }
-.page h1 { font-size: clamp(29px, min(4.2vw, 8.6svh), 74px); } .page .lede { margin-top: 16px; color: var(--ink-2); }
+.page h1 { font-size: clamp(44px, min(6.4vw, 13svh), 112px); } .page .lede { margin-top: 16px; color: var(--ink-2); }
 .card { display: grid; gap: 20px; justify-items: start; } .card > *, .stack > * { max-width: 100%; }
 .stack { display: grid; gap: 22px; justify-items: start; } .form-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
 .small, .muted { color: var(--ink-2); font-size: 16px; line-height: 1.5; max-width: 62ch; text-wrap: pretty; } .muted { font-size: 18px; }
@@ -23,7 +23,7 @@
 .form-page { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 28px clamp(40px, 7vw, 120px); align-items: start; padding-top: 128px; } .form-page .page-head { position: sticky; top: 112px; }
 .privacy-page { padding-inline: 0; padding-top: 0; } .privacy-page .page-head { min-height: min(56svh, 34vw); padding: 128px var(--edge) 40px; display: grid; align-content: center; } .privacy-page h1 { max-width: 9em; }
 .privacy-page .card { display: flow-root; border-top: 1px solid var(--line); padding: clamp(40px, 7svh, 72px) var(--edge); scroll-margin-top: 56px; }
-.privacy-page h2 { font-size: clamp(21px, min(2.4vw, 5.3svh), 40px); scroll-margin-top: 104px; float: left; width: 38%; position: sticky; top: 96px; } .privacy-page .card > :not(h2) { margin-left: 46%; } .privacy-page .card > * + :not(h2) { margin-top: 14px; } .privacy-page .card > h2 + * { margin-top: 0; }
+.privacy-page h2 { font-size: clamp(32px, min(3.7vw, 8svh), 60px); scroll-margin-top: 104px; float: left; width: 38%; position: sticky; top: 96px; } .privacy-page .card > :not(h2) { margin-left: 46%; } .privacy-page .card > * + :not(h2) { margin-top: 14px; } .privacy-page .card > h2 + * { margin-top: 0; }
 .plain-list { display: grid; gap: 14px; } .plain-list li { position: relative; padding-left: 22px; } .plain-list li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: #5b6270; } .privacy-page .card p, .plain-list li { max-width: 62ch; color: var(--ink-2); font-size: 18px; } .privacy-page b { color: var(--ink); font-weight: 600; }
 .privacy-page .paint { inset: 0 0 auto; height: min(62svh, 40vw); }
 

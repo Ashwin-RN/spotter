@@ -50,9 +50,8 @@ Faults (red; the run exits 1 when any page has one):
   requests      a request that failed or answered 400 or more (the page's own address excepted, which is held to
                 its expected status), or a request to another machine
   fonts         a web font that failed to load
-  one font      text drawn in a font other than the page's own, body's: read from the browser, so a letter the font has
-                no shape for is caught too. Every fold is opened for it, after the pictures. What stays hidden is held
-                to the font its style names
+  other font    text drawn in a font that is neither body's nor one the page's own sheets load: read from the browser, so
+                a button left in Arial, or a letter the font has not got, is seen, inside a closed fold too
   status        the page answered a status other than the one expected (200; 404 for the not-found page), or a
                 signed-in page ended on /, /sign-in or /consent: its cookie did not sign it in
   copy          with --copy: a copy button copied other than the text it names, or a line not in the words file,
@@ -117,7 +116,7 @@ VIEWS = {
     "wide-phone-night": (390, 844, True, True),
 }
 DEFAULT_VIEWS = ("phone-day", "phone-night", "laptop-day", "laptop-night", "phone-day-noscript")
-FAULTS = ("overflow", "contrast", "console", "csp", "requests", "fonts", "one font", "status", "copy")
+FAULTS = ("overflow", "contrast", "console", "csp", "requests", "fonts", "other font", "status", "copy")
 
 # The public pages, then each signed-in page as each account: (name, account or None, address, expected status).
 APP_PAGES = (
@@ -439,14 +438,14 @@ LOAD_FONTS_JS = "() => document.fonts.ready.then(() => document.fonts.size)"
 # Every fold open, then [the page's own font, what is styled in another]: one line for each element that holds words.
 FAMILIES_JS = """() => { document.querySelectorAll('details').forEach(d => { d.open = true; });
   const first = e => getComputedStyle(e).fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
-  const own = first(document.body), says = e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+  const own = [first(document.body), ...[...document.fonts].map(f => f.family.replace(/^["']|["']$/g, ''))], says = e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
   const held = [...document.body.querySelectorAll('*')].filter(e => !e.matches('script, style, template, noscript, title')
-    && (says(e) || e.matches('input, select, textarea, button')) && first(e) !== own);
+    && (says(e) || e.matches('input, select, textarea, button')) && !own.includes(first(e)));
   return [own, held.map(e => `${first(e)}: <${e.localName}> "${e.textContent.trim().slice(0, 40)}"`)]; }"""
 
 
 def other_fonts(page) -> list[str]:
-    """The words of the page that are not in body's font, by style and as the browser drew them."""
+    """The words of the page in a font it does not own, by style and as the browser drew them."""
     own, styled = page.evaluate(FAMILIES_JS)
     page.evaluate(LOAD_FONTS_JS)
     browser = page.context.new_cdp_session(page)
@@ -462,7 +461,7 @@ def other_fonts(page) -> list[str]:
             continue
         drawn = browser.send("CSS.getPlatformFontsForNode", {"nodeId": node["nodeId"]})["fonts"]
         found += [f"{font['familyName']} drew {font['glyphCount']:.0f} of <{node['nodeName'].lower()}> \"{said[:40]}\""
-                  for font in drawn if not font["familyName"].startswith(own)]
+                  for font in drawn if not font["familyName"].startswith(tuple(own))]
     browser.detach()
     return list(dict.fromkeys(found))
 
@@ -568,7 +567,7 @@ def capture(browser, address: str, page_name: str, view: str, out: Path, expecte
             part = folder / f"{i + 1:02d}.png"
             page.screenshot(path=str(part), animations="disabled", caret="hide")
             result.pictures.append(str(part.relative_to(out)))
-        result.faults["one font"] += other_fonts(page)
+        result.faults["other font"] += other_fonts(page)
     except Exception as exc:  # noqa: BLE001 - a page that cannot be taken is a fault of its own, not a crash
         result.faults["status"].append(f"the page could not be taken: {type(exc).__name__}: {str(exc)[:300]}")
         context.close()
@@ -1373,8 +1372,8 @@ def self_test() -> int:
         ("console keeps a missing picture's error", any("Failed to load resource" in f for f in bad.faults["console"])),
         ("a page expected to answer 404 stays green", all(not by[("missing", v)].red for v in views)),
         ("fonts go red on a missing web font", any("Gone" in f for f in bad.faults["fonts"])),
-        ("one font goes red on a second font inside a closed fold",
-         any("Another font" in f for f in bad.faults["one font"])),
+        ("other font goes red on a font the page does not load, inside a closed fold",
+         any("Another font" in f for f in bad.faults["other font"])),
         ("requests go red on another machine", any("example.com" in f for f in outside.faults["requests"])),
         ("the off-token note names #777777", "#777777" in bad.notes["off_token"]["colours"]),
         ("the radius note counts the rounded box", bad.notes["radius"]["count"] >= 1),

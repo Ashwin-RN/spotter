@@ -4,22 +4,22 @@
 .brand { font-size: 21px; font-weight: 640; text-decoration: none; min-height: 44px; min-width: 48px; display: inline-flex; align-items: center; pointer-events: auto; }
 .room, .opening, .onward { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 28px clamp(40px, 7vw, 120px); padding-inline: var(--edge); }
 .room { padding-block: clamp(56px, 9svh, 100px); align-items: start; scroll-margin-top: 56px; }
-.room h2 { font-size: clamp(25px, min(3.2vw, 6.6svh), 53px); }
+.room h2 { font-size: clamp(38px, min(4.8vw, 10svh), 80px); }
 .intro, .do { display: grid; gap: 22px; justify-items: start; } .intro > *, .do > * { max-width: 100%; }
 .intro .lead, .intro .btn { margin-top: 0; } .do .btn { margin-top: 0; }
 
 /* The paintings. A still is as wide as the page and fades to the page's black on every side, so it has no edge. */
 .opening, .onward { position: relative; isolation: isolate; overflow: clip; align-items: center; }
-.opening { min-height: min(100svh, 58vw); padding-block: 96px 56px; } .opening h1 { font-size: clamp(29px, min(4.2vw, 8.6svh), 74px); }
+.opening { min-height: min(100svh, 58vw); padding-block: 96px 56px; } .opening h1 { font-size: clamp(44px, min(6.4vw, 13svh), 112px); }
 .onward { min-height: min(84svh, 46vw); padding-block: 64px; margin-top: clamp(24px, 5svh, 56px); }
-.onward h2 { font-size: clamp(26px, min(3.7vw, 7.3svh), 63px); }
+.onward h2 { font-size: clamp(40px, min(5.6vw, 11svh), 96px); }
 .paint { position: absolute; inset: 0; z-index: -1; overflow: clip; mask: linear-gradient(transparent, #000 16%, #000 80%, transparent); }
 .paint img { position: absolute; top: 50%; translate: 0 -50%; width: 100%; height: auto; mask: linear-gradient(90deg, transparent 26%, #000 50%); }
 
-/* Steps: the numbers stand out in gold, as they are a true order. */
+/* Steps: the numbers are the display face, as they are a true order. */
 .steps { list-style: none; counter-reset: n; display: grid; gap: 16px; width: 100%; }
 .steps li { counter-increment: n; display: grid; grid-template-columns: 38px minmax(0, 1fr); font-size: clamp(18px, 1.5vw, 21px); line-height: 1.42; max-width: 36em; text-wrap: pretty; overflow-wrap: break-word; }
-.steps li::before { content: counter(n); font-weight: 700; color: var(--lead); }
+.steps li::before { content: counter(n); font: 400 1.62em/1 "Bebas Neue", sans-serif; color: var(--lead); padding-top: .06em; }
 .steps li:only-child { grid-template-columns: 1fr; } .opening .steps { gap: 10px; }
 
 /* Gold is for the one line to copy. */
@@ -44,7 +44,7 @@ details, summary[id] { scroll-margin-top: 72px; } summary + [id] { scroll-margin
 .lines + details { margin-top: -22px; } .folds { gap: 0; } .folds details + details summary { border-top: 0; } .folds summary { min-height: 76px; font-size: clamp(18px, 1.5vw, 21px); }
 details > :not(summary) { margin-top: 0; margin-bottom: 16px; } details > summary + * { margin-top: 20px; } details > :last-child { margin-bottom: 28px; }
 /* A part that is one closed line: the line is the part's heading, in the folds' own type, and stands in the wide column. */
-.room summary h2 { font: inherit; letter-spacing: inherit; } .do:only-child { grid-column: -2 / -1; }
+.room summary h2 { font: inherit; letter-spacing: inherit; text-transform: none; } .do:only-child { grid-column: -2 / -1; }
 details p { color: var(--ink-2); font-size: 17px; max-width: 62ch; text-wrap: pretty; overflow-wrap: break-word; } details h3 { margin: 26px 0 10px; }
 .facts { display: grid; gap: 14px; } .facts li { max-width: 62ch; color: var(--ink-2); font-size: 17px; text-wrap: pretty; } .facts b { color: var(--ink); font-weight: 600; }
 .sub { color: var(--ink-2); font-size: 16px; } .sub a, .rows dd a, .next a, details p a { color: var(--ink); text-underline-offset: 4px; display: inline-block; padding: 11px 0; margin: -11px 0; }

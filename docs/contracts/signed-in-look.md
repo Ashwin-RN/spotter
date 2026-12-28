@@ -1,6 +1,6 @@
 # The signed-in look contract
 
-**Goal: Today (and any other day), Progress, Goals and Settings take the font, the black and the drawings of the public pages. They show the same record, from the same reads.**
+**Goal: Today (and any other day), Progress, Goals and Settings take the type, the black and the drawings of the public pages. They show the same record, from the same reads.**
 
 Built 28 December 2026 against `main` at `f01a2f5`.
 
@@ -28,7 +28,7 @@ The other signed-in pages keep the look they had. No migration, no new package.
 4. **Edit and Delete of lifts** stand in a row of their own, The whole session, since each changes every lift of it.
 5. **A question's form asks one question** and names it (`asks`), so saving one answer leaves the others as they are. A form that names none asked them all.
 6. **A unit's form sends the other unit as it is,** since `update_settings` keeps the two together.
-7. **One font on a page,** DM Sans, on every page of the site: size, weight and colour do the rest. `tools/ui_capture.py` reads the fonts a page really draws and calls a second one a fault.
+7. **The site's two fonts and no third.** Bebas Neue, tall capitals, for a page's name, a panel's name and the figures that lead. DM Sans for everything else, a button, a box and a line of code included. `tools/ui_capture.py` reads the fonts a page really draws and calls any other one a fault. The owner's, 28 December 2026.
 8. **Panels of a row end level,** and one that stands alone takes the whole row, so a page with little logged leaves no empty half.
 9. **A colour is never the only sign:** each area is named, a day still going is hollow, a goal is dashed.
 10. **The foot of the site** is the last row, closed, on each of the 4 pages: the policies stay one tap away.

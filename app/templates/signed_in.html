@@ -1,10 +1,11 @@
 {# The frame of the 4 pages behind the tabs, Today, Progress, Goals and Settings (contract signed-in-look.md): base.html's
-   own markup, hooks and hidden forms, in one font on the public pages' black, always dark. Its sheet and script are
+   own markup, hooks and hidden forms, in the public pages' type and black, always dark. Its sheet and script are
    static/site/signed-in.css and tabs.js. Everything works with scripts off. The site's foot is the last row, closed. #}
 {% extends "base.html" %}
 {% block scheme %}<meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#07080b">{% endblock %}
-{% block sheet %}<link rel="preload" href="/static/site/fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+{% block sheet %}<link rel="preload" href="/static/site/fonts/bebas-neue.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/site/fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ site_files["signed-in.css"] }}">
   <script src="{{ site_files["page.js"] }}" defer></script>
   <script src="{{ site_files["tabs.js"] }}" defer></script>{% endblock %}

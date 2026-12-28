@@ -470,7 +470,7 @@ def test_an_average_says_which_days_and_workouts_it_leaves_out(client):
     assert "with no details" in said and "The weekly averages of training leave out 3 weeks of the last 4" in said
 
 
-# ---------------------------------------------------------------- panels, areas and one font
+# ---------------------------------------------------------------- panels, areas and the fonts
 
 STATIC = Path(web.__file__).parent / "static"
 
@@ -496,7 +496,7 @@ def test_lifts_drawn_together_share_one_scale():
 
 
 @pytest.mark.parametrize("sheet", ["style.css", "site/base.css", "site/home.css", "site/pages.css", "site/app-pages.css", "site/signed-in.css"])
-def test_a_sheet_names_one_font_and_controls_take_it(sheet):
+def test_a_sheet_names_no_font_but_the_sites_two(sheet):
     text = (STATIC / sheet).read_text(encoding="utf-8")
     named = {name for value in re.findall(r"(?:font(?:-family)?|--font):([^;}]*)", text) for name in re.findall(r'"([^"]+)"', value)}
-    assert named - {"Segoe UI", "Helvetica Neue"} <= {"DM Sans"} and "monospace" not in text
+    assert named - {"Segoe UI", "Helvetica Neue"} <= {"DM Sans", "Bebas Neue"} and "monospace" not in text

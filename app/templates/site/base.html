@@ -16,6 +16,7 @@
   <link rel="icon" href="/static/favicon.ico" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   {# The 2 fonts are asked for at once, so that a heading does not move when its own arrives. #}
+  <link rel="preload" href="/static/site/fonts/bebas-neue.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/site/fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ site_files["base.css"] }}">
   {% block sheets %}<link rel="stylesheet" href="{{ site_files["pages.css"] }}">
