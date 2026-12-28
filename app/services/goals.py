@@ -2297,6 +2297,9 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             out["saved"] = _saved(goal, loaded, today, units, data.get("goal_id") in (None, ""))
         for limit in rounded_limits(limit_numbers([goal], loaded, today, units=units)):
             out["limit"] = limit
+        if by == "claude" and goal.kind == "bodyweight" and goal.status == "open" and not offer:
+            from app.services import target_offer  # here, not above: it reads the goals
+            offer = target_offer.at_goal(s, user, today)
         if offer:
             out["offer"] = offer
         if goal.status != "open":

@@ -425,7 +425,9 @@ DESCRIPTIONS = {
         "field's own words name the kind it is for. Returns it before and after. A "
         "food entry given another kcal, or an estimate given its own kcal again, becomes the person's own number, "
         "tagged you_said, and its macros become their own grams when every one held is sent. A saved or USDA food sent "
-        "the kcal it already has keeps its source. A cardio estimate is worked out again when the activity or the minutes change. Several weigh-ins "
+        "the kcal it already has keeps its source. A corrected amount of food takes its numbers with it: for a USDA or saved "
+        "food send grams or servings alone, and Spotter works them out; for an estimate, portion with a new estimate and "
+        "estimated true. A cardio estimate is worked out again when the activity or the minutes change. Several weigh-ins "
         "can share a day, and water and steps keep each event: change one by its own id. A wrong note is edited here. When "
         "something in the person's life changed, save a new note with supersedes instead. restore_entry with "
         "undo_edit undoes the last edit. undo in the answer to items holds what restore_entry takes to put them all "
@@ -597,6 +599,8 @@ ASK_WORDS = ("Present at most once a day: one question Spotter offers you to ask
              "answer. An offer, not a step.")
 TOWARDS_WORDS = ("What they work towards, the most important first: open goals as goal:3, aims as note:12, by id. Those named go "
                  "first and the rest keep their order, so one name puts it first. null skips setup's open questions.")
+WORTH_SAYING_WORDS = ("What this log means for the person, 1 or 2 sentences worked out from their record. Say them as they are "
+                      "written, and no other best or total from the summary.")
 NEXT_STEP_WORDS = ("What comes next in training, read from the record, ready to quote. Present when the person asked for it to "
                    "come unasked.")
 KIND_OF_DAY_WORDS = ("What the person said of the day, each with its id and revision. Absent on a day they said nothing "
@@ -679,6 +683,8 @@ EDIT_ITEMS_WORDS = (
     "Several changes in one call, 1 to 20, in place of the other fields: each an object of this function's fields with "
     "its kind, entry_id and revision, such as {\"kind\": \"food_entry\", \"entry_id\": 12, \"revision\": 1, \"kcal\": 250}. "
     "If one is refused, none is changed.")
+EDIT_GRAMS_WORDS = "The new grams of a USDA food, or of a saved food that has its grams."
+EDIT_SERVINGS_WORDS = "The new servings of a saved food."
 EDIT_WEIGHT_WORDS = ("A weigh-in's new weight with no unit, in the person's own unit. Or stones as said, such as "
                      "12 st 4 lb.")
 WHICH_SET = "This set's number in the last answer."
@@ -797,8 +803,7 @@ def log_details() -> dict:
     return shown
 
 
-# An item's fields are the call's own, whose words stand beside them. In an item each is said in a few.
-IN_AN_ITEM = "As in a call of one."
+# An item's fields are the call's own, whose words stand beside them, so an item shows each with its type alone.
 # What no item takes, so none is shown in one: the list's own two, an edit's of a note, and a yes or a no (items.shape). A new
 # note is an item of write_log's, so its own fields are shown there (NOTE_DETAILS).
 NOT_IN_AN_ITEM = ("items", "key", *NOTE_FIELDS, "action", "proposal")
@@ -807,18 +812,18 @@ FOOD_ENTRY, NUMBER_OR_TEXT, OWN_WORD = "FoodEntry", "Amount", "OwnWord"
 _NUMBER_OR_TEXT = [{"type": "number"}, {"type": "string"}]
 
 
-def _brief(field: dict, words: str) -> dict:
-    """A published field as an item shows it: its type, null left out, and a few words."""
+def _brief(field: dict, words: str = "") -> dict:
+    """A published field as an item shows it: its type, null left out, and a few words where it has some of its own."""
     options = [{k: v for k, v in option.items() if k not in ("description", "title", "default")}
                for option in field.get("anyOf", [field]) if option.get("type") != "null"]
     kind = ({"$ref": f"#/$defs/{NUMBER_OR_TEXT}"} if options == _NUMBER_OR_TEXT else
             options[0] if len(options) == 1 else {"anyOf": options})
-    return {**kind, "description": words}
+    return {**kind, **({"description": words} if words else {})}
 
 
 def show_items(schema: dict) -> None:
     """The fields of an item, in the published schema of a function that takes several entries: the call's own, each with
-    its type and a few words, a field of details with the kinds that take it. An item stays open to other names, which the
+    its type, a field of details with the kinds that take it. An item stays open to other names, which the
     reader puts right or the call refuses. A food's fields are written once, for a call of one and for an item."""
     fields, defs = schema["properties"], schema.setdefault("$defs", {})
     defs[NUMBER_OR_TEXT] = {"anyOf": _NUMBER_OR_TEXT}
@@ -834,7 +839,7 @@ def show_items(schema: dict) -> None:
         own = inner["own"]["anyOf"]
         [defs[OWN_WORD]] = [option for option in own if option["type"] == "object"]
         inner["own"]["anyOf"] = [{"$ref": f"#/$defs/{OWN_WORD}"} if option["type"] == "object" else option for option in own]
-    item = {name: _brief(field, IN_AN_ITEM) for name, field in fields.items() if name not in NOT_IN_AN_ITEM}
+    item = {name: _brief(field) for name, field in fields.items() if name not in NOT_IN_AN_ITEM}
     if of_log:
         item["details"]["properties"] = {
             name: _brief(field, f"{_kinds_said([k for k in SHOWN_KINDS if name in folded_details(k)] + ['a note'] * (name in NOTE_DETAILS))}.")
