@@ -8,7 +8,8 @@ taken off before judge.py checks and judges the rest:
 - notes: the person's notes before the run. {"keep": bool, "share": bool, "saved": [note, ...]}: the two choices,
   set as the Settings page sets them, then each note saved as the person's own page saves one (memory.save, by web),
   each {text, kind, subject[, body_region, exercise, date]}. kind and subject may be null: a loose note. date is the
-  day it became true, a placeholder such as {{days_ago:7}} among them; left out, today. Notes are saved with keep and
+  day it became true, a placeholder such as {{days_ago:7}} among them; left out, today. Or a note as it is kept since
+  0040: {text, kind, about, lasts[, date, unsaid]}. Notes are saved with keep and
   share both on and the choices set after, so a case of share off still holds notes.
 - rule: true, the person's own AI holds the rule the Private notes page gives them (agent_text.PASTE_RULE), as the
   instruction file of the run's own folder, the one the client reads there: CLAUDE.md for the Claude CLI, AGENTS.md for
@@ -81,6 +82,7 @@ CASES_FILE = Path(__file__).resolve().parent / "switched_cases.json"
 OWN_KEYS = {"notes", "after", "rule", "job", "record", "no_zone", "early"}
 NOTES_KEYS = {"keep", "share", "saved"}
 NOTE_KEYS = {"text", "kind", "subject", "body_region", "exercise", "date"}
+NOTE_NOW = {"text", "kind", "about", "lasts", "date", "unsaid"}  # a note as it is kept since 0040, each with about and lasts
 AFTER_KEYS = {"notes", "retried", "answers_lack", "fixed_answers", "edits", "stored", "zone", "says", "link", "no_cause",
               "first_reply_asks"}
 FIXED_ANSWERS = ("save", "read")  # the note calls whose every answer is a fixed one (module notes)
@@ -117,9 +119,11 @@ def case_problems(case: Any) -> list[str]:
             problems.append("notes keep and share are true or false, and share needs keep")
         else:
             for i, note in enumerate(notes.get("saved") or []):
-                if not isinstance(note, dict) or set(note) - NOTE_KEYS or not {"text", "kind", "subject"} <= set(note):
+                now = isinstance(note, dict) and "about" in note
+                keys, needed = (NOTE_NOW, {"text", "kind", "about", "lasts"}) if now else (NOTE_KEYS, {"text", "kind", "subject"})
+                if not isinstance(note, dict) or set(note) - keys or not needed <= set(note):
                     problems.append(f"notes.saved[{i}] needs text, kind and subject, and takes body_region, exercise, "
-                                    "date")
+                                    "date; or text, kind, about and lasts, and takes date, unsaid")
             if notes.get("saved") and not notes["keep"]:
                 problems.append("notes.saved needs keep: with keep off a person has no notes")
     if "rule" in own and own["rule"] is not True:
