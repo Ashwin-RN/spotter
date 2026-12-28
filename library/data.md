@@ -87,7 +87,7 @@ Pain, soreness, stress, blood pressure, a dose, a blood value and a body fat fig
 
 | Thing | How it shows on a picture | Take care |
 |---|---|---|
-| Goal | A dashed line from the start to the target | Only a goal makes up or down good or bad |
+| Goal | A dashed line from the start to the target. With no date, a level dashed line at the target | Only a goal makes up or down good or bad |
 | Daily target | A dashed line across the bars | It is meant for days with everything logged. Spotter knows that only for days the person spoke of |
 | Routine or program | An empty ring on each planned day, filled when done | A lift counts as done when its name was logged that day, even if some sets are missing |
 | Change to a plan | An upright mark on its date | Days before the change are held against the old plan |
@@ -99,9 +99,9 @@ Pain, soreness, stress, blood pressure, a dose, a blood value and a body fat fig
 ## Rules for everything in the record
 
 1. An average rests on logged days, and you say how many.
-2. Several readings on one day are averaged for that day first, then the days are averaged.
+2. Several readings on one day are averaged for that day first, then the days are averaged. Body weight is shown another way: a day's weight is its later weigh-in, and a week's average is of all its weigh-ins.
 3. When one day has two entries for the same thing, Spotter's code decides which counts. A picture never decides.
 4. Use the person's own units. Spotter rounds a figure once, and you quote it as given.
 5. A picture starts at the first day the thing was logged. The time before that is not a gap.
-6. A set said to be a warm-up is in no count of sets and no volume, and the answer says how many were left out. It still counts for a best. A set of one side counts a half, so left and right are one set together. A set nobody said anything about counts whole [S].
+6. A set said to be a warm-up is in no count of sets and no volume, and the answer says how many were left out. It still counts for a best. A set of one side counts a half, so left and right are one set together. A set nobody said anything about counts whole [S]. A drop set or a rest-pause is one set with parts: it counts once, and all of its parts are in the volume.
 7. A detail nobody gave is not known. It is never 0 and never "no", and never worked out from another set. Say for how many sets or workouts it was given.

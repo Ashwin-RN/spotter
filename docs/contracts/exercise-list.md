@@ -1,5 +1,7 @@
 # Exercise list contract: every lift by its own name, a plain word taken as the person means it
 
+Note, 2026-12-28: how the list and a name work today is on one page, `docs/exercises.md`. What changed since is in the 3 notes at the end: a lift that is new to Spotter is kept in the same call, and nothing says that Spotter lacks it.
+
 Note, 2026-12-28: where this says "on the folded surface only", that is every database now: see `docs/rebirth.md`.
 
 Note, 2026-12-25: a set logged with no weight, of a lift whose load is the body or a band, is kept as 0 kg and not refused (`rules.needs_no_load`): a pull-up, a push-up, a plank. An assisted lift, and a name sent as weighted, still need their weight. The owner's word that day. It takes the place of note (ak) for `log`.

@@ -18,7 +18,7 @@ Written 28 December 2026, from the code. If you change how a name is read, kept 
 | 1. The list: each lift's name, other names, equipment, muscles, and how its weight counts | `ROWS` and `WORDS`, `app/exercise_rows.py` |
 | 2. What a word means in any name: `SAID_AS`, `HEARD_AS` (dictation), `DONE_WITH` (equipment) | `app/exercises.py` |
 | 3. A name is read: the person's own first, then the list exactly, then the list by its words, then the person's own by its words | `find_exercise`, `app/rules.py` |
-| 4. None fits. Is it new, or must it be asked about? Asked: a misspelling, less than a name says, a word of how it was done beside a listed lift, or a listed activity in the name of another (morning run), since which one decides the calories | `new_name`, `app/rules.py` |
+| 4. None fits. Is it new, or must it be asked about? It is asked about in 4 cases: it looks misspelled; it is too short to tell which lift is meant; it is a listed lift with a word on how it was done; or it has a listed activity in it (morning run), because the activity decides the calories | `new_name`, `app/rules.py` |
 | 5. A word for another thing Spotter keeps, such as sleep or waist, is no exercise | `new_names`, `app/services/exercises_own.py` |
 | 6. It is saved in the table `exercise`, with the person's id on the row, in one transaction with the call | `create`, and `keeping` for a routine or a goal, `app/services/exercises_own.py`; `with_new_names` for a log, `app/mcp_server.py` |
 | 7. Its muscles are those of the listed lift its name ends in: an axle deadlift is a kind of deadlift, a chin tuck is no chin-up. When that is not plain, no muscle is counted, and the figures say so. Your exercises shows the pick, and the person changes it there | `kind_of`, `app/rules.py` |
@@ -37,7 +37,7 @@ Written 28 December 2026, from the code. If you change how a name is read, kept 
 
 ## To add or take away
 
-- **A lift:** a row in `ROWS`, after the lifts that are there, and its key in `migrations/notebook_v1.py`. The deploy's `python -m app.exercises` adds it: no migration. Taken out, it is retired and its sets stay.
+- **A lift:** a row in `ROWS`, after the lifts that are there, and its key in `migrations/notebook_v1.py`, in the part for lifts added later (`_ALONE_LATER` or `_FAMILIES_LATER`). The rest of that file is frozen, as its first lines say. The deploy's `python -m app.exercises` adds it: no migration. Taken out, it is retired and its sets stay.
 - **Another name:** a word true of every lift goes in step 2's tables. One true of 1 lift goes in that row's `aliases`.
 - **A name people say:** add it to `tests/said_names.py` with the lift it means. A name that is no listed lift goes in `UNLISTED`.
 - **The tests:** `tests/test_said_names.py`, `tests/test_new_exercises.py`, `tests/test_matcher.py`, `tests/test_exercise_list.py` (the counts).

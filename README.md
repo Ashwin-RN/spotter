@@ -133,23 +133,28 @@ Use Spotter's numbers, not your own. If a number is an estimate, say so.
 | "Lunch: two rotis and dal" | The assistant asks how much dal, then logs the whole meal at once, each number tagged with who supplied it |
 | "Lunch was a chicken wrap: 520 kcal, 32 g protein, 48 g carbs, 18 g fat" | Protein, carbs and fat are kept beside the calories, each marked as yours or the assistant's estimate, and each day shows them against the daily goals you set |
 | "Save my usual lunch: 2 rotis and a bowl of dal" | The meal is kept as one saved food. "Had my usual lunch" then logs it |
-| "Weighed 79.4 this morning" | You can log several weigh-ins a day and see the latest ones and the trend. If a weigh-in differs by more than 3% from your average over the last 7 days, Spotter asks about it first |
+| "Weighed 79.4 this morning" | You can log several weigh-ins a day. Your weight is always the latest one, as the scale said it, and a line on Progress goes through them. If a weigh-in differs by more than 3% from your average over the last 7 days, Spotter asks about it first |
 | "30 minutes on the treadmill" | A calorie estimate from your body weight, kept beside the machine's number when you give one |
-| "How am I doing?" | Your weight trend, calories a day, lift sessions and cardio minutes against your targets, and your maintenance calories once enough is logged |
-| "Am I on track?" | For each open goal, you see the pace you need and your pace so far. Once you have logged enough, you also see a range of dates when you might reach it |
+| "How am I doing?" | What you work towards comes first, and where each goal stands. Then your latest weigh-in and how your weight has moved, calories a day, lift sessions and cardio minutes against your targets, and your maintenance calories once enough is logged |
+| "Am I on track?" | For each open goal with a date, you hear how far ahead you are, that you are on the line, or what is left and by when. A goal with no date says how far you have come and what is left. Once you have logged enough, you also get a range of dates when you might reach it |
+| "I want to walk 10,000 steps a day" | It is kept as an amount for each day, as calories, protein, sleep and water can be. A wish with no number, such as "get abs", is kept as a note in your words while your notes are on |
 | "Save my push day: bench 3 sets of 8 at 60, dips 3 by 10" | The routine is kept by name. "Log my push day" then logs its sets |
 | "Save my legs day: 10 minutes on the rower, squats 4 by 5, a 60 second plank 3 times" | Holds, carries and cardio go in a routine too, in the order done. Each item shows last time's numbers with their date |
 | "I'm starting an 8 week program: push day on Mondays, pull day on Wednesdays, legs day on Fridays" | The program is kept: a saved routine for each training day, in blocks of weeks. "What's my workout today?" then names this week's number and today's routine, or the next one on a rest day |
 | "Bring my weigh-ins over from my old app", with its export | First a preview, which writes no entries: what would go in, what is already there, what was refused. After your yes, only what the preview showed can be written |
 | "Today is a rest day" or "that is everything I ate" | Spotter keeps that for the day. A day with nothing logged is then known to be rest, not a workout nobody logged, and averages know which days have all their food |
 | "Bench 100 for 5, 5 and 4. The last set had 1 left" | Each set keeps the details you gave: reps left, a warm-up, one side, the rest before it, paused or close grip. Warm-ups are left out of every count of sets |
+| "80 for 8, then dropped to 60 for 6" | It is one set with two parts, and counts as one. Both parts count in the volume |
+| "Undo that", right after a log | That log is taken back in the chat, with no page to open |
 | "Ran 8 km in the blue Pegasus", and later "Which shoes have I run the furthest in?" | The run keeps which shoes you wore. When you ask, you get the km in each pair, the most first |
 | "I had the flu from Monday to Thursday" | The illness is kept with its dates. When you ask, Spotter gives the days before, during and after it, and never says why they differ |
 | "Grip test today: 52 kg" | A test or a score of your own is kept under the name you give it, with its history |
 | "Keep my body weight between 78 and 81 kg" | It becomes a goal to stay inside a range, next to your goals to reach something. Spotter says whether you are inside it |
 | "Put a note on today's session: bench felt heavy" | The note is kept with the entry, in your words. Any entry can carry one |
-| "Log 3 sets on the belt squat machine at my gym. Keep it as my own" | An exercise Spotter's list does not have is kept as yours, with its own bests. It is never guessed to be another one |
+| "3 sets of 10 on the shuttle press at my gym" | An exercise that is new to Spotter is kept under your words in the same go, with its own history and bests. If the name may be a misspelling, you are asked which one you mean |
 | "Tell Spotter's maker the progress chart is confusing" | The note is kept for the person who runs Spotter. No reply comes back through Spotter |
+
+In a chat app that can draw it, a small card under the reply shows what was logged, or the graph behind an answer. The words say the same without it.
 
 Some things are done on the site:
 
@@ -161,7 +166,7 @@ Spotter never receives a photo. The assistant reads a photo of a meal and sends 
 
 ## Under the hood
 
-- The MCP functions listed in `docs/can-and-cant-switched.md`, and two resources, over streamable HTTP.
+- The MCP functions listed in `docs/can-and-cant-switched.md`, two resources to read, and the pages of the 2 cards a chat app can draw, over streamable HTTP.
 - Python 3.12, Starlette, SQLAlchemy, Alembic, the `mcp` library and Postgres. Sign-in goes through an outside provider (WorkOS AuthKit) for the web and the assistant, so both reach one account.
 - Every write locks the person's row first and passes the same checks whether it came from the assistant or a form. Each person has a limit on writes to their record. That limit never blocks changes to permissions or sharing, or deletion of the account.
 - Every write is safe to send twice. A call may carry its own key. The same call with the same key again writes nothing: it gets the first answer back, or is told it was already done. Every form that writes carries a hidden key, so a double click saves once. Answers are kept for a day.
@@ -177,6 +182,9 @@ Spotter never receives a photo. The assistant reads a photo of a meal and sends 
 | File | What it is |
 |---|---|
 | `docs/can-and-cant-switched.md` | What Spotter records, what its numbers mean, and what it cannot know. Served to the assistant as an MCP resource |
+| `docs/architecture.md` | How Spotter is laid out, and where each thing is. Start here to change the code |
+| `docs/logging.md`, `docs/goals.md`, `docs/exercises.md`, `docs/card.md` | How one part works today, a page each: a log, goals, exercise names, the 2 cards |
+| `docs/website.md`, `docs/pages.md` | The public pages, and the pages behind sign-in |
 | `docs/rebirth.md` | The new stores: what is on them |
 | `library/CONTEXT.md` | The rules an answer, a picture and a goal go by, and which page holds which |
 | `docs/evals.md` | How the evals run and what they do not prove |
