@@ -14,7 +14,7 @@
 {% macro go(name, href, words=none, danger=false) %}<a class="go" href="{{ href }}"><span{% if danger %} class="danger"{% endif %}>{{ name }}</span> {% if words %}<em>{{ words }}</em>{% endif %}</a>{% endmacro %}
 
 {# A line of a facts list, with its quiet end. #}
-{% macro fact(term, value) %}<dt>{{ term }}</dt> <dd>{{ value }}</dd>{% endmacro %}
+{% macro fact(term, value, beside="") %}<dt>{{ term }}</dt> <dd>{{ value }}{% if beside %}<span class="sr">, </span><small>{{ beside }}</small>{% endif %}</dd>{% endmacro %}
 
 {# A trail's 2 ends in words, under it. #}
 {% macro ends(first, last) %}<p class="ends note"><span>{{ first }}</span> <span>{{ last }}</span></p>{% endmacro %}

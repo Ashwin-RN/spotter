@@ -49,6 +49,21 @@ def main_of(page: str):
     return main
 
 
+# ---------------------------------------------------------------- a set and what was said of it
+
+def test_what_was_said_of_one_set_stands_under_that_set_alone(client):
+    sign_in(client)
+    ok(services.log_lifts(only_user().id, {"sets": [
+        {"exercise": "Bench Press", "weight_kg": 40, "reps": 10, "details": {"warm_up": True}},
+        {"exercise": "Bench Press", "weight_kg": 80, "reps": 8},
+        {"exercise": "Bench Press", "weight_kg": 80, "reps": 7,
+         "details": {"reps_left": 1, "rest_s": 180, "technique": "<b>paused</b>", "setup": "seat 4"}}]}, "claude"))
+    [sets] = [d for d in main_of(client.get(pages()[0]).text).find_all("dl", "facts") if "Set 1" in d.text()]
+    assert [(text(dd), [text(s) for s in dd.find_all("small")]) for dd in sets.find_all("dd")] == [
+        ("40 kg × 10, warm-up", ["warm-up"]), ("80 kg × 8", []),
+        ("80 kg × 7, 1 rep left, 3 min rest, <b>paused</b>, seat 4", ["1 rep left, 3 min rest, <b>paused</b>, seat 4"])]
+
+
 # ---------------------------------------------------------------- the frame
 
 def test_an_open_page_knows_where_today_is_so_its_tab_takes_one_trip(full):
