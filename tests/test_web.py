@@ -2122,7 +2122,7 @@ def test_every_other_switch_value_is_refused(client, value):  # switch decision 
 def test_settings_says_what_each_setting_allows_and_that_claude_never_gets_the_switch(client):
     sign_in(client)
     page = client.get("/settings").text
-    assert "Only you can change this, here: your assistant is never offered this switch." in page
+    assert "Only you can change this, not your assistant." in page  # 2026-12-28, the owner asked for far fewer words
     for value in ("log_delete", "log"):  # switch decision 1: two settings
         assert f'value="{value}"' in page and web.CLAUDE_CAN_LINES[value] in html.unescape(page)
     assert page.count('type="radio" name="claude_can"') == 2

@@ -8,7 +8,7 @@
 {% macro menu(here, way_in, add) -%}
 <nav id="menu" popover aria-labelledby="menu-name">
       {%- for href, words in site_menu %}<a href="{{ href|replace("/#", "#") if here == "/" else href }}"{% if href == here %} aria-current="page"{% endif %}>{{ words }}</a>{% endfor %}
-      {%- if way_in %}<a class="way-in" href="{{ way_in[0] }}">{{ way_in[1] }}</a>{% endif %}</nav>
+      {%- if way_in %}<a href="{{ way_in[0] }}">{{ way_in[1] }}</a>{% endif %}</nav>
     <a class="line" href="{{ add }}"{% if add == here %} aria-current="page"{% endif %}>Add Spotter</a>
     <button type="button" class="menu" id="menu-name" popovertarget="menu">Menu</button>
 {%- endmacro %}
