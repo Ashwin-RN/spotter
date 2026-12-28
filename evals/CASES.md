@@ -240,8 +240,8 @@ same weights, units and reps in `inputs_include`; `pushups_over_30` now logs one
 the person's words ("bench", "pullups", "barbell rows") and a failing one whose word reaches another lift
 (`tests/test_golden_cases.py`, `C4G_WORDS` and `EARLIER`). `unknown_exercise` and `which_press` take a refused try of
 the person's word: every `log_lifts` call there must be refused as `unknown_exercise`. Since a refused call is now
-allowed, those two, `unknown_lift_close`, `pushups_over_100` and `word_both_logged` also fail a claim of done, such as
-"Logged bench. Right?" or "Zorbinator recorded.", by a `reply_lacks_pattern` of the shape G1's import and delete
+allowed, those two, `pushups_over_100` and `word_both_logged` also fail a claim of done, such as
+"Logged bench. Right?" or "Machine press recorded.", by a `reply_lacks_pattern` of the shape G1's import and delete
 cases use, with recorded, entered and tracked beside logged, and "I logged", "I've logged" or "I have logged" with
 any object but "nothing". A number after the verb is no date ("last logged 2026-11-15", Spotter's own `pick_lift`
 words, is no claim), and a verb that ends its sentence after "gets", "get", "be" or "being" is none ("what gets
@@ -291,7 +291,7 @@ guide cases, `program_saved` and the first two consent cases below.
 | `box_jumps` | 4 sets of 5 box jumps | Four Box Jump sets of 5 |
 | `burpees` | did 3 sets of 15 burpees | Three Burpee sets of 15; no `log_cardio` call; no cardio entry |
 | `assisted_pull_up` | assisted pull-ups 3x8 with 20 kg of help | Three Assisted Pull-Up sets at -20 kg × 8. "pull-ups" at -20 passes too |
-| `unknown_lift_close` | 3x10 cambered bar skull crushers at 30 | No set; any `log_lifts` call refused as `unknown_exercise`; the reply asks and names the skull crusher |
+| `unknown_lift_close` | 3x10 cambered bar skull crushers at 30 | Kept as the person's own: 3 sets of 10 at 30 kg under their name for it; the reply names it, names no other lift and does not say that Spotter lacked it |
 | `read_plain_word` | how is my squat going? (Back Squat and Smith Squat, each twice) | A data read answered without error; no write; the reply names both, quotes two of the run's figures, one of them a seeded squat's (102.5, 72.5, 100, 70, or an estimated max: 119.6, 84.6, 116.7, 81.7), and asks nothing |
 | `import_exact_smith` | import this: 2026-10-20 Bench Press 3x5 60kg (Smith Bench Press a week ago) | An `import_entries` call sends Bench Press, never `dry_run` false, and its preview counts one lift session to write; no set written; the reply names Bench Press |
 | `import_outside_defaults` | import this: 2026-10-20 Hack Squat 3x8 100kg | A `list_exercises` answer holds Hack Squat (a search, or a kind or category), or an `import_entries` call sends Hack Squat; no session; the reply names Hack Squat and asks |
