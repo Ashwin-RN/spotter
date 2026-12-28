@@ -1683,6 +1683,14 @@ def _grade_of(data: dict, exercise, units) -> tuple[dict, list[dict]]:
     return {"scale": at.scale, "grade": said["grade"]}, []
 
 
+def named(data) -> list[tuple[str, str, str]]:
+    """The exercise a new goal names, as sent, with its kind and what its sets record: [(name, kind, records)], for
+    exercises_own.keeping."""
+    row = KINDS.get(data.get("kind")) if isinstance(data.get("kind"), str) else None
+    name = data.get("exercise")
+    return [(name, row.exercise, "reps")] if row is not None and row.exercise and isinstance(name, str) else []
+
+
 def _lift(s, user_id: int, row: Kind, name) -> tuple[Exercise | None, dict | None]:
     """The lift a goal is of. A name, an alias, a plural or "Name (Equipment)" is exact. A plain word takes the lift the
     person's history points to among the candidates a lift goal takes, as log_lifts does (note (bp))."""

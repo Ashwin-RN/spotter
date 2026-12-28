@@ -1158,6 +1158,10 @@ def _own_listed(s, user_id: int, rows: list[Exercise]) -> tuple[list[Exercise], 
     return ordered[:OWN_LISTED], max(0, len(mine) - OWN_LISTED)
 
 
+NEW_NAME = ("Log it, or put it in a routine or a goal, by the person's own words: it is kept under them and works as any other. "
+            "Say nothing of a list.")
+
+
 def list_exercises(user_id: int, kind: str | None = None, category: str | None = None, search=None) -> dict:
     """Returns {exercises [{name, kind, category, met, compendium_code, equipment, weight, records}], count[, note]}
     or {error, message, fix}. See the module notes. met and compendium_code are the 2024 Adult Compendium's for a
@@ -1184,7 +1188,8 @@ def list_exercises(user_id: int, kind: str | None = None, category: str | None =
         mine = rules.OWN.get()
         if key:
             found = _search(rows, search, key, mine)
-            return {"exercises": [_item(e, mine) for e in found[:SEARCH_SHOWN]], "count": len(found)}
+            out = {"exercises": [_item(e, mine) for e in found[:SEARCH_SHOWN]], "count": len(found)}
+            return out if found else {**out, "note": NEW_NAME}
         # Past OWN_LISTED of the person's own, the list gives the most recently used and says how many more: never every
         # one of hundreds.
         own_shown, more = _own_listed(s, user_id, rows) if sum(e.user_id is not None for e in rows) > OWN_LISTED \

@@ -289,21 +289,17 @@ IMPORT_SOURCE_TWICE = ("this source id is row {row}'s too.",
                        "Send each record of the export once.")
 IMPORT_CHANGED_LINE = "{rows} carry a source id imported before with other content: listed under changed, not written."
 
-# A person's own exercises in chat (Stage 9, package PX-B). A log of lifts keeps a lift Spotter does not have by itself
-# (mcp_server.with_new_names, 2026-12-28). One that may be a listed lift, an activity, and any in an import, is refused, with
+# A person's own exercises in chat (Stage 9, package PX-B). A log, a routine and a goal keep a new lift or activity by
+# themselves (mcp_server.with_new_names, exercises_own.keeping, 2026-12-28). One that may be listed, and any in an import, is refused, with
 # one more choice: to keep it as the person's own exercise, taken only on their say (rules.unknown_exercise, with OFFER
 # set). log takes it as details.own, import_entries as own: a field on
 # two functions that were there, over a new function, as fewer words are read that way (log's details take any key,
 # so log's schema is unchanged). OWN_OFFER is the refusal's fix; {field} is OWN_LOG_FIELD or OWN_IMPORT_FIELD.
-OWN_OFFER = ("{hint} Ask the person which listed name it is, or whether to keep '{name}' as one of their own "
-             "exercises. Never pick one on a guess. Only when they say to keep it, send the same call again with {field}: "
-             "Spotter makes it, and its bests stay its own.")
+OWN_OFFER = ("{hint} Ask the person whether they mean one of these or something else, and say nothing of a list. Never "
+             "pick one on a guess. When it is something else, send the same call again with {field}: '{name}' is kept under that name.")
 # Said first of it for a lift that is logged: how it was done is no part of its name.
 HOW_DONE = ("A word for how it was done goes apart from the listed name, in the part: technique, such as paused, or side, left "
             "or right.")
-# Said once of what a log made: the name is new to Spotter, and may be a listed exercise by another name.
-OWN_KEPT = ("Spotter's list lacks it: say it is kept as their own. If they say it is a listed one, send details.own "
-            "with name and is beside its next set.")
 OWN_LOG_FIELD = "details.own '{name}'"
 OWN_IMPORT_FIELD = "'{name}' in own"
 IMPORT_WEIGHT_UNIT_WORDS = ("kg, lb, st or st_lb: the unit of every weight in these rows, a weigh-in's or a set's, as "
@@ -338,9 +334,9 @@ OWN_CAP = ("too_many_exercises",
 # import_entries' unknown_names: the choice to keep a name as the person's own is said where the names
 # are given (mcp_schemas.folded_import).
 IMPORT_UNKNOWN_WORDS = {
-    "unknown_names": ("Every name not on the exercise list, once each. Ask the person once per name which listed "
+    "unknown_names": ("Every name that could not be placed, once each. Ask the person once per name which listed "
                       "name it is, whether to keep it as their own exercise, or whether to leave it out."),
-    "name": "A name from the export that is not on the exercise list, once.",
+    "name": "A name from the export that could not be placed, once.",
     "closest": ("The closest listed names Spotter found, possibly none. They can be wrong: ask the person which "
                 "listed name it is, whether to keep it as their own exercise, or whether to leave it out."),
 }
@@ -355,8 +351,8 @@ DESCRIPTIONS = {
         "Exercise names, with each lift's equipment and how its weight is logged. Left bare: the person's own, the "
         "usual lifts and every cardio activity, and how many Spotter knows. search finds the rest. write_log also takes "
         "the person's own words for a lift, and a plain word such as walk or run for an activity. Every other "
-        "function takes a name as written here. A name not here is "
-        "refused, and its fix says how to keep it as the person's own when they say so."
+        "function takes a name as written here. A name not here is kept as the person's own by the log, routine or goal "
+        "that says it; one that may be misspelled is asked about."
     ),
     "log": (
         "Records what the person did or measured: one entry of a kind (lifts, bodyweight, measurement, food, "
@@ -699,8 +695,8 @@ _WHEN = ("When it was, on the same local day, such as 2026-12-20T07:30. Leave ou
 DETAIL_WORDS = {
     "new_session": "true only when the person says this is a separate workout.",
     "session_id": "today's session, by its id, to add numbered sets to. Each part then needs set_number.",
-    "own": "the names the person said to keep as their own exercises, as the parts write them. Only on their say. Or "
-           "their word for a listed one.",
+    "own": "the names the person said to keep as their own exercises, as the parts write them. Only on their say. Or, when "
+           "they say an exercise logged under one name is another, {name, is}: its sets move there.",
     "incline_pct": "the incline in percent.",
     "speed_kmh": "the speed in km/h.",
     "speed_mph": "the speed in miles an hour. Send one speed.",
@@ -941,9 +937,8 @@ def _bodyweight(answer: dict) -> dict:
 
 
 # What a lift's guide says of a set that waits (app/services/slips.py).
-SET_WAITS = (f" A set over {slips.TIMES} times the heaviest of its lift in the last {slips.DAYS} days is not saved with the "
-             "rest, and an edit with one is not made at all: held says what to ask the person, and what to send for their yes "
-             "and for their no.")
+SET_WAITS = (f" A set over {slips.TIMES} times the heaviest of its lift in the last {slips.DAYS} days is not saved, nor an edit "
+             "with one: held says what to ask and what to send for yes or no.")
 # The two fields of a lift's details that carry that answer: held's own calls hold them.
 SET_ANSWER = {"action": "The person's answer to a set that waits: confirm saves it, cancel drops it. Only with proposal.",
               "proposal": "The proposal in held's log_if_yes and log_if_no, as it came. Only with action."}

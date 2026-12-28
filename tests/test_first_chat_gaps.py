@@ -121,7 +121,7 @@ def test_a_new_lift_holds_up_nothing_else_that_was_said(site):
     out = ok(call(client, token, "log", items=[lifts("Bench Press"), lifts(NEW), BUTTER]))
     assert owned(uid) == [NEW]
     said = out["results"][1]["summary"]
-    assert f"Made {NEW}, the person's own lift" in said and agent_text.OWN_KEPT in said
+    assert NEW in said and "Made" not in said and "own lift" not in said
     [day] = call(client, token, "get_log")["days"]
     assert {NEW, "Bench Press"} <= set(str(day).replace("'", '"').split('"'))
     again = ok(call(client, token, "log", items=[lifts(NEW.lower(), 42)]))
