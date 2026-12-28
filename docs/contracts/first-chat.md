@@ -178,3 +178,10 @@ Tests: `tests/test_weight_as_weighed.py`.
 - **Any other goal still on its way:** none.
 
 Tests: `tests/test_replies_reach_the_chat.py`.
+
+## Note of 2026-12-28, the sixth: the words an assistant reads first, and a correction in everyday words
+
+- "Dropped to", no rest and rest-pause are the next part of the set before, `same_set` true. "Back-off sets" and falling weights with
+  no such word stay sets of their own.
+- An estimated food says how much it was of: the list says so before the first call, and to ask if it was left unsaid.
+- A corrected entry is told in everyday words with units, "protein from 48 g to 36 g", for every field (`entries.FIELD_WORDS`).

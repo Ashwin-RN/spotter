@@ -142,10 +142,10 @@ log = logging.getLogger("spotter.mcp")
 # BACKLOG DELETE-LINK (2026-12-15): by default the preview carries a link to the page where the person deletes, and no
 # call deletes; with the Settings switch on, the two calls stand. One text for both, keyed on the link.
 DELETE_RULE = (
-    "Delete only the entry the person named. When their words fit more than one, ask which first: never call "
-    "delete_entry on a guess. Notes and events go at once, by about. Else a first delete_entry call deletes nothing: "
-    "show the person the entry and its link, "
-    "where they delete it. No link: ask, and delete only on a yes. After a delete, say what was deleted and that "
+    "Delete only the entry the person named. Several fit: ask which first, never call "
+    "delete_entry on a guess. At once: notes, events (by about), on \"undo that\" all of that log. "
+    "Sets added or a correction: restore_entry, undo_edit. Else show the person the entry and its link, "
+    "where they delete it. No link: ask, and delete only on a yes. Say what was deleted and that "
     "restore_entry brings it back. If the person did not want it deleted, restore it, and say they can turn deleting "
     "off on Settings."
 )

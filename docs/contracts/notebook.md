@@ -1,5 +1,10 @@
 # The notebook
 
+Note, 2026-12-28: in a call of `write_log` with several `items`, one that only has something left out, such as a walk with no minutes or
+an estimate with no portion, no longer refuses the message. It waits, the rest is written, and its row says what to ask. It is sent
+alone once the person has said it. Any other fault in an item refuses the message, a note's too, and so does a call in which no item
+can be written.
+
 Note, 2026-12-28: the PostgreSQL run that waits in this file was made on 28 December 2026, before the code went live: 64 checks, 0 failed. Notes are on from the day of joining: see `first-chat.md`, A10.
 
 Written 2026-12-27, from the design the owner agreed that day.

@@ -364,7 +364,7 @@ DESCRIPTIONS = {
         "numbers in parts. Every other field goes in details. A food needs kcal, the person's number or your own estimate with estimated "
         "true and portion, unless it goes by an id from find_food. Spotter works out an entry's date, the unit of a "
         "number sent as weight or distance, and the meal when none is named. An item has the fields of a call of one, "
-        "its kind too. One refused item means "
+        "its kind too. An item with something left out waits; the rest is written. One refused item means "
         "nothing was written, and the answer names it. The answer gives each entry's id and revision, which "
         "edit_entry, delete_entry and restore_entry take. ask_first, a proposal beside results, or held, means "
         "that much waits for the person's yes: ask once, then send what the answer says. For weigh-ins that is kind "
@@ -434,21 +434,23 @@ DESCRIPTIONS = {
         "back."
     ),
     "restore_entry": (
-        "Brings back a deleted or replaced entry, saved food, routine, program or note. If that would put two of a "
-        "kind on a day that keeps one, the two swap: the live one is set aside and can itself be restored. With "
+        "Brings back a deleted or replaced entry, saved food, routine, program or note. On a day "
+        "that keeps one of a kind, the live one is set aside, and can be restored itself. With "
         "undo_edit true it undoes the last edit of a live entry instead, or the last change of a goal, routine or "
-        "program: every value from before it comes back. It undoes one edit: sent again, it changes nothing. "
+        "program. It undoes one edit: sent again, it changes nothing. "
         + CHANGE_LINE + " A deleted one's revision is the one its delete answer gave."
     ),
     "delete_entry": (
         "Deletes one of the person's entries, saved foods, routines, their program or a note. " + CHANGE_LINE + " "
         "A note or an event is dropped by the first call, by its id and revision, or by about, what it is about, "
-        "in place of entry_id: when more than one fits, none is dropped and each is listed. Anything else is previewed "
+        "in place of entry_id: when more than one fits, none is dropped and each is listed. One an assistant logged in the last "
+        "hour, of any day, goes at once too, and what it had replaced stands again; if it was changed since, the answer says how to "
+        "undo that alone. Anything else is previewed "
         "first. With no confirm, nothing is deleted: the answer is a preview, with dry_run true and the entry as it "
         "stands. By default it carries links.delete, a Spotter page where the person deletes the entry, and a "
         "confirm deletes nothing. When the person chose on Settings to confirm in the chat, the preview has a "
-        "confirm code instead: send the same kind and id with that confirm to delete. A confirm that does not match "
-        "the entry as it stands deletes nothing and returns the preview again. restore_entry brings a deleted entry "
+        "confirm code instead: send the same kind and id with that confirm to delete. "
+        "restore_entry brings a deleted entry "
         "back. " + DELETE_RULE + " Allowed only when the person lets Claude delete. Otherwise the answer is "
         "not_allowed."
     ),

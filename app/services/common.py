@@ -1287,6 +1287,16 @@ def newest_version(s: Session, row):
                     .order_by(kept.id.desc()).limit(1))
 
 
+def changed_by(s: Session, row) -> set[str]:
+    """Who has changed an entry since it was logged: nobody for one that stands as it was logged."""
+    own = OWN_HISTORY.get(type(row))
+    if own is not None:
+        return set(s.scalars(select(own.c.actor).where(
+            own.c.user_id == row.user_id, own.c.entry_id == row.id, own.c.action.in_(UNDOABLE))))
+    kept = fitness_store.Revision
+    return set(s.scalars(select(kept.by).where(*_versions(kept, fitness_store.kind_of(row), row), kept.why.in_(UNDOABLE))))
+
+
 def read_version(model, version) -> dict:
     """A version's values as the row holds them: a date column's text is a date again. Never NOT_KEPT, which a history
     of its own (OWN_HISTORY) has with the rest of the row."""

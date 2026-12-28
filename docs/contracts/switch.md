@@ -1,5 +1,18 @@
 # Switch contract: two settings, and a delete that asks first
 
+Note, 2026-12-28: "undo that", said right after a log, takes it back in the chat, with no page and no code (the owner's yes of that
+day). What an assistant logged goes at the first call for 1 hour from when it was logged, whatever day it is of
+(`entries.JUST_LOGGED`). One rule for every kind of log entry.
+
+- **Goes the way the setting says, as before:** anything older, typed on the web or imported, and an entry the person has changed on
+  the web since. A saved food, a routine and the program too.
+- **Changed by the assistant since it was logged,** such as a workout that sets were added to: the first call deletes nothing. It says
+  that `restore_entry` with `undo_edit` takes back only the last change, and gives a `confirm` for all of it, on either setting.
+- **A log that took the place of the day's earlier one,** such as a second waist: the earlier one stands again.
+- `restore_entry` puts back what was undone. The switch, the write limit and the revision hold as they did.
+
+Tests: `tests/test_undo_that.py`.
+
 Note, 2026-12-28: a note about the person and an event now go in one call, with no preview (`notebook.md`, E). At "Read and log" they are refused, as every delete is.
 
 Note, 2026-12-24: on the new stores `delete_entry` and `restore_entry` also need the entry's revision, and with none answer with the entry and its revision; see `docs/rebirth.md`, "The switched surface".

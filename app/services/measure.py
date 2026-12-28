@@ -324,6 +324,11 @@ def told(s, row) -> dict:
     return {"day": day_of(s, row.user_id, row.kind, row.date)}
 
 
+def once(row) -> tuple:
+    """What picks the events of this one's kind and day, for a kind that keeps one a day; nothing for water and steps."""
+    return () if row.kind in ADDING else (Event.kind == row.kind, Event.date == row.date)
+
+
 def removable(s, row):
     """An error when the day's value without this event would leave the kind's range: a total that held later
     amounts back, taken away."""

@@ -316,7 +316,8 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   each with its own fields. A `kind` said once beside `items` is every item's, and so is a `date` of
   `write_log` and `edit_entry`; an item that says another is refused. All of them are written, or none: one refused item
   refuses the call, and the answer names it. An item that waits for a yes
-  is not refused: the others are written. `results` gives each entry's id and revision, and the answer to
+  is not refused: the others are written. Nor is one of `write_log` with something left out, such as a walk with no
+  minutes: it waits, its row says what to ask, and it is sent alone once the person has said it. `results` gives each entry's id and revision, and the answer to
   edits gives `undo`, what `restore_entry` takes to put them all back. A new note goes in the items of
   `write_log` beside the entries said with it. A change of a note, a goal, a saved food, a routine and a
   delete each take a call of their own.
@@ -392,7 +393,13 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   bench is to a shoulder, none is deleted and each is listed with its kind, id, revision, day and words. When none
   is, the answer says what the person's notes are about, or that notes were not looked at. By
   `entry_id` and revision one is deleted at once too. `restore_entry` brings it back.
-- **Deletes.** A delete hides the entry. For any other kind `delete_entry` with no `confirm` deletes nothing: it answers
+- **Undoing a log.** What an assistant logged in the last hour, whatever its day, `delete_entry` deletes at the first
+  call, on either setting for where a delete is confirmed: one call for each entry the message logged. If it had taken
+  the place of an earlier one of its day, such as a second waist, the earlier one stands again. An entry the assistant
+  has changed since is not deleted at once: the answer says that `restore_entry` with `undo_edit` takes back only the last
+  change, such as sets added to a workout, and gives a `confirm` for all of it. One that the person changed on the web
+  since goes as any other delete does.
+- **Deletes.** A delete hides the entry. For anything else `delete_entry` with no `confirm` deletes nothing: it answers
   with `dry_run` true and the entry as it stands. By default it also gives `links.delete`, a Spotter
   page that shows the entry with a Delete button. Claude shows the person the entry and the link, and
   the person deletes it there: a `confirm` deletes nothing and answers `confirm_on_page`. A person
@@ -899,7 +906,7 @@ Claude may call these functions, and nothing else. In the list it reads at the s
 | `save_food` | Saves a food with its serving and calories, or a meal of several foods, or updates one. |
 | `list_exercises` | The exercise names, and a search. |
 | `edit_entry` | Changes a session, a weigh-in, a measurement, a food entry, a cardio entry, a climb, what was said of a day, an event, a number or a note in place, with its revision. Several with `items`. |
-| `delete_entry` | Deletes an entry, with its revision: a preview with a link to the page where the person deletes it, or, if they chose the chat on Settings, a preview, then the delete once they say yes. A note or an event goes at once, by `about` or by its id. |
+| `delete_entry` | Deletes an entry, with its revision: a preview with a link to the page where the person deletes it, or, if they chose the chat on Settings, a preview, then the delete once they say yes. A note or an event goes at once, by `about` or by its id, and so does an entry an assistant logged in the last hour. |
 | `restore_entry` | Brings back a deleted or replaced entry, or undoes an entry's last edit, with its revision. Several with `items`. |
 | `import_entries` | Brings history over from another app's export, as dated rows: a preview first, then the rows. |
 | `whoami` | Says whose account this is, today's date for them, what Claude may do, and where the record has something: each area's first and last day, the open goals and the routines. |

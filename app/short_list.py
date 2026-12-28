@@ -41,19 +41,18 @@ OLD_NAMES = {"log": Old("write_log", same=True), "get_log": Old("read_log", same
              "get_trends": Old("get_figures"), "get_progress": Old("get_figures"), "get_goals": Old("get_figures")}
 
 WRITE_LOG = (
-    "Records what the person did, ate or measured: everything one message holds in one call, one item each. An item has a "
-    "kind, and:\n"
+    "Records what the person did, ate or measured: everything one message holds in one call, one item each, with its "
+    "kind and:\n"
     "lifts: parts, one a set: {movement (with its equipment: band row), weight_kg or weight_lb, reps}, and what they say of "
     "it, never in notes: warm_up, side, reps_left (0: failure), setup (band colour), technique (their words). "
-    "Drop, rest-pause: next part, same_set true\n"
+    "\"Dropped to\", no rest, rest-pause: next part, same_set true\n"
     "cardio: parts: [{movement, minutes, distance_km or distance_mi}]\n"
     "bodyweight: details: {kg or lb}\n"
-    "food: details: {entries: [{description, meal, portion, kcal, estimated, protein_g, carbs_g, fat_g}]}, or from "
-    "find_food: {usda_fdc_id, grams} or {saved_food_id, servings}. When the number "
-    "they give does not fit their word for it, such as a splash of oil, 100 ml, log the other "
-    "foods, not that one, and ask which they meant\n"
+    "food: details: {entries: [{description, portion (a must: 3 eggs; ask if unsaid), meal, kcal, estimated, protein_g, "
+    "carbs_g, fat_g}]}, or from find_food: {usda_fdc_id, grams} or {saved_food_id, servings}. A number that does not fit "
+    "their word for it, such as a splash of oil, 100 ml: log the rest, and ask which they meant\n"
     "measurement: details: {kind, value}, such as waist, sleep_hours, steps\n"
-    "climb: details: {scale, grade, attempts, completed}; attempts only when they say how many, and never asked for. "
+    "climb: details: {scale, grade, attempts, completed}; attempts only if they say how many, never asked for. "
     "Ask once for any other left out\n"
     "context: details: {text, kind, about, lasts, unsaid}: what they say of themselves that would change a later answer: a limit, an "
     "aim, an illness, a trip, a preference, something they try. Save it unasked, and say so. "
@@ -118,20 +117,20 @@ LIST = {
         Listed("list_exercises", "The names of lifts and activities.", ("search", "kind"))),
     "Put it right": (
         Listed("edit_entry", "Corrects a logged entry.", ("kind", "entry_id", "revision")),
-        Listed("delete_entry", "Deletes one thing the person named: a note or event at once, by about. Else the first call only "
-                               "shows it and gives a link where they delete it.", ("about", "kind", "entry_id", "revision", "confirm")),
-        Listed("restore_entry", "Brings back something deleted, or undoes the last change.",
+        Listed("delete_entry", "Deletes one thing they named: at once a note or event, by about, or, on \"undo that\", each entry "
+                               "of your last log, by entry_id. Else gives a link for it.", ("about", "kind", "entry_id", "revision", "confirm")),
+        Listed("restore_entry", "Brings back something deleted, or undoes the last change, such as sets added.",
                ("kind", "entry_id", "revision", "undo_edit")),
-        Listed("import_entries", "Brings their history over from another app: a preview first, then for real on their yes.",
+        Listed("import_entries", "Brings their history over from another app: a preview first, then on their yes.",
                ("rows",))),
     "The person and Spotter": (
         Listed("whoami", "Whose account this is, with its units, time zone and targets."),
-        Listed("update_settings", "Changes units, time zone, daily targets, what matters most to them, or how they like to be answered."),
+        Listed("update_settings", "Changes units, time zone, daily targets, what matters most to them, or how to answer them."),
         Listed("guide", "The page of any one function or kind of entry, by its name as topic: its inputs, rules and units. "
                         "Read a function's page before its first use, when its description says so. With no topic: the index "
                         "of every page.", ("topic",), open=True),
-        Listed("send_feedback", "Sends a note to Spotter's maker. When the person is unhappy with Spotter, offer once to send it to its "
-                                "maker, and send it only on their yes.", ("text",))),
+        Listed("send_feedback", "Sends a note to Spotter's maker. When the person is unhappy with Spotter, offer it once, and send it "
+                                "only on their yes.", ("text",))),
 }
 HAS_PAGE = " Its page in guide gives the inputs."
 REST = "details"  # where a line takes the inputs it does not show

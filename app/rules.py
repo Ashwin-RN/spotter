@@ -1117,12 +1117,15 @@ def portion(value, where: str = "") -> tuple[str | None, dict | None]:
     return kept, err
 
 
+NOT_LOGGED = "Nothing was logged."  # ends a fix, of a call of one
+
+
 def portion_missing(where: str) -> dict:
     """An estimate sent with no portion (macros-and-asking.md, decision 6): nothing is written, and the fix asks the
     person once. where names the entry, such as "Entry 2"."""
     return error("missing_field", f"{where}: portion is missing for an estimate.",
                  f"Ask the person once how much they had, then send it as portion in {where.lower()}, in their words. "
-                 "Nothing was logged.")
+                 + NOT_LOGGED)
 
 
 def meal_item_refused(where: str, why: str) -> dict:

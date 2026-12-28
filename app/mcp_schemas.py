@@ -1673,7 +1673,7 @@ class DeleteEntryResult(BaseModel):
     id: int = Field(description="The entry's id. restore_entry takes it, with the same kind.")
     deleted: bool = Field(
         description="True: the entry is deleted. False: a preview, and nothing was deleted. A deleted entry is hidden.")
-    dry_run: bool = Field(description="True: a preview, and nothing was deleted. False: the entry was deleted.")
+    dry_run: bool = Field(description="The opposite of deleted.")
     entry: dict = Field(description="The entry as it stands, with the fields of its kind.")
     confirm: str | None = Field(
         default=None, description="On a preview with no links.delete: the code to send back as confirm, with the "
@@ -1685,8 +1685,7 @@ class DeleteEntryResult(BaseModel):
                     "a measurement, a food entry or a saved food.")
     # BACKLOG DELETE-LINK: optional, so a client holding the old function list meets no new required field.
     links: DeleteLinks | None = Field(
-        default=None, description="On a preview for an account that confirms deletes on a page: the page where the "
-                                  "person deletes the entry. Put links last in a reply.")
+        default=None, description="On a preview that is confirmed on a page. Put links last in a reply.")
 
 
 class DropMatch(BaseModel):
