@@ -14,7 +14,7 @@
   {% block sheet %}<link rel="stylesheet" href="{{ style_href }}">{% endblock %}
   {% block head %}{% endblock %}
 </head>
-<body{% if calm %} class="calm"{% endif %}{% if time_zone_missing %} data-time-zone="missing"{% endif %} id="top">{% block skip %}{% endblock %}
+<body{% if calm %} class="calm"{% endif %}{% if time_zone_missing %} data-time-zone="missing"{% endif %}{% if ahead %} data-ahead{% endif %} id="top">{% block skip %}{% endblock %}
   {% if signed_in %}
   <header class="top">
     {% block brand %}<a class="brand" href="/">Spotter</a>{% endblock %}
