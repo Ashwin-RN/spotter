@@ -96,6 +96,7 @@ from typing import Annotated, Any, Literal
 from urllib.parse import urlparse
 
 import anyio.to_thread
+from mcp.server.apps import APP_MIME_TYPE
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.routes import build_resource_metadata_url, create_protected_resource_routes
@@ -114,6 +115,7 @@ from starlette.routing import Route
 from app import (answer_shape, calllog, db, details as said_details, guide as guides, items, links, log_shape, pieces, reading, rules,
                  services, shapes, short_list, users, wants)
 from app.auth import JwksTokenVerifier, UserinfoClient
+from app import cards as card_page
 from app.config import ROOT, Settings
 from app.mcp_schemas import (
     CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, GOAL_KINDS_TEXT, IMPORT_ROWS, KEY_DESCRIPTION, NEAR_CUTOFF, NEAR_MISSES,
@@ -127,7 +129,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, bears_on, common, consent, context_activity, context_queries, day_facts, due, food, happened, imports, labels, lifts, memory, routines, weight
+from app.services import asks, bears_on, cards, common, consent, context_activity, context_queries, day_facts, due, food, happened, imports, labels, lifts, memory, question_card, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -210,6 +212,17 @@ FIGURES_READS = ("get_figures",)
 ALL_READS = READ_FUNCTIONS + FIGURES_READS
 # The writes that take several entries in one call, as items (app/items.py).
 WITH_ITEMS = ("log", "edit_entry", "restore_entry")
+# The functions a chat app draws a card for: what works the card's figures out, of (account, function, answer, the time the call
+# began), and the page they are drawn on. A delete has none: on most accounts it only gives a link.
+CARDS: dict[str, tuple[Callable[..., dict | None], str]] = {
+    "log": (cards.of, card_page.ADDRESS), "edit_entry": (cards.of, card_page.ADDRESS),
+    "get_figures": (lambda account, _, answer, __: question_card.of(account, answer), card_page.ANSWER_ADDRESS)}
+# Each card's page, for the app that asks for its address: name, title, what it is, today's address, any older build's, the page.
+CARD_PAGES = (
+    ("logged", "The card for what was logged", "The page a chat app draws beside write_log's answer.",
+     card_page.ADDRESS, card_page.OLDER, card_page.PAGE),
+    ("answer", "The card for a question's answer", "The page a chat app draws beside get_figures' answer.",
+     card_page.ANSWER_ADDRESS, card_page.ANSWER_OLDER, card_page.ANSWER_PAGE))
 
 
 NOT_ALLOWED_MESSAGES = {"log": "This account lets Claude read and log, not delete."}
@@ -1032,6 +1045,7 @@ class Wrapper:
         self.memo = LookupMemo()
         # A refused subject's row: at most one a minute each (consent-and-policy.md, decision 19). One per built app.
         self.refused = LookupMemo(every=REFUSED_ROW_EVERY)
+        self.cards = False  # Settings.cards, set by build_server
 
     async def _account(self, token: AccessToken | None, user: User) -> User:
         """The caller's row, refreshed from the token (what changed, and last_seen_at), and asked of userinfo for a
@@ -1286,7 +1300,15 @@ class Wrapper:
             if closed is not None:
                 return withheld(closed, done if function not in ALL_READS else None)
         return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=result,
-                              is_error=is_error)
+                              is_error=is_error, _meta=await self._card(function, account_id, result, started_at))
+
+    async def _card(self, function: str, account_id: int | None, result: dict, started_at) -> dict | None:
+        """What the app's card draws, beside the answer and never in it (CARDS): the assistant's words get no
+        longer. None for a function with no card, with cards off, and when it cannot be worked out: the words then go alone."""
+        if not self.cards or function not in CARDS or account_id is None:
+            return None
+        drawn = await anyio.to_thread.run_sync(CARDS[function][0], account_id, function, result, started_at)
+        return drawn and {card_page.KEY: drawn}
 
 
 async def _closed(function: str, subject: str | None, account_id: int, authority: dict) -> dict | None:
@@ -1615,6 +1637,7 @@ def keep_own(account: int, kind: str, arguments: dict, value) -> dict:
     """details.own (Stage 9, package PX-B): each name the person said to keep as their own
     exercise, made before the kind's own step, a lift recording what its sets hold. A name no part holds is refused. And
     each of their own words for an exercise that is there (own_words)."""
+    from app import agent_text
     from app.services import exercises_own
     value = common.listed(value) if isinstance(value, str) and value.lstrip().startswith(("{", "[")) else value
     listed = value if isinstance(value, list) else [value]
@@ -1635,13 +1658,34 @@ def keep_own(account: int, kind: str, arguments: dict, value) -> dict:
             return exercises_own.unused("details.own", name, "parts")
         wanted.append((name, "lift", _records_of(parts), None) if kind == "lifts" else (name, "cardio", None, None))
     kept = exercises_own.keep_named(account, wanted)
-    return kept if "error" in kept else {**kept, "said": [*out["said"], *kept["said"]]}
+    if "error" in kept:
+        return kept
+    said = [*out["said"], *kept["said"]]
+    return {**kept, "said": [*said[:-1], f"{said[-1]} {agent_text.OWN_KEPT}"] if kept["made"] else said}
+
+
+def with_new_names(routed: log_shape.Routed, account: int) -> log_shape.Routed:
+    """A log of lifts with each lift it names that Spotter does not have in its details.own, to be kept as the person's
+    own: one new name holds up nothing else that was said. One that may be a listed lift stays out, and is asked about. So
+    is an activity: which one it is decides its calories."""
+    sets = routed.arguments.get("sets") if routed.refusal is None and routed.kind == "lifts" else None
+    named = [row["exercise"] for row in sets if isinstance(row, dict) and isinstance(row.get("exercise"), str)] \
+        if isinstance(sets, list) else []
+    if not named:
+        return routed
+    from app.services import exercises_own
+    asked = routed.arguments.get("own")
+    asked = common.listed(asked) if isinstance(asked, str) and asked.lstrip().startswith(("{", "[")) else asked
+    asked = asked if isinstance(asked, list) else [] if asked is None else [asked]
+    held = {rules.name_key(one.get("name") if isinstance(one, dict) else one) for one in asked}
+    new = [name for name in exercises_own.new_names(account, named) if rules.name_key(name) not in held]
+    return dataclasses.replace(routed, arguments={**routed.arguments, "own": [*asked, *new]}) if new else routed
 
 
 def own_words(account: int, words: list[dict]) -> dict:
-    """What the person said is their word for an exercise of the list or of their own, each {name, is}, saved by the service
-    of the Your exercises page: {said: a sentence each}, or the first refusal. One that is saved already is said nothing
-    of, so a call may be sent again."""
+    """What the person said is their word for an exercise of the list or of their own, each {name, is}: saved, or an own
+    exercise of that name merged into the one it is (exercises_own.word_for): {said: a sentence each}, or the first refusal.
+    One that is saved already is said nothing of, so a call may be sent again."""
     from app.services import exercises_own
     said = []
     for one in words:
@@ -1650,13 +1694,12 @@ def own_words(account: int, words: list[dict]) -> dict:
             return rules.error("invalid_field", "details.own: a word of the person's own needs name and is.",
                                "Send {\"name\": their word, \"is\": the exercise as list_exercises gives it}.",
                                field="details.own")
-        out = exercises_own.alias(account, name, of)
+        out = exercises_own.word_for(account, name, of)
         if out.get("error") == "nothing_to_change":
             continue
         if "error" in out:
             return {**out, "field": "details.own"}
-        kept = out["alias"]
-        said.append(f"{kept['words'][:1].upper()}{kept['words'][1:]} is now your name for {kept['exercise']}.")
+        said.append(out["said"])
     return {"said": said}
 
 
@@ -1859,14 +1902,14 @@ def several_refused(function: str, read: dict) -> dict | None:
 
 def log_one(account: int, foods: dict | None = None) -> dict:
     """log's one entry, as read."""
-    return log_work(log_shape.route(_READ.get()), account, foods)
+    return log_work(with_new_names(log_shape.route(_READ.get()), account), account, foods)
 
 
 def log_read(foods: dict | None, account: int, item: dict, unread=()) -> dict:
     """One of several entries of log's, as read, or a note beside them, with what the reader refused of it."""
     if memory.is_context(item.get("kind")):
         return memory.beside(account, item, unread)
-    return log_entry_work(log_shape.route(item), account, foods)
+    return log_entry_work(with_new_names(log_shape.route(item), account), account, foods)
 
 
 def typed(tool, item: dict, needs: tuple = ("kind", "entry_id")) -> tuple[dict | None, dict | None]:
@@ -2276,6 +2319,12 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     logging.getLogger("mcp").setLevel(LIBRARY_LOG_LEVEL)
     wrapper = Wrapper(userinfo, admission)
     wrapper.diagnostics = settings.diagnostic_labels
+    wrapper.cards = settings.cards
+    # A chat app draws the page at this address each time the function answers. Both spellings: the standard's, and the older one
+    # some apps still read.
+    def card(function: str) -> dict | None:
+        address = CARDS[function][1]
+        return {"ui": {"resourceUri": address}, "ui/resourceUri": address} if settings.cards else None
     server.wrapper = wrapper
 
     @server.tool(
@@ -2315,6 +2364,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         title="Log an entry",
         description=words["log"],
         annotations=WRITE,
+        meta=card("log"),
     )
     async def log_entry(
         kind: Annotated[str | None, Field(description=agent_text.LOG_KIND_WORDS)] = None,
@@ -2399,13 +2449,15 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         low: Annotated[LimitIn, Field(description="Least.", json_schema_extra=shortly)] = None,
         high: Annotated[LimitIn, Field(description="Most.", json_schema_extra=shortly)] = None,
         target_date: Annotated[str | None, Field(
-            description="The date to reach it by, YYYY-MM-DD, after today and at most 5 years on. "
-                        + MONTH_END_RULE)] = None,
+            description="The date to reach it by, YYYY-MM-DD, after today and at most 5 years on. With none said, leave "
+                        "it out: do not ask for one first. With goal_id, the word none takes it away. " + MONTH_END_RULE)] = None,
         text: Annotated[str | None, Field(
             description="The goal in the person's words. Up to 2,000 characters.")] = None,
         start_value: Annotated[Number | None, Field(
             description="Where the person is now, in the kind's unit, weight_unit for a lift or body weight. Used only "
-                        "when nothing is logged yet to start from.")] = None,
+                        "when nothing is logged yet to start from. Left out, the first entry is the start.")] = None,
+        direction: Annotated[str | None, Field(
+            description="A body weight or measurement goal: down or up, when they say which.", json_schema_extra=shortly)] = None,
         weight_unit: Annotated[str | None, Field(
             description="kg or lb: the unit of target_value and start_value for a lift or body weight goal, as the "
                         "person said it. Leave it out for the person's units.weight. Never convert a number "
@@ -2421,7 +2473,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         data = _sent(kind=kind, exercise=exercise, measurement_kind=measurement_kind, distance_km=distance_km,
                      distance_mi=distance_mi, target_value=target_value, target_date=target_date, text=text,
                      start_value=start_value, weight_unit=weight_unit, goal_id=goal_id, status=status,
-                     revision=revision, at_weight=at_weight, scale=scale, grade=grade, aim=aim, low=low, high=high)
+                     revision=revision, at_weight=at_weight, scale=scale, grade=grade, aim=aim, low=low, high=high,
+                     direction=direction)
         return await wrapper.call("set_goal", RESULTS["set_goal"],
                                   lambda account: services.set_goal(account, data, "claude"))
 
@@ -2529,6 +2582,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         title="Edit an entry",
         description=words["edit_entry"],
         annotations=WRITE,
+        meta=card("edit_entry"),
     )
     async def edit_entry(
         kind: Annotated[str | None, Field(
@@ -2556,6 +2610,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         description: Annotated[str | None, Field(description="A food entry's new description.")] = None,
         kcal: Annotated[Number | None, Field(
             description="A food entry's calories, as the person stated them. It becomes their own number.")] = None,
+        estimated: Annotated[StrictBool | None, Field(
+            description="true when you worked kcal out: it stays an estimate.")] = None,
         protein_g: Annotated[Number | None, Field(
             description="A food entry's protein in grams, as stated. null clears it.")] = not_sent(),
         carbs_g: Annotated[Number | None, Field(
@@ -2912,7 +2968,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call("get_data", data_result, work)
 
     @server.tool(name="get_figures", title="Get figures", description=agent_text.FIGURES_DESCRIPTION,
-                 annotations=READ_ONLY)
+                 annotations=READ_ONLY, meta=card("get_figures"))
     async def get_figures(
         show: Annotated[Show, Field(description=agent_text.SHOW_WORDS, min_length=1, max_length=pieces.NAMES_MAX)] = None,
         question: Annotated[str | None, Field(description=agent_text.QUESTION_WORDS)] = None,
@@ -2952,6 +3008,23 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     async def can_and_cant() -> str:
         counted()
         return await _resource(functools.partial(agent_text.CAN_AND_CANT.read_text, encoding="utf-8"))
+
+    def card_pages(name: str, title: str, what: str, today: str, older: str, page: str) -> None:
+        """One card's page, at today's address and at any older build's, so the cards of an old chat still draw after a release."""
+        says = dict(title=title, description=what, mime_type=APP_MIME_TYPE, meta={"ui": {"prefersBorder": False}})
+
+        @server.resource(today, name=name, **says)
+        async def drawn_now() -> str:
+            counted()
+            return page
+
+        @server.resource(older, name=f"{name}-older", **says)
+        async def drawn_before(build: str) -> str:
+            counted()
+            return page
+
+    for held in CARD_PAGES if settings.cards else ():
+        card_pages(*held)
 
     @server.resource(
         EXERCISES_URI,

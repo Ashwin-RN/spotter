@@ -103,6 +103,7 @@ import json
 import math
 import textwrap
 import zipfile
+from collections.abc import Iterable, Iterator
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from itertools import chain, groupby
@@ -113,9 +114,9 @@ from sqlalchemy.orm import aliased
 
 from app import details, fitness_store, import_store, measure_store, memory_store, shape_store, shapes
 from app import weight_store as store
-from app import db, formatting, users
+from app import db, formatting, lifting, users
 from app.models import Exercise, ExerciseAlias, Feedback, User
-from app.services import wants as kept_wants
+from app.services import goals, wants as kept_wants
 from app.services.common import VERSION_DAYS, no_account, version_sets
 from app.want_store import PersonWant
 
@@ -227,7 +228,9 @@ Your Spotter log, one CSV file per kind of record. Some records Spotter holds ar
   measurement_revisions.csv
                       what a measurement held before each change: entry_id is its id in
                       measurement_events.csv. The rest is as in weight_revisions.csv
-  goals.csv           each goal, open or closed
+  goals.csv           each goal, open or closed. target_date is blank for one with no date.
+                      start_value is blank for one set before anything was logged for it: it
+                      starts from the first entry that counts
   saved_foods.csv     each saved food; protein_g_per_serving, carbs_g_per_serving and
                       fat_g_per_serving are grams a serving, and items holds a saved meal's foods
                       as JSON, each with its numbers in the meal (blank for a plain food)
@@ -551,9 +554,10 @@ def _table(s, model, renamed: dict, user_id: int, names: dict, beside: tuple = (
     def rows():
         for found in _batched(s, statement):
             row, food = found[0], (found[1] if eaten else None)
+            unsaid = goals.start_unsaid(row.kind, details.load(row.details)) if model is fitness_store.PlanGoal else {}
             values = []
             for c in columns:
-                value = getattr(row, c.key)
+                value = unsaid.get(c.key, getattr(row, c.key))
                 if c.name == "exercise_id":
                     value = names["exercise"].get(value)
                 elif c.name == "saved_food_id":
@@ -570,14 +574,25 @@ def _loaded(said) -> dict:
     return details.load(said) if said is None or isinstance(said, str) else said
 
 
+def _numbered(rows: Iterable) -> Iterator[tuple]:
+    """(a row of lift_sets.csv as it is stored, the number of its set): a drop is a row with its set's number."""
+    for _, session in groupby(rows, key=lambda x: x[0]):
+        held = list(session)
+        yield from zip(held, lifting.numbers((x[1], x[2], details.load(x[7])) for x in held))
+
+
 def _before(version, exercises: dict) -> str:
     """A version's values as a revisions file gives them. See the module notes."""
     values = {k: x for k, x in json.loads(version.before).items() if k not in LEFT_OUT}
     if "sets" in values:
+        sets = version_sets(values["sets"])
+        numbers = lifting.numbers((e, n, _loaded(said[0]) if said else {}) for e, n, *_, said in ((*x[:6], x[6:]) for x in sets))
         values["sets"] = [{"exercise": exercises.get(e), "set_number": n, "weight_kg": w, "reps": r, "time_s": t,
                            "distance_m": d, **(_loaded(said[0]) if said else {})}
-                          for e, n, w, r, t, d, *said in version_sets(values["sets"])]
+                          for (e, _, w, r, t, d, *said), n in zip(sets, numbers)]
     values |= _loaded(values.pop(SAID, None))  # by their names, as the files have them; with none, nothing
+    if version.kind == "goal":
+        values |= goals.start_unsaid(values["kind"], values)
     if version.kind in ("cardio_entry", "goal"):  # the activity or a goal's exercise by name, for the id
         values = {"exercise" if k == "exercise_id" else k: exercises.get(x) if k == "exercise_id" else x
                   for k, x in values.items()}
@@ -622,7 +637,7 @@ def _files(s, user: User, names: dict, climbs, words: dict):
                            parts.time_s, parts.distance_m, parts.details).join(sessions, sessions.id == parts.session_id)
                     .where(sessions.user_id == user.id).order_by(parts.session_id, parts.id))
             yield _with_details(s, name, parts, user.id, words, list(SET_COLUMNS),
-                                ([x[0], exercises.get(x[1]), *x[2:]] for x in _batched(s, sets)))
+                                ([x[0], exercises.get(x[1]), n, *x[3:]] for x, n in _numbered(_batched(s, sets))))
         elif name == "entry_versions.csv":  # fitness_revisions.csv has every version: this file keeps its place, empty
             yield name, list(VERSION_COLUMNS), iter(())
         elif name == "feedback.csv":

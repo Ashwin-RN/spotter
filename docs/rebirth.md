@@ -5,7 +5,7 @@ tables. This note says what they are. Written 2026-12-19.
 
 **Note, 2026-12-26.** The move is done, and what made it is gone from the code: the mover, the settings that chose a writer, the
 old models and, with migration 0038, the 16 old tables. The last commit that has them is `4e4ba23`. Where a section below says
-"switched" or "folded", it is every database there is now; what it says of any other is how it was.
+"switched" or "folded", it is about every database there is now. What it says of any other database is how things were.
 
 **Note, 2026-12-28. What to read here.** Code and tests name this file's sections, so they stand as they were built.
 
@@ -35,12 +35,12 @@ old models and, with migration 0038, the 16 old tables. The last commit that has
 
 - A database at the last migration has every store and a counter for each kind of entry (`fitness_writer`; on
   PostgreSQL a sequence for each kind gives the numbers). A process starts only at that migration.
-- 0038 counts before it drops: a row of an old table that has none of its own in the new stores stops it, and nothing changes.
+- 0038 counts rows before dropping the old tables. If any old row is missing from the new stores, 0038 stops and changes nothing.
   No row was ever copied by the move, so a database moved with entries in it is stopped too. The live one moved empty.
 - A new database needs no step of its own: the migrations make its counters.
 - The variables in the column Setting above are read by nothing. One left on a server is ignored.
 - A counter goes on after the old table's last number, so an old number never names a new entry.
-- One whose database role may not read what the start asks starts, and answers `/ready` with `rights`. One whose database can
+- When the database role may not read what the start checks, the process still starts, and answers `/ready` with `rights`. A process whose database can
   not be reached starts too, says so once in the log, and answers `/ready` with `database`.
 
 ## What a switched entry has
@@ -149,7 +149,7 @@ Live only on the switched surface. With the rebuild off there is no import page,
   past 1.5 times or under half. One yes publishes exactly the staged set, or decides again when anything changed.
   A second yes or a reload shows the batch's status. The rows are kept for 24 hours, so a
   preview that ended can be made again; the write, a cancel and the end of the 24 hours clear them. Nothing is held in the process: a restart loses nothing.
-- A day of the same kind that Spotter holds with other content keeps Spotter's. The preview says how many days and
+- When the file and Spotter have different entries of the same kind on one day, Spotter's are kept. The preview says how many days and
   links to them side by side; the person may take the file's for a day or every day, or, for weigh-ins, sessions
   and cardio, keep both. Food and measurements are totals and are never added. Taking the file's deletes the
   person's entries of that day and kind through the delete's own path, recorded on the batch, so the batch's undo
@@ -341,7 +341,7 @@ as before, byte for byte. An account with no import written in parts is as befor
   import is still being written, is accepted whole: nothing is written in the call, the answer has `accepted` true
   and says when Spotter starts, and Spotter writes the rows itself, in parts, after it. `within_import_limit` false
   in a preview means exactly that, no longer a refusal.
-- A day left for the person settles as the person's own entries after 30 days. `IMPORT_RUNNER=0` keeps a process from
+- If the person has not chosen after 30 days, Spotter keeps their existing entries for that day. `IMPORT_RUNNER=0` keeps a process from
   writing parts; it is on when the variable is left out.
 
 ## Stage 10, the import's leftovers: counts of the file's own rows, and stones on the page (2026-12-22)
@@ -422,4 +422,4 @@ Live only on the folded surface.
 
 Function first. Plain code that does the job. No machinery for a case nobody has seen.
 
-**Note, 2026-12-26 (the figures rebuild).** "Taking the file's" for a day now writes the file's changed rows of that day too, which were only shown before: the day is what the file says, and the review shows the number that will be there. Every live entry of the kind and day gives way, one the file matched and one edited since among them. The undo brings all of it back.
+**Note, 2026-12-26 (the figures rebuild).** "Taking the file's" for a day now writes the file's changed rows of that day too, which were only shown before: the day is what the file says, and the review shows the number that will be there. The file replaces every live entry of that kind on that day, including entries it matched and entries edited since. The undo brings all of it back.

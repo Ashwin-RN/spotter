@@ -367,7 +367,7 @@ def test_a_log_that_is_refused_keeps_no_word(site):
                parts=[{"movement": "big press", "weight_kg": 100, "reps": 800}])
     assert "reps 800" in out["message"], out  # the word was read, and the set was what was wrong
     out = call(client, token, "log", kind="lifts", parts=[{"movement": "big press", "weight_kg": 100, "reps": 8}])
-    assert out["error"] == "unknown_exercise"
+    assert [s["exercise"] for s in out["session"]["sets"]] == ["big press"]  # kept as their own, never the Leg Press refused
 
 
 # ---------------------------------------------------------------- what it costs to read, and one place for the names

@@ -187,3 +187,16 @@ The main chat, the same day:
   after the deploy reads get_trends.
 - On a Monday a log's line reads "First workout since Monday.": kept as this contract's words.
 - `python -m evals.need main`: yes.
+
+## Note, 2026-12-28: what the first workout's line says
+
+A person who logged on a Monday, as their first entry ever, was told "First workout since Monday." It is replaced for a log's line alone; `get_trends` keeps its words.
+
+| The week before | The line now |
+|---|---|
+| No workout in any earlier week | None: there is nothing to tell this week from |
+| A run of 1 | First workout this week. |
+| A run with no empty week in it | First workout this week: 3 weeks in a row with a workout. |
+| A run that forgave an empty week | First workout this week: a workout in 3 of the last 4 weeks. |
+
+It names the week and no day, so it is as true on a Monday. `trends.first_workout_line` has the rule.

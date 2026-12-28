@@ -16,6 +16,8 @@ OWNER_USER_ID names the one account that may read other people's calls and notes
 CONTACT_EMAIL is the address a person can write to, given on the site's footer and the privacy page. Unset or not an
 address, Contact goes to the project's issues page.
 
+CARDS=0 turns off the card a chat app draws for what was just logged (app/cards): the answers' words stay as they are.
+
 OPERATOR_NAME, OPERATOR_CITY and OPERATOR_STATE fill in who runs Spotter on the three policy pages (contract
 consent-and-policy.md, decision 20). Until all three and CONTACT_EMAIL are set, those pages answer 503. None is a
 secret: each shows in a repr.
@@ -90,6 +92,8 @@ class Settings:
     # the app. False here, so an app built from these settings in a test has no runner; load_settings sets
     # it unless IMPORT_RUNNER=0.
     import_runner: bool = False
+    # The card for what was just logged (app/cards), sent beside write_log's answer. load_settings turns it on unless CARDS=0.
+    cards: bool = False
 
     @property
     def policy_problem(self) -> str | None:
@@ -249,6 +253,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         operator_state=_text(env, "OPERATOR_STATE"),
         diagnostic_labels=(env.get("SPOTTER_DIAGNOSTICS") or "").strip() == "1",
         import_runner=(env.get("IMPORT_RUNNER") or "").strip() != "0",
+        cards=(env.get("CARDS") or "").strip() != "0",
     )
 
 

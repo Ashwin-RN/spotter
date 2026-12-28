@@ -20,7 +20,7 @@ The public pages are what anybody can read without signing in, with sign-in, the
 | `/hi` First day | `hi.html` | `FIRST_DAY` and `SAY_GROUPS` in `app/web.py`, laid out by `site.first_day` |
 | `/faq` Questions | `faq.html` | `QUESTIONS` in `app/site.py` |
 | `/privacy`, `/health-data`, `/terms` | The template of that name | `docs/contracts/consent-and-policy.md`, word for word. A test holds the two equal |
-| `/sign-in`, `/consent`, messages | `sign_in.html`, `consent.html`, `message.html` | The same contract for the choices |
+| `/sign-in`, `/consent`, messages | `sign_in.html`, `consent.html`, `message.html` | `docs/contracts/consent-and-policy.md`, for the wording of the choices |
 
 | Shared part | Where |
 |---|---|
@@ -43,7 +43,7 @@ The public pages are what anybody can read without signing in, with sign-in, the
 
 `tests/test_site.py`, `tests/test_pages_text.py`, `tests/test_hi_there.py`, `tests/test_policy_pages.py` and `tests/test_robots_and_sitemap.py`. Then `python tools/ui_capture.py app`, and look at its pictures.
 
-## Known and left
+## Parts of the old Home that no page uses
 
 The old Home's lists, counts and picture (`LANDING_*` and what stands beside them in `app/web.py`, `app/static/landing-goals.svg`) are drawn on no page. Old tests still read them.
 

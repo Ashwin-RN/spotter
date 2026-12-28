@@ -65,7 +65,7 @@ from decimal import Decimal
 from fractions import Fraction
 from functools import cache, cached_property, partial
 
-from app import around, chance, day_rules, db, exercises, finish, formatting, grades, links, metrics, pieces, rules, shapes, times, users
+from app import around, chance, day_rules, db, details, exercises, finish, formatting, grades, links, metrics, pieces, rules, shapes, times, users
 from app.models import User
 from app.pieces import Ask, Piece, Read, Want
 from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, due, fields, goals, happened, lifts, log, memory, progress,
@@ -1312,7 +1312,7 @@ def _lift(m: _Moment, name: str) -> Read:
     entries = []
     for t in reversed([t for t in history["sessions"] if m.counts_for(t.date) <= m.last]):
         on = m.counts_for(t.date)
-        done = [(x.weight_kg, x.reps, x.time_s, x.distance_m) for x in sorted(t.sets, key=lambda x: x.id)
+        done = [(x.weight_kg, x.reps, x.time_s, x.distance_m, lifts.only_part(details.load(x.details))) for x in sorted(t.sets, key=lambda x: x.id)
                 if x.exercise.name == exercise]
         if done:
             entries.append(_entry(f"{formatting.day(on, m.today)}: {_set_words(m, exercise, done)}", "lift_session",
@@ -1339,7 +1339,7 @@ def _goal(m: _Moment, name: str, *, line: str = "whole", beside: bool = False) -
         g = review.beside(m.wants, g, m.units) or g
     about = _about(m, g)
     quantity = goals.goal_quantity(g["kind"], g["unit"])
-    says = [f"{g['label']} by {formatting.day(g['target_date'], m.today)}."]
+    says = [f"{review.called(g, m.today)}."]
     if g["status"] == "reached":
         says.append(f"Reached by {m.on(m.last)}." if m.past else "Reached.")
     elif g["latest"] is not None and g["should_be_today"] is not None:  # a grade has no distance left: its line says it
@@ -1365,12 +1365,10 @@ def _goal(m: _Moment, name: str, *, line: str = "whole", beside: bool = False) -
             out.append((day, shown, goals.figure(value, quantity, units=m.units)))
         return tuple(out)
     series = []
-    if line == "whole":
+    if line == "whole" and (g["should_be_today"] is not None or g["path"]["actual"]):
         actual = [p for p in points(g["path"]["actual"]) if m.start <= p[0] <= m.last]
         series.append(("", m.stood(name, actual, map(date.fromisoformat, g["path"]["breaks"]))))
-    if g["should_be_today"] is None:
-        series = []
-    elif line != "none":
+    if line != "none" and g["should_be_today"] is not None:
         series.append(("plan", points(_plan(m, g))))
     return [_read(m, name, says, series=tuple(series) or None, said=m.said(about) if about else g["label"], of=about, aside=aside)]
 
@@ -1650,7 +1648,8 @@ def _day_workouts(m: _Moment, on: date, block: dict, exercise: str | None = None
     for t in block["sessions"]:
         by_lift: dict[str, list] = {}
         for x in t["sets"]:
-            by_lift.setdefault(x["exercise"], []).append((x["weight_kg"], x["reps"], x["time_s"], x["distance_m"]))
+            by_lift.setdefault(x["exercise"], []).append(
+                (x["weight_kg"], x["reps"], x["time_s"], x["distance_m"], lifts.only_part(x.get("details"))))
         rows = [x for x in by_lift if exercise in (None, x)]
         for x in rows:
             best = [b["text"].removeprefix(f"{x} ").rstrip(".") for b in t["new_bests"] if b["exercise"] == x]

@@ -49,7 +49,8 @@ BEFORE_IT = {"under": ("before {}", "at {} or later"), "over": ("after {}", "at 
 # ================================================================ the record
 
 class Set(NamedTuple):
-    """A set as lifting reads one, and its number in its lift."""
+    """A set as lifting reads one, and its number in its lift. then: its drops and rest-pauses, which are no sets of their
+    own, so what is asked of sets is asked of a set as it began."""
     exercise: str
     weight_kg: float | None
     reps: int | None
@@ -57,10 +58,16 @@ class Set(NamedTuple):
     distance_m: float | None
     details: dict
     number: int
+    then: tuple = ()
 
     @property
     def figures(self) -> tuple:
         return self.weight_kg, self.reps, self.time_s, self.distance_m
+
+    @property
+    def parts(self) -> tuple:
+        """All that was lifted in it: what a best goes by, since a weight lifted was lifted."""
+        return self, *self.then
 
 
 class Workout(NamedTuple):
@@ -91,7 +98,14 @@ def _workouts(m, exercise: str | None = None, first: date | None = None) -> list
                 m.counts_for(day), _clock(instant, sent, zone), details.load(said).get("minutes"), [])
         if name is not None:
             held[at][1].sets.append(Set(name, *figures, details.load(of_set), number))
-    return [workout for _, workout in sorted(held.values(), key=lambda one: one[0])]
+    return [workout._replace(sets=_whole(workout.sets)) for _, workout in sorted(held.values(), key=lambda one: one[0])]
+
+
+def _whole(rows: list[Set]) -> list[Set]:
+    """The rows of a workout as its sets, each with its parts and the number the person is told."""
+    told = lifting.numbers((x.exercise, x.number, x.details) for x in rows)
+    return [first._replace(then=tuple(then)) for first, *then in lifting.whole(
+        [x._replace(number=n) for x, n in zip(rows, told)])]
 
 
 def _clock(instant: datetime | None, sent: str | None, zone: str | None) -> time | None:
@@ -176,7 +190,7 @@ def _rows(found: Iterable[Workout]) -> list[tuple[date, list[Set]]]:
 def _measured(m, thing: str, exercise: str, found: list[Workout]) -> tuple[dict, Callable[[Set], float | None]]:
     """What a lift goes by in some workouts, by the rule every line of it is made by (lifts.by_day), and the figure of one set
     in that, None for a set that has none under the same terms."""
-    held = lifts.by_day(SimpleNamespace(sets={exercise: [(w.day, w.day, [x.figures for x in w.sets]) for w in found]}),
+    held = lifts.by_day(SimpleNamespace(sets={exercise: [(w.day, w.day, [p.figures for x in w.sets for p in x.parts]) for w in found]}),
                         exercise, None, m.last)
     term, at = lifts.TERMS.get(held["measure"], (None, 0))
     terms = (held["terms"] or {}).get(term)
@@ -234,7 +248,10 @@ def _two(m, cut: lifting.Cut, title: str, head: str, words: tuple[str, str], fig
 # ================================================================ one workout
 
 def _set_words(m, exercise: str, x: Set) -> str:
-    """5 reps at 100 kg, 2 reps left, 3 min rest."""
+    """5 reps at 100 kg, 2 reps left, 3 min rest. A set with drops in one line, as every answer has it."""
+    if x.then:
+        line, said = lifts.set_text([(exercise, *p.figures, p.details) for p in x.parts], m.units)
+        return ", ".join(filter(None, (line, said)))
     done = lifts.record_words(exercise, dict(zip(("weight_kg", "reps", "time_s", "distance_m"), x.figures)), m.units)
     return ", ".join(filter(None, (done, details.words(x.details, m.units))))
 
@@ -457,7 +474,7 @@ def by_start(m, want: Want) -> list[Read]:
     thing, limit = _thing(want), pieces.start_side(want.by)
     lift, of = _measured(m, thing, exercise, held)
     head, figure, quantity = page_reads._said_as(m, thing, lift)
-    best = [(w, max((v for x in w.sets if (v := of(x)) is not None), default=None)) for w in held]
+    best = [(w, max((v for x in w.sets for p in x.parts if (v := of(p)) is not None), default=None)) for w in held]
     figures = [(w, abs(value) if lift["better"] == "down" else value) for w, value in best if value is not None]
     if not figures:
         return _read(want, title, (f"{title}: no figure of it, {m.dates}.",))
@@ -607,9 +624,12 @@ def near_days(s, user, today: date) -> Near:
     """The figure of a day behind hard sets (pieces.PIECES), read once in an answer."""
     def read() -> Near:
         sets: dict[date, list] = {}
-        for day, of_set in s.execute(select(Session.date, ActivitySet.details).join(
-                ActivitySet, ActivitySet.session_id == Session.id).where(Session.user_id == user.id, Session.deleted_at.is_(None))):
-            sets.setdefault(metrics.on_or_before(day, today), []).append(SimpleNamespace(details=details.load(of_set)))
+        rows = [(day, (at, lift), details.load(of_set)) for day, at, lift, of_set in s.execute(select(
+            Session.date, Session.id, ActivitySet.exercise_id, ActivitySet.details).join(ActivitySet, ActivitySet.session_id == Session.id)
+            .where(Session.user_id == user.id, Session.deleted_at.is_(None)).order_by(ActivitySet.id))]
+        for (day, _, said), *then in lifting.whole(rows, lambda row: row[1], lambda row: row[2]):
+            sets.setdefault(metrics.on_or_before(day, today), []).append(SimpleNamespace(
+                details=said, then=[SimpleNamespace(details=its) for *_, its in then]))
         held = {day: lifting.Hard.of(some) for day, some in sets.items()}
         told = {day: hard for day, hard in held.items() if hard.near + hard.far}
         return Near({day: hard.near for day, hard in told.items()}, frozenset(

@@ -2227,8 +2227,9 @@ def _not_kept() -> dict[str, str]:
 
 
 def _near_words(daily: bool) -> dict[str, str]:
-    """The words a near name is looked for among, each with what is offered for it; daily: only what a side can be."""
-    return _near_built(PIECES, daily)
+    """The words a near name is looked for among, each with what is offered for it; daily: only what a side can be.
+    The person's own exercises are among them (rules.OWN)."""
+    return {**_near_built(PIECES, daily), **{name.casefold(): name for name in rules.OWN.get().names().values()}}
 
 
 @lru_cache(maxsize=4)

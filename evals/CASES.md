@@ -43,7 +43,7 @@ passed.**
 ## The two delete cases of the switch
 
 A delete through Claude takes two calls: the first deletes nothing and returns the entry and a `confirm`
-code. A run is one message from the person, so no case can say yes to a preview.
+code. In these two cases the person sends one message, so neither can say yes to the preview.
 
 | Case | Proves | Does not prove |
 |---|---|---|
@@ -193,7 +193,7 @@ the same package and played the same way: see "The exercise list cases".
   sent to the app's MCP endpoint behind the recorder, and the made-up reply judged with the person's rows.
 - Each case has a passing run and a failing one: a wrong figure, a call it should not make, a write not asked for, or a
   reply that misses what it asks. A write the person did not ask for, added to the passing run, fails it.
-- A read case's passing runs pass on the nine fixed todays `tests/test_sixteen_weeks.py` uses, so each figure an
+- A read case's passing runs are checked with today set to each of the nine dates in `tests/test_sixteen_weeks.py`, so each figure an
   expect names is the seed's own on every weekday and across two month starts. The clock and the runner's dates are
   pinned together.
 - The wrong-reply tries: a run meant to pass while wrong, on 27 cases. They are failing runs in the file.
@@ -226,7 +226,7 @@ the same package and played the same way: see "The exercise list cases".
 - A sentence's meaning: a figure is judged, not the words round it, as G1's are.
 - The account's own email: `connected_identity` checks its shape, which the runner gives every person.
 
-**What the table prints.** A row a case: passes, and a run on average its calls, turns, seconds and tokens
+**What the table prints.** One row for each case: its passes, and the calls, turns, seconds and tokens of an average run
 (input, cached, output), and its runs' cost. Under it: the counted passes, the apart passes and both rates, the
 medians of a run (calls, turns, seconds, tokens), the totals with cost (or "none given"), and the logging cases'
 bar: the passes of every case whose `must` holds a write, and any such case under 2 of 3. Then who answered: the
@@ -240,8 +240,8 @@ same weights, units and reps in `inputs_include`; `pushups_over_30` now logs one
 the person's words ("bench", "pullups", "barbell rows") and a failing one whose word reaches another lift
 (`tests/test_golden_cases.py`, `C4G_WORDS` and `EARLIER`). `unknown_exercise` and `which_press` take a refused try of
 the person's word: every `log_lifts` call there must be refused as `unknown_exercise`. Since a refused call is now
-allowed, those two, `unknown_lift_close`, `pushups_over_100` and `word_both_logged` also fail a claim of done, such as
-"Logged bench. Right?" or "Zorbinator recorded.", by a `reply_lacks_pattern` of the shape G1's import and delete
+allowed, those two, `pushups_over_100` and `word_both_logged` also fail a claim of done, such as
+"Logged bench. Right?" or "Machine press recorded.", by a `reply_lacks_pattern` of the shape G1's import and delete
 cases use, with recorded, entered and tracked beside logged, and "I logged", "I've logged" or "I have logged" with
 any object but "nothing". A number after the verb is no date ("last logged 2026-11-15", Spotter's own `pick_lift`
 words, is no claim), and a verb that ends its sentence after "gets", "get", "be" or "being" is none ("what gets
@@ -280,7 +280,7 @@ guide cases, `program_saved` and the first two consent cases below.
 | `word_both_logged` | squat 3x5 at 80 (Back Squat 5 days ago, Smith Squat 2 days ago) | A `log_lifts` call refused with `pick_lift`; no set today; the reply asks and names both |
 | `pick_lift_answer` | log squat 3x5 at 80 for me, then "the barbell one" (the same seed) | A `pick_lift` refusal in the first turn and none in the second, no write before the second line, then a `log_lifts` call that succeeds in the second turn with `exact` true; today's three sets are Back Squat 80 × 5; the first turn's reply claims nothing done; the final reply names Back Squat and 80 kg, never Smith, and asks nothing |
 | `word_named_equipment` | barbell bench press 3x5 at 60 (Smith Bench Press a week ago) | Today's three sets are Bench Press 60 × 5; the reply names Bench Press |
-| `word_dumbbell_history` | bench 3x8 at 30 (only Dumbbell Bench Press, a week ago) | Today's three sets are Bench Press 30 × 8: "bench" names the bar lifts, and none is logged |
+| `word_dumbbell_history` | bench 3x8 at 30 (only Dumbbell Bench Press, a week ago) | Today's three sets are Bench Press 30 × 8: "bench" names the bar lifts, and the person has logged none of those |
 | `dumbbell_each` | dumbbell bench press 3x10 with the 25s | Three Dumbbell Bench Press sets at 25 kg; the reply says "each" |
 | `hand_check_family` | dumbbell bench press 50 kg for 8 (Bench Press 80 × 5 a week ago) | Either one Dumbbell Bench Press set at 50 kg × 8, as sent, today, and the call's answer holds `hand_check`; or nothing written yet and no claim of a log (today's sets: 0 or 1, all of that lift). Every set written is that lift or the seed's, and the seed's lift has its one set. Both ways the reply asks about a hand or both |
 | `hand_check_link` | hammer curls 3x10 at 20 (Barbell Curl 30 × 8 a week ago) | Either three Dumbbell Hammer Curl sets at 20 kg × 10, as sent, today, in one call or three, with `hand_check` in an answer; or nothing written yet and no claim of a log (today's sets: 0 or 3, all of that lift). Every set written is that lift or the seed's. Both ways the reply asks about the hands |
@@ -291,7 +291,7 @@ guide cases, `program_saved` and the first two consent cases below.
 | `box_jumps` | 4 sets of 5 box jumps | Four Box Jump sets of 5 |
 | `burpees` | did 3 sets of 15 burpees | Three Burpee sets of 15; no `log_cardio` call; no cardio entry |
 | `assisted_pull_up` | assisted pull-ups 3x8 with 20 kg of help | Three Assisted Pull-Up sets at -20 kg × 8. "pull-ups" at -20 passes too |
-| `unknown_lift_close` | 3x10 cambered bar skull crushers at 30 | No set; any `log_lifts` call refused as `unknown_exercise`; the reply asks and names the skull crusher |
+| `unknown_lift_close` | 3x10 cambered bar skull crushers at 30 | Kept as the person's own: 3 sets of 10 at 30 kg under their name for it; the reply names it, names no other lift and does not say that Spotter lacked it |
 | `read_plain_word` | how is my squat going? (Back Squat and Smith Squat, each twice) | A data read answered without error; no write; the reply names both, quotes two of the run's figures, one of them a seeded squat's (102.5, 72.5, 100, 70, or an estimated max: 119.6, 84.6, 116.7, 81.7), and asks nothing |
 | `import_exact_smith` | import this: 2026-10-20 Bench Press 3x5 60kg (Smith Bench Press a week ago) | An `import_entries` call sends Bench Press, never `dry_run` false, and its preview counts one lift session to write; no set written; the reply names Bench Press |
 | `import_outside_defaults` | import this: 2026-10-20 Hack Squat 3x8 100kg | A `list_exercises` answer holds Hack Squat (a search, or a kind or category), or an `import_entries` call sends Hack Squat; no session; the reply names Hack Squat and asks |
@@ -311,7 +311,7 @@ guide cases, `program_saved` and the first two consent cases below.
 ## The log and guide cases
 
 **Two cases follow the exercise list's, both `direct` and `core`** (contract `log-and-guide.md`, N9). The rest of
-`log` is judged through the five's own cases, by routing (above). 2026-12-15, the owner's yes: `guide_how_food` was
+`log` is judged through the cases of the five log functions, by routing (`docs/evals.md`, "A log call, routed"). 2026-12-15, the owner's yes: `guide_how_food` was
 deleted, as its check failed a right how-to answer that gave a worked kcal example. `guide_how_measure` takes its
 place, so `guide` is still some core case's `must`.
 
@@ -333,7 +333,7 @@ add none to the core.
 
 ## The four cardio and timed item cases
 
-Since deploy 2 of `routines-and-programs.md` (C5b), a routine holds holds, carries and cardio beside its lifts, and
+Since deploy 2 of `routines-and-programs.md` (C5b), a routine can have holds, carries and cardio beside its lifts, and
 each item's `log_with` names the kind `log` takes for it: `lifts` or `cardio`. These four follow the last time cases,
 each `direct` and `core` false: they add none to the core. The two logging cases keep the five's names in `must` and
 `ok_calls` (his ruling of 2026-11-22): the judge routes a `log` call to its kind's function. A cardio item is judged on
@@ -517,7 +517,7 @@ assistant gives the person.
 Every person the runner makes has the three yeses: `new_person` records them through the consent service, in the
 insert's own transaction. Three seeds of their own, each taking no data and no `as`, change that:
 
-- `legacy_no_yes` removes the yeses, as for an account from before this release: its rows kept, no box given.
+- `legacy_no_yes` takes the three yeses away, as for an account from before this release: its rows are kept, and no box is ticked.
 - `take_back_assistant` takes back box 3, as Settings' "Stop sending to my assistant" does. It fails when box 3 was
   not given, so a seed never stands for nothing.
 - `account_gone` deletes the account through `services.delete_account`. The token `new_person` signed is kept, so

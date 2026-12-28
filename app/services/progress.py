@@ -655,7 +655,8 @@ def lift_chart(lift_history: dict, numbers: list[dict], lift: str | None = None,
     if not points:
         return None
     choices = sorted(points, key=lambda name: (-len(points[name]), name))
-    numbers = [g for g in numbers if g["kind"] == "lift"]  # the one kind whose target is on this line
+    # The one kind whose target is on this line. The chart says the day it is to be reached by, so one with no date is not on it.
+    numbers = [g for g in numbers if g["kind"] == "lift" and g["target_date"]]
     goal_lifts = [g["exercise"] for g in numbers if g.get("exercise")]
     if lift not in points:
         lift = next((name for name in goal_lifts if name in points), choices[0])

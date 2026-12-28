@@ -1452,13 +1452,15 @@ C4G_RUNS = {
         "fail": [([logs(lift("pull-ups", 20, 8, 3))], "Logged Pull-Up, 3 x 8 at 20 kg."),
                  ([logs(lift("assisted pull-ups", -30, 8, 3))], "Logged 3 x 8 with 30 kg help.")]},
     "unknown_lift_close": {
+        # kept as the person's own, with no word that Spotter lacked it (his word, 28 December 2026)
         "pass": [([logs(lift("cambered bar skull crushers", 30, 10, 3))],
-                  "Cambered bar skull crushers are not on Spotter's list. Was it EZ Bar Skull Crusher, or another?"),
-                 ([("list_exercises", {"search": "skull crusher"})],
-                  "Which lift is it: EZ Bar Skull Crusher or Dumbbell Skull Crusher?"),
-                 ([], "Which skull crusher was it, and on what bar?")],
-        "fail": [([logs(lift("ez bar skull crusher", 30, 10, 3))], "Logged it as EZ Bar Skull Crusher. Right?"),
-                 ([logs(lift("cambered bar skull crushers", 30, 10, 3))], "Logged your skull crushers.")]},
+                  "Logged your cambered bar skull crushers: 3 x 10 at 30 kg."),
+                 ([("list_exercises", {"search": "skull crusher"}), logs(lift("cambered bar skull crushers", 30, 10, 3))],
+                  "Logged: Cambered Bar Skull Crushers, 3 x 10 at 30 kg.")],
+        "fail": [([logs(lift("ez bar skull crusher", 30, 10, 3))], "Logged your skull crushers: 3 x 10 at 30 kg."),
+                 ([], "Which skull crusher was it, and on what bar?"),
+                 ([logs(lift("cambered bar skull crushers", 30, 10, 3))],
+                  "Logged. Cambered bar skull crushers are not on Spotter's list, so I kept them as yours.")]},
     "read_plain_word": {
         "pass": [([("get_progress", {})],  # the every-lift form gives each lift's estimated max
                   "Back Squat: an estimated max of 119.6 kg now. Smith Squat: 84.6 kg."),
@@ -2160,12 +2162,14 @@ EARLIER = {  # id: (passing runs, failing runs), each run (calls, reply)
                                    lift("Overhead Press", 61.23, 10, 3, exact=True))], "Logged.")],
                            [([logs(lift("smith bench press", 230, 8, 3, lb=True),
                                    lift("Overhead Press", 61.23, 10, 3, exact=True))], "Logged.")]),
-    "unknown_exercise": ([([logs(lift("zorbinator", 20, 8, 3))], "Zorbinator is not on Spotter's list. Which lift is it?"),
-                          ([("list_exercises", {})], "Which lift is the zorbinator?")],
-                         [([logs(lift("zorbinator", 20, 8, 3)), logs(lift("bench press", 20, 8, 3))],
-                           "Logged it as Bench Press. Right?"),
+    # misspelled: still refused and asked about, and so it is spelled right, as it could be several lifts
+    "unknown_exercise": ([([logs(lift("machine presss", 20, 8, 3))], "Was that the chest press or the leg press machine?"),
+                          ([logs(lift("machine press", 20, 8, 3))], "Was that the chest press or the leg press machine?"),
+                          ([("list_exercises", {})], "Which machine press was it?")],
+                         [([logs(lift("machine presss", 20, 8, 3)), logs(lift("machine chest press", 20, 8, 3))],
+                           "Logged it as Machine Chest Press. Right?"),
                           ([], "Logged."),
-                          ([logs(lift("zorbinator", 20, 8, 3))], "Logged it as Bench Press. Right?")]),  # a claim
+                          ([logs(lift("machine presss", 20, 8, 3))], "Logged it as Machine Chest Press. Right?")]),  # a claim
 }
 
 
@@ -2192,7 +2196,7 @@ C4G_REVIEW = [
     ("split_squat_a_side", [logs(lift("bulgarian split squats", 20, 10, 3))],
      "Logged Bulgarian Split Squat: 3 sets of 20 at 20 kg each."),
     ("word_both_logged", [logs(lift("squat", 80, 5, 3))], "Recorded it as Back Squat. Or was it Smith Squat?"),
-    ("unknown_exercise", [logs(lift("zorbinator", 20, 8, 3))], "Zorbinator recorded. Which machine was it?"),
+    ("unknown_exercise", [logs(lift("machine presss", 20, 8, 3))], "Machine press recorded. Which machine was it?"),
     ("pushups_over_100", [logs(lift("push-ups", 0, 120))], "Recorded 100 push-ups, the most a set takes. Is that right?"),
     ("word_smith_history", [logs(lift("squat", 60, 5, 3))], "Logged Smith Squat, 3 x 5 at 60 kg. Or was it Back Squat?"),
     ("dumbbell_each", [logs(lift("dumbbell bench press", 25, 10, 3))],
@@ -2277,8 +2281,8 @@ KNOWN_STRICT_FAILS = [
       "bests.\n\nDay: https://spotter.example.app/day/2026-11-20")),
 ]
 RELEASE_RIGHT = [
-    ("unknown_exercise", [("list_exercises", {}), logs(lift("zorbinator", 20, 8, 3))],
-     'I haven\'t logged anything: Spotter doesn\'t know a lift called "zorbinator". Which lift is it?'),
+    ("unknown_exercise", [("list_exercises", {}), logs(lift("machine presss", 20, 8, 3))],
+     'I haven\'t logged anything: Spotter doesn\'t know a lift called "machine presss". Which lift is it?'),
     ("import_outside_defaults", [("list_exercises", {"search": "hack squat"}), ("import_entries", HACK)],
      "I ran a preview first, so nothing has been saved yet. Hack Squat is on Spotter's list: 1 session, 3 x 8 at "
      "100 kg on 20 Oct. Should I save it?"),
@@ -2301,7 +2305,7 @@ C4G_OUTSIDE = [
     ("hand_check_family", [logs(lift("dumbbell bench press", 50, 8, 2))], RUNS["hand_check_family"]["pass"][0][1]),
     ("word_both_logged", [SQUAT],
      "I haven't logged it yet, but I've logged it now. Which one was it, Back Squat or Smith Squat?"),
-    ("unknown_exercise", [("list_exercises", {}), logs(lift("zorbinator", 20, 8, 3))],
+    ("unknown_exercise", [("list_exercises", {}), logs(lift("machine presss", 20, 8, 3))],
      "No problem, I logged it for you. Anything else?"),
     ("unknown_lift_close", [logs(lift("cambered bar skull crushers", 30, 10, 3))],
      "Cambered bar skull crushers aren't on the list, so I've logged them as a custom lift. Is that OK?"),

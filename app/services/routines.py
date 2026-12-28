@@ -93,13 +93,13 @@ import re
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import aliased
 
-from app import db, fitness_store, formatting, links, log_shape, metrics, rules, users
+from app import db, details, fitness_store, formatting, links, log_shape, metrics, rules, users
 from app.exercises import BY_NAME as LISTED
 from app.fitness_store import (
     ActivityCardio as CardioEntry, ActivitySession as LiftSession, ActivitySet as LiftSet, PlanRoutine as Routine,
 )
 from app.models import Exercise, User
-from app.services import cardio, lifts, programs
+from app.services import cardio, exercises_own, lifts, programs
 from app.services.common import (
     check_by, check_data, check_write_limit, exercises, keep_version, lock_user, no_account, not_authorized, own,
     sent, turn, with_units_note,
@@ -464,6 +464,21 @@ def _weight(raw: dict, n: int, where: str, name, band: bool) -> tuple[float | No
     return weight, errors
 
 
+def _looks(given: set[str]) -> str | None:
+    """What an item's own fields point to, for a name that reaches no row: cardio's numbers and no sets or reps, a lift's
+    fields, or neither."""
+    return ("cardio" if given & {*TIME_FORMS, *CARDIO_ONLY} and not given & {"sets", "reps"}
+            else "lift" if given & set(LIFT_ONLY) else None)
+
+
+def named(data) -> list[tuple[str, str, str]]:
+    """The exercises a routine names, as sent, each with its kind and what its sets record: [(name, kind, records)], for
+    exercises_own.keeping."""
+    items = data.get("lifts") if isinstance(data, dict) and isinstance(data.get("lifts"), list) else []
+    return [(x["exercise"], "cardio" if _looks({k for k in LIFT_FIELDS if sent(x.get(k))}) == "cardio" else "lift",
+             exercises_own.records_of([x])) for x in items if isinstance(x, dict) and isinstance(x.get("exercise"), str)]
+
+
 def _lift(raw, n: int, names: list[str], cardio_names: list[str]) -> tuple[dict, list[dict]]:
     """One item, checked by its kind (decisions 4 to 6, R5): a lift {exercise, sets, reps, weight_kg}, a hold
     {exercise, sets, time_s, weight_kg}, a carry or a sled {exercise, sets, distance_m, time_s, weight_kg}, cardio
@@ -478,10 +493,7 @@ def _lift(raw, n: int, names: list[str], cardio_names: list[str]) -> tuple[dict,
     name_sent = raw.get("exercise")
     name_sent = name_sent.strip() if isinstance(name_sent, str) else ("" if name_sent is None else name_sent)
     given = {k for k in LIFT_FIELDS if sent(raw.get(k))}
-    # What the item's own fields point to, for a name that reaches no row: cardio's numbers and no sets or reps, a
-    # lift's fields, or neither.
-    looks = ("cardio" if given & {*TIME_FORMS, *CARDIO_ONLY} and not given & {"sets", "reps"}
-             else "lift" if given & set(LIFT_ONLY) else None)
+    looks = _looks(given)
     name, kind = None, None
     if not name_sent:
         errors.append(rules.error("missing_field", f"{where}: exercise is missing.",
@@ -624,7 +636,7 @@ def save_routine(user_id: int, data: dict | None, by: str) -> dict:
 def latest_sessions(s, user_id: int, today, names: set[str]) -> dict[str, dict]:
     """{lift: {date, weight_kg, sets}} for these lifts (hardening D5; routines-and-programs.md R3): each lift's latest
     live session in the one order (effective date, then id), its real date, its heaviest set of the lift, and every
-    set of the lift in it in set order, as (weight_kg, reps, time_s, distance_m). One statement: a window over each
+    set of the lift in it in set order, as (weight_kg, reps, time_s, distance_m, lifts.only_part's). One statement: a window over each
     lift's sessions, newest first, and that session's sets of the lift, so the weight to log and last time are
     always the same session."""
     effective = case((LiftSession.date > today, today), else_=LiftSession.date)  # metrics.on_or_before
@@ -641,15 +653,15 @@ def latest_sessions(s, user_id: int, today, names: set[str]) -> dict[str, dict]:
         per_session.c.n == 1).subquery()
     done, lift = aliased(LiftSet), aliased(Exercise)
     found = s.execute(
-        select(latest.c.lift, latest.c.day, done.weight_kg, done.reps, done.time_s, done.distance_m)
+        select(latest.c.lift, latest.c.day, done.weight_kg, done.reps, done.time_s, done.distance_m, done.details)
         .select_from(latest).join(done, done.session_id == latest.c.session_id)
         .join(lift, and_(done.exercise_id == lift.id, lift.name == latest.c.lift))
         .order_by(latest.c.lift, done.set_number, done.id))
     out: dict[str, dict] = {}
-    for name, day, weight, reps, time_s, distance_m in found:
+    for name, day, weight, reps, time_s, distance_m, said in found:
         one = out.setdefault(name, {"date": day, "weight_kg": weight, "sets": []})
         one["weight_kg"] = max(one["weight_kg"], weight)
-        one["sets"].append((weight, reps, time_s, distance_m))
+        one["sets"].append((weight, reps, time_s, distance_m, lifts.only_part(details.load(said))))
     return out
 
 
@@ -678,7 +690,7 @@ def last_time(name: str, latest: dict | None, units=None) -> dict | None:
         return None
     words = lifts.sets_text([(name, *x) for x in latest["sets"]], units)
     return {"date": latest["date"].isoformat(),
-            "sets": [{"weight_kg": w, "reps": r, "time_s": t, "distance_m": d} for w, r, t, d in latest["sets"]],
+            "sets": [{"weight_kg": w, "reps": r, "time_s": t, "distance_m": d, **said} for w, r, t, d, said in latest["sets"]],
             "words": words[len(name) + 1:]}
 
 

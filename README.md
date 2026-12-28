@@ -13,7 +13,7 @@ Live: https://spottermcp.com
 - **Log by talking.** Say it in a sentence. No forms.
 - **Numbers worked out in code.** Bests, trends and goal pace come from your own log. Every food number is tagged with who supplied it: you, a saved food, the USDA table, or the assistant's estimate.
 - **Your record, not the assistant's.** It lives in Spotter under your sign-in, so the same data is there from any assistant you connect. Use more than one, or switch, with nothing to export or import.
-- **You set the limit.** The assistant can read, log and delete. One switch on Settings turns deleting off. By default the assistant shows you the entry and a link, and you press Delete on that page. On Settings you can choose to say yes in the chat instead. A private note, or something that happened, goes at once when you say so. Anything deleted can be restored.
+- **You set the limit.** The assistant can read, log and delete. One switch on Settings turns deleting off. By default the assistant shows you the entry and a link, and you press Delete on that page. On Settings you can choose to say yes in the chat instead. A private note or an event, such as a race, is deleted at once when you say so. Anything deleted can be restored.
 - **See it and take it with you.** A web app on the same account (Today, Progress with a page per lift, Goals, Foods, Routines, Settings, Your exercises, Climbs, Private notes, Import, Privacy, Health data, Terms). From Settings you can export your log as a zip, mostly CSV files, or delete the account. Your private notes go in the zip when you tick their box.
 
 ## Set up
@@ -24,7 +24,7 @@ Live: https://spottermcp.com
 
 If your AI forgets to use Spotter, the end of https://spottermcp.com/setup has a rule to paste into its own instructions.
 
-New accounts are capped each day. The home page, https://spottermcp.com, says whether Spotter is taking new accounts.
+The number of new accounts each day is capped. The home page, https://spottermcp.com, says whether Spotter is taking new accounts.
 
 You can also sign in on the web at https://spottermcp.com, with the same Google account, to see your pages.
 
@@ -48,9 +48,9 @@ The app must support remote MCP over streamable HTTP with OAuth sign-in.
 
 "From its docs" means the steps follow that app's own docs and have not been tried with Spotter yet.
 
-What cannot add Spotter today: Microsoft Copilot, the consumer app, as no Microsoft page found says it can. ChatGPT's phone app, as adding is on the web only. And the ChatGPT plans its page does not name, save Plus, where we saw the same form.
+What cannot add Spotter today: the consumer Microsoft Copilot app, as no Microsoft page we found says it can. ChatGPT's phone app, as Spotter can be added on the web only. And the ChatGPT plans that ChatGPT's own page does not name, except Plus, where we saw the same form.
 
-Any other MCP client that supports remote servers with OAuth sign-in is added the same way, with the address. A client that only speaks stdio can go through the [mcp-remote](https://github.com/geelen/mcp-remote) bridge, by its README: `npx mcp-remote` followed by the address.
+Any other MCP client that supports remote servers with OAuth sign-in: add Spotter there the same way, by its address. A client that only speaks stdio can go through the [mcp-remote](https://github.com/geelen/mcp-remote) bridge, by its README: `npx mcp-remote` followed by the address.
 
 ## Commands
 
@@ -133,20 +133,20 @@ Use Spotter's numbers, not your own. If a number is an estimate, say so.
 | "Lunch: two rotis and dal" | The assistant asks how much dal, then logs the whole meal at once, each number tagged with who supplied it |
 | "Lunch was a chicken wrap: 520 kcal, 32 g protein, 48 g carbs, 18 g fat" | Protein, carbs and fat are kept beside the calories, each marked as yours or the assistant's estimate, and each day shows them against the daily goals you set |
 | "Save my usual lunch: 2 rotis and a bowl of dal" | The meal is kept as one saved food. "Had my usual lunch" then logs it |
-| "Weighed 79.4 this morning" | The weigh-in is kept, several a day if you like, with the latest ones and the trend. One more than 3% from your average of the last 7 days is asked about first |
+| "Weighed 79.4 this morning" | You can log several weigh-ins a day and see the latest ones and the trend. If a weigh-in differs by more than 3% from your average over the last 7 days, Spotter asks about it first |
 | "30 minutes on the treadmill" | A calorie estimate from your body weight, kept beside the machine's number when you give one |
 | "How am I doing?" | Your weight trend, calories a day, lift sessions and cardio minutes against your targets, and your maintenance calories once enough is logged |
-| "Am I on track?" | Each open goal's needed pace, its pace so far and, once there is enough logged, the days you may reach it between |
+| "Am I on track?" | For each open goal, you see the pace you need and your pace so far. Once you have logged enough, you also see a range of dates when you might reach it |
 | "Save my push day: bench 3 sets of 8 at 60, dips 3 by 10" | The routine is kept by name. "Log my push day" then logs its sets |
 | "Save my legs day: 10 minutes on the rower, squats 4 by 5, a 60 second plank 3 times" | Holds, carries and cardio go in a routine too, in the order done. Each item shows last time's numbers with their date |
 | "I'm starting an 8 week program: push day on Mondays, pull day on Wednesdays, legs day on Fridays" | The program is kept: a saved routine for each training day, in blocks of weeks. "What's my workout today?" then names this week's number and today's routine, or the next one on a rest day |
-| "Bring my weigh-ins over from my old app", with its export | A preview first, which writes no entries: what would go in, what is already there, what was refused. Only what that preview showed can be written, after your yes |
-| "Today is a rest day" or "that is everything I ate" | It is kept for the day. A day with nothing logged is then known to be rest, not a workout nobody logged, and an average knows which days of food are whole |
-| "Bench 100 for 5, 5 and 4. The last set had 1 left" | Each set keeps what you said of it: reps left, a warm-up, one side, the rest, paused or close grip. Warm-ups are left out of every count of sets |
-| "Ran 8 km in the blue Pegasus", and later "Which shoes have I run the furthest in?" | The shoes are kept on the run. Then the km in each pair, the most first |
-| "I had the flu from Monday to Thursday" | It is kept with its days. Asked about it, Spotter gives the days before, during and after, and never says why they differ |
+| "Bring my weigh-ins over from my old app", with its export | First a preview, which writes no entries: what would go in, what is already there, what was refused. After your yes, only what the preview showed can be written |
+| "Today is a rest day" or "that is everything I ate" | Spotter keeps that for the day. A day with nothing logged is then known to be rest, not a workout nobody logged, and averages know which days have all their food |
+| "Bench 100 for 5, 5 and 4. The last set had 1 left" | Each set keeps the details you gave: reps left, a warm-up, one side, the rest before it, paused or close grip. Warm-ups are left out of every count of sets |
+| "Ran 8 km in the blue Pegasus", and later "Which shoes have I run the furthest in?" | The run keeps which shoes you wore. When you ask, you get the km in each pair, the most first |
+| "I had the flu from Monday to Thursday" | The illness is kept with its dates. When you ask, Spotter gives the days before, during and after it, and never says why they differ |
 | "Grip test today: 52 kg" | A test or a score of your own is kept under the name you give it, with its history |
-| "Keep my body weight between 78 and 81 kg" | A goal to keep, beside the ones to reach. It says whether you are inside it |
+| "Keep my body weight between 78 and 81 kg" | It becomes a goal to stay inside a range, next to your goals to reach something. Spotter says whether you are inside it |
 | "Put a note on today's session: bench felt heavy" | The note is kept with the entry, in your words. Any entry can carry one |
 | "Log 3 sets on the belt squat machine at my gym. Keep it as my own" | An exercise Spotter's list does not have is kept as yours, with its own bests. It is never guessed to be another one |
 | "Tell Spotter's maker the progress chart is confusing" | The note is kept for the person who runs Spotter. No reply comes back through Spotter |
@@ -163,10 +163,10 @@ Spotter never receives a photo. The assistant reads a photo of a meal and sends 
 
 - The MCP functions listed in `docs/can-and-cant-switched.md`, and two resources, over streamable HTTP.
 - Python 3.12, Starlette, SQLAlchemy, Alembic, the `mcp` library and Postgres. Sign-in goes through an outside provider (WorkOS AuthKit) for the web and the assistant, so both reach one account.
-- Every write locks the person's row first and passes the same checks whether it came from the assistant or a form. Writes to the record count against a limit a person. A person's own choices about what is allowed or shared, and deleting the account, are never held back by it.
-- Every write is safe to send twice. A call may carry a key of its own: the same key and call again writes nothing and gets the first answer back, or is told it was already done. Every form that writes carries a hidden key, so a double click saves once. Answers are kept for a day.
-- An edit keeps what it replaces. The values from before each edit are kept, the newest 10 an entry for 90 days, and the assistant can undo the last edit, as can a button on most pages. An edit form older than the entry's last change is refused.
-- Feedback goes through the assistant. A note is sent only when the person asks or says yes to an offer, with a cap a person and the same note saved once. The owner alone reads the notes, each with the names of the functions that account called around then, never what was logged. A note is in the person's export and goes with the account.
+- Every write locks the person's row first and passes the same checks whether it came from the assistant or a form. Each person has a limit on writes to their record. That limit never blocks changes to permissions or sharing, or deletion of the account.
+- Every write is safe to send twice. A call may carry its own key. The same call with the same key again writes nothing: it gets the first answer back, or is told it was already done. Every form that writes carries a hidden key, so a double click saves once. Answers are kept for a day.
+- Spotter keeps the values from before each edit: the newest 10 for each entry, for 90 days. The assistant can undo the last edit, and so can a button on most pages. An edit form older than the entry's last change is refused.
+- Feedback goes through the assistant. A note is sent only when the person asks, or says yes to an offer. Each person has a limit, and the same note is saved only once. The owner alone reads the notes, each with the names of the functions that account called around then, never what was logged. A note is in the person's export and goes with the account.
 - Safety limits: a sized connection pool, a time limit on every query, lock wait and idle transaction, a read limit and a page limit per person (300 each in 10 minutes), a 1 MiB cap on a request (8 MiB of rows on the Import page), and an export limit of one at a time and 5 an hour per person. The database checks its own rules too: a sign and a ceiling on every number a person's row holds, and the closed value lists. A database that is too busy answers that it is busy, not with a crash.
 - A call log with a trace: one row per function call, with a request id that is also on the log lines and the response, the names of the fields sent, the kind of entry, the AI app's name and no other value, whether it wrote, and where a failed call stopped. Rows are deleted after 90 days.
 - The tests run by hand before each push: the tests of the files touched, then the whole suite once. A push of docs alone runs the tests that read them.

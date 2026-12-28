@@ -13,7 +13,7 @@ One row for each thing in the record. Read the row before you draw, add up or co
 - **Small change.** A change of this size is normal wobble. Say "about the same".
 - **Take care.** What people most often get wrong with it.
 
-With fewer entries a week than the table asks for, wait until there are as many entries in all. Body weight needs 4 weigh-ins in each of 2 weeks, which is 8. Someone who weighs in once a week has 8 after 8 weeks P.
+If the person logs fewer entries a week than the table asks for, wait until they reach the required total. Body weight needs 4 weigh-ins in each of 2 weeks, which is 8. Someone who weighs in once a week has 8 after 8 weeks P.
 
 ## Lifting
 
@@ -33,12 +33,12 @@ These are details. Rule 7 below holds for each of them.
 | Thing | How it adds up | Shortest time | Small change | Take care |
 |---|---|---|---|---|
 | Reps left in a set | session result | 3 workouts with it said at each end | None set. The estimated max with reps left counted in goes by its own 4% P | It is a guess. People name about 1 too few, and guess better near failure [69]. On the RPE scale 10 is none left and 9 is 1 [68]. Under 7 that scale gives no count, so ask how many were left |
-| Hard sets for each muscle | amount, by week | 1 set with it said, for the counts | Under 2 sets a week P | A set with 3 reps left or fewer P. A hard set is one close to failure [70], but the 3 is Spotter's own, so say "3 or fewer left" |
+| Hard sets for each muscle | amount, by week | 1 set with the reps left said, for the counts | Under 2 sets a week P | A set with 3 reps left or fewer P. A hard set is one close to failure [70], but the 3 is Spotter's own, so say "3 or fewer left" |
 | Left against right | session result | 3 workouts for each side in 12 weeks | A gap under 10% P | Hold each side to its own past too [31]. Say nothing of an injury |
 | Rest before a set | session result | 5 sets on each side of the split | 1 rep, at the same weight | 3 minutes gave more reps than 1 on the bench press, and 5 no more than 3 [72]. Say so only when asked why |
 | Time a workout began | session result | 5 workouts for the hours, 5 on each side for a lift | That of the lift | Studies do not settle which time is better [73]. The answer is the record's alone |
 | Length of a workout | session result | 1 workout, or 5 for minutes a set | None set | Minutes a set is the middle of the last 12 workouts P |
-| Training load: effort x minutes | amount, by week | 4 weeks, each with both said for 3 of 4 entries | Under 15% P | A known measure [71]. Effort is of the whole workout, from 0 to 10, and never made from reps left. Do not set it against injury, and do not divide this week by the last 4 [45] |
+| Training load: effort x minutes | amount, by week | 4 weeks, each with effort and minutes both said for 3 of every 4 entries | Under 15% P | A known measure [71]. Effort is for the whole workout, from 0 to 10, and never worked out from reps left. Do not set it against injury, and do not divide this week by the last 4 [45] |
 | Labels: technique, setup, gear, route, match, result | count, or the kilometres and minutes of the entries with that word | 1 entry | None set | Entries with no word are a row of their own: "no gear said". "Pegasus" and "blue Pegasus" are two until the person says they are one |
 
 ## Cardio and climbing
@@ -58,7 +58,7 @@ These are details. Rule 7 below holds for each of them.
 
 | Thing | How it adds up | Shortest time | Small change | Take care |
 |---|---|---|---|---|
-| Body weight | reading | 2 weeks with 4 weigh-ins or more in each | From one day to the next, 0.5% of body weight P [21] | Use the 7-day average. No figure is set yet for a small change in that average. One weigh-in is never a trend |
+| Body weight | reading | 2 weeks with 4 weigh-ins or more in each | From one day to the next, 0.5% of body weight P [21] | Show the weigh-ins themselves, with the latest as the figure. For a range over 3 months, show each week's plain average (`pictures.md`, **line**). No figure is set yet for a small change in that average. One weigh-in is never a trend |
 | Waist, hips, chest, arm, thigh | reading | 4 weeks with 2 readings each time | Under 1 cm P. For the waist, two readings each time give a better figure [22] | Same spot, same time of day |
 | Resting heart rate | reading | The last 7 days against the 28 before | Under 3 beats P [23] | Heat, alcohol and illness move it [23, 48] |
 
@@ -103,5 +103,5 @@ Pain, soreness, stress, blood pressure, a dose, a blood value and a body fat fig
 3. When one day has two entries for the same thing, Spotter's code decides which counts. A picture never decides.
 4. Use the person's own units. Spotter rounds a figure once, and you quote it as given.
 5. A picture starts at the first day the thing was logged. The time before that is not a gap.
-6. A set said to be a warm-up is in no count of sets and no volume, and the answer says how many were left out. It still counts for a best. A set of one side counts a half, so left and right are one set together. A set of which nothing was said counts whole [S].
+6. A set said to be a warm-up is in no count of sets and no volume, and the answer says how many were left out. It still counts for a best. A set of one side counts a half, so left and right are one set together. A set nobody said anything about counts whole [S].
 7. A detail nobody gave is not known. It is never 0 and never "no", and never worked out from another set. Say for how many sets or workouts it was given.

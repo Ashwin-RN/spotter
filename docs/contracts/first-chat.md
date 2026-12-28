@@ -71,3 +71,56 @@ What a person gets:
 4. C: 0040 up, down and up over written rows, on SQLite; a climb without tries in the chat, on the page, in the export, in a read and beside climbs with tries.
 5. The function list stays within its cap (`tests/test_short_list.py`), the opening text under 4,096 characters.
 6. Old tests that go red are listed by group with the reason and the line of this contract, and none is edited in the build.
+
+## Note of 2026-12-28: what the first real chat could not do
+
+Four things a person said were refused, or kept as something else. The rule each came from is changed for every record.
+
+- **A goal of reps at a weight** starts at 0 when no set was logged at that weight or more: it is not lifted yet. A start the
+  person gives is used, and 0 is one. A goal of reps with no weight still asks how many they can do now, and takes 0.
+- **A food's number the assistant corrects** stays an estimate: `edit_entry` takes `estimated` beside `kcal`. With none, the
+  new number is the person's own, as before.
+- **A number that does not fit the person's own word for it** (a splash of oil, 100 ml) is asked about before that food is
+  logged, and the rest is logged. The rule is in `write_log`'s own words: in the opening text alone it was not followed.
+- **A lift Spotter does not have** is kept as the person's own by the log that names it, and the answer says so
+  (`rules.new_name`, `with_new_names`). It was asked about before, and the whole call waited. Still asked about: an activity, since which one
+  it is decides its calories, a listed name misspelled, a name that says less than a listed one, and a listed lift with a word of how it was done
+  (`exercises.HOW_WORDS`). `details.own` with `name` and `is` merges an own exercise into the listed one it is. An import asks,
+  as before.
+
+Tests: `tests/test_first_chat_gaps.py`.
+
+## Note of 2026-12-28, the second: every goal is saved as it is said
+
+On an empty account, 7 of the goals people say first were refused, as there was nothing to start from: bench 140, 10 pull-ups,
+5 km in 25 minutes, run 21 km, weigh 75 kg, waist 80 cm, bench 1.5 times body weight. A goal with no date was refused too. This
+takes the place of B 2's "a number and a date is a goal", and of the line above on a goal of reps with no weight.
+
+- **Nothing logged yet:** the goal starts from the first entry that counts for it. The start is worked out at each read and is
+  never written, so an entry corrected, deleted or added for an earlier day is followed. Until there is one: no start, no plan
+  line, no pace, no share. The mark is `start_from` in the goal's details, and there is no migration.
+- **Which way:** a lift, reps, a distance, a climb and times body weight go up, and a time goes down. A body weight or a
+  measurement goes from its first figure towards the target, unless `direction` said up or down. With a first figure at the
+  target or past it, the goal is reached, and has no plan line.
+- **No date:** its status is "no date" until it is reached. `plan_line` says how far it has come and what is left. It has no
+  plan line figures, no pace and no day. `target_date` can be given later, and the word none takes it away.
+- **`saved`,** in `set_goal`'s answer, says what was saved and how it counts. The words a person is told are in one place,
+  `goals.WORDS`: a goal with a date is a goal, one with none an aim, one with limits a limit.
+- **Still refused:** a number outside its range, a unit that does not fit, a day that has passed or is over 5 years on, a target
+  the person is at or past already, and a goal that lacks its number.
+
+Tests: `tests/test_goals_as_said.py`.
+
+## 2026-12-28: a person who skipped the set-up is asked once more, twice at most
+
+The owner's word. In place of "a skip is never asked again" (A, 2) and of piece 5 in `first-time-set-up.md`, for the first open question alone:
+
+- A person who logs and has said nothing of what they work towards is asked "What are you working towards?" beside a log on a later
+  day (`services/follow_up.py`). Passed over, it comes once more, 3 days later or more. After 2 passes it stops for good.
+- Never for a person who answered any question of the set-up, or has an open goal or an aim, and never with questions switched off.
+- It is one of the questions of `services/asks.py`, so it shares the one question a day with the others.
+- A pass is one the assistant told of: before it asks, it sends `update_settings` with `towards` null. An offer nobody told of
+  is made once more in place of itself, and then counts. So an assistant that never tells can ask 4 times at most.
+- The set-up itself is as it was: a skip there is not asked again by `whoami`.
+
+Tests: `tests/test_replies_later.py`.
