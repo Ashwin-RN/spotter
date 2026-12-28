@@ -246,7 +246,7 @@ DETAILS = (
            "no technique said"),
     Detail("setup", ("set",), LABEL, "Setup", "how the equipment was set, such as seat 4 or blue band", "no setup said"),
     # The one fact that makes several rows one set (lifting.whole). A superset is two lifts and two sets: a technique.
-    Detail("same_set", ("set",), FLAG, "Same set", "true: the set before it going on, as a drop",
+    Detail("same_set", ("set",), FLAG, "Drop set", "true: the set before it going on, as a drop",
            "no drop or rest-pause said", "the same set going on", "a set of its own",
            finds=("part of the set before", "continues", "goes on")),
     Detail("gear", ("lift_session", "cardio_entry"), LABEL, "Gear", "what they wore, rode or used, such as blue Pegasus",
