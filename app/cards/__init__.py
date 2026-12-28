@@ -13,6 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 KEY = "spotter/card"
+OLDER = "ui://spotter/logged-{build}.html"  # any build's address: an old chat's cards go on drawing, on today's page
 TALL = "Bebas Neue"  # or "DM Sans", the letters of everything else
 
 # How each is set as a tall figure: its size against the size a figure is given, its weight and its gap.
@@ -34,7 +35,7 @@ def page(tall: str = TALL) -> str:
 
 
 def address(of: str) -> str:
-    return f"ui://spotter/logged-{hashlib.sha256(of.encode()).hexdigest()[:10]}.html"
+    return OLDER.format(build=hashlib.sha256(of.encode()).hexdigest()[:10])
 
 
 PAGE = page()
