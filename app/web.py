@@ -560,8 +560,7 @@ QUESTIONS_ERROR = "Your choice about questions was not saved. Tick the box or le
 # The questions of app/wants.py, on Settings' card (contract first-time-set-up.md, piece 5): the line for a
 # refusal, a value no choice gives, and what a question already asked is offered beside its choices, to take an answer back.
 ANSWERS_ERROR = "Your answers were not saved. Choose from the answers shown, then save again."
-NO_ANSWER = "No answer"
-NOT_ASKED = "Not asked yet"
+NOT_SET = "Not set"
 # Each question as a row of Settings: (its name, a choice's words where the question's own are too long for a row).
 ANSWER_ROWS = {"next_step": ("Next steps in training", {"no": "Only my numbers", "program": "From my program",
                                                         "when_asked": "When I ask", "always": "Without waiting"}),
@@ -2691,21 +2690,21 @@ def answer_row(question: Question) -> tuple[str, dict]:
 
 
 def answer_words(question: Question, held: kept_wants.Wants) -> str:
-    """What a question's row says it is set to: the answer kept, in a row's words, or why there is none."""
+    """What a question's row says it is set to: the answer kept, in a row's words, or that there is none."""
     kept = held.held.get(question.name)
     if kept is None:
-        return NO_ANSWER if question.name in held.held else NOT_ASKED
+        return NOT_SET
     return answer_row(question)[1].get(kept.value, kept.words)
 
 
 def question_rows(held: kept_wants.Wants, typed: dict | None = None) -> list[dict]:
     """The questions as Settings draws them, a row each: its name, what it is set to, and its answer, the one kept, or what
-    a refused form sent (typed, with refused). asked: it was asked before, so No answer stands beside its choices, chosen
+    a refused form sent (typed, with refused). asked: it was asked before, so Not set stands beside its choices, chosen
     while there is none. One never asked has nothing chosen."""
     given = {name: choice and choice.value for name, choice in held.held.items()} | (typed or {})
     return [{"question": question, "given": given.get(question.name), "refused": question.name in (typed or {}), "asked": question.name in held.held,
              "name": answer_row(question)[0], "set_to": answer_words(question, held),
-             "no_answer": NO_ANSWER, "skipped": skipped_words(question)} for question in QUESTIONS]
+             "no_answer": NOT_SET, "skipped": skipped_words(question)} for question in QUESTIONS]
 
 
 def answers_sent(form) -> dict[str, str | None]:
@@ -4816,14 +4815,27 @@ def targets_drawn(user: User, form=None) -> dict:
     return {f: str(form[DRAWN + f]) if form is not None and DRAWN + f in form else value for f, value in stored.items()}
 
 
-def targets_from_form(form, user: User) -> dict:
-    """The targets and the add-back switch, only those the person changed on the form (targets_drawn)."""
-    drawn = targets_drawn(user, form)
+def targets_differ(form, user: User, drawn: dict) -> dict:
+    """The targets and the add-back switch that the form sends otherwise than drawn holds them."""
     data = changed_fields(posted_fields(TARGET_FIELDS, form), amounts_kept.settings(user), form, drawn)
     add_back = form.get("add_back_exercise_kcal") == "on"
     if add_back != (drawn["add_back_exercise_kcal"] == "on"):
         data["add_back_exercise_kcal"] = add_back
     return data
+
+
+def targets_from_form(form, user: User) -> dict:
+    """What the person changed on the form (targets_drawn) and does not stand so already: a form sent twice changes nothing."""
+    stands = targets_differ(form, user, targets_drawn(user))
+    return {field: value for field, value in targets_differ(form, user, targets_drawn(user, form)).items() if field in stands}
+
+
+def targets_drawn_right(form) -> bool:
+    """Whether every hidden field that says what the form was drawn with holds what a form can draw: a number, nothing, or
+    the switch's "on"."""
+    numbers = [str(form.get(DRAWN + field) or "") for field in TARGET_FIELDS]
+    return str(form.get(DRAWN + "add_back_exercise_kcal") or "") in ("", "on") \
+        and all(not text or rules.to_float(text) is not None for text in numbers)
 
 
 def targets_landing(mark: tuple[str, str]) -> str:
@@ -4837,6 +4849,10 @@ async def targets_page(request: Request) -> Response:
     if user is None:
         return redirect(links.page("sign_in"))
     form = await request.form()
+    typed = {f: str(form.get(f) or "") for f in TARGET_FIELDS}  # what they typed, as typed
+    refused = partial(goals_view, request, user, targets_typed=typed, add_back=form.get("add_back_exercise_kcal") == "on", status_code=400)
+    if not targets_drawn_right(form):
+        return await refused(targets_loose=[TARGETS_ERROR_GENERAL])
     data = targets_from_form(form, user)
     if not data:  # nothing differs: marked, but never as saved
         return redirect(targets_landing(UNCHANGED))
@@ -4845,10 +4861,7 @@ async def targets_page(request: Request) -> Response:
         return too_many(request, result)
     if failed(result):
         errors, loose = target_errors(result, data)
-        typed = {f: str(form.get(f) or "") for f in TARGET_FIELDS}  # what they typed, as typed
-        return await goals_view(request, user, targets_refused=errors, targets_loose=loose, targets_typed=typed,
-                                drawn=targets_drawn(user, form),
-                                add_back=form.get("add_back_exercise_kcal") == "on", status_code=400)
+        return await refused(targets_refused=errors, targets_loose=loose, drawn=targets_drawn(user, form))
     # Every value already stored (changed: []): marked as no change, as the zone and the switch are.
     mark = UNCHANGED if result.get("changed") == [] else ("saved", "targets")
     return redirect(targets_landing(mark))

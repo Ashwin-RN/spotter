@@ -88,7 +88,8 @@ def left(goal: Mapping, units=None) -> str | None:
     if goal.get("latest_grade") is not None:  # a grade is a place in an order: there is no amount between two
         return "Not there yet"
     quantity, apart = goal_rules.goal_quantity(goal["kind"], goal["unit"]), abs(goal["target_value"] - goal["latest"])
-    return f"{goal_rules.figure(apart, quantity, formatting.is_zero(apart, quantity, units=units), units)} to go"
+    faster = " faster" if quantity == "goal_time" else ""  # a time is beaten: it is no way that is still to go
+    return f"{goal_rules.figure(apart, quantity, formatting.is_zero(apart, quantity, units=units), units)}{faster} to go"
 
 
 class Standing(NamedTuple):

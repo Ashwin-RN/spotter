@@ -133,12 +133,12 @@ def test_nothing_is_chosen_for_someone_not_asked_and_an_answer_or_a_skip_is_for_
     assert drawn(page) == {name: (values, []) for name, values in choices.items()}
     rows = lambda page: signed_in.rows(signed_in.panel(page, "Your assistant"))  # noqa: E731
     names = {q.name: web.answer_row(q)[0] for q in QUESTIONS}
-    assert {name: rows(page)[said] for name, said in names.items()} == dict.fromkeys(NAMES, "Not asked yet")
+    assert {name: rows(page)[said] for name, said in names.items()} == dict.fromkeys(NAMES, "Not set")
     answer(next_step="always", detail=None)
     page = client.get("/settings").text
     assert drawn(page) == {**{name: (values, []) for name, values in choices.items()},
                            "next_step": ([*choices["next_step"], ""], ["always"]), "detail": ([*choices["detail"], ""], [""])}
-    assert (rows(page)[names["detail"]], rows(page)[names["missed"]]) == ("No answer", "Not asked yet")
+    assert (rows(page)[names["detail"]], rows(page)[names["missed"]]) == ("Not set", "Not set")
 
 
 def test_every_word_of_a_question_is_on_the_page_and_tied_to_its_choices(client):
