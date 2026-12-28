@@ -215,6 +215,16 @@ def service_reads(w: World) -> dict:
         services.list_exercises(b)  # B's own list loaded in this thread first (rules.OWN)
         return fn(*args, **kw)
 
+    def note_saved():
+        """A's note on B's lift, taken out again: a second one like it would be answered as there already."""
+        saved = as_a(memory.save, a, {"text": "A note", "kind": "fact", "subject": "training", "exercise": B_LIFT}, "claude")
+        with db.session_scope() as s:
+            row = s.get(MemoryNote, saved["id"])
+            held = memory.names(row.about)
+            s.delete(row)
+        assert saved.pop("id") == saved["note"].pop("id")  # the next free number, whoever wrote the last one
+        return {**saved, "stored": held}
+
     out = {
         "list": as_a(services.list_exercises, a),
         "list_lift": as_a(services.list_exercises, a, kind="lift"),
@@ -225,8 +235,7 @@ def service_reads(w: World) -> dict:
         "progress_page": as_a(services.get_progress, a, B_LIFT, for_page=True),
         "data": as_a(services.get_data, a, {"area": "lift_sets", "filters": {"exercise": B_WORDS}}),
         "notes": as_a(memory.read, a, {"area": "context", "filters": {"exercise": B_LIFT}}),
-        "note_save": as_a(memory.save, a, {"text": "A note", "kind": "fact", "subject": "training",
-                                           "exercise": B_LIFT}, "claude"),
+        "note_save": note_saved(),
         "routines": as_a(services.get_routines, a),
         "log": as_a(services.log_lifts, a, {"date": "2026-12-15", "sets": [
             {"exercise": B_WORDS, "weight_kg": 50, "reps": 5}]}, "claude"),
@@ -255,7 +264,10 @@ def test_the_services_answer_a_as_before(world):
     echoed = ("progress", "progress_page", "notes", "note_save", "log", "cardio", "goal", "alias_to_b", "data",
               "search_own")  # each answer names the words A sent, as it names any other unknown name
     no_sentinel({k: v for k, v in after.items() if k not in echoed})
-    for key in ("progress", "notes", "note_save", "log", "cardio", "goal", "alias_to_b", "data"):
+    # A note keeps the words as A's own word, never as B's exercise, and a search by them finds nothing of B's.
+    assert after["note_save"]["stored"] == [f"word:{B_LIFT.casefold()}", "figure:workouts"]
+    assert after["notes"]["relevant"] == []
+    for key in ("progress", "log", "cardio", "goal", "alias_to_b", "data"):
         assert "error" in after[key], (key, after[key])  # each refused, in the same words as before B's existed
     assert ok(services.list_exercises(world.b, search="qxzz"))["exercises"][0]["name"] == B_LIFT
     assert ok(services.log_lifts(world.b, {"date": "2026-12-15", "sets": [

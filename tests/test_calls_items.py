@@ -8,7 +8,7 @@ from datetime import timedelta
 import pytest
 
 from app import agent_text, db, items, log_shape, measure_store, reading, rules
-from app.services import common, usda, weight
+from app.services import common, memory, usda, weight
 from app.weight_store import writer
 from tests.conftest import claims, sign
 from tests.test_calls_runner import (
@@ -181,13 +181,17 @@ def test_a_refused_item_at_any_place_leaves_nothing_and_its_key_free(ask, functi
 
 @pytest.mark.parametrize("function", FUNCTIONS)
 def test_what_is_beside_items_and_the_shape_of_the_list_are_refused_together(ask, function):
+    ok(memory.set_choices(ask.uid, keep=False, share=False, revision=0))  # on from joining, so the person turns notes off
     before = everything()
     out = ask(function, *[{"kind": "context"}] * 21, kind="food")
     assert "kind does not go beside items." in out["message"] and "items holds 21: it takes 1 to 20." in out["message"]
     for wrong in ([], "items", {"kind": "food"}, 7):
         assert "error" in ask.one(function, items=wrong), wrong
     note = ask(function, {"kind": "note", "details": {"text": "x"}, "entry_id": 1, "revision": 1})
-    assert "a note does not go in items." in note["message"]
+    if function == "log":  # a note goes in items there, and with notes off nothing of it is judged
+        assert note["results"] == [{"item": 0, "kind": "context", "saved": False, "message": memory.NOTES_OFF}]
+    else:
+        assert "a change of a note does not go in items." in note["message"]
     assert "One key goes beside items" in ask(function, {"kind": "food", "key": KEY})["fix"]
     assert everything() == before
     # A field of the single call that says nothing is no field beside items.

@@ -1,4 +1,5 @@
-"""What a person wants of Spotter, kept and read (contract first-time-set-up.md; the questions are app/wants.py's).
+"""What a person wants of Spotter, kept and read (contract first-time-set-up.md; the questions are app/wants.py's), and the
+order they put what they work towards in (contract first-chat.md, A).
 
 of(s, user_id) -> Wants    their answers, in one read. Three states a question: not asked (no row), skipped (a row with no
                            answer) and answered. A skip is never asked again. An answer that is no longer in the table
@@ -6,20 +7,32 @@ of(s, user_id) -> Wants    their answers, in one read. Three states a question: 
 keep(s, user_id, values)   keep answers, None for a skip, in the caller's transaction and under the account's lock. The
                            day of an answer is that of its last change: the same one again moves nothing.
 wishes(wants)              what an assistant is told of them beside an answer, a sentence an answer, or None.
-answered(wants)            {name: the words of the answer}, for those they answered."""
+answered(wants)            {name: the words of the answer}, for those they answered.
+
+The open questions of a first chat are asked together, so one row stands for them, TOWARDS, with SAID or no answer for a skip. It
+is no question of app/wants.py: what they said is in their goals and notes, and its order in person_order.
+order(s, user_id)          their goals and notes as they put them, (kind, id) each, the most important first. One that is closed
+                           or dropped keeps its place, for when it is brought back.
+put(s, user_id, order)     keep that order, in the caller's transaction and under the account's lock."""
 from collections.abc import Mapping
 from typing import NamedTuple
 
 from sqlalchemy import select
 
 from app import db
+from app.memory_store import PersonOrder
 from app.want_store import PersonWant
 from app.wants import BY_NAME, QUESTIONS, Choice
 
+TOWARDS, SAID = "towards", "said"
+TOWARDS_ASKS, TOWARDS_SAID = "What do you work towards?", "Answered: your goals and notes hold it"
+
 
 class Wants(NamedTuple):
-    """held: {the name of a question they were asked: the choice they made, or None for a skip}."""
+    """held: {the name of a question they were asked: the choice they made, or None for a skip}. opened: whether they were
+    asked the open questions, a skip of them too."""
     held: Mapping[str, Choice | None]
+    opened: bool = False
 
     def acts(self, name: str) -> str | None:
         """What Spotter goes by: the value of their answer, else what a skip means."""
@@ -31,6 +44,11 @@ class Wants(NamedTuple):
         """The questions they were never asked, in the order of the table."""
         return tuple(question.name for question in QUESTIONS if question.name not in self.held)
 
+    @property
+    def to_ask(self) -> tuple[str, ...]:
+        """All that is still to be asked, by what update_settings takes the answer as: the open questions first."""
+        return (*(() if self.opened else (TOWARDS,)), *self.unasked)
+
 
 def _rows(s, user_id: int) -> dict[str, PersonWant]:
     return {row.name: row for row in s.scalars(select(PersonWant).where(PersonWant.user_id == user_id))}
@@ -38,7 +56,8 @@ def _rows(s, user_id: int) -> dict[str, PersonWant]:
 
 def of(s, user_id: int) -> Wants:
     rows = _rows(s, user_id)
-    return Wants({question.name: question.of(rows[question.name].answer) for question in QUESTIONS if question.name in rows})
+    return Wants({question.name: question.of(rows[question.name].answer) for question in QUESTIONS if question.name in rows},
+                 TOWARDS in rows)
 
 
 def keep(s, user_id: int, values: Mapping[str, str | None]) -> None:
@@ -52,8 +71,32 @@ def keep(s, user_id: int, values: Mapping[str, str | None]) -> None:
     s.flush()
 
 
+def order(s, user_id: int) -> tuple[tuple[str, int], ...]:
+    return tuple((row.kind, row.ref_id) for row in s.scalars(select(PersonOrder).where(
+        PersonOrder.user_id == user_id).order_by(PersonOrder.place, PersonOrder.id)))
+
+
+def put(s, user_id: int, wanted: tuple[tuple[str, int], ...]) -> None:
+    rows = {(row.kind, row.ref_id): row for row in s.scalars(select(PersonOrder).where(PersonOrder.user_id == user_id))}
+    for place, thing in enumerate(wanted, 1):
+        if thing in rows:
+            rows[thing].place = place
+        else:
+            s.add(PersonOrder(user_id=user_id, place=place, kind=thing[0], ref_id=thing[1]))
+    s.flush()
+
+
 def wishes(wants: Wants) -> str | None:
     return " ".join(choice.wish for question in QUESTIONS if (choice := wants.held.get(question.name))) or None
+
+
+def as_read(row: PersonWant) -> tuple[str, str | None]:
+    """(the question, the answer) of a row in the words a person reads: as it is kept where the table no longer has it."""
+    if row.name == TOWARDS:
+        return TOWARDS_ASKS, row.answer and TOWARDS_SAID
+    question = BY_NAME.get(row.name)
+    choice = question.of(row.answer) if question else None
+    return question.asks if question else row.name, choice.words if choice else row.answer
 
 
 def answered(wants: Wants) -> dict[str, str]:

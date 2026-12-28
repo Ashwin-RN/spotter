@@ -81,7 +81,7 @@ The pages (`web.py`, `view_web.py`, `context_web.py`, `charts.py`) join at step 
 | Folder or file | Holds |
 |---|---|
 | `app/short_list.py` | The list an app reads at the start, one line a function, and the names a function had before |
-| `app/services/` | One file a subject: `lifts`, `cardio`, `food`, `weight`, `measure`, `happened`, `goals`, `routines`, `programs`, `memory` (notes), `imports`, `data`, `review` |
+| `app/services/` | One file a subject: `lifts`, `cardio`, `food`, `weight`, `measure`, `happened`, `goals`, `routines`, `programs`, `memory` (notes), `imports`, `data`, `review`; `bears_on` (what goes along with the answer to a question: limits first, then the goals, notes and figures that fit it), `towards` (what a person works towards, in their order), `subjects` (what a note, a goal or a question is about) |
 | `app/*_store.py`, `app/models.py` | The tables, one file a store. `migrations/` changes them |
 | `app/exercise_rows.py`, `app/services/fields.py`, `app/shapes.py`, `app/pieces.py` | Lists as data: lifts, fields, kinds of day, things that can be asked. Growing Spotter is mostly a row here |
 | `app/templates/`, `app/static/` | The pages |

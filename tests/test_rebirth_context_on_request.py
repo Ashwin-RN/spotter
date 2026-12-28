@@ -205,14 +205,15 @@ def test_another_accounts_notes_never_ride_on_an_answer(site, make_user):
         assert asked == plain and "Theirs" not in asked
 
 
-def test_without_context_true_no_answer_carries_a_note(site):
+def test_without_context_true_no_answer_carries_a_note_but_the_review_an_aim(site):
     client, token, uid, _ = site
     seed(uid)
     choose(uid, True, True)
     notes(uid)
     for exit_name, (arguments, _) in EXITS.items():
         text = raw(client, token, function(exit_name), **arguments)
-        assert SHOULDER not in text and AIM not in text and "context" not in json.loads(text), exit_name
+        assert SHOULDER not in text and TRAINING not in text and "context" not in json.loads(text), exit_name
+        assert (AIM in text) is (exit_name == "get_trends")  # the review starts with what they work towards, in their words
 
 
 def test_a_name_no_lift_matches_reads_the_training_notes_and_nothing_else(person):

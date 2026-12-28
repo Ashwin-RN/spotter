@@ -17,24 +17,23 @@ from tests.test_rebirth_agent_surface import initialized
 from tests.test_rebirth_memory import choose, ok, person, raw, site, switched  # noqa: F401 - fixtures
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
-ON = ("The person keeps their fitness notes in Spotter: it is the one record for them. When they ask to remember "
-      "something lasting about their training, food or body, save it with write_log, kind context, and say it was saved in "
-      "Spotter once the call succeeds. When their words name no training, food or body matter, ask what it is about "
-      "before saving.")
+ON = ("The person keeps their fitness notes in Spotter: it is the one record for them. What they say of themselves "
+      "that later advice should know, save with write_log, kind context, without asking, and say it was saved in "
+      "Spotter once the call succeeds.")
 OFF = ("Spotter can keep notes about the person's training, food and body, such as a sore shoulder. That is off for this "
        "account. When they ask to remember such a thing, ask if they want Spotter to keep it. On a yes, they turn on Keep "
        "my notes on Private notes, under Settings (links.notes), then say it again.")
 RULE = ("My own fitness record is in Spotter. When I tell you about my own training, food, body weight, sleep or a goal, log "
         "it there in the same reply, and say it is saved only once Spotter says so. What other people did is not mine to "
         "log. When I ask about any of these, look in Spotter before you answer, and quote its numbers instead of working "
-        "out your own. When I ask you to remember something about my training, food or body, save it as a Spotter note, not "
-        "in your own memory. General questions need no look-up.")
+        "out your own. What I say about myself that matters for my training, food or body goes in Spotter as a note too; if "
+        "notes are off there, tell me. General questions need no look-up.")
 OFFERED = ("save_routine",)
 
 
 # ---------------------------------------------------------------- notes_note
 
-@pytest.mark.parametrize("keep, share, said", [(None, None, OFF), (False, False, OFF), (True, False, ON),
+@pytest.mark.parametrize("keep, share, said", [(None, None, ON), (False, False, OFF), (True, False, ON),
                                                (True, True, ON)])
 def test_notes_note_goes_by_the_keep_choice_alone(site, keep, share, said):
     client, token, uid, _ = site
@@ -64,12 +63,11 @@ def test_links_notes_opens_the_page_with_the_switch(site):
 # ---------------------------------------------------------------- setup
 
 @pytest.mark.parametrize("keep", [False, True])
-def test_notes_are_no_step_of_setup_and_it_hands_over_the_page_and_not_the_rule(person, keep):
-    if keep:
-        choose(person, True, False)
+def test_notes_are_no_step_of_setup_and_it_hands_over_no_rule(person, keep):
+    choose(person, keep, False)
     me = ok(services.whoami(person))
     assert "notes" not in me["setup"]["missing"] and RULE not in str(me)
-    assert me["links"]["your_ai"] == links.page("your_ai") and "links.your_ai" in me["setup"]["how"]
+    assert me["links"]["notes"] == links.notes_page() and "your_ai" not in str(me)
 
 
 def test_the_hi_there_pages_steps_do_not_name_notes(person):
@@ -82,7 +80,7 @@ def test_the_rule_is_one_constant_read_by_the_evals(tmp_path):
     assert agent_text.PASTE_RULE == RULE
     app = Path(agent_text.__file__).parent
     evals = Path(run.__file__).parent
-    words = "save it as a Spotter note, not in your own memory"
+    words = "goes in Spotter as a note too; if notes are off there, tell me"
     held = [p.name for folder in (app, evals) for p in folder.rglob("*")
             if p.suffix in (".py", ".html", ".json") and words in re.sub(r'"\s*\n\s*"', "", p.read_text("utf-8"))]
     assert held == ["agent_text.py"]

@@ -393,7 +393,7 @@
     <li class="entry-line{% if c.notes %} noted{% endif %}">
       <div class="entry-main">
         <span class="entry-name">{{ c.grade }} ({{ c.scale }})</span>
-        <span class="entry-figures">{{ c.attempts|show("count") }} {{ "attempt" if c.attempts == 1 else "attempts" }}, {{ "completed" if c.completed else "not completed" }}</span>
+        <span class="entry-figures">{% if c.attempts is not none %}{{ c.attempts|show("count") }} {{ "attempt" if c.attempts == 1 else "attempts" }}, {% endif %}{{ "completed" if c.completed else "not completed" }}</span>
         {{ said_of(c.details) }}{{ parts.entry_note(c.notes) }}
       </div>
       <span class="entry-actions"><a class="action" href="/entries/climb/{{ c.id }}/delete">Delete</a></span>

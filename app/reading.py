@@ -35,7 +35,6 @@ fields are written once, and shapes, for the words of the kinds of day.
 """
 
 import copy
-import difflib
 import json
 import re
 from dataclasses import dataclass
@@ -96,7 +95,7 @@ LOG = {
     **{kind: Shape(_TOP, log_shape.folded_details(kind), level=log_shape.level_of(kind))
        for kind in ("bodyweight", "measurement", *log_shape.STEP_DETAILS)},
     "context": Shape(("kind", "date", "allow_repeat", "key"),
-                     ("text", "kind", "subject", "exercise", "body_region", "for_date", "until", "supersedes")),
+                     ("text", "about", "lasts", "kind", "unsaid", "supersedes", "subject", "exercise", "body_region", "for_date", "until")),
 }
 _ENTRY = ("kind", "entry_id", "revision", "key")
 # edit_entry's sets take the place of every set there is, so none is ever made of a loose field.
@@ -114,8 +113,8 @@ EDIT = {
     "day": Shape((*_ENTRY, "date", "state", "notes")),
     "event": Shape((*_ENTRY, "date", "word", "until", "notes")),
     "number": Shape((*_ENTRY, "date", "word", "value", "moment", "method", "notes")),
-    "context": Shape((*_ENTRY, "text", "note_kind", "subject", "exercise", "body_region", "date", "for_date", "until",
-                      "state")),
+    "context": Shape((*_ENTRY, "text", "about", "lasts", "note_kind", "unsaid", "date", "state", "subject", "exercise",
+                      "body_region", "for_date", "until")),
 }
 # What the rows of a list may share, so that said once beside the list it is each row's: {field: the field that must be
 # one and the same in every row for that to hold, or None}. A set must have a lift, and a meal is eaten together. exact
@@ -236,11 +235,12 @@ WEIGHT_FIX = "Send it as weight, such as 12 st 4 lb, 60 kg or 135 lb."
 
 # ---------------------------------------------------------------- the closed lists
 
-# A body region's other words, as memory.REGION_WORDS has them. back is a guess by R1, and kept as it is there.
+# The other words for a part of the body (services/subjects.py).
 _REGION_WORDS = {"shoulder": "shoulders", "bicep": "biceps", "tricep": "triceps", "calf": "calves",
                  "quad": "quadriceps", "quads": "quadriceps", "hamstring": "hamstrings", "glute": "glutes",
                  "lat": "lats", "trap": "traps", "knees": "knee", "abs": "abdominals", "back": "lower back"}
-_NOTE_KINDS = ("fact", "constraint", "preference", "intention")
+_NOTE_KINDS = ("limit", "aim", "trying", "fact")
+_NOTE_KINDS_BEFORE = {"constraint": "limit", "intention": "aim", "preference": "fact"}
 
 
 def _list(words, others=None) -> dict:
@@ -253,9 +253,9 @@ def _list(words, others=None) -> dict:
 
 
 LISTS = {
-    "context": {"kind": _list(_NOTE_KINDS), "note_kind": _list(_NOTE_KINDS),
+    "context": {"kind": _list(_NOTE_KINDS, _NOTE_KINDS_BEFORE), "note_kind": _list(_NOTE_KINDS, _NOTE_KINDS_BEFORE),
+                "lasts": _list(("until changed", "passing")),
                 "subject": _list(("aims", "body", "food", "training", "life", "gaps")),
-                "body_region": _list((*exercises.MUSCLE_NAMES, "knee"), _REGION_WORDS),
                 "state": _list(("active", "resolved", "done", "cancelled"))},
     "food": {"meal": _list(rules.MEALS)},
     "measurement": {"kind": _list(rules.MEASUREMENTS, log_shape.MEASURE_WORDS), "mode": _list(("total", "increment")),
@@ -281,7 +281,7 @@ NO_LIST = frozenset((
     "machine_kcal", "occurred_at", "end", "set_details", "details", "kg", "lb", "proposal", "entries", "value",
     "description", "kcal", "estimated",
     "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams",
-    "text", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed", "word", "method"))
+    "text", "about", "unsaid", "body_region", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed", "word", "method"))
 
 
 def word(kind: str, field: str, value) -> str | None:
@@ -300,7 +300,7 @@ DAYS = {
 }
 # Every other published day, passed on as sent: a day to come, and a file's own date.
 OTHER_DAYS = {
-    "log": ("details.until", "details.for_date"), "edit_entry": ("until", "for_date"),
+    "log": ("details.until", "details.for_date", "details.lasts"), "edit_entry": ("until", "for_date", "lasts"),
     "set_goal": ("target_date",), "save_program": ("start_on",),
     "import_entries": ("rows[].date",), "get_figures": ("over",),
 }
@@ -520,8 +520,6 @@ class _Call:
             for field in held.keys() & LISTS.get(self.kind, {}).keys():
                 if not (place == "top" and field == "kind"):
                     held[field] = word(self.kind, field, held[field]) or held[field]
-        if self.kind == "context":
-            self._region()
         return self.together()
 
     def _as_answered(self):
@@ -800,35 +798,6 @@ class _Call:
                 for row in sets:
                     row.pop("set_number")
 
-    # ---- a note's body region
-
-    def _region(self):
-        """A body region with its side, and one that is no region of the list. The side must be in the note's text, for
-        Spotter stores none (R2). What is refused here is left out or read, so nothing refuses it a second time."""
-        place, held = ("top", self.top) if self.edits else ("details", self.details)
-        said, table = held.get("body_region"), LISTS["context"]["body_region"]
-        if not isinstance(said, str) or _blank(said) or key(said) in table:
-            return
-        path = self.said.get((place, "body_region"), self.path(place, "body_region"))
-        words = key(said).split()
-        sides = _sides(words)
-        dropped = {"left", "right", "both", "side", "sides"} | ({"and"} if {"left", "right"} <= set(words) else set())
-        region = table.get(" ".join(w for w in words if w not in dropped)) if sides else None
-        if region is None:
-            near = difflib.get_close_matches(key(said), list(table), n=1, cutoff=0.85)
-            hint = f"If {table[near[0]]} is meant, send body_region {table[near[0]]}. Else l" if near else "L"
-            self.refuse(path, f"{path} '{rules.quote(said)}' is not one region Spotter keeps.",
-                        f"{hint}eave body_region out, keep the place in text, and send subject body.")
-            held.pop("body_region")
-            if _blank(held.get("subject")):
-                held["subject"] = "body"
-            return
-        held["body_region"] = region
-        text = held.get("text")
-        if not isinstance(text, str) or not sides <= _sides(_spoken(text)):
-            self.refuse(path, f"{path} '{rules.quote(said)}' has a side that text does not say.",
-                        f"Put the side in text, and send body_region {region}.")
-
 
 # right and left as other words: "right now", "I left the gym". Read as no side, so the most that goes wrong is a
 # refusal that asks for the side in text.
@@ -915,6 +884,13 @@ def _each(arguments: dict, one) -> tuple[dict, list[dict]]:
         problems += [{**p, "message": f"items[{i}]: {p['message']}", "field": f"items[{i}].{p['field']}", "item": i}
                      for p in found]
     return ({**arguments, "items": out} if out != items else arguments), problems
+
+
+def of_its_item(problem: dict) -> dict:
+    """A problem of an item (_each) as the item's own step says it, without its place."""
+    place = f"items[{problem['item']}]"
+    return {**{k: v for k, v in problem.items() if k != "item"}, "message": problem["message"].removeprefix(f"{place}: "),
+            "field": problem["field"].removeprefix(f"{place}.")}
 
 
 def details_of(kind) -> tuple | None:
@@ -1030,9 +1006,9 @@ def _agrees(function: str, field: str, own, beside) -> bool:
 
 def _share_out(function: str, arguments: dict) -> dict:
     """A call of items with what is said once beside them put in each (BESIDE). Where an item says another, it stays
-    beside them, and the call is refused. A note takes a call of its own, so nothing is shared under its kind."""
+    beside them, and the call is refused."""
     items = _items(arguments) if several(arguments) else None
-    if not isinstance(items, list) or key(arguments.get("kind")) in NOTE_WORDS:
+    if not isinstance(items, list):
         return arguments
     out, inside = dict(arguments), [item for item in items if isinstance(item, dict)]
     for field in BESIDE.get(function, ()):

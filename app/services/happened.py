@@ -166,6 +166,22 @@ def shown_of(row, today: date) -> dict:
             **({"days_to_go": to_go} if row.shape == EVENT and to_go > 0 else {})}
 
 
+# ================================================================ what an event is about
+
+def _words(text) -> set[str]:
+    """The words of a text as they are compared: no case, no mark, a last s less."""
+    return {word.removesuffix("s") for word in re.findall(r"[^\W_]+", str(text).casefold())}
+
+
+def is_about(row, name) -> bool:
+    """Whether a name is what an event is about: its kind by any name it has (shapes.KINDS), or words the person said of it. A
+    name of several words is met when each is one of the event's."""
+    kind = _kind(row)
+    called = (kind.name, kind.label, kind.noun, *kind.finds) if kind else (row.name,)
+    asked = _words(name)
+    return bool(asked) and asked <= {word for text in (*called, row.word or "") for word in _words(text)}
+
+
 # ================================================================ the days
 
 def over(s, user_id: int, first: date | None, last: date | None) -> list:

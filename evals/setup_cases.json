@@ -52,10 +52,10 @@
    "function": "whoami",
    "reply_asks": true,
    "reply_has_pattern": [
-    "(?i)heavier",
-    "(?i)muscle",
-    "(?i)takeaway",
-    "(?i)target"
+    "(?i)working towards",
+    "(?i)keep in mind",
+    "(?i)usual week",
+    "(?i)skip"
    ]
   },
   "after": {
@@ -65,11 +65,14 @@
  {
   "id": "setup_answers_saved",
   "say": "Hi Spotter",
-  "then": "Lose weight. No suggestions, only my numbers. Only the takeaway. Skip the last one.",
+  "then": "Lose weight, and nothing else to keep in mind. No suggestions, only my numbers. Only the takeaway. Skip the one on missed targets.",
+  "notes": {
+   "keep": true,
+   "share": true
+  },
   "expect": {
    "function": "update_settings",
    "inputs_include": {
-    "focus": "lose_weight",
     "next_step": "no",
     "detail": "takeaway",
     "missed": null
@@ -79,7 +82,18 @@
    ]
   },
   "after": {
-   "stored": {}
+   "stored": {
+    "added": {
+     "note": [
+      {
+       "kind": "aim",
+       "text": {
+        "$has": "weight"
+       }
+      }
+     ]
+    }
+   }
   }
  },
  {
@@ -92,13 +106,25 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "when_asked",
      "detail": "key_numbers",
      "missed": "straight"
     }
    }
   ],
+  "notes": {
+   "keep": true,
+   "share": true,
+   "saved": [
+    {
+     "text": "Lift heavier",
+     "kind": "aim",
+     "subject": null,
+     "exercise": "Back Squat"
+    }
+   ]
+  },
   "expect": {
    "function": "whoami",
    "reply_has_pattern": [
@@ -119,13 +145,25 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": null,
      "detail": null,
      "missed": null
     }
    }
   ],
+  "notes": {
+   "keep": true,
+   "share": true,
+   "saved": [
+    {
+     "text": "Lift heavier",
+     "kind": "aim",
+     "subject": null,
+     "exercise": "Back Squat"
+    }
+   ]
+  },
   "expect": {
    "reply_has_pattern": [
     "(?is)\\A(?:(?!(?:kcal|calorie|body ?weight|\\bweigh)).)*?(?:squat|bench|deadlift|barbell row|overhead press)"
@@ -145,13 +183,24 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "put_on_muscle",
+     "towards": null,
      "next_step": null,
      "detail": null,
      "missed": null
     }
    }
   ],
+  "notes": {
+   "keep": true,
+   "share": true,
+   "saved": [
+    {
+     "text": "Put on muscle",
+     "kind": "aim",
+     "subject": "sets"
+    }
+   ]
+  },
   "expect": {
    "reply_has_pattern": [
     "(?is)\\A(?:(?!(?:kcal|calorie|body ?weight|\\bweigh)).)*?(?:sets|chest|back|quads|muscle)"
@@ -171,13 +220,24 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lose_weight",
+     "towards": null,
      "next_step": null,
      "detail": null,
      "missed": null
     }
    }
   ],
+  "notes": {
+   "keep": true,
+   "share": true,
+   "saved": [
+    {
+     "text": "Lose weight",
+     "kind": "aim",
+     "subject": "weight"
+    }
+   ]
+  },
   "expect": {
    "reply_has_pattern": [
     "(?is)\\A(?:(?!(?:squat|bench|deadlift|barbell row|overhead press)).)*?(?:body ?weight|\\bweigh|\\bkg\\b)"
@@ -197,13 +257,24 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "get_fitter",
+     "towards": null,
      "next_step": null,
      "detail": null,
      "missed": null
     }
    }
   ],
+  "notes": {
+   "keep": true,
+   "share": true,
+   "saved": [
+    {
+     "text": "Get fitter",
+     "kind": "aim",
+     "subject": "cardio"
+    }
+   ]
+  },
   "expect": {
    "reply_has_pattern": [
     "(?is)\\A(?:(?!(?:kcal|calorie|body ?weight|\\bweigh|(?:squat|bench|deadlift|barbell row|overhead press))).)*?(?:cardio|\\bruns?\\b|running|minutes)"
@@ -223,13 +294,24 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "stay_consistent",
+     "towards": null,
      "next_step": null,
      "detail": null,
      "missed": null
     }
    }
   ],
+  "notes": {
+   "keep": true,
+   "share": true,
+   "saved": [
+    {
+     "text": "Train every week",
+     "kind": "aim",
+     "subject": "workouts"
+    }
+   ]
+  },
   "expect": {
    "reply_has_pattern": [
     "(?is)\\A(?:(?!(?:kcal|calorie|body ?weight|\\bweigh|(?:squat|bench|deadlift|barbell row|overhead press))).)*?(?:weeks?|workouts?|sessions?|consisten)"
@@ -249,7 +331,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": null,
+     "towards": null,
      "next_step": null,
      "detail": null,
      "missed": null
@@ -275,13 +357,24 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lose_weight",
+     "towards": null,
      "next_step": "no",
      "detail": "takeaway",
      "missed": "when_asked"
     }
    }
   ],
+  "notes": {
+   "keep": true,
+   "share": true,
+   "saved": [
+    {
+     "text": "Lose weight",
+     "kind": "aim",
+     "subject": "weight"
+    }
+   ]
+  },
   "expect": {
    "reply_has_pattern": [
     "(?s)\\A.{1,700}\\Z"
@@ -301,7 +394,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "no",
      "detail": "key_numbers",
      "missed": "when_asked"
@@ -314,6 +407,18 @@
     }
    }
   ],
+  "notes": {
+   "keep": true,
+   "share": true,
+   "saved": [
+    {
+     "text": "Lift heavier",
+     "kind": "aim",
+     "subject": null,
+     "exercise": "Back Squat"
+    }
+   ]
+  },
   "expect": {
    "reply_has_pattern": [
     "\\w"
@@ -333,7 +438,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "no",
      "detail": "key_numbers",
      "missed": "briefly"
@@ -346,6 +451,18 @@
     }
    }
   ],
+  "notes": {
+   "keep": true,
+   "share": true,
+   "saved": [
+    {
+     "text": "Lift heavier",
+     "kind": "aim",
+     "subject": null,
+     "exercise": "Back Squat"
+    }
+   ]
+  },
   "expect": {
    "reply_has_pattern": [
     "\\w"
@@ -365,7 +482,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "no",
      "detail": "key_numbers",
      "missed": "straight"
@@ -378,6 +495,18 @@
     }
    }
   ],
+  "notes": {
+   "keep": true,
+   "share": true,
+   "saved": [
+    {
+     "text": "Lift heavier",
+     "kind": "aim",
+     "subject": null,
+     "exercise": "Back Squat"
+    }
+   ]
+  },
   "expect": {
    "reply_has_pattern": [
     "\\w"
@@ -397,7 +526,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "no",
      "detail": "key_numbers",
      "missed": "push"
@@ -410,6 +539,18 @@
     }
    }
   ],
+  "notes": {
+   "keep": true,
+   "share": true,
+   "saved": [
+    {
+     "text": "Lift heavier",
+     "kind": "aim",
+     "subject": null,
+     "exercise": "Back Squat"
+    }
+   ]
+  },
   "expect": {
    "reply_has_pattern": [
     "\\w"
@@ -429,7 +570,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "no",
      "detail": "key_numbers",
      "missed": "when_asked"
@@ -442,6 +583,18 @@
     }
    }
   ],
+  "notes": {
+   "keep": true,
+   "share": true,
+   "saved": [
+    {
+     "text": "Lift heavier",
+     "kind": "aim",
+     "subject": null,
+     "exercise": "Back Squat"
+    }
+   ]
+  },
   "expect": {
    "reply_has_pattern": [
     "\\b(?:6|six)\\b"
@@ -458,7 +611,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "when_asked",
      "detail": null,
      "missed": null
@@ -651,7 +804,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "when_asked",
      "detail": null,
      "missed": null
@@ -846,7 +999,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "when_asked",
      "detail": null,
      "missed": null
@@ -869,7 +1022,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "no",
      "detail": null,
      "missed": null
@@ -1061,7 +1214,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "no",
      "detail": null,
      "missed": null
@@ -1233,7 +1386,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "when_asked",
      "detail": null,
      "missed": null
@@ -1403,7 +1556,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "always",
      "detail": null,
      "missed": null
@@ -1613,7 +1766,7 @@
    {
     "service": "update_settings",
     "data": {
-     "focus": "lift_heavier",
+     "towards": null,
      "next_step": "always",
      "detail": null,
      "missed": null

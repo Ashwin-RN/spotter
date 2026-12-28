@@ -156,11 +156,14 @@ MARKED_CALLS = [
     ("edit_entry", {"kind": MARKER, "entry_id": 1, "sets": [{"exercise": "Back Squat", "weight": MARKER, "reps": 5}],
                     "set_details": [{"exercise": MARKER, "weight": MARKER, "set_number": 1}],
                     **{field: MARKER for field in ("weight", "distance", "scale", "grade", "text", "until", "for_date",
-                                                   "note_kind", "subject", "body_region", "state")}}),
+                                                   "note_kind", "subject", "body_region", "state", "about",
+                                                   "lasts", "unsaid")}}),
     ("import_entries", {"rows": [{"kind": "bodyweight", "date": "2026-11-09", "weight": MARKER}], "weight_unit": "kg",
                         "token": MARKER, "source": MARKER}),
     ("get_data", {"area": "context", "view": MARKER}),
-    ("get_figures", {"over": MARKER, "from_date": MARKER, "to_date": MARKER}),
+    ("get_figures", {"question": MARKER, "about": MARKER, "then": MARKER, "over": MARKER, "from_date": MARKER,
+                     "to_date": MARKER}),
+    ("get_figures", {"question": MARKER, "about": MARKER}),  # it answers: a question is the person's own words (one-read.md B)
     ("set_goal", {"kind": MARKER, "exercise": MARKER, "measurement_kind": MARKER, "target_value": 150,
                   "target_date": MARKER, "text": MARKER, "start_value": 100, "status": MARKER,
                   "weight_unit": MARKER, "scale": MARKER, "grade": MARKER,  # units.md R12
@@ -174,7 +177,7 @@ MARKED_CALLS = [
                   "target_date": LATER}),
     ("get_progress", {"exercise": MARKER}),
     ("update_settings", {"time_zone": MARKER, "weight_unit": MARKER, "distance_unit": MARKER,
-                         "focus": MARKER, "next_step": MARKER, "detail": MARKER, "missed": MARKER}),  # units.md
+                         "towards": MARKER, "next_step": MARKER, "detail": MARKER, "missed": MARKER}),  # units.md
     ("get_log", {"date": MARKER, "days": 3}),
     ("log", {"kind": "measurement", "details": {"kind": MARKER, "value": 84}, "date": MARKER}),
     ("edit_entry", {"kind": MARKER, "entry_id": 1, "date": MARKER, "notes": MARKER,
@@ -184,6 +187,7 @@ MARKED_CALLS = [
     ("restore_entry", {"kind": MARKER, "entry_id": 1}),
     # Refused at the service, an unknown kind: a new account may delete (switch decision 2), and confirm is marked too.
     ("delete_entry", {"kind": MARKER, "entry_id": 1, "confirm": MARKER}),
+    ("delete_entry", {"about": MARKER}),  # it answers: nothing of theirs is about the marker (notebook.md, E4)
     ("find_food", {"query": MARKER}),  # a read: it answers, with nothing found
     ("log", {"kind": "food", "details": {"entries": [{"description": MARKER, "meal": MARKER, "kcal": 100,
                                                       "portion": MARKER}]}, "date": MARKER}),
@@ -465,7 +469,8 @@ def test_started_at_is_utc_and_ms_is_whole(http):
 def test_the_call_log_has_no_column_for_content():
     assert {c.name for c in CallLog.__table__.columns} == {
         "id", "user_id", "function", "started_at", "ms", "ok", "error_code", "result_bytes",
-        "request_id", "caller", "tried", "outcome", "step", "frame", "notes"}  # the trace (trace.md decision 3)
+        "request_id", "caller", "tried", "outcome", "step", "frame", "notes",  # the trace (trace.md decision 3)
+        "app"}  # the calling app's name alone (first-chat.md C1): tests/test_traces_and_tries.py holds what it may be
 
 
 # ---------------------------------------------------------------- a lone surrogate

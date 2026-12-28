@@ -1,10 +1,14 @@
-"""'How am I doing?' as parts, put in order and picked by what the person wants (contract first-time-set-up.md, piece 3).
+"""'How am I doing?': what they work towards, then the rest of what they log in parts, picked by what the person wants
+(contracts first-chat.md, B, and first-time-set-up.md, piece 3).
 
 PARTS      what a review can hold, one row each: its sentences, the fields of get_trends' answer that hold its figures, the
-           target beside them, and what a page draws for it. app/wants.py's ORDER names them, in the order of each focus.
-GOES       what each kind of goal stands after, and whether the pace it needs is given to a person who wants a push.
+           target beside them, what a page draws for it, and what it goes by in the order of a review.
 DETAILS    what each answer on detail shows. WAYS: how each answer on a missed target has it brought up.
 
+Lead(s, user, today, wants, held, first, last, within)
+    What a review starts with, for any days: up to NAMED of what they work towards (towards.of), in their order, and how many
+    more there are; and the order of the parts: those the goals and aims are about first, then by how many entries they had in
+    the last 28 days. A goal gets where it stands, an aim the person's words and the days it was logged on, never a score.
 build(s, user, today, wants) -> Review
     The one place that orders and picks: for get_trends (get_trends here), for get_figures and /view with trends
     (page_reads) and for where a day's log says today stands (log.standing).
@@ -27,8 +31,9 @@ workings()
 
 trends.get_trends, goals.get_goals and progress.get_progress are the pages' too and know nothing of this. A review makes no
 figure and no sentence of a figure: trends.read, progress.lift_lines and goals have them. A read: no lock, no write limit."""
+import textwrap
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import date, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -37,15 +42,18 @@ from itertools import groupby
 from operator import attrgetter
 from typing import NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import func, literal, select, union_all
 
 from app import day_rules, db, details, exercises, formatting, metrics, users, wants as questions
-from app.fitness_store import ActivityCardio, ActivitySession as LiftSession, ActivitySet as LiftSet
+from app.fitness_store import ActivityCardio, ActivitySession as LiftSession, ActivitySet as LiftSet, FoodLog
 from app.models import Exercise, User
-from app.services import areas, compare, days, fields, food, goals, lifts, progress, targets, trends, wants as answers
+from app.services import (areas, compare, days, fields, food, goals, lifts, memory, progress, subjects, targets, towards,
+                          trends, wants as answers)
 from app.services.common import no_account, own
+from app.services.towards import GOAL, Toward
 from app.services.trends import Said
 from app.services.wants import Wants
+from app.weight_store import Weight
 
 MAIN = 3   # the main lifts of a review
 OTHERS = 6  # the kinds of entry it names that it says nothing about; the others are counted
@@ -77,57 +85,47 @@ class Aim(NamedTuple):
 
 
 class Part(NamedTuple):
-    """words: its name where it is left out. says: what it says, [] for nothing. fields: get_trends' that hold its figures
-    and can be empty. With none, what its warnings are about stands in the answer whatever is left out. draws: the things a
-    page draws for it. areas: those of fields.AREAS whose entries it speaks of. none: what it says with nothing to say, where
-    a review starts with it."""
+    """words: its name where it is left out. says: what it says, [] for nothing. areas: those of fields.AREAS its figures are
+    worked out from. about: what it is about, as towards.Log.lists has it. fields: get_trends' that hold its figures and can be
+    empty. With none, what its warnings are about stands in the answer whatever is left out. draws: the things a page draws
+    for it."""
     name: str
     words: str
     says: "Callable[[_Record], list[Said]]"
+    areas: tuple[str, ...]
+    about: tuple[str, ...] = ()
     fields: tuple[str, ...] = ()
     draws: tuple[str, ...] = ()
     aim: Aim | None = None
-    areas: tuple[str, ...] = ()
-    none: str = ""
 
 
 def _of_trends(part: str) -> "Callable[[_Record], list[Said]]":
     return lambda held: [held.said[part]] if held.said[part].whole else []
 
 
-PARTS = {part.name: part for part in (
-    Part("body", "body weight", _of_trends("body"), ("bodyweight", "note"), ("weight",), areas=("weigh_ins",)),
-    Part("food", "food", _of_trends("food"), ("calories",), ("food",),
-         Aim("calories", "target_kcal", "food", {"avg_7d": 7, "avg_28d": 28}), ("food", "days_said")),
-    Part("sessions", "workouts", _of_trends("sessions"), (), ("workouts",),
-         Aim("sessions", "target_per_week", "workouts", {"this_week": 7, "per_week_4w": 28}), ("lift_sessions", "days_said")),
-    Part("cardio", "cardio", _of_trends("cardio"), (), ("cardio",),
-         Aim("cardio", "target_minutes", "cardio", {"minutes_this_week": 7, "minutes_per_week_4w": 28}), ("cardio",)),
-    Part("weeks", "weeks in a row", _of_trends("weeks"), none="No week with a workout yet."),
-    Part("maintenance", "maintenance calories", _of_trends("maintenance"), ("maintenance", "maintenance_note")),
-    Part("lifts", "main lifts", lambda held: held.lifts, (), (LIFTS,), none="No lifts logged in the last 28 days."),
-    Part("muscles", "sets by muscle", lambda held: held.muscles, (), ("muscles",),
-         none="No sets for any muscle in the last 28 days."),
+PARTS = {part.name: part for part in (  # of two with as many entries, the first here is said first
+    Part("body", "body weight", _of_trends("body"), ("weigh_ins",), ("figure:weight",), ("bodyweight", "note"), ("weight",)),
+    Part("food", "food", _of_trends("food"), ("food", "days_said"), ("figure:food", "figure:protein", "figure:carbs", "figure:fat"),
+         ("calories",), ("food",), Aim("calories", "target_kcal", "food", {"avg_7d": 7, "avg_28d": 28})),
+    Part("sessions", "workouts", _of_trends("sessions"), ("lift_sessions", "days_said"), ("figure:workouts",), (), ("workouts",),
+         Aim("sessions", "target_per_week", "workouts", {"this_week": 7, "per_week_4w": 28})),
+    Part("cardio", "cardio", _of_trends("cardio"), ("cardio",), (towards.CARDIO, "figure:cardio", "figure:effort-minutes"), (),
+         ("cardio",), Aim("cardio", "target_minutes", "cardio", {"minutes_this_week": 7, "minutes_per_week_4w": 28})),
+    Part("weeks", "weeks in a row", _of_trends("weeks"), ("lift_sessions", "cardio")),
+    Part("maintenance", "maintenance calories", _of_trends("maintenance"), ("food", "weigh_ins"),
+         fields=("maintenance", "maintenance_note")),
+    Part("lifts", "main lifts", lambda held: held.lifts, ("lift_sessions",), (towards.LIFTS,), (), (LIFTS,)),
+    Part("muscles", "sets by muscle", lambda held: held.muscles, ("lift_sessions",),
+         ("figure:sets", "figure:hard-sets", "figure:volume"), (), ("muscles",)),
 )}
-
-
-class Goes(NamedTuple):
-    """after: the part a goal stands after. pushed: whether the pace it needs is given with it when it is missed."""
-    after: str | None
-    pushed: bool = True
-
-
-GOES = {"lift": Goes("lifts"), "reps": Goes("lifts"), "times_weight": Goes("lifts"),
-        "bodyweight": Goes("body", False), "measurement": Goes("body", False),
-        "cardio_best": Goes("cardio"), "distance": Goes("cardio")}
-
-
-def _goes(goal: Mapping) -> Goes:
-    return GOES.get(goal["kind"], Goes(None))
+# The entries of each area a part is worked out from. What a day was said to be is none.
+ENTRIES = {"weigh_ins": Weight, "food": FoodLog, "lift_sessions": LiftSession, "cardio": ActivityCardio}
+NOT_PUSHED = ("bodyweight", "measurement")  # the kinds of goal whose pace is given to nobody as a push
 
 
 class Detail(NamedTuple):
-    """every: every part, else only what the review starts with. workings: how it was worked out, and the days of a line."""
+    """every: every part, else only those the first goals and aims are about, or with none the first. workings: how it was worked
+    out, and the days of a line."""
     every: bool
     workings: bool
 
@@ -136,10 +134,10 @@ DETAILS = {"full": Detail(True, True), "key_numbers": Detail(True, False), "take
 
 
 class Way(NamedTuple):
-    """How a missed target is brought up. told: at all. first: before anything else, each in a sentence of its own, else all
-    of them in one, last. left: with what is left to do."""
+    """How a missed target is brought up. told: at all. plain: where it stands, a goal in its place and a target after what
+    they work towards, each in a sentence of its own; else all of them in one, last. left: with what is left to do."""
     told: bool
-    first: bool = False
+    plain: bool = False
     left: bool = False
 
 
@@ -152,15 +150,6 @@ def _detail(wants: Wants) -> Detail:
 
 def _way(wants: Wants) -> Way:
     return WAYS[wants.acts(questions.MISSED)]
-
-
-def order(wants: Wants) -> questions.Order:
-    return questions.ORDER[wants.acts(questions.FOCUS)]
-
-
-def drawn(wants: Wants) -> list[str]:
-    """What a page draws of a review, in its order; LIFTS stands for each main lift."""
-    return [name for part in (*order(wants).starts, *order(wants).then) for name in PARTS[part].draws]
 
 
 def sets_by_lift(s, user, first: date | None, last: date, *, today: date) -> list[dict]:
@@ -197,14 +186,13 @@ def beside_these(s, user, first: date, today: date) -> list[str]:
 
 
 class _Record:
-    """What a review is made from. What only some reviews hold is read when a part asks for it. of_goals: the lifts the goals
-    in it are of, so that every lift's history is read once."""
+    """What a review is made from. of_goals: the lifts the goals in it are of, so that every lift's history is read
+    once."""
 
-    def __init__(self, s, user: User, today: date, figures: dict, said: Mapping[str, Said], wanted: Iterable[str],
-                 of_goals: Iterable[str]):
+    def __init__(self, s, user: User, today: date, figures: dict, said: Mapping[str, Said], of_goals: Iterable[str]):
         self.s, self.user, self.today, self.figures, self.said = s, user, today, figures, said
         self.start = today - timedelta(days=trends.WINDOW_DAYS - 1)
-        self.main = main_lifts(self.done) if "lifts" in wanted else []
+        self.main = main_lifts(self.done)
         self.history = progress.bests_history(s, user.id, today, {*self.main, *of_goals})
 
     @cached_property
@@ -232,7 +220,8 @@ PAST = "past a limit"
 
 
 class Miss(NamedTuple):
-    """about: the goal's id, or the target's name in targets.OF. off: OFF or PAST. name: it, among others in one sentence.
+    """about: the goal's id, or the target's name in targets.OF. off: OFF or PAST. name: it and where it stands, among others
+    in one sentence.
     line: it, by itself. left: what is left to do, "" where nothing is said of that."""
     about: int | str
     off: str
@@ -334,7 +323,7 @@ BY_DAYS = {7: _last_week, 1: _last_days}  # how a target is judged, by how many 
 
 def _pace(goal: Mapping, units) -> str:
     """'It needs +0.5 kg a week from here.', "" for a kind that is not pushed and where Spotter gives no pace."""
-    needed = goal.get("needed_per_week") if _goes(goal).pushed else None
+    needed = goal.get("needed_per_week") if goal["kind"] not in NOT_PUSHED else None
     return f"It needs {goals.rate_a_week(goal, needed, units)} from here." if needed else ""
 
 
@@ -347,9 +336,9 @@ def goal_line(goal: Mapping, today: date) -> str:
 
 def _missed_goal(goal: Mapping, today: date, units) -> Miss:
     limit = "status" not in goal
-    by = "" if limit else f" by {formatting.days(goal['target_date'], goal['target_date'], today)}"
-    return Miss(goal["goal_id"], PAST if limit else OFF["or more"], goal["label"] + by, goal_line(goal, today),
-                _pace(goal, units))
+    stands = goal["line"] if limit else ", ".join(filter(None, (goal["label"], goal["plan_line"])))
+    return Miss(goal["goal_id"], PAST if limit else OFF["or more"], subjects.sentences(stands)[0].removesuffix("."),
+                goal_line(goal, today), _pace(goal, units))
 
 
 def missed(s, user, today: date, by_day: Mapping[str, Mapping[date, Decimal]], numbers: Iterable[Mapping],
@@ -371,7 +360,7 @@ def _missed_lines(misses: list[Miss], way: Way) -> list[Line]:
     if not misses or not way.told:
         return []
     said, others = misses[:NAMED], len(misses) - NAMED
-    if way.first:
+    if way.plain:
         texts = [" ".join(filter(None, (miss.line, miss.left if way.left else ""))) for miss in said]
         texts += [f"{_others(others, 'other target is', 'other targets are')} missed."] if others > 0 else []
         return [Line(text, MISSED) for text in texts]
@@ -432,6 +421,130 @@ def aims(s, user, today: date, wants: Wants, figures: dict, by_day: Mapping[str,
     return out
 
 
+# ================================================================ what a review starts with
+
+QUOTED = 160  # characters of a person's words in a line of Spotter's: longer ones stand whole among their notes
+IN_28_DAYS = f"in the last {trends.WINDOW_DAYS} days"
+SHOWS_HERE = "nothing is logged for it yet, so nobody can tell. Log {} and it shows here."
+NOT_TIED = ("nothing that Spotter logs is tied to it, so nobody can tell. Log what is done for it, such as walks or sleep, and name "
+            "that in the aim.")
+
+
+class Lead:
+    """See the module notes. held: towards.of's. first, last: the days it is about, and within, those days in words. unsaid: as
+    build has it."""
+
+    def __init__(self, s, user: User, today: date, wants: Wants, held: list[Toward], first: date, last: date, within: str,
+                 unsaid: Collection[str] = ()):
+        self.s, self.user, self.today, self.held, self.unsaid = s, user, today, held, unsaid
+        self.first, self.last, self.within, self.way = first, last, within, _way(wants)
+        self.units, self.log = users.units_for(user), towards.Log(s, user, first, last, today)
+
+    @cached_property
+    def said(self) -> dict[tuple[str, int], str]:
+        """What is said of each of the first NAMED, by its kind and its id."""
+        return {(one.kind, one.ref): self._goal(one) if one.kind == GOAL else self._aim(one) for one in self.held[:NAMED]}
+
+    def said_of(self, one: Toward) -> str:
+        """What is said of one of them, "" for one that is among the others."""
+        return self.said.get((one.kind, one.ref), "")
+
+    def whole(self, one: Toward) -> bool:
+        """Whether that says all there is: an aim's words can be cut in it."""
+        return bool(self.said_of(one)) and (one.kind == GOAL or f'"{" ".join(one.held.text.split())}"' in self.said_of(one))
+
+    @property
+    def lines(self) -> list[Line]:
+        more = _others(len(self.held) - NAMED, "more goal or aim is kept", "more goals and aims are kept")
+        return [*(Line(text, MISSED if one.kind == GOAL and is_missed(one.held) and self.way.plain else ANSWER, "towards")
+                  for one, text in zip(self.held, self.said.values())), *([Line(f"{more}.", ANSWER, "towards")] if more else [])]
+
+    @property
+    def goals(self) -> list[dict]:
+        """The goals of both kinds among them, in their order."""
+        return [one.held for one in self.held if one.kind == GOAL]
+
+    def alone(self) -> str:
+        """The lead of days that have no review of their own: its lines, and the goals that are missed as the person wants
+        it."""
+        missed_ = [_missed_goal(goal, self.today, self.units) for goal in self.goals if is_missed(goal)]
+        return " ".join(line.text for line in (*self.lines, *self.missed(missed_)))
+
+    def missed(self, misses: list[Miss], emptied: Iterable[str] = ()) -> list[Line]:
+        """What is said of these beside its lines: a goal whose place says where it stands is not said twice."""
+        if not self.way.told:
+            return _left_lines(misses, emptied)
+        return _missed_lines([miss for miss in misses if not (self.way.plain and (GOAL, miss.about) in self.said)], self.way)
+
+    def _goal(self, one: Toward) -> str:
+        goal = one.held
+        if goal["latest"] is None:
+            return f"Goal: {called(goal, self.today)}. {_upper(SHOWS_HERE.format(self._names(one)))}"
+        if not is_missed(goal):
+            return f"Goal: {goal_line(goal, self.today)}"
+        miss = _missed_goal(goal, self.today, self.units)
+        return "Goal: " + (" ".join(filter(None, (miss.line, miss.left if self.way.left else ""))) if self.way.plain
+                           else f"{called(goal, self.today)}.")
+
+    def _aim(self, one: Toward) -> str:
+        words = quoted(one.held.text)
+        if not towards.known(one.about):
+            return f"{words}: {NOT_TIED}"
+        names, logged = self._names(one), self.log.days(one.about)
+        if not logged:
+            return f"{words}: {SHOWS_HERE.format(names)}"
+        n = sum(self.first <= day for day in logged)
+        return (f"{words}: {names if n else f'no {names}'} {f'on {_others(n, "day", "days")} ' if n else ''}{self.within}, "
+                f"last on {formatting.day(max(logged), self.today)}.")
+
+    def _names(self, one: Toward) -> str:
+        """What it is about that can be logged, by name."""
+        names = [name for x in towards.known(one.about) if (name := subjects.called(x, self.user.id))]
+        far = one.held.get("distance_km") if one.kind == GOAL else None
+        more = f" of {formatting.show(far, 'km', units=self.units)} or more" if far else ""
+        return lifts._joined([*names[:MAIN], *filter(None, [_others(len(names) - MAIN, "other", "others")])]) + more
+
+    @cached_property
+    def about(self) -> list[str]:
+        """The parts the first NAMED are about, in that order."""
+        return self._parts(self.held[:NAMED])
+
+    @cached_property
+    def order(self) -> list[str]:
+        """Every part that may be said, by its name."""
+        start = self.last - timedelta(days=trends.WINDOW_DAYS - 1)
+        n = {area: count for area, count in self.s.execute(union_all(*(
+            select(literal(area), func.count()).where(*fields._live(model, self.user, start, self.last, self.today))
+            for area, model in ENTRIES.items())))}
+        most = sorted(PARTS.values(), key=lambda part: -max(n.get(area, 0) for area in part.areas))
+        return [name for name in dict.fromkeys([*self._parts(self.held), *(part.name for part in most)])
+                if not subjects.quiet(PARTS[name].words, self.unsaid)]
+
+    def _parts(self, held: Iterable[Toward]) -> list[str]:
+        about = [name for one in held for name in self.log.lists(one.about)]
+        return list(dict.fromkeys(part.name for name in about for part in PARTS.values() if name in part.about))
+
+    @property
+    def drawn(self) -> list[str]:
+        """What a page draws, in that order; LIFTS stands for each main lift."""
+        return [name for part in self.order for name in PARTS[part].draws]
+
+
+def quoted(text: str) -> str:
+    """A person's words in a line of Spotter's, on one line, and cut where they are long."""
+    words = textwrap.shorten(text, QUOTED, placeholder="")
+    return f'"{words}"' + (", cut short" if words != " ".join(text.split()) else "")
+
+
+def called(goal: Mapping, today: date) -> str:
+    """A goal's name alone, with its day."""
+    return goal["label"] + (f" by {formatting.day(goal['target_date'], today)}" if goal.get("target_date") else "")
+
+
+def _upper(text: str) -> str:
+    return text[0].upper() + text[1:]
+
+
 # ================================================================ a review
 
 class Review(NamedTuple):
@@ -465,61 +578,49 @@ class Review(NamedTuple):
         return " ".join(line.text for line in held)
 
 
-def build(s, user: User, today: date, wants: Wants, *, numbers: list[dict] | None = None,
-          limits: list[dict] | None = None, with_goals: bool = True) -> Review:
-    """numbers and limits: goals.open_numbers' and goals.open_limits', where the caller has them. with_goals: False for the
-    sentences alone that are of no goal."""
+def build(s, user: User, today: date, wants: Wants, *, lead: Lead | None = None, notes: Iterable = (), with_goals: bool = True,
+          unsaid: Collection[str] = ()) -> Review:
+    """lead: of the last 28 days, where the caller has it; else it is read here, with the notes that go along (memory.shared).
+    with_goals: False for the sentences alone that are of no goal and no aim. unsaid: the figures the person never wants
+    brought up (memory.unsaid): no part and no sentence about one is in it, and nothing says that one was left out."""
     figures, said, by_day = trends.read(user.id, today=today, session=s)
-    wanted, detail, way = order(wants), _detail(wants), _way(wants)
-    held = _Record(s, user, today, figures, said, (*wanted.starts, *wanted.then),
-                   goals.open_lifts(s, user) if numbers is None else ())
+    held = _Record(s, user, today, figures, said, goals.open_lifts(s, user) if lead is None else ())
+    if lead is None:
+        open_ = [*goals.open_numbers(s, user, today, history=held.history), *goals.open_limits(s, user, today, history=held.history)]
+        lead = Lead(s, user, today, wants, towards.of(s, user.id, open_, notes, unsaid), held.start, today, IN_28_DAYS, unsaid)
+    detail, way = _detail(wants), _way(wants)
     figures, given = aims(s, user, today, wants, figures, by_day), figures
     emptied = [aim.of for aim in (part.aim for part in PARTS.values() if part.aim)
-               if given[aim.block] and given[aim.block][aim.field] != figures[aim.block][aim.field]]
-    says = {}
-    for name in (*wanted.starts, *wanted.then):
-        said_of, none = PARTS[name].says(held), PARTS[name].none if name in wanted.starts else ""
-        something = any(one.text for one in said_of)  # what a warning is about can be another part's
-        says[name] = said_of if something or not none else [Said(none.removesuffix(".")), *said_of]
-    shown = [name for name in says if says[name] and (detail.every or name in wanted.starts)]
-    left = tuple(name for name in says if name not in shown and any(one.text for one in says[name]))
+               if aim.of not in unsaid and given[aim.block] and given[aim.block][aim.field] != figures[aim.block][aim.field]]
+    says = {name: PARTS[name].says(held) for name in lead.order}
+    something = [name for name in says if any(one.text for one in says[name])]  # what a warning is about can be another part's
+    starts = [name for name in something if name in lead.about] or something[:1]
+    shown = [name for name in says if says[name] and (detail.every or name in starts)]
+    left = tuple(name for name in something if name not in shown)
 
-    if numbers is None:
-        numbers = goals.open_numbers(s, user, today, history=held.history)
-    if limits is None and with_goals:
-        limits = goals.open_limits(s, user, today, history=held.history)
-    near, limits = (goals.by_nearness(numbers), limits) if with_goals else ([], [])
-    if way.told:
-        misses = _missed_lines(missed(s, user, today, by_day, near, limits), way)
-    else:  # a goal is left out of the answer a review stands in, whether or not the review speaks of goals
-        misses = _left_lines(missed(s, user, today, by_day, numbers, limits or ()), emptied)
-    kept = [goal for goal in (*near, *limits) if not is_missed(goal)]
-    after: dict[str, list[Line]] = {}
-    for goal in kept[:NAMED]:
-        where = _goes(goal).after
-        after.setdefault(where if where in shown else wanted.starts[-1], []).append(
-            Line(f"Goal: {goal_line(goal, today)}", FIGURE, where if where in shown else wanted.starts[-1]))
-    if others := _others(len(kept) - NAMED, "other goal is open", "other goals are open"):
-        last = [name for name in shown if name in after][-1]
-        after[last].append(Line(f"{others}.", FIGURE, last))
-
-    lines = [] if not way.first else list(misses)
+    # A goal is left out of the answer a review stands in, whether or not the review speaks of goals. That one has no limits.
+    judged = lead.goals if with_goals else [] if way.told else [goal for goal in lead.goals if "status" in goal]
+    misses = lead.missed([miss for miss in missed(s, user, today, by_day, judged, ()) if miss.about not in unsaid], emptied)
+    lines = [*(lead.lines if with_goals else ()), *(misses if way.plain else ())]
     for name in shown:
-        aim, sort = PARTS[name].aim, ANSWER if name in wanted.starts else FIGURE
+        aim, sort = PARTS[name].aim, ANSWER if name in starts else FIGURE
         aimed = aim is None or not figures[aim.block] or figures[aim.block][aim.field] is not None
         for one in says[name]:
             lines += [Line(text, kind, name) for text, kind in ((one.figure(aimed), sort), (one.warning, WARNING)) if text]
-        lines += after.get(name, ())
     for name in (name for name in says if name not in shown):  # what its warnings are about can still be in the answer
         lines += [Line(one.warning, WARNING, name) for one in says[name] if one.warning and not PARTS[name].fields]
-    beside_them = beside_these(s, user, held.start, today)
+    beside_them = [name for name in beside_these(s, user, held.start, today) if not subjects.quiet(name, unsaid)]
     if left or beside_them:
         names = [*(PARTS[name].words for name in left), *beside_them[:OTHERS],
                  _others(len(beside_them) - OTHERS, "other", "others")]
         lines.append(Line(f"There is also {lifts._joined([name for name in names if name])}, when asked.", EXPLANATION))
-    unsaid = tuple(name for name in shown if (aim := PARTS[name].aim) and figures[aim.block]
+    lines += () if way.plain else misses
+    if unsaid:
+        lines = [line._replace(text=text) for line in lines if (text := subjects.without(line.text, unsaid))]
+    not_said = tuple(name for name in shown if (aim := PARTS[name].aim) and figures[aim.block]
                    and figures[aim.block][aim.field] is not None and not any(one.aim for one in says[name]))
-    return Review(tuple(lines if way.first else [*lines, *misses]), left, figures, numbers, unsaid, detail.every)
+    numbers = sorted((goal for goal in lead.goals if "status" in goal), key=lambda goal: goal["goal_id"])
+    return Review(tuple(lines), left, figures, numbers, not_said, detail.every)
 
 
 def get_trends(user_id: int) -> dict:
@@ -532,9 +633,13 @@ def get_trends(user_id: int) -> dict:
         if user is None:
             return no_account()
         wants = answers.of(s, user.id)
-        review = build(s, user, users.today_for(user), wants)
+        today = users.today_for(user)
+        notes = memory.shared(s, user.id, today)
+        unsaid = memory.unsaid_of(notes)
+        review = build(s, user, today, wants, notes=notes, unsaid=unsaid)
     out = {**review.figures, "summary": review.summary}
-    out |= {name: None for part in review.left for name in PARTS[part].fields if name in out}
+    out |= {name: None for part in (*review.left, *(name for name in PARTS if subjects.quiet(PARTS[name].words, unsaid)))
+            for name in PARTS[part].fields if name in out}
     if not _detail(wants).workings and out["bodyweight"]:
         out["bodyweight"] = {**out["bodyweight"], "series": []}
     return _for(wants, out)

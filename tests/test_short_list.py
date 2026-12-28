@@ -35,14 +35,44 @@ NEW_NAME = {"log": "write_log", "get_log": "read_log", "get_trends": "get_figure
             "get_goals": "get_figures"}
 CATEGORIES = ["Write it down", "Read it back", "How it's going", "Plan", "Food and names", "Put it right",
               "The person and Spotter"]
-TRIED = 7_873  # characters of the list that was tried with assistants: name, words and inputs of the 20
+TRIED = 9_873  # characters of the list that was tried with assistants, the notebook's in it: name, words and inputs of the 20
+# An input that left its function's page, each with the one told in its place and what must stand beside that. The old name
+# is still read (contract notebook, B).
+NOW_SENT_AS = {
+    ("log", "subject"): ("about", ["1 to 12 names", "a figure such as sleep, food or weight", "any word of the person's own"]),
+    ("log", "body_region"): ("about", ["a part of the body"]),
+    ("log", "until"): ("lasts", ["until changed", "passing", "its last day as YYYY-MM-DD"]),
+    ("log", "for_date"): ("lasts", ["its last day as YYYY-MM-DD"]),
+    # first-chat.md, A3 and B1: the question of 5 answers is gone, and what they work towards is put in their own order.
+    ("update_settings", "focus"): ("towards", ["the most important first", "open goals as goal:3", "aims as note:12", "null skips"]),
+}
 
 # What was told in other words, or is told no more, each with the words that stand for it now.
 REWORDED = {
+    # edit_entry's words, shortened on 2026-12-28 so that a limit's figures fit under its own ceiling
+    "a lift session, a weigh-in, a measurement, a food entry, a cardio entry, a climb, a kind of day, an event, a number or "
+    "a note.":
+        "a lift session, weigh-in, measurement, food entry, cardio entry, climb, kind of day, event, number or note.",
+    "The new notes of a lift session, a weigh-in, a measurement, a food entry, a cardio entry, a climb or a kind of day, up "
+    "to 2,000 characters.":
+        "The new notes of a lift session, weigh-in, measurement, food entry, cardio entry, climb or kind of day, up to 2,000 "
+        "characters.",
+    "Returns the entry before and after, and its new revision.": "Returns it before and after.",
+    "A note's lift or activity; null clears it.": "A list of what it is about, 1 to 12 names: a lift or activity, a part of the body, kit such "
+        "as dumbbell, a figure such as sleep, food or weight, or any word of the person's own, such as wedding or new job.",
+    "A food entry's protein in grams, as the person stated them.": "A food entry's protein in grams, as stated.",
+    "A food entry's carbs in grams, as the person stated them.": "A food entry's carbs in grams, as stated.",
+    "A food entry's fat in grams, as the person stated them.": "A food entry's fat in grams, as stated.",
     "For one thing or several, such as a lift, measurements, sleep or food, or how two go together, call get_figures.":
-        "For how they are doing, as a whole, in one thing or several together, or on a goal, use get_figures.",
+        "For advice, a plan, a why, or how they are doing, use get_figures once, with question.",  # one-read.md, B
     "When advising, send context true to get_progress, get_trends or get_goals.":
-        "When advising, send context true to get_figures.",
+        "For advice, a plan, a why, or how they are doing, use get_figures once, with question.",  # the notes come with it
+    # The first chat, 2026-12-28: first-chat.md, A7 and A8 (no link to a page on setting up their AI: the rule is on the notes page),
+    # and B1 (what matters most is no question with 5 answers).
+    "How the person sets up their own AI for Spotter:": "and the rule for their own AI.",
+    "what to paste, and where.": "The Private notes page under Settings: where the person turns Keep my notes on or off, and the rule",
+    "What matters most to you right now?": "What they work towards, the most important first:",
+    "lift_heavier, put_on_muscle, lose_weight, get_fitter, stay_consistent.": "open goals as goal:3, aims as note:12, by id.",
     "Read import_entries' description first.": "Read import_entries' page first.",
     "Bodyweight and measurement.":  # the kinds that take details.mode, in a list's item: its words in a call of one say it
         "mode (text): Bodyweight: leave out. Measurement: for water and steps alone.",
@@ -66,8 +96,8 @@ REWORDED = {
     "Before advice about training, food or the body, the notes that fit come with context true on get_progress, get_trends or "
     "get_goals, when the person shares them; get_data with area context reads them, and finds an older loose one by query or "
     "by dates.":
-        "the notes that fit come with context true on get_figures, when the person shares them; get_data with area context "
-        "reads them, and finds an older loose one by query or by dates.",
+        "the notes that fit come with context true on get_figures, when the person shares them. get_data with area context "
+        "reads them by filters.about, any name a note is about, and finds one past its last day too, as query and dates do.",
     "when a weight may be reached comes from get_figures, with show weight to 78 kg, or from get_goals when it is a goal.":
         "when a weight may be reached comes from get_figures, with show weight to 78 kg, or with show goals when it is a goal.",
     "get_progress, of a lift:": "A lift:",
@@ -75,6 +105,125 @@ REWORDED = {
     "get_progress, of climbing:": "climbs:",
     "A lift's trend in get_progress is the last 6 weeks only, so the two can differ:":
         "A lift's trend is the last 6 weeks only, so the two can differ:",
+    # The notebook, 2026-12-27: what a note says it is about and how long it holds, its kinds, and how one is kept and dropped.
+    "A lasting training, food or body fact the person asks to remember is a Spotter note:":
+        "What they say of themselves for later advice is a note: write_log, kind context.",
+    "save it with log, kind context.":
+        "What they say of themselves for later advice is a note: write_log, kind context.",
+    "The first delete_entry call deletes nothing:":
+        "Notes and events go at once, by about. Else a first delete_entry call deletes nothing:",
+    "a lasting fact about the person's training, food or body that they asked to be remembered.":
+        "what the person says of themselves that later advice should know, saved without being asked.",
+    "A remark on a day that the person asks to keep is a note too, with its date, today included.":
+        "For a note, the day it became true.",
+    "A note takes its own call.":
+        "It goes in items with the entries of the same message.",
+    "leave out unless the person's words give one:":
+        "or fact. Leave out when unsure.",
+    "Leave out unless the person's words give one:":
+        "or fact. Leave out when unsure.",
+    "constraint (something to work around), fact, preference, or intention (something the person means to do).":
+        "limit (what they cannot do, or do not want), aim (what they work towards, with no number), trying (a change they "
+        "make to see if it helps), or fact.",
+    "what a lasting fact is about:":
+        "a list of what it is about, 1 to 12 names: a lift or activity, a part of the body, kit such as dumbbell, a figure "
+        "such as sleep, food or weight, or any word of the person's own, such as wedding or new job.",
+    "What a lasting fact is about:":
+        "A list of what it is about, 1 to 12 names: a lift or activity, a part of the body, kit such as dumbbell, a figure "
+        "such as sleep, food or weight, or any word of the person's own, such as wedding or new job.",
+    "aims, body, food, training, or gaps (what the logged data misses).":
+        "A list of what it is about, 1 to 12 names: a lift or activity, a part of the body, kit such as dumbbell, a figure "
+        "such as sleep, food or weight, or any word of the person's own, such as wedding or new job.",
+    "the part of the body it is about:":
+        "a list of what it is about, 1 to 12 names: a lift or activity, a part of the body, kit such as dumbbell, a figure "
+        "such as sleep, food or weight, or any word of the person's own, such as wedding or new job.",
+    "The part of the body it is about:":
+        "A list of what it is about, 1 to 12 names: a lift or activity, a part of the body, kit such as dumbbell, a figure "
+        "such as sleep, food or weight, or any word of the person's own, such as wedding or new job.",
+    "a muscle, such as shoulders or lower back, or knee.":
+        "A list of what it is about, 1 to 12 names: a lift or activity, a part of the body, kit such as dumbbell, a figure "
+        "such as sleep, food or weight, or any word of the person's own, such as wedding or new job.",
+    "The lift or activity the note is about, as list_exercises gives it.":
+        "A list of what it is about, 1 to 12 names: a lift or activity, a part of the body, kit such as dumbbell, a figure "
+        "such as sleep, food or weight, or any word of the person's own, such as wedding or new job.",
+    "Leave out for a general note.":
+        "A list of what it is about, 1 to 12 names: a lift or activity, a part of the body, kit such as dumbbell, a figure "
+        "such as sleep, food or weight, or any word of the person's own, such as wedding or new job.",
+    "an intention's day, YYYY-MM-DD.":
+        "An aim's own day, YYYY-MM-DD. null clears it.",
+    "An intention's day, YYYY-MM-DD.":
+        "An aim's own day, YYYY-MM-DD, when it has one.",
+    "the note's last day, YYYY-MM-DD, only when the person gave one.":
+        "or its last day as YYYY-MM-DD, such as the day a trip ends.",
+    "The note's last day, YYYY-MM-DD, only when the person gave one.":
+        "or its last day as YYYY-MM-DD, such as the day a trip ends.",
+    "Set until only when the person states a last day.":
+        "or its last day as YYYY-MM-DD, such as the day a trip ends.",
+    "A note with a remark on a day always takes its day:":
+        "For a note, the day it became true.",
+    "today is written as today.":
+        "The day the note became true, YYYY-MM-DD. Leave out for today.",
+    "Send it with a remark on a day, today's too.":
+        "The day the note became true, YYYY-MM-DD. Leave out for today.",
+    "Otherwise leave out for today.":
+        "The day the note became true, YYYY-MM-DD. Leave out for today.",
+    "Its kind and its subject may be none.":
+        "Its kind may be none.",
+    "fact, constraint, preference or intention, or null when the note has none.":
+        "limit, aim, trying or fact, or null when the note has none.",
+    "aims, body, food, training, life or gaps, or null when the note has none.":
+        "What it is about: names Spotter knows, and the person's own words.",
+    "The lift or activity it is about, as list_exercises names it.":
+        "What it is about: names Spotter knows, and the person's own words.",
+    "The family of lifts it is about, named by its first lift.":
+        "What it is about: names Spotter knows, and the person's own words.",
+    "The part of the body it is about.":
+        "What it is about: names Spotter knows, and the person's own words.",
+    "Its last day, YYYY-MM-DD, when the person gave one.":
+        "The last day it goes along with answers, YYYY-MM-DD. null: until they change it.",
+    "the person's notes that fit this answer, each whole, constraints first.":
+        "the person's notes that fit this answer, each whole, limits first.",
+    "the person's notes that fit the question, each whole, constraints first.":
+        "the person's notes that fit the question, each whole, limits first.",
+    "active constraints that fit but are not on this page yet.":
+        "active limits that fit but are not on this page yet.",
+    "resolved when it is no longer true, done or cancelled for an intention, active to open it again.":
+        "resolved when it is no longer true, done or cancelled for an aim or something they tried, active to open it again.",
+    "A note's or an event's last day, YYYY-MM-DD, only when the person gave one.":
+        "An event's last day, YYYY-MM-DD, only when the person gave one. null clears it. For a note, send lasts.",
+    "fact, constraint, preference or intention.":
+        "A note's kind: limit, aim, trying or fact. null clears it.",
+    "A note's subject:":
+        "What a note is about: all of its names, as a list or one text with commas. Takes the place of the old ones.",
+    "aims, body, food, training, life or gaps.":
+        "What a note is about: all of its names, as a list or one text with commas. Takes the place of the old ones.",
+    "A note's part of the body, such as shoulders or knee.":
+        "An older name for part of about: send about.",
+    "Area context reads the person's notes that fit, constraints first, by filters exercise, subject, on, history and "
+    "query, the words to find, when they share them.":
+        "Area context reads the person's notes that fit, limits first, by filters about, on, history and query, the words "
+        "to find, when they share them.",
+    "exercise, subject, on, history, or query, the words to find in the notes, 1 to 200 characters.":
+        "about, a name or a list, such as a lift, a part of the body, kit, a figure or a word of the person's own; on, "
+        "history, or query, the words to find in the notes, 1 to 200 characters.",
+    "Saves a note the person asked to be kept:":
+        "Saves what the person says of themselves that would change a later answer, in their words, without being asked:",
+    "Save one only when the person asks to remember something about themselves that will matter later.":
+        "Saves what the person says of themselves that would change a later answer, in their words, without being asked:",
+    "a fact, a constraint, a preference or an intention about themselves that changes what good advice is for them.":
+        "a limit, an aim, something they try, a fact.",
+    "A joke, a passing remark or a friend's injury stays out of notes.":
+        "Unless they ask for it, never a joke, a mood, somebody else's business, or your own guess.",
+    "A remark on a day, when the person asks to keep it, is a note with that date, today's too, with no kind or subject.":
+        "'passing' (a sore knee, a cold: gone in 2 weeks)",
+    "A lasting fact is a note with a subject, so it stays with advice after 14 days.":
+        "'until changed' (an aim, a rule, a habit)",
+    "If a note was wrong, change that note with edit_entry, with its revision.":
+        "If a note was wrong, change it with edit_entry, with its revision.",
+    "a note, with log, kind context, once they ask for it to be remembered.":
+        "a note, with write_log, kind context, without being asked.",
+    "a goal to bench 100 kg for a meet in June is a goal, and the meet a note if they ask.":
+        "a goal to bench 100 kg for a meet in June is a goal, and the meet a note.",
 }
 
 
@@ -217,6 +366,9 @@ def test_every_input_told_before_is_on_its_functions_page_with_its_limits(page):
     for function, inputs in BEFORE["inputs"].items():
         lines = inputs_on(page(function))
         for name, limits in inputs.items():
+            if (function, name) in NOW_SENT_AS:
+                assert not [line for line in lines if re.search(rf"^\s*- ([\w, ]*\b)?{name}\b[\w, ]*[(:]", line)], (function, name)
+                name, limits = NOW_SENT_AS[function, name]
             at = " ".join(line for line in lines if re.search(rf"^\s*- ([\w, ]*\b)?{name}\b[\w, ]*[(:]", line))
             assert at, (function, name)
             assert not [limit for limit in limits if limit not in at], (function, name, at)
@@ -481,14 +633,19 @@ def test_edit_entry_takes_its_fields_and_what_was_said_of_the_entry_in_details(s
     assert "error" not in out and out["after"]["details"]["minutes"] == 50
 
 
-def test_a_note_sent_as_the_one_item_is_that_note(site):
+def test_a_note_sent_as_the_one_item_is_that_note_and_beside_an_entry_both_are_written_or_neither(site):
     client, token, uid, _ = site
     choose(uid, True, True)
-    note = {"kind": "context", "details": {"text": "Left knee is sore", "subject": "body"}}
+    note = {"kind": "context", "details": {"text": "Left knee is sore", "about": ["knee"], "lasts": "passing"}}
     out = ask(client, token, "write_log", items=[note])
     assert "error" not in out and out["note"]["text"] == "Left knee is sore" and notes(uid) == 1
-    beside = ask(client, token, "write_log", items=[note, {"kind": "waist", "details": {"value": 84}}])
-    assert "error" in beside and notes(uid) == 1
+    other = {**note, "details": {**note["details"], "text": "Right knee clicks"}}
+    waists = lambda: len(ask(client, token, "read_log")["days"][0]["measurements"])  # noqa: E731
+    for bad in ([other, {"kind": "waist", "details": {"value": 9999}}],
+                [{"kind": "context", "details": {"text": "Right knee clicks"}}, {"kind": "waist", "details": {"value": 84}}]):
+        assert "error" in ask(client, token, "write_log", items=bad) and (notes(uid), waists()) == (1, 0)
+    beside = ask(client, token, "write_log", items=[other, {"kind": "waist", "details": {"value": 84}}])
+    assert [row["kind"] for row in beside["results"]] == ["context", "measurement"] and (notes(uid), waists()) == (2, 1)
 
 
 # ---------------------------------------------------------------- a refused call names its page

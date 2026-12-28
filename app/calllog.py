@@ -5,6 +5,7 @@ the result and whose account it was. Never an argument's value and never a resul
 data. Beside them, the trace (contract trace.md):
     request_id   the request's own id (REQUEST_ID), set by main.RequestId; the X-Request-Id header
     caller       web or claude (CALLERS)
+    app          the app an assistant's call came from, by its name alone (app_name), on a row with an account
     tried        what was sent, as names and counts only (tried): only the published names are written (known_names)
     outcome      read, written, duplicate, preview, refused or failed, or repeat for a key sent again (outcome)
     step         where a failed call stopped, from its error code (step)
@@ -51,6 +52,7 @@ person's data.
 import contextvars
 import functools
 import logging
+import re
 import threading
 import traceback
 from collections import Counter
@@ -63,6 +65,7 @@ from sqlalchemy import delete, exists, select, tuple_, update
 from app import db
 from app.log_shape import table_word
 from app.models import CallLog, Feedback, UsdaFood, UsdaSearch, User, WriteKey
+from migrations.notebook_v1 import APP_MOST
 
 log = logging.getLogger("spotter.calllog")
 
@@ -97,6 +100,8 @@ APP = Path(__file__).resolve().parent
 
 # The request's id, for its length (main.RequestId). A worker thread reads its own copy.
 REQUEST_ID: ContextVar[str | None] = ContextVar("spotter_request_id", default=None)
+# The app the call running came from (app_name), set by the MCP server. None on a page's write.
+CALLED_BY: ContextVar[str | None] = ContextVar("spotter_called_by", default=None)
 # The notes of the call running: a dict put in the context before its worker thread starts, so a note set
 # in the thread reaches the row.
 _NOTES: ContextVar[dict | None] = ContextVar("spotter_call_notes", default=None)
@@ -106,6 +111,21 @@ _retry: datetime | None = None  # the daily group is not due before this: its la
 _retry_keys: datetime | None = None  # the same, for the write keys
 _running = False  # a sweep started by start_sweep runs in this process now
 _sweeping = threading.Lock()
+
+
+_OPENS = re.compile(r"[^\s/(]*")  # what opens a name: up to its first slash or space, or a bracket, where a system is told
+_NOT_KEPT = re.compile(r"[^A-Za-z0-9._-]")
+
+
+def app_name(client: str | None, agent: str | None) -> str | None:
+    """The app a call came from, as its row holds it: client, its own name where the connection gave one, else the product
+    that opens its User-Agent. Either is read by the one rule, up to the first slash or space, so that no version, device or
+    system goes with it. An address (@) is a person's and names no app. None where neither says a name."""
+    for said in (client, agent):
+        opens = _OPENS.match((said or "").strip())[0]
+        if "@" not in opens and (name := _NOT_KEPT.sub("", opens)[:APP_MOST].lower()):
+            return name
+    return None
 
 
 def _share_statement(user_id: int):
@@ -143,7 +163,8 @@ def start(function: str, started_at: datetime, user_id: int | None, caller: str 
         with db.session_scope() as session:
             owner = _account_of(session, user_id, started_at)
             row = CallLog(function=function, started_at=started_at, ms=0, ok=False, error_code=IN_PROGRESS,
-                          result_bytes=0, user_id=owner, request_id=REQUEST_ID.get(), caller=caller, tried=tried)
+                          result_bytes=0, user_id=owner, request_id=REQUEST_ID.get(), caller=caller, tried=tried,
+                          app=None if owner is None else CALLED_BY.get())
             session.add(row)
             session.flush()
             return row.id
@@ -155,7 +176,7 @@ def start(function: str, started_at: datetime, user_id: int | None, caller: str 
 def refused_row(function: str, started_at: datetime, code: str, user_id: int | None = None) -> int | None:
     """Store a refused call's row, finished at once (consent-and-policy.md, decision 19): the function, the time and
     the refusal (its code, the step it names and the outcome refused) only. No request id, no caller, no tried, no
-    notes, no frame; ms and result_bytes 0. No account for a caller the gate refused; user_id for the sparse row of an
+    notes, no frame, no app; ms and result_bytes 0. No account for a caller the gate refused; user_id for the sparse row of an
     account over a limit in memory or suspended (security part 2, D3 and D4). Then a due sweep starts, as after any
     finished call. Returns its id, or None when the database cannot take it."""
     code = code[:ERROR_CODE_MAX]
@@ -565,14 +586,14 @@ def tried(function: str, sent, also=(), counted=(), page=False) -> str:
 
 def did(result: dict | None) -> set[str]:
     """What a write's own answer says became of what it asked for: written, duplicate (there already), waiting (it
-    waits for the person's answer, so nothing of it is written) or preview (dry_run). A call that holds items has one
+    waits for the person's answer, so nothing of it is written), preview (dry_run) or off (a note, with notes off). A call that holds items has one
     for each kind of row in it. Nothing for a refusal, or for work that did not finish. The one reading of an answer:
     the call's outcome, what a withheld answer says instead, and the first entry's offer all take it from here."""
     if result is None or "error" in result or "errors" in result:
         return set()
     rows = result["results"] if isinstance(result.get("results"), list) else [result]
     return {"waiting" if row.get("waiting") else "duplicate" if row.get("duplicate") is True
-            else "preview" if row.get("dry_run") is True else "written" for row in rows}
+            else "preview" if row.get("dry_run") is True else "off" if row.get("saved") is False else "written" for row in rows}
 
 
 def outcome(result: dict | None, write: bool, repeat: bool = False) -> str:
@@ -592,7 +613,7 @@ def outcome(result: dict | None, write: bool, repeat: bool = False) -> str:
     done = did(result)
     if done & {"waiting", "preview"} and "written" not in done:
         return "preview"  # shown to the person, and nothing written until they answer
-    return "duplicate" if done == {"duplicate"} else "written"
+    return "written" if "written" in done else "duplicate" if "duplicate" in done else "refused" if done else "written"
 
 
 def step(error_code: str | None, reply: bool = False) -> str | None:

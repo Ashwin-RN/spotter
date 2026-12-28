@@ -513,8 +513,8 @@ FIELDS_OF = {**EDIT_FIELDS, "saved_food": FOOD_FIELDS}
 # the switch does not stop: tests/test_web_account.py holds the two side by side. The stored values never change. No
 # text a connected model reads comes from these tables.
 CLAUDE_CAN_LINES = {
-    "log_delete": "Your assistant can log and import entries, edit and restore them, save foods, routines and "
-                  "programs, and set goals. It can change your time zone, units and targets, turn Spotter's "
+    "log_delete": "Your assistant can log and import entries, edit and restore them, save foods, routines "
+                  "and programs, and set goals. It can change your time zone, units and targets, turn Spotter's "
                   "questions off or on, and delete entries, saved foods, routines and programs. "
                   "Before a delete it shows you the entry, and you say yes where you chose below. A deleted "
                   "entry is hidden, so Undo brings it back.",
@@ -2399,7 +2399,7 @@ async def your_ai_page(request: Request) -> Response:
                                           **await _db(context_web._choices_of, user.id)}
     return page(request, "your_ai.html", paste_rule=agent_text.PASTE_RULE, message=agent_text.SETUP_MESSAGE, check_say=CHECK_SAY,
                 open_in=[(app, start + quote(agent_text.SETUP_MESSAGE, safe="")) for app, start in OPEN_IN],
-                questions=len(QUESTIONS),
+                questions=len(account_checks.FIRST_QUESTIONS) + len(QUESTIONS),
                 places=rule_places(), switches=switches,
                 notes_href=context_web.PAGE_PATH, choices_href="/settings#" + SETTINGS_CARDS["choices"],
                 readme_table=README_TABLE,
@@ -2706,8 +2706,7 @@ def held_wants(user_id: int) -> kept_wants.Wants:
 
 def skipped_words(question: Question) -> str:
     """What Spotter goes by with no answer to this question, said beside the choice that takes one back."""
-    goes_by = question.of(question.skipped)
-    return "Spotter keeps its usual order." if goes_by is None else f'Spotter goes by "{goes_by.words}".'
+    return f'Spotter goes by "{question.of(question.skipped).words}".'
 
 
 def question_rows(held: kept_wants.Wants, typed: dict | None = None) -> list[dict]:
@@ -2928,15 +2927,16 @@ CONSENT_BOXES = (
     {"name": "terms", "line": (("I am 18 or over and I agree to the ", None), ("Terms", "/terms"), (".", None)),
      "under": None, "link": None},
     {"name": "health",
-     "line": (("I agree that Spotter keeps and uses the health data I log for these purposes. It keeps my fitness log, "
-               "shows it to me, works out my progress, stops double entries and fixes faults.", None),),
+     "line": (("I agree that Spotter keeps and uses the health data I log, and what I tell it about myself: aims and notes. With "
+               "them it keeps my fitness log, shows it to me, works out my progress, makes answers fit me, stops double entries "
+               "and fixes faults.", None),),
      "under": "This covers weight, measurements, steps, sleep, water, heart rate, food, lifts, cardio and climbs. It covers "
               "what I say of a day, of a workout and of what happened, and goals, targets, routines and a program. It also covers the results Spotter works out from "
               "them, and health details in my notes, imports and feedback. Spotter's hosting provider stores it for "
-              "Spotter. I can take this back on Settings, which erases my log.",
+              "Spotter. Settings turns notes off. I can take this back on Settings, which erases my log.",
      "link": ("/health-data", "Consumer health data privacy policy")},
     {"name": "assistant",
-     "line": (("I agree that Spotter sends my entries, totals, goals, settings and the results it works out to the AI "
+     "line": (("I agree that Spotter sends my entries, goals, aims, notes, settings and what it works out to the AI "
                "assistant I connect, when it asks. I agree to this so the assistant can log, change and hide entries "
                "for me and answer me.", None),),
      "under": "When it asks who I am, it also gets my name, my email and my account's ids. Its maker handles what it "
@@ -5619,6 +5619,7 @@ EXTRA_DELETE_LABELS = {
     # The activity, food and plan stores: what is no kind of its own.
     "fitness_revision": "Activity, food and plan revisions", "plan_change": "Goal and program changes",
     "memory_note": "Saved notes", "memory_revision": "Note revisions", "memory_choice": "Memory choices",
+    "person_order": "The order of your goals and notes",
 }
 
 
@@ -5886,7 +5887,8 @@ async def owner_calls_page(request: Request) -> Response:
         sent["account_id"] = account_id
     found = await _db(services.owner_calls, sent)
     view = "no_account" if no_account else "lines" if account_id is None else "account"
-    return page(request, "owner_calls.html", **found, view=view, account_id=account_id, zone=user.time_zone,
+    apps = await _db(owner_service.calls_by_app) if view == "lines" else []
+    return page(request, "owner_calls.html", **found, apps=apps, view=view, account_id=account_id, zone=user.time_zone,
                 outcomes=OWNER_OUTCOME_WORDS, owner_links=OWNER_LINKS, owner_here=OWNER_LINKS[1][1])
 
 

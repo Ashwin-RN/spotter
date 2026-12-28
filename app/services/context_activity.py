@@ -16,6 +16,9 @@ ATTEMPTS = (1, 1000)
 
 
 def _attempts(value) -> tuple:
+    """None where nobody said how many, or where an edit takes the number off."""
+    if value is None:
+        return None, None
     if type(value) is int and ATTEMPTS[0] <= value <= ATTEMPTS[1]:
         return value, None
     return None, rules.error("invalid_field", f"attempts '{rules.quote(value)}' is not a whole number from 1 to 1,000.",
@@ -31,10 +34,10 @@ def _completed(value) -> tuple:
 # What each number and word of a climb is held to, in a log and in an edit: value -> (as kept, error).
 CLIMB_CHECKS = {**{name: lambda value, name=name, most=most: rules.required_text(value, name, limit=most)
                    for name, most in CLIMB_TEXT.items()}, "attempts": _attempts, "completed": _completed}
-# What to ask the person for one that was not said. None is ever filled in: a climb with no tries said is not a first try.
+# What a climb must have, and what to ask the person for one that was not said. None is ever filled in. The tries are not
+# among them: a climb with none said has none, is no first try, and nobody is asked.
 ASK_FOR = {"scale": "Send the grading system, such as V, Font, YDS or French. Ask once when the grade does not say which.",
            "grade": "Ask the person which grade it was. Climbing with no grade is logged as cardio, by its minutes.",
-           "attempts": "Ask the person how many tries it took: 1 is done, or tried, once.",
            "completed": "Ask the person whether they got to the top: true or false."}
 
 
@@ -44,10 +47,17 @@ def climb_key(row) -> str:
 
 def climb_words(entry: dict, today) -> str:
     """A climb in one line, wherever it is said: in an answer, on its delete page and on the climbing page."""
-    attempts = int(entry["attempts"])
-    done = "completed" if entry.get("completed") else "not completed"
-    return (f"{entry['grade']} ({entry['scale']}), {attempts} {'attempt' if attempts == 1 else 'attempts'}, {done}, "
+    return (f"{entry['grade']} ({entry['scale']}), {', '.join([*tries_words(entry['attempts']), done_words(entry)])}, "
             f"on {formatting.day(entry['date'], today)}.")
+
+
+def tries_words(attempts: int | None) -> list[str]:
+    """How many tries a climb took, as one part of its line: none where nobody said."""
+    return [] if attempts is None else [f"{formatting.show(attempts, 'count')} {'attempt' if attempts == 1 else 'attempts'}"]
+
+
+def done_words(entry: dict) -> str:
+    return "completed" if entry.get("completed") else "not completed"
 
 
 def _new(s, user_id: int, by: str, **values) -> ActivityClimb:
@@ -80,7 +90,7 @@ def log_climb(user_id: int, data: dict | None, by: str) -> dict:
         values, errors = {}, [err] if err else []
         for name, check in CLIMB_CHECKS.items():
             values[name], err = check(data[name]) if common.sent(data.get(name)) else (None, rules.error(
-                "missing_field", f"{name} is missing: it was not said.", ASK_FOR[name], field=name))
+                "missing_field", f"{name} is missing: it was not said.", ASK_FOR[name], field=name) if name in ASK_FOR else None)
             errors += [err] if err else []
         said, errs = common.details_sent("climb", data.get("details"))
         notes, err = common.entry_notes(data)
@@ -131,7 +141,7 @@ def record_climb(user_id, *, on, scale, grade, attempts, completed, key, approve
     if approved is not True:
         return {"status": "confirmation_required"}
     entry = Climb(on, scale, grade, attempts, completed)
-    if type(on) is not date or attempts > ATTEMPTS[1] or any(
+    if type(on) is not date or _attempts(attempts)[1] is not None or any(
             len(text) > most for text, most in zip((scale, grade), CLIMB_TEXT.values())):
         raise ValueError("Invalid climbing record.")
     if not isinstance(key, str) or not key.strip() or len(key) > 64:

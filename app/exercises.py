@@ -88,7 +88,8 @@ class Movement:
     """One row of the list. measures is what an entry records; aliases are other names true of this row alone.
     A lift's own: family (its family's default lift's key), compare_with (the family the per-hand check reaches
     through, or None), equipment, load_type, sides, and its muscles with their source and free-exercise-db entry.
-    A cardio row's own: met and compendium_code."""
+    A cardio row's own: met, compendium_code, and works, the muscles it uses most, for what a limit or a question about a
+    part of the body reaches. They count no set."""
     key: str
     name: str
     kind: str
@@ -106,6 +107,7 @@ class Movement:
     source_entry: str | None = None
     met: float | None = None
     compendium_code: str | None = None
+    works: tuple[str, ...] = ()
 
 
 MOVEMENTS: tuple[Movement, ...] = tuple(Movement(**row) for row in ROWS)  # in the list's order

@@ -48,9 +48,17 @@ WRITE_LOG = (
     "bodyweight: details: {kg or lb}\n"
     "food: details: {entries: [{description, meal, kcal, estimated, protein_g, carbs_g, fat_g}]}\n"
     "measurement: details: {kind, value}, such as waist, sleep_hours, steps\n"
-    "climb: details: {scale, grade, attempts, completed}, one item a climb; ask once for what they did not say\n"
+    "climb: details: {scale, grade, attempts, completed}, one item a climb; attempts only when they say how many, and never asked for. "
+    "Ask once for any other they left out\n"
+    "context: details: {text, kind, about, lasts, unsaid}: what they say of themselves that would change a later answer: a limit, an "
+    "aim, a passing illness, a trip, a lasting preference, something they try. Save it without being asked, and say so in your "
+    "reply. Never a joke, a mood, somebody else's business, or your own guess. text: their sentence. kind: limit (cannot, or do "
+    "not want), aim, trying (a change they make to see if it helps) or fact. about: names, such as knee, run or food, or any "
+    "word of theirs, such as wedding. lasts: \"until changed\" (an aim, a rule, a habit, anything that holds until they say "
+    "otherwise), \"passing\" (a sore knee, a cold: gone in 2 weeks), or its last day as YYYY-MM-DD, such as the day a trip "
+    "ends. unsaid, on a limit: figures never to bring up, such as calories. What only sets up the question they are asking now is no note\n"
     "date only when it was not today; notes for what they said about it. For anything else (a hold, a saved food, an event, "
-    "a rest day, a fact to remember), read guide with that topic first: lifts, food, event, day, context, or write_log for "
+    "a rest day), read guide with that topic first: lifts, food, event, day, or write_log for "
     "all of it.")
 _TEXT, _OBJECT = {"type": "string"}, {"type": "object"}
 WRITE_LOG_INPUTS = {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {
@@ -62,11 +70,17 @@ PAST_RULE = (
     "For advice, a forecast or a why, first find what happened the last times this person did it or something near it, build "
     "the answer on that, and answer in the same reply.")
 FIGURES = (
-    "How they are doing: the whole picture, one thing, several side by side, or what is ahead. Spotter works it out and "
-    "answers in sentences to quote, with one link that draws it. No other call comes first. What was done on a day is "
-    "read_log. " + PAST_RULE)
+    "The one read for advice, a plan, a why, or how they are doing. Send question: the answer holds the figures, worked out, in "
+    "sentences to quote, and beside them what bears on it: their limits, goals and notes, how it was before, what they usually "
+    "eat and do. Of two notes that differ, the later is how it is now. One link draws the figures. No other call comes first. "
+    "What was done on a day is read_log. " + PAST_RULE)
+QUESTION = "What they said, word for word."
+ABOUT = "What it is about, as a note's about: names, such as knee, squat, food, or a word of theirs, such as wedding."
+THEN = (
+    "The earlier time to set beside now, when they ask of one: a period, such as last month; best: when their lifts stood "
+    "highest; or something they told Spotter, such as new job.")
 SHOW = (
-    "1 to 10 names, the main one first. trends: the whole picture. goals: every goal and whether it is on track, or one, such "
+    "Left out: what about names. Or 1 to 10 names, the main one first. trends: the whole picture. goals: every goal and whether it is on track, or one, such "
     "as goal bench. progress: every lift. today's workout. Or a lift, an activity, or one of weight, waist, food, protein, "
     "workouts, sets, volume, cardio, climbs, sleep, steps, energy. Side by side: bench by sleep, food by weekday. Ahead: "
     "bench to 120 kg, weight in 8 weeks. One lift closer: bench set by set. More names: guide, topic get_figures.")
@@ -81,7 +95,8 @@ LIST = {
                ("queries",)),
         Listed("what_is_logged", "What Spotter holds on them: each kind, how many and since when.")),
     "How it's going": (
-        Listed("get_figures", FIGURES, {"show": SHOW, "over": OVER, "from_date": "", "to_date": "", "context": ""},
+        Listed("get_figures", FIGURES, {"question": QUESTION, "about": ABOUT, "show": SHOW, "then": THEN, "over": OVER,
+                                        "from_date": "", "to_date": "", "context": ""},
                open=True),),
     "Plan": (
         Listed("set_goal", "Sets, changes or closes a goal with a target and a date.",
@@ -95,19 +110,20 @@ LIST = {
         Listed("list_exercises", "The names of lifts and activities.", ("search", "kind"))),
     "Put it right": (
         Listed("edit_entry", "Corrects one entry already logged.", ("kind", "entry_id", "revision")),
-        Listed("delete_entry", "Deletes one thing the person named. The first call only shows it and gives a link where they "
-                               "delete it.", ("kind", "entry_id", "revision", "confirm")),
+        Listed("delete_entry", "Deletes one thing the person named: a note or event at once, by about. Else the first call only "
+                               "shows it and gives a link where they delete it.", ("about", "kind", "entry_id", "revision", "confirm")),
         Listed("restore_entry", "Brings back something deleted, or undoes the last change.",
                ("kind", "entry_id", "revision", "undo_edit")),
         Listed("import_entries", "Brings their history over from another app: a preview first, then for real on their yes.",
                ("rows",))),
     "The person and Spotter": (
         Listed("whoami", "Whose account this is, with its units, time zone and targets."),
-        Listed("update_settings", "Changes units, time zone, daily targets, or how they like to be answered."),
+        Listed("update_settings", "Changes units, time zone, daily targets, what matters most to them, or how they like to be answered."),
         Listed("guide", "The page of any one function or kind of entry, by its name as topic: its inputs, rules and units. "
                         "Read a function's page before its first use, when its description says so. With no topic: the index "
                         "of every page.", ("topic",), open=True),
-        Listed("send_feedback", "Sends a note to Spotter's maker, only when the person asked or said yes.", ("text",))),
+        Listed("send_feedback", "Sends a note to Spotter's maker. When the person is unhappy with Spotter, offer once to send it to its "
+                                "maker, and send it only on their yes.", ("text",))),
 }
 HAS_PAGE = " Its page in guide gives the inputs."
 REST = "details"  # where a line takes the inputs it does not show

@@ -133,7 +133,7 @@ class Field:
     spelled: Callable[[list[Row], object], object] | None = None   # shown, for a fan: a key's cell from the rows that have it
     # The rows its names are counted over, each with how many, when they are not the area's own (Area.alike).
     named: Callable[[Session, User], list[tuple[Row, int]]] | None = None
-    missing: str = ""         # of what a person said (shapes.DETAILS): how it is said that nobody gave it
+    missing: str = ""         # of what a person may leave unsaid (shapes.DETAILS, a climb's tries): how it is said that nobody gave it
     miles: tuple[str, float] | None = None   # for who reads miles: the unit's word, and how many of unit it holds
     warm_ups: Callable[[Row], int] | None = None   # how many warm-ups of a row are not in the value
 
@@ -214,8 +214,7 @@ def field_named(area: Area, name) -> Field | None:
 
 def said_in(area: Area, rows: Sequence[Row]) -> list[Field]:
     """The fields of what a person said (Field.missing) that one of these rows has."""
-    there = [row for row in rows if row.get("details")]
-    return [f for f in area.fields if f.missing and any(f.value(row) is not None for row in there)]
+    return [f for f in area.fields if f.missing and any(f.value(row) is not None for row in rows)]
 
 
 def unit_word(f: Field, units) -> str | None:
@@ -829,8 +828,9 @@ def alike_cardio(s: Session, user: User, today: date) -> list[Alike]:
 
 def alike_climbs(s: Session, user: User, today: date) -> list[Alike]:
     c = Climb
-    rows = select(c.date.label("on"), c.id, c.scale, c.grade, c.completed, c.details).where(*_live(c, user))
-    return _sorts(s, rows, today, attempts=1)
+    rows = select(c.date.label("on"), c.id, c.scale, c.grade, _there(c.attempts).label("attempts"), c.completed,
+                  c.details).where(*_live(c, user))
+    return _sorts(s, rows, today)
 
 
 def alike_weigh_ins(s: Session, user: User, today: date) -> list[Alike]:
@@ -1364,9 +1364,9 @@ CLIMBS = Area(
               ("activity_climb.grade",), _at("grade"), match=_each("filters.grade", _grade_named, WORDS_ASKED),
               key=_grade_rank, shown=lambda rows: _grade_text(_latest(rows)), holds=_grade_holds, rank=_grade_rank,
               ranked=_grades_ranked),
-        Field("attempts", "How many tries, whether or not it was done.", "count", None, True,
+        Field("attempts", "How many tries, whether or not it was done. Null: nobody said how many.", "count", None, True,
               ("sum", "avg", "max", "min", "per_day"), False, False, ("activity_climb.attempts",), _at("attempts"),
-              total_quantity=AVG),
+              per_day_by="rows", total_quantity=AVG, missing="nobody said how many"),
         Field("completed", "true when it was done to the top.", None, None, True, (), True, True, ("activity_climb.completed",),
               _at("completed"), match=true_or_false("completed")),
         *_said_of("climb", "activity_climb.details"),
@@ -1665,6 +1665,7 @@ OTHER_TABLES: dict[str, str] = {
     "memory_note": "get_data with area context reads notes, only under the person's two choices.",
     "memory_revision": "Prior notes are private; the export carries them when the person ticks the box.",
     "memory_choice": "Private memory choices.",
+    "person_order": "The order the person gave their goals and notes; the export carries it with the notes.",
     # The record of imports (Stage 9): no read takes it; a batch's undo and the import itself do.
     "import_batch": "Internal: the record of an import, for its token and its undo.",
     "import_item": "Internal: what an import wrote, for its undo and the next import of the same file.",

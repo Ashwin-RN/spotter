@@ -5,10 +5,10 @@ stay in their own tables.
 Two choices, set on Settings only (set_choices), and kept in memory_choice with their revision: keep and share. With
 no row, both are off. Every reader of the choices takes them from choices().
 - Keep off: every note call through the assistant answers not_allowed(), one fixed refusal, whatever existed before.
-  Turning keep off erases the person's notes and their versions, and turns share off. Keep on again starts
-  empty. Every change of the choices scrubs the
-  answers kept for the person's write keys (weight.invalidate), so a retry after it answers already_done whatever it
-  sends.
+  Turning keep off saves and sends nothing more, turns share off and erases nothing: the person's page still shows every
+  note, and with keep on again they go along again. Erasing them all is the person's own act, on that page (erase_all).
+  Every change of the choices scrubs the answers kept for the person's write keys (weight.invalidate), so a retry after it
+  answers already_done whatever it sends.
 - Keep on, share off: a save through the assistant writes a new note and answers saved_privately(), the same bytes
   whatever is stored, on a retry, and with 0 or 5 notes: no id, revision, count or duplicate flag. A keyed retry
   answers the same whatever text it sends (weight.atomic, private_save). Every other note call through the
@@ -20,53 +20,63 @@ no row, both are off. Every reader of the choices takes them from choices().
 The gate (gate, gate_for) runs before a write's kept answer is looked up (weight.atomic), and before a bad key, a
 delete the account does not allow or a limit is answered (mcp_server.Wrapper), so an old key never answers
 already_done where the refusal is due and a refusal is always the same bytes. Note text is data: it is only ever in
-a note's text field (and in the Markdown view asked for), never in a description, a guide, an error or a summary.
+a note's text field, in the Markdown view asked for, and in quotes in the answer to a save, which names what the person said
+before about the same thing. Never in a description, a guide or an error.
 
-relevant() is the assistant's read: the lift named is resolved first (a name, an alias, or a plain word read as the
-union of its candidates), then notes match by the lift, its family and the body region its muscles cover, then the
-general notes of the subject asked. Constraints first, then intentions, facts and preferences; newest effective_on
-first; ties by id. Pages go by BUDGET bytes, never by count, and a note is whole or not sent. The cursor is bound to
-the account, the filters, the authority and every note's revision.
+A note is what the person said, what it is about and how long it holds (contract notebook). about is a list of names
+(subjects.py). lasts is until changed, until day or passing, as it was said, and end() is the one place that says the last day
+a note goes along: its last day, the last of LOOSE_DAYS for a passing one, an aim's own day. After it a note is no longer live,
+and is still found by what it is about, by words, by days and in history.
 
-A note may have no kind and no subject. A loose note, one on nothing
-(_loose), fits every question for LOOSE_DAYS days, its own day the first (_rides); after that only a read that names
-words (filters.query) or days (from_date, to_date) finds it, and a read that leaves one out says so. The person's own
-page and download always show it. A new note from an assistant says what it is about, or it is not kept (says_about,
-asked in from_log alone)."""
+relevant() is the assistant's read. A note is found by what it is about (subjects.meets), never by its wording but in the
+search asked for by name (filters.query). subjects_of is what it is about; a limit's about also holds the figures it keeps
+quiet (subjects.unsaid; contract one-read, E), sent and shown as unsaid, and those are no subject of it. unsaid() is every one
+that holds on a day, for whoever puts something beside what was asked for. Limits first, then aims, what they are trying, facts and the notes with no kind;
+newest effective_on first; ties by id. Pages go by BUDGET bytes, never by count, and a note is whole or not sent. The cursor
+is bound to the account, the filters, the authority and every note's revision.
+
+exercise, subject and body_region, the fields a note had before 0040, and until are still read where they are sent, into about
+and lasts. As a filter, exercise and subject also bring the general notes they brought before (_fits). What a kept version held
+before 0040 is read by notebook_v1.fold."""
 
 import base64
 import hashlib
 import hmac
 import json
+import logging
 import unicodedata
 from contextlib import nullcontext
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete as erase, select
+from sqlalchemy import delete as erase, select, update
 
-from app import db, exercises, links, reading, rules, users
-from app.memory_store import MemoryChoice, MemoryNote, revisions
-from app.models import User
-from app.services import common, consent
-from migrations.memory_v1 import KINDS, SUBJECTS
+from app import db, exercises, reading, rules, users
+from app.memory_store import MemoryChoice, MemoryNote, PersonOrder, revisions
+from app.models import ConsentEvent, User
+from app.services import common, consent, subjects
+from migrations.notebook_v1 import GENERAL, KIND_NOW, KINDS, SUBJECT_NOW, fold, names, written
+
+log_ = logging.getLogger("spotter.memory")
 
 TEXT_MAX = 1024
 BUDGET = 30_000  # bytes of notes one read sends
 LOOSE_DAYS = 14  # the owner's starting cap, to be set from a trial with a real assistant
 QUERY_MAX = 200
-ORDER = {"constraint": 0, "intention": 1, "fact": 2, "preference": 3}  # read by _order: a note with no kind is last
-LIFT_SUBJECTS = ("training", "body", "aims")  # the general notes a read about one lift takes, with no subject named
-ENDS = {"resolved": ("fact", "constraint", "preference", None), "done": ("intention",), "cancelled": ("intention",)}
-ABOUT = tuple(word for word in SUBJECTS if word != "life")  # what an assistant may file a new note under
-SAYS_IT = ("exercise", "body_region", "date", "for_date")  # with no subject, any one of these says what it is about
-# A body region: a muscle name of the exercise list, or knee, read as the muscles around it.
-REGIONS = {**{m: (m,) for m in exercises.MUSCLE_NAMES}, "knee": ("quadriceps", "hamstrings", "calves")}
-REGION_WORDS = reading._REGION_WORDS  # a region's other words: one list, the reader's
-SAVE_FIELDS = ("text", "kind", "subject", "exercise", "body_region", "date", "for_date", "until", "supersedes",
-               "allow_repeat")
-EDIT_FIELDS = ("text", "note_kind", "subject", "exercise", "body_region", "date", "for_date", "until", "state")
-FILTERS = ("exercise", "subject", "on", "history", "query")
+SAID_BEFORE = 5  # the most earlier notes the answer to a save names
+ORDER = {"limit": 0, "aim": 1, "trying": 2, "fact": 3}  # read by _order: a note with no kind is last
+LIFT_SUBJECTS = [SUBJECT_NOW[word] for word in ("training", "body", "aims")]  # what a read of one lift takes beside it
+ENDS = {"resolved": ("limit", "trying", "fact", None), "done": ("aim", "trying"), "cancelled": ("aim", "trying")}
+# How long a note holds, as it is sent and stored: one of these two, or its last day (stored as DAY, with until).
+CHANGED, PASSING, DAY = "until changed", "passing", "until day"
+HOLDS = f"{CHANGED}, {PASSING}, or its last day as YYYY-MM-DD"
+SAVE_FIELDS = ("text", "about", "lasts", "kind", "unsaid", "date", "supersedes", "allow_repeat")
+EDIT_FIELDS = ("text", "about", "lasts", "note_kind", "unsaid", "date", "state")
+FILTERS = ("about", "on", "history", "query")
+# The fields a note had before 0040, each with the names of an about that it stands for. Read wherever they are sent.
+OF_BEFORE = {"exercise": lambda name: name.startswith(("lift:", "family:")), "body_region": lambda name: name.startswith("part:"),
+             "subject": lambda name: name in SUBJECT_NOW.values() or name == GENERAL}
+STILL_READ = (*OF_BEFORE, "until", "for_date")  # for_date: an aim's own day
 LOG_TOP = ("kind", "details", "date", "allow_repeat", "key", "parts", "notes")
 
 
@@ -105,11 +115,16 @@ def _no_revision() -> dict:
 # ---------------------------------------------------------------- the choices
 
 def choices(s, user_id: int) -> dict:
-    """The two choices as every reader takes them: {keep, share, revision}; share counts only with keep, and
-    with no row both are off."""
-    row = s.get(MemoryChoice, user_id, populate_existing=True)
-    keep = bool(row is not None and row.keep)
-    return {"keep": keep, "share": bool(keep and row.share), "revision": row.revision if row is not None else 0}
+    """The two choices as every reader takes them: {keep, share, revision}; share counts only with keep. Until the person
+    chooses on Settings there is no row, and the boxes they ticked say it (consent.notes). One read."""
+    rows = s.execute(select(MemoryChoice, ConsentEvent).select_from(User)
+                     .outerjoin(MemoryChoice, MemoryChoice.user_id == User.id)
+                     .outerjoin(ConsentEvent, ConsentEvent.user_id == User.id)
+                     .where(User.id == user_id).order_by(ConsentEvent.id).execution_options(populate_existing=True)).all()
+    row = rows[0][0] if rows else None
+    if row is None:
+        return {**consent.notes([event for _, event in rows if event is not None]), "revision": 0}
+    return {"keep": bool(row.keep), "share": bool(row.keep and row.share), "revision": row.revision}
 
 
 def choice_key(s, user_id: int) -> list:
@@ -122,7 +137,7 @@ def set_choices(user_id: int, *, keep, share, revision) -> dict:
     """Settings' one write of the two choices, by the person. revision: the choices' revision the form was drawn
     with (0 before the first); another is stale_revision and changes nothing, so a form sent again later never turns
     keep off a second time. Share goes off with keep. Keep needs the health boxes and share the assistant box too.
-    Keep off erases (purge_notes). Every change scrubs the answers kept for the person's write keys, as
+    Keep off erases nothing (erase_all does). Every change scrubs the answers kept for the person's write keys, as
     weight.invalidate does, so no retry after it tells one text from another. Returns {keep, share, revision} or a
     refusal."""
     from app.services import weight
@@ -143,8 +158,6 @@ def set_choices(user_id: int, *, keep, share, revision) -> dict:
                                "Open Settings again and choose.")
         if (keep and not consent.can_log(user_id, s)) or (share and not consent.can_share(user_id, s)):
             return weight._refused()
-        if not keep:
-            purge_notes(s, user_id)
         weight.invalidate(s, user_id)
         if row is None:
             row = MemoryChoice(user_id=user_id)
@@ -154,12 +167,26 @@ def set_choices(user_id: int, *, keep, share, revision) -> dict:
         return {"keep": keep, "share": share, "revision": row.revision}
 
 
+def erase_all(user_id: int) -> dict:
+    """Erase all my notes: the person's own act, on their notes page, with keep on or off. Nothing brings them back."""
+    from app.services import weight
+    with db.session_scope() as s:
+        user = common.lock_user(s, user_id)
+        if user is None:
+            return common.no_account()
+        if user.status != "active" or user.delete_started_at is not None:
+            return weight._refused()
+        purge_notes(s, user_id)
+        return {"erased": True}
+
+
 def purge_notes(s, user_id: int) -> None:
-    """Every note of the person and its versions, and the answers kept for their write keys (receipts
+    """Every note of the person, its versions and its place in their order, and the answers kept for their write keys (receipts
     carry no kind, so every kept answer goes, as weight.invalidate does). In the
     caller's transaction, under its lock."""
     from app.services import weight
     s.execute(erase(revisions).where(revisions.c.user_id == user_id))
+    s.execute(erase(PersonOrder).where(PersonOrder.user_id == user_id, PersonOrder.kind == "note"))
     s.execute(erase(MemoryNote).where(MemoryNote.user_id == user_id).execution_options(synchronize_session=False))
     weight.invalidate(s, user_id)
 
@@ -208,6 +235,13 @@ def check(user_id: int, gate_of) -> dict | None:
         return None if user is None else gate_of(s, user)
 
 
+def kept(user_id: int) -> bool:
+    """Whether the person's notes are on. With them off, nothing of a note sent beside entries is judged (D2). Asked in the
+    middle of a save too, so it reads through that save's own session."""
+    with db.session_scope() as s:
+        return choices(s, user_id)["keep"]
+
+
 def private_save(s, user_id: int) -> bool:
     """Whether a save through the assistant is private now: keep on, share off. weight.atomic then answers a keyed
     retry the same whatever text it sends."""
@@ -236,53 +270,29 @@ def _iso(value):
     return value.isoformat() if value is not None else None
 
 
+def subjects_of(note) -> list[str]:
+    """What a note is about, as it is stored."""
+    return subjects.of(names(note.about))
+
+
+def shown_about(note) -> list[str]:
+    """What a note is about, each name as it is shown. The person's own exercises must be loaded (common.own)."""
+    return list(dict.fromkeys(filter(None, (subjects.called(name, note.user_id) for name in subjects_of(note)))))
+
+
 def view(note) -> dict:
-    """A note as an answer shows it. exercise and family by the list's names; a note on one of the person's own
-    exercises (its key own:<id>) by that exercise's name, read from the note's own session."""
-    move = exercises.BY_KEY.get(note.exercise) if note.exercise else None
-    family = exercises.FAMILIES.get(note.family) if note.family else None
-    name = move.name if move else _own_name(note)
-    return {"id": note.id, "revision": note.revision, "kind": note.kind, "subject": note.subject, "text": note.text,
-            "exercise": name, "family": family[0].name if family else None,
-            "body_region": note.body_region, "effective_on": _iso(note.effective_on), "for_date": _iso(note.for_date),
-            "until": _iso(note.until), "state": note.state, "ended_on": _iso(note.ended_on),
+    """A note as an answer shows it. lasts as it was said, and until the last day it goes along, if it has one. unsaid only on a
+    limit that keeps a figure quiet."""
+    quiet = [name.replace("-", " ") for name in subjects.unsaid(names(note.about))]
+    return {"id": note.id, "revision": note.revision, "kind": note.kind, "text": note.text, "about": shown_about(note),
+            **({"unsaid": quiet} if quiet else {}),
+            "lasts": _iso(note.until) or note.lasts, "effective_on": _iso(note.effective_on),
+            "for_date": _iso(note.for_date), "until": _iso(end(note)), "state": note.state, "ended_on": _iso(note.ended_on),
             "superseded_by": note.superseded_by, "created_at": _iso(note.created_at),
             "updated_at": _iso(note.updated_at)}
 
 
-def _own_name(note) -> str | None:
-    """The name of the person's own exercise a note is keyed to (own:<id>), never another person's; None for any
-    other key, or one whose exercise is gone."""
-    from sqlalchemy.orm import object_session
-    from app.models import Exercise
-    from app.services import exercises_own
-    own_id = exercises_own.note_id(note.exercise)
-    s = object_session(note)
-    if own_id is None or s is None:
-        return None
-    row = s.get(Exercise, own_id)
-    return row.name if row is not None and row.user_id == note.user_id else None
-
-
-class _OwnMove:
-    """One of the person's own exercises as a note's read takes it: key own:<id>, no family, and the muscles of the
-    lift on Spotter's list it is a kind of (none when it is linked to none), for a body region's match."""
-
-    def __init__(self, own):
-        from app.services import exercises_own
-        self.key, self.family, self.name = exercises_own.note_key(own.id), None, own.name
-        linked = exercises.BY_NAME.get(own.linked) if own.linked else None
-        self.primary_muscles = linked.primary_muscles if linked else ()
-        self.secondary_muscles = linked.secondary_muscles if linked else ()
-
-
-def _names() -> list[str]:
-    """The names a note's exercise is matched on: Spotter's list, then the person's own (rules.OWN, loaded)."""
-    return [m.name for m in exercises.MOVEMENTS] + list(rules.OWN.get().names().values())
-
-
-STORED = ("kind", "subject", "text", "exercise", "family", "body_region", "effective_on", "for_date", "until", "state",
-          "ended_on", "superseded_by")
+STORED = ("kind", "text", "about", "lasts", "effective_on", "for_date", "until", "state", "ended_on", "superseded_by")
 DATES = ("effective_on", "for_date", "until", "ended_on")
 
 
@@ -344,20 +354,11 @@ def _blank(value) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
-def _optional(value, field: str, allowed, errors: list):
-    """A note's kind or subject: none when it is left out, null or blank."""
-    return None if _blank(value) else _choice(value, field, allowed, errors)
-
-
-def says_about(sent: dict) -> bool:
-    """Whether a new note's fields say what it is about (N9). False for subject life, whatever is beside it, and for no
-    subject with none of SAYS_IT. Null and blank are not sent. Any other word, one Spotter does not take among them, is
-    left to _choice. The note's text is never judged."""
-    subject = sent.get("subject")
-    if _blank(subject):
-        return any(not _blank(sent.get(name)) for name in SAYS_IT)
-    word = subject.strip().lower() if isinstance(subject, str) else None
-    return word in ABOUT or word not in SUBJECTS
+def _kind(value, field: str, errors: list):
+    """A note's kind: none when it is left out, null or blank. A word of before 0040 is read as what it is now."""
+    if _blank(value):
+        return None
+    return _choice(KIND_NOW.get(value.strip().lower(), value) if isinstance(value, str) else value, field, KINDS, errors)
 
 
 def _choice(value, field: str, allowed, errors: list):
@@ -372,67 +373,87 @@ def _choice(value, field: str, allowed, errors: list):
     return value.strip().lower()
 
 
-def _movement(name, errors: list):
-    """(movement key, family key) of the lift or activity named, or (None, family) for a plain word whose candidates
-    share one family."""
-    if name is None:
-        return None, None
-    hit, word, candidates = rules.find_exercise(name, _names())
-    own = rules.own_row(hit) if hit else None
-    if own is not None:  # one of the person's own: its own key, in no family
-        return _OwnMove(own).key, None
-    if hit:
-        move = exercises.BY_NAME[hit]
-        return move.key, move.family
-    families = {exercises.BY_NAME[c].family for c in candidates}
-    if word and len(families) == 1 and None not in families:
-        return None, families.pop()
-    errors.append(rules.error("invalid_field", "exercise is not one name on the exercise list.",
-                              "Send a name as list_exercises gives it, or leave exercise out.", field="exercise"))
-    return None, None
+def _about(data: dict, text, errors: list, held=()) -> list[str] | None:
+    """What a note is about, from what was sent: about is all of it, and each field of before 0040 stands for its own names
+    in what the note had (held). None when none of them was sent, and GENERAL for one that says nothing."""
+    sent = [name for name in ("about", *OF_BEFORE) if name in data]
+    if not sent:
+        return None
+    found = [] if "about" in sent or list(held) == [GENERAL] else [
+        name for name in held if not any(OF_BEFORE[field](name) for field in sent)]
+    from app import agent_text
+    if "about" in sent and not subjects.split(data["about"]):
+        errors.append(rules.error("missing_field", *agent_text.NOTE_ABOUT, field="about"))
+    for field in sent:
+        found += subjects.read(data[field], errors, field)
+        if (sided := subjects.side_not_said(data[field], text)) is not None:
+            errors.append(rules.error("invalid_field", f"about '{rules.quote(sided)}' has a side that text does not say.",
+                                      "Put the side in text: about keeps the part of the body alone.", field=field))
+    return list(dict.fromkeys(found)) or [GENERAL]
 
 
-def _region(value, errors: list):
-    if value is None:
-        return None
-    word = " ".join(value.casefold().replace("_", " ").split()) if isinstance(value, str) else None
-    word = REGION_WORDS.get(word, word)
-    if word not in REGIONS:
-        errors.append(rules.error("invalid_field", "body_region is not one Spotter takes.",
-                                  f"Send one of: {', '.join(REGIONS)}.", field="body_region"))
-        return None
-    return word
+def _unsaid(data: dict, kind, errors: list, held=()) -> list[str]:
+    """The figures a note keeps quiet, stored: those sent, or, with none sent, those it had (held). Only a limit has any."""
+    found = [name for name in held if name.startswith(subjects.UNSAID)]
+    if "unsaid" in data:
+        found = [] if _blank(data["unsaid"]) else subjects.unsaid_read(data["unsaid"], errors)
+        if found and kind != "limit":
+            errors.append(rules.error("invalid_field", "unsaid is for a limit.", "Send kind limit, or leave unsaid out.",
+                                      field="unsaid"))
+    return found if kind == "limit" else []
+
+
+def _lasts(data: dict, errors: list) -> tuple | None:
+    """(lasts, until) as they are stored, from lasts as sent, or from until, its name before 0040. None when neither was."""
+    sent = [name for name in ("lasts", "until") if name in data]
+    read = []
+    for field in sent:
+        said = data[field]
+        word = reading.key(said) if isinstance(said, str) else said
+        if _blank(said) or (field == "lasts" and word in (CHANGED, PASSING)):
+            read.append((PASSING if word == PASSING else CHANGED, None))
+            continue
+        day = _day(said, field, wrong := [])
+        errors += wrong and [rules.error("invalid_field", f"{field} is not one Spotter takes.", f"Send lasts: {HOLDS}.",
+                                         field=field)]
+        read.append((DAY, day))
+    if len(set(read)) > 1:
+        errors.append(rules.error("invalid_field", "lasts and until are one thing, sent with two values.",
+                                  f"Send lasts alone: {HOLDS}.", field="lasts"))
+    return read[0] if read else None
 
 
 def _values(data: dict, today: date, errors: list) -> dict:
     """A new note's columns from what a save sent, each problem in errors. Depends on what was sent alone."""
-    unknown = [k for k in data if k not in SAVE_FIELDS and k != "key"]
+    unknown = [k for k in data if k not in (*SAVE_FIELDS, *STILL_READ, "key")]
     for name in unknown:
         errors.append(rules.error("invalid_field", f"'{rules.quote(name)}' is not a field of a note.",
                                   f"A note takes: {', '.join(SAVE_FIELDS)}.", field=rules.quote(name)))
     text = _text(data.get("text"), errors)
-    kind = _optional(data.get("kind"), "kind", KINDS, errors)
-    subject = _optional(data.get("subject"), "subject", SUBJECTS, errors)
-    exercise, family = _movement(data.get("exercise"), errors)
-    region = _region(data.get("body_region"), errors)
+    kind = _kind(data.get("kind"), "kind", errors)
+    about = _about(data, data.get("text"), errors) or [GENERAL]
+    lasts, until = _lasts(data, errors) or (PASSING if about == [GENERAL] else CHANGED, None)
     effective = _day(data.get("date"), "date", errors) or today
     if effective > today:
         errors.append(rules.error("invalid_date", "date is after today.",
                                   "Send the day the note became true, today or earlier, or leave date out.",
                                   field="date"))
     for_date = _day(data.get("for_date"), "for_date", errors)
-    until = _day(data.get("until"), "until", errors)
-    if for_date is not None and kind != "intention":
-        errors.append(rules.error("invalid_field", "for_date is for an intention.",
-                                  "Send kind intention, or leave for_date out.", field="for_date"))
+    if for_date is not None and kind != "aim":
+        errors.append(rules.error("invalid_field", "for_date is for an aim.",
+                                  "Send kind aim, or leave for_date out.", field="for_date"))
     if until is not None and until < effective:
-        errors.append(rules.error("invalid_date", "until is before the note's date.",
-                                  "Send until on or after date.", field="until"))
+        errors.append(_before_its_day("lasts" if "lasts" in data else "until"))
     if "allow_repeat" in data and type(data["allow_repeat"]) is not bool:
         errors.append(rules.error("invalid_field", "allow_repeat is true or false.", "Send true or false.",
                                   field="allow_repeat"))
-    return dict(text=text, kind=kind, subject=subject, exercise=exercise, family=family, body_region=region,
-                effective_on=effective, for_date=for_date, until=until)
+    return dict(text=text, kind=kind, about=written([*about, *_unsaid(data, kind, errors)]), lasts=lasts, effective_on=effective, for_date=for_date,
+                until=until)
+
+
+def _before_its_day(field: str) -> dict:
+    return rules.error("invalid_date", "The note's last day is before its date.", "Send a last day on or after date.",
+                       field=field)
 
 
 def zone_problem(user, by: str = "claude") -> dict | None:
@@ -447,45 +468,107 @@ def zone_problem(user, by: str = "claude") -> dict | None:
     return rules.error("time_zone_not_set", "A local time zone is needed.", fix)
 
 
-# ---------------------------------------------------------------- a note on nothing, and its days
+# ---------------------------------------------------------------- how long a note goes along
 
-def _loose(note) -> bool:
-    """A note on no exercise, family, body region or subject. Its kind does not count."""
-    return note.exercise is None and note.family is None and note.body_region is None and note.subject is None
-
-
-def _rides(note, today: date) -> bool:
-    """Whether a loose note still comes with advice: LOOSE_DAYS days, its own day the first. today: the person's day
-    now, whatever day a read asks about. A note dated after it (a flight west) rides."""
-    return (today - note.effective_on).days < LOOSE_DAYS
+def end(note) -> date | None:
+    """The last day a note goes along, or None for one with no end: the last day it was given, else the last of a passing
+    one's LOOSE_DAYS, its own day the first, or an aim's own day, whichever is sooner."""
+    if note.until is not None:
+        return note.until
+    passing = note.effective_on + timedelta(days=LOOSE_DAYS - 1) if note.lasts == PASSING else None
+    return min(filter(None, (passing, note.for_date)), default=None)
 
 
-def _end(note):
-    """The last day a note is in the default read, or None: its until, else an intention's own day."""
-    return note.until if note.until is not None else note.for_date if note.kind == "intention" else None
+def is_live(note, day: date) -> bool:
+    """Whether a note goes along on a day: active, and not past its end."""
+    return note.state == "active" and ((last := end(note)) is None or last >= day)
 
 
-def _loose_line(note, today: date, by: str) -> str:
-    """What a save's or an edit's summary says to the assistant of how long a loose note comes with advice; nothing for
-    a note on something, for one that does not come with advice at all, and for the person's own page."""
-    end = _end(note)
-    if by == "web" or not _loose(note) or note.state != "active" or (end is not None and end < today):
-        return ""
+def _will(note, today: date) -> str:
+    """What a save or an edit says a note will do, and until when."""
     from app import agent_text
-    if not _rides(note, today):
-        return " " + agent_text.LOOSE_PAST
-    last = note.effective_on + timedelta(days=LOOSE_DAYS - 1)
-    return " " + agent_text.LOOSE_RIDES.format(day=(last if end is None else min(last, end)).isoformat())
+    if note.state != "active":
+        return ""
+    last = end(note)
+    if not is_live(note, today):
+        return " " + agent_text.NOTE_PAST.format(day=last.isoformat())
+    until = agent_text.NOTE_NO_END if last is None else agent_text.NOTE_TO_DAY.format(day=last.isoformat())
+    about = ", ".join(shown_about(note))
+    quiet = ", ".join(name.replace("-", " ") for name in subjects.unsaid(names(note.about)))
+    return " " + agent_text.NOTE_KEPT[note.kind].format(about=about, until=until) + (
+        " " + agent_text.NOTE_UNSAID.format(figures=quiet) if quiet else "")
+
+
+def live(s, user_id: int, day: date) -> list:
+    """The person's notes that go along on a day, the oldest first."""
+    rows = s.scalars(select(MemoryNote).where(MemoryNote.user_id == user_id, MemoryNote.deleted_at.is_(None),
+                                              MemoryNote.state == "active").order_by(MemoryNote.id)).all()
+    return [note for note in rows if is_live(note, day)]
+
+
+def told(s, user_id: int) -> list:
+    """Every note there is, those past their end too, the oldest first, for what goes along with an assistant's answer: none
+    unless the person's notes are kept and shared. One whose names cannot be read is left out, and logged by its id alone, so
+    that no answer fails for it."""
+    if gate(s, user_id, "read") is not None:
+        return []
+    out = []
+    for note in s.scalars(select(MemoryNote).where(MemoryNote.user_id == user_id, MemoryNote.deleted_at.is_(None))
+                          .order_by(MemoryNote.id)):
+        try:
+            subjects_of(note)
+        except (ValueError, TypeError, AttributeError) as error:
+            log_.error("A note was left out of an answer: id %s, %s.", note.id, type(error).__name__)
+        else:
+            out.append(note)
+    return out
+
+
+def shared(s, user_id: int, day: date) -> list:
+    """Those of told that go along on a day."""
+    return [note for note in told(s, user_id) if is_live(note, day)]
+
+
+def unsaid(s, user_id: int, day: date) -> frozenset[str]:
+    """The figures the person never wants brought up, by their keys, of the limits that hold on a day and are shared."""
+    return unsaid_of(shared(s, user_id, day))
+
+
+def unsaid_of(notes) -> frozenset[str]:
+    return frozenset(name for note in notes if note.kind == "limit" for name in subjects.unsaid(names(note.about)))
+
+
+def listed(note) -> str:
+    """A note in an answer to a write: what a change of it takes, its day, and its words in quotes."""
+    return (f"[entry_id {note.id}, revision {note.revision}, {note.effective_on.isoformat()}, {note.kind or 'no kind'}] "
+            f'"{" ".join(note.text.split())}"')
+
+
+def _said_before(s, note, today: date) -> str:
+    """What the person said before about the same thing: live notes, the nearest subject first, then the newest. For an aim
+    their other live aims too."""
+    from app import agent_text
+    mine = subjects_of(note)
+    found = [(subjects.nearness(mine, subjects_of(n)), n) for n in live(s, note.user_id, today) if n.id != note.id]
+    found = sorted((x for x in found if x[0] or note.kind == x[1].kind == "aim"),
+                   key=lambda x: (-x[0], -x[1].effective_on.toordinal(), -x[1].id))[:SAID_BEFORE]
+    return f" {agent_text.NOTE_BEFORE} {' '.join(listed(n) for _, n in found)} {agent_text.NOTE_ENDING}" if found else ""
 
 
 # ---------------------------------------------------------------- save, edit, delete, restore
 
 def from_log(user_id: int, sent: dict, problems=()) -> dict:
-    """log with kind context: details are the note's fields; date is the day it became true. parts and notes are
-    refused, after the gate, so a refusal never says more than the choices let it. Every new note from an assistant
-    comes through here and nothing else does, so here alone it must say what it is about
-    (says_about). problems: what the reader refused in the call (reading.Tidied.problems, reading.fill), answered with
-    the rest and, as the rest is, after the gate."""
+    """log with kind context: the note a call holds (_sent), saved."""
+    data, problems = _sent(sent, problems)
+    return save(user_id, data, "claude", problems=problems)
+
+
+def _sent(sent: dict, problems) -> tuple[dict, list[dict]]:
+    """(a new note's fields, what is wrong with how they were sent): details are the note's fields; date is the day it
+    became true. parts and notes are refused, after the gate, so a refusal never says more than the choices let it. Every
+    new note from an assistant comes through here and nothing else does, so here alone it must say what it is about and how
+    long it holds. problems: what the reader refused in the call (reading.Tidied.problems, reading.fill), answered with the
+    rest and, as the rest is, after the gate."""
     problems = list(problems)
     for name in sent:
         if name not in LOG_TOP:
@@ -508,39 +591,45 @@ def from_log(user_id: int, sent: dict, problems=()) -> dict:
     for name in ("date", "allow_repeat"):
         if sent.get(name) is not None:
             data[name] = sent[name]
-    data = {k: v for k, v in data.items() if k not in SAYS_IT or not _blank(v)}  # null and blank are not sent
-    if not says_about(data):
-        from app import agent_text
-        problems.append(rules.error("ask_first", *agent_text.NOTE_ABOUT, field="subject"))
-    return save(user_id, data, "claude", problems=problems)
+    data = {k: v for k, v in data.items() if k not in ("about", "lasts", *STILL_READ) or not (_blank(v) or v == [])}
+    from app import agent_text
+    if not any(name in data for name in ("about", *OF_BEFORE)):
+        problems.append(rules.error("missing_field", *agent_text.NOTE_ABOUT, field="about"))
+    if not any(name in data for name in ("lasts", "until", "for_date")):
+        problems.append(rules.error("missing_field", *agent_text.NOTE_LASTS, field="lasts"))
+    return data, problems
+
+
+def _to_save(s, user, data, by: str, private: bool, problems) -> tuple[dict, dict, MemoryNote | None, dict | None]:
+    """(the note's fields, what is stored of them, the note it replaces, the refusal): every check of a new note, and no
+    write."""
+    data, err = common.check_data(data)
+    errors = list(problems) + ([err] if err else [])
+    values = _values(data, users.today_for(user), errors)
+    if private and data.get("supersedes") is not None:  # never looked up: no stored id answers here
+        errors.append(rules.error("invalid_field", "supersedes needs notes shared with Claude.",
+                                  "Leave supersedes out: the person ends the old note on Settings.", field="supersedes"))
+    refused, old = rules.combine(errors) or zone_problem(user, by), None
+    if refused is None and data.get("supersedes") is not None:
+        old = _owned(s, user.id, data["supersedes"])
+        if old is None or old.state != "active":
+            refused = _not_found()
+    return data, values, old, refused
 
 
 def save(user_id: int, data, by: str = "claude", problems=()) -> dict:
     """A new note. See the module notes for what each pair of choices answers. supersedes: the id of the person's
-    active note this one replaces, which goes to history with its end, today (sharing on, or the person's page)."""
-    data, err = common.check_data(data)
+    active note this one replaces, which goes to history with its end, today (sharing on, or the person's page). The new one
+    takes its place in the person's order."""
     with db.session_scope() as s:
         user, refused = _open(s, user_id, "save", by)
         if user is None or refused is not None:
             return refused
         private = by == "claude" and not choices(s, user_id)["share"]
-        errors = list(problems) + ([err] if err else [])
+        data, values, old, refused = _to_save(s, user, data, by, private, problems)
+        if refused is not None:
+            return refused
         today = users.today_for(user)
-        values = _values(data, today, errors)
-        if private and data.get("supersedes") is not None:  # never looked up: no stored id answers here
-            errors.append(rules.error("invalid_field", "supersedes needs notes shared with Claude.",
-                                      "Leave supersedes out: the person ends the old note on Settings.",
-                                      field="supersedes"))
-        if errors:
-            return rules.combine(errors)
-        zone = zone_problem(user, by)
-        if zone:
-            return zone
-        old = None
-        if data.get("supersedes") is not None:
-            old = _owned(s, user_id, data["supersedes"])
-            if old is None or old.state != "active":
-                return _not_found()
         if not private and old is None and data.get("allow_repeat") is not True:  # a replacement is never a repeat
             twin = _duplicate(s, user_id, values)
             if twin is not None:
@@ -552,12 +641,61 @@ def save(user_id: int, data, by: str = "claude", problems=()) -> dict:
         if old is not None:
             _keep_version(s, old, by, "supersede")
             old.state, old.ended_on, old.superseded_by = "superseded", today, note.id
+            s.execute(update(PersonOrder).where(PersonOrder.user_id == user_id, PersonOrder.kind == "note",
+                                                PersonOrder.ref_id == old.id).values(ref_id=note.id))
             s.flush()
         if private:
             return saved_privately()
         summary = "Note saved." + (" The note it replaces is kept as history." if old is not None else "")
-        summary += _loose_line(note, today, by)
+        if by == "claude":
+            from app import agent_text
+            summary += f"{_will(note, today)} {agent_text.NOTE_TELL}{_said_before(s, note, today)}"
         return {"kind": "context", "id": note.id, "duplicate": False, "note": view(note), "summary": summary}
+
+
+# ---------------------------------------------------------------- a note beside entries (items.run)
+
+def beside(user_id: int, item: dict, problems=()) -> dict:
+    """A note that is one of several items: its own save's answer. With keep off the person's choice holds and the entries
+    beside it are saved: nothing of it is judged, not what the reader refused either (problems), and it is said that notes
+    are off."""
+    return from_log(user_id, item, problems) if kept(user_id) else {"saved": False, "message": NOTES_OFF}
+
+
+def refused_beside(user_id: int, item: dict, problems=()) -> dict | None:
+    """beside's refusal, or None, with nothing written and no lock taken: what a look-up outside waits for."""
+    with db.new_session() as s:
+        user, found = s.get(User, user_id), choices(s, user_id)
+        if user is None or not found["keep"]:
+            return None
+        common.own(s, user_id)
+        data, problems = _sent(item, problems)
+        return _to_save(s, user, data, "claude", not found["share"], problems)[-1]
+
+
+NOTES_OFF = "Not kept: notes are off for this account. The person can turn them on, on Private notes under Settings."
+
+
+def row(out: dict) -> dict:
+    """A note's row in the answer to items, from its own answer: the same bytes with sharing off, whatever is stored."""
+    if "note" not in out:
+        return out
+    return {"id": out["id"], "revision": out["note"]["revision"], **({"duplicate": True} if out["duplicate"] else {}),
+            "summary": out["summary"]}
+
+
+def wrote(out: dict) -> bool:
+    """Whether a note's own answer says that one was written."""
+    return not out.get("duplicate") and out.get("saved") is not False
+
+
+def counted(outs: list[dict]) -> list[str]:
+    """The sentences of a call's notes in its summary: how many were kept, how many were there, how many are not kept."""
+    there = sum(bool(out.get("duplicate")) for out in outs)
+    off = sum(out.get("saved") is False for out in outs)
+    saved = sum(map(wrote, outs))
+    return [f"{n} {'note' if n == 1 else 'notes'} {said}." for n, said in (
+        (saved, "saved"), (there, "there already"), (off, "not kept: notes are off, on Settings")) if n]
 
 
 def _duplicate(s, user_id: int, values: dict):
@@ -578,14 +716,12 @@ def _revision(changes: dict, note) -> dict | None:
 
 
 def edit(user_id: int, note_id, changes, by: str = "claude") -> dict:
-    """A correction of a note, with its revision: its text, kind (sent as note_kind), subject, exercise (its family
-    follows it), body_region, date (the day it became true), an intention's for_date, until, or state. exercise,
-    body_region, for_date, until, note_kind and subject sent as null clear them. A field left out stays; the note's day
-    never moves with another field. state: resolved for a fact, constraint or preference no longer true, done or
-    cancelled for an intention, active to open it again; an end dates it today (ended_on). The note as it would stand is
-    checked as a save checks it: for_date only on an intention, until not before the date, an end that fits the kind. A
-    replaced note's fields can be corrected, but it is never opened again. The note as it stood is kept
-    (_keep_version)."""
+    """A correction of a note, with its revision: its text, about, lasts, kind (sent as note_kind), date (the day it became
+    true) or state. note_kind sent as null clears it. A field left out stays; the note's day never moves with another field.
+    state: resolved for one no longer true, done or cancelled for an aim or something they tried, active to open it again; an
+    end dates it today (ended_on). The note as it would stand is checked as a save checks it: for_date only on an aim, its
+    last day not before its date, an end that fits the kind. A replaced note's fields can be corrected, but it is never
+    opened again. The note as it stood is kept (_keep_version)."""
     changes, err = common.check_data(changes)
     with db.session_scope() as s:
         user, refused = _open(s, user_id, "change", by)
@@ -593,7 +729,7 @@ def edit(user_id: int, note_id, changes, by: str = "claude") -> dict:
             return refused
         if err:
             return err
-        unknown = [k for k in changes if k not in (*EDIT_FIELDS, "revision")]
+        unknown = [k for k in changes if k not in (*EDIT_FIELDS, *STILL_READ, "revision")]
         if unknown:
             return rules.combine([rules.error("invalid_field", f"'{rules.quote(k)}' cannot be changed on a note.",
                                               f"A note can change: {', '.join(EDIT_FIELDS)}.") for k in unknown])
@@ -607,13 +743,14 @@ def edit(user_id: int, note_id, changes, by: str = "claude") -> dict:
         if "text" in changes:
             new["text"] = _text(changes["text"], errors)
         if "note_kind" in changes:
-            new["kind"] = _optional(changes["note_kind"], "note_kind", KINDS, errors)
-        if "subject" in changes:
-            new["subject"] = _optional(changes["subject"], "subject", SUBJECTS, errors)
-        if "exercise" in changes:
-            new["exercise"], new["family"] = _movement(changes["exercise"], errors)
-        if "body_region" in changes:
-            new["body_region"] = _region(changes["body_region"], errors)
+            new["kind"] = _kind(changes["note_kind"], "note_kind", errors)
+        about = _about(changes, changes.get("text", note.text), errors, subjects_of(note))
+        about = [*(subjects_of(note) if about is None else about),
+                 *_unsaid(changes, new.get("kind", note.kind), errors, names(note.about))]
+        if about != names(note.about):
+            new["about"] = written(about)
+        if (lasts := _lasts(changes, errors)) is not None:
+            new["lasts"], new["until"] = lasts
         if "state" in changes:
             new["state"] = _choice(changes["state"], "state", ("active", *ENDS), errors)
             if new["state"] is not None and note.state == "superseded":
@@ -621,8 +758,6 @@ def edit(user_id: int, note_id, changes, by: str = "claude") -> dict:
                                           "Save a new note instead.", field="state"))
         if "for_date" in changes:
             new["for_date"] = _day(changes["for_date"], "for_date", errors)
-        if "until" in changes:
-            new["until"] = _day(changes["until"], "until", errors)
         if "date" in changes:
             new["effective_on"] = _day(changes["date"], "date", errors) or note.effective_on
             if new["effective_on"] > today:
@@ -633,19 +768,17 @@ def edit(user_id: int, note_id, changes, by: str = "claude") -> dict:
         merged = {name: new.get(name, getattr(note, name)) for name in ("kind", "state", "for_date", "until",
                                                                        "effective_on")}
         if merged["state"] in ENDS and merged["kind"] not in ENDS[merged["state"]]:
-            kindless = merged["kind"] is None
-            errors.append(rules.error("invalid_field", f"state {merged['state']} is not for a note " +
-                                      ("with no kind." if kindless else f"of kind {merged['kind']}."),
-                                      f"resolved ends a fact, constraint{', ' if kindless else ' or '}preference"
-                                      f"{' or a note with no kind' if kindless else ''}; done or cancelled an "
-                                      "intention.", field="state" if "state" in changes else "note_kind"))
-        if merged["for_date"] is not None and merged["kind"] != "intention":
-            errors.append(rules.error("invalid_field", "for_date is for an intention.",
-                                      "Send note_kind intention, or for_date null.",
+            errors.append(rules.error("invalid_field", f"state {merged['state']} is not for a note " + (
+                                      "with no kind." if merged["kind"] is None else f"of kind {merged['kind']}."),
+                                      "resolved ends a limit, a fact, something they try or a note with no kind; done or "
+                                      "cancelled an aim or something they try.",
+                                      field="state" if "state" in changes else "note_kind"))
+        if merged["for_date"] is not None and merged["kind"] != "aim":
+            errors.append(rules.error("invalid_field", "for_date is for an aim.",
+                                      "Send note_kind aim, or for_date null.",
                                       field="for_date" if "for_date" in changes else "note_kind"))
         if merged["until"] is not None and merged["until"] < merged["effective_on"]:
-            errors.append(rules.error("invalid_date", "until is before the note's date.",
-                                      "Send until on or after date.", field="until" if "until" in changes else "date"))
+            errors.append(_before_its_day(next((name for name in ("lasts", "until") if name in changes), "date")))
         if errors:
             return rules.combine(errors)
         changed = [k for k, v in new.items() if getattr(note, k) != v]
@@ -657,19 +790,19 @@ def edit(user_id: int, note_id, changes, by: str = "claude") -> dict:
             if "state" in changed:
                 note.ended_on = None if note.state == "active" else today
             s.flush()
-        names = list(dict.fromkeys(SENT_AS.get(k, k) for k in changed))
-        return {"kind": "context", "id": note.id, "changed": names, "before": before, "after": view(note),
-                "summary": ("Note updated." if changed else "Nothing changed.") + _loose_line(note, today, by)}
+        said = list(dict.fromkeys(SENT_AS.get(k, k) for k in changed))
+        return {"kind": "context", "id": note.id, "changed": said, "before": before, "after": view(note),
+                "summary": ("Note updated." if changed else "Nothing changed.") + (
+                    _will(note, today) if changed and by == "claude" else "")}
 
 
-SENT_AS = {"effective_on": "date", "kind": "note_kind", "family": "exercise"}  # a column by the field an edit sends
+SENT_AS = {"effective_on": "date", "kind": "note_kind", "until": "lasts"}  # a column by the field an edit sends
 
 
 def delete(user_id: int, note_id, by: str = "claude", confirm=None, may_delete=None, revision=None) -> dict:
-    """A note set aside, as delete_entry sets aside an entry: through the assistant a preview first, by the
-    person's delete choice (a Spotter page by default, or a confirm code in the chat). restore_entry brings it back.
-    Erasing it for good is the person's, on Settings."""
-    from app.services import entries, weight
+    """A note set aside at once, on the person's word in the chat or their click on a page: it is hidden, holds no figure,
+    and restore_entry brings it back. Erasing them for good is the person's, on their notes page (erase_all). confirm: what a
+    preview gave before notes were dropped at once, and nothing asks for now."""
     with db.session_scope() as s:
         user, refused = _open(s, user_id, "change", by)
         if user is None or refused is not None:
@@ -682,24 +815,18 @@ def delete(user_id: int, note_id, by: str = "claude", confirm=None, may_delete=N
         conflict = _revision({"revision": revision} if revision is not None else {}, note)
         if conflict:
             return conflict
-        if by == "claude" and not user.delete_in_chat:
-            page = {"delete": links.delete_page("context", note.id)}
-            if confirm is not None:
-                return {**rules.error(*entries.ON_PAGE), "links": page}
-            return {"kind": "context", "id": note.id, "deleted": False, "dry_run": True, "entry": view(note),
-                    "note": entries.LINK_NOTE, "links": page}
-        if by == "claude":
-            code = entries.confirm_code(user_id, "context", note)
-            code = hashlib.sha256(f"{code}|{weight._authority(s, user)}|{note.revision}".encode()).hexdigest()[:12]
-            if confirm != code:
-                return {"kind": "context", "id": note.id, "deleted": False, "dry_run": True, "entry": view(note),
-                        "confirm": code, "note": entries.PREVIEW_NOTE if confirm is None else entries.MISMATCH_NOTE}
-        note.revision += 1
-        note.deleted_at = note.updated_at = max(db.utcnow(), note.updated_at + timedelta(microseconds=1))
-        s.flush()
-        out = {"kind": "context", "id": note.id, "deleted": True, "entry": view(note),
-               "note": "Deleted. restore_entry with the same kind and id brings it back."}
-        return {**out, "dry_run": False} if by == "claude" else out
+        return dropped(s, note, by)
+
+
+def dropped(s, note, by: str) -> dict:
+    """The drop itself, under the caller's lock and after its checks."""
+    from app.services import entries
+    note.revision += 1
+    note.deleted_at = note.updated_at = max(db.utcnow(), note.updated_at + timedelta(microseconds=1))
+    s.flush()
+    out = {"kind": "context", "id": note.id, "deleted": True, "entry": view(note),
+           "note": entries.DROPPED_NOTE if by == "claude" else entries.DELETED_NOTE}
+    return {**out, "dry_run": False} if by == "claude" else out
 
 
 def restore(user_id: int, note_id, by: str = "claude", undo_edit: bool = False, revision=None) -> dict:
@@ -737,7 +864,7 @@ def restore(user_id: int, note_id, by: str = "claude", undo_edit: bool = False, 
             return {**out, "entry": before, "undone": False, "duplicate": True,
                     "summary": "Note: the last edit was already undone, so nothing changed.",
                     "note": "There is nothing more to undo. To change it, use edit_entry."}
-        values = json.loads(newest.snapshot)
+        values = fold(json.loads(newest.snapshot))  # one kept before 0040 is read in the new form
         _keep_version(s, note, by, "undo")
         for name in STORED:
             value = values.get(name)
@@ -749,48 +876,27 @@ def restore(user_id: int, note_id, by: str = "claude", undo_edit: bool = False, 
 
 # ---------------------------------------------------------------- reads
 
-def _movements(name):
-    """The movements a read names: one for a name or an alias, the candidates of a plain word; (moves, refusal)."""
-    if name is None:
-        return (), None
-    hit, word, candidates = rules.find_exercise(name, _names())
-    own = rules.own_row(hit) if hit else None
-    if own is not None:
-        return (_OwnMove(own),), None
-    if hit:
-        return (exercises.BY_NAME[hit],), None
-    if word:
-        return tuple(exercises.BY_NAME[c] for c in candidates), None
-    return (), rules.error("invalid_field", "exercise is not one name on the exercise list.",
-                           "Send a name as list_exercises gives it, or leave exercise out.", field="filters.exercise")
+def _lifts(name) -> list[str]:
+    """The lifts or the activity a name is read as: one, each a plain word fits, or none."""
+    hit, _, candidates = rules.find_exercise(name, subjects._exercise_names())
+    return [hit] if hit else list(candidates)
 
 
-def _shown(note, day: date, history: bool) -> bool:
-    """In the default read: active, and not past its until, nor an intention for a day gone by. history: all."""
-    if history:
+def _fits(note, about: list, wide: list, on_a_lift: bool) -> bool:
+    """Whether a note is about what was asked. about: the names asked. wide: what exercise or subject, as filters and as the
+    reads with context true ask by them, bring beside it: the subject's own notes and those about nothing in particular.
+    With a lift asked (on_a_lift) such a note is about no other lift or part; with a subject alone, one about lifts and parts
+    and nothing else is never ruled out."""
+    held = subjects_of(note)
+    if subjects.meets(held, about) or not (about or wide):
         return True
-    if note.state != "active":
+    if not wide:
         return False
-    end = _end(note)
-    return end is None or end >= day
-
-
-def _matches(note, moves, subject, found: bool) -> bool:
-    """Whether a note fits the lifts or the subject asked. A loose note is on nothing, so it fits every question, but
-    only when found: while it rides, or in a read by words or days."""
-    if _loose(note):
-        return found
-    if not moves:  # a note on a lift or a body part that names no subject is never ruled out by the one asked
-        return subject is None or note.subject in (None, subject)
-    keys = {m.key for m in moves}
-    families = {m.family for m in moves if m.family}
-    muscles = {x for m in moves for x in (*m.primary_muscles, *m.secondary_muscles)}
-    if note.exercise in keys or (note.family is not None and note.family in families):
-        return True
-    if note.body_region is not None and set(REGIONS.get(note.body_region, ())) & muscles:
-        return True
-    general = note.exercise is None and note.family is None and note.body_region is None
-    return general and note.subject in ((subject,) if subject else LIFT_SUBJECTS)
+    of_body = [name.startswith(subjects.OF_BODY) for name in held]
+    if any(of_body) and on_a_lift:
+        return False
+    aim = [SUBJECT_NOW["aims"]] if note.kind == "aim" else []
+    return all(of_body) or subjects.meets([*held, *aim], wide)
 
 
 def _order(kind) -> int:
@@ -841,12 +947,12 @@ def _offset(cursor, digest: str) -> int | None:
     return number if number >= 0 and hmac.compare_digest(held.encode(), digest.encode()) else None
 
 
-def relevant(user_id: int, *, exercise=None, subject=None, on=None, history=False, query=None, from_date=None,
+def relevant(user_id: int, *, about=None, exercise=None, subject=None, on=None, history=False, query=None, from_date=None,
              to_date=None, cursor=None, session=None, by="claude", budget: int | None = None) -> dict:
-    """The notes that fit a question, a page at a time. See the module notes. query: words the note's text must hold,
-    each of them; from_date, to_date: dates its effective_on must be within. Any of the three also finds a loose note
-    whose days are past. Returns {area, relevant, returned, unread_constraints, complete, cursor (when more), exercises
-    (the lifts a named one was read as), summary}."""
+    """The notes that fit a question, a page at a time. See the module notes. about: names, any of which a note may be about.
+    query: words the note's text must hold, each of them; from_date, to_date: dates its effective_on must be within. Any of
+    the four also finds a note past its end. Returns {area, relevant, returned, unread_constraints (the limits not on the
+    page), complete, cursor (when more), exercises (the lifts a named one was read as), summary}."""
     with (db.new_session() if session is None else nullcontext(session)) as s:
         from app.services import weight
         user = s.get(User, user_id)
@@ -857,25 +963,28 @@ def relevant(user_id: int, *, exercise=None, subject=None, on=None, history=Fals
         refused = gate(s, user_id, "read", by)
         if refused is not None:
             return refused
-        common.own(s, user_id)  # the person's own exercises, which a note may be on (rules.OWN)
-        moves, error = _movements(exercise)
-        if error:
-            return error
-        if subject is not None and subject not in SUBJECTS:
-            return rules.error("invalid_field", "subject is not one Spotter takes.",
-                               f"Send subject: {', '.join(SUBJECTS)}.", field="filters.subject")
+        common.own(s, user_id)  # the person's own exercises, which a note may be about (rules.OWN)
+        errors = []
+        asked_of = subjects.read(about, errors, "filters.about")
+        asked_of += subjects.read(exercise, errors, "filters.exercise")
+        wide = subjects.read(subject, errors, "filters.subject")
+        if errors:
+            return rules.combine(errors)
+        if exercise is not None or subject is not None:
+            wide = [*(wide or LIFT_SUBJECTS), GENERAL]
         today = users.today_for(user)
         day = on or today
         words = _fold(query or "").split()
-        searched = bool(words) or from_date is not None or to_date is not None
+        searched = about is not None or bool(words) or from_date is not None or to_date is not None
         # One read of every note of the person's, deleted ones too: the page is picked from the live ones and the
         # cursor's digest worked out from the same rows (_digest).
         rows = s.scalars(select(MemoryNote).where(MemoryNote.user_id == user_id)
                          .execution_options(populate_existing=True)).all()
-        live = [n for n in rows if n.deleted_at is None and _shown(n, day, history)]
-        picked = sorted((n for n in live if _matches(n, moves, subject, searched or _rides(n, today))
-                         and _found(n, words, from_date, to_date)), key=_rank)
-        asked = {"exercise": [m.key for m in moves], "subject": subject, "on": day.isoformat(), "history": history,
+        fit = [n for n in rows if n.deleted_at is None and (history or n.state == "active")
+               and _fits(n, asked_of, wide, exercise is not None) and _found(n, words, from_date, to_date)]
+        picked = sorted((n for n in fit if history or searched or is_live(n, day)),
+                        key=lambda n: (n.state == "active" and not is_live(n, day), _rank(n)))
+        asked = {"about": asked_of, "wide": wide, "on": day.isoformat(), "history": history,
                  "query": words, "from_date": _iso(from_date), "to_date": _iso(to_date),
                  "today": today.isoformat()}  # today too: past midnight the same question may draw from other notes
         digest = _digest(s, user, asked, rows)
@@ -893,19 +1002,19 @@ def relevant(user_id: int, *, exercise=None, subject=None, on=None, history=Fals
             page.append(item)
             used += size
         rest = picked[offset + len(page):]
-        unread = sum(1 for n in rest if n.kind == "constraint" and n.state == "active")
+        unread = sum(1 for n in rest if n.kind == "limit" and is_live(n, day))
         out = {"area": "context", "relevant": page, "returned": len(page), "unread_constraints": unread,
                "complete": not rest}
         if rest:
             out["cursor"] = _cursor(digest, offset + len(page))
-        if moves:
-            out["exercises"] = [m.name for m in moves]
+        if exercise is not None and (lifts := _lifts(exercise)):
+            out["exercises"] = lifts
         out["summary"] = (f"{len(page)} note{'s' if len(page) != 1 else ''} on this page." +
-                          ("" if not rest else f" More remain, {unread} of them constraints: read on with cursor "
+                          ("" if not rest else f" More remain, {unread} of them limits: read on with cursor "
                                                "before advising." if unread else " More remain: send cursor."))
-        if not searched and any(_loose(n) and not _rides(n, today) for n in live):
+        if len(fit) > len(picked):
             from app import agent_text
-            out["summary"] += " " + agent_text.OLDER_LOOSE
+            out["summary"] += " " + agent_text.OLDER_NOTES
         return out
 
 
@@ -922,7 +1031,7 @@ def fitting(user_id: int, *, exercise=None, subject=None) -> dict:
     if exercise is not None:
         with db.new_session() as s:
             common.own(s, user_id)  # the person's own exercises, which a note may be on (rules.OWN)
-    if exercise is not None and _movements(exercise)[1] is not None:
+    if exercise is not None and not _lifts(exercise):
         exercise, subject = None, subject or "training"
     found = relevant(user_id, exercise=exercise, subject=subject)
     if "error" in found or not found["relevant"]:
@@ -937,8 +1046,7 @@ def fitting(user_id: int, *, exercise=None, subject=None) -> dict:
     return out
 
 
-HEADINGS = {"constraint": "Constraints", "intention": "Intentions", "fact": "Facts", "preference": "Preferences",
-            None: "Other notes"}
+HEADINGS = {"limit": "Limits", "aim": "Aims", "trying": "Trying", "fact": "Facts", None: "Other notes"}
 
 
 def markdown(answer: dict) -> str:
@@ -949,7 +1057,7 @@ def markdown(answer: dict) -> str:
         if note["kind"] != heading:
             heading = note["kind"]
             lines += ["", f"## {HEADINGS[heading]}", ""]
-        about = ", ".join(x for x in (note["subject"], note["exercise"], note["body_region"]) if x)
+        about = ", ".join(note["about"])
         dated = f"since {note['effective_on']}" + (f", until {note['until']}" if note["until"] else "") + (
             f", {note['state']} {note['ended_on']}" if note["state"] != "active" else "")
         text = note["text"].replace("\n", "\n  ")
@@ -964,31 +1072,33 @@ def _page_order(note):
 
 
 def own_notes(user_id: int, today: date | None = None, session=None) -> dict | None:
-    """The person's own page (Settings), which needs keep only: every note of theirs, each as view() gives it with
-    source and deleted_at, in three parts: active (in the default read today), history (ended, replaced, or past
-    its until or its day) and deleted. None with keep off. A read: no lock, no write.
+    """The person's own page (Settings), whatever they chose: every note of theirs, each as view() gives it with
+    source and deleted_at, in three parts: active (live today), history (ended, replaced, or past its end) and deleted. None
+    with no account. A read: no lock, no write.
     today and session: the day and the open session of a caller that reads several things at one moment."""
     with nullcontext(session) if session is not None else db.new_session() as s:
         user = s.get(User, user_id)
-        if user is None or not choices(s, user_id)["keep"]:
+        if user is None:
             return None
+        common.own(s, user_id)
         day = today or users.today_for(user)
         rows = sorted(s.scalars(select(MemoryNote).where(MemoryNote.user_id == user_id)), key=_page_order)
         out = {"active": [], "history": [], "deleted": []}
         for note in rows:
-            part = "deleted" if note.deleted_at is not None else "active" if _shown(note, day, False) else "history"
+            part = "deleted" if note.deleted_at is not None else "active" if is_live(note, day) else "history"
             out[part].append({**view(note), "source": note.source, "deleted_at": _iso(note.deleted_at)})
         return out
 
 
 def own_note(user_id: int, note_id) -> dict | None:
     """One live note of the person's, for the delete page a note's links.delete names: as own_notes gives it, or
-    None (keep off, another person's, deleted or missing)."""
+    None (another person's, deleted or missing)."""
     if type(note_id) is not int:
         return None
     with db.new_session() as s:
         if not choices(s, user_id)["keep"]:
             return None
+        common.own(s, user_id)
         note = _owned(s, user_id, note_id)
         return None if note is None else {**view(note), "source": note.source, "deleted_at": None}
 
@@ -1007,24 +1117,32 @@ def own_markdown(user_id: int) -> str | None:
 def export(s, user_id: int) -> dict:
     """context.json of the export, only when the person ticks Include my private notes: the choices as stored (None
     with no row), every note of the person's with every column but the owner's id, deleted ones included, and the
-    versions still kept (90 days), each snapshot as the JSON it holds. In the export's own transaction."""
+    versions still kept (90 days), each snapshot as the JSON it holds, and the order they gave their goals and notes. What a note is about is its names as they are shown,
+    in a note and in a version, one of before 0040 too. In the export's own transaction."""
+    common.own(s, user_id)
+
+    def named(held: dict) -> dict:
+        about = (subjects.called(name, user_id) for name in names(held["about"]))
+        return {**held, "about": list(dict.fromkeys(filter(None, about)))}
+
     row = s.get(MemoryChoice, user_id)
-    kept = None if row is None else {"keep": row.keep, "share": row.share, "revision": row.revision,
-                                     "updated_at": _iso(row.updated_at)}
+    kept = {**choices(s, user_id), "updated_at": None if row is None else _iso(row.updated_at)}
     columns = [c for c in MemoryNote.__table__.c if c.name != "user_id"]
-    notes = [{c.name: _iso(v) if hasattr(v, "isoformat") else v for c, v in zip(columns, line)}
+    notes = [named({c.name: _iso(v) if hasattr(v, "isoformat") else v for c, v in zip(columns, line)})
              for line in s.execute(select(*columns).where(MemoryNote.user_id == user_id).order_by(MemoryNote.id))]
     since = db.utcnow() - timedelta(days=common.VERSION_DAYS)
     earlier = [{"note_id": r.note_id, "revision": r.revision, "at": _iso(r.at), "actor": r.actor, "action": r.action,
-                "snapshot": json.loads(r.snapshot)}
+                "snapshot": named(fold(json.loads(r.snapshot)))}
                for r in s.execute(select(revisions).where(revisions.c.user_id == user_id, revisions.c.at >= since)
                                   .order_by(revisions.c.note_id, revisions.c.revision))]
-    return {"choices": kept, "notes": notes, "revisions": earlier}
+    order = [{"kind": r.kind, "id": r.ref_id, "place": r.place} for r in s.scalars(
+        select(PersonOrder).where(PersonOrder.user_id == user_id).order_by(PersonOrder.kind, PersonOrder.place, PersonOrder.id))]
+    return {"choices": kept, "notes": notes, "revisions": earlier, "order": order}
 
 
 def read(user_id: int, data: dict, session=None, budget: int | None = None) -> dict:
-    """get_data with area context: filters exercise, subject, on, history and query, get_data's own from_date and
-    to_date (the days a note is dated within), cursor, and view markdown. The gate first, so a refusal never says more
+    """get_data with area context: filters about, on, history and query, exercise, subject and body_region as before 0040,
+    get_data's own from_date and to_date (the days a note is dated within), cursor, and view markdown. The gate first, so a refusal never says more
     than the choices let it. session: a batched get_data's snapshot (its queries' one moment); budget: the bytes of
     notes this read may send, less than BUDGET when other queries share the answer."""
     with (db.new_session() if session is None else nullcontext(session)) as s:
@@ -1046,10 +1164,10 @@ def read(user_id: int, data: dict, session=None, budget: int | None = None) -> d
         filters = data.get("filters") or {}
         if not isinstance(filters, dict):
             errors.append(rules.error("invalid_field", "filters must be an object.",
-                                      "Send filters such as {\"exercise\": \"Bench Press\"}.", field="filters"))
+                                      "Send filters such as {\"about\": \"Bench Press\"}.", field="filters"))
             filters = {}
         for name in filters:
-            if name not in FILTERS:
+            if name not in (*FILTERS, *OF_BEFORE):
                 errors.append(rules.error("invalid_field", f"{rules.quote(name)} is not a filter of area context.",
                                           f"Filter by {', '.join(FILTERS)}.", field=f"filters.{rules.quote(name)}"))
         view_sent = data.get("view")
@@ -1071,16 +1189,13 @@ def read(user_id: int, data: dict, session=None, budget: int | None = None) -> d
             errors.append(rules.error("invalid_date", "from_date is after to_date.",
                                       "Send from_date on or before to_date.", field="from_date"))
         exercise, subject = filters.get("exercise"), filters.get("subject")
-        if exercise is not None and not isinstance(exercise, str):
-            errors.append(rules.error("invalid_field", "filters.exercise is a name.", "Send one name.",
-                                      field="filters.exercise"))
-            exercise = None
+        about = [*subjects.split(filters.get("about")), *subjects.split(filters.get("body_region"))] or None
         cursor = data.get("cursor")
         if cursor is not None and not isinstance(cursor, str):
             return _stale_cursor()
         if errors:
             return rules.combine(errors)
-        answer = relevant(user_id, exercise=exercise, subject=subject, on=on, history=history, query=query,
+        answer = relevant(user_id, about=about, exercise=exercise, subject=subject, on=on, history=history, query=query,
                           from_date=first, to_date=last, cursor=cursor, session=s, budget=budget)
         if "error" in answer or view_sent is None:
             return answer

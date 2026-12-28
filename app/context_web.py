@@ -40,30 +40,33 @@ def whole(value, low: int, high: int) -> int:
 # ---------------------------------------------------------------- private notes
 
 # The notes page: the two choices, then, with keep on, a new note, the person's notes (active first, history and the
-# deleted ones apart) and the Markdown download. Every form posts here with its action, the revision it was drawn with
-# (a note's, or the choices') and the hidden key. The person's own page needs keep only, never share. Each write goes
+# deleted ones apart), the Markdown download and Erase all my notes, which asks once more on a page of its own. Every form
+# posts here with its action, the revision it was drawn with (a note's, or the choices') and the hidden key. With keep off
+# the notes are shown and nothing of one is changed. The person's own page never needs share. Each write goes
 # through web.write under the function an assistant's call would name, so it is logged, limited and keyed as theirs.
 NOTE_ENDS = ("resolved", "done", "cancelled")
 NOTE_ACTIONS = ("edit", *NOTE_ENDS, "reopen", "delete", "restore")
-NOTE_FIELDS = ("text", "kind", "subject", "exercise", "body_region", "date", "for_date", "until")
+NOTE_FIELDS = ("text", "about", "kind", "date", "for_date")  # and lasts, which the form says with two controls (_lasts)
 NOTE_SAVED = {"choices": "Choices saved.", "note": "Note saved.", "edited": "Note saved.", "ended": "Note ended.",
               "reopened": "Note open again.", "restored": "Note restored.",
-              "same": "This note is already there, so nothing new was saved."}
+              "same": "This note is already there, so nothing new was saved.", "erased": "All your notes are erased."}
 # A listed note's edit form: each field by the name memory.edit takes it, and the name the note's view shows it by.
-NOTE_EDIT = {"text": ("text", "text"), "kind": ("note_kind", "kind"), "subject": ("subject", "subject"),
-             "exercise": ("exercise", "exercise"), "body_region": ("body_region", "body_region"),
-             "date": ("date", "effective_on"), "for_date": ("for_date", "for_date"), "until": ("until", "until")}
-NOTE_KEPT = ("date",)  # a note always has one: left empty, it stays as it is
+NOTE_EDIT = {"text": ("text", "text"), "about": ("about", "about"), "lasts": ("lasts", "lasts"),
+             "kind": ("note_kind", "kind"), "date": ("date", "effective_on"), "for_date": ("for_date", "for_date")}
+NOTE_KEPT = ("date", "lasts")  # a note always has one: left empty, it stays as it is
 NOTE_DELETED = "Note deleted. Restore, under Deleted, brings it back."
 NOTE_REFUSED = "That note was not saved. Check each field and try again."
+NOT_ERASED = "Your notes were not erased. Try again."
 NOTE_WHERE = "your notes"
 PAGE_PATH = "/settings/context"
 NOTE_DELETE_NOTE = "Delete hides it. Restore, on your notes page, brings it back."
-KEEP_WARNING = "Turning keep off erases every note and its history for good."
-KIND_WORDS = (("fact", "Fact"), ("constraint", "Constraint: something to work around"),
-              ("preference", "Preference"), ("intention", "Intention: something you mean to do"))
-SUBJECT_WORDS = (("aims", "Aims"), ("body", "Body"), ("food", "Food"), ("training", "Training"), ("life", "Life"),
-                 ("gaps", "Gaps: what your log misses"))
+KEEP_WARNING = ("With keep off, nothing more is saved and nothing goes to your assistant. The notes you have stay here, and go "
+                "along again when you turn both on.")
+KIND_WORDS = (("limit", "Limit: something you cannot do, or do not want"), ("aim", "Aim: something you work towards"),
+              ("trying", "Trying: a change you make to see if it helps"), ("fact", "Fact"))
+ON_A_DAY = "day"  # the form's word for a last day, which stands in the date field beside it
+LASTS_WORDS = ((memory.CHANGED, "Until I change it"), (memory.PASSING, f"Passing: {memory.LOOSE_DAYS} days"),
+               (ON_A_DAY, "Until its last day, below"))
 MARKDOWN_NAME = "spotter-notes.md"
 
 
@@ -72,26 +75,33 @@ def _choose(user_id: int, keep: bool, share: bool, revision: int) -> dict:
     return memory.set_choices(user_id, keep=keep, share=share, revision=revision)
 
 
+def _lasts(form) -> str:
+    """How long a note holds, as its form says it: one of the two words, or the day typed beside them."""
+    chosen = str(form.get("lasts") or "")
+    return str(form.get("until") or "").strip() if chosen == ON_A_DAY else chosen
+
+
 def _sent_note(form) -> dict:
-    """A new note's fields as typed: each one left empty is left out, so the service's default stands."""
-    return {name: str(form.get(name)) for name in NOTE_FIELDS if str(form.get(name) or "").strip()}
+    """A new note's fields as typed: each one left empty is left out, but what a note must say, which the service asks for."""
+    held = {name: str(form.get(name)) for name in NOTE_FIELDS if str(form.get(name) or "").strip()}
+    return {"about": "", **held, "lasts": _lasts(form)}
 
 
 def _edited(form, current: dict | None) -> dict:
-    """A listed note's edit form as memory.edit takes it: only the fields the form holds and the person changed, so a
-    field the form shows another way (a note about a family of lifts shows no lift) is never changed by being sent
-    back. An empty optional field clears it. current: the note as own_note gives it, or None (then every field the
+    """A listed note's edit form as memory.edit takes it: only the fields the form holds and the person changed, so what
+    the form shows by a name (a family of lifts by its first lift) is never changed by being sent back. An empty optional field clears it. current: the note as own_note gives it, or None (then every field the
     form holds is sent, and memory.edit answers as it does for any note it cannot change)."""
     out = {}
     for name, (field, shown) in NOTE_EDIT.items():
         if name not in form:
             continue
-        value = str(form.get(name))
-        if name != "text":
+        value = _lasts(form) if name == "lasts" else str(form.get(name))
+        if name not in ("text", "about"):
             value = value.strip() or None
             if value is None and name in NOTE_KEPT:
                 continue
-        if current is not None and current.get(shown) == value:
+        held = current.get(shown) if current is not None else None
+        if current is not None and (", ".join(held) if name == "about" else held) == value:
             continue
         out[field] = value
     return out
@@ -144,9 +154,18 @@ async def notes_page(request: Request):
                 return web.not_found_page(request)
             return web.Response(text, media_type="text/markdown; charset=utf-8",
                                 headers={"Content-Disposition": f'attachment; filename="{MARKDOWN_NAME}"'})
+        if request.query_params.get("erase") == "1":
+            return web.page(request, "erase_notes.html", user=user, current_tab="settings", back_href=PAGE_PATH)
         return await notes_view(request, user)
     form = await request.form()
     action = form.get("action")
+    if action == "erase":
+        result = await web.write(user, "memory_choices", memory.erase_all, user.id)
+        if "too_many_writes" in web.codes(result):
+            return web.too_many(request, result)
+        if web.failed(result):
+            return await notes_view(request, user, NOT_ERASED, 400)
+        return web.redirect(PAGE_PATH + "?saved=erased")
     if action == "choices":
         result = await web.write(user, "memory_choices", _choose, user.id, form.get("keep") == "yes",
                                  form.get("share") == "yes", web.sent_revision(form))
@@ -182,8 +201,7 @@ async def notes_view(request: Request, user, error: str | None = None, status_co
     saved = NOTE_SAVED.get(params.get("saved")) if not error else None
     return web.page(request, "memory_notes.html", user=user, choices=found, notes=listed, error=error,
                     saved=saved, deleted=NOTE_DELETED if params.get("deleted") == "1" and not error else None,
-                    keep_warning=KEEP_WARNING, kinds=KIND_WORDS, subjects=SUBJECT_WORDS,
-                    regions=tuple((r, r) for r in memory.REGIONS), ends=memory.ENDS, current_tab="settings",
+                    keep_warning=KEEP_WARNING, kinds=KIND_WORDS, lasting=LASTS_WORDS, ends=memory.ENDS, current_tab="settings",
                     paste_rule=agent_text.PASTE_RULE, status_code=status_code)
 
 
@@ -198,7 +216,8 @@ async def note_delete_page(request: Request, user, entry_id: str):
     (delete_note). Keep off, another person's, a deleted or a missing note: the one 404."""
     from app import web
 
-    note = await web._db(memory.own_note, user.id, int(entry_id)) if web.plain_id(entry_id) else None
+    kept = (await web._db(_choices_of, user.id))["keep"]
+    note = await web._db(memory.own_note, user.id, int(entry_id)) if kept and web.plain_id(entry_id) else None
     if note is None:
         return web.not_found_page(request)
     return web.page(request, "delete_entry.html", kind="context", entry_id=note["id"], kind_name="note",
@@ -227,6 +246,12 @@ def recent_climbs(user_id: int) -> list[dict]:
         rows = s.scalars(select(ActivityClimb).where(ActivityClimb.user_id == user_id, ActivityClimb.deleted_at.is_(None))
                          .order_by(ActivityClimb.date.desc(), ActivityClimb.id.desc()).limit(RECENT_CLIMBS)).all()
         return [climb_fields(r) for r in rows]
+
+
+def form_tries(form) -> int | None:
+    """A climb's tries as a form sends them: a blank is none given. Anything but a whole number raises ValueError."""
+    text = form.get("attempts")
+    return None if isinstance(text, str) and not text.strip() else whole(text, *context_activity.ATTEMPTS)
 
 
 def climb_fields(row) -> dict:
@@ -262,7 +287,7 @@ async def change_climb(request: Request, user, form, today):
             if err or any(bad for _, bad in texts.values()):
                 raise ValueError
             sent = dict(date=on.isoformat(), scale=texts["scale"][0], grade=texts["grade"][0],
-                        attempts=whole(form.get("attempts"), *context_activity.ATTEMPTS), completed=form.get("completed") == "yes")
+                        attempts=form_tries(form), completed=form.get("completed") == "yes")
             current = await web._db(own_climb, user.id, ident)
             if current is None:
                 return web.not_found_page(request)
@@ -310,13 +335,13 @@ async def climbing_page(request: Request):
             if form.get("confirmed") != "yes":
                 raise ValueError
             # The house checks: an entry's date (YYYY-MM-DD, not after today, not over 2 years back), text with no
-            # control character and within its limit, and a whole number of attempts.
+            # control character and within its limit, and a whole number of attempts or none.
             on, err = rules.entry_date(form.get("date"), today)
             texts = {name: rules.required_text(form.get(name), name, limit=most) for name, most in context_activity.CLIMB_TEXT.items()}
             if err or any(bad for _, bad in texts.values()):
                 raise ValueError
             args = dict(on=on, scale=texts["scale"][0], grade=texts["grade"][0],
-                        attempts=whole(form.get("attempts"), *context_activity.ATTEMPTS), completed=form.get("completed") == "yes",
+                        attempts=form_tries(form), completed=form.get("completed") == "yes",
                         key=form_key(form), approved=True)
             outcome = await web._db(partial(context_activity.record_climb, user.id, **args))
             if outcome.get("status") != "recorded":

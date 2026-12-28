@@ -1,5 +1,5 @@
 """What a person wants of Spotter, given back and offered (contract first-time-set-up.md, pieces 2, 6 and 8, and the refusal
-of piece 7): whoami, update_settings, first_log, the export and both ways to erase, a fifth question in a copy of the table,
+of piece 7): whoami, update_settings, first_log, the export and both ways to erase, a fourth question in a copy of the table,
 library/wants.md against app/wants.py, and an action sent with no proposal. Through the app's own MCP endpoint, on made-up
 data; no network."""
 import csv
@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
-from app import agent_text, db, links, log_shape, services, wants, web_auth
-from app.services import account, export
+from app import agent_text, db, log_shape, services, wants, web_auth
+from app.services import account, export, review, trends
 from app.want_store import PersonWant
 from tests.test_calls_first_log import FIRST
 from tests.test_mcp import registered_tools
@@ -25,8 +25,10 @@ from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
 ROOT = Path(__file__).resolve().parent.parent
 NAMES = tuple(question.name for question in wants.QUESTIONS)
-ANSWERS = {"focus": "lose_weight", "next_step": None, "detail": "takeaway", "missed": "push"}
-WORDS = {"focus": "Lose weight", "detail": "Only the takeaway", "missed": "Push me"}
+PICKED = {"next_step": None, "detail": "takeaway", "missed": "push"}
+ANSWERS = {"towards": None, **PICKED}
+WORDS = {"detail": "Only the takeaway", "missed": "Push me"}
+ANY_GOAL = "any goal with a date, in their own words"
 GOAL = {"kind": "bodyweight", "start_value": 80, "target_value": 75, "target_date": DAY.replace(year=DAY.year + 1).isoformat()}
 
 
@@ -47,35 +49,36 @@ def test_a_chat_from_the_first_entry_to_the_first_goal_offers_each_thing_once(si
     assert agent_text.FIRST_LOG_QUESTIONS in first and "import_entries" in first and "goal" not in first
 
     me = ok(call(client, token, "whoami"))
-    assert "wants" not in me and me["setup"]["missing"] == list(NAMES)
+    assert "wants" not in me and me["setup"]["missing"] == ["towards", *NAMES]
+    assert me["setup"]["first"] == list(account.FIRST_QUESTIONS)
     assert me["setup"]["questions"] == [
         {"name": q.name, "asks": q.asks, "choices": [{"value": c.value, "words": c.words} for c in q.choices]}
         for q in wants.QUESTIONS]
-    assert me["links"]["your_ai"] == links.page("your_ai") and "links.your_ai" in me["setup"]["how"]
+    assert "your_ai" not in json.dumps(me)
     assert agent_text.PASTE_RULE not in json.dumps(me)  # the page has it
 
-    some = ok(call(client, token, "update_settings", focus="lose_weight", next_step=None))
-    assert some["changed"] == ["focus", "next_step"] and "offer" not in some
+    some = ok(call(client, token, "update_settings", towards=None, detail="Only the takeaway"))
+    assert some["changed"] == ["towards", "detail"] and "offer" not in some
     me = ok(call(client, token, "whoami"))
-    assert me["wants"] == {"focus": "Lose weight"} and me["setup"]["missing"] == ["detail", "missed"]
-    assert [q["name"] for q in me["setup"]["questions"]] == ["detail", "missed"]
+    assert me["wants"] == {"detail": "Only the takeaway"} and me["setup"]["missing"] == ["next_step", "missed"]
+    assert [q["name"] for q in me["setup"]["questions"]] == ["next_step", "missed"] and "first" not in me["setup"]
 
-    last = ok(call(client, token, "update_settings", detail="Only the takeaway", missed="push"))
-    assert wants.FIRST_GOAL["lose_weight"] in last["offer"] and "yes" in last["offer"]
+    last = ok(call(client, token, "update_settings", next_step=None, missed="push"))
+    assert ANY_GOAL in last["offer"] and "yes" in last["offer"]
     assert held(uid) == ANSWERS
     me = ok(call(client, token, "whoami"))
     assert me["wants"] == WORDS and "setup" not in me
-    assert "offer" not in ok(call(client, token, "update_settings", focus="lift_heavier"))  # changed, not settled
+    assert "offer" not in ok(call(client, token, "update_settings", next_step="always"))  # changed, not settled
     assert "first_log" not in ok(call(client, token, "log", **FIRST["food"][0]))
 
 
-@pytest.mark.parametrize("focus", wants.FIRST_GOAL)
-def test_the_first_entry_after_the_questions_offers_one_goal_by_what_matters_most(site, focus):  # noqa: F811
+@pytest.mark.parametrize("sent", [dict.fromkeys(ANSWERS), ANSWERS], ids=["skipped", "answered"])
+def test_the_first_entry_after_the_questions_offers_one_goal_any_with_a_date_in_their_words(site, sent):  # noqa: F811
     client, token, _, _ = site
-    settled = ok(call(client, token, "update_settings", **{**dict.fromkeys(NAMES), "focus": focus}))
+    settled = ok(call(client, token, "update_settings", **sent))
     said = ok(call(client, token, "log", **FIRST["food"][0]))["first_log"]
     for text in (settled["offer"], said):
-        assert [goal for goal in wants.FIRST_GOAL.values() if f": {goal}. " in text] == [wants.FIRST_GOAL[focus]]
+        assert text.count("offering") == 1 and f"offering a first goal, if you have not yet: {ANY_GOAL}. " in text
     assert "questions" not in said and "import_entries" in said
 
 
@@ -92,7 +95,7 @@ def test_the_time_zone_is_missing_by_itself_and_beside_the_questions(site):  # n
     client, token, uid, _ = site
     no_zone(uid)
     both = ok(services.whoami(uid))["setup"]
-    assert both["missing"] == ["time_zone", *NAMES] and account.SETUP_ZONE in both["how"] and account.SETUP_ASK in both["how"]
+    assert both["missing"] == ["time_zone", "towards", *NAMES] and account.SETUP_ZONE in both["how"] and account.SETUP_ASK in both["how"]
     ok(services.update_settings(uid, ANSWERS, "web"))
     zone = ok(call(client, token, "whoami"))["setup"]
     assert zone["missing"] == ["time_zone"] and "questions" not in zone and account.SETUP_ASK not in zone["how"]
@@ -116,13 +119,13 @@ def test_each_question_is_a_field_that_says_what_to_send_and_only_a_null_is_a_sk
     assert held(uid) == {"missed": None}
 
 
-FIFTH = '''
+FOURTH = '''
 import json, sys
 from app import wants
-fifth = wants.Question("coach", "Do you have a coach?", "Whether a coach is named.",
-                       (wants.Choice("has_one", "Yes, I have one", "Names them.", "They have a coach."),))
-wants.QUESTIONS += (fifth,)
-wants.BY_NAME["coach"] = fifth
+fourth = wants.Question("coach", "Do you have a coach?", "Whether a coach is named.",
+                       (wants.Choice("has_one", "Yes, I have one", "Names them.", "They have a coach."),), "has_one")
+wants.QUESTIONS += (fourth,)
+wants.BY_NAME["coach"] = fourth
 from app import config, db, mcp_server, services
 from tests.conftest import new_database, settings
 url = sys.argv[1]
@@ -143,13 +146,13 @@ db.dispose()
 '''
 
 
-def test_a_fifth_question_in_the_table_shows_everywhere_with_no_other_change(tmp_path):
-    ran = subprocess.run([sys.executable, "-X", "utf8", "-c", FIFTH, "sqlite:///" + (tmp_path / "fifth.db").as_posix()],
+def test_a_fourth_question_in_the_table_shows_everywhere_with_no_other_change(tmp_path):
+    ran = subprocess.run([sys.executable, "-X", "utf8", "-c", FOURTH, "sqlite:///" + (tmp_path / "fourth.db").as_posix()],
                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert ran.returncode == 0, ran.stderr[-2000:]
     out = json.loads(ran.stdout.splitlines()[-1])
     assert out["sent"]["changed"] == ["coach"] and out["me"]["wants"] == {"coach": "Yes, I have one"}
-    assert out["me"]["setup"]["missing"] == list(NAMES)  # the 4 others were not asked
+    assert out["me"]["setup"]["missing"] == ["towards", *NAMES]  # the others were not asked
     assert "Do you have a coach? One of: has_one." in out["field"]["description"]
     assert "Do you have a coach?,\"Yes, I have one\"," in out["file"]
 
@@ -159,16 +162,16 @@ def test_a_fifth_question_in_the_table_shows_everywhere_with_no_other_change(tmp
 def test_the_export_has_the_answers_in_words_only_when_there_is_one(person):  # noqa: F811
     before = services.export_data(person)["files"]
     assert export.ANSWERS_FILE_NAME not in before and export.ANSWERS_FILE_NAME not in before["README.txt"]
-    ok(services.update_settings(person, ANSWERS, "web"))
+    ok(services.update_settings(person, PICKED, "web"))
     files = services.export_data(person)["files"]
     assert rows_of(files, export.ANSWERS_FILE_NAME) == [
         {"question": q.asks, "answer": WORDS.get(q.name, ""), "date": DAY.isoformat()} for q in wants.QUESTIONS]
     assert export.ANSWERS_FILE in files["README.txt"]
     with db.session_scope() as s:  # an answer and a question the table no longer has are given as they are kept
-        s.scalar(select(PersonWant).where(PersonWant.name == "focus")).answer = "swim"
+        s.scalar(select(PersonWant).where(PersonWant.name == "next_step")).answer = "swim"
         s.scalar(select(PersonWant).where(PersonWant.name == "missed")).name = "gone"
     now = rows_of(services.export_data(person)["files"], export.ANSWERS_FILE_NAME)
-    assert (now[0]["answer"], now[3]["question"], now[3]["answer"]) == ("swim", "gone", "push")
+    assert (now[0]["answer"], now[2]["question"], now[2]["answer"]) == ("swim", "gone", "push")
 
 
 @pytest.mark.parametrize("erase", ["purge", "delete_account"])
@@ -180,15 +183,16 @@ def test_both_ways_to_erase_take_the_answers_and_leave_another_persons(person, m
     ok(getattr(account, erase)(person))
     assert held(person) == {} and held(other) == ANSWERS
     if erase == "purge":  # they were never asked
-        assert services.whoami(person)["setup"]["missing"] == list(NAMES)
+        assert services.whoami(person)["setup"]["missing"] == ["towards", *NAMES]
 
 
 def test_the_import_page_and_both_policy_pages_name_the_answers():
     script = (ROOT / "app/static/import.js").read_text(encoding="utf-8")
     columns = ", ".join(f'"{c}"' for c in export.ANSWERS_COLUMNS)
     assert f"all(h, [{columns}])" in script
-    for page in ("privacy", "health_data"):
-        assert "what you want of spotter" in (ROOT / f"app/templates/{page}.html").read_text(encoding="utf-8").lower()
+    for page, words in (("privacy", "what you want of spotter"), ("privacy", "what you work towards"),
+                        ("health_data", "what you work towards")):  # the answers that are left hold nothing of a person's health
+        assert words in (ROOT / f"app/templates/{page}.html").read_text(encoding="utf-8").lower(), (page, words)
 
 
 # ---------------------------------------------------------------- the rule page
@@ -197,16 +201,17 @@ def test_the_rule_page_holds_the_table_of_questions():
     lines = (ROOT / "library/wants.md").read_text(encoding="utf-8").splitlines()
     tables = [[[cell.strip() for cell in line.strip("|").split("|")] for line in found][2:]
               for is_row, found in groupby(lines, lambda line: line.startswith("|")) if is_row]
-    code = lambda names: ", ".join(f"`{name}`" for name in names)  # noqa: E731
-    *questions, orders, parts = tables
+    *questions, parts = tables
     assert questions == [[[c.words, f"`{c.value}`", c.does] for c in q.choices] for q in wants.QUESTIONS]
     assert [line for line in lines if line.startswith("### ")] == [f"### `{q.name}`: {q.asks}" for q in wants.QUESTIONS]
     assert [line for line in lines if line in {q.changes for q in wants.QUESTIONS}] == [q.changes for q in wants.QUESTIONS]
     skips = [re.search(r"`(\w+)`", line) for line in lines if line.startswith("A skip means: ")]
     assert [skip and skip[1] for skip in skips] == [q.skipped for q in wants.QUESTIONS]
-    assert orders == [[f"`{focus}`" if focus else "not answered", code(order.starts), code(order.then), wants.FIRST_GOAL[focus]]
-                      for focus, order in wants.ORDER.items()]
-    assert {row[0].strip("`") for row in parts} == {p for order in wants.ORDER.values() for p in (*order.starts, *order.then)}
+    assert [row[0].strip("`") for row in parts] == list(review.PARTS)
+    at = [next(n for n, line in enumerate(lines) if line.startswith(words)) for words in (
+        f"1. What they work towards, up to {review.NAMED} of them:", "2. The parts below that their goals and aims are about",
+        f"3. The other parts, by how many entries they had in the last {trends.WINDOW_DAYS} days, the most first.")]
+    assert at == [at[0], at[0] + 1, at[0] + 2]
 
 
 # ---------------------------------------------------------------- an action that answers nothing

@@ -13,7 +13,7 @@ Live: https://spottermcp.com
 - **Log by talking.** Say it in a sentence. No forms.
 - **Numbers worked out in code.** Bests, trends and goal pace come from your own log. Every food number is tagged with who supplied it: you, a saved food, the USDA table, or the assistant's estimate.
 - **Your record, not the assistant's.** It lives in Spotter under your sign-in, so the same data is there from any assistant you connect. Use more than one, or switch, with nothing to export or import.
-- **You set the limit.** The assistant can read, log and delete. One switch on Settings turns deleting off. By default the assistant shows you the entry and a link, and you press Delete on that page. On Settings you can choose to say yes in the chat instead. A deleted entry can be restored.
+- **You set the limit.** The assistant can read, log and delete. One switch on Settings turns deleting off. By default the assistant shows you the entry and a link, and you press Delete on that page. On Settings you can choose to say yes in the chat instead. A private note, or something that happened, goes at once when you say so. Anything deleted can be restored.
 - **See it and take it with you.** A web app on the same account (Today, Progress with a page per lift, Goals, Foods, Routines, Settings, How Spotter answers, Set up your AI, Your exercises, Climbs, Private notes, Import, Privacy, Health data, Terms). From Settings you can export your log as a zip, mostly CSV files, or delete the account. Your private notes go in the zip when you tick their box.
 
 ## Set up
@@ -153,8 +153,8 @@ Use Spotter's numbers, not your own. If a number is an estimate, say so.
 Some things are done on the site:
 
 - **Import a file.** The Import page reads a CSV, text, JSON or zip export from another app in your browser, and sends only the rows it matched. You see the preview, then say yes. A long history is written in parts, so you can leave the page. An import can be undone for 90 days; an entry you have changed since stays.
-- **Climbs.** Tell the assistant the grade, how many tries it took and whether you finished it, or add one from Settings. The assistant can read, change and delete one, and say how your climbing is going.
-- **Private notes.** Off until you turn them on in Settings, in two steps: Spotter may keep notes about your training, food and body, and the assistant may read them. Turning the first off deletes them all.
+- **Climbs.** Tell the assistant the grade and whether you finished it, and how many tries it took if you counted, or add one from Settings. The assistant can read, change and delete one, and say how your climbing is going.
+- **Private notes.** What you tell the assistant about yourself: what you work towards, what to keep in mind, your usual week. The boxes you tick when you join turn them on. In Settings you can stop Spotter keeping them or the assistant reading them, and erase them all.
 
 Spotter never receives a photo. The assistant reads a photo of a meal and sends its foods as words and numbers, as estimates with their portions.
 
@@ -167,7 +167,7 @@ Spotter never receives a photo. The assistant reads a photo of a meal and sends 
 - An edit keeps what it replaces. The values from before each edit are kept, the newest 10 an entry for 90 days, and the assistant can undo the last edit, as can a button on most pages. An edit form older than the entry's last change is refused.
 - Feedback goes through the assistant. A note is sent only when the person asks or says yes to an offer, with a cap a person and the same note saved once. The owner alone reads the notes, each with the names of the functions that account called around then, never what was logged. A note is in the person's export and goes with the account.
 - Safety limits: a sized connection pool, a time limit on every query, lock wait and idle transaction, a read limit and a page limit per person (300 each in 10 minutes), a 1 MiB cap on a request (8 MiB of rows on the Import page), and an export limit of one at a time and 5 an hour per person. The database checks its own rules too: a sign and a ceiling on every number a person's row holds, and the closed value lists. A database that is too busy answers that it is busy, not with a crash.
-- A call log with a trace: one row per function call, with a request id that is also on the log lines and the response, the names of the fields sent, the kind of entry and no other value, whether it wrote, and where a failed call stopped. Rows are deleted after 90 days.
+- A call log with a trace: one row per function call, with a request id that is also on the log lines and the response, the names of the fields sent, the kind of entry, the AI app's name and no other value, whether it wrote, and where a failed call stopped. Rows are deleted after 90 days.
 - The tests run by hand before each push: the tests of the files touched, then the whole suite once. A push of docs alone runs the tests that read them.
 - Evals: Claude, Codex or a Gemini host against a local copy with a throwaway person; the server records every call it received, and the eval judges that, not the model's own account of what it did. The cases are in `evals/cases.json` and `evals/switched_cases.json`, 3 runs each. The runner pins each model and its reasoning effort. Each run's result is recorded in `BUILD_LOG.md`, and how the evals run is in `docs/evals.md`.
 

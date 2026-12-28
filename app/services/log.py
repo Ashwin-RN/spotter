@@ -297,8 +297,9 @@ def standing(s, user: User, today: calendar_day, wants: wants_kept.Wants) -> dic
     trends.get_trends' own, trend the sentences of this person's review without its goals, the goals get_goals' own, by id,
     and nearest goals.nearest's. Every target and goal here is beside the day that was asked for (review.tells). No note, no
     series. A read, in the caller's session."""
-    from app.services import review  # here, not above: it reads the record through data, which imports this module
-    held = review.build(s, user, today, wants, with_goals=False)
+    from app.services import memory, review  # here, not above: review reads the record through data, which imports this module
+    notes = memory.shared(s, user.id, today)
+    held = review.build(s, user, today, wants, notes=notes, with_goals=False, unsaid=memory.unsaid_of(notes))
     numbers = [kept for goal in held.numbers if (kept := review.beside(wants, goal, users.units_for(user))) is not None]
     return {"as_of": today.isoformat(),
             **{part: held.figures[part] for part in ("sessions", "cardio", "not_known") if part in held.figures},

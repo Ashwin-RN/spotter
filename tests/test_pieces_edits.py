@@ -116,7 +116,8 @@ def test_a_stale_note_answers_as_it_always_did_and_never_with_its_text(site, sha
     """A refusal's words are followed, so a note's own words are never in one: a read of notes alone gives them."""
     client, token, uid, _ = site
     choose(uid, True, True)
-    note = ok(call(client, token, "log", kind="context", details={"text": "Knee is sore", "subject": "body"}))
+    note = ok(call(client, token, "log", kind="context", details={"text": "Knee is sore", "about": ["body"],
+                                                                    "lasts": "until changed"}))
     choose(uid, True, share)
     for function, more in (("edit_entry", {"text": "x"}), ("restore_entry", {"undo_edit": True}), ("restore_entry", {}),
                            ("delete_entry", {})):

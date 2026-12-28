@@ -1,5 +1,5 @@
 """Notes on every entry, T12: the pages. Every entry a day shows its note, each entry's edit form changes or clears it,
-and the Private notes page takes a note with no kind and no subject and gives the rule to save in an assistant.
+and the Private notes page takes a note with no kind, never one that is about nothing, and gives the rule to save in an assistant.
 Synthetic data only; no network; in-process clients only."""
 
 import functools
@@ -361,67 +361,70 @@ def _heard(monkeypatch, name) -> list:
     return calls
 
 
-def test_a_new_note_starts_with_no_kind_and_no_subject_and_sends_neither(site, monkeypatch):
+def test_a_new_note_starts_with_no_kind_and_nothing_it_is_about_and_sends_what_a_note_must_say(site, monkeypatch):
     client, _, uid, _ = site
     choose(uid, True, False)
     form = note_form(page_of(client, PRIVATE))
     assert choices_of(form, "kind") == (("", "No kind"), "")
-    assert choices_of(form, "subject")[0] == ("", "No subject") and as_sent(form)["subject"] == ""
+    assert as_sent(form)["about"] == "" and choices_of(form, "lasts")[1] == "until changed"
     calls = _heard(monkeypatch, "save")
     assert post(client, PRIVATE, **{**as_sent(form), "text": OTHER}).status_code == 303
-    assert calls == [(uid, {"text": OTHER}, "web")]
+    assert calls == [(uid, {"text": OTHER, "about": "", "lasts": "until changed"}, "web")]  # the kind alone is left out
 
 
-def test_an_emptied_kind_or_subject_is_sent_as_null_and_one_not_posted_is_not_sent(site, monkeypatch):
+def test_an_emptied_kind_is_sent_as_null_an_emptied_about_as_nothing_and_one_not_posted_is_not_sent(site, monkeypatch):
     client, _, uid, _ = site
     choose(uid, True, False)
     note_id = ok(save(uid, OTHER, by="web"))["id"]
     form = note_form(page_of(client, PRIVATE), note_id)
-    assert choices_of(form, "kind") == (("", "No kind"), "constraint")
-    assert choices_of(form, "subject") == (("", "No subject"), "body")
+    assert choices_of(form, "kind") == (("", "No kind"), "limit")
+    assert as_sent(form)["about"] == "body"
     calls = _heard(monkeypatch, "edit")
     drawn = {**as_sent(form), "action": "edit"}
-    assert post(client, PRIVATE, **{**drawn, "kind": "", "subject": ""}).status_code == 303
-    assert post(client, PRIVATE, **{**drawn, "subject": ""}).status_code == 303
-    assert post(client, PRIVATE, **{**{k: v for k, v in drawn.items() if k not in ("kind", "subject")},
+    assert post(client, PRIVATE, **{**drawn, "kind": "", "about": ""}).status_code == 303
+    assert post(client, PRIVATE, **{**drawn, "about": ""}).status_code == 303
+    assert post(client, PRIVATE, **{**{k: v for k, v in drawn.items() if k not in ("kind", "about")},
                                     "text": "x"}).status_code == 303
     assert post(client, PRIVATE, **{**drawn, "date": ""}).status_code == 303  # a note always has its day
-    assert [sent[2] for sent in calls] == [{"note_kind": None, "subject": None, "revision": 1},
-                                           {"subject": None, "revision": 1}, {"text": "x", "revision": 1},
+    assert [sent[2] for sent in calls] == [{"note_kind": None, "about": "", "revision": 1},
+                                           {"about": "", "revision": 1}, {"text": "x", "revision": 1},
                                            {"revision": 1}]
 
 
-def test_a_stored_note_with_neither_is_drawn_in_words_with_the_button_that_ends_it(site, monkeypatch):
+def test_a_stored_note_with_no_kind_about_nothing_in_particular_is_drawn_in_words_with_the_button_that_ends_it(site, monkeypatch):
     client, _, uid, _ = site
     choose(uid, True, False)
     note_id = ok(save(uid, OTHER, by="web"))["id"]
     as_it_is = memory.own_notes(uid)
     held = as_it_is["active"][0]
     monkeypatch.setattr(memory, "own_notes", lambda user_id: {
-        "active": [{**held, "kind": None, "subject": None}], "history": [], "deleted": []})
+        "active": [{**held, "kind": None, "about": ["general"]}], "history": [], "deleted": []})
     form = note_form(page_of(client, PRIVATE), note_id)
     facts = dict(zip((n.text() for n in form.find_all("dt")), (n.text() for n in form.find_all("dd"))))
-    assert (facts["Kind"], facts["Subject"]) == ("No kind", "No subject")
-    assert "None" not in (facts["Kind"], facts["Subject"])
-    assert choices_of(form, "kind")[1] == "" == choices_of(form, "subject")[1]
+    assert (facts["Kind"], facts["About"]) == ("No kind", "general")
+    assert "None" not in (facts["Kind"], facts["About"])
+    assert choices_of(form, "kind")[1] == "" and as_sent(form)["about"] == "general"
     assert [b.attrs["value"] for b in form.find_all("button")] == ["edit", "resolved", "delete"]
 
 
-def test_a_note_with_no_kind_and_no_subject_is_saved_shown_cleared_and_ended_from_the_page(site):
+def test_a_note_with_no_kind_is_saved_shown_cleared_and_ended_from_the_page_and_never_with_no_about(site):
     """The page and the note store together."""
     client, _, uid, _ = site
     choose(uid, True, False)
     form = note_form(page_of(client, PRIVATE))
-    r = post(client, PRIVATE, **{**as_sent(form), "text": OTHER})
+    assert post(client, PRIVATE, **{**as_sent(form), "text": OTHER}).status_code == 400 and notes(uid) == 0
+    r = post(client, PRIVATE, **{**as_sent(form), "text": OTHER, "about": "knee"})
     assert r.status_code == 303 and "saved=note" in r.headers["location"]
     kinded = ok(save(uid, NOTE, by="web"))["id"]
     form = note_form(page_of(client, PRIVATE), kinded)
-    r = post(client, PRIVATE, **{**as_sent(form), "action": "edit", "text": NOTE, "kind": "", "subject": ""})
+    r = post(client, PRIVATE, **{**as_sent(form), "action": "edit", "text": NOTE, "kind": "", "about": ""})
+    assert r.status_code == 400 and note_row(uid, kinded).revision == 1
+    r = post(client, PRIVATE, **{**as_sent(form), "action": "edit", "text": NOTE, "kind": "", "about": "knee"})
     assert r.status_code == 303 and "saved=edited" in r.headers["location"]
     row = note_row(uid, kinded)
-    assert (row.kind, row.subject, row.text) == (None, None, NOTE)
+    assert (row.kind, row.about, row.text) == (None, '["part:knee"]', NOTE)
     page = page_of(client, PRIVATE)
-    assert page.count("<dd>No kind</dd>") == page.count("<dd>No subject</dd>") == 2 and notes(uid) == 2
+    assert page.count("<dd>No kind</dd>") == page.count("<dd>knee</dd>") == 2 and notes(uid) == 2
     form = note_form(page, kinded)
     assert "resolved" in [b.attrs["value"] for b in form.find_all("button")]
     r = post(client, PRIVATE, action="resolved", id=str(kinded), revision=str(row.revision))

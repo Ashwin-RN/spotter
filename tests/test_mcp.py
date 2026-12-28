@@ -444,7 +444,7 @@ def _every_result(client: TestClient, token: str, held: list[type]) -> dict[str,
         return result["structuredContent"]
 
     who = keep("whoami")  # no time zone yet: carries time_zone_note
-    keep("update_settings", dict.fromkeys(("next_step", "detail", "missed"), None) | {"focus": "lose_weight"})  # settled: offer
+    keep("update_settings", dict.fromkeys(("towards", "next_step", "detail"), None) | {"missed": "briefly"})  # settled: offer
     keep("update_settings", {"time_zone": "UTC"})  # and nothing is logged before one is set
     today = date.fromisoformat(who["today"])
     keep("what_is_logged")  # data-on-request.md: nothing logged, its note
@@ -485,6 +485,7 @@ def _every_result(client: TestClient, token: str, held: list[type]) -> dict[str,
     keep("set_goal", {"kind": "bodyweight", "target_value": 76, "target_date": target_date})
     keep("get_progress", {"exercise": "Back Squat"})
     keep("get_progress")
+    keep("update_settings", {"towards": [f"goal:{lift_goal['id']}"]})  # first-chat.md A3: what comes first
     keep("set_goal", {"goal_id": lift_goal["id"], "status": "hit"})  # closed: note
     keep("update_settings", {"time_zone": "Asia/Kolkata"})  # changed
     keep("update_settings", {"time_zone": "Asia/Kolkata"})  # already set: nothing changed
@@ -579,6 +580,11 @@ def _every_result(client: TestClient, token: str, held: list[type]) -> dict[str,
     keep("save_routine", {"name": "Pull day", "lifts": [{"exercise": "Barbell Row", "sets": 3, "reps": 8,
                                                          "weight_lb": 135}]}, as_token=lb_token)
     keep("delete_entry", as_it_is("bodyweight", weighed["id"]), as_token=lb_token)
+    for word in ("Lisbon work", "Lisbon rest"):  # notebook.md, E: two fit, so each is listed, then one, which is dropped
+        assert "error" not in call(client, lb_token, "log", {"kind": "event", "details": {"about": "away", "word": word}})[
+            "structuredContent"]
+    assert len(keep("delete_entry", {"about": "Lisbon"}, as_token=lb_token)["matches"]) == 2
+    assert keep("delete_entry", {"about": "Lisbon rest"}, as_token=lb_token)["deleted"] is True
     # log and guide (log-and-guide.md), for a fifth person: each kind through log, its answer held to its kind's
     # model; guide's topic log, a kind with parts and measurement's note, so every GuideResult field is used.
     log_token = sign(claims(sub="user_01LOG", email="log@example.com", name="Log"))
@@ -640,7 +646,7 @@ GAINED = {
     "get_log": {"before", "complete", "import_note", "standing", "next_step", "wishes"},
     "edit_entry": {"revision", "day", "undo", "proposal", "expires_at", "results", "held"},
     "restore_entry": {"revision", "day", "undo", "proposal", "expires_at", "results"},
-    "delete_entry": {"revision"}, "find_food": {"repeat"}, "save_food": {"revision"}, "save_routine": {"revision"},
+    "delete_entry": {"revision", "matches"}, "find_food": {"repeat"}, "save_food": {"revision"}, "save_routine": {"revision"},
     "save_program": {"revision"}, "get_trends": {"import_note", "not_known", "wishes", *CONTEXT_FIELDS},
     "get_goals": {"wishes", *CONTEXT_FIELDS}, "get_figures": CONTEXT_FIELDS,  # first-time-set-up.md: the notes with it
     "import_entries": {"token", "expires_at", "batch", "changed", "more_changed", "accepted", "weight_review"},
@@ -721,7 +727,7 @@ def test_the_arguments_are_typed_parameters(http):
         "time_zone", "calorie_target_kcal", "protein_target_g", "carbs_target_g", "fat_target_g",
         "target_sessions_per_week", "target_cardio_minutes_per_week",
         "add_back_exercise_kcal", "weight_unit", "distance_unit",
-        "suggest_questions", "focus", "next_step", "detail", "missed", "key"]  # first-time-set-up.md 2: the 4 answers. macros-and-asking.md P3: the daily goals; figures-phase-1.md 1n: the questions
+        "suggest_questions", "towards", "next_step", "detail", "missed", "key"]  # first-chat.md A3 and first-time-set-up.md 2: the answers. macros-and-asking.md P3: the daily goals; figures-phase-1.md 1n: the questions
     assert list(schemas["find_food"]["properties"]) == ["query", "limit", "repeat", "food_id", "servings"]
     assert list(schemas["log_food"]["properties"]) == ["entries", "date", "allow_repeat", "key"]
     assert list(schemas["log_food"]["$defs"]["FoodEntryIn"]["properties"]) == [
@@ -1158,7 +1164,7 @@ OPTIONAL_ARGUMENTS = {
                         "protein_target_g": 150, "carbs_target_g": 250, "fat_target_g": 70,  # macros-and-asking.md
                         "target_cardio_minutes_per_week": 150, "add_back_exercise_kcal": True, "weight_unit": "lb",
                         "distance_unit": "mi", "suggest_questions": False,
-                        "focus": "lose_weight", "next_step": "no", "detail": "full", "missed": "briefly"},
+                        "towards": ["goal:3", "note:12"], "next_step": "no", "detail": "full", "missed": "briefly"},
     "get_log": {"date": "2026-01-02", "days": 7},
     "edit_entry": {"revision": 3, "date": "2026-01-02", "notes": "Notes", "sets": squat(105), "kg": 80.5, "lb": 177.5, "value": 84.5,
                    "word": "flu", "moment": "after", "method": "seated",
@@ -1194,8 +1200,9 @@ OF_ANOTHER_CALL = {
                    "weight", "distance",  # in place of kg, lb, distance_km and distance_mi: tests/test_calls_reading.py
                    "details", "set_details",  # what was said beside the numbers: tests/test_details_said.py
                    "text", "state", "until", "note_kind", "subject", "body_region",
-                   "for_date"},  # a note's alone, taken only with notes on: tests/test_notes_surface.py
+                   "about", "lasts", "unsaid", "for_date"},  # a note's alone, taken only with notes on: tests/test_notes_surface.py
     "restore_entry": {"items"},  # tests/test_calls_items.py
+    "delete_entry": {"about"},  # in place of kind and entry_id: tests/test_notebook.py
     "get_log": {"before"},  # in place of date: tests/test_rebirth_folded.py
     "find_food": {"repeat", "food_id", "servings"},  # another service's: tests/test_rebirth_folded.py
     "get_data": {"queries", "view"},  # in place of area, and of area context alone: tests/test_rebirth_folded.py
@@ -1291,12 +1298,13 @@ def test_the_argument_table_lists_every_optional_argument(http):
         keyed = {"key"} if tool["name"] in services.WRITE_FUNCTIONS else set()
         name = tool["name"]
         if name == "get_figures":  # its one service takes them as they are named: tests/test_calls_surface.py
-            assert (optional, schema["required"]) == ({"over", "from_date", "to_date", "context"}, ["show"])
+            assert (optional, schema.get("required", [])) == (  # one-read.md B: show may be left out beside a question
+                {"show", "question", "about", "then", "over", "from_date", "to_date", "context"}, [])
             continue
         assert not set(OPTIONAL_ARGUMENTS[name]) & OF_ANOTHER_CALL.get(name, set()), name
-        # With items or queries in their place, a kind, an entry_id or an area is asked for by the answer, not the
+        # With items, queries or a delete's about in their place, a kind, an entry_id or an area is asked for by the answer, not the
         # schema (docs/rebirth.md, Stage 10, fewer calls).
-        asked = set(REQUIRED.get(name, {})) if {"items", "queries"} & OF_ANOTHER_CALL.get(name, set()) else set()
+        asked = set(REQUIRED.get(name, {})) if {"items", "queries", "about"} & OF_ANOTHER_CALL.get(name, set()) else set()
         assert optional == set(OPTIONAL_ARGUMENTS[name]) | OF_ANOTHER_CALL.get(name, set()) | asked | keyed, name
         assert set(schema.get("required", [])) == set(REQUIRED.get(name, {})) - asked, name
 
@@ -1592,7 +1600,7 @@ def test_the_permission_switch_cannot_be_set_through_update_settings(http, monke
         "add_back_exercise_kcal", "weight_unit", "distance_unit", "key",  # units.md decision 3
         "protein_target_g", "carbs_target_g", "fat_target_g",  # macros-and-asking.md P3
         "suggest_questions",  # figures-phase-1.md 1n
-        "focus", "next_step", "detail", "missed"}  # first-time-set-up.md 2
+        "towards", "next_step", "detail", "missed"}  # first-chat.md A3, first-time-set-up.md 2
     assert not any("claude_can" in t["inputSchema"].get("properties", {})
                    for t in [*tools.values(), *tool_list(http, sign())])
     # And in practice: an extra claude_can is refused before the service (inputs.md D1: was dropped); the stored
@@ -2080,7 +2088,8 @@ CARDIO_WORDS = ("When the person's words fit more than one activity", "more than
                 "with nothing to go on, the walk", "Say in your reply which one was taken", "edit_entry",
                 "Never ask first")
 DELETE_WORDS = ("Delete only the entry the person named", "ask which first", "never call delete_entry on a guess",
-                "The first delete_entry call deletes nothing: show the person the entry and its link",
+                "Notes and events go at once, by about. Else a first delete_entry call deletes nothing: show the person the entry "
+                "and its link",
                 "say what was deleted and that restore_entry brings it back")  # switch decision 15: the new rule
 # 2026-12-15, the owner's yes (delete by link): the first call shows the entry and its link, not "returns the entry".
 
@@ -2532,9 +2541,10 @@ def test_the_new_reads_run_at_both_settings(http, monkeypatch, level):  # switch
 # word for word. log's kind words name sleep, steps, resting heart rate and water.
 GOALS_SENTENCE = ("Goals: a goal by the end of a month takes that month's last day as target_date, the next such day "
                   "after today.")
-# first-time-set-up.md, the note of 2026-12-27: one function for how it is going, in one sentence of the opening text.
+# first-time-set-up.md, the note of 2026-12-27: one function for how it is going, in one sentence of the opening text. With
+# the question itself since one-read.md, B.
 # OVERALL_RULE and GOALS_RULE stay in the descriptions of get_trends and get_goals.
-GOING_SENTENCE = ("For how they are doing, as a whole, in one thing or several together, or on a goal, use get_figures.")
+GOING_SENTENCE = "For advice, a plan, a why, or how they are doing, use get_figures once, with question."
 OPENING_SENTENCE = "Spotter is the person's own record of lifts, body weight, measurements, food, cardio and goals."
 ROUTING_SENTENCE = "Record entries with write_log: what one message holds goes in one call, as items."
 

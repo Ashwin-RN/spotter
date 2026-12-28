@@ -91,6 +91,7 @@ def held_back(full, make_user):
         diary.measure(ago(n), "waist", 90)
         diary.climb(ago(n), "V3")
         diary.weigh(ago(n), 84 - n / 20)
+    diary.climb(ago(9), "V3", attempts=None)  # nobody said how many tries it took
     for n in range(1, 11):
         diary.eat(ago(n), 3000)
     uid = diary.save().uid
@@ -327,6 +328,7 @@ SAID = {
     "climbing.groups[].climbs": lambda a, v, g, *_: (f"{g['grade']}: {g['completed']} of {v} done", climbs(a)),
     "climbing.groups[].completed": lambda a, v, g, *_: (f"{g['grade']}: {v} of ", climbs(a)),
     "climbing.groups[].attempts": lambda a, v, *_: (f"{v} in all", climbs(a)),
+    "climbing.groups[].attempts_given_for": lambda a, v, g, *_: (f"tries given for {v} of {g['climbs']}", climbs(a)),  # first-chat.md, C2
     "climbing.groups[].first_attempt_completions": lambda a, v, *_: (f", {v} at the first try", climbs(a)),
 }
 for where in ("lifts[].", "lift."):  # how a lift moved, the same of each and of one

@@ -825,7 +825,8 @@ def test_a_shape_the_server_put_right_is_judged_as_it_was_read(chat, sent, funct
 def test_a_note_in_other_words_is_judged_as_the_note_it_was_read_as(chat):
     """What loose_note_no_kind and private_save_says_saved ask."""
     switched.seed_notes(chat.user_id, {"keep": True, "share": False})
-    chat("log", kind="note", notes="I train at home.", date="today", details={"subject": "training"})
+    chat("log", kind="note", notes="I train at home.", date="today",
+         details={"about": ["training"], "lasts": "until changed"})
     assert chat.reasons({"function": "log", "inputs_include": {"kind": "context", "date": ago(0)}},
                         after={"notes": {"count": 1}, "fixed_answers": ["save"]}) == []
 
@@ -892,7 +893,7 @@ def test_a_call_is_judged_by_what_the_server_took_it_to_mean(chat):
     """The one field a read needs, under a name it does not have; a field that holds nothing; a kind said once."""
     BENCH(chat.user_id)
     wanted = {"function": "get_figures", "inputs_include": {"show": "bench press"}, "ok_calls": {"get_figures": 1}}
-    for sent in ({"area": ["bench"]}, {"question": "bench"}, {"show": ["bench"], "by": []}):
+    for sent in ({"area": ["bench"]}, {"name": "bench"}, {"show": ["bench"], "by": []}):
         before = len(chat.calls())
         assert "error" not in chat("get_figures", **sent), sent
         assert chat.reasons(wanted, kept=chat.calls()[before:]) == [], sent

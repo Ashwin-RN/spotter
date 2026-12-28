@@ -2815,3 +2815,33 @@ Written 2026-12-26. Built 24 to 26 December 2026 on the branch `rebuild/figures`
 - Not tried: a migration while people use the site, and a real person's record.
 - "Sets near failure a week" takes 0.4 to 1.9 seconds on 10 years of entries.
 - Climbs, goals, events and a person's own numbers are in the export and are not brought in by an import: `docs/rebirth.md`.
+
+## The notebook, the one read and the first chat
+
+Written 2026-12-28. Built 27 and 28 December 2026 on the branch `rebuild/figures`, and released with the figures rebuild above. Contracts: `docs/contracts/notebook.md`, `one-read.md`, `first-chat.md`.
+
+| Part | What it did |
+|---|---|
+| The notebook | A note is a limit, an aim, something they are trying or a fact, with what it is about and how long it holds. It is saved in the same call as a workout or a meal, and dropped in one. Migration 0040 |
+| The one read | `get_figures` takes the question and gives the figures with what bears on them: limits, what they are trying, aims, what led there. A figure a person never wants brought up is in no answer until they ask for it |
+| What leads an answer | Their goals and aims, in their order, then what they log most |
+| The first chat | The set-up is asked in the person's own assistant, in two messages. Each question can be skipped |
+| The function list | 20 functions: 4 open in full, 16 as a line each with a page in `guide`. The older names still answer |
+| Smaller | A climb with no number of tries. The log of calls holds the name of the AI app |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The whole suite with `-W error`, on `d1e400e`, 328 files, a process each | 19,570 passed, 0 failed. Two files of these (593 tests) could not open their database while 16 processes started at once, and passed when run again |
+| PostgreSQL, a made-up database: every migration up and down, a note of every older sort through 0040, 1,800 pairs of calls at once, the older version to the head with 341,592 rows | 64 checks, 0 failed. Run on `e86b8f0`: the two commits after it change tests and a contract alone |
+| Test chats, Sonnet 5.6, 24 different ones, 1 to 4 runs each, read one by one | Each did what was asked. 2 ended on a line such as "now writing up the summary" after the work was done |
+
+### What the review of the joined code found
+
+11 faults by one outside reviewer: 8 put right, 3 left. A retry with one key can show that a private note's words differ, and can show a limit that was added since. A client that still holds the older function list has to start a new chat.
+
+### Open
+
+- The entry above says the live database has to be copied before 0038. The owner chose no copy: nobody else uses it yet.
+- An average in grams is given to 2 decimals, such as 129.75 g of protein.

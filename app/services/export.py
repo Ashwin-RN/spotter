@@ -75,7 +75,7 @@ import_mappings.csv, with its README.txt line then. Nothing of import_parts is c
 
 No file carries a private note, its versions or the two choices, unless notes is True (the person ticked Include my
 private notes on Settings): then context.json has them (memory.export: the choices, every note with its state and
-revision, deleted ones included, and the versions still kept), and README.txt names it.
+revision, deleted ones included, the versions still kept and the person's order), and README.txt names it.
 
 What a person said of a set, a workout, a cardio entry or a climb beside its numbers (app/details.py) is a column for each
 detail, by its name in shapes.DETAILS, last in the file of its kind (DETAILED): blank where nobody said it, an amount in the
@@ -113,8 +113,9 @@ from sqlalchemy.orm import aliased
 
 from app import details, fitness_store, import_store, measure_store, memory_store, shape_store, shapes
 from app import weight_store as store
-from app import db, formatting, users, wants
+from app import db, formatting, users
 from app.models import Exercise, ExerciseAlias, Feedback, User
+from app.services import wants as kept_wants
 from app.services.common import VERSION_DAYS, no_account, version_sets
 from app.want_store import PersonWant
 
@@ -153,11 +154,12 @@ TABLES = {
     "program_metadata.csv": (fitness_store.PlanProgram, {}),
     "fitness_revisions.csv": (fitness_store.Revision, {}),
     "plan_changes.csv": (fitness_store.PlanChange, {}),
-    # The memory store's three tables go in context.json, and only when the person ticks the box. Never in ORDER, so no
+    # The memory store's four tables go in context.json, and only when the person ticks the box. Never in ORDER, so no
     # default export writes them.
     "context.json (notes)": (memory_store.MemoryNote, {}),
     "context.json (revisions)": (memory_store.MemoryRevision, {}),
     "context.json (choices)": (memory_store.MemoryChoice, {}),
+    "context.json (order)": (memory_store.PersonOrder, {}),
 }
 # Beside each entry: its revision, the zone its date was taken in and the time when it is known.
 TIMED = ("id", "occurred_at", "original_time", "zone", "revision")
@@ -390,8 +392,9 @@ FILE_WORDS = {OWN_FILE_NAME: OWN_FILE, BATCHES_FILE_NAME: BATCHES_FILE, MAPPINGS
 # context.json, when the person ticked Include my private notes.
 NOTES_FILE = """  context.json        your private notes, here because you ticked Include my private notes: choices
                       holds keep, share and their revision; notes each note, deleted ones included,
-                      with its kind, subject, state and revision; revisions what a note held before
-                      each change, as JSON, kept for 90 days
+                      with its kind, what it is about, how long it lasts, its state and revision;
+                      revisions what a note held before each change, as JSON, kept for 90 days;
+                      order the order you gave your goals and notes
 """
 
 
@@ -665,10 +668,8 @@ def _files(s, user: User, names: dict, climbs, words: dict):
 
 
 def _answer_row(user: User, row: PersonWant) -> list:
-    """A row of your_answers.csv, in the words of app/wants.py: as it is kept where the table no longer has it."""
-    question = wants.BY_NAME.get(row.name)
-    choice = question.of(row.answer) if question else None
-    return [question.asks if question else row.name, choice.words if choice else row.answer, users.today_for(user, row.at)]
+    """A row of your_answers.csv, in the words a person reads (app/services/wants.py)."""
+    return [*kept_wants.as_read(row), users.today_for(user, row.at)]
 
 
 def _columns(s, model, columns, user_id: int) -> tuple[list[str], object]:

@@ -72,7 +72,7 @@ class _Climb(NamedTuple):
     entry: int
     scale: str
     grade: str
-    attempts: int
+    attempts: int | None
     completed: bool
     details: dict
 
@@ -327,6 +327,18 @@ def _percent(part: Fraction) -> str:
     return formatting.show(float(part * 100), "percent")
 
 
+def _tries(m, row: lifting.Grade) -> list[str]:
+    """What is said of the tries at a grade: nothing where none were given, and for how many climbs when not for all."""
+    if row.tries is None:
+        return []
+    first = f"{_n(row.first_try)} at the first try" + (
+        f", {_percent(row.first_share)}" if row.first_share is not None else "")
+    added = _many(row.tries, "tries") if row.tries_each is None else (
+        f"{_many(row.tries_each, 'tries')} for each done" + ("" if m.page else f", {_n(row.tries)} in all"))
+    return [*([first] if row.done else []), added,
+            *([f"tries given for {_n(row.given)} of {_n(row.climbed)}"] if row.given < row.climbed else [])]
+
+
 def grade(m, want: Want) -> list[Read]:
     title = _title(m, want)
     held = _climbs(m, "climbs", m.first, m.last)
@@ -340,16 +352,14 @@ def grade(m, want: Want) -> list[Read]:
         done = f"{_n(row.done)} of {_n(row.climbed)} done"
         if row.done_share is not None:
             done += f", {_percent(row.done_share)}"
-        first = f"{_n(row.first_try)} at the first try" + (
-            f", {_percent(row.first_share)}" if row.first_share is not None else "")
-        tries = _many(row.tries, "tries") if row.tries_each is None else (
-            f"{_many(row.tries_each, 'tries')} for each done" + ("" if m.page else f", {_n(row.tries)} in all"))
-        words = ", ".join((done, first, tries) if row.done else (done, tries))
+        words = ", ".join([done, *_tries(m, row)])
         rows.append(_row(f"{row.scale} {row.grade}", name, row.done, words, f"{name}: {words}"))
     rows, more = _capped(rows, "more grades")
     unread = [row.grade for row in found if _place(row.scale, row.grade) is None]
-    says = [f"{title}: {_n(sum(row.done for row in found))} done of {_n(len(held))} climbed, "
-            f"{_n(sum(row.first_try for row in found))} at the first try, {m.dates}."]
+    given = sum(row.given for row in found)
+    first = [f"{_n(sum(row.first_try for row in found))} at the first try" + (
+        f" of the {_n(given)} with their tries given" if given < len(held) else "")] if given else []
+    says = [", ".join([f"{title}: {_n(sum(row.done for row in found))} done of {_n(len(held))} climbed", *first, m.dates]) + "."]
     rest = ["The hardest grade is first in each scale." if several else "The hardest grade is first."]
     if any(row.climbed < lifting.GRADE for row in found):
         rest.append(f"A grade gets a share from {lifting.GRADE} climbs.")
@@ -374,7 +384,8 @@ def never_done(m, want: Want) -> list[Read]:
         return _read(m, want, title, (f"{title}: none {m.within}.", counts))
     rows = []
     for row in found:
-        words = f"{_many(row.tries, 'tries')} in {_many(row.entries, 'entries')}, {_span(m, row.first, row.last)}"
+        within = _many(row.entries, "entries") if row.given in (0, row.entries) else f"{_n(row.given)} of {_many(row.entries, 'entries')}"
+        words = ("" if row.tries is None else f"{_many(row.tries, 'tries')} in ") + f"{within}, {_span(m, row.first, row.last)}"
         rows.append(_row(row.name, row.name, row.tries, words, f"{row.name}: {words}"))
     rows, more = _capped(rows, "more climbs")
     says = f"{title}: {_many(len(found), 'climbs')} with a name, the latest first."

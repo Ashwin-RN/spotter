@@ -49,7 +49,7 @@ old models and, with migration 0038, the 16 old tables. The last commit that has
   goal's target, date or status, or of the program's name, start or weeks, is also kept as a dated row in
   plan_change, which stays after the versions are gone. Targets stay on the account: they are settings.
 - A note keeps its versions in memory_revision, never in fitness_revision, for 90 days. Two choices, keep and share,
-  start off. Keep off erases every note. The person's own notes page needs keep only; the assistant reads notes only
+  follow the boxes ticked when joining until the person chooses. Keep off erases nothing. The person's own notes page needs keep only; the assistant reads notes only
   with share on too. The export carries notes only when the person ticks Include my private notes.
 - Every change of the two choices empties the answers kept for the person's write keys. The health purge turns both
   choices off and moves their revision on; it never deletes the row, so a Settings form from before stays stale.

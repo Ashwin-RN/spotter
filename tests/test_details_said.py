@@ -374,8 +374,8 @@ def test_a_log_that_is_refused_keeps_no_word(site):
 
 # In characters, before 2e and 2l: the list of functions as compact JSON, the first instructions, and guide's answer of a
 # topic. Phase 3's rows may add 700 more to the first and 700 a topic of its own.
-# The first instructions are 4,094 since the short list, which put them in a new order (docs/contracts/first-time-set-up.md).
-TOOLS_BEFORE, INSTRUCTIONS_BEFORE = 302_501, 4_094
+# The first instructions are 4,074 since one read answers a question (docs/contracts/one-read.md).
+TOOLS_BEFORE, INSTRUCTIONS_BEFORE = 302_501, 4_074
 GUIDE_BEFORE = {"lifts": 3_883, "cardio": 3_042, "climb": 0}
 
 

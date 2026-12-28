@@ -1,6 +1,6 @@
-# What a person wants: 4 questions, and what the answers change
+# What a person wants: 3 questions, and what the answers change
 
-A new person is asked 4 questions, once. This file holds the questions, what each answer changes, the order of a review and the first goal to offer. The words are those of `app/wants.py`, and a test holds the tables here equal to it: change them there first.
+A new person is asked 3 questions, once. This file holds the questions, what each answer changes, the order of a review and the first goal to offer. What they work towards is no question here: they say it in their own words, and it is kept as goals and aims. The words are those of `app/wants.py`, and a test holds the tables here equal to it: change them there first.
 
 ## Rules over all
 
@@ -10,20 +10,6 @@ A new person is asked 4 questions, once. This file holds the questions, what eac
 - Answered, skipped and not asked are three states. A skip is never asked again. A person changes an answer on Settings, or by saying so.
 
 ## The questions, and what each answer changes
-
-### `focus`: What matters most to you right now?
-
-What comes first when you ask how you are doing, and the first goal your AI offers.
-
-| Answer | Kept as | What Spotter then does |
-|---|---|---|
-| Lift heavier | `lift_heavier` | Starts with your main lifts. |
-| Put on muscle | `put_on_muscle` | Starts with your sets for each muscle, then food. |
-| Lose weight | `lose_weight` | Starts with your body weight, then food. |
-| Get fitter, or train for a race or a sport | `get_fitter` | Starts with your cardio, then lifting. |
-| Stay consistent | `stay_consistent` | Starts with your weeks in a row. |
-
-A skip means: nothing is put in another order.
 
 ### `next_step`: Should your AI suggest what to do next in training?
 
@@ -58,23 +44,24 @@ Where a missed target stands when you ask how you are doing.
 |---|---|---|
 | Only when I ask | `when_asked` | It is left out until you ask about it. |
 | Briefly, at the end | `briefly` | One sentence, last. |
-| Tell me straight | `straight` | It comes first, said plainly. |
-| Push me | `push` | It comes first, with what is left to do. Never about food or body weight. |
+| Tell me straight | `straight` | Said plainly: a goal in its place, a target after your goals. |
+| Push me | `push` | Said plainly, with what is left to do. Never about food or body weight. |
 
 A skip means: the same as `briefly`.
 
 ## The order of a review, and the first goal
 
-A review answers "How am I doing?". It holds the parts its row names, in that order, and no other. The person's goals stand beside the part they are about.
+A review answers "How am I doing?". It says, in this order:
 
-| `focus` | A review starts with | Then | The first goal to offer |
-|---|---|---|---|
-| not answered | `body`, `food` | `sessions`, `cardio`, `weeks`, `maintenance`, `lifts` | a goal with a date, such as a body weight or a lift |
-| `lift_heavier` | `lifts` | `sessions`, `weeks`, `body`, `food`, `maintenance`, `cardio` | a lift, to a weight they name, by a date |
-| `put_on_muscle` | `muscles`, `food` | `lifts`, `body`, `sessions`, `weeks`, `maintenance`, `cardio` | a tape measurement, or a body weight going up, by a date |
-| `lose_weight` | `body`, `food` | `maintenance`, `sessions`, `cardio`, `weeks`, `lifts` | a body weight by a date, then a lift that must not get worse |
-| `get_fitter` | `cardio`, `sessions` | `lifts`, `weeks`, `body`, `food`, `maintenance` | a time over a distance, a distance in one go, or cardio minutes a week |
-| `stay_consistent` | `weeks` | `sessions`, `cardio`, `lifts`, `body`, `food`, `maintenance` | workouts a week |
+1. What they work towards, up to 3 of them: open goals, goals to stay inside of, and aims. They come in the order the person gave. What has no place comes after it: goals by the nearest end, then aims, the newest first. The others are counted.
+2. The parts below that their goals and aims are about, in that order.
+3. The other parts, by how many entries they had in the last 28 days, the most first. With no goal and no aim a review starts here.
+
+- A goal gets where it stands. With nothing logged for it, nobody can tell yet, and the review says what to log.
+- An aim gets the person's own words in quotes, on how many days it was logged and the last one. Never a score.
+- One that is behind stays in its place. The answer to `missed` says how it comes up: its name alone, its name with where it stands in the one sentence at the end, where it stands, or that with what is left to do.
+- A figure they never want to hear is in none of it, nor is a goal about it.
+- The answers for a week, a month or any other days start the same way, and a page draws the parts in the same order.
 
 | Part | What it says |
 |---|---|

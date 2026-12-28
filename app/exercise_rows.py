@@ -7,7 +7,8 @@ Movement fields; a field left out takes its default there. Muscles: the free-exe
 source_entry (yuhonas/free-exercise-db on GitHub, The Unlicense), its primary muscles at 1 and secondary at 0.5;
 muscle_source says whether the entry is the lift's own (fedb), another movement's near it (fedb_near) or none
 (ours). A cardio row's MET and code are a row of the 2024 Adult Compendium of Physical Activities (Herrmann SD et
-al., pacompendium.com, CC BY-NC-ND 4.0).
+al., pacompendium.com, CC BY-NC-ND 4.0). Its works, the muscles it uses most, are Spotter's own words with no source
+behind them: a limit on the knee reaches a run by them, and no set or figure is counted by them.
 
 A comment above a row says why a pick was made: a near entry, a load, a name. Above a cardio row it first quotes
 the Compendium row's description, after "Compendium:". A comment's later lines are indented two more spaces.
@@ -1296,117 +1297,144 @@ ROWS: list[dict] = [
     # Compendium: Walking, treadmill, 3.0 to 3.4 mph (4.8 to 5.5 km/h), 0% grade
     {"key": "treadmill_walk", "name": "Treadmill Walk", "kind": "cardio", "category": "walk",
      "measures": ("time", "distance", "speed", "pace", "incline"),
-     "aliases": ("treadmill walking", "walk on the treadmill"), "met": 3.8, "compendium_code": "17355"},
+     "aliases": ("treadmill walking", "walk on the treadmill"), "met": 3.8, "compendium_code": "17355",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Running, 6-6.3 mph (10 min/mile)
     # No motorised-treadmill running row: the plain running row, as live.
     {"key": "treadmill_run", "name": "Treadmill Run", "kind": "cardio", "category": "run",
      "measures": ("time", "distance", "speed", "pace", "incline"), "aliases": ("treadmill running", "treadmill jog",
-     "run on the treadmill"), "met": 9.3, "compendium_code": "12050"},
+     "run on the treadmill"), "met": 9.3, "compendium_code": "12050",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Walking, 2.8 to 3.4 mph, level, moderate pace, firm surface
     # Row text from app/exercises.py; that row was not read again here.
     {"key": "outdoor_walk", "name": "Outdoor Walk", "kind": "cardio", "category": "walk",
      "measures": ("time", "distance", "pace"), "aliases": ("outdoor walking", "walk outside"), "met": 3.8,
-     "compendium_code": "17190"},
+     "compendium_code": "17190",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Running, 6-6.3 mph (10 min/mile)
     {"key": "outdoor_run", "name": "Outdoor Run", "kind": "cardio", "category": "run",
      "measures": ("time", "distance", "pace"), "aliases": ("outdoor running", "run outside", "road run"), "met": 9.3,
-     "compendium_code": "12050"},
+     "compendium_code": "12050",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Bicycling, stationary, general
     # A spin bike ridden alone takes this row; a class is Spin Class.
     {"key": "stationary_bike", "name": "Stationary Bike", "kind": "cardio", "category": "cycle",
      "measures": ("time", "distance", "speed", "watts", "level"), "aliases": ("upright bike", "exercise bike",
-     "stationary cycling", "indoor bike", "gym bike", "spin bike"), "met": 6.8, "compendium_code": "01200"},
+     "stationary cycling", "indoor bike", "gym bike", "spin bike"), "met": 6.8, "compendium_code": "01200",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Bicycling, general
     {"key": "outdoor_cycling", "name": "Outdoor Cycling", "kind": "cardio", "category": "cycle",
      "measures": ("time", "distance", "speed"), "aliases": ("road cycling", "outdoor bike ride", "road bike"),
-     "met": 7.0, "compendium_code": "01014"},
+     "met": 7.0, "compendium_code": "01014",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Rowing, stationary ergometer, general, <100 watts,  moderate effort
     {"key": "rowing_machine", "name": "Rowing Machine", "kind": "cardio", "category": "row",
      "measures": ("time", "distance", "pace", "watts"), "aliases": ("rower", "rowing", "row erg", "concept2 rower",
-     "indoor rowing"), "met": 5.0, "compendium_code": "02071"},
+     "indoor rowing"), "met": 5.0, "compendium_code": "02071",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves", "lats", "middle back", "lower back", "biceps", "forearms")},
     # Compendium: Elliptical trainer, moderate effort
     {"key": "elliptical", "name": "Elliptical", "kind": "cardio", "category": "machine",
      "measures": ("time", "distance", "level"), "aliases": ("elliptical trainer", "cross trainer"), "met": 5.0,
-     "compendium_code": "02048"},
+     "compendium_code": "02048",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Stair treadmill ergometer, general
     {"key": "stair_climber", "name": "Stair Climber", "kind": "cardio", "category": "machine",
      "measures": ("time", "floors", "level"), "aliases": ("stairmaster", "stepmill", "stair machine"), "met": 9.3,
-     "compendium_code": "02065"},
+     "compendium_code": "02065",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Rope jumping, moderate pace, general, 100 to 120 skips/min
     # Row text from app/exercises.py; that row was not read again here.
     {"key": "jump_rope", "name": "Jump Rope", "kind": "cardio", "category": "other", "measures": ("time", "rounds"),
-     "aliases": ("skipping", "skipping rope", "jumping rope"), "met": 11.8, "compendium_code": "15551"},
+     "aliases": ("skipping", "skipping rope", "jumping rope"), "met": 11.8, "compendium_code": "15551",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves", "shoulders", "forearms")},
     # Compendium: Swimming, leisurely, not lap swimming, general
     # Laps take this row too: the slow lap rows (18240, 18292) read 5.8, below it.
     {"key": "swimming", "name": "Swimming", "kind": "cardio", "category": "swim", "measures": ("time", "distance"),
      "aliases": ("leisure swim", "pool swim", "swimming laps", "lap swimming", "lap swim"), "met": 6.0,
-     "compendium_code": "18310"},
+     "compendium_code": "18310",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves", "shoulders", "lats", "middle back", "chest", "triceps")},
     # Compendium: Hiking, cross country
     # Row text from app/exercises.py; that row was not read again here.
     {"key": "hiking", "name": "Hiking", "kind": "cardio", "category": "walk", "measures": ("time", "distance"),
-     "aliases": ("hike",), "met": 6.0, "compendium_code": "17080"},
+     "aliases": ("hike",), "met": 6.0, "compendium_code": "17080",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Circuit training, moderate effort
     {"key": "circuit_training", "name": "Circuit Training", "kind": "cardio", "category": "other",
-     "measures": ("time", "rounds"), "aliases": ("circuit",), "met": 5.0, "compendium_code": "02035"},
+     "measures": ("time", "rounds"), "aliases": ("circuit",), "met": 5.0, "compendium_code": "02035",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves", "shoulders", "chest", "triceps", "biceps", "lats",
+      "middle back", "lower back", "abdominals")},
     # Compendium: Badminton, social singles and doubles, general
     # Row text from app/exercises.py; that row was not read again here.
     {"key": "badminton", "name": "Badminton", "kind": "cardio", "category": "other", "measures": ("time",),
-     "aliases": (), "met": 5.5, "compendium_code": "15030"},
+     "aliases": (), "met": 5.5, "compendium_code": "15030",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves", "shoulders", "forearms")},
     # Compendium: Soccer, casual, general
     # Row text from app/exercises.py; that row was not read again here.
     {"key": "football", "name": "Football", "kind": "cardio", "category": "other", "measures": ("time",),
-     "aliases": ("soccer",), "met": 7.0, "compendium_code": "15610"},
+     "aliases": ("soccer",), "met": 7.0, "compendium_code": "15610",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves", "adductors")},
     # Compendium: Climbing hills, no load, 6 to 10% grade, moderate-to-brisk pace
     # No treadmill walking row with an uphill grade: the hill-walking row at 6 to 10%. Rows for 1 to 5% (17034, 5.3) and
     #   11 to 20% (17036, 8.8) exist, and 12-3-30 is 12%. Kept as marked, the owner's pick.
     {"key": "incline_treadmill_walk", "name": "Incline Treadmill Walk", "kind": "cardio", "category": "walk",
      "measures": ("time", "distance", "speed", "pace", "incline"), "aliases": ("incline walk", "incline walking",
-     "treadmill incline walk", "12-3-30", "uphill treadmill walk"), "met": 7.0, "compendium_code": "17035"},
+     "treadmill incline walk", "12-3-30", "uphill treadmill walk"), "met": 7.0, "compendium_code": "17035",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Walking, Curved treadmill, 3.0 to 5.0 mph, brisk pace
     # The one curved walking row says brisk. The plain words come here, the lower of the two curved rows. Kept as
     #   marked, the owner's pick.
     {"key": "curved_treadmill_walk", "name": "Curved Treadmill Walk", "kind": "cardio", "category": "walk",
      "measures": ("time", "distance", "speed"), "aliases": ("curved treadmill", "curved treadmill walking",
-     "non-motorised treadmill", "non-motorized treadmill", "assault runner"), "met": 8.3, "compendium_code": "17455"},
+     "non-motorised treadmill", "non-motorized treadmill", "assault runner"), "met": 8.3, "compendium_code": "17455",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Running curved treadmill, 5.0 to 5.9 mph
     {"key": "curved_treadmill_run", "name": "Curved Treadmill Run", "kind": "cardio", "category": "run",
      "measures": ("time", "distance", "speed"), "aliases": ("curved treadmill running",), "met": 11.0,
-     "compendium_code": "12410"},
+     "compendium_code": "12410",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Bicycling, stationary, general
     # No recumbent row: the stationary bike row.
     {"key": "recumbent_bike", "name": "Recumbent Bike", "kind": "cardio", "category": "cycle",
      "measures": ("time", "distance", "speed", "watts", "level"), "aliases": ("recumbent bicycle", "recumbent cycling",
-     "recumbent"), "met": 6.8, "compendium_code": "01200"},
+     "recumbent"), "met": 6.8, "compendium_code": "01200",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Bicycling, stationary, RPM/Spin bike class
     {"key": "spin_class", "name": "Spin Class", "kind": "cardio", "category": "cycle",
      "measures": ("time", "distance", "watts", "level"), "aliases": ("spinning", "spin", "rpm class",
-     "indoor cycling class", "cycle class"), "met": 9.0, "compendium_code": "01270"},
+     "indoor cycling class", "cycle class"), "met": 9.0, "compendium_code": "01270",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves")},
     # Compendium: Bicycling, stationary, general
     # No arms-and-legs air bike row (02119 is arms only): the stationary bike row. Not free-exercise-db's Air_Bike,
     #   which is a floor crunch.
     {"key": "air_bike", "name": "Air Bike", "kind": "cardio", "category": "cycle",
      "measures": ("time", "distance", "watts"), "aliases": ("assault bike", "echo bike", "airdyne", "fan bike"),
-     "met": 6.8, "compendium_code": "01200"},
+     "met": 6.8, "compendium_code": "01200",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves", "shoulders", "chest", "triceps", "biceps", "middle back")},
     # Compendium: Ski ergometer, cross country, double poling, slow to moderate speed
     # The double-poling ergometer row, the ski erg's own motion; it reads slow to moderate speed. 02080, Ski machine,
     #   general, reads 6.8.
     {"key": "ski_erg", "name": "Ski Erg", "kind": "cardio", "category": "machine",
      "measures": ("time", "distance", "pace", "watts"), "aliases": ("ski ergometer", "ski machine", "concept2 skierg",
-     "hyrox ski"), "met": 10.5, "compendium_code": "02082"},
+     "hyrox ski"), "met": 10.5, "compendium_code": "02082",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves", "lats", "triceps", "shoulders", "abdominals", "lower back")},
     # Compendium: Stair treadmill ergometer, general
     # No climbing-machine row: the stair treadmill row.
     {"key": "vertical_climber", "name": "Vertical Climber", "kind": "cardio", "category": "machine",
      "measures": ("time", "level"), "aliases": ("versaclimber", "climbing machine", "versa climber machine"),
-     "met": 9.3, "compendium_code": "02065"},
+     "met": 9.3, "compendium_code": "02065",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves", "lats", "shoulders", "biceps", "forearms")},
     # Compendium: Calisthenics (e.g., pushups, sit ups, pull-ups, jumping jacks, burpees, battling ropes), vigorous
     #   effort
     # The one row that names battling ropes is vigorous; the moderate row 02022 names no ropes. Kept as marked, the
     #   owner's pick.
     {"key": "battle_ropes", "name": "Battle Ropes", "kind": "cardio", "category": "other",
-     "measures": ("time", "rounds"), "aliases": ("battling ropes",), "met": 7.5, "compendium_code": "02020"},
+     "measures": ("time", "rounds"), "aliases": ("battling ropes",), "met": 7.5, "compendium_code": "02020",
+     "works": ("shoulders", "biceps", "triceps", "forearms", "abdominals")},
     # Compendium: High intensity interval exercise,  moderate effort
     {"key": "hiit", "name": "HIIT", "kind": "cardio", "category": "other", "measures": ("time", "rounds"),
-     "aliases": ("hiit workout", "interval training", "hiit class", "tabata"), "met": 7.0, "compendium_code": "02210"},
+     "aliases": ("hiit workout", "interval training", "hiit class", "tabata"), "met": 7.0, "compendium_code": "02210",
+     "works": ("quadriceps", "hamstrings", "glutes", "calves", "shoulders", "chest", "triceps", "biceps", "lats",
+      "middle back", "lower back", "abdominals")},
 ]
 
 # A plain word: the lift it means when nothing else is said (default), then every lift it can mean

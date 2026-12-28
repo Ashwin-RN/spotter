@@ -20,6 +20,7 @@ from tests.test_rebirth_memory import DAY, choose, ok, site, switched  # noqa: F
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
 NOTE, OTHER = "slept badly before it", "felt strong all the same"
+PASSING = {"text": NOTE, "about": ["general"], "lasts": "passing"}  # no kind, and nothing in particular
 TODAY, YESTERDAY = DAY.isoformat(), (DAY - timedelta(days=1)).isoformat()
 RICE = {"description": "Rice", "kcal": 500, "meal": "lunch"}
 OATS = {"description": "Oats", "kcal": 300, "meal": "breakfast"}
@@ -165,9 +166,10 @@ def test_get_log_gives_climbs_on_their_day_and_a_day_with_none_has_no_such_key(t
 
 def test_a_loose_note_is_saved_read_edited_deleted_and_restored(talk):
     ok(talk("log", kind="bodyweight", **LOGS["bodyweight"]))
-    saved = ok(talk("log", kind="context", date=TODAY, details={"text": NOTE}))
-    assert (saved["note"]["kind"], saved["note"]["subject"], saved["note"]["text"]) == (None, None, NOTE)
-    again = ok(talk("log", kind="context", date=TODAY, details={"text": NOTE}))
+    saved = ok(talk("log", kind="context", date=TODAY, details=PASSING))
+    held = saved["note"]
+    assert (held["kind"], held["about"], held["lasts"], held["text"]) == (None, ["general"], "passing", NOTE)
+    again = ok(talk("log", kind="context", date=TODAY, details=PASSING))
     assert again["duplicate"] is True and again["note"]["kind"] is None
 
     def reads():
@@ -178,22 +180,22 @@ def test_a_loose_note_is_saved_read_edited_deleted_and_restored(talk):
                     ("get_trends", {}), ("get_goals", {}), ("get_progress", {"exercise": "Back Squat"}))}}
     ok(talk("log", kind="lifts", **LOGS["lifts"]))
     for where, found in reads().items():
-        assert [(n["text"], n["kind"], n["subject"]) for n in found] == [(NOTE, None, None)], where
+        assert [(n["text"], n["kind"], n["about"]) for n in found] == [(NOTE, None, ["general"])], where
     assert NOTE in json.dumps(ok(talk("get_data", area="context", view="markdown")))
     note = {"kind": "context", "entry_id": saved["id"]}
     out = ok(talk("edit_entry", **note, revision=1, text=OTHER))
     assert out["after"]["text"] == OTHER and out["after"]["kind"] is None
     out = ok(talk("edit_entry", **note, revision=2, subject="body", note_kind="fact"))
-    assert (out["after"]["kind"], out["after"]["subject"]) == ("fact", "body")
+    assert (out["after"]["kind"], out["after"]["about"]) == ("fact", ["body"])
     out = ok(talk("edit_entry", **note, revision=3, subject=None, note_kind=None))
-    assert (out["after"]["kind"], out["after"]["subject"]) == (None, None)
-    asked = talk("delete_entry", **note, revision=4)
-    assert asked.get("error") != "internal_error" and NOTE not in json.dumps(asked.get("links", {}))
-    from app.services import memory
-    ok(memory.delete(talk.uid, saved["id"], "web", revision=4))
+    assert (out["after"]["kind"], out["after"]["about"]) == (None, ["general"])
+    assert talk("delete_entry", **note, revision=3)["error"] == "stale_revision"
+    dropped = ok(talk("delete_entry", **note, revision=4))  # at once, with no page and no code
+    assert dropped["deleted"] is True and "confirm" not in dropped and "links" not in dropped
+    assert "restore_entry" in dropped["note"]
     assert all(found == [] for found in reads().values())
     back = ok(talk("restore_entry", **note, revision=5))
-    assert (back["entry"]["text"], back["entry"]["kind"], back["entry"]["subject"]) == (OTHER, None, None)
+    assert (back["entry"]["text"], back["entry"]["kind"], back["entry"]["about"]) == (OTHER, None, ["general"])
     undone = ok(talk("restore_entry", **note, revision=6, undo_edit=True))
     assert undone["entry"]["kind"] == "fact"
 
@@ -216,14 +218,15 @@ def may_be_null(schema) -> bool:
     return schema.get("type") == "null" or any(may_be_null(s) for s in schema.get("anyOf", ()))
 
 
-def test_no_folded_model_needs_a_notes_kind_or_subject_as_text(talk):
+def test_no_folded_model_needs_a_notes_kind_as_text_and_each_gives_what_it_is_about_and_how_long(talk):
     held = 0
     for name, tool in listed(talk.client, talk.token).items():
         for model in models(tool.get("outputSchema")):
             fields = model["properties"]
-            if {"text", "kind", "subject", "effective_on"} <= set(fields):
+            if {"text", "kind", "effective_on"} <= set(fields):
                 held += 1
-                assert may_be_null(fields["kind"]) and may_be_null(fields["subject"]), (name, model.get("title"))
+                assert may_be_null(fields["kind"]) and {"about", "lasts"} <= set(model["required"]), (name, model.get("title"))
+                assert not may_be_null(fields["about"]) and not may_be_null(fields["lasts"]), (name, model.get("title"))
     assert held >= 5  # get_data, get_progress, get_trends, get_goals and an edit
 
 
@@ -240,12 +243,14 @@ def test_the_guide_says_where_notes_go_with_each_kind(talk):
             item = answer["details"]["$defs"][answer["details"]["properties"]["entries"]["items"]["$ref"].split("/")[-1]]
             assert "notes" in item["properties"]
     context = ok(talk("guide", topic="context"))
-    assert context["how"] == agent_text.CONTEXT_HOW and context["details"]["required"] == ["text"]
-    assert context["top"]["date"].startswith("The day the note became true, YYYY-MM-DD. Send it with a remark on a day")
+    assert context["how"] == agent_text.CONTEXT_HOW and context["details"]["required"] == ["text", "about", "lasts"]
+    assert context["top"]["date"] == "The day the note became true, YYYY-MM-DD. Leave out for today."
     fields = context["details"]["properties"]
-    assert fields["kind"]["description"].startswith("Leave out unless the person's words give one: constraint")
-    assert fields["subject"]["description"] == (
-        "What a lasting fact is about: aims, body, food, training, or gaps (what the logged data misses).")
+    assert fields["kind"]["description"].startswith("limit (what they cannot do, or do not want), aim (")
+    assert fields["kind"]["description"].endswith("or fact. Leave out when unsure.")
+    assert fields["about"]["description"].startswith("A list of what it is about, 1 to 12 names: a lift or activity, ")
+    assert fields["about"]["description"].endswith("or any word of the person's own, such as wedding or new job.")
+    assert fields["lasts"]["description"].startswith("Never left out, one of three: 'until changed' (")
 
 
 def test_building_a_folded_answer_changes_no_shared_one(talk):
@@ -287,11 +292,11 @@ def test_person_b_reads_none_of_as_entry_notes(talk, make_user):
 def test_the_owners_pages_and_the_call_log_hold_no_note(talk, web_client, switched):
     for kind in LOGS:
         ok(talk("log", kind=kind, notes=NOTE, **LOGS[kind]))
-    ok(talk("log", kind="context", date=TODAY, details={"text": NOTE}))
+    ok(talk("log", kind="context", date=TODAY, details=PASSING))
     ok(talk("get_data", area="context", filters={"query": "slept badly"}))
     talk("log", kind="food", notes=NOTE, details={"entries": [{"description": "Rice"}]})  # refused
     talk("log", kind="bodyweight", details={"kg": 80, "notes": NOTE})  # refused
-    talk("log", kind="context", details={"text": NOTE})  # refused: ask_first
+    talk("log", kind="context", details={"text": NOTE})  # refused: what it is about, and how long
     with db.new_session() as s:
         rows = [{c.name: getattr(row, c.name) for c in CallLog.__table__.columns} for row in s.scalars(select(CallLog))]
     assert len(rows) >= 10

@@ -118,16 +118,16 @@ from app.config import ROOT, Settings
 from app.mcp_schemas import (
     CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, GOAL_KINDS_TEXT, IMPORT_ROWS, KEY_DESCRIPTION, NEAR_CUTOFF, NEAR_MISSES,
     PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SAID_ARGUMENTS, SHAPE_RESULTS, STEP_ARGUMENTS, LogClimbResult,
-    EditEntryResult, ExercisesResult, Figures, FoodEntryIn, ItemsResult, Key, LogSetIn, LooseNoteSaveResult, MealItemIn,
+    EditEntryResult, ExercisesResult, Figures, FoodEntryIn, Key, LogSetIn, LoggedItemsResult, LooseNoteSaveResult, MealItemIn,
     LimitIn, Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn,
     UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, folded_import, folded_whoami, note_edit, note_entry,
-    revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_ask_field, with_climbs, with_context, with_day_facts,
+    revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_about, with_ask_field, with_climbs, with_context, with_day_facts,
     with_earlier_targets, with_entry_notes, with_first_log, with_held, with_import_note, with_items, with_left_out,
     with_next, with_older, with_queries, with_repeat, with_review, with_said, with_standing, with_told,
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, common, consent, context_activity, context_queries, day_facts, due, food, happened, imports, labels, lifts, memory, routines, weight
+from app.services import asks, bears_on, common, consent, context_activity, context_queries, day_facts, due, food, happened, imports, labels, lifts, memory, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -141,7 +141,8 @@ log = logging.getLogger("spotter.mcp")
 # call deletes; with the Settings switch on, the two calls stand. One text for both, keyed on the link.
 DELETE_RULE = (
     "Delete only the entry the person named. When their words fit more than one, ask which first: never call "
-    "delete_entry on a guess. The first delete_entry call deletes nothing: show the person the entry and its link, "
+    "delete_entry on a guess. Notes and events go at once, by about. Else a first delete_entry call deletes nothing: "
+    "show the person the entry and its link, "
     "where they delete it. No link: ask, and delete only on a yes. After a delete, say what was deleted and that "
     "restore_entry brings it back. If the person did not want it deleted, restore it, and say they can turn deleting "
     "off on Settings."
@@ -307,7 +308,7 @@ def _validate_write(function, model, result):
 def several_logged() -> type[BaseModel]:
     """log's answer to items, and to the one yes for several weigh-ins."""
     from app import agent_text
-    return with_next(with_ask_field(with_first_log(with_held(ItemsResult, agent_text.HELD_WORDS), agent_text.FIRST_LOG_WORDS),
+    return with_next(with_ask_field(with_first_log(with_held(LoggedItemsResult, agent_text.HELD_WORDS), agent_text.FIRST_LOG_WORDS),
                                     agent_text.ASK_WORDS), agent_text.NEXT_STEP_WORDS)
 
 
@@ -647,6 +648,35 @@ def schema_refusal(function: str, schema: dict, arguments: dict, unknown: list,
     return rules.combine(problems)
 
 
+# An input a function needs unless one of some others is sent. Its schema cannot say that, so it is told here.
+NEEDED_UNLESS = {"get_figures": ("show", ("question", "about"))}
+
+
+def blank(value) -> bool:
+    """A value that says nothing, a text of spaces too."""
+    return reading.nothing(value.strip() if isinstance(value, str) else value)
+
+
+def lacks(tool, arguments: dict) -> list[str]:
+    """What a call needs and does not hold: what its schema requires, or NEEDED_UNLESS'."""
+    needs = list(tool.parameters.get("required", []))
+    name, others = NEEDED_UNLESS.get(tool.name, (None, ()))
+    if name and all(blank(arguments.get(other)) for other in others):
+        needs.append(name)
+    return [need for need in needs if arguments.get(need) is None]
+
+
+def _with_missing(failure: ValidationError | None, missing: list[str], arguments: dict) -> ValidationError | None:
+    """A schema failure with the fields NEEDED_UNLESS asks for, each as a required one would be told."""
+    told = failure.errors() if failure is not None else []
+    missing = [name for name in missing if not any(err["loc"][:1] == (name,) for err in told)]
+    if not missing:
+        return failure
+    return ValidationError.from_exception_data("arguments", [
+        *({"type": "missing", "loc": (name,), "input": arguments} for name in missing),
+        *({key: err[key] for key in ("type", "loc", "input", "ctx") if key in err} for err in told)])
+
+
 def misfit(tool, arguments: dict) -> tuple[list, ValidationError | None] | None:
     """(the unknown top-level keys, the schema failure) of a call, or None when it fits its function."""
     unknown = [key for key in arguments if key not in tool.parameters.get("properties", {})]
@@ -655,6 +685,8 @@ def misfit(tool, arguments: dict) -> tuple[list, ValidationError | None] | None:
         failure = None
     except ValidationError as exc:
         failure = exc
+    if tool.name in NEEDED_UNLESS:
+        failure = _with_missing(failure, lacks(tool, arguments), arguments)
     return (unknown, failure) if unknown or failure is not None else None
 
 
@@ -765,7 +797,7 @@ def as_meant(tool, read: dict) -> dict:
     out = _less_nothing(tool.name, schema, schema, read, read)
     if tool.name in FIGURES_READS:
         out = _figures_meant(out, schema.get("properties", {}))
-    needs = schema.get("required", [])
+    needs = [*schema.get("required", []), *([NEEDED_UNLESS[tool.name][0]] if tool.name in NEEDED_UNLESS and lacks(tool, out) else [])]
     unknown = [name for name in out if name not in schema.get("properties", {})]
     if tool.name not in ALL_READS or len(needs) != 1 or len(unknown) != 1 or not reading.nothing(out.get(needs[0])):
         return out
@@ -850,7 +882,7 @@ class SpotterServer(MCPServer):
     async def _spotter_call_tool(self, name: str, arguments: dict[str, Any], context=None):
         tool = self._tool_manager.get_tool(name)
         arguments, twice = short_list.sent(name, tool.parameters if tool else {}, arguments)
-        held = _SENT.set(arguments)
+        held, called_by = _SENT.set(arguments), calllog.CALLED_BY.set(_called_by(context))
         was_read, was_unread = _READ.set(arguments), _UNREAD.set(())
         try:
             if tool is None:
@@ -859,19 +891,21 @@ class SpotterServer(MCPServer):
             tidied = await anyio.to_thread.run_sync(reading.tidy, name, read)
             read, unread = await anyio.to_thread.run_sync(as_meant, tool, tidied.arguments), (
                 *(said_twice(field) for field in twice), *tidied.problems)
+            rest = of_the_rest(name, read, unread)
             _READ.set(read)
-            _UNREAD.set(unread)
+            _UNREAD.set(tuple(p for p in unread if p not in rest))
             # D8: the schema check runs in a worker thread, so a very long list never holds the event loop.
             found = await anyio.to_thread.run_sync(misfit, tool, read)
-            if unread and not (name == "log" and found is None and memory.is_context(read.get("kind"))):
+            if rest or (unread and found is not None):
                 # What could not be read, and every name the function does not take. What is left of an unread value
                 # would fail its type too: said once.
                 unknown = found[0] if found is not None else []
 
-                def refusal(_account):
+                def refusal(account):
                     taken = list(tool.parameters.get("properties", {}))
-                    return rules.combine([*unread, *(unknown_key(name, key, taken) for key in unknown)][
-                        :imports.PROBLEMS_SHOWN])
+                    problems = [*unread_refused(account, unread, rest), *(unknown_key(name, key, taken) for key in unknown)]
+                    return rules.combine(problems[:imports.PROBLEMS_SHOWN]) or schema_refusal(
+                        name, tool.parameters, read, *found)
 
                 return await self.wrapper.call(name, BaseModel, refusal, refusal=True)
             if found is not None:
@@ -885,7 +919,18 @@ class SpotterServer(MCPServer):
         finally:
             _UNREAD.reset(was_unread)
             _READ.reset(was_read)
+            calllog.CALLED_BY.reset(called_by)
             _SENT.reset(held)
+
+
+def _called_by(context) -> str | None:
+    """The app a call came from (calllog.app_name). Every call stands alone here (main: stateless_http), so what an app says of
+    itself at initialize is gone by its first call: the connection has a name only where the call itself carries one, as
+    the protocol has it from 2026-07-28. The User-Agent comes with every request."""
+    if context is None:
+        return None
+    said = context.session.client_params
+    return calllog.app_name(said and said.client_info.name, (context.headers or {}).get("user-agent"))
 
 
 # D2: the slot the call holds, set by SpotterServer.call_tool for the call's life: Wrapper.call takes none of its own.
@@ -1171,10 +1216,13 @@ class Wrapper:
             if refused is None and not refusal:
                 read, unread = await anyio.to_thread.run_sync(filled, function, read, user)
                 _READ.set(read)
-                if unread is not None and function == "log" and memory.is_context(read.get("kind")):
-                    _UNREAD.set((*_UNREAD.get(), *unread.get("errors", [unread])))  # said with the note's own problems
-                elif unread is not None:  # the work's answer, so a call sent again meets its kept answer first
-                    work, refusal = (lambda *_: unread), True
+                if unread is not None:
+                    problems = [*_UNREAD.get(), *unread.get("errors", [unread])]
+                    rest = of_the_rest(function, read, problems)
+                    _UNREAD.set(tuple(p for p in problems if p not in rest))  # said with each note's own problems
+                    if rest:  # the work's answer, so a call sent again meets its kept answer first
+                        said = await anyio.to_thread.run_sync(unread_refused, found.id, problems, rest)
+                        work, refusal = (lambda *_: unread if said == [unread] else rules.combine(said)), True
             atomic = function in common.WRITE_FUNCTIONS and refused is None
             if atomic:
                 check = dict(validate=functools.partial(_validate_write, function, model),
@@ -1182,7 +1230,8 @@ class Wrapper:
                 if not refusal and function in WITH_ITEMS and not memory.is_context(read.get("kind")):
                     held = common.listed(read["items"]) if reading.several(read) else [read]
                     result = await anyio.to_thread.run_sync(lambda: items.write(
-                        account_id, function, key, sent, held, functools.partial(work, account_id), **check))
+                        account_id, function, key, sent, held, functools.partial(work, account_id), unread=unread_notes(),
+                        **check))
                 else:
                     result = await anyio.to_thread.run_sync(lambda: weight.atomic(
                         account_id, function, key, sent, functools.partial(work, account_id), **check))
@@ -1270,6 +1319,33 @@ def filled(function: str, read: dict, user) -> tuple[dict, dict | None]:
 
 
 DATE_REFUSALS = ("invalid_date", "date_in_future", "date_too_old")
+
+
+def of_the_rest(function: str, read: dict, problems) -> list[dict]:
+    """What the reader refused of a call, less what it refused of a note: a note's own step says that, once the person's
+    choices let it (memory.from_log, memory.beside). A note is log's one entry, or one of its items."""
+    if function != "log":
+        return list(problems)
+    if memory.is_context(read.get("kind")):
+        return []
+    held = common.listed(read["items"]) if reading.several(read) else []
+    notes = {i for i, item in enumerate(held if isinstance(held, list) else ())
+             if isinstance(item, dict) and memory.is_context(item.get("kind"))}
+    return [p for p in problems if p.get("item") not in notes]
+
+
+def unread_notes() -> dict[int, list[dict]]:
+    """What the reader refused of each note among the items of the call running, by its item, as the note's step says it."""
+    found = {}
+    for problem in _UNREAD.get():
+        if "item" in problem:
+            found.setdefault(problem["item"], []).append(reading.of_its_item(problem))
+    return found
+
+
+def unread_refused(account: int, problems, rest: list[dict]) -> list[dict]:
+    """The problems a refusal of the whole call names: with notes off, nothing of a note is judged."""
+    return list(problems) if len(rest) == len(problems) or memory.kept(account) else rest
 
 
 def says_today(result: dict, user) -> dict:
@@ -1702,9 +1778,10 @@ def with_clash(out: dict, account: int, kind: str, on) -> dict:
 
 # edit_entry's fields of a private note (Stage 7). state is a note's too, and what a person said of a day
 # (app/shapes.py).
-NOTE_FIELDS = ("text", "until", "note_kind", "subject", "body_region", "for_date")
-MEMORY_STATE_WORDS = ("A note's state: resolved when it is no longer true, done or cancelled for an intention, active "
-                      "to open it again.")
+NOTE_FIELDS = ("text", "about", "lasts", "note_kind", "unsaid", "until", "subject", "body_region", "for_date")
+MEMORY_STATE_WORDS = ("A note's state: resolved when it is no longer true, done or cancelled for an aim or something they "
+                      "tried, active to open it again.")
+BEFORE_ABOUT = "An older name for part of about: send about."  # subject and body_region, still read
 
 
 GUIDES_FILE = ROOT / "CONTEXT.md"  # the list of the longer guides
@@ -1785,8 +1862,10 @@ def log_one(account: int, foods: dict | None = None) -> dict:
     return log_work(log_shape.route(_READ.get()), account, foods)
 
 
-def log_read(foods: dict | None, account: int, item: dict) -> dict:
-    """One of several entries of log's, as read."""
+def log_read(foods: dict | None, account: int, item: dict, unread=()) -> dict:
+    """One of several entries of log's, as read, or a note beside them, with what the reader refused of it."""
+    if memory.is_context(item.get("kind")):
+        return memory.beside(account, item, unread)
     return log_entry_work(log_shape.route(item), account, foods)
 
 
@@ -1806,9 +1885,9 @@ def typed(tool, item: dict, needs: tuple = ("kind", "entry_id")) -> tuple[dict |
 
 
 # edit_entry's fields that a null clears, an entry's and, beside them, a note's. Any other's null is not sent.
-EDIT_CLEARED = ("notes", "distance_km", "distance_mi", "incline_pct", "speed_kmh", "speed_mph", "avg_hr",
+EDIT_CLEARED = ("notes", "attempts", "distance_km", "distance_mi", "incline_pct", "speed_kmh", "speed_mph", "avg_hr",
                 "machine_kcal", "protein_g", "carbs_g", "fat_g", "portion")
-NOTE_CLEARED = ("exercise", "note_kind", "subject", "until", "body_region", "for_date")
+NOTE_CLEARED = ("exercise", "note_kind", "unsaid", "subject", "until", "body_region", "for_date")
 
 
 SHAPE_CLEARED = {"event": ("word", "until"), "number": ("moment", "method")}
@@ -1954,7 +2033,7 @@ def several_work(function: str, step: Callable[[dict | None, int, dict], dict], 
     """The work of a call of items, inside weight.atomic: every item by step(foods, account, item), all or none."""
     s = db.transaction.get()
     return items.run(s, s.info["locked_account"], function, common.listed(_READ.get()["items"]),
-                     functools.partial(step, foods, account), foods)
+                     functools.partial(step, foods, account), foods, unread_notes())
 
 
 # The items of a call as its schema shows them: a list of objects, whose fields agent_text.show_items adds. What is wrong
@@ -1976,12 +2055,14 @@ def listing(fields: dict) -> Callable[[dict], None]:
 def with_first_offer(work: Callable[..., dict], account: int, *foods) -> dict:
     """log's work with first_log on its answer when it wrote the first entry this account ever held: whoami is no
     longer called first, so what a new person can set up is offered here, once (account.first_offer). The look and
-    the write are one transaction, so a call sent again gets the same answer. Never on a note, whose private answer is
+    the write are one transaction, so a call sent again gets the same answer. Never on notes alone, whose private answer is
     fixed bytes. On any other entry, the one question there may be to ask (with_ask)."""
     s = db.transaction.get()
     first = account_service.first_offer(s, account) if s is not None and account_service.never_logged(s, account) else None
     out = work(account, *foods)
-    if "cancelled" in out or "row_outcomes" in out or "written" not in calllog.did(out):
+    entries = [row for row in out.get("results") or () if not memory.is_context(row["kind"])]
+    if "cancelled" in out or "row_outcomes" in out or "results" in out and not entries or "written" not in calllog.did(
+            {**out, "results": entries} if entries else out):
         return out
     if not first:
         return with_ask(s, out)
@@ -2019,6 +2100,12 @@ def with_next_step(account: int, out: dict) -> dict:
     return {**out, **due.beside(account, due.LOGGED, lambda m: due.lifts_of(m, ids))} if ids else out
 
 
+def beside_a_save(account: int, out: dict) -> dict:
+    """What is put beside a log's answer: the next step, then the limits that meet what was saved, less what the person never
+    wants brought up."""
+    return bears_on.at_save(account, with_next_step(account, out))
+
+
 def before_page(date, before) -> dict:
     """get_log's date and before: a before that says a day asks for the days before it, which is a page ending the
     day before. Any other before is the last answer's cursor, as it came. A day before the first an entry can have goes on
@@ -2039,9 +2126,22 @@ def one_name(value):
 Show = Annotated[list[str | dict[str, Any]], BeforeValidator(one_name)]
 
 
-def figures_work(show, over, account: int, from_date=None, to_date=None, context: bool = False) -> dict:
+def figures_work(show, over, account: int, from_date=None, to_date=None, context: bool = False, question=None, about=None,
+                 then=None) -> dict:
     """get_figures: the figures of what show names over one period, and the one link that draws them
-    (page_reads.answer). A name that cannot be read is said beside the others, and refused when it is all there was."""
+    (page_reads.answer). A name that cannot be read is said beside the others, and refused when it is all there was. With a
+    question, or what it is about: what bears on it too (bears_on), and show may be left out."""
+    beside = None
+    question, about, then = (None if blank(sent) else sent for sent in (question, about, then))
+    if question is not None or about is not None:
+        beside = bears_on.asked(account, question, about, show, then)
+        if isinstance(beside, dict):
+            return beside
+        show = show or list(beside.show)
+    elif then is not None:
+        return rules.error("missing_field", "then goes with a question.",
+                           "Send question too: what the person said, word for word. Or put both times in show, such as "
+                           "food this month vs last month.", field="question")
     days = as_read(from_date=from_date, to_date=to_date)
     start, end = (rules.to_date(days[name]) for name in ("from_date", "to_date"))
     if start is None and end is not None and isinstance(over, str):  # over held the first of certain days
@@ -2068,7 +2168,9 @@ def figures_work(show, over, account: int, from_date=None, to_date=None, context
         return rules.error(
             "invalid_field", " ".join(f"Not read: {miss['name']}." for miss in of_show) or "show names nothing.",
             " ".join([*whys, *again]) or f"Send show again with one of {', '.join(pieces.FALLBACK)}.", field="show")
-    answer = page_reads.answer(account, ask, missed)
+    if beside is not None:  # their notes are among what bears on it, so context adds nothing
+        return page_reads.answer(account, ask, missed, functools.partial(bears_on.begin, beside))
+    answer = page_reads.answer(account, ask, missed, functools.partial(bears_on.begin_quiet, show))
     return with_fitting(answer, account, context, **page_reads.notes_of(account, ask)) if context else answer
 
 
@@ -2131,7 +2233,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     edit_result = with_held(note_edit(revised(RESULTS["edit_entry"])), agent_text.HELD_WORDS)
     restore_result = note_entry(revised(RESULTS["restore_entry"]))
     edit_result, restore_result = (with_items(shaped(x, True)) for x in (edit_result, restore_result))
-    delete_result = note_entry(revised(RESULTS["delete_entry"]))
+    delete_result = with_about(note_entry(revised(RESULTS["delete_entry"])))
     # log's own answers, by kind: it publishes no output schema, and each answer is held to one of these.
     log_results = {"lifts": with_next(with_held(RESULTS["log_lifts"], agent_text.HELD_WORDS), agent_text.NEXT_STEP_WORDS),
                    "cardio": RESULTS["log_cardio"]}
@@ -2183,7 +2285,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         annotations=READ_ONLY,
     )
     async def whoami() -> Annotated[CallToolResult, shaped(whoami_result, False)]:
-        return await wrapper.call("whoami", whoami_result, services.whoami, add=_sign_in)
+        return await wrapper.call("whoami", whoami_result, lambda account: bears_on.whoami(account, services.whoami(account)),
+                                  add=_sign_in)
 
     @server.tool(
         name="list_exercises",
@@ -2228,11 +2331,11 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         if memory.is_context(read.get("kind")):  # a note: memory.py's own, before any kind is resolved
             return await wrapper.call("log", LooseNoteSaveResult, context_log_work)
         if reading.several(read):
-            return await call_several("log", several_logged(), log_read, with_first_offer, after=with_next_step)
+            return await call_several("log", several_logged(), log_read, with_first_offer, after=beside_a_save)
         # The kind alone says which answer to hold it to. The work routes the call again, once fill has read its days.
         routed = await anyio.to_thread.run_sync(log_shape.route, read)
         return await wrapper.call("log", log_results.get(routed.kind, BaseModel),
-                                  functools.partial(with_first_offer, log_one), after=with_next_step)
+                                  functools.partial(with_first_offer, log_one), after=beside_a_save)
 
     async def call_several(function: str, model: type[BaseModel], step, around=lambda work, *given: work(*given),
                            after=None):
@@ -2383,6 +2486,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="km or mi: how every page and every summary shows distances, paces and speeds. Set it when "
                         "the person asks, or when they answer a units_note. No stored number changes.")] = None,
         suggest_questions: Annotated[StrictBool | None, Field(description=agent_text.SUGGEST_QUESTIONS_WORDS)] = None,
+        towards: Annotated[list[str] | str | None, Field(description=agent_text.TOWARDS_WORDS)] = not_sent(),
         key: Key = None,
         **answers,
     ) -> Annotated[CallToolResult, shaped(UpdateSettingsResult, True)]:
@@ -2394,7 +2498,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                             carbs_target_g=carbs_target_g, fat_target_g=fat_target_g,
                             target_sessions_per_week=target_sessions_per_week,
                             target_cardio_minutes_per_week=target_cardio_minutes_per_week,
-                            add_back_exercise_kcal=add_back_exercise_kcal, **answers)}
+                            add_back_exercise_kcal=add_back_exercise_kcal, towards=towards, **answers)}
         return await wrapper.call("update_settings", UpdateSettingsResult,
                                   lambda account: services.update_settings(account, data, "claude"))
 
@@ -2443,7 +2547,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         kg: Annotated[Number | None, Field(
             description="A weigh-in's new weight in kg, 20 to 400. Send kg or lb, never both.")] = None,
         lb: Annotated[Number | None, Field(
-            description="A weigh-in's new weight in lb, 44.1 to 881.84, as said. Send kg or lb, never both.")] = None,
+            description="A weigh-in's new weight in lb, 44.1 to 881.84, as said.")] = None,
         value: Annotated[Number | None, Field(description="A measurement's or a number's new value, in its unit.")] = None,
         word: Annotated[str | None, Field(description="An event's words, or a test's name.")] = not_sent(),
         moment: Annotated[str | None, Field(description="A number's: before, during or after.")] = not_sent(),
@@ -2453,30 +2557,27 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         kcal: Annotated[Number | None, Field(
             description="A food entry's calories, as the person stated them. It becomes their own number.")] = None,
         protein_g: Annotated[Number | None, Field(
-            description="A food entry's protein in grams, as the person stated them. null clears it.")] = not_sent(),
+            description="A food entry's protein in grams, as stated. null clears it.")] = not_sent(),
         carbs_g: Annotated[Number | None, Field(
-            description="A food entry's carbs in grams, as the person stated them. null clears it.")] = not_sent(),
+            description="A food entry's carbs in grams, as stated. null clears it.")] = not_sent(),
         fat_g: Annotated[Number | None, Field(
-            description="A food entry's fat in grams, as the person stated them. null clears it.")] = not_sent(),
+            description="A food entry's fat in grams, as stated. null clears it.")] = not_sent(),
         portion: Annotated[str | None, Field(
             description="A food entry's portion, how much was eaten, in the person's words. null clears it.")]
             = not_sent(),
         exercise: Annotated[str | None, Field(
-            description="A cardio entry's activity, as list_exercises gives it. A note's lift or activity; null clears "
-                        "it.")] = not_sent(),
+            description="A cardio entry's activity, as list_exercises gives it.")] = not_sent(),
         minutes: Annotated[Number | None, Field(description="A cardio entry's minutes, 1 to 600.")] = None,
         distance_km: Annotated[Number | None, Field(
             description="A cardio entry's distance in km. null clears it.")] = not_sent(),
         distance_mi: Annotated[Number | None, Field(
-            description="A cardio entry's distance in miles, as said. null clears it. Send distance_km or "
-                        "distance_mi, never both.")] = not_sent(),
+            description="A cardio entry's distance in miles, as said. null clears it.")] = not_sent(),
         incline_pct: Annotated[Number | None, Field(
             description="A cardio entry's incline in percent. null clears it.")] = not_sent(),
         speed_kmh: Annotated[Number | None, Field(
             description="A cardio entry's speed in km/h. null works it out from distance and minutes.")] = not_sent(),
         speed_mph: Annotated[Number | None, Field(
-            description="A cardio entry's speed in miles an hour, as said. null works it out from distance and "
-                        "minutes. Send speed_kmh or speed_mph, never both.")] = not_sent(),
+            description="A cardio entry's speed in miles an hour, as said.")] = not_sent(),
         avg_hr: Annotated[Whole | None, Field(
             description="A cardio entry's average heart rate in bpm. null clears it.")] = not_sent(),
         machine_kcal: Annotated[Whole | None, Field(
@@ -2484,19 +2585,22 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         revision: Annotated[StrictInt | None, Field(description=revision_words)] = None,
         scale: Annotated[str | None, Field(description="A climb's grading system, such as V or Font.")] = None,
         grade: Annotated[str | None, Field(description="A climb's grade, such as V4.")] = None,
-        attempts: Annotated[Whole | None, Field(description="A climb's attempts, 1 to 1,000.")] = None,
+        attempts: Annotated[Whole | None, Field(description="A climb's attempts, 1 to 1,000. null clears it.")] = not_sent(),
         completed: Annotated[StrictBool | None, Field(description="Whether the climb was completed.")] = None,
         text: Annotated[str | None, Field(description="A note's new text, 1 to 1,024 characters.")] = None,
         state: Annotated[str | None, Field(
             description=MEMORY_STATE_WORDS + agent_text.EDIT_STATE_WORDS)] = None,
         until: Annotated[str | None, Field(
-            description="A note's or an event's last day, YYYY-MM-DD, only when the person gave one. null clears it.")] = not_sent(),
+            description="An event's last day, YYYY-MM-DD, only when the person gave one. null clears it. For a note, "
+                        "send lasts.")] = not_sent(),
+        about: Annotated[list[str] | str | None, Field(description=agent_text.NOTE_ABOUT_WORDS)] = None,
+        lasts: Annotated[str | None, Field(description=agent_text.NOTE_LASTS_WORDS)] = None,
         note_kind: Annotated[str | None, Field(description=agent_text.NOTE_KIND_WORDS)] = not_sent(),
-        subject: Annotated[str | None, Field(description=agent_text.NOTE_SUBJECT_WORDS)] = not_sent(),
-        body_region: Annotated[str | None, Field(
-            description="A note's part of the body, such as shoulders or knee. null clears it.")] = not_sent(),
+        unsaid: Annotated[list[str] | str | None, Field(description=agent_text.NOTE_UNSAID_WORDS)] = not_sent(),
+        subject: Annotated[str | None, Field(description=BEFORE_ABOUT)] = not_sent(),
+        body_region: Annotated[str | None, Field(description=BEFORE_ABOUT)] = not_sent(),
         for_date: Annotated[str | None, Field(
-            description="An intention's day, YYYY-MM-DD. null clears it.")] = not_sent(),
+            description="An aim's own day, YYYY-MM-DD. null clears it.")] = not_sent(),
         key: Key = None,
     ) -> Annotated[CallToolResult, shaped(edit_result, True)]:
         tool = server._tool_manager.get_tool("edit_entry")
@@ -2537,8 +2641,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         annotations=DELETE,
     )
     async def delete_entry(
-        kind: Annotated[str, Field(description=DELETE_KIND_DESCRIPTION + more_kinds)],
-        entry_id: Annotated[Whole, Field(description=RESTORE_ID_DESCRIPTION)],
+        kind: Annotated[str | None, Field(
+            description=DELETE_KIND_DESCRIPTION + more_kinds + " With about: context, or leave it out.")] = None,
+        entry_id: Annotated[Whole | None, Field(description=RESTORE_ID_DESCRIPTION + " Or send about.")] = None,
+        about: Annotated[list[str] | str | None, Field(description=agent_text.DROP_ABOUT_WORDS)] = None,
         confirm: Annotated[str | None, Field(
             description="The confirm code from this entry's preview, when it gave one. Leave it out on the first "
                         "call. Send it only after the person has seen the entry and said yes.")] = None,
@@ -2546,6 +2652,12 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         key: Key = None,
     ) -> Annotated[CallToolResult, shaped(delete_result, True)]:
         def work(account: int) -> dict:
+            if about is not None:
+                return services.entries.drop_about(account, about, kind, entry_id, may_delete=DELETE_CHECK)
+            missing = [rules.error("missing_field", f"{name} is missing.", f"Give {name}. {agent_text.DROP_ABOUT_FIX}", field=name)
+                       for name, value in (("kind", kind), ("entry_id", entry_id)) if value is None]
+            if missing:
+                return rules.combine(missing)
             if revision is None:
                 return revision_needed(account, "delete_entry", kind, entry_id, may_delete=DELETE_CHECK)
             out = services.delete_entry(account, kind, entry_id, "claude", **_sent(confirm=confirm, revision=revision),
@@ -2802,14 +2914,18 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     @server.tool(name="get_figures", title="Get figures", description=agent_text.FIGURES_DESCRIPTION,
                  annotations=READ_ONLY)
     async def get_figures(
-        show: Annotated[Show, Field(description=agent_text.SHOW_WORDS, min_length=1, max_length=pieces.NAMES_MAX)],
+        show: Annotated[Show, Field(description=agent_text.SHOW_WORDS, min_length=1, max_length=pieces.NAMES_MAX)] = None,
+        question: Annotated[str | None, Field(description=agent_text.QUESTION_WORDS)] = None,
+        about: Annotated[list[str] | str | None, Field(description=agent_text.QUESTION_ABOUT_WORDS)] = None,
+        then: Annotated[str | None, Field(description=agent_text.THEN_WORDS)] = None,
         over: Annotated[str | None, Field(description=agent_text.OVER_WORDS)] = None,
         from_date: Annotated[str | None, Field(description=agent_text.FIGURES_FROM_WORDS)] = None,
         to_date: Annotated[str | None, Field(description=agent_text.FIGURES_TO_WORDS)] = None,
         context: Annotated[StrictBool, Field(description=CONTEXT_WORDS)] = False,
     ) -> Annotated[CallToolResult, figures_result]:
         return await wrapper.call("get_figures", figures_result, functools.partial(
-            figures_work, show, over, from_date=from_date, to_date=to_date, context=context))
+            figures_work, show, over, from_date=from_date, to_date=to_date, context=context, question=question, about=about,
+            then=then))
 
     exercises: list[str] = []  # the exercise list's JSON, once read (D13)
     building = anyio.Lock()  # D13: one first load per server; a read landing during it waits and reads what it built

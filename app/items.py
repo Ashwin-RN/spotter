@@ -20,8 +20,11 @@ the rest of its sets, or nothing when no set is left or it is an edit, and all o
 
 An item is an object of the function's own fields, already read: canonical names, a date as a date. step(item) runs one
 as the single call would, and gives that kind's own answer; run reads from it what was written and nothing else. It may
-add said, a list of sentences for the item's summary (the exercises of the person's own it made). A note, a goal, a
-target, a saved food, a routine, a delete, and a yes or a no are never items: each goes in a call of its own.
+add said, a list of sentences for the item's summary (the exercises of the person's own it made). A goal, a target, a saved
+food, a routine, a delete, a change of a note, and a yes or a no are never items: each goes in a call of its own.
+
+A new note is an item of log's (contract notebook, D). It is written, or refuses the call, as an entry is. It is no entry: it
+takes no entry's place, and its row is what its own step answered.
 
 It imports the services and is imported by none of them but weight.resolve, which writes a yes with answer."""
 
@@ -43,6 +46,7 @@ SUMMARY_BYTES, NOTE_BYTES = 480, 240  # of a summary and a note, as sent: 20 of 
 ENTRIES_BYTES = 30_000  # of the entries a refusal shows as they stand; past it an item keeps the refusal alone
 BY = "claude"  # only an assistant sends items
 WEIGH_IN = weight.KIND
+NOTE = "context"
 # The entries edit_entry and restore_entry change, by their table word: what an item of theirs may name.
 KINDS = tuple(dict.fromkeys((*entries.EDITABLE, *entries.OWN_EDIT)))
 LABELS = {kind: common.KIND_LABELS[kind][0].capitalize() for kind in KINDS}
@@ -92,6 +96,8 @@ def _kind(function: str, item: dict):
     """The item's kind by its table word, or None for a word the function's items do not take."""
     word = item.get("kind")
     if function == "log":
+        if memory.is_context(word):
+            return NOTE
         found = log_shape.resolve_kind(word)
         return log_shape.TABLE_WORDS[found[0]] if found else log_shape.shape_of(word)
     word = log_shape.table_word(word)
@@ -104,8 +110,8 @@ def _details(item: dict) -> dict:
 
 
 def _routed(item: dict) -> log_shape.Routed:
-    """A log item in its kind's own shape."""
-    return log_shape.route(item)
+    """A log item in its kind's own shape. A note has none here: its own step reads it."""
+    return log_shape.Routed(NOTE, None, None, None, NOTE) if memory.is_context(item.get("kind")) else log_shape.route(item)
 
 
 def _food(routed: log_shape.Routed) -> dict | None:
@@ -141,7 +147,7 @@ def _refusal(problems: list[dict]) -> dict:
 
 
 def one_alone(arguments: dict) -> dict:
-    """A list of one entry that takes a call of its own, as that call: a note, or a yes or a no to what waits. For a
+    """A list of one entry that takes a call of its own, as that call: a yes or a no to what waits, or a note alone. For a
     function whose line in the list shows items alone (short_list.shows_only_items), where such an entry comes as one."""
     if not isinstance(arguments, dict) or set(arguments) - {"items", "key"}:
         return arguments
@@ -178,13 +184,13 @@ def shape(function: str, items) -> dict | None:
             if name in item:
                 refuse(i, "invalid_field", f"{name} does not go in an item.",
                        "One key goes beside items and covers the whole call.")
-        if memory.is_context(item.get("kind")):
-            refuse(i, "invalid_field", "a note does not go in items.", ALONE)
+        if memory.is_context(item.get("kind")) and function != "log":
+            refuse(i, "invalid_field", "a change of a note does not go in items.", ALONE)
         elif function == "log":
             details, found = _details(item), log_shape.resolve_kind(item.get("kind"))
             if found and (alone := log_shape.action_alone(found[0], details)):  # before any other check of the item
                 refuse(i, alone["error"], alone["message"], alone["fix"])
-            elif details.get("proposal") is not None:
+            elif details.get("proposal") is not None and not memory.is_context(item.get("kind")):  # a note's own step says so
                 refuse(i, "invalid_field", "a yes or a no does not go in items.", ALONE)
             elif _kind(function, item) == WEIGH_IN and details.get("mode") not in (None, "reading"):
                 refuse(i, "invalid_field", "in items a weigh-in is a reading of its own: it replaces no other.",
@@ -223,9 +229,9 @@ def _over_limit(user_id: int, items: list, limited: dict) -> dict:
     return limited
 
 
-def looked_up(user_id: int, function: str, items: list) -> tuple[dict, dict | None]:
+def looked_up(user_id: int, function: str, items: list, unread: dict | None = None) -> tuple[dict, dict | None]:
     """The USDA foods a call names, {fdc_id: usda.food's answer}, looked up outside any lock, or the call's refusal.
-    items: the items of a list, or a list of the one call. Nothing is asked for a call that names none.
+    items: the items of a list, or a list of the one call. unread as run's. Nothing is asked for a call that names none.
 
     Before the first look-up: the account, the write limit (the check under the lock is the one that counts), and every
     check an item can fail without one, so a call that would be refused spends none of the USDA quota. Then the foods of
@@ -251,6 +257,8 @@ def looked_up(user_id: int, function: str, items: list) -> tuple[dict, dict | No
 
     problems = [(i, r.refusal) for i, r in enumerate(routed) if r.refusal is not None]
     problems += [(i, said(i, out)) for i, data in meals if (out := food.unlooked(user_id, data, BY)) is not None]
+    problems += [(i, out) for i, r in enumerate(routed) if r.kind == NOTE
+                 and (out := memory.refused_beside(user_id, items[i], (unread or {}).get(i, ()))) is not None]
     foods = {}
     if not problems:
         foods = food._looked_up(wanted)
@@ -262,9 +270,9 @@ def looked_up(user_id: int, function: str, items: list) -> tuple[dict, dict | No
 
 
 def write(user_id: int, function: str, key, sent, items: list, work: Callable[[dict], dict], *, gate=None,
-          validate=None) -> dict:
+          validate=None, unread: dict | None = None) -> dict:
     """An assistant's write, from its look-ups to its kept answer: weight.atomic with work(foods), and what goes before
-    it. items: the items of a list, or a list of the one call, as read. A kept answer is given before any look-up, so
+    it. items: the items of a list, or a list of the one call, as read; unread as run's. A kept answer is given before any look-up, so
     a call sent again fetches nothing. A food that left the cache between the look-up and the lock takes the whole
     call back: it is looked up again and run once more, once."""
     def once(foods):
@@ -275,13 +283,13 @@ def write(user_id: int, function: str, key, sent, items: list, work: Callable[[d
         kept = weight.atomic(user_id, function, key, sent, None, gate=gate, lookup_only=True)
         if kept is not None:
             return kept
-    foods, refused = looked_up(user_id, function, items)
+    foods, refused = looked_up(user_id, function, items, unread)
     if refused is not None:
         return refused
     try:
         return once(foods)
     except usda.FoodGone:
-        foods, refused = looked_up(user_id, function, items)
+        foods, refused = looked_up(user_id, function, items, unread)
     if refused is not None:
         return refused
     foods.again = False
@@ -290,8 +298,9 @@ def write(user_id: int, function: str, key, sent, items: list, work: Callable[[d
 
 # ---------------------------------------------------------------- under the lock
 
-def run(s, user, function: str, items: list, step: Callable[[dict], dict], foods: dict) -> dict:
+def run(s, user, function: str, items: list, step: Callable[..., dict], foods: dict, unread: dict | None = None) -> dict:
     """Every item written, and the answer (answer), or a refusal that names each item refused and nothing written.
+    unread: {item: what the reader refused of it}, of the notes alone, for their step to say (step(item, refused)).
     Called inside weight.atomic, which holds the account's lock, with a list shape has passed. weight.atomic commits
     whatever stands after a refusal, so what a refused call wrote is taken back here, to the savepoint it began at."""
     limited = common.check_write_limit(s, user.id)
@@ -303,7 +312,8 @@ def run(s, user, function: str, items: list, step: Callable[[dict], dict], foods
     s.info[common.LIMIT_ASKED] = True
     whole = s.begin_nested()
     try:
-        done, refused, waiting, asked = _passes(s, user.id, function, items, step)
+        done, refused, waiting, asked = _passes(s, user.id, function, items, step, unread or {})
+        notes, done = [d for d in done if d.kind == NOTE], [d for d in done if d.kind != NOTE]
         problems = _named(function, items, done, refused) + _displaced(s, user.id, done)
         if function == "log":
             problems += _beside_a_total(s, user, done)
@@ -311,12 +321,12 @@ def run(s, user, function: str, items: list, step: Callable[[dict], dict], foods
             whole.rollback()
             return _refusal(_as_they_stand(user.id, function, items, problems))
         whole.commit()
-        return answer(s, user, done, waiting, asked, first_of_week=first_of_week)
+        return answer(s, user, done, waiting, asked, notes, first_of_week=first_of_week)
     finally:
         s.info.pop(common.LIMIT_ASKED, None)
 
 
-def _passes(s, user_id: int, function: str, items: list, step) -> tuple[list[Done], dict, dict, dict]:
+def _passes(s, user_id: int, function: str, items: list, step, unread: dict) -> tuple[list[Done], dict, dict, dict]:
     """(what ran, in the order it ran; {item: its last refusal}; {item: the change of a weigh-in that waits}; {item: its
     kind and its own question, for one of which nothing is written until the person's yes})."""
     kinds = [_kind(function, item) for item in items]
@@ -331,7 +341,7 @@ def _passes(s, user_id: int, function: str, items: list, step) -> tuple[list[Don
             logs_sets = function == "log" and kinds[i] == lifts.KIND
             newest = s.scalar(select(func.max(Set.id)).where(Set.user_id == user_id)) or 0 if logs_sets else 0
             point = s.begin_nested()
-            out = step(item)
+            out = step(item, unread[i]) if i in unread else step(item)
             if out.get("error") == "ask_first" and "proposal" in out:
                 point.rollback()
                 waiting[i] = out["change"]
@@ -468,12 +478,13 @@ def _n(count: int, noun: str, many: str | None = None) -> str:
     return f"{formatting.show(count, 'count')} {noun if count == 1 else many or noun + 's'}"
 
 
-def answer(s, user, done: list[Done], waiting: dict | None = None, asked: dict | None = None, *, first_of_week=False) -> dict:
+def answer(s, user, done: list[Done], waiting: dict | None = None, asked: dict | None = None, notes: list[Done] = (), *,
+           first_of_week=False) -> dict:
     """{results, summary[, undo][, proposal, expires_at, note][, held]}, from the entries as they stand: a row an item, in the
     order sent; undo, what restore_entry takes to put back each edit that changed something, the last one first; and
     with weigh-ins that wait ({item: the change weight.hold would ask about}), their one question; held, the one of the
-    sets that wait (slips.joined). No entry, no text of a note and no link, so it is always small enough to be kept for a
-    retry. done: in the order they ran."""
+    sets that wait (slips.joined). No entry and no link, so it is small enough to be kept for a retry. done: in the order they
+    ran, less the notes, whose rows are their own (memory.row)."""
     waiting, asked = waiting or {}, asked or {}
     today, units = users.today_for(user), users.units_for(user)
     held = slips.joined(s, user, BY, {i: row for i, (_, row) in asked.items()} | {
@@ -482,9 +493,11 @@ def answer(s, user, done: list[Done], waiting: dict | None = None, asked: dict |
     results = {d.item: _row(d, [rows[d.kind, entry] for entry in d.ids], today, units) for d in done}
     results.update({i: _waits(i, change, today, units) for i, change in waiting.items()})
     results.update({i: {"item": i, "kind": kind, "waiting": True, "summary": _waiting(row)} for i, (kind, row) in asked.items()})
+    _units_notes(done, [results[i] for i in sorted(results)])
+    results.update({d.item: {"item": d.item, "kind": NOTE, **memory.row(d.out)} for d in notes})
     results = [results[i] for i in sorted(results)]
-    _units_notes(done, results)
-    out = {"results": results, "summary": _summary(s, user, done, rows, len(waiting), held, first_of_week, today, units)}
+    out = {"results": results, "summary": _joined(_summary(
+        s, user, done, rows, len(waiting), held, [d.out for d in notes], first_of_week, today, units))}
     undo = [{"kind": d.kind, "entry_id": d.ids[0], "revision": rows[d.kind, d.ids[0]].revision, "undo_edit": True}
             for d in reversed(done) if d.edited and d.wrote]
     if undo:
@@ -495,7 +508,8 @@ def answer(s, user, done: list[Done], waiting: dict | None = None, asked: dict |
             {"item": i, "date": c["date"], "new": {k: v for k, v in c.items() if k != "date"}}
             for i, c in sorted(waiting.items())])
         out |= {"proposal": token, "expires_at": ends.isoformat(),
-                "note": weight.HELD_BESIDE if any(d.wrote for d in done) else weight.HELD}
+                "note": weight.HELD_BESIDE if any(d.wrote for d in done) or any(memory.wrote(d.out) for d in notes)
+                else weight.HELD}
     return {**out, "held": [held]} if held else out
 
 
@@ -642,9 +656,10 @@ def _units_notes(done: list[Done], results: list[dict]) -> None:
             free[0]["note"] = text
 
 
-def _summary(s, user, done: list[Done], rows: dict, waiting: int, held: dict | None, first_of_week: bool, today,
-             units) -> str:
-    """The call in a line, then each sentence about a whole day or session once, however many items it is about."""
+def _summary(s, user, done: list[Done], rows: dict, waiting: int, held: dict | None, notes: list[dict], first_of_week: bool,
+             today, units) -> list[str]:
+    """The call in a line, then its notes, then each sentence about a whole day or session once, however many items it is
+    about. That nothing is written, or changed, is said only when no note was saved either."""
     logged = [d for d in done if not d.edited and not d.restored]
     fresh = {(d.kind, entry) for d in logged if d.wrote for entry in d.ids}
     changed, restored = [d for d in done if d.edited and d.wrote], [d for d in done if d.restored and d.wrote]
@@ -654,8 +669,9 @@ def _summary(s, user, done: list[Done], rows: dict, waiting: int, held: dict | N
     did = [f"{_n(n, noun, many)} {verb}" for n, noun, many, verb in (
         (len(fresh), "entry", "entries", "written"), (len(changed), "entry", "entries", "changed"),
         (len(restored) - len(undone), "entry", "entries", "restored"), (len(undone), "edit", None, "undone")) if n]
-    lines = [f"{' and '.join(did)}{when}."] if did else ["Nothing is written yet."] if waiting else (
-        [] if held else ["Nothing changed."])
+    nothing = "Nothing is written yet." if waiting else None if held or (notes and not done) else "Nothing changed."
+    lines = [f"{' and '.join(did)}{when}."] if did else [nothing] if nothing and not any(map(memory.wrote, notes)) else []
+    lines += memory.counted(notes)
     there = sum(d.again for d in logged)
     if there:
         lines.append(f"{_n(there, 'item')} {'was' if there == 1 else 'were'} there already.")
@@ -666,7 +682,7 @@ def _summary(s, user, done: list[Done], rows: dict, waiting: int, held: dict | N
         lines.append(f"{_n(waiting, 'weigh-in')} {'waits' if waiting == 1 else 'wait'} for the person's answer.")
     if held:
         lines.append(_waiting(held))
-    return _joined([*lines, *_wholes(s, user, [d for d in logged if d.wrote], rows, first_of_week, today, units)])
+    return [*lines, *_wholes(s, user, [d for d in logged if d.wrote], rows, first_of_week, today, units)]
 
 
 def _wholes(s, user, logged: list[Done], rows: dict, first_of_week: bool, today, units) -> list[str]:

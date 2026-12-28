@@ -37,7 +37,8 @@ LINK_NOTE = ("Nothing was deleted. Show the person this entry and give them link
              "Send no confirm: it deletes nothing on this account.")
 ON_PAGE_FIX = "Send no confirm. Give the person links.delete: they delete the entry on that page."
 RULE = ("Delete only the entry the person named. When their words fit more than one, ask which first: never call "
-        "delete_entry on a guess. The first delete_entry call deletes nothing: show the person the entry and its link, "
+        "delete_entry on a guess. Notes and events go at once, by about. Else a first delete_entry call deletes nothing: "
+        "show the person the entry and its link, "  # the notebook, E5 (2026-12-27): a note or an event has no preview
         "where they delete it. No link: ask, and delete only on a yes. After a delete, say what was deleted and that "
         "restore_entry brings it back. If the person did not want it deleted, restore it, and say they can turn "
         "deleting off on Settings.")

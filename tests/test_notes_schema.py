@@ -291,5 +291,8 @@ def test_the_models_and_0035_agree(tmp_path):
         assert not column.nullable and str(column.server_default.arg) == "''" and [
             other for other in Base.metadata.tables[table].c if other.name != "details"][-1] is column  # details: 0037
     note = Base.metadata.tables["memory_note"].c
-    assert note.kind.nullable and note.subject.nullable and not note.text.nullable
-    assert weight_store.REVISION == "0039"
+    assert note.kind.nullable and not note.text.nullable
+    # 0040: what a note is about and how long it holds are always there, in place of the four columns that could be null
+    assert not note.about.nullable and not note.lasts.nullable
+    assert not {"exercise", "family", "body_region", "subject"} & set(note.keys())
+    assert weight_store.REVISION == "0040"

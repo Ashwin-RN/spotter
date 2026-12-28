@@ -50,7 +50,8 @@ MISMATCH_NOTE = ("That confirm does not match this entry as it stands, so nothin
 DELETED_NOTE = "Deleted. restore_entry with the same kind and id brings it back."
 # 2026-12-15, the owner's yes (delete by link): RULE, DESCRIPTION and CONFIRM_WORDS name the link and the chat choice.
 RULE = ("Delete only the entry the person named. When their words fit more than one, ask which first: never call "
-        "delete_entry on a guess. The first delete_entry call deletes nothing: show the person the entry and its link, "
+        "delete_entry on a guess. Notes and events go at once, by about. Else a first delete_entry call deletes nothing: "
+        "show the person the entry and its link, "  # the notebook, E5 (2026-12-27): a note or an event has no preview
         "where they delete it. No link: ask, and delete only on a yes. After a delete, say what was deleted and that "
         "restore_entry brings it back. If the person did not want it deleted, restore it, and say they can turn "
         "deleting off on Settings.")
@@ -578,16 +579,23 @@ def test_the_rule_is_in_the_words_the_site_serves_and_delete_entry_asks_for_the_
     said = tool["description"]
     assert RULE in said and tr.check(CONFIRM_WORDS, tr.CLAUDE) == []
     for words in ("With no confirm, nothing is deleted: the answer is a preview, with dry_run true and the entry as it "
-                  "stands.", "By default it carries links.delete, a Spotter page where the person deletes the entry, "
+                  "stands.", "A note or an event is dropped by the first call, by its id and revision, or by about,",
+                  "By default it carries links.delete, a Spotter page where the person deletes the entry, "
                   "and a confirm deletes nothing.", "the preview has a confirm code instead: send the same kind and id "
                   "with that confirm to delete.", "restore_entry brings a deleted entry back.",
                   "Allowed only when the person lets Claude delete. Otherwise the answer is not_allowed."):
         assert words in said, words
     assert tool["annotations"]["destructiveHint"] is True  # decision 20
-    assert list(tool["inputSchema"]["properties"]) == ["kind", "entry_id", "confirm", "revision", "key"]
-    assert tool["inputSchema"]["required"] == ["kind", "entry_id"]
+    assert list(tool["inputSchema"]["properties"]) == ["kind", "entry_id", "about", "confirm", "revision", "key"]
+    # The notebook, E1: about takes the place of kind and entry_id, so the answer asks for them, not the schema.
+    assert "required" not in tool["inputSchema"]
+    for sent, missing in (({}, {"kind", "entry_id"}), ({"kind": "bodyweight"}, {"entry_id"}), ({"entry_id": 1}, {"kind"})):
+        refused = call(http, sign(), "delete_entry", sent)["structuredContent"]
+        assert {one["field"] for one in refused.get("errors", [refused])} == missing and refused["error"] == "missing_field"
     assert tool["inputSchema"]["properties"]["confirm"]["description"] == CONFIRM_WORDS
-    assert set(tool["outputSchema"]["required"]) >= {"kind", "id", "deleted", "dry_run", "entry"}
+    # E3 and E4: with about, no one entry may fit, so kind, id and entry can be missing there, and matches lists what does.
+    assert set(tool["outputSchema"]["required"]) >= {"deleted", "dry_run"}
+    assert set(tool["outputSchema"]["properties"]) >= {"kind", "id", "entry", "matches"}
     assert tools["whoami"]["outputSchema"]["properties"]["claude_can"]["description"] == CLAUDE_CAN_WORDS
 
 
@@ -649,7 +657,9 @@ def test_can_and_cant_and_the_readme_say_the_two_calls_and_the_two_settings():
                  "When a person did not want an entry deleted, Claude restores it and says deleting can be turned off "
                  "there.",
                  "| `delete_entry` | Deletes an entry, with its revision: a preview with a link to the page where the person "
-                 "deletes it, or, if they chose the chat on Settings, a preview, then the delete once they say yes. |",
+                 "deletes it, or, if they chose the chat on Settings, a preview, then the delete once they say yes. "
+                 "A note or an event goes at once, by `about` or by its id. |",
+                 "By `entry_id` and revision one is deleted at once too. `restore_entry` brings it back.",
                  "| `log_delete` (the default) | Everything, `delete_entry` too. |",
                  "With `log`, `delete_entry` answers `not_allowed`, and nothing is deleted.",
                  "It is a write, allowed at both settings."):

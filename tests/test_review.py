@@ -8,40 +8,60 @@ import time
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import select
 
 from app import db, guide, services, view_web, wants as questions
+from app.fitness_store import PlanGoal
 from app.models import User
-from app.services import log as log_service, page_reads, progress, review, trends, wants
+from app.services import fields, log as log_service, memory, page_reads, progress, review, subjects, towards, trends, wants
 from tests.test_day_people import say
 from tests.test_figures_targets import sets  # noqa: F401 - a fixture
 from tests.test_index import plans, ten_years
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_memory import DAY, ok, person  # noqa: F401 - fixtures
 
-FOCUSES = {  # what each starts with, and what follows: the contract's table, written out again
-    None: (["body", "food"], ["sessions", "cardio", "weeks", "maintenance", "lifts"]),
-    "lift_heavier": (["lifts"], ["sessions", "weeks", "body", "food", "maintenance", "cardio"]),
-    "put_on_muscle": (["muscles", "food"], ["lifts", "body", "sessions", "weeks", "maintenance", "cardio"]),
-    "lose_weight": (["body", "food"], ["maintenance", "sessions", "cardio", "weeks", "lifts"]),
-    "get_fitter": (["cardio", "sessions"], ["lifts", "weeks", "body", "food", "maintenance"]),
-    "stay_consistent": (["weeks"], ["sessions", "cardio", "lifts", "body", "food", "maintenance"]),
+AIMS = {"run": ("Run 10 km", "run"), "train": ("Train 3 times a week", "workouts")}  # an aim, and what it is about
+BEHIND = "Back Squat 200 kg, 116.7 kg now against 150 kg on the plan line today: 33.4 kg behind"
+OVER, SHORT = "Body weight must not go over 75 kg: now 80 kg, 5 kg over", "workouts last week, 2 of 3 logged"
+SQUAT_FIRST = f"Short of target: {BEHIND}, and {SHORT}; past a limit: {OVER}; and 1 other."
+# What they put first, by the places of full's goals and by name for one of AIMS, None for a person with no goal and no aim: (what of
+# them a review starts with, what else is missed, the parts those are about, the other parts by how much is logged, the one
+# sentence of all that is missed). Contract first-chat.md, B2 to B4 and B7, which took the place of the table of the question focus.
+ORDERS = {
+    "no place given": ((), ["on track", "behind", "limit kept", "more"], ["limit broken", "short week", "protein"],
+                       ["lifts"], ["body", "food", "maintenance", "sessions", "weeks", "muscles", "cardio"], SQUAT_FIRST),
+    "the limit of weight": ((3,), ["limit broken", "on track", "behind", "more"], ["short week", "protein"],
+                            ["body", "lifts"], ["food", "maintenance", "sessions", "weeks", "muscles", "cardio"],
+                            f"Past a limit: {OVER}; short of target: {BEHIND}, and {SHORT}; and 1 other."),
+    "the squat": ((1,), ["behind", "on track", "limit kept", "more"], ["limit broken", "short week", "protein"],
+                  ["lifts"], ["body", "food", "maintenance", "sessions", "weeks", "muscles", "cardio"], SQUAT_FIRST),
+    "an aim to train": (("train", 1), ["train", "behind", "on track", "more"], ["limit broken", "short week", "protein"],
+                        ["sessions", "lifts"], ["body", "food", "maintenance", "weeks", "muscles", "cardio"], SQUAT_FIRST),
+    "an aim to run": (("run", 0, 2), ["run", "on track", "limit kept", "more"], ["behind", "limit broken", "short week", "one more"],
+                      ["cardio", "lifts"], ["body", "food", "maintenance", "sessions", "weeks", "muscles"], SQUAT_FIRST),
+    "no goal and no aim": (None, [], ["short week", "protein"],
+                           ["food"], ["maintenance", "body", "sessions", "weeks", "lifts", "muscles", "cardio"],
+                           f"Short of target: {SHORT}, and protein in the last 7 days, 100 g a day over 6 logged days, against 150 g."),
 }
 SAYS = {  # how the sentence of each part, goal and missed thing begins, or what alone is in it
     "body": r"Body weight 80 kg now", "food": r"Calories 2,000 a day", "sessions": r"2 lift sessions in",
     "cardio": r"30 cardio minutes in", "weeks": r"Weeks with a workout", "maintenance": r"Maintenance ",
     "lifts": r"Back Squat: estimated max", "muscles": r"Sets by muscle",
     "on track": r"Goal: Bench Press 107 kg by .*?, on track\.", "limit kept": r"Goal: Bench Press must not go under 60 kg",
-    "in one": r"Short of target: Back Squat 200 kg by 15 Feb 2027, and workouts last week, 2 of 3 logged; past a limit: "
-              r"Body weight must not go over 75 kg; and 1 other\.",
+    "in one": r"Short of target: |Past a limit: ", "run": r'"Run 10 km": run on 1 day in the last 28 days, last on Tue 15 Dec\.',
+    "train": r'"Train 3 times a week": workouts on 10 days in the last 28 days, last on Mon 14 Dec\.',
+    "more": r"(?:1 more goal or aim is|2 more goals and aims are) kept\.",
+    "behind by name": r"Goal: Back Squat 200 kg by Mon 15 Feb 2027\.", "limit by name": r"Goal: Body weight must not go over 75 kg\.",
     "behind": r"Back Squat 200 kg by Mon 15 Feb 2027, behind\.", "to get there": r"It needs \+[0-9.]+ kg a week from here\.",
-    "limit broken": r"Body weight must not go over 75 kg: now", "short week": r"Workouts last week: 2 of 3 logged\.",
+    "limit broken": r"(?<!limit: )Body weight must not go over 75 kg: now", "short week": r"Workouts last week: 2 of 3 logged\.",
     "this week": r"This week: 1 so far, 2 to go by Sunday\.", "one more": r"1 other target is missed\.",
-    "left out": r"There is also ",
+    "protein": r"Protein in the last 7 days: 100 g a day over 6 logged days, against 150 g\.",
+    "left out": r"There is also ", "until asked": r"Left out until asked: targets for protein, workouts and cardio(?:, and 2 goals)?\.",
 }
-MISSED = {  # what of these stands first and what last
-    "when_asked": ([], []), "briefly": ([], ["in one"]),
-    "straight": (["behind", "limit broken", "short week", "one more"], []),
-    "push": (["behind", "to get there", "limit broken", "short week", "this week", "one more"], []),
+BY_NAME = {"behind": ["behind by name"], "limit broken": ["limit by name"]}
+MISSED = {  # what stands for one that is missed, where it is not said as it is; whether each is said; and what stands last
+    "when_asked": (BY_NAME, False, ["until asked"]), "briefly": (BY_NAME, False, ["in one"]), "straight": ({}, True, []),
+    "push": ({"behind": ["behind", "to get there"], "short week": ["short week", "this week"]}, True, []),
 }
 OF = {"body": "body weight", "food": "food", "sessions": "workouts", "cardio": "cardio", "weeks": "weeks in a row",
       "maintenance": "maintenance calories", "lifts": "main lifts", "muscles": "sets by muscle"}
@@ -92,22 +112,39 @@ def full(diary, sets):  # noqa: F811
     return diary.uid
 
 
+def aims_to(uid, text, *about) -> int:
+    return ok(memory.save(uid, {"text": text, "kind": "aim", "about": list(about), "lasts": "until changed"}, "claude"))["id"]
+
+
+def put(uid, first) -> None:
+    """Puts what they work towards in the order of a row of ORDERS."""
+    with db.session_scope() as s:
+        goals = s.scalars(select(PlanGoal).where(PlanGoal.user_id == uid).order_by(PlanGoal.id)).all()
+        if first is None:
+            [s.delete(goal) for goal in goals]
+            return
+        ids = [goal.id for goal in goals]
+    placed = tuple(("note", aims_to(uid, *AIMS[x])) if x in AIMS else ("goal", ids[x]) for x in first)
+    with db.session_scope() as s:
+        wants.put(s, uid, placed)
+
+
 # ================================================================ the order, how much, and what is missed
 
-@pytest.mark.parametrize("focus", FOCUSES)
-def test_every_focus_detail_and_way_of_missed(full, focus):
-    starts, then = FOCUSES[focus]
+@pytest.mark.parametrize("order", ORDERS)
+def test_every_order_detail_and_way_of_missed(full, order):
+    first, lead, missed, starts, then, in_one = ORDERS[order]
+    put(full, first)
     for detail, way in (*itertools.product(("takeaway", "key_numbers", "full"), MISSED), (None, None)):  # None: a skip
-        keep(full, focus=focus, detail=detail, missed=way)
-        at, first, last = (focus, detail, way), *MISSED[way or "briefly"]
+        keep(full, detail=detail, missed=way)
+        at, (stands, each, last) = (order, detail, way), MISSED[way or "briefly"]
         shown = starts if detail == "takeaway" else [*starts, *then]
-        wanted = list(shown)
-        after = shown.index("lifts" if "lifts" in shown else starts[-1]) + 1
-        wanted[after:after] = ["on track", "limit kept"]
         left = [name for name in then if name not in shown]
-        wanted = [*first, *wanted, *(["left out"] if left else []), *last]
+        wanted = [name for held in (*lead, *(missed if each else ())) for name in stands.get(held, [held])]
+        wanted += [*shown, *(["left out"] if left else []), *last]
         out = ok(review.get_trends(full))
         assert said_in(out["summary"]) == wanted, at
+        assert out["summary"].endswith(in_one) == (way in ("briefly", None)), at
 
         # The chat and the page say the same, and neither says a thing this person wants left out.
         told, drawn = chat(full, "trends"), page(full, "trends")
@@ -115,7 +152,10 @@ def test_every_focus_detail_and_way_of_missed(full, focus):
         aims = [out["calories"] and out["calories"]["target_kcal"], out["sessions"]["target_per_week"], out["cardio"]["target_minutes"]]
         every = json.dumps([out, told]) + repr(drawn)
         if way == "when_asked":
-            assert not re.search("behind|short of|Short of|must not go over|200 kg|missed|goal:[0-9]", every.replace(told.get("wishes", ""), "")), at
+            # A goal that is missed has its name in its place, and nothing of where it stands (first-chat.md, B7).
+            for said in (told.get("wishes", ""), "Goal: Back Squat 200 kg by Mon 15 Feb 2027.", "Goal: Body weight must not go over 75 kg."):
+                every = every.replace(said, "")
+            assert not re.search("behind|short of|Short of|must not go over|200 kg|missed|goal:[0-9]", every), at
             assert aims == [None if "food" in left else 2200, None, None], at
         else:
             assert aims == [None if "food" in left else 2200, 3, 60], at
@@ -136,14 +176,21 @@ def test_a_person_who_answered_nothing_gets_what_they_had_and_what_is_new_after_
     out, was = ok(review.get_trends(full)), ok(trends.get_trends(full))
     assert "wishes" not in out
     assert {**out, "summary": ""} == {**was, "summary": ""}
-    held = iter(re.split(r"(?<=[a-z0-9])\. ", out["summary"].removesuffix(".")))
-    assert all(sentence in held for sentence in re.split(r"(?<=[a-z0-9])\. ", was["summary"].removesuffix(".")))
+    # Every sentence they had, once. The order is that of what they work towards (first-chat.md, B): the test above holds it.
+    held, had = (re.split(r"(?<=[a-z0-9])\. ", said["summary"].removesuffix(".")) for said in (out, was))
+    assert len(had) > 5 and [held.count(sentence) for sentence in had] == [1] * len(had)
+    _, lead, _, starts, then, in_one = ORDERS["no place given"]
+    assert said_in(out["summary"]) == [*(x for held in lead for x in BY_NAME.get(held, [held])), *starts, *then, "in one"]
 
 
 def test_every_name_in_the_tables_is_one_the_others_know():
-    for wanted in questions.ORDER.values():
-        assert {*wanted.starts, *wanted.then} <= review.PARTS.keys() and not {*wanted.starts} & {*wanted.then}
-    assert {goes.after for goes in review.GOES.values()} <= review.PARTS.keys()
+    # What a part is about and the entries it is counted by (first-chat.md, B3), in place of the parts each answer to focus named.
+    about = [name for part in review.PARTS.values() for name in part.about]
+    figures = {name.partition(":")[2] for name in about if name.startswith("figure:")}
+    assert len(about) == len(set(about)) and {name for name in about if not name.startswith("figure:")} == {towards.LIFTS, towards.CARDIO}
+    assert {name.replace("-", " ") for name in figures} <= set(subjects.figures()) and all(subjects.stored(name) == [f"figure:{name}"] for name in figures)
+    assert {area for part in review.PARTS.values() for area in part.areas} - {"days_said"} == review.ENTRIES.keys()
+    assert review.ENTRIES.keys() <= fields.AREAS.keys()
     values = lambda name: {choice.value for choice in questions.BY_NAME[name].choices}  # noqa: E731
     assert review.DETAILS.keys() == values(questions.DETAIL) and review.WAYS.keys() == values(questions.MISSED)
 
@@ -160,23 +207,29 @@ def record(diary, *kinds):  # noqa: F811
 
 @pytest.mark.parametrize("kinds, words", [
     ((), "No weigh-ins yet. No food logged in the last 28 days."),
-    (("food",), "No weigh-ins yet. Calories 2,000 a day over 6 logged days of the last 7"),
+    (("food",), "Calories 2,000 a day over 6 logged days of the last 7"),  # what is logged most (first-chat.md, B4)
     (("climbs",), "No weigh-ins yet. No food logged in the last 28 days. "),
     (("goals",), "Goal: Body weight 75 kg by Wed 17 Mar 2027")])
 def test_a_record_with_little_in_it(diary, kinds, words):  # noqa: F811
     uid = record(diary, *kinds)
-    for focus in FOCUSES:
+    for aim in (None, ("squat",), ("run",), ("weight", "food"), ("workouts",)):  # what each answer to focus put first
+        if aim:
+            aims_to(uid, f"To {aim[0]}", *aim)
         for way in (None, *MISSED):
             for detail in ("takeaway", "full"):
-                keep(uid, focus=focus, missed=way, detail=detail)
+                keep(uid, missed=way, detail=detail)
                 out = ok(review.get_trends(uid))["summary"]
                 assert out and "  " not in out and ".." not in out
-                if focus is None:
-                    assert words in out
+                if aim is None:
+                    assert out.startswith(words if detail == "full" else words.split(". ")[0])
                 if kinds:  # a page of nothing at all says so in its own words
                     assert page(uid, "trends")["lead"] == out == chat(uid, "trends")["results"][0]["says"][0]
-    keep(uid, focus="lift_heavier")
-    assert ok(review.get_trends(uid))["summary"].startswith("No lifts logged in the last 28 days.")
+    lift = ok(services.set_goal(uid, {"kind": "lift", "exercise": "Back Squat", "target_value": 100, "start_value": 60,
+                                      "target_date": ago(-90).isoformat()}, "web"))["id"]
+    with db.session_scope() as s:
+        wants.put(s, uid, (("goal", lift),))
+    assert ok(review.get_trends(uid))["summary"].startswith(  # first-chat.md, B5
+        "Goal: Back Squat 100 kg by Wed 17 Mar 2027. Nothing is logged for it yet, so nobody can tell. Log Back Squat and it shows here.")
 
 
 # ================================================================ what is missed
@@ -237,7 +290,8 @@ def test_what_is_missed_and_what_only_looks_it(diary, sets, what):  # noqa: F811
         assert ["the limit" if limits and about == limits[0]["goal_id"] else about for about in held] == wanted
     keep(diary.uid, missed="straight")
     out = ok(review.get_trends(diary.uid))["summary"]
-    assert bool(re.match(r"Workouts last week|Food in the last|Bench Press must not go under 100 kg: now", out)) == bool(wanted)
+    assert bool(re.match(r"Workouts last week|Food in the last|Goal: Bench Press must not go under 100 kg: now [\d.]+ kg, [\d.]+ kg under", out)
+                ) == bool(wanted)
 
 
 def test_what_exercise_allows_is_in_the_figure_it_is_judged_against(diary, sets):  # noqa: F811
@@ -299,10 +353,14 @@ def test_a_long_answer_keeps_what_is_missed_and_the_warnings(full):
     with db.new_session() as s:
         whole = review.build(s, s.get(User, full), DAY, wants.of(s, full))
     kept = whole.within(lambda text: len(text) < 800)
-    assert len(kept) < 800 and said_in(kept) == ["behind", "limit broken", "short week", "one more", "body", "food", "sessions", "cardio", "weeks"]
+    # What they work towards leads (first-chat.md, B3), so in as many characters fewer figures have room. The first ones stay.
+    led = ["on track", "behind", "limit kept", "more", "limit broken", "short week", "protein"]
+    assert len(kept) < 800 and said_in(kept) == [*led, "weeks"]
+    more = whole.within(lambda text: len(text) < 1_200)
+    assert len(more) < 1_200 and said_in(more) == [*led, "lifts", "body", "food", "maintenance", "weeks"]
     least = whole.within(lambda text: False)
     assert [line.text for line in whole.lines if line.sort in review.KEPT and line.text not in least] == []
-    assert said_in(least) == ["behind", "limit broken", "short week", "one more", "weeks"]  # its warning is about it
+    assert said_in(least) == ["behind", "limit broken", "short week", "protein", "weeks"]  # its warning is about it
 
 
 def test_wishes_come_with_all_five_answers_and_only_where_they_answered(full):
@@ -311,11 +369,10 @@ def test_wishes_come_with_all_five_answers_and_only_where_they_answered(full):
     assert not any("wishes" in answer for answer in answers())
     keep(full)  # every question skipped
     assert not any("wishes" in answer for answer in answers())
-    keep(full, focus="lose_weight", missed="push")
+    keep(full, next_step="program", missed="push")
     for answer in answers():
-        assert answer["wishes"] == ("What matters most to them now: lose weight. In how they are doing, their body weight comes "
-                                    "first. They want a missed target said first, with what is left to do. Not about food or body "
-                                    "weight.")
+        assert answer["wishes"] == ("They take a next step only from their program or coach. They want a missed target said "
+                                    "plainly, with what is left to do. Not about food or body weight.")
 
 
 def test_what_was_left_out_of_how_is_in_the_guide(full):

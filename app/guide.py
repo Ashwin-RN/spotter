@@ -113,39 +113,40 @@ WHERE_LINE = (
     "with set_goal. A daily or weekly amount, such as 2,000 kcal a day or 3 sessions a week: a target, with "
     "update_settings. A time zone or units: a setting, with update_settings. Something done or measured, with its "
     "numbers: an entry, with write_log and its kind. Something about the person that will shape later advice, such as a "
-    "sore shoulder, training at home or a race in May: a note, with write_log, kind context, once they ask for it to "
-    "be remembered. One sentence can hold two: a goal to bench 100 kg for a meet in June is a goal, and the meet a note "
-    "if they ask."
+    "sore shoulder, training at home or a race in May: a note, with write_log, kind context, without being asked. "
+    "One sentence can hold two: a goal to bench 100 kg for a meet in June is a goal, and the meet a note."
 )
 CONTEXT_HOW = (
-    "Saves a note the person asked to be kept: a fact, a constraint, a preference or an intention about "
-    "themselves that changes what good advice is for them. A note is never a number: weights, measurements, food, "
-    "workouts and goals are their own kinds. Save one only when the person asks to remember something "
-    "about themselves that will matter later. A joke, a passing remark or a friend's injury stays out of notes. "
-    "A remark about an entry goes in that entry's notes. A remark on a day, when the person asks to keep it, is a note "
-    "with that date, today's too, with no kind or subject. A lasting fact is a note with a subject, so it stays with "
-    "advice after 14 days. "
+    "Saves what the person says of themselves that would change a later answer, in their words, without being asked: a "
+    "limit, an aim, something they try, a fact. It goes in items with the entries of the same message. Say in the reply that "
+    "it is kept. A note is never a number: weights, measurements, food, workouts and goals are their own kinds. Unless they "
+    "ask for it, never a joke, a mood, somebody else's business, or your own guess. A remark about an entry goes in that "
+    "entry's notes. "
     "With sharing off, the answer only says it was saved. Before advice about training, food or the body, the "
-    "notes that fit come with context true on get_figures, when the person shares them; "
-    "get_data with area context reads them, and finds an older loose one by query or by dates. If a note was wrong, change that note with "
-    "edit_entry, with its revision. If something in the person's life changed, save a new note with supersedes, "
-    "the old note's id: the old one goes to history. Set until only when the person states a last day. "
+    "notes that fit come with context true on get_figures, when the person shares them. get_data with area context reads "
+    "them by filters.about, any name a note is about, and finds one past its last day too, as query and dates do. "
+    "The answer to a save names what they said before about the same thing: end one that is over with edit_entry, state "
+    "resolved, or for an aim cancelled or done. If a note was wrong, change it with edit_entry, with its revision. If "
+    "something in the person's life changed, save a new note with supersedes, the old note's id: the old one goes to "
+    "history. When they take one back or call it off, delete_entry with about, what it is about, drops it in one call, and "
+    "restore_entry brings it back. "
     + WHERE_LINE
 )
 CONTEXT_FIELDS = {
     "text": "The note in the person's words, 1 to 1,024 characters. A longer one is refused, never cut.",
-    "kind": "Leave out unless the person's words give one: constraint (something to work around), fact, preference, or "
-            "intention (something the person means to do).",
-    # life is not offered: a new note under it is refused (memory.says_about).
-    "subject": "What a lasting fact is about: aims, body, food, training, or gaps (what the logged data misses).",
-    "exercise": "The lift or activity the note is about, as list_exercises gives it. Leave out for a general note.",
-    "body_region": "The part of the body it is about: a muscle, such as shoulders or lower back, or knee.",
-    "for_date": "An intention's day, YYYY-MM-DD.",
-    "until": "The note's last day, YYYY-MM-DD, only when the person gave one.",
+    "about": "A list of what it is about, 1 to 12 names: a lift or activity, a part of the body, kit such as dumbbell, a figure "
+             "such as sleep, food or weight, or any word of the person's own, such as wedding or new job.",
+    "lasts": "Never left out, one of three: 'until changed' (an aim, a rule, a habit), 'passing' (a sore knee, a cold: gone in "
+             "2 weeks), or its last day as YYYY-MM-DD, such as the day a trip ends.",
+    "kind": "limit (what they cannot do, or do not want), aim (what they work towards, with no number), trying (a change they "
+            "make to see if it helps), or fact. Leave out when unsure.",
+    "unsaid": "With kind limit alone: the figures they never want brought up, by name, such as calories or weight. Spotter then "
+              "leaves them out of what it puts beside an answer, and gives them when they are asked for by name.",
     "supersedes": "The id of the person's note this one replaces: that one goes to history.",
 }
-CONTEXT_TOP = {"date": "The day the note became true, YYYY-MM-DD. Send it with a remark on a day, today's too. Otherwise leave "
-                       "out for today.",
+CONTEXT_TYPES = {"about": {"type": "array", "items": {"type": "string"}},
+                 "unsaid": {"type": "array", "items": {"type": "string"}}, "supersedes": {"type": "integer"}}  # the rest are text
+CONTEXT_TOP = {"date": "The day the note became true, YYYY-MM-DD. Leave out for today.",
                "allow_repeat": "true saves it even when the same note was saved in the last 10 minutes.",
                "key": "A new key for each new note. Sent again with the same note, nothing is saved twice."}
 
@@ -154,11 +155,11 @@ def memory_answer(folded: str, read) -> dict | None:
     """The answer of topic context, guides, plateau or workings; None for any other topic. read(name): the bytes of guide
     name, plateau, guides (CONTEXT.md) or workings, read by the caller when asked (this module reads no file of its own)."""
     if folded == "context":
-        properties = {name: {"type": "integer" if name == "supersedes" else "string", "description": words}
+        properties = {name: {**CONTEXT_TYPES.get(name, {"type": "string"}), "description": words}
                       for name, words in CONTEXT_FIELDS.items()}
         return {"topic": "context", "how": CONTEXT_HOW, "top": dict(CONTEXT_TOP),
                 "details": {"type": "object", "properties": properties, "additionalProperties": False,
-                            "required": ["text"]}}
+                            "required": ["text", "about", "lasts"]}}
     if folded == "guides":
         try:
             listing = read("guides")

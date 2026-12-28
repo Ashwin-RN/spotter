@@ -826,8 +826,9 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
     more = itself + (" A saved food's id comes from save_food or find_food, a routine's from save_routine or "
                      "get_routines, the program's from save_program or get_routines.")  # routines.md; C5c
     # switch, ruling 1: delete_entry takes restore_entry's. Two of the three take several with items (docs/rebirth.md).
+    # The notebook, E1: a delete takes about in place of the id.
     assert ids == {"edit_entry": itself + " Leave out with items.", "restore_entry": more + " Leave out with items.",
-                   "delete_entry": more}
+                   "delete_entry": more + " Or send about."}
     # restore_entry's kind has words of its own: an undo takes a saved food too. The other two keep the shared ones,
     # which name log's five kind words beside the table words (log-and-guide.md, decision 52).
     kinds = {t["name"]: t["inputSchema"]["properties"]["kind"]["description"] for t in tools.values()
@@ -835,7 +836,8 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
     shared = "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio."
     # A climb and what was said of a day are entries like any other, and a goal's last change can be undone.
     assert kinds == {"edit_entry": shared + " Or climb. Or day or event or number. Leave out with items.",
-                     "delete_entry": shared + " Or saved_food, routine or program. Or climb. Or day or event or number.",  # and C5c
+                     "delete_entry": shared + " Or saved_food, routine or program. Or climb. Or day or event or number."
+                                     " With about: context, or leave it out.",  # and C5c; the notebook, E1
                      "restore_entry": shared + " With undo_edit, saved_food too. Or routine or program, to bring back "
                                                "a deleted one. Or climb. Or day or event or number. With undo_edit, goal, routine or "
                                                "program too: it undoes the last change. A goal's id comes from set_goal "

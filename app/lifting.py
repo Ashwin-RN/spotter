@@ -5,7 +5,8 @@ writes no sentence: that is the reader's. Every day handed over is the entry's e
 
 A set is read by its names alone: exercise, weight_kg, reps, time_s, distance_m, and details, a dict that is empty when
 nobody said anything of it. A climb by scale, grade, attempts, completed and details. A detail nobody gave is not known:
-it is never 0 and never "no", so each answer has a Said, for how many it was given and of how many.
+it is never 0 and never "no", so each answer has a Said, for how many it was given and of how many. So it is with a climb's
+attempts: None where nobody said how many tries it took.
 
 What a set counts for
   share(x)            0 for a warm-up, a half for one side, else 1. The one home of both rules
@@ -20,6 +21,7 @@ Sums
   strength_beside(workouts)                   the estimated max as it is, and with the reps left counted in
   lengths(workouts)                           how long workouts take, minutes a set, and what fits
   training_weeks(entries)                     effort x minutes a week
+  tries(climbs), first_tries(climbs)          the tries that were given, and how many climbs were done at the first
   by_grade(climbs, place), never_done(climbs) climbs by grade, and those with a name and none done
   by_label(entries), first_last(entries, holds), days_since(done, today), weeks_kept(days, known, today)
 The next weight
@@ -394,18 +396,32 @@ def training_weeks(entries: Iterable[tuple[date, float | None, float | None]]) -
 
 # ---------------------------------------------------------------- climbs
 
+def tries(climbs: Iterable) -> tuple[int | None, int]:
+    """(the tries of some climbs added up, for how many of them they were given). None with none given. The one sum of
+    tries."""
+    given = [x.attempts for x in climbs if x.attempts is not None]
+    return sum(given) if given else None, len(given)
+
+
+def first_tries(climbs: Iterable) -> int:
+    """How many were done at the first try, of those whose tries were given."""
+    return sum(x.completed and x.attempts == 1 for x in climbs)
+
+
 class Grade(NamedTuple):
-    """tries_each: all the tries at the grade for each climb done, None with none done. done_share, first_share: None with
-    fewer than 10 climbs."""
+    """first_try, tries, tries_each and first_share are of the climbs whose tries were given, given of them. tries: None with
+    none given. tries_each: all the tries at the grade for each climb done, None with none done. done_share, first_share:
+    None with fewer than 10 climbs to be a share of."""
     scale: str
     grade: str
     climbed: int
     done: int
     first_try: int
-    tries: int
+    tries: int | None
     tries_each: Fraction | None
     done_share: Fraction | None
     first_share: Fraction | None
+    given: int
 
 
 def by_grade(climbs: Iterable, place: Callable[[str, str], object | None]) -> list[Grade]:
@@ -421,20 +437,22 @@ def by_grade(climbs: Iterable, place: Callable[[str, str], object | None]) -> li
     for _, by_place in sorted(held.items(), key=lambda scale: (not any(read for read, _ in scale[1]), scale[0])):
         for some in grades.in_order(by_place.values(), lambda some: place(some[-1].scale, some[-1].grade),
                                     lambda some: some[-1].grade.strip()):
-            done, first = [x for x in some if x.completed], sum(x.completed and x.attempts == 1 for x in some)
-            tries, n = sum(x.attempts for x in some), len(some)
-            out.append(Grade(some[-1].scale, some[-1].grade, n, len(done), first, tries,
-                             Fraction(tries, len(done)) if done else None,
-                             *(Fraction(k, n) if n >= GRADE else None for k in (len(done), first))))
+            done, first, (added, given) = [x for x in some if x.completed], first_tries(some), tries(some)
+            told = sum(x.attempts is not None for x in done)
+            out.append(Grade(some[-1].scale, some[-1].grade, len(some), len(done), first, added,
+                             Fraction(added, told) if told else None,
+                             *(Fraction(k, n) if n >= GRADE else None for k, n in ((len(done), len(some)), (first, given))), given))
     return out
 
 
 class Tried(NamedTuple):
+    """tries: those given, for given of the entries. None with none given."""
     name: str
     first: date
     last: date
     entries: int
-    tries: int
+    tries: int | None
+    given: int
 
 
 def never_done(climbs: Iterable[tuple[date, object]]) -> tuple[list[Tried], Said]:
@@ -445,7 +463,7 @@ def never_done(climbs: Iterable[tuple[date, object]]) -> tuple[list[Tried], Said
     for day, x in every:
         for key, name in _once(x.details.get("climb")).items():
             named.setdefault(key, []).append((day, name, x))
-    out = [Tried(some[-1][1], some[0][0], some[-1][0], len(some), sum(x.attempts for _, _, x in some))
+    out = [Tried(some[-1][1], some[0][0], some[-1][0], len(some), *tries(x for _, _, x in some))
            for some in named.values() if not any(x.completed for _, _, x in some)]
     return sorted(out, key=lambda t: (-t.last.toordinal(), t.name)), Said(
         sum(bool(x.details.get("climb")) for _, x in every), len(every))
