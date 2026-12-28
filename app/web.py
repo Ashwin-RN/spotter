@@ -132,6 +132,9 @@ page, never a 500.
 The page limit: more than PAGE_LIMIT loads of the signed-in pages by one person in PAGE_WINDOW_MINUTES is the
 "Too many page loads" page (429), counted in memory (PageLoads). Writes keep the services' write limit.
 
+The tabs that load ahead (contract signed-in-look.md, decision 22): an open tab asks for the other 3 once it is there, and
+says so (AHEAD_HEADER). Such a request is no visit: it renews no session, and is counted beside the page limit, never in it.
+
 Units (contract units.md R15 to R17): every render carries the person's units (page()), and every figure, unit word,
 form field and chart follows them. Every number is stored in kg and km; a form shows a weight in lb or a distance in
 miles under the service's own name for that unit (form_field), filled at the shown step, and an untouched one is never
@@ -181,7 +184,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import calllog, charts, csrf, db, details as said_details, drawn, exercises as exercise_list, formatting, links, mcp_server, rules, services, signed_in_web, site
 from app import (
@@ -443,6 +446,7 @@ ATTRIBUTION = ("Calorie estimates use MET values from the 2024 Adult Compendium 
 # The daily goals in grams sit beside the calorie target (contract macros-and-asking.md, decision 2 A).
 TARGET_FIELDS = ("calorie_target_kcal", "protein_target_g", "carbs_target_g", "fat_target_g",
                  "target_sessions_per_week", "target_cardio_minutes_per_week")
+DRAWN = "drawn_"  # before a field's name: the hidden field that says what the form drew it with
 TARGET_QUANTITIES = {"calorie_target_kcal": "kcal", "target_sessions_per_week": "count",
                      **dict.fromkeys(("protein_target_g", "carbs_target_g", "fat_target_g"), "grams"),
                      "target_cardio_minutes_per_week": "week_minutes"}
@@ -764,6 +768,11 @@ PAGE_HEADERS = {
                                "font-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     "Cache-Control": "no-store",
 }
+# The 4 pages behind the tabs may ask Spotter's own address too, for one another (the owner's yes, 2026-12-28): only an answer
+# that loads ahead (loads_ahead) carries it. No address outside is ever allowed, and every other page keeps the line above.
+AHEAD_POLICY = PAGE_HEADERS["Content-Security-Policy"] + "; connect-src 'self'"
+AHEAD_HEADER = "Spotter-Ahead"  # "1" on a request the page's script makes for another tab
+AHEAD_PAGES = frozenset({"day.html", "progress.html", "goals.html", "settings.html"})
 HSTS = {"Strict-Transport-Security": "max-age=31536000"}  # https sites only
 # What every answer of the MCP app gains, each only when it set none of its own (security-edge.md, decision 5): the
 # metadata keeps the library's cache line. No page policy or frame header there: those are a page's.
@@ -970,7 +979,8 @@ async def current_user(request: Request) -> User | None:
     """The signed-in person, looked up once per request. A session with no visit for SESSION_DAYS, with no usable
     sign-in time or last visit, that names a user that no longer exists, or that was made before the person last signed
     out is cleared. A good session last renewed RENEW_SECONDS or more ago is renewed: LAST_VISIT moves to now, so the
-    cookie is written again, with a fresh Max-Age when kept (SessionCookie). Without web sign-in there is no session
+    cookie is written again, with a fresh Max-Age when kept (SessionCookie); not by a tab loaded ahead, which is no visit
+    (page_limited). Without web sign-in there is no session
     and nobody is signed in. The person's choices are read with the row (request.state.choices), so every page and
     every gate knows them."""
     if "session" not in request.scope:
@@ -987,7 +997,7 @@ async def current_user(request: Request) -> User | None:
     if user is None and user_id is not None:
         request.session.clear()
     if (user is not None and time.time() - last_visit(request.session) >= RENEW_SECONDS
-            and not old_kept(request.session)):
+            and not old_kept(request.session) and not getattr(request.state, "ahead", False)):
         request.session[LAST_VISIT] = int(time.time())
     request.state.choices = await _db(consent.state, user.id) if user is not None else None
     request.state.user = user
@@ -1111,12 +1121,21 @@ def frame(request: Request, name: str, status_code: int, signed_in: bool, contex
             "tabs": TABS, "calm": calm}
 
 
+def loads_ahead(request: Request, name: str, status_code: int) -> bool:
+    """Whether the page asks for the other tabs once it is there: one of the 4, opened and not the answer to a form, by a person
+    whose time zone is saved and whose choices let the other 3 open."""
+    user = getattr(request.state, "user", None)
+    return (name in AHEAD_PAGES and request.method in PAGE_METHODS and status_code == 200 and user is not None
+            and bool(user.time_zone) and logging_on(request))
+
+
 def page(request: Request, name: str, status_code: int = 200, **context) -> Response:
     settings = get_settings()
     user = getattr(request.state, "user", None)
-    shown = frame(request, name, status_code, user is not None, context)
+    shown, ahead = frame(request, name, status_code, user is not None, context), loads_ahead(request, name, status_code)
     values = {
         **shown,
+        "ahead": ahead,
         "signed_in": user is not None,
         "web_ready": problem(settings) is None,
         "mcp_url": settings.mcp_resource_url if settings.configured else None,
@@ -1142,7 +1161,8 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
         "site_foot": site_foot(),
         **context,
     }
-    return templates.TemplateResponse(request, name, values, status_code=status_code)
+    return templates.TemplateResponse(request, name, values, status_code=status_code,
+                                      headers={"Content-Security-Policy": AHEAD_POLICY} if ahead else None)
 
 
 def today_is(user: User) -> tuple[str, int]:
@@ -1569,14 +1589,16 @@ def kept_needs(run, endpoint, **more):
     return run
 
 
-def page_limited(endpoint, loads: PageLoads):
+def page_limited(endpoint, loads: PageLoads, early: PageLoads | None = None):
     """The endpoint behind the page limit: a signed-in person's GET is counted first, and refused past the limit.
-    Anything else (a signed-out visitor, a POST) goes straight through."""
+    Anything else (a signed-out visitor, a POST) goes straight through. early: the count of the tabs loaded ahead, given for
+    the 4 tabs alone, so on any other address the header says nothing. It has the same limit, and never uses up the person's."""
     async def run(request: Request) -> Response:
         if request.method in PAGE_METHODS:
+            request.state.ahead = early is not None and request.headers.get(AHEAD_HEADER) == "1"
             user = await current_user(request)
             if user is not None:
-                wait = loads.take(user.id)
+                wait = (early if request.state.ahead else loads).take(user.id)
                 if wait is not None:
                     return too_many_pages(request, wait)
         return await endpoint(request)
@@ -3238,7 +3260,7 @@ def holds_health_data(user_id: int) -> bool:
                if model not in account_checks.NOT_HEALTH):
             return True
         user = s.get(User, user_id)
-        return user is not None and any(getattr(user, field) is not None for field in account_checks.TARGETS)
+        return user is not None and any(value is not None for value in amounts_kept.settings(user).values())
 
 
 async def stop_assistant_page(request: Request) -> Response:
@@ -4777,16 +4799,24 @@ def _wishes(user_id: int, today: date) -> list[str]:
 
 def target_values(user: User) -> dict:
     """Each target as Goals' form of the amounts draws it: the stored one through formatting.field, nothing for one not set."""
-    stored = {f: getattr(user, f) for f in TARGET_FIELDS}
-    return {f: "" if value is None else formatting.field(value, TARGET_QUANTITIES[f]) for f, value in stored.items()}
+    stored = amounts_kept.settings(user)
+    return {f: "" if stored[f] is None else formatting.field(stored[f], TARGET_QUANTITIES[f]) for f in TARGET_FIELDS}
+
+
+def targets_drawn(user: User, form=None) -> dict:
+    """{field: what the amounts' form was drawn with}, the add-back switch too ("on" or ""): as the form says it (DRAWN), else as
+    stored. A form sends every field, so without this an amount changed since the page was opened, by the assistant or on another
+    device, would be put back by a save that never touched it."""
+    stored = target_values(user) | {"add_back_exercise_kcal": "on" if user.add_back_exercise_kcal else ""}
+    return {f: str(form[DRAWN + f]) if form is not None and DRAWN + f in form else value for f, value in stored.items()}
 
 
 def targets_from_form(form, user: User) -> dict:
-    """The targets and the add-back switch, only those that differ from what is stored."""
-    data = changed_fields(posted_fields(TARGET_FIELDS, form), {f: getattr(user, f) for f in TARGET_FIELDS}, form,
-                          target_values(user))
+    """The targets and the add-back switch, only those the person changed on the form (targets_drawn)."""
+    drawn = targets_drawn(user, form)
+    data = changed_fields(posted_fields(TARGET_FIELDS, form), amounts_kept.settings(user), form, drawn)
     add_back = form.get("add_back_exercise_kcal") == "on"
-    if add_back != bool(user.add_back_exercise_kcal):
+    if add_back != (drawn["add_back_exercise_kcal"] == "on"):
         data["add_back_exercise_kcal"] = add_back
     return data
 
@@ -4812,6 +4842,7 @@ async def targets_page(request: Request) -> Response:
         errors, loose = target_errors(result, data)
         typed = {f: str(form.get(f) or "") for f in TARGET_FIELDS}  # what they typed, as typed
         return await goals_view(request, user, targets_refused=errors, targets_loose=loose, targets_typed=typed,
+                                drawn=targets_drawn(user, form),
                                 add_back=form.get("add_back_exercise_kcal") == "on", status_code=400)
     # Every value already stored (changed: []): marked as no change, as the zone and the switch are.
     mark = UNCHANGED if result.get("changed") == [] else ("saved", "targets")
@@ -5341,11 +5372,11 @@ async def goal_reads(user_id: int, units=None) -> dict:
 async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, errors: dict | None = None,
                      loose: list | None = None, typed: dict | None = None, targets_refused: dict | None = None,
                      targets_loose: list | None = None, targets_typed: dict | None = None, add_back: bool | None = None,
-                     status_code: int = 200) -> Response:
+                     drawn: dict | None = None, status_code: int = 200) -> Response:
     """The Goals page: a row for each open goal, the amounts of a day and a week with the form that sets them, and the closed
     goals. The Set a goal form is drawn only when it is asked for (?kind=), or came back refused: with `kind`'s fields, each
     line under its field or at the top (loose), and what was typed kept. The amounts' form keeps its own the same way
-    (targets_refused, targets_loose, targets_typed, add_back)."""
+    (targets_refused, targets_loose, targets_typed, add_back), with what it was first drawn with (drawn)."""
     units = users.units_for(user)
     charted = await goal_reads(user.id, units)
     if failed(charted):
@@ -5362,6 +5393,7 @@ async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, 
                 amounts=signed_in_web.amounts(held), by_chat=_DAILY_WORDS,
                 week=[] if failed(trends) else signed_in_web.week_targets(trends),
                 target_card=TARGETS_CARD, targets=targets_typed if targets_typed is not None else target_values(user),
+                drawn=targets_drawn(user) if drawn is None else drawn, DRAWN=DRAWN,
                 target_errors=targets_refused or {}, targets_loose=targets_loose or [],
                 targets_open=bool(targets_refused or targets_loose),
                 add_back=bool(user.add_back_exercise_kcal) if add_back is None else add_back,
@@ -5576,7 +5608,11 @@ def _delete_counts(user_id: int) -> list[tuple[str, int]]:
         extra.pop(fitness_store.parts.name, None)  # a session's sets go with it
         labels = _delete_labels()
         counts = {label: 0 for _, label in DELETE_COUNTS}  # listed first, and with none too
-        return list((counts | {labels[name]: count for name, count in extra.items()}).items())
+        counts |= {labels[name]: count for name, count in extra.items()}
+        # An amount to keep to each day is no goal, though it is a row beside them: it has a line of its own.
+        goals = s.scalar(select(func.count()).select_from(fitness_store.PlanGoal).where(*fitness_store.goals_of(user_id)))
+        kept, counts[labels[fitness_store.PlanGoal.__tablename__]] = extra.get(fitness_store.PlanGoal.__tablename__, 0), goals
+        return list((counts | ({f"Amounts of {HI_KEEPS['day_words']}": kept - goals} if kept > goals else {})).items())
 
 
 # Delete my account when a fault stops it, and every page of an account marked for delete (consent-and-policy.md,
@@ -6013,6 +6049,7 @@ OWNER_PAGES = [
 ]
 # The rows of PAGES a suspended person keeps (decision 16): what Settings promises everyone, and the two take-backs
 # (security part 2, D28).
+TAB_ENDPOINTS = (day_page, progress_page, goals_page, settings_page)  # what an open tab may ask for ahead (page_limited)
 OPEN_WHEN_SUSPENDED = (export_page, delete_account_page, stop_assistant_page, stop_health_page)
 
 
@@ -6129,6 +6166,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
                                 session_cookie=SESSION_COOKIE if https else LOCAL_SESSION_COOKIE,  # D21
                                 max_age=SESSION_SECONDS, same_site="lax", https_only=https))
         loads = PageLoads()  # this app's page-load count: one app a process, so one count
+        early = PageLoads()  # and its count of the tabs loaded ahead
         exports = ExportGate()  # and its export count, the same way
         table = [("/", home, ["GET"]),
                  ("/setup", setup_page, ["GET"]),
@@ -6151,7 +6189,8 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
         # D31: the export behind a fresh sign-in, outside its own gate.
         built_pages = [(path, page_limited(delete_gated(fresh_gated(export_gated(endpoint, exports), FRESH_TARGETS[0],
                                                                     "export"))
-                                           if endpoint is export_page else gated(endpoint), loads), methods, endpoint)
+                                           if endpoint is export_page else gated(endpoint), loads,
+                                           early if endpoint in TAB_ENDPOINTS else None), methods, endpoint)
                        for path, endpoint, methods in pages]
         table += [(*row, row[1].needs) for row in built_pages]
         # The owner's routes are out of the re-check (D6): they lock the account acted on, not the owner's. D31: the
