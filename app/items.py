@@ -20,8 +20,8 @@ not a fault: it goes back to its savepoint, the rest is written, and all that wa
 the rest of its sets, or nothing when no set is left or it is an edit, and all of the call that waits is one question, in held.
 
 A log's item with something left out, and nothing else wrong, waits too (_left_out): a walk with no minutes, an estimate with no
-portion. Its row says what is missing and how to go on, and it is sent alone once the person has said it. Several are refused
-together, as any others are, when no item of the call can be written.
+portion. Its row says what is missing and how to go on, and it is sent alone once the person has said it. When no item of the call
+can be written, or one is wrong, the call is refused and each fault is named, what was left out too.
 
 An item is an object of the function's own fields, already read: canonical names, a date as a date. step(item) runs one
 as the single call would, and gives that kind's own answer; run reads from it what was written and nothing else. It may
@@ -154,11 +154,13 @@ def _refusal(problems: list[dict]) -> dict:
                        errors=problems)
 
 
-def _left_out(function: str, item: dict, refused: dict) -> bool:
-    """Whether all that is wrong with an entry to log is something left out: it waits for that, and holds up no other. A note
-    does not wait: what it lacks, such as how long it holds, is the assistant's to say."""
-    return (function == "log" and _kind(function, item) not in (None, NOTE)
-            and all(p["error"] == "missing_field" for p in refused.get("errors", [refused])))
+def _left_out(function: str, items: list[dict], refused: list[tuple]) -> bool:
+    """Whether all that is wrong with a call of several, in (its place, its refusal) pairs, is something left out of entries to log:
+    those wait for it, and hold up no other. A note does not wait: what it lacks, such as how long it holds, is the
+    assistant's to say."""
+    return function == "log" and len(items) > 1 and all(
+        _kind(function, items[i]) not in (None, NOTE) and all(p["error"] == "missing_field" for p in out.get("errors", [out]))
+        for i, out in refused)
 
 
 def _lacks(i: int, kind: str, item: dict, refused: dict) -> dict:
@@ -285,16 +287,16 @@ def looked_up(user_id: int, function: str, items: list, unread: dict | None = No
 
     problems = [(i, r.refusal) for i, r in enumerate(routed) if r.refusal is not None]
     problems += [(i, said(i, out)) for i, data in meals if (out := food.unlooked(user_id, data, BY)) is not None]
-    if len(items) > 1:  # run says what waits for something left out
-        problems = [(i, out) for i, out in problems if not _left_out(function, items[i], out)]
     problems += [(i, out) for i, r in enumerate(routed) if r.kind == NOTE
                  and (out := memory.refused_beside(user_id, items[i], (unread or {}).get(i, ()))) is not None]
     foods = {}
+    if _left_out(function, items, problems):  # run writes the rest, and says what waits
+        problems = []
     if not problems:
         foods = food._looked_up(wanted)
         failed = (food.unlooked(user_id, data, BY, foods) for _, data in meals)
-        problems = [(i, said(i, out)) for (i, _), out in zip(meals, failed)
-                    if out is not None and not (len(items) > 1 and _left_out(function, items[i], out))][:1]
+        problems = next(([(i, said(i, out))] for (i, _), out in zip(meals, failed)
+                         if out is not None and not _left_out(function, items, [(i, out)])), [])
     if not problems:
         return foods, None
     return {}, problems[0][1] if len(items) == 1 else _refusal([_problem(i, out) for i, out in problems])
@@ -344,9 +346,9 @@ def run(s, user, function: str, items: list, step: Callable[..., dict], foods: d
     whole = s.begin_nested()
     try:
         done, refused, waiting, asked = _passes(s, user.id, function, items, step, unread or {})
-        lacking = [] if not (done or waiting or asked) else [
-            _lacks(i, _kind(function, items[i]), items[i], refused.pop(i)) for i in sorted(refused)
-            if _left_out(function, items[i], refused[i])]
+        lacking = []
+        if (done or waiting or asked) and _left_out(function, items, [*refused.items()]):
+            lacking, refused = [_lacks(i, _kind(function, items[i]), items[i], refused[i]) for i in sorted(refused)], {}
         notes, done = [d for d in done if d.kind == NOTE], [d for d in done if d.kind != NOTE]
         problems = _named(function, items, done, refused) + _displaced(s, user.id, done)
         if function == "log":

@@ -88,7 +88,8 @@ def test_what_is_whole_is_written_and_what_lacks_something_waits_for_it(site):
     del walk["parts"][0]["minutes"]
     assert call(client, token, "log", items=[walk, rice])["error"] == "missing_field"
     wrong = call(client, token, "log", items=[{"kind": "bodyweight", "details": {"kg": 9000}}, lifts("Bench Press"), walk])
-    assert wrong["error"] == "invalid_field" and len(ok(call(client, token, "get_log"))["days"][0]["sessions"]) == 1
+    assert [e["item"] for e in wrong["errors"]] == [0, 2], wrong  # each fault at once, what was left out too
+    assert len(ok(call(client, token, "get_log"))["days"][0]["sessions"]) == 1
 
 
 def test_a_correction_is_said_in_everyday_words(site):

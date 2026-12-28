@@ -109,8 +109,16 @@ def test_all_of_a_corrected_entry_goes_in_the_chat_on_a_yes(chat):
     assert asked["deleted"] is False and ok(undone(chat, row, confirm=asked["confirm"]))["deleted"] is True
 
 
-def test_the_switch_and_the_revision_still_hold(chat):
+@pytest.mark.parametrize("kind", LOGS)
+def test_a_call_with_no_revision_or_an_old_one_deletes_nothing(chat, kind):
+    [row] = logged(chat, LOGS[kind])
+    for sent, error in ((None, "missing_field"), (9, "stale_revision")):
+        out = undone(chat, {**row, "revision": sent})
+        assert out["error"] == error and out["revision"] == row["revision"], out
+        assert services.get_entry(chat.uid, row["kind"], out["id"])["entry"]["deleted_at"] is None
+
+
+def test_the_switch_still_holds(chat):
     [row] = logged(chat, LOGS["bodyweight"])
-    assert undone(chat, {**row, "revision": 9})["error"] == "stale_revision"
     ok(services.set_claude_can(chat.uid, "log"))
     assert undone(chat, row)["error"] == "not_allowed"

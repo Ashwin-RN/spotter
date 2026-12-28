@@ -1202,15 +1202,11 @@ def revision_asked(user_id: int, function: str, kind, entry_id, *, undo_edit=Fal
 
     It is reached through the same checks as the call itself, in its order, before anything of the entry is shown:
     the MCP wrapper's (a note's choices, the delete switch, the write limit, under weight.atomic's lock), then the
-    call's own opening. delete_entry's is its own preview (delete_entry with no confirm, which sets nothing), the
-    delete switch again on the locked row among it. The delete of what goes at once, a note or an event, has no preview: its,
-    edit_entry's and restore_entry's is _as_it_stands. A refusal on the way is answered as the
+    call's own opening, by _as_it_stands, the delete switch again on the locked row among it. Never by the call itself: a
+    delete of what goes at once would be done. A refusal on the way is answered as the
     call answers it: not_allowed, the same not_found for another account's id as for an unknown one, and for a note
     the one memory.not_allowed() unless keep and share are both on."""
-    if function == "delete_entry" and _note(kind) is None and not _said_of_themselves(_model(_deletable(), table_word(kind))):
-        found = delete_entry(user_id, kind, entry_id, "claude", may_delete=may_delete)
-    else:
-        found = _as_it_stands(user_id, function, kind, entry_id, truthy(undo_edit), may_delete)
+    found = _as_it_stands(user_id, function, kind, entry_id, truthy(undo_edit), may_delete)
     if "error" in found or "errors" in found:
         return found
     return {**error(*REVISION_ASKED, field="revision"), "kind": found["kind"], "id": found["id"],
@@ -1242,7 +1238,7 @@ def as_it_stands(refused: dict, user_id: int, function: str, kind, entry_id, *, 
 
 
 def _as_it_stands(user_id: int, function: str, kind, entry_id, undo: bool, may_delete=None) -> dict:
-    """edit_entry's or restore_entry's opening, or the delete of a note or an event, run as the call runs it up to the lookup and no
+    """The opening of edit_entry, restore_entry or delete_entry, run as the call runs it up to the lookup and no
     further: the kind, the lock, the write limit, the person's consent and the row, a note's through memory's own gate
     and, for its delete, the delete switch (may_delete) after it, as memory.delete has them. {kind, id, entry} or the
     refusal. A read: nothing is set. Live rows only, but for restore_entry without undo_edit, which looks at a deleted
