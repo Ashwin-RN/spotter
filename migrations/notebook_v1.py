@@ -135,14 +135,14 @@ _ALONE_LATER = (
     "barbell_axle_press wide_grip_push_up knee_push_up wall_push_up archer_push_up one_arm_push_up plyometric_push_up "
     "suspension_push_up pike_push_up handstand_hold ring_dip chest_to_bar_pull_up scapular_pull_up ring_muscle_up "
     "rope_climb behind_the_neck_cable_pulldown dumbbell_renegade_row wide_grip_cable_row plate_loaded_low_row "
-    "suspension_face_pull overhead_carry trap_bar_carry sandbag_carry yoke_walk reverse_plank plank_shoulder_tap "
+    "suspension_face_pull dumbbell_overhead_carry trap_bar_carry sandbag_carry yoke_walk reverse_plank plank_shoulder_tap "
     "knees_to_elbow dragon_flag windshield_wiper ghd_sit_up oblique_crunch heel_touch suspension_pike "
     "barbell_ab_rollout landmine_rotation medicine_ball_chest_pass medicine_ball_rotational_throw "
     "single_arm_cable_crossover suspension_fly barbell_pullover machine_pullover suspension_y_fly "
     "band_internal_rotation overhead_cable_curl suspension_curl barbell_preacher_curl reverse_grip_cable_pushdown "
     "single_arm_cable_pushdown suspension_triceps_extension plate_pinch_hold plate_neck_curl plate_neck_extension "
     "band_terminal_knee_extension machine_single_leg_curl suspension_leg_curl stability_ball_leg_curl "
-    "single_leg_calf_raise machine_donkey_calf_raise kettlebell_figure_eight kettlebell_around_the_world broad_jump ")
+    "single_leg_calf_raise machine_donkey_calf_raise kettlebell_figure_eight kettlebell_around_the_world ")
 _FAMILIES_LATER = {
     "barbell_reverse_curl": "ez_bar_reverse_curl dumbbell_reverse_curl cable_reverse_curl band_reverse_curl",
     "barbell_reverse_wrist_curl": "dumbbell_reverse_wrist_curl",

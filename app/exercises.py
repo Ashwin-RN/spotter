@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.exercise_rows import ROWS, WORDS  # noqa: F401 - WORDS is read here, as exercises.WORDS
+from app.exercise_rows import HEARD_AS as SPOKEN, ROWS, WORDS  # noqa: F401 - WORDS is read here, as exercises.WORDS
 from app.models import Exercise
 
 # A plain word for a cardio session: the activity it means when nothing else is said, by name. log alone reads them, with
@@ -163,22 +163,23 @@ SAID_AS: dict[str, str] = {
     "neutral": "neutral grip", "sat": "seated", "sat down": "seated", "lying down": "lying",
     "low to high": "upward", "high to low": "downward", "scapula": "scapular", "tibia": "tibialis", "underhand": "reverse grip", "supinated": "reverse grip",
     # what a lift is done with
-    "ez": "ez bar", "ez bar": "ez bar", "hex bar": "trap bar", "smith machine": "smith", "selectorised": "machine", "selectorized": "machine",
+    "ez": "ez bar", "ez bar": "ez bar", "hex bar": "trap bar", "smith machine": "smith", "cable machine": "cable", "selectorised": "machine", "selectorized": "machine",
     "resistance band": "band", "mini band": "band", "loop band": "band", "booty band": "band",
     "loop": "band", "tube": "band", "resistance tube": "band", "trx": "suspension", "suspension trainer": "suspension",
     # makers: a name on plates for a plate-loaded machine, any other for a machine
-    "hammer strength": "plate loaded", "hs": "plate loaded", "iso lateral": "plate loaded", "iso": "plate loaded", "leverage": "plate loaded",
+    "hammer strength": "plate loaded", "hs": "plate loaded", "iso lateral": "plate loaded", "iso": "plate loaded",
     "technogym": "machine", "cybex": "machine", "life fitness": "machine", "matrix": "machine", "precor": "machine",
     "nautilus": "machine",
     # words that say nothing of which lift it is
-    "the": "", "a": "", "on": "", "with": "", "from": "", "my": "", "exercise": "", "flat": "", "at": "", "degree": "",
+    "the": "", "a": "", "an": "", "some": "", "my": "", "on": "", "in": "", "at": "", "with": "", "from": "", "of": "",
+    "for": "", "using": "", "holding": "", "did": "", "doing": "", "exercise": "", "flat": "", "degree": "",
     "attachment": "", "ankle strap": "",
 }
 
 # A word as dictation, or many a hand, writes it when another was meant: {what is written: what was meant}. Read only when the name as
 # written is no lift, and only a whole listed name answers: "lap pull down" is a lat pulldown, and "easy squat" is asked about.
 HEARD_AS: dict[str, str] = {
-    "easy": "ez", "e z": "ez", "are dl": "rdl", "our dl": "rdl", "lap": "lat", "girl": "curl", "pool": "pull", "pole": "pull",
+    **{heard: word for word, heard in SPOKEN.items()}, "e z": "ez", "are dl": "rdl", "our dl": "rdl", "lap": "lat", "girl": "curl", "pool": "pull", "pole": "pull",
     "phase": "face", "half": "calf", "calve": "calf", "goblin": "goblet", "gobble": "goblet", "tee": "t", "ell": "l",
     "zed": "z", "hax": "hack", "try cep": "tricep", "glued": "glute", "squad": "squat", "peck": "pec", "knive": "knife",
     "paloff": "pallof", "larson": "larsen", "zurcher": "zercher", "pendley": "pendlay", "dumbell": "dumbbell", "zotman": "zottman",

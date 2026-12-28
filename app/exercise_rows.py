@@ -1507,7 +1507,7 @@ ROWS: list[dict] = [
      "family": "machine_hip_abduction", "equipment": "machine", "load_type": "single", "sides": "both",
      "measures": ("weight", "reps"), "primary_muscles": ("abductors",), "secondary_muscles": ("glutes",),
      "muscle_source": "fedb", "source_entry": "Thigh_Abductor", "aliases": ("hip abductor", "abductor machine",
-     "hip abduction machine", "outer thigh machine", "abduction machine", "abductor", "bad girl machine",
+     "hip abduction machine", "outer thigh machine", "abduction machine", "bad girl machine",
      "seated hip abduction")},
     # Near entry: the abductor machine. Reps a leg.
     {"key": "cable_hip_abduction", "name": "Cable Hip Abduction", "kind": "lift", "category": "accessory",
@@ -1525,7 +1525,7 @@ ROWS: list[dict] = [
      "family": "machine_hip_adduction", "equipment": "machine", "load_type": "single", "sides": "both",
      "measures": ("weight", "reps"), "primary_muscles": ("adductors",), "secondary_muscles": ("glutes", "hamstrings"),
      "muscle_source": "fedb", "source_entry": "Thigh_Adductor", "aliases": ("hip adductor", "adductor machine",
-     "hip adduction machine", "inner thigh machine", "adduction machine", "adductor", "good girl machine",
+     "hip adduction machine", "inner thigh machine", "adduction machine", "good girl machine",
      "seated hip adduction")},
     # Near entry: the adductor machine. free-exercise-db's own cable adduction lists only quadriceps. Reps a leg.
     {"key": "cable_hip_adduction", "name": "Cable Hip Adduction", "kind": "lift", "category": "accessory",
@@ -2133,11 +2133,11 @@ ROWS: list[dict] = [
      "primary_muscles": ("traps",), "secondary_muscles": ("shoulders",), "muscle_source": "fedb", "source_entry":
      "Upright_Row_-_With_Bands"},
     # Its entry holds the weight at the sides. The weight here is all that is held.
-    {"key": "overhead_carry", "name": "Overhead Carry", "kind": "lift", "category": "carry", "family":
-     "overhead_carry", "equipment": "dumbbell", "load_type": "single", "sides": "both", "measures": ("weight",
+    {"key": "dumbbell_overhead_carry", "name": "Dumbbell Overhead Carry", "kind": "lift", "category": "carry", "family":
+     "dumbbell_overhead_carry", "equipment": "dumbbell", "load_type": "single", "sides": "both", "measures": ("weight",
      "distance", "time"), "primary_muscles": ("forearms",), "secondary_muscles": ("abdominals", "glutes",
      "hamstrings", "lower back", "quadriceps", "traps"), "muscle_source": "fedb_near", "source_entry":
-     "Farmers_Walk", "aliases": ("dumbbell overhead carry", "overhead walk")},
+     "Farmers_Walk", "aliases": ("overhead carry", "overhead walk")},
     # Its entry uses a frame like it.
     {"key": "trap_bar_carry", "name": "Trap Bar Carry", "kind": "lift", "category": "carry", "family":
      "trap_bar_carry", "equipment": "trap_bar", "load_type": "bar_total", "sides": "both", "measures": ("weight",
@@ -2483,10 +2483,6 @@ ROWS: list[dict] = [
      "core", "family": "kettlebell_around_the_world", "equipment": "kettlebell", "load_type": "single", "sides":
      "both", "measures": ("weight", "reps"), "primary_muscles": ("abdominals",), "secondary_muscles":
      ("hamstrings", "shoulders"), "muscle_source": "fedb_near", "source_entry": "Kettlebell_Figure_8"},
-    {"key": "broad_jump", "name": "Broad Jump", "kind": "lift", "category": "squat", "family": "broad_jump",
-     "equipment": "bodyweight", "load_type": "bodyweight", "sides": "both", "measures": ("weight", "reps"),
-     "primary_muscles": ("quadriceps",), "secondary_muscles": ("calves", "glutes", "hamstrings"), "muscle_source":
-     "fedb", "source_entry": "Standing_Long_Jump", "aliases": ("standing broad jump", "standing long jump")},
     # Compendium: Walking, treadmill, 3.0 to 3.4 mph (4.8 to 5.5 km/h), 0% grade
     {"key": "treadmill_walk", "name": "Treadmill Walk", "kind": "cardio", "category": "walk",
      "measures": ("time", "distance", "speed", "pace", "incline"),
@@ -2761,3 +2757,6 @@ WORDS: dict[str, dict] = {
     "single arm row": {"default": "Dumbbell Row", "candidates": ("Dumbbell Row", "Single-Arm Cable Row")},
     "step up": {"default": "Step-Up", "candidates": ("Step-Up", "Barbell Step-Up", "Bodyweight Step-Up")},
 }
+
+# A word of a name as it is heard when it is spoken: {the word: what is written down}. exercises.HEARD_AS holds it with the rest.
+HEARD_AS = {"ez": "easy"}

@@ -388,7 +388,7 @@ SAID: dict[str, str] = {
         "farmers carry; farmer carries; farmer's walk; farmers walks; farmer walk; dumbbell farmers walk; kettlebell "
         "farmers carry; farmer's carries; farmers carry dumbbells",
     "Suitcase Carry": "suitcase carry; suitcase carries; single arm farmers carry; suit case carry",
-    "Overhead Carry": "overhead carry; overhead carries; overhead walk",
+    "Dumbbell Overhead Carry": "overhead carry; overhead carries; overhead walk",
     "Trap Bar Carry": "trap bar carry; trap bar farmers carry; hex bar carry; trap bar farmers walk",
     "Sandbag Carry": "sandbag carry; sand bag carries; sandbag bear hug carry; bear hug carry",
     "Yoke Walk": "yoke walk; yoke carry; super yoke; yoke walks",
@@ -652,7 +652,7 @@ SAID: dict[str, str] = {
         "press",
     "Machine Calf Press": "calf press machine; calf press (machine); seated calf press",
     "Machine Hip Abduction":
-        "hip abduction; hip abduction (machine); abductor machine; abductors; hip abduction machine; hip abductor; seated "
+        "hip abduction; hip abduction (machine); abductor machine; hip abduction machine; hip abductor; seated "
         "hip abduction; abduction machine; outer thigh machine; bad girl machine",
     "Cable Hip Abduction":
         "cable hip abduction; standing cable hip abduction; cable abductions; cable hip abduction standing",
@@ -663,7 +663,7 @@ SAID: dict[str, str] = {
         "banded lateral walks; monster walks; crab walks; band side steps; lateral band walk; mini band walk; mini band "
         "monster walks; monster walk's with the loop; crab walks mini band; side steps with booty band",
     "Machine Hip Adduction":
-        "hip adduction; hip adduction (machine); adductor machine; adductors; hip adductor; adduction machine; inner "
+        "hip adduction; hip adduction (machine); adductor machine; hip adductor; adduction machine; inner "
         "thigh machine; seated hip adduction; good girl machine",
     "Cable Hip Adduction": "cable hip adduction; cable adductions",
     "Cable Glute Kickback":
@@ -684,7 +684,6 @@ SAID: dict[str, str] = {
     "Sandbag Lunge": "sandbag lunges; sandbag walking lunges; sandbag lunge",
     "Wall Ball": "wall balls; wall ball shots; wallballs; wall ball",
     "Box Jump": "box jumps; box jump; jump box",
-    "Broad Jump": "broad jumps; broad jump; standing long jump",
     "Burpee": "burpees; burpee; berpees; burpies",
 }
 
@@ -761,4 +760,6 @@ UNLISTED: tuple[str, ...] = (
     "quad press", "calf curl", "ham raise", "hamstring press", "back curl", "back press", "leg row",
     "shoulder curl", "wrist press", "neck press", "neck row", "lat curl", "lat press", "ab press", "ab pull",
     "tricep fly", "tricep row", "tricep raise", "bicep raise", "bicep row", "bicep press", "bicep fly",
+    # how far, a number of the person's own
+    "broad jump", "broad jumps", "standing long jump", "standing broad jump",
 )

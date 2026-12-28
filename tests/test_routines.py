@@ -507,7 +507,7 @@ REFUSALS = {
     "no exercise": ({"name": "Push day", "lifts": [GOOD, {"sets": 3, "reps": 8}]},
                     one("Lift 2: exercise is missing.", "Give an exercise name on lift 2.", "missing_field")),
     "a name not on the list": ({"name": "Push day", "lifts": [GOOD, lift("Zorbinator")]},
-                               one("Lift 2: 'Zorbinator' is not on the exercise list.",
+                               one("Lift 2: 'Zorbinator' is not clear yet.",
                                    "No close name found. Use a name exactly as list_exercises gives it.",
                                    "unknown_exercise")),
     "sets 11": ({"name": "Push day", "lifts": [GOOD, lift(sets=11)]},

@@ -655,7 +655,7 @@ def test_a_session_with_one_unknown_set_fails_whole_and_unknown_names_groups_it(
     assert total(LiftSession, user.id) == 1   # Spotter never drops a set itself
     assert r["counts"]["lift_session"] == {"written": 1, "already_there": 0, "day_taken": 0, "failed": 2}
     first = r["failed"][0]
-    assert first["message"] == "Row 1, set 2: 'Squat (Cambered Bar)' is not on the exercise list."
+    assert first["message"] == "Row 1, set 2: 'Squat (Cambered Bar)' is not clear yet."
     own = services.log_lifts(user.id, {"sets": [{"exercise": "Squat (Cambered Bar)", "weight_kg": 100, "reps": 5}]},
                              "web")
     assert first["error"] == "unknown_exercise" and first["closest"] == own["closest"] and own["closest"]
@@ -705,7 +705,7 @@ def test_a_set_with_a_field_it_does_not_take_fails_the_row(user):
 def test_a_row_with_many_problems_names_the_first_three_and_counts_the_rest(user):
     r = imp(user, lift(ago(1), *[("Nope", 900, 150)] * 3))
     message = r["failed"][0]["message"]
-    assert message.startswith("Row 1: 9 problems. Set 1: 'Nope' is not on the exercise list.")
+    assert message.startswith("Row 1: 9 problems. Set 1: 'Nope' is not clear yet.")
     assert message.endswith(" And 6 more.")
 
 
@@ -774,8 +774,8 @@ def test_an_exercise_that_is_not_text_fails_its_row(user, name):
 def test_each_cardio_name_gets_its_own_refusal(user):
     r = imp(user, run(ago(1), "", 30), run(ago(2), None, 30), run(ago(3), "Zorbinator", 30), run(ago(4), "zorbinator", 30))
     assert [f["message"] for f in r["failed"]] == [
-        "Row 1: exercise is missing.", "Row 2: exercise is missing.", "Row 3: 'Zorbinator' is not on the exercise list.",
-        "Row 4: 'zorbinator' is not on the exercise list."]
+        "Row 1: exercise is missing.", "Row 2: exercise is missing.", "Row 3: 'Zorbinator' is not clear yet.",
+        "Row 4: 'zorbinator' is not clear yet."]
     assert r["unknown_names"][0]["rows"] == 2
 
 

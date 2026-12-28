@@ -1157,7 +1157,7 @@ SERVICE_REFUSALS = [
      "Check the distance, the minutes and the speed, or leave details.speed_kmh out and the app works it out."),
     ({"kind": "cardio", "parts": [WALK], "details": {"speed_mph": 200}},
      "details.speed_mph 200 mph is outside 0.1 to 37.2 mph.", "Give details.speed_mph from 0.1 to 37.2 mph."),
-    ({"kind": "cardio", "parts": [{"movement": "Jogging", "minutes": 20}]}, "'Jogging' is not on the exercise list.",
+    ({"kind": "cardio", "parts": [{"movement": "Jogging", "minutes": 20}]}, "'Jogging' is not clear yet.",
      "Use a name exactly as list_exercises gives it."),
     ({"kind": "bodyweight"}, "details.kg or details.lb is missing.",
      "Give the body weight in details.kg, 20 to 400, or in details.lb, 44.1 to 881.84."),

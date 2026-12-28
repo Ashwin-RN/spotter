@@ -63,17 +63,17 @@ def reach(text: str) -> set[str]:
 # ---------------------------------------------------------------- the counts
 
 def test_the_counts():
-    assert (len(MOVEMENTS), len(LIFT_ROWS), len(CARDIO_ROWS)) == (495, 470, 25)
-    assert len({m.family for m in LIFT_ROWS}) == len(exercises.FAMILIES) == 296
-    assert collections.Counter(len(v) for v in exercises.FAMILIES.values())[1] == 225  # a single lift
+    assert (len(MOVEMENTS), len(LIFT_ROWS), len(CARDIO_ROWS)) == (494, 469, 25)
+    assert len({m.family for m in LIFT_ROWS}) == len(exercises.FAMILIES) == 295
+    assert collections.Counter(len(v) for v in exercises.FAMILIES.values())[1] == 224  # a single lift
     assert len(WORDS) == 73
     assert len({w["default"] for w in WORDS.values()}) == 57
     names = {norm(m.name) for m in MOVEMENTS}
     assert sum(1 for w in WORDS if norm(w) in names) == 19  # a default's own name, such as "bench press"
     assert len({m.family for m in LIFT_ROWS if m.compare_with}) == 4
-    assert sum(len(m.aliases) for m in MOVEMENTS) == len(exercises.ALIASES) == 1244
+    assert sum(len(m.aliases) for m in MOVEMENTS) == len(exercises.ALIASES) == 1240
     assert collections.Counter(" ".join(m.measures) for m in LIFT_ROWS) == {
-        "weight reps": 405, "weight distance time": 11, "weight time": 10, "reps": 44}
+        "weight reps": 404, "weight distance time": 11, "weight time": 10, "reps": 44}
     assert collections.Counter(m.muscle_source for m in LIFT_ROWS)["ours"] == 2
     assert collections.Counter(m.muscle_source for m in LIFT_ROWS)["fedb_near"] == 180
 
@@ -209,7 +209,7 @@ MACHINE_PLAIN = ("Pec Deck", "Reverse Pec Deck", "Hack Squat", "Pendulum Squat",
                  "Seated Calf Raise", "Leg Press Calf Raise", "Reverse Hyperextension", "Close-Grip Lat Pulldown",
                  "Reverse-Grip Lat Pulldown", "Single-Arm Lat Pulldown", "Straight-Arm Pulldown", "Rope Pushdown",
                  "T-Bar Row", "Chest-Supported T-Bar Row", "Assisted Pull-Up", "Assisted Dip", "Wall Ball",
-                 "Wrist Roller", "Tire Flip")
+                 "Wrist Roller", "Tire Flip", "Atlas Stone Lift", "Log Press", "Yoke Walk")
 LIVE_NAMES = {n for n, _ in LIVE_LIFTS} | {n for n, *_ in LIVE_CARDIO}
 
 
@@ -286,10 +286,12 @@ PER_HAND_NO_LINK = {"farmers_carry": "no bar carry on the list",
                     "incline_dumbbell_fly": "no barbell fly",
                     "low_cable_crossover": "no barbell fly",
                     "lateral_raise": "no barbell lateral raise",
-                    "dumbbell_front_raise": "no barbell front raise on the list",
                     "dumbbell_rear_delt_fly": "no barbell rear delt fly",
                     "dumbbell_triceps_kickback": "no barbell kickback",
-                    "calf_raise": "no barbell calf raise on the list; Smith Calf Raise is a single load",
+                    "dumbbell_renegade_row": "no barbell renegade row",
+                    "dumbbell_lateral_lunge": "no barbell lateral lunge on the list",
+                    "dumbbell_curtsy_lunge": "no barbell curtsy lunge on the list",
+                    "dumbbell_devil_press": "no barbell devil press", "dumbbell_man_maker": "no barbell man maker",
                     "dumbbell_zottman_curl": "no barbell Zottman curl", "dumbbell_tate_press": "no barbell Tate press",
                     "dumbbell_cuban_press": "no barbell Cuban press on the list", "dumbbell_y_raise": "no barbell Y raise"}
 LINKS = {"chest_supported_dumbbell_row": "barbell_row", "dumbbell_arnold_press": "overhead_press",
@@ -371,7 +373,8 @@ def test_the_region_is_the_primary_muscle_s_save_every_carry_and_sled_full_body(
         want = "full_body" if m.category == "carry" else exercises.REGION_OF[m.primary_muscles[0]]
         assert exercises.REGIONS[m.name] == want, m.name
     assert {n for n, r in exercises.REGIONS.items() if r == "full_body"} == {
-        "Farmer's Carry", "Suitcase Carry", "Sled Push", "Sled Pull", "Sled Drag"}
+        "Farmer's Carry", "Suitcase Carry", "Sled Push", "Sled Pull", "Sled Drag", "Dumbbell Overhead Carry",
+        "Trap Bar Carry", "Sandbag Carry", "Yoke Walk"}
     assert exercises.REGIONS["Wall Ball"] == "upper" and exercises.REGIONS["Thruster"] == "upper"
     assert exercises.REGIONS["Split Jerk"] == "lower"
 

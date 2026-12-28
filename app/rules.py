@@ -633,9 +633,15 @@ def _shared(names) -> list:
     return [n for n in names if n not in own] if own else list(names)
 
 
+def _own_among(names) -> tuple[str, ...]:
+    """The person's own exercises among names (OWN)."""
+    own = OWN.get().rows
+    return tuple(n for n in names if n in own) if own else ()
+
+
 def _split(text) -> list[str]:
-    """The words of a name in order, each by its key: "Squat (Barbell)" is squat, barbell."""
-    return [key for word in re.split(r"[ /()-]+", _key(text)) if (key := name_key(word))]
+    """The words of a name in order, each by its key: "Squat (Barbell)" is squat, barbell, and w/ is with."""
+    return [key for word in re.split(r"[ /()-]+", re.sub(r"\bw/", "with ", _key(text))) if (key := name_key(word))]
 
 
 def _instead(words: list[str], table: dict[tuple, list[str]]) -> list[str]:
@@ -709,6 +715,8 @@ class _Lookup:
     def _word(self, word: str, spelled: bool = False) -> list[str]:
         """One word as the listed names write it: itself, what it is an ending of (squatted, banded), the two it joins
         (skullcrusher), or, with spelled and when it is long enough to tell, the one it misspells."""
+        if _SAID_AS.get((word,)) == []:  # a word that says nothing (holding) is no ending of one that does
+            return [word]
         for ending in ("ed", "ing"):
             stem = word.removesuffix(ending)
             if stem != word and len(stem) > 2:
@@ -742,9 +750,10 @@ class _Lookup:
         return frozenset(one for word in meant for one in self._word(word))
 
     def said(self, text, logging: bool) -> tuple[str | None, tuple | None]:
-        """(the lift, the plain word) a name says by its words, as written and then as heard; one of the two at most."""
+        """(the lift, the plain word) a name says by its words, as written and then as heard; one of the two at most. One word
+        alone is never read as another it sounds like: a squad is asked about, and a goblet squad is a squat."""
         words = _split(text)
-        for run in (words, _instead(words, _HEARD_AS)):
+        for run in (words, _instead(words, _HEARD_AS)) if len(words) > 1 else (words,):
             form = self.form(run)
             hit, word = self.by_form.get(form), self.words_by_form.get(form)
             if word and (logging or not hit):
@@ -754,7 +763,7 @@ class _Lookup:
         return None, None
 
 
-@functools.lru_cache(maxsize=16)
+@functools.lru_cache(maxsize=64)  # the lists of a kind, and those of the people logging now
 def _lookup(names: tuple[str, ...]) -> _Lookup:
     return _Lookup(names)
 
@@ -763,7 +772,8 @@ def find_exercise(name, names: list[str], logging: bool = False) -> tuple[str | 
     """(the row reached, the plain word reached, that word's candidates among names). One of the first two at most.
     logging (log_lifts without exact): at each place a plain word first, a default's own name too, then a name, then
     an alias. Otherwise a name, an alias, then a plain word. The first place that reaches any of them wins. Text
-    that is not a string, or far longer than any name, reaches nothing."""
+    that is not a string, or far longer than any name, reaches nothing. Last, the person's own exercises by their words,
+    as a listed one is found."""
     if not isinstance(name, str) or not _key(name) or len(_key(name)) > NAME_MAX:
         return None, None, ()
     own = _own_hit(name, names)  # the person's saved name, then an own exercise by its exact name (OWN)
@@ -782,7 +792,9 @@ def find_exercise(name, names: list[str], logging: bool = False) -> tuple[str | 
         if word:
             return None, word[0], word[1]
     hit, word = _said(name, look_names, logging)
-    return (_kept_as(hit, look, names), None, ()) if hit else (None, *word) if word else (None, None, ())
+    if hit or word:
+        return (_kept_as(hit, look, names), None, ()) if hit else (None, *word)
+    return _said(name, _own_among(names), logging)[0], None, ()
 
 
 def _kept_as(hit: str, look: "_Lookup", names) -> str:
@@ -799,11 +811,14 @@ def _said(name: str, names: tuple[str, ...], logging: bool):
 
 
 def _closest(name, names: list[str]) -> list[str]:
-    """Up to 3 listed names close to what was sent, over names and aliases, each lift once by its name."""
+    """Up to 3 names close to what was sent: the person's own that it may misspell, then listed ones, over names and aliases,
+    each lift once by its name."""
     key = _key(name) if isinstance(name, str) else ""
     if not key or len(key) > NAME_MAX:
         return []
-    return list(_close_to(key, tuple(_shared(names))))  # never an own exercise: no close match ever picks one
+    mine = {_key(n): n for n in _own_among(names)}
+    near = [mine[k] for k in difflib.get_close_matches(key, list(mine), n=CLOSE_SHOWN, cutoff=MISSPELLED)]
+    return [*near, *_close_to(key, tuple(_shared(names)))][:CLOSE_SHOWN]
 
 
 @functools.lru_cache(maxsize=1024)
@@ -876,19 +891,72 @@ def keepable(name) -> str | None:
 NEARLY = 0.9  # how alike a name and a listed one are written when one is the other misspelled (difflib's ratio)
 
 
-def new_name(name, names: list[str]) -> str | None:
-    """The name as kept when it is of an exercise Spotter does not have, so that a log needs no question first, else None. None
-    for one of names and a plain word, for less than a listed name says (bike), for a listed name misspelled, and for a listed
-    lift with a word of how it was done."""
+def new_name(name, names: list[str], kind: str = "lift") -> str | None:
+    """The name as kept when it is of an exercise that is not there yet, so that a call needs no question first, else None. None
+    for one of names and a plain word, for less than a name says (bike), for a name misspelled, a listed one or the person's
+    own, and for a listed lift with a word of how it was done. For an activity (kind cardio), None for one that holds a listed
+    activity, as a morning run does: which one it is decides its calories."""
     kept = keepable(name)
     if kept is None or any(find_exercise(name, names)[:2]) or name_key(name) in map(name_key, exercises.ACTIVITY_WORDS):
         return None
-    look = _lookup(tuple(_shared(names)))
     words = _split(name)
-    said = look.form(words, spelled=True)
-    if any(said <= text for text in look.texts) or difflib.get_close_matches(_key(name), list(look.close), n=1, cutoff=NEARLY):
-        return None
+    for look in (_lookup(tuple(_shared(names))), _lookup(_own_among(names))):
+        said = look.form(words, spelled=True)
+        if any(said <= text for text in look.texts) or \
+                difflib.get_close_matches(_key(name), list(look.close), n=1, cutoff=NEARLY):
+            return None
+    if kind == "cardio":
+        listed = [n for n in _shared(names) if exercises.BY_NAME[n].kind == "cardio"]
+        return None if exercises.ACTIVITY_WORDS.keys() & set(words) or _named_within(name, listed) else kept
     return None if exercises.HOW_WORDS.intersection(words) and _named_within(name, names) else kept
+
+
+@functools.lru_cache(maxsize=1)
+def _muscle_words() -> dict[str, frozenset[str]]:
+    """{a word for a part of the body, as a name says it: its muscles}: calf, tricep, back, leg."""
+    parts = {**{m: (m,) for m in exercises.MUSCLE_NAMES}, **exercises.AREAS,
+             **{word: tuple(m for area in areas for m in exercises.AREAS[area]) for word, areas in exercises.WIDER.items()}}
+    return {_instead([key], _HEARD_AS)[0]: frozenset(muscles) for word, muscles in parts.items() if " " not in (key := name_key(word))}
+
+
+@functools.lru_cache(maxsize=8)
+def _ending(names: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
+    """{the last word of a listed lift: every listed lift that ends in it}."""
+    ending: dict[str, tuple[str, ...]] = {}
+    for name in names:
+        last = _split(name)[-1]
+        ending[last] = (*ending.get(last, ()), name)
+    return ending
+
+
+def kind_of(name, names: list[str]) -> str | None:
+    """The listed lift a new name is a kind of, by its own words, for its muscles alone (linked_lift): the longest run of them
+    that ends the name, but for how it was done, and names a lift. An axle deadlift is a deadlift, and a bench hop is no bench
+    press. A plain word is its first lift when that is the lift's own name, or all of its lifts work what that one is for (a
+    dumbbell press may be of the chest or the shoulders). One word alone counts when its lift works what each listed lift
+    ending in it is for, and they are done with more than one kind of equipment: a finger curl is not known to be of the
+    biceps, since a leg curl is of the leg, nor a leg swing to be a kettlebell's. None when no lift ends it, when the words
+    before hold another, and when one of them is a muscle that lift does not work (calf row)."""
+    words, shared = _split(name), _shared(names)
+    while words and words[-1] in exercises.HOW_WORDS:
+        words = words[:-1]
+
+    def named(run: list[str]) -> tuple[str, ...]:
+        hit, _, candidates = find_exercise(" ".join(run), shared, logging=True)
+        return (hit,) if hit else candidates
+    start = next((n for n in range(1, len(words)) if named(words[n:])), None)
+    if start is None or any(named(words[a:b]) for a in range(start) for b in range(a + 1, start + 1)):
+        return None
+    lift, *others = named(words[start:])
+    works, main = set(exercises.MUSCLES.get(lift, {})), exercises.BY_NAME[lift].primary_muscles[0]
+    alone = len(words) - start == 1
+    alike = _ending(tuple(shared)).get(words[-1], ()) if alone else ()
+    if alone and len({exercises.BY_NAME[each].equipment for each in (lift, *alike)}) < 2:
+        return None
+    if name_key(lift) != name_key(" ".join(words[start:])) and any(main not in exercises.MUSCLES[o] for o in others) or \
+            any(exercises.BY_NAME[other].primary_muscles[0] not in works for other in alike):
+        return None
+    return lift if all(_muscle_words()[w] & works for w in words[:start] if w in _muscle_words()) else None
 
 
 def _hint(close: list[str]) -> str:
@@ -897,7 +965,7 @@ def _hint(close: list[str]) -> str:
 
 def unknown_exercise(name, names: list[str], where: str = "", logging: bool = False) -> dict:
     """The refusal of a name that reaches no one row. A plain word: it names more than one lift, ask which (decision
-    28). Any other: not on the list, with the close names; in log_lifts (logging) the fix asks the person or a
+    28). Any other: not clear yet, with the close names, and never that Spotter lacks it (2026-12-28); in log_lifts (logging) the fix asks the person or a
     search, elsewhere it asks for a listed name. With OFFER set and the person's own list loaded (OWN), a name an own
     exercise could take is offered as one, only on the person's say (agent_text.OWN_OFFER). A lift said to log takes
     details of its own: the one that some of its words name comes first there, and where the other words go is said."""
@@ -907,20 +975,21 @@ def unknown_exercise(name, names: list[str], where: str = "", logging: bool = Fa
                      f"Ask the person which: {either(candidates)}.", closest=list(candidates))
     close = _closest(name, names)
     hint = _hint(close)
+    asks = f"{where}'{quote(name)}' is not clear yet."
     kept = keepable(name) if OFFER.get() is not None and OWN.get().user_id is not None else None
     if kept is not None:
         from app import agent_text  # the folded surface's words: OFFER is set only there
         if logging and OFFER.get() == agent_text.OWN_LOG_FIELD:
             close = list(dict.fromkeys([*_named_within(name, names), *close]))
             hint = f"{_hint(close)} {agent_text.HOW_DONE}"
-        return error("unknown_exercise", f"{where}'{quote(name)}' is not on the exercise list.",
+        return error("unknown_exercise", asks,
                      agent_text.OWN_OFFER.format(hint=hint, name=kept, field=OFFER.get().format(name=kept)),
                      closest=close, own=kept)
     fix = "Ask the person which lift it is, or search list_exercises." if logging else \
         "Use a name exactly as list_exercises gives it."
     return error(
         "unknown_exercise",
-        f"{where}'{quote(name)}' is not on the exercise list.",
+        asks,
         f"{hint} {fix}",
         closest=close,
     )
@@ -1150,7 +1219,11 @@ _ADDED = re.compile(r"\b(?:weighted|loaded)\b", re.IGNORECASE)
 def needs_no_load(name, raw="") -> bool:
     """Whether a set of this lift with no weight sent was done with none added: a bodyweight or a band lift, an own
     exercise by the lift it is a kind of (linked_lift). Never an assisted lift, whose number is the help, nor a lift
-    sent as weighted (raw, the name as sent): there a weight was left out."""
+    sent as weighted (raw, the name as sent): there a weight was left out. An own hold, stretch or walk (time, or distance and
+    time) had none either, when none was said."""
+    own = own_row(name)
+    if own is not None and own.records not in (None, "reps"):
+        return not _ADDED.search(str(raw))
     row = exercises.BY_NAME.get(linked_lift(name))
     return (row is not None and row.load_type in NO_LOAD_TYPES and row.key not in HELP_LIFTS
             and not _ADDED.search(str(raw)))
