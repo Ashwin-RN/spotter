@@ -22,6 +22,7 @@ What a person's weight is, for every page, card and answer: what the scale said 
     latest   the latest weigh-in, as it was logged
     line     the weigh-ins of a period, a point a day, or a point a week over a period longer than LINE_DAYS
     pace     how fast it moves, in kg a week, from the weigh-ins
+    near     the weigh-in nearest a day gone by, to set beside the latest
 None of them is rounded: whoever shows one does that. current, a 7-day average, is only for a sum such as the calories of a run,
 and is never shown as their weight.
 
@@ -89,6 +90,16 @@ def by_day(points: Sequence[tuple[date, float]], today: date) -> list[tuple[date
     """(day, kg) of each day with a weigh-in: of two on one day the later, as latest has it. A day's weight wherever one is shown;
     series, a day's average, is for sums alone. points: in the one order."""
     return list({metrics.on_or_before(d, today): kg for d, kg in points}.items())
+
+
+NEAR_DAYS = 14
+
+
+def near(points: Sequence[tuple[date, float]], today: date, on: date) -> tuple[date, float] | None:
+    """(day, kg) of the day with a weigh-in nearest to a day gone by, of two as near the earlier, for a change since then. None with none
+    within NEAR_DAYS of it, or where that would be the latest day itself."""
+    held = [(d, kg) for d, kg in by_day(points, today)[:-1] if abs((d - on).days) <= NEAR_DAYS]
+    return min(held, key=lambda point: (abs((point[0] - on).days), point[0]), default=None)
 
 
 class Point(NamedTuple):

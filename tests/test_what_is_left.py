@@ -77,6 +77,20 @@ def test_an_assistant_is_told_how_to_say_it_beside_such_a_goal_and_nowhere_else(
     assert services.set_goal(slow, sent, "claude")["note"] == goals.HOW_SAID and "note" not in services.set_goal(slow, {
         **sent, "target_value": 80, "revision": services.get_goals(slow)["goals"][0]["revision"]}, "web")
     assert goals.HOW_SAID not in page_reads.answer(slow, ask(slow, "sleep")).get("note", "")
+    services.update_settings(slow, {"missed": "when_asked"}, "claude")  # its name is there, and nothing of where it stands
+    quiet = page_reads.answer(slow, ask(slow, "trends"))
+    assert "Goal: Body weight 80 kg by" in str(quiet) and goals.HOW_SAID not in quiet.get("note", "")
     fresh = make_user().id
     say(fresh, kind="bodyweight", target_value=80, target_date=BY)
     assert "note" not in log.get_log_page(fresh)["standing"]
+
+
+def test_a_pace_that_ends_short_of_now_is_said_as_no_nearer(person, diary):
+    """A lift's now is its best session, and its pace is of every one: 100 kg once and lighter since leads nowhere near 130 kg."""
+    for n, kg in ((36, 80), (30, 80), (24, 80), (18, 80), (12, 100), (6, 80), (2, 80)):
+        diary.lift(ago(n), ("Bench Press", kg, 1))
+    diary.save()
+    say(person, kind="lift", exercise="Bench Press", target_value=130, target_date=BY)
+    moved(person, ago(40), ago(-40))
+    line = goal_of(person)["plan_line"]
+    assert "At the pace so far it comes no nearer by that day." in line and "it would be" not in line, line

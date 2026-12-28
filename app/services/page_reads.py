@@ -1136,7 +1136,7 @@ def _weight_words(m: _Moment) -> str:
             return f"Weight: none {m.within}."
         day, kg = body.latest(m.weighed, m.today)
         return f"Weight: none {m.within}. The last was {m.number(kg, 'weigh_in')} on {m.on(day)}."
-    (first_day, first), (last_day, latest) = readings[0], readings[-1]
+    (first_day, first), (last_day, latest) = body.by_day(readings, m.today)[0], readings[-1]
     now = f"Weight {m.number(latest, 'weigh_in')} on {m.on(last_day)}"
     if (m.last - last_day).days > 6:  # none in the last 7 days: said as an old one, with no change up to now
         return f"{now}, the last weigh-in."
@@ -3146,7 +3146,8 @@ def answer(user_id: int, ask: Ask, missed: Iterable[dict] = (), begin: Callable 
             out["wishes"] = wishes
         out = beside(_less(out, m.unsaid)) if beside else out
         lines = " ".join((*(line for row in out["results"] for line in row["says"]), *out.get("working_towards", ())))
-        if how := goals.how_said(g for g in m.known("goal_numbers", ()) if g["label"] in lines):
+        # beside where a goal stands, never its name alone: a person who asked not to hear of a miss gets no more than that
+        if how := goals.how_said(g for g in m.known("goal_numbers", ()) if (g["plan_line"] or g["label"]).partition(". ")[0] in lines):
             out["note"] = " ".join(filter(None, (out.get("note"), how)))
         return out
     return _open(user_id, work)
