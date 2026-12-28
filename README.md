@@ -14,7 +14,7 @@ Live: https://spottermcp.com
 - **Numbers worked out in code.** Bests, trends and goal pace come from your own log. Every food number is tagged with who supplied it: you, a saved food, the USDA table, or the assistant's estimate.
 - **Your record, not the assistant's.** It lives in Spotter under your sign-in, so the same data is there from any assistant you connect. Use more than one, or switch, with nothing to export or import.
 - **You set the limit.** The assistant can read, log and delete. One switch on Settings turns deleting off. By default the assistant shows you the entry and a link, and you press Delete on that page. On Settings you can choose to say yes in the chat instead. A private note, or something that happened, goes at once when you say so. Anything deleted can be restored.
-- **See it and take it with you.** A web app on the same account (Today, Progress with a page per lift, Goals, Foods, Routines, Settings, Set up, Your exercises, Climbs, Private notes, Import, Privacy, Health data, Terms). From Settings you can export your log as a zip, mostly CSV files, or delete the account. Your private notes go in the zip when you tick their box.
+- **See it and take it with you.** A web app on the same account (Today, Progress with a page per lift, Goals, Foods, Routines, Settings, Your exercises, Climbs, Private notes, Import, Privacy, Health data, Terms). From Settings you can export your log as a zip, mostly CSV files, or delete the account. Your private notes go in the zip when you tick their box.
 
 ## Set up
 
