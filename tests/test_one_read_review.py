@@ -294,7 +294,7 @@ def test_a_goal_that_is_behind_is_named_alone_until_they_ask_about_it(site):
         wants.keep(s, site[1], {"missed": "when_asked"})
     assert ask(site, "How did I sleep?", show=["sleep"])["working_towards"] == ["Back Squat 140 kg by Tue 26 Jan 2027."]
     [asked] = ask(site, "How is my squat?")["working_towards"]
-    assert "behind" in asked and "99.2 kg now against" in asked
+    assert "99.2 kg now, from 90 kg: 40.8 kg to go by Tue 26 Jan 2027." in asked and "behind" not in asked
 
 
 def test_what_else_changed_leaves_out_only_the_figure_kept_quiet(site):

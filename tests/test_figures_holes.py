@@ -137,6 +137,23 @@ def test_the_two_longest_are_named_and_the_others_counted(diary):
         "Weight: no figure for 29 days, 3 Nov to 1 Dec, and for 19 days, 28 Sep to 16 Oct, and in 3 other stretches."]
 
 
+def test_one_other_is_one_stretch(diary):
+    for first in (1, 20, 45, 75):  # days 6 to 19, 25 to 44 and 50 to 74 have none
+        for n in (first, first + 2, first + 4):
+            LOGS["weight"](diary, n)
+    diary.save()
+    assert holes(diary.uid, "weight") == ["Weight: no figure for 25 days, 4 to 28 Oct, and for 20 days, 3 to 22 Nov, and in 1 other stretch."]
+
+
+def test_a_weights_line_of_a_point_a_week_has_the_days_nobody_weighed_and_no_other(diary):
+    """Its points stand on Mondays: 12 Oct, then 16 Nov. The days weighed are to Sun 18 Oct and from Fri 20 Nov."""
+    for n in (*range(1, 28, 2), *range(60, 120, 2)):
+        LOGS["weight"](diary, n)
+    diary.save()
+    for over in ("1y", "all"):
+        assert holes(diary.uid, "weight", over=over) == ["Weight: no figure for 32 days, 19 Oct to 19 Nov."], over
+
+
 def test_a_break_of_five_months(diary):
     for n in (*range(0, 60, 2), *range(211, 700, 3)):
         LOGS["back squat"](diary, n)

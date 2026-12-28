@@ -21,9 +21,9 @@ from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - 
 from tests.test_rebirth_memory import DAY, ok, person  # noqa: F401 - fixtures
 
 AIMS = {"run": ("Run 10 km", "run"), "train": ("Train 3 times a week", "workouts")}  # an aim, and what it is about
-BEHIND = "Back Squat 200 kg, 116.7 kg now against 150 kg on the plan line today: 33.4 kg behind"
+BEHIND = "Back Squat 200 kg, 116.7 kg now: 83.3 kg to go by Mon 15 Feb 2027"  # nothing says "behind": it says what is left, by when
 OVER, SHORT = "Body weight must not go over 75 kg: now 80 kg, 5 kg over", "workouts last week, 2 of 3 logged"
-SQUAT_FIRST = f"Short of target: {BEHIND}, and {SHORT}; past a limit: {OVER}; and 1 other."
+SQUAT_FIRST = f"Short of target: {BEHIND}, and {SHORT}. Past a limit: {OVER}. 1 other."
 # What they put first, by the places of full's goals and by name for one of AIMS, None for a person with no goal and no aim: (what of
 # them a review starts with, what else is missed, the parts those are about, the other parts by how much is logged, the one
 # sentence of all that is missed). Contract first-chat.md, B2 to B4 and B7, which took the place of the table of the question focus.
@@ -32,7 +32,7 @@ ORDERS = {
                        ["lifts"], ["body", "food", "maintenance", "sessions", "weeks", "muscles", "cardio"], SQUAT_FIRST),
     "the limit of weight": ((3,), ["limit broken", "on track", "behind", "more"], ["short week", "protein"],
                             ["body", "lifts"], ["food", "maintenance", "sessions", "weeks", "muscles", "cardio"],
-                            f"Past a limit: {OVER}; short of target: {BEHIND}, and {SHORT}; and 1 other."),
+                            f"Past a limit: {OVER}. Short of target: {BEHIND}, and {SHORT}. 1 other."),
     "the squat": ((1,), ["behind", "on track", "limit kept", "more"], ["limit broken", "short week", "protein"],
                   ["lifts"], ["body", "food", "maintenance", "sessions", "weeks", "muscles", "cardio"], SQUAT_FIRST),
     "an aim to train": (("train", 1), ["train", "behind", "on track", "more"], ["limit broken", "short week", "protein"],
@@ -44,15 +44,15 @@ ORDERS = {
                            f"Short of target: {SHORT}, and protein in the last 7 days, 100 g a day over 6 logged days, against 150 g."),
 }
 SAYS = {  # how the sentence of each part, goal and missed thing begins, or what alone is in it
-    "body": r"Body weight 80 kg now", "food": r"Calories 2,000 a day", "sessions": r"2 lift sessions in",
+    "body": r"Body weight 80 kg, the latest weigh-in", "food": r"Calories 2,000 a day", "sessions": r"2 lift sessions in",
     "cardio": r"30 cardio minutes in", "weeks": r"Weeks with a workout", "maintenance": r"Maintenance ",
     "lifts": r"Back Squat: estimated max", "muscles": r"Sets by muscle",
     "on track": r"Goal: Bench Press 107 kg by .*?, on track\.", "limit kept": r"Goal: Bench Press must not go under 60 kg",
     "in one": r"Short of target: |Past a limit: ", "run": r'"Run 10 km": run on 1 day in the last 28 days, last on Tue 15 Dec\.',
     "train": r'"Train 3 times a week": workouts on 10 days in the last 28 days, last on Mon 14 Dec\.',
     "more": r"(?:1 more goal or aim is|2 more goals and aims are) kept\.",
-    "behind by name": r"Goal: Back Squat 200 kg by Mon 15 Feb 2027\.", "limit by name": r"Goal: Body weight must not go over 75 kg\.",
-    "behind": r"Back Squat 200 kg by Mon 15 Feb 2027, behind\.", "to get there": r"It needs \+[0-9.]+ kg a week from here\.",
+    "behind by name": r"Goal: Back Squat 200 kg by Mon 15 Feb 2027\.(?! 116\.7 kg now)", "limit by name": r"Goal: Body weight must not go over 75 kg\.",
+    "behind": r"Back Squat 200 kg by Mon 15 Feb 2027\. 116\.7 kg now: 83\.3 kg to go by Mon 15 Feb 2027\.", "to get there": r"It needs \+[0-9.]+ kg a week from here\.",
     "limit broken": r"(?<!limit: )Body weight must not go over 75 kg: now", "short week": r"Workouts last week: 2 of 3 logged\.",
     "this week": r"This week: 1 so far, 2 to go by Sunday\.", "one more": r"1 other target is missed\.",
     "protein": r"Protein in the last 7 days: 100 g a day over 6 logged days, against 150 g\.",
@@ -155,7 +155,7 @@ def test_every_order_detail_and_way_of_missed(full, order):
             # A goal that is missed has its name in its place, and nothing of where it stands (first-chat.md, B7).
             for said in (told.get("wishes", ""), "Goal: Back Squat 200 kg by Mon 15 Feb 2027.", "Goal: Body weight must not go over 75 kg."):
                 every = every.replace(said, "")
-            assert not re.search("behind|short of|Short of|must not go over|200 kg|missed|goal:[0-9]", every), at
+            assert not re.search("behind| to go|short of|Short of|must not go over|200 kg|missed|goal:[0-9]", every), at
             assert aims == [None if "food" in left else 2200, None, None], at
         else:
             assert aims == [None if "food" in left else 2200, 3, 60], at
@@ -334,7 +334,8 @@ def test_a_goal_or_a_target_put_beside_something_else(full, way):
     whole = review.told(full, services.get_goals(full))["goals"]
     assert [goal["status"] for goal in whole] == ["on track", "behind"]
     for show in ("goals", f"goal:{whole[1]['goal_id']}"):
-        assert "behind" in json.dumps(chat(full, show)["results"])
+        said = json.dumps(chat(full, show)["results"])
+        assert "116.7 kg now: 83.3 kg to go by Mon 15 Feb 2027." in said and "behind" not in said
 
 
 def test_the_goal_a_day_names_is_the_nearest_of_those_to_be_told(diary):  # noqa: F811
@@ -357,7 +358,10 @@ def test_a_long_answer_keeps_what_is_missed_and_the_warnings(full):
     led = ["on track", "behind", "limit kept", "more", "limit broken", "short week", "protein"]
     assert len(kept) < 800 and said_in(kept) == [*led, "weeks"]
     more = whole.within(lambda text: len(text) < 1_200)
-    assert len(more) < 1_200 and said_in(more) == [*led, "lifts", "body", "food", "maintenance", "weeks"]
+    # What is left of the squat, and by when, is longer than "behind" was: the 73 characters of maintenance go in with 50 more.
+    assert len(more) < 1_200 and said_in(more) == [*led, "lifts", "body", "food", "weeks"]
+    more = whole.within(lambda text: len(text) < 1_250)
+    assert len(more) < 1_250 and said_in(more) == [*led, "lifts", "body", "food", "maintenance", "weeks"]
     least = whole.within(lambda text: False)
     assert [line.text for line in whole.lines if line.sort in review.KEPT and line.text not in least] == []
     assert said_in(least) == ["behind", "limit broken", "short week", "protein", "weeks"]  # its warning is about it

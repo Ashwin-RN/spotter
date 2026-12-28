@@ -226,7 +226,7 @@ def test_a_kg_person_s_lift_texts_are_today_s_but_the_pair_s_names(make_user):
     logged = services.log_lifts(kg.id, {"sets": [bench(100)]}, "claude")
     assert logged["summary"] == (f"Bench Press 1 {TIMES} 5 at 100 kg on {said_day(kg)}. New best: Bench Press "
                                  "estimated max 116.7 kg, up from 113.8 kg. New best: Bench Press heaviest weight "
-                                 "100 kg, up from 97.5 kg. First workout since Monday: 2 weeks in a row with a "
+                                 "100 kg, up from 97.5 kg. First workout this week: 2 weeks in a row with a "
                                  "workout.")  # 7 days back is always last week (workout-streak.md)
     assert "units_note" not in logged
 
@@ -247,11 +247,11 @@ def test_185_lb_is_kept_as_83_91_and_the_summary_says_lb(lb):
     assert [w["kg"] for w in services.get_log(lb.id)["days"][0]["readings"]] == [kept["kg"], second["weigh_in"]["kg"]]
 
 
-def test_the_weigh_in_summary_carries_the_trends_7_day_average(lb):
+def test_the_weigh_in_summary_says_the_weigh_in_and_no_average(lb):
     services.log_bodyweight(lb.id, {"kg": 85, "date": ago(lb, 30)}, "claude")
     logged = services.log_bodyweight(lb.id, {"lb": 185}, "claude")
     assert logged["trend"]["method"] == "7-day average"
-    assert logged["summary"] == f"Weigh-in 185 lb on {said_day(lb)}. 7-day average 185 lb."
+    assert logged["summary"] == f"Weigh-in 185 lb on {said_day(lb)}."
 
 
 def test_a_weigh_in_with_both_or_neither_is_refused_and_a_lb_range_says_lb(lb):
@@ -281,8 +281,8 @@ def test_3_miles_is_kept_as_4_83_km_and_reads_3_mi_at_9_00_per_mi(lb):
     assert back["summary"].endswith(" estimated from body weight now, 185 lb.")
     km = services.log_cardio(lb.id, {"exercise": "Outdoor Run", "distance_km": 4.83, "minutes": 27,
                                      "allow_repeat": True}, "claude")
-    # the setting, not the field sent, decides the words; the account's first workout was the week's first too
-    assert km["summary"] + " First workout since Monday." == logged["summary"]
+    # the setting, not the field sent, decides the words; with no workout of an earlier week there is no week to count from
+    assert km["summary"] == logged["summary"]
 
 
 def test_a_speed_in_mph_is_kept_in_kmh_and_a_speed_refusal_on_a_miles_call_says_mph(lb):
@@ -488,10 +488,13 @@ def test_a_goal_refusal_in_lb_says_lb_with_the_range_moved_inward(lb):
                                      "target_date": by}, "claude")
     assert (unit["error"], unit["message"], unit["field"]) == (
         "invalid_unit", "weight_unit 'pounds' is not a unit Spotter takes.", "weight_unit")
-    none_yet = services.set_goal(lb.id, {"kind": "bodyweight", "target_value": 175, "target_date": by}, "claude")
-    assert none_yet["fix"].endswith("today's body weight in lb.")
     with db.session_scope() as s:
         assert s.scalar(select(Goal.id).where(Goal.user_id == lb.id)) is None
+    # With nothing logged yet a goal is saved, and says so in lb (the owner's word, 28 December 2026): 175 x 0.45359237 is 79.38.
+    none_yet = services.set_goal(lb.id, {"kind": "bodyweight", "target_value": 175, "target_date": by}, "claude")
+    assert "error" not in none_yet and none_yet["saved"].startswith("Saved as a goal, with a date: Body weight 175 lb by ")
+    assert none_yet["saved"].endswith("No start yet: it counts from the first weigh-in.")
+    assert (none_yet["goal"]["target_value"], none_yet["goal"]["start_value"]) == (79.38, None)
 
 
 def test_a_bare_goal_value_from_the_web_is_kg_and_from_claude_is_the_person_s_unit(lb):
@@ -525,10 +528,11 @@ def test_a_waist_goal_sent_with_weight_unit_lb_carries_no_weight_units_note(fres
 
 
 def test_a_plan_line_in_lb_converts_its_three_figures(lb):
-    assert goals.plan_line(84.28, 83.91, -0.37, "behind", "bodyweight_derived", False, LB) == \
-        "185.8 lb now against 185 lb on the plan line today: 0.8 lb behind."
-    assert goals.plan_line(84.28, 83.91, -0.37, "behind", "bodyweight_derived", False) == \
-        "84.3 kg now against 83.9 kg on the plan line today: 0.4 kg behind."
+    # One ahead of its line, as no other has the sentence. The weight now is as the scale said it, and the line at 1 dp.
+    assert goals.plan_line(83.91, 84.28, 0.37, "ahead", "bodyweight_derived", False, LB) == \
+        "185 lb now against 185.8 lb on the plan line today: 0.8 lb ahead."
+    assert goals.plan_line(83.91, 84.28, 0.37, "ahead", "bodyweight_derived", False) == \
+        "83.91 kg now against 84.3 kg on the plan line today: 0.4 kg ahead."
 
 
 # ---------------------------------------------------------------- trends, progress and the log (R14)
@@ -537,7 +541,7 @@ def test_the_trends_summary_and_a_cardio_progress_say_lb_and_mi(lb):
     services.log_bodyweight(lb.id, {"kg": 84, "date": ago(lb, 20)}, "claude")
     services.log_bodyweight(lb.id, {"kg": 84}, "claude")
     trends = services.get_trends(lb.id)
-    assert trends["summary"].startswith("Body weight 185.2 lb now, smoothed 185.2 lb")
+    assert trends["summary"].startswith("Body weight 185.2 lb, the latest weigh-in. ")
     assert trends["bodyweight"]["now"] == 84.0  # the number field stays kg
     services.log_cardio(lb.id, {"exercise": "Outdoor Run", "distance_mi": 3, "minutes": 27}, "claude")
     run = services.get_progress(lb.id, "Outdoor Run")
@@ -547,14 +551,15 @@ def test_the_trends_summary_and_a_cardio_progress_say_lb_and_mi(lb):
 
 
 def test_the_trends_lb_rate_is_converted_from_the_unrounded_rate_and_the_kg_rate_reads_as_before(lb, fresh):
-    for person in (lb, fresh):  # smoothed 80 and 79.89 over 20 days: -0.0385 kg a week, -0.04 kg at 2 dp
-        services.log_bodyweight(person.id, {"kg": 80, "date": ago(person, 20)}, "claude")
-        services.log_bodyweight(person.id, {"kg": 78.9}, "claude")
+    # The straight line through 80, 80, 80 and 79.82, 10 days apart: 15 x -0.18 / 500 a day is -0.0378 kg a week, -0.04 kg at 2 dp.
+    for person in (lb, fresh):
+        for days, kg in ((30, 80), (20, 80), (10, 80), (0, 79.82)):
+            services.log_bodyweight(person.id, {"kg": kg, "date": ago(person, days)}, "claude")
     assert ", -0.08 lb a week." in services.get_trends(lb.id)["summary"]  # -0.09 lb from the rounded -0.04 kg
     kg = services.get_trends(fresh.id)
     assert kg["bodyweight"]["rate_per_week"] == -0.04 and ", -0.04 kg a week." in kg["summary"]
     sessions, moved = {"this_week": 0, "target_per_week": None}, {"minutes_this_week": 0, "target_minutes": None}
-    weight, raw = {"rate_per_week": -0.17}, {"now": 80, "smoothed": 80, "rate_per_week": -0.175}
+    weight, raw = {"rate_per_week": -0.17}, {"now": 80, "rate_per_week": -0.175}
     said = lambda units: trends._summary(weight, None, sessions, moved, None, "None.", raw, units)  # noqa: E731
     assert ", -0.39 lb a week." in said(LB) and ", -0.17 kg a week." in said(None)
 
@@ -614,7 +619,7 @@ def test_a_routine_in_lb_is_kept_in_kg_saved_again_in_kg_changes_nothing_and_rea
 
 # ---------------------------------------------------------------- delete_entry's summary (decision 11, R14)
 
-def test_delete_entry_says_the_entry_in_the_person_s_units_on_the_preview_and_on_the_delete(lb):
+def test_delete_entry_says_the_entry_in_the_person_s_units_on_the_preview_and_on_the_delete(lb, older_entries):
     assert "error" not in services.set_delete_in_chat(lb.id, "chat")  # 2026-12-15, delete by link: chat mode
     session = services.log_lifts(lb.id, {"sets": [bench(weight_lb=225)] * 3}, "claude")
     preview = services.delete_entry(lb.id, "lift_session", session["id"], "claude")
