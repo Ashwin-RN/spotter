@@ -1086,7 +1086,7 @@ def _weight_words(m: _Moment) -> str:
             return f"Weight: none {m.within}."
         day, kg = body.latest(m.weighed, m.today)
         return f"Weight: none {m.within}. The last was {m.number(kg, 'weigh_in')} on {m.on(day)}."
-    (first_day, first), (last_day, latest) = readings[0], readings[-1]
+    (first_day, first), (last_day, latest) = body.by_day(readings, m.today)[0], readings[-1]
     now = f"Weight {m.number(latest, 'weigh_in')} on {m.on(last_day)}"
     if (m.last - last_day).days > 6:  # none in the last 7 days: said as an old one, with no change up to now
         return f"{now}, the last weigh-in."
