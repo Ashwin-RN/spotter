@@ -8,7 +8,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import update
 
-from app import db, services
+from app import db, exercises, services
 from app.memory_store import MemoryNote
 from app.services import bears_on, happened, log, memory, review, subjects, wants
 from tests.test_one_read import NOW, QUESTION, TODAY, ago, ask, limits, note, quiet, said, signed_in, site  # noqa: F401 - fixtures
