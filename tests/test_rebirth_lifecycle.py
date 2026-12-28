@@ -4,8 +4,12 @@ from sqlalchemy import select, text
 
 from app import db, services, weight_store as store
 from app.services import account, consent, weight, export
+import pytest
+
 from tests.live import brought_in
 from tests.test_rebirth_weight import switched, person, DAY, weigh
+
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
 
 
 def test_time_and_unit_survive_edit_undo_export_and_zone_changes(person):

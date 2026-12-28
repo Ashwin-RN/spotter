@@ -17,6 +17,7 @@ import logging
 import shutil
 import tempfile
 import time
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -239,6 +240,14 @@ def _empty_tables(_database):
 def app_settings() -> Settings:
     """The settings the code under test is running with: the test database and the fake provider."""
     return config.get_settings()
+
+
+@pytest.fixture
+def older_entries(monkeypatch):
+    """Every entry is one from before the last hour, so a delete goes the way the person's setting says. What was just logged goes
+    at once: tests/test_undo_that.py."""
+    from app.services import entries
+    monkeypatch.setattr(entries, "JUST_LOGGED", timedelta(0))
 
 
 @pytest.fixture

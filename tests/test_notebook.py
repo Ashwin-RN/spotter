@@ -17,6 +17,8 @@ from tests.test_rebirth_memory import (  # noqa: F401 - fixtures among them
 from tests.test_usda import KEY, banana, fake
 from tests.test_web import post, seam, web_client  # noqa: F401 - fixtures
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 PAGE = "/settings/context"
 PINCHED = "Left shoulder pinched on the last set."
 

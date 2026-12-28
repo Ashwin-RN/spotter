@@ -46,6 +46,8 @@ from .test_usda import KEY as USDA_KEY, Fake, banana
 from .test_web import client, only_user, plant_session, post, seam, session_of, sign_in, web_client  # noqa: F401
 from .test_hardening_schema import before_0012
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 WRITES = common.WRITE_FUNCTIONS
 K = "retry-0001"
 

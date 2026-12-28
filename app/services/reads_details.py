@@ -605,7 +605,7 @@ def near_failure(m, want: Want) -> list[Read]:
     head = f"{title}{', a week' * (days >= trends.WEEK_DAYS)}, {m.dates}"
     if len(known) < weeks:
         head += f", over the {formatting.show(len(known), 'count')} of {_count(weeks, 'weeks')} that somebody spoke for"
-    rest = [f"With {lifting.NEAR} or fewer: {'. '.join(g['text'][:1].upper() + g['text'][1:] for g in groups)}."] if groups else []
+    rest = [f"With {lifting.NEAR} or fewer: {'. '.join(g['text'] for g in groups)}."] if groups else []
     if None in by_muscle:
         rest.append(f"In none of these: {_count(sum(by_muscle[None]), 'sets')} of lifts with no muscle listed.")
     rest.append("A set counts in full for a muscle it works most, and at half for the others.")

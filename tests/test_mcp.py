@@ -34,6 +34,8 @@ from .conftest import (
 from .test_auth import hs256_with_public_key, unsigned
 from .test_docs import NUMBER
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 METADATA_PATH = "/.well-known/oauth-protected-resource/mcp"
 CAN_AND_CANT = agent_text.CAN_AND_CANT
 SCOPE_PARAM = re.compile(r'(?:^Bearer |, )scope=')  # an RFC 6750 scope= parameter, not "insufficient_scope"
@@ -2092,9 +2094,9 @@ CARDIO_WORDS = ("When the person's words fit more than one activity", "more than
                 "with nothing to go on, the walk", "Say in your reply which one was taken", "edit_entry",
                 "Never ask first")
 DELETE_WORDS = ("Delete only the entry the person named", "ask which first", "never call delete_entry on a guess",
-                "Notes and events go at once, by about. Else a first delete_entry call deletes nothing: show the person the entry "
-                "and its link",
-                "say what was deleted and that restore_entry brings it back")  # switch decision 15: the new rule
+                "At once: notes, events (by about), on \"undo that\" all of that log.",  # 2026-12-28, undo that
+                "Else show the person the entry and its link",
+                "Say what was deleted and that restore_entry brings it back")  # switch decision 15: the new rule
 # 2026-12-15, the owner's yes (delete by link): the first call shows the entry and its link, not "returns the entry".
 
 

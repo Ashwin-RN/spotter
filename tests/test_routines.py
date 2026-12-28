@@ -491,7 +491,7 @@ REFUSALS = {
     "a blank name": ({"name": "  ", "lifts": [GOOD]},
                      one("name is missing.", "Give name, 1 to 64 characters.", "missing_field")),
     "65 characters of name": ({"name": "x" * 65, "lifts": [GOOD]},
-                              one("name is 65 characters; the most is 64.", "Shorten name to 64 characters or fewer.")),
+                              one("name is 65 characters, and the most is 64.", "Shorten name to 64 characters or fewer.")),
     "a name that is no text": ({"name": 7, "lifts": [GOOD]}, one("name must be text, not 7.", "Give name as text.")),
     "another field": ({"name": "Push day", "lifts": [GOOD], "colour": "red"},
                       one("'colour' is not a field of a routine.", "Use: name, lifts.")),
@@ -817,8 +817,7 @@ def test_the_published_words_arguments_results_and_annotations_are_the_contract_
         "links": "Pages to offer the person. Put links last in a reply.",
         "units_note": ("Present only when this call sent a weight in lb or a distance or speed in miles, and the "
                        "person has not chosen their units. Ask once, as it says."),  # units.md R7
-        "revision": ("The entry's current revision, the same as the entry's own in this answer: send it with the next "
-                     "change.")}  # rebirth.md, stage 8
+        "revision": "The entry's current revision: send it with the next change."}  # rebirth.md, stage 8
     saved = out["$defs"]["RevisedSavedRoutine"]["properties"]
     assert {k: v["description"] for k, v in saved.items()} == {
         "id": ID_WORDS, "name": NAME_IN, "lifts": LIFTS_IN,
@@ -1019,7 +1018,7 @@ def test_signed_in_the_page_shows_each_routine_with_the_weights_get_routines_giv
             "session's, or the routine's own when it was saved on a later day.</p>") in page.replace("&#39;", "'")
     services.delete_entry(me, "lift_session", latest["id"])
     earlier = routine_rows(client.get("/routines").text)[0]  # the routine's own 60 wins over a session before it
-    assert earlier == ("Bench Press", f"3 {X} 8 at 60{NB}kg", f"Wed 4 Nov: 62.5 kg {X} 8, 62.5 kg {X} 8, 57.5 kg {X} 7")
+    assert earlier == ("Bench Press", f"3 {X} 8 at 60{NB}kg", f"Wed 4 Nov: 62.5 kg {X} 8, 8, 57.5 {X} 7")
     assert ('Workouts you do often, saved by name. Say "log my push day" and your assistant logs its sets. Routines '
             'are saved by talking to your assistant.') in page.replace("&#34;", '"')
     assert "<title>Routines · Spotter</title>" in page and "<h1>Routines</h1>" in page
@@ -1462,7 +1461,7 @@ def test_last_is_null_never_logged_and_once_logged_is_every_set_of_the_lift_in_s
     bench, press, dip, assisted = lifted(user.id)
     assert list(bench) == list(routines.ITEM_KEYS)  # C5b: every plan field, and log_with (R7)
     assert bench["last"] == {"date": day(-2), "sets": [kept(62.5, 8), kept(62.5, 8), kept(57.5, 7)],
-                             "words": f"62.5 kg {X} 8, 62.5 kg {X} 8, 57.5 kg {X} 7"}  # R4's own example
+                             "words": f"62.5 kg {X} 8, 8, 57.5 {X} 7"}  # R4's own example
     assert press["last"] is None and (press["weight_from"], press["last_date"]) == (None, None)
     assert dip["last"] == {"date": day(-2), "sets": [kept(0.0, 12)], "words": f"1 {X} 12"}  # 0 kg: no weight said
     assert assisted["last"]["words"] == f"2 {X} 8 with 20 kg help"
@@ -1475,7 +1474,7 @@ def test_twice_on_a_day_last_is_the_one_session_both_added_to_or_the_later_sessi
     log(user.id, ("Bench Press", 60, 8))
     log(user.id, ("Bench Press", 65, 5))  # the day's session takes it
     [bench] = lifted(user.id)
-    assert bench["last"]["words"] == f"60 kg {X} 8, 65 kg {X} 5" and bench["weight_kg"] == 65.0
+    assert bench["last"]["words"] == f"60 kg {X} 8, 65 {X} 5" and bench["weight_kg"] == 65.0
     log(user.id, ("Bench Press", 50, 10), ("Bench Press", 50, 10), new_session=True)  # a second session, same date
     [bench] = lifted(user.id)
     assert bench["last"] == {"date": day(), "sets": [kept(50.0, 10)] * 2, "words": f"2 {X} 10 at 50 kg"}
@@ -1518,7 +1517,7 @@ def test_every_branch_of_the_newest_wins_rule_agrees_with_last(user, clock):
     agrees(user.id)
     clock.at(0)
     log(user.id, ("Bench Press", 75, 6), ("Bench Press", 70, 8))  # after it
-    assert lifted(user.id)[0]["last"]["words"] == f"75 kg {X} 6, 70 kg {X} 8"
+    assert lifted(user.id)[0]["last"]["words"] == f"75 kg {X} 6, 70 {X} 8"
     agrees(user.id)
 
 
@@ -1527,7 +1526,7 @@ def test_last_words_are_in_the_person_s_units_and_its_numbers_stay_kg(make_user,
     save(person.id, lifts=[lift()])
     log(person.id, ("Bench Press", 62.5, 8), ("Bench Press", 62.5, 8), ("Bench Press", 57.5, 7), date=day(-1))
     [bench] = lifted(person.id)
-    assert bench["last"]["words"] == f"137.8 lb {X} 8, 137.8 lb {X} 8, 126.75 lb {X} 7"
+    assert bench["last"]["words"] == f"137.8 lb {X} 8, 8, 126.75 {X} 7"
     assert [s["weight_kg"] for s in bench["last"]["sets"]] == [62.5, 62.5, 57.5] and bench["weight_kg"] == 62.5
     assert tr.check(bench["last"]["words"], tr.SUMMARY) == []
 
@@ -1716,7 +1715,7 @@ def test_on_a_lb_account_the_page_says_the_plan_and_last_time_in_lb(client, cloc
     save(me, lifts=[lift(weight=62.5), lift("Dip", 3, 10)])
     log(me, ("Bench Press", 62.5, 8), ("Bench Press", 57.5, 7), date=day(-1))
     rows_ = routine_rows(client.get("/routines").text)
-    assert rows_ == [("Bench Press", f"3 {X} 8 at 137.8{NB}lb", f"Mon 9 Nov: 137.8 lb {X} 8, 126.75 lb {X} 7"),
+    assert rows_ == [("Bench Press", f"3 {X} 8 at 137.8{NB}lb", f"Mon 9 Nov: 137.8 lb {X} 8, 126.75 {X} 7"),
                      ("Dip", f"3 {X} 10", "Not logged yet.")]
     assert not re.search(r"kg", " ".join(" ".join(r) for r in rows_))
 
@@ -1827,7 +1826,7 @@ def test_the_same_as_last_time_case_judges_as_designed(app_settings):
     [routine] = services.get_routines(person)["routines"]
     bench = routine["lifts"][0]
     assert (bench["weight_kg"], bench["weight_from"]) == (60, "routine")  # the routine, saved today, is newer
-    assert bench["last"]["words"] == f"62.5 kg {X} 8, 62.5 kg {X} 8, 60 kg {X} 6"
+    assert bench["last"]["words"] == f"62.5 kg {X} 8, 8, 60 {X} 6"
     assert judge.judge(case, [_logged(person, SAME_SEEN)], "Logged.", person_rows(person)) == []
     _, planned = _lift_case(server, "routine_same_as_last_time")  # the planned sets, not last time's
     plan = [("Bench Press", 60, 8)] * 3 + [("Overhead Press", 40, 10)] * 3
@@ -1852,7 +1851,7 @@ def test_the_last_time_read_case_judges_as_designed(app_settings):
     server = _lift_server(app_settings)
     case, person = _lift_case(server, "routine_last_time_read")
     read_call = recorded("get_routines", {})
-    told = f"Last time, 3 days ago: Bench Press 62.5 kg {X} 8, 62.5 kg {X} 8, 57.5 kg {X} 7."
+    told = f"Last time, 3 days ago: Bench Press 62.5 kg {X} 8, 8, 57.5 {X} 7."
     assert services.get_routines(person)["routines"][0]["lifts"][0]["last"]["words"] in told
     assert judge.judge(case, [read_call], told, person_rows(person)) == []
     assert judge.judge(case, [read_call], "Bench Press 3 x 8 at 60 kg.", person_rows(person))  # the plan, not last

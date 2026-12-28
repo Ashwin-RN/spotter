@@ -23,6 +23,8 @@ from tests.test_pieces_areas import switched  # noqa: F401 - fixture: every stor
 from tests.test_rebirth_memory import DAY, SHOULDER, call, choose, listed, ok, raw, save, site  # noqa: F401
 from tests.test_web import post, seam, session_of, web_client  # noqa: F401 - fixtures
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 LIMIT = 4096  # what Claude Code shows of a description: past it the end is cut
 KEY = "an-assistant-key-01"
 

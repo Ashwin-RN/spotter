@@ -118,7 +118,7 @@ def test_log_and_add_sets_later(uid):
     out = ok(logged(uid, one(100, said={"reps_left": 2, "technique": "paused"}), one(100), details={"effort": 7, "minutes": 50}))
     assert out["session"]["sets"][0]["details"] == {"reps_left": 2, "technique": ["paused"]}
     assert "details" not in out["session"]["sets"][1] and out["session"]["details"] == {"effort": 7, "minutes": 50}
-    assert out["summary"].startswith(f"{BENCH} 1 × 5 at 100 kg, 2 reps left, paused; 1 × 5 at 100 kg on ")
+    assert out["summary"].startswith(f"{BENCH} 100 kg × 5 (2 reps left, paused), 5 on ")
     assert "The workout: effort 7 of 10, 50 min." in out["summary"]
     more = ok(logged(uid, one(105, said={"reps_left": 0}), details={"effort": 8}))
     assert more["id"] == out["id"] and said(out["id"]) == [{"reps_left": 2, "technique": ["paused"]}, {}, {"reps_left": 0}]
@@ -294,7 +294,7 @@ def test_set_details_says_something_of_one_set_and_touches_no_number(uid):
     out = ok(edited(uid, entry, {"set_details": [{"exercise": "bench", "set_number": 3, "reps_left": 2},
                                                  {"exercise": SQUAT, "set_number": 1, "details": {"warm_up": True}}]}))
     assert out["changed"] == ["set_details"] and said(entry) == [{}, {}, {"warm_up": True}, {"reps_left": 2, "rest_s": 120}]
-    assert out["summary"] == ("Lift session changed: Back Squat set 1 set to warm-up; "
+    assert out["summary"] == ("Lift session changed: Back Squat set 1 set to warm-up. "
                               "Bench Press set 3 from 2 min rest to 2 reps left, 2 min rest.")
     with db.new_session() as s:
         assert s.scalars(select(LiftSet.id).where(LiftSet.session_id == entry).order_by(LiftSet.id)).all() == ids
@@ -333,7 +333,7 @@ def test_a_numbered_set_sent_again_with_more_said_writes_nothing_and_gives_the_e
     again = {"session_id": entry, "sets": [one(100, set_number=1, said={"reps_left": 2}), one(100, set_number=2, said={"reps_left": 1})]}
     out = ok(services.log_lifts(uid, {**again, "details": {"effort": 8}}, "web"))
     assert out["duplicate"] and said(entry) == [{"reps_left": 2}, {}]
-    assert "Not added to what was there already: Bench Press set 2, 1 rep left; The workout: effort 8 of 10." in out["summary"]
+    assert "Not added to what was there already: Bench Press set 2, 1 rep left. The workout: effort 8 of 10." in out["summary"]
     sent = the_edit(out["summary"])
     assert sent == {"kind": "lift_session", "entry_id": entry, "revision": 1, "details": {"effort": 8},
                     "set_details": [{"exercise": BENCH, "set_number": 2, "reps_left": 1}]}

@@ -187,7 +187,7 @@ def test_a_figure_kept_quiet_is_given_when_the_words_ask_for_it(quiet, question,
 def test_a_part_of_the_body_brings_its_tape(site, kind, word):
     for days, value in ((30, 60), (2, 62)):
         ok(services.log_measurement(site[1], {"kind": kind, "value": value, "date": ago(days).isoformat()}, "web"))
-    row = f"{kind.capitalize()}: now 62 cm on 25 Dec, the last of 1; then 60 cm on 27 Nov, the last of 1."
+    row = f"{kind.capitalize()}: now 62 cm on 25 Dec, the last of 1, then 60 cm on 27 Nov, the last of 1."
     assert row in ask(site, f"Is my {word} going down?")["then_and_now"] and row in ask(site)["then_and_now"]
     assert [x["show"] for x in ask(site, "Is it going down?", about=[word])["results"]] == [kind]
     limit = note(site[1], f"Never my {word}", "limit", [word], unsaid=[word])

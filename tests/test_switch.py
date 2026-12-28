@@ -39,6 +39,8 @@ from .test_trace import sign_for
 from .test_web import client, location, only_user, post, seam, sign_in, web_client  # noqa: F401
 from .test_hardening_schema import before_0012
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 KINDS = ["lift_session", "bodyweight", "measurement", "food_entry", "cardio_entry", "saved_food", "routine",
          "program"]  # routines-and-programs.md decision 19: the program, as a routine
 # a routine and the program keep no version, so no undo (routines.md 6, routines-and-programs.md R12)
@@ -49,10 +51,10 @@ MISMATCH_NOTE = ("That confirm does not match this entry as it stands, so nothin
                  "entry and ask again.")
 DELETED_NOTE = "Deleted. restore_entry with the same kind and id brings it back."
 # 2026-12-15, the owner's yes (delete by link): RULE, DESCRIPTION and CONFIRM_WORDS name the link and the chat choice.
-RULE = ("Delete only the entry the person named. When their words fit more than one, ask which first: never call "
-        "delete_entry on a guess. Notes and events go at once, by about. Else a first delete_entry call deletes nothing: "
-        "show the person the entry and its link, "  # the notebook, E5 (2026-12-27): a note or an event has no preview
-        "where they delete it. No link: ask, and delete only on a yes. After a delete, say what was deleted and that "
+RULE = ("Delete only the entry the person named. Several fit: ask which first, never call "
+        "delete_entry on a guess. At once: notes, events (by about), on \"undo that\" all of that log. "  # 2026-12-28, undo that
+        "Sets added or a correction: restore_entry, undo_edit. Else show the person the entry and its link, "
+        "where they delete it. No link: ask, and delete only on a yes. Say what was deleted and that "
         "restore_entry brings it back. If the person did not want it deleted, restore it, and say they can turn "
         "deleting off on Settings.")
 DESCRIPTION = (
@@ -658,7 +660,8 @@ def test_can_and_cant_and_the_readme_say_the_two_calls_and_the_two_settings():
                  "there.",
                  "| `delete_entry` | Deletes an entry, with its revision: a preview with a link to the page where the person "
                  "deletes it, or, if they chose the chat on Settings, a preview, then the delete once they say yes. "
-                 "A note or an event goes at once, by `about` or by its id. |",
+                 "A note or an event goes at once, by `about` or by its id, and so does an entry an assistant logged in the "
+                 "last hour. |",
                  "By `entry_id` and revision one is deleted at once too. `restore_entry` brings it back.",
                  "| `log_delete` (the default) | Everything, `delete_entry` too. |",
                  "With `log`, `delete_entry` answers `not_allowed`, and nothing is deleted.",

@@ -14,6 +14,8 @@ from tests.test_rebirth_memory import DAY, call, ok, raw, site  # noqa: F401
 from tests.test_switched_surface_rules import nothing_outside, rows  # noqa: F401
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 WAIST = {"kind": "measurement", "details": {"kind": "waist", "value": 84}}
 FAR = {"kind": "bodyweight", "details": {"kg": 95, "mode": "reading"}}  # more than 3% from the days before it
 

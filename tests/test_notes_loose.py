@@ -325,7 +325,7 @@ def test_a_note_with_no_kind_comes_last_and_under_its_own_heading(shared):
 
 def test_the_first_heading_is_there_when_every_note_has_no_kind(shared):
     out = ok(save(shared))
-    line = f"- {FLAT} (general; since {TODAY}, until {day(-13)}; id {out['id']}, revision 1)"
+    line = f"- {FLAT} (general, since {TODAY}, until {day(-13)}, id {out['id']}, revision 1)"
     assert memory.own_markdown(shared) == f"# Notes\n\n## Other notes\n\n{line}\n"
 
 

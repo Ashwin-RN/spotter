@@ -34,13 +34,15 @@ from .test_pieces_page import main_of
 from .test_switch import KINDS, PREVIEW_NOTE, ends, live, make, named, preview, stored
 from .test_web import SITE, client, location, only_user, post, seam, session_of, sign_in, web_client  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 LINK_NOTE = ("Nothing was deleted. Show the person this entry and give them links.delete: they delete it on that page. "
              "Send no confirm: it deletes nothing on this account.")
 ON_PAGE_FIX = "Send no confirm. Give the person links.delete: they delete the entry on that page."
-RULE = ("Delete only the entry the person named. When their words fit more than one, ask which first: never call "
-        "delete_entry on a guess. Notes and events go at once, by about. Else a first delete_entry call deletes nothing: "
-        "show the person the entry and its link, "  # the notebook, E5 (2026-12-27): a note or an event has no preview
-        "where they delete it. No link: ask, and delete only on a yes. After a delete, say what was deleted and that "
+RULE = ("Delete only the entry the person named. Several fit: ask which first, never call "
+        "delete_entry on a guess. At once: notes, events (by about), on \"undo that\" all of that log. "  # 2026-12-28, undo that
+        "Sets added or a correction: restore_entry, undo_edit. Else show the person the entry and its link, "
+        "where they delete it. No link: ask, and delete only on a yes. Say what was deleted and that "
         "restore_entry brings it back. If the person did not want it deleted, restore it, and say they can turn "
         "deleting off on Settings.")
 WARNING = 'With "In the chat", an assistant running on its own could delete with nobody watching.'

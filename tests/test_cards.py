@@ -188,7 +188,7 @@ def test_the_first_time_says_so_and_shows_its_sets(chat):
 def test_sets_that_differ_are_counted_and_said_under_the_figure(chat):
     parts = [{"movement": "Back Squat", "weight_kg": kg, "reps": reps} for kg, reps in ((60, 10), (80, 8), (100, 5))]
     tile = chat.tile(kind="lifts", parts=parts)
-    assert tile["figure"] == "3 sets" and tile["note"].startswith("60 kg × 10, 80 kg × 8, 100 kg × 5.")
+    assert tile["figure"] == "3 sets" and tile["note"].startswith("60 kg × 10, 80 × 8, 100 × 5.")
     assert tile["sets"]["blocks"] == ["10", "8", "5"] and tile["sets"]["load"] == "up to 100 kg"
 
 

@@ -20,6 +20,8 @@ from tests.test_rebirth_memory import (  # noqa: F401 - fixtures
 from tests.test_rebirth_plans import DAYS, PULL, PUSH
 from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
+pytestmark = pytest.mark.usefixtures("older_entries")  # 2026-12-28, undo that: what is deleted here is no fresh log
+
 ENTRIES = ("after", "entry", "session", "weigh_in", "measurement", "note", "goal", "food", "routine", "program")
 
 
