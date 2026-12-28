@@ -49,7 +49,7 @@ LIFT_POINTS, POINTS = 4, 2  # the fewest points of a line: a lift has its sets t
 FIGURE_MOST = 26  # characters of a figure in tall letters: longer words go under it
 NAMED = 4  # foods named in a note
 BESIDE, ALONE = 4, 12  # the most lines under a graph, and on a card with none
-TOLD = ("on track", "behind", "reached")  # a goal's status that says something. Without a date or a start there is none
+TOLD = ("on track", "reached")  # a goal's status that says something. Without a date or a start there is none
 # What a person reads when a write is refused, by the refusal's code. The answer's own words are for the assistant, which says
 # them better in the chat than a card can; a code that is not here says that. {day}: the first day the message names.
 REFUSED = {"date_in_future": "{day} is still to come.", "date_too_old": "{day} is more than 2 years ago.",

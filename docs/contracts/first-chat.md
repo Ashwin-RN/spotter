@@ -140,3 +140,29 @@ This takes the place of "a target the person is at or past already" in the list 
   goal's target to the other side of its start.
 
 Tests: `tests/test_goal_there_already.py`.
+
+## Note of 2026-12-28, the fourth: a person's weight is what the scale said
+
+The owner: "the smoothness of the line is not important. It's the actual data that we're conveying." In place of the 7-day
+average in "where they are now", for a goal of body weight and in an answer's words.
+
+- **Now** is the latest weigh-in, whatever its age, and of two on one day the later (`body.latest`). A goal starts from it, goes
+  the way it says, and gives it as `latest`. So does a goal of times body weight.
+- **Reached** is the day the scale first shows the target or past it since the goal was set, and it stays so: a heavier morning
+  after does not take it back, and a weigh-in that is deleted or corrected does (`goals._day_there`). `projected_note` names the
+  day and the figure, and `plan_line` gives the weight of now beside it. Of the day the goal starts on, only the last weigh-in
+  counts.
+- **A measurement goal** goes by the same rule (`Kind.readings`): a waist, an arm or a resting heart rate is reached the day one
+  measurement first shows the target, and stays so.
+- **The line** (`body.line`) has a point for each day with a weigh-in, a day of several by their average. Over a period of more
+  than 92 days it has one a week, Monday to Sunday, the plain average of that week's weigh-ins, and is called that. A week with
+  none has no point.
+- **The pace** (`body.pace`) is the straight line through the days' weigh-ins of the last 6 weeks, 4 days at least, as a lift's
+  trend is. On track and the days ahead were worked out from the weigh-ins already, and are as they were.
+- **In every answer:** how the person is doing as a whole gives the latest weigh-in, its day, the weigh-ins and `body.pace`, and no
+  smoothed figure (`trends._bodyweight`). A weigh-in's own answer gives no 7-day average, and with no goal it says the pace. That a
+  goal is reached is one rule, `goals.day_there`, read by the goal and by what a weigh-in means (`meaning.py`).
+- **As before:** sums that a 7-day average steadies and that never show it as their weight: maintenance calories, the calories
+  of cardio, calories for a rate, and food or a lift per kilo.
+
+Tests: `tests/test_weight_as_weighed.py`.

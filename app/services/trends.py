@@ -2,12 +2,9 @@
 
 get_trends(user_id)
     A read. Five parts, each from app.metrics:
-      bodyweight   now (the latest weigh-in), the smoothed weight at the latest
-                   weigh-in (metrics.ewma, alpha 0.1, over each daily mean in the one order), its rate a
-                   week (metrics.trend_rate: the latest weigh-in in the last 7 days against the last one
-                   14 to 42 days ago), and the last 28 days' weigh-ins with their smoothed values.
-                   Null with no weigh-in at all. Without the rate's two ends the rate is null and the
-                   note says which end is missing.
+      bodyweight   now (the latest weigh-in, as logged) and its day, how fast it moves in a week (body.pace: the straight
+                   line through the weigh-ins of the last 6 weeks), and the last 28 days' weigh-ins. Null with no
+                   weigh-in at all. With too few for a rate it is null and the note says what it needs.
       calories     the average a logged day over the last 7 and the last 28 days, whole kcal; a logged
                    day is a day with at least one live food entry. The share of the 28 days' kcal that
                    is Claude's estimates. Null when no food is logged in the last 28 days. The days
@@ -30,8 +27,7 @@ get_trends(user_id)
     carries them (decision 10). Nothing is said with no workout at all.
     An entry dated after today counts as today's (metrics.on_or_before). When there is no weekly rate,
     the note says why.
-    bodyweight.now, smoothed and each series point's smoothed come back at 1 dp (formatting.rounded),
-    after the rate is worked out from the unrounded line. A weigh-in's own kg stays as entered.
+    No body weight here is smoothed or rounded to 1 dp: what the scale said is given at a weigh-in's step.
     The summary is in the person's units (contract units.md), from the unrounded figures; the numbers stay kg.
 
 get_days(user_id)
@@ -84,11 +80,9 @@ WEEK_DAYS = 7
 WEEKS = WINDOW_DAYS // WEEK_DAYS
 
 TRENDS_HOW = (
-    f"bodyweight.now is the latest weigh-in. smoothed is an exponentially weighted moving average over each daily mean in "
-    f"date order (alpha {metrics.EWMA_ALPHA}: each step moves a tenth of the way to the new weigh-in), at the latest one. "
-    "rate_per_week is the smoothed weight's change between the latest weigh-in, which must be in the last "
-    f"{metrics.RATE_LATEST_DAYS} days, and the last weigh-in {metrics.RATE_REFERENCE_DAYS[0]} to "
-    f"{metrics.RATE_REFERENCE_DAYS[1]} days ago, scaled to 7 days; rate_window names them. The rate gives no day ahead: when a "
+    f"bodyweight.now is the latest weigh-in, and now_on its day. rate_per_week is the straight line through the days' weigh-ins "
+    f"of the last {body.PACE_WEEKS} weeks, at least {body.PACE_DAYS} of them, each day's averaged; rate_window says from which "
+    "day to which, and on how many days they weighed. The rate gives no day ahead: when a "
     "weight may be reached comes from get_figures, with show weight to 78 kg, or with show goals when it is a goal. Calories "
     "are averages over logged days (a day with at least one food entry) in the last 7 and 28 days, whole kcal. Sessions and "
     "cardio count the 7 days ending today; the per-week figures are averages over the last 4 stretches of 7 days, without a "
@@ -214,36 +208,21 @@ def _plural(n, word: str) -> str:
     return f"{formatting.show(n, 'count')} {word}" + ("" if n == 1 else "s")
 
 
-def _derived(value):
-    """A smoothed or averaged body weight at 1 dp, for the result (D4)."""
-    return None if value is None else formatting.rounded(value, "bodyweight_derived")
-
-
 def _bodyweight(weighed: list, today, start) -> tuple[dict | None, str | None, dict | None]:
-    """(the bodyweight part, the rate's note, the unrounded now and smoothed the summary says)."""
+    """(the bodyweight part, the rate's note, the exact figures a summary in lb says). All of it is body's: the latest weigh-in,
+    the line of the last 28 days and the pace."""
     pts = [(b.date, b.kg) for b in weighed]  # already in the one order
     if not pts:
         return None, None, None
-    raw_points = pts
-    pts = body.series(pts, today)
-    smoothed = metrics.ewma(pts, today)
-    rate = metrics.trend_rate(smoothed, today)
-    series = [{"date": d.isoformat(), "kg": kg, "smoothed": _derived(sm)}
-              for (d, kg), (_, sm) in zip(metrics.in_order(pts, today), smoothed)
-              if metrics.on_or_before(d, today) >= start]
-    current = raw_points[-1][1]
-    out = {"now": _derived(current), "smoothed": _derived(smoothed[-1][1]),
-           "rate_per_week": rate["per_week"] if rate else None,
-           "rate_window": {k: rate[k] for k in ("from", "to", "days")} if rate else None,
-           "weigh_ins_28d": sum(metrics.on_or_before(d, today) >= start for d, _ in raw_points), "series": series}
-    exact_kg = [p["kg"] for p in series]
-    for p in series:  # an exact kg, and a day's mean, given at a weigh-in's step (body.sent_kg)
-        p["kg"] = body.sent_kg(p["kg"])
-    raw = {"now": current, "smoothed": smoothed[-1][1], "kg": exact_kg,
-           "rate_per_week": _unrounded_rate(smoothed, today, rate),
-           "series": [sm for (d, _), (_, sm) in zip(metrics.in_order(pts, today), smoothed)
-                      if metrics.on_or_before(d, today) >= start]}
-    return out, None if rate else metrics.trend_rate_gap(smoothed, today), raw
+    (on, kg), pace = body.latest(pts, today), body.pace(pts, today)
+    drawn = body.line(pts, today, start, today).points
+    out = {"now": body.sent_kg(kg), "now_on": on.isoformat(),
+           "rate_per_week": round(pace["per_week"], 2) + 0.0 if pace else None,
+           "rate_window": {k: pace[k] for k in ("from", "to", "days", "weighed")} if pace else None,
+           "weigh_ins_28d": sum(p.weigh_ins for p in drawn),
+           "series": [{"date": p.first.isoformat(), "kg": body.sent_kg(p.kg)} for p in drawn]}
+    raw = {"now": kg, "rate_per_week": pace and pace["per_week"], "kg": [p.kg for p in drawn]}
+    return out, None if pace else body.NO_PACE, raw
 
 
 def _left_out(weeks: int, cardio: int) -> str | None:
@@ -314,21 +293,11 @@ def training_weeks(user_id: int, today: date) -> dict:
 
 
 def _unrounded(weight: dict | None, raw: dict | None) -> dict | None:
-    """The bodyweight part with now, smoothed, the rate and each point's kg and smoothed as the lb summary takes them,
-    unrounded, for get_trends' exact."""
+    """The bodyweight part with its figures unrounded, for get_trends' exact."""
     if weight is None:
         return None
-    return {**weight, "now": raw["now"], "smoothed": raw["smoothed"], "rate_per_week": raw["rate_per_week"],
-            "series": [{**p, "kg": kg, "smoothed": sm}
-                       for p, kg, sm in zip(weight["series"], raw["kg"], raw["series"])]}
-
-
-def _unrounded_rate(smoothed: list, today, rate: dict | None) -> float | None:
-    """trend_rate's per_week before its 2 dp, from the same two ends and days, so a lb rate is converted once."""
-    if rate is None:
-        return None
-    latest, reference = metrics._rate_ends(smoothed, today)
-    return (latest[1] - reference[1]) / rate["days"] * 7
+    return {**weight, "now": raw["now"], "rate_per_week": raw["rate_per_week"],
+            "series": [{**p, "kg": kg} for p, kg in zip(weight["series"], raw["kg"])]}
 
 
 def _calories(user, eaten: list, today, food: days.Counted) -> tuple[dict | None, dict, dict]:
@@ -415,7 +384,7 @@ def _summary(*figures, **said) -> str:
 
 def _said(weight, calories, sessions, moved, maintenance, maintenance_note, raw=None, units=None, weeks_text=None,
           left_out="", told=False, uncounted=None, not_known=(), weeks_note=None) -> dict[str, Said]:
-    """{part: what the summary says of it}, in the summary's order. raw: the unrounded now, smoothed and rate, so a lb figure is converted once from them; units: the person's.
+    """{part: what the summary says of it}, in the summary's order. raw: the unrounded now and rate, so a lb figure is converted once from them; units: the person's.
     A kg rate is the result's own 2 dp figure. weeks_text: _weeks_text's sentence, and weeks_note what
     the averages a week leave out (_Weeks.note). left_out:
     _left_out_text's. told: whether the person said how much of a day's food they logged. uncounted: {day: (kcal, why)} of
@@ -426,8 +395,7 @@ def _said(weight, calories, sessions, moved, maintenance, maintenance_note, raw=
         body_ = "No weigh-ins yet"
     else:
         raw = raw or weight
-        body_ = (f"Body weight {formatting.show(raw['now'], 'bodyweight_derived', units=units)} now, smoothed "
-                 f"{formatting.show(raw['smoothed'], 'bodyweight_derived', units=units)}")
+        body_ = f"Body weight {formatting.show(raw['now'], 'weigh_in', units=units)}, the latest weigh-in"
         if weight["rate_per_week"] is not None:
             per_week = weight["rate_per_week"]
             if units is not None and units.weight == "lb":
@@ -479,14 +447,14 @@ def _said(weight, calories, sessions, moved, maintenance, maintenance_note, raw=
 def get_trends(user_id: int, *, exact: bool = False, today: date | None = None, session=None) -> dict:
     """How the person is doing, from their own logs. See the module notes.
 
-    exact: bodyweight's now, smoothed, rate_per_week and each point's smoothed unrounded, the figures the summary
+    exact: bodyweight's now, rate_per_week and each point's kg unrounded, the figures the summary
     says in lb. For the pages of a person who keeps weights in lb, so a page never reads a step off the summary
     (contract units.md, the U2 review's note). No MCP function passes it; the summary is the same either way.
     today and session: an answer's own one day and one open session, when several sources make it. Left out, each is
     this read's own.
 
-    Returns {today, bodyweight {now, smoothed, rate_per_week, rate_window {from, to, days} | null,
-    weigh_ins_28d, series [{date, kg, smoothed}]} | null, calories {avg_7d, days_logged_7d, avg_28d,
+    Returns {today, bodyweight {now, now_on, rate_per_week, rate_window {from, to, days, weighed} | null,
+    weigh_ins_28d, series [{date, kg}]} | null, calories {avg_7d, days_logged_7d, avg_28d,
     days_logged_28d, estimated_share_pct_28d, target_kcal} | null, sessions {this_week, target_per_week,
     per_week_4w[, no_details][, no_details_4w]}, cardio {minutes_this_week, target_minutes, minutes_per_week_4w}, maintenance {kcal,
     intake_avg_kcal, weight_change_kg, days_logged, window_days, from, to} | null, maintenance_note[, not_known],
@@ -584,6 +552,9 @@ def read(user_id: int, *, exact: bool = False, today: date | None = None, sessio
                                       for name, column in MACROS.items()},
                   "workouts": _by_day(today, trained, lambda t: 1) | dict.fromkeys(unsure, Decimal(1)),
                   "cardio": _by_day(today, moved, attrgetter("minutes"))}
+        from app.services import compare  # here, not above: compare imports this module
+        by_day |= {name: compare.amounts(s, user, name, start, today, today=today)[0] for name in targets.now(s, user)
+                   if targets.OF[name].measured}
         return Whole(out, said, by_day)
 
 

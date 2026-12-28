@@ -189,3 +189,15 @@ test_charts.py:27, 195, 448, 540, test_drawn_chart.py, test_figures_limits.py:42
 test_mcp.py:2440, 2449, test_units_pages.py:447, test_web_goals.py:57-58. If one of these goes red, the code is wrong.
 
 The lines are those of this branch on 2026-12-28. The build may find more: each is listed for him before it is touched.
+
+## Notes on the build
+
+**2026-12-28.** `set_goal`'s filing is in `app/services/filing.py`, and `targets.py` holds the 9 amounts. Until the migration, the six are
+still in the account's own columns and `target_change`, and steps, sleep and water are rows of `plan_goal` already. Every reader asks
+`targets`, so the migration moves the six and changes no answer.
+
+**The pace is not in the sentence.** The line for a goal that is not there yet leaves out "1.35 kg a week". The pace that a body weight or a
+measurement needs is pushed on nobody (`review.NOT_PUSHED`), and the rest hear theirs if they asked for a push. It is still in
+`needed_per_week`. The sentence is `goals.progress_line`, the word of a status is `goals.told`: `goals.standing` was a function's name.
+
+**Words with a number in them** are kept as a note too, and the answer tells the assistant how a target is sent.

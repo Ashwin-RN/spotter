@@ -34,7 +34,7 @@ from app import day_rules, db, formatting, metrics, rules, shapes, users
 from app.fitness_store import PlanChange, PlanProgram, plan_facts
 from app.memory_store import MemoryNote
 from app.models import User
-from app.shape_store import MODELS, TargetChange
+from app.shape_store import MODELS
 from app.services import compare, days, fields, memory, targets, trends
 
 _DAY = timedelta(days=1)
@@ -121,11 +121,9 @@ def _programs(s, user, today: date, page: bool) -> Iterable[Spell]:
 def _targets(s, user, today: date, page: bool) -> Iterable[Spell]:
     """Each value a target was set to, from the day it was set. The one before the first change has no first day anybody
     knows, so it is none."""
-    rows = list(s.scalars(select(TargetChange).where(TargetChange.user_id == user.id)))
-    held = targets.Held(user, rows, today)
+    held = targets.held(s, user, today)
     for thing, target in targets.OF.items():
-        on = {metrics.on_or_before(row.from_date, today) for row in rows if row.name == target.column and row.from_date}
-        since = [(value, day) for value, day in held.of(thing, on) if day is not None]
+        since = held.changes(thing)
         for (value, day), (_, after) in zip(since, [*since[1:], (None, None)]):
             yield Spell("target", f"{thing}-{day.isoformat()}", day, after and after - _DAY, target.word, _aim(thing, value),
                         kind=thing)

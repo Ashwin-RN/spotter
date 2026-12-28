@@ -16,7 +16,7 @@ One thing is done to every answer, a refusal too: a body weight is given at a we
 from app.services import body, memory
 
 # Where an answer keeps its entry, in the order looked at: the first whose id is the answer's own gives revision.
-ENTRY_KEYS = ("after", "entry", "session", "weigh_in", "measurement", "note", "goal", "food", "routine", "program")
+ENTRY_KEYS = ("after", "entry", "session", "weigh_in", "measurement", "note", "goal", "amount", "food", "routine", "program")
 GOAL_SAVED = "Goal saved."
 GOAL_ALREADY = "This goal was already set: nothing new was saved."
 DELETE_PREVIEW = "Nothing was deleted: this is a preview."

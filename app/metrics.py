@@ -61,7 +61,7 @@ Workouts a week
 
 Goals and the plan line
   goal_now(way, points, today) -> float | None
-      Where the person is now on a goal, by one of the 4 ways of NOWS: the one measure a goal starts from, its
+      Where the person is now on a goal, by one of the 5 ways of NOWS: the one measure a goal starts from, its
       latest, and its plan line's now.
   goal_now_series(way, points, today, since, on=None) -> [(date, value)]
       goal_now as it stood on each date that has a point, from since on, oldest first; on: of these dates instead.
@@ -644,14 +644,15 @@ NOWS: dict[str, tuple[Callable, int, Callable[[list[float]], float] | None]] = {
     "lift": (recent_best, RECENT_BEST_DAYS, max),
     "cardio_best": (partial(recent_best, lower_is_better=True), RECENT_BEST_DAYS, min),
     "bodyweight": (bodyweight_now, BODYWEIGHT_AVG_DAYS, lambda held: round(sum(held) / len(held), 2)),
-    "measurement": (_latest, 0, None)}
+    "measurement": (_latest, 0, None),
+    "weigh_in": (_latest, 0, None)}
 
 
 def goal_now(way: str, points: list[tuple[date, float]], today: date) -> float | None:
     """Where the person is now on a goal, the one measure a goal starts from and is compared with, by one of NOWS. lift:
     the highest of the last 28 days, else the latest (recent_best). cardio_best: the lowest of them, else the latest.
-    bodyweight: the 7-day average, else the latest weigh-in (bodyweight_now). measurement: the latest, in the one order.
-    None with no points."""
+    bodyweight: the 7-day average, else the latest weigh-in (bodyweight_now). measurement and weigh_in: the latest, in the one
+    order. A goal of body weight goes by weigh_in: a person's weight is what the scale said. None with no points."""
     return NOWS[way][0](points, today)
 
 

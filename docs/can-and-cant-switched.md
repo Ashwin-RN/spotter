@@ -43,9 +43,10 @@ it, and notes of what they say about themselves, and works out numbers from what
   test keeps the unit of its first entry. Figures from before, during and after training are kept apart.
 - **Goals:** a target to reach, by a date or with none, a limit not to pass, or a range to stay between, each of
   eight kinds (below).
-- **Targets:** calories a day, protein, carbs and fat in grams a day, lift sessions a week and cardio
-  minutes a week. A daily or weekly amount is a target set with `update_settings`, not a goal: it has no
-  start and no date. A past day keeps the target it had, from the first change made since 24 December 2026.
+- **Amounts to keep to:** calories, protein, carbs, fat, steps, sleep and water a day, and workouts and cardio
+  minutes a week. `set_goal` takes any of them with `amount_of`, and `update_settings` takes the first four and
+  the two of a week as targets. An amount has no start, no date and no pace, and is no goal: each day or week meets
+  it or does not. Calories are so much or less, all the others so much or more. A past day keeps the target it had, from the first change made since 24 December 2026.
 - **Notes on an entry:** what the person says about a lift session, a weigh-in, a measurement, a food
   entry, a cardio entry or a climb, in their words, up to 2,000 characters. Kept with the entry, with no
   choice to turn on.
@@ -83,16 +84,17 @@ has at most 500, hidden ones included, and renames or hides them on Your exercis
   band, more reps; on an assisted lift, less help, then more reps at it. A hold's longer time counts at
   its weight, and a carry's heavier load at its distance. A lift's first session has nothing to beat, so
   it sets the mark and is never a new best; the summary says so.
-- **Body weight now** is the 7-day average, each day's weigh-ins averaged first, or the latest weigh-in
-  when the last 7 days have none. Goals and calorie estimates use it. How the person
-  is doing as a whole gives the latest single weigh-in instead.
+- **Body weight now** is what the scale said: the latest weigh-in, of two on one day the later. A goal, its
+  start and an answer all give that one. A line of it goes through the weigh-ins, a day of several by their
+  average, and over more than 3 months through each week's average, which is called one. A calorie estimate is
+  worked out by the 7-day average instead, or the latest weigh-in when the last 7 days have none.
 - **A lift's trend** is a straight line through the last 6 weeks. **A goal's pace** is the same line since
   the goal was set, over 6 to 26 weeks, so the two can differ. Both need 4 points. They say where the line
   goes, not whether that pace is realistic.
-- **Rounded figures:** the smoothed weight, the 7-day average and the estimated max come back at
+- **Rounded figures:** a 7-day average and the estimated max come back at
   1 decimal place, wherever a result names them. They round whatever they were worked out from, so
-  body weight now, the start of a body weight or lift goal and a cardio estimate's body weight round
-  even when they come from a single weigh-in. A cardio entry's `estimate_weight_kg` is rounded with
+  the start of a lift goal and a cardio estimate's body weight round even when they come from a single
+  entry. A body weight goal's start and now are weigh-ins, and stay as logged. A cardio entry's `estimate_weight_kg` is rounded with
   `estimate.weight_kg`, so the two read the same. A weigh-in's own `kg` stays as entered. A best of kind
   `estimated_max` and the one it beat carry 2 decimal places when 1 would read the same. A goal's
   `should_be_today` and `ahead_by` round at the goal unit's step: 1 decimal for kg and cm, whole bpm,
@@ -133,26 +135,31 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
 | Kind | Target | Unit | "Now" | Direction |
 |---|---|---|---|---|
 | `lift` | An estimated one-rep max | kg | The best session in the last 28 days, else the latest session's | Up |
-| `bodyweight` | A body weight | kg | Body weight now: the 7-day average, else the latest weigh-in | From the target against the start, or as the person said it |
+| `bodyweight` | A body weight | kg | The latest weigh-in | From the target against the start, or as the person said it |
 | `measurement` | waist, hips, chest, arm, thigh or resting_hr | cm or bpm | The latest value of that kind | From the target against the start, or as the person said it |
 | `cardio_best` | A time for a distance in one cardio activity | minutes | The best time for the distance in the last 28 days, else the latest | Down: faster |
 | `reps` | Reps of a lift in one set, at a weight or more | reps | The most in a set at that weight or more in the last 28 days, else the latest | Up |
 | `distance` | A distance in one session of an activity | km | The longest session in the last 28 days, else the latest | Up |
 | `climb` | A grade in one scale | the grade | The hardest climb completed in that scale in the last 28 days, else on the latest day with one | Up |
-| `times_weight` | A lift's estimated max as a multiple of body weight | times | The estimated max over the 7-day average weight | Up |
+| `times_weight` | A lift's estimated max as a multiple of body weight | times | The estimated max over the latest weigh-in | Up |
 
 - **A goal starts from "now"** on the day it is set. A target the person is at already, or past, is saved
   too: the goal is reached, the answer says since when, and it offers one further on. It has no plan line.
+- **A body weight or measurement goal is reached the day one entry first shows the target**, or past it, and stays
+  reached: a heavier morning after does not take it back. The answer names that day, and gives where they are now beside it.
 - **With nothing logged yet a goal is saved too.** It starts from the first entry that counts for it, or from the
   person's own start value where they gave one. Until then its start is blank, and it has no plan line and no pace. A
   climb and reps at a weight start at nothing done. When a first entry is at the target already, or past it, the goal is
   reached. A body weight or a measurement goes from its first figure towards the target, unless the person said up
   or down. An entry that is corrected, deleted or logged for an earlier day moves the start with it.
 - **A goal with no date** is something the person is aiming for. It says how far it has come and what is left. It has
-  no plan line, no pace and no day, and it is never on track or behind: its status is "no date" until it is reached. A
+  no plan line, no pace and no day, and it is never on track: its status is "no date" until it is reached. A
   date can be added later, and `target_date` "none" takes it away.
-- **A measurement goal** is a size or a resting heart rate to reach once. Steps, sleep hours and water
-  are a day's amount, met every day, so they cannot be goals.
+- **A measurement goal** is a size or a resting heart rate to reach once. Steps, sleep hours and water are a
+  day's amount: sent as a measurement goal, each is kept as an amount.
+- **What has no number** that Spotter counts, such as "get abs", is sent as `text` alone and kept as a note, in
+  the person's words, when their notes are on. With notes off it is not kept, and the answer says so.
+- **`shape` in the answer** says what it was kept as: reach, stay, amount or words.
 - **A cardio_best time** counts a session at or over the goal's distance. Its time for the goal
   distance is the session's pace times that distance: a 10 km run says something about a 5 km time;
   a 3 km run does not.
@@ -161,7 +168,7 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
 - **A times_weight goal** moves when the body weight does, so it always says both parts.
 - **A goal to keep** has `aim` hold, with one limit that must not be passed (`low` or `high`), or between, with
   both. Any of the eight kinds can be one, and a date is optional. It is kept, not kept, or not known with nothing
-  logged in the last 28 days, and it says since when. It is never reached, on track or behind: it is closed with
+  logged in the last 28 days, and it says since when. It is never reached or on track: it is closed with
   dropped. With no number said, nothing is set and Spotter suggests one to ask about. The aim of a goal cannot be
   changed, its limits can.
 - **By the end of a month** means the last day of that month, the next one after today.
@@ -177,6 +184,9 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
   goal that has one says where that line is today (`should_be_today`), how far ahead or behind it the person is
   (`ahead_by`, and `days_ahead` in days), the word for it (`vs_plan`: ahead, on the line or behind),
   and one sentence to say as written (`plan_line`).
+- **Nobody is told that they are behind.** `plan_line` says how far ahead somebody is, or that they are on the line.
+  For anybody else it says what is left and by when, and where the pace so far leads when that is short of the target.
+  `behind` in `status` and `vs_plan` is for Claude alone.
 - **A goal is closed, not deleted.** `set_goal` with its `goal_id` marks it hit or dropped, or opens it
   again: `delete_entry` takes no goal. At most 100 goals are open at once.
 - **The plan line and the status answer different questions.** The status asks if the target can still be
@@ -189,13 +199,11 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
 - **It is not the whole record.** It also names what else was logged in the last 28 days, such as
   sleep, waist or energy: ask for each with `get_figures`.
 
-- **The smoothed weight trend** is an exponentially weighted moving average with alpha 0.1, over one
-  point a day: each day's weigh-ins are averaged first, and each day moves the line a tenth of the way
-  from where it was. `series` gives each day's average and the line on that day. The chart on Progress
-  draws this line. How the person is doing starts from the latest single weigh-in, not an average.
-- **The rate per week** comes from the smoothed line between two days with weigh-ins: the latest, dated
-  in the last 7 days, and the last one dated 14 to 42 days before today. Without both ends the rate is
-  null, and a note says which is missing.
+- **Body weight as a whole** starts from the latest weigh-in and its day. `series` gives each day of the last 28 with
+  a weigh-in, a day of several by their average. Nothing in it is smoothed.
+- **The rate per week** is a straight line through the weigh-ins of the last 6 weeks, a day of several by
+  their average. It needs 4 days with a weigh-in, and starts again after a long break. Without them it is
+  null, and a note says what it needs.
 - **Calories a day** are averaged over the days with food logged, in the last 7 and the last 28 days,
   with how much of it is Claude's estimates. A day the person said they ate nothing counts as 0. A day whose
   food may not be whole is in no average and no comparison, and the answer says how many were left out.
@@ -277,7 +285,7 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   grams, its goal and what is left, and `entries_without`, the entries with none of it. While
   `entries_without` is above 0, the grams are so far.
 - **Daily goals** for protein, carbs and fat are settings, `protein_target_g`, `carbs_target_g` and
-  `fat_target_g`, set with `update_settings`, and null clears one. `set_goal` takes none of them.
+  `fat_target_g`, set with `update_settings`, and null clears one. `set_goal` sets the same ones, by `amount_of`.
 
 ## Cardio: the calorie estimate
 
@@ -883,7 +891,7 @@ Claude may call these functions, and nothing else. In the list it reads at the s
 | `get_data` | One query over the person's entries: an area, its fields, filters, groups and totals, all worked out by Spotter. Up to 5 at once with `queries`. The person's notes, with area `context`. |
 | `what_is_logged` | What Spotter can hold and what the person has logged, area by area, with the open goals. |
 | `get_figures` | How one thing or several are going, or go together, in sentences, with one link that draws them. How the person is doing and every goal too. The notes that fit, with `context` true. |
-| `set_goal` | Sets a goal of any of the eight kinds, or changes or closes one. |
+| `set_goal` | Keeps what the person wants: a goal of any of the eight kinds, an amount for each day or week, or their own words. Changes or closes one too. |
 | `save_routine` | Saves a workout by name: its lifts, holds, carries and cardio, in the order done. |
 | `save_program` | Saves the person's program: a saved routine for each training day of the week, in blocks of weeks. |
 | `get_routines` | The saved routines, each item with its plan, the weight to log and last time, and the program. |

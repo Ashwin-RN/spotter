@@ -57,7 +57,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app import day_rules, db, formatting, pieces, rules, users
-from app.fitness_store import PlanGoal as Goal
+from app.fitness_store import PlanGoal as Goal, goals_of
 from app.mcp_schemas import NEAR_CUTOFF
 from app.models import User
 from app.services import days as day_records
@@ -170,7 +170,7 @@ def _targets(user: User) -> dict:
 
 
 def _open_rows(s, user: User, kinds=None) -> list[Goal]:
-    query = (select(Goal).where(Goal.user_id == user.id, Goal.status == "open").order_by(Goal.id)
+    query = (select(Goal).where(*goals_of(user.id, open_only=True)).order_by(Goal.id)
              .options(selectinload(Goal.exercise)))
     return list(s.scalars(query if kinds is None else query.where(Goal.kind.in_(kinds))))
 
@@ -220,7 +220,7 @@ def what_is_logged(user_id: int) -> dict:
         open_rows = _open_rows(s, user)
         goals = [_open_goal(n) for n in _numbers_now(s, user, open_rows, today, units)]
         out = {"today": today.isoformat(), "field_columns": list(FIELD_COLUMNS), "areas": areas, "goals": goals,
-               "targets": _targets(user), "how": HOW + TODAY_HOW, "never_kept": never_kept(),
+               "targets": _targets(user), **targets_held.amounts(s, user), "how": HOW + TODAY_HOW, "never_kept": never_kept(),
                "summary": _logged_summary(areas, sum(map(goal_reads.stands, open_rows)), today)}
         if all(a["entries"] == 0 for a in areas):
             out["note"] = EMPTY_NOTE

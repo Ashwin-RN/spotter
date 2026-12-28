@@ -2405,13 +2405,16 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     )
     async def set_goal(
         kind: Annotated[str | None, Field(
-            description=f"{GOAL_KINDS_TEXT} Needed for a new goal; leave out with goal_id.")] = None,
+            description=f"{GOAL_KINDS_TEXT} For a target to reach or limits to keep; leave out with goal_id, amount_of, or words "
+                        "alone.")] = None,
+        amount_of: Annotated[str | None, Field(
+            description="An amount to keep to: food, protein, carbs, fat, steps, sleep or water each day, workouts or cardio each "
+                        "week. target_value is the amount: kcal, g, steps, hours, ml, workouts or minutes.")] = None,
         exercise: Annotated[str | None, Field(
             description="A lift, reps or times_weight goal: the lift. A cardio_best or distance goal: the cardio "
                         "activity. Each in the person's own words. One that is new is kept under them: no search first.")] = None,
         measurement_kind: Annotated[str | None, Field(
-            description="A measurement goal: waist, hips, chest, arm, thigh or resting_hr. Not steps, sleep_hours "
-                        "or water_ml: those are a day's amount, not a goal.")] = None,
+            description="A measurement goal: waist, hips, chest, arm, thigh or resting_hr.")] = None,
         distance_km: Annotated[Number | None, Field(
             description="A cardio_best goal: the distance in km, 0.1 to 300, when the person said km. A session at or "
                         "over it counts. A distance goal: its target, in place of target_value. Send distance_km or "
@@ -2440,7 +2443,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="The date to reach it by, YYYY-MM-DD, after today and at most 5 years on. With none said, leave "
                         "it out: do not ask for one first. With goal_id, the word none takes it away. " + MONTH_END_RULE)] = None,
         text: Annotated[str | None, Field(
-            description="The goal in the person's words. Up to 2,000 characters.")] = None,
+            description="What they want, in their words. Alone, for what has no number, such as get abs: it is kept as a note.")] = None,
         start_value: Annotated[Number | None, Field(
             description="Where the person is now, in the kind's unit, weight_unit for a lift or body weight. Used only "
                         "when nothing is logged yet to start from. Left out, the first entry is the start.")] = None,
@@ -2454,7 +2457,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="To change a goal: its id, from set_goal or get_figures, with show goals. Leave out for a "
                         "new goal.")] = None,
         status: Annotated[str | None, Field(
-            description="With goal_id: hit (reached), dropped, or open (reopen).")] = None,
+            description="With goal_id: hit (reached), dropped, or open (reopen). With amount_of: dropped takes it away.")] = None,
         revision: Annotated[StrictInt | None, Field(description=GOAL_REVISION)] = None,
         key: Key = None,
     ) -> Annotated[CallToolResult, shaped(RESULTS["set_goal"], True)]:
@@ -2462,7 +2465,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                      distance_mi=distance_mi, target_value=target_value, target_date=target_date, text=text,
                      start_value=start_value, weight_unit=weight_unit, goal_id=goal_id, status=status,
                      revision=revision, at_weight=at_weight, scale=scale, grade=grade, aim=aim, low=low, high=high,
-                     direction=direction)
+                     direction=direction, amount_of=amount_of)
         return await wrapper.call("set_goal", RESULTS["set_goal"],
                                   lambda account: exercises_own.keeping(account, goals.named(data),
                                       lambda: services.set_goal(account, data, "claude")))

@@ -354,7 +354,7 @@ def said(found: Ahead, today: date, state: str | None = None, asked: date | None
     there is no entry of it, for a thing that not every entry counts for. entries: what those that count are called."""
     words = _said(found, today, state, asked or today, what, none, entries)
     if state == "not enough data" and found.why in (None, "far"):
-        words += f" This goal is under {YOUNG_DAYS // 7} weeks old: too early to call it on track or behind."
+        words += f" This goal is under {YOUNG_DAYS // 7} weeks old: too early to say whether it comes by its date."
     return words
 
 
