@@ -70,11 +70,10 @@ SVG_NS = "http://www.w3.org/2000/svg"
 # largest any chart text is drawn at. tests/test_css.py holds the stylesheet to these.
 AXIS = 15
 SMALL_AXIS = 30
-# A character's width in ems, by kind, at least IBM Plex Sans 400's widest of each kind as measured
-# 2026-12-02 (digits 0.6, narrow 0.4, capitals 0.71, lower case 0.58): figures are tabular. M, W, m and w
-# are wider than other letters (Plex's W is 0.9 em), so they take their own width. Text set at 600 and up
-# is a little wider.
-EMS = {"digit": 0.6, "narrow": 0.4, "upper": 0.71, "lower": 0.58, "wide": 0.94}
+# A character's width in ems, by kind, at least DM Sans 400's widest of each kind as measured in Chromium 2026-12-28
+# (0 is 0.684, the hyphen 0.541, O 0.774, d 0.627; it has no figures of one width). M, W, m and w are wider than other
+# letters (W is 0.968), so they take their own width. Text set at 600 and up is a little wider: W is 1.018 at 700.
+EMS = {"digit": 0.69, "narrow": 0.55, "upper": 0.78, "lower": 0.63, "wide": 0.97}
 WIDE = frozenset("MWmw")
 BOLDER = 1.06
 ROOM = 4  # headroom beyond a label's estimated width

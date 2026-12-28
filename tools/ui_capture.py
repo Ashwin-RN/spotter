@@ -50,6 +50,9 @@ Faults (red; the run exits 1 when any page has one):
   requests      a request that failed or answered 400 or more (the page's own address excepted, which is held to
                 its expected status), or a request to another machine
   fonts         a web font that failed to load
+  one font      text drawn in a font other than the page's own, body's: read from the browser, so a letter the font has
+                no shape for is caught too. Every fold is opened for it, after the pictures. What stays hidden is held
+                to the font its style names
   status        the page answered a status other than the one expected (200; 404 for the not-found page), or a
                 signed-in page ended on /, /sign-in or /consent: its cookie did not sign it in
   copy          with --copy: a copy button copied other than the text it names, or a line not in the words file,
@@ -114,7 +117,7 @@ VIEWS = {
     "wide-phone-night": (390, 844, True, True),
 }
 DEFAULT_VIEWS = ("phone-day", "phone-night", "laptop-day", "laptop-night", "phone-day-noscript")
-FAULTS = ("overflow", "contrast", "console", "csp", "requests", "fonts", "status", "copy")
+FAULTS = ("overflow", "contrast", "console", "csp", "requests", "fonts", "one font", "status", "copy")
 
 # The public pages, then each signed-in page as each account: (name, account or None, address, expected status).
 APP_PAGES = (
@@ -433,6 +436,35 @@ document.addEventListener('securitypolicyviolation', e => window.__spotterCsp.pu
 """
 
 LOAD_FONTS_JS = "() => document.fonts.ready.then(() => document.fonts.size)"
+# Every fold open, then [the page's own font, what is styled in another]: one line for each element that holds words.
+FAMILIES_JS = """() => { document.querySelectorAll('details').forEach(d => { d.open = true; });
+  const first = e => getComputedStyle(e).fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
+  const own = first(document.body), says = e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+  const held = [...document.body.querySelectorAll('*')].filter(e => !e.matches('script, style, template, noscript, title')
+    && (says(e) || e.matches('input, select, textarea, button')) && first(e) !== own);
+  return [own, held.map(e => `${first(e)}: <${e.localName}> "${e.textContent.trim().slice(0, 40)}"`)]; }"""
+
+
+def other_fonts(page) -> list[str]:
+    """The words of the page that are not in body's font, by style and as the browser drew them."""
+    own, styled = page.evaluate(FAMILIES_JS)
+    page.evaluate(LOAD_FONTS_JS)
+    browser = page.context.new_cdp_session(page)
+    browser.send("DOM.enable")
+    browser.send("CSS.enable")
+    found, waiting = list(styled), [browser.send("DOM.getDocument", {"depth": -1, "pierce": True})["root"]]
+    while waiting:
+        node = waiting.pop()
+        inside = [*node.get("children", ()), *node.get("shadowRoots", ()), *node.get("pseudoElements", ())]
+        waiting += inside
+        said = " ".join(n["nodeValue"].strip() for n in inside if n["nodeType"] == 3).strip()
+        if node["nodeName"] in ("HEAD", "SCRIPT", "STYLE") or not (said or node.get("pseudoType")):
+            continue
+        drawn = browser.send("CSS.getPlatformFontsForNode", {"nodeId": node["nodeId"]})["fonts"]
+        found += [f"{font['familyName']} drew {font['glyphCount']:.0f} of <{node['nodeName'].lower()}> \"{said[:40]}\""
+                  for font in drawn if not font["familyName"].startswith(own)]
+    browser.detach()
+    return list(dict.fromkeys(found))
 
 
 # ---------------------------------------------------------------- one capture
@@ -536,6 +568,7 @@ def capture(browser, address: str, page_name: str, view: str, out: Path, expecte
             part = folder / f"{i + 1:02d}.png"
             page.screenshot(path=str(part), animations="disabled", caret="hide")
             result.pictures.append(str(part.relative_to(out)))
+        result.faults["one font"] += other_fonts(page)
     except Exception as exc:  # noqa: BLE001 - a page that cannot be taken is a fault of its own, not a crash
         result.faults["status"].append(f"the page could not be taken: {type(exc).__name__}: {str(exc)[:300]}")
         context.close()
@@ -1236,7 +1269,7 @@ SELF_TEST_FILES = {
     "icon.svg": """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>""",
     "tokens.css": """:root { --ink: #14120f; --paper: #fffaf0; --edge: #ddd0b8; }
 @media (prefers-color-scheme: dark) { :root { --ink: #f3ead8; --paper: #17150f; --edge: #3a352b; } }
-html, body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 sans-serif; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 Arial; }
 main { padding: 16px; border-top: 1px solid var(--edge); }
 """,
     "good.html": """<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -1247,6 +1280,7 @@ main { padding: 16px; border-top: 1px solid var(--edge); }
 .wide { width: 600px; background: var(--paper); }
 .faint { color: #c8c8c8; font-family: "Gone", sans-serif; }
 .round { border-radius: 8px; border: 1px solid #777777; }
+.other { font-family: monospace; }
 """,
     "bad.js": """throw new Error("planted script fault");""",
     "bad.html": """<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -1254,7 +1288,8 @@ main { padding: 16px; border-top: 1px solid var(--edge); }
 <link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="bad.css"><link rel="icon" href="/icon.svg">
 <script src="bad.js"></script></head>
 <body><main><h1>Planted faults</h1><div class="wide">Runs off a phone.</div>
-<p class="faint round">Too faint to read.</p><img src="missing.png" alt="missing">
+<p class="faint round">Too faint to read.</p>
+<details><summary>A fold</summary><p class="other">Another font</p></details><img src="missing.png" alt="missing">
 <script>document.title = "inline script the policy blocks";</script></main></body></html>""",
     "words.md": """#### copy:line
 
@@ -1338,6 +1373,8 @@ def self_test() -> int:
         ("console keeps a missing picture's error", any("Failed to load resource" in f for f in bad.faults["console"])),
         ("a page expected to answer 404 stays green", all(not by[("missing", v)].red for v in views)),
         ("fonts go red on a missing web font", any("Gone" in f for f in bad.faults["fonts"])),
+        ("one font goes red on a second font inside a closed fold",
+         any("Another font" in f for f in bad.faults["one font"])),
         ("requests go red on another machine", any("example.com" in f for f in outside.faults["requests"])),
         ("the off-token note names #777777", "#777777" in bad.notes["off_token"]["colours"]),
         ("the radius note counts the rounded box", bad.notes["radius"]["count"] >= 1),
