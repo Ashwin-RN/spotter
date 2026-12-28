@@ -1167,6 +1167,7 @@ OPTIONAL_ARGUMENTS = {
                         "towards": ["goal:3", "note:12"], "next_step": "no", "detail": "full", "missed": "briefly"},
     "get_log": {"date": "2026-01-02", "days": 7},
     "edit_entry": {"revision": 3, "date": "2026-01-02", "notes": "Notes", "sets": squat(105), "kg": 80.5, "lb": 177.5, "value": 84.5,
+                   "estimated": True,
                    "word": "flu", "moment": "after", "method": "seated",
                    "meal": "lunch", "description": "Dal", "kcal": 150.0, "exercise": "Treadmill Walk", "minutes": 30.0,
                    "distance_km": 3.5, "distance_mi": 2.2, "incline_pct": 2.0, "speed_kmh": 7.0, "speed_mph": 4.3,
@@ -1375,7 +1376,7 @@ def test_every_argument_sent_through_log_reaches_the_kind_s_service_and_no_other
 # The fields an edit of each kind takes.
 EDITED = {
     "lift_session": ["date", "notes", "sets"], "bodyweight": ["date", "kg", "lb"], "measurement": ["date", "value"],
-    "food_entry": ["date", "meal", "description", "kcal", "protein_g", "carbs_g", "fat_g", "portion"],
+    "food_entry": ["date", "meal", "description", "kcal", "estimated", "protein_g", "carbs_g", "fat_g", "portion"],
     "cardio_entry": ["date", "notes", "exercise", "minutes", "distance_km", "distance_mi", "incline_pct", "speed_kmh",
                      "speed_mph", "avg_hr", "machine_kcal"],
     "climb": ["date", "scale", "grade", "attempts", "completed"],

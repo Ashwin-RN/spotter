@@ -115,8 +115,24 @@ _FAMILIES = {
     "machine_hip_adduction": "machine_hip_adduction cable_hip_adduction",
     "cable_glute_kickback": "cable_glute_kickback machine_glute_kickback",
 }
-FAMILY = {**{key: key for key in _ALONE.split()},
-          **{key: family for family, keys in _FAMILIES.items() for key in keys.split()}}  # {a lift's key: its family's}
+# The lifts added to the list on 2026-12-28 (exercise-list.md, the note of that day): names() reads a lift's family here.
+_ALONE_LATER = (
+    "barbell_jm_press dumbbell_tate_press spoto_bench_press larsen_bench_press plate_svend_press "
+    "barbell_zercher_squat safety_bar_squat pistol_squat sissy_squat reverse_nordic_curl dumbbell_split_squat "
+    "deficit_deadlift barbell_clean_pull tire_flip barbell_z_press barbell_bradford_press dumbbell_cuban_press "
+    "deficit_push_up kettlebell_gorilla_row landmine_meadows_row barbell_seal_row copenhagen_plank hollow_hold "
+    "l_sit bird_dog superman toes_to_bar decline_sit_up mcgill_curl_up mountain_climber flutter_kick "
+    "dumbbell_y_raise barbell_reverse_curl dumbbell_zottman_curl ez_bar_spider_curl bayesian_cable_curl "
+    "barbell_drag_curl barbell_reverse_wrist_curl wrist_roller tibialis_raise ")
+_FAMILIES_LATER = {
+    "barbell_reverse_curl": "ez_bar_reverse_curl dumbbell_reverse_curl cable_reverse_curl",
+    "barbell_reverse_wrist_curl": "dumbbell_reverse_wrist_curl",
+    "dumbbell_split_squat": "barbell_split_squat bodyweight_split_squat smith_split_squat",
+    "ez_bar_spider_curl": "dumbbell_spider_curl",
+}
+FAMILY = {**{key: key for key in (_ALONE + " " + _ALONE_LATER).split()},
+          **{key: family for held in (_FAMILIES, _FAMILIES_LATER)
+             for family, keys in held.items() for key in keys.split()}}  # {a lift's key: its family's}
 
 
 def note_rules() -> dict:

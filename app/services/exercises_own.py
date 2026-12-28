@@ -1,8 +1,9 @@
 """A person's own exercises and their own names for exercises (Stage 9, package PX-A).
 
 A name Spotter does not know is kept as the person wrote it and tracked as their own exercise, made here on the
-person's own say (the import page, or the assistant on their yes), never on a guess and never as a side effect of a
-log. It is never merged into a shared lift by a guess: its bests, records, progress and goals are its own.
+person's own say (the import page, or the assistant on their yes), or by a log that names a lift Spotter does not have
+(new_names), which says so. Never on a guess: a name that may be a listed one is asked about. It is never merged into a
+shared lift by a guess: its bests, records, progress and goals are its own.
 
     create(user_id, name, records, linked_to=None, by="claude", *, kind="lift")
         A new own exercise. records: what a set of an own lift records, "reps" (weight and reps, the default), "time"
@@ -30,6 +31,10 @@ Package PX-B adds the ways in that make one on the person's say:
         Spotter's list takes is left to that one and said (pick 5). {made: [items, each with brought_back], said:
         [each one's line]} or the first refusal. Its callers run it in all_or_none, with what they write after it,
         so a refusal of any part keeps none of the names made.
+    new_names(user_id, sent)
+        A read: the names of a log that are of no exercise yet, which the log then keeps (mcp_server.with_new_names).
+    word_for(user_id, words, exercise, by)
+        What a word of theirs is: an own exercise merged into another, or a name of theirs for one (alias).
     sent_names(value, field) -> ([names], None) | (None, refusal)
         log's details.own and import_entries' own as sent: a name, or a list of 1 to OWN_NAMES_MOST names.
     own_lift_names(user_id)
@@ -791,6 +796,30 @@ def keep_named(user_id: int, wanted: list[tuple], by: str = "claude") -> dict:
         made.append({**out["exercise"], "brought_back": bool(out.get("brought_back"))})
         said.append(out["summary"])
     return {"made": made, "said": said}
+
+
+def new_names(user_id: int, sent: list) -> list[str]:
+    """A read: the names a log sends that are of no exercise of Spotter's or the person's (rules.new_name), once each, as
+    sent."""
+    with db.session_scope() as s:
+        listed = [e.name for e in exercises(s, None, user_id)]
+    return list({rules.name_key(name): name for name in sent if rules.new_name(name, listed) is not None}.values())
+
+
+def word_for(user_id: int, words: str, exercise: str, by: str = "claude") -> dict:
+    """What the person says a word of theirs is: an own exercise of that name is merged into the one it is, with all that was
+    logged under it; any other word is saved as their name for it. {said: the sentence} or a refusal."""
+    with db.session_scope() as s:
+        mine = own(s, user_id)
+    held = next((r for r in mine.rows.values() if not r.hidden and rules.name_key(r.name) == rules.name_key(words)), None)
+    if held is not None and rules.name_key(exercise) != rules.name_key(held.name):
+        out = merge_into(user_id, held.id, exercise, by)
+        return out if "error" in out else {"said": out["summary"]}
+    out = alias(user_id, words, exercise, by)
+    if "error" in out:
+        return out
+    kept = out["alias"]
+    return {"said": f"{kept['words'][:1].upper()}{kept['words'][1:]} is now your name for {kept['exercise']}."}
 
 
 def _shared_takes(name: str) -> bool:

@@ -59,9 +59,12 @@ words: Spotter takes the usual lift, or the one the person has logged that fits 
 fit. `write_log` also takes a plain word for an activity: walk is Outdoor Walk, run and jog are Outdoor Run, swim is
 Swimming, row is Rowing Machine. The answer names the activity taken, and `edit_entry` changes it. A word that
 fits activities with different calories, such as bike or treadmill, is refused with the names. Every other
-function takes names as `list_exercises` gives them. The list also holds the person's own exercises. A name
-Spotter does not know is refused with the closest names. Only when the person says so, Claude keeps it as
-their own exercise: `details.own` on `write_log`, or `own` on `import_entries`. Its bests stay its own. A person
+function takes names as `list_exercises` gives them. The list also holds the person's own exercises. `write_log`
+keeps a lift Spotter does not have as the person's own, in their words, and the answer says so: it holds up
+nothing else in the call. A name that may be a listed lift is refused with the closest names: one misspelled, one
+that says less than a listed name, or a listed lift with a word of how it was done, such as paused bench. So is an
+activity it does not know. On the person's say `details.own` keeps such a name, or joins their word or their own exercise to a listed
+one. An import keeps a name only when the person says so, in `own`. An own exercise's bests stay its own. A person
 has at most 500, hidden ones included, and renames or hides them on Your exercises, under Settings.
 
 ## What its numbers are
@@ -229,8 +232,11 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 - **The count is an amount.** For a saved or USDA food the count goes in `servings` or `grams`, never
   in the description. The description can be left out: it is then the food's name.
 - When `find_food` finds no match and the person gave no number, Claude may estimate, and must say so.
+- When the number a person gives does not fit their own word for it, such as a splash of oil, 100 ml, Claude asks
+  which they meant before that food is logged. The rest of the message is logged.
 - An estimate stays an estimate until the person states a number. Then Claude edits the entry's `kcal`
-  and the tag becomes `you_said`.
+  and the tag becomes `you_said`. A number Claude corrects itself goes with `estimated` true, and stays an
+  estimate.
 - **The portion first.** An estimate needs `portion`: how much was eaten, in the person's words, such as
   a big bowl or 2. Sent without it, nothing is written and the fix says to ask the person once. A stated
   number, a saved food and a USDA food need none.

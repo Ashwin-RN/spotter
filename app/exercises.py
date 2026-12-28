@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.exercise_rows import ROWS, WORDS  # WORDS is read here as exercises.WORDS
+from app.exercise_rows import HEARD_AS, ROWS, WORDS  # noqa: F401 - HEARD_AS and WORDS are read here, as exercises.WORDS
 from app.models import Exercise
 
 # A plain word for a cardio session: the activity it means when nothing else is said, by name. log alone reads them, with
@@ -135,6 +135,13 @@ MUSCLES: dict[str, dict[str, float]] = {
     m.name: {**dict.fromkeys(m.primary_muscles, 1.0), **dict.fromkeys(m.secondary_muscles, 0.5)} for m in _LIFT_ROWS}
 REGIONS: dict[str, str] = {
     m.name: "full_body" if m.category == FULL_BODY_CATEGORY else REGION_OF[m.primary_muscles[0]] for m in _LIFT_ROWS}
+
+
+# Words that say how a set was done, or on which side, and not which lift it is of: "paused bench" is a bench press. A name
+# with one of them beside a listed lift is that lift (rules.new_name). In the matcher's own form, one word each.
+HOW_WORDS = frozenset((
+    "alternating", "close", "eccentric", "explosive", "grip", "heavy", "isometric", "left", "light", "narrow", "negative", "one",
+    "pause", "paused", "right", "single", "slow", "strict", "tempo", "warmup", "wide"))
 
 
 def key_of(name: str) -> str:

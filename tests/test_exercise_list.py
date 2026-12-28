@@ -202,12 +202,14 @@ EQUIPMENT_WORDS = [("plate-loaded", "plate_loaded"), ("plate loaded", "plate_loa
                    ("machine", "machine"), ("sled", "sled"), ("plate", "plate")]  # the first that matches wins
 BARBELL_FIVE = ("Bench Press", "Deadlift", "Back Squat", "Overhead Press", "Hip Thrust")
 BARBELL_PLAIN = ("Box Squat", "Overhead Squat", "Good Morning", "Rack Pull", "Power Clean", "Clean", "Hang Clean",
-                 "Clean and Jerk", "Snatch", "Power Snatch", "Push Press", "Push Jerk", "Split Jerk", "Thruster")
+                 "Clean and Jerk", "Snatch", "Power Snatch", "Push Press", "Push Jerk", "Split Jerk", "Thruster",
+                 "Safety Bar Squat")
 MACHINE_PLAIN = ("Pec Deck", "Reverse Pec Deck", "Hack Squat", "Pendulum Squat", "Belt Squat",
                  "Single-Leg Leg Press", "Single-Leg Leg Extension", "Seated Leg Curl", "Standing Leg Curl",
                  "Seated Calf Raise", "Leg Press Calf Raise", "Reverse Hyperextension", "Close-Grip Lat Pulldown",
                  "Reverse-Grip Lat Pulldown", "Single-Arm Lat Pulldown", "Straight-Arm Pulldown", "Rope Pushdown",
-                 "T-Bar Row", "Chest-Supported T-Bar Row", "Assisted Pull-Up", "Assisted Dip", "Wall Ball")
+                 "T-Bar Row", "Chest-Supported T-Bar Row", "Assisted Pull-Up", "Assisted Dip", "Wall Ball",
+                 "Wrist Roller", "Tire Flip")
 LIVE_NAMES = {n for n, _ in LIVE_LIFTS} | {n for n, *_ in LIVE_CARDIO}
 
 
@@ -287,7 +289,9 @@ PER_HAND_NO_LINK = {"farmers_carry": "no bar carry on the list",
                     "dumbbell_front_raise": "no barbell front raise on the list",
                     "dumbbell_rear_delt_fly": "no barbell rear delt fly",
                     "dumbbell_triceps_kickback": "no barbell kickback",
-                    "calf_raise": "no barbell calf raise on the list; Smith Calf Raise is a single load"}
+                    "calf_raise": "no barbell calf raise on the list; Smith Calf Raise is a single load",
+                    "dumbbell_zottman_curl": "no barbell Zottman curl", "dumbbell_tate_press": "no barbell Tate press",
+                    "dumbbell_cuban_press": "no barbell Cuban press on the list", "dumbbell_y_raise": "no barbell Y raise"}
 LINKS = {"chest_supported_dumbbell_row": "barbell_row", "dumbbell_arnold_press": "overhead_press",
          "dumbbell_hammer_curl": "dumbbell_curl", "incline_dumbbell_curl": "dumbbell_curl"}
 

@@ -1615,6 +1615,7 @@ def keep_own(account: int, kind: str, arguments: dict, value) -> dict:
     """details.own (Stage 9, package PX-B): each name the person said to keep as their own
     exercise, made before the kind's own step, a lift recording what its sets hold. A name no part holds is refused. And
     each of their own words for an exercise that is there (own_words)."""
+    from app import agent_text
     from app.services import exercises_own
     value = common.listed(value) if isinstance(value, str) and value.lstrip().startswith(("{", "[")) else value
     listed = value if isinstance(value, list) else [value]
@@ -1635,13 +1636,34 @@ def keep_own(account: int, kind: str, arguments: dict, value) -> dict:
             return exercises_own.unused("details.own", name, "parts")
         wanted.append((name, "lift", _records_of(parts), None) if kind == "lifts" else (name, "cardio", None, None))
     kept = exercises_own.keep_named(account, wanted)
-    return kept if "error" in kept else {**kept, "said": [*out["said"], *kept["said"]]}
+    if "error" in kept:
+        return kept
+    said = [*out["said"], *kept["said"]]
+    return {**kept, "said": [*said[:-1], f"{said[-1]} {agent_text.OWN_KEPT}"] if kept["made"] else said}
+
+
+def with_new_names(routed: log_shape.Routed, account: int) -> log_shape.Routed:
+    """A log of lifts with each lift it names that Spotter does not have in its details.own, to be kept as the person's
+    own: one new name holds up nothing else that was said. One that may be a listed lift stays out, and is asked about. So
+    is an activity: which one it is decides its calories."""
+    sets = routed.arguments.get("sets") if routed.refusal is None and routed.kind == "lifts" else None
+    named = [row["exercise"] for row in sets if isinstance(row, dict) and isinstance(row.get("exercise"), str)] \
+        if isinstance(sets, list) else []
+    if not named:
+        return routed
+    from app.services import exercises_own
+    asked = routed.arguments.get("own")
+    asked = common.listed(asked) if isinstance(asked, str) and asked.lstrip().startswith(("{", "[")) else asked
+    asked = asked if isinstance(asked, list) else [] if asked is None else [asked]
+    held = {rules.name_key(one.get("name") if isinstance(one, dict) else one) for one in asked}
+    new = [name for name in exercises_own.new_names(account, named) if rules.name_key(name) not in held]
+    return dataclasses.replace(routed, arguments={**routed.arguments, "own": [*asked, *new]}) if new else routed
 
 
 def own_words(account: int, words: list[dict]) -> dict:
-    """What the person said is their word for an exercise of the list or of their own, each {name, is}, saved by the service
-    of the Your exercises page: {said: a sentence each}, or the first refusal. One that is saved already is said nothing
-    of, so a call may be sent again."""
+    """What the person said is their word for an exercise of the list or of their own, each {name, is}: saved, or an own
+    exercise of that name merged into the one it is (exercises_own.word_for): {said: a sentence each}, or the first refusal.
+    One that is saved already is said nothing of, so a call may be sent again."""
     from app.services import exercises_own
     said = []
     for one in words:
@@ -1650,13 +1672,12 @@ def own_words(account: int, words: list[dict]) -> dict:
             return rules.error("invalid_field", "details.own: a word of the person's own needs name and is.",
                                "Send {\"name\": their word, \"is\": the exercise as list_exercises gives it}.",
                                field="details.own")
-        out = exercises_own.alias(account, name, of)
+        out = exercises_own.word_for(account, name, of)
         if out.get("error") == "nothing_to_change":
             continue
         if "error" in out:
             return {**out, "field": "details.own"}
-        kept = out["alias"]
-        said.append(f"{kept['words'][:1].upper()}{kept['words'][1:]} is now your name for {kept['exercise']}.")
+        said.append(out["said"])
     return {"said": said}
 
 
@@ -1859,14 +1880,14 @@ def several_refused(function: str, read: dict) -> dict | None:
 
 def log_one(account: int, foods: dict | None = None) -> dict:
     """log's one entry, as read."""
-    return log_work(log_shape.route(_READ.get()), account, foods)
+    return log_work(with_new_names(log_shape.route(_READ.get()), account), account, foods)
 
 
 def log_read(foods: dict | None, account: int, item: dict, unread=()) -> dict:
     """One of several entries of log's, as read, or a note beside them, with what the reader refused of it."""
     if memory.is_context(item.get("kind")):
         return memory.beside(account, item, unread)
-    return log_entry_work(log_shape.route(item), account, foods)
+    return log_entry_work(with_new_names(log_shape.route(item), account), account, foods)
 
 
 def typed(tool, item: dict, needs: tuple = ("kind", "entry_id")) -> tuple[dict | None, dict | None]:
@@ -2556,6 +2577,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         description: Annotated[str | None, Field(description="A food entry's new description.")] = None,
         kcal: Annotated[Number | None, Field(
             description="A food entry's calories, as the person stated them. It becomes their own number.")] = None,
+        estimated: Annotated[StrictBool | None, Field(
+            description="true when you worked kcal out: it stays an estimate.")] = None,
         protein_g: Annotated[Number | None, Field(
             description="A food entry's protein in grams, as stated. null clears it.")] = not_sent(),
         carbs_g: Annotated[Number | None, Field(

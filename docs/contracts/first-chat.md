@@ -71,3 +71,21 @@ What a person gets:
 4. C: 0040 up, down and up over written rows, on SQLite; a climb without tries in the chat, on the page, in the export, in a read and beside climbs with tries.
 5. The function list stays within its cap (`tests/test_short_list.py`), the opening text under 4,096 characters.
 6. Old tests that go red are listed by group with the reason and the line of this contract, and none is edited in the build.
+
+## Note of 2026-12-28: what the first real chat could not do
+
+Four things a person said were refused, or kept as something else. The rule each came from is changed for every record.
+
+- **A goal of reps at a weight** starts at 0 when no set was logged at that weight or more: it is not lifted yet. A start the
+  person gives is used, and 0 is one. A goal of reps with no weight still asks how many they can do now, and takes 0.
+- **A food's number the assistant corrects** stays an estimate: `edit_entry` takes `estimated` beside `kcal`. With none, the
+  new number is the person's own, as before.
+- **A number that does not fit the person's own word for it** (a splash of oil, 100 ml) is asked about before that food is
+  logged, and the rest is logged. The rule is in `write_log`'s own words: in the opening text alone it was not followed.
+- **A lift Spotter does not have** is kept as the person's own by the log that names it, and the answer says so
+  (`rules.new_name`, `with_new_names`). It was asked about before, and the whole call waited. Still asked about: an activity, since which one
+  it is decides its calories, a listed name misspelled, a name that says less than a listed one, and a listed lift with a word of how it was done
+  (`exercises.HOW_WORDS`). `details.own` with `name` and `is` merges an own exercise into the listed one it is. An import asks,
+  as before.
+
+Tests: `tests/test_first_chat_gaps.py`.

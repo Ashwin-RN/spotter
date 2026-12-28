@@ -633,6 +633,16 @@ def _shared(names) -> list:
     return [n for n in names if n not in own] if own else list(names)
 
 
+def _words(text) -> frozenset[str]:
+    """The words of a name, each by its key."""
+    return frozenset(name_key(word) for word in re.split(r"[ /-]+", _key(text)) if word)
+
+
+def _heard(text) -> str:
+    """A name as it is written down when it is spoken (exercises.HEARD_AS): easy bar curl for EZ Bar Curl."""
+    return " ".join(exercises.HEARD_AS.get(word, word) for word in _key(text).split())
+
+
 class _Lookup:
     """The keys of one list of names: each name, each alias of a listed row whose name is there, each plain word
     with its candidates there (the default first), and the texts close names are found among."""
@@ -640,7 +650,9 @@ class _Lookup:
     def __init__(self, names: tuple[str, ...]):
         held = set(names)
         self.names = {name_key(n): n for n in names}
-        self.aliases = {name_key(a): n for a, n in exercises.ALIASES.items() if n in held}
+        known = {**{a: n for a, n in exercises.ALIASES.items() if n in held}, **{n: n for n in names}}
+        self.aliases = {**{name_key(_heard(text)): n for text, n in known.items()},
+                        **{name_key(text): n for text, n in known.items()}}
         self.words = {}
         for word, w in exercises.WORDS.items():
             candidates = tuple(c for c in w["candidates"] if c in held)
@@ -648,6 +660,7 @@ class _Lookup:
                 self.words[name_key(word)] = (word, candidates)
         # Close names: every name and alias as written, an alias standing for its row's name (note (a)).
         self.close = {**{_key(a): n for a, n in exercises.ALIASES.items() if n in held}, **{_key(n): n for n in names}}
+        self.texts = [_words(text) for text in self.close]  # each of those texts as its words
 
 
 @functools.lru_cache(maxsize=16)
@@ -752,6 +765,22 @@ def keepable(name) -> str | None:
     if not 0 < len(kept) <= OWN_NAME_MAX or not name_key(kept) or not any(ch.isalnum() for ch in kept):
         return None
     return kept
+
+
+NEARLY = 0.9  # how alike a name and a listed one are written when one is the other misspelled (difflib's ratio)
+
+
+def new_name(name, names: list[str]) -> str | None:
+    """The name as kept when it is of an exercise Spotter does not have, so that a log needs no question first, else None. None
+    for one of names and a plain word, for less than a listed name says (bike), for a listed name misspelled, and for a listed
+    lift with a word of how it was done."""
+    kept = keepable(name)
+    if kept is None or any(find_exercise(name, names)[:2]) or name_key(name) in map(name_key, exercises.ACTIVITY_WORDS):
+        return None
+    look, said = _lookup(tuple(_shared(names))), _words(name)
+    if any(said <= text for text in look.texts) or difflib.get_close_matches(_key(name), list(look.close), n=1, cutoff=NEARLY):
+        return None
+    return None if said & exercises.HOW_WORDS and _named_within(name, names) else kept
 
 
 def _hint(close: list[str]) -> str:

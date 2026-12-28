@@ -289,9 +289,10 @@ IMPORT_SOURCE_TWICE = ("this source id is row {row}'s too.",
                        "Send each record of the export once.")
 IMPORT_CHANGED_LINE = "{rows} carry a source id imported before with other content: listed under changed, not written."
 
-# A person's own exercises in chat (Stage 9, package PX-B). A name Spotter does not know, on a log of lifts or cardio
-# or an import, is refused as before, with one more choice: to keep it as the person's own exercise, taken only on
-# their say (rules.unknown_exercise, with OFFER set). log takes it as details.own, import_entries as own: a field on
+# A person's own exercises in chat (Stage 9, package PX-B). A log of lifts keeps a lift Spotter does not have by itself
+# (mcp_server.with_new_names, 2026-12-28). One that may be a listed lift, an activity, and any in an import, is refused, with
+# one more choice: to keep it as the person's own exercise, taken only on their say (rules.unknown_exercise, with OFFER
+# set). log takes it as details.own, import_entries as own: a field on
 # two functions that were there, over a new function, as fewer words are read that way (log's details take any key,
 # so log's schema is unchanged). OWN_OFFER is the refusal's fix; {field} is OWN_LOG_FIELD or OWN_IMPORT_FIELD.
 OWN_OFFER = ("{hint} Ask the person which listed name it is, or whether to keep '{name}' as one of their own "
@@ -300,6 +301,9 @@ OWN_OFFER = ("{hint} Ask the person which listed name it is, or whether to keep 
 # Said first of it for a lift that is logged: how it was done is no part of its name.
 HOW_DONE = ("A word for how it was done goes apart from the listed name, in the part: technique, such as paused, or side, left "
             "or right.")
+# Said once of what a log made: the name is new to Spotter, and may be a listed exercise by another name.
+OWN_KEPT = ("Spotter's list lacks it: say it is kept as their own. If they say it is a listed one, send details.own "
+            "with name and is beside its next set.")
 OWN_LOG_FIELD = "details.own '{name}'"
 OWN_IMPORT_FIELD = "'{name}' in own"
 IMPORT_WEIGHT_UNIT_WORDS = ("kg, lb, st or st_lb: the unit of every weight in these rows, a weigh-in's or a set's, as "

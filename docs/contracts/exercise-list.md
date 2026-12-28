@@ -847,3 +847,11 @@ refused (R5), and the refusal adds one choice: to keep the name as the person's 
 (`details.own` on `log`, `own` on `import_entries`). The import page's default for a name not on the list is to keep
 it as the person's own. A plain word is still picked, or asked about, as this contract says. Everywhere else the
 list is as this contract built it. `docs/rebirth.md`, Stage 9, says what each package added.
+
+## Note of 2026-12-28: the lifts people name that the list lacked
+
+169 names people use in a gym were tried against the list, and 52 reached nothing. 48 lifts, 4 plain words (reverse curl, spider
+curl, reverse wrist curl, split squat) and more names for 5 listed lifts were added, by the rules above: 290 lifts. Their
+muscles are free-exercise-db's, read on 2026-12-28. Copenhagen Plank has no entry there and its muscles are Spotter's own. The
+aliases "smith split squat" and "smith machine split squat" moved from Smith Bulgarian Split Squat to Smith Split Squat.
+A name still not on the list is kept as the person's own (`first-chat.md`, the note of the same day).

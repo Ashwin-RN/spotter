@@ -255,8 +255,8 @@ KEEPS_PART = (
     "stones and a body size said in inches are taken and converted.",
     "It counts calories, protein, carbs and fat, and no other nutrient such as fibre or salt.",  # macros-and-asking.md
     f"It knows lifts by its own list of {count(len(exercises.LIFTS))} names. A plain word such as squat takes the "
-    "usual lift, or the one you have logged. A name Spotter does not know is never guessed: your AI can keep it "
-    "as your own exercise when you say so.",
+    "usual lift, or the one you have logged. A lift Spotter does not have is kept as your own, in your words, and "
+    "your AI tells you.",  # first-chat.md, the note of 2026-12-28
     "It sends no reminders and no email, and does not sync with a phone or a watch.")
 SWITCH_LINE = ('You decide what your assistant may do. A switch on Settings has two settings: "Read, log and delete" and '
                '"Read and log". It starts at "Read, log and delete".')

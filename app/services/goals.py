@@ -46,7 +46,8 @@ set_goal(user_id, data, by)
                    reps, a distance: the most in one set, the longest one session, of the last 28 days, else the latest.
                    a climb: the hardest done in the scale, by the same days, as its place in the order (_rank); 0 with none.
                    times_weight: the estimated max now over body weight now, as the two goals of those have them.
-                   With nothing logged yet, start_value must be given, in the goal's unit, but for a climb.
+                   With nothing logged yet, start_value must be given, in the goal's unit, but for a climb
+                   and for reps at a weight, which start at 0 (Kind.empty).
       start_date   today.
       direction    a lift, reps, a distance, a climb and times_weight: up, so the target must be above the start. A cardio
                    best: down, so below it.
@@ -194,7 +195,8 @@ class Kind:
     whose least change is its own (chance.small), or that change; things: the names of the pieces it is the goal of, when one
     is asked for with no goal; of, the piece it is about, where neither an exercise nor a measurement says it; on_line, whether
     its figures are those of that thing's own line, so that one chart can hold both; none(g, loaded, units), what there is no entry of, when not every entry of its thing counts;
-    empty, where it starts with nothing logged, for a kind that has to be told nothing.
+    empty(details), where it starts with nothing logged, when what the goal is of says it: None, and the person is asked. least:
+    the lowest its start may be, where that is under any target: 0, for what they can not do yet.
 
     When it may be reached: amount, whether its figures can be added and taken away. Those of a grade are its place in an
     order: they have no plan line, no pace and no day ahead. step: what one entry is logged in whole numbers of: a figure is
@@ -254,7 +256,8 @@ class Kind:
     step: float = 0
     trials: Callable | None = None
     counts: str = "entries"
-    empty: float | None = None
+    empty: Callable = lambda details: None
+    least: float | None = None
     word: str = ""
     shown: Callable | None = None
     tells: Callable | None = None
@@ -334,10 +337,12 @@ KINDS: dict[str, Kind] = {
         lambda g, name, units: " at ".join([f"{name} {figure(g.target_value, 'reps')}", *_at_weight(g, units)]),
         {"best_28d": f"the most in one set {BEST_DAYS}", "latest": "the most in one set on {on}"},
         ("There is no {none} logged to start this goal from.", "Log one first, or give start_value: the most reps the person can "
-         "do in one set now."),
+         "do in one set now, 0 when they can not do one yet."),
         whole=True, given="as reps in one set", missing="as reps", direction="up", exercise="lift", measures=("reps",),
         asks=("at_weight",), held=("at_weight_kg",), takes=lambda *sent: _weight_of(*sent),
         key=lambda details: details.get("at_weight_kg", 0), step=1, word="reps", reached="a set of {}",
+        # A weight nobody has logged a set at is one not lifted yet. With no weight said, how many they can do is not known.
+        empty=lambda details: 0.0 if details.get("at_weight_kg") else None, least=0,
         none=lambda g, loaded, units: " of ".join([f"set of {g.exercise.name}", *(f"{x} or more" for x in _at_weight(g, units))]),
         how="A reps goal: the most reps in one set at its weight or more, the best of 28 days, else the latest session's."),
     "distance": Kind(
@@ -361,7 +366,8 @@ KINDS: dict[str, Kind] = {
         {"best_28d": f"the hardest done {BEST_DAYS}", "latest": "the hardest done on {on}"}, ("", ""),
         direction="up", asks=("scale", "grade"), held=("scale", "grade"), takes=lambda *sent: _grade_of(*sent),
         key=lambda details: grades.reached_from(details["scale"], details["grade"]),
-        aim=lambda details: _rank(grades.reached_from(details["scale"], details["grade"])), amount=False, empty=0.0,
+        aim=lambda details: _rank(grades.reached_from(details["scale"], details["grade"])), amount=False,
+        empty=lambda details: 0.0,
         of="climbs", reached="{}", shown=lambda g, loaded, today: _done(g, loaded, today),
         none=lambda g, loaded, units: (f"climb done in {_details(g)['scale']}"
                                        + (" with a grade that has a place in it" if _unread(g, loaded) else "")),
@@ -1711,14 +1717,15 @@ def _start(g, loaded: dict, given, today: date, warnings: list,
                       else said(current, g.unit, units))
             warnings.append(f"start_value was ignored: the goal starts from the logged {logged} ({source}).")
         return current, source, None
-    if KINDS[g.kind].empty is not None:
-        if given not in (None, ""):
-            warnings.append(f"start_value was ignored: {KINDS[g.kind].a} starts from what is logged.")
-        return KINDS[g.kind].empty, "nothing logged", None
-    if given in (None, ""):
+    row, empty = _row(g), KINDS[g.kind].empty(_details(g))
+    if given not in (None, "") and not row.amount:
+        warnings.append(f"start_value was ignored: {row.a} starts from what is logged.")
+    elif given not in (None, ""):
+        value, err = _value(given, "start_value", row if row.least is None else replace(row, low=row.least), units, g.distance_km)
+        return value, "the start_value given", err
+    if empty is None:
         return None, None, _no_start(g, loaded, units)
-    value, err = _value(given, "start_value", _row(g), units, g.distance_km)
-    return value, "the start_value given", err
+    return empty, "nothing logged", None
 
 
 def _wrong_way(row: Kind, direction: str, start: float, target: float, units=None, distance_km: float | None = None) -> dict | None:

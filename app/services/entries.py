@@ -93,6 +93,8 @@ revision_asked(user_id, function, kind, entry_id[, undo_edit, may_delete])
   page's Confirm does; an edit of fewer leaves it as it is. In such an edit a macro sent at its stored value while
   the mark is true is changed too, as a restated kcal is: the person confirmed it. With no macro left the mark is
   null. A kcal edit leaves the macros and their mark as they are. portion is the person's words; a null clears it.
+  estimated true beside kcal says the assistant worked the new numbers out: they are kept as an estimate, never as the
+  person's own (first-chat.md, the note of 2026-12-28).
 - Kind words (contract log-and-guide.md, decision 52). edit_entry, delete_entry and restore_entry take log's five
   kind words as well as the table words: log_shape.table_word maps lifts, food and cardio to lift_session,
   food_entry and cardio_entry at the door, before the kind check and before confirm_code hashes the kind. So a
@@ -173,6 +175,7 @@ def editable(kind: str) -> tuple:
 
 SESSION_NOTE = "Bests are worked out from history: get_figures shows them."
 KCAL_NOTE = "The number is now the person's own: tagged you_said."
+ESTIMATE_NOTE = "The number is still an estimate: say so in your reply."
 MACROS_NOTE = "The macros are now the person's own grams."
 CLEARABLE = ("distance_km", "incline_pct", "speed_kmh", "avg_hr", "machine_kcal", *rules.MACROS, "portion")
 REESTIMATE_NOTE = "The calorie estimate was worked out again, from body weight now."
@@ -754,7 +757,7 @@ class Own(NamedTuple):
     key: Callable = _nothing                            # (row) -> its duplicate key, as it stands
     of_set: Callable = _nothing                         # (row) -> what it is, when its key is of all it was logged with
     beside: tuple = ()                                  # (what may be sent with a field and is none itself, the field)
-    confirms: Callable = lambda row, new: set()         # -> the fields a person confirms by sending the value they have
+    confirms: Callable = lambda e: set()                # (Edit) -> the fields a person confirms by sending the value they have
     fits: Callable = _nothing                           # (s, row, on, values, then) -> a refusal: a day can not hold it
     check: Callable = _nothing                          # (Edit) -> a refusal, or a question for the person's yes
     settle: Callable = _nothing                         # (Edit): what else of the entry moves with what changed
@@ -828,6 +831,11 @@ def _food_key(row) -> str:
     return food.entry_key(row.date, [food.entry_tuple(row)])
 
 
+def _worked_out(e: Edit) -> bool:
+    """Whether the call says that the food numbers it sends were worked out by the assistant: they stay an estimate."""
+    return truthy(e.sent.get("estimated"))
+
+
 def _all_macros(row, new: dict) -> set:
     """The macros the entry holds after the edit, when the edit sends each of them, else none: one mark covers the three,
     so they become the person's own only together, as the page's Confirm sends them."""
@@ -835,24 +843,31 @@ def _all_macros(row, new: dict) -> set:
     return held if held <= set(new) else set()
 
 
-def _confirmed(row, new: dict) -> set:
+def _confirmed(e: Edit) -> set:
     """A stated number makes an estimate the person's, even when it is the number already there (stage-4.md, decision 1:
     "yes, that's right" is the same number, stated). On a saved or USDA entry the same number is no change, so its link,
-    servings and grams stay (logic-audit.md, R8)."""
+    servings and grams stay (logic-audit.md, R8). The same number sent as worked out is one the person did not give: it
+    goes back to an estimate."""
+    row, new = e.row, e.new
+    if _worked_out(e):
+        return {field for field, theirs in (("kcal", row.source == "you_said"), *((m, row.macros_estimated is False)
+                for m in rules.MACROS)) if theirs and new.get(field) is not None}
     kcal = {"kcal"} & set(new) if row.source == "claude_estimate" else set()
     return kcal | (_all_macros(row, new) if row.macros_estimated is True else set())
 
 
 def _marks(e: Edit) -> None:
     """Whose number a food's kcal and macros are, once one is edited."""
-    row, notes = e.row, []
-    if "kcal" in e.changed:
-        row.source, row.estimated = "you_said", False  # an edited number is the person's number
+    row, notes, guess = e.row, [], _worked_out(e)
+    if "kcal" in e.changed:  # the person's number, unless the call says it was worked out
+        row.source, row.estimated = ("claude_estimate", True) if guess else ("you_said", False)
         row.saved_food_id = row.servings = row.usda_fdc_id = row.grams = None
-        notes.append(KCAL_NOTE)
+        notes.append(ESTIMATE_NOTE if guess else KCAL_NOTE)
     if set(rules.MACROS) & set(e.changed):
         if all(getattr(row, m) is None for m in rules.MACROS):
             row.macros_estimated = None
+        elif guess:
+            row.macros_estimated = True
         elif _all_macros(row, e.new):  # every macro held was sent: the person's own grams
             row.macros_estimated = False
         if row.macros_estimated is False:
@@ -873,7 +888,8 @@ def _day_said(e: Edit) -> None:
 EDITS = {
     LiftSession: Own("sessions", _session_key, check=_sets_wait, settle=_went, note=SESSION_NOTE),
     CardioEntry: Own("cardio sessions", _cardio_key, check=_speed, settle=_estimated),
-    FoodEntry: Own("meals", _food_key, of_set=_food_key, confirms=_confirmed, settle=_marks),
+    FoodEntry: Own("meals", _food_key, of_set=_food_key, beside=(("estimated", "kcal"),), confirms=_confirmed,
+                   settle=_marks),
     Weight: Own("weigh-ins", lambda row: body.weigh_in_key(row.date, row.kg), check=weight.waits, settle=weight.note_sent),
     Event: Own("measurements", lambda row: measure.key(row.date, row.kind, row.value, row.mode, row.occurred_at),
                beside=(("unit", "value"),), fits=measure.fits, settle=measure.note_sent, tells=measure.told),
@@ -1243,7 +1259,7 @@ def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False)
             errors += err.get("errors", [err])
     if errors:
         return rules.combine(errors)
-    confirmed = own.confirms(row, e.new)
+    confirmed = own.confirms(e)
     e.changed = [f for f in fields if f in e.new and (e.new[f] != e.old[f] or f in confirmed)]
     out = {"kind": kind, "id": row.id, "changed": e.changed, "before": before, "after": before}
     if not e.changed:
