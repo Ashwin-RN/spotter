@@ -522,13 +522,14 @@ def _thing(g, units=None, name: str | None = None) -> str:
     return " at ".join([of, *_at_weight(g, units)])
 
 
-def _limits_said(row: Kind, held: dict, unit: str, units) -> str:
-    """"must not go under 95 kg", "must stay between 78 kg and 82 kg", "must stay at V6"."""
+def _limits_said(row: Kind, held: dict, unit: str, units, coming: bool = False) -> str:
+    """"must not go under 95 kg", "must stay between 78 kg and 82 kg", "must stay at V6". coming: a range they have not been in
+    yet (_on_the_way) has nothing to stay so: "between 78 kg and 82 kg"."""
     ends = {side: _limit_words(row, held, side, unit, units) for side in _limits(held)}
     if len(ends) == 1:
         return "".join(SIDES[side].says.format(end) for side, end in ends.items())
     low, high = ends["low"], ends["high"]
-    return f"must stay at {low}" if low == high else f"must stay between {low} and {high}"
+    return ("" if coming else "must stay ") + (f"at {low}" if low == high else f"between {low} and {high}")
 
 
 def row_of(kind: str, measurement_kind: str | None = None) -> Kind:
@@ -1144,13 +1145,13 @@ def _not_likely(g, to: dict, now: float, quantity: str, units, past: bool) -> st
     return f"At the pace {'up to then' if past else 'so far'} it {leads} that day."
 
 
-def label(g, units=None, names: dict[int, str] | None = None) -> str:
+def label(g, units=None, names: dict[int, str] | None = None, coming: bool = False) -> str:
     """'Back Squat 100 kg', 'Body weight 75 kg', 'Waist 80 cm', 'Outdoor Run 5 km in 28:00'. In the person's
     units: 'Back Squat 315 lb', 'Outdoor Run 3.1 mi in 28:00'. A measurement's own unit never converts. names: names_on's, for
-    an earlier day. With limits: 'Back Squat must not go under 95 kg'."""
+    an earlier day. With limits: 'Back Squat must not go under 95 kg'. coming: _limits_said's."""
     held = _details(g)
     if _limits(held) and _whole(g):
-        return f"{_thing(g, units, g.exercise and (names or {}).get(g.exercise_id))} {_limits_said(_row(g), held, g.unit, units)}"
+        return f"{_thing(g, units, g.exercise and (names or {}).get(g.exercise_id))} {_limits_said(_row(g), held, g.unit, units, coming)}"
     if _whole(g):
         return KINDS[g.kind].label(g, g.exercise and (names or {}).get(g.exercise_id, g.exercise.name), units)
     return f"{g.kind} {formatting.show(g.target_value, 'goal_target')} {g.unit}"
@@ -1453,13 +1454,21 @@ def _since(stood: list[tuple[date, str | None]]) -> date | None:
     return first
 
 
-def _limit_line(g, held: dict, now: float | None, past: str | None, since: date | None, points: list, loaded: dict,
+def _on_the_way(held: dict, stood: list[tuple[date, str | None]]) -> bool:
+    """Whether they are still on the way to a range: it has two ends, and since it was set they have been outside it and never in
+    it. It is something to reach until the first day inside, and something to keep from then on. stood: _stood_past's."""
+    sides = {side for _, side in stood}
+    return AIMS[held["aim"]] == 2 and "" not in sides and sides != {None}
+
+
+def _limit_line(g, held: dict, now: float | None, past: str | None, since: date | None, coming: bool, points: list, loaded: dict,
                 today: date, units, asked: date, names: dict[int, str] | None) -> tuple[str, bool]:
     """(where it stands from its limits, ready to say, whether its figures are shown one place finer to be told apart):
-    "Bench Press must not go under 95 kg: now 97.5 kg, 2.5 kg above." The nearest of two limits is the one named. asked and
-    names: as goal_numbers has them."""
+    "Bench Press must not go under 95 kg: now 97.5 kg, 2.5 kg above." The nearest of two limits is the one named. coming
+    (_on_the_way): "Body weight between 77.2 kg and 78.2 kg: now 74.2 kg, 3 kg to go to 77.2 kg." asked and names: as
+    goal_numbers has them."""
     row, limits, wide, word = _row(g), _limits(held), False, "then" if asked > today else "now"
-    line, none = label(g, units, names), f"No {row.none(g, loaded, units)}" if row.none else "Nothing"
+    line, none = label(g, units, names, coming), f"No {row.none(g, loaded, units)}" if row.none else "Nothing"
     if now is None:
         line = f"{line}. {none} logged {'by then' if asked > today else 'yet'}."
     elif past is None:
@@ -1477,7 +1486,9 @@ def _limit_line(g, held: dict, now: float | None, past: str | None, since: date 
             where = "at the limit"
         elif row.amount:
             gap = figure(abs(now - edge), "time_gap" if quantity == "goal_time" else quantity, wide, units)
-            where = f"{gap} {words}"
+            where = f"{gap} {'to go to' if coming else words}"
+        elif coming:
+            where = "on the way to"
         else:  # an order has no distance from one to the next
             where = words if past or len(limits) == 1 else "inside"
         if len(limits) == 2 and where not in ("inside", "at the limit"):
@@ -1488,7 +1499,9 @@ def _limit_line(g, held: dict, now: float | None, past: str | None, since: date 
         if since:
             line += f" {_first(words)} since {formatting.day(since, asked)}"
             line += ", the day it was set." if since == g.start_date else "."
-    if g.target_date:
+    if g.target_date and coming:
+        line += f" The date {'is' if g.target_date >= today else 'was'} {formatting.day(g.target_date, asked)}."
+    elif g.target_date:
         line += (f" {'It is to hold until' if g.target_date >= today else 'Its last day was'} "
                  f"{formatting.day(g.target_date, asked)}.")
     return line, wide
@@ -1507,7 +1520,7 @@ def stands(g) -> bool:
 def limit_numbers(goals: list, loaded: dict, today: date, charts: bool = False, units=None, *, asked: date | None = None,
                   names: dict[int, str] | None = None) -> list[dict]:
     """Where each open goal with limits stands, by the figure a goal of its kind reads: what it is of, its limits, latest, kept
-    (None: nobody knows), since (the day it has been past one from) and line, the sentence. It has no target, no pace, no
+    (None: nobody knows, or they are still on the way to it, _on_the_way), since (the day it has been past one from) and line, the sentence. It has no target, no pace, no
     status and no day it may be reached. loaded: load_numbers for these goals. latest is unrounded; for a kind whose figures
     are an order it is the grade itself, as its limits are. charts: add the path, now_basis, the limits as figures (edges)
     and in words (ends), and whether latest is shown one place finer (widened). asked and names: as goal_numbers has them."""
@@ -1519,15 +1532,16 @@ def limit_numbers(goals: list, loaded: dict, today: date, charts: bool = False, 
         row, points = KINDS[g.kind], _points(g, loaded, today)
         now = _current(g, points, loaded, today)
         stood = _stood_past(g, held, points, loaded, today)
-        past, since = stood[-1][1], _since(stood)
-        line, wide = _limit_line(g, held, now, past, since, points, loaded, today, units, asked, names)
+        past, coming = stood[-1][1], _on_the_way(held, stood)
+        since = None if coming else _since(stood)
+        line, wide = _limit_line(g, held, now, past, since, coming, points, loaded, today, units, asked, names)
         numbers = {
-            "goal_id": g.id, "label": label(g, units, names), "kind": g.kind,
+            "goal_id": g.id, "label": label(g, units, names, coming), "kind": g.kind,
             **({"exercise": g.exercise.name} if row.exercise else {}),
             **({"measurement_kind": g.measurement_kind} if row.measured else {}),
             **({"distance_km": g.distance_km} if row.over else {}),
             "unit": g.unit, **_own(g), "latest": row.shown(g, loaded, today) if row.shown and now is not None else now,
-            "kept": None if past is None else not past, "since": since and since.isoformat(), "line": line,
+            "kept": None if coming or past is None else not past, "since": since and since.isoformat(), "line": line,
             "start_date": g.start_date.isoformat(), "target_date": g.target_date and g.target_date.isoformat(),
             "revision": g.revision}
         if charts:
@@ -2010,14 +2024,16 @@ def _wrong_way(row: Kind, direction: str, start: float, target: float, units=Non
 def _saved(g, loaded: dict, today: date, units, new: bool) -> str:
     """What was saved and how it counts, for the assistant to say back: "Saved as a goal, with a date: Body weight 75 kg by
     Tue 5 Jan 2027. It starts from 82 kg.", "Now an aim, with no date: ..."."""
-    kept, row = aim_of(g) != REACH, KINDS[g.kind]
+    limited, row = aim_of(g) != REACH, KINDS[g.kind]
+    coming = limited and _on_the_way(_details(g), _stood_past(g, _details(g), _points(g, loaded, today), loaded, today))
+    kept = limited and not coming
     word = WORDS["kept" if kept else "dated" if g.target_date else "undated"]
     a = f"{'an' if word[0] in 'aeiou' else 'a'} {word}"
     how = "" if kept else ", with a date" if g.target_date else ", with no date"
     by = f" by {formatting.day(g.target_date, today)}" if g.target_date and not kept else ""
-    said = f"{'Saved as' if new else 'Now'} {a}{how}: {label(g, units)}{by}."
-    if kept:
-        return said
+    said = f"{'Saved as' if new else 'Now'} {a}{how}: {label(g, units, coming=coming)}{by}."
+    if limited:
+        return f"{said} Once they are there, it is to stay so." if coming else said
     at = _begun(g, loaded, today)
     points = _points(g, loaded, today)
     now = _current(g, points, loaded, today)
