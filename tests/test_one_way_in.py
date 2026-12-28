@@ -218,6 +218,13 @@ def test_words_with_no_number_are_kept_as_a_note(person):
     assert services.get_goals(person, include_closed=True)["goals"] == []
 
 
+@pytest.mark.parametrize("text", ["feel fitter", "keep up with my kids", "look good at my wedding", "stop being tired"])
+def test_words_that_name_nothing_spotter_knows_are_kept_in_one_call(person, text):
+    """A note says what it is about, and nobody is asked for that here (3 chats on Sonnet 5.6, 28 December 2026)."""
+    choose(person, True, True)
+    assert ask(person, text=text)["saved"] == filing.SAVED_WORDS and notes(person) == [(text, "aim", "until changed", None)]
+
+
 def test_words_with_a_day_keep_it_and_a_number_in_them_is_pointed_at(person):
     choose(person, True, True)
     out = ask(person, text="run a 10k with my sister", target_date="2027-03-31")
