@@ -2062,7 +2062,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
     Returns {kind, id, goal, progress, warnings, links[, saved][, limit][, offer][, note]} or {error, message, fix}. progress
     is the goal's entry from goal_numbers (status "reached", "on track", "behind", "not enough data" or "no date"), or None
     for a goal that is not open, and for one with limits, whose entry from limit_numbers is limit. saved: _saved's, for an
-    open one. offer: _offered's, or _further's. Every validation failure comes back at once.
+    open one. offer: _offered's or _further's when they are there, else target_offer's. Every validation failure comes back at once.
     A refusal about one input carries field, that input's name (kind, exercise, measurement_kind,
     distance_km, target_value, target_date, start_value, direction, text or status), so the Goals page places it
     by that. A refusal about the whole request (data, by, the account, the write limit, nothing to
@@ -2297,7 +2297,10 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             out["saved"] = _saved(goal, loaded, today, units, data.get("goal_id") in (None, ""))
         for limit in rounded_limits(limit_numbers([goal], loaded, today, units=units)):
             out["limit"] = limit
-        if by == "claude" and goal.kind == "bodyweight" and goal.status == "open" and not offer:
+        # One offer an answer, by where the goal stands. There already: _further's or _offered's, about the goal. Still on the way
+        # to a body weight: the daily target that leads there, when the goal is new or its figure or its date was sent.
+        aimed = data.get("goal_id") in (None, "") or target is not None or target_date is not None or undated
+        if by == "claude" and goal.kind == "bodyweight" and aimed and progress and progress["status"] != "reached":
             from app.services import target_offer  # here, not above: it reads the goals
             offer = target_offer.at_goal(s, user, today)
         if offer:

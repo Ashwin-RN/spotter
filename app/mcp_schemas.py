@@ -740,7 +740,7 @@ class ImportRowIn(BaseModel):
 
 # ---------------------------------------------------------------- shared pieces
 
-NEVER_BEHIND = " For you alone: never say behind to the person. Say plan_line, which has what is left."
+NEVER_BEHIND = " For you alone: to the person say plan_line, never behind."
 GOAL_KINDS_TEXT = "lift, bodyweight, measurement, cardio_best, reps, distance, climb or times_weight."
 # What a goal is of beside the fields every goal has. Each is there only on a goal of its kind.
 GOAL_WEIGHT_TEXT = "A reps goal's weight in kg; null with none."
@@ -749,14 +749,14 @@ GOAL_SCALE_TEXT, GOAL_GRADE_TEXT = "A climb goal's scale.", "The grade it aims f
 
 class Projection(BaseModel):
     slope_per_week: float = Field(
-        description="The pace so far: the fitted change per week, the same as the goal's actual_per_week.")
+        description="The same as the goal's actual_per_week.")
     projected: float | None = Field(description="Where the entries put the measure on the target date, in the goal's unit. Null once it is past.")
     status: str | None = Field(description="The same as the goal's status.")
     points_used: int = Field(description="How many points the trend line used.")
-    latest: float = Field(description="Where the person is now, in the goal's unit: the same value as the goal's latest.")
+    latest: float = Field(description="The same as the goal's latest.")
     weeks_left: float | None = Field(description="Weeks from today to the target date; 0 once it has passed.")
     needed_per_week: float | None = Field(
-        description="The steady change per week that reaches the target by its date, in the goal's unit. Signed.")
+        description="The same as the goal's needed_per_week.")
     projected_date: str | None = Field(
         description="The same as the goal's projected_date.")
 
@@ -835,16 +835,17 @@ class GoalNumbers(BaseModel):
     target_date: str | None = Field(
         description="The date to reach it by, YYYY-MM-DD. Null with none: then no pace, no plan line and never behind.")
     latest: float | None = Field(
-        description="Where the person is now. A lift: the best session estimated max in the last 28 days, else "
-                    "the latest session's. Body weight: the latest weigh-in. A measurement: "
-                    "its latest value. A cardio_best: the best time for the distance in the last 28 days, from "
-                    "sessions at or over it, else the latest such time. By the same days: the most reps in one set, the longest "
-                    "session, the hardest grade, or a lift's figure over body weight now. Null with nothing logged.")
+        description="Where the person is now. Body weight or a measurement: the latest. A lift: the best session estimated "
+                    "max in the last 28 days, else the latest session's. A cardio_best: the best time for the distance in the"
+                    " last 28 days, from sessions at or over it, else the latest such time. By the same days: the most reps "
+                    "in one set, the longest session, the hardest grade, or a lift's figure over body weight now. Null with "
+                    "nothing logged.")
     status: str = Field(
-        description="reached (latest is at or past the target), on track (the target can still be reached by the "
-                    "date), behind (the chance to reach it by the date is under 1 in 4, going by the entries so far "
-                    "and how much they swing; a pace that is flat or points away has no chance), or not "
-                    "enough data (too few entries, or a goal under 4 weeks old that would read behind). no date: it has none." + NEVER_BEHIND)
+        description="reached (latest is at or past the target), on track (it can still be reached by the date), behind (the "
+                    "chance of that is under 1 in 4, going by the entries so far and how much they swing; a pace that is flat"
+                    " or points away has none), or not enough data (too few entries, or a goal under 4 weeks old that would "
+                    "read behind). no date: it has none. status and vs_plan are for you alone: to the person say plan_line, never "
+                    "behind.")
     needed_per_week: float | None = Field(
         description="The steady change per week from latest that reaches the target by its date, in unit. Signed. "
                     "0 once reached; null once the date has passed.")
@@ -867,35 +868,33 @@ class GoalNumbers(BaseModel):
     # target_date). Optional, so a result built before the services carry them still validates.
     should_be_today: float | None = Field(
         default=None,
-        description="Where the plan line is today, in unit: the straight line from start_value on start_date to "
-                    "target_value on target_date. The target once the target date has passed, and the target when "
-                    "target_date is on or before start_date (the line has no length). Rounded to the unit's step: 1 "
-                    "decimal for kg or cm, whole bpm, minutes to 2 decimals.")
+        description="Where the plan line is today, in unit: straight from start_value on start_date to target_value on "
+                    "target_date. The target once the target date has passed, and the target when target_date is on or before "
+                    "start_date (the line has no length). Rounded to the unit's step: 1 decimal for kg or cm, whole bpm, "
+                    "minutes to 2 decimals.")
     ahead_by: float | None = Field(
         default=None,
-        description="How far latest is ahead of the plan line, in unit. Positive is ahead and negative is behind, "
-                    "whichever way the goal points. 0 on the line. Once the target date has passed, or when the "
-                    "line has no length, it is measured against the target. Null when there is nothing logged to "
-                    "compare.")
+        description="How far latest is ahead of the plan line, in unit. Positive is ahead and negative is behind, whichever "
+                    "way the goal points. 0 on the line. Once the target date has passed, or when the line has no "
+                    "length, it is measured against the target. Null when there is nothing logged to compare.")
     days_ahead: int | None = Field(
         default=None,
-        description="ahead_by as whole days of the plan line's change, signed. 0 on the line while the line runs. "
-                    "0 also comes with ahead or behind, when the gap is under half a day's change: read vs_plan, not "
-                    "this field, for whether the goal is on the line. Null when ahead_by is null, once the target "
-                    "date has passed, or when the line has no length.")
+        description="ahead_by as whole days of the plan line's change, signed. 0 on the line while the line runs. 0 also "
+                    "comes with ahead or behind, when the gap is under half a day's change: vs_plan says which. Null when "
+                    "ahead_by is null, once the target date has passed, or when the line has no length.")
     vs_plan: str | None = Field(
         default=None,
-        description="ahead, on the line or behind: where latest sits against the plan line, or against the target "
-                    "once the target date has passed or when the line has no length. On the line when the gap "
-                    "rounds to 0: under 0.05 for kg or cm, under 0.5 bpm, and for a cardio_best "
-                    "time under half a second. status asks another thing. Null when ahead_by is null." + NEVER_BEHIND)
+        description="ahead, on the line or behind: latest against the plan line, or against the target once the target date "
+                    "has passed or when the line has no length. On the line when the gap rounds to 0: under 0.05 for kg or "
+                    "cm, under 0.5 bpm, and for a cardio_best time under half a second. status asks another thing. Null when "
+                    "ahead_by is null.")
     plan_line: str | None = Field(
         default=None,
-        description="Where the goal stands, in words ready to say as written. Ahead of the plan line, such as '107.9 kg now "
-                    "against 105.2 kg on the plan line today: 2.7 kg ahead.' Its figures carry one more decimal when two would "
-                    "read the same. Not on the line, or with no date: how far it has come and what is left, such as "
-                    "'80.9 kg now, from 84 kg: 2.9 kg to go by Tue 12 Jan.' At the target: '78 kg now, at the target.' Null with "
-                    "nothing logged to compare.")
+        description="Where the goal stands, in words ready to say as written. Ahead of the plan line: '107.9 kg now against "
+                    "105.2 kg on the plan line today: 2.7 kg ahead.', with one more decimal when two figures would read the "
+                    "same. Not on it, or with no date, what is left: '80.9 kg now, from 84 kg: 2.9 kg to go by Tue 12 Jan.' "
+                    "Once the target date has passed, or when the line has no length, it compares latest with the target: '78 kg "
+                    "now, at the target.' Null with nothing logged to compare.")
 
 
 # ---------------------------------------------------------------- whoami
@@ -910,8 +909,7 @@ class Targets(BaseModel):
     target_cardio_minutes_per_week: int | None = Field(default=None, description="Cardio minutes a week, or null when not set.")
 
 
-AMOUNTS_TEXT = ("Each amount they keep to, a day or a week, by the name set_goal takes as amount_of, in words to quote. Absent with "
-                "none.")
+AMOUNTS_TEXT = "Each amount they keep to, by its name in set_goal's amount_of, in words to quote. Absent with none."
 
 
 class WhoamiLinks(BaseModel):
@@ -1195,8 +1193,8 @@ class GoalLinks(BaseModel):
 
 
 class Amount(BaseModel):
-    of: str = Field(description="What it is of: food, protein, carbs, fat, workouts, cardio, steps, sleep or water.")
-    value: float | None = Field(description="The amount now: kcal, g, workouts, minutes, steps, hours or ml. Null once taken away.")
+    of: str = Field(description="What it is of, by its name in amount_of.")
+    value: float | None = Field(description="The amount now, in the unit target_value takes. Null once taken away.")
     was: float | None = Field(description="What it was before this call, or null.")
     says: str | None = Field(description="The amount in words, ready to quote.")
     revision: int | None = Field(default=None, description="Of the row goal_id names. Null for one kept with the settings.")
@@ -1216,7 +1214,7 @@ class SetGoalResult(BaseModel):
     links: GoalLinks = Field(description="Pages to offer the person. Put links last in a reply.")
     note: str | None = Field(default=None, description="Present when the goal is closed (hit or dropped), or says how to put where it stands.")
     limit: LimitNumbers | None = Field(default=None, description="Where an open goal with limits stands, in place of progress.")
-    offer: str | None = Field(default=None, description="Present once, when a goal is reached: what to offer the person.")
+    offer: str | None = Field(default=None, description="One thing to offer the person, once: how it follows from where the goal stands. Absent with none.")
     saved: bool | str | None = Field(default=None, description="What was saved and how it counts. Say it back in one "
                                                "short sentence. False: it was not, and summary says why.")
     units_note: str | None = Field(default=None, description=UNITS_NOTE)
@@ -1551,8 +1549,7 @@ class CardioSession(BaseModel):
     machine_kcal: int | None = Field(description="The machine's or watch's number, or null.")
 
 
-TARGET_LEFT_OUT_WORDS = ("Present when a target is set and left out of this answer, so its field is null though one is set: "
-                         "where it is. Absent otherwise.")
+TARGET_LEFT_OUT_WORDS = "Where a target is that is set and left out of this answer, its field null. Absent otherwise."
 
 
 class CardioProgress(BaseModel):
@@ -2284,8 +2281,8 @@ Cell = str | int | float | bool | None
 
 class OpenGoal(BaseModel):
     goal_id: int = Field(description="The goal's id, as get_figures, with show goals, gives it.")
-    label: str = Field(description="The goal in a few words, in the person's units, as get_figures, with show goals, gives it.")
-    status: str = Field(description="reached, on track, behind or not enough data, as get_figures, with show goals, gives it. no date: it has none." + NEVER_BEHIND)
+    label: str = Field(description="The goal in a few words, in the person's units.")
+    status: str = Field(description="reached, on track, behind or not enough data. no date: it has none." + NEVER_BEHIND)
     target_date: str | None = Field(description="The date to reach it by, YYYY-MM-DD, or null.")
     plan_line: str | None = Field(
         description="Where the goal stands against its plan line, ready to say as written. Null with nothing to "

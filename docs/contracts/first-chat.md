@@ -166,3 +166,15 @@ average in "where they are now", for a goal of body weight and in an answer's wo
   of cardio, calories for a rate, and food or a lift per kilo.
 
 Tests: `tests/test_weight_as_weighed.py`.
+
+## Note of 2026-12-28, the fifth: one offer an answer
+
+`set_goal` has one `offer`, and where the goal stands says which.
+
+- **There already:** one about the goal itself, once: a goal further on for a new one, staying there for one that was changed or
+  marked hit. No daily target beside it, also when another goal is on its way.
+- **Still on the way to a body weight:** the daily target that leads there (`services/target_offer.py`), when the goal is new or its
+  figure or its date was sent. A change of its words alone brings none.
+- **Any other goal still on its way:** none.
+
+Tests: `tests/test_replies_reach_the_chat.py`.

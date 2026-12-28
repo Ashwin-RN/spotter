@@ -46,3 +46,24 @@ def test_the_question_passed_over_is_kept_as_passed_over(site, monkeypatch):
     monkeypatch.setattr(asks, "told", lambda s, user_id, answered: told.append((user_id, answered)))
     ok(call(client, token, "update_settings", towards=None))
     assert told == [(uid, False)]
+
+
+def test_an_answer_makes_one_offer_by_where_the_goal_stands(site):
+    """At the figure already: a goal further on, and no daily target, though another goal is on its way. Still on the way: the
+    daily target that leads there. A goal of which the words alone change brings none."""
+    client, token, uid, _ = site
+    ok(call(client, token, "log", kind="bodyweight", details={"kg": 82}))
+    goal = {"kind": "bodyweight"}
+    ahead = ok(call(client, token, "set_goal", **goal, target_value=76))
+    assert "as your daily target?" in ahead["offer"] and "further on" not in ahead["offer"]
+    there = ok(call(client, token, "set_goal", **goal, target_value=80, direction="up"))
+    assert there["progress"]["status"] == "reached"
+    assert "further on" in there["offer"] and "daily target" not in there["offer"]
+    sent = {"goal_id": ahead["id"], "revision": ahead["goal"]["revision"]}
+    renamed = ok(call(client, token, "set_goal", **sent, text="for the summer"))
+    assert "offer" not in renamed
+    nearer = ok(call(client, token, "set_goal", **{**sent, "revision": renamed["goal"]["revision"]}, target_value=78))
+    assert "as your daily target?" in nearer["offer"]
+    sent = {"goal_id": there["id"], "revision": there["goal"]["revision"]}
+    further = ok(call(client, token, "set_goal", **sent, target_value=85))
+    assert further["progress"]["status"] != "reached" and "as your daily target?" in further["offer"]

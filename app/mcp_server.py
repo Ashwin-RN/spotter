@@ -155,8 +155,8 @@ GOALS_RULE = "To answer whether the person is on track, call get_figures, with s
 
 # A goal "by the end of March" names a month, not a day. set_goal's target_date carries the same text.
 MONTH_END_RULE = (
-    "A goal by the end of a month, such as by the end of March, takes the last day of that month as target_date: "
-    "the next such day after today, worked out from today's date."
+    "A goal by the end of a month, such as by the end of March, takes that month's last day as target_date, the next "
+    "one after today."
 )
 
 # The instructions' short form of MONTH_END_RULE, with its "Goals: " label (2026-11-20: room for the sentence on
@@ -1835,8 +1835,7 @@ def data_work(data: dict, queries, account: int) -> dict:
 # read's notes: get_progress the lift asked about (training without one), get_trends every subject, get_goals aims, and
 # get_figures by what is asked for (page_reads.notes_of).
 CONTEXT_READS = ("get_progress", "get_trends", "get_goals", "get_figures")
-CONTEXT_WORDS = ("true adds context: the person's notes that fit this answer, whole, when the person shares notes. "
-                 "Absent when none fit or notes are not shared.")
+CONTEXT_WORDS = "true adds context: the person's notes that fit this answer."
 PLAN_WORDS = ("With one lift: true adds review, the current program's coverage of the lift, the plateau guide's "
               "version and the one question to ask before advising, if any.")
 RECOVERY_GAP_WORDS = "With plan: sleep when sleep may explain the stall. The review then asks about it."
