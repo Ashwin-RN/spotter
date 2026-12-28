@@ -240,21 +240,25 @@ def _there(now: _Saved, g: dict, kg: float) -> bool:
                                            or metrics.reached(kg, g["target_value"], g["direction"] == "down"))
 
 
-def _reached_now(now: _Saved, g: dict, held: list) -> Point | None:
-    """That this call's weigh-in reached a goal: the first one there since the goal was chosen. Read off the weigh-ins as they
-    stand, so one that is deleted or corrected counts no more."""
+def _reached(now: _Saved, g: dict, held: list) -> Point | None:
+    """That a goal is reached, which it stays: by the first weigh-in there since it was chosen. The call that wrote that one says
+    so as news, and any later one names its day. Read off the weigh-ins as they stand, so one that is deleted or corrected counts
+    no more."""
     since, mine = date.fromisoformat(g["start_date"]), {row.id for row in now.rows}
     at = lambda day, kg: metrics.on_or_before(day, now.today) >= since and _there(now, g, kg)  # noqa: E731
     there = [row for row in held if at(row.date, row.kg)]
-    if not there or any(row.id not in mine for row in there) or any(at(*was) for was in _held_kg(now)):
+    if not there:
         return None
     kg, day = there[0].kg, metrics.on_or_before(there[0].date, now.today)
     shown, target = now.show(kg, "weigh_in"), now.show(g["target_value"], "weigh_in")
+    figures = {**_figures(g), "status": "reached", "reached_with": kg, "reached_on": day}
+    if any(row.id not in mine for row in there) or any(at(*was) for was in _held_kg(now)):
+        return Point(weight.KIND, g["label"], f"You reached your goal of {target} on {now.on(day)}.", REACHED,
+                     {**figures, "news": False})
     on = "" if day == now.today else f" on {now.on(day)}"
     past = "" if shown == target else f" of {target}"
     by = f", set for {now.on(date.fromisoformat(g['target_date']))}" if g["target_date"] else ""
-    return Point(weight.KIND, g["label"], f"{shown}{on}: you reached your goal{past}{by}.", REACHED,
-                 {**_figures(g), "reached_with": kg, "reached_on": day})
+    return Point(weight.KIND, g["label"], f"{shown}{on}: you reached your goal{past}{by}.", REACHED, {**figures, "news": True})
 
 
 def _weigh_in(now: _Saved) -> list[Point]:
@@ -263,9 +267,8 @@ def _weigh_in(now: _Saved) -> list[Point]:
     points = body.series([(row.date, row.kg) for row in held], now.today)
     to_go = []
     for g in _open(now, lambda g: g["kind"] == "bodyweight"):  # where the person is on it is the latest weigh-in
-        kg = held[-1].kg
-        g = {**g, "latest": kg, "status": "reached" if _there(now, g, kg) else None if g["status"] == "reached" else g["status"]}
-        to_go.append(_reached_now(now, g, held) or _to_go(now, weight.KIND, g))
+        g = {**g, "latest": held[-1].kg, "status": None if g["status"] == "reached" else g["status"]}
+        to_go.append(_reached(now, g, held) or _to_go(now, weight.KIND, g))
     pace = metrics.trend_rate(metrics.ewma(points, now.today), now.today)
     if to_go or pace is None:
         return to_go

@@ -54,10 +54,11 @@ def test_in_pounds_the_figure_on_the_scale_is_the_target(uid):
 def test_it_is_news_once(uid, monkeypatch):
     before(uid, 75, 77, 76.5, 76)
     assert said(uid, weigh(uid, 75)) == [f"75 kg: you reached your goal{SET_FOR}"]
-    already = ["You have reached your goal, Body weight 75 kg."]
+    already = ["You reached your goal of 75 kg on Thu 19 Nov."]
     assert said(uid, weigh(uid, 74.9)) == already  # a second one of the day takes the place of the first
-    at(monkeypatch, date(2026, 11, 20))
-    assert said(uid, lambda: services.log_bodyweight(uid, {"kg": 74.8, "date": "2026-11-20"}, "claude")) == already
+    for day, kg in ((20, 74.8), (21, 75.3), (22, 76)):  # reached stays reached, on a day the scale is back above it too
+        at(monkeypatch, date(2026, 11, day))
+        assert said(uid, lambda: services.log_bodyweight(uid, {"kg": kg, "date": f"2026-11-{day}"}, "claude")) == already
 
 
 def test_one_corrected_away_from_the_target_or_deleted_counts_no_more(uid):
@@ -76,7 +77,7 @@ def test_a_correction_to_the_target_reaches_it_and_a_correction_of_one_there_is_
     entry = weigh(uid, 76)()["id"]
     edit = lambda kg: (lambda: services.edit_entry(uid, "bodyweight", entry, {"kg": kg}, "claude"))  # noqa: E731
     assert said(uid, edit(75)) == [f"75 kg: you reached your goal{SET_FOR}"]
-    assert said(uid, edit(74.9)) == ["You have reached your goal, Body weight 75 kg."]
+    assert said(uid, edit(74.9)) == ["You reached your goal of 75 kg on Thu 19 Nov."]
 
 
 def test_a_weigh_in_before_the_goal_was_chosen_reached_nothing(uid):
@@ -96,8 +97,8 @@ def test_the_card_has_its_figures_and_a_weight_never_brought_up_stays_out(uid, m
     out = weigh(uid, 74.8)()
     with db.session_scope() as s:
         [point] = meaning.points(s, s.get(User, uid), [out], TODAY)
-    figures = {name: point.figures[name] for name in ("reached_with", "reached_on", "latest", "target_value", "status")}
+    figures = {name: point.figures[name] for name in ("reached_with", "reached_on", "news", "latest", "target_value", "status")}
     assert point.rank == meaning.REACHED and figures == {
-        "reached_with": 74.8, "reached_on": TODAY, "latest": 74.8, "target_value": 75, "status": "reached"}
+        "reached_with": 74.8, "reached_on": TODAY, "news": True, "latest": 74.8, "target_value": 75, "status": "reached"}
     monkeypatch.setattr(memory, "unsaid", lambda *_: frozenset({"weight"}))
     assert meaning.beside(uid, out) == {}  # its sentence has no word for weight in it: what it is about has

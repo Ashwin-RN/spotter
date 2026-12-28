@@ -351,5 +351,7 @@ The owner's word: "It's the actual data that we're conveying." It takes the plac
 
 - A weight goal is reached the day the scale first shows the target or past it. The reply to that weigh-in says so first: "75 kg:
   you reached your goal, set for Wed 31 Mar 2027." Until then it says what is left, from the latest weigh-in and no average.
+- Reached stays reached for as long as the goal is open, also when the scale is back above it. Every later weigh-in says "You
+  reached your goal of 75 kg on Thu 19 Nov."
 - As before: first is since the goal was chosen, read off the weigh-ins as they stand; and what is left never shows as 0.
 - A point about a figure the person never wants brought up is left out also when only what it is about names that figure.
