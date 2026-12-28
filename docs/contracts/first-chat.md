@@ -110,3 +110,19 @@ takes the place of B 2's "a number and a date is a goal", and of the line above 
   the person is at or past already, and a goal that lacks its number.
 
 Tests: `tests/test_goals_as_said.py`.
+
+## Note of 2026-12-28, the third: a goal they are at already is saved too
+
+This takes the place of "a target the person is at or past already" in the list above of what is still refused.
+
+- What is logged is at the target of a new goal, or past it the way the goal goes: the goal is saved, and its status is
+  "reached". It has no plan line. Its start is worked out from what is logged, as for a goal set with nothing logged, so none is
+  made up.
+- `saved` says that they are there already and since when: the session that did it, or, for a figure no one session makes, the
+  first day of the run up to now. `offer` asks once for one further on. The person says the figure.
+- For a body weight or a measurement with no way said, only a figure at the target is there. From any other, the way is the one
+  towards the target.
+- **Still refused:** a `start_value` in the call that the target does not lie beyond, with nothing logged, and a change of an open
+  goal's target to the other side of its start.
+
+Tests: `tests/test_goal_there_already.py`.

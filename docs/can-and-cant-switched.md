@@ -140,7 +140,8 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
 | `climb` | A grade in one scale | the grade | The hardest climb completed in that scale in the last 28 days, else on the latest day with one | Up |
 | `times_weight` | A lift's estimated max as a multiple of body weight | times | The estimated max over the 7-day average weight | Up |
 
-- **A goal starts from "now"** on the day it is set. A target equal to the start is refused.
+- **A goal starts from "now"** on the day it is set. A target the person is at already, or past, is saved
+  too: the goal is reached, the answer says since when, and it offers one further on. It has no plan line.
 - **With nothing logged yet a goal is saved too.** It starts from the first entry that counts for it, or from the
   person's own start value where they gave one. Until then its start is blank, and it has no plan line and no pace. A
   climb and reps at a weight start at nothing done. When a first entry is at the target already, or past it, the goal is
