@@ -45,7 +45,7 @@ revision_asked(user_id, function, kind, entry_id[, undo_edit, may_delete])
 - What an assistant logged in the last hour (JUST_LOGGED, by when it was written, not its day) goes at its first call too, on either
   setting, so "undo that" is answered in the chat: any entry of the log that stands as it was logged. What it had set aside as it
   was written stands again (_stands_again). One the assistant has changed since is a preview with a code, whose note leads to
-  undo_edit; one the person has changed since is their own, and goes as an older one does.
+  undo_edit, but for its own estimate of a macro nobody gave, which changed nothing the person said (_only_estimated_since); one the person has changed since is their own, and goes as an older one does.
 - One live entry per day: a measurement of a kind with one value a day, and each kind of thing said of a day.
   Restoring one soft-deletes the live one in its place, and the result names it under "replaced", so the swap
   can itself be undone with another restore. Where a partial unique index on live rows holds it (day_fact), the live
@@ -152,9 +152,9 @@ from app.services import (
     targets, usda, weight,
 )
 from app.services.common import (
-    KIND_LABELS, changed_by, check_by, check_data, check_write_limit, dedupe_key, entry_changed, exercises, keep_version,
+    KIND_LABELS, changed_by, check_by, check_data, check_write_limit, dedupe_key, entry_changed, exercises, first_version, keep_version,
     keep_versions, lock_user, move_on, newest_version, no_account, not_found, own as own_lifts, owned, pair, put_back, read_version, row_dict, sent,
-    set_said, takes_notes, truthy, with_details, with_units_note,
+    set_said, takes_notes, truthy, version_of, with_details, with_units_note,
 )
 from app.services.goals import goal_dict
 from app.services.lifts import session_dict
@@ -380,7 +380,7 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
         fresh = by == "claude" and _just_logged(row)
         changers = changed_by(s, row) if fresh else set()
         fresh = fresh and changers <= {"claude"}  # one the person has changed since is their own hand's
-        undo = fresh and not changers
+        undo = fresh and (not changers or _only_estimated_since(s, row))
         at_once = by == "claude" and (undo or _said_of_themselves(model))
         if by == "claude" and not (at_once or fresh or user.delete_in_chat):  # confirmed on a page: this call never deletes
             page = {"delete": links.delete_page(kind, row.id)}
@@ -406,6 +406,17 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
 def _just_logged(row) -> bool:
     """Whether an entry of the log is one an assistant wrote in the last hour, whatever day it is of."""
     return type(row) in EDITS and row.logged_by == "claude" and db.utcnow() - row.created_at < JUST_LOGGED
+
+
+def _only_estimated_since(s, row) -> bool:
+    """Whether all that an assistant changed since a food was logged is its own estimate of a macro nobody gave (food.py's note
+    asks for it): what the person said stands as it was, so the food is still "that". A figure that was there and moved, a
+    note, a portion or another day is a change."""
+    if not isinstance(row, FoodEntry) or not row.macros_estimated:
+        return False
+    was, now = first_version(s, row), version_of(row)
+    moved = {name for name in now if name not in ("revision", "updated_at", "dedupe_key") and now[name] != was.get(name)}
+    return moved <= {*rules.MACROS, "macros_estimated"} and all(was.get(name) is None for name in moved)
 
 
 def _stands_again(s, row, by) -> bool:

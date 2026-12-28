@@ -364,7 +364,7 @@ DESCRIPTIONS = {
         "numbers in parts. Every other field goes in details. A food needs kcal, the person's number or your own estimate with estimated "
         "true and portion, unless it goes by an id from find_food. Spotter works out an entry's date, the unit of a "
         "number sent as weight or distance, and the meal when none is named. An item has the fields of a call of one, "
-        "its kind too. An item with something left out waits; the rest is written. One refused item means "
+        "its kind too. An item with something left out waits. The rest is written. One refused item means "
         "nothing was written, and the answer names it. The answer gives each entry's id and revision, which "
         "edit_entry, delete_entry and restore_entry take. ask_first, a proposal beside results, or held, means "
         "that much waits for the person's yes: ask once, then send what the answer says. For weigh-ins that is kind "
@@ -444,7 +444,7 @@ DESCRIPTIONS = {
         "Deletes one of the person's entries, saved foods, routines, their program or a note. " + CHANGE_LINE + " "
         "A note or an event is dropped by the first call, by its id and revision, or by about, what it is about, "
         "in place of entry_id: when more than one fits, none is dropped and each is listed. One an assistant logged in the last "
-        "hour, of any day, goes at once too, and what it had replaced stands again; if it was changed since, the answer says how to "
+        "hour, of any day, goes at once too, and what it had replaced stands again. If it was changed since, the answer says how to "
         "undo that alone. Anything else is previewed "
         "first. With no confirm, nothing is deleted: the answer is a preview, with dry_run true and the entry as it "
         "stands. By default it carries links.delete, a Spotter page where the person deletes the entry, and a "
@@ -823,9 +823,12 @@ def _brief(field: dict, words: str = "") -> dict:
     return {**kind, **({"description": words} if words else {})}
 
 
+IN_AN_ITEM = "Same."  # what each field of an item is: the words stand on the call's own field of that name
+
+
 def show_items(schema: dict) -> None:
     """The fields of an item, in the published schema of a function that takes several entries: the call's own, each with
-    its type, a field of details with the kinds that take it. An item stays open to other names, which the
+    its type and a word on it, a field of details with the kinds that take it. An item stays open to other names, which the
     reader puts right or the call refuses. A food's fields are written once, for a call of one and for an item."""
     fields, defs = schema["properties"], schema.setdefault("$defs", {})
     defs[NUMBER_OR_TEXT] = {"anyOf": _NUMBER_OR_TEXT}
@@ -841,7 +844,7 @@ def show_items(schema: dict) -> None:
         own = inner["own"]["anyOf"]
         [defs[OWN_WORD]] = [option for option in own if option["type"] == "object"]
         inner["own"]["anyOf"] = [{"$ref": f"#/$defs/{OWN_WORD}"} if option["type"] == "object" else option for option in own]
-    item = {name: _brief(field) for name, field in fields.items() if name not in NOT_IN_AN_ITEM}
+    item = {name: _brief(field, IN_AN_ITEM) for name, field in fields.items() if name not in NOT_IN_AN_ITEM}
     if of_log:
         item["details"]["properties"] = {
             name: _brief(field, f"{_kinds_said([k for k in SHOWN_KINDS if name in folded_details(k)] + ['a note'] * (name in NOTE_DETAILS))}.")
