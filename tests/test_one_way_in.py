@@ -1,5 +1,7 @@
 """One way in for what a person wants (contract one-way-in): set_goal files it by what is sent, and nobody chooses a place.
 Synthetic data only; no network. The day is Thursday 17 December 2026."""
+from datetime import timedelta
+
 import pytest
 
 from app import db, services
@@ -108,6 +110,39 @@ def test_any_amount_is_put_back_as_it_was_by_what_its_answer_says_to_send(person
     assert ask(person, amount_of=thing, target_value=first)["amount"]["undo"] is None  # nothing changed, nothing to put back
     ask(person, **set_["amount"]["undo"])
     assert held(person) == {} and set_["amount"]["undo"] == {"amount_of": thing, "status": "dropped"}
+
+
+def test_an_id_goes_first_and_an_amount_never_lands_on_another_row(person):
+    steps = ask(person, amount_of="steps", target_value=8000)
+    ask(person, amount_of="steps", target_value=9000)
+    old = ask(person, goal_id=steps["id"], amount_of="steps", target_value=1, revision=steps["amount"]["revision"])
+    other = ask(person, goal_id=steps["id"], amount_of="water", target_value=2000, revision=2)
+    assert (old["error"], other["error"]) == ("stale_revision", "cannot_change_kind") and held(person) == {"steps": 9000}
+
+
+def test_an_amount_lowered_after_moving_west_is_what_every_day_since_is_judged_by(person):
+    services.update_settings(person, {"time_zone": "Pacific/Kiritimati"}, "claude")
+    ask(person, amount_of="steps", target_value=10000)
+    ask(person, amount_of="steps", target_value=12000)
+    services.update_settings(person, {"time_zone": "Pacific/Pago_Pago"}, "claude")
+    ask(person, amount_of="steps", target_value=8000)
+    with db.new_session() as s:
+        user = s.get(User, person)
+        seen = targets.held(s, user, DAY + timedelta(days=8))
+        assert {seen.aim("steps", DAY + timedelta(days=n)) for n in range(1, 8)} == {8000}
+
+
+def test_an_amount_taken_away_comes_back_however_many_goals_are_open(person, monkeypatch):
+    first = ask(person, amount_of="water", target_value=2000)
+    gone = ask(person, amount_of="water", status="dropped")
+    monkeypatch.setattr(goals, "GOALS_OPEN", 0)
+    back = services.restore_entry(person, "goal", first["id"], "claude", undo_edit=True, revision=gone["amount"]["revision"])
+    assert "error" not in back and held(person) == {"water": 2000}
+
+
+def test_a_list_of_the_record_says_the_amounts_too(person):
+    ask(person, amount_of="steps", target_value=9000)
+    assert services.get_data(person, {"area": "measurements"})["amounts"] == {"steps": "9,000 steps a day or more"}
 
 
 @pytest.mark.parametrize("sent, field, words", [

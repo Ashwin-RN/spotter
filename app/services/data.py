@@ -1220,7 +1220,7 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
     empty = _nothing(s, user, area, query, counts) if not kept else None
     earlier, left_out = _earlier(s, user, query)
     more_goals = " ".join(filter(None, (*says, plan.of_today, more_goals, left_out))) or None
-    return _paged(plan, head, {**tail, **earlier}, goals, _targets(user), _Cells(plan, table, units), empty, more_goals)
+    return _paged(plan, head, {**tail, **targets_held.amounts(s, user), **earlier}, goals, _targets(user), _Cells(plan, table, units), empty, more_goals)
 
 
 class _Cells:
