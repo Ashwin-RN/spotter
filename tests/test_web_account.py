@@ -1531,7 +1531,7 @@ SWITCH_ALLOWS = {
     "log_delete": (SWITCH_EVERYTHING | {"delete_entry"},
                    "Your assistant can log and import entries, edit and restore them, save foods, routines and "
                    "programs, and set goals. It can change your time zone, units and targets, turn Spotter's questions "
-                   "off or on, and delete entries, saved foods, routines and programs. Before a delete it shows you the entry, and you say yes where "
+                   "off or on, and delete entries, saved foods, routines and programs. Before most deletes it shows you the entry, and you say yes where "
                    "you chose below. A deleted entry is hidden, so Undo brings it back."),  # units.md R16;
     # routines-and-programs.md; 2026-12-15, the owner's yes (delete by link): the delete's yes is where they chose
     # figures-phase-1.md, 1n: the questions. rebirth.md: a day keeps every weigh-in, and water and steps are events.

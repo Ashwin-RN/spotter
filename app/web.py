@@ -509,7 +509,7 @@ CLAUDE_CAN_LINES = {
     "log_delete": "Your assistant can log and import entries, edit and restore them, save foods, routines "
                   "and programs, and set goals. It can change your time zone, units and targets, turn Spotter's "
                   "questions off or on, and delete entries, saved foods, routines and programs. "
-                  "Before a delete it shows you the entry, and you say yes where you chose below. A deleted "
+                  "Before most deletes it shows you the entry, and you say yes where you chose below. A deleted "
                   "entry is hidden, so Undo brings it back.",
     "log": "Everything above except deleting. A second measurement of a kind with one value a day, such as "
            "waist or sleep, still replaces the first, which is kept. Every weigh-in stays, and water and "
@@ -570,11 +570,12 @@ SWITCH_ERROR_WORDS = {"invalid_field": "Choose one of the two settings below."}
 SWITCH_ERROR_GENERAL = "What your assistant may do was not saved. Choose one of the two and try again."
 # Where a delete through the assistant is confirmed (BACKLOG DELETE-LINK): the choice's legend, its two choices as
 # (the form's value, its label, its line), the page first as the default, and the warning beside the chat choice.
+# Most entries: a note of theirs or an event goes at the first call (memory.delete, entries.delete_entry).
 # set_delete_in_chat takes the two values. No text a connected model reads comes from these.
 DELETE_CONFIRM_LEGEND = "Where you confirm a delete"
 DELETE_CONFIRM_CHOICES = (
-    ("page", "On a Spotter page", "Your assistant shows you the entry and a link. You press Delete on that page."),
-    ("chat", "In the chat", "Your assistant shows you the entry, asks you, and deletes it when you say yes."),
+    ("page", "On a Spotter page", "For most entries, your assistant shows you the entry and a link. You press Delete on that page."),
+    ("chat", "In the chat", "For most entries, your assistant shows you the entry, asks you, and deletes it when you say yes."),
 )
 DELETE_CONFIRM_WARNING = ("In the chat, your assistant can delete after asking you there. An assistant that runs on "
                           "its own could then delete with nobody watching.")

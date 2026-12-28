@@ -1,7 +1,7 @@
 # What Spotter can and cannot tell you
 
 Spotter is one person's own record of their training. It stores what they log, with what they say about
-it, and the notes they ask it to keep, and works out numbers from what they log. It knows nothing else.
+it, and notes of what they say about themselves, and works out numbers from what they log. It knows nothing else.
 
 ## What it records today
 
@@ -30,8 +30,8 @@ it, and the notes they ask it to keep, and works out numbers from what they log.
   route, and of a match who or what kind it was and how it ended.
 - **Climbs:** the date, the scale, the grade and whether it was completed, and when said the attempts, its name
   and its style. Claude logs one with `write_log` and kind `climb`, or the person does on Spotter's own pages, under
-  Settings. What was not said is asked for, never filled in. The import takes none. Claude reads climbs, and
-  changes or deletes one by its id.
+  Settings. A scale, a grade or a top that was not said is asked for, never filled in. The import takes none.
+  Claude reads climbs, and changes or deletes one by its id.
 - **What kind of day it was,** when the person says so, with `write_log` and kind `day`. Of the food: all of it
   is logged, only part of it, or nothing was eaten. Of the training: a rest day, a missed workout, or
   trained with no details. One answer a day for each. A day nobody spoke of is not a rest day.
@@ -52,7 +52,7 @@ it, and the notes they ask it to keep, and works out numbers from what they log.
 - **Notes about the person:** what they say of themselves that later advice needs, such as a sore
   shoulder, a trip, training at home or how a week felt, in their words. Each says what it is about and how
   long it lasts, and can say its kind: a limit, an aim, something they are trying, or a fact. A note is
-  never a number. These are kept only when the person turns them on (below).
+  never a number. The person can turn these on or off (below).
 
 Exercise and cardio activity names come from one shared list. A lift can be logged in the person's own
 words: Spotter takes the usual lift, or the one the person has logged that fits the set, and asks when two
@@ -173,7 +173,7 @@ A goal to reach has a start, a target, a date and a direction, and comes back in
 
 `get_figures` answers both: "how am I doing?" with `show` trends, and "am I on track?" with `show` goals.
 
-- **It is not the whole record.** Its last sentence names what else was logged in the last 28 days, such as
+- **It is not the whole record.** It also names what else was logged in the last 28 days, such as
   sleep, waist or energy: ask for each with `get_figures`.
 
 - **The smoothed weight trend** is an exponentially weighted moving average with alpha 0.1, over one
@@ -200,9 +200,10 @@ A goal to reach has a start, a target, a date and a direction, and comes back in
   with nothing logged and nothing said is left out of the average, and the answer says how many were: it can
   be a week off, or a week nobody logged. A number nobody can speak for is named in `not_known`, and the 0 in
   its place is not a figure.
-- **What comes first** in the answer to "how am I doing?" goes by what the person said matters most to them
-  now (Setting up, below), and it holds only the parts that go with it: body weight, food, workouts, cardio,
-  weeks in a row, maintenance, the main lifts, sets by muscle, and each open goal beside the part it is about.
+- **What comes first** in the answer to "how am I doing?" is the goals and aims the person keeps, in
+  their own order (Setting up, below). Then come the parts those are about: body weight, food, workouts, cardio,
+  weeks in a row, maintenance, the main lifts and sets by muscle. How much of the rest is told goes by the
+  detail they picked.
 - **Days trained.** A day counts with a lift session, cardio or a climb logged on it, or when the person says
   they trained. The weeks in a row, the first workout of a week and the comparisons all read these same days.
   Trained with no details is one workout: what was done is not known, so neither are the cardio minutes of
@@ -274,7 +275,7 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 
 ## What it cannot tell you
 
-- Of injury, pain, recovery, form or health, it knows only what the person asked it to keep as a note,
+- Of injury, pain, recovery, form or health, it knows only what the person said and it kept as a note,
   in their words.
 - It gives no medical advice. A trend that looks bad is a number, not a diagnosis.
 - It does not know why a session was light, missed or skipped, unless a note of the person's says so.
@@ -716,7 +717,7 @@ Each answer holds after a change of time zone too.
 ## Notes on an entry
 
 - `write_log` takes `notes` with every kind, beside `date`. For food they go on the first entry, and each of
-  `details.entries` can carry its own. A climb's note is added with `edit_entry`.
+  `details.entries` can carry its own. A climb takes one too.
 - `read_log` gives each entry's notes, and a day's climbs. `edit_entry` changes them, and null clears them.
 - A note changes no number. An entry with none carries no notes field, but for a session and cardio.
 
@@ -747,9 +748,10 @@ Each answer holds after a change of time zone too.
   day and in history.
 - **Earlier notes.** The answer to a save lists up to 5 that hold now and are about the same thing, or for an aim the
   other aims, so that Claude ends the one the new words change.
-- **Reading.** With `context` true, `get_figures` adds the notes that fit its answer, whole, when the person shares them. Otherwise the answer is the same as without it, with
-  no count and no sign of whether notes exist. `get_data` with area `context` reads them by themselves, and
-  says when one past its end was left out.
+- **Reading.** With `context` true, `get_figures` adds the notes that fit its answer, whole, when the person
+  shares them. With `question` or `about`, what fits goes along without it: limits, aims, notes, and a count of the
+  notes left out. With sharing off, the answer gives no sign of whether notes exist. `get_data` with
+  area `context` reads them by themselves, and says when one past its end was left out.
 - **Changing.** A wrong note is edited with `edit_entry`, kind `context`, with its revision. When
   something in the person's life changed, a new note with `supersedes` replaces the old one, which goes to
   history. `lasts` is a day only when the person states one. Each change is kept as a version, 10 of them, for 90 days, and `restore_entry` with `undo_edit`

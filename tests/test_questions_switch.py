@@ -270,7 +270,7 @@ def test_settings_draws_the_box_as_it_is_with_one_line_and_saves_both_ways(send)
 def test_the_card_of_what_an_assistant_may_do_says_it_can_turn_them_off_and_all_it_said_before(send):
     before = ("Your assistant can log and import entries, edit and restore them, save foods, routines and programs, and set "
               "goals. It can change your time zone, units and targets, and delete entries, saved foods, routines and "
-              "programs. Before a delete it shows you the entry, and you say yes where you chose below. A deleted entry is "
+              "programs. Before most deletes it shows you the entry, and you say yes where you chose below. A deleted entry is "
               "hidden, so Undo brings it back.")
     now = web.CLAUDE_CAN_LINES["log_delete"]
     assert now.replace(", turn Spotter's questions off or on,", ",") == before and now != before

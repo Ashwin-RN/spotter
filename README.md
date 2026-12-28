@@ -48,7 +48,7 @@ The app must support remote MCP over streamable HTTP with OAuth sign-in.
 
 "From its docs" means the steps follow that app's own docs and have not been tried with Spotter yet.
 
-What cannot add Spotter today: Microsoft Copilot, the consumer app, as no Microsoft page found says it can. ChatGPT's phone app, as adding is on the web only. And the ChatGPT plans its page does not name.
+What cannot add Spotter today: Microsoft Copilot, the consumer app, as no Microsoft page found says it can. ChatGPT's phone app, as adding is on the web only. And the ChatGPT plans its page does not name, save Plus, where we saw the same form.
 
 Any other MCP client that supports remote servers with OAuth sign-in is added the same way, with the address. A client that only speaks stdio can go through the [mcp-remote](https://github.com/geelen/mcp-remote) bridge, by its README: `npx mcp-remote` followed by the address.
 

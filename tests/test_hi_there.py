@@ -109,7 +109,7 @@ SETTING_UP = """## Setting up
   back as `wants`. The call that settles the last one carries `offer`, a first goal, while no goal is open.
 - A goal or a target is set only on the person's yes, with their own number.
 """
-CANNOT_LINE = ("- Of injury, pain, recovery, form or health, it knows only what the person asked it to keep as a note,\n"
+CANNOT_LINE = ("- Of injury, pain, recovery, form or health, it knows only what the person said and it kept as a note,\n"
                "  in their words.")
 STEPS = ("time_zone", "weigh_in", "lift_session", "goal", "calorie_target", "sessions_target", "cardio_target",
          "saved_food", "routine", "import")
