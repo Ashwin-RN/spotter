@@ -116,7 +116,6 @@ WIDE = 300                       # the box that stretches
 LINE = 8, 280                    # where its first and last day stand, so their dots are whole
 WATER = (("w1", 0), ("w2", 13), ("w3", 30))  # the 3 flat blocks, each the line's own shape lower down
 HEAD, FOOT = 14, 50              # kept free over the line and under it, in px
-LINE_FROM = 5                    # the days a line takes: under them, dots alone (library/pictures.md, line)
 DOT, APART = 3, .4                # a dot on its line, and the most of the way to the next one it fills, so a year is no string of beads
 
 
@@ -152,21 +151,19 @@ def water(points: Iterable[tuple], name: str, title: str, desc: str, words, *, t
     names = names or [formatting.day(real, today) for _, _, real in held]
     plan = [(_day(day), float(figure)) for day, figure in plan]
     beside = [figure for figure, _ in levels] + [figure for _, figure in plan]
-    lined = not dots or len(held) >= LINE_FROM
     runs, ends = charts._line(held, small, beside, breaks)
     first, last = min([held[0][0], *(d for d, _ in plan)]), max([held[-1][0], until or held[-1][0], *(d for d, _ in plan)])
     start, edge = (0, WIDE) if plan else LINE
     x, y = charts._dates(first, last, start, edge), charts._scale(*ends, HEAD, height - FOOT)
     across = 100 / WIDE
     then = marks.over(spells, first, min(last, today), today)
-    under, over = (_stretched([[(x(d), y(v)) for d, v, _ in run] for run in runs], name, height, None if plan else (0, WIDE))
-                   if lined else ([], []))
+    under, over = (_stretched([[(x(d), y(v)) for d, v, _ in run] for run in runs], name, height, None if plan else (0, WIDE)))
     out = [_stretch(f"{name}-water", WIDE, height, [*under, *marks.under(then, marks.Plot(x, 0, edge, WIDE), 0, height)])]
     if len(plan) > 1:
         over = [*over, f'<path class="plan" d="M{_c(x(plan[0][0]))} {_c(y(plan[0][1]))}L{_c(x(plan[-1][0]))} {_c(y(plan[-1][1]))}"/>']
     out.append(_stretch(f"{name}-line", WIDE, height, over))
     beside = min((x(after[0]) - x(before[0]) for before, after in zip(held, held[1:])), default=WIDE)
-    dot = f'weighed" r="{_c(min(DOT, max(beside * APART, 1)))}"' if lined else 'weighed alone" r="6"'
+    dot = f'weighed" r="{_c(min(DOT, max(beside * APART, 1)))}"'
     out += [f'<circle class="{dot} cx="{_c(x(d) * across)}%" cy="{_c(y(figure))}">'
             f'<title>{named}: {escape(said)}</title></circle>' for (d, figure, _), named, said in zip(held, names, dots)]
     for figure, said in levels:

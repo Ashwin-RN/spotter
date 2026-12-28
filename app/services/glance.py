@@ -4,16 +4,18 @@ page adds nothing up itself. Each takes what another service already read. None 
 meals(food) -> [Meal]          one for each meal of a day that holds an entry, with its kcal and its grams
 lifts_done(sets) -> [Done]     a session's sets by lift, in the order each lift first came, with the heaviest weight of them
 verdict(goal, units) -> str    a goal's one verdict: Reached, Ahead, On track, what is left of it, or why there is none
-on_track(goals, limits)        (how many open goals are reached, on track or kept, how many there are)
+standing(goals, limits)        how all the open goals stand, in one line and what it leaves out, or None with none
 to_go(now, target)             what is left of a week's target, and never under 0
 moved(points, today, units)    how far the weight went over the days drawn, in words
 rate(per_week, units)          body weight's pace in words"""
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import NamedTuple
 
-from app import formatting, rules
+from app import exercises, formatting, rules
 from app.services import goals as goal_rules
 
+EARLY = "too early to say"
 GOING_WELL = ("on track", "reached")  # goal_numbers' statuses that count as on track
 
 
@@ -26,11 +28,13 @@ class Meal(NamedTuple):
 
 
 class Done(NamedTuple):
-    """heaviest: the most weight of its sets, None where none has any. even: whether every set has that weight."""
+    """heaviest: the most weight of its sets, None where none has any. even: whether every set has that weight. pair: whether a
+    weight of it is one of two, as with dumbbells, so it is said with "each"."""
     exercise: str
     sets: list[dict]
     heaviest: float | None
     even: bool
+    pair: bool
 
 
 def meals(food: Mapping | None) -> list[Meal]:
@@ -50,8 +54,8 @@ def lifts_done(sets: Iterable[Mapping]) -> list[Done]:
         by_lift.setdefault(one["exercise"], []).append(one)
     out = []
     for exercise, held in by_lift.items():
-        weights = [one.get("weight_kg") or 0 for one in held]
-        out.append(Done(exercise, held, max(weights) or None, len(set(weights)) == 1))
+        weights, row = [one.get("weight_kg") or 0 for one in held], exercises.BY_NAME.get(exercise)
+        out.append(Done(exercise, held, max(weights) or None, len(set(weights)) == 1, row is not None and row.load_type == "per_hand"))
     return out
 
 
@@ -72,10 +76,35 @@ def verdict(goal: Mapping, units=None) -> str:
     return f"{goal_rules.figure(left, quantity, formatting.is_zero(left, quantity, units=units), units)} to go"
 
 
-def on_track(goals: Iterable[Mapping], limits: Iterable[Mapping] = ()) -> tuple[int, int]:
-    """A goal with no date is on no line, so it is not counted until it is reached."""
-    going = [*(goal["status"] in GOING_WELL for goal in goals if goal["status"] != goal_rules.NO_DATE), *(limit["kept"] is True for limit in limits)]
-    return sum(going), len(going)
+class Standing(NamedTuple):
+    """said: "2 of 3 on track". rest: what of them said does not speak of, "1 too early to say, 2 with no date", or ""."""
+    said: str
+    rest: str
+
+
+def standing(goals: Iterable[Mapping], limits: Iterable[Mapping] = ()) -> Standing | None:
+    """All the open goals in one line. It counts those that go well, and says "of" how many only where each can be judged: beside
+    a goal that is too early to say, or that has no date to be on track for, "1 of 2" would read as one that goes badly."""
+    held = Counter([*(_place(goal) for goal in goals), *({True: "on track", False: "with more to go"}.get(limit["kept"], EARLY) for limit in limits)])
+    whole, well = sum(held.values()), held["on track"] + held["reached"]
+    if not whole:
+        return None
+
+    def count(n) -> str:
+        return formatting.show(n, "count")
+    judged = well + held["with more to go"] == whole
+    word = "on track" if held["on track"] else "reached"
+    said = f"{count(well)}{f' of {count(whole)}' if judged else ''} {word}" if well else f"{count(whole)} goal{'' if whole == 1 else 's'}"
+    left_out = [*(["reached"] if word == "on track" else []), *([] if judged else [EARLY, "with no date", "with more to go"])]
+    return Standing(said, ", ".join(f"{count(held[name])} {name}" for name in left_out if held[name]))
+
+
+def _place(goal: Mapping) -> str:
+    if goal["status"] in GOING_WELL:
+        return goal["status"]
+    if goal["status"] == goal_rules.NO_DATE:
+        return "with no date"
+    return EARLY if goal["status"] == "not enough data" or goal.get("latest") is None else "with more to go"
 
 
 def to_go(now: float, target: float) -> float:

@@ -251,3 +251,9 @@ The main chat, the same day:
   sideways scroll on Back Squat, Pull-Up and Plank. Not of this build: a hold's "Best set" tile ("120 s at 10 kg")
   spills out of its tile at both widths.
 - The whole suite with `-W error` on the worktree before the fix round: 8,115 passed. The review: no must fix.
+
+2026-12-28, the weight as it was logged (the owner's word: "It's the actual data that we're conveying"):
+- `bodyweight_change_kg` is the latest weigh-in less the one nearest to 84 days before (`body.near`, within 14 days, never the
+  latest day itself), and no longer the difference of two 7-day averages. The page and the summary say both weigh-ins: "-1.5 kg
+  since Mon 5 Oct", with the weight now. With none near that day the page says the weight now alone.
+- It is said at a weigh-in's own step, 0.01 kg, so -0.45 kg reads -0.45 kg, and `exact` changes nothing in it.

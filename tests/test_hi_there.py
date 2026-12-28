@@ -23,7 +23,7 @@ from app.mcp_schemas import SetIn
 from app.models import CallLog, User
 from tests.live import Bodyweight, CardioEntry, FoodEntry, Goal, LiftSession, LiftSet, Measurement, SavedFood
 from tests.live import brought_in, revision_of
-from app.services import account, goals as goal_rules, imports, lifts, measurements, memory, progress, trends
+from app.services import account, body, goals as goal_rules, imports, lifts, measurements, memory, progress, trends
 from app.services import log as log_service
 from evals import judge
 from evals.run import LocalServer, dates_for, person_rows
@@ -208,12 +208,12 @@ WORKS_PART = (
     "A hold counts by time, a carry by load, a band by reps and help by less of it.",  # exercise-list.md (C4e)
     f"Your lift now is your best session of the last {count(M.RECENT_BEST_DAYS)} days, or your latest before that. "
     "One light day does not pull it down.",
-    f"Body weight now. The average of your weigh-ins in the last {count(M.BODYWEIGHT_AVG_DAYS)} days, where each day "
-    "counts once, or your latest when that week has none.",
-    "The weight trend. A smoothed line through each day's average weigh-in: each one moves it a tenth of the way.",
-    f"Its rate a week needs a weigh-in in the last {count(M.RATE_LATEST_DAYS)} days and one from "
-    f"{count(M.RATE_REFERENCE_DAYS[0])} to {count(M.RATE_REFERENCE_DAYS[1])} days ago.",
-    "Goal pace. Each goal shows the pace a week it needs to make its date, and your pace so far.",
+    "Body weight now. Your latest weigh-in, as it was logged. A sum such as calories goes by the average of the last "
+    f"{count(M.BODYWEIGHT_AVG_DAYS)} days' weigh-ins, or by your latest when they have none.",
+    "The weight trend. A straight line through your weigh-ins. Its rate a week needs weigh-ins on "
+    f"{count(body.PACE_DAYS)} days of the last {count(body.PACE_WEEKS)} weeks, with no long break since.",
+    "Goal pace. Each goal with a date shows the pace a week it needs to make it, and your pace so far.",
+    "A goal needs no date: it then has no pace, no plan line and no day.",
     "Your pace so far is a straight line through your entries since you set the goal, or since your last long break.",
     f"It looks back {count(M.PROJECTION_DAYS // 7)} to {count(finish.MOST_DAYS // 7)} weeks, and needs at least "
     f"{count(M.PROJECTION_MIN_POINTS)} points on {count(2)} days.",  # the review's L2: on 2 days
@@ -224,17 +224,17 @@ WORKS_PART = (
     f"{count(finish.OVER_DAYS // 7)} weeks, or after a long silence.",
     "There is none either when the line is flat or points away, or when the target is further off than twice your history.",
     "Nor is there one while the first day is all there is and it is too near to tell you anything.",
-    "On track or behind. On track means you can still reach the target by your date.",
-    f"Behind means that the chance of that is under {count(finish.BEHIND[0])} in {count(finish.BEHIND[1])}, going by those entries "
-    "and how much they swing.",
+    "On track. On track means you can still reach the target by your date.",
+    "The chance of that goes by those entries and how much they swing. "
+    f"When it is under {count(finish.BEHIND[0])} in {count(finish.BEHIND[1])}, Spotter says how far there is to go.",
     "A pace that is flat or points away has no chance.",
-    f"A goal in its first {count(finish.YOUNG_DAYS // 7)} weeks is never called behind.",
+    f"A goal in its first {count(finish.YOUNG_DAYS // 7)} weeks is too early to say, unless it is on track already.",
     "The plan line. A straight line from your start to your target, by their dates.",
-    "It says how far ahead of it or behind it you are today.",
+    "It shows where the plan would have you today.",
     f"Calories. Your average a day over the last {count(trends.WEEK_DAYS)} and {count(trends.WINDOW_DAYS)} days, "
     "counting only days with food logged.",
     "It says how much of that is estimates. Today's food counts once the day is over, here and in maintenance.",
-    "Cardio calories. From the activity's MET value, the minutes and your own body weight now.",
+    "Cardio calories. From the activity's MET value, the minutes and your own body weight.",
     "With no weigh-in there is no estimate.",
     "Maintenance. About what you eat to stay the same weight: your food, less your weight change, over "
     f"{count(M.MAINTENANCE_DAYS)} days.",
@@ -245,7 +245,7 @@ WORKS_PART = (
 ROUTINES = "Routines. Your fixed workouts by name, each with what you usually do in it."
 KEEPS_PART = (
     "What Spotter keeps, and your say over it", "What it keeps", *KEEPS,
-    "Targets. Calories, protein, carbs and fat a day, lift sessions a week and cardio minutes a week.",
+    "Targets. Calories, protein, carbs, fat, steps, sleep and water a day, lift sessions a week and cardio minutes a week.",
     "{routines}", "Climbs. Each with its grade, and its tries if you say. Tell your AI, or add one from Settings.",
     "Notes. Any entry can carry one. Private notes hold what you tell your AI about yourself. The boxes you tick when "
     "you join turn them on, and Settings turns them off.",
@@ -606,8 +606,7 @@ def test_each_number_of_what_spotter_works_out_is_its_constant():
     """Decision 5, R6: the view passes one dict, each value the constant section 4 names."""
     assert web.HI_WORKS == {
         "epley_min": 1, "epley_max": M.EPLEY_MAX_REPS, "recent_days": M.RECENT_BEST_DAYS,
-        "average_days": M.BODYWEIGHT_AVG_DAYS, "rate_latest_days": M.RATE_LATEST_DAYS,
-        "rate_from": M.RATE_REFERENCE_DAYS[0], "rate_to": M.RATE_REFERENCE_DAYS[1],
+        "average_days": M.BODYWEIGHT_AVG_DAYS, "pace_days": body.PACE_DAYS, "pace_weeks": body.PACE_WEEKS,
         "fit_weeks": M.PROJECTION_DAYS // 7, "fit_points": M.PROJECTION_MIN_POINTS, "fit_days": 2,
         "week_days": trends.WEEK_DAYS, "window_days": trends.WINDOW_DAYS,
         "maintenance_days": M.MAINTENANCE_DAYS, "maintenance_logged": M.MAINTENANCE_MIN_LOGGED,
@@ -653,7 +652,11 @@ def test_the_typed_words_of_what_spotter_works_out_hold_to_the_code():
     old, light = today - timedelta(days=M.RECENT_BEST_DAYS + 5), today - timedelta(days=1)
     assert M.recent_best([(old, 120), (light, 100), (today - timedelta(days=3), 110)], today) == 110
     assert M.recent_best([(old - timedelta(days=9), 130), (old, 120)], today) == 120
-    # Body weight now: the 7-day average, or the latest.
+    # Body weight now: the latest weigh-in, of two in a day the later. The weight trend: from 4 days of the last 6 weeks.
+    assert body.latest([(today - timedelta(days=1), 81), (today, 80), (today, 80.4)], today) == (today, 80.4)
+    level = [(today - timedelta(days=d), 80 + d / 7) for d in (21, 14, 7, 0)]
+    assert body.pace(level, today)["per_week"] == pytest.approx(-1) and body.pace(level[1:], today) is None
+    # What a sum goes by: the 7-day average, or the latest.
     assert M.bodyweight_now([(today, 80), (today - timedelta(days=1), 81)], today) == 80.5
     assert M.bodyweight_now([(today - timedelta(days=20), 79)], today) == 79
     # A tenth of the way.

@@ -176,25 +176,29 @@ def _moved(name: str, history: dict, today: date, exact: bool = False) -> list[d
 
 def same_weeks(s, user_id: int, today: date, units) -> str:
     """Body weight and food over moved's 12 weeks, in the one-lift summary's sentence."""
-    held, left = _same_weeks(s, user_id, today)
-    return same_weeks_words(held, units, days.without(left))
+    held, left, weighed = _same_weeks(s, user_id, today)
+    return same_weeks_words(held, weighed, today, units, days.without(left))
 
 
-def _same_weeks(s, user_id: int, today: date) -> tuple[dict, dict]:
+class Weighed(NamedTuple):
+    """Body weight at the two ends of the 12 weeks: the latest weigh-in, and the one nearest 12 weeks ago with its day
+    (body.near), None with none near."""
+    now: float
+    then: tuple[date, float] | None
+
+
+def _same_weeks(s, user_id: int, today: date) -> tuple[dict, dict, Weighed | None]:
     """The same 12 weeks as moved's change (contract plateau-read.md): {days, bodyweight_change_kg, kcal_average,
-    kcal_days_logged}, and {day: why} of the days with food that the last two leave out (days.food).
-    bodyweight_change_kg: the 7-day average body weight ending today less the one ending 84 days before
-    (metrics.bodyweight_average, effective dates), None when either window has no weigh-in; at 2 dp here, as
-    metrics._weight_change's is, so an exact half stays a half (+0.05 kg reads +0.1 kg), and get_progress rounds it to
-    1 dp, as log_bodyweight's change is (the summary and exact read the 2 dp figure). kcal_average: the
+    kcal_days_logged}, {day: why} of the days with food that the last two leave out (days.food), and Weighed, None with no
+    weigh-in. bodyweight_change_kg: the latest weigh-in less the one nearest to 84 days before (body.near), at 2 dp, None with none
+    near it. kcal_average: the
     mean kcal of each day whose food counts in the 84 days ending today, whole, None with none; days summed by effective
     date, as get_trends' calories are. Two reads: the weigh-ins and the food entries from 83 days before today."""
     window = metrics.TWELVE_WEEKS_DAYS
-    weighed = [(metrics.on_or_before(b.date, today), b.kg) for b in body.weigh_ins(s, user_id, today)]
-    weighed = body.series(weighed, today)
-    now = metrics.bodyweight_average(weighed, today)
-    then = metrics.bodyweight_average(weighed, today - timedelta(days=window))
-    change = None if now is None or then is None else round(now - then, 2) + 0.0
+    points = [(b.date, b.kg) for b in body.weigh_ins(s, user_id, today)]
+    latest = body.latest(points, today)
+    weighed = latest and Weighed(latest[1], body.near(points, today, today - timedelta(days=window)))
+    change = round(weighed.now - weighed.then[1], 2) + 0.0 if weighed and weighed.then else None
     eaten = s.scalars(select(FoodEntry).where(FoodEntry.user_id == user_id, FoodEntry.deleted_at.is_(None),
                                               FoodEntry.date >= today - timedelta(days=window - 1)))
     logged: dict = {}
@@ -205,7 +209,7 @@ def _same_weeks(s, user_id: int, today: date) -> tuple[dict, dict]:
     totals, left = food.split(logged)
     return {"days": window, "bodyweight_change_kg": change,
             "kcal_average": int(round(sum(totals.values()) / len(totals))) if totals else None,
-            "kcal_days_logged": len(totals)}, {day: food.left[day] for day in left}
+            "kcal_days_logged": len(totals)}, {day: food.left[day] for day in left}, weighed
 
 
 def _signed(value: float, quantity: str, units=None) -> str:
@@ -260,19 +264,20 @@ def _trend_words(points: list, today: date, quantity: str, units) -> str:
             f"{metrics.PROJECTION_DAYS // 7} weeks.")
 
 
-def _moved_words(name: str, history: dict, today: date, units, same_weeks: dict | None, without: str = "") -> str:
+def _moved_words(name: str, history: dict, today: date, units, same_weeks: dict | None, weighed: Weighed | None, without: str = "") -> str:
     """The one-lift summary's sentences on moved: per measure its best and its changes (moves), then same_weeks_words."""
     text = "".join(f" {x}" for held in moves(name, history, today, units) for x in (held.best, *held.changes))
-    said = same_weeks_words(same_weeks, units, without)
+    said = same_weeks_words(same_weeks, weighed, today, units, without)
     return f"{text} {said}" if said else text
 
 
-def same_weeks_words(same_weeks: dict | None, units, without: str = "") -> str:
+def same_weeks_words(same_weeks: dict | None, weighed: Weighed | None, today: date, units, without: str = "") -> str:
     """same_weeks in one sentence, "" with no figure in it. without: what it leaves out, in words (days.without)."""
     if same_weeks is not None:
         parts = []
         if same_weeks["bodyweight_change_kg"] is not None:
-            parts.append(f"body weight {_signed(same_weeks['bodyweight_change_kg'], 'bodyweight_derived', units)}")
+            parts.append(f"body weight {_signed(same_weeks['bodyweight_change_kg'], 'weigh_in', units)} since "
+                         f"{formatting.day(weighed.then[0], today)} to {formatting.show(weighed.now, 'weigh_in', units=units)} now")
         if same_weeks["kcal_average"] is not None:
             logged = same_weeks["kcal_days_logged"]
             parts.append(f"{formatting.show(same_weeks['kcal_average'], 'kcal')} a day on "
@@ -303,7 +308,7 @@ def _slope_per_week(points: list, today: date) -> float | None:
 
 
 def _lift_words(name: str, history: dict, today: date, units, whole: bool, records: dict | None = None,
-                same_weeks: dict | None = None, without: str = "") -> str:
+                same_weeks: dict | None = None, weighed: Weighed | None = None, without: str = "") -> str:
     """One lift's sentences for the summary. whole: the one-lift view, with the best set and the trend, then how it
     has moved and the same 12 weeks (_moved_words; same_weeks unrounded, without); else its first sentence, its sessions and,
     when that sentence gives an estimated max or most reps, the day of that measure's best, on one line: "Back Squat:
@@ -312,7 +317,7 @@ def _lift_words(name: str, history: dict, today: date, units, whole: bool, recor
     one line "Plank: longest hold 90 s, 3 sessions.", with no day of a best: its record can be a weighted set's."""
     text, measure = _today_words(name, history, today, units, whole, records)
     if whole:
-        return text + _moved_words(name, history, today, units, same_weeks, without)
+        return text + _moved_words(name, history, today, units, same_weeks, weighed, without)
     return text[:-1] + _best_on(name, history, today, measure) + "."
 
 
@@ -471,18 +476,16 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
             # same_weeks only beside a 12-week change, the window it shares: with no moved entry, or none with a
             # change_12_weeks (a carry, a lift first logged under 12 weeks ago), it is null and has no sentence.
             changed = any(m["change_12_weeks"] is not None for m in one["moved"])
-            raw, left = _same_weeks(s, user.id, today) if changed else (None, {})  # the summary's figures
+            raw, left, weighed = _same_weeks(s, user.id, today) if changed else (None, {}, None)  # the summary's figures
             without = days.without(left)
-            one["same_weeks"] = None if raw is None else raw if exact else {
-                **raw, "bodyweight_change_kg": None if raw["bodyweight_change_kg"] is None
-                else formatting.rounded(raw["bodyweight_change_kg"], "bodyweight_derived")}
+            one["same_weeks"] = raw
             out = {"today": today.isoformat(), "lift": one, "how": HOW + AHEAD_HOW + trends.food_how(left),
                    "summary": note or _lift_words(only, history, today, units, whole=True, records=records,
-                                                  same_weeks=raw, without=without),
+                                                  same_weeks=raw, weighed=weighed, without=without),
                    "links": {"progress_lift": links.lift_page(only)}}
             if not for_page:
                 return _with_note(_bounded(out), note)
-            return _with_note({**_for_page(out, history, records, units),
+            return _with_note({**_for_page(out, history, records, units), "weighed": weighed,
                                **({"food_without": without} if without else {})}, note)
 
         if several is not None:

@@ -93,19 +93,21 @@ def block_words(one: Mapping) -> str:
 def _set(one: Mapping) -> dict:
     """One of lifts.whole_sets as Today draws it: says, its number and what the whole of it was; text, all of it in a line;
     parts, each {figure: "60 kg × 6", beside: what was said of that part, block: what stands in its block, high: the
-    height of the block, in tenths of the set's heaviest part, so that a drop steps down}. A plain set is one part."""
+    height of the block, in tenths of the set's heaviest part, so that a drop steps down}. A plain set is one part. warm: it was
+    a warm-up, which no count of sets takes in."""
     heaviest, parts = max((part["weight_kg"] or 0 for part in one["parts"]), default=0), []
     for part in one["parts"]:
         figure, _, beside = UNIT_SPACE.sub("\u00a0", part["words"]).partition(", ")
         high = 10 if heaviest <= 0 else max(5, round((part["weight_kg"] or 0) / heaviest * 10))
         parts.append({"figure": figure, "beside": beside, "block": block_words(part), "high": high})
-    return {"says": one["text"].partition(": ")[0], "text": one["text"], "parts": parts}
+    return {"says": one["text"].partition(": ")[0], "text": one["text"], "parts": parts,
+            "warm": bool((one["parts"][0].get("details") or {}).get("warm_up"))}
 
 
 def lifts(session: Mapping, units=None) -> list[dict]:
     bests, whole = session.get("new_bests") or [], whole_sets(session["sets"], units)
     return [{"name": done.exercise, "sets": [_set(one) for one in whole if one["exercise"] == done.exercise],
-             "weight": show(done.heaviest, "weight_kg", units) if done.heaviest else "", "even": done.even,
+             "weight": show(done.heaviest, "weight_kg", units) if done.heaviest else "", "even": done.even, "pair": done.pair,
              "bests": [b for b in bests if b["exercise"] == done.exercise]} for done in glance.lifts_done(session["sets"])]
 
 
@@ -130,7 +132,7 @@ def weight(chart: Mapping | None, name: str, today: date, units=None, **more) ->
     ends = [formatting.day(p["date"], today) for p in (first, latest)]
     return {"svg": drawn.weight(chart, name, today=today, units=units, **more), "moved": glance.moved((first, latest), today, units),
             "weekly": chart["by"] == "week",
-            "lined": len(held) >= drawn.LINE_FROM, "several": chart["weigh_ins"] > len(held),
+            "several": chart["weigh_ins"] > len(held),
             "from": f"{ends[0]}, {show(first['kg'], 'weigh_in', units, unit=False)}",
             "to": "Today" if latest["date"] == str(today) else ends[1]}
 
