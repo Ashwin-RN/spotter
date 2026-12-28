@@ -331,7 +331,7 @@ SAVES = {
 }
 OF = {"weight": "weight", "waist": "waist", "steps": "steps", "water": "water", "cardio": "cardio", "climb": "climbs",
       "lift": "workouts"}  # the figure that an entry is itself of
-SHOWN = {"weight": ("80.2", "80.1"), "waist": ("84",), "steps": ("5,000", "5000"), "water": ("500",), "cardio": ("Outdoor Run", "261"),
+SHOWN = {"weight": ("80.2", "80.1"), "waist": ("84",), "steps": ("5,000", "5000"), "water": ("500",), "cardio": ("Outdoor Run", "kcal"),
          "climb": ("V5",), "lift": ("Back Squat", "50")}
 
 

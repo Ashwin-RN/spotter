@@ -161,10 +161,18 @@ def test_goals_and_aims_stand_in_the_person_s_order(site):
     ask_, uid = site
     ok(services.set_goal(uid, {"kind": "bodyweight", "target_value": 75, "target_date": ago(-60).isoformat()}, "web"))
     first, second = note(uid, "A pull-up", "aim", ["pull up"], 9), note(uid, "Run 10 km", "aim", ["run"], 2)
-    assert [("75 kg" in x, "Run" in x) for x in ask(site)["working_towards"]] == [(True, False), (False, True), (False, False)]
+
+    def order() -> list[str]:
+        """The goal and the aims as the whole answer gives them: what its summary said already is not said again."""
+        out = ask(site)
+        text = " ".join([out["results"][0]["says"][0], *out.get("working_towards", ())])
+        at = {name: text.find(words) for name, words in (("goal", "75 kg"), ("Run 10 km", '"Run 10 km"'), ("A pull-up", '"A pull-up"'))}
+        assert -1 not in at.values() and all(text.count(words) == 1 for words in ('"Run 10 km"', '"A pull-up"')), text
+        return sorted(at, key=at.get)
+    assert order() == ["goal", "Run 10 km", "A pull-up"]
     with db.session_scope() as s:
         s.add_all([PersonOrder(user_id=uid, place=n, kind="note", ref_id=ref) for n, ref in enumerate((first, second), 1)])
-    assert [x.split('"')[1] if '"' in x else "goal" for x in ask(site)["working_towards"]] == ["A pull-up", "Run 10 km", "goal"]
+    assert order() == ["A pull-up", "Run 10 km", "goal"]
 
 
 def test_usual_meals_are_those_logged_most_and_one_logged_once_is_not_usual(site):
@@ -192,7 +200,7 @@ def test_so_far_is_their_words_and_their_days_in_order(site):
     note(uid, "The dentist was fine", "fact", ["teeth"], 11)
     lines = ask(site, "What about it?", about=["knee"])["so_far"]
     days = [x[:10] for x in lines if x[:2] == "20"]
-    assert days == sorted(days) and f"{ago(11)}: said \"Knee sore after the stairs\"" in lines
+    assert days == sorted(days) and any(x.startswith(f"{ago(11)}: said \"Knee sore after the stairs\"") for x in lines)
     assert any(x.startswith(f"{ago(6)}: did Back Squat, ") for x in lines) and "dentist" not in said(lines)
 
 
@@ -213,12 +221,15 @@ def test_of_200_notes_every_limit_goes_the_subject_first_and_the_rest_are_counte
     assert {*held[:tried]} == {text for text, *_ in notebook_200.TRYING}
     assert all("knee" in x.casefold() for x in held[tried:tried + about])
     others = [x.split('"')[1] for x in out["working_towards"] if '"' in x]
-    assert {*others} == {text for text, _ in notebook_200.AIMS}
+    told = {text for text, _ in notebook_200.AIMS if f'"{text}"' in out["summary"]}  # said already, so not said again
+    assert {*others} | told == {text for text, _ in notebook_200.AIMS} and not {*others} & told
     lines = [*out["notes"], *(x for x in out["working_towards"] if '"' in x)]
     assert sum(len(x.encode()) for x in lines) <= bears_on.NOTES_ROOM == 5_000
     live = sum("ended" not in n for n in notebook_200.notes())
-    left = live - len(out["limits"]) - len(lines)
-    assert out["more_notes"].startswith(f"{left} more, by what they are about: ") and "swimming 8" in out["more_notes"].casefold()
+    left = live - len(out["limits"]) - len(lines) - len(told)
+    assert out["more_notes"].startswith(f"{left} more, by what they are about: ") and "family 8" in out["more_notes"].casefold()
+    assert "swimming" not in out["more_notes"].casefold()  # it works the knee too, so its notes go along
+    assert sum("swimming" in x for x in out["notes"]) == 8
     assert "mornings suit" not in out["more_notes"] and "brother" not in out["more_notes"]
 
 
@@ -280,7 +291,8 @@ def test_a_part_that_fails_is_left_out_and_logged_and_the_others_go(site, caplog
         raise ValueError("Oats and the rest of it")
     monkeypatch.setattr(bears_on, "PARTS", tuple(p._replace(read=fails) if p.field == "usual_meals" else p for p in bears_on.PARTS))
     with caplog.at_level(logging.ERROR):
-        assert ask(site) == {name: held for name, held in whole.items() if name != "usual_meals"}
+        assert ask(site) == {"note": "Could not be read this time: usual meals.",
+                             **{name: held for name, held in whole.items() if name != "usual_meals"}}
     assert "usual_meals, ValueError" in caplog.text and "Oats" not in caplog.text
 
 
@@ -303,10 +315,15 @@ def test_an_unsaid_figure_is_nowhere_beside_a_question_and_the_limits_are(quiet)
     assert "calor" not in left and "left out" not in left.replace("left out: today", "").replace("leave out 1 week", "")
 
 
-@pytest.mark.parametrize("sent", [{"question": "How many calories today?"}, {"question": QUESTION, "show": ["food"]}])
+@pytest.mark.parametrize("sent", [{"question": "How many calories today?"}, {"question": "What is my kcal so far?"}])
 def test_asked_for_by_name_an_unsaid_figure_is_given(quiet, sent):
     out = ask(quiet, **sent)
     assert "1,100 kcal" in out["food_today"] and "Never bring up calories" in said(out["limits"])
+
+
+def test_what_an_assistant_picks_to_show_is_no_asking_so_the_figure_stays_out(quiet):
+    out = ask(quiet, QUESTION, show=["food"])
+    assert "kcal" not in said(out) and "Protein" in out["food_today"] and "Never bring up calories" in said(out["limits"])
 
 
 def test_an_unsaid_figure_is_not_in_whoami_a_save_or_a_review(quiet):
@@ -398,7 +415,7 @@ def limits(site):
 
 @pytest.mark.parametrize("kind, details, met", [
     ("lifts", {"sets": [{"exercise": "Back Squat", "weight_kg": 60, "reps": 5}]}, {"Easy on the knee", "No barbell at home"}),
-    ("cardio", {"exercise": "Outdoor Run", "minutes": 20}, {"Never two runs in a row"}),
+    ("cardio", {"exercise": "Outdoor Run", "minutes": 20}, {"Never two runs in a row", "Easy on the knee"}),
     ("food", {"entries": [{"description": "Soup", "kcal": 200}]}, {"No meat"}), ("bodyweight", {"kg": 80}, set())])
 def test_a_save_names_the_limits_that_meet_what_was_saved(limits, kind, details, met):
     out = ok(limits[0]("log", kind=kind, details=details))

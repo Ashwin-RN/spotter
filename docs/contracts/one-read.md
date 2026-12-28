@@ -95,3 +95,11 @@ Another file the change needs: say which and why in the hand-over.
 5. A call as it is sent today answers with the same bytes as before the change, over the questions the tests already hold.
 6. Each new test is seen to fail with its rule taken out.
 7. Old tests that go red are listed with the reason, by group. None is edited in the build.
+
+## Note, 2026-12-28: what the review of the joined code settled
+
+1. **E1 and G stand.** A save's answer has no figure that is unsaid, at any depth: an entry that is itself of one, such as a waist or a climb, says its kind, its id and its day. What waits for the person's yes is said whole, as nobody can say yes to a number they are not told.
+2. **E2, asked for by name.** What a person asks counts, and not what an assistant puts in `show` beside their question. A word that keeps a figure out ("without calories, weight or sleep") is no asking for it. With no question sent, what `show` names is given.
+3. **E1 for lifts, runs and climbs.** Each goes when its own figure is unsaid. One that the question names is still given.
+4. Two notes can be shown by one name, any bench and Bench Press. A drop by that name lists both and asks which.
+5. An aim about a meal counts the days with that meal, and not every day with food.
