@@ -696,8 +696,8 @@ def bodyweight_chart(weigh_ins: list, goals: list[Goal], today: date, since: dat
     the open bodyweight goal, the first of goals as given (bodyweight_view gives them by id). None with fewer than CHART_DAYS days
     to draw: held_in says why.
 
-    by: "day", or "week" over a period longer than body.LINE_DAYS. A point is of one of them: kg is its weigh-in, or the average
-    of its weigh-ins, and then it says how many (weigh_ins). date is the real date of a day's entries, when they share one, else
+    by: "day", or "week" over a period longer than body.LINE_DAYS. A point is of one of them: kg is the day's weigh-in, the
+    later of two, or the average of a week's, and then it says how many (weigh_ins). date is the real date of a day's entries, when they share one, else
     the day they count on; a week's is its first day. latest: the latest weigh-in, as logged. breaks: the last day before each
     break in every weigh-in (day_rules.breaks). No figure here is smoothed or rounded."""
     if held_in(weigh_ins, today, since)["days"] < CHART_DAYS:

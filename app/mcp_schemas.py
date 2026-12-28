@@ -1205,6 +1205,8 @@ class Amount(BaseModel):
     was: float | None = Field(description="What it was before this call, or null.")
     says: str | None = Field(description="The amount in words, ready to quote.")
     revision: int | None = Field(default=None, description="Of the row goal_id names. Null for one kept with the settings.")
+    undo: dict | None = Field(default=None, description="What set_goal takes to put it back as it was, if they ask. Null when "
+                                                       "this call changed nothing.")
 
 
 class SetGoalResult(BaseModel):

@@ -102,6 +102,7 @@ from app import calllog, db, fitness_store, formatting, links, rules, users
 from app.fitness_store import ActivityCardio as CardioEntry, FoodLog as FoodEntry, FoodSaved as SavedFood
 from app.models import IMPORTED, UsdaFood, User
 from app.services import common, targets, usda, weight
+from app.services.targets import settings as targets_now  # by a name of its own: targets is what a day's functions are handed
 from app.services.common import (
     check_by, check_data, check_read_limit, check_write_limit, dedupe_key, duplicate_note, entry_changed, entry_id,
     keep_version, lock_user, logged_under, no_account, not_authorized, not_found, owned, truthy,
@@ -204,7 +205,7 @@ def day_macros(user, food_rows: list, targets: dict | None = None, known: bool =
     does; target_g the person's daily goal or null; left_g the goal minus g (g as 0 while null), at 1 dp, or null with
     no goal. targets and known: of that day, as day_numbers takes them."""
     held = {m: [getattr(e, m) for e in food_rows if getattr(e, m) is not None] for m in rules.MACROS}
-    goals = {m: getattr(user, MACRO_TARGETS[m]) if targets is None else targets[MACRO_TARGETS[m]] for m in rules.MACROS}
+    goals = {m: (targets or targets_now(user))[MACRO_TARGETS[m]] for m in rules.MACROS}
     if not any(held.values()) and all(goal is None for goal in goals.values()):
         return None
     out = {}
@@ -222,7 +223,7 @@ def day_numbers(user, food_rows: list, cardio_rows: list, targets: dict | None =
     known, and not_known names the total, 0 since a number has to be there."""
     total = sum(int(e.kcal) for e in food_rows)
     estimated = sum(int(e.kcal) for e in food_rows if e.source == "claude_estimate")
-    target = user.calorie_target_kcal if targets is None else targets["calorie_target_kcal"]
+    target = (targets or targets_now(user))["calorie_target_kcal"]
     net = None
     if user.add_back_exercise_kcal and known:
         burned = sum(int(c.estimated_kcal if c.estimated_kcal is not None else (c.machine_kcal or 0))
