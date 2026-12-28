@@ -25,6 +25,7 @@ from app.want_store import PersonWant
 from app.wants import BY_NAME, QUESTIONS, Choice
 
 TOWARDS, SAID = "towards", "said"
+TOWARDS_ASKS, TOWARDS_SAID = "What do you work towards?", "Answered: your goals and notes hold it"
 
 
 class Wants(NamedTuple):
@@ -87,6 +88,15 @@ def put(s, user_id: int, wanted: tuple[tuple[str, int], ...]) -> None:
 
 def wishes(wants: Wants) -> str | None:
     return " ".join(choice.wish for question in QUESTIONS if (choice := wants.held.get(question.name))) or None
+
+
+def as_read(row: PersonWant) -> tuple[str, str | None]:
+    """(the question, the answer) of a row in the words a person reads: as it is kept where the table no longer has it."""
+    if row.name == TOWARDS:
+        return TOWARDS_ASKS, row.answer and TOWARDS_SAID
+    question = BY_NAME.get(row.name)
+    choice = question.of(row.answer) if question else None
+    return question.asks if question else row.name, choice.words if choice else row.answer
 
 
 def answered(wants: Wants) -> dict[str, str]:

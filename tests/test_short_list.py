@@ -43,14 +43,37 @@ NOW_SENT_AS = {
     ("log", "body_region"): ("about", ["a part of the body"]),
     ("log", "until"): ("lasts", ["until changed", "passing", "its last day as YYYY-MM-DD"]),
     ("log", "for_date"): ("lasts", ["its last day as YYYY-MM-DD"]),
+    # first-chat.md, A3 and B1: the question of 5 answers is gone, and what they work towards is put in their own order.
+    ("update_settings", "focus"): ("towards", ["the most important first", "open goals as goal:3", "aims as note:12", "null skips"]),
 }
 
 # What was told in other words, or is told no more, each with the words that stand for it now.
 REWORDED = {
+    # edit_entry's words, shortened on 2026-12-28 so that a limit's figures fit under its own ceiling
+    "a lift session, a weigh-in, a measurement, a food entry, a cardio entry, a climb, a kind of day, an event, a number or "
+    "a note.":
+        "a lift session, weigh-in, measurement, food entry, cardio entry, climb, kind of day, event, number or note.",
+    "The new notes of a lift session, a weigh-in, a measurement, a food entry, a cardio entry, a climb or a kind of day, up "
+    "to 2,000 characters.":
+        "The new notes of a lift session, weigh-in, measurement, food entry, cardio entry, climb or kind of day, up to 2,000 "
+        "characters.",
+    "Returns the entry before and after, and its new revision.": "Returns it before and after.",
+    "Several weigh-ins can share a day, and water and steps keep each event:": "Weigh-ins, water and steps can share a day:",
+    "A note's lift or activity; null clears it.": "A list of what it is about, 1 to 12 names: a lift or activity, a part of the body, kit such "
+        "as dumbbell, a figure such as sleep, food or weight, or any word of the person's own, such as wedding or new job.",
+    "A food entry's protein in grams, as the person stated them.": "A food entry's protein in grams, as stated.",
+    "A food entry's carbs in grams, as the person stated them.": "A food entry's carbs in grams, as stated.",
+    "A food entry's fat in grams, as the person stated them.": "A food entry's fat in grams, as stated.",
     "For one thing or several, such as a lift, measurements, sleep or food, or how two go together, call get_figures.":
-        "For how they are doing, as a whole, in one thing or several together, or on a goal, use get_figures.",
+        "For advice, a plan, a why, or how they are doing, use get_figures once, with question.",  # one-read.md, B
     "When advising, send context true to get_progress, get_trends or get_goals.":
-        "When advising, send context true to get_figures.",
+        "For advice, a plan, a why, or how they are doing, use get_figures once, with question.",  # the notes come with it
+    # The first chat, 2026-12-28: first-chat.md, A7 and A8 (no link to a page on setting up their AI: the rule is on the notes page),
+    # and B1 (what matters most is no question with 5 answers).
+    "How the person sets up their own AI for Spotter:": "and the rule for their own AI.",
+    "what to paste, and where.": "The Private notes page under Settings: where the person turns Keep my notes on or off, and the rule",
+    "What matters most to you right now?": "What they work towards, the most important first:",
+    "lift_heavier, put_on_muscle, lose_weight, get_fitter, stay_consistent.": "open goals as goal:3, aims as note:12, by id.",
     "Read import_entries' description first.": "Read import_entries' page first.",
     "Bodyweight and measurement.":  # the kinds that take details.mode, in a list's item: its words in a call of one say it
         "mode (text): Bodyweight: leave out. Measurement: for water and steps alone.",

@@ -645,8 +645,9 @@ def test_pick_is_a_rule_run_on_the_record(diary):
     assert [w for name, w in body if name == "area"] == ["chest", "shoulders", "back", "arms", "waist", "hips", "thighs", "calves"]
     lines = [name for name, w in body if name not in ("area", "muscles", "sets")]
     assert lines[:3] == ["weight", "waist", "chest"] and len(lines) <= pieces.PICKED
-    # then the main lifts (first-time-set-up.md, piece 3)
-    assert [name for name, _ in picked("trends")] == ["weight", "food", "workouts", "cardio", "lift", "lift", "lift"]
+    # What their goals are about first, the lift's, the weight's and the run's, as they were set; then by how much is logged in 28
+    # days, food before the workouts and the sets by muscle that go with them (first-chat.md, B3 and B8).
+    assert [name for name, _ in picked("trends")] == ["lift", "lift", "lift", "weight", "cardio", "food", "workouts", "muscles"]
     assert picked("progress")[0] == ("lift", "bench-press")
 
 

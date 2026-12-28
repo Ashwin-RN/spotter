@@ -99,6 +99,7 @@ def answer(uid, said):
 
 def test_40_things_said_are_each_let_in_or_not_with_one_answer(person):
     assert len(SAID) == 40 and sum(name.startswith("*") for name in SAID) >= 10
+    choose(person, keep=False, share=False)  # else a refusal offers a private note too: the test below
     told = {name: answer(person, sent) for name, (sent, _) in SAID.items()}
     wrote = [name for name, out in told.items() if "error" not in out]
     assert wrote == list(SAID)[:20] and len(rows(person)) == 20
@@ -111,6 +112,9 @@ def test_40_things_said_are_each_let_in_or_not_with_one_answer(person):
 def test_a_private_note_is_offered_only_where_notes_are_kept(person):
     offer = "A private note can hold it in your own words."
     sent = [SAID[name][0] for name in ("knee pain 4 of 10", "*testosterone 540 ng/dl", "*focus 7 of 10", "period started today")]
+    offered = f"{NOTHING} {offer}"
+    assert all(answer(person, one)["message"].endswith(offered) for one in sent)  # on from joining, by the boxes ticked
+    choose(person, keep=False, share=False)
     assert all(offer not in answer(person, one)["message"] for one in sent)
     choose(person, keep=True, share=False)
     assert all(answer(person, one)["message"].endswith(f"{NOTHING} {offer}") for one in sent)

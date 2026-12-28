@@ -150,12 +150,15 @@ SENT = {"time_zone": ("Asia/Kolkata", "Europe/London"), "calorie_target_kcal": (
 
 def test_a_setting_is_checked_kept_read_and_said_by_its_row(site):  # noqa: F811
     _, _, uid, _ = site
+    goal = ok(services.set_goal(uid, {"kind": "bodyweight", "target_value": 75, "start_value": 80, "target_date": "2027-06-01"}, "web"))["id"]
+    given = {**SENT, "towards": (None, [f"goal:{goal}"])}  # what they work towards: a skip, which takes no order back, then one
+    kept_as = {f"goal:{goal}": (("goal", goal),)}
     for name, row in account.SETTABLE.items():
-        for value in SENT.get(name, (40, None)):
+        for value in given.get(name, (40, None)):
             out = ok(services.update_settings(uid, {name: value}, "web"))
             assert out["changed"] == [name] and out["summary"].startswith(f"{row.said(value)}. Today is ")
             with db.new_session() as s:
-                assert row.read(s, s.get(User, uid)) == value
+                assert row.read(s, s.get(User, uid)) == (kept_as[value[0]] if name == "towards" and value else value)
             assert ok(services.update_settings(uid, {name: value}, "web"))["changed"] == []
         refused = services.update_settings(uid, {name: {"a": 1}}, "web")
         assert refused["error"] == row.check({"a": 1})[1]["error"]

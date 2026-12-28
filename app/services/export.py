@@ -113,8 +113,9 @@ from sqlalchemy.orm import aliased
 
 from app import details, fitness_store, import_store, measure_store, memory_store, shape_store, shapes
 from app import weight_store as store
-from app import db, formatting, users, wants
+from app import db, formatting, users
 from app.models import Exercise, ExerciseAlias, Feedback, User
+from app.services import wants as kept_wants
 from app.services.common import VERSION_DAYS, no_account, version_sets
 from app.want_store import PersonWant
 
@@ -667,10 +668,8 @@ def _files(s, user: User, names: dict, climbs, words: dict):
 
 
 def _answer_row(user: User, row: PersonWant) -> list:
-    """A row of your_answers.csv, in the words of app/wants.py: as it is kept where the table no longer has it."""
-    question = wants.BY_NAME.get(row.name)
-    choice = question.of(row.answer) if question else None
-    return [question.asks if question else row.name, choice.words if choice else row.answer, users.today_for(user, row.at)]
+    """A row of your_answers.csv, in the words a person reads (app/services/wants.py)."""
+    return [*kept_wants.as_read(row), users.today_for(user, row.at)]
 
 
 def _columns(s, model, columns, user_id: int) -> tuple[list[str], object]:

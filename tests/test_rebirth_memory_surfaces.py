@@ -115,10 +115,13 @@ TEXTS = (SHOULDER, HOME, GYM, "Likes morning sessions.", "Likes evening sessions
 
 def test_with_keep_off_the_page_offers_the_choices_with_the_warning_and_shows_the_notes_with_no_form(site):
     client, _, uid, _ = site
+    never = choices_form(page_of(client, PAGE))  # a person who never chose: on, by the boxes ticked at the sign-up
+    assert drawn(never) == 0 and never.count("checked") == 2
+    choose(uid, False, False)
     page = page_of(client, PAGE)
     assert len(forms(page)) == 1  # the choices alone: no note form while keep is off
     form = choices_form(page)
-    assert drawn(form) == 0 and KEY_LAST.search(form)
+    assert drawn(form) == 1 and KEY_LAST.search(form)
     assert 'name="keep"' in form and 'name="share"' in form and "checked" not in form
     warning = "With keep off, nothing more is saved and nothing goes to your assistant. The notes you have stay here"
     assert warning in page
@@ -279,6 +282,7 @@ def test_a_bad_note_from_the_page_is_refused_in_the_pages_words_and_nothing_is_w
 
 def test_with_keep_off_no_note_action_writes(site):
     client, _, uid, _ = site
+    choose(uid, False, False)
     refused = post(client, PAGE, action="add", text=SHOULDER, kind="limit", about="body", lasts="until changed")
     assert refused.status_code == 400 and notes(uid) == 0
 
@@ -398,8 +402,10 @@ def test_the_ticked_box_adds_context_json_with_the_choices_notes_revisions_and_s
 
 def test_with_keep_off_a_ticked_export_carries_the_choices_alone(site):
     client, _, uid, _ = site
+    choose(uid, False, False)
     files = services.export_data(uid, notes=True)["files"]
-    assert json.loads(files["context.json"]) == {"choices": None, "notes": [], "revisions": [], "order": []}
+    choices = {"keep": False, "share": False, "revision": 1, "updated_at": "2026-12-17T12:00:00+00:00"}
+    assert json.loads(files["context.json"]) == {"choices": choices, "notes": [], "revisions": [], "order": []}
 
 
 def test_the_export_registry_names_the_three_tables_and_never_writes_them_by_default():

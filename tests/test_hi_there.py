@@ -39,10 +39,11 @@ from .test_web import plant_session, session_of, sign_in, web_client  # noqa: F4
 
 # ---------------------------------------------------------------- the contract's words
 
-NOTE = ("Nothing is logged on this account yet. Offer once to set Spotter up together, as setup.how says. Give the "
-        "person links.hi_there once, last in your reply: it is a short read on how to set up, what to say and what "
-        "Spotter works out. It has nothing to fill in.")
-SETUP_OFFER = "Offer once to set Spotter up together, as setup.how says."  # in NOTE while setup is there
+NOTE = ("Nothing is logged on this account yet. Give the person links.hi_there once, last in your reply: it is a short "
+        "read on how to set up, what to say and what Spotter works out. It has nothing to fill in.")
+# In first_log while a question was never asked, and in no note (first-chat.md, A5).
+SETUP_OFFER = ("End this reply by offering, once, to set Spotter up with them: a few short questions on what they work towards "
+               "and how they like their answers. setup in whoami has them, and how to keep what they say.")
 LINK_DESCRIPTION = ("A short read for the person: what to say, what Spotter keeps and how to bring history over from "
                     "another app. Give it when new_account_note is present, or when the person asks what Spotter can "
                     "do.")
@@ -51,19 +52,34 @@ FIELD_DESCRIPTION = ("Present only while nothing is logged on the account: no en
 NOTE_SENTENCE = "If it carries new_account_note, do what it says."
 SENTENCE = "If it carries setup, walk setup.missing as setup.how says."
 HOW_ZONE = "time_zone: it is needed before anything is logged, so do as time_zone_note says."
-HOW_ASK = ("questions: ask them once, and only when the person greets Spotter or asks to set it up, or when new_account_note "
-           "or first_log says to offer it. Ask them all together, with your app's own buttons if it has them, and say that "
+HOW_WHEN = "Ask only when the person greets Spotter or asks to set it up, or once when first_log says to offer it."
+HOW_FIRST = (
+    "first: ask these in one message, word for word, and say that each can be skipped. Keep what they say in their words: a "
+    "number and a date is a goal, with set_goal; anything else they work towards is a note, kind aim; what to keep in mind, a "
+    "note, kind limit; their week, a note, kind fact. \"By summer\" stays \"by summer\", \"maybe\" stays maybe, somebody else's "
+    "wish stays theirs. Then update_settings with towards: each as goal:3 or note:12, by its id, the most important first, or "
+    "null when none was kept. Then one message: what was kept, line by line; one follow-up that fits, a missing date or "
+    "number, or two goals that pull apart, pointed out and never forced; and questions, if there are any. Never ask about an "
+    "injury, a medicine, age or sex, and ask today's weight only for a weight goal.")
+HOW_ASK = ("questions: picks with choices. Ask them all together, with your app's own buttons if it has them, and say that "
            "each can be skipped. Save them in one update_settings: under each name the value they pick, null for a skip.")
-HOW_AI = "links.your_ai is how to set up their own AI for Spotter: offer it once, after that."
+FIRST = [  # the 3 open questions, word for word (first-chat.md, A1)
+    "What are you working towards? Say it your way, as many things as you like, the most important first. Getting better at a "
+    "sport, a first 10k, a stronger squat, a lighter body, more energy, keeping up with the kids, or only keeping a record: "
+    "anything goes.",
+    "Is there anything I should always keep in mind? The time you have, what you train with, a coach's plan, or something you "
+    "would rather I never bring up.",
+    "If you like, what does your usual week look like?"]
 SETUP_FIELD = ("Present while the time zone is not set or a question of Spotter's was never asked. missing: time_zone, or the "
-               "question's name. how: when and how to ask. questions: each one never asked, with its choices.")
+               "question's name. how: when and how to ask. first: the open questions, towards in missing. questions: each one "
+               "never asked, with its choices.")
 MISSING_FIELD = "What is missing: time_zone, and the name of each question never asked."
 HOW_FIELD = "When to bring setup up, and how to ask."
 TARGETS_FIELD = "The person's targets."
 SECTION = """## A new person
 
-- The answer to the first entry ever logged carries `first_log`, once: it offers the questions below, or a
-  first goal when they were already asked, and says that past history can be brought in from another app.
+- The answer to the first entry ever logged carries `first_log`, once: it offers to set Spotter up, or a
+  first goal when every question was already asked, and says that past history can be brought in from another app.
 - While nothing is logged, `whoami` carries `new_account_note`: no live entry, no saved food and no open goal.
 - Claude then gives the person `links.hi_there` once, last in the reply.
 - The link is a short read: what to say, what Spotter keeps and how to bring history over. It has nothing to fill in.
@@ -72,22 +88,35 @@ SECTION = """## A new person
 """
 SETTING_UP = """## Setting up
 
-- Spotter asks 4 questions, once, and the answers decide what it adds, never what the person asks for:
-  what matters most to them now (`focus`), whether a next step in training is suggested (`next_step`), how
-  detailed answers are (`detail`), and how a missed target comes up (`missed`).
-- While one was never asked, or no time zone is set, `whoami` carries `setup`: `missing`, `how`, and each
-  question with its choices. Claude asks them together. Each can be skipped, and a skip is not asked again.
-- `update_settings` saves the answers, null for a skip, and changes one at any time. `whoami` reads them back
-  as `wants`. The call that settles the last one carries `offer`, a first goal, while no goal is open.
+- It takes one line to any AI that has Spotter: "Set up Spotter with me, and use it for my diet and exercise in
+  all our chats."
+- Claude asks 3 open questions in one message: what they work towards, what to always keep in mind, and what
+  their usual week looks like. A number and a date is kept as a goal, any other thing they work towards as a
+  note of kind aim, what to keep in mind as a limit, their week as a fact.
+- `update_settings` takes `towards`: their goals and aims as `goal:3` or `note:12`, the most important first.
+  Those named go first, and the rest keep their order after them, so one name puts it first at any time. One
+  that is not theirs, is closed or is no aim is refused by name, and nothing is written. With notes off or
+  private it takes goals alone.
+- Then Claude says what was kept, and asks the picks, which decide what Spotter adds and never what the person
+  asks for: whether a next step in training is suggested (`next_step`), how detailed answers are (`detail`),
+  and how a missed target comes up (`missed`).
+- While one was never asked, or no time zone is set, `whoami` carries `setup`: `missing`, `how`, the open
+  questions in `first`, and each pick with its choices in `questions`. Each can be skipped, and a skip is not
+  asked again, by any AI. A skip takes back no order they gave.
+- Claude asks when the person greets Spotter or asks to set it up, and offers it once with the first entry.
+- Never asked: an injury, a medicine, age or sex. Today's weight only for a weight goal.
+- `update_settings` saves the answers, null for a skip, and changes one at any time. `whoami` reads the picks
+  back as `wants`. The call that settles the last one carries `offer`, a first goal, while no goal is open.
 - A goal or a target is set only on the person's yes, with their own number.
-- `links.your_ai` is how the person sets up their own AI for Spotter. Claude offers it once.
 """
 CANNOT_LINE = ("- Of injury, pain, recovery, form or health, it knows only what the person asked it to keep as a note,\n"
                "  in their words.")
 STEPS = ("time_zone", "weigh_in", "lift_session", "goal", "calorie_target", "sessions_target", "cardio_target",
          "saved_food", "routine", "import")
-# What whoami's setup asks for (first-time-set-up.md, piece 6): the questions of app/wants.py, and before them a time zone.
-ASKED = ["focus", "next_step", "detail", "missed"]
+# What whoami's setup asks for (first-time-set-up.md, piece 6, and first-chat.md, A): the open questions, which go by one name,
+# then the picks of app/wants.py, and before them all a time zone.
+OPEN = "towards"
+ASKED = [OPEN, "next_step", "detail", "missed"]
 ROUTINE_FUNCTION = "save_routine"
 ROUTINE = {"name": "Push day", "lifts": [{"exercise": "Bench Press", "sets": 3, "reps": 8}]}
 FEEDBACK_FUNCTION = "send_feedback"
@@ -196,8 +225,9 @@ ROUTINES = "Routines. Your fixed workouts by name, each with what you usually do
 KEEPS_PART = (
     "What Spotter keeps", *KEEPS,
     "Targets. Calories, protein, carbs and fat a day, lift sessions a week and cardio minutes a week.",
-    "{routines}", "Climbs. Each with its grade and tries. You add them from Settings.",
-    "Notes. Any entry can carry one. Private notes about you are kept only once you turn them on in Settings.",
+    "{routines}", "Climbs. Each with its grade, and its tries if you say. Tell your assistant, or add one from Settings.",
+    "Notes. Any entry can carry one. Private notes hold what you tell your assistant about yourself. The boxes you tick when "
+    "you join turn them on, and Settings turns them off.",
     "What it does not do",
     "It gives no medical advice, and knows nothing of injury, pain, form or recovery but what your notes say.",
     # units.md, the hi page's line: a person picks kg or lb and km or miles.
@@ -216,7 +246,7 @@ YOUR_DATA_WORDS = (SWITCH_LINE, "Export. Settings gives you everything you have 
                    "deleted.",
                    "Delete your account. On Settings. It removes every entry and your sign-in, and it cannot be undone.")
 HI_WORDS = ("Hi there", "A fitness log you keep by talking to your assistant.",
-            "Set up your AI first: you send it one message, and it asks you 4 short questions.",
+            "Set up your AI first: you send it one message, and it asks you 6 short questions.",
             "To start, say this to your assistant: Hi Spotter, help me set up.",
             "Your first day", "Things to say, in any order. Your assistant saves each one as you say it.",
             "Skip any of them, or say it another day.",
@@ -981,16 +1011,19 @@ def held(who: dict, new: bool) -> None:
 
 
 def missing(who: dict) -> list[str] | None:
-    """setup.missing, or None when whoami carries no setup. how is always the constants' words, for what is missing, and
-    questions are those of missing, each with every choice."""
+    """setup.missing, or None when whoami carries no setup. how is always the constants' words, for what is missing, first
+    is the open questions while they are missing, and questions are the picks of missing, each with every choice."""
     if "setup" not in who:
         return None
     asked = [name for name in who["setup"]["missing"] if name != "time_zone"]
-    assert list(who["setup"]) == ["missing", "how", *(["questions"] if asked else [])]
+    opened, picks = OPEN not in asked, [name for name in asked if name != OPEN]
+    assert list(who["setup"]) == ["missing", "how", *([] if opened else ["first"]), *(["questions"] if picks else [])]
     zone = "time_zone" in who["setup"]["missing"]
-    assert who["setup"]["how"] == " ".join([*([HOW_ZONE] if zone else []), *([HOW_ASK] if asked else []), HOW_AI])
+    assert who["setup"]["how"] == " ".join([*([HOW_ZONE] if zone else []), *([HOW_WHEN] if asked else []),
+                                            *([] if opened else [HOW_FIRST]), *([HOW_ASK] if picks else [])])
+    assert who["setup"].get("first") == (None if opened else FIRST)
     assert [(q["name"], len(q["choices"])) for q in who["setup"].get("questions", [])] == [
-        (name, len(wants.BY_NAME[name].choices)) for name in asked]
+        (name, len(wants.BY_NAME[name].choices)) for name in picks]
     return who["setup"]["missing"]
 
 
@@ -1119,8 +1152,9 @@ def test_whoami_s_targets_carry_the_three_daily_goals_set_and_cleared(http):
 # ---------------------------------------------------------------- whoami: setup
 
 def settle(user_id: int, *names: str) -> None:
-    """Set the time zone, or answer a question with its first choice, as the person's assistant would."""
-    said = {name: "Europe/London" if name == "time_zone" else wants.BY_NAME[name].choices[0].value for name in names}
+    """Set the time zone, answer a pick with its first choice, or skip the open questions, as the person's assistant would."""
+    said = {name: "Europe/London" if name == "time_zone" else None if name == OPEN else wants.BY_NAME[name].choices[0].value
+            for name in names}
     assert services.update_settings(user_id, said, "claude")["changed"] == list(names)
 
 
@@ -1134,7 +1168,7 @@ def test_a_fresh_account_is_asked_the_time_zone_and_every_question_in_order(make
     assert missing(who) == ["time_zone", *ASKED] and list(who)[-3:] == ["setup", "summary", "sign_in"]
 
 
-@pytest.mark.parametrize("name", ["time_zone", "focus", "next_step", "detail", "missed"])
+@pytest.mark.parametrize("name", ["time_zone", "towards", "next_step", "detail", "missed"])
 def test_each_one_settled_alone_leaves_only_the_others(make_user, name):
     user_id = make_user(time_zone=None).id
     settle(user_id, name)
@@ -1149,7 +1183,9 @@ def test_settled_one_after_another_only_the_missing_ones_are_left_and_a_skip_nev
         settle(user_id, name)
         for who in (services.whoami(user_id), whoami(http, token)):
             assert missing(who) == (every[n + 1:] or None), name
-            assert (SETUP_OFFER in who["new_account_note"]) is (missing(who) is not None)  # nothing to do as setup.how says
+            assert who["new_account_note"] == NOTE
+        with db.new_session() as s:  # the offer to set up is first_log's, while a question was never asked
+            assert (SETUP_OFFER in account.first_offer(s, user_id)) is (every[n + 1:] != []), name
     services.update_settings(user_id, dict.fromkeys(ASKED), "claude")
     assert missing(services.whoami(user_id)) is None
 
@@ -1250,7 +1286,7 @@ def test_the_new_texts_are_the_contracts_and_none_says_page_or_form(http):
              "how field": schema["$defs"]["Setup"]["properties"]["how"]["description"],
              "targets": schema["properties"]["targets"]["description"],
              "section": section, "setting up": setting_up}
-    assert texts == {"note": NOTE, "how": f"{HOW_ASK} {HOW_AI}", "link": LINK_DESCRIPTION,
+    assert texts == {"note": NOTE, "how": f"{HOW_WHEN} {HOW_FIRST} {HOW_ASK}", "link": LINK_DESCRIPTION,
                      "field": FIELD_DESCRIPTION, "setup field": SETUP_FIELD, "missing": MISSING_FIELD,
                      "how field": HOW_FIELD, "targets": TARGETS_FIELD, "section": SECTION, "setting up": SETTING_UP}
     for where, text in texts.items():
@@ -1263,7 +1299,7 @@ def test_the_new_texts_are_the_contracts_and_none_says_page_or_form(http):
             assert [f for surface in surfaces for f in tr.check(text, surface)] == [], where
     # The directory policy: the two sentences left the description; each note says on its own what to do.
     assert NOTE_SENTENCE not in tool["description"] and SENTENCE not in tool["description"]
-    assert SETUP_OFFER in texts["note"]
+    assert SETUP_OFFER == agent_text.FIRST_LOG_QUESTIONS and SETUP_OFFER not in texts["note"]  # first_log makes the offer
     assert doc.index("## What \"today\" means") < doc.index("## A new person") < doc.index("## Setting up") \
         < doc.index("## What Claude may do")
     assert re.search(r"\n\n## Setting up\n\n", doc) and "\n\n## What Claude may do" in doc
@@ -1287,7 +1323,7 @@ def test_the_page_sending_test_reads_the_note_and_keeps_its_one_exception(http, 
     # switch decision 18, unchanged here (decision 11); DATA_RULE; C4c
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(agent_text.INSTRUCTIONS) == 4094  # first-time-set-up.md, the note of 2026-12-27: the new order, the past first
+    assert len(agent_text.INSTRUCTIONS) == 4074  # one-read.md: get_figures once, with question, and answers carry notes
 
 
 def test_the_new_names_are_in_whoami_alone_in_the_published_list(http):

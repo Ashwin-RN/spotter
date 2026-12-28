@@ -181,6 +181,7 @@ def test_a_refused_item_at_any_place_leaves_nothing_and_its_key_free(ask, functi
 
 @pytest.mark.parametrize("function", FUNCTIONS)
 def test_what_is_beside_items_and_the_shape_of_the_list_are_refused_together(ask, function):
+    ok(memory.set_choices(ask.uid, keep=False, share=False, revision=0))  # on from joining, so the person turns notes off
     before = everything()
     out = ask(function, *[{"kind": "context"}] * 21, kind="food")
     assert "kind does not go beside items." in out["message"] and "items holds 21: it takes 1 to 20." in out["message"]

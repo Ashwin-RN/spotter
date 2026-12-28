@@ -496,7 +496,8 @@ def test_a_refused_row_holds_the_function_the_time_and_the_refusal_only(app_sett
         values = {c.name: getattr(row, c.name) for c in CallLog.__table__.c if c.name != "id"}
     assert values == {"function": "whoami", "started_at": at, "ms": 0, "ok": False, "error_code": "consent_required",
                       "result_bytes": 0, "user_id": None, "request_id": None, "caller": None, "tried": None,
-                      "outcome": "refused", "step": "account", "frame": None, "notes": None}
+                      "outcome": "refused", "step": "account", "frame": None, "notes": None,
+                      "app": None}  # first-chat.md, C1: a refused row names no app
     assert calllog.STEPS["consent_required"] == "account"
 
 

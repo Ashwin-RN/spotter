@@ -14,7 +14,8 @@ from tests.conftest import new_database
 # Numbers that are nobody's entry: Spotter's own counts, places and ids, and the energy cost it keeps for an activity on
 # its own list (a person's own exercise has none). A number a person or an assistant sends is never added here.
 OWN = {"id", "user_id", "revision", "entry_id", "undo_group", "undo_cursor", "generation", "attempts", "part", "position",
-       "ordinal", "grp", "occurrence", "number", "chunk", "superseded_by", "scope", "usda_fdc_id", "met"}
+       "ordinal", "grp", "occurrence", "number", "chunk", "superseded_by", "scope", "usda_fdc_id", "met",
+       "place", "ref_id"}
 COUNTS = ("import_batch", "import_item", "import_part", "import_rows", "import_run", "import_run_exercise", "import_stage",
           "import_undo", "import_shape_seen", "call_log")  # tables of counts alone
 NUMBERS = (sa.Integer, sa.Numeric, sa.Float)

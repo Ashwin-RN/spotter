@@ -22,7 +22,7 @@ from .test_web import NO_WEB, SITE, client, only_user, post, seam, session_of, s
 
 NAMES = tuple(question.name for question in QUESTIONS)
 START, YOUR_AI, TODAY, SETTINGS = SITE + "/start", SITE + "/your-ai", SITE + "/today", SITE + "/settings"
-SOME = {"focus": "lose_weight", "missed": "push"}
+SOME = {"next_step": "always", "missed": "push"}
 NOTHING = dict.fromkeys(NAMES)
 
 
@@ -105,7 +105,7 @@ def test_the_questions_need_a_sign_in_and_the_first_two_boxes(client):
     assert client.get("/start").headers["location"] == SITE + "/sign-in"
     sign_in(client, agree=False)
     send_boxes(client, ("terms",))
-    for r in (client.get("/start"), post(client, "/start", focus="lose_weight")):
+    for r in (client.get("/start"), post(client, "/start", next_step="always")):
         assert r.status_code == 303 and r.headers["location"] == SITE + "/consent"
     assert held(only_user().id) == {}
 
@@ -116,8 +116,8 @@ def test_the_questions_need_a_sign_in_and_the_first_two_boxes(client):
     ({}, {}, NOTHING, "every one blank"),
     ({}, SOME, {**NOTHING, **SOME}, "two chosen"),
     ({}, {**SOME, "skip": "all"}, NOTHING, "Skip all"),
-    ({"focus": "get_fitter", "detail": None}, {**SOME, "skip": "all"}, {**NOTHING, "focus": "get_fitter"}, "Skip all, one kept"),
-    ({**NOTHING, **SOME}, {"focus": "", "missed": "briefly"}, {**NOTHING, "missed": "briefly"}, "one taken back, one changed"),
+    ({"next_step": "when_asked", "detail": None}, {**SOME, "skip": "all"}, {**NOTHING, "next_step": "when_asked"}, "Skip all, one kept"),
+    ({**NOTHING, **SOME}, {"next_step": "", "missed": "briefly"}, {**NOTHING, "missed": "briefly"}, "one taken back, one changed"),
 ], ids=lambda v: v if isinstance(v, str) else "")
 def test_one_post_settles_every_question(client, before, sent, after, choice):
     sign_in(client)
@@ -146,12 +146,12 @@ def test_nothing_is_chosen_for_someone_not_asked_and_an_answer_or_a_skip_is_for_
     page = client.get("/start").text
     assert drawn(page) == {name: (values, []) for name, values in choices.items()}
     assert 'name="skip"' in page
-    answer(focus="lose_weight", detail=None)
+    answer(next_step="always", detail=None)
     page = client.get("/start").text
-    assert 'name="skip"' in page  # 2 were not asked yet
+    assert 'name="skip"' in page  # 1 was not asked yet
     assert drawn(page) == {**{name: (values, []) for name, values in choices.items()},
-                           "focus": ([*choices["focus"], ""], ["lose_weight"]), "detail": ([*choices["detail"], ""], [""])}
-    answer(next_step=None, missed=None)
+                           "next_step": ([*choices["next_step"], ""], ["always"]), "detail": ([*choices["detail"], ""], [""])}
+    answer(missed=None)
     assert 'name="skip"' not in client.get("/start").text  # none is left to skip
 
 
@@ -172,9 +172,9 @@ def test_every_word_of_a_question_is_on_the_page_and_tied_to_its_choices(client)
 def test_a_value_no_choice_gives_keeps_nothing_and_leaves_what_was_chosen(client, path, more, back):
     sign_in(client)
     uid = answer(detail="takeaway")
-    r = post(client, path, **more, focus="lose_weight", missed="shout")
+    r = post(client, path, **more, next_step="always", missed="shout")
     assert r.status_code == 400 and web.ANSWERS_ERROR in r.text and "shout" not in r.text
-    assert drawn(r.text, back)["focus"][1] == ["lose_weight"]
+    assert drawn(r.text, back)["next_step"][1] == ["always"]
     for radio in form_at(r.text, back).find_all("input"):
         if radio.attrs.get("type") == "radio":
             assert radio.attrs["aria-invalid"] == "true" and radio.attrs["aria-describedby"] == "answers-error"
@@ -202,21 +202,21 @@ def test_a_post_with_no_form_token_or_past_the_write_limit_keeps_nothing(client,
     assert held(uid) == {}
 
 
-# ---------------------------------------------------------------- a fifth question
+# ---------------------------------------------------------------- a fourth question
 
-def test_a_fifth_question_shows_and_is_kept_with_no_change_to_a_page(client, monkeypatch):
-    fifth = Question("tone", "How should it sound?", "The words around your numbers.", (
+def test_a_fourth_question_shows_and_is_kept_with_no_change_to_a_page(client, monkeypatch):
+    fourth = Question("tone", "How should it sound?", "The words around your numbers.", (
         Choice("plain", "Plain", "Short words.", "They like plain words."),
         Choice("warm", "Warm", "A friendly word too.", "They like a friendly word.")), "plain")
-    more = (*QUESTIONS, fifth)
+    more = (*QUESTIONS, fourth)
     for module in (wants, kept, account, web):
         monkeypatch.setattr(module, "QUESTIONS", more)
-    monkeypatch.setitem(wants.BY_NAME, "tone", fifth)
-    monkeypatch.setitem(account.SETTABLE, "tone", account._want(fifth))
+    monkeypatch.setitem(wants.BY_NAME, "tone", fourth)
+    monkeypatch.setitem(account.SETTABLE, "tone", account._want(fourth))
     sign_in(client)
     page = client.get("/start").text
-    assert drawn(page)["tone"] == (["plain", "warm"], []) and "All 5 questions are optional" in page
-    assert "it asks you 5 short questions" in tr.squash(re.sub(r"<[^>]+>", "", client.get("/hi").text))
+    assert drawn(page)["tone"] == (["plain", "warm"], []) and "All 4 questions are optional" in page
+    assert "it asks you 7 short questions" in tr.squash(re.sub(r"<[^>]+>", "", client.get("/hi").text))
     post(client, "/start", tone="warm")
     settings_page = client.get("/settings").text
     assert drawn(settings_page, "/settings")["tone"] == (["plain", "warm", ""], ["warm"])
@@ -231,16 +231,15 @@ def test_the_settings_card_changes_an_answer_takes_one_back_and_says_what_a_skip
     uid = answer(**{**NOTHING, **SOME})
     page = client.get("/settings").text
     offered = drawn(page, "/settings")
-    assert (offered["focus"][1], offered["missed"][1], offered["detail"][1]) == (["lose_weight"], ["push"], [""])
-    for line in ("Spotter keeps its usual order.", 'Spotter goes by "No, only my numbers".', 'Spotter goes by "Full detail".',
-                 'Spotter goes by "Briefly, at the end".'):
+    assert (offered["next_step"][1], offered["missed"][1], offered["detail"][1]) == (["always"], ["push"], [""])
+    for line in ('Spotter goes by "No, only my numbers".', 'Spotter goes by "Full detail".', 'Spotter goes by "Briefly, at the end".'):
         assert line in html.unescape(page)
-    r = post(client, "/settings", card="answers", focus="", missed="straight", next_step="always")
+    r = post(client, "/settings", card="answers", next_step="", missed="straight", detail="key_numbers")
     assert r.status_code == 303 and r.headers["location"] == SETTINGS + "?saved=answers#answers"
-    assert held(uid) == {**NOTHING, "missed": "straight", "next_step": "always"}
+    assert held(uid) == {**NOTHING, "missed": "straight", "detail": "key_numbers"}
     [card] = [n for n in parse(client.get("/settings?saved=answers").text).iter() if n.attrs.get("id") == "answers"]
     assert "Your answers saved." in card.text()
-    again = post(client, "/settings", card="answers", missed="straight", next_step="always")
+    again = post(client, "/settings", card="answers", missed="straight", detail="key_numbers")
     assert again.headers["location"] == SETTINGS + "?saved=unchanged#answers"
 
 
@@ -255,9 +254,9 @@ def test_the_line_is_on_today_alone_while_a_question_was_not_asked(client, sendi
     today = client.get("/today").headers["location"]
     line = lambda address: [(a.attrs["href"], a.text()) for a in parse(client.get(address).text).find_all("a")  # noqa: E731
                             if a.attrs.get("href") in ("/start", "/your-ai")]
-    assert line(today) == [(href, f"{words}: 4 questions")]
+    assert line(today) == [(href, f"{words}: 3 questions")]
     assert line("/day/2026-01-05") == []
-    answer(focus="lose_weight", detail=None, missed=None)
+    answer(detail="takeaway", missed=None)
     assert line(today) == [(href, f"{words}: 1 question")]
     answer(next_step=None)
     assert line(today) == []
@@ -293,7 +292,7 @@ def test_the_steps_are_the_same_for_everyone_and_a_visitor_reads_no_database(cli
     r, seen = statements(lambda: client.get("/your-ai"))
     assert r.status_code == 200 and seen == [] and switches(r.text) == {}
     out = steps_of(r.text)
-    for words in (agent_text.PASTE_RULE, tr.squash(agent_text.SETUP_MESSAGE), f"ask you {len(QUESTIONS)} short questions",
+    for words in (agent_text.PASTE_RULE, tr.squash(agent_text.SETUP_MESSAGE), f"ask you {len(account.FIRST_QUESTIONS) + len(QUESTIONS)} short questions",
                   "What did I do last time?", "choose always allow for reading",
                   f"this rule is {len(agent_text.PASTE_RULE)}.", SITE + "/mcp"):
         assert words in out, words
@@ -307,14 +306,16 @@ def test_it_draws_with_web_sign_in_off(web_client):  # noqa: F811
 
 
 @pytest.mark.parametrize("taken, keep, share, shown", [
+    (None, None, None, ("On", "On", "On")),  # until they choose, notes are as the boxes they ticked say
     (None, False, False, ("On", "Off", "Off")), (None, True, False, ("On", "On", "Off")),
     (None, True, True, ("On", "On", "On")), ("assistant", False, False, ("Off", "Off", "Off")),
-    ("health", False, False, ("Off", "Off", "Off")),  # the third box works only with the second
+    ("assistant", None, None, ("Off", "On", "Off")),
+    ("health", None, None, ("Off", "Off", "Off")),  # the third box works only with the second
 ])
 def test_signed_in_it_says_what_is_on_for_that_person(client, taken, keep, share, shown):
     sign_in(client)
     uid = only_user().id
-    if keep:
+    if keep is not None:
         assert "error" not in memory.set_choices(uid, keep=keep, share=share, revision=0)
     if taken:
         consent.take_back(uid, taken)
@@ -340,10 +341,8 @@ def test_the_message_is_typed_in_by_each_link_and_copied_whole_and_only_the_pers
     assert page.index("copy.js") > page.index('data-copy-for="paste-rule"') > page.index('data-copy-for="setup-message"')
 
 
-def test_the_message_holds_the_rule_and_asks_for_what_the_set_up_needs():
-    said = agent_text.SETUP_MESSAGE
-    assert agent_text.PASTE_RULE in said and "tell me whether it was saved" in said
-    assert said.index("setting up my AI") < said.index("questions that I have not answered")  # its reply ends on them
+def test_the_message_is_one_line_that_asks_to_set_up_and_to_use_spotter_in_every_chat():
+    assert agent_text.SETUP_MESSAGE == "Set up Spotter with me, and use it for my diet and exercise in all our chats."
 
 
 def test_the_rule_is_one_block_on_both_pages_whole_with_no_script_and_its_button_waits_for_one(client):

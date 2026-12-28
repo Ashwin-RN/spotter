@@ -162,6 +162,7 @@ BATCH = [{"area": "context"}, {"area": "food"}]
 
 def test_keep_off_a_context_entry_is_the_one_fixed_refusal(site):
     client, token, uid, _ = site
+    choose(uid, False, False)  # notes are on from joining: off is the person's own choice
     assert raw(client, token, "get_data", area="context") == REFUSAL
     found = results(raw(client, token, "get_data", queries=BATCH))
     assert compact(found[0]) == REFUSAL and "result" in found[1]

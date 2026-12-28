@@ -208,6 +208,7 @@ def test_note_versions_never_reach_the_table_the_default_export_reads(person):
 def test_1_keep_off_every_note_call_answers_one_fixed_refusal_and_writes_nothing(site):
     client, token, uid, _ = site
     refusal = json.dumps(memory.not_allowed(), separators=(",", ":"), ensure_ascii=False)
+    choose(uid, False, False)  # notes are on from joining, by the boxes ticked
     assert set(note_calls(client, token)) == {refusal}
     choose(uid, True, True)
     kept = ok(save(uid))

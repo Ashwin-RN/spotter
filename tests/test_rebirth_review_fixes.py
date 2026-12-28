@@ -179,6 +179,7 @@ def test_any_malformed_cursor_answers_stale_cursor(person):
 def test_with_keep_off_a_note_call_answers_the_fixed_refusal_before_a_bad_key_deletion_off_or_a_limit(
         site, monkeypatch):
     client, token, uid, _ = site
+    choose(uid, False, False)  # notes are on from joining: off is the person's own choice
     assert raw(client, token, "log", kind="context", details=DETAILS, key="bad key!") == REFUSAL
     assert "error" not in services.set_claude_can(uid, "log")
     assert raw(client, token, "delete_entry", kind="context", entry_id=5) == REFUSAL

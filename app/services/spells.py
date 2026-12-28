@@ -153,10 +153,11 @@ def _off(s, user, today: date, page: bool) -> Iterable[Spell]:
 
 def _notes(s, user, today: date, page: bool) -> Iterable[Spell]:
     """A private note that carries a day or an end: that day, or from its own date to its end, and no further than the day it
-    was ended on. memory's own gate says who may see one."""
+    was ended on. One they are trying is a spell of its own (_tries). memory's own gate says who may see one."""
     if memory.gate(s, user.id, "read", "web" if page else "claude") is not None:
         return
-    for note in s.scalars(select(MemoryNote).where(MemoryNote.user_id == user.id, MemoryNote.deleted_at.is_(None))):
+    for note in s.scalars(select(MemoryNote).where(MemoryNote.user_id == user.id, MemoryNote.deleted_at.is_(None),
+                                                   MemoryNote.kind != TRYING)):
         first, last = note.for_date or note.effective_on, note.for_date or note.until
         if last is not None and first <= (last := min(last, note.ended_on or last)):
             yield Spell("note", note.id, first, last, "", note.text)

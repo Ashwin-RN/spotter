@@ -409,13 +409,13 @@ def test_climbs_by_grade_the_hardest_first():
     found = lifting.by_grade(held, place)
     assert [(g.scale, g.grade) for g in found] == [("V", "V10"), ("V", "V5"), ("V", "V3"), ("V", "blue"), ("V", "Red"),
                                                    ("Font", "6a")]  # place, above, reads the V scale alone
-    assert found[2][2:] == (10, 8, 6, 16, 2, Fraction(4, 5), Fraction(3, 5))
-    assert found[0][2:] == (1, 0, 0, 4, None, None, None)
+    assert found[2][2:] == (10, 8, 6, 16, 2, Fraction(4, 5), Fraction(3, 5), 10)
+    assert found[0][2:] == (1, 0, 0, 4, None, None, None, 1)  # last, for how many the tries were given (first-chat.md C2)
 
 
 def test_9_climbs_in_a_grade_have_counts_and_no_share():
     [found] = lifting.by_grade([climb("V3")] * 9, place)
-    assert found[2:] == (9, 9, 9, 9, 1, None, None)
+    assert found[2:] == (9, 9, 9, 9, 1, None, None, 9)
     assert lifting.by_grade([], place) == []
 
 
@@ -423,7 +423,7 @@ def test_climbs_with_a_name_and_none_done():
     held = [(day(0), climb("V5", 3, False, climb=["The Wave"])), (day(4), climb("V5", 5, False, climb=["the wave"])),
             (day(1), climb("V4", 2, False, climb=["Slab One"])), (day(9), climb("V4", 1, True, climb=["slab-one"])),
             (day(6), climb("V7", 1, False, climb=["Roof"])), (day(7), climb("V7", 1, False))]
-    assert lifting.never_done(held) == ([("Roof", day(6), day(6), 1, 1), ("the wave", day(0), day(4), 2, 8)], (5, 6))
+    assert lifting.never_done(held) == ([("Roof", day(6), day(6), 1, 1, 1), ("the wave", day(0), day(4), 2, 8, 2)], (5, 6))
     assert lifting.never_done(held[-1:]) == ([], (0, 1)) and lifting.never_done([]) == ([], (0, 0))
 
 

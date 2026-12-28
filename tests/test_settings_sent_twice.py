@@ -27,8 +27,8 @@ WRITES = {
                            lambda uid: user_of(uid).delete_in_chat, False, True, (services.set_delete_in_chat, "chat")),
     "stop_assistant": ("/settings/stop-assistant", {}, lambda uid: consent.state(uid)["assistant"] is None,
                        False, True, (consent.take_back, "assistant")),
-    "memory_choices": ("/settings/context", {"action": "choices", "keep": "yes", "share": "yes", "revision": "0"},
-                       lambda uid: choices_of(uid), (False, False, 0), (True, True, 1), None),
+    "memory_choices": ("/settings/context", {"action": "choices", "revision": "0"},  # on by the boxes until the person chooses
+                       lambda uid: choices_of(uid), (True, True, 0), (False, False, 1), None),
 }
 KEY = "a-form-key-0001"
 
@@ -97,7 +97,7 @@ def test_an_old_form_sent_again_never_undoes_a_later_choice(site, name):
     if name == "stop_assistant":
         consent.agree(uid, ["assistant"])
     elif name == "memory_choices":
-        ok(memory.set_choices(uid, keep=False, share=False, revision=1))
+        ok(memory.set_choices(uid, keep=True, share=True, revision=1))
     else:
         back = {"set_claude_can": "log_delete", "set_delete_in_chat": "page"}[name]
         ok(getattr(services, name)(uid, back))
@@ -164,28 +164,30 @@ def test_a_suspended_person_and_one_with_no_health_yes_can_stop_their_assistant_
         change(uid, status="suspended")
     else:
         assert consent.take_back(uid, "health")["changed"]
+    stood = now(uid)  # notes the person never chose on go off with the health box
+    assert (stood == before) is ((name, state) != ("memory_choices", "no health yes"))
     r = post(client, path, key=KEY, **fields)
     if name == "stop_assistant":
         assert r.status_code == 303 and "saved=stop_assistant" in r.headers["location"] and now(uid) == after
         [mine] = kept(uid)
         assert mine.answer
     elif state == "suspended":
-        assert r.status_code == 403 and "suspended" in r.text and now(uid) == before
+        assert r.status_code == 403 and "suspended" in r.text and now(uid) == stood
     else:
-        assert r.status_code == 303 and r.headers["location"].endswith("/consent") and now(uid) == before
+        assert r.status_code == 303 and r.headers["location"].endswith("/consent") and now(uid) == stood
 
 
 def test_two_presses_past_the_page_s_own_read_change_once_and_answer_the_same(site):
     """Stop sending to my assistant reads the choices before it writes. Two presses that both read them first meet in
-    the write itself, each in a thread of its own. It goes last: with the assistant's box taken back, the note choices
-    cannot be turned on."""
+    the write itself, each in a thread of its own. It goes last: until they are made, the note choices
+    go by the assistant's box."""
     _, _, uid, _ = site
 
     def choose_notes(user_id, both):
         return memory.set_choices(user_id, keep=both, share=both, revision=0)
 
     pressed = {name: WRITES[name][5] for name in ("set_claude_can", "set_delete_in_chat")}
-    pressed |= {"memory_choices": (choose_notes, True), "stop_assistant": WRITES["stop_assistant"][5]}
+    pressed |= {"memory_choices": (choose_notes, False), "stop_assistant": WRITES["stop_assistant"][5]}
     assert pressed.keys() == WRITES.keys()
     for name, (service, value) in pressed.items():
         _, _, now, _, after, _ = WRITES[name]

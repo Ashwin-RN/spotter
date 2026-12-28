@@ -2336,7 +2336,7 @@ async def hi_there(request: Request) -> Response:
     the feedback group, are read from mcp_server.NEEDS at each render."""
     await current_user(request)
     steps = account_checks.setup_steps(mcp_server.NEEDS)
-    return page(request, "hi.html", landing_line=LANDING_LINES[0], setup_say=SETUP_SAY, questions=len(QUESTIONS),
+    return page(request, "hi.html", landing_line=LANDING_LINES[0], setup_say=SETUP_SAY, questions=len(account_checks.FIRST_QUESTIONS) + len(QUESTIONS),
                 first_day=[item for item in FIRST_DAY if all(step in steps for step in item["steps"])],
                 say_groups=[(label, rows) for label, rows in SAY_GROUPS
                             if label not in SAY_GROUP_NEEDS or SAY_GROUP_NEEDS[label] in mcp_server.NEEDS],
@@ -2374,7 +2374,7 @@ async def your_ai_page(request: Request) -> Response:
     length = formatting.show(len(agent_text.PASTE_RULE), "count")
     return page(request, "your_ai.html", paste_rule=agent_text.PASTE_RULE, message=agent_text.SETUP_MESSAGE, check_say=CHECK_SAY,
                 open_in=[(app, start + quote(agent_text.SETUP_MESSAGE, safe="")) for app, start in OPEN_IN],
-                questions=len(QUESTIONS),
+                questions=len(account_checks.FIRST_QUESTIONS) + len(QUESTIONS),
                 places=[(app, way.format(rule=length)) for app, way in RULE_PLACES], switches=switches,
                 notes_href=context_web.PAGE_PATH, choices_href="/settings#" + SETTINGS_CARDS["choices"],
                 readme_table=README_TABLE,
@@ -2681,8 +2681,7 @@ def held_wants(user_id: int) -> kept_wants.Wants:
 
 def skipped_words(question: Question) -> str:
     """What Spotter goes by with no answer to this question, said beside the choice that takes one back."""
-    goes_by = question.of(question.skipped)
-    return "Spotter keeps its usual order." if goes_by is None else f'Spotter goes by "{goes_by.words}".'
+    return f'Spotter goes by "{question.of(question.skipped).words}".'
 
 
 def question_rows(held: kept_wants.Wants, typed: dict | None = None) -> list[dict]:

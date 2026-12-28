@@ -893,7 +893,7 @@ def test_a_call_is_judged_by_what_the_server_took_it_to_mean(chat):
     """The one field a read needs, under a name it does not have; a field that holds nothing; a kind said once."""
     BENCH(chat.user_id)
     wanted = {"function": "get_figures", "inputs_include": {"show": "bench press"}, "ok_calls": {"get_figures": 1}}
-    for sent in ({"area": ["bench"]}, {"question": "bench"}, {"show": ["bench"], "by": []}):
+    for sent in ({"area": ["bench"]}, {"name": "bench"}, {"show": ["bench"], "by": []}):
         before = len(chat.calls())
         assert "error" not in chat("get_figures", **sent), sent
         assert chat.reasons(wanted, kept=chat.calls()[before:]) == [], sent

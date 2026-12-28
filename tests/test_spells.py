@@ -27,10 +27,10 @@ def happened(uid, name, word, first, last=None, deleted=False) -> int:
         return row.id
 
 
-def note(uid, text, day, for_date=None, until=None, ended_on=None, state="active", deleted=False) -> int:
+def note(uid, text, day, for_date=None, until=None, ended_on=None, state="active", deleted=False, kind="fact") -> int:
     with db.session_scope() as s:
         row = memory_store.MemoryNote(
-            user_id=uid, revision=1, kind="fact", about='["word:body"]', lasts="until day" if until else "until changed", text=text, effective_on=day, for_date=for_date, until=until,
+            user_id=uid, revision=1, kind=kind, about='["word:body"]', lasts="until day" if until else "until changed", text=text, effective_on=day, for_date=for_date, until=until,
             state=state, ended_on=ended_on, source="chat", created_at=NOW, updated_at=NOW, deleted_at=NOW if deleted else None)
         s.add(row)
         s.flush()
@@ -251,13 +251,23 @@ SECRET = "Left shoulder sore, do not tell"
 
 @pytest.mark.parametrize("keep, share, page, given", [
     (False, False, True, False), (False, False, False, False), (True, False, True, True), (True, False, False, False),
-    (True, True, True, True), (True, True, False, True)])
+    (True, True, True, True), (True, True, False, True), (None, None, True, True), (None, None, False, True)])
 def test_who_is_given_a_private_note(person, keep, share, page, given):
-    if keep:
+    if keep is not None:  # with no choice made, notes are kept and shared from the day of joining (first-chat.md, A10)
         choose(person, keep, share)
     note(person, SECRET, ago(20), until=ago(10))
     assert days_of(held(person, page=page)) == ([(SECRET, ago(20), ago(10))] if given else [])
     assert compared(person) == []  # and in no comparison, whoever asks
+
+
+@pytest.mark.parametrize("keep, share, given", [(False, False, False), (True, False, False), (True, True, True), (None, None, True)])
+def test_what_somebody_tries_is_compared_only_when_notes_are_kept_and_shared(person, keep, share, given):
+    """one-read.md, F2: from its day to its end, and drawn on no chart."""
+    if keep is not None:
+        choose(person, keep, share)
+    note(person, "Creatine", ago(20), ended_on=ago(10), state="resolved", kind="trying")
+    assert [(x.source, x.first, x.last) for x in compared(person)] == ([("trying", ago(20), ago(10))] if given else [])
+    assert held(person) == held(person, page=True) == []
 
 
 def test_a_note_turned_private_again_is_given_no_more(person):
@@ -297,6 +307,7 @@ def everything(uid, diary, clock, more=1):
     for n in range(more):
         happened(uid, "ill", f"flu {n}", ago(300 + 9 * n), ago(297 + 9 * n))
         note(uid, f"{SECRET} {n}", ago(200), until=ago(190))
+        note(uid, f"Creatine {n}", ago(250 + n), kind="trying")
         aim(uid, clock, 300 - n, protein_target_g=100 + n)
         clock(300 - 2 * n)
         planned(uid, f"Block {n}", ago(300 - 2 * n), 4)
@@ -308,7 +319,10 @@ def everything(uid, diary, clock, more=1):
 def test_no_source_gives_one_person_what_is_another_ones(person, clock, make_user):
     other = make_user(time_zone="UTC").id
     everything(person, Diary(person), clock)
-    assert {x.source for x in held(person, page=True)} == set(spells.SOURCES)
+    # Of one-read.md, F2: what somebody tries is compared and not drawn, as a private note is drawn and not compared.
+    drawn, taken = ({x.source for x in some} for some in (held(person, page=True), compared(person)))
+    assert drawn == {name for name, source in spells.SOURCES.items() if source.drawn} == set(spells.SOURCES) - {"trying"}
+    assert taken == {name for name, source in spells.SOURCES.items() if source.compared} == set(spells.SOURCES) - {"note"}
     assert held(other) == held(other, page=True) == compared(other) == []
     mine = happened(other, "ill", "cold", ago(300), ago(297))
     assert [x.id for x in held(other)] == [mine] and mine not in [x.id for x in held(person, source="event")]
@@ -338,8 +352,9 @@ def test_the_reads_are_as_few_however_many_spells_there_are(person, clock, make_
     (few, once, _), (lots, as_many, _) = reads(person), reads(many)
     assert few < 10 and lots > 80
     assert once == as_many <= 9
-    # Asked again in one answer, what an assistant is given is read once more, as a page is given more: nothing else is.
-    assert reads(many, page=False)[1:] == (as_many, as_many)
+    # Asked again in one answer, nothing drawn is read once more. What is compared has one source of its own, what they try
+    # (one-read.md, F2): the choices and the notes, 2 reads, with 1 such note or with 20.
+    assert [reads(uid, page=False)[1:] for uid in (person, many)] == [(as_many, as_many + 2)] * 2
 
 
 def test_a_source_is_one_row(person, monkeypatch):
@@ -363,8 +378,8 @@ def test_a_spell_is_found_by_the_words_a_person_has_for_it(person):
 
 def test_a_link_never_holds_the_persons_words_and_no_label_gives_a_reason(person, clock):
     everything(person, Diary(person), clock)
-    for x in held(person, page=True):
-        assert re.fullmatch(r"[a-z]+-[a-z0-9-]+", x.ref) and "flu" not in x.ref and "shoulder" not in x.ref
+    for x in (*held(person, page=True), *compared(person)):
+        assert re.fullmatch(r"[a-z]+-[a-z0-9-]+", x.ref) and not re.search("flu|shoulder|creatine", x.ref)
         assert not NEVER.search(x.label)
 
 

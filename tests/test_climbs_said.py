@@ -1,5 +1,8 @@
 """A climb logged by talking: the owner's yes, 2026-12-27. One more kind that log takes, kept in the table the Settings page
 writes, with the checks an edit of a climb has. Synthetic data in the switched stores, no network."""
+import json
+import re
+
 import pytest
 from sqlalchemy import func, select
 
@@ -53,10 +56,17 @@ def test_a_climbs_everyday_words_name_it(send, word):
 
 def test_what_was_not_said_is_asked_for_and_never_filled_in(send):
     out = send("log", kind="climb", details={"grade": "V5"})
-    assert [e["field"] for e in out["errors"]] == ["details.scale", "details.attempts", "details.completed"]  # as log was sent them
+    assert [e["field"] for e in out["errors"]] == ["details.scale", "details.completed"]  # as log was sent them
+    assert "attempts" not in json.dumps(out)  # nobody is asked for the tries (first-chat.md, C2)
     assert all("sk" in e["fix"] for e in out["errors"]) and rows(send.uid) == []
-    alone = send("log", kind="climb", details={**V5, "attempts": None})
-    assert alone["error"] == "missing_field" and rows(send.uid) == []
+    for left_out in ("scale", "grade", "completed"):
+        alone = send("log", kind="climb", details={**V5, left_out: None})
+        assert alone["error"] == "missing_field" and rows(send.uid) == [], left_out
+
+
+def test_tries_nobody_gave_are_kept_as_not_given_and_nothing_is_said_of_them(send):
+    out = ok(send("log", kind="climb", details={**V5, "attempts": None}))
+    assert [row.attempts for row in rows(send.uid)] == [None] and not re.search("attempt|try|tries", out["summary"])
 
 
 @pytest.mark.parametrize("wrong, code", [
@@ -113,6 +123,7 @@ def test_the_door_the_reader_the_schemas_and_the_guide_take_a_climb(send):
     assert fields == tuple(f for f in context_activity.CLIMB_FIELDS if f not in ("date", "details"))
     assert set(fields) <= set(mcp_schemas.STEP_ARGUMENTS["climb"].model_fields) and "climb" in entries.OWN_EDIT
     page = ok(send("guide", topic="climb"))
-    assert set(fields) | {"climb", "style"} == set(page["details"]["properties"]) and page["details"]["required"] == list(fields)
+    assert set(fields) | {"climb", "style"} == set(page["details"]["properties"]) and page["details"]["required"] == [
+        f for f in fields if f != "attempts"]
     assert "climb" in [row["kind"] for row in ok(send("guide", topic="log"))["kinds"]]
     assert "climb" in agent_text.LOG_KIND_WORDS

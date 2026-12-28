@@ -9,7 +9,7 @@ from html import unescape
 
 import pytest
 
-from app import db, details, lifting, links, pieces, rules, services, web, wants as questions
+from app import db, details, lifting, links, pieces, rules, services, web
 from app.models import User
 from app.services import common, data, due, fields, happened, log as log_service, page_reads, progress, review, wants
 from app.shapes import EVENT, NUMBER
@@ -21,7 +21,7 @@ from tests.test_lifting import UP, SAME, day, sets, short
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_activity_surfaces import call
 from tests.test_rebirth_memory import DAY, ok, person, site  # noqa: F401 - fixtures
-from tests.test_review import MISSED, chat, eats, full as full_of, keep, page, said_in  # noqa: F401
+from tests.test_review import MISSED, aims_to, chat, eats, full as full_of, keep, page, said_in  # noqa: F401
 from tests.test_setup_pages import NAMES, answer, held, only_user, post, sign_in
 from tests.test_web import NO_WEB, client, seam, web_client  # noqa: F401 - fixtures
 
@@ -114,11 +114,11 @@ def test_skip_all_leaves_an_answer_given_in_a_chat_meanwhile(client, monkeypatch
 
     def then_a_chat(user_id):
         out = read(user_id)
-        answer(focus="lose_weight", detail=None)
+        answer(next_step="always", detail=None)
         return out
     monkeypatch.setattr(web, "held_wants", then_a_chat)
     assert post(client, "/start", skip="all", missed="push").status_code == 303
-    assert held(uid) == {**dict.fromkeys(NAMES), "focus": "lose_weight"}
+    assert held(uid) == {**dict.fromkeys(NAMES), "next_step": "always"}
 
 
 def test_skip_all_with_every_question_asked_changes_nothing(client):  # noqa: F811
@@ -139,10 +139,10 @@ def test_the_day_of_an_answer_is_that_of_its_last_change(person, monkeypatch):  
             wants.keep(s, person, values)
         with db.new_session() as s:
             return {name: row.at.day for name, row in wants._rows(s, person).items()}
-    assert kept(focus="lose_weight", missed=None) == {"focus": 2, "missed": 2}
-    assert kept(focus="lose_weight", missed=None) == {"focus": 2, "missed": 2}
-    assert kept(focus="get_fitter", missed="push") == {"focus": 4, "missed": 4}
-    assert kept(focus="get_fitter", missed=None) == {"focus": 4, "missed": 5}
+    assert kept(detail="takeaway", missed=None) == {"detail": 2, "missed": 2}
+    assert kept(detail="takeaway", missed=None) == {"detail": 2, "missed": 2}
+    assert kept(detail="key_numbers", missed="push") == {"detail": 4, "missed": 4}
+    assert kept(detail="key_numbers", missed=None) == {"detail": 4, "missed": 5}
 
 
 # ================================================================ 4. the goals that come along in get_data
@@ -201,7 +201,8 @@ def test_what_is_left_of_a_week_is_said_only_of_a_week_that_is_known(diary, sets
     diary.save()
     today(diary)
     keep(diary.uid, missed="push")
-    assert summary(diary.uid).startswith(f"Cardio last week: 30 of 90 min logged.{words} No weigh-ins yet.")
+    said = summary(diary.uid)
+    assert said.startswith(f"Cardio last week: 30 of 90 min logged.{words} ") and said.count(" This week: ") == bool(words), said
 
 
 # ================================================================ 7 and 8. several things asked for together
@@ -248,7 +249,8 @@ def test_what_a_review_must_keep_is_kept_for_it_however_late_it_comes(full, monk
 
 # ================================================================ 9 and 10. what stays when a part or a goal is left out
 
-def test_a_warning_stays_where_its_figure_stays_and_goes_where_it_goes(diary):  # noqa: F811
+@pytest.mark.parametrize("about", [None, "Bench Press", "sets", "weight", "food", "cardio"])
+def test_a_warning_stays_where_its_figure_stays_and_goes_where_it_goes(diary, about):  # noqa: F811
     diary.lift(ago(2), ("Bench Press", 80, 5))
     for n in range(0, 28, 3):
         diary.weigh(ago(n), 80)
@@ -257,18 +259,19 @@ def test_a_warning_stays_where_its_figure_stays_and_goes_where_it_goes(diary):  
     diary.save()
     say(diary.uid, "part", 3, about="food")
     averages, food = "The weekly averages of training leave out 3 weeks of the last 4", "Left out: Mon 14 Dec"
-    for focus in questions.ORDER:
-        keep(diary.uid, focus=focus, detail="full")
-        assert averages in summary(diary.uid) and food in summary(diary.uid)
-        keep(diary.uid, focus=focus, detail="takeaway")
-        out = ok(review.get_trends(diary.uid))
-        assert out["sessions"]["per_week_4w"] == 1 and averages in out["summary"], focus  # the figure is there: so is what it lacks
-        assert out["maintenance"] is None and food not in out["summary"], focus
-        assert chat(diary.uid, "trends")["results"][0]["says"][0] == out["summary"] == page(diary.uid, "trends")["lead"]
-        with db.new_session() as s:
-            whole = review.build(s, s.get(User, diary.uid), DAY, wants.of(s, diary.uid))
-        least = whole.within(lambda text: False)  # a warning that stands alone holds no sentence of another part back
-        assert averages in least and least.startswith("The weekly averages" if focus != "stay_consistent" else "Weeks with")
+    if about:  # what a review starts with goes by what they work towards
+        aims_to(diary.uid, "My aim", about)
+    keep(diary.uid, detail="full")
+    assert averages in summary(diary.uid) and food in summary(diary.uid)
+    keep(diary.uid, detail="takeaway")
+    out = ok(review.get_trends(diary.uid))
+    assert out["sessions"]["per_week_4w"] == 1 and averages in out["summary"]  # the figure is there: so is what it lacks
+    assert out["maintenance"] is None and food not in out["summary"]
+    assert chat(diary.uid, "trends")["results"][0]["says"][0] == out["summary"] == page(diary.uid, "trends")["lead"]
+    with db.new_session() as s:
+        whole = review.build(s, s.get(User, diary.uid), DAY, wants.of(s, diary.uid))
+    least = whole.within(lambda text: False)  # a warning that stands alone holds no sentence of another part back
+    assert averages in least and least.startswith("The weekly averages")
 
 
 def test_a_lifts_status_is_that_of_the_first_goal_that_is_left(diary):  # noqa: F811
@@ -366,12 +369,14 @@ def test_a_review_names_what_else_is_logged_that_it_says_nothing_about(diary):  
     ok(happened.log(diary.uid, EVENT, {"about": "race", "date": ago(-30).isoformat()}, "claude"))
     assert also(diary.uid) == "sleep, energy, waist, Grip, climbs and events"
     number(diary.uid, "mood", 3), number(diary.uid, "hunger", 3)
-    left = {None: "workouts, cardio, weeks in a row, maintenance calories, main lifts, ",
-            "lift_heavier": "workouts, weeks in a row, body weight, food, maintenance calories, cardio, "}
-    for detail in ("full", "key_numbers", "takeaway"):
-        for focus in left:
-            keep(diary.uid, detail=detail, focus=focus)
-            parts = left[focus] if detail == "takeaway" else ""
+    left = {None: "food, workouts, cardio, weeks in a row, maintenance calories, main lifts, sets by muscle, ",
+            "Bench Press": "body weight, food, workouts, cardio, weeks in a row, maintenance calories, sets by muscle, "}
+    for about in left:
+        if about:
+            aims_to(diary.uid, "My aim", about)
+        for detail in ("full", "key_numbers", "takeaway"):
+            keep(diary.uid, detail=detail)
+            parts = left[about] if detail == "takeaway" else ""
             assert also(diary.uid) == f"{parts}sleep, energy, waist, Grip, climbs, events and 2 others"
             told = summary(diary.uid)
             assert chat(diary.uid, "trends")["results"][0]["says"][0] == told == page(diary.uid, "trends")["lead"]
@@ -431,7 +436,7 @@ def test_a_lift_of_ones_own_counts_as_what_it_is_a_kind_of_for_its_person_alone(
         own.mine("SSB Squat", linked=linked)
         own.lift(ago(2), ("SSB Squat", 100, 5), ("SSB Squat", 100, 5))
         own.save()
-        keep(user_id, focus="put_on_muscle", detail="full")
+        keep(user_id, detail="full")
     for first, then in ((uid, other), (other, uid), (None, uid)):
         rules.OWN.set(rules.NO_ONE)
         if first:
@@ -510,17 +515,16 @@ def test_that_the_last_day_is_not_known_stands_with_the_first_and_the_likely_one
     assert "How late it can be is not clear yet." in first
 
 
-def test_with_no_workout_ever_the_weeks_say_so_first(diary):  # noqa: F811
+def test_with_no_workout_ever_an_aim_to_train_says_so_first_and_the_weeks_say_nothing(diary):  # noqa: F811
     diary.weigh(ago(1), 80)
     diary.save()
-    for detail in ("full", "key_numbers", "takeaway"):
-        keep(diary.uid, focus="stay_consistent", detail=detail)
-        with db.new_session() as s:
-            whole = review.build(s, s.get(User, diary.uid), DAY, wants.of(s, diary.uid))
-        assert whole.summary.startswith("No week with a workout yet."), whole.summary
-        keep(diary.uid, focus="lift_heavier", detail=detail)
-        told = summary(diary.uid)
-        assert "weeks in a row" not in told and "No week with a workout yet." not in told, told
+    for first in ("Body weight 80 kg now", '"Train every week": '):
+        for detail in ("full", "key_numbers", "takeaway"):
+            keep(diary.uid, detail=detail)
+            told = summary(diary.uid)
+            assert told.startswith(first) and "weeks in a row" not in told and "week with a workout" not in told, told
+        if first.startswith("Body"):
+            aims_to(diary.uid, "Train every week", "workouts")
 
 
 # ================================================================ 20 and 21. a day that is not known in full

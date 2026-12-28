@@ -444,7 +444,7 @@ def test_the_way_on_is_an_assistants_alone(send):
 
 # ---------------------------------------------------------------- the one field a read needs (rule 11)
 
-@pytest.mark.parametrize("sent", [{"question": "sleep"}, {"metrics": ["sleep", "steps"]}, {"zorb": ["sleep"], "over": "4w"},
+@pytest.mark.parametrize("sent", [{"subject": "sleep"}, {"metrics": ["sleep", "steps"]}, {"zorb": ["sleep"], "over": "4w"},
                                   {"area": "sleep", "by": []}, {"show": None, "area": "sleep"}])
 def test_the_one_field_get_figures_does_not_know_is_what_to_show(send, sent):
     [(name, value)] = [(k, v) for k, v in sent.items() if k not in ("show", "over", "by")]
@@ -452,8 +452,8 @@ def test_the_one_field_get_figures_does_not_know_is_what_to_show(send, sent):
     assert ok(send("get_figures", **sent)) == ok(send("get_figures", show=value, **told))
 
 
-@pytest.mark.parametrize("sent", [{"question": "sleep", "metrics": ["steps"]}, {"question": 7}, {"question": {"area": "sleep"}},
-                                  {"question": ["sleep", 7]}, {"question": " "}, {"question": []}])
+@pytest.mark.parametrize("sent", [{"subject": "sleep", "metrics": ["steps"]}, {"subject": 7}, {"subject": {"area": "sleep"}},
+                                  {"subject": ["sleep", 7]}, {"subject": " "}, {"subject": []}])
 def test_two_such_fields_or_another_shape_are_refused_as_before(send, sent):
     out = send("get_figures", **sent)
     assert "error" in out and "show is missing" in out["message"] and "results" not in out

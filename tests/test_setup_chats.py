@@ -11,7 +11,7 @@ from app.services import log as log_service, progress, review, wants
 from tests.test_figures_targets import sets  # noqa: F401 - a fixture
 from tests.test_pieces_areas import ago, diary, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_memory import DAY, ok, person, site  # noqa: F401 - fixtures
-from tests.test_review import FOCUSES, MISSED, OF, chat, full, keep, page  # noqa: F401 - full is a fixture
+from tests.test_review import MISSED, aims_to, chat, full, keep, page, put, said_in  # noqa: F401 - full is a fixture
 from tests.test_switched_surface_rules import listed
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
@@ -84,12 +84,15 @@ def test_the_wish_says_where_a_target_and_a_goal_are_and_both_are_there(site):  
 
 # ================================================================ what comes first
 
-def test_each_focus_says_what_comes_first_and_that_is_what_the_review_starts_with():
-    named = {"lifts": "main lifts", "muscles": "sets by muscle", "body": "body weight", "cardio": "cardio", "weeks": "weeks in a row"}
-    for choice in questions.BY_NAME[questions.FOCUS].choices:
-        first = questions.ORDER[choice.value].starts[0]
-        assert first == FOCUSES[choice.value][0][0] and named[first] == OF[first]
-        assert re.search(rf"In how they are doing, (?:their )?{named[first]} comes? first\.$", choice.wish), choice.value
+@pytest.mark.parametrize("about, part", [("Bench Press", "lifts"), ("sets", "muscles"), ("weight", "body"), ("cardio", "cardio"),
+                                         ("workouts", "sessions"), ("food", "food")])
+def test_what_an_aim_is_about_is_what_the_review_starts_with_after_its_words(full, about, part):  # noqa: F811
+    put(full, None)
+    aims_to(full, "My own aim", about)
+    for detail in ("full", "key_numbers", "takeaway"):
+        keep(full, detail=detail, missed="when_asked")
+        said = ok(review.get_trends(full))["summary"]
+        assert said.startswith('"My own aim": ') and said_in(said)[0] == part, said
 
 
 # ================================================================ "What should I lift today?"

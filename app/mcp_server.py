@@ -2547,7 +2547,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         kg: Annotated[Number | None, Field(
             description="A weigh-in's new weight in kg, 20 to 400. Send kg or lb, never both.")] = None,
         lb: Annotated[Number | None, Field(
-            description="A weigh-in's new weight in lb, 44.1 to 881.84, as said. Send kg or lb, never both.")] = None,
+            description="A weigh-in's new weight in lb, 44.1 to 881.84, as said.")] = None,
         value: Annotated[Number | None, Field(description="A measurement's or a number's new value, in its unit.")] = None,
         word: Annotated[str | None, Field(description="An event's words, or a test's name.")] = not_sent(),
         moment: Annotated[str | None, Field(description="A number's: before, during or after.")] = not_sent(),
@@ -2557,30 +2557,27 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         kcal: Annotated[Number | None, Field(
             description="A food entry's calories, as the person stated them. It becomes their own number.")] = None,
         protein_g: Annotated[Number | None, Field(
-            description="A food entry's protein in grams, as the person stated them. null clears it.")] = not_sent(),
+            description="A food entry's protein in grams, as stated. null clears it.")] = not_sent(),
         carbs_g: Annotated[Number | None, Field(
-            description="A food entry's carbs in grams, as the person stated them. null clears it.")] = not_sent(),
+            description="A food entry's carbs in grams, as stated. null clears it.")] = not_sent(),
         fat_g: Annotated[Number | None, Field(
-            description="A food entry's fat in grams, as the person stated them. null clears it.")] = not_sent(),
+            description="A food entry's fat in grams, as stated. null clears it.")] = not_sent(),
         portion: Annotated[str | None, Field(
             description="A food entry's portion, how much was eaten, in the person's words. null clears it.")]
             = not_sent(),
         exercise: Annotated[str | None, Field(
-            description="A cardio entry's activity, as list_exercises gives it. A note's lift or activity; null clears "
-                        "it.")] = not_sent(),
+            description="A cardio entry's activity, as list_exercises gives it.")] = not_sent(),
         minutes: Annotated[Number | None, Field(description="A cardio entry's minutes, 1 to 600.")] = None,
         distance_km: Annotated[Number | None, Field(
             description="A cardio entry's distance in km. null clears it.")] = not_sent(),
         distance_mi: Annotated[Number | None, Field(
-            description="A cardio entry's distance in miles, as said. null clears it. Send distance_km or "
-                        "distance_mi, never both.")] = not_sent(),
+            description="A cardio entry's distance in miles, as said. null clears it.")] = not_sent(),
         incline_pct: Annotated[Number | None, Field(
             description="A cardio entry's incline in percent. null clears it.")] = not_sent(),
         speed_kmh: Annotated[Number | None, Field(
             description="A cardio entry's speed in km/h. null works it out from distance and minutes.")] = not_sent(),
         speed_mph: Annotated[Number | None, Field(
-            description="A cardio entry's speed in miles an hour, as said. null works it out from distance and "
-                        "minutes. Send speed_kmh or speed_mph, never both.")] = not_sent(),
+            description="A cardio entry's speed in miles an hour, as said.")] = not_sent(),
         avg_hr: Annotated[Whole | None, Field(
             description="A cardio entry's average heart rate in bpm. null clears it.")] = not_sent(),
         machine_kcal: Annotated[Whole | None, Field(

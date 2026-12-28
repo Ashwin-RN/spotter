@@ -425,7 +425,6 @@ def test_whoami_returns_the_account_and_asks_for_a_time_zone(make_user):
                             "target_sessions_per_week": None, "target_cardio_minutes_per_week": None}
     assert r["claude_can"] == "log_delete"  # switch decision 2: a new account's
     assert r["links"] == {"settings": f"{SITE}/settings", "home": f"{SITE}/", "hi_there": f"{SITE}/hi",
-                          "your_ai": f"{SITE}/your-ai",  # first-time-set-up.md 6
                           "notes": f"{SITE}/settings/context"}  # rebirth.md, stage 7: the person's own notes page
 
 

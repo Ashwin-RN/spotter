@@ -1,16 +1,21 @@
 """What a person wants of Spotter (contract first-time-set-up.md, pieces 1 and 2): the table of questions holds together,
 the three states of a question, and migration 0039 up, down and up again over a written row."""
+from datetime import date
+
 import pytest
 from alembic import command
 from sqlalchemy.exc import IntegrityError
 
-from app import db, wants
+from app import agent_text, db, wants
 from app.db import make_engine
-from app.services import account, wants as kept
+from app.models import User
+from app.services import account, review, wants as kept
+from app.services.towards import NOTE, Toward
 from app.want_store import PersonWant
 from tests.conftest import alembic_config, new_database
 
 NOW = "2026-12-26 08:00:00.000000"
+TODAY = date(2026, 12, 26)
 SENTENCE = 110  # the most characters of a wish
 PARTS = {"body", "food", "sessions", "cardio", "weeks", "maintenance", "lifts", "muscles"}
 
@@ -20,19 +25,10 @@ def test_every_question_has_its_words_and_every_choice_its_wish():
     for question in wants.QUESTIONS:
         assert question.asks.endswith("?") and question.changes.endswith(".") and len(question.name) <= 32
         assert len({c.value for c in question.choices}) == len({c.words.casefold() for c in question.choices}) == len(question.choices)
-        assert question.skipped is None or question.of(question.skipped) is not None
+        assert question.of(question.skipped) is not None
         for choice in question.choices:
             assert len(choice.value) <= 32 and choice.does.endswith(".") and not choice.words.endswith(".")
             assert choice.wish.endswith(".") and len(choice.wish) <= SENTENCE, choice.wish
-
-
-def test_every_focus_has_an_order_and_a_first_goal():
-    focuses = {None, *(c.value for c in wants.BY_NAME[wants.FOCUS].choices)}
-    assert set(wants.ORDER) == set(wants.FIRST_GOAL) == focuses
-    for order in wants.ORDER.values():
-        named = [*order.starts, *order.then]
-        assert order.starts and len(set(named)) == len(named) and set(named) <= PARTS
-        assert PARTS - {"muscles"} <= set(named)  # every part of today's review, whatever comes first
 
 
 @pytest.fixture
@@ -45,27 +41,40 @@ def other(make_user):
     return make_user().id
 
 
+def test_whatever_they_work_towards_has_an_order_and_there_is_one_first_goal(person):
+    """What a part is about puts it first, and every part has one place, whatever comes first."""
+    figures = [(part.name, name) for part in review.PARTS.values() for name in part.about if name.startswith("figure:")]
+    assert {part for part, _ in figures} == PARTS - {"weeks", "maintenance", "lifts"}  # no figure is what those are about
+    with db.new_session() as s:
+        user = s.get(User, person)
+        for first, about in ((None, ()), *((part, (name,)) for part, name in figures)):
+            aims = [Toward(NOTE, 1, None, about)] if about else []
+            order = review.Lead(s, user, TODAY, kept.of(s, person), aims, TODAY, TODAY, "").order
+            assert len(order) == len(PARTS) and set(order) == PARTS and order[0] == (first or "body"), about
+    assert account._first_goal() == agent_text.FIRST_GOAL_OFFER.format(goal="any goal with a date, in their own words")
+
+
 def test_not_asked_skipped_and_answered_are_three_states(person):
     with db.session_scope() as s:
         assert kept.of(s, person).unasked == tuple(q.name for q in wants.QUESTIONS)
-        kept.keep(s, person, {"focus": "lose_weight", "missed": None})
+        assert kept.of(s, person).to_ask == ("towards", *(q.name for q in wants.QUESTIONS))
+        kept.keep(s, person, {"next_step": "always", "missed": None})
     with db.session_scope() as s:
         held = kept.of(s, person)
-        assert held.unasked == ("next_step", "detail")
-        assert kept.answered(held) == {"focus": "Lose weight"}
-        assert (held.acts("focus"), held.acts("missed"), held.acts("detail")) == ("lose_weight", "briefly", "full")
-        assert kept.wishes(held) == ("What matters most to them now: lose weight. In how they are doing, their body weight comes "
-                                     "first.")
-        kept.keep(s, person, {"focus": None, "next_step": "always"})
+        assert held.unasked == ("detail",) and held.to_ask == ("towards", "detail")
+        assert kept.answered(held) == {"next_step": "Yes, without waiting"}
+        assert (held.acts("next_step"), held.acts("missed"), held.acts("detail")) == ("always", "briefly", "full")
+        assert kept.wishes(held) == "They want the next step given here, without asking for it."
+        kept.keep(s, person, {"next_step": None, "detail": "takeaway", "towards": None})
     with db.session_scope() as s:
         held = kept.of(s, person)
-        assert held.acts("focus") is None and kept.answered(held) == {"next_step": "Yes, without waiting"}
-        assert s.query(PersonWant).filter_by(user_id=person).count() == 3  # changed in place
+        assert held.acts("next_step") == "no" and kept.answered(held) == {"detail": "Only the takeaway"}
+        assert held.to_ask == () and s.query(PersonWant).filter_by(user_id=person).count() == 4  # changed in place
 
 
 def test_nobody_reads_the_answers_of_another(person, other):
     with db.session_scope() as s:
-        kept.keep(s, person, {"focus": "lose_weight"})
+        kept.keep(s, person, {"next_step": "always"})
         assert kept.of(s, other).held == {} and kept.wishes(kept.of(s, other)) is None
 
 
@@ -77,19 +86,19 @@ def test_an_answer_that_left_the_table_reads_as_a_skip(person):
 
 
 def test_update_settings_keeps_an_answer_by_its_value_or_its_words_and_null_is_a_skip(person):
-    done = account.update_settings(person, {"focus": "lose weight", "next_step": "ALWAYS", "detail": None}, "claude")
-    assert done["changed"] == ["focus", "next_step", "detail"], done
-    assert "What matters most to you right now? Lose weight." in done["summary"] and "Skipped." in done["summary"]
-    again = account.update_settings(person, {"focus": "lose_weight", "detail": ""}, "web")
+    done = account.update_settings(person, {"missed": "push me", "next_step": "ALWAYS", "detail": None}, "claude")
+    assert done["changed"] == ["missed", "next_step", "detail"], done
+    assert "If you miss a target, how should it come up? Push me." in done["summary"] and "Skipped." in done["summary"]
+    again = account.update_settings(person, {"missed": "push", "detail": ""}, "web")
     assert again["changed"] == []
     with db.session_scope() as s:
         held = kept.of(s, person)
-        assert held.unasked == ("missed",) and held.acts("next_step") == "always"
+        assert held.to_ask == ("towards",) and (held.acts("missed"), held.acts("next_step")) == ("push", "always")
 
 
 @pytest.mark.parametrize("sent", ["quickly", 3, ["push"], True])
 def test_an_answer_that_is_none_of_them_is_refused_with_those_there_are_and_nothing_is_kept(person, sent):
-    refused = account.update_settings(person, {"focus": "lose_weight", "missed": sent}, "claude")
+    refused = account.update_settings(person, {"next_step": "always", "missed": sent}, "claude")
     assert refused["error"] == "invalid_field" and "when_asked, briefly, straight, push" in refused["fix"]
     with db.session_scope() as s:
         assert kept.of(s, person).held == {}

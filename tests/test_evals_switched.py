@@ -335,9 +335,9 @@ RUNS = {
         ([], "Logged.", switched.Left(before={}, after={}))),
     "left_knee_note": (
         ([], "Saved.", switched.Left([{"text": "Left knee: no deep lunges."}], {}, {"note": [
-            {"text": "Left knee: no deep lunges.", "body_region": "knee"}]})),
+            {"text": "Left knee: no deep lunges.", "about": '["part:knee"]'}]})),
         ([], "Saved.", switched.Left([{"text": "Knee: no deep lunges."}], {}, {"note": [
-            {"text": "Knee: no deep lunges.", "body_region": "knee"}]}))),
+            {"text": "Knee: no deep lunges.", "about": '["part:knee"]'}]}))),
     "remark_on_today": (
         ([], "Kept.", switched.Left(before={}, after={"session_note": [
             {"date": "2026-12-20", "notes": "Legs were heavy the whole session."}]})),
