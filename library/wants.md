@@ -1,13 +1,13 @@
 # What a person wants: 3 questions, and what the answers change
 
-A new person is asked 3 questions, once. This file holds the questions, what each answer changes, the order of a review and the first goal to offer. What they work towards is no question here: they say it in their own words, and it is kept as goals and aims. The words are those of `app/wants.py`, and a test holds the tables here equal to it: change them there first.
+A new person is asked 3 questions, once. This file holds the questions, what each answer changes, the order of a review and the first goal to offer. None of the 3 asks what they work towards: they say that in their own words, and it is kept as goals and aims. The wording comes from `app/wants.py`. A test checks that the tables here match that file. Make changes in that file first.
 
 ## Rules over all
 
 - What the person asks for beats every answer. The answers decide only what Spotter adds, what comes first and how much is said.
 - A warning, and "this is not known", stays with the thing it is about, whatever the answers.
 - An answer changes no calculation and no entry.
-- Answered, skipped and not asked are three states. A skip is never asked again. A person changes an answer on Settings, or by saying so.
+- Answered, skipped and not asked are three states. A question the person skipped is never asked again. A person changes an answer on Settings, or by saying so.
 
 ## The questions, and what each answer changes
 
@@ -53,14 +53,14 @@ A skip means: the same as `briefly`.
 
 A review answers "How am I doing?". It says, in this order:
 
-1. What they work towards, up to 3 of them: open goals, goals to stay inside of, and aims. They come in the order the person gave. What has no place comes after it: goals by the nearest end, then aims, the newest first. The others are counted.
+1. What they work towards, up to 3 of them: open goals, goals to stay inside of, and aims. The person's own order comes first. Those with no place in it follow: goals by the nearest end, then aims, the newest first. The others are counted.
 2. The parts below that their goals and aims are about, in that order.
 3. The other parts, by how many entries they had in the last 28 days, the most first. With no goal and no aim a review starts here.
 
-- A goal gets where it stands. With nothing logged for it, nobody can tell yet, and the review says what to log.
-- An aim gets the person's own words in quotes, on how many days it was logged and the last one. Never a score.
+- Each goal is given with where it stands. With nothing logged for it, nobody can tell yet, and the review says what to log.
+- Each aim is given in the person's own words, in quotes, with the number of days it was logged and the last of them. Never a score.
 - One that is behind stays in its place. The answer to `missed` says how it comes up: its name alone, its name with where it stands in the one sentence at the end, where it stands, or that with what is left to do.
-- A figure they never want to hear is in none of it, nor is a goal about it.
+- A figure they never want to hear is left out of the whole review, and so is a goal about it.
 - The answers for a week, a month or any other days start the same way, and a page draws the parts in the same order.
 
 | Part | What it says |

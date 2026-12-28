@@ -1,6 +1,6 @@
 # The pages behind sign-in, as they work today
 
-Written 28 December 2026, from the code. Change this page in the same commit as a page's place or purpose.
+Written 28 December 2026, from the code. If you change where a page sits or what it does, update this document in the same commit.
 
 A person logs by talking. These pages show the record and put it right. The bar has 4 tabs: Today, Progress, Goals, Settings (`TABS` in `app/web.py`).
 
@@ -27,7 +27,7 @@ The whole list, with what each address takes, is `PAGES`, `OWNER_PAGES` and `rou
 
 - **No page works a figure out.** `app/services/` does, and `app/services/page_reads.py` turns figures into the sentences that a page and a chat both say.
 - **`/view` has no fixed parts.** What can be asked for is one list, `app/pieces.py`: a row added there is known to the page, the links and the answers. Its pictures are drawn by `app/charts.py`.
-- **A page and an assistant write by the same path,** so what one refuses the other refuses. Each form carries the entry's revision, and an old one changes nothing.
+- **A page and an assistant write by the same path,** so what one refuses the other refuses. Each form carries the entry's revision. If that revision is out of date, the form changes nothing.
 - **Before a picture, a chart or a goal's page:** `library/CONTEXT.md` says which file to read.
 
 ## The look

@@ -35,7 +35,7 @@ Do not load `library/evidence.md`, `library/pictures.md` or `library/questions.m
 5. **Say where they start:** the main measure and each guard today, with dates. If there are too few entries, the first 2 weeks become the starting point.
 
 6. **Say the least they need to log.** Say it once, from the table "What to log for each goal".
-   - If no row fits, it is the main measure, logged as often as its shortest time in `library/data.md` asks.
+   - If no row fits, they log the main measure, as often as its shortest time in `library/data.md` asks.
    - If Spotter does not keep the measure at all, say so and offer to write a dated note. Something they measure the same way each time, such as grip, can be a test: log it with kind `number`.
    - Then say what they will see, and how often it is worth looking.
 
@@ -46,7 +46,7 @@ Give one sentence for each of these, in this order:
 1. If there was a break: the break first, in their words if they wrote any. Where they were before it, and where they are now.
 2. A guard that is past its limit, with both figures. If it is inside its limit, leave it for the end and say it in a word or two.
 3. The main measure, against the plan or the range.
-4. This week's actions, done out of planned.
+4. This week's actions: how many they did, out of how many were planned.
 5. Something missing, but only if it stops you from answering.
 
 **A goal of a year or more** is judged by its tests. Give the last test beside earlier ones that were done the same way, how regular the training has been, and when the next test is due. A test is late only once its own day has passed.
