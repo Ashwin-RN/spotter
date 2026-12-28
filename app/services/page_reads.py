@@ -1322,12 +1322,13 @@ def _goal(m: _Moment, name: str, *, line: str = "whole", beside: bool = False) -
                     f"{goals.stands_figure(g['latest'], quantity, units=m.units)} {f'on {m.on(m.last)}' if m.past else 'now'}.")
     if g["projected_note"]:  # when it may be reached, or the session that reached it: of the period's last day, as all here is
         says.append(g["projected_note"])
-    stands = (f"Where it stood on {m.on(m.last)}" if m.past else "Where it stands") + f": {g['status']}"
+    where, told = f"Where it stood on {m.on(m.last)}" if m.past else "Where it stands", goals.told(g["status"])
     aside = ()
     if m.page or beside:
-        says.append(g["plan_line"] or f"{stands}.")
+        says += filter(None, (g["plan_line"] or told and f"{where}: {told}.",))
     else:  # by itself, or among the goals, an assistant has the pace too, and what changes it
-        says += filter(None, (g["plan_line"], f"{', '.join(filter(None, (stands, goals.pace_words(g, m.last, m.units))))}."))
+        pace = ", ".join(filter(None, (told, goals.pace_words(g, m.last, m.units))))
+        says += filter(None, (g["plan_line"], pace and f"{where}: {pace}."))
         aside = goals.start_words(g, m.today, m.units), goals.to_change(g)
 
     def points(rows, quantity):
@@ -2631,9 +2632,11 @@ def _amount_lines(m: _Moment) -> list[str]:
 
 
 def _goal_stands(m: _Moment, exercise: str) -> list[str]:
-    """Where the goals of a lift stand, in a word each."""
-    held = [g["status"] for g in m.known("goal_numbers", ()) if g.get("exercise") == exercise and review.beside(m.wants, g, m.units)]
-    return [f"Goal: {', '.join(held)}."] if held else []
+    """Where the goals of a lift stand, in a word each, or in its line where there is no word for it."""
+    held = [g for g in m.known("goal_numbers", ()) if g.get("exercise") == exercise and review.beside(m.wants, g, m.units)]
+    words = [told for g in held if (told := goals.told(g["status"]))]
+    return [*([f"Goal: {', '.join(words)}."] if words else []),
+            *(f"Goal: {goals.said_line(g)}" for g in held if not goals.told(g["status"]))]
 
 
 def _under_review(m: _Moment) -> list[str]:

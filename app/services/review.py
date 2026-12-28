@@ -233,7 +233,7 @@ class Miss(NamedTuple):
 
 def is_missed(goal: Mapping) -> bool:
     """Whether a goal is behind or a limit broken. goal: goals.goal_numbers' or goals.limit_numbers', rounded or not."""
-    return goal.get("status") == "behind" or goal.get("kept") is False
+    return goal.get("status") == goals.UNSAID or goal.get("kept") is False
 
 
 def _aim_through(held: targets.Held, name: str, first: date, last: date) -> float | None:

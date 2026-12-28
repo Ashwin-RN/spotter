@@ -479,7 +479,7 @@ DESCRIPTIONS = {
     "get_goals": (
         "Every open goal of the person's: where it started, where it is now, the target and its date, the pace it "
         "needs per week against the pace so far, when it may be reached, and its status (reached, on "
-        "track, behind or not enough data). " + GOALS_RULE + " When a figure that is no goal may be reached comes from "
+        "track, behind or not enough data: never say behind to the person, say plan_line). " + GOALS_RULE + " When a figure that is no goal may be reached comes from "
         "get_figures. Quote these numbers." + CONTEXT_LINE
     ),
     "import_entries": IMPORT_DESCRIPTION,

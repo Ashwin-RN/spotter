@@ -29,7 +29,7 @@ Do not load `library/evidence.md`, `library/pictures.md` or `library/questions.m
 4. **Say what Spotter can keep.** Spotter keeps a number to reach, by a date or with none, a limit that must not be passed, and a range to stay between. The 8 kinds of number are in `library/goals.md`. It can not keep a season, or a link between two goals. Say so in half a sentence, and say what to use in its place: a target, a second goal, or a note.
    - The person chooses the number. Show where they stand and what they managed in an earlier stretch of the same length, then ask.
    - For a guard, Spotter suggests a limit from where they stand now.
-   - If a number to reach has no date, save it with none: it is something they are aiming for. It shows how far they have come, and is never on track or behind. They can add a date later.
+   - If a number to reach has no date, save it with none: it is something they are aiming for. It shows how far they have come, and is never on track. They can add a date later.
    - If nothing is logged for it yet, save it all the same. It starts from the first entry that counts.
    - Set a goal or a target only when they say yes.
 

@@ -113,7 +113,7 @@ goal_numbers(goals, loaded, today, charts=False, units=None, asked=None, names=N
       should_be_today  the straight line from the start to the target, today
       ahead_by         latest against it, positive ahead, whichever way the goal points
       days_ahead       ahead_by in days of the line's change, whole
-      vs_plan          "ahead", "on the line" or "behind"
+      vs_plan          "ahead", "on the line" or "behind", the last never said (UNSAID)
       plan_line        one sentence, built here from the unrounded figures through formatting.show
     charts=True adds path {plan, actual, breaks}, now_basis and line_ended, for goal_charts only: no MCP result
     carries them. The actual series (metrics.goal_now_series) is built only then. With charts and units in lb, a
@@ -440,7 +440,7 @@ GOALS_HOW = (
     "by the entries and how much they vary; a pace that is flat or points away has no chance); or not "
     f"enough data, which a goal in its first {finish.YOUNG_DAYS // 7} weeks says in place of behind. A goal with no date is "
     "what they are aiming for: status is no date until it is reached, and plan_line says how far it has come. Never call it on "
-    "track or behind, and give it no day. Quote these "
+    "track, and give it no day. The word behind is for you alone: never say it, say plan_line, which has what is left. Quote these "
     "numbers; do not work out your own.")
 
 
@@ -464,6 +464,7 @@ class Side:
 SIDES = {"low": Side("up", "above", "under", "must not go under {}"), "high": Side("down", "under", "over", "must not go over {}")}
 FIRST = "start_from"  # in the details of a goal set with nothing logged: its start is worked out at each read, from its first entry
 WAY = "way"  # beside it, up or down, where the person said the way and its kind goes both ways
+UNSAID = "behind"  # the one status that is never said to a person: they hear what is left, and by when (told, progress_line)
 NO_DATE = "no date"  # the status of a goal to reach that has no date and is not reached: what they are aiming for
 # The one place that holds what a person is told a goal is: to reach by a date, to reach with none, and to keep inside limits.
 WORDS = {"dated": "goal", "undated": "aim", "kept": "limit"}
@@ -472,7 +473,7 @@ SILENT_DAYS = metrics.RECENT_BEST_DAYS  # with nothing logged in as many, nobody
 LIMITS_HOW = (
     "limits: what the person wants to stay so. latest is where they are now, measured as a goal of that kind is. kept: whether it "
     f"is inside the limits, null when nothing was logged in the last {SILENT_DAYS} days. since: the day it has been outside from. "
-    "Say line as written, and never that a limit is reached or behind.")
+    "Say line as written, and never that a limit is reached.")
 
 
 def _limits(held: dict) -> dict:
@@ -1074,14 +1075,14 @@ def rounded_numbers(numbers: list[dict]) -> list[dict]:
 def plan_line(now: float | None, should: float, ahead: float | None, vs_plan: str | None, quantity: str,
               ended: bool, units=None, past: bool = False) -> str | None:
     """The plan line in one sentence, from the unrounded figures, through formatting.show with a plain
-    space. None when there is no ahead_by. past: of an earlier day, so "then" and "that day" for now and today.
-      ahead or behind  '107.9 kg now against 99.8 kg on the plan line today: 8.1 kg ahead.'
+    space. None when there is no ahead_by. For a goal on its line or ahead of it: any other says what is left (progress_line). past: of an earlier day, so "then" and "that day" for now and today.
+      ahead            '107.9 kg now against 99.8 kg on the plan line today: 8.1 kg ahead.'
       on the line      'On the plan line today, at 80.1 kg.' Only the now figure (rules 1 and 3).
       rule 2           the first form with the three figures one decimal finer (formatting.widen):
-                       '79.01 kg now against 78.96 kg on the plan line today: 0.05 kg behind.'
+                       '78.96 kg now against 79.01 kg on the plan line today: 0.05 kg ahead.'
       ended            the line has ended (after the target date) or has no length
-                       (metrics.goal_path's ended): '76.4 kg now against the target of 75 kg: 1.4 kg
-                       behind.', and on the line '78 kg now, at the target.'
+                       (metrics.goal_path's ended): '73.6 kg now against the target of 75 kg: 1.4 kg
+                       ahead.', and on the line '78 kg now, at the target.'
     A cardio time goal's gap is time_gap: '18 seconds'. units: the person's; the three figures, and the close
     call, in the shown unit."""
     if ahead is None or now is None:
@@ -1101,10 +1102,11 @@ def plan_line(now: float | None, should: float, ahead: float | None, vs_plan: st
 
 
 def progress_line(g, now: float | None, quantity: str, units=None, past: bool = False, was: date | None = None,
-                  asked: date | None = None) -> str:
-    """How far a goal with no plan line has come, in one sentence, from the unrounded figures: '82 kg now, from 85 kg: 7 kg to
+                  asked: date | None = None, today: date | None = None) -> str:
+    """How far a goal that is not on its plan line, or has none, has come, in one sentence, from the unrounded figures: '82 kg now, from 85 kg: 7 kg to
     go.', and at its target '74 kg now, from 85 kg: the target of 75 kg is reached.' g: the goal with its start (_begun). was: the day it was reached, for one that stays so when its now is not
-    at the target any more: 'the target of 75 kg was reached on Mon 7 Dec.' asked: the day it is read on."""
+    at the target any more: 'the target of 75 kg was reached on Mon 7 Dec.' today: for one with a date, which is then said:
+    '7 kg to go by Tue 12 Jan.', or once it is past '7 kg to go. The date was Tue 12 Jan.' asked: the day it is read on."""
     if g.start_value is None or now is None:
         return _starts_from(g, units) if g.start_value is None else "Nothing logged yet."
     left = g.target_value - now
@@ -1120,7 +1122,19 @@ def progress_line(g, now: float | None, quantity: str, units=None, past: bool = 
         rest = "at the target"
     else:
         rest = f"{figure(abs(left), quantity, wide, units)} to go"
+        if today is not None and g.target_date is not None:
+            day = formatting.day(g.target_date, asked or today)
+            rest += f". The date was {day}" if today > g.target_date else f" by {day}"
     return f"{now_text} {'then' if past else 'now'}{came}: {rest}."
+
+
+def _not_likely(g, to: dict, quantity: str, units, past: bool) -> str | None:
+    """Where the pace of a goal that is not likely reached by its date leads by that day. None for any other, and where the pace
+    alone would reach it."""
+    there = to["status"] == UNSAID and to["projection"] and to["projection"]["projected"]
+    if not there or reached(there, g.target_value, g.direction == "down"):
+        return None
+    return f"At the pace {'up to then' if past else 'so far'} it would be {figure(there, quantity, units=units)} on that day."
 
 
 def label(g, units=None, names: dict[int, str] | None = None) -> str:
@@ -1345,9 +1359,11 @@ def goal_numbers(goals: list, loaded: dict, today: date, charts: bool = False, u
         was = _day_there(g, loaded, today) if not reached(now, g.target_value, lower) else None
         if was:
             path = {**path, **{name: None for name in NO_LINE if name != "plan"}}
+        on_line = lined and not was and path["vs_plan"] != UNSAID
         line = plan_line(now, path["should_be_today"], path["ahead_by"], path["vs_plan"], quantity, path["ended"], units,
-                         asked > today) if lined and not was else progress_line(
-            g, now, quantity, units, asked > today, was and was[0], asked) if row.amount else None
+                         asked > today) if on_line else progress_line(
+            g, now, quantity, units, asked > today, was and was[0], asked, today if lined else None) if row.amount else None
+        line = " ".join(filter(None, (line, _not_likely(g, to, quantity, units, asked > today)))) or None
         more = row.tells(g, loaded, today, units, "then" if asked > today else "now") if row.tells and now is not None else None
         numbers = {
             "goal_id": g.id, "label": label(g, units, names), "kind": g.kind,
@@ -1998,7 +2014,7 @@ def _saved(g, loaded: dict, today: date, units, new: bool) -> str:
                                                      f"since {formatting.day(_there_since(at, loaded, today), today)}.")
     elif row.amount:
         said += f" It starts from {stands_figure(at.start_value, goal_quantity(g.kind, g.unit), units=units)}."
-    return said if g.target_date else f"{said} It shows how far they have come, and is never behind."
+    return said if g.target_date else f"{said} It shows how far they have come."
 
 
 # D37: the most open goals an account keeps. Every open goal is worked out on every read of get_goals and the Goals
@@ -2288,7 +2304,7 @@ def _closed(g: Goal, units=None) -> dict:
 
 def _summary(numbers: list[dict], closed: list[dict], today: date, limits: list[dict]) -> str:
     """'2 open goals: Body weight 77 kg by Tue 5 Jan 2027, on track. Back Squat 120 kg by Tue 2 Feb 2027,
-    behind. 1 closed.' One sentence a goal, and the line of each with limits."""
+    ahead of it. 1 closed.' One sentence a goal, and the line of each with limits."""
     def many(rows: list) -> str:
         return f"{formatting.show(len(rows), 'count')} open {'goal' if len(rows) == 1 else 'goals'}"
     text = "No open goals."
@@ -2302,10 +2318,16 @@ def _summary(numbers: list[dict], closed: list[dict], today: date, limits: list[
     return text
 
 
+def told(status: str) -> str:
+    """A goal's status as a person hears it, "" for the one that is never said (UNSAID): its line says what is left."""
+    return "" if status == UNSAID else status
+
+
 def headline(g: dict, today: date) -> str:
-    """'Body weight 77 kg by Tue 5 Jan 2027, on track.', 'Body weight 77 kg, no date.'"""
+    """'Body weight 77 kg by Tue 5 Jan 2027, on track.', 'Body weight 77 kg, no date.', and with nothing to call it 'Body weight
+    77 kg by Tue 5 Jan 2027.'"""
     by = f" by {formatting.day(g['target_date'], today)}" if g["target_date"] else ""
-    return f"{g['label']}{by}, {g['status']}."
+    return f"{', '.join(filter(None, (g['label'] + by, told(g['status']))))}."
 
 
 def _share(g: dict) -> Fraction | None:
@@ -2338,20 +2360,20 @@ def nearest(numbers: list[dict]) -> dict | None:
 
 def said_line(g: dict) -> str:
     """A goal's own line: its plan_line, or with none, its label and status."""
-    return g["plan_line"] or f"{g['label']}: {g['status']}."
+    return g["plan_line"] or f"{': '.join(filter(None, (g['label'], told(g['status']))))}."
 
 
 def pace_words(g: dict, day: date, units=None) -> str:
-    """How an open goal's pace stands on a day, after its status: "9 days behind the plan line, +2 kg a week needed, +1.13 kg
-    a week so far, 8.6 weeks left". "" for one that is reached or has no date, and each part only where Spotter has it. g:
+    """How an open goal's pace stands on a day, after its status: "9 days ahead of the plan line, +2 kg a week needed, +1.13 kg
+    a week so far, 8.6 weeks left", and no days for one that is not ahead. "" for one that is reached or has no date, and each part only where Spotter has it. g:
     goal_numbers'."""
     if g["status"] == "reached" or not g["target_date"]:
         return ""
     needed, so_far = (None if g[name] is None else rate_a_week(g, g[name], units) for name in ("needed_per_week", "actual_per_week"))
     left = metrics.weeks_left(date.fromisoformat(g["target_date"]), day)
-    off = g["days_ahead"] and (f"{abs(g['days_ahead'])} {'day' if abs(g['days_ahead']) == 1 else 'days'} "
-                               f"{'ahead of' if g['days_ahead'] > 0 else 'behind'} the plan line")
-    return ", ".join(filter(None, (off or None, needed and f"{needed} needed", so_far and f"{so_far} so far",
+    days = g["days_ahead"] or 0
+    off = f"{days} {'day' if days == 1 else 'days'} ahead of the plan line" if days > 0 else None
+    return ", ".join(filter(None, (off, needed and f"{needed} needed", so_far and f"{so_far} so far",
                                    f"{formatting.show(left, 'count_avg')} {'week' if left == 1 else 'weeks'} left")))
 
 

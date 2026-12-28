@@ -152,7 +152,7 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
   reached. A body weight or a measurement goes from its first figure towards the target, unless the person said up
   or down. An entry that is corrected, deleted or logged for an earlier day moves the start with it.
 - **A goal with no date** is something the person is aiming for. It says how far it has come and what is left. It has
-  no plan line, no pace and no day, and it is never on track or behind: its status is "no date" until it is reached. A
+  no plan line, no pace and no day, and it is never on track: its status is "no date" until it is reached. A
   date can be added later, and `target_date` "none" takes it away.
 - **A measurement goal** is a size or a resting heart rate to reach once. Steps, sleep hours and water are a
   day's amount: sent as a measurement goal, each is kept as an amount.
@@ -167,7 +167,7 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
 - **A times_weight goal** moves when the body weight does, so it always says both parts.
 - **A goal to keep** has `aim` hold, with one limit that must not be passed (`low` or `high`), or between, with
   both. Any of the eight kinds can be one, and a date is optional. It is kept, not kept, or not known with nothing
-  logged in the last 28 days, and it says since when. It is never reached, on track or behind: it is closed with
+  logged in the last 28 days, and it says since when. It is never reached or on track: it is closed with
   dropped. With no number said, nothing is set and Spotter suggests one to ask about. The aim of a goal cannot be
   changed, its limits can.
 - **By the end of a month** means the last day of that month, the next one after today.
@@ -183,6 +183,9 @@ that shape from `set_goal`, with `saved`, a sentence that says what was saved an
   goal that has one says where that line is today (`should_be_today`), how far ahead or behind it the person is
   (`ahead_by`, and `days_ahead` in days), the word for it (`vs_plan`: ahead, on the line or behind),
   and one sentence to say as written (`plan_line`).
+- **Nobody is told that they are behind.** `plan_line` says how far ahead somebody is, or that they are on the line.
+  For anybody else it says what is left and by when, and where the pace so far leads when that is short of the target.
+  `behind` in `status` and `vs_plan` is for Claude alone.
 - **A goal is closed, not deleted.** `set_goal` with its `goal_id` marks it hit or dropped, or opens it
   again: `delete_entry` takes no goal. At most 100 goals are open at once.
 - **The plan line and the status answer different questions.** The status asks if the target can still be
