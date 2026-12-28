@@ -163,3 +163,24 @@ def test_a_drop_set_says_itself_when_touched_and_nothing_moves(draw, many):
     assert DROP["says"] in said()
     draw.page.keyboard.press("ArrowLeft")
     assert "Estimated max" in said() and not frame.is_visible(".tag")
+
+
+BENCH_LINE = {"says": "Estimated max, since 7 Dec", "reads": "95 to 100 kg", "breaks": [], "points": [
+    [0, .2, "7 Dec, estimated max", "95 kg"], [.5, .5, "14 Dec, estimated max", "97 kg"], [1, .9, "21 Dec, estimated max", "100 kg"]]}
+
+
+@pytest.mark.parametrize("many", [False, True], ids=["one thing", "2 things"])
+def test_a_drop_set_stands_between_the_words_and_the_line_and_is_touched_on_its_own(draw, many):
+    tile = bench("8", "8", DROP, figure="3 sets", note="Up from 97 kg.", trail=BENCH_LINE)
+    frame = draw({"tiles": [tile, bench("5", figure="1 set")] if many else [tile], "lines": []})
+
+    def box(what):
+        return frame.locator(what).first.bounding_box()
+    note, steps, line = box(".note"), box(".steps"), box(".graph")
+    assert note["y"] + note["height"] <= steps["y"] and steps["y"] + steps["height"] <= line["y"]
+    size = "JSON.stringify(document.querySelector('.log').getBoundingClientRect())"
+    before = frame.evaluate(size)
+    draw.page.mouse.move(steps["x"] + steps["width"] * .8, steps["y"] + steps["height"] * .9)
+    assert frame.locator(".tag:visible").inner_text() == DROP["says"] and frame.evaluate(size) == before
+    draw.page.mouse.move(line["x"] + 2, line["y"] + line["height"] / 2)
+    assert not frame.locator(".tag:visible").count() and "95 kg" in frame.locator(".figure").first.inner_text().replace("\xa0", " ").lower()

@@ -573,6 +573,8 @@ Changed 2026-12-26 (`docs/contracts/first-time-set-up.md`, piece 2): appendix A 
 
 Changed 2026-12-28 (`docs/contracts/first-chat.md`, A10 and part C, and `docs/contracts/notebook.md`): appendix A, appendix B and boxes 2 and 3 say that private notes are on from the day a person joins, by the boxes they tick, and what a note holds, who gets it and how it ends. Notes stay off for a yes given before that day, until the person turns them on. They also name the order of a person's goals and aims, a climb whose tries were not said, the AI app's name in the log of calls, and what `whoami` hands over. The policy date moves to 28 December 2026.
 
+Changed 2026-12-28 (the owner's yes that day to the sentence): appendix A, "Who gets your data", says what an assistant also gets when something is logged, so that it can draw a card. The Nevada part of the same page, in 2 places, and the consumer health page say it too, in fewer words, and the Nevada part's reason for sharing names the card. The page and the card go live together.
+
 ## Appendix A. /privacy
 
 ### Privacy
@@ -680,7 +682,7 @@ Spotter uses what Google gives only for features you see and to protect and run 
 
 - Railway. It runs the server and holds the database, in US West (California, USA). It works for Spotter. Its privacy policy is at railway.com/legal/privacy.
 - WorkOS. It runs your sign-in, in the United States, under its published terms. It holds your name, your email, a link to your profile picture, when you last signed in, and for each sign-in your IP address and your browser's name. Its privacy policy is at workos.com/legal/privacy, and its own helpers are listed at trust.workos.com/subprocessors.
-- The AI assistant you connect. It gets what each function returns: the entries, totals, goals and summaries you ask about, and your settings. The words you put on an entry go with the entry. Your private notes go only while you let your assistant read them, on Settings. A limit you set can also come with the answer to something you log. When it asks who you are, it also gets your name, your email, Spotter's number for your account and your sign-in id. With them goes an outline: for each kind of entry its first and last day and how many days, and the names of your goals, routines and program. It gets these only once you have agreed to it at sign-up. Its maker (such as Anthropic, OpenAI or Google) is a separate party. It keeps and uses what it receives under your terms and settings with it, not Spotter's. Spotter has no way to open your conversation, your assistant's memory or your files.
+- The AI assistant you connect. It gets what each function returns: the entries, totals, goals and summaries you ask about, and your settings. When you log something, it also gets what came before, to draw a card: up to 12 weeks of that lift, 4 weeks of body weight, the last 12 sessions of that activity, or that day's food. The words you put on an entry go with the entry. Your private notes go only while you let your assistant read them, on Settings. A limit you set can also come with the answer to something you log. When it asks who you are, it also gets your name, your email, Spotter's number for your account and your sign-in id. With them goes an outline: for each kind of entry its first and last day and how many days, and the names of your goals, routines and program. It gets these only once you have agreed to it at sign-up. Its maker (such as Anthropic, OpenAI or Google) is a separate party. It keeps and uses what it receives under your terms and settings with it, not Spotter's. Spotter has no way to open your conversation, your assistant's memory or your files.
 - USDA FoodData Central. A food lookup sends it the words of the search, or the number of a food. Spotter adds nothing about you. Keep names and personal details out of search words.
 - The person who runs Spotter. They can reach the database to keep it running. On a page in their own browser they see each account's email, name, time zone, the day it joined, when it was last seen, how many entries, calls and feedback notes it has, and its status. When 3 or more accounts bring a file of a kind Spotter does not know, they see the names of its columns and how people matched them, never a row of it and never whose it was. They can suspend an account, with a reason. They read the log of calls and the feedback you send on a page in their own browser, not through an AI assistant. Leave out of feedback anything about your health that you would not want read.
 - The law. Spotter hands data over where a law or a court order requires it.
@@ -845,15 +847,15 @@ This section is Spotter's consumer health data privacy policy under Nevada law. 
 
 **The health data Spotter collects.** Body weight. Body measurements: waist, hips, chest, arm and thigh. Steps, sleep and water. Resting heart rate, and heart rate in cardio. Food with its kcal, protein, carbs and fat. Lifts, cardio and climbs. What you say of a day: food logged in full or in part, nothing eaten, a rest day, a missed workout, or a workout you give no details of. What you say of a set, a workout, cardio or a climb: reps left, warm-ups, side, rest, technique, setup, effort, length, time moving, climbing, gear, routes, matches, their result and style. What you say happened: an illness, a trip, a race, a training block or a change in your days. Scores for energy, mood, hunger and how well you slept, and tests you name. Goals, targets, routines and a program for any of these. What you work towards, such as to lose weight or to lift heavier. Health details you put in private notes, such as an injury, a condition or a medicine you name, in notes on an entry and in feedback. The results Spotter works out from them: trends, bests, estimated maxes, goal pace, cardio calories, meal totals, how each lift has moved, your weeks in a row with a workout, your figures before and after something that happened, your usual range, a weight to try next, calories for a rate of change and a race time.
 
-**Why, and how it is used.** To keep your log, to show it back to you and to the AI assistant you connect, to work out those results, to stop an entry being saved twice, and to find and fix faults. It is shared with your assistant so that the assistant can log for you and answer you about your own log.
+**Why, and how it is used.** To keep your log, to show it back to you and to the AI assistant you connect, to work out those results, to stop an entry being saved twice, and to find and fix faults. It is shared with your assistant so that the assistant can log for you, show you a card of it and answer you about your own log.
 
 **Where it comes from.** You: what you type on a page and what you tell your assistant to log. Your assistant: what it sends for you, an import from another app or your phone included. A file you import on Settings: the rows you choose. Spotter: the results it works out. USDA FoodData Central: the kcal, protein, carbs and fat of a food you look up.
 
-**How it is processed.** Spotter stores your entries in its database, held by Railway in the United States. Most of the results named above are worked out each time they are shown. Some, such as cardio calories, are kept with the entry. Spotter shows them on your pages. It sends your assistant what the assistant asks for, once you have agreed to that.
+**How it is processed.** Spotter stores your entries in its database, held by Railway in the United States. Most of the results named above are worked out each time they are shown. Some, such as cardio calories, are kept with the entry. Spotter shows them on your pages. It sends your assistant what the assistant asks for, and, when you log something, the earlier figures that draw a card, once you have agreed to that.
 
 **What is shared, and with whom.**
 
-- The entries, totals, goals, settings and results your assistant asks for: to the maker of the AI assistant you connect, such as Anthropic, OpenAI or Google, once you have agreed to it. Your private notes only while you let it read them.
+- The entries, totals, goals, settings and results your assistant asks for, and, when you log something, the earlier figures that draw a card: to the maker of the AI assistant you connect, such as Anthropic, OpenAI or Google, once you have agreed to it. Your private notes only while you let it read them.
 - Railway stores it for Spotter, as its hosting provider.
 - There are no affiliates. Nothing is sold.
 
@@ -889,7 +891,7 @@ Spotter: the results it works out. USDA FoodData Central: the kcal, protein, car
 
 #### The health data Spotter shares
 
-When you have agreed to it, the AI assistant you connect receives the entries, totals, goals, settings and results it asks for. Your private notes only while you let it read them.
+When you have agreed to it, the AI assistant you connect receives the entries, totals, goals, settings and results it asks for, and, when you log something, the earlier figures that draw a card. Your private notes only while you let it read them.
 
 #### Who Spotter shares it with
 

@@ -232,7 +232,7 @@ class LogSetIn(SetIn):
 
 # A routine's item (contracts routines.md and routines-and-programs.md). The result models below take the exercise's
 # and the results' sets and reps words; RoutineLiftIn, after log's part words, which it imports, takes its own.
-ROUTINE_EXERCISE = "The lift or the cardio activity, exactly as list_exercises gives it."
+ROUTINE_EXERCISE = "The lift or the cardio activity in the person's own words. One that is new is kept under them: no search first."
 ROUTINE_SETS = "How many sets of it, 1 to 10."
 ROUTINE_REPS = "Reps in each set, a whole number from 1 to 100."
 ROUTINE_SETS_IN = "How many sets of a lift, hold or carry, 1 to 10. Leave out for cardio."
@@ -1990,12 +1990,12 @@ class ImportProblem(BaseModel):
     fix: str = Field(description="What to send instead.")
     closest: list[str] | None = Field(
         default=None,
-        description="Present when a name is not on the list: the closest listed names Spotter found. They can be "
+        description="Present when a name could not be placed: the closest listed names Spotter found. They can be "
                     "wrong: ask the person.")
 
 
 class ImportUnknownName(BaseModel):
-    name: str = Field(description="A name from the export that is not on the exercise list, once.")
+    name: str = Field(description="A name from the export that could not be placed, once.")
     kind: str = Field(description="lift or cardio: which list it was looked for in.")
     rows: int = Field(description="How many rows carry it.")
     closest: list[str] = Field(
@@ -2030,7 +2030,7 @@ class ImportEntriesResult(BaseModel):
     day_taken: list[ImportDayTaken] = Field(description="The rows left out for a held day, the first 50.")
     failed: list[ImportProblem] = Field(description="The rows refused and why, the first 50.")
     unknown_names: list[ImportUnknownName] = Field(
-        description="Every name not on the exercise list, once each. Ask the person once per name.")
+        description="Every name that could not be placed, once each. Ask the person once per name.")
     more_failed: int = Field(description="Refused rows beyond the 50 listed.")
     more_day_taken: int = Field(description="Rows left out for a held day beyond the 50 listed.")
     imported_last_24h: int = Field(description="Imported rows created for this person in the last 24 hours, before "

@@ -1,0 +1,144 @@
+"""How a test reads Today, Progress, Goals and Settings (contract signed-in-look.md): by what a person sees, a panel by its
+name and a row by its own, so a test holds the figure and the words and not the markup round them. Not a test itself.
+
+  panels(page)            the names of the panels, in order
+  panel(page, "Lifts")    one of them, and None where it is not drawn; a name no page of the 4 writes goes red
+  rows(node)              {a row's name: its figure or its state}, a row being a line that opens or leads on
+  row(node, "Weigh-ins")  that row, open
+  facts(node)             {a term: its value} of the facts lists inside
+  foods(page)             each food of a day: its meal, name, kcal, the small line under it, its note, its row
+  weight_line(page)       the weight drawing: its dots, whether a line joins them, what a finger reads, its name
+  described(svg)          a drawing's name and description
+  text(node)              its words as they stand on the page, spaces plain, without a drawing's own name and description
+  goal(page, 1)           an open goal: its row, its way to the target, its facts, its path and its forms, no-break spaces kept
+"""
+import json
+from pathlib import Path
+
+from tests.test_pages_text import Node, parse
+
+WRITTEN = "".join((Path(__file__).parents[1] / "app" / "templates" / f"{page}.html").read_text(encoding="utf-8")
+                  for page in ("day", "progress", "goals", "settings"))
+
+
+def text(node: Node) -> str:
+    def said(one) -> str:
+        return one if isinstance(one, str) else "".join(said(c) for c in one.children if getattr(c, "tag", "") not in ("title", "desc"))
+    return " ".join(said(node).replace("\u00a0", " ").split())
+
+
+def described(svg: Node) -> str:
+    """A drawing's own name and description, as a screen reader says them."""
+    title, desc = (next(text(e) for e in svg.elements() if e.tag == tag) for tag in ("title", "desc"))
+    return f"{title}. {desc}"
+
+
+def main(page: str | Node) -> Node:
+    if isinstance(page, Node):
+        return page
+    [found] = parse(page).find_all("main")
+    return found
+
+
+def _panels(page) -> list[tuple[str, Node]]:
+    held = [(text(p.find_all("h2")[0]) if p.find_all("h2") else p.attrs.get("aria-label", ""), p)
+            for p in main(page).find_all("section") if "panel" in p.classes]
+    assert all(name for name, _ in held), "a panel has no name"
+    return held
+
+
+def panels(page) -> list[str]:
+    return [name for name, _ in _panels(page)]
+
+
+def panel(page, name: str) -> Node | None:
+    assert name in WRITTEN, f"no page writes a panel named {name}: is it an old name?"
+    found = [p for said, p in _panels(page) if said == name]
+    assert len(found) < 2, f"{len(found)} panels are named {name}"
+    return found[0] if found else None
+
+
+def _rows(node) -> list[tuple[str, str, Node]]:
+    out = []
+    for one in main(node).iter():
+        if not (one.is_("a", "go") or one.tag == "details"):
+            continue
+        head = one if one.tag == "a" else one.elements()[0]
+        name, *rest = head.elements() or [head]
+        out.append((text(name), " ".join(filter(None, map(text, rest))), one))
+    return out
+
+
+def rows(node) -> dict[str, str]:
+    held = _rows(node)
+    names = [name for name, _, _ in held]
+    assert len(set(names)) == len(names), f"two rows share a name: {names}"
+    return {name: said for name, said, _ in held}
+
+
+def row(node, name: str) -> Node:
+    [found] = [one for said, _, one in _rows(node) if said == name]
+    return found
+
+
+def facts(node) -> dict[str, str]:
+    terms, values = (main(node).find_all(tag) for tag in ("dt", "dd"))
+    assert len(terms) == len(values) and len({text(t) for t in terms}) == len(terms)
+    return {text(t): text(v) for t, v in zip(terms, values)}
+
+
+def as_said(svg: Node, *parts: str) -> str:
+    """A drawing's title and desc, or the one asked for, its no-break spaces kept."""
+    return ". ".join(next(e.text() for e in svg.elements() if e.tag == tag) for tag in parts or ("title", "desc"))
+
+
+def goal(page, goal_id: int) -> dict:
+    """An open goal of Goals. name, verdict (well: drawn as going well) and small are its row's; way: {says: its name for a
+    screen reader, mark: whether today's plan is marked}, or None; facts: [(term, value)]; notes: the lines under them;
+    path: the drawing of its days, or None: {name, reads: [(day, figure)] a finger reads, plan: whether its plan is drawn,
+    words: what stands beside its dashed lines}; ends: the 2 days under it; forms: each button with where it posts and what
+    it sends."""
+    [held] = [d for d in panel(page, "Your goals").find_all("details") if d.attrs.get("id") == f"goal-{goal_id}"]
+    head, inside = held.elements()
+    [name], [verdict] = (head.find_all(tag) for tag in ("strong", "em"))
+    [small] = head.find_all("small") or [None]  # none under a goal with no date and nothing logged
+    ways, trails = head.find_all("svg", "way"), inside.find_all("div", "trail")
+    assert len(ways) < 2 and len(trails) < 2
+    ends = [p for p in inside.find_all("p") if "ends" in p.classes]
+    path = trails and {"name": as_said(trails[0].find_all("svg", "water")[0]),
+                       "reads": [(day, figure) for _, _, day, figure in json.loads(trails[0].attrs["data-points"])],
+                       "plan": bool(trails[0].find_all("path", "plan")),
+                       "words": [t.text() for t in trails[0].find_all("text", "goal-words")]}
+    return {"name": name.text(), "verdict": verdict.text(), "well": "open" not in verdict.classes, "small": small.text() if small else "",
+            "way": {"says": as_said(ways[0], "desc"), "mark": bool(ways[0].find_all("line", "mark"))} if ways else None,
+            "facts": [(t.text(), v.text()) for t, v in zip(inside.find_all("dt"), inside.find_all("dd"), strict=True)],
+            "notes": [p.text() for p in inside.find_all("p", "note") if p not in ends],
+            "path": path or None, "ends": [s.text() for p in ends for s in p.elements()],
+            "forms": [sends(f) for f in inside.find_all("form")]}
+
+
+def sends(form: Node) -> dict:
+    """A form as it is pressed: {button: its words, to: its method and address, and each hidden field: its value}."""
+    [button] = form.find_all("button")
+    return {"button": button.text(), "to": f"{form.attrs.get('method')} {form.attrs.get('action')}",
+            **{i.attrs["name"]: i.attrs.get("value") for i in form.find_all("input") if i.attrs.get("type") == "hidden"}}
+
+
+def foods(page) -> list[dict]:
+    out = []
+    for meal in main(page).find_all("details"):
+        if "data-meal" not in meal.attrs:
+            continue
+        for one in meal.find_all("li"):
+            name, kcal = [e for e in one.elements() if e.tag == "span"][:2]
+            notes = [text(p) for p in one.find_all("p", "entry-note")]
+            out.append({"meal": meal.attrs["data-name"], "name": text(name), "kcal": text(kcal),
+                        "small": text(one.find_all("small")[0]), "note": notes[0] if notes else None, "row": one})
+    return out
+
+
+def weight_line(page) -> dict:
+    [trail] = [d for d in main(page).find_all("div", "trail") if [c for c in d.find_all("circle") if "weighed" in c.classes]]
+    return {"dots": [text(c.find_all("title")[0]) for c in trail.find_all("circle") if "weighed" in c.classes],
+            "lined": bool([p for p in trail.find_all("path") if "ln" in p.classes]),
+            "reads": json.loads(trail.attrs["data-points"]), "name": described(trail.find_all("svg")[0])}

@@ -182,7 +182,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from sqlalchemy import select
 
-from app import calllog, charts, csrf, db, details as said_details, exercises as exercise_list, formatting, links, mcp_server, rules, services, site
+from app import calllog, charts, csrf, db, details as said_details, drawn, exercises as exercise_list, formatting, links, mcp_server, rules, services, signed_in_web, site
 from app import (
     agent_text, day_rules, finish, fitness_store, grades, measure_store, metrics, pieces, shapes, short_list, users, web_auth,
     weight_store,
@@ -191,7 +191,7 @@ from app.services import weight as weight_service
 from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
 from app.models import CLAUDE_CAN, MEASUREMENT_KINDS, User
 from app.services import account as account_checks, asks, body, common, consent, context_activity, lifts, measurements, slips
-from app.services import days as days_
+from app.services import days as days_, glance as page_glance
 from app.services import progress as progress_data
 from app.services import export as export_service
 from app.services import feedback as feedback_service
@@ -306,7 +306,7 @@ def _environment() -> Environment:
     env.globals["style_href"] = style_href()
     env.globals["form_key"] = form_key
     # The public pages' own (templates/site).
-    env.globals.update(site_files=site.FILES, site_pages=site.PAGES, site_questions=site.QUESTIONS, site_answers=site.ANSWERS)
+    env.globals.update(site_files=site.FILES, site_pages=site.PAGES, site_menu=site.MENU, site_questions=site.QUESTIONS, site_answers=site.ANSWERS)
     env.filters.update(yours=site.yours, quoted=site.quoted)
     env.globals["unit_word"] = formatting.unit_word  # "Weight ({{ unit_word('weight', units) }})"
     env.globals["form_field"] = form_field  # the name a form field is drawn and posted under, in units
@@ -501,19 +501,14 @@ FIELDS_OF = {**EDIT_FIELDS, "saved_food": FOOD_FIELDS}
 
 # The switch's words, the person's only (section L, Settings): its label, then what each of the two settings lets the
 # person's assistant do, in one line each, which does not repeat the label drawn right above it. The default comes
-# first (models.CLAUDE_CAN): its line says all that mcp_server.NEEDS lets it call, and the other's says what it takes
+# first (models.CLAUDE_CAN): its line says in short what mcp_server.NEEDS lets it call, and the other's says what it takes
 # away, deleting, and what a second log still replaces, a kind of measurement with one value a day (measure.py), a log
 # the switch does not stop: tests/test_web_account.py holds the two side by side. The stored values never change. No
 # text a connected model reads comes from these tables.
 CLAUDE_CAN_LINES = {
-    "log_delete": "Your assistant can log and import entries, edit and restore them, save foods, routines "
-                  "and programs, and set goals. It can change your time zone, units and targets, turn Spotter's "
-                  "questions off or on, and delete entries, saved foods, routines and programs. "
-                  "Before most deletes it shows you the entry, and you say yes where you chose below. A deleted "
-                  "entry is hidden, so Undo brings it back.",
-    "log": "Everything above except deleting. A second measurement of a kind with one value a day, such as "
-           "waist or sleep, still replaces the first, which is kept. Every weigh-in stays, and water and "
-           "steps add up.",
+    "log_delete": "Your assistant can add, change and delete what is in your record, and change settings such as your "
+                  "time zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back.",
+    "log": "Everything above except deleting. A new waist or sleep figure still replaces that day's earlier one.",
 }
 CLAUDE_CAN_LABELS = {"log_delete": "Read, log and delete", "log": "Read and log"}
 
@@ -523,7 +518,7 @@ CLAUDE_CAN_LABELS = {"log_delete": "Read, log and delete", "log": "Read and log"
 # (base.html's #auto-time-zone) is not one of them: it posts to /settings too, with `next` only when its page was
 # drawn without an error, so the Time zone card's form carries a field of its own (ZONE_CARD_FIELD, its value the
 # card's id) and only a post that carries it lands on the card. (the mark's kind, its card's id)
-SETTINGS_CARDS = {"time_zone": "zone", "targets": "targets", "claude_can": "assistant", "units": "units",
+SETTINGS_CARDS = {"time_zone": "zone", "claude_can": "assistant", "units": "units",
                   # BACKLOG DELETE-LINK: where a delete is confirmed, a second form in the assistant's card.
                   "delete_in_chat": "assistant",
                   "questions": "questions",  # whether Spotter may suggest one
@@ -532,7 +527,7 @@ SETTINGS_CARDS = {"time_zone": "zone", "targets": "targets", "claude_can": "assi
                   "choices": "choices", "stop_assistant": "choices", "stop_health": "choices"}
 ZONE_CARD_FIELD = "card"
 # Each card's saved line, by the mark's kind: one at most on a page, in its own card.
-SETTINGS_SAVED = {"time_zone": "Time zone saved.", "targets": "Targets saved.",
+SETTINGS_SAVED = {"time_zone": "Time zone saved.",
                   "claude_can": "Your assistant's access saved.", "units": "Units saved.",
                   "delete_in_chat": "Where you confirm a delete saved.",
                   "questions": "Your choice about questions saved.",
@@ -557,6 +552,11 @@ QUESTIONS_ERROR = "Your choice about questions was not saved. Tick the box or le
 # refusal, a value no choice gives, and what a question already asked is offered beside its choices, to take an answer back.
 ANSWERS_ERROR = "Your answers were not saved. Choose from the answers shown, then save again."
 NO_ANSWER = "No answer"
+NOT_ASKED = "Not asked yet"
+# Each question as a row of Settings: (its name, a choice's words where the question's own are too long for a row).
+ANSWER_ROWS = {"next_step": ("Next steps in training", {"no": "Only my numbers", "program": "From my program",
+                                                        "when_asked": "When I ask", "always": "Without waiting"}),
+               "detail": ("How detailed", {"key_numbers": "Key numbers"}), "missed": ("A missed target", {})}
 # What the cards say for a refusal, in the page's own words, by the refusal's code (update_settings and
 # set_claude_can give no field). Any other code takes its card's general line. The time zone and the switch say it
 # in the card, the targets under each field: their ranges are update_settings' own (rules.NUMBERS).
@@ -574,11 +574,10 @@ SWITCH_ERROR_GENERAL = "What your assistant may do was not saved. Choose one of 
 # set_delete_in_chat takes the two values. No text a connected model reads comes from these.
 DELETE_CONFIRM_LEGEND = "Where you confirm a delete"
 DELETE_CONFIRM_CHOICES = (
-    ("page", "On a Spotter page", "For most entries, your assistant shows you the entry and a link. You press Delete on that page."),
-    ("chat", "In the chat", "For most entries, your assistant shows you the entry, asks you, and deletes it when you say yes."),
+    ("page", "On a Spotter page", "For most entries, your assistant gives you a link. You press Delete there."),
+    ("chat", "In the chat", "For most entries, your assistant asks, then deletes when you say yes."),
 )
-DELETE_CONFIRM_WARNING = ("In the chat, your assistant can delete after asking you there. An assistant that runs on "
-                          "its own could then delete with nobody watching.")
+DELETE_CONFIRM_WARNING = ('With "In the chat", an assistant running on its own could delete with nobody watching.')
 DELETE_CONFIRM_ERROR = "Where you confirm a delete was not saved. Choose one of the two and try again."
 
 
@@ -618,8 +617,8 @@ GOAL_FIELDS = ("kind", "exercise", "measurement_kind", "distance_km", "target_va
 # a bare value from the web as kg, so a kg form carries none and is as it was. With distances in miles its distance
 # is drawn and posted as distance_mi (form_field).
 GOAL_WEIGHT_UNIT = "weight_unit"
-# Each kind's fields, in the form's order. Where you are now (start_value) joins them before the target only when
-# set_goal refused for want of a start, or the person typed one.
+# Each kind's fields, in the form's order. No start is asked for: with nothing logged the goal
+# starts from its first entry. One that was typed (start_value) is drawn before the target, with its own line.
 GOAL_KIND_FIELDS = {"bodyweight": ("target_value", "target_date", "text"),
                     "lift": ("exercise", "target_value", "target_date", "text"),
                     "cardio_best": ("exercise", "distance_km", "target_value", "target_date", "text"),
@@ -639,9 +638,6 @@ _DISTANCE_SPAN = rules.span(*goal_rules.DISTANCE_KM, "goal_target")
 _KIND_LINE = f"Choose a kind of goal above: {rules.either(words for _, words in GOAL_KINDS)}."
 _EXERCISE_LINE = {kind: {"lift": "Choose a lift from the list.", "cardio": "Choose an activity from the list."}[row.exercise]
                   for kind, row in goal_rules.KINDS.items() if row.exercise}
-_NOW = {"reps": "No set of this lift at this weight or more is logged yet: give the most reps you can do now, or log one first.",
-        "distance": "No session of this activity with a distance is logged yet: give the longest you can go now, or log one first.",
-        "times_weight": "It takes a session of this lift and a weigh-in: log them first, or give where you are now."}
 _SPANS = {"reps": "Give reps as a whole number, 1 to 100.", "times_weight": "Give how many times your body weight, more than 0 and at most 10."}
 _MEASUREMENT_LINE = "Choose a measurement from the list."
 _DAILY = [measurements.kind_word(k).lower() for k in goal_rules.DAILY_AMOUNTS]  # steps, sleep, water: not goals
@@ -684,16 +680,9 @@ GOAL_ERROR_WORDS: dict[tuple[str, str], str | dict[str, str]] = {
     ("missing_field", "at_weight"): "Give the weight the reps are at.",
     ("invalid_field", "at_weight"): "Give a weight this lift takes, or leave it empty for a lift done with none added.",
     ("target_is_start", "target_value"): "That target is where you are now: give one above or below it.",
-    ("missing_field", "target_date"): "Choose the day you aim to reach it by.",
     ("invalid_date", "target_date"): "That is not a day: choose one after today.",
     ("date_not_in_future", "target_date"): "Choose a day after today.",
     ("date_too_far", "target_date"): f"Choose a day at most {rules.GOAL_YEARS} years from today.",
-    ("missing_field", "start_value"): {
-        "bodyweight": "Nothing is logged to start from yet: give your weight now, or log a weigh-in first.",
-        "lift": "No session of this lift is logged yet: give your estimated max now, or log a session first.",
-        "cardio_best": "No session of this activity at this distance or longer is logged yet: give your time for it "
-                       "now, or log one first.",
-        "measurement": "No {what} measurement is logged yet: give where you are now, or log one first.", **_NOW},
     ("invalid_field", "start_value"): {
         "bodyweight": f"Give your weight now in kg, from {_BODYWEIGHT_SPAN}.",
         "lift": f"Give your estimated max now in kg, more than 0 and at most {_LIFT_MOST}.",
@@ -734,7 +723,9 @@ GOAL_ERROR_WORDS_IN = {
 GOAL_ERROR_UNNAMED = {("missing_field", "target_value"): "Give the target you aim for."}
 # A refusal the table does not know, by its code or its field: still something true, at the top of the form.
 GOAL_ERROR_GENERAL = "That goal was not set. Check each field and try again."
-GOAL_SAVED = {"goal": "Goal set.", "hit": "Goal marked as hit.", "dropped": "Goal dropped.", "open": "Goal reopened."}
+GOAL_SAVED = {"goal": "Goal set.", "hit": "Goal marked as hit.", "dropped": "Goal dropped.", "open": "Goal reopened.",
+              "targets": "Targets saved."}
+TARGETS_CARD = "targets"  # the daily and weekly amounts' own place on Goals, where their form stands
 # The fragment every redirect that answers a form low on its page ends in, Goals' Set a goal, Foods' Save a food and
 # the day page's fold-outs:
 # the id base.html gives body. Without one, the address after the redirect keeps the post's own fragment
@@ -1137,6 +1128,14 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
         **context,
     }
     return templates.TemplateResponse(request, name, values, status_code=status_code)
+
+
+def today_is(user: User) -> tuple[str, int]:
+    """(the address of the person's own today, the seconds it still lasts). /today redirects there, one more trip to the
+    server: a page that is open can go at once, for as long as it is still that day."""
+    now = users.now_for(user)
+    ends = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), now.tzinfo)
+    return links.page("day", date=now.date()), int((ends.astimezone(timezone.utc) - now.astimezone(timezone.utc)).total_seconds())
 
 
 def message(request: Request, title: str, text: str, fix: str | None = None, status_code: int = 200,
@@ -2677,18 +2676,34 @@ def skipped_words(question: Question) -> str:
     return f'Spotter goes by "{question.of(question.skipped).words}".'
 
 
+def answer_row(question: Question) -> tuple[str, dict]:
+    """A question's name as a row and the choices said shorter there; one with no short name goes by what it asks."""
+    return ANSWER_ROWS.get(question.name, (question.asks, {}))
+
+
+def answer_words(question: Question, held: kept_wants.Wants) -> str:
+    """What a question's row says it is set to: the answer kept, in a row's words, or why there is none."""
+    kept = held.held.get(question.name)
+    if kept is None:
+        return NO_ANSWER if question.name in held.held else NOT_ASKED
+    return answer_row(question)[1].get(kept.value, kept.words)
+
+
 def question_rows(held: kept_wants.Wants, typed: dict | None = None) -> list[dict]:
-    """The questions as _questions.html draws them, each with its answer: the one kept, or typed, what a refused form sent.
-    asked: it was asked before, so No answer stands beside its choices, chosen while there is none. One never asked has
-    nothing chosen."""
-    given = {name: choice and choice.value for name, choice in held.held.items()} if typed is None else typed
-    return [{"question": question, "given": given.get(question.name), "asked": question.name in held.held,
+    """The questions as Settings draws them, a row each: its name, what it is set to, and its answer, the one kept, or what
+    a refused form sent (typed, with refused). asked: it was asked before, so No answer stands beside its choices, chosen
+    while there is none. One never asked has nothing chosen."""
+    given = {name: choice and choice.value for name, choice in held.held.items()} | (typed or {})
+    return [{"question": question, "given": given.get(question.name), "refused": question.name in (typed or {}), "asked": question.name in held.held,
+             "name": answer_row(question)[0], "set_to": answer_words(question, held),
              "no_answer": NO_ANSWER, "skipped": skipped_words(question)} for question in QUESTIONS]
 
 
 def answers_sent(form) -> dict[str, str | None]:
-    """Every question's answer as the form sent it: None, a skip, for one left blank."""
-    return {question.name: str(form.get(question.name) or "") or None for question in QUESTIONS}
+    """The answer to each question the form asked, as it was sent: None, a skip, for one left blank. asks names them, since a
+    question with nothing chosen sends nothing; a form that names none asked them all."""
+    asked = form.getlist("asks") or [question.name for question in QUESTIONS]
+    return {question.name: str(form.get(question.name) or "") or None for question in QUESTIONS if question.name in asked}
 
 
 def answers_mark(result: dict) -> tuple[str, str]:
@@ -2696,7 +2711,7 @@ def answers_mark(result: dict) -> tuple[str, str]:
 
 
 async def answers_post(request: Request, user: User, form) -> Response:
-    """The How Spotter answers card's post: every question's answer through update_settings. Back to
+    """A question's own post, or several at once: the answers it asked for through update_settings. Back to
     the card: saved, or marked as no change. A refusal keeps what was chosen and says the card's line."""
     sent = answers_sent(form)
     result = await write(user, "update_settings", services.update_settings, user.id, sent, "web")
@@ -2750,41 +2765,38 @@ def target_errors(result: dict, sent: dict) -> tuple[dict[str, str], list[str]]:
 
 
 async def settings_view(request: Request, user: User, zone_error: str | None = None, switch_error: str | None = None,
-                        targets_refused: dict | None = None, targets_loose: list | None = None,
-                        typed: dict | None = None, add_back: bool | None = None, units_error: str | None = None,
-                        choices_error: str | None = None, delete_confirm_error: str | None = None,
+                        units_error: str | None = None, choices_error: str | None = None, delete_confirm_error: str | None = None,
                         questions_error: str | None = None, answers_refused: dict | None = None,
                         status_code: int = 200) -> Response:
-    """Settings' nine cards, Fitness context and Questions. A form sent back with its refusal keeps what was typed (the
-    targets and the add-back box, and answers_refused, the answers chosen) and shows no saved line. Each target's value is the stored one through
-    formatting.field. The Units card shows the units in use, kg and km while none is chosen (users.units_for). The Your
-    choices card: each box with the date of its yes, the erase offered while anything it erases is there, and a failed
-    erase's line. With the Terms given and not the health data, restricted: only Your choices, Your data and More's
-    Sign out (consent-and-policy.md, decision 6)."""
+    """Settings: a row for each thing that is set, which opens on its form in place. A form sent back with its refusal keeps
+    what was chosen (answers_refused, the answers) and shows no saved line. The Units rows show the units in use, kg and km
+    while none is chosen (users.units_for). What you agreed to: each box with the date of its yes, the erase offered while
+    anything it erases is there, and a failed erase's line. With the Terms given and not the health data, restricted: only
+    those, the export, Sign out and Delete my account (consent-and-policy.md, decision 6)."""
     groups, selected = zone_choices(user.time_zone)
     given = choices_of(request)
-    refused = bool(zone_error or switch_error or targets_refused or targets_loose or units_error or choices_error
+    refused = bool(zone_error or switch_error or units_error or choices_error
                    or delete_confirm_error or questions_error or answers_refused is not None)
     # The erase is offered while box 2 is given, and after it while anything it erases is still there.
     health_held = given["health"] is not None or await _db(holds_health_data, user.id)
     in_use = users.units_for(user)
     saved = request.query_params.get("saved")
     saved_card = SETTINGS_CARDS[saved] if saved in SETTINGS_SAVED and not refused else None
-    shown = typed if typed is not None else target_values(user)
     return page(request, "settings.html", status_code=status_code, user=user, cards=SETTINGS_CARDS,
                 card_field=ZONE_CARD_FIELD,
                 saved_card=saved_card, saved_words=SETTINGS_SAVED.get(saved) if saved_card else None,
                 zone_error=zone_error, zone_groups=groups, selected_zone=selected,
-                targets=shown, target_errors=targets_refused or {}, targets_loose=targets_loose or [],
-                add_back=bool(user.add_back_exercise_kcal) if add_back is None else add_back,
                 switch_error=switch_error,
                 choices=[(value, CLAUDE_CAN_LABELS[value], line) for value, line in CLAUDE_CAN_LINES.items()],
+                allowed_words=CLAUDE_CAN_LABELS.get(user.claude_can),
+                confirm_words=next(label for value, label, _ in DELETE_CONFIRM_CHOICES
+                                   if value == ("chat" if user.delete_in_chat else "page")),
                 delete_confirm=("chat" if user.delete_in_chat else "page"), delete_confirm_choices=DELETE_CONFIRM_CHOICES,
                 delete_confirm_legend=DELETE_CONFIRM_LEGEND, delete_confirm_warning=DELETE_CONFIRM_WARNING,
                 delete_confirm_error=delete_confirm_error,
                 questions_on=await _db(suggests_questions, user.id),
                 questions_error=questions_error,
-                rows=question_rows(await _db(held_wants, user.id), answers_refused),
+                asked_rows=question_rows(await _db(held_wants, user.id), answers_refused),
                 answers_error=ANSWERS_ERROR if answers_refused is not None else None,
                 unit_choices=UNIT_CHOICES, units_error=units_error,
                 unit_values={"weight_unit": in_use.weight, "distance_unit": in_use.distance},
@@ -3348,6 +3360,16 @@ def today_state(user_id: int) -> tuple[bool, int]:
     return not failed(state) and state["empty"], len(held_wants(user_id).unasked)
 
 
+def todays_log(user_id: int) -> tuple[dict, tuple[int, int] | None]:
+    """get_log undated, and how many of the open goals are on track and how many there are, None with none, for Today's one
+    line on them. One session answers both, so the lift history is worked out once."""
+    with db.new_session() as s:
+        log = services.get_log(user_id, None, 1, climbs=True, session=s)
+        held = services.get_goals(user_id, session=s)
+    going, whole = (0, 0) if failed(held) else page_glance.on_track(held["goals"], held.get("limits") or [])
+    return log, (going, whole) if whole else None
+
+
 async def day_page(request: Request, form_error: dict | None = None, status_code: int = 200,
                    typed: dict | None = None) -> Response:
     user = await current_user(request)
@@ -3361,12 +3383,12 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     if on >= today:
         # Today or later: get_log once, undated (hardening D6). It lists today and the days after it that hold an entry,
         # so a link to one never 404s and the days link to each other.
-        result = await _db(partial(services.get_log, user.id, None, 1, climbs=True))
+        result, standing = await _db(todays_log, user.id)
         if not failed(result):
             later = sorted(date.fromisoformat(d["date"]) for d in result["days"] if d["date"] > today.isoformat())
     else:
         # any day it can draw (inputs.md D8)
-        result = await _db(partial(services.get_log, user.id, on.isoformat(), 1, True, climbs=True))
+        standing, result = None, await _db(partial(services.get_log, user.id, on.isoformat(), 1, True, climbs=True))
     if failed(result):
         return not_found_page(request)
     day = next((d for d in result["days"] if d["date"] == on.isoformat()), None)
@@ -3396,9 +3418,18 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     said = {(row["about"], row["state"]) for row in day.get("kind_of_day") or ()}  # of the day, by the person
     # The glance block, on today's page only: "now" figures, which would mislead on a past day.
     glance = await glance_of(user.id, users.units_for(user)) if on == today else None
+    weighed = await _db(_trend, user.id, today) if glance else {"bodyweight": None}  # as Progress reads it, without its goal
     return page(request, "day.html", status_code=status_code, day=day, on=on, today=today, import_note=import_note,
                 said_label=lambda about: getattr(shapes.named(about), "label", about),  # what was said of the day
-                glance=glance,
+                glance=glance, eaten=signed_in_web.eaten(food),
+                latest_weight=signed_in_web.latest_weight((glance or {}).get("trends"), weighed["bodyweight"], (glance or {}).get("days"),
+                                                          users.units_for(user)),
+                weight_line=signed_in_web.weight(weighed["bodyweight"] and {**weighed["bodyweight"], "goal": None}, "weight",
+                                                 today, users.units_for(user)),
+                lifts=[signed_in_web.lifts(session, users.units_for(user)) for session in day.get("sessions") or []],
+                week=signed_in_web.day_blocks(glance["days"]["days"][-7:], today) if glance else [],
+                standing=standing if on == today else None,
+                sends=choices_of(request)["assistant"] is not None,
                 # Which weeks a weekly average leaves out: beside the glance, whose reads come as they are.
                 training_weeks=await _db(trend_rules.training_weeks, user.id, today) if glance else None,
                 cardio_pace=cardio_pace,
@@ -3419,8 +3450,8 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 food_name=food_name, food_note=food_note, serving_words=serving_words,
                 has_estimate=any(e.get("source") == "claude_estimate"
                                  for meal in ((food or {}).get("meals") or {}).values() for e in meal),
-                # The macros (contract macros-and-asking.md): each entry's line, the day's rows, and Confirm.
-                macro_line=macro_line, day_holds_macros=holds_macros(food), macro_rows=macro_rows(food),
+                # The macros (contract macros-and-asking.md): each entry's line, and Confirm.
+                macro_line=macro_line, day_holds_macros=holds_macros(food),
                 confirmable=confirmable, portion_limit=rules.TEXT_LIMITS["portion"],
                 meal_choices=MEAL_CHOICES, typed=typed or {}, adding=request.query_params.getlist("add"),
                 # The Today card's state: a new account (today's page, today_state), or the day's
@@ -3441,16 +3472,12 @@ def exact_read(function, units=None):
 
 
 async def glance_of(user_id: int, units=None) -> dict | None:
-    """What Today's glance block shows, and Progress' tiles, sheets and Body weight card: get_trends and
-    get_days as they come back, the words for what bodyweight.now is and for a missing rate, the two sheets'
-    charts, and the chart pair's two compact charts, the Eaten a day one with the calorie target's line when
-    one is set. The web works out no figure. None when either read fails: the page then draws no glance block.
-    units: the person's. get_trends is read as exact_read reads it, and the two weight charts are drawn in them
-    (contract units.md R17); the parts that draw the rest are handed them, since a part of _parts.html sees only
-    its arguments.
+    """What Today and Progress read of the last 28 days: get_trends and get_days as they come back, the words for what
+    bodyweight.now is and for a missing rate. The web works out no figure. None when either read fails: the pages then draw
+    none of it. units: the person's. get_trends is read as exact_read reads it (contract units.md R17).
 
     Each read takes the person's date from the clock. Read across their midnight, the two can name two dates,
-    so both are read once more. If they still differ, the page draws no glance block for that one render."""
+    so both are read once more. If they still differ, the page draws none of it for that one render."""
     for _ in range(2):
         trends = await _db(exact_read(services.get_trends, units), user_id)
         days = await _db(services.get_days, user_id)
@@ -3461,13 +3488,7 @@ async def glance_of(user_id: int, units=None) -> dict | None:
     else:
         return None
     today = date.fromisoformat(trends["today"])
-    series, breaks = (trends.get("bodyweight") or {}).get("series"), days.get("weight_breaks", ())
-    target = (trends.get("calories") or {}).get("target_kcal")
-    return {"trends": trends, "days": days, "basis": weight_now_label(trends), "rate_words": rate_note(trends),
-            "weight_chart": charts.weight_sheet_svg(series, today, units=units, breaks=breaks),
-            "eaten_chart": charts.eaten_sheet_svg(days["days"], today),
-            "weight_small": charts.weight_small_svg(series, today, units=units, breaks=breaks),
-            "eaten_small": charts.eaten_small_svg(days["days"], today, target)}
+    return {"trends": trends, "days": days, "basis": weight_now_label(trends), "rate_words": rate_note(trends)}
 
 
 def cardio_pace(entry: dict, units=None) -> str | None:
@@ -4761,10 +4782,10 @@ async def delete_entry_page(request: Request) -> Response:
                 back=exits.back, back_href=back_href, current_tab="today" if back == "day" else "settings")
 
 
-# ---------------------------------------------------------------- the targets on Settings
+# ---------------------------------------------------------------- the daily and weekly amounts, on Goals
 
 def target_values(user: User) -> dict:
-    """Each target as Settings' form draws it: the stored one through formatting.field, nothing for one not set."""
+    """Each target as Goals' form of the amounts draws it: the stored one through formatting.field, nothing for one not set."""
     stored = {f: getattr(user, f) for f in TARGET_FIELDS}
     return {f: "" if value is None else formatting.field(value, TARGET_QUANTITIES[f]) for f, value in stored.items()}
 
@@ -4779,26 +4800,31 @@ def targets_from_form(form, user: User) -> dict:
     return data
 
 
+def targets_landing(mark: tuple[str, str]) -> str:
+    """Where the amounts' post lands: the top of Goals with the post's mark, where its saved line is in view."""
+    return marked(links.page("goals") + GOAL_POST_LANDS, *mark)
+
+
 async def targets_page(request: Request) -> Response:
-    """POST from Settings: the calorie target, weekly sessions, weekly cardio minutes and add-back."""
+    """POST from Goals: the calorie target, weekly sessions, weekly cardio minutes and add-back."""
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
     form = await request.form()
     data = targets_from_form(form, user)
     if not data:  # nothing differs: marked, but never as saved
-        return redirect(settings_landing("targets", UNCHANGED))
+        return redirect(targets_landing(UNCHANGED))
     result = await write(user, "update_settings", services.update_settings, user.id, data, "web")
     if "too_many_writes" in codes(result):
         return too_many(request, result)
     if failed(result):
         errors, loose = target_errors(result, data)
         typed = {f: str(form.get(f) or "") for f in TARGET_FIELDS}  # what they typed, as typed
-        return await settings_view(request, user, targets_refused=errors, targets_loose=loose, typed=typed,
-                                   add_back=form.get("add_back_exercise_kcal") == "on", status_code=400)
+        return await goals_view(request, user, targets_refused=errors, targets_loose=loose, targets_typed=typed,
+                                add_back=form.get("add_back_exercise_kcal") == "on", status_code=400)
     # Every value already stored (changed: []): marked as no change, as the zone and the switch are.
     mark = UNCHANGED if result.get("changed") == [] else ("saved", "targets")
-    return redirect(settings_landing("targets", mark))
+    return redirect(targets_landing(mark))
 
 
 # ---------------------------------------------------------------- Progress
@@ -4851,21 +4877,27 @@ def _lift_points(lift: dict) -> dict:
     return {"points": {lift["exercise"]: points} if points else {}, "breaks": {lift["exercise"]: lift.get("breaks", [])}}
 
 
+def every_lift(user_id: int, units) -> tuple[dict, dict]:
+    """get_progress of every lift, and each lift's estimated maxes for the line drawn beside its name. One session answers
+    both, so the lift history is worked out once."""
+    with db.new_session() as s:
+        result = exact_read(services.get_progress, units)(user_id, for_page=True, session=s)
+        return result, {} if failed(result) else progress_data.drawn_points(s, user_id, date.fromisoformat(result["today"]))
+
+
 async def progress_page(request: Request) -> Response:
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
     units = users.units_for(user)
-    result = await _db(partial(exact_read(services.get_progress, units), for_page=True), user.id)
+    result, points = await _db(every_lift, user.id, units)
     if failed(result):
         return not_found_page(request)
-    # The tiles, their sheets and the Body weight card read what Today's glance block reads (glance_of), so the
-    # three tiles and sheets they share say the same on both pages. None when a read fails: the page then
-    # draws none of them. The Trends card reads the glance's get_trends, so the tiles and the table say one day's
-    # figures. With no glance it reads get_trends itself, and draws whenever that read answers. The Cardio card
-    # reads get_cardio's row for every activity; a failed read draws no card. get_cardio takes the person's date
+    # The weight, the food and the training read what Today reads (glance_of), so the two pages say the same. None when a read
+    # fails: the page then draws none of them. With no glance it reads get_trends itself, for what that read alone gives. The
+    # Cardio rows are get_cardio's, one for every activity; a failed read draws none. get_cardio takes the person's date
     # from the clock, so read across their midnight it can count another 28 days than the page's: then it is read
-    # once more, as glance_of does, and if it still names another day the card is not drawn for that one render.
+    # once more, as glance_of does, and if it still names another day the rows are not drawn for that one render.
     glance = await glance_of(user.id, units)
     today = date.fromisoformat(glance["trends"]["today"] if glance else result["today"])
     # The Body weight card's time frame (contract time-frames.md). The default, 1M, reads _trend as before and the
@@ -4886,14 +4918,19 @@ async def progress_page(request: Request) -> Response:
     return page(request, "progress.html", lifts=result["lifts"], best_sets=result.get("best_sets") or {},
                 reps_only=result.get("reps_only") or {}, records=result.get("records") or {},
                 record_words=record_words, no_estimate=lifts.NO_ESTIMATE,
-                glance=glance, bodyweight=trend["bodyweight"],
-                chart=charts.bodyweight_svg(trend["bodyweight"], today=today, units=units, spells=going_on), slug=links.slug,
+                glance=glance, points=points, spark=drawn.spark,
+                estimated=partial(formatting.show, quantity="estimated_max", page=True, units=units), reach=drawn.reach(points.values()), slug=links.slug,
+                latest_weight=signed_in_web.latest_weight(trends, trend["bodyweight"], (glance or {}).get("days"), units),
+                chart=signed_in_web.weight(trend["bodyweight"], "body-weight-line", today, units, height=124, spells=going_on),
+                rate_words=page_glance.rate,
+                food_days=signed_in_web.food_days(glance["days"], ((trends.get("calories") or {}).get("target_kcal")
+                                                                   if not failed(trends) else None), today) if glance else None,
+                blocks=signed_in_web.day_blocks(glance["days"]["days"], today) if glance else [],
                 time_frame=span, framed=framed,
                 weight_frames=frame_links("/progress", "weight", "body-weight", span, WEIGHT_FRAME),
                 today=today, trends=None if failed(trends) else trends, activities=activities,
                 training_weeks=await _db(trend_rules.training_weeks, user.id, today),
-                fastest=fastest_in_miles(activities, units),
-                weight_now_label=weight_now_label, rate_note=rate_note)
+                fastest=fastest_in_miles(activities, units))
 
 
 def fastest_in_miles(activities: list | None, units) -> dict[str, str]:
@@ -4923,6 +4960,7 @@ def weight_now_remark(trends: dict) -> str:
 
 
 templates.env.globals["weight_now_remark"] = weight_now_remark  # read by _parts.html's weight sheet
+templates.env.globals["today_is"] = today_is  # asked by signed_in.html alone
 templates.env.globals["cardio_unsaid"] = trend_rules.cardio_unsaid  # read by its training sheet and by Progress
 
 
@@ -5125,7 +5163,7 @@ STATUS_MEANS = {"reached": "The target is reached.", "on track": "Going by your 
 # On track says that the target can still be reached by the date. Where the middle of the days given is later than that, or
 # no day is given, the page says no more than that.
 STILL_MEANS = "The target can still be reached by the date."
-PAST_MEANS = "The date is past, and the target was not reached."
+PAST_MEANS = signed_in_web.PAST
 
 
 def now_words(goal: dict, units=None) -> str | None:
@@ -5356,21 +5394,34 @@ async def goal_reads(user_id: int, units=None) -> dict:
 
 
 async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, errors: dict | None = None,
-                     loose: list | None = None, typed: dict | None = None, status_code: int = 200) -> Response:
-    """The Goals page, its Set a goal form showing `kind`: after a refusal, with each line under its field or at
-    the top (loose), and what was typed kept."""
+                     loose: list | None = None, typed: dict | None = None, targets_refused: dict | None = None,
+                     targets_loose: list | None = None, targets_typed: dict | None = None, add_back: bool | None = None,
+                     status_code: int = 200) -> Response:
+    """The Goals page: a row for each open goal, the amounts of a day and a week with the form that sets them, and the closed
+    goals. The Set a goal form is drawn only when it is asked for (?kind=), or came back refused: with `kind`'s fields, each
+    line under its field or at the top (loose), and what was typed kept. The amounts' form keeps its own the same way
+    (targets_refused, targets_loose, targets_typed, add_back)."""
     units = users.units_for(user)
     charted = await goal_reads(user.id, units)
     if failed(charted):
         return not_found_page(request)
     saved = GOAL_SAVED.get(request.query_params.get("saved") or "") if status_code == 200 else None
     notes = goal_notes_shown(request.query_params.get("notes")) if saved else []
-    goals, limits, today = charted.get("goals") or [], charted.get("limits") or [], charted.get("today")
-    return page(request, "goals.html", status_code=status_code, goals=goals, limits=limits, notes=notes,
-                words={g["goal_id"]: goal_words(g, units) for g in goals} | {n["goal_id"]: limit_words(n, units) for n in limits},
-                charts={g["goal_id"]: goal_chart(g, today, units) for g in goals}
-                | {n["goal_id"]: limit_chart(n, today, units) for n in limits},
-                goal_unit=lambda g: goal_unit(g, units), weight_unit=GOAL_WEIGHT_UNIT,
+    goals, limits, today = [*(charted.get("goals") or []), *(charted.get("undated") or [])], charted.get("limits") or [], date.fromisoformat(charted["today"])
+    words = {g["goal_id"]: goal_words(g, units) for g in goals} | {n["goal_id"]: limit_words(n, units) for n in limits}
+    trends = await _db(services.get_trends, user.id)
+    return page(request, "goals.html", status_code=status_code, notes=notes,
+                rows_of=[signed_in_web.goal(g, today, units, words[g["goal_id"]]) for g in goals]
+                + [signed_in_web.limit(n, today, units, words[n["goal_id"]]) for n in limits],
+                standing=page_glance.on_track(goals, limits), undated_word=goal_rules.WORDS["undated"].capitalize(), weight_unit=GOAL_WEIGHT_UNIT,
+                amounts=signed_in_web.amounts(user),
+                week=[] if failed(trends) else signed_in_web.week_targets(trends),
+                target_card=TARGETS_CARD, targets=targets_typed if targets_typed is not None else target_values(user),
+                target_errors=targets_refused or {}, targets_loose=targets_loose or [],
+                targets_open=bool(targets_refused or targets_loose),
+                add_back=bool(user.add_back_exercise_kcal) if add_back is None else add_back,
+                asked=status_code == 200 and "kind" in request.query_params or errors is not None or loose is not None,
+                sends=choices_of(request)["assistant"] is not None,
                 closed=charted.get("closed") or [], errors=errors or {}, loose=loose or [], typed=typed or {},
                 saved=saved, kinds=GOAL_KINDS, kind=kind,
                 shows_start="start_value" in (errors or {}) or bool((typed or {}).get("start_value")),
@@ -5381,7 +5432,7 @@ async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, 
                 if goal_rules.KINDS[kind].exercise == "cardio" else [],
                 scale_choices=[(x, x) for x in grades.SCALES] if kind == "climb" else [],
                 measurement_choices=[(k, kind_with_unit(k)) for k in GOAL_MEASUREMENTS],
-                goal_quantity=goal_quantity, closed_words=CLOSED_WORDS,
+                closed_words=CLOSED_WORDS,
                 today=today, zone=user.time_zone)
 
 
@@ -5918,15 +5969,16 @@ def _off(reason: str):
     return off
 
 
-# A refused targets or switch post leaves its own address in the bar. A GET of it goes to Settings at that card's
-# anchor, which signs a signed-out visitor in first: (the address, its card's kind in SETTINGS_CARDS).
+# A refused targets or switch post leaves its own address in the bar. A GET of it goes to that card, on Goals or Settings,
+# which signs a signed-out visitor in first: (the address, its card's kind in SETTINGS_CARDS).
 CARD_ADDRESSES = (("/settings/targets", "targets"), ("/settings/claude-can", "claude_can"),
                   ("/settings/delete-confirm", "delete_in_chat"))
 
 
 def to_card(kind: str):
     async def back(request: Request) -> Response:
-        return redirect(f"{links.page('settings')}#{SETTINGS_CARDS[kind]}")
+        page_name, card = ("goals", TARGETS_CARD) if kind == "targets" else ("settings", SETTINGS_CARDS[kind])
+        return redirect(f"{links.page(page_name)}#{card}")
 
     return back
 

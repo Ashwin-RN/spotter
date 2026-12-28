@@ -432,7 +432,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
         user = s.get(User, user_id)
         if user is None:
             return no_account()
-        history_of = lifts.history if today is None else lifts.once
+        history_of = lifts.history if session is None else lifts.once
         today = today or users.today_for(user)
         units = users.units_for(user)
         only, several = None, None
@@ -501,6 +501,12 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
                                                          records=records) for r in rows),
                "links": {"progress": links.page("progress")}}
         return _with_note(_for_page(out, history, records, units) if for_page else _bounded(out), note)
+
+
+def drawn_points(s, user_id: int, today: date) -> dict[str, list[float]]:
+    """{lift: its estimated max at each session, in order}, for the small line beside its name on Progress: the history
+    get_progress worked out on this same session, so the line ends on the figure it stands beside."""
+    return {lift: [value for _, value in held] for lift, held in lifts.once(s, user_id, today)["points"].items()}
 
 
 def _retired(s, user_id: int) -> list[Exercise]:

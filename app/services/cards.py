@@ -9,7 +9,8 @@ of(user_id, function, out, started_at)
         trail   {says, reads, points [[day, place, name, figure]], breaks [index of the last point before one], goal, aim, passed}
                 passed: it ends on a new best or on a goal reached
         sets    {blocks [a word a set], load, says [name, figure]}. A set that went on, such as a drop set, is one block, in place of
-                its word {says, parts [[word, weight]]}: the set in one line, and each part with where its height comes from
+                its word {says, parts [[word, weight]]}: the set in one line, and each part with where its height comes from.
+                With such a set a lift has these and its trail
         rows    [{name, sets}], a row a lift
         dials   [{name, now, add, of, under, left, says, whole, unit, parts [[size, name, figure, unit]]}], a thing the person tracks
                 each. under: its goal is one to stay under, so what goes past it is red (targets.OF says which)
@@ -394,7 +395,8 @@ class _Card:
                 **({"best": f"New best: {lifts._joined(bests)}"} if bests else {})}
 
     def _lift(self, name: str, new: list, old: list, session, history, on: date) -> dict:
-        """The tile of one lift, less its name: its sets, what they are of its record, and its line or its blocks."""
+        """The tile of one lift, less its name: its sets, what they are of its record, and its line, or its blocks until
+        it has one. A set that went on is always drawn: no line holds it."""
         sets = self._whole(name, new, session)
         text = lifts.sets_text([(name, *lifts.set_row(part["row"])[2:6], lifts.only_part(part.get("details")))
                                 for one in sets for part in one["parts"]], self.units).removeprefix(f"{name} ")
@@ -413,8 +415,9 @@ class _Card:
         notes += [f"Goal reached: {label}." for label in reached]
         trail = self._strength(name, history, on, hit is not None or bool(reached))
         kept = subjects.without(" ".join(notes), self.unsaid)
-        return {**out, **({"note": kept} if kept else {}),
-                **({"trail": trail} if trail else {"sets": self._blocks(name, sets, history, on)})}
+        went_on = any(len(one["parts"]) > 1 for one in sets)
+        return {**out, **({"note": kept} if kept else {}), **({"trail": trail} if trail else {}),
+                **({"sets": self._blocks(name, sets, history, on)} if went_on or not trail else {})}
 
     def _best(self, name: str, new: list, old: list, session, history) -> dict | None:
         """The best these sets set, the lift's own measure first: one that this session holds, that its sets from before do not,

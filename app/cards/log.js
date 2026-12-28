@@ -328,7 +328,7 @@ function rows(all) {
   return box;
 }
 
-/** Sets with no line to stand on yet. */
+/** The sets of the one lift: its graph while it has no line yet, or under its words when it has. */
 function alone(own, tell) {
   const row = blocks(own), box = make('div', 'alone', row), line = make('div', '', row);
   box.append(line);
@@ -346,7 +346,14 @@ function tile(t, only) {
   if (t.note) words.append(make('p', 'note', t.note));
   const up = t.trail || t.sets ? [swap(name), swap(figure)] : [], tell = (...says) => up.forEach((put, i) => put(...(says[i] ? [says[i]] : [])));
   let graph;
-  if (t.trail) graph = trail(t.trail, tell);
+  if (t.trail) {
+    graph = trail(t.trail, tell);
+    if (t.sets?.blocks.some(b => b.parts)) {
+      const own = alone(t.sets, tell);
+      own.classList.replace('alone', 'above');
+      words.append(own);
+    }
+  }
   else if (t.rows) graph = rows(t.rows);
   else if (t.sets) graph = alone(t.sets, tell);
   else if (t.dials?.length) {

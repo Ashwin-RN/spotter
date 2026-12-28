@@ -31,7 +31,7 @@ from app import db, formatting, services, web
 from tests.live import Bodyweight, SavedFood
 from evals.four_weeks import four_weeks
 
-from . import site_frame
+from . import signed_in, site_frame
 from . import text_rules as tr
 from .test_pages_text import (ACCOUNTS, BUILT, CLAUDE_SKIPS, ENTRY_MODELS, ERROR_PAGES, FAVICON_LINKS, Node, _ids,
                               _no_break_units, as_drawn, entered_notes, entered_text, estimate_findings, fixed_day_goals,
@@ -149,7 +149,7 @@ def resource_findings(s: Seen) -> list[str]:
 
 def script_findings(s: Seen) -> list[str]:
     """The one script is time-zone.js, empty, only on a page for a person with no time zone saved."""
-    if site_frame.drawn(s):  # a public page, since 2026-12-27: its frame has rules of its own
+    if site_frame.drawn(s) or site_frame.board(s):  # the site's look, public or signed in: its frame has rules of its own
         return site_frame.script_findings(s)
     scripts = s.dom.find_all("script")
     want = 1 if s.signed_in and s.zone_missing else 0
@@ -191,7 +191,7 @@ def head_findings(s: Seen) -> list[str]:
     """The head holds exactly HEAD: dark only, the favicon set, and the one stylesheet linked once with its
     version query (section H). The landing's holds LANDING_HEAD: HEAD and its own description and link-preview
     tags, og:url naming a site's address."""
-    if site_frame.drawn(s):  # a public page, since 2026-12-27: its frame has rules of its own
+    if site_frame.drawn(s) or site_frame.board(s):  # the site's look, public or signed in: its frame has rules of its own
         return site_frame.head_findings(s)
     heads = s.dom.find_all("head")
     if len(heads) != 1:
@@ -480,9 +480,8 @@ def error_posts(today: str, user_id: int) -> dict[str, list[tuple[str, dict]]]:
                    ("/foods", {"name": "Idli", "serving_label": "", "kcal_per_serving": "58",
                                "grams_per_serving": "0"})],
         "/settings": [("/settings", {"time_zone": "Not/AZone"}),
-                      ("/settings/targets", {"calorie_target_kcal": "abc"}),
                       ("/settings/claude-can", {"claude_can": "admin"})],
-        "/goals": goal_error_posts(today),
+        "/goals": [*goal_error_posts(today), ("/settings/targets", {"calorie_target_kcal": "abc"})],  # the amounts are on Goals
     }
     if foods:
         out["/foods/{food_id}/edit"] = [(f"/foods/{foods[0]}/edit",
@@ -1007,7 +1006,7 @@ def test_the_page_after_every_write_is_calm(client):
     write("delete a saved food", f"/foods/{food}/delete")
     write("restore a saved food", f"/foods/{food}/restore")
     write("the targets", "/settings/targets", calorie_target_kcal="2000")
-    assert write("unchanged targets", "/settings/targets", calorie_target_kcal="2000") == "/settings?saved=unchanged"
+    assert write("unchanged targets", "/settings/targets", calorie_target_kcal="2000") == "/goals?saved=unchanged"
     write("the switch", "/settings/claude-can", claude_can="log")  # switch decision 1: was read
     write("the zone", "/settings", time_zone="Asia/Kolkata")
     later = (today_of(only_user()) + timedelta(days=365)).isoformat()  # inputs.md D15: 5 years at most. Was 2099
@@ -1048,45 +1047,81 @@ def test_each_new_mark_makes_its_page_calm_with_no_strip(client, address):
 
 # ---------------------------------------------------------------- the Food card under the page rules (pass B4)
 
-# The page rules that do not yet run on the whole day page (it is not in BUILT), run here on the Food card
-# alone, with T3's estimate check. They hold whether or not BUILT names the day page.
+# The page rules, run on the day's food alone: its panel, and the fold-out that adds food by hand, which stands in the
+# row More. With T3's estimate check and what each food's line says of an estimate. They hold whether or not BUILT names
+# the day page.
 CARD_RULES = (table_wrap_findings, inputmode_findings, describedby_findings, foldout_findings)
 
 
-def food_card_of(s: Seen) -> Seen:
-    """The same response, its tree cut down to the Food card: the section.card in div.col-main headed Food."""
-    [main] = s.dom.find_all("div", "col-main")
-    [card] = [c for c in main.elements() if c.is_("section", "card") and [h.text() for h in c.find_all("h2")] == ["Food"]]
-    s.dom = card
-    return s
+def food_panels(s: Seen) -> list[Node]:
+    return [p for p in s.dom.find_all("section", "panel") if p.attrs.get("aria-labelledby") == "food-title"]
+
+
+def add_food(s: Seen) -> Node:
+    """The fold-out that adds food by hand: always one on a day, in the row More."""
+    [fold] = [d for d in s.dom.find_all("details", "add") if d.attrs.get("id") == "add-food"]
+    assert any(up.attrs.get("id") == "more" for up in fold.ancestors())
+    return fold
+
+
+def food_line_findings(panel: Node) -> list[str]:
+    """Each food's figure is its kcal and nothing else, and the small line under it says an estimate as a sentence of its
+    own: "Estimate." or "Estimate: protein 5 g", never in brackets."""
+    out = []
+    for li in (one for held in panel.find_all("ul", "inside") for one in held.elements()):
+        _, figure, *_ = li.elements()
+        if not re.fullmatch(r"[\d,]+\xa0kcal", figure.text()):
+            out.append(f"a food's figure is more than its kcal: {figure.text()!r}")
+        [small] = [e for e in li.elements() if e.tag == "small"]
+        said = re.findall(r"(?:^|\. )Estimate(?=[.:])", small.text())
+        if len(said) != len(re.findall("estimate", small.text(), re.I)):
+            out.append(f"an estimate is not a sentence of its own: {small.text()!r}")
+    return out
 
 
 def card_findings(s: Seen) -> list[str]:
-    card = food_card_of(s)
-    return [f"{s.address}: {f}" for f in [f for rule in CARD_RULES for f in rule(card)] + estimate_findings(card.dom)]
+    whole, out = s.dom, []
+    for part in [*food_panels(s), add_food(s).parent]:  # the fold-outs by hand are read together, as they stand
+        s.dom = part
+        out += [f for rule in CARD_RULES for f in rule(s)] + estimate_findings(part)
+        out += food_line_findings(part) if part.tag == "section" else []
+        s.dom = whole
+    return [f"{s.address}: {f}" for f in out]
 
 
 @pytest.mark.parametrize("account", sorted(ACCOUNTS))
 def test_the_food_card_keeps_the_page_rules_on_every_day_and_every_error(client, account):
+    """The day's food panel, drawn on every day but a new account's first, and the fold-out that adds food by hand. A
+    fold-out sent open stands in a row More that is open too, or nobody would see it."""
     sign_in(client)
     user = only_user()
     ACCOUNTS[account](user.id)
     today = today_of(user).isoformat()
-    findings, opened = [], 0
+    findings, opened, drawn = [], 0, 0
+
+    def read(s: Seen) -> bool:
+        nonlocal findings, drawn
+        findings += card_findings(s)
+        new = account == "empty" and s.address.split("?")[0].split("/")[2] == today
+        assert len(food_panels(s)) == (not new), s.address
+        drawn += not new
+        [more] = [d for d in s.dom.find_all("details") if d.attrs.get("id") == "more"]
+        assert ("open" in more.attrs) == any("open" in d.attrs for d in more.find_all("details", "add")), s.address
+        return "open" in add_food(s).attrs
+
     for address in get_paths(user.id)["/day/{date}"]:
         r = client.get(address)
         assert r.status_code == 200, address
-        s = Seen(address, r.text, True, today=today)
-        findings += card_findings(s)
-        opened += "open" in s.dom.find_all("details", "add")[0].attrs
+        opened += read(Seen(address, r.text, True, today=today))
     for address, data in error_posts(today, user.id)["/day/{date}"]:
         r = post(client, address, **data)
         assert r.status_code == 400, address
         s = Seen(address, r.text, True, today=today, posted_to="/day/{date}")
-        findings += card_findings(s)
+        is_open = read(s)
         if address.endswith("/food"):
-            assert "open" in s.dom.find_all("details", "add")[0].attrs and s.dom.find_all("p", "error"), data
+            assert is_open and add_food(s).find_all("p", "error"), data
     assert opened == 2  # the two ?add=food addresses, and no other
+    assert drawn >= 2
     assert not findings, "\n".join(findings)
 
 
@@ -1125,8 +1160,9 @@ def test_the_sweeps_open_each_side_fold_out_by_its_mark_and_by_its_error(client)
 
 
 def test_the_card_rules_catch_each_break_on_the_real_card(client):
-    """Each rule, on the real Food card: a fold-out sent open with no mark and no error, one with an error sent
-    closed, an error tied to nothing, a number input with no inputmode, and an estimate tag in brackets."""
+    """Each rule, on the day's real food: a fold-out sent open with no mark and no error, one with an error sent closed,
+    an error tied to nothing, a number input with no inputmode, an estimate in brackets or in the figure, the words "of
+    which", and a table outside its wrap."""
     sign_in(client)
     services.log_food(only_user().id, {"entries": [{"description": "Dal", "kcal": 180, "estimated": True, "portion": "1"}]}, "claude")
     today = today_of(only_user()).isoformat()
@@ -1146,10 +1182,12 @@ def test_the_card_rules_catch_each_break_on_the_real_card(client):
     assert any("tied to no input" in f for f in broken(error, ' aria-describedby="food-kcal-error"', "", f"{day}/food"))
     assert any("invalid with no error" in f for f in broken(error, ' id="food-kcal-error"', "", f"{day}/food"))
     assert any("no inputmode" in f for f in broken(page, ' name="kcal" inputmode="numeric"', ' name="kcal"'))
-    assert any("in brackets" in f for f in broken(page, '<span class="entry-tags"><span class="tag tag-claude_estimate">',
-                                                  '<span class="entry-tags">(<span class="tag tag-claude_estimate">'))
-    assert any("table outside" in f for f in broken(page, '<dl class="facts totals">', '<table><tr><td>x</td></tr></table>'
-                                                    '<dl class="facts totals">'))
+    line, figure = "<small>1. Estimate.</small>", '<span class="entry-name">Dal</span> <span>180\xa0kcal</span>'
+    assert any("not a sentence of its own" in f for f in broken(page, line, "<small>1 (estimate).</small>"))
+    assert any("more than its kcal" in f for f in broken(page, figure, figure.replace("kcal", "kcal estimate")))
+    assert any('"of which"' in f for f in broken(page, line, "<small>1, of which 180 is an estimate.</small>"))
+    assert any("table outside" in f for f in broken(page, '<div class="list meals">', '<table><tr><td>x</td></tr></table>'
+                                                    '<div class="list meals">'))
 
 
 # ---------------------------------------------------------------- every form that posts holds its token
@@ -1210,51 +1248,47 @@ def test_the_sweeps_reach_each_kinds_edit_page_and_its_errors(client):
     assert set().union(*invalid.values()) == {"input", "select", "textarea"}
 
 
-# ---------------------------------------------------------------- Today's glance block: tiles, twins, sheets
+# ---------------------------------------------------------------- Today's drawings and names, and the one popover
 
-def glance_page(client, account: str = "four weeks") -> tuple[str, str]:
-    """Today's page on an account, with its glance block: (address, markup)."""
+def today_page(client, account: str = "four weeks") -> tuple[str, str]:
+    """Today's page on an account, with its week: (address, markup)."""
     sign_in(client)
     ACCOUNTS[account](only_user().id)
     address = f"/day/{today_of(only_user()).isoformat()}"
     r = client.get(address)
-    assert r.status_code == 200 and '<div class="glance">' in r.text
+    assert r.status_code == 200 and '<nav class="week" aria-label="The last 7 days">' in r.text
     return address, r.text
 
 
-def test_the_popover_and_twin_rules_catch_each_break_on_the_real_glance(client):
-    """The first page with a tile and a sheet: each rule passes the real glance block, and finds each break in
-    it. A tile's popovertarget naming no popover, a sheet that is no popover, a sheet's title gone, a tile with
-    no twin, a twin with other words, a chart with no desc."""
-    address, page = glance_page(client)
+def test_the_name_and_popover_rules_catch_each_break_on_the_real_pages(client):
+    """Each rule passes the real page, and finds each break in it. On Today: a drawing with no desc, one with no role, a
+    panel whose name is gone. Today opens its rows in place: it has no tile and no popover. On Home, the one page with a
+    popover: a button that names none, a menu that is no popover, and a menu whose name is gone."""
+    address, page = today_page(client)
+    home = client.get("/").text
     today = address.split("/")[2]
     rules = (popover_findings, twin_findings, svg_findings, labelledby_findings)
 
-    def found(markup: str) -> list[str]:
-        return [f for rule in rules for f in rule(Seen(address, markup, True, today=today))]
+    def found(markup: str, where: str) -> list[str]:
+        return [f for rule in rules for f in rule(Seen(where, markup, True, today=today))]
 
-    assert found(page) == []
-    assert page.count('popovertarget="sheet-') == 6  # three tiles, three close buttons
+    assert found(page, address) == found(home, "/") == []
+    s = Seen(address, page, True, today=today)
+    assert len(s.dom.find_all("section", "panel")) >= 4
+    assert "popover" not in page and not s.dom.find_all(cls="tile") and home.count('popovertarget="menu"') == 1
 
-    def broken(old: str, new: str, pattern: bool = False) -> list[str]:
-        if pattern:
-            assert len(re.findall(old, page, re.S)) == 1, old
-            return found(re.sub(old, new, page, count=1, flags=re.S))
-        assert page.count(old) == 1, old
-        return found(page.replace(old, new))
+    def broken(old: str, new: str, markup: str, where: str) -> list[str]:
+        assert len(re.findall(old, markup, re.S)) == 1, old
+        return found(re.sub(old, new, markup, count=1, flags=re.S), where)
 
-    button = '<button class="tile tile-weight" type="button" popovertarget="sheet-weight">'
-    assert any("names no popover" in f for f in broken(button, button.replace("sheet-weight", "sheet-nope")))
-    sheet = '<div class="sheet" popover id="sheet-calories"'
-    assert any("names no popover" in f for f in broken(sheet, '<div class="sheet" id="sheet-calories"'))
-    title = '<h2 class="noun" id="sheet-training-title">'
-    assert any("aria-labelledby" in f for f in broken(title, '<h2 class="noun">'))
-    twin = r'<a class="tile tile-training tile-link" href="/progress#trends">.*?</a>'
-    assert any("has no twin link" in f for f in broken(twin, "", pattern=True))
-    other = r'(<a class="tile tile-calories tile-link" href="/progress#trends">.*?)kcal eaten a day'
-    assert any("has no twin link" in f for f in broken(other, r"\1kcal a day", pattern=True))
-    desc = r'<desc id="chart-weight-sheet-desc">.*?</desc>'
-    assert any("without role, title and desc" in f for f in broken(desc, "", pattern=True))
+    drawing = r'(<svg class="water" height="104") role="img"(><title>Body weight</title>)<desc>.*?</desc>'
+    assert any("without role, title and desc" in f for f in broken(drawing, r'\1 role="img"\2', page, address))
+    role = r'(<svg class="water" height="104") role="img"'
+    assert any("without role, title and desc" in f for f in broken(role, r"\1", page, address))
+    assert any("aria-labelledby" in f for f in broken('<h2 id="weight-title"', "<h2", page, address))
+    assert any("names no popover" in f for f in broken('popovertarget="menu"', 'popovertarget="nope"', home, "/"))
+    assert any("names no popover" in f for f in broken('<nav id="menu" popover ', '<nav id="menu" ', home, "/"))
+    assert any("names no element" in f for f in broken('id="menu-name" ', "", home, "/"))
 
 
 def _one_weigh_in(user_id: int, today) -> None:
@@ -1295,31 +1329,44 @@ def _one_lift_session_and_cardio_today(user_id: int, today) -> None:
     services.log_cardio(user_id, {"exercise": "Outdoor Walk", "minutes": 30}, "claude")
 
 
-EMPTY_WEIGHT_CARD = '<section class="card chart-card is-empty" aria-labelledby="weight-card-title">'
-EMPTY_EATEN_CARD = '<section class="card chart-card is-empty" aria-labelledby="eaten-card-title">'
+NO_TARGET = "No food yet No calorie target set. Set one"
+WEIGH_IN_TOO = "Food, lifts, cardio, a weigh-in and measurements."
 
-# Each state, and markup only that state draws: proof the page reached it.
+# Each state on Today: every panel it draws, and what that panel says there: proof the page reached it. {ago}
+# is a day of its own, by GLANCE_DAYS. 2 states differ in food of days gone by alone, which Today does not say:
+# PROGRESS_SAYS tells them apart.
 GLANCE_STATES = {
-    _one_weigh_in: ("One weigh-in in the last 28 days. The chart starts from the second one.", EMPTY_WEIGHT_CARD),
-    _none_in_28_days: ("No weigh-ins in the last 28 days.", "No weigh-in in the last 7 days", EMPTY_WEIGHT_CARD,
-                       "kg. No weigh-ins in the last 28 days.</p>"),
-    # The Calories sheet chart's 0 over no bar, and its sheet open: no other state logs a 0 kcal day.
-    _a_day_at_0_kcal: ('class="axis value" x=', '">0</text>', 'popovertarget="sheet-calories"'),
-    _two_recent_no_rate: ("The weekly rate needs a weigh-in from 14 to 42 days ago.", 'id="chart-weight-sheet"',
-                          'id="chart-weight-4w"'),
-    _food_in_28_not_7: ('<span class="tile-value">No food in the last 7 days</span>', EMPTY_EATEN_CARD),
-    _one_lift_session_and_cardio_today: ('<span class="aside">1 lift session</span>', 'class="pill is-lift is-today"',
-                                         ", today: lift session</span>"),
-    _targets_and_a_zero_rate: ("The trend moved 0&nbsp;kg a week", "The session target is 0 a week.", '<line class="goal"',
-                               "The calorie target is 2,000 kcal a day."),
+    _one_weigh_in: {"Eaten today": NO_TARGET, "More": "Food, lifts, cardio and measurements.",
+                    "Body weight": "80 kg One weigh-in in the last 28 days. The chart starts from the second one."},
+    _none_in_28_days: {"Eaten today": NO_TARGET, "More": WEIGH_IN_TOO,
+                       "Body weight": "80 kg No weigh-ins in the last 28 days."},
+    _a_day_at_0_kcal: {"Eaten today": NO_TARGET, "More": WEIGH_IN_TOO},
+    _two_recent_no_rate: {"Eaten today": NO_TARGET, "Body weight": "Down 0.4 kg since {ago} 80 kg {ago}, 80.4 Today",
+                          "More": "Food, lifts, cardio and measurements."},
+    _food_in_28_not_7: {"Eaten today": NO_TARGET, "More": WEIGH_IN_TOO},
+    _one_lift_session_and_cardio_today: {"Eaten today": NO_TARGET, "Lifts": "Back Squat Sets of 5 60 kg",
+                                         "Cardio": "Outdoor Walk 30:00", "More": "Food, a weigh-in and measurements."},
+    _targets_and_a_zero_rate: {"Eaten today": "No food yet 2,000 kcal is the target",
+                               "Body weight": "The same as {ago} 80 kg {ago}, 80 Today",
+                               "More": "Food, lifts, cardio and measurements."},
 }
+GLANCE_DAYS = {_two_recent_no_rate: 3, _targets_and_a_zero_rate: 21}
+
+
+def unsaid(page: str, held: dict, state, today) -> list[str]:
+    """What a page does not say of a state: a panel drawn or not drawn, or a panel's words that are missing."""
+    ago = formatting.day((today - timedelta(days=GLANCE_DAYS.get(state, 0))).isoformat(), today.isoformat())
+    if set(signed_in.panels(page)) != set(held):
+        return [f"the panels are {signed_in.panels(page)}, not {sorted(held)}"]
+    said = {name: signed_in.text(signed_in.panel(page, name)) for name in held}
+    return [f"{name} says {said[name]!r}" for name, words in held.items() if words.format(ago=ago) not in said[name]]
 
 
 @pytest.mark.parametrize("state", list(GLANCE_STATES), ids=lambda f: f.__name__.strip("_"))
 def test_the_glance_states_the_sweeps_never_reach_keep_every_rule(client, state):
-    """The sweeps' three accounts never show one weigh-in in 28 days, weigh-ins but none in 28 days, weigh-ins
-    with no rate, food in 28 days but none in 7, or a 0 target. Each such page, and the page sent back with an
-    error, keeps the frame rules, the page rules, T1's text rules and T3's step 4 checks."""
+    """The sweeps' accounts never show one weigh-in in 28 days, weigh-ins but none in 28 days, 2 weigh-ins alone, food in
+    28 days but none in 7, or a weight that stands still. Each such page, and the page sent back with an error, keeps
+    the frame rules, the page rules, T1's text rules and T3's step 4 checks."""
     sign_in(client)
     user = only_user()
     today = today_of(user)
@@ -1334,8 +1381,8 @@ def test_the_glance_states_the_sweeps_never_reach_keep_every_rule(client, state)
     for s in (Seen(address, r.text, True, zone_missing=zone_missing, today=today.isoformat()),
               Seen(f"{address}/weigh-in", error.text, True, zone_missing=zone_missing, today=today.isoformat(),
                    calm=True, posted_to="/day/{date}")):
-        assert '<div class="glance">' in s.markup
-        assert all(marker in s.markup for marker in GLANCE_STATES[state]), state.__name__
+        assert len(s.dom.find_all("nav", "week")) == 1
+        assert unsaid(s.markup, GLANCE_STATES[state], state, today) == [], state.__name__
         findings += frame_findings(s) + page_rule_findings(s)
         findings += page_findings(s.address, s.markup, entered, user.id, route=s.posted_to or None)
         findings += step_4_findings(s.address, s.markup, names, notes, route=s.posted_to or None)
@@ -1343,9 +1390,9 @@ def test_the_glance_states_the_sweeps_never_reach_keep_every_rule(client, state)
 
 
 @pytest.mark.parametrize("account", sorted(ACCOUNTS))
-def test_the_sweeps_reach_todays_glance_and_past_days_without_it(client, account):
-    """Both sweeps render every address of get_paths: today's page on each account carries the glance block,
-    and every other day, a day after today among them, carries none."""
+def test_the_sweeps_reach_todays_week_and_past_days_without_it(client, account):
+    """Both sweeps render every address of get_paths: today's page on each account carries the last 7 days, a new
+    account's the way to start in their place, and every other day, a day after today among them, carries neither."""
     sign_in(client)
     user = only_user()
     ACCOUNTS[account](user.id)
@@ -1354,17 +1401,18 @@ def test_the_sweeps_reach_todays_glance_and_past_days_without_it(client, account
     for address in get_paths(user.id)["/day/{date}"]:
         r = client.get(address)
         assert r.status_code == 200, address
-        has = '<div class="glance">' in r.text
+        has = ('<nav class="week" aria-label="The last 7 days">' in r.text, '<section class="hello" ' in r.text)
+        assert "popover" not in r.text, address
         if address.split("?")[0].split("/")[2] == today:
-            assert has, address
+            assert has == ((False, True) if account == "empty" else (True, False)), address
             on_today += 1
         else:
-            assert not has and "popover" not in r.text, address
+            assert has == (False, False), address
             other += 1
     assert on_today >= 10 and other >= 2
 
 
-# ---------------------------------------------------------------- Today's titled cards and day pills (pass B7)
+# ---------------------------------------------------------------- titled cards and panels, and the day blocks
 
 def _home(node: Node, goals: bool = False):
     """The nearest card or sheet holding a node, or, on a route of GOAL_ROUTES (goals=True), the open goal
@@ -1379,17 +1427,69 @@ TITLED_ASIDES = {"/goals": "set-goal"}
 GOAL_ROUTES = {"/goals"}
 
 
+def panel_findings(s: Seen) -> list[str]:
+    """The card rule on the 4 pages behind the tabs. Every section in main is a panel, or the greeting of a page with nothing
+    on it yet (section.hello), and a panel is a section, or on the route TITLED_ASIDES names the aside of that class
+    and id. Each stands on the board, in no other panel and in no goal,
+    and is named by its own h2, its only one and the first words in it. Every h2 in main is a panel's or the greeting's.
+    An open goal is found only on a route of GOAL_ROUTES: a details.goal alone in its li in the list Open goals of the
+    panel Your goals, in no other goal, with one name in its own row and no heading."""
+    [main], out = s.dom.find_all("main"), []
+    out += [f"a <section> in main is not a panel: {n.attrs}" for n in main.find_all("section")
+            if not {"panel", "hello"} & set(n.classes)]
+    out += [f"the h2 {h.text()!r} sits in no panel" for h in main.find_all("h2")
+            if not h.inside(cls="panel") and not h.inside("section", "hello")]
+    aside = TITLED_ASIDES.get(s.route)
+    for panel in main.find_all(cls="panel"):
+        heads, named = panel.find_all("h2"), panel.attrs.get("aria-labelledby")
+        title = heads[0].text() if heads else panel.attrs
+        if panel.inside(cls="panel") or panel.inside(cls="goal"):
+            out.append(f"the {title!r} panel sits inside a panel or a goal")
+        elif not panel.parent.is_("div", "board"):
+            out.append(f"the {title!r} panel is not on the board")
+        if panel.tag != "section" and not (panel.tag == "aside" and aside and aside in panel.classes
+                                           and panel.attrs.get("id") == aside):
+            out.append(f"the {title!r} panel is a <{panel.tag}>")
+        if len(heads) != 1:
+            out.append(f"the {title!r} panel holds {len(heads)} h2s")
+        elif not named or named != heads[0].attrs.get("id"):
+            out.append(f"the {title!r} panel is named by {named!r}, not by its own h2")
+        elif not panel.text().startswith(title):
+            out.append(f"the {title!r} panel does not start with its name")
+    for goal in (n for n in s.dom.iter() if "goal" in n.classes and not n.inside("svg")):
+        where, item = goal.attrs.get("id"), goal.parent
+        if s.route not in GOAL_ROUTES:
+            out.append(f"the goal {where!r} is on {s.route}, a page with no open goals")
+            continue
+        if goal.inside(cls="goal"):
+            out.append(f"the goal {where!r} sits inside a goal")
+        if goal.tag != "details" or item.tag != "li" or item.elements() != [goal] or not item.parent.is_("ul", "list") \
+                or item.parent.attrs.get("aria-label") != "Open goals":
+            out.append(f"the goal {where!r} is not alone in its li of the list Open goals")
+        if [a.attrs.get("aria-labelledby") for a in goal.ancestors() if a.is_(cls="panel")] != ["goals-title"]:
+            out.append(f"the goal {where!r} is not in the panel Your goals")
+        names = goal.find_all("strong")
+        if len(names) != 1:
+            out.append(f"the goal {where!r} holds {len(names)} names")
+        elif names[0].parent.tag != "summary" or names[0].parent is not goal.elements()[0]:
+            out.append(f"the goal {where!r} has its name outside its own row")
+        if goal.find_all("h2"):
+            out.append(f"the goal {where!r} holds a heading")
+    return out
+
+
 def titled_card_findings(s: Seen) -> list[str]:
-    """Section L's card rule on one page. A card with an h2 is a section.card named by aria-labelledby, each but
-    the Today card by its own h2, which is its only one and sits as its child or in its own div.card-head. Where
-    the contract names one (TITLED_ASIDES), a titled card is an aside.card of that class and id, named the same
-    way. A card with no title is a bare div.card named by nothing. No card sits in a card or in an open goal.
+    """The card rule on one page. Behind the tabs: panel_findings. On a page of the older look, section L's:
+    a card with an h2 is a section.card named by aria-labelledby, each but the Today card by its own h2, which is
+    its only one and sits as its child or in its own div.card-head. Where the contract names one
+    (TITLED_ASIDES), a titled card is an aside.card of that class and id, named the same way. A card with no title is
+    a bare div.card named by nothing. No card sits in a card or in an open goal.
     An open goal, li.goal in ul.goals, is found only on a route of GOAL_ROUTES. There it sits in no card, no sheet
     and no other goal, holds no sheet, and is the home of its own one h2, which sits in its own div.goal-head.
     Every section in main is a card, and every h2 in main sits in a card, a sheet or, on those routes, an open
     goal. No id repeats."""
-    if site_frame.drawn(s):  # a public page, since 2026-12-27: its frame has rules of its own
-        return site_frame.section_findings(s)
+    if site_frame.drawn(s) or site_frame.board(s):  # the site's look, public or signed in: its frame has rules of its own
+        return site_frame.section_findings(s) + (panel_findings(s) if site_frame.board(s) else [])
     out = []
     goals = s.route in GOAL_ROUTES
     for main in s.dom.find_all("main"):
@@ -1444,157 +1544,199 @@ def titled_card_findings(s: Seen) -> list[str]:
     return out
 
 
-PILL_WORDS = {"is-lift": "lift session", "is-cardio": "cardio only", "is-none": "no training logged"}
+# What a day of get_days is, and the block and the words that say so: a whole block, half a one, or an empty one.
+DAY_WORDS = {"lift": ("lift", "lift session"), "both": ("cardio", "cardio and climbs"), "cardio": ("cardio", "cardio only"),
+             "climb": ("cardio", "climbs only"), "said": ("cardio", "trained, no details"),
+             "none": ("none", "no training logged")}
 
 
-def pill_state(day: dict) -> str:
-    """The state a get_days day calls for: a lift session, else cardio, else no training logged."""
-    return "is-lift" if day["lift_sessions"] else ("is-cardio" if day["cardio_entries"] else "is-none")
+def day_state(day: dict) -> str:
+    """The state a get_days day calls for: a lift session, else cardio, climbs or both, else training with no details,
+    else none."""
+    if day["lift_sessions"]:
+        return "lift"
+    if day["cardio_entries"]:
+        return "both" if day.get("climbs") else "cardio"
+    return "climb" if day.get("climbs") else "said" if day.get("no_details") else "none"
 
 
-def pill_findings(s: Seen, grid: dict) -> list[str]:
-    """Today's grid against get_days. The weekday row: hidden, seven letters from the first day shown. ol.days:
-    one li a day, oldest first, each one a.pill to its day with the one state class the day calls for,
-    is-today on the last only, and in it only its hidden words: the day as formatting.day writes it,
-    ", today" on the last, then the state's words."""
-    lists = s.dom.find_all("ol", "days")
-    if len(lists) != 1:
-        return [f"{len(lists)} day grids"]
-    out = []
-    weeks = s.dom.find_all("div", "week-head")
-    letters = [formatting.weekday_letter(d["date"]) for d in grid["days"][:7]]
-    if len(weeks) != 1 or weeks[0].attrs.get("aria-hidden") != "true" \
-            or [k.text() for k in weeks[0].elements()] != letters:
-        out.append(f"the weekday row is not one hidden row of {letters}")
-    items = lists[0].elements()
-    if len(items) != len(grid["days"]):
-        out.append(f"{len(items)} pills for {len(grid['days'])} days")
-    for n, (li, day) in enumerate(zip(items, grid["days"])):
+def day_words(day: dict, today: str) -> str:
+    """A block's hidden words: the day as formatting.day writes it, ", today" on today, then what was trained."""
+    return f"{formatting.day(day['date'], today)}{', today' if day['date'] == today else ''}: {DAY_WORDS[day_state(day)][1]}."
+
+
+def block_findings(blocks: Node, days: list[dict], today: str, week: bool) -> list[str]:
+    """One list of day blocks against get_days: one li a day, oldest first, each one link to its day, the last the
+    current one. A month's link is the block; a week's holds the block and the day's name, hidden from a screen reader.
+    Besides these a link holds its hidden words, and nothing more."""
+    out, items = [], blocks.elements()
+    if len(items) != len(days):
+        out.append(f"{len(items)} blocks for {len(days)} days")
+    for n, (li, day) in enumerate(zip(items, days)):
         links = li.elements()
-        if li.tag != "li" or len(links) != 1 or not links[0].is_("a", "pill"):
-            out.append(f"{day['date']}: not one a.pill in its li")
+        if li.tag != "li" or [k.tag for k in links] != ["a"]:
+            out.append(f"{day['date']}: not one link in its li")
             continue
-        a, last = links[0], n == len(items) - 1
-        state = pill_state(day)
-        want = ["pill", state] + (["is-today"] if last else [])
-        if a.classes != want:
-            out.append(f"{day['date']}: classes {a.classes}, not {want}")
+        [a], last, state = links, n == len(items) - 1, DAY_WORDS[day_state(day)][0]
         if a.attrs.get("href") != f"/day/{day['date']}":
             out.append(f"{day['date']}: links to {a.attrs.get('href')!r}")
-        said = f"{formatting.day(day['date'], grid['today'])}{', today' if last else ''}: {PILL_WORDS[state]}"
-        inside = a.elements()
-        if len(inside) != 1 or not inside[0].is_("span", "sr") or a.text() != inside[0].text():
-            out.append(f"{day['date']}: the pill holds more than its hidden words")
-        elif inside[0].text() != said:
-            out.append(f"{day['date']}: the hidden words say {inside[0].text()!r}, not {said!r}")
+        if a.attrs.get("aria-current") != ("date" if last else None):
+            out.append(f"{day['date']}: aria-current is {a.attrs.get('aria-current')!r}")
+        shown = [k.classes for k in a.find_all("i")] if week else [a.classes]
+        if shown != [[state]]:
+            out.append(f"{day['date']}: the block is {shown}, not {[[state]]}")
+        name, words = formatting.day(day["date"], today)[:3], day_words(day, today)
+        said = [k.text() for k in a.find_all("span", "sr")]
+        if said != [words]:
+            out.append(f"{day['date']}: the hidden words say {said}, not {[words]}")
+        want = [("i", None, ""), ("span", "true", name)] if week else []
+        if [(k.tag, k.attrs.get("aria-hidden"), k.text()) for k in a.elements() if "sr" not in k.classes] != want \
+                or tr.squash(a.text()) != tr.squash(" ".join([name] * week + said)):
+            out.append(f"{day['date']}: the block holds more than its day and its hidden words")
     return out
 
 
+def week_findings(s: Seen, grid: dict) -> list[str]:
+    """The last 7 days in Today's head, named, against get_days."""
+    weeks = s.dom.find_all("nav", "week")
+    if len(weeks) != 1 or weeks[0].attrs.get("aria-label") != "The last 7 days" or [k.tag for k in weeks[0].elements()] != ["ul"]:
+        return [f"{len(weeks)} weeks, not one list named The last 7 days"]
+    return block_findings(weeks[0].elements()[0], grid["days"][-7:], grid["today"], week=True)
+
+
+def month_findings(s: Seen, grid: dict) -> list[str]:
+    """The last 28 days on Progress against get_days: a weekday row, hidden, of 7 letters from the first day shown, then
+    the blocks."""
+    months = s.dom.find_all("div", "month")
+    if len(months) != 1 or [k.tag for k in months[0].elements()] != ["p", "ul"]:
+        return [f"{len(months)} months, not one of a weekday row and a list"]
+    row, blocks = months[0].elements()
+    letters = [formatting.weekday_letter(d["date"]) for d in grid["days"][:7]]
+    wrong = row.attrs.get("aria-hidden") != "true" or [k.text() for k in row.elements()] != letters
+    return [f"the weekday row is not one hidden row of {letters}"] * wrong + \
+        block_findings(blocks, grid["days"], grid["today"], week=False)
+
+
 @pytest.mark.parametrize("account", sorted(ACCOUNTS))
-def test_every_day_page_names_its_titled_cards_and_today_draws_its_pills(client, account):
-    """On each account, every day address the sweeps render and every day page sent back with its error: the
-    card rule and no repeated id. On today's page, the day pills against get_days (section L, Day pill)."""
+def test_every_day_page_names_its_panels_and_today_and_progress_draw_each_day(client, account):
+    """On each account, every day address the sweeps render and every day page sent back with its error: the card rule and
+    no repeated id. The day blocks against get_days: the last 7 on today's page, but on a new account's, and the last 28
+    on Progress once training is logged. Neither stands anywhere else."""
     sign_in(client)
     user = only_user()
     ACCOUNTS[account](user.id)
     today = today_of(only_user()).isoformat()
     grid = services.get_days(user.id)
+    assert len(grid["days"]) == 28
+    trained = any(day_state(d) != "none" for d in grid["days"])
+    assert trained == (account in ("four weeks", "edge"))
     pages = [(address, client.get(address)) for address in get_paths(user.id)["/day/{date}"]]
     pages += [(address, post(client, address, **data)) for address, data in error_posts(today, user.id)["/day/{date}"]]
     findings, on_today = [], 0
     for address, r in pages:
         assert r.status_code in (200, 400), address
-        s = Seen(address, r.text, True, today=today)
+        s = Seen(address, r.text, True, today=today, posted_to="" if r.status_code == 200 else "/day/{date}")
         findings += [f"{address}: {f}" for f in titled_card_findings(s)]
-        if address.split("?")[0].split("/")[2] == today:
-            on_today += 1
-            findings += [f"{address}: {f}" for f in pill_findings(s, grid)]
-        elif s.dom.find_all("ol", "days"):
-            findings.append(f"{address}: a day grid off today")
+        if address.split("?")[0].split("/")[2] == today and account != "empty":
+            findings += [f"{address}: {f}" for f in week_findings(s, grid)]
+        elif s.dom.find_all("nav", "week"):
+            findings.append(f"{address}: a week off today, or on a new account")
+        on_today += address.split("?")[0].split("/")[2] == today
+        findings += [f"{address}: a month on a day" for _ in s.dom.find_all("div", "month")]
+    for address in get_paths(user.id)["/progress"]:
+        r = client.get(address)
+        assert r.status_code == 200, address
+        s = Seen(address, r.text, True, today=today)
+        findings += [f"{address}: {f}" for f in titled_card_findings(s) + (month_findings(s, grid) if trained else [])]
+        findings += [f"{address}: a month with no training" for _ in s.dom.find_all("div", "month") if not trained]
     assert on_today >= 10 and len(pages) > on_today
     assert not findings, "\n".join(findings)
 
 
-def test_the_card_and_pill_checks_catch_each_break_on_the_real_page(client, monkeypatch):
-    """Both checks pass the real page, and find each break in it. The clock is the fixed day's, so the first and
-    last pills' states are known, and each pill string is built from its day's own state."""
+def test_the_panel_and_day_checks_catch_each_break_on_the_real_page(client, monkeypatch):
+    """The checks pass the real Today and the real Progress, and find each break in them. The clock is the fixed day's, so
+    each day's state is known, and each block's markup is built from its day's own state."""
     monkeypatch.setattr(db, "utcnow", lambda: FIXED_NOW)
-    address, page = glance_page(client)
+    address, page = today_page(client)
     today = address.split("/")[2]
     grid = services.get_days(only_user().id)
     assert today == grid["today"] == "2026-11-10"
+    pages = {"day": (address, page, week_findings), "progress": ("/progress", client.get("/progress").text, month_findings)}
 
-    def found(markup: str) -> list[str]:
-        s = Seen(address, markup, True, today=today)
-        return titled_card_findings(s) + pill_findings(s, grid)
+    def found(where: str, markup: str) -> list[str]:
+        at, _, days = pages[where]
+        s = Seen(at, markup, True, today=today)
+        return titled_card_findings(s) + days(s, grid)
 
-    assert found(page) == []
+    assert found("day", page) == found("progress", pages["progress"][1]) == []
 
-    def broken(old: str, new: str) -> list[str]:
-        assert page.count(old) == 1, old
-        return found(page.replace(old, new))
+    def broken(where: str, old: str, new: str) -> list[str]:
+        assert pages[where][1].count(old) == 1, old
+        return found(where, pages[where][1].replace(old, new))
 
-    lifts = '<section class="card" aria-labelledby="lifts-title">'
-    assert broken(lifts, '<div class="card">')  # a titled card as a bare div
-    assert broken(lifts, '<section class="card" aria-labelledby="food-title">')  # named by another card's h2
-    assert broken('<h2 id="cardio-title">', '<h2 id="food-title">')  # a repeated id that names no card
-    # A repeated id, every card still named by its own h2: only the id check finds it.
-    twice = broken('<h2 id="cardio-title">Cardio</h2>', '<h2 id="cardio-title">Cardio</h2><span id="food-title"></span>')
-    assert twice == ["the id 'food-title' is on the page 2 times"]
-    assert broken('class="card daygrid" aria-labelledby="days-title"', 'class="card daygrid"')
-    head, tail = grid["days"][0], grid["days"][-1]
-    first = f'<a class="pill {pill_state(head)}" href="/day/{head["date"]}">'
-    last = f'<a class="pill {pill_state(tail)} is-today" href="/day/{tail["date"]}">'
-    assert broken(first, first.replace('class="pill ', 'class="pill is-today '))  # today on the first
-    assert broken(first, first.replace(head["date"], grid["days"][1]["date"]))  # the wrong day
-    assert broken(last, last.replace(" is-today", ""))  # no today
-    assert found(page.replace('<span class="sr">', '<span>'))  # the words no longer hidden
-    # The reviewer's probe C cases: each wrong page gives a finding.
-    lifts_card = '<section class="card" aria-labelledby="lifts-title">\n  <h2 id="lifts-title">Lifts</h2>'
-    words = f"{formatting.day(tail['date'], today)}, today: {PILL_WORDS[pill_state(tail)]}"
-    assert words == "Tue 10 Nov, today: cardio only"
-    # (the edit, the finding it must give): each case is caught by its own clause, not only by a neighbour's.
+    # A repeated id, every panel still named by its own h2: only the id check finds it.
+    more = '<h2 class="sr" id="more-title">Goals and more</h2>'
+    assert broken("day", more, more + '<span id="food-title"></span>') == ["the id 'food-title' is on the page 2 times"]
+    weight = '<section class="panel of-body" aria-labelledby="weight-title">'
+    lifts = '<section class="panel of-lifts" aria-labelledby="lifts-title">'
+    head, second, tail = grid["days"][0], grid["days"][1], grid["days"][-1]
+    words = day_words(tail, today)
+    assert words == "Tue 10 Nov, today: cardio only."
+    first = f'<a href="/day/{head["date"]}" class="{DAY_WORDS[day_state(head)][0]}">'
+    last = f'<a href="/day/{today}" aria-current="date" class="cardio">'
+    link, hidden = f'<a href="/day/{today}" aria-current="date"><i class="cardio"></i>', f'<span class="sr">{words}</span>'
+    day_name = '<span aria-hidden="true">Tue</span> ' + hidden
+    # (the page, the edit, the finding it must give): each case is caught by its own clause, not only by a neighbour's.
     cases = {
-        "two h2s": (lifts_card, lifts_card + '\n  <h2 id="lifts-extra">More lifts</h2>', "card holds 2 h2s"),
-        "a titled section without card": (lifts, '<section aria-labelledby="lifts-title">', "in main is not a card"),
-        "a titled div without card": (lifts, "<div>", "sits in no card or sheet"),
-        "a nested untitled card": (lifts_card, lifts_card + '\n  <div class="card"><p>x</p></div>',
-                                   "a card sits inside a card"),
-        "a nested titled card": (lifts_card, lifts_card + '\n  <section class="card" aria-labelledby="n-t">'
-                                             '<h2 id="n-t">N</h2></section>', "a card sits inside a card"),
-        "an untitled card named": (lifts_card, lifts_card + '\n  <div class="card" aria-labelledby="nowhere"><p>x</p></div>',
-                                   "named by 'nowhere'"),
-        "two state classes": (last, last.replace(" is-today", " is-lift is-today"), ": classes ["),
-        "an empty span beside the words": (f'<span class="sr">{words}</span>',
-                                           f'<span class="sr">{words}</span><span class="x"></span>',
-                                           "holds more than its hidden words"),
-        "the wrong state's words": (words, words.replace("cardio only", "lift session"), "the hidden words say"),
-        "no ', today'": (words, words.replace(", today", ""), "the hidden words say"),
-        "the wrong day": (words, words.replace("Tue 10 Nov", "Mon 9 Nov"), "the hidden words say"),
-        "the Today card named from outside": ('aria-labelledby="today-card-label"', 'aria-labelledby="days-title"',
-                                              "the Today card is not"),
-        "an h2 one level down": ('<h2 id="lifts-title">Lifts</h2>', '<div><h2 id="lifts-title">Lifts</h2></div>',
-                                 "not its own child or in its own card-head"),
-        "the grid's h2 out of its card-head": ('<div class="card-head">\n      <h2 id="days-title">Last 28 days</h2>',
-                                               '<h2 id="days-title">Last 28 days</h2><div class="card-head">',
-                                               "not its own child or in its own card-head"),
-        "the weekday row unhidden": ('<div class="week-head" aria-hidden="true">', '<div class="week-head">',
+        "a titled panel as a bare div": ("progress", lifts, '<div class="panel">', "panel is a <div>"),
+        "a panel named by another's h2": ("day", weight, weight.replace("weight-title", "food-title"),
+                                          "named by 'food-title', not by its own h2"),
+        "a panel named by nothing": ("day", weight, '<section class="panel of-body">', "a section with no heading of its own"),
+        "a repeated id": ("day", 'id="more-title"', 'id="food-title"', "on the page 2 times"),
+        "two h2s": ("day", more, more + '<h2 id="more-extra">More still</h2>', "panel holds 2 h2s"),
+        "a titled section that is no panel": ("progress", lifts, '<section aria-labelledby="lifts-title">', "is not a panel"),
+        "a titled div that is no panel": ("progress", lifts, "<div>", "sits in no panel"),
+        "a nested untitled panel": ("progress", lifts, lifts + '<div class="panel"><p>x</p></div>', "sits inside a panel"),
+        "a nested titled panel": ("progress", lifts, lifts + '<section class="panel" aria-labelledby="n-t"><h2 id="n-t">N</h2>'
+                                  "</section>", "sits inside a panel"),
+        "a panel off the board": ("progress", '<div class="board">', '<div class="side">', "is not on the board"),
+        "words before the name": ("day", more, "<p>First</p>" + more, "does not start with its name"),
+        "the week with no name": ("day", ' aria-label="The last 7 days"', "", "not one list named"),
+        "a week's day not the current one": ("day", link, link.replace(' aria-current="date"', ""), ": aria-current is None"),
+        "a week's wrong block": ("day", link, link.replace('"cardio"', '"lift"'), ": the block is"),
+        "a week's block of two states": ("day", link, link.replace('"cardio"', '"cardio lift"'), ": the block is"),
+        "a week's wrong day": ("day", link, link.replace(today, grid["days"][-2]["date"]), ": links to"),
+        "a week's day name read out": ("day", day_name, day_name.replace(' aria-hidden="true"', ""), "holds more than"),
+        "a week's wrong day name": ("day", day_name, day_name.replace(">Tue<", ">Mon<"), "holds more than"),
+        "a week's words of another state": ("day", hidden, hidden.replace("cardio only", "lift session"), "the hidden words say"),
+        "today on the first": ("progress", first, first.replace(" class", ' aria-current="date" class'),
+                               ": aria-current is 'date'"),
+        "the first one's day": ("progress", first, first.replace(head["date"], second["date"]), ": links to"),
+        "no today": ("progress", last, last.replace(' aria-current="date"', ""), ": aria-current is None"),
+        "two states": ("progress", last, last.replace('"cardio"', '"lift cardio"'), ": the block is"),
+        "the words no longer hidden": ("progress", hidden, hidden.replace(' class="sr"', ""), "the hidden words say []"),
+        "an empty span beside the words": ("progress", hidden, hidden + '<span class="x"></span>', "holds more than"),
+        "loose words beside the words": ("progress", hidden, hidden + "10", "holds more than"),
+        "the wrong state's words": ("progress", words, words.replace("cardio only", "lift session"), "the hidden words say"),
+        "no ', today'": ("progress", words, words.replace(", today", ""), "the hidden words say"),
+        "the wrong day": ("progress", words, words.replace("Tue 10 Nov", "Mon 9 Nov"), "the hidden words say"),
+        "a day left out": ("progress", f"<li>{last}{hidden}</a></li>", "", "27 blocks for 28 days"),
+        "the weekday row unhidden": ("progress", '<div class="month"><p aria-hidden="true">', '<div class="month"><p>',
                                      "the weekday row"),
     }
-    missed = {name: broken(old, new) for name, (old, new, said) in cases.items()
-              if not any(said in f for f in broken(old, new))}
+    missed = {name: broken(*edit) for name, (*edit, said) in cases.items() if not any(said in f for f in broken(*edit))}
     assert not missed, missed
-    assert broken(words, words.replace(", today", "")) == [
-        f"{tail['date']}: the hidden words say 'Tue 10 Nov: cardio only', not {words!r}"]
+    assert broken("progress", words, words.replace(", today", "")) == [
+        f"{today}: the hidden words say ['Tue 10 Nov: cardio only.'], not {[words]}"]
 
 
 # ---------------------------------------------------------------- Progress (passes B8 and B9)
 
 # The titled cards on Progress, in markup order: (classes, id, its h2's id, its h2's words). Section L's order.
-PROGRESS_CARDS = [(["card", "bw-card"], "body-weight", "body-weight-title", "Body weight"),
-                  (["card", "trends"], "trends", "trends-title", "Trends"),
-                  (["card", "cardio-card"], None, "cardio-title", "Cardio"),
-                  (["card", "lifts-card"], None, "lifts-title", "Lifts")]
+# What each account's Progress draws, in order: a panel for what was logged and none for what was not.
+PROGRESS_PANELS = {"empty": [], "macros": ["Eaten a day"],
+                   **dict.fromkeys(("four weeks", "edge"), ["Body weight", "Eaten a day", "Lifts", "Last 28 days",
+                                                            "Cardio, last 28 days"])}
 
 
 def built_findings(s: Seen, user_id: int) -> list[str]:
@@ -1604,65 +1746,83 @@ def built_findings(s: Seen, user_id: int) -> list[str]:
             + structure_findings(s.address, s.markup, entered_notes(user_id), s.dom))
 
 
-def progress_cards(s: Seen) -> list[tuple]:
-    """Each card in Progress' main, in order, as PROGRESS_CARDS reads it, less is-empty."""
+def progress_panels(s: Seen) -> list[str]:
+    """The name of each panel in Progress' main, in order."""
     [main] = s.dom.find_all("main")
-    return [([c for c in card.classes if c != "is-empty"], card.attrs.get("id"), card.attrs.get("aria-labelledby"),
-             next(iter(card.find_all("h2"))).text()) for card in main.elements() if card.is_(cls="card")]
+    return [next(iter(panel.find_all("h2"))).text() for panel in main.find_all("section", "panel")]
 
 
 @pytest.mark.parametrize("account", sorted(ACCOUNTS))
 def test_progress_keeps_the_card_rule_on_the_whole_page(client, account):
-    """On each account: the tiles' sheets and every card keep the card rule (a titled card is a section named by its
-    own h2, no card in a card, every h2 in a card or a sheet) and no id repeats, with nothing left over. The four
-    cards run Body weight, Trends, Cardio, Lifts."""
+    """On each account: every section is named by its own heading and no id repeats, with nothing left over. The panels
+    run as PROGRESS_PANELS (signed-in-look.md, decision 3)."""
     sign_in(client)
     ACCOUNTS[account](only_user().id)
     r = client.get("/progress")
-    assert r.status_code == 200 and '<section class="card bw-card' in r.text
+    assert r.status_code == 200
     s = Seen("/progress", r.text, True, today=today_of(only_user()).isoformat())
     assert titled_card_findings(s) == []
-    assert progress_cards(s) == PROGRESS_CARDS
+    assert progress_panels(s) == PROGRESS_PANELS[account]
     assert "/progress" in BUILT and "/progress" not in CLAUDE_SKIPS
     assert built_findings(s, only_user().id) == []
 
 
-# Each glance state on Progress, and markup only that state draws there: proof the page reached it (rev_b8 note 10).
-PROGRESS_MARKERS = {
-    _one_weigh_in: ('<p class="empty-line">One weigh-in in the last 28 days. The chart starts from the second one.</p>',),
-    _none_in_28_days: ('<p class="empty-line">No weigh-ins in the last 28 days.</p>',
-                       "kg. No weigh-ins in the last 28 days.</p>"),
-    _a_day_at_0_kcal: ('">0</text>', 'popovertarget="sheet-calories"'),
-    _two_recent_no_rate: ("The weekly rate needs a weigh-in from 14 to 42 days ago.", 'id="bodyweight-chart"',
-                          'id="chart-weight-sheet"'),
-    _food_in_28_not_7: ('<span class="tile-value">No food in the last 7 days</span>',
-                        '<td class="remark">No food logged in the last 7 days.</td>'),
-    _one_lift_session_and_cardio_today: ('<tr class="group"><td>Lift sessions</td><td class="num">1</td>',
-                                         '<td class="lead">Outdoor Walk</td>'),
-    _targets_and_a_zero_rate: ("Last 7 days, target 0<", "0&nbsp;kg a week", "The session target is 0 a week."),
+# Each glance state on Progress, as GLANCE_STATES holds Today: every panel, and what it says there.
+PROGRESS_SAYS = {
+    _one_weigh_in: {"Body weight": "80 kg One weigh-in in the last 28 days. The chart starts from the second one."},
+    _none_in_28_days: {"Body weight": "80 kg No weigh-ins in the last 28 days."},
+    _a_day_at_0_kcal: {"Eaten a day": "Average, last 7 days Open the day 0 kcal"},
+    _two_recent_no_rate: {"Body weight": "Down 0.4 kg since {ago} 80 kg {ago}, 80.4 Today"},
+    _food_in_28_not_7: {"Eaten a day": "No average No food logged in the last 7 days."},
+    _one_lift_session_and_cardio_today: {"Lifts": "Estimated max Back Squat 70 kg", "Last 28 days": "1 lift session",
+                                         "Cardio, last 28 days": "30 min a week Outdoor Walk 30 min"},
+    _targets_and_a_zero_rate: {"Body weight": "The same as {ago} 80 kg {ago}, 80 Today",
+                               "Eaten a day": "1,000 kcal Goal 2,000"},
 }
+# The last 7 days' bars where food was logged in the last 28 days, today last: each one's words.
+NO_FOOD = "Nothing logged"
+PROGRESS_BARS = {_a_day_at_0_kcal: [NO_FOOD] * 5 + ["0\xa0kcal", NO_FOOD], _food_in_28_not_7: [NO_FOOD] * 7,
+                 _targets_and_a_zero_rate: [NO_FOOD] * 5 + ["1,000\xa0kcal", NO_FOOD]}
+
+
+def food_bars(s: Seen, today) -> list[str]:
+    """What each bar of the last 7 days says, today last. Each is named by its day and links to it, and a day with food,
+    0 kcal too, has a bar to see where a day with none has not."""
+    bars = [a for week in s.dom.find_all("div", "days7") for a in week.find_all("a")]
+    for ago, a in zip(range(6, -1, -1), bars):
+        day = (today - timedelta(days=ago)).isoformat()
+        assert (a.attrs["href"], a.attrs["data-day"]) == (f"/day/{day}", formatting.day(day, today.isoformat()))
+        assert a.attrs["aria-label"] == f"{a.attrs['data-day']}: {a.attrs['data-kcal']}"
+        assert (float(a.find_all("rect")[0].attrs["height"]) > 0) == (a.attrs["data-kcal"] != NO_FOOD), a.attrs
+    return [a.attrs["data-kcal"] for a in bars]
 
 
 @pytest.mark.parametrize("state", list(GLANCE_STATES), ids=lambda f: f.__name__.strip("_"))
 def test_progress_in_the_states_the_sweeps_never_reach_keeps_every_rule_it_holds(client, state):
-    """The glance states on Progress, where its Body weight card shows one weigh-in, none in 28 days, a chart with
-    no rate, and the Calories chart's 0: the frame rules, the page rules every page keeps, T1's text rules and
-    T3's step 4 checks hold, and the card rule finds nothing. Each state's own markup shows."""
+    """The glance states on Progress, where Body weight shows one weigh-in, none in 28 days or 2 alone, and a day at 0
+    kcal has a bar: the frame rules, the page rules every page keeps, T1's text rules and T3's step 4 checks hold, and
+    the card rule finds nothing. Each state's own words show. So on Goals, which says a target of 0 sessions."""
     sign_in(client)
     user = only_user()
     today = today_of(user)
     state(user.id, today)
     r = client.get("/progress")
-    assert r.status_code == 200 and '<div class="glance">' in r.text
-    assert set(PROGRESS_MARKERS) == set(GLANCE_STATES)
-    assert [m for m in PROGRESS_MARKERS[state] if m not in r.text] == [], state.__name__
-    s = Seen("/progress", r.text, True, zone_missing=not only_user().time_zone, today=today.isoformat())
-    findings = frame_findings(s) + page_rule_findings(s)
-    findings += page_findings("/progress", r.text, entered_text(user.id), user.id)
-    findings += step_4_findings("/progress", r.text, names_of(user.id), entered_notes(user.id))
-    assert not findings, "\n".join(findings)
-    assert titled_card_findings(s) == []
-    assert built_findings(s, user.id) == []
+    goals = client.get("/goals")
+    assert r.status_code == goals.status_code == 200
+    assert set(PROGRESS_SAYS) == set(GLANCE_STATES)
+    assert unsaid(r.text, PROGRESS_SAYS[state], state, today) == [], state.__name__
+    amounts = signed_in.panel(goals.text, "Last 7 days")
+    assert (amounts is not None) == (state is _targets_and_a_zero_rate)
+    assert amounts is None or "Lift sessions 0 goal" in signed_in.text(amounts)
+    for address, page in (("/progress", r.text), ("/goals", goals.text)):
+        s = Seen(address, page, True, zone_missing=not only_user().time_zone, today=today.isoformat())
+        assert food_bars(s, today) == (PROGRESS_BARS.get(state, []) if address == "/progress" else [])
+        findings = frame_findings(s) + page_rule_findings(s)
+        findings += page_findings(address, page, entered_text(user.id), user.id)
+        findings += step_4_findings(address, page, names_of(user.id), entered_notes(user.id))
+        assert not findings, "\n".join(findings)
+        assert titled_card_findings(s) == []
+        assert built_findings(s, user.id) == []
 
 
 # ---------------------------------------------------------------- a lift's page (pass B10)
@@ -1739,20 +1899,19 @@ GOAL_FORM_KINDS = ("bodyweight", "lift", "cardio_best", "measurement")
 
 def goals_renders(client, today: str, nothing_logged: bool) -> list[Seen]:
     """Every Goals render of one state: the page, each kind's form by its segment's address, and the form sent back
-    with its errors (the sweep's posts, then, with nothing logged, each kind's refusal for want of a start, which
-    draws Where you are now with its line)."""
+    with its errors (the sweep's posts, then, with nothing logged, each kind's refusal of a start that is no
+    number, which draws Where you are now with its line)."""
     zone = not only_user().time_zone
     out = []
     for address in ["/goals"] + [f"/goals?kind={kind}" for kind in GOAL_FORM_KINDS]:
         r = client.get(address)
         assert r.status_code == 200, address
         out.append(Seen(address, r.text, True, zone_missing=zone, today=today))
-    by = (date.fromisoformat(today) + timedelta(days=60)).isoformat()
     starts = [{"kind": "bodyweight", "target_value": "75"},
               {"kind": "lift", "exercise": "Back Squat", "target_value": "140"},
               {"kind": "cardio_best", "exercise": "Outdoor Run", "distance_km": "5", "target_value": "27"},
               {"kind": "measurement", "measurement_kind": "waist", "target_value": "80"}]
-    posts = goal_error_posts(today) + ([("/goals", {**data, "target_date": by}) for data in starts] if nothing_logged
+    posts = goal_error_posts(today) + ([("/goals", {**data, "start_value": "eighty"}) for data in starts] if nothing_logged
                                        else [])
     for n, (address, data) in enumerate(posts):
         r = post(client, address, **data)
@@ -1775,7 +1934,7 @@ def test_goals_in_each_state_keeps_every_rule_a_built_route_keeps(client, monkey
     uid = goals_page_state(state, monkeypatch)
     today = services.goal_charts(uid)["today"]
     seen = goals_renders(client, today, nothing_logged=state in ("nothing logged", "no goals"))
-    assert ('<li class="goal"' in seen[0].markup) == (state != "no goals")
+    assert ('<details class="goal ' in seen[0].markup) == (state != "no goals")
     assert len(seen) == (14 if state in ("nothing logged", "no goals") else 10)
     findings = []
     for s in seen:
@@ -1811,7 +1970,14 @@ def test_goals_in_each_faked_state_keeps_every_rule(client, monkeypatch, state):
     sign_in(client)
     uid = only_user().id
     r = client.get("/goals")
-    assert r.status_code == 200 and r.text.count('<figure class="goal-chart">') == len(goals)
+    assert r.status_code == 200 and r.text.count('<details class="goal ') == len(goals)
+    # Each goal has its way from start to target. One with entries has the drawing of its days too, with its plan.
+    drawn = [signed_in.goal(r.text, g["goal_id"]) for g in goals]
+    assert all(one["way"] for one in drawn)
+    assert [bool(one["path"]) for one in drawn] == [g["latest"] is not None for g in goals]
+    assert all(one["path"]["plan"] and len(one["path"]["reads"]) == len(g["path"]["actual"])
+               for one, g in zip(drawn, goals) if one["path"])
+    assert signed_in.rows(signed_in.panel(r.text, "Your goals"))["Closed goals"] == str(len(CLOSED))
     s = Seen("/goals", r.text, True, zone_missing=not only_user().time_zone, today="2026-11-10")
     findings = frame_findings(s) + page_rule_findings(s)
     findings += page_findings("/goals", r.text, entered_text(uid), uid)
@@ -1837,87 +2003,70 @@ def test_goals_keeps_the_card_rule_on_every_address_the_sweeps_render(client, ac
 
 
 def test_the_card_rule_learns_the_two_goals_shapes_and_nothing_looser(client, monkeypatch):
-    """The real Goals page on the fixed day gives no finding. Each wrong shape around the two Goals shapes (an open
-    goal as the home of its own one h2, Set a goal as a titled aside.card) gives its own."""
+    """The real Goals page on the fixed day, with the form that sets a goal by hand, gives no finding. Each wrong shape
+    around the two Goals shapes (an open goal as a row of its own with one name, Set a goal as a titled aside) gives its
+    own."""
     from .test_web_goals import goals_page_state  # noqa: PLC0415
 
     sign_in(client)
     uid = goals_page_state("edge", monkeypatch)
-    page = client.get("/goals").text
+    page = client.get("/goals?kind=bodyweight").text
     first = services.goal_charts(uid)["goals"][0]
     goal, label = first["goal_id"], first["label"]
 
     def found(markup: str, address: str = "/goals") -> list[str]:
         return titled_card_findings(Seen(address, markup, True, today="2026-11-10"))
 
-    assert found(page) == []
+    assert found(page) == found(client.get("/goals").text) == []
 
     def broken(old: str, new: str, address: str = "/goals") -> list[str]:
         assert page.count(old) == 1, old
         return found(page.replace(old, new), address)
 
-    aside = '<aside class="card set-goal" id="set-goal" aria-labelledby="set-goal-title">'
-    item = f'<li class="goal" id="goal-{goal}">'
-    head = f'{item}\n      <div class="goal-head">'
-    closed = '<section class="card" aria-labelledby="closed-goals-title">'
-    ul = '<ul class="goals" aria-label="Open goals">'
+    aside = '<aside class="panel whole set-goal" id="set-goal" aria-labelledby="set-goal-title">'
+    [row] = re.findall(rf'<details class="goal of-\w+" id="goal-{goal}">', page)
+    item, name = f"<li>{row}", f"<strong>{label}</strong>"
+    [named] = re.findall(re.escape(f"{row}<summary>") + r"<strong>.*?</strong>", page)
+    panel = '<section class="panel whole" aria-labelledby="goals-title">'
+    ul, board = '<ul class="list" aria-label="Open goals">', '<div class="board">'
+    loose = '<details class="goal of-body" id="goal-x"><summary><strong>Loose goal</strong></summary></details>'
+    listed, beside = f"{ul}<li>{loose}</li></ul>", '<h2 id="set-goal-title">Set a goal</h2>'
     cases = {
-        "the aside on another route": (aside, aside, "/progress", "card is a <aside>"),
-        "an aside without its class": (aside, aside.replace("card set-goal", "card"), "/goals", "card is a <aside>"),
-        "an aside without its id": (aside, aside.replace(' id="set-goal"', ""), "/goals", "card is a <aside>"),
-        "the aside named by another h2": (aside, aside.replace("set-goal-title", "closed-goals-title"), "/goals",
-                                          "not by its own h2"),
+        "the aside on another route": (aside, aside, "/progress", "panel is a <aside>"),
+        "an aside without its class": (aside, aside.replace(" set-goal", "", 1), "/goals", "panel is a <aside>"),
+        "an aside without its id": (aside, aside.replace(' id="set-goal"', ""), "/goals", "panel is a <aside>"),
+        "the aside named by another h2": (aside, aside.replace("set-goal-title", "goals-title"), "/goals", "not by its own h2"),
         "the aside named by nothing": (aside, aside.replace(' aria-labelledby="set-goal-title"', ""), "/goals",
                                        "not by its own h2"),
-        "a titled div": (aside, '<div class="card set-goal" id="set-goal" aria-labelledby="set-goal-title">', "/goals",
-                         "card is a <div>"),
-        "a goal with a second h2": (head, f"{head}<h2>More</h2>", "/goals", "holds 2 h2s"),
-        "a goal with no h2": (f"<h2><strong>{label}</strong></h2>", f"<p><strong>{label}</strong></p>", "/goals",
-                              "holds 0 h2s"),
-        "a goal outside ul.goals": (ul, '<ul class="entries" aria-label="Open goals">', "/goals", "not in ul.goals"),
-        "the old Open goals card around the goals": (ul, f'<div class="card">{ul}', "/goals", "sits inside a card"),
-        "a card inside a goal": (head, f'{head}<div class="card"><p>x</p></div>', "/goals",
-                                 "a card sits inside a card"),
-        "a goal inside a goal": (head, f'{head}<ul class="goals"><li class="goal" id="g-x"><h2>x</h2></li></ul>',
-                                 "/goals", "sits inside a card"),
-        "the closed card as a div": (closed, '<div class="card" aria-labelledby="closed-goals-title">', "/goals",
-                                     "card is a <div>"),
-        "an h2 in goals-main outside any card": ('<div class="goals-main">', '<div class="goals-main"><h2>Loose</h2>',
-                                                 "/goals", "sits in no card or sheet"),
+        "a titled div": (aside, aside.replace("<aside", "<div"), "/goals", "panel is a <div>"),
+        "the goals panel as a div": (panel, panel.replace("<section", "<div"), "/goals", "panel is a <div>"),
+        "a goal with a second name": (named, f"{named}<strong>More</strong>", "/goals", "holds 2 names"),
+        "a goal with no name": (named, named.replace("strong>", "b>"), "/goals", "holds 0 names"),
+        "a goal's name outside its row": (named, f"{row}<p>{name}</p><summary>", "/goals", "has its name outside its own row"),
+        "a goal's name one level down": (named, f"{row}<summary><span>{name}</span>", "/goals", "outside its own row"),
+        "a goal with a heading": (named, f"{named}<h2>More</h2>", "/goals", "holds a heading"),
+        "goals outside their list": (ul, '<ul class="list" aria-label="Other goals">', "/goals", "of the list Open goals"),
+        "goals in a list of another look": (ul, '<ul aria-label="Open goals">', "/goals", "of the list Open goals"),
+        "two goals in one li": (item, f"<li>{loose}{row}", "/goals", "'goal-x' is not alone in its li"),
+        "a goal that does not open": (item, '<li><div class="goal" id="goal-y"></div></li>' + item, "/goals",
+                                      "'goal-y' is not alone in its li"),
+        "a second panel around the goals": (ul, f'<div class="panel">{ul}', "/goals", "sits inside a panel"),
+        "a panel inside a goal": (named, f'{named}<div class="panel"><p>x</p></div>', "/goals", "sits inside a panel or a goal"),
+        "a goal inside a goal": (named, f"{named}{listed}", "/goals", "'goal-x' sits inside a goal"),
+        "goals in no panel": (board, f"{board}{listed}", "/goals", "'goal-x' is not in the panel Your goals"),
+        "goals in the panel beside": (beside, f"{beside}{listed}", "/goals", "'goal-x' is not in the panel Your goals"),
+        "an h2 outside any panel": (board, f"{board}<h2>Loose</h2>", "/goals", "the h2 'Loose' sits in no panel"),
     }
-    # rev_b12 M1: the goal shape is Goals' alone, and no sheet sits around or inside a goal; the goal's h2 sits in
-    # its own div.goal-head (pass B13).
-    sheet_goal = ('<div class="sheet" popover role="dialog" aria-labelledby="sx"><h2 id="sx">S</h2>'
-                  '<ul class="goals"><li class="goal" id="goal-y"><div class="goal-head"><h2>In a sheet</h2></div>'
-                  '</li></ul></div>')
-    cases.update({
-        "ul.goals inside a sheet": ('<div class="goals-main">', f'<div class="goals-main">{sheet_goal}', "/goals",
-                                    "'goal-y' sits inside a sheet"),
-        "a sheet inside a goal": (head, f'{head}<div class="sheet" popover role="dialog" aria-labelledby="s2">'
-                                        f'<h2 id="s2">S2</h2></div>', "/goals", "a sheet sits inside the goal"),
-        "a second h2 beside the head": (head, f'{item}<h2>Late</h2>\n      <div class="goal-head">', "/goals",
-                                        "has its h2 'Late' outside its own div.goal-head"),
-        "a goal's head without its class": (head, f'{item}\n      <div class="goal-top">', "/goals",
-                                            "outside its own div.goal-head"),
-        "a goal-head inside another div": (head, f'{item}<div><div class="goal-head">', "/goals",
-                                           "outside its own div.goal-head"),
-    })
     missed = {name: broken(old, new, address) for name, (old, new, address, said) in cases.items()
               if not any(said in f for f in broken(old, new, address))}
     assert not missed, missed
-    # The goal's h2 one level down, in the head's own div: the shape the contract's markup gives, no finding.
-    assert found(page.replace('<h2><strong>', '<div><h2><strong>', 1).replace('</strong></h2>', '</strong></h2></div>',
-                                                                              1)) == []
-    # A goal card dropped into Today and into Progress: a finding on each, though each page alone gives none.
-    loose = ('<ul class="goals" aria-label="Open goals"><li class="goal" id="goal-x"><div class="goal-head">'
-             '<h2>Loose goal</h2></div></li></ul>')
+    # An open goal dropped into Today and into Progress: a finding on each, though each page alone gives none.
     for address, route in (("/day/2026-11-10", "/day/{date}"), ("/progress", "/progress")):
         other = client.get(address).text
-        assert found(other, address) == []
-        body = re.search(r"<main[^>]*>", other).group(0)
-        said = found(other.replace(body, body + loose, 1), address)
-        assert f"the goal 'goal-x' is on {route}, a page with no open goals" in said, (address, said)
-        assert "the h2 'Loose goal' sits in no card or sheet" in said, (address, said)
+        assert found(other, address) == [] and other.count(board) == 1
+        said = found(other.replace(board, f"{board}{listed}<h2>Loose name</h2>"), address)
+        assert said == ["the h2 'Loose name' sits in no panel",
+                        f"the goal 'goal-x' is on {route}, a page with no open goals"], (address, said)
 
 
 # ---------------------------------------------------------------- the Progress batch
@@ -1953,35 +2102,34 @@ def test_progress_in_its_trends_cardio_and_lifts_states_keeps_every_built_rule(c
     assert not findings, "\n".join(findings)
 
 
-def test_the_pill_check_holds_each_days_year_and_the_weekday_letters(client, monkeypatch):
-    """Carried from the Today passes (rev_b7 N2): two clauses of pill_findings no sweep proved. On Sat 2 Jan 2027 the
-    grid starts in December 2026, so its first pills name their year: the real page passes, and the same words with
-    the year dropped fail. A wrong letter in the weekday row fails."""
+def test_the_day_checks_hold_each_days_year_and_the_weekday_letters(client, monkeypatch):
+    """Two clauses of the day checks no sweep proves. On Sat 2 Jan 2027 the week and the 28 days start in December 2026,
+    so their first blocks name their year: the real pages pass, and the same words with the year dropped fail. A wrong
+    letter in the weekday row fails."""
     from datetime import datetime, timezone  # noqa: PLC0415
 
     monkeypatch.setattr(db, "utcnow", lambda: datetime(2027, 1, 2, 12, 0, tzinfo=timezone.utc))
-    address, page = glance_page(client)
+    address, page = today_page(client)
+    month = client.get("/progress").text
     grid = services.get_days(only_user().id)
     today = grid["today"]
-    assert today == "2027-01-02" and address == f"/day/{today}" and grid["days"][0]["date"].startswith("2026-12")
-
-    def found(markup: str) -> list[str]:
-        return pill_findings(Seen(address, markup, True, today=today), grid)
-
-    assert found(page) == []
-    head = grid["days"][0]
-    words = formatting.day(head["date"], today)
-    assert words.endswith(" 2026"), words
-    shown = f'<span class="sr">{words}: {PILL_WORDS[pill_state(head)]}</span>'
-    assert page.count(shown) == 1
-    no_year = page.replace(shown, shown.replace(" 2026:", ":"))
-    assert any(f"{head['date']}: the hidden words say" in f for f in found(no_year))
+    assert today == "2027-01-02" and address == f"/day/{today}" and grid["days"][-7]["date"].startswith("2026-12")
+    for where, markup, check, head in ((address, page, week_findings, grid["days"][-7]),
+                                       ("/progress", month, month_findings, grid["days"][0])):
+        assert check(Seen(where, markup, True, today=today), grid) == []
+        words = day_words(head, today)
+        assert " 2026: " in words, words
+        shown = f'<span class="sr">{words}</span>'
+        assert markup.count(shown) == 1
+        no_year = markup.replace(shown, shown.replace(" 2026:", ":"))
+        assert any(f"{head['date']}: the hidden words say" in f for f in check(Seen(where, no_year, True, today=today), grid))
     letters = [formatting.weekday_letter(d["date"]) for d in grid["days"][:7]]
-    row = re.search(r'<div class="week-head" aria-hidden="true">.*?</div>', page, re.S).group(0)
+    row = re.search(r'<div class="month"><p aria-hidden="true">.*?</p>', month, re.S).group(0)
     wrong = "W" if letters[0] != "W" else "T"
     bad_row = row.replace(f"<span>{letters[0]}</span>", f"<span>{wrong}</span>", 1)
     assert bad_row != row
-    assert any("the weekday row" in f for f in found(page.replace(row, bad_row)))
+    assert any("the weekday row" in f for f in
+               month_findings(Seen("/progress", month.replace(row, bad_row), True, today=today), grid))
 
 
 # ---------------------------------------------------------------- Foods and a saved food's edit page (pass B15)
@@ -2099,14 +2247,10 @@ def test_the_save_a_food_fold_out_keeps_its_rule_on_the_real_page(client):
 
 SETTINGS_STATES = {"no zone, nothing logged": ACCOUNTS["empty"], "four weeks": ACCOUNTS["four weeks"],
                    "edge": ACCOUNTS["edge"]}
-SETTINGS_CARD_SHAPES = [("section", ["card"], card_id, f"{name}-title") for card_id, name in
-                        [(None, "context"),  # spotter-rebuild.md: the private notes' card
-                         ("account", "account"), ("zone", "zone"), ("units", "units"),  # units.md R16: the new card
-                         ("targets", "targets"), ("assistant", "assistant"),
-                         ("answers", "answers"),  # first-time-set-up.md, piece 5
-                         ("questions", "questions"),  # figures-phase-1.md, 1n: the switch for the questions
-                         ("choices", "choices"),  # consent-and-policy.md, K4: Your choices
-                         (None, "data"), (None, "more")]]
+SETTINGS_PANELS = [f"{name}-title" for name in ("assistant", "record", "data", "units", "choices", "account")]
+
+
+AMOUNTS_ON = {"/settings/targets": "/goals"}  # signed-in-look.md: the daily and weekly amounts are on Goals
 
 
 def settings_card_shapes(s: Seen) -> list[tuple]:
@@ -2135,7 +2279,7 @@ def settings_renders(client, monkeypatch, uid: int, today: str) -> list[Seen]:
     for address, data in posts:
         r = post(client, address, **data)
         assert r.status_code == 400, (address, data, r.status_code)
-        out.append(Seen(address, r.text, True, zone_missing=zone(), calm=True, today=today, posted_to="/settings"))
+        out.append(Seen(address, r.text, True, zone_missing=zone(), calm=True, today=today, posted_to=AMOUNTS_ON.get(address, "/settings")))
     general = []
     with monkeypatch.context() as m:  # update_settings refuses claude_can sent with the zone: not_allowed
         real = services.update_settings
@@ -2153,7 +2297,7 @@ def settings_renders(client, monkeypatch, uid: int, today: str) -> list[Seen]:
                         web.SWITCH_ERROR_GENERAL))
     for address, r, line in general:
         assert r.status_code == 400 and line in r.text, address
-        out.append(Seen(address, r.text, True, zone_missing=zone(), calm=True, today=today, posted_to="/settings"))
+        out.append(Seen(address, r.text, True, zone_missing=zone(), calm=True, today=today, posted_to=AMOUNTS_ON.get(address, "/settings")))
     other = "Europe/London" if only_user().time_zone != "Europe/London" else "Asia/Kolkata"
     switch = "log" if only_user().claude_can != "log" else "log_delete"  # switch decision 1: was read
     landed = [follow(client, post(client, "/settings", time_zone=other)),
@@ -2163,7 +2307,7 @@ def settings_renders(client, monkeypatch, uid: int, today: str) -> list[Seen]:
               follow(client, post(client, "/settings/claude-can", claude_can=switch)),
               follow(client, post(client, "/settings/claude-can", claude_can=switch))]
     assert [address for address, _ in landed] == ["/settings?saved=time_zone", "/settings?saved=unchanged",
-                                                  "/settings?saved=targets", "/settings?saved=unchanged",
+                                                  "/goals?saved=targets", "/goals?saved=unchanged",
                                                   "/settings?saved=claude_can", "/settings?saved=unchanged"]
     out += [Seen(address, markup, True, zone_missing=zone(), today=today_of(only_user()).isoformat())
             for address, markup in landed]
@@ -2189,11 +2333,12 @@ def test_settings_and_delete_my_account_in_each_state_keep_every_rule_a_built_ro
         findings += page_findings(s.address, s.markup, entered, uid, route=s.posted_to or None)
         findings += step_4_findings(s.address, s.markup, names, notes, route=s.posted_to or None)
         if s.route == "/settings":
-            if settings_card_shapes(s) != SETTINGS_CARD_SHAPES:
-                findings.append(f"{s.address}: the cards are {settings_card_shapes(s)}")
+            panels = [p.attrs.get("aria-labelledby") for p in s.dom.find_all("section", "panel")]
+            if panels != SETTINGS_PANELS:
+                findings.append(f"{s.address}: the panels are {panels}")
             if " required" in s.markup or "autofocus" in s.markup:
                 findings.append(f"{s.address}: a required or autofocus attribute")
-        elif settings_card_shapes(s) != [("div", ["card"], None, None)]:
+        elif s.route == "/settings/delete" and settings_card_shapes(s) != [("div", ["card"], None, None)]:
             findings.append(f"{s.address}: the cards are {settings_card_shapes(s)}")
     assert not findings, "\n".join(findings)
     errors = [s for s in seen if s.posted_to]
@@ -2381,63 +2526,109 @@ def _set_on(css, node: Node, prop: str, value: str, contexts) -> bool:
                for r in css.rules if r.context in contexts)
 
 
-def _font_px(css, node: Node, contexts) -> float:
-    """The element's font size: the last px size a matching rule or an ancestor's sets, else 16."""
-    for n in (node, *node.ancestors()):
-        sizes = [r.get("font-size") for r in css.rules if r.context in contexts and r.get("font-size")
-                 and r.get("font-size").endswith("px") and any(_matches(n, s) for s in r.selectors)]
-        if sizes:
-            return float(sizes[-1][:-2])
-    return 16.0
+def _at(css, width: int) -> list[tuple[str, ...]]:
+    """The at-rules around the sheet's rules that hold at this width: none, or widths alone, each true of it."""
+    def holds(rule: str) -> bool:
+        found = re.fullmatch(r"@media \((max|min)-width: ([\d.]+)px\)", rule)
+        return bool(found) and (width <= float(found[2]) if found[1] == "max" else width >= float(found[2]))
+    return [c for c in dict.fromkeys(r.context for r in css.rules) if all(map(holds, c))]
+
+
+def _px(size: str, parent: float, width: int) -> float:
+    """A font size in px: its own unit's, or the smaller of the 2 a min() names."""
+    if size.startswith("min("):
+        return min(_px(one.strip(), parent, width) for one in size[4:-1].split(","))
+    unit = {"rem": 16.0, "em": parent, "px": 1.0, "vw": width / 100}
+    number, name = re.fullmatch(r"([\d.]+)(rem|em|px|vw)", size).groups()
+    return float(number) * unit[name]
+
+
+def _font_px(css, node: Node | None, contexts, width: int) -> float:
+    """The element's font size: the last a matching rule sets, by font-size or inside font, else its parent's, else 16."""
+    if node is None:
+        return 16.0
+    parent = _font_px(css, node.parent, contexts, width)
+    sizes = []
+    for r in css.rules:
+        if r.context in contexts and any(_matches(node, s) for s in r.selectors):
+            sizes += [value for prop, value, _ in r.decls if prop == "font-size" and value != "inherit"]
+            sizes += [m[1] for prop, value, _ in r.decls
+                      if prop == "font" and (m := re.search(r"([\d.]+(?:rem|em|px))(?:/| )", value))]
+    return _px(sizes[-1], parent, width) if sizes else parent
+
+
+def _wraps(css, node: Node, contexts) -> bool:
+    """Whether a word too long for its line breaks. overflow-wrap: anywhere, on the element or around it, always does.
+    break-word does where no box around it keeps the word's own width: min-width is 0 on each one, by a rule, and none of
+    them is a table, whose columns take the width of their longest word."""
+    around = [node, *(n for n in node.ancestors() if n.tag)]
+    if any(_set_on(css, n, "overflow-wrap", "anywhere", contexts) for n in around):
+        return True
+    keeps = any(_set_on(css, n, "min-width", kept, contexts) for n in around for kept in ("min-content", "max-content", "auto"))
+    return any(_set_on(css, n, "overflow-wrap", "break-word", contexts) for n in around) and not keeps \
+        and not node.inside("table") and all(_set_on(css, n, "min-width", "0", contexts) for n in around)
+
+
+def _clipped(css, node: Node, contexts) -> bool:
+    """Whether the words are for a screen reader alone: out of the flow in a box of 1 px that cuts them off, by a rule."""
+    return any(all(_set_on(css, n, prop, value, contexts) for prop, value in
+                   (("position", "absolute"), ("width", "1px"), ("overflow", "hidden"))) for n in (node, *node.ancestors()))
+
+
+def _inside_px(css) -> float:
+    """What a sheet leaves at both sides of a card's or a panel's inside, off the width of a phone."""
+    root = {p: v for r in css.find(":root") for p, v, _ in r.decls}
+    side = root["--gutter"] if "--gutter" in root else css.value(".board", "padding").split()[1]
+    return 2 * float(side.removesuffix("px")) + 2 * float(root["--pad"].removesuffix("px"))
 
 
 def test_the_food_pages_fit_320_and_375_px_with_the_worst_case_sample(client):
-    from .test_css import CSS_PATH, STACKED, Sheet  # noqa: PLC0415
+    """Each page is measured with the style sheet it loads: a day, Settings and Goals with the 4 pages' own, Foods and the
+    edit pages with the older one."""
+    from .test_css import CSS_PATH, Sheet  # noqa: PLC0415
     from .test_pages_text import LONGEST, macros_account  # noqa: PLC0415
 
     sign_in(client)
     uid = only_user().id
     macros_account(uid)
     today = today_of(only_user()).isoformat()
-    css = Sheet(CSS_PATH.read_text(encoding="utf-8"))
-    root = {d.split(":")[0].strip(): d.split(":")[1].strip() for r in css.find(":root") for d in
-            [f"{p}: {v}" for p, v, _ in r.decls]}
-    gutter, pad = float(root["--gutter"][:-2]), float(root["--pad"][:-2])
+    older, board = (Sheet(path.read_text(encoding="utf-8")) for path in (CSS_PATH, STATIC / "site" / "signed-in.css"))
     entry = services.get_log(uid, today, 1)["days"][0]["food"]["meals"]["lunch"][0]
     plain = next(f for f in services.list_saved_foods(uid)["foods"] if f["name"] == LONGEST["name"])
+    day = f"/day/{today}?add=food"
     pages = {address: client.get(address) for address in
-             (f"/day/{today}?add=food", "/foods", f"/entries/food_entry/{entry['id']}/edit",
-              f"/foods/{plain['id']}/edit", "/settings")}
+             (day, "/foods", f"/entries/food_entry/{entry['id']}/edit", f"/foods/{plain['id']}/edit", "/settings", "/goals")}
     assert all(r.status_code == 200 for r in pages.values()), {a: r.status_code for a, r in pages.items()}
     # The sample reaches every limit it was built to: the longest portion and description on the day, the meal's 30
     # foods on Foods, each macro at its cap.
-    assert LONGEST["portion"] in pages[f"/day/{today}?add=food"].text
+    assert LONGEST["portion"] in pages[day].text and LONGEST["description"] in pages[day].text
     assert pages["/foods"].text.count('<li>' + LONGEST["description"][:-2]) == web.rules.MEAL_ITEMS[1]
-    phone = ((), (STACKED,))
-    checked = 0
+    looks = {address: site_frame.board(Seen(address, r.text, True, today=today)) for address, r in pages.items()}
+    assert [address for address, new in looks.items() if new] == [day, "/settings", "/goals"]
+    checked, long_on_the_day = 0, 0
     for width in PHONE_WIDTHS:
-        card = width - 2 * gutter - 2 * pad  # a card's inside at this width
         for address, r in pages.items():
-            dom = parse(r.text)
-            # The parts this package draws: on the day page the Food card (div.col-main), elsewhere all of main. The
-            # Today card and the glance above it are not this package's parts.
-            [scope] = dom.find_all("div", "col-main") if address.startswith("/day/") else dom.find_all("main")
+            css = board if looks[address] else older
+            phone, card = _at(css, width), width - _inside_px(css)  # a card's inside at this width
+            [scope] = parse(r.text).find_all("main")
             for node in scope.iter():
-                if node.tag in ("script", "style", "option", "select", "head", "title"):
+                if node.tag in ("script", "style", "option", "select", "head", "title", "desc"):
                     continue
                 own = "".join(c for c in node.children if isinstance(c, str))
-                size = _font_px(css, node, phone)
+                if not own.strip() or _clipped(css, node, phone):
+                    continue
+                size = _font_px(css, node, phone, width)
                 for word in own.split():
                     if len(word) * size * CHAR_EM <= card:
                         continue
                     checked += 1
-                    assert any(_set_on(css, n, "overflow-wrap", "anywhere", phone)
-                               for n in (node, *node.ancestors())), (width, address, node.tag, node.classes, word[:20])
+                    long_on_the_day += address == day
+                    assert _wraps(css, node, phone), (width, address, node.tag, node.classes, word[:20])
                 # A figure kept on one line: the day's totals, an entry's tag, a stacked table's number.
-                if own.strip() and any(_set_on(css, n, "white-space", "nowrap", phone)
-                                       for n in (node, *node.ancestors())):
+                if any(_set_on(css, n, "white-space", "nowrap", phone) for n in (node, *node.ancestors())):
                     room = (card - 16) / 2 if node.inside("table", "rows") else card
                     text = tr.squash(node.text())
                     checked += 1
                     assert len(text) * size * CHAR_EM <= room, (width, address, node.tag, node.classes, text)
+    assert long_on_the_day >= 2 * len(PHONE_WIDTHS)  # the longest name and the longest portion, at each width
     assert checked > 50  # the walk read the long words and the kept lines, not nothing

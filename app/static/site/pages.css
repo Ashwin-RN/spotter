@@ -19,18 +19,18 @@
 /* Steps: the numbers are the display face, as they are a true order. */
 .steps { list-style: none; counter-reset: n; display: grid; gap: 16px; width: 100%; }
 .steps li { counter-increment: n; display: grid; grid-template-columns: 38px minmax(0, 1fr); font-size: clamp(18px, 1.5vw, 21px); line-height: 1.42; max-width: 36em; text-wrap: pretty; overflow-wrap: break-word; }
-.steps li::before { content: counter(n); font: 400 1.62em/1 "Bebas Neue", sans-serif; color: var(--lead); padding-top: .06em; }
+.steps li::before { content: counter(n); font: 400 1.62em/1 "Bebas Neue", sans-serif; color: var(--ink-2); padding-top: .06em; }
 .steps li:only-child { grid-template-columns: 1fr; } .opening .steps { gap: 10px; }
 
-/* Gold is for the one line to copy. */
+/* The line to copy sits in a quiet box of its own, the one button's colours. Gold is only what is picked, as on the 4 pages. */
 .room .copy, .opening .copy { width: 100%; max-width: 560px; }
-.copy.lit { background: var(--lead); color: var(--dark); border: 0; border-radius: 8px; padding: 6px 20px; } .copy.lit code { font-size: clamp(16px, 1.45vw, 21px); font-weight: 580; } .copy.lit button:hover { color: var(--dark); text-decoration: underline; text-underline-offset: 5px; } .copy.lit :focus-visible { outline-color: var(--dark); }
+.copy.lit { background: #12151d; box-shadow: inset 0 0 0 1px #434a58; border: 0; border-radius: 8px; padding: 6px 20px; } .copy.lit code { font-size: clamp(16px, 1.45vw, 21px); font-weight: 580; }
 /* the room above and below is the row's, so the words' own box is as tall as its lines */
 .copy { padding-block: 4px; } .copy code { padding: 0; } .copy:has(code:only-child), .copy:not(:has(button:not([hidden]))) { padding-block: 18px; }
 
 .names { grid-column: 1 / -1; display: block; } .names ul { color: inherit; font-size: inherit; white-space: normal; justify-content: stretch; align-items: stretch; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: clamp(24px, 3vw, 48px); }
 .names li { border-top: 1px solid var(--line); } .names a { display: flex; align-items: center; gap: 14px; min-height: 76px; text-decoration: none; font-weight: 560; font-size: clamp(18px, 1.5vw, 21px); line-height: 1.2; }
-.names a:hover { color: var(--lead); } .names small { display: block; font-size: 15px; font-weight: 430; color: var(--ink-2); padding-top: 2px; } .names .mark { width: 24px; height: 24px; flex: none; }
+.names a:hover { text-decoration: underline; text-underline-offset: 5px; } .names small { display: block; font-size: 15px; font-weight: 430; color: var(--ink-2); padding-top: 2px; } .names .mark { width: 24px; height: 24px; flex: none; }
 .app { border-top: 1px solid var(--line); } .app .intro { gap: 16px; } .app .intro > .mark { width: 38px; height: 38px; }
 
 /* A name and what goes with it. */
@@ -38,7 +38,7 @@
 .rows dt { font-weight: 600; font-size: clamp(18px, 1.5vw, 21px); line-height: 1.35; } .rows dd { color: var(--ink-2); text-wrap: pretty; max-width: 36em; } .rows dd .copy { margin-top: 6px; max-width: none; color: var(--ink); }
 .lines dt { font-size: 16px; font-weight: 520; color: var(--ink-2); } .lines dd { color: var(--ink); font-size: clamp(21px, 1.9vw, 27px); line-height: 1.32; letter-spacing: -.015em; }
 
-details { width: 100%; } summary { border-top: 1px solid var(--line); min-height: 64px; line-height: 1.3; } summary::after { margin-right: 6px; } summary:hover { color: var(--lead); }
+details { width: 100%; } summary { border-top: 1px solid var(--line); min-height: 64px; line-height: 1.3; } summary::after { margin-right: 6px; } summary:hover::after { color: var(--ink); }
 /* An address that points at a fold, its line or its first words lands with the line whole under the bar. */
 details, summary[id] { scroll-margin-top: 72px; } summary + [id] { scroll-margin-top: 160px; }
 .lines + details { margin-top: -22px; } .folds { gap: 0; } .folds details + details summary { border-top: 0; } .folds summary { min-height: 76px; font-size: clamp(18px, 1.5vw, 21px); }

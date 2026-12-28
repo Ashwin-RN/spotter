@@ -96,7 +96,7 @@ get_goals(user_id, include_closed=False, today=None, session=None)
     A read. Every open goal's numbers (goal_numbers), by id; with include_closed, the closed goals in
     a short form too.
 
-load_numbers(s, user_id, today, goals, lift_history=None) -> dict
+load_numbers(s, user_id, today, goals, lift_history=None, history_of=None) -> dict
     Reads what the kinds among `goals` need, and nothing else: lift history, weigh-ins, measurements
     of the kinds named, cardio sessions of the activities named. set_goal, get_goals and get_progress
     all read through it, so the three never disagree.
@@ -890,9 +890,11 @@ def _lifts_of(goals: Iterable) -> set[str]:
     return {g.exercise.name for g in goals if g.exercise}
 
 
-def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict | None = None) -> dict:
+def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict | None = None,
+                 history_of: Callable | None = None) -> dict:
     """What the goals' kinds need, read once. goals: Goal rows, unsaved ones (a goal being set), or Abouts.
-    lift_history: lifts.history when the caller has it already, so it is not read twice.
+    lift_history: lifts.history when the caller has it already, so it is not read twice. history_of: lifts.once, where one
+    session answers for several sources; None is lifts.history.
 
     Returns {lifts: lifts.history, weigh_ins: [Weight], measurements: {kind: [measure_store.Day]},
     cardio: {exercise_id: [CardioEntry with a distance]}, climbs: [Climbed]}, every list in the one order. A climb not done, or
@@ -903,7 +905,8 @@ def load_numbers(s, user_id: int, today: date, goals: list, lift_history: dict |
             for what in KINDS[g.kind].reads:
                 reads.setdefault(what, []).append(g)
     if lift_history is None:
-        lift_history = lifts.history(s, user_id, today, names=_lifts_of(reads["lifts"])) if "lifts" in reads else NO_LIFTS
+        worked_out = lifts.history if history_of is None else history_of
+        lift_history = worked_out(s, user_id, today, names=_lifts_of(reads["lifts"])) if "lifts" in reads else NO_LIFTS
     out = {"lifts": lift_history, "weigh_ins": [], "measurements": {}, "cardio": {}, "climbs": []}
     if "weigh_ins" in reads:
         out["weigh_ins"] = body.weigh_ins(s, user_id, today)
@@ -1792,6 +1795,14 @@ def _grade_of(data: dict, exercise, units) -> tuple[dict, list[dict]]:
     return {"scale": at.scale, "grade": said["grade"]}, []
 
 
+def named(data) -> list[tuple[str, str, str]]:
+    """The exercise a new goal names, as sent, with its kind and what its sets record: [(name, kind, records)], for
+    exercises_own.keeping."""
+    row = KINDS.get(data.get("kind")) if isinstance(data.get("kind"), str) else None
+    name = data.get("exercise")
+    return [(name, row.exercise, "reps")] if row is not None and row.exercise and isinstance(name, str) else []
+
+
 def _lift(s, user_id: int, row: Kind, name) -> tuple[Exercise | None, dict | None]:
     """The lift a goal is of. A name, an alias, a plural or "Name (Equipment)" is exact. A plain word takes the lift the
     person's history points to among the candidates a lift goal takes, as log_lifts does (note (bp))."""
@@ -2548,7 +2559,7 @@ def get_goals(user_id: int, include_closed=False, *, today: date | None = None, 
         query = select(Goal).where(*goals_of(user.id)).order_by(Goal.id).options(selectinload(Goal.exercise))
         rows = list(s.scalars(query if wanted else query.where(Goal.status == "open")))
         open_goals = [g for g in rows if g.status == "open"]
-        loaded = load_numbers(s, user.id, today, open_goals)
+        loaded = load_numbers(s, user.id, today, open_goals, history_of=None if session is None else lifts.once)
         numbers = rounded_numbers(goal_numbers(open_goals, loaded, today, units=units))
         limits = rounded_limits(limit_numbers(open_goals, loaded, today, units=units))
         closed = [_closed(g, units) for g in rows if g.status != "open"] if wanted else []

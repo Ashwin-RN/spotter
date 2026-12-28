@@ -44,7 +44,8 @@ WRITE_LOG = (
     "Records what the person did, ate or measured: everything one message holds in one call, one item each. An item has a "
     "kind, and:\n"
     "lifts: parts, one a set: {movement (with its equipment: band row), weight_kg or weight_lb, reps}, and what they say of "
-    "that set, never in notes: warm_up, side, reps_left (0: to failure), setup (a band's colour), or technique, their words for how\n"
+    "it, never in notes: warm_up, side, reps_left (0: failure), setup (band colour), technique (their words). "
+    "Drop, rest-pause: next part, same_set true\n"
     "cardio: parts: [{movement, minutes, distance_km or distance_mi}]\n"
     "bodyweight: details: {kg or lb}\n"
     "food: details: {entries: [{description, meal, portion, kcal, estimated, protein_g, carbs_g, fat_g}]}, or from "
@@ -63,7 +64,7 @@ WRITE_LOG = (
     "unsaid, on a limit: figures never to bring up, such as calories. No note: what only sets up their question now; "
     "a number or grade to reach, even some day: use set_goal\n"
     "day: details: {state: rest, missed or trained}; off sick or away is rest, why in notes\n"
-    "date only when it was not today; notes for what they said of all of it. For anything else (a hold, an event), "
+    "date only if not today; notes: what they say of it all. For anything else (a hold, an event), "
     "read guide first: lifts, food, event, or write_log for all.\n"
     "Say worth_saying as written and the summary's line on a week's first workout: no other best or total. With neither, "
     "one short line.")

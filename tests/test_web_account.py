@@ -26,11 +26,12 @@ from app.formatting import show
 from app.models import CallLog, User
 from tests.live import Bodyweight, SavedFood
 
+from . import signed_in
 from .conftest import settings
 from .test_pages_text import Node, parse, tables
 from .test_web import (  # noqa: F401 - fixtures
     CSP, SITE, TOO_MANY, WEB, FakeSeam, calls, client, only_user, post, rows, seam, session_of, sign_in,
-    entries_of, meal_of, post_as_drawn, side_card, stock, stock_food, today_of, user_count, web_client,
+    post_as_drawn, stock, stock_food, today_of, user_count, web_client,
 )
 
 
@@ -68,37 +69,43 @@ def recorder(monkeypatch, name: str, answer: dict) -> list:
 
 # ---------------------------------------------------------------- an empty account's Today: what to do first
 
-FIRST_STEP = "Tell your assistant what you ate, lifted or did, and it shows here."
+FIRST_STEP = "Send this to your AI. It asks you 3 questions. After that, tell it what you ate, lifted or did."
 
 
 def test_an_empty_today_says_what_to_do_first_and_holds_no_form(signed):
     today = today_of(only_user()).isoformat()
     page = signed.get(f"/day/{today}").text
-    hero = re.search(r'<section class="card hero".*?</section>', page, re.S).group(0)
-    assert "Nothing logged yet" in hero and FIRST_STEP in plain(hero)
-    assert "<form" not in hero and "<button" not in hero and "sample" not in page.casefold()
+    [hello] = signed_in.main(page).find_all("section", "hello")
+    assert hello.find_all("h2")[0].text() == "Your record starts here"
+    assert [signed_in.text(p) for p in hello.find_all("p", "lead")] == [FIRST_STEP]
+    assert [c.text() for c in hello.find_all("code")] == ["Hey, can you help me set up Spotter?"]
+    assert not hello.find_all("form") and [b.attrs.get("type") for b in hello.find_all("button")] == ["button"]  # Copy alone
+    assert "sample" not in page.casefold()
 
 
 def test_the_first_step_shows_only_on_an_empty_accounts_today(signed, empty_state):
+    said = lambda day: [signed_in.text(p) for p in signed_in.main(  # noqa: E731
+        signed.get(f"/day/{day.isoformat()}").text).find_all("p", "lead")]
     today = today_of(only_user())
-    yesterday = (today - timedelta(days=1)).isoformat()
-    assert FIRST_STEP not in plain(signed.get(f"/day/{yesterday}").text)  # not on another day
-    services.log_bodyweight(only_user().id, {"kg": "80", "date": yesterday}, "claude")
-    assert FIRST_STEP not in plain(signed.get(f"/day/{today.isoformat()}").text)  # not once anything is there
+    yesterday = today - timedelta(days=1)
+    assert said(today) == [FIRST_STEP] and said(yesterday) == []  # not on another day
+    services.log_bodyweight(only_user().id, {"kg": "80", "date": yesterday.isoformat()}, "claude")
+    assert said(today) == []  # not once anything is there
     empty_state(True)
-    assert FIRST_STEP in plain(signed.get(f"/day/{today.isoformat()}").text)  # the service decides
+    assert said(today) == [FIRST_STEP]  # the service decides
 
 
 # ---------------------------------------------------------------- no banner, no tag
 
 def test_no_row_carries_a_tag_beyond_its_own_even_with_a_stray_mark(signed, monkeypatch):
-    """Decision 1: the sample tag is gone. A read that still carried is_sample (none does) would draw nothing more."""
+    """Decision 1: the sample tag is gone. A read that still carried is_sample (none does) would draw nothing more: the page
+    is the same with it and without."""
     uid = only_user().id
     stock_food(only_user())
     services.log_lifts(uid, {"sets": [{"exercise": "Back Squat", "weight_kg": 60, "reps": 5}]}, "claude")
     services.log_measurement(uid, {"kind": "waist", "value": "84"}, "claude")
     today = today_of(only_user()).isoformat()
-    real = services.get_log
+    real, marks = services.get_log, []
 
     def marked(*args, **asked):
         result = real(*args, **asked)
@@ -108,18 +115,23 @@ def test_no_row_carries_a_tag_beyond_its_own_even_with_a_stray_mark(signed, monk
             rows += [day["weigh_in"]] if day.get("weigh_in") else []
             for row in rows:
                 row["is_sample"] = True
+                marks.append(row)
         return result
 
+    drawn = lambda: re.sub(r'(name="key" value=")[^"]+', r"\1", signed.get(f"/day/{today}").text)  # noqa: E731
+    plain_page = drawn()
     monkeypatch.setattr(services, "get_log", marked)
-    page = signed.get(f"/day/{today}").text
-    assert "sample" not in page.casefold()
-    for title, name, tags in (("Lifts", "Lift session", []),
-                              ("Cardio", "Treadmill Run", [("tag-estimate", "estimate")]),
-                              ("Weigh-in", None, []), ("Measurements", "Waist", [])):
-        [entry] = entries_of(side_card(page, title))
-        assert (entry["name"], entry["tags"]) == (name, tags), title
-    assert entries_of(side_card(page, "Weigh-in"))[0]["big"] == "80\u00a0kg"
-    assert all(len(e["tags"]) == 1 for meal in ("Breakfast", "Lunch") for e in meal_of(page, meal))
+    page = drawn()
+    assert len(marks) >= 7 and page == plain_page and "sample" not in page.casefold()
+    assert signed_in.rows(signed_in.panel(page, "Lifts")) == {
+        "Back Squat": "Sets of 5 60 kg", "The whole session": ""}
+    assert signed_in.rows(signed_in.panel(page, "Cardio")) == {"Treadmill Run": "30:00"}
+    assert "Calories, estimated" in signed_in.facts(signed_in.panel(page, "Cardio"))
+    assert signed_in.rows(signed_in.panel(page, "Body weight")) == {"Weigh-in today": "80 kg"}
+    assert signed_in.rows(signed_in.panel(page, "Also logged")) == {"Waist": "84 cm"}
+    # Each food says one source: of the 3 in 2 meals.
+    assert [(f["meal"], f["name"], f["small"]) for f in signed_in.foods(page)] == [
+        ("Breakfast", "Tea", "You said."), ("Lunch", "Roti", "2 rotis. Saved food."), ("Lunch", "Dal", "1. Estimate.")]
 
 
 def test_the_four_weeks_fill_the_pages_with_no_word_of_sample_data(signed):
@@ -161,12 +173,13 @@ def test_a_lower_case_description_is_not_shown_beside_its_name(signed):
     fed = stock_food(only_user())
     services.log_food(uid, {"entries": [{"description": "roti", "saved_food_id": fed["roti"], "servings": 1,
                                          "meal": "dinner"}]}, "claude")
-    [dinner] = meal_of(signed.get(f"/day/{fed['today']}").text, "Dinner")
-    assert (dinner["name"], dinner["figures"], dinner["note"]) == ("Roti", "120\u00a0kcal, 1 roti", None)
+    [dinner] = [said for meal, *said in foods_of(signed, fed["today"]) if meal == "Dinner"]
+    assert dinner == ["Roti", "120 kcal", "1 roti. Saved food."]
 
 
-def lunch_of(client, today: str) -> list[dict]:
-    return meal_of(client.get(f"/day/{today}").text, "Lunch")
+def foods_of(client, today: str) -> list[tuple]:
+    """(the meal, the food's name, its calories, the line under it) of each food on the day's page."""
+    return [(f["meal"], f["name"], f["kcal"], f["small"]) for f in signed_in.foods(client.get(f"/day/{today}").text)]
 
 
 def test_a_saved_food_line_shows_a_different_description_once(signed):
@@ -174,22 +187,21 @@ def test_a_saved_food_line_shows_a_different_description_once(signed):
     fed = stock_food(only_user())
     services.log_food(uid, {"entries": [{"description": "Two rotis with ghee", "saved_food_id": fed["roti"],
                                          "servings": 2, "meal": "lunch"}]}, "claude")
-    lunch = [(e["name"], e["figures"], e["note"]) for e in lunch_of(signed, fed["today"]) if e["name"] == "Roti"]
-    assert lunch == [("Roti", "240\u00a0kcal, 2\u00a0rotis", None),  # the description is the name
-                     ("Roti", "240\u00a0kcal, 2\u00a0rotis", "Two rotis with ghee")]
+    lunch = [said for said in foods_of(signed, fed["today"]) if said[1] == "Roti"]
+    assert lunch == [("Lunch", "Roti", "240 kcal", "2 rotis. Saved food."),  # the description is the name
+                     ("Lunch", "Roti", "240 kcal", "2 rotis. Saved food. Two rotis with ghee")]
 
 
 def test_a_deleted_saved_food_still_names_its_entries(signed):
     fed = stock_food(only_user())
     services.delete_entry(only_user().id, "saved_food", fed["roti"])
-    roti = lunch_of(signed, fed["today"])[0]
-    assert (roti["name"], roti["figures"]) == ("Roti", "240\u00a0kcal, 2\u00a0rotis")
+    assert ("Lunch", "Roti", "240 kcal", "2 rotis. Saved food.") in foods_of(signed, fed["today"])
 
 
 def test_a_food_with_no_saved_food_is_its_description(signed):
     fed = stock_food(only_user())
-    dal = lunch_of(signed, fed["today"])[1]
-    assert (dal["name"], dal["figures"], dal["note"]) == ("Dal", "180\u00a0kcal, 1", None)  # its portion, "1"
+    [dal] = [said for said in foods_of(signed, fed["today"]) if said[1] == "Dal"]
+    assert dal == ("Lunch", "Dal", "180 kcal", "1. Estimate.")  # its portion, "1"
 
 
 # ---------------------------------------------------------------- Foods reads list_saved_foods
@@ -894,9 +906,9 @@ def test_export_is_a_post_with_the_token_only(signed, monkeypatch):
     for data in ({}, {"csrf_token": "wrong"}):
         assert signed.post("/settings/export", data=data).status_code == 403
     assert sent == []
-    page = signed.get("/settings").text
-    form = re.search(r'<form method="post" action="/settings/export">(.*?)</form>', page, re.S).group(1)
-    assert f'value="{session_of(signed)["csrf"]}"' in form and "Export my data" in form
+    row = signed_in.row(signed_in.panel(signed.get("/settings").text, "Import and export"), "Export my data")
+    assert [signed_in.sends(form) for form in row.find_all("form")] == [
+        {"button": "Export", "to": "post /settings/export", "csrf_token": session_of(signed)["csrf"]}]
 
 
 def test_the_real_export_has_every_file(signed):
@@ -990,7 +1002,8 @@ def test_signing_in_again_after_a_delete_starts_a_new_account(signed, provider_d
     assert user_count() == 1  # SQLite may hand the new row the old id; what matters is that it is empty
     with db.session_scope() as s:
         assert s.scalars(select(Bodyweight)).all() == []
-    assert "Nothing logged yet" in signed.get(f"/day/{today_of(only_user()).isoformat()}").text
+    page = signed.get(f"/day/{today_of(only_user()).isoformat()}").text
+    assert FIRST_STEP in plain(page) and "kg</p>" not in page
 
 
 # Delete my account when a fault stops it (consent-and-policy.md, appendix D), and every page of a marked account.
@@ -1067,29 +1080,29 @@ def test_delete_needs_the_csrf_token_and_a_post(signed, provider_delete, monkeyp
 
 # ---------------------------------------------------------------- Settings, rebuilt (pass B16)
 
-SETTINGS_CARDS = [(None, "context-title", "Fitness context"),  # rebirth.md: notes, climbs, the import, own exercises
-                  ("account", "account-title", "Your account"), ("zone", "zone-title", "Time zone"),
-                  ("units", "units-title", "Units"),  # units.md R16: the new card, after the time zone
-                  ("targets", "targets-title", "Targets"),
-                  ("assistant", "assistant-title", "What your assistant may do"),
-                  ("answers", "answers-title", "How Spotter answers"),  # first-time-set-up.md, piece 5
-                  ("questions", "questions-title", "Questions"),  # figures-phase-1.md, 1n
-                  ("choices", "choices-title", "Your choices"),  # consent-and-policy.md, K4
-                  (None, "data-title", "Your data"), (None, "more-title", "More")]
+SETTINGS_PANELS = [("Your assistant", "assistant-title", ["panel"]),  # what it may do, how it answers, its questions
+                   ("Your record", "record-title", ["panel"]), ("Import and export", "data-title", ["panel", "whole"]),
+                   ("Units and time", "units-title", ["panel", "third"]),
+                   ("What you agreed to", "choices-title", ["panel", "third"]),
+                   ("Your account", "account-title", ["panel", "third"])]
+AMOUNTS = ("Daily and weekly amounts", "Set daily and weekly amounts")  # their panel and row on Goals with none set
 SETTINGS_LINES = {"zone": "Time zone saved.", "targets": "Targets saved.",
                   "assistant": "Your assistant's access saved.", "units": "Units saved."}
 SETTINGS_MARKS = {"zone": "time_zone", "targets": "targets", "assistant": "claude_can", "units": "units"}
 
 
-def settings_cards(page: str) -> list[Node]:
-    """Each card in Settings' main, in markup order."""
-    [main] = parse(page).find_all("main")
-    return [card for card in main.elements() if card.is_(cls="card")]
+def setting(page: str, panel: str, row: str) -> Node:
+    """One row of Settings that opens, or of the amounts on Goals."""
+    return signed_in.row(signed_in.panel(page, panel), row)
 
 
-def card_by_title(page: str, title: str) -> Node:
-    [card] = [c for c in settings_cards(page) if c.find_all("h2") and c.find_all("h2")[0].text() == title]
-    return card
+def refusal_of(row: Node) -> list[tuple]:
+    """The line of a refused form, in its div.error at the top of the form: (its id, its words)."""
+    [form] = row.find_all("form")
+    [box] = row.find_all("div", "error")
+    assert "open" in row.attrs and box in form.elements() and not box.find_all("input")
+    assert [n.attrs.get("type") for n in form.elements()[:form.elements().index(box)]] == ["hidden"] * form.elements().index(box)
+    return [(p.attrs.get("id"), html.unescape(p.text())) for p in box.elements()]
 
 
 def shown(node: Node) -> str:
@@ -1098,63 +1111,79 @@ def shown(node: Node) -> str:
 
 
 def test_settings_in_the_contracts_order(signed):
-    """The head, then the ten titled cards in the contract's order, each a section named by its own one
-    h2. No code word, no function's name, no required and no autofocus anywhere on the page."""
+    """The head, who is signed in, then the board: the six panels in the contract's order, each a section named by its own one
+    h2, and the rows of each. No code word, no function's name, no required and no autofocus anywhere on the page."""
     page = signed.get("/settings").text
-    [main] = parse(page).find_all("main")
-    kids = main.elements()
-    assert kids[0].is_("div", "page-head") and [h.text() for h in kids[0].find_all("h1")] == ["Settings"]
-    cards = kids[1:]
-    assert all(c.is_(cls="card") for c in cards)
-    assert [(c.tag, c.classes, c.attrs.get("id"), c.attrs.get("aria-labelledby"), [h.text() for h in c.find_all("h2")])
-            for c in cards] == [("section", ["card"], cid, hid, [title]) for cid, hid, title in SETTINGS_CARDS]
-    assert all(c.find_all("h2")[0].attrs["id"] == hid for c, (_, hid, _) in zip(cards, SETTINGS_CARDS))
+    head, who, board = signed_in.main(page).elements()
+    assert head.is_("header", "head") and [h.text() for h in head.find_all("h1")] == ["Settings"]
+    assert who.is_("div", "who") and board.is_("div", "board")
+    assert [(p.tag, h.text(), p.attrs.get("aria-labelledby"), p.classes) for p in board.elements() for h in p.find_all("h2")] \
+        == [("section", *panel) for panel in SETTINGS_PANELS]
+    assert all(h.attrs["id"] == p.attrs["aria-labelledby"] for p in board.elements() for h in p.find_all("h2"))
+    assert {name: list(signed_in.rows(signed_in.panel(page, name))) for name in signed_in.panels(page)} == {
+        "Your assistant": ["Allowed to", "Confirm a delete", *(web.answer_row(q)[0] for q in web.QUESTIONS), "Ask me questions"],
+        "Your record": ["Daily and weekly amounts", "Private notes", "Saved foods", "Saved routines", "Your exercises",
+                        "Log a climb"],
+        "Import and export": ["Import a file", "Export my data"],
+        "Units and time": [*(label for _, label, _ in web.UNIT_CHOICES), "Time zone"],
+        "What you agreed to": ["Terms", "Your health data", "Sending to your assistant"],
+        "Your account": ["Account ids", "Sign out", "Delete my account"]}
+    ids = {n.attrs.get("id") for n in signed_in.main(page).iter()}
+    assert {"account", "zone", "units", "assistant", "answers", "questions", "choices"} <= ids  # where an address leads
     words = plain(page)
     for code in ("whoami", "claude_can", "update_settings", "set_claude_can", "log_delete", "Claude"):
         assert code not in words, code
     assert " required" not in page and "autofocus" not in page
 
 
-def test_settings_on_a_laptop_takes_two_columns_by_its_page_class(signed):
-    assert '<main class="page settings-page">' in signed.get("/settings").text
+def test_settings_on_a_laptop_takes_its_columns_from_the_board(signed):
+    page = signed.get("/settings").text
+    [board] = signed_in.main(page).find_all("div", "board")
+    assert [p.classes for p in board.elements()] == [classes for *_, classes in SETTINGS_PANELS]
 
 
 @pytest.mark.usefixtures("no_zone")
 @pytest.mark.parametrize("name, email", [("<b>Asha</b> & co", "a<i>@example.com"), (None, None)],
                          ids=["markup-like", "none given"])
 def test_the_account_facts_are_the_user_row_value_by_value(signed, name, email):
-    """Name, Email, Time zone, Sign-in id, Account id, each the user row's own value, escaped, in that order. Then the
-    grey line, which names no function."""
+    """Name and Email at the top, Time zone in its row, Sign-in id and Account id in theirs, each the user row's own value,
+    escaped. The line under the ids says how the assistant shows the same two, and names no function."""
     with db.session_scope() as s:
         user = s.get(User, only_user().id)
         user.name, user.email = name, email
     page = signed.get("/settings").text
-    card = card_by_title(page, "Your account")
-    [facts] = card.find_all("dl", "facts")
-    pairs = [(dt.text(), dd.text()) for dt, dd in zip(facts.find_all("dt"), facts.find_all("dd"))]
     user = only_user()
-    assert pairs == [("Name", name or "Not given"), ("Email", email or "Not given"),
-                     ("Time zone", "Not chosen yet: today is counted in UTC"),
-                     ("Sign-in id", user.subject), ("Account id", str(user.id))]
+    [who] = signed_in.main(page).find_all("div", "who")
+    assert [p.text() for p in who.elements()] == [name or "No name given", email or "No email given"]
+    ids = setting(page, "Your account", "Account ids")
+    assert signed_in.facts(ids) == {"Sign-in id": user.subject, "Account id": str(user.id)}
     assert f"<code>{user.id}</code>" in page and f"<code>{user.subject}</code>" in page
     if name:
         assert "<b>Asha</b>" not in page and html.escape(name, quote=True) in page and "a<i>" not in page
-    assert [shown(p) for p in card.find_all("p", "small")] == [
-        "When your assistant is connected to this account, asking it who you are shows the same two ids."]
+    assert [shown(p) for p in ids.find_all("p")] == ['Ask your assistant "who am I". Connected here, it shows these 2 ids.']
+    zone = setting(page, "Units and time", "Time zone")
+    assert signed_in.rows(signed_in.panel(page, "Units and time"))["Time zone"] == "Not chosen yet"
+    assert [label.text() for label in zone.find_all("label")] == ["None yet, so today is counted in UTC"]
     services.update_settings(user.id, {"time_zone": "Asia/Kolkata"}, "web")
-    card = card_by_title(signed.get("/settings").text, "Your account")
-    assert [dd.text() for dd in card.find_all("dd")][2] == "Asia/Kolkata"
+    page = signed.get("/settings").text
+    assert signed_in.rows(signed_in.panel(page, "Units and time"))["Time zone"] == "Kolkata"
+    [chosen] = [o for o in setting(page, "Units and time", "Time zone").find_all("option") if "selected" in o.attrs]
+    assert chosen.attrs["value"] == "Asia/Kolkata"
 
 
 @pytest.mark.parametrize("card", sorted(SETTINGS_LINES))
-def test_each_saved_line_sits_in_its_own_card_and_only_there(signed, card):
-    """One saved line at most on the page, in the card whose mark the address carries, after its h2."""
-    page = signed.get(f"/settings?saved={SETTINGS_MARKS[card]}").text
-    oks = parse(page).find_all("p", "ok")
-    assert [html.unescape(o.text()) for o in oks] == [SETTINGS_LINES[card]]
-    home = next(a for a in oks[0].ancestors() if a.is_(cls="card"))
-    assert home.attrs.get("id") == card and home.elements()[1] is oks[0]
-    assert page.count('class="ok') == 1
+def test_each_saved_line_stands_right_over_what_it_is_about_and_only_there(signed, card):
+    """One saved line at most on the page, right over the rows its address leads to. The daily and weekly amounts are on
+    Goals, whose post lands at the top: theirs is under the page's name."""
+    page = signed.get(f"{'/goals' if card == 'targets' else '/settings'}?saved={SETTINGS_MARKS[card]}").text
+    [ok] = parse(page).find_all("p", "ok")
+    assert html.unescape(ok.text()) == SETTINGS_LINES[card] and page.count('class="ok') == 1
+    beside = ok.parent.elements()
+    at = beside.index(ok)
+    if card == "targets":
+        assert beside[at - 1].is_("header", "head")
+    else:
+        assert beside[at + 1].attrs.get("id") == card
 
 
 @pytest.mark.parametrize("query", ["saved=unchanged", "saved=1", "saved=", "saved=Targets", "deleted=targets",
@@ -1183,7 +1212,7 @@ def test_each_post_that_changes_nothing_lands_on_its_card_marked_unchanged_with_
               location_of(post(signed, "/settings/targets", calorie_target_kcal=" 2000.0 ",
                                add_back_exercise_kcal="on")),
               location_of(post(signed, "/settings/claude-can", claude_can="log_delete"))]  # switch 2: the default
-    assert landed == [SITE + "/settings?saved=unchanged#zone"] * 2 + [SITE + "/settings?saved=unchanged#targets"] * 2 \
+    assert landed == [SITE + "/settings?saved=unchanged#zone"] * 2 + [SITE + "/goals?saved=unchanged#top"] * 2 \
         + [SITE + "/settings?saved=unchanged#assistant"]
     assert only_user().updated_at == before[0]
     assert [c[:2] for c in calls(uid)[before[1]:]] == [("update_settings", True)] * 2 + [("set_claude_can", True)]
@@ -1197,7 +1226,7 @@ def test_targets_update_settings_finds_unchanged_are_marked_unchanged(signed, mo
     assert "error" not in services.update_settings(uid, {"calorie_target_kcal": 2000}, "web")
     monkeypatch.setattr(web, "targets_from_form", lambda form, user: {"calorie_target_kcal": "2000"})
     assert location_of(post(signed, "/settings/targets", calorie_target_kcal="2000")) == \
-        SITE + "/settings?saved=unchanged#targets"
+        SITE + "/goals?saved=unchanged#top"
     assert calls(uid)[-1] == ("update_settings", True, None)
 
 
@@ -1208,15 +1237,18 @@ def test_each_form_posts_to_its_cards_anchor_and_each_redirect_names_it(signed):
     page = signed.get("/settings").text
     dom = parse(page)
     actions = [f.attrs.get("action") for f in dom.find_all("form")]
-    assert actions == ["/sign-out", "/settings#zone", "/settings#units", "/settings/targets#targets",
-                       "/settings/claude-can#assistant",
+    assert actions == ["/sign-out", "/settings/claude-can#assistant",
                        "/settings/delete-confirm#assistant",  # 2026-12-15, delete by link: a second form in the card
-                       "/settings#answers",  # first-time-set-up.md, piece 5
+                       *["/settings#answers"] * 3,  # first-time-set-up.md, piece 5: a form for each question
                        "/settings#questions",  # figures-phase-1.md, 1n
+                       "/settings/export", *["/settings#units"] * 2, "/settings#zone",  # a form for each unit
                        "/settings/stop-assistant#choices",  # consent-and-policy.md
-                       "/settings/export", "/sign-out", "/settings"]
+                       "/sign-out", "/settings"]
     ids = {n.attrs.get("id") for n in dom.iter()}
-    assert {"zone", "units", "targets", "assistant", "choices"} <= ids
+    assert {"zone", "units", "assistant", "choices"} <= ids
+    goals = parse(signed.get("/goals").text)  # signed-in-look.md: the daily and weekly amounts are on Goals
+    assert "/settings/targets#targets" in [f.attrs.get("action") for f in goals.find_all("form")]
+    assert "targets" in {n.attrs.get("id") for n in goals.iter()}
     assert re.search(r'<form id="auto-time-zone" method="post" action="/settings" hidden>', page)
     assert "autofocus" not in page
     [card] = [f for f in dom.find_all("form") if f.attrs.get("action") == "/settings#zone"]
@@ -1226,7 +1258,7 @@ def test_each_form_posts_to_its_cards_anchor_and_each_redirect_names_it(signed):
     assert location_of(post(signed, "/settings", time_zone="Europe/London", card="zone")) == \
         SITE + "/settings?saved=time_zone#zone"
     assert location_of(post(signed, "/settings/targets", target_sessions_per_week="3")) == \
-        SITE + "/settings?saved=targets#targets"
+        SITE + "/goals?saved=targets#top"
     assert location_of(post(signed, "/settings/claude-can", claude_can="log")) == \
         SITE + "/settings?saved=claude_can#assistant"  # switch decision 1: was read
     assert location_of(post(signed, "/settings/stop-assistant")) == \
@@ -1294,21 +1326,19 @@ def real_refusal(function, *args) -> dict:
 
 @pytest.mark.usefixtures("no_zone")
 @pytest.mark.parametrize("data, code", [row[1:] for row in ZONE_ROWS], ids=[row[0] for row in ZONE_ROWS])
-def test_each_zone_refusal_says_the_pages_line_in_its_card(signed, data, code):
-    """The line in a div.error at the top of the Time zone card's form, tied to the select. Never update_settings'
-    message or fix. 400, nothing saved, the call log holds the refusal's code, and no saved line shows. A post that
-    chose nothing is told to choose: it chose no zone that could go unrecognised."""
+def test_each_zone_refusal_says_the_pages_line_in_its_row(signed, data, code):
+    """The line in a div.error at the top of the Time zone row's form, tied to the select, the row open. Never
+    update_settings' message or fix. 400, nothing saved, the call log holds the refusal's code, and no saved line shows. A
+    post that chose nothing is told to choose: it chose no zone that could go unrecognised."""
     line = ZONE_EMPTY if data == {"time_zone": ""} else ZONE_LINE
     result = real_refusal(services.update_settings, dict(data), "web")
     assert result["error"] == code and "field" not in result
     r = post(signed, "/settings", **data)
     assert r.status_code == 400 and only_user().time_zone is None
     assert calls(only_user().id)[-1] == ("update_settings", False, code)
-    card = card_by_title(r.text, "Time zone")
-    [box] = card.find_all("div", "error")
-    assert [(p.classes, p.attrs.get("id"), p.text()) for p in box.elements()] == [(["error"], "time-zone-error",
-                                                                                     line)]
-    [select] = card.find_all("select")
+    row = setting(r.text, "Units and time", "Time zone")
+    assert refusal_of(row) == [("time-zone-error", line)]
+    [select] = row.find_all("select")
     assert (select.attrs.get("aria-invalid"), select.attrs.get("aria-describedby")) == ("true", "time-zone-error")
     assert [p.text() for p in parse(r.text).find_all(cls="error")] == [line] * 2  # the box and its line only
     for text in service_messages(result):
@@ -1317,17 +1347,16 @@ def test_each_zone_refusal_says_the_pages_line_in_its_card(signed, data, code):
 
 
 @pytest.mark.usefixtures("no_zone")
-def test_a_zone_refusal_with_another_code_says_the_cards_general_line(signed, monkeypatch):
-    """A code the card has no line for (here not_allowed, update_settings' real answer when claude_can comes with the
-    zone) takes the card's general line, never the service's words."""
+def test_a_zone_refusal_with_another_code_says_the_rows_general_line(signed, monkeypatch):
+    """A code the row has no line for (here not_allowed, update_settings' real answer when claude_can comes with the
+    zone) takes the row's general line, never the service's words."""
     real = services.update_settings
     monkeypatch.setattr(services, "update_settings", lambda uid, data, by: real(uid, {**data, "claude_can": "read"}, by))
     r = post(signed, "/settings", time_zone="Asia/Kolkata")
     result = real_refusal(real, {"time_zone": "Asia/Kolkata", "claude_can": "read"}, "web")
     assert r.status_code == 400 and result["error"] == "not_allowed" and only_user().time_zone is None
     assert calls(only_user().id)[-1] == ("update_settings", False, "not_allowed")
-    [box] = card_by_title(r.text, "Time zone").find_all("div", "error")
-    assert box.text() == web.ZONE_ERROR_GENERAL
+    assert refusal_of(setting(r.text, "Units and time", "Time zone")) == [("time-zone-error", web.ZONE_ERROR_GENERAL)]
     for text in service_messages(result):
         assert text not in r.text, text
 
@@ -1335,8 +1364,9 @@ def test_a_zone_refusal_with_another_code_says_the_cards_general_line(signed, mo
 @pytest.mark.parametrize("data, lines", [row[1:] for row in TARGET_ROWS], ids=[row[0] for row in TARGET_ROWS])
 def test_each_target_refusal_says_the_pages_line_under_its_field(signed, data, lines):
     """Each refused target's line under its field, tied to its input, what was typed kept in every field and the
-    add-back box as posted. update_settings names no field: each row asserts that its codes are invalid_field, the
-    code the page's lines are keyed by. Never its message or fix. 400, nothing saved, the call log row."""
+    add-back box as posted, in their row of Goals, which comes back open. update_settings names no field: each row asserts
+    that its codes are invalid_field, the code the page's lines are keyed by. Never its message or fix. 400, nothing saved,
+    the call log row."""
     sent = {k: v for k, v in data.items() if k != "add_back_exercise_kcal"}
     result = real_refusal(services.update_settings, dict(sent, add_back_exercise_kcal="add_back_exercise_kcal" in data),
                           "web")
@@ -1348,18 +1378,18 @@ def test_each_target_refusal_says_the_pages_line_under_its_field(signed, data, l
     assert (user.calorie_target_kcal, user.target_sessions_per_week, user.target_cardio_minutes_per_week,
             user.add_back_exercise_kcal) == (None, None, None, False)
     assert calls(user.id)[-1] == ("update_settings", False, "invalid_field")
-    card = card_by_title(r.text, "Targets")
-    assert not card.find_all("div", "error")
-    errors = {p.attrs["id"].removesuffix("-error"): html.unescape(p.text()) for p in card.find_all("p", "error")}
+    row = setting(r.text, *AMOUNTS)
+    assert "open" in row.attrs and not row.find_all("div", "error")
+    errors = {p.attrs["id"].removesuffix("-error"): html.unescape(p.text()) for p in row.find_all("p", "error")}
     assert errors == lines
     for field in web.TARGET_FIELDS:
-        [box] = [i for i in card.find_all("input") if i.attrs.get("name") == field]
+        [box] = [i for i in row.find_all("input") if i.attrs.get("name") == field]
         assert box.attrs.get("value", "") == data.get(field, "")
         if field in lines:
             assert (box.attrs.get("aria-invalid"), box.attrs.get("aria-describedby")) == ("true", f"{field}-error")
         else:
             assert "aria-invalid" not in box.attrs
-    [check] = [i for i in card.find_all("input") if i.attrs.get("type") == "checkbox"]
+    [check] = [i for i in row.find_all("input") if i.attrs.get("type") == "checkbox"]
     assert ("checked" in check.attrs) == ("add_back_exercise_kcal" in data)
     for text in service_messages(result):
         assert text not in r.text, text
@@ -1374,17 +1404,15 @@ def test_a_targets_refusal_tied_to_no_field_goes_at_the_top_of_the_form(signed, 
     r = post(signed, "/settings/targets", calorie_target_kcal="2100")
     result = real_refusal(services.update_settings, {"calorie_target_kcal": "2100", "colour": "red"}, "web")
     assert r.status_code == 400 and result["error"] == "invalid_field" and only_user().calorie_target_kcal is None
-    card = card_by_title(r.text, "Targets")
-    [form] = card.find_all("form")
-    [box] = form.find_all("div", "error")
-    assert form.elements()[1] is box and box.text() == web.TARGETS_ERROR_GENERAL
-    assert not card.find_all("p", "error") and 'value="2100"' in r.text
+    row = setting(r.text, *AMOUNTS)
+    assert refusal_of(row) == [(None, web.TARGETS_ERROR_GENERAL)]
+    assert not row.find_all("p", "error") and 'value="2100"' in r.text
     for text in service_messages(result):
         assert text not in r.text, text
 
 
 @pytest.mark.parametrize("data", [row[1] for row in SWITCH_ROWS], ids=[row[0] for row in SWITCH_ROWS])
-def test_each_switch_refusal_says_the_pages_line_in_its_card(signed, data):
+def test_each_switch_refusal_says_the_pages_line_in_its_row(signed, data):
     """The line in a div.error at the top of the switch's form, tied to each radio, the stored setting still checked,
     nothing changed. Never set_claude_can's message or fix."""
     result = real_refusal(services.set_claude_can, data.get("claude_can"))
@@ -1392,52 +1420,43 @@ def test_each_switch_refusal_says_the_pages_line_in_its_card(signed, data):
     r = post(signed, "/settings/claude-can", **data)
     assert r.status_code == 400 and only_user().claude_can == "log_delete"  # switch decision 2
     assert calls(only_user().id)[-1] == ("set_claude_can", False, "invalid_field")
-    card = card_by_title(r.text, "What your assistant may do")
-    [box] = card.find_all("div", "error")
-    assert [(p.attrs.get("id"), p.text()) for p in box.elements()] == [("claude-can-error", SWITCH_LINE)]
-    # 2026-12-15, the owner's yes (delete by link): the card holds a second form's radios, delete_in_chat
-    radios = [i for i in card.find_all("input") if i.attrs.get("type") == "radio" and i.attrs.get("name") == "claude_can"]
-    assert [(i.attrs.get("aria-invalid"), i.attrs.get("aria-describedby")) for i in radios] == \
-        [("true", "claude-can-error")] * 2  # switch decision 1: two settings
+    row = setting(r.text, "Your assistant", "Allowed to")
+    assert refusal_of(row) == [("claude-can-error", SWITCH_LINE)]
+    radios = [i for i in row.find_all("input") if i.attrs.get("type") == "radio"]
+    assert [(i.attrs["name"], i.attrs.get("aria-invalid"), i.attrs.get("aria-describedby")) for i in radios] == \
+        [("claude_can", "true", "claude-can-error")] * 2  # switch decision 1: two settings
     assert [i.attrs["value"] for i in radios if "checked" in i.attrs] == ["log_delete"]
     for text in service_messages(result):
         assert text not in r.text, text
     assert "<b>read</b>" not in r.text and 'class="ok' not in r.text
 
 
-def test_a_switch_refusal_with_another_code_says_the_cards_general_line(signed, monkeypatch):
+def test_a_switch_refusal_with_another_code_says_the_rows_general_line(signed, monkeypatch):
     """set_claude_can's other refusal, no_account (the account gone between the read and the write), drawn for an
-    account that does not exist, takes the card's general line."""
+    account that does not exist, takes the row's general line."""
     real = web.logged_write
     monkeypatch.setattr(web, "logged_write", lambda uid, function, service, _uid, *args, **asked: real(
         uid + 10**6, function, service, uid + 10**6, *args, **asked))
     r = post(signed, "/settings/claude-can", claude_can="log")  # switch decision 1: was read
     result = services.set_claude_can(only_user().id + 10**6, "log")
     assert r.status_code == 400 and result["error"] == "no_account" and only_user().claude_can == "log_delete"
-    [box] = card_by_title(r.text, "What your assistant may do").find_all("div", "error")
-    assert box.text() == web.SWITCH_ERROR_GENERAL
+    assert refusal_of(setting(r.text, "Your assistant", "Allowed to")) == [("claude-can-error", web.SWITCH_ERROR_GENERAL)]
     for text in service_messages(result):
         assert text not in r.text, text
 
 
 @pytest.mark.parametrize("value", ["log", "log_delete"])
-def test_the_switch_shows_two_labelled_radio_cards_and_checks_the_stored_one(signed, value):
+def test_the_switch_shows_two_labelled_radios_and_checks_the_stored_one(signed, value):
     """The two settings by their stored values, the default first, each a label.choice in fieldset.choices with its
     legend (switch decisions 1 and 19: was three):
-    the label in bold, its line after it, saying your assistant. The current one is checked."""
+    the label in bold, its line after it, saying your assistant. The current one is checked, and named on the closed row."""
     services.set_claude_can(only_user().id, value)
-    card = card_by_title(signed.get("/settings").text, "What your assistant may do")
-    assert [shown(p) for p in card.find_all("p", "muted")] == [
-        "Only you can change this, here: your assistant is never offered this switch.",
-        "In the chat, your assistant can delete after asking you there. An assistant that runs on its own could then "
-        "delete with nobody watching."]  # 2026-12-15, the owner's yes (delete by link): the warning, in the card
-    # 2026-12-15, delete by link: the card holds two forms; the switch is the first
-    [card] = [f for f in card.find_all("form") if f.attrs.get("action", "").startswith("/settings/claude-can")]
-    [fieldset] = card.find_all("fieldset", "choices")
+    page = signed.get("/settings").text
+    row = setting(page, "Your assistant", "Allowed to")
+    [fieldset] = row.find_all("fieldset", "choices")
     assert [lg.text() for lg in fieldset.find_all("legend")] == ["What your assistant may do"]
-    choices = fieldset.find_all("label", "choice")
     got = []
-    for choice in choices:
+    for choice in fieldset.find_all("label", "choice"):
         [radio] = choice.find_all("input")
         [bold] = choice.find_all("strong")
         got.append((radio.attrs["type"], radio.attrs["name"], radio.attrs["value"], "checked" in radio.attrs,
@@ -1446,15 +1465,21 @@ def test_the_switch_shows_two_labelled_radio_cards_and_checks_the_stored_one(sig
         ("log_delete", "Read, log and delete", SWITCH_ALLOWS["log_delete"][1]),
         ("log", "Read and log", SWITCH_ALLOWS["log"][1])]]
     assert all(not line.startswith(label) for _, _, _, _, label, line in got)  # no line repeats its label
-    assert [b.text() for b in card.find_all("button")] == ["Save"]
+    assert [shown(p) for p in row.find_all("p", "note")] == ["Only you can change this, not your assistant."]
+    assert [b.text() for b in row.find_all("button")] == ["Save"]
+    # What a delete in the chat can come to is said beside the choice that allows it, in the row under this one.
+    confirm = setting(page, "Your assistant", "Confirm a delete")
+    assert [(p.attrs.get("id"), shown(p)) for p in confirm.find_all("p", "note")] == [
+        ("delete-confirm-warning", 'With "In the chat", an assistant running on its own could delete with nobody watching.')]
+    assert [i.attrs.get("value") for i in confirm.find_all("input") if i.attrs.get("aria-describedby")] == ["chat"]
 
 
-def test_the_targets_card_holds_its_three_fields_the_add_back_row_and_save(signed):
+def test_the_amounts_on_goals_hold_their_fields_the_add_back_row_and_save(signed):
     assert "error" not in services.update_settings(only_user().id, {"calorie_target_kcal": 2200,
                                                                     "target_sessions_per_week": 0,
                                                                     "add_back_exercise_kcal": True}, "web")
-    card = card_by_title(signed.get("/settings").text, "Targets")
-    fields = card.find_all("div", "field")
+    row = setting(signed.get("/goals").text, "Every day", "Change these amounts")
+    fields = row.find_all("div", "field")
     assert [(f.find_all("label")[0].text(), f.find_all("input")[0].attrs.get("name"),
              f.find_all("input")[0].attrs.get("value"), f.find_all("input")[0].attrs.get("inputmode")) for f in fields] \
         == [("Calories a day (kcal)", "calorie_target_kcal", "2200", "numeric"),
@@ -1462,53 +1487,58 @@ def test_the_targets_card_holds_its_three_fields_the_add_back_row_and_save(signe
             ("Carbs a day (g)", "carbs_target_g", None, "numeric"), ("Fat a day (g)", "fat_target_g", None, "numeric"),
             ("Lift sessions a week", "target_sessions_per_week", "0", "numeric"),
             ("Cardio a week (min)", "target_cardio_minutes_per_week", None, "numeric")]
-    [row] = card.find_all("label", "choice")
-    [check] = row.find_all("input")
+    [box] = row.find_all("label", "choice")
+    [check] = box.find_all("input")
     assert check.attrs.get("type") == "checkbox" and "checked" in check.attrs
-    assert shown(row) == "Add cardio back: show a net total, food minus cardio calories"
-    assert [b.text() for b in card.find_all("button")] == ["Save targets"]
+    assert shown(box) == "Add cardio back: show a net total, food minus cardio calories"
+    [form] = row.find_all("form")
+    pressed = signed_in.sends(form)
+    assert re.fullmatch(r"[\w-]{22}", pressed.pop("key"))
+    assert pressed == {"button": "Save", "to": "post /settings/targets#targets",
+                       "csrf_token": session_of(signed)["csrf"]}
 
 
-def test_the_time_zone_card_holds_the_grouped_list_and_save(signed):
-    card = card_by_title(signed.get("/settings").text, "Time zone")
-    [select] = card.find_all("select")
+def test_the_time_zone_row_holds_the_grouped_list_and_save(signed):
+    row = setting(signed.get("/settings").text, "Units and time", "Time zone")
+    [select] = row.find_all("select")
     assert select.attrs == {"id": "time-zone", "name": "time_zone"} and len(select.find_all("optgroup")) > 5
-    assert [b.text() for b in card.find_all("button")] == ["Save time zone"]
+    assert [b.text() for b in row.find_all("button")] == ["Save"]
 
 
-def test_your_data_offers_export_and_the_delete_link(signed):
-    """Export my data, a secondary button, with its line. Delete my account, a link in the error colour, with its
+def test_settings_offers_export_and_the_delete_link(signed):
+    """Export my data, a row with its line and its one button. Delete my account, a link in the error colour, with its
     line. Nothing else: no Remove sample data, whatever the account holds."""
     from evals.four_weeks import four_weeks  # noqa: PLC0415
     for seeded in (False, True):
         if seeded:
             assert "error" not in four_weeks(only_user().id)
-        card = card_by_title(signed.get("/settings").text, "Your data")
-        buttons = [(b.classes, b.text()) for b in card.find_all("button")]
-        assert buttons == [(["secondary"], "Export my data")]
-        [link] = card.find_all("a")
-        assert (link.attrs, link.text()) == ({"class": "action is-danger", "href": "/settings/delete"},
-                                             "Delete my account")
-        lines = [shown(p) for p in card.find_all("p", "small")]
-        assert lines == ["A zip of CSV files: everything you have logged, deleted entries included.",
-                         "You see what goes before anything is deleted."]
+        page = signed.get("/settings").text
+        assert list(signed_in.rows(signed_in.panel(page, "Import and export"))) == ["Import a file", "Export my data"]
+        export = setting(page, "Import and export", "Export my data")
+        assert [b.text() for b in export.find_all("button")] == ["Export"]
+        assert [shown(p) for p in export.find_all("p")] == [
+            "A zip of CSV files with everything you logged, deleted entries too."]
+        account = signed_in.panel(page, "Your account")
+        [link] = account.find_all("a")
+        assert (link.attrs["href"], shown(link), [s.classes for s in link.find_all("span")]) == (
+            "/settings/delete", "Delete my account", [["danger"]])
+        under = link.parent.elements()[link.parent.elements().index(link) + 1]
+        assert shown(under) == "You see what goes before anything is deleted."
 
 
-def test_the_more_card_links_saved_foods_and_carries_a_sign_out_that_signs_out(signed):
-    """More: Saved foods to /foods, and a second Sign out form (the CSRF field, class sign-out, which the stylesheet
-    shows on a phone only), which signs the person out. No Privacy link."""
+def test_settings_links_saved_foods_and_carries_a_sign_out_that_signs_out(signed):
+    """Your record: Saved foods to /foods and Saved routines to /routines. Your account: a second Sign out form, which signs
+    the person out. No Privacy link."""
     page = signed.get("/settings").text
-    card = card_by_title(page, "More")
-    assert [(a.attrs, a.text()) for a in card.find_all("a")] == [({"class": "action", "href": "/foods"}, "Saved foods"),
-                                                                 ({"class": "action", "href": "/routines"},
-                                                                  "Saved routines")]  # routines.md R15
-    [form] = card.find_all("form")
-    assert form.attrs == {"class": "sign-out", "method": "post", "action": "/sign-out"}
-    token = session_of(signed)["csrf"]
-    assert [(i.tag, i.attrs) for i in form.elements()] == [
-        ("input", {"type": "hidden", "name": "csrf_token", "value": token}), ("button", {"class": "secondary"})]
-    assert form.find_all("button")[0].text() == "Sign out" and "Privacy" not in shown(card)
-    r = signed.post(form.attrs["action"], data={"csrf_token": form.find_all("input")[0].attrs["value"]})
+    record = signed_in.panel(page, "Your record")
+    assert [(shown(a), a.attrs["href"]) for a in record.find_all("a")] == [
+        ("Daily and weekly amounts", "/goals#targets"), ("Private notes", "/settings/context"), ("Saved foods", "/foods"),
+        ("Saved routines", "/routines"), ("Your exercises", "/settings/exercises"), ("Log a climb", "/settings/climbing")]
+    [form] = setting(page, "Your account", "Sign out").find_all("form")
+    pressed = signed_in.sends(form)
+    assert pressed == {"button": "Sign out", "to": "post /sign-out", "csrf_token": session_of(signed)["csrf"]}
+    assert "Privacy" not in shown(signed_in.panel(page, "Your account"))
+    r = signed.post("/sign-out", data={"csrf_token": pressed["csrf_token"]})
     assert r.status_code == 303 and session_of(signed) == {}
     assert signed.get("/settings").headers["location"] == SITE + "/sign-in"
 
@@ -1529,15 +1559,11 @@ SWITCH_EVERYTHING = {"whoami", "list_exercises", "get_progress", "get_log", "fin
                      "get_figures"}  # rebirth.md, Stage 10, the page a link opens
 SWITCH_ALLOWS = {
     "log_delete": (SWITCH_EVERYTHING | {"delete_entry"},
-                   "Your assistant can log and import entries, edit and restore them, save foods, routines and "
-                   "programs, and set goals. It can change your time zone, units and targets, turn Spotter's questions "
-                   "off or on, and delete entries, saved foods, routines and programs. Before most deletes it shows you the entry, and you say yes where "
-                   "you chose below. A deleted entry is hidden, so Undo brings it back."),  # units.md R16;
-    # routines-and-programs.md; 2026-12-15, the owner's yes (delete by link): the delete's yes is where they chose
-    # figures-phase-1.md, 1n: the questions. rebirth.md: a day keeps every weigh-in, and water and steps are events.
+                   "Your assistant can add, change and delete what is in your record, and change settings such as your time "
+                   "zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back."),
+    # 2026-12-28, the owner asked for far fewer words: the whole record and the settings, with no list of each.
     "log": (SWITCH_EVERYTHING,
-            "Everything above except deleting. A second measurement of a kind with one value a day, such as waist or "
-            "sleep, still replaces the first, which is kept. Every weigh-in stays, and water and steps add up."),
+            "Everything above except deleting. A new waist or sleep figure still replaces that day's earlier one."),
 }
 
 
@@ -1602,7 +1628,7 @@ def test_each_targets_accepted_ends_are_saved_through_the_form(signed, field, va
     """rev_b16 T4: each end of each range, posted through the form, is saved and marked so."""
     lo, hi, _ = web.rules.NUMBERS[field]
     assert stored in (lo, hi)  # the service's own ends
-    assert location_of(post(signed, "/settings/targets", **{field: value})) == SITE + "/settings?saved=targets#targets"
+    assert location_of(post(signed, "/settings/targets", **{field: value})) == SITE + "/goals?saved=targets#top"
     assert getattr(only_user(), field) == stored
     assert calls(only_user().id)[-1] == ("update_settings", True, None)
 
@@ -1619,16 +1645,16 @@ def test_a_refusal_posted_to_an_address_with_a_saved_mark_shows_no_saved_line(si
     assert parse(r.text).find_all(cls="error")
 
 
-@pytest.mark.parametrize("address, card", [("/settings/targets", "targets"), ("/settings/claude-can", "assistant")])
+@pytest.mark.parametrize("address, card", [("/settings/targets", "/goals#targets"), ("/settings/claude-can", "/settings#assistant")])
 def test_a_get_of_a_cards_post_address_goes_to_its_card(signed, address, card):
     """rev_b16, the look's 1.5.7: a refused post leaves its own address in the bar, and a GET of it (a reload, the
-    address typed) goes to Settings at that card's anchor rather than a 404. Its post is as it was."""
+    address typed) goes to that card on its page rather than a 404. Its post is as it was."""
     r = signed.get(address)
-    assert r.status_code == 303 and r.headers["location"] == SITE + f"/settings#{card}"
+    assert r.status_code == 303 and r.headers["location"] == SITE + card
     assert signed.get(r.headers["location"]).status_code == 200
     signed.cookies.clear()
     r = signed.get(address)
-    assert r.status_code == 303 and r.headers["location"] == SITE + f"/settings#{card}"
+    assert r.status_code == 303 and r.headers["location"] == SITE + card
     assert signed.get(r.headers["location"]).headers["location"] == SITE + "/sign-in"
 
 
@@ -1688,11 +1714,13 @@ def test_delete_goes_through_at_the_write_limit(signed, provider_delete):
     assert provider_delete["subjects"] == ["user_01WEB"]
 
 
-def test_the_new_pages_carry_no_script_and_the_same_policy(signed):
+def test_the_new_pages_carry_the_sites_2_scripts_and_the_same_policy(signed):
     services.update_settings(only_user().id, {"time_zone": "Asia/Kolkata"}, "web")
     for path in ("/settings", "/settings/delete", "/goals", "/progress", f"/day/{today_of(only_user()).isoformat()}"):
         r = signed.get(path)
-        assert r.headers["content-security-policy"] == CSP and "<script" not in r.text, path
+        want = [] if path == "/settings/delete" else ["/static/site/page.js", "/static/site/tabs.js"]
+        assert re.findall(r'<script src="([^"?]+)\?v=[0-9a-f]{12}" defer></script>', r.text) == want, path
+        assert r.headers["content-security-policy"] == CSP and r.text.count("<script") == len(want), path
         assert re.search(r"<[^>]+\son[a-z]+\s*=", r.text, re.I) is None and "style=" not in r.text, path
 
 

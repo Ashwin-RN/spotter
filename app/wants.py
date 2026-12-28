@@ -36,32 +36,32 @@ NEXT_STEP, DETAIL, MISSED = "next_step", "detail", "missed"
 
 QUESTIONS: tuple[Question, ...] = (
     Question(NEXT_STEP, "Should your AI suggest what to do next in training?",
-             "Whether a next step comes with an answer. You can always ask for one.", (
+             "Whether answers include a next step. You can always ask.", (
                  Choice("no", "No, only my numbers", "Adds no next step.",
                         "They want their numbers: suggest a next step only when they ask for one."),
-                 Choice("program", "Only from my program or my coach", "Goes by the program you saved, and nothing else.",
+                 Choice("program", "Only from my program or my coach", "Uses only your saved program.",
                         "They take a next step only from their program or coach."),
-                 Choice("when_asked", "Yes, when I ask about a lift or about today", "The answer brings the next step with it.",
+                 Choice("when_asked", "Yes, when I ask about a lift or about today", "It comes with the answer.",
                         "When they ask about a lift or about today, they want the next step given here."),
                  Choice("always", "Yes, without waiting", "Also after each workout you log.",
                         "They want the next step given here, without asking for it.")), "no"),
     Question(DETAIL, "How detailed should answers be?",
-             "How much Spotter hands your AI when you ask how you are doing.", (
-                 Choice("takeaway", "Only the takeaway", "The few sentences that answer you.",
+             "How much your AI gets when you ask how you are doing.", (
+                 Choice("takeaway", "Only the takeaway", "A few sentences.",
                         "They like only the takeaway: 1 or 2 sentences, more when they ask."),
-                 Choice("key_numbers", "Takeaway and key numbers", "Those, and the figures behind them.",
+                 Choice("key_numbers", "Takeaway and key numbers", "Adds the figures behind it.",
                         "They like the takeaway with its key numbers, and no workings unless they ask."),
-                 Choice("full", "Full detail", "Also how each number was worked out.",
+                 Choice("full", "Full detail", "Adds how each number was worked out.",
                         "They like full detail, with how it was worked out.")), "full"),
     Question(MISSED, "If you miss a target, how should it come up?",
-             "Where a missed target stands when you ask how you are doing.", (
-                 Choice("when_asked", "Only when I ask", "It is left out until you ask about it.",
+             "For when you ask how you are doing.", (
+                 Choice("when_asked", "Only when I ask", "Left out until then.",
                         "They want a missed target only when asked, so one can be left out: whoami has targets, get_figures has goals."),
-                 Choice("briefly", "Briefly, at the end", "One sentence, last.",
+                 Choice("briefly", "Briefly, at the end", "1 sentence.",
                         "They want a missed target in one short sentence, at the end."),
-                 Choice("straight", "Tell me straight", "Said plainly: a goal in its place, a target after your goals.",
+                 Choice("straight", "Tell me straight", "Said plainly, with your goals or right after them.",
                         "They want a missed target said plainly."),
-                 Choice("push", "Push me", "Said plainly, with what is left to do. Never about food or body weight.",
+                 Choice("push", "Push me", "Adds what is left to do. Never about food or body weight.",
                         "They want a missed target said plainly, with what is left to do. Not about food or body weight.")),
              "briefly"),
 )

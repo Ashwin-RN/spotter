@@ -14,6 +14,7 @@ from app.services import wants as kept
 from app.want_store import PersonWant
 from app.wants import QUESTIONS, Choice, Question
 
+from . import signed_in
 from .test_consent_web import callback, send_boxes, web_client  # noqa: F401 - fixture: the policy settings filled
 from .test_pages_text import parse
 from .test_web import SITE, client, only_user, post, seam, session_of, sign_in  # noqa: F401 - fixtures
@@ -37,25 +38,28 @@ def answer(**values) -> int:
     return uid
 
 
-def form_at(page: str, action: str):
-    [form] = [f for f in parse(page).find_all("form") if (f.attrs.get("action") or "").split("#")[0] == action
-              and f.find_all("fieldset", "choices") and any(i.attrs.get("name") in NAMES for i in f.find_all("input"))]
+def form_at(page: str, name: str):
+    """The form of one question on Settings: the one that says it asks it."""
+    [form] = [f for f in signed_in.panel(page, "Your assistant").find_all("form") if signed_in.sends(f).get("asks") == name]
     return form
 
 
-def drawn(page: str, action: str = "/settings") -> dict[str, tuple[list, list]]:
-    """{a question's name: (the values offered, those chosen)}, as the page's form draws them."""
+def drawn(page: str) -> dict[str, tuple[list, list]]:
+    """{a question's name: (the values offered, those chosen)}, as each question's own form draws them, in the page's order."""
     out: dict = {}
-    for radio in form_at(page, action).find_all("input"):
-        if radio.attrs.get("type") == "radio":
-            values, chosen = out.setdefault(radio.attrs["name"], ([], []))
-            values.append(radio.attrs["value"])
-            chosen += [radio.attrs["value"]] if "checked" in radio.attrs else []
+    for question in web.QUESTIONS:
+        radios = [i for i in form_at(page, question.name).find_all("input") if i.attrs.get("type") == "radio"]
+        assert {radio.attrs["name"] for radio in radios} == {question.name}
+        out[question.name] = ([r.attrs["value"] for r in radios], [r.attrs["value"] for r in radios if "checked" in r.attrs])
     return out
 
 
-def key_of(page: str, action: str = "/settings") -> str:
-    return next(i.attrs["value"] for i in form_at(page, action).find_all("input") if i.attrs.get("name") == "key")
+def pressed(page: str, name: str, value: str | None) -> dict:
+    """What a question's own form sends with this answer chosen, None for nothing chosen, its form token left out."""
+    form = signed_in.sends(form_at(page, name))
+    assert (form.pop("button"), form.pop("to")) == ("Save", "post /settings#answers") and form.pop("csrf_token")
+    assert re.fullmatch(r"[\w-]{22}", form["key"]) and (form["card"], form["asks"]) == ("answers", name)
+    return form if value is None else {**form, name: value}
 
 
 def statements(fn) -> tuple[object, list[str]]:
@@ -125,45 +129,76 @@ def test_one_post_settles_every_question(client, before, sent, after, choice):
 def test_nothing_is_chosen_for_someone_not_asked_and_an_answer_or_a_skip_is_for_someone_who_was(client):
     sign_in(client)
     choices = {q.name: [c.value for c in q.choices] for q in QUESTIONS}
-    assert drawn(client.get("/settings").text) == {name: (values, []) for name, values in choices.items()}
+    page = client.get("/settings").text
+    assert drawn(page) == {name: (values, []) for name, values in choices.items()}
+    rows = lambda page: signed_in.rows(signed_in.panel(page, "Your assistant"))  # noqa: E731
+    names = {q.name: web.answer_row(q)[0] for q in QUESTIONS}
+    assert {name: rows(page)[said] for name, said in names.items()} == dict.fromkeys(NAMES, "Not asked yet")
     answer(next_step="always", detail=None)
-    assert drawn(client.get("/settings").text) == {**{name: (values, []) for name, values in choices.items()},
+    page = client.get("/settings").text
+    assert drawn(page) == {**{name: (values, []) for name, values in choices.items()},
                            "next_step": ([*choices["next_step"], ""], ["always"]), "detail": ([*choices["detail"], ""], [""])}
+    assert (rows(page)[names["detail"]], rows(page)[names["missed"]]) == ("No answer", "Not asked yet")
 
 
 def test_every_word_of_a_question_is_on_the_page_and_tied_to_its_choices(client):
     sign_in(client)
-    form = form_at(client.get("/settings").text, "/settings")
-    sets = form.find_all("fieldset")
-    assert len(sets) == len(QUESTIONS)
-    for question, field in zip(QUESTIONS, sets):
+    page = client.get("/settings").text
+    for question in QUESTIONS:
+        form = form_at(page, question.name)
+        [field] = form.find_all("fieldset")
         assert field.find_all("legend")[0].text() == question.asks
         [line] = [n for n in field.iter() if n.attrs.get("id") == field.attrs["aria-describedby"]]
         assert line.text() == question.changes
         assert [label.text() for label in field.find_all("label", "choice")] == [f"{c.words} {c.does}" for c in question.choices]
-    assert [b.text() for b in form.find_all("button")] == ["Save answers"]
+        assert [b.text() for b in form.find_all("button")] == ["Save"]
+    asked = [f for f in signed_in.main(page).find_all("form") if "asks" in signed_in.sends(f)]
+    assert [signed_in.sends(f)["asks"] for f in asked] == list(NAMES)  # a form each, and no other
 
 
 def test_a_value_no_choice_gives_keeps_nothing_and_leaves_what_was_chosen(client):
     sign_in(client)
     uid = answer(detail="takeaway")
-    r = post(client, "/settings", card="answers", next_step="always", missed="shout")
-    assert r.status_code == 400 and web.ANSWERS_ERROR in r.text and "shout" not in r.text
-    assert drawn(r.text)["next_step"][1] == ["always"]
-    for radio in form_at(r.text, "/settings").find_all("input"):
-        if radio.attrs.get("type") == "radio":
-            assert radio.attrs["aria-invalid"] == "true" and radio.attrs["aria-describedby"] == "answers-error"
-    assert held(uid) == {"detail": "takeaway"}
+
+    def refused(page: str) -> dict:
+        """{a question's name: (what is chosen, whether its row is open, whether every choice is tied to the error)}"""
+        out = {}
+        for question in QUESTIONS:
+            row = signed_in.row(signed_in.panel(page, "Your assistant"), web.answer_row(question)[0])
+            radios = [i for i in row.find_all("input") if i.attrs.get("type") == "radio"]
+            tied = {(i.attrs.get("aria-invalid"), i.attrs.get("aria-describedby")) for i in radios}
+            assert tied in ({("true", "answers-error")}, {(None, None)})
+            assert ([signed_in.text(p) for p in row.find_all("p", "error")] == [web.ANSWERS_ERROR]) == ((None, None) not in tied)
+            out[question.name] = (drawn(page)[question.name][1], "open" in row.attrs, (None, None) not in tied)
+        return out
+
+    # One question's own form, with a value it does not offer: said in its row, and the rest stand as they are kept.
+    r = post(client, "/settings", **pressed(client.get("/settings").text, "missed", "shout"))
+    assert r.status_code == 400 and "shout" not in r.text
+    assert refused(r.text) == {"next_step": ([], False, False), "detail": (["takeaway"], False, False),
+                               "missed": ([], True, True)}
+    # Several at once: what was chosen for each is kept on the page.
+    r = post(client, "/settings", card="answers", asks=["next_step", "missed"], next_step="always", missed="shout")
+    assert r.status_code == 400 and "shout" not in r.text
+    assert refused(r.text)["next_step"][0] == ["always"] and held(uid) == {"detail": "takeaway"}
 
 
 def test_a_post_sent_twice_writes_once_and_lands_in_the_same_place(client):
     sign_in(client)
-    uid, key = only_user().id, key_of(client.get("/settings").text)
-    first, second = (post(client, "/settings", card="answers", **SOME, key=key) for _ in range(2))
-    assert first.headers["location"] == second.headers["location"] == SETTINGS + "?saved=answers#answers"
-    with db.new_session() as s:
-        assert s.scalar(select(func.count()).select_from(PersonWant).where(PersonWant.user_id == uid)) == len(NAMES)
-        assert list(s.scalars(select(CallLog.outcome).where(CallLog.function == "update_settings").order_by(CallLog.id)))[-1] == "repeat"
+    uid, form = only_user().id, pressed(client.get("/settings").text, "missed", "push")
+
+    def sent_twice(rows: int, **sent) -> None:
+        first, second = (post(client, "/settings", **sent) for _ in range(2))
+        assert first.headers["location"] == second.headers["location"] == SETTINGS + "?saved=answers#answers"
+        with db.new_session() as s:
+            assert s.scalar(select(func.count()).select_from(PersonWant).where(PersonWant.user_id == uid)) == rows
+            log = select(CallLog.outcome).where(CallLog.function == "update_settings").order_by(CallLog.id)
+            assert list(s.scalars(log))[-1] == "repeat"
+
+    sent_twice(1, **form)  # its own question's row, and no other's
+    assert held(uid) == {"missed": "push"}
+    # A post that names no question answers every one of them.
+    sent_twice(len(NAMES), card="answers", **SOME, key=pressed(client.get("/settings").text, "missed", None)["key"])
 
 
 def test_a_post_with_no_form_token_or_past_the_write_limit_keeps_nothing(client, monkeypatch):
@@ -188,30 +223,39 @@ def test_a_fourth_question_shows_and_is_kept_with_no_change_to_a_page(client, mo
     monkeypatch.setitem(wants.BY_NAME, "tone", fourth)
     monkeypatch.setitem(account.SETTABLE, "tone", account._want(fourth))
     sign_in(client)
-    assert drawn(client.get("/settings").text)["tone"] == (["plain", "warm"], [])
-    post(client, "/settings", card="answers", tone="warm")
+    page = client.get("/settings").text
+    assert drawn(page)["tone"] == (["plain", "warm"], [])
+    assert post(client, "/settings", **pressed(page, "tone", "warm")).status_code == 303
     settings_page = client.get("/settings").text
-    assert drawn(settings_page, "/settings")["tone"] == (["plain", "warm", ""], ["warm"])
+    assert drawn(settings_page)["tone"] == (["plain", "warm", ""], ["warm"])
     assert 'Spotter goes by "Plain".' in html.unescape(settings_page)
+    assert held(only_user().id) == {"tone": "warm"}
+    post(client, "/settings", card="answers", tone="warm")  # a post that names no question answers every one
     assert held(only_user().id) == {**NOTHING, "tone": "warm"}
 
 
 # ---------------------------------------------------------------- Settings
 
-def test_the_settings_card_changes_an_answer_takes_one_back_and_says_what_a_skip_means(client):
+def test_settings_changes_an_answer_takes_one_back_and_says_what_a_skip_means(client):
     sign_in(client)
     uid = answer(**{**NOTHING, **SOME})
     page = client.get("/settings").text
-    offered = drawn(page, "/settings")
+    offered = drawn(page)
     assert (offered["next_step"][1], offered["missed"][1], offered["detail"][1]) == (["always"], ["push"], [""])
-    for line in ('Spotter goes by "No, only my numbers".', 'Spotter goes by "Full detail".', 'Spotter goes by "Briefly, at the end".'):
-        assert line in html.unescape(page)
-    r = post(client, "/settings", card="answers", next_step="", missed="straight", detail="key_numbers")
-    assert r.status_code == 303 and r.headers["location"] == SETTINGS + "?saved=answers#answers"
-    assert held(uid) == {**NOTHING, "missed": "straight", "detail": "key_numbers"}
-    [card] = [n for n in parse(client.get("/settings?saved=answers").text).iter() if n.attrs.get("id") == "answers"]
-    assert "Your answers saved." in card.text()
-    again = post(client, "/settings", card="answers", missed="straight", detail="key_numbers")
+    for name, line in (("next_step", 'Spotter goes by "No, only my numbers".'), ("detail", 'Spotter goes by "Full detail".'),
+                       ("missed", 'Spotter goes by "Briefly, at the end".')):
+        assert line in signed_in.text(form_at(page, name))
+    now = {**NOTHING, **SOME}
+    for name, value, kept_as in (("next_step", "", None), ("missed", "straight", "straight"),
+                                 ("detail", "key_numbers", "key_numbers")):
+        r = post(client, "/settings", **pressed(client.get("/settings").text, name, value))
+        assert r.status_code == 303 and r.headers["location"] == SETTINGS + "?saved=answers#answers"
+        now[name] = kept_as
+        assert held(uid) == now  # the others are left as they were
+    page = client.get("/settings?saved=answers").text
+    # The saved line stands right over the list the address leads to.
+    assert re.search(r'<p class="ok">Your answers saved\.</p>\s*<div class="list on" id="answers">', page)
+    again = post(client, "/settings", **pressed(page, "missed", "straight"))
     assert again.headers["location"] == SETTINGS + "?saved=unchanged#answers"
 
 
@@ -220,18 +264,38 @@ def test_the_settings_card_changes_an_answer_takes_one_back_and_says_what_a_skip
 @pytest.mark.parametrize("sending, href, words", [
     (True, "/setup", "Set up your AI"), (False, "/settings#answers", "Choose how Spotter answers you")])
 def test_the_line_is_on_today_alone_while_a_question_was_not_asked(client, sending, href, words):
+    """With nothing logged the invitation says how many there are, and once there is an entry, a line of its own and a row of
+    More. Each goes when the last is answered or skipped."""
     sign_in(client)
     if not sending:
         consent.take_back(only_user().id, "assistant")
     today = client.get("/today").headers["location"]
-    line = lambda address: [(a.attrs["href"], a.text()) for a in parse(client.get(address).text).find_all("a")  # noqa: E731
-                            if a.attrs.get("href") in ("/setup", "/settings#answers")]
-    assert line(today) == [(href, f"{words}: 3 questions")]
-    assert line("/day/2026-01-05") == []
-    answer(detail="takeaway", missed=None)
-    assert line(today) == [(href, f"{words}: 1 question")]
-    answer(next_step=None)
-    assert line(today) == []
+
+    def said(address: str) -> tuple[str, list]:
+        page = signed_in.main(client.get(address).text)
+        [lead] = [signed_in.text(p) for p in page.find_all("p", "lead")] or [""]
+        return lead, [(a.attrs["href"], signed_in.text(a)) for a in page.find_all("a") if words in a.text()]
+
+    steps = (({}, "3 questions"), ({"detail": "takeaway", "missed": None}, "1 question"), ({"next_step": None}, None))
+    # Nothing is logged yet.
+    for answered, asks in steps:
+        if answered:
+            answer(**answered)
+        if sending:
+            then = f"It asks you {asks}. After that, tell" if asks else "Then tell"
+            assert said(today) == (f"Send this to your AI. {then} it what you ate, lifted or did.", [])
+        else:
+            assert said(today) == ("Sending to your AI is off. What you add by hand below shows here.",
+                                   [(href, f"{words}: {asks}")] if asks else [])
+        assert said("/day/2026-01-05")[1] == []
+    with db.session_scope() as s:  # none of them asked, as a new person's
+        s.query(PersonWant).delete()
+    assert post(client, f"{today.removeprefix(SITE)}/weigh-in", kg="80").status_code == 303
+    for answered, asks in steps:
+        if answered:
+            answer(**answered)
+        assert said(today) == ("", [(href, f"{words}: {asks}")] if asks else [])
+        assert said("/day/2026-01-05")[1] == []
 
 
 def test_the_line_costs_today_one_short_read_in_the_trip_that_was_there_and_another_day_nothing(client, monkeypatch):

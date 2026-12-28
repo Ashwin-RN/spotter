@@ -60,11 +60,12 @@ words: Spotter takes the usual lift, or the one the person has logged that fits 
 fit. `write_log` also takes a plain word for an activity: walk is Outdoor Walk, run and jog are Outdoor Run, swim is
 Swimming, row is Rowing Machine. The answer names the activity taken, and `edit_entry` changes it. A word that
 fits activities with different calories, such as bike or treadmill, is refused with the names. Every other
-function takes names as `list_exercises` gives them. The list also holds the person's own exercises. `write_log`
-keeps a lift Spotter does not have as the person's own, in their words, and the answer says so: it holds up
-nothing else in the call. A name that may be a listed lift is refused with the closest names: one misspelled, one
-that says less than a listed name, or a listed lift with a word of how it was done, such as paused bench. So is an
-activity it does not know. On the person's say `details.own` keeps such a name, or joins their word or their own exercise to a listed
+function takes names as `list_exercises` gives them. The list also holds the person's own exercises. `write_log`,
+`save_routine` and `set_goal` keep a lift or an activity that is new to Spotter under the person's own words, and answer as
+for any other: say it is logged or saved, and nothing of a list. It holds up nothing else in the call, and a refused call
+keeps no name. A new activity has its minutes and no calorie estimate: say so only when they ask about calories. A name that may be a listed lift is refused with the closest names: one misspelled, one
+that says less than a listed name, a listed lift with a word of how it was done, such as paused bench, or one that holds a listed activity, such as morning
+run. On the person's say `details.own` keeps such a name, or joins their word or their own exercise to a listed
 one. An import keeps a name only when the person says so, in `own`. An own exercise's bests stay its own. A person
 has at most 500, hidden ones included, and renames or hides them on Your exercises, under Settings.
 
@@ -454,11 +455,11 @@ fields of that kind. Every row it writes is marked `import` in `logged_by`, whoe
   steps, sleep and water. A unit sent that no row needs is taken. The result's `units` shows only the
   units the call named.
 - **Refused rows and refused calls.** A row the rules refuse fails alone, and the other rows go in. In a
-  workout, one set the rules refuse is left out and named, and its other sets go in. A name not on the list, or
+  workout, one set the rules refuse is left out and named, and its other sets go in. A name that cannot be placed, or
   a weight in stones that can't be read, refuses the whole workout. A
   call that does not fit the function's shape, such as a set with 2.5 reps, is refused whole before
   Spotter reads it: nothing is written. It still counts toward the write limit.
-- **Names.** A name not on the exercise list fails its row, and is never guessed. `unknown_names` gives
+- **Names.** A name that cannot be placed fails its row, and is never guessed. `unknown_names` gives
   each such name once, with the closest listed names Spotter found. They can be wrong.
   "Squat (Barbell)" is read as Back Squat. A name the person says to keep as their own exercise goes in
   `own`: Spotter makes it, recording what its sets show (reps, a time, or a distance and a time), and its
@@ -496,7 +497,7 @@ rest is in `import_entries`' own description:
   them, and the rest in the next call.
 - Each row's timestamp goes with its offset when the export gives one, or its date. Every row the export
   holds goes, of every kind: none is left out for its age.
-- When a name is not on the exercise list, Claude asks the person once per name which listed name it
+- When a name cannot be placed, Claude asks the person once per name which listed name it
   is, whether to keep it as their own exercise, or whether to leave it out. It never leaves a lift out
   without saying so.
 - From a phone's health store, one value a day: the day's total steps, the night's total sleep, the

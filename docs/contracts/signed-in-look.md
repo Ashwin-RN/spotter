@@ -1,0 +1,58 @@
+# The signed-in look contract
+
+**Goal: Today (and any other day), Progress, Goals and Settings take the type, the black and the drawings of the public pages. They show the same record, from the same reads.**
+
+Built 28 December 2026 against `main` at `f01a2f5`.
+
+## For the owner
+
+| What | Before | After |
+|---|---|---|
+| The look | Cream paper by day, charcoal by night | Always dark, as the public pages |
+| A page | Cards, tables, tiles and sheets | A board of quiet panels, 2 in a row on a wide screen and 1 on a phone. A row says a thing and its figure, and opens in place |
+| Colour | Blue for most things | One colour an area, on every page: food orange, lifts blue, cardio violet, body green. Gold is what is picked and a new best |
+| Food against its goals | Words | A dial and 3 bars. The goal is the dashed mark |
+| A goal | Its plan line, its projection, and Behind | One verdict: Reached, Ahead, On track, or what is left of it |
+| Daily and weekly amounts | On Settings | On Goals. Settings has a row that leads there |
+| Setting a goal | A form on Goals | Told to an assistant. The form is one link away, at `/goals?kind=` |
+| Trends, on Progress | A table | Each figure beside its own graph |
+| Anything an assistant reads | | Nothing changes |
+
+The other signed-in pages keep the look they had. No migration, no new package.
+
+## Decisions
+
+1. **Always dark**, whatever the phone's own setting. The owner's.
+2. **Never behind.** A goal that is neither reached nor on track says how far there is to go. A grade has no amount between two, so it says Not there yet.
+3. **A figure stands in one place on a page.** What was never logged is not drawn, and what is not known says so.
+4. **Edit and Delete of lifts** stand in a row of their own, The whole session, since each changes every lift of it.
+5. **A question's form asks one question** and names it (`asks`), so saving one answer leaves the others as they are. A form that names none asked them all.
+6. **A unit's form sends the other unit as it is,** since `update_settings` keeps the two together.
+7. **The site's two fonts and no third.** Bebas Neue, tall capitals, for a page's name, a panel's name and the figures that lead. DM Sans for everything else, a button, a box and a line of code included. `tools/ui_capture.py` reads the fonts a page really draws and calls any other one a fault. The owner's, 28 December 2026.
+8. **Panels of a row end level,** and one that stands alone takes the whole row, so a page with little logged leaves no empty half.
+9. **A colour is never the only sign:** each area is named, a day still going is hollow, a goal is dashed.
+10. **The foot of the site** is the last row, closed, on each of the 4 pages: the policies stay one tap away.
+11. **One button and one text for it.** Every button is dark with a thin edge, its words in the size and weight of the text beside it. The line to copy sits in the same quiet box, no longer in gold. Gold is what is picked, the day a line stands on, and a new best. The owner's, 28 December 2026.
+12. **What the old pages said and the first build left out is back:** the cardio of the last 7 days and the 4 weeks one by one, the last weigh-in of a longer time ago, what a missing maintenance figure needs, the grams eaten beside what is left, the goal of a macro not logged yet, the share of the day's food from estimates, the way to set a calorie target, a goal's start before its first entry, a goal's date that has passed, "so far" while a day's food is not over, and the questions still to answer. A read that fails is said, and is never taken for an empty record.
+13. **Settings in short sentences,** each line under a choice in the size of the choice. What an assistant may do says the whole record and the settings, and lists no kind of either. The owner's, 28 December 2026.
+14. **Body weight's line goes through the weigh-ins as they were logged,** each a small dot on it, on Today and on Progress. It is not smoothed, and neither panel says "trend" or gives an average over days. A day that holds several weigh-ins stands at their average, and says so. The latest weigh-in is the figure printed large. A finger, a mouse or the arrow keys on a day give that day and its weigh-in, and the drawing's name counts the weigh-ins for a screen reader. The line breaks at a long gap. With 2 to 4 days there are the dots and the change, and no line. The owner's, 28 December 2026: "It's the actual data that we're conveying, right? Let's just go back to the non-smooth line." It replaces his faint dots under a smoothed line, of the same day.
+15. **A set with parts is one block.** A drop set or a rest-pause is joined, with no gap and a thin dark line between its parts, each as high as its share of the heaviest weight, so a drop steps down like stairs and 3 sets count as 3. Opened, the set says its number and what it was, and each part after the first stands under it as "then", tied to it by a line at the left. What the parts are is `lifts.whole_sets`' answer. The owner's, 28 December 2026.
+16. **A goal with no date stands in a group of its own,** under those with one. It has no plan, so its bar has no mark, its target is a level dashed line across its path, and it is not counted among the goals on track until it is reached. The form takes an empty date, and never asks where a person is now: with nothing logged a goal starts from its first entry, and its row says which.
+
+## How it is built
+
+| Piece | Where |
+|---|---|
+| The frame of the 4 pages, on `base.html` | `app/templates/signed_in.html` |
+| The rows they are made of | `app/templates/_rows.html` |
+| The look, read alone | `app/static/site/signed-in.css` |
+| The tab that answers at once, picking a meal, reading a day along a line | `app/static/site/tabs.js` |
+| The drawings, figures in and SVG out | `app/drawn.py` |
+| Services' figures put in a page's order, with their words | `app/signed_in_web.py` |
+| The few sums a page prints that no other read gives | `app/services/glance.py` |
+
+- The page's policy refuses a style attribute, so a drawing places everything with SVG attributes, in shares of the width.
+- Every drawing has a role, a title and a desc of its own, and every panel a heading: where the page shows none, one that only a screen reader reads.
+- What stretches with the width stands in a `symbol` drawn through `use`. A rule that names the drawing around it does not reach inside, so each shape there has a class of its own.
+- With scripts off, every row still opens, every link still leads and every form still saves.
+- A figure the script shows is one the server wrote, in words, in the page.

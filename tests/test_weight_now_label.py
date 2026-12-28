@@ -9,6 +9,7 @@ from datetime import timedelta
 import pytest
 
 from app import services, web
+from tests import signed_in
 from tests.test_rebirth_memory import DAY, ok, site, switched  # noqa: F401 - fixtures
 from tests.test_rebirth_activity_surfaces import call
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
@@ -43,19 +44,35 @@ def test_the_pages_name_the_latest_weigh_in_and_goals_name_the_average(site, sha
     trends = call(client, token, "get_trends")
     assert f"{trends['bodyweight']['now']:g}" == latest
     assert web.weight_now_label(trends) == "latest weigh-in"
-    for path in ("/today", "/progress"):
-        page = text(client.get(path, follow_redirects=True).text)
-        assert f"The latest weigh-in is {latest} kg" in page and "7-day average is" not in page, path
-        assert f"Latest weigh-in {latest} kg Thu 17 Dec" in page, path  # the table's row and its remark
-        assert "No weigh-in in the last 7 days" not in page
-    assert f"{average} kg now, the 7-day average" in text(client.get("/goals").text)
+    today = client.get("/today", follow_redirects=True).text
+    # Today's row is of the day: its one weigh-in, or its average said as one, with each weigh-in once it is open.
+    of_today = [kg for back, kg in readings if back == 0]
+    row = signed_in.row(signed_in.panel(today, "Body weight"), "Weigh-in today")
+    head = signed_in.rows(signed_in.panel(today, "Body weight"))
+    assert head == {"Weigh-in today": f"{sum(of_today) / len(of_today):g} kg"}
+    if len(of_today) > 1:
+        assert signed_in.text(row.find_all("p", "note")[0]) == f"The average of {len(of_today)}."
+        assert [signed_in.text(one.find_all("p")[0]) for one in row.find_all("div", "one-of")] == [f"{kg} kg" for kg in of_today]
+    progress = client.get("/progress").text
+    said = signed_in.facts(signed_in.row(signed_in.panel(progress, "Body weight"), "Weigh-ins"))
+    assert said["Latest, Thu 17 Dec"] == f"{latest} kg"
+    for page in (today, progress):
+        assert "7-day average" not in signed_in.text(signed_in.panel(page, "Body weight"))
+    goal = signed_in.row(signed_in.panel(client.get("/goals").text, "Your goals"), "Body weight 75 kg")
+    assert signed_in.text(goal.find_all("small")[0]).startswith(f"{average} kg 7-day average now, by ")
+    assert signed_in.facts(goal)["Now is"] == "the 7-day average"
 
 
 def test_a_latest_weigh_in_older_than_7_days_says_so(site):
+    """It stands under its own day, and the line on the weekly rate says what is missing."""
     client, token, uid, _ = site
     weigh(uid, 12, 83)
-    page = text(client.get("/progress").text)
-    assert "The latest weigh-in is 83 kg" in page and "Latest weigh-in 83 kg No weigh-in in the last 7 days" in page
+    row = signed_in.row(signed_in.panel(client.get("/progress").text, "Body weight"), "Weigh-ins")
+    assert signed_in.facts(row) == {f"{name}, Sat 5 Dec": "83 kg" for name in ("Latest", "Highest", "Lowest")}
+    assert signed_in.text(row.find_all("p", "note")[0]) == (
+        "Of the last 28 days. The weekly rate needs a weigh-in in the last 7 days and one from 14 to 42 days ago.")
+    today = signed_in.panel(client.get("/today", follow_redirects=True).text, "Body weight")
+    assert signed_in.rows(today) == {}  # no weigh-in of today is said
 
 
 def test_how_says_what_now_is(site):

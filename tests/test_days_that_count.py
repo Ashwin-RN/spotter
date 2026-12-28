@@ -265,8 +265,9 @@ def test_an_average_nobody_can_speak_for_is_named_and_no_page_draws_its_0(send):
                                 "cardio.minutes_this_week"]
     assert "0 cardio minutes" not in out["summary"] and (
         "Cardio minutes of the last 7 days not known, as no training is logged, or said for all 7 days.") in out["summary"]
-    for page, unknown in ((send.page("/progress"), 10), (send.page(f"/day/{DAY}"), 9)):
-        assert page.count("Not known") == unknown and "0 a week" not in page and re.search(r"\b0 min\b", page) is None
+    for page in (send.page("/progress"), send.page(f"/day/{DAY}")):  # training never logged is not drawn (signed-in-look.md, 3)
+        assert not re.search(r"[Ll]ift session|Cardio, last", page)
+        assert "0 a week" not in page and re.search(r"\b0 min\b", page) is None
     send.record.lift(ago(2), (SQUAT, 60, 5))
     send.record.save()
     assert "not_known" not in send("get_trends")

@@ -698,13 +698,12 @@ def test_other_tables_names_the_program_for_get_routines():
     assert fields.OTHER_TABLES["plan_program"] == "get_routines reads it."
 
 
-def test_the_settings_lines_name_programs_where_they_list_what_an_assistant_saves_and_deletes():
+def test_the_settings_lines_cover_programs_with_the_whole_record():
+    """2026-12-28, the owner asked for far fewer words: the line says the whole record, and lists no kind of it."""
     lines = web.CLAUDE_CAN_LINES
-    assert "save foods, routines and programs" in lines["log_delete"]
-    assert "delete entries, saved foods, routines and programs." in lines["log_delete"]
-    assert lines["log"] == ("Everything above except deleting. A second measurement of a kind with one value a day, such "
-                            "as waist or sleep, still replaces the first, which is kept. Every weigh-in stays, and water "
-                            "and steps add up.")
+    assert lines["log_delete"] == ("Your assistant can add, change and delete what is in your record, and change settings such as "
+                                   "your time zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back.")
+    assert lines["log"] == "Everything above except deleting. A new waist or sleep figure still replaces that day's earlier one."
     assert (Program, "Programs") in web.DELETE_COUNTS
 
 

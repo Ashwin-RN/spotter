@@ -16,6 +16,7 @@ from app import charts, db, details, formatting, grades, links, mcp_schemas, pie
 from app.fitness_store import PlanChange, PlanGoal, Revision
 from app.models import User
 from app.services import entries, goals, lifts, page_reads
+from tests import signed_in
 from tests.test_figures_past import clock  # noqa: F401 - fixture
 from tests.test_goal_kinds import SHAPES, ask, one, problems
 from tests.test_import_parts_fix_page import own, own_state, parts, pressed, staged, undo_all, yes  # noqa: F401 - fixture
@@ -580,52 +581,62 @@ def test_a_version_kept_before_it_had_one_and_a_goal_with_an_unknown_aim(person,
 
 # ================================================================ the page
 
-def page_of(client) -> tuple[list[str], str]:
-    html = client.get(links.page("goals")).text
-    found = re.search(r'<ul class="goals" aria-label="Limits">.*?</ul>', html, re.S)
-    return re.findall(r'<li class="goal".*?</li>', found.group(0), re.S) if found else [], html
-
-
 def words(html: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html).replace("&nbsp;", " ")).strip()
 
 
-def test_the_page_draws_a_line_for_one_limit_and_a_band_for_two(site, clock):
+def test_the_page_draws_a_line_for_each_limit_and_says_if_it_is_kept(site, clock):
     client, _, uid, _ = site
     clock(DAY)
-    assert page_of(client)[0] == []
+    page = client.get(links.page("goals")).text
+    assert "What are you after?" in page and 'id="goal-' not in page
     record(uid, "bodyweight", [(n, 80 - n / 25) for n in range(0, 100, 5)])
     record(uid, "climb", [(99, "V6")])
-    ok(aim(uid, kind="bodyweight", aim="hold", high=75, target_date="2027-03-01"))
-    ok(aim(uid, kind="bodyweight", aim="between", low=74, high=78))
-    ok(aim(uid, kind="climb", scale="V", aim="hold", low="V5"))
-    cards, html = page_of(client)
-    assert [card.count('<line class="goal"') for card in cards] == [1, 2, 0]
-    assert [card.count('<rect class="plot-band"') for card in cards] == [0, 1, 0]
-    assert [card.count('class="dot is-latest"') for card in cards] == [1, 1, 0] and "<svg" not in cards[2]
-    text = [words(card) for card in cards]
-    assert "Most 75 kg Until Mon 1 Mar 2027" in text[0] and "Least 74 kg Most 78 kg Until You close it" in text[1]
-    assert "Not kept" in text[0] and "Over since" in text[0]
-    assert "Inside its limits Kept" in text[1] and "V6 now" in text[2] and "Inside its limit Kept" in text[2]
-    for card in text:
-        assert not re.search(r"reached|behind|target|plan line|None|projection", card, re.I), card
-    sheet = Path(web.__file__).parent / "static" / "style.css"
+    made = [ok(aim(uid, **limits))["id"] for limits in (
+        dict(kind="bodyweight", aim="hold", high=75, target_date="2027-03-01"),
+        dict(kind="bodyweight", aim="between", low=74, high=78),
+        dict(kind="climb", scale="V", aim="hold", low="V5"))]
+    page = client.get(links.page("goals")).text
+    over, between, climb = shown = [signed_in.goal(page, goal_id) for goal_id in made]
+    # One dashed line with its words for each limit, and the days it is held against. A grade is not drawn.
+    assert [goal["path"] and goal["path"]["words"] for goal in shown] == [["75 kg"], ["74 kg", "78 kg"], None]
+    held = {g["goal_id"]: g for g in services.goal_charts(uid)["limits"]}
+    assert [goal["path"]["name"] for goal in (over, between)] == [f"{goal['name']}. {goal['small']}" for goal in (over, between)]
+    assert [len(goal["path"]["reads"]) for goal in (over, between)] == [
+        len(held[goal_id]["path"]["actual"]) for goal_id in made[:2]] == [5, 5]
+    assert [(goal["verdict"], goal["well"]) for goal in shown] == [("Not kept", False), ("Kept", True), ("Kept", True)]
+    assert over["small"] == ("Now 76.2 kg, 1.2 kg over. Over since Thu 17 Dec, the day it was set. "
+                             "It is to hold until Mon 1 Mar 2027.")
+    assert (between["small"], climb["small"]) == ("Now 76.2 kg, 1.8 kg under 78 kg.", "Now V6, above.")
+    assert over["facts"][2:] == [("Most", "75 kg"), ("Until", "Mon 1 Mar 2027")]
+    assert between["facts"][2:] == [("Least", "74 kg"), ("Most", "78 kg"), ("Until", "You close it")]
+    assert climb["facts"][2:] == [("Least", "V5"), ("Until", "You close it")]
+    for goal in shown:
+        assert goal["way"] is None and not re.search(r"reached|behind|target|plan line|None|projection", str(
+            {part: said for part, said in goal.items() if part not in ("way", "path")}), re.I), goal
+    sheet = Path(web.__file__).parent / "static" / "site" / "signed-in.css"
     known = set(re.findall(r"\.([a-z][\w-]*)", sheet.read_text(encoding="utf-8")))
-    used = {name for card in cards for held in re.findall(r'class="([^"]+)"', card) for name in held.split()}
-    assert used <= known, used - known                                       # no new class, so no new colour
-    assert "No open goals." not in words(html)
+    rows = [d for d in signed_in.main(page).find_all("details", "goal") if d.attrs["id"] in {f"goal-{n}" for n in made}]
+    used = {name for row in rows for node in row.iter() for name in node.classes}
+    assert len(rows) == 3 and used and used <= known, used - known           # no new class, so no new colour
+    assert "No open goals." not in signed_in.text(signed_in.main(page))
 
 
 def test_the_page_closes_one_and_can_open_it_again(site, clock):
     client, _, uid, _ = site
     clock(DAY)
     made = held_squat(uid, Diary(uid))
-    [card], _ = page_of(client)
-    assert re.findall(r"<button[^>]*>([^<]+)</button>", card) == ["Close"] and 'name="status" value="dropped"' in card
-    form = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', card))
+    [form] = signed_in.goal(client.get(links.page("goals")).text, made)["forms"]
+    assert (form.pop("button"), form.pop("to"), form["status"]) == ("Close it", f"post /goals/{made}/status", "dropped")
     assert client.post(f"/goals/{made}/status", data=form, follow_redirects=False).status_code == 303
-    cards, html = page_of(client)
-    assert cards == [] and "Back Squat must not go under 95 kg" in words(html) and "Reopen" in words(html)
+    goals_panel = signed_in.panel(client.get(links.page("goals")).text, "Your goals")
+    assert not goals_panel.find_all("details", "goal") and "No open goals." in signed_in.text(goals_panel)
+    [closed] = signed_in.row(goals_panel, "Closed goals").find_all("li")
+    assert closed.attrs["id"] == f"goal-{made}" and "Back Squat must not go under 95 kg" in signed_in.text(closed)
+    [again] = [signed_in.sends(form) for form in closed.find_all("form")]
+    assert (again.pop("button"), again.pop("to"), again["status"]) == ("Reopen", f"post /goals/{made}/status", "open")
+    assert client.post(f"/goals/{made}/status", data=again, follow_redirects=False).status_code == 303
+    assert signed_in.goal(client.get(links.page("goals")).text, made)["name"] == "Back Squat must not go under 95 kg"
 
 
 def test_the_figures_of_the_chart_are_those_of_the_record(person, diary):

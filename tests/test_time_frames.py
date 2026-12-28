@@ -12,21 +12,21 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import select
 
-from app import charts, db, formatting, links, services, web
+from app import charts, db, drawn, formatting, links, services, web
 from app.models import Exercise
 from tests.live import Bodyweight, LiftSession, LiftSet, weigh_in
 from app.services import body, lifts
 from app.services import progress as progress_data
 from evals.four_weeks import four_weeks
 
+from .signed_in import facts, main, panel, panels, row, rows, text, weight_line
 from .test_charts import SVG, parsed
 from .test_css import CSS_PATH, Sheet
 from .test_head_writes import every_row
 from .test_pages_text import entered_notes, entered_text, names_of, page_findings, step_4_findings
 from .test_units_pages import KG_OR_KM, set_units, svg_text, visible
 from .test_web import (  # noqa: F401 - fixtures
-    FIXED_NOW, NB, body_weight_card, bw_node, callouts_of, client, figure_of, glued, lift_main, only_user, pinned,
-    seam, shape, sign_in, today_of, web_client,
+    FIXED_NOW, NB, client, glued, lift_main, only_user, pinned, seam, shape, sign_in, today_of, web_client,
 )
 
 TODAY = date(2026, 11, 10)  # FIXED_NOW's day, the person's own on the default zone
@@ -88,8 +88,54 @@ def svg_of(page: str, element_id: str) -> str | None:
     return found.group(0) if found else None
 
 
+def weight_panel(page: str):
+    held = panel(page, "Body weight")
+    assert held is not None, panels(page)
+    return held
+
+
+def weighed(page: str) -> list[str]:
+    """Each weigh-in's dot on Progress' body weight line, in drawn order: "Tue 10 Nov: 80 kg"."""
+    return weight_line(weight_panel(page))["dots"]
+
+
+def weigh_ins(page: str) -> tuple[str, dict[str, str]]:
+    """The Weigh-ins row: its count, and once open its facts, each figure under its name and day."""
+    held = weight_panel(page)
+    return rows(held)["Weigh-ins"], facts(row(held, "Weigh-ins"))
+
+
+def trend_figure(page: str) -> str:
+    """The figure printed large on the body weight panel."""
+    [big] = weight_panel(page).find_all("p", "big")
+    return text(big)
+
+
+def under_the_figure(page: str) -> list[str]:
+    """The panel's notes outside its rows: the change over the days drawn, or why there is no drawing."""
+    [read] = [d for d in weight_panel(page).find_all("div") if "data-read" in d.attrs]
+    return [text(n) for n in read.iter() if "note" in n.classes and "ends" not in n.classes]
+
+
+def rate(uid: int) -> dict[str, str]:
+    """The Weigh-ins row's line for get_trends' weekly rate, which no time frame moves."""
+    held = services.get_trends(uid)["bodyweight"]
+    window, a_week = held["rate_window"], held["rate_per_week"]
+    said = figure(abs(a_week), "weight_rate").lstrip("+")
+    way = "Down" if a_week < 0 else "Up"
+    return {f"Trend, {formatting.days(window['from'], window['to'], TODAY)}": f"{way} {said} kg a week"}
+
+
+def undrawn(page: str) -> bool:
+    return not weight_panel(page).find_all("svg") and not weight_panel(page).find_all("div", "trail")
+
+
+def figure(value, quantity: str, units=None) -> str:
+    return formatting.show(value, quantity, page=True, units=units).replace(NB, " ")
+
+
 def dots(page: str, element_id: str) -> list[str]:
-    """Each dot's title in the chart, in drawn order: "Tue 10 Nov: 80 kg"."""
+    """Each dot's title in a lift's chart, in drawn order: "Tue 10 Nov: 80 kg"."""
     root = ET.fromstring(svg_of(page, element_id))
     return [c.find(f"{SVG}title").text for c in root.iter(f"{SVG}circle")]
 
@@ -140,29 +186,30 @@ def spied(monkeypatch) -> dict:
 
 # ---------------------------------------------------------------- the opening page
 
-def test_the_opening_progress_page_draws_the_chart_it_drew_before(client, edges, monkeypatch):
-    """No parameter, and 1M named: _trend read once as (user_id, today), the new read never, and the chart the one
-    bodyweight_view draws, the 28 days. The card's words and callouts are get_days' and get_trends', as before."""
+def test_the_opening_progress_page_draws_the_last_28_days(client, edges, monkeypatch):
+    """No parameter, and 1M named: _trend read once as (user_id, today), the frame's read never, and the drawing the one
+    of bodyweight_view, the 28 days. 4 days of weigh-ins are 4 dots and no line. The panel's words and figures are
+    get_days' and get_trends'."""
     seen = spied(monkeypatch)
     page = client.get("/progress").text
     assert seen == {"trend": [((edges, TODAY), {})], "frame": []}
-    want = charts.bodyweight_svg(progress_data.bodyweight_view(edges, TODAY)["bodyweight"], today=TODAY)
-    assert svg_of(page, "bodyweight-chart") == str(want)
-    assert dots(page, "bodyweight-chart") == ["Wed 14 Oct: 80.3 kg", "Tue 3 Nov: 80.2 kg", "Wed 4 Nov: 80.1 kg",
-                                              "Tue 10 Nov: 80 kg"]
-    root = parsed(svg_of(page, "bodyweight-chart"))
-    assert root.find(f"{SVG}desc").text == ("4 weigh-ins from Wed 14 Oct to Tue 10 Nov. Latest 80 kg on Tue 10 Nov. "
-                                            "The line is the smoothed trend, now 80.6 kg.")
-    assert callouts_of(body_weight_card(page)) == [
-        ([], "High", f"80.3{NB}kg", "Wed 14 Oct"), ([], "Low", f"80{NB}kg", "Tue 10 Nov"),
-        (["is-key"], "Trend", f"80.6{NB}kg", "Smoothed")]
-    assert figure_of(body_weight_card(page)) == (f"80{NB}kg", "Tue 10 Nov")
-    card = bw_node(page)
-    assert nav_links(card) == weight_links("1m")
+    want = drawn.weight(progress_data.bodyweight_view(edges, TODAY)["bodyweight"], "body-weight-line", today=TODAY, height=124)
+    assert page.count(str(want)) == 1
+    line = weight_line(weight_panel(page))
+    assert line["dots"] == ["Wed 14 Oct: 80.3 kg", "Tue 3 Nov: 80.2 kg", "Wed 4 Nov: 80.1 kg", "Tue 10 Nov: 80 kg"]
+    assert line["lined"] is False
+    assert line["name"].replace(NB, " ") == ("Weight trend from 80.7 kg on Wed 14 Oct to 80.6 kg on Tue 10 Nov. "
+                            "4 weigh-ins from Wed 14 Oct to Tue 10 Nov. Latest 80 kg on Tue 10 Nov.")
+    count, said = weigh_ins(page)
+    assert count == "4"
+    assert said == {"Latest, Tue 10 Nov": "80 kg", "Highest, Wed 14 Oct": "80.3 kg", "Lowest, Tue 10 Nov": "80 kg",
+                    "Trend, 14 Oct to 10 Nov": "Down 0.04 kg a week"} and rate(edges).items() <= said.items()
+    assert trend_figure(page) == "80.6 kg"
+    assert nav_links(weight_panel(page)) == weight_links("1m")
     seen["trend"].clear()
     named = client.get("/progress?weight=1m").text
     assert seen == {"trend": [((edges, TODAY), {})], "frame": []}
-    assert body_weight_card(named) == body_weight_card(page)
+    assert text(weight_panel(named)) == text(weight_panel(page)) and page.count(str(want)) == named.count(str(want)) == 1
 
 
 def test_the_opening_lift_page_draws_the_chart_it_drew_before(client, edges, monkeypatch):
@@ -197,17 +244,18 @@ def test_each_frame_draws_the_weigh_ins_of_its_days(client, edges, monkeypatch, 
     r = client.get("/progress" if key == "1m" else f"/progress?weight={key}")
     assert r.status_code == 200
     page = r.text
-    card = bw_node(page)
+    card = weight_panel(page)
     assert nav_links(card) == weight_links(key)
     assert glued(card) == []
     want = [f"{formatting.day(ago(n), TODAY)}: {formatting.show(80 + i / 10, 'weigh_in')}"
             for i, n in reversed(list(enumerate(EDGES))) if in_frame(n, key)]
-    assert dots(page, "bodyweight-chart") == want
+    line = weight_line(card)
+    assert line["dots"] == want and [day for _, _, day, *_ in line["reads"]] == [w.split(":")[0] for w in want]
+    assert line["lined"] is (len(want) >= 5)
     if key == "1m":
         assert seen == {"trend": [((edges, TODAY), {})], "frame": []}
     else:
         assert seen == {"trend": [], "frame": [((edges, TODAY, DAYS[key]), {})]}
-    parsed(svg_of(page, "bodyweight-chart"))
 
 
 def test_the_smoothed_line_is_worked_out_over_every_weigh_in_on_every_frame(edges):
@@ -236,19 +284,17 @@ def test_the_new_reads_chart_for_28_days_is_bodyweight_views(edges):
 
 @pytest.mark.parametrize("key", ["1w", "3m", "1y", "all"])
 def test_high_latest_and_low_follow_the_frame(client, edges, key):
-    """High, Low and the big figure (the latest) are the new read's for the frame, each as entered with its date;
-    Trend stays get_trends' smoothed weight. The count is the frame's."""
+    """The latest, the highest and the lowest are the frame's own read, each as entered with its date; the figure printed
+    large stays get_trends' smoothed weight. The count is the frame's."""
     framed = progress_data.bodyweight_frame(edges, TODAY, DAYS[key])
     assert framed["weigh_ins"] == sum(1 for n in EDGES if in_frame(n, key))
     w = framed["weight"]
-    box = lambda label, p: ([], label, formatting.show(p["kg"], "weigh_in", page=True),  # noqa: E731
-                            formatting.day(p["date"], TODAY))
-    smoothed = services.get_trends(edges)["bodyweight"]["smoothed"]
-    card = body_weight_card(client.get(f"/progress?weight={key}").text)
-    assert callouts_of(card) == [
-        box("High", w["high"]), box("Low", w["low"]),
-        (["is-key"], "Trend", formatting.show(smoothed, "bodyweight_derived", page=True), "Smoothed")]
-    assert figure_of(card) == box("Latest", w["latest"])[2:]
+    page = client.get(f"/progress?weight={key}").text
+    count, said = weigh_ins(page)
+    assert count == str(framed["weigh_ins"])
+    assert said == {f"{name}, {formatting.day(w[held]['date'], TODAY)}": figure(w[held]["kg"], "weigh_in")
+                    for name, held in (("Latest", "latest"), ("Highest", "high"), ("Lowest", "low"))} | rate(edges)
+    assert trend_figure(page) == figure(services.get_trends(edges)["bodyweight"]["smoothed"], "bodyweight_derived")
     inside = [80 + i / 10 for i, n in enumerate(EDGES) if in_frame(n, key)]
     assert (w["high"]["kg"], w["low"]["kg"], w["latest"]["kg"]) == (max(inside), min(inside), 80.0)
 
@@ -265,14 +311,15 @@ def test_a_value_the_page_does_not_know_is_the_default(client, edges, monkeypatc
     r = client.get(f"/progress?{query}")
     assert r.status_code == 200
     assert seen == {"trend": [((edges, TODAY), {})], "frame": []}
-    assert body_weight_card(r.text) == body_weight_card(bare)
+    assert text(weight_panel(r.text)) == text(weight_panel(bare))
+    assert weight_line(r.text) == weight_line(bare) and nav_links(weight_panel(r.text)) == weight_links("1m")
     assert JUNK not in r.text and "1%20y" not in r.text and "1 y" not in r.text
 
 
 def test_with_the_parameter_sent_twice_the_last_is_read(client, edges):
     page = client.get(f"/progress?weight={JUNK}&weight=1y").text
-    assert nav_links(bw_node(page)) == weight_links("1y") and JUNK not in page
-    assert len(dots(page, "bodyweight-chart")) == sum(1 for n in EDGES if in_frame(n, "1y"))
+    assert nav_links(weight_panel(page)) == weight_links("1y") and JUNK not in page
+    assert len(weighed(page)) == sum(1 for n in EDGES if in_frame(n, "1y"))
 
 
 @pytest.mark.parametrize("query", ["range=", "range=1W", f"range={JUNK}", f"range=1w&range={JUNK}", "weight=1w"])
@@ -289,84 +336,86 @@ def test_a_lift_value_the_page_does_not_know_is_all(client, edges, query):
 def test_an_empty_frame_with_older_weigh_ins_says_so_and_keeps_the_control(client, person):
     weigh(person, 40, 81)
     weigh(person, 45, 80)
+    trend = figure(services.get_trends(person)["bodyweight"]["smoothed"], "bodyweight_derived")
     for key in ("1w", "1m"):
         page = client.get("/progress" if key == "1m" else f"/progress?weight={key}").text
-        card = bw_node(page)
-        assert nav_links(card) == weight_links(key)
-        assert [shape(e)[:2] for e in card.elements()] == [("div", "card-head"), ("nav", "segments"), ("div", "bw-wrap")]
-        [wrap] = card.find_all("div", "bw-wrap")
-        assert [shape(e)[:2] for e in wrap.elements()] == [("p", "empty-line"), ("dl", "callouts")]
-        assert wrap.elements()[0].text() == f"No weigh-ins in {WORDS[key]}."
-        assert callouts_of(body_weight_card(page)) == [
-            (["is-key"], "Trend", formatting.show(services.get_trends(person)["bodyweight"]["smoothed"],
-                                                  "bodyweight_derived", page=True), "Smoothed")]
+        assert nav_links(weight_panel(page)) == weight_links(key)
+        assert undrawn(page) and under_the_figure(page) == [f"No weigh-ins in {WORDS[key]}."]
+        assert trend_figure(page) == trend
+        assert weigh_ins(page) == ("0", {"Latest, before these days": "81 kg"})
     for key in ("3m", "all"):
-        assert len(dots(client.get(f"/progress?weight={key}").text, "bodyweight-chart")) == 2
+        assert len(weighed(client.get(f"/progress?weight={key}").text)) == 2
 
 
 def test_one_weigh_in_in_the_frame_says_the_chart_starts_from_the_second(client, person):
     weigh(person, 40, 81)
     weigh(person, 3, 80.2)
-    card = bw_node(client.get("/progress?weight=1w").text)
-    assert [shape(e)[:2] for e in card.elements()] == [("div", "card-head"), ("p", "figure"), ("nav", "segments"), ("div", "bw-wrap")]
-    assert card.find_all("div", "bw-wrap")[0].elements()[0].text() == \
-        "One weigh-in in the last 7 days. The chart starts from the second one."
-    assert nav_links(card) == weight_links("1w")
-    assert len(dots(client.get("/progress?weight=3m").text, "bodyweight-chart")) == 2
+    page = client.get("/progress?weight=1w").text
+    assert undrawn(page)
+    assert under_the_figure(page) == ["One weigh-in in the last 7 days. The chart starts from the second one."]
+    assert weigh_ins(page) == ("1", {f"{name}, Sat 7 Nov": "80.2 kg" for name in ("Latest", "Highest", "Lowest")} | rate(person))
+    assert nav_links(weight_panel(page)) == weight_links("1w")
+    assert len(weighed(client.get("/progress?weight=3m").text)) == 2
 
 
 def test_all_with_one_weigh_in_names_no_frame(client, person):
     weigh(person, 40, 81)
-    card = bw_node(client.get("/progress?weight=all").text)
-    assert [shape(e)[:2] for e in card.elements()] == [("div", "card-head"), ("p", "figure"), ("nav", "segments"), ("div", "bw-wrap")]
-    assert card.find_all("div", "bw-wrap")[0].elements()[0].text() == "One weigh-in. The chart starts from the second one."
+    page = client.get("/progress?weight=all").text
+    assert undrawn(page) and under_the_figure(page) == ["One weigh-in. The chart starts from the second one."]
+    assert weigh_ins(page) == ("1", {f"{name}, Thu 1 Oct": "81 kg" for name in ("Latest", "Highest", "Lowest")})
+    assert text(row(weight_panel(page), "Weigh-ins").find_all("p", "note")[0]).startswith("Of every day you logged. ")
 
 
 def test_all_with_every_weigh_in_gone_before_its_read_says_none_yet(client, person, monkeypatch):
-    """The glance reads a weigh-in, then it is deleted before the frame's read: All has no words, so the card says
-    the Trends table's "No weigh-ins yet." in the chart's place, never nothing. The control stays."""
+    """The glance reads a weigh-in, then it is deleted before the frame's read: All has no words, so the panel says "No
+    weigh-ins yet." in the drawing's place, never nothing. The control stays."""
     weigh(person, 40, 81)
     real = progress_data.bodyweight_frame
 
     def gone(*args, **kwargs):
         with db.session_scope() as s:
-            for row in s.scalars(select(Bodyweight).where(Bodyweight.user_id == person)):
-                row.deleted_at = FIXED_NOW
+            for held in s.scalars(select(Bodyweight).where(Bodyweight.user_id == person)):
+                held.deleted_at = FIXED_NOW
         return real(*args, **kwargs)
     monkeypatch.setattr(web.progress_data, "bodyweight_frame", gone)
     page = client.get("/progress?weight=all").text
-    card = bw_node(page)
-    assert [shape(e)[:2] for e in card.elements()] == [("div", "card-head"), ("nav", "segments"), ("div", "bw-wrap")]
-    [wrap] = card.find_all("div", "bw-wrap")
-    assert [shape(e)[:2] for e in wrap.elements()] == [("p", "empty-line"), ("dl", "callouts")]
-    assert wrap.elements()[0].text() == "No weigh-ins yet."
-    assert nav_links(card) == weight_links("all")
-    assert [c[1] for c in callouts_of(body_weight_card(page))] == ["Trend"]
+    assert undrawn(page) and under_the_figure(page) == ["No weigh-ins yet."]
+    assert nav_links(weight_panel(page)) == weight_links("all")
+    assert trend_figure(page) == "81 kg" and weigh_ins(page)[0] == "0"
+    assert not [name for name in weigh_ins(page)[1] if name.startswith(("Highest", "Lowest"))]
 
 
 def test_the_frames_words_key_on_the_services_count(client, person, monkeypatch):
     """Never a count the web makes: with the count stood in for, the words follow it."""
     weigh(person, 40, 81)
     real = progress_data.bodyweight_frame
-    assert "No weigh-ins in the last 7 days." in body_weight_card(client.get("/progress?weight=1w").text)
+    assert under_the_figure(client.get("/progress?weight=1w").text) == ["No weigh-ins in the last 7 days."]
 
     def counted(n):
         return lambda *a, **k: {**real(*a, **k), "weigh_ins": n}
     monkeypatch.setattr(web.progress_data, "bodyweight_frame", counted(1))
-    assert "One weigh-in in the last 7 days." in body_weight_card(client.get("/progress?weight=1w").text)
+    page = client.get("/progress?weight=1w").text
+    assert under_the_figure(page) == ["One weigh-in in the last 7 days. The chart starts from the second one."]
+    assert weigh_ins(page)[0] == "1"
     monkeypatch.setattr(web.progress_data, "bodyweight_frame", counted(2))
-    card = body_weight_card(client.get("/progress?weight=1w").text)
-    assert "No weigh-ins" not in card and "One weigh-in" not in card
+    page = client.get("/progress?weight=1w").text
+    assert weigh_ins(page)[0] == "2" and under_the_figure(page) == []
 
 
 def test_with_no_weigh_in_at_all_no_frame_draws_a_control(client, person):
-    bare = body_weight_card(client.get("/progress").text)
-    for key in DAYS:
-        card = bw_node(client.get(f"/progress?weight={key}").text)
-        assert not card.find_all("nav") and "is-empty" in card.classes
-        assert [(shape(h), h.text()) for h in card.elements()[0].elements()] == [
-            (("h2",), "Body weight"), (("span", "aside"), "4 weeks")]
-        assert body_weight_card(client.get(f"/progress?weight={key}").text) == bare
+    """Body weight never logged is not drawn, on any frame: a page with nothing says how to start, and one with another
+    entry draws that alone."""
+    hello = "Your weight, your lifts, your food and your cardio each get a graph here, from the first time you log one."
+    for logged in (False, True):
+        if logged:
+            squat(person, 3, 100)
+        bare = client.get("/progress").text
+        assert (hello in text(main(bare))) is not logged
+        assert panels(bare) == (["Lifts", "Last 28 days"] if logged else [])
+        for key in DAYS:
+            page = client.get(f"/progress?weight={key}").text
+            assert not main(page).find_all("nav", "segments") and panel(page, "Body weight") is None
+            assert text(main(page)) == text(main(bare)) and "eigh-in" not in text(main(page))
 
 
 def test_a_weigh_in_dated_after_today_counts_as_todays_in_every_frame(client, person):
@@ -378,14 +427,13 @@ def test_a_weigh_in_dated_after_today_counts_as_todays_in_every_frame(client, pe
     assert today_of(only_user()) == TODAY
     weigh(person, 40, 72)
     for key in ("1w", "1m"):
-        card = body_weight_card(client.get(f"/progress?weight={key}").text)
-        assert f"One weigh-in in {WORDS[key]}." in card
-        assert [c[1:] for c in callouts_of(card) if c[1] != "Trend"] == [
-            ("High", f"70{NB}kg", "Wed 11 Nov"), ("Low", f"70{NB}kg", "Wed 11 Nov")]
-        assert figure_of(card) == (f"70{NB}kg", "Wed 11 Nov")
+        page = client.get(f"/progress?weight={key}").text
+        assert under_the_figure(page) == [f"One weigh-in in {WORDS[key]}. The chart starts from the second one."]
+        assert weigh_ins(page) == (
+            "1", {f"{name}, Wed 11 Nov": "70 kg" for name in ("Latest", "Highest", "Lowest")} | rate(person))
     for key in ("3m", "1y", "all"):
         page = client.get(f"/progress?weight={key}").text
-        assert dots(page, "bodyweight-chart") == ["Thu 1 Oct: 72 kg", "Wed 11 Nov: 70 kg"]
+        assert weighed(page) == ["Thu 1 Oct: 72 kg", "Wed 11 Nov: 70 kg"]
         assert progress_data.bodyweight_frame(person, TODAY, DAYS[key])["weigh_ins"] == 2
 
 
@@ -396,19 +444,23 @@ def test_a_lb_account_sees_every_frame_in_lb(client, edges):
     for key in DAYS:
         address = f"/progress?weight={key}"
         page = client.get(address).text
-        card = body_weight_card(page)
-        assert not KG_OR_KM.search(visible(card)) and not KG_OR_KM.search(svg_text(card)), key
+        card = weight_panel(page)
+        assert not KG_OR_KM.search(visible(page)) and not KG_OR_KM.search(svg_text(page)), key
         framed = progress_data.bodyweight_frame(edges, TODAY, DAYS[key])
-        w = framed["weight"]
+        w, points = framed["weight"], framed["bodyweight"]["points"]
         # Exact, as metrics.ewma gives them: never the kg page's 1 dp, which would say 177.7 lb at the end.
-        assert [p["smoothed"] for p in framed["bodyweight"]["points"]] == \
-            [SMOOTHED_EXACT[n] for n in reversed(EDGES) if in_frame(n, key)], key
-        svg = svg_of(page, "bodyweight-chart")
-        assert svg is not None, key
-        assert parsed(svg).find(f"{SVG}desc").text.endswith("The line is the smoothed trend, now 177.6 lb."), key
-        assert len(dots(page, "bodyweight-chart")) == sum(1 for n in EDGES if in_frame(n, key))
-        [high] = [c for c in callouts_of(card) if c[1] == "High"]
-        assert high[2] == formatting.show(w["high"]["kg"], "weigh_in", units=lb, page=True)
+        assert [p["smoothed"] for p in points] == [SMOOTHED_EXACT[n] for n in reversed(EDGES) if in_frame(n, key)], key
+        line, first = weight_line(card), formatting.day(points[0]["date"], TODAY)
+        assert line["name"].replace(NB, " ") == (
+            f"Weight trend from {figure(points[0]['smoothed'], 'bodyweight_derived', lb)} on {first} to 177.6 lb on Tue 10 Nov. "
+            f"{len(points)} weigh-ins from {first} to Tue 10 Nov. Latest 176.35 lb on Tue 10 Nov."), key
+        assert line["dots"] == [
+            f"{formatting.day(p['date'], TODAY)}: {formatting.show(p['kg'], 'weigh_in', units=lb)}" for p in points]
+        assert len(points) == sum(1 for n in EDGES if in_frame(n, key))
+        assert not KG_OR_KM.search(" ".join(words for read in line["reads"] for words in read[2:])), key
+        assert trend_figure(page) == "177.6 lb"
+        highest = f"Highest, {formatting.day(w['high']['date'], TODAY)}"
+        assert weigh_ins(page)[1][highest] == figure(w["high"]["kg"], "weigh_in", lb)
         assert page_findings(address, page, entered, edges) == [], key
         assert step_4_findings(address, page, names, notes) == [], key
 
@@ -553,13 +605,21 @@ def weigh_daily(uid: int, days: int) -> None:
 
 
 def test_a_year_of_daily_weigh_ins_and_three_years_on_all_stay_inside_the_canvas(client, person):
+    """Every dot, every point of the trend and every place a finger reads stand inside the drawing."""
     weigh_daily(person, 3 * 365)
     for key, count in (("1y", 365), ("all", 3 * 365)):
         page = client.get(f"/progress?weight={key}").text
-        root = parsed(svg_of(page, "bodyweight-chart"))
-        inside(root)
-        assert len(list(root.iter(f"{SVG}circle"))) == count
-        assert f"{count:,} weigh-ins from" in ET.tostring(root, encoding="unicode")
+        line = weight_line(weight_panel(page))
+        assert len(line["dots"]) == len(line["reads"]) == count and line["lined"]
+        assert f". {count:,} weigh-ins from" in line["name"]
+        [trail] = weight_panel(page).find_all("div", "trail")
+        height = float(trail.find_all("svg")[0].attrs["height"])
+        stands = [(float(c.attrs["cx"].rstrip("%")), float(c.attrs["cy"])) for c in trail.find_all("circle")]
+        assert all(0 <= x <= 100 and 0 <= y <= height for x, y in [*stands, *(read[:2] for read in line["reads"])])
+        for path in trail.find_all("path", "ln"):
+            assert re.fullmatch(r"M[\d.]+ [\d.]+(L[\d.]+ [\d.]+)*(h\.01)?", path.attrs["d"])
+            for x, y in re.findall(r"[ML]([\d.]+) ([\d.]+)", path.attrs["d"]):
+                assert 0 <= float(x) <= drawn.WIDE and 0 <= float(y) <= height
 
 
 def squat_rows(uid: int, back: tuple) -> None:
