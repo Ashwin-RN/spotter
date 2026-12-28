@@ -562,14 +562,14 @@ def test_a_weights_words_come_from_what_it_was_worked_out_from(diary, days, word
     assert page_reads.answer(diary.uid, ask(diary.uid, "weight"))["results"][0]["says"] == [words]
 
 
-def test_weight_now_against_the_first_seven_days_and_never_two_averages_that_share_a_day(diary):
+def test_weight_now_is_the_latest_weigh_in_against_the_first_of_the_period_and_never_an_average(diary):
     for n, kg in ((83, 82), (80, 81), (76, 70), (3, 80), (1, 80.4)):
         diary.weigh(ago(n), kg)
     diary.save()
     assert said(page_reads.answer(diary.uid, ask(diary.uid, "weight"))).startswith(
-        "Weight, 7-day average, 80.2 kg on 17 Dec, down 1.3 kg since the average of 25 Sep to 1 Oct.")
+        "Weight 80.4 kg on 16 Dec, the latest weigh-in: down 1.6 kg since 82 kg on 25 Sep.")
     assert said(page_reads.answer(diary.uid, ask(diary.uid, "weight", over="1w"))).startswith(
-        "Weight, 7-day average, 80.2 kg on 17 Dec. The first weigh-in was 80 kg on 14 Dec, the latest 80.4 kg on 16 Dec: up 0.4 kg.")
+        "Weight 80.4 kg on 16 Dec, the latest weigh-in: up 0.4 kg since 80 kg on 14 Dec.")
 
 
 def test_a_tape_with_none_one_and_two_readings(diary):
@@ -733,10 +733,11 @@ def test_a_page_never_says_two_weights_for_one_day(diary, over):
         return lead, next(r.series[0][1] for d in drawings for r in d.data if r.piece.name == "weight" and r.series)
     for show in ("weight", "body"):
         lead, points = last(show)
-        assert f"Weight, 7-day average, {points[-1][2]} on 17 Dec" in lead and len(points) <= pieces.MARKS
+        assert "Weight 81 kg on 16 Dec, the latest weigh-in" in lead and len(points) <= pieces.MARKS
+        assert points[-1] == ((ago(3), 81, "81 kg, the average of its week") if over == "1y" else (ago(1), 81, "81 kg"))
     _, lead, drawings = page_reads.read(diary.uid, ask(diary.uid, "trends"), page=True)
     line = next(r.series[0][1] for d in drawings for r in d.data if r.piece.name == "weight")
-    assert f"Body weight {line[-1][2]} now" in lead
+    assert line[-1] == (ago(1), 81, "81 kg") and "Body weight 81 kg, the latest weigh-in" in lead
 
 
 def test_an_old_last_weigh_in_ends_its_line(diary):

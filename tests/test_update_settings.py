@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from sqlalchemy import event
 
-from app import db, services, users
+from app import db, formatting, services, users
 from app.models import User
 from tests.live import Bodyweight
 from app.metrics import bodyweight_now, epley
@@ -248,9 +248,8 @@ def test_the_weigh_in_logged_just_now_is_the_latest(user, monkeypatch):
     assert trend["latest"] == {"date": "2026-11-09", "kg": 81} and trend["method"] == "simple change"
     assert trend["change_kg"] == -1.0                                  # 82 first, 81 latest
     goal = services.set_goal(user.id, {"kind": "bodyweight", "target_value": 75, "target_date": "2026-12-31"}, "web")
-    # A goal reads the 7-day average, each day's weigh-ins averaged first (rebirth.md; can-and-cant-switched.md): the 80
-    # and the 81 are both today's, 80.5, and 82 on 5 Nov: (82 + 80.5) / 2 = 81.25, 81.3 at 1 dp.
-    assert goal["progress"]["latest"] == 81.3 == goal["goal"]["start_value"]
+    # A goal starts from the latest weigh-in and reads it, never an average (the owner's word, 28 December 2026).
+    assert goal["progress"]["latest"] == 81 == goal["goal"]["start_value"]
 
 
 def test_the_chart_shows_the_later_dated_weigh_in_and_body_weight_now_is_it(user, monkeypatch):
@@ -260,13 +259,13 @@ def test_the_chart_shows_the_later_dated_weigh_in_and_body_weight_now_is_it(user
     with db.new_session() as s:
         weighed = body.weigh_ins(s, user.id, today)
         chart = bodyweight_chart(weighed, [], today)
-    # One point a day, the mean of its weigh-ins, and the later dated one is today's (can-and-cant-switched.md).
-    assert [(p["date"], p["kg"]) for p in chart["points"]] == [("2026-11-05", 82), ("2026-11-09", 80.5)]
+    # One point a day, the last of its weigh-ins, and the later dated one is today's.
+    assert [(p["date"], p["kg"]) for p in chart["points"]] == [("2026-11-05", 82), ("2026-11-09", 81)]
     assert chart["latest"] == {"date": "2026-11-09", "kg": 81}  # the last one logged, as it was logged
     assert body.current([(b.date, b.kg) for b in weighed], today) == 81.25  # (82 + 80.5) / 2
 
 
-def test_the_start_is_named_as_the_7_day_average_when_the_only_recent_weigh_in_is_later_dated(user, monkeypatch):
+def test_the_start_is_named_as_the_latest_weigh_in_on_today_when_that_one_is_later_dated(user, monkeypatch):
     clock(monkeypatch, NOON_9)
     zone(user, "Pacific/Kiritimati")
     services.log_bodyweight(user.id, {"kg": 90, "date": "2026-10-20"}, "web")
@@ -275,7 +274,8 @@ def test_the_start_is_named_as_the_7_day_average_when_the_only_recent_weigh_in_i
     r = services.set_goal(user.id, {"kind": "bodyweight", "target_value": 75, "start_value": 99,
                                     "target_date": "2026-12-31"}, "web")
     assert r["goal"]["start_value"] == 80.0
-    assert "(the 7-day average)" in r["warnings"][0]
+    assert r["warnings"][0] == ("start_value was ignored: the goal starts from the logged 80 kg (the latest weigh-in, on "
+                                "2026-11-09).")
 
 
 def test_order_free_numbers_do_not_move_as_the_days_pass(user, monkeypatch):
@@ -439,15 +439,22 @@ def test_an_unknown_field_and_nothing_given_name_the_three_goals(user):
     assert names in services.update_settings(user.id, {}, "claude")["fix"]
 
 
-@pytest.mark.parametrize("kind", ["protein", "carbs", "fat", "calories"])
-def test_set_goal_refuses_a_daily_macro_as_a_kind_and_names_update_settings(user, kind):
-    on = (users.today_for(stored(user.id)) + timedelta(days=30)).isoformat()
-    r = services.set_goal(user.id, {"kind": kind, "target_value": 150, "target_date": on}, "claude")
-    assert (r["error"], r["field"]) == ("invalid_field", "kind")
-    assert r["message"] == f"kind '{kind}' is not a goal: a weekly or daily amount is a setting."
-    assert r["fix"] == ("Use one of: lift, bodyweight, measurement, cardio_best, reps, distance, climb, times_weight. A weekly "
-                        "sessions, weekly cardio minutes, daily calorie, protein, carbs or fat target is set with update_settings.")
-    assert tr.check(r["message"], tr.CLAUDE) == [] and tr.check(r["fix"], tr.CLAUDE) == []
+@pytest.mark.parametrize("kind, value, column, says", [
+    ("protein", 150, "protein_target_g", "150 g of protein a day or more"),
+    ("carbs", 150, "carbs_target_g", "150 g of carbs a day or more"),
+    ("fat", 150, "fat_target_g", "150 g of fat a day or more"),
+    ("calories", 2200, "calorie_target_kcal", "2,200 kcal a day or less")])
+def test_set_goal_keeps_a_daily_macro_sent_as_a_kind_as_the_amount_update_settings_sets(user, kind, value, column, says):
+    today = users.today_for(stored(user.id))
+    r = services.set_goal(user.id, {"kind": kind, "target_value": value, "target_date": (today + timedelta(days=30)).isoformat()},
+                          "claude")
+    assert (r["shape"], r["amount"]["value"], r["amount"]["was"], r["amount"]["says"]) == ("amount", value, None, says)
+    assert r["saved"] == f"Saved: {says}, from {formatting.day(today, today)}." and "goal" not in r and "progress" not in r
+    assert r["warnings"] == ["target_date was ignored: an amount is kept to every day or week, so it has no date."]
+    assert getattr(stored(user.id), column) == value
+    assert tr.check(r["saved"], tr.CLAUDE) == [] and tr.check(r["warnings"][0], tr.CLAUDE) == []
+    out = services.set_goal(user.id, {"kind": kind, "target_value": 150_000}, "claude")  # out of its range: refused, and nothing moves
+    assert (out["error"], out["field"]) == ("invalid_field", "target_value") and getattr(stored(user.id), column) == value
 
 
 def test_update_settings_words_name_the_daily_grams_and_keep_the_text_rules(http):

@@ -1,4 +1,4 @@
-"""get_trends: the smoothed weight and its rate, calories, sessions and cardio against the targets, and the
+"""get_trends: the latest weigh-in and how fast weight moves, calories, sessions and cardio against the targets, and the
 maintenance estimate, each worked by hand from a few entries."""
 
 from datetime import timedelta
@@ -46,29 +46,43 @@ def test_an_empty_account(user):
     assert services.get_trends(987654)["error"] == "no_account"
 
 
-def test_the_smoothed_weight_and_its_rate_by_hand(user):
-    for days_ago, kg in ((30, 80), (14, 82), (0, 82)):
+def test_the_weight_now_and_its_rate_by_hand(user):
+    for days_ago, kg in ((30, 80), (20, 81), (10, 82), (0, 82)):
         weigh(user, days_ago, kg)
     bw = services.get_trends(user.id)["bodyweight"]
-    # Smoothed: 80; 80 + 0.1 x 2 = 80.2; 80.2 + 0.1 x 1.8 = 80.38. Rate: (80.38 - 80.2) / 14 x 7 = 0.09.
-    # The rate is worked out from 80.38; the smoothed figures come back at 1 dp: 80.38 is 80.4.
-    assert bw["smoothed"] == 80.4 and bw["rate_per_week"] == 0.09
-    assert bw["rate_window"] == {"from": day(user, -14), "to": day(user, 0), "days": 14}
-    assert bw["now"] == 82 and bw["weigh_ins_28d"] == 2   # the one 30 days back is outside the 28
-    assert bw["series"] == [{"date": day(user, -14), "kg": 82, "smoothed": 80.2},
-                            {"date": day(user, 0), "kg": 82, "smoothed": 80.4}]
+    # The straight line through 0, 10, 20 and 30 days, whose mean is 15, and 80, 81, 82 and 82, whose mean is 81.25:
+    # (-15 x -1.25) + (-5 x -0.25) + (5 x 0.75) + (15 x 0.75) = 35, over 225 + 25 + 25 + 225 = 500, is 0.07 a day, 0.49 a week.
+    assert bw["now"] == 82 and bw["now_on"] == day(user, 0) and bw["rate_per_week"] == 0.49
+    assert bw["rate_window"] == {"from": day(user, -30), "to": day(user, 0), "days": 30, "weighed": 4}
+    assert bw["weigh_ins_28d"] == 3   # the one 30 days back is outside the 28
+    assert bw["series"] == [{"date": day(user, -20), "kg": 81}, {"date": day(user, -10), "kg": 82}, {"date": day(user, 0), "kg": 82}]
+    assert "smoothed" not in bw
 
 
-def test_without_both_ends_the_rate_is_null_and_the_note_says_which(user):
+NO_RATE = "The weekly rate needs weigh-ins on 4 days of the last 6 weeks, with no long break since."
+
+
+def test_with_under_4_days_or_a_long_break_since_the_rate_is_null_and_the_note_says_what_it_needs(user, make_user):
     weigh(user, 0, 80)
     r = services.get_trends(user.id)
     assert r["bodyweight"]["rate_per_week"] is None and r["bodyweight"]["rate_window"] is None
-    assert r["note"] == "The weekly rate needs a weigh-in from 14 to 42 days ago."
+    assert r["note"] == NO_RATE
     services.log_bodyweight(user.id, {"kg": 81, "date": day(user, -20)}, "web")
     services.delete_entry(user.id, "bodyweight", services.get_log(user.id)["days"][0]["weigh_in"]["id"])
     r = services.get_trends(user.id)
-    assert r["note"] == "The weekly rate needs a weigh-in in the last 7 days."
-    assert r["bodyweight"]["now"] == 81 and r["bodyweight"]["smoothed"] == 81
+    assert r["note"] == NO_RATE and r["bodyweight"]["rate_per_week"] is None
+    assert r["bodyweight"]["now"] == 81 and r["bodyweight"]["now_on"] == day(user, -20)
+    for days_ago in (24, 28):
+        weigh(user, days_ago, 81)
+    assert services.get_trends(user.id)["note"] == NO_RATE   # 3 days
+    weigh(user, 32, 81)
+    r = services.get_trends(user.id)
+    assert "note" not in r and r["bodyweight"]["rate_per_week"] == 0
+    other = make_user()
+    for days_ago in (41, 38, 35, 32):  # 4 days, and 32 with none since: over the 21 a record may be silent
+        weigh(other, days_ago, 81)
+    r = services.get_trends(other.id)
+    assert r["note"] == NO_RATE and r["bodyweight"]["rate_per_week"] is None and r["bodyweight"]["now"] == 81
 
 
 def test_calories_by_hand(user):
@@ -150,7 +164,9 @@ def test_another_persons_rows_never_count(user, make_user):
 
 def test_the_how_names_the_rules_it_used(user):
     how = services.get_trends(user.id)["how"]
-    for words in ("alpha 0.1", "last 7 days", "14 to 42 days ago", "7,700", "at least 14",
+    assert "smoothed" not in how and "alpha" not in how
+    for words in ("bodyweight.now is the latest weigh-in, and now_on its day", "the straight line through the days' weigh-ins",
+                  "of the last 6 weeks, at least 4 of them", "7,700", "at least 14",
                   # not the 28 days over 4: a week nobody spoke for is in no average (figures-phase-1.md, 1e)
                   "averages over the last 4 stretches of 7 days, without a stretch that has no training logged"):
         assert words in how, words
@@ -277,8 +293,8 @@ def test_get_days_counts_an_entry_dated_after_today_as_todays(user, monkeypatch)
     assert r["weight"]["latest"] == {"date": day(user, 2), "kg": 79.5}   # last in the one order, its real date
     assert r["weight"]["low"] == {"date": day(user, 2), "kg": 79.5}
     assert r["weeks"][-1] == {"to": day(user, 0), "lift_sessions": 1, "cardio_minutes": 25.0}
-    # The series has one point a day, the mean of its weigh-ins (can-and-cant-switched.md): (80 + 79.5) / 2.
-    assert services.get_trends(user.id)["bodyweight"]["series"][-1]["kg"] == 79.75
+    # The series has one point a day, the last of its weigh-ins (the owner's word, 28 December 2026).
+    assert services.get_trends(user.id)["bodyweight"]["series"][-1]["kg"] == 79.5
     # get_log lists it as its own day; get_days counts it as today's (E2).
     assert [d["food"]["total_kcal"] for d in services.get_log(user.id)["days"]] == [400, 600]
 

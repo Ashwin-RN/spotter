@@ -193,7 +193,10 @@ def test_each_way_of_asking_is_one_page_with_everything_on_it_once(site):
             wanted = ask(uid, *show, over=over)
             title, lead, drawings = page_reads.read(uid, wanted, page=True)
             questions = [r.said for d in drawings for r in d.data if r.which and "question" in pieces.read_name(r)]
-            main = check_one_page(opened(client, web.view_path(wanted)), uid, questions)
+            # goals asked for beside another thing have their amounts for each day and week folded under them, so they have their name
+            beside = [pieces.TITLES["goals"]] if "goals" in show[1:] else []
+            main = check_one_page(opened(client, web.view_path(wanted)), uid, [*questions, *beside])
+            assert [h.text() for h in main.all("h2", "h3", "h4")].count("Goals") == len(beside), show
             assert next(main.all("h1")).text() == plain(title), show
             ids = {n.attrs["id"] for n in main.all() if "id" in n.attrs}
             assert {d.id for d in drawings} <= ids, (show, "a drawing is left out")
@@ -644,7 +647,8 @@ def test_the_longest_of_everything_in_one_day(site):
     text = main.text()
     assert all(f"{100 + n} kcal" in text for n in range(30)) and plain(note) in text
     assert [h.text() for h in main.all("h2", "h3") if h.text() in long] == long
-    assert all(f"{40 + n} kg" in text for n in range(60))
+    for at in range(3):  # each lift's 20 sets in one line, which says the unit once
+        assert f"{40 + at} kg × 5, " + ", ".join(f"{40 + n} × 5" for n in range(at + 3, 60, 3)) in text
     assert len(main.having("class", "change")) == 31  # each food, and the workout once
 
 

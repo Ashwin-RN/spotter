@@ -279,7 +279,7 @@ def test_series_takes_today_always():
     assert inspect.signature(body.series).parameters["today"].default is inspect.Parameter.empty
 
 
-def test_a_weigh_in_dated_after_today_is_today_s_wherever_a_day_is_averaged(site):
+def test_a_weigh_in_dated_after_today_is_today_s_wherever_a_day_is_shown_or_averaged(site):
     client, token, uid, _ = site
     for back, kg in ((9, 82), (8, 82), (1, 80.7), (0, 80)):
         ok(call(client, token, "log", kind="bodyweight", date=(DAY - timedelta(days=back)).isoformat(),
@@ -290,20 +290,21 @@ def test_a_weigh_in_dated_after_today_is_today_s_wherever_a_day_is_averaged(site
     with db.new_session() as s:
         points = [(w.date, w.kg) for w in body.weigh_ins(s, uid, DAY)]
     assert body.series(points, DAY)[-1] == (DAY, 80.5)  # 80 and 81, one day's mean
-    assert asked["series"][-1]["smoothed"] == drawn["points"][-1]["smoothed"]
-    assert drawn["points"][-1]["kg"] == 80.5 and len(drawn["points"]) == 4
+    assert asked["series"][-1]["kg"] == drawn["points"][-1]["kg"] == 81  # what is shown is the later of them, as weighed
+    assert asked["now"] == 81 and len(drawn["points"]) == 4 and not any("smoothed" in p for p in (*asked["series"], *drawn["points"]))
     assert body._trend(points, DAY)["now_avg"] == 80.6  # the week's two days, 80.7 and 80.5
 
 
-def test_the_days_table_gives_a_day_the_average_every_other_read_gives(site):
+def test_the_days_table_gives_a_day_its_last_weigh_in(site):
     client, token, uid, _ = site
     ok(call(client, token, "log", kind="bodyweight", details={"kg": 80, "mode": "reading"}))
     weigh_east(uid, 82)
     for span in ({}, {"from_date": (DAY - timedelta(days=3)).isoformat(), "to_date": DAY.isoformat()}):
         got = ok(services.get_data(uid, {"area": "days", **span}))
         [today] = [r for r in table(got) if r["date"] == DAY.isoformat()]
-        assert today["weight_kg"] == 81, (span, today)
-    assert services.get_log(uid, one_today=True)["days"][0]["mean_kg"] == 81  # the page; asked over chat, each date is its own
+        assert today["weight_kg"] == 82, (span, today)  # the last of the day, as weighed
+    held = services.get_log(uid, one_today=True)["days"][0]
+    assert held["weigh_in"]["kg"] == 82 and held["mean_kg"] == 81  # the page; asked over chat, each date is its own
 
 
 def test_a_weigh_in_is_judged_against_the_average_the_person_is_shown(site):

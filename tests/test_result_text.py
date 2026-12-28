@@ -155,8 +155,10 @@ def refusals(seen: Seen, user_id: int):
                                                                     "avg_hr": 120.5, "machine_kcal": 10_000,
                                                                     "incline_pct": 41, "notes": "a\x00b"},
                                                           "claude"), ("Back Squat", 601, 120.5, 10_000, 41)),
-        ("set_goal kind", lambda: services.set_goal(user_id, {"kind": "calories", "target_value": 2000}, "claude"),
-         ()),
+        ("set_goal kind", lambda: services.set_goal(user_id, {"kind": "marathon", "target_value": 2000}, "claude"),
+         ("marathon",)),
+        ("set_goal amount", lambda: services.set_goal(user_id, {"kind": "calories", "target_value": 200}, "claude"),
+         (200,)),  # an amount a day is a goal too (28 December 2026), refused out of its range
         ("set_goal nothing", lambda: services.set_goal(user_id, {"kind": "bodyweight"}, "claude"), ()),
         ("set_goal ranges", lambda: services.set_goal(user_id, {"kind": "bodyweight", "target_value": 1000.5,
                                                                 "target_date": "2020-01-01", "status": "won"},
@@ -168,8 +170,8 @@ def refusals(seen: Seen, user_id: int):
                                                                 "distance_km": 301, "target_value": 0.5,
                                                                 "target_date": "2027-01-01"}, "claude"), (301, 0.5)),
         ("set_goal measurement", lambda: services.set_goal(user_id, {"kind": "measurement", "measurement_kind": "steps",
-                                                                     "target_value": 10000,
-                                                                     "target_date": "2027-01-01"}, "claude"), ()),
+                                                                     "target_value": 250_000,
+                                                                     "target_date": "2027-01-01"}, "claude"), (250_000,)),
         ("set_goal resting", lambda: services.set_goal(user_id, {"kind": "measurement",
                                                                  "measurement_kind": "resting_hr",
                                                                  "target_value": 55.5, "target_date": "2027-01-01"},
@@ -202,20 +204,21 @@ def refusals(seen: Seen, user_id: int):
 
 
 def widened_lines(user_id: int) -> frozenset:
-    """The plan_line of every open goal in close-call rule 2 (formatting.widen on the unrounded now and
-    plan figures, from goal_charts): the sentences that carry one more decimal."""
+    """The plan_line of every open goal in close-call rule 2 (formatting.widen on the unrounded now and what its
+    sentence stands it against, from goal_charts): the sentences that carry one more decimal. One on its line or ahead stands
+    against the plan, any other against its target."""
     return frozenset(n["plan_line"] for n in services.goal_charts(user_id)["goals"]
                      if n["plan_line"] and n["vs_plan"] != "on the line"
-                     and formatting.widen([n["latest"], n["should_be_today"]],
+                     and formatting.widen([n["latest"], n["target_value" if n["vs_plan"] == "behind" else "should_be_today"]],
                                           goal_service.goal_quantity(n["kind"], n["unit"])))
 
 
-PLAN_FIGURES = re.compile(r"^(?P<now>.+?) now against (?:the target of )?(?P<plan>.+?)(?: on the plan line today)?: ")
+PLAN_FIGURES = re.compile(r"^(?P<now>.+?) now(?: against (?:the target of )?|, from )(?P<plan>.+?)(?: on the plan line today)?: ")
 
 
 def assert_plan_lines_part_their_figures(seen: Seen) -> int:
     """No plan_line shows two equal figures beside a gap: where a sentence has a now figure and a plan
-    figure, the two read differently (close-call rule 2 widens them apart). Returns how many it read."""
+    figure, or the figure it came from, the two read differently (close-call rule 2 widens them apart). Returns how many it read."""
     lines = {text for _, where, text, _, _ in seen.items if where.endswith(".plan_line")}
     pairs = [m for m in (PLAN_FIGURES.match(line) for line in lines) if m]
     same = [m.string for m in pairs if m["now"] == m["plan"]]
@@ -314,7 +317,7 @@ def test_a_four_week_account(make_user):
     assert {"pace", "fastest_pace", "min_per_km"} <= seen.keys()
     assert {"5:54", "No Hiking logged yet."} <= seen.texts()
     assert not any(where.startswith("get_days: ") and where.endswith(".note") for _, where, *_ in seen.items)
-    assert assert_plan_lines_part_their_figures(seen) >= 3   # the seed's three goals, the body weight one rule 2
+    assert assert_plan_lines_part_their_figures(seen) >= 3   # the seed's three goals
     assert not [t for t in seen.texts() if "sample" in t.casefold()]   # decision 3
     seen.assert_clean()
 
@@ -323,8 +326,8 @@ def test_an_edge_case_account(make_user):
     user = make_user(time_zone="UTC", calorie_target_kcal=2000, target_sessions_per_week=3,
                      target_cardio_minutes_per_week=150, add_back_exercise_kcal=True)
     seen = Seen()
-    # A zero rate: the same weight at the rate's two ends, so the smoothed line does not move.
-    for days in (30, 20, 0):
+    # A zero rate: the same weight on the 4 days a rate needs, so the line through them is flat.
+    for days in (30, 20, 10, 0):
         seen.add("log_bodyweight", services.log_bodyweight(user.id, {"kg": 80, "date": ago(days)}, "claude"))
     trends = seen.add("get_trends", services.get_trends(user.id))
     assert trends["bodyweight"]["rate_per_week"] == 0 and ", 0 kg a week" in trends["summary"]
@@ -543,8 +546,8 @@ def test_a_widened_set_widens_only_its_own_texts():
 
 
 def test_every_plan_line_form(make_user, monkeypatch):
-    """Each plan_line template of section E1, from real goals on the fixed day: ahead or behind, on the line,
-    close-call rule 2 (widened, that sentence alone), after the target date (off the line and at the target), and a
+    """Each plan_line template of section E1, from real goals on the fixed day: ahead, on the line, short of it
+    (what is left and by when, the owner's word, 28 December 2026), close-call rule 2 (widened, that sentence alone), after the target date (off the line and at the target), and a
     cardio time in both forms.
     Each goal is set on its start day, so its plan line today is its start; a second entry then moves now."""
     user = make_user(time_zone="UTC")
@@ -561,7 +564,7 @@ def test_every_plan_line_form(make_user, monkeypatch):
     monkeypatch.setattr(db, "utcnow", lambda: NOW)
     say("waist now", services.log_measurement(user.id, {"kind": "waist", "value": 88}, "claude"))
     say("hips now", services.log_measurement(user.id, {"kind": "hips", "value": 90.02}, "claude"))  # at the target
-    # Body weight, rule 2: 80.14 now against a start of 80.08, both 80.1 kg at 1 dp, the gap 0.06 kg.
+    # Body weight: 80.14 now against a start of 80.08, both 80.1 kg at 1 dp, said as weighed. 5.14 kg to 75.
     say("weigh-in", services.log_bodyweight(user.id, {"kg": 80.08}, "claude"))
     say("weight goal", services.set_goal(user.id, {"kind": "bodyweight", "target_value": 75,
                                                    "target_date": "2027-01-31"}, "claude"))
@@ -594,33 +597,40 @@ def test_every_plan_line_form(make_user, monkeypatch):
     every_read(seen, user.id)
     lines = [g["plan_line"] for g in services.get_goals(user.id)["goals"]]
     assert lines == [
-        "88 cm now against the target of 85 cm: 3 cm behind.",
+        "88 cm now, from 90 cm: 3 cm to go. The date was Thu 5 Nov.",
         "90 cm now, at the target.",
-        "80.14 kg now against 80.08 kg on the plan line today: 0.06 kg behind.",
+        "80.14 kg now, from 80.08 kg: 5.1 kg to go by Sun 31 Jan 2027.",
         "On the plan line today, at 116.7 kg.",
-        "66 bpm now against 64 bpm on the plan line today: 2 bpm behind.",
+        "66 bpm now, from 64 bpm: 8 bpm to go by Sun 31 Jan 2027.",
         "29:42 now against 30:00 on the plan line today: 18 seconds ahead.",
         "30:00.6 now against 30:01.2 on the plan line today: 0.6 seconds ahead."]
-    assert widened_lines(user.id) == {lines[2], lines[6]}   # only the two rule 2 sentences are widened
+    assert widened_lines(user.id) == {lines[6]}   # only the rule 2 sentence is widened
     assert set(lines) <= seen.texts()
     assert assert_plan_lines_part_their_figures(seen) == 5
     seen.assert_clean()
 
 
 def test_a_bpm_rule_2_sentence_is_widened_alone(make_user, monkeypatch):
-    """Resting heart rate 64 against a plan line of 63.5: both print 64 bpm, the gap is real, so the sentence says
-    "64.0 bpm". Its trailing zero passes only because that sentence alone is widened."""
-    user = make_user(time_zone="UTC")
+    """Resting heart rate 61 against a plan line of 60.5, on the way up: both print 61 bpm, the gap is real, so the sentence says
+    "61.0 bpm". Its trailing zero passes only because that sentence alone is widened. One short of its line stands against its
+    target alone, 64 against 62, and is not widened."""
+    user, up = make_user(time_zone="UTC"), make_user(time_zone="UTC")
     seen = Seen()
     monkeypatch.setattr(db, "utcnow", lambda: NOW - timedelta(days=10))
     seen.add("resting", services.log_measurement(user.id, {"kind": "resting_hr", "value": 64}, "claude"))
     seen.add("resting goal", services.set_goal(user.id, {"kind": "measurement", "measurement_kind": "resting_hr",
                                                          "target_value": 62, "target_date": ago(-30)}, "claude"))
+    seen.add("resting up", services.log_measurement(up.id, {"kind": "resting_hr", "value": 60}, "claude"))
+    seen.add("resting goal up", services.set_goal(up.id, {"kind": "measurement", "measurement_kind": "resting_hr",
+                                                          "target_value": 62, "target_date": ago(-30)}, "claude"))
     monkeypatch.setattr(db, "utcnow", lambda: NOW)
+    seen.add("resting up now", services.log_measurement(up.id, {"kind": "resting_hr", "value": 61}, "claude"))
     every_read(seen, user.id)
-    line = "64.0 bpm now against 63.5 bpm on the plan line today: 0.5 bpm behind."
-    assert widened_lines(user.id) == {line} and line in seen.texts()
-    assert [f.rule for f in tr.check(line, tr.SUMMARY)] == [tr.TRAILING_ZERO]   # unwidened, "64.0" is caught
+    assert widened_lines(user.id) == set() and "64 bpm now: 2 bpm to go by Thu 10 Dec." in seen.texts()
+    every_read(seen, up.id)
+    line = "61.0 bpm now against 60.5 bpm on the plan line today: 0.5 bpm ahead."  # 2 bpm over 40 days, 10 of them gone
+    assert widened_lines(up.id) == {line} and line in seen.texts()
+    assert [f.rule for f in tr.check(line, tr.SUMMARY)] == [tr.TRAILING_ZERO]   # unwidened, "61.0" is caught
     seen.assert_clean()
 
 
