@@ -45,3 +45,11 @@ def test_a_day_read_on_its_own_a_list_of_days_and_a_page_say_the_later_one_too(p
     assert "Weight: 81 kg, the last of 2 weigh-ins." in read and "80.7" not in read
     rows = services.get_data(person, {"area": "days", "fields": ["date", "weight_kg"], "from_date": ago(0).isoformat()})
     assert [row[-1] for row in rows["rows"]] == [81], rows
+
+
+def test_how_far_it_moved_is_from_the_first_day_s_own_weight(person, diary):
+    diary.weigh(ago(6), 80)
+    diary.weigh(ago(6), 82)
+    diary.weigh(ago(0), 80)
+    diary.save()
+    assert "Weight 80 kg on 17 Dec, the latest weigh-in: down 2 kg since 82 kg on 11 Dec." in str(page_reads.answer(person, ask(person, "weight")))

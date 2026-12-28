@@ -614,7 +614,7 @@ def _undo_edit(s, user: User, row, by) -> dict:
                            "then send the same call again")
         if no_room:
             return no_room
-    if kind == "goal" and values.get("status") == "open" and row.status != "open" \
+    if kind == "goal" and row.kind != fitness_store.AMOUNT and values.get("status") == "open" and row.status != "open" \
             and goals._open_goals(s, user_id) >= goals.GOALS_OPEN:
         return goals.too_many_goals()  # an undo that reopens a goal counts against the cap, as a reopen does
     hold_usda_food(s, kind, values)

@@ -24,8 +24,8 @@ NAME = "towards"
 ASKS = "What are you working towards? A line is enough, and it is fine to skip it."
 HOW = ("They never said it, so ask it now, once: first send update_settings with towards null, which tells Spotter that you ask, then "
        "end this reply with the question, word for word. Leave both out only if they asked for no questions, are upset, or were asked "
-       "this today: it comes another day. If they answer, keep it in their words: a number to reach is a goal, with set_goal; anything else is a note, "
-       "kind aim, with write_log. Then send update_settings with towards, such as [\"goal:3\"] or [\"note:12\"]. If they pass over it, "
+       "this today: it comes another day. If they answer, keep it in their words, with set_goal: "
+       "its number and date if they gave them, else as text. Then send update_settings with towards, such as [\"goal:3\"] or [\"note:12\"]. If they pass over it, "
        "say nothing of it. If they say not to ask such things, send update_settings with suggest_questions false.")
 
 

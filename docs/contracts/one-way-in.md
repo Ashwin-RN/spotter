@@ -125,7 +125,7 @@ One place: `goals.standing(g)`, in `app/services/goals.py`. Every sentence that 
 | Ahead of the plan | "79 kg now against 80 kg on the plan line today: 1 kg ahead." As today |
 | On it | "On the plan line today, at 80 kg." As today |
 | Not there | "80.9 kg now, from 84 kg: 2.9 kg to go by Tue 12 Jan, 1.35 kg a week." |
-| Not likely there by the date | the same, then "At the pace so far it would be 80 kg on that day." |
+| Not likely there by the date | the same, then "At the pace so far it would be 80 kg on that day.", or "At the pace so far it comes no nearer by that day." where the pace ends short of now |
 | The date is past | "80.9 kg now, from 84 kg: 2.9 kg to go. The date was Tue 12 Jan." |
 
 - A headline ends in "on track" or "reached", or has no word after the date. A goal not likely to come is never called on track.
@@ -133,6 +133,15 @@ One place: `goals.standing(g)`, in `app/services/goals.py`. Every sentence that 
   word. Say what is left and what it takes, from plan_line."
 - `goals.pace_words` leaves out the days it is off the line. "Too early to call it on track or behind" becomes "Too early to say
   whether it comes by its date." On the pages, `STATUS_TAGS` and `PLAN_HEADINGS` have no word for it.
+
+**A second opinion on the 2 places, 28 December 2026** (another model, read only). It called the split workable for months, and found 5 faults here,
+all put right and each with a test but the fourth: an amount lowered after moving west was judged by the old one on later days
+(`targets._dated`: a change is never dated after the one that follows it); `amount_of` beside a `goal_id` went past the check of the
+revision; the undo of an amount taken away counted against the cap of 100 goals; the export did not say what a goal of the kind `amount`
+is; `get_data` gave steps, sleep and water only where they had changed.
+
+**Set-up and the follow-up question say the same one way.** What a new person works towards goes to `set_goal`, each thing with its number and
+date if they gave them, else as text. Their order (`towards`) names goals and notes. An amount takes no place in it.
 
 ## For later
 
@@ -220,7 +229,10 @@ with 2 weigh-ins (`body.by_day`), the one the large figure has. A week's point i
 **The six amounts move to `plan_goal`** (left out of the push on 28 December 2026).
 - Why move them: an amount has 2 homes until then, and the history by day has 2 (`target_change` and `plan_change`).
 - What it takes: one migration that writes a row and its changes for each of the six that is set, then drops nothing; `targets.settings`,
-  `put`, `cleared`, `held` and `_now` read the rows. No other file of the services changes. Two places on the pages still read the
-  columns themselves and change with it: `web.py` (whether there is health data to erase) and `signed_in_web.amounts`. The form's and the export's names stay.
+  `put`, `cleared`, `held` and `_now` read the rows, and the first three then take the session. The pages still read the columns themselves
+  and change with it: `web.py` (whether there is health data to erase, `targets_from_form`) and `signed_in_web.amounts`.
+- What it has to know: an account whose history holds only nulls gets no row; an amount taken away keeps the last figure it had, as a
+  row has to have one; `before` is set only where the first value was a figure; and `update_settings` says who changed it (`by`),
+  which it writes as "web" now, as the columns keep no such thing. The form's and the export's names stay.
 - It writes in people's records, so it runs on PostgreSQL first, up and down, with a copy of rows made for it. That run needs the owner's word.
 - Old tests that then change: groups 2 and 3 above, those that set a column by hand and those that count reads or rows.

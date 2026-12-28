@@ -833,7 +833,7 @@ class GoalNumbers(BaseModel):
                     "(a faster time). Null until the first entry says it.")
     target_value: float = Field(description="The target, in unit.")
     target_date: str | None = Field(
-        description="The date to reach it by, YYYY-MM-DD. Null with none: then no pace, no plan line and never behind.")
+        description="The date to reach it by, YYYY-MM-DD. Null with none: then no pace and no plan line.")
     latest: float | None = Field(
         description="Where the person is now. A lift: the best session estimated max in the last 28 days, else "
                     "the latest session's. Body weight: the latest weigh-in. A measurement: "
@@ -1208,7 +1208,7 @@ class SetGoalResult(BaseModel):
     model_config = TOP
 
     kind: str = Field(description="goal, or context for one kept as a note.")
-    shape: str = Field(description="What it was kept as: reach (a target), stay (limits), amount (each day or week) or words (a note).")
+    shape: str | None = Field(default=None, description="What it was kept as: reach (a target), stay (limits), amount (each day or week) or words (a note).")
     id: int | None = Field(default=None, description="The goal's id, or the note's.")
     goal: Goal | None = Field(default=None, description="The goal as saved.")
     amount: Amount | None = Field(default=None, description="The amount as saved.")
@@ -2350,6 +2350,7 @@ class GetDataResult(BaseModel):
     goals: list[OpenGoal] = Field(
         description="The open goals this query is about, each with its plan line, as they stood on its last day.")
     targets: Targets = Field(description="The person's targets.")
+    amounts: dict[str, str] | None = Field(default=None, description=AMOUNTS_TEXT)
     summary: str = Field(description="What came back, in one line, ready to quote.")
     note: str | None = Field(
         default=None,
