@@ -3058,10 +3058,10 @@ def test_an_unrouted_path_is_the_designed_404_signed_out_with_the_page_header(cl
     r = client.request(method, UNROUTED)
     assert_designed(r, 404, NOT_FOUND_OUT, SIGNED_OUT_LINKS, signed_in=False)
     assert "zqwy" not in r.text and "set-cookie" not in r.headers
-    # Signed in it is the same page: an unrouted path carries no session, and leaves the session alone.
+    # Signed in it is in their own frame, with the way to Today, and it leaves the session alone.
     sign_in(client)
     r = client.request(method, UNROUTED + "/deeper")
-    assert_designed(r, 404, NOT_FOUND, SIGNED_OUT_LINKS, signed_in=False)
+    assert_designed(r, 404, NOT_FOUND, [("/today", "Today")], signed_in=True)
     assert "zqwy" not in r.text and "deeper" not in r.text and "set-cookie" not in r.headers
     assert client.get("/settings").status_code == 200
 
