@@ -35,10 +35,12 @@ IN_UNITS = {"weight_rate", "weight_target"}
 IN_DATA = {"minutes", "volume"}
 # exercise-list.md R14: a lift set's time and distance.
 IN_SETS = {"seconds", "metres"}
+# An average in grams or minutes, 1 decimal (29 December 2026).
+IN_AVERAGES = {"grams_avg", "minutes_avg"}
 
 
 def test_every_quantity_has_a_step():
-    assert set(f.STEP) == NAMED_IN_L | IN_C_ONLY | IN_UNITS | IN_DATA | IN_SETS
+    assert set(f.STEP) == NAMED_IN_L | IN_C_ONLY | IN_UNITS | IN_DATA | IN_SETS | IN_AVERAGES
 
 
 @pytest.mark.parametrize("quantity, step", [
@@ -49,7 +51,7 @@ def test_every_quantity_has_a_step():
     ("steps", 1), ("ml", 1), ("servings", 0.01), ("count", 1), ("count_avg", 0.1), ("rate", 0.01),
     ("weight_change", 0.01), ("goal_target", 0.01),
     ("session_time", 1 / 60), ("pace", 1 / 60), ("goal_time", 1 / 60), ("time_pace", 1 / 60),
-    ("time_gap", 1 / 60), ("minutes", 0.1), ("volume", 0.1), ("seconds", 1), ("metres", 0.01),
+    ("time_gap", 1 / 60), ("minutes", 0.01), ("volume", 0.1), ("seconds", 1), ("metres", 0.01),
 ])
 def test_step(quantity, step):
     assert f.STEP[quantity] == pytest.approx(step)
@@ -59,8 +61,8 @@ def test_step(quantity, step):
 
 # (quantity, value, shown). Where rounding applies: at a half, just under it and just over it.
 RULES = [
-    # data-on-request.md: 1 dp, as a number of minutes and as weight x reps.
-    ("minutes", 30.0, "30 min"), ("minutes", 27.25, "27.3 min"), ("minutes", 27.2499, "27.2 min"),
+    # data-on-request.md: a number of minutes, up to 2 dp, and weight x reps, 1 dp.
+    ("minutes", 30.0, "30 min"), ("minutes", 27.25, "27.25 min"), ("minutes", 27.2499, "27.25 min"),
     ("volume", 1500.0, "1,500 kg"), ("volume", 102.25, "102.3 kg"), ("volume", 102.2499, "102.2 kg"),
     # As entered, up to 2 dp, trailing zeros dropped.
     ("weigh_in", 80.0, "80 kg"), ("weigh_in", 80.1, "80.1 kg"), ("weigh_in", 80.25, "80.25 kg"),
@@ -124,6 +126,7 @@ RULES = [
     # Whole; an average up to 1 dp.
     ("count", 3, "3"), ("count", 28, "28"), ("count", 1598, "1,598"), ("count", 2.5, "3"),
     ("count_avg", 3.0, "3"), ("count_avg", 2.75, "2.8"), ("count_avg", 2.7499, "2.7"), ("count_avg", 2.7501, "2.8"),
+    ("grams_avg", 92.25, "92.3 g"), ("grams_avg", 92.0, "92 g"), ("minutes_avg", 20.05, "20.1 min"), ("minutes_avg", 20.0, "20 min"),
     # 2 dp, signed, trailing zeros dropped.
     ("rate", -0.24, "-0.24"), ("rate", 0.5, "+0.5"), ("rate", 1.01, "+1.01"), ("rate", -0.125, "-0.13"),
     ("rate", -0.1249, "-0.12"), ("rate", -0.1251, "-0.13"), ("rate", 1.0, "+1"), ("rate", 1234.5, "+1,234.5"),

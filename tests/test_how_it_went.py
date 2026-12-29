@@ -74,8 +74,8 @@ def test_what_is_done_goes_by_its_figure_a_week(chat):
         chat.send(**run(5, 20 if n >= 84 else 40, n=n))
     said, note, _ = asked(chat, "run")
     # Of the 12 weeks on the graph the first and the last have 2 runs each. The 4 weeks before them had 10 of 20 minutes.
-    assert said.startswith(f"Running: no change since {days(83, 83)}. Running: up 40 min a week since the weeks of {days(111, 84)}, "
-                           "from 50 min to 90 min. ") and note == f"No change since {days(83, 83)}"
+    assert said.startswith(f"Running: up 40 min a week since the weeks of {days(111, 84)}, from 50 min to 90 min. ")
+    assert note == f"Up 40 min a week since the weeks of {days(111, 84)}"  # the card says the same one change
 
 
 def test_the_same_at_both_ends_is_no_change_and_names_no_two_figures(chat):

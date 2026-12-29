@@ -191,7 +191,7 @@ def test_a_held_identity_older_than_a_session_is_not_used(client):
 def test_the_closed_cap_at_the_callback_holds_nothing(web_client):
     client = web_client(signups_per_day=0)
     r = callback(client)
-    assert r.status_code == 403 and "Try again after midnight UTC." in r.text
+    assert r.status_code == 403 and "Try again another day." in r.text
     assert user_count() == 0 and web.NEW_SUBJECT not in session_of(client)
 
 
@@ -200,7 +200,7 @@ def test_the_cap_is_checked_again_at_box_1(web_client, make_user):
     assert callback(client).headers["location"] == SITE + "/consent"  # none made today: held
     make_user()  # another account takes today's one place
     r = send_boxes(client, ALL)
-    assert r.status_code == 403 and "Try again after midnight UTC." in r.text
+    assert r.status_code == 403 and re.search(r"Try again in \d+ hours?\.", r.text)
     assert user_count() == 1 and session_of(client) == {}  # the held identity is dropped
 
 

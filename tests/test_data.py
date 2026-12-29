@@ -451,7 +451,7 @@ def test_each_area_s_rows_carry_their_stored_and_derived_cells(person):
     assert table(data(person, area="saved_foods")) == [{"id": ids["roti"], "name": "Roti", "serving_label": "1 roti",
                                                         "kcal_per_serving": 120, "grams_per_serving": None,
                                                         "protein_g_per_serving": None, "carbs_g_per_serving": None,
-                                                        "fat_g_per_serving": None,
+                                                        "fat_g_per_serving": None, "estimated": False, "macros_estimated": False,
                                                         "times_logged": 1, "last_logged": ago(1).isoformat()}]
     days = table(data(person, area="days", from_date=ago(3).isoformat()))
     assert days == [

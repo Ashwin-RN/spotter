@@ -522,7 +522,7 @@ def test_the_daily_cap_counts_an_account_deleted_today(web_client, seam, ticking
     client.cookies.clear()
     seam.identity = web_auth.Identity("user_01SECOND", "b@example.com", "Bea", None)
     r = sign_in(client)
-    assert r.status_code == 403 and "Try again after midnight UTC." in r.text and user_count() == 0
+    assert r.status_code == 403 and "Try again in 12 hours." in r.text and user_count() == 0
 
 
 def test_make_delete_make_against_a_cap_of_2_reaches_the_cap(web_client, seam, logs, ticking):
@@ -534,7 +534,7 @@ def test_make_delete_make_against_a_cap_of_2_reaches_the_cap(web_client, seam, l
     client.cookies.clear()
     seam.identity = web_auth.Identity("user_01THIRD", "c@example.com", "Cy", None)
     r = sign_in(client)
-    assert r.status_code == 403 and "Try again after midnight UTC." in r.text and user_count() == 1
+    assert r.status_code == 403 and "Try again in 12 hours." in r.text and user_count() == 1
     assert [rec.getMessage() for rec in logs.records].count("Web sign-up refused by the daily cap") == 1
 
 

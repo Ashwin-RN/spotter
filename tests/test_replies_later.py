@@ -160,7 +160,7 @@ def test_a_changed_food_says_what_it_was(send, clock):  # noqa: F811
     clock(0, hour=9)
     one = eat(send)["ids"][0]
     out = services.edit_entry(send.uid, "food_entry", one, {"kcal": 250, "revision": 1}, "claude")
-    assert out["summary"].startswith("Food entry changed: It was 300 kcal."), out["summary"]
+    assert out["summary"].startswith("Food entry changed: calories from 300 kcal to 250 kcal."), out["summary"]
 
 
 def test_a_new_amount_says_what_it_was_and_what_it_makes(send, clock):  # noqa: F811

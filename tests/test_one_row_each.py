@@ -234,7 +234,7 @@ def test_a_measurement_s_link_name_is_its_words_joined():
 LABEL = {"bodyweight": "Weigh-in", "measurement": "Measurement", "lift_session": "Lift session", "food_entry": "Food entry",
          "cardio_entry": "Cardio entry", "climb": "Climb", "day": "Kind of day", "event": "Logged event", "number": "Logged number"}
 SAID = {"bodyweight": "weight from 80 kg to 81 kg", "measurement": "value from 80 cm to 82 cm", "lift_session": "notes changed",
-        "food_entry": "It was 500 kcal", "cardio_entry": "time from 30:00 to 31:00", "climb": "attempts from 3 to 5",
+        "food_entry": "calories from 500 kcal to", "cardio_entry": "time from 30:00 to 31:00", "climb": "attempts from 3 to 5",
         "day": "state from rest day to missed workout", "event": "word from 'flu' to 'a cold'", "number": "value from 7 of 10 to 6 of 10"}
 
 

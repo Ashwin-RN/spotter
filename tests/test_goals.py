@@ -614,8 +614,8 @@ def test_a_cardio_best_goal_refusals(user):
     longer = goal(user, **{**base, "distance_km": 10, "target_value": 55})
     assert longer["goal"]["start_value"] is None                  # a 5 km run says nothing of a 10 km time
     assert longer["saved"].endswith("No start yet: it counts from the first Outdoor Run session of 10 km or more.")
-    one_dp = goal(user, **{**base, "target_value": 27.26})
-    assert one_dp["goal"]["target_value"] == 27.3
+    to_the_second = goal(user, **{**base, "target_value": 27.26})
+    assert to_the_second["goal"]["target_value"] == 27.27  # 27:16
 
 
 def test_a_lift_goal_takes_no_cardio_activity_and_fields_that_do_not_apply_are_warned(user):

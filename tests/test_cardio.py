@@ -141,9 +141,9 @@ def test_ranges(user, field, bad):
     assert rows(user.id) == []
 
 
-def test_minutes_keep_one_decimal_and_other_checks(user):
-    # inputs.md D5: kept at its step with halves away from zero (was round(), half to even: 25.2).
-    assert move(user, "Elliptical", "25.25")["entry"]["minutes"] == 25.3
+def test_minutes_keep_the_second_and_other_checks(user):
+    # Kept at its whole second (29 December 2026): 25.25 is 25:15. Before, at 1 decimal.
+    assert move(user, "Elliptical", "25.25")["entry"]["minutes"] == 25.25
     assert services.log_cardio(user.id, {"exercise": "Elliptical"}, "claude")["error"] == "missing_field"
     assert move(user, notes="a\x00b")["error"] == "invalid_field"
     assert move(user, color="blue")["error"] == "invalid_field"

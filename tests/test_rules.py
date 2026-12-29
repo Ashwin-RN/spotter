@@ -196,7 +196,7 @@ def test_bounded_numbers_keep_their_rule():
     assert rules.bounded("kcal", 0) == (0, None) and rules.bounded("kcal", 5001)[1]["error"] == "invalid_field"
     assert rules.bounded("avg_hr", 120.5)[1]["error"] == "invalid_field"   # whole only
     assert rules.bounded("servings", 1.234) == (1.23, None)
-    assert rules.bounded("minutes", 30.04) == (30.0, None)
+    assert rules.bounded("minutes", 30.04) == (30.0333, None)  # the nearest second, 30:02
     assert rules.bounded("minutes", None)[1]["error"] == "missing_field"
     for bad in (True, "x", float("inf"), 10 ** 400, [1]):
         assert rules.bounded("grams", bad)[1]["error"] == "invalid_field"

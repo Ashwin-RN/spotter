@@ -496,8 +496,8 @@ def test_a_meal_refuses_an_estimate_a_meal_inside_it_its_own_sums_and_a_count_ou
     roti, _, meal = lunch(user)
     one = {"saved_food_id": roti}
     cases = [
-        ([one, {"description": "Rice", "kcal": 200, "estimated": True}], "invalid_field", "Item 2: estimated was sent.",
-         "If the kcal is the person's own, send the item without estimated; else ask them for it. Nothing was saved."),
+        ([one, {"description": "Rice", "kcal": 200, "estimated": True}], "missing_field", "Item 2: portion is missing for an estimate.",
+         "Ask the person once how much they had, then send it as portion in item 2, in their words. Nothing was logged."),
         ([one, {"saved_food_id": meal["id"]}], "invalid_field", "Item 2 is a saved meal itself.",
          "Send that meal's foods as items instead."),
         ([one], "invalid_field", "items holds 1. A meal needs 2 to 30.",
@@ -508,8 +508,6 @@ def test_a_meal_refuses_an_estimate_a_meal_inside_it_its_own_sums_and_a_count_ou
          "Give kcal as a number from 0 to 5,000 on item 2: it is kept as a whole number."),
         ([one, {"saved_food_id": roti, "kcal": 5}], "invalid_field", "Item 2: kcal was sent with saved_food_id.",
          "Leave kcal out: the app supplies the number for a saved or USDA food."),
-        ([one, {"description": "Rice", "kcal": 200, "portion": "a bowl"}], "invalid_field",
-         "Item 2: 'portion' is not a field of a meal's item.", f"Use: {', '.join(food.ITEM_FIELDS)}."),
     ]
     for items, code, message, fix in cases:
         refused = services.save_food(user.id, {"name": "Other", "items": items}, "claude")
@@ -626,10 +624,9 @@ def test_save_food_takes_a_meal_through_mcp_and_its_item_s_unknown_key_is_named(
     assert meal["food"]["kcal_per_serving"] == 420 and meal["food"]["protein_g_per_serving"] is None
     refused = failed(http, token, "save_food", {"name": "X", "items": [{"saved_food_id": roti},
                                                                       {"description": "Rice", "kcal": 200,
-                                                                       "estimated": True}]})
-    assert refused["message"] == "Item 2: 'estimated' is not a field of a meal's item."
-    assert refused["fix"].endswith(" If the kcal is the person's own, send the item without estimated; else ask "
-                                   "them for it. Nothing was saved.")
+                                                                       "source": "you_said"}]})
+    assert refused["message"] == "Item 2: 'source' is not a field of a meal's item."
+    assert refused["fix"] == f"Use: {', '.join(food.ITEM_FIELDS)}."
     logged = ok(http, token, "log", {"kind": "food", "details": {"entries": [{"saved_food_id": meal["id"]}]}})
     assert logged["entries"][0]["kcal"] == 420 and logged["entries"][0]["source"] == "saved_food"
 

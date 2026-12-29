@@ -135,7 +135,7 @@ def test_an_unchanged_save_of_every_kind_in_every_form_writes_nothing(user, cloc
 
 def test_each_form_is_kept_as_log_keeps_it(writer, clock):
     """The forms log takes, kept as log stores them (the note of 2026-11-22): a hold's minutes as whole seconds, a
-    carry's km or miles as metres, a cardio time in seconds as minutes at 1 dp, metres and miles as km at 2 dp, mph
+    carry's km or miles as metres, a cardio time in seconds as minutes at its whole second, metres and miles as km at 2 dp, mph
     as km/h at 2 dp, a weight in lb as kg at 2 dp. Each is the row the same numbers make through log."""
     http, token, account = writer
     sent = [{"exercise": "Plank", "sets": 2, "minutes": 1.5}, {"exercise": "Farmer's Carry", "sets": 2,
@@ -146,8 +146,8 @@ def test_each_form_is_kept_as_log_keeps_it(writer, clock):
     rows = json.loads(stored(made["id"]))
     assert rows[0] == {"exercise": "Plank", "sets": 2, "time_s": 90, "weight_kg": None}
     assert rows[1] == {"exercise": "Farmer's Carry", "sets": 2, "distance_m": 48.28, "time_s": None, "weight_kg": 31.75}
-    assert rows[2] == {"exercise": "Treadmill Walk", "minutes": 1.0, **{**CARDIO_NULLS, "distance_km": 0.15}}
-    assert rows[3] == {"exercise": "Outdoor Run", "minutes": 25.3, **{**CARDIO_NULLS, "distance_km": 4.99,
+    assert rows[2] == {"exercise": "Treadmill Walk", "minutes": 1.0167, **{**CARDIO_NULLS, "distance_km": 0.15}}
+    assert rows[3] == {"exercise": "Outdoor Run", "minutes": 25.25, **{**CARDIO_NULLS, "distance_km": 4.99,
                                                                      "speed_kmh": 11.91}}
     ok(http, token, "log", {"kind": "lifts", "parts": [
         {"movement": "Plank", "minutes": 1.5, "weight_kg": 0, "exact": True},

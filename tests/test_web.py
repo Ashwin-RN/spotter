@@ -542,7 +542,7 @@ def test_signups_closed_shows_its_message_and_fix(web_client):
     client = web_client(signups_per_day=0)
     r = sign_in(client)
     assert r.status_code == 403
-    assert "not taking new accounts" in r.text and "Try again after midnight UTC." in r.text
+    assert "not taking new accounts" in r.text and "Try again another day." in r.text
     assert user_count() == 0
 
 
@@ -3016,6 +3016,7 @@ PAGE_HEADER = {"x-frame-options": "DENY", "x-content-type-options": "nosniff", "
                "strict-transport-security": "max-age=31536000"}
 # Section L's two designed pages: (h1, the message, the fix).
 NOT_FOUND = ("Page not found", "There is nothing here.", "Go back to Today and start from there.")
+NOT_FOUND_OUT = (*NOT_FOUND[:2], "Go back to Home and start from there.")  # signed out, Home is the way on
 PROBLEM = ("Something went wrong", "Spotter could not finish this. If you were saving something, it may not be saved.",
            "Check the page and try again.")
 SIGNED_OUT_LINKS = [("/", "Home"), ("/sign-in", "Sign in")]
@@ -3055,7 +3056,7 @@ def assert_designed(r, status: int, words: tuple[str, str, str], links_: list[tu
 @pytest.mark.parametrize("method", ["GET", "POST", "PUT", "DELETE"])
 def test_an_unrouted_path_is_the_designed_404_signed_out_with_the_page_header(client, method):
     r = client.request(method, UNROUTED)
-    assert_designed(r, 404, NOT_FOUND, SIGNED_OUT_LINKS, signed_in=False)
+    assert_designed(r, 404, NOT_FOUND_OUT, SIGNED_OUT_LINKS, signed_in=False)
     assert "zqwy" not in r.text and "set-cookie" not in r.headers
     # Signed in it is the same page: an unrouted path carries no session, and leaves the session alone.
     sign_in(client)
@@ -3067,12 +3068,12 @@ def test_an_unrouted_path_is_the_designed_404_signed_out_with_the_page_header(cl
 
 def test_a_wrong_method_on_a_page_is_the_404_page(client):
     for method, path in (("GET", "/sign-out"), ("GET", "/settings/export"), ("POST", "/progress")):
-        assert_designed(client.request(method, path), 404, NOT_FOUND, SIGNED_OUT_LINKS, signed_in=False)
+        assert_designed(client.request(method, path), 404, NOT_FOUND_OUT, SIGNED_OUT_LINKS, signed_in=False)
 
 
 def test_without_web_sign_in_the_unrouted_404_offers_home_only(web_client):
     client = web_client(workos_client_id=None, workos_api_key=None)
-    assert_designed(client.get(UNROUTED), 404, NOT_FOUND, [("/", "Home")], signed_in=False)
+    assert_designed(client.get(UNROUTED), 404, NOT_FOUND_OUT, [("/", "Home")], signed_in=False)
 
 
 def test_a_routed_404_keeps_the_signed_in_frame(client):
@@ -3250,7 +3251,7 @@ def test_an_unrouted_path_is_the_404_page_in_both_branches(provider, seam, mcp):
         for path in (UNROUTED, "/mcpx", "/.well-knownx", "/MCP", "/Mcp/x", "/.WELL-KNOWN/x"):
             for method in ("GET", "POST", "PUT", "DELETE", "OPTIONS"):
                 # Without MCP settings there is no site address, so no HSTS, as on every page there.
-                assert_designed(client.request(method, path), 404, NOT_FOUND, offered, signed_in=False, hsts=mcp)
+                assert_designed(client.request(method, path), 404, NOT_FOUND_OUT, offered, signed_in=False, hsts=mcp)
             head = client.head(path)
             assert head.status_code == 404 and head.text == "", path
             assert head.headers["content-type"] == "text/html; charset=utf-8"
@@ -3274,10 +3275,10 @@ def test_under_a_root_path_mcp_and_the_metadata_answer_as_the_parent_did(provide
             assert meta.json()["resource"] == RESOURCE
         else:
             assert (meta.status_code, meta.text) == (404, "Not Found")
-        assert_designed(client.get("/x/nope"), 404, NOT_FOUND, SIGNED_OUT_LINKS if mcp else [("/", "Home")],
+        assert_designed(client.get("/x/nope"), 404, NOT_FOUND_OUT, SIGNED_OUT_LINKS if mcp else [("/", "Home")],
                         signed_in=False, hsts=mcp)
         # A prefix that only looks alike is not stripped: "/xy/mcp" under "/x" is no /mcp.
-        assert_designed(client.get("/xy/mcp"), 404, NOT_FOUND, SIGNED_OUT_LINKS if mcp else [("/", "Home")],
+        assert_designed(client.get("/xy/mcp"), 404, NOT_FOUND_OUT, SIGNED_OUT_LINKS if mcp else [("/", "Home")],
                         signed_in=False, hsts=mcp)
 
 
