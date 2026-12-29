@@ -154,6 +154,22 @@ def test_what_leads_is_the_large_figure_and_the_first_dial(chat):
     assert "figure" not in unknown and names(unknown)[0] == "Protein"
 
 
+def test_a_figure_marked_as_a_guess_says_so_wherever_it_came_from(chat):
+    """The entry's own mark decides, and not who sent it: a food logged from a saved guess is one too."""
+    chat.send(**MEAL)
+    with db.session_scope() as s:
+        entries = s.scalars(select(FoodLog).where(FoodLog.user_id == chat.uid)).all()
+        assert not any(e.estimated for e in entries)
+        user = s.get(User, chat.uid)
+        card = cards._Card(s, user, "log", {}, db.utcnow())
+        tile = lambda: card._day_of_food(card.today, {e.id for e in entries})  # noqa: E731
+        assert "Estimated" not in tile()["note"]
+        entries[0].estimated = True
+        assert tile()["note"].endswith("Estimated.") and [row[1] for row in tile()["foods"][0]].count("") <= 1
+        assert sum("estimated" in row[1] for row in tile()["foods"][0]) == 1
+        s.rollback()
+
+
 def test_a_figure_that_is_not_tracked_can_not_lead(chat):
     pick(chat.uid, lead="fat")
     assert names(chat.tile(**MEAL))[0] == "Calories"

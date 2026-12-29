@@ -409,7 +409,7 @@ class _Card:
                 subjects.without(row.get("summary", "").partition(" changed: ")[2], self.unsaid))))
             was = next((old for _, old, now in changed.values() if now == figure), "") if figure else ""
             pairs = tuple((f"{what} {now}".strip(), old) for what, old, now in changed.values() if not was or now != figure)
-            drawn = {"was": was, "estimated": bool(figure) and getattr(found[0], "source", "") == "claude_estimate",
+            drawn = {"was": was, "estimated": bool(figure) and bool(getattr(found[0], "estimated", False)),
                      "pairs": pairs, "left": self._left_words(left)} if changed else {}
             return [_line(NEW, f"Changed: {name}", " ".join(filter(None, (change or words, self._stands(left, told)))), figure)
                     | {key: value for key, value in drawn.items() if value}]
@@ -811,7 +811,7 @@ class _Card:
         label = e.saved_food.serving_label if e.saved_food_id is not None and e.saved_food else "serving"
         much = e.portion or (formatting.show(e.grams, "grams") if e.grams else
                              f"{formatting.show(e.servings, 'servings')} × {label}" if e.servings else "amount not logged")
-        return much + (", estimated" if e.source == "claude_estimate" else "")
+        return much + (", estimated" if e.estimated else "")
 
     def _tracked(self, day: dict, eaten: list) -> dict[str, tuple]:
         """What the person tracks, by its column: (name, unit, an entry's value, its words, the day's total, the goal, whether it is one to stay under, what is left,
@@ -853,7 +853,7 @@ class _Card:
 
 def _guessed(e, column: str) -> bool:
     """Whether an entry's figure is the assistant's estimate."""
-    return e.source == "claude_estimate" if column == "kcal" else bool(e.macros_estimated)
+    return bool(e.estimated if column == "kcal" else e.macros_estimated)
 
 
 def _under(thing: str) -> bool:
