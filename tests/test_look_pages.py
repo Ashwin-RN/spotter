@@ -31,7 +31,7 @@ def pick(person, **choices):
 
 def send(client, row, **fields):
     page = client.get("/settings").text
-    [form] = [one for one in re.findall(r"<form.*?</form>", page, re.DOTALL) if f'name="asks" value="{row}"' in one]
+    [form] = [one for one in re.findall(r"<form.*?</form>", page, re.DOTALL) if f'name="of_look" value="{row}"' in one]
     hidden = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', form))
     return client.post("/settings", data=hidden | fields)
 
@@ -129,7 +129,7 @@ def test_the_way_back_is_one_button_and_there_only_for_a_look_of_their_own(site)
 
 
 def row(client, asks):
-    [form] = [one for one in re.findall(r"<form.*?</form>", client.get("/settings").text, re.DOTALL) if f'name="asks" value="{asks}"' in one]
+    [form] = [one for one in re.findall(r"<form.*?</form>", client.get("/settings").text, re.DOTALL) if f'name="of_look" value="{asks}"' in one]
     return form
 
 
@@ -143,6 +143,6 @@ def test_with_the_calories_left_out_the_row_of_what_leads_says_what_does(site):
                                         ("colour", {"colour": "standard", "colour_own": "a\x00b"})])
 def test_what_was_refused_is_tied_to_its_words(site, asks, sent):
     client, _ = site
-    [form] = [one for one in re.findall(r"<form.*?</form>", send(client, asks, **sent).text, re.DOTALL) if f'name="asks" value="{asks}"' in one]
+    [form] = [one for one in re.findall(r"<form.*?</form>", send(client, asks, **sent).text, re.DOTALL) if f'name="of_look" value="{asks}"' in one]
     asked = re.findall(r'<input type="(?:radio|checkbox|color)"[^>]*>', form)
     assert 'id="look-error"' in form and asked and all('aria-invalid="true" aria-describedby="look-error"' in one for one in asked)

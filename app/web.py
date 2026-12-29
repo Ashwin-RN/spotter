@@ -2655,8 +2655,8 @@ def look_rows(held: look.Look, refused: str | None = None) -> list[dict]:
 
 
 def look_sent(form) -> dict:
-    """What a row of a person's look asks for, as set_look takes it. asks names the row."""
-    asked = str(form.get("asks") or "")
+    """What a row of a person's look asks for, as set_look takes it. of_look names the row."""
+    asked = str(form.get("of_look") or "")
     if asked == LOOK_BACK:
         return {"standard": True}
     if asked == "hide":
@@ -2675,7 +2675,7 @@ async def look_post(request: Request, user: User, form) -> Response:
     if "too_many_writes" in codes(result):
         return too_many(request, result)
     if failed(result):
-        return await settings_view(request, user, look_refused=str(form.get("asks") or ""), status_code=400)
+        return await settings_view(request, user, look_refused=str(form.get("of_look") or ""), status_code=400)
     return redirect(settings_landing("look", ("saved", "look") if result["changed"] else UNCHANGED))
 
 

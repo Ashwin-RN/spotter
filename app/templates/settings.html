@@ -115,14 +115,14 @@
 {% endif %}
 
 {% if not restricted %}
-{# A person's own look (contract own-look.md): a row and a form a choice, each through set_look. A form names its row in asks, so
+{# A person's own look (contract own-look.md): a row and a form a choice, each through set_look. A form names its row in of_look, so
    saving one leaves the others as they are. The way back is there while a choice is not the standard one. #}
-{% macro look_wrong(asks) %}{% if look_refused == asks %} aria-invalid="true" aria-describedby="look-error"{% endif %}{% endmacro %}
-{% macro look_form(asks) %}<form class="stack" method="post" action="/settings#{{ cards.look }}">
+{% macro look_wrong(of_look) %}{% if look_refused == of_look %} aria-invalid="true" aria-describedby="look-error"{% endif %}{% endmacro %}
+{% macro look_form(of_look) %}<form class="stack" method="post" action="/settings#{{ cards.look }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="{{ card_field }}" value="{{ cards.look }}">
-      <input type="hidden" name="asks" value="{{ asks }}">
-      {{ refusal("look-error", look_error if look_refused == asks else none) }}
+      <input type="hidden" name="of_look" value="{{ of_look }}">
+      {{ refusal("look-error", look_error if look_refused == of_look else none) }}
       {{ caller() }}
       <input type="hidden" name="key" value="{{ form_key() }}">
     </form>{% endmacro %}
