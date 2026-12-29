@@ -34,6 +34,9 @@ from app import db, formatting
 from app.config import get_settings
 from app.models import User
 
+# The refusal once a day's new accounts are made. The day it counts by is UTC's, which is nobody's own, so it says how long
+# to wait, and no hour.
+SIGNUPS_CLOSED = ("signups_closed", "Spotter is not taking any more new accounts today.", "Try again in 24 hours.")
 LAST_SEEN_EVERY = timedelta(minutes=1)
 SUBJECT_MAX, EMAIL_MAX, NAME_MAX, ISSUER_MAX = 255, 320, 128, 255  # the column lengths
 # D23: the direction and invisible marks _clean takes out of what the provider sends, by code point, with every control
@@ -120,8 +123,7 @@ def user_for_identity(subject: str | None, email: str | None, name: str | None,
         now = db.utcnow()
         cap = settings.signups_per_day
         if cap is not None and _signups_today(session, now) >= cap:
-            return error("signups_closed", "Spotter is not taking new accounts for the rest of today.",
-                         "Try again after midnight UTC.")
+            return error(*SIGNUPS_CLOSED)
         user = User(provider=provider, subject=subject, email=email, name=name, issuer=issuer,
                     created_at=now, updated_at=now, last_seen_at=now)
         session.add(user)
@@ -198,8 +200,7 @@ def signups_closed(session: Session | None = None, made_here: tuple = ()) -> dic
     still_there = ({(row.id, row.created_at) for row in session.execute(
         select(User.id, User.created_at).where(User.id.in_([number for number, _ in mine])))} & mine) if mine else set()
     if len(mine) + today - len(still_there) >= cap:
-        return error("signups_closed", "Spotter is not taking new accounts for the rest of today.",
-                     "Try again after midnight UTC.")
+        return error(*SIGNUPS_CLOSED)
     return None
 
 
