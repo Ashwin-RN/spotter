@@ -53,7 +53,6 @@ drawn the lines are the answer.
 
 How somebody is doing as a whole is app/services/review.py's: its sentences lead the trends page and answer, its order is
 theirs, and a goal or a target put beside what was asked for goes by its rule (review.beside, review.tells)."""
-import itertools
 import json
 import logging
 import re
@@ -3009,20 +3008,20 @@ def _drawn(m: _Moment, page: bool) -> tuple[str, str, list[pieces.Drawing]]:
 def _along(m: _Moment, read: Read) -> tuple[str, str] | None:
     """How a thing went by its own line, and since when: ("up 14.2 kg", "9 Oct"), from the first figure on it to the last, by the
     two as they are said. The card has it under the line, and the answer first, so a person is told one change (28 December 2026).
-    Bars are set beside each other where each is of several days, and what is added up in them of as many: a day of food against
-    another says nothing of how it goes, and a week that has begun is less than a whole one. None there, with under 2, and for a
-    line that is not the thing's own, such as how long its workouts were (its name has a "~")."""
+    Bars go by the change the answer has of them (_went), of weeks against weeks: one bar against another is luck, and can say
+    no change where that one is up. None there where each bar is a day, with under 2, and for a line that is not the thing's
+    own, such as how long its workouts were (its name has a "~")."""
     held = [(day, number) for label, points in read.series or () if not label for day, number, _ in points if number is not None]
-    name, adds, total = pieces.read_name(read), read.piece.daily == "amount", pieces.done(read.piece)
-    if total:  # what is done begins with the first bar that has any: one of 0 before it is no start to go by
-        held = list(itertools.dropwhile(lambda mark: not mark[1], held))
+    name = pieces.read_name(read)
     if len(held) < 2 or read.piece.about == "goal" or "~" in name:
         return None
+    if read.piece.daily == "amount":
+        cut, went = m.cut(pieces.MARKS + 1, pieces.done(read.piece)), m.went.get(name)  # a long line of this period, as this one is or not
+        spans = () if cut is None or cut[0] == "day" else dict(m._spans(*cut))
+        if not (went and went.text and all(day in spans for day, _ in held)):
+        change, _, since = went.text.partition(" since ")
+        return _lower(change), since
     days, ends = zip(held[0], held[-1])
-    if adds:
-        unit, size = m.cut(pieces.MARKS + 1, total)  # what a long line of this period is cut in, whether or not this one was
-        spans = {} if unit == "day" else dict(m._spans(unit, size))
-        if not all(day in spans for day, _ in held) or total and spans[days[0]] - days[0] != spans[days[1]] - days[1]:
             return None
     lift = read.piece.name == "lift"
     weighed = read.piece.name == "weight" and m.line_of_weight.by != "week"  # each a weigh-in, as the answer says it, and no average
@@ -3030,7 +3029,6 @@ def _along(m: _Moment, read: Read) -> tuple[str, str] | None:
     change = m.change((ends[-1] - ends[0]) / formatting.convert(1, quantity, m.units), quantity)
     if change != "no change":
         change = f"{change} of help" if read.figure == "least_help" else _noun(change, counts(name)) if not lift and compare.counted(name) else change
-        change += " a day" if adds and not total else ""
     return change, formatting.days(days[0], days[0], m.today)
 
 
