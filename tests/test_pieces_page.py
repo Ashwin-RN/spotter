@@ -254,23 +254,31 @@ def test_which_days_a_lifts_figures_are_of_stands_under_the_lifts(site):
         main = main_of(opened(client, link(uid, *show)))
         assert "two figures are" not in main.having("class", "lead")[0].text(), show
         notes = [n for n in main.all("p") if "two figures are" in n.text()]
-        assert len(notes) == (2 if len(show) == 2 else 1), show
-        if show != ["body"]:  # there the lifts are in the list of areas
+        several = show in (["thigh area"], ["progress"], ["body"])
+        assert len(notes) == several, show
+        # A lift asked for by itself names the day its earlier best was done, once for each.
+        assert main.text().casefold().count("its best is up 9.8 kg since 24 sep. ") == (0 if several else len(show)), show
+        if several and show != ["body"]:  # there the lifts are in the list of areas
             order = [n for n in main.all() if "strip-line" in (n.attrs.get("class") or "").split() or n in notes]
             assert order[0] not in notes, show
-    # An answer has no line for it to stand under: there it is where it was.
-    assert "two figures are" in page_reads.answer(uid, ask(uid, "bench"))["results"][0]["says"][1]
+    says = page_reads.answer(uid, ask(uid, "bench"))["results"][0]["says"]
+    assert "Bench Press: its best is up 9.8 kg since 24 Sep. " in says[0] and not any("two figures are" in text for text in says)
 
 
-def test_a_lift_by_itself_is_one_drawing_with_its_days_under_its_line(site):
+def test_a_lift_by_itself_is_one_drawing_and_what_is_noted_of_it_stands_under_its_line(site):
     client, _, uid, _ = site
     full(Diary(uid))
     held = page_reads.shown(uid, ask(uid, "bench"))
     [drawing] = held.drawings
-    [(lift, note)] = held.under.items()
-    assert lift == "lift:bench-press" and "two figures are" in note
-    [line] = main_of(opened(client, link(uid, "bench"))).having("id", drawing.id)
-    assert line.all("p") and line.text().count(note) == 1
+    assert held.under == {}  # the sentence before its line names the day its two figures go by
+    main = main_of(opened(client, link(uid, "bench")))
+    [line] = main.having("id", drawing.id)
+    assert line.all("p") and "Its best is up 9.8 kg since 24 Sep. " in main.having("class", "lead")[0].text()
+    note = "A note on this lift."
+    held = replace(held, under={"lift:bench-press": note})
+    [part] = view_web._Page(ask(uid, "bench"), held).parts()
+    [(_, under)] = part["strips"].values()
+    assert under.count(note) == 1 and note not in part["drawing"].says
     # A lift with no line has the sentence after its own: none is ever dropped.
     page = view_web._Page(ask(uid, "bench"), replace(held, drawings=[replace(drawing, picture=None)]))
     assert [note in part["drawing"].says for part in page.parts()] == [True]

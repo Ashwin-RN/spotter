@@ -35,7 +35,9 @@ def test_a_line_has_the_answer_s_figures_and_its_link(chat):
     assert len(one["points"]) == 7 and all(words in said for _, _, words, _ in one["points"])
     assert one["of"] == "estimated max" and one["note"]
     assert all(f"{BENCH}: {text[0].lower()}{text[1:]}" in said for text in subjects.sentences(one["note"]))
-    assert card["lead"].startswith(chat.said["summary"]) and one["breaks"] == []
+    change = f"{BENCH}: {one['note'][0].lower()}{one['note'][1:]}. "  # under the line it is of, and so not in the lead too
+    assert one["note"] == "Up 28 kg since 19 Nov" and chat.said["summary"].startswith(change)
+    assert card["lead"].startswith(chat.said["summary"].removeprefix(change)) and one["breaks"] == []
     assert one["low"] <= min(p[1] for p in one["points"]) and one["high"] >= max(p[1] for p in one["points"])
 
 
@@ -43,19 +45,20 @@ def test_a_line_stops_at_a_long_break_and_says_how_long_it_was(chat):
     for n in (80, 77, 73, 70, 20, 17, 13):
         chat.send(**chat.lifts(BENCH, 80, n=n))
     one = line(ask(chat, "bench press"))
-    assert one["breaks"] == [{"after": 3, "says": "No figure for 49 days, 9 Oct to 26 Nov"}]
+    assert one["breaks"] == [{"after": 3, "says": "No figure from 9 Oct to 26 Nov"}]
     assert one["points"][3][0] == ago(70) and one["points"][4][1] is None and one["points"][5][0] == ago(20)
     assert not any("no figure for" in text for text in one["says"])  # said where the line stops, and once
 
 
 def test_the_card_says_which_days_a_lift_s_two_figures_are_of(chat):
-    """The earlier is the best of the days before the graph begins, so the graph's own lowest is another figure."""
+    """The card's change is from the first figure on its graph. The earlier best is of the days before the graph begins, and the
+    answer names its day."""
     for n, kg in ((90, 80), (80, 70), (40, 85), (2, 90)):
         chat.send(**chat.lifts(BENCH, kg, n=n, reps=1))
     one = line(ask(chat, "bench press"))
-    assert "80 to 90 kg" in one["note"] and min(p[1] for p in one["points"] if p[1]) == 70
-    [said] = [text for text in one["says"] if text.startswith("Its two figures are its best of ")]
-    assert said in chat.said["results"][0]["says"]
+    assert one["note"] == "Up 20 kg since 28 Sep" and min(p[1] for p in one["points"] if p[1]) == 70 and one["says"] == []
+    assert (f"{BENCH}: its best is up 10 kg since 18 Sep. {BENCH}: estimated max from 80 kg to 90 kg, "
+            in chat.said["results"][0]["says"][0])
 
 
 def test_a_rest_of_2_weeks_in_a_weekly_habit_is_no_break(chat):
@@ -108,7 +111,7 @@ def test_a_mark_of_several_days_says_which(chat):
         chat.send(**food(("Rice", 1800, {}), n=n))
     days, weeks = line(ask(chat, "calories", over="4w")), line(ask(chat, "calories"))
     assert days["of"] == "" and " to " not in days["points"][-1][3]
-    assert weeks["of"] == "a day, on average" and " to " in weeks["points"][-1][3] and len(weeks["points"]) < 14
+    assert weeks["of"] == "a day on average" and " to " in weeks["points"][-1][3] and len(weeks["points"]) < 14
 
 
 def test_a_goal_s_words_go_with_what_it_is_about(chat):
@@ -214,6 +217,7 @@ def test_a_break_is_named_by_the_days_logged_whatever_a_mark_stands_for(chat, sh
         chat.send(items=[chat.lifts(BENCH, 80, n=n), weigh(80 + n / 100, n=n), food(("Rice", 1800, {}), n=n)])
     begins = min(n for n in range(first + 41, first, -4)) - 1
     one, told = line(ask(chat, show, over=over)), " ".join(chat.said["results"][0]["says"])
-    stretch = f"{begins - last + 1} days, {formatting.days(date.fromisoformat(ago(begins)), date.fromisoformat(ago(last)), date.fromisoformat(ago(0)))}"
-    assert [stop["says"] for stop in one["breaks"]] == [f"No figure for {stretch}"] and f"no figure for {stretch}" in told
+    stretch = formatting.days(date.fromisoformat(ago(begins)), date.fromisoformat(ago(last)), date.fromisoformat(ago(0)))
+    assert [stop["says"] for stop in one["breaks"]] == [f"No figure from {stretch}"]
+    assert f"no figure for {begins - last + 1} days, {stretch}" in told  # how many days that is, the chat has
     assert not any("no figure for" in text for text in one["says"])

@@ -51,12 +51,13 @@ def test_the_figures_go_beside_the_answer_and_make_it_no_longer(ask):
     sent = {**SQUAT, "key": "the-same-call-1"}
     answer = send("tools/call", name="write_log", arguments=sent)
     [tile] = answer["_meta"][page.KEY]["tiles"]
-    assert tile["figure"] == "3 × 5 at 100 kg" and tile["figure"] in answer["structuredContent"]["summary"]
+    assert tile["figure"] == "100 kg" and tile["sets"]["text"] == "3 × 5 at 100 kg"
+    assert tile["figure"] in answer["structuredContent"]["summary"] and tile["sets"]["text"] in answer["structuredContent"]["summary"]
     assert page.KEY not in answer["content"][0]["text"] and "tiles" not in answer["structuredContent"]
     again = send("tools/call", name="write_log", arguments=sent)
     assert again["_meta"][page.KEY]["lines"][0]["name"] == "Already logged: Back Squat"
     refused = send("tools/call", name="write_log", arguments={"kind": "lifts", "parts": [{"movement": "squat", "reps": -1}]})
-    assert refused["isError"] and refused["_meta"][page.KEY]["lines"][0]["name"] == "Not logged"
+    assert refused["isError"] and refused["_meta"][page.KEY]["lines"][0]["name"] == "One try did not go in"
     assert "_meta" not in send("tools/call", name="read_log", arguments={}) or page.KEY not in send(
         "tools/call", name="read_log", arguments={})["_meta"]
 

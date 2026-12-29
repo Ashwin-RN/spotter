@@ -1,4 +1,4 @@
-"""What Settings says a second log still replaces, true on each side of the switch, and the date of an entry's edit form:
+"""That Settings says nothing of a second log, whose weigh-ins stay and whose water and steps add up, and the date of an entry's edit form:
 one it does not carry leaves the entry on its day, a blank one is refused. In-process clients; synthetic data."""
 
 import pytest
@@ -12,10 +12,10 @@ OLD = "A second weigh-in or measurement on a day still replaces the first, which
 EARLIER = "2026-12-10"
 
 
-def test_settings_says_what_a_second_log_replaces_with_every_store_switched(site):
+def test_a_second_weigh_in_stays_and_settings_has_no_line_on_it(site):
     client, _, uid, _ = site
     page = page_of(client, "/settings")
-    assert OLD not in page and "Every weigh-in stays, and water and steps add up." in page
+    assert OLD not in page and "Every weigh-in stays" not in page and "add up" not in page
     for kg in (80, 81):
         ok(services.log_bodyweight(uid, {"kg": kg, "mode": "reading"}, "web"))
     for kind, value in (("waist", 84), ("waist", 85), ("steps", 3000), ("steps", 4000)):

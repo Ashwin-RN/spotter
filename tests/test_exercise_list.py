@@ -515,6 +515,7 @@ def test_each_movement_is_its_row_and_the_views_keep_their_shapes():
 def test_the_rows_file_is_data_only():
     tree = ast.parse(ROWS_FILE.read_text(encoding="utf-8"))
     body = [n for n in tree.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
-    assert [n.target.id for n in body if isinstance(n, ast.AnnAssign)] == ["ROWS", "WORDS"] and len(body) == 2
+    names = [n.target.id if isinstance(n, ast.AnnAssign) else n.targets[0].id for n in body]
+    assert names == ["ROWS", "WORDS", "HEARD_AS"]  # the lists alone, and how a word sounds when it is spoken
     for node in body:
         ast.literal_eval(node.value)  # literals only: nothing to run

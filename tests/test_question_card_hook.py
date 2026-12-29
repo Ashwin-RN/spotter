@@ -33,7 +33,10 @@ def test_the_figures_go_beside_the_answer_and_make_it_no_longer(ask):  # noqa: F
     on("tools/call", name="write_log", arguments=sent)
     answer = figures(on)
     card = answer["_meta"][page.KEY]
-    assert card["title"] and [part["kind"] for part in card["parts"]] == ["list"]  # one session is an entry, and no line yet
+    [part] = card["parts"]
+    [one] = part["lines"]
+    assert card["title"] and part["kind"] == "line" and one["points"] == []  # one session is its figure and its sets, and no line yet
+    assert one["latest"][0] == "116.7 kg" and [(row["figure"], row["blocks"]) for row in one["sets"]] == [("100 kg", ["5", "5", "5"])]
     assert card["view"] == answer["structuredContent"]["links"]["view"]
     assert page.KEY not in answer["content"][0]["text"] and "parts" not in answer["structuredContent"]
 

@@ -69,7 +69,8 @@ def weighed(person):
 @pytest.mark.parametrize("key", list(DAYS))
 def test_the_big_figure_the_read_out_and_the_desc_agree(client, weighed, key, units):
     """On every frame the large figure, the line's last read and its Latest in words are one weigh-in: the frame's
-    latest, as entered, with its date (decisions 8, 8a and 11; signed-in-look.md, 14)."""
+    latest, as entered, with its date (decisions 8, 8a and 11; signed-in-look.md, 14). A year and All go through each week's
+    average, so there the line's last read is that week's, and the figure and the words stay the weigh-in's."""
     if units:
         set_units(weighed, "lb", "mi")
     page = client.get("/progress" if key == "1m" else f"/progress?weight={key}").text
@@ -77,13 +78,19 @@ def test_the_big_figure_the_read_out_and_the_desc_agree(client, weighed, key, un
     assert (latest["kg"], latest["date"]) == (80.25, "2026-11-08")
     card, line = signed_in.panel(page, "Body weight"), signed_in.weight_line(page)
     [big] = card.find_all("p", "big")
-    value, when = big.text().strip(), line["reads"][-1][2]
-    assert when == formatting.on_day(latest["date"], TODAY) == "8 Nov"
-    assert value == line["reads"][-1][3] == formatting.show(latest["kg"], "weigh_in", page=True, units=units)
+    value, when = big.text().strip(), formatting.on_day(latest["date"], TODAY)
+    assert when == "8 Nov" and value == formatting.show(latest["kg"], "weigh_in", page=True, units=units)
     said = value.replace(NB, " ")  # text inside an SVG keeps a plain space
     assert said == ("80.25 kg" if units is None else formatting.show(80.25, "weigh_in", units=LB_MI))
-    assert line["dots"][-1].replace(NB, " ") == f"{when}: {said}"
-    assert line["name"].replace(NB, " ").endswith(f" Latest {said} on {when}.")
+    if key in ("1y", "all"):  # each week's average is a point: 80.6 and 80.25 kg in the week of 2 Nov
+        week = "80.4 kg" if units is None else "177.3 lb"
+        assert [x.replace(NB, " ") for x in line["reads"][-1][2:]] == ["Week of 2 Nov", week, "The average of 2 weigh-ins"]
+        assert line["dots"][-1].replace(NB, " ") == f"Week of 2 Nov: {week}, average of 2"
+        assert line["name"].replace(NB, " ").endswith(f" Latest weigh-in {said} on {when}.")
+    else:
+        assert line["reads"][-1][2:] == [when, value]
+        assert line["dots"][-1].replace(NB, " ") == f"{when}: {said}"
+        assert line["name"].replace(NB, " ").endswith(f" Latest {said} on {when}.")
     assert signed_in.facts(card)["Latest"] == f"{said} on {when}"
     if units:
         assert said.endswith(" lb") and not KG_OR_KM.search(card.text() + line["name"] + str(line["reads"]))

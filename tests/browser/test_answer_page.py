@@ -65,10 +65,15 @@ def said(frame):
     return frame.get_attribute("[role=slider]", "aria-valuetext")
 
 
+def over_the_point(frame) -> str:
+    """What stands over the point that is touched: its figure and its day."""
+    return ", ".join(frame.eval_on_selector_all(".here tspan", "all => all.map(e => e.textContent)")).replace("\u00a0", " ")
+
+
 def test_a_card_is_drawn_in_its_own_letters_and_asks_once_for_its_height(draw):
     frame = draw(card(BENCH))
-    assert frame.inner_text(".big") == "90kg" and frame.inner_text(".when") == "12 Dec" and "estimated max" in frame.inner_text("h3")
-    assert frame.evaluate("document.fonts.size") == 2 and frame.evaluate(f"document.fonts.check('20px \"{cards.TALL}\"')")
+    assert frame.inner_text(".big span") == "90 kg" and frame.inner_text(".when") == "12 Dec" and frame.inner_text(".big small") == "estimated max"
+    assert frame.evaluate("document.fonts.size") == 1 and frame.evaluate(f"document.fonts.check('20px \"{cards.FONT}\"')")
     assert draw.page.evaluate("height") == frame.evaluate("Math.ceil(document.querySelector('.card').getBoundingClientRect().height)")
 
 
@@ -76,10 +81,11 @@ def test_a_card_is_drawn_in_its_own_letters_and_asks_once_for_its_height(draw):
 def test_a_graph_answers_to_mouse_finger_and_keys(draw, one, first):
     frame = draw(card(one))
     rest, box = said(frame), frame.query_selector("[role=slider]").bounding_box()
+    large = frame.inner_text(".top"), frame.inner_text(".big")
     left = (box["x"] + box["width"] * .16, box["y"] + box["height"] * .5)
     frame.focus("[role=slider]")
     draw.page.keyboard.press("Home")
-    assert said(frame) == first and frame.inner_text(".when") == "1 Dec"
+    assert said(frame) == over_the_point(frame) == first and (frame.inner_text(".top"), frame.inner_text(".big")) == large  # the latest stays
     draw.page.keyboard.press("Escape")
     assert said(frame) == rest
     draw.page.mouse.move(*left)
@@ -117,7 +123,7 @@ def test_a_period_that_is_refused_leaves_the_card_as_it_was(draw):
     frame = draw(card(BENCH))
     frame.click("[aria-label='1 year']")
     frame.wait_for_selector(".sorry")
-    assert frame.get_attribute("[aria-pressed=true]", "aria-label") == "12 weeks" and frame.inner_text(".big") == "90kg"
+    assert frame.get_attribute("[aria-pressed=true]", "aria-label") == "12 weeks" and frame.inner_text(".big span") == "90 kg"
 
 
 def test_a_part_is_taken_off_and_put_back(draw):
@@ -151,23 +157,24 @@ def test_what_a_person_typed_is_shown_as_typed_and_stays_inside(draw):
     one = copy.deepcopy(BENCH)
     one["name"] = one["note"] = BAD
     frame = draw(card(one))
-    assert BAD in frame.inner_text("h3") and frame.inner_text(".note") == BAD
+    assert BAD in frame.inner_text("h3") and frame.inner_text(".went") == BAD
     assert frame.query_selector("img") is None and frame.title() == "Spotter"
     assert frame.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def test_with_no_figures_the_answer_s_first_sentence_stands_there(draw):
-    assert draw(structuredContent={"summary": "No food logged yet. More."}).inner_text(".card") == "No food logged yet."
+    assert draw(structuredContent={"summary": "No food logged yet. More."}).inner_text(".card") == "No food logged yet"
     assert "Not read" in draw(isError=True).inner_text(".card")
 
 
 def test_a_line_of_averages_rests_on_the_latest_figure_and_gives_a_week_s_when_touched(draw):
     frame = draw(card(line("weight", "Weight", [(1, 81), (8, 80)], of="", by="Average of each week", latest=["79.4 kg", "12 Dec"])))
-    assert frame.inner_text(".big") == "79.4kg" and frame.inner_text(".when") == "12 Dec" and said(frame) == "79.4 kg, 12 Dec"
+    assert frame.inner_text(".big") == "79.4 kg" and frame.inner_text(".when") == "12 Dec"
+    assert said(frame) == "80 kg, 8 Dec"  # the line's last dot is a week's average, as on the pages
     assert frame.inner_text(".by") == "Average of each week"
     frame.focus("[role=slider]")
     frame.press("[role=slider]", "Home")
-    assert frame.inner_text(".big") == "81kg" and said(frame) == "81 kg, 1 Dec"
+    assert said(frame) == over_the_point(frame) == "81 kg, 1 Dec" and frame.inner_text(".big") == "79.4 kg"
 
 
 @pytest.mark.parametrize("days, dots", [((1, 4, 8, 12), 4), ((1, 2, 3, 30), 4), (range(1, 31), 0)], ids=["room", "3 close days", "a month of days"])

@@ -220,6 +220,10 @@ def test_a_number_of_workouts_says_what_is_in_it_and_what_is_not(diary, logged, 
             BESIDE[kind](diary, n)
     mark(diary.save().uid, "training", "trained", *marked)
     [held] = says(diary.uid, "workouts", over="4w")
+    if any(n >= 28 for back in (*logged.values(), marked) for n in back):  # training in the 4 weeks before too: the change goes first
+        change, told = held[0].split(". ", 1)
+        assert change == "Workouts: down 1 a week since the weeks of 23 Oct to 19 Nov, from 2 to 1 workout"
+        held = [told, *held[1:]]
     assert held[0].startswith(f"Workouts: {count} workout")
     said = " ".join(x for x in held if x.startswith(("That is", "Not counted")))
     assert said == words

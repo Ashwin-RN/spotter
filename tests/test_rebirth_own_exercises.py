@@ -207,15 +207,16 @@ def test_the_resolver_takes_the_persons_alias_then_their_own_name_then_the_share
     assert said.startswith("Added Back Squat "), said
 
 
-def test_fuzzy_matching_never_picks_an_own_exercise(person):
+def test_fuzzy_matching_offers_an_own_exercise_first_and_never_picks_it(person):
     make(person)
     out = lift_log(person, "Zorbo Sled Driv", 60)
     assert out["error"] == "unknown_exercise", out
-    assert SLED not in json.dumps(out)
+    assert out["closest"][0] == SLED and out["fix"].startswith(f"Closest names: {SLED}, "), out  # asked about, and not written
+    assert not any(day["sessions"] for day in ok(services.get_log(person))["days"])
     with db.new_session() as s:
         names = [e.name for e in common.exercises(s, "lift", person)]
     assert rules.match_exercise("Zorbo Sled Driv", names)[0] is None
-    assert SLED not in rules.match_exercise("Zorbo Sled Driv", names)[1]
+    assert rules.match_exercise("Zorbo Sled Driv", names)[1][0] == SLED
 
 
 def test_a_hidden_own_exercise_is_no_longer_matched_and_its_entries_stay(person):

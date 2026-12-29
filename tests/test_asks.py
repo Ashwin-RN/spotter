@@ -131,7 +131,7 @@ def test_one_a_day_in_all_and_the_one_asked_longest_ago_goes_first(send, clock):
     trained_before(send, 2)
     trained_before(send, 1)
     first = eat(send)["ask"]
-    assert first["question"] == "Was Wednesday rest, or missed?"
+    assert first["question"] == "No workout is logged on Tuesday or Wednesday. Were they rest days, or missed?"
     assert "ask" not in eat(send) and "ask" not in weigh(send, 80.2)
     clock(1)
     assert eat(send)["ask"]["question"] == FOOD

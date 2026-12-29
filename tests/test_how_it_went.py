@@ -26,28 +26,30 @@ def days(first, last):
 
 
 def test_a_lift_says_since_when_and_what_its_two_figures_are_the_best_of(chat):
-    """80 is the best of the 4 weeks before the graph begins, so the graph's own lowest is another figure: 70."""
+    """80 is the best of the 4 weeks before the graph begins, so the graph's own first is another figure: 70. The change along the
+    graph goes first, and is the card's."""
     for n, kg in ((90, 80), (80, 70), (40, 85), (2, 90)):
         chat.send(**chat.lifts(BENCH, kg, n=n, reps=1))
     said, note, rest = asked(chat, "bench press")
-    assert said == (f"{BENCH}: up 10 kg since the best of {days(111, 84)}. {BENCH}: estimated max 80 to 90 kg, 3 sessions in these "
-                    "12 weeks.")
-    assert note == f"Up 10 kg since the best of {days(111, 84)}. Estimated max 80 to 90 kg, 3 sessions in these 12 weeks."
-    assert rest == [f"Its two figures are its best of {days(111, 84)} and of {days(27, 0)}."]
+    assert said == (f"{BENCH}: up 20 kg since {days(80, 80)}. {BENCH}: its best is up 10 kg since {days(90, 90)}. {BENCH}: estimated "
+                    "max from 80 kg to 90 kg, 3 sessions in these 12 weeks.")
+    assert note == f"Up 20 kg since {days(80, 80)}" and rest == []
 
 
 def test_a_lift_begun_inside_the_period_is_set_beside_its_own_first_days(chat):
     for n, kg in ((30, 60), (20, 65), (10, 70), (2, 75)):
         chat.send(**chat.lifts(BENCH, kg, n=n, reps=1))
     said, *_ = asked(chat, "bench press")
-    assert said.startswith(f"{BENCH}: up 10 kg since the best of {days(30, 16)}. {BENCH}: estimated max 65 to 75 kg, ")
+    assert said == (f"{BENCH}: up 15 kg since {days(30, 30)}. {BENCH}: its best is up 10 kg since {days(20, 20)}. {BENCH}: estimated "
+                    "max from 65 kg to 75 kg, 4 sessions so far.")
 
 
 def test_less_help_is_said_as_help_and_not_as_a_loss(chat):
     for n, help_ in ((90, 25), (40, 25), (2, 20)):
         chat.send(**chat.lifts("Assisted Pull-Up", -help_, n=n))
     said, *_ = asked(chat, "assisted pull-up")
-    assert said.startswith(f"Assisted Pull-Up: down 5 kg of help since the best of {days(111, 84)}. ")
+    assert said.startswith(f"Assisted Pull-Up: down 5 kg of help since {days(40, 40)}. Assisted Pull-Up: its best is down 5 kg of help "
+                           f"since {days(90, 90)}. ")
 
 
 @pytest.mark.parametrize("on", [(1,), (30,), (30, 24)])
@@ -64,14 +66,16 @@ def test_food_goes_by_the_average_of_a_day(chat):
     said, note, _ = asked(chat, "calories")
     assert said.startswith(f"Food: down 500 kcal a day since the average of {days(111, 84)}, from 2,400 kcal to 1,900 kcal. Food: 1,900 "
                            "kcal a day on average, over 8 logged days, ")
-    assert note.startswith("Down 500 kcal a day since ")
+    assert note == ""  # its bars are a day each, and one day of food against another says nothing of how it goes
 
 
 def test_what_is_done_goes_by_its_figure_a_week(chat):
     for n in range(111, 0, -3):
         chat.send(**run(5, 20 if n >= 84 else 40, n=n))
     said, note, _ = asked(chat, "run")
-    assert said.startswith("Running: up ") and f" a week since the weeks of {days(111, 84)}, from " in said and note.startswith("Up ")
+    # Of the 12 weeks on the graph the first and the last have 2 runs each. The 4 weeks before them had 10 of 20 minutes.
+    assert said.startswith(f"Running: no change since {days(83, 83)}. Running: up 40 min a week since the weeks of {days(111, 84)}, "
+                           "from 50 min to 90 min. ") and note == f"No change since {days(83, 83)}"
 
 
 def test_the_same_at_both_ends_is_no_change_and_names_no_two_figures(chat):

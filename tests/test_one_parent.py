@@ -148,6 +148,11 @@ class Said:
         """The sentences that begin with this, such as a lift's own among every lift."""
         return "\n".join(line for line in self.text(show, **when).split("\n") if line.startswith(starts))
 
+    def over_all(self, lift) -> str:
+        """What a lift's sessions are over: all there is only for one that is as old as the record, else its own time so far."""
+        [began] = re.findall(r", from the day given: (\d+ \w+(?: \d{4})?) ", self.line(lift, f"{lift}, from", over="all"))
+        return "in all there is" if began == on(self.out("progress", over="all")["from"], False) else "so far"
+
     def goal(self, g) -> str:
         """What is said of one goal among them all: from its name to the one after it."""
         whole = self.text("goals")
@@ -288,7 +293,7 @@ SAID = {
     "closed[].target_date": lambda a, v, g, *_: (f" by {on(v)}: ", a.line("closed goals", g["label"])),
 
     "lifts[].exercise": lambda a, v, *_: (f"{v}: ", a.line("progress", v)),
-    "lifts[].sessions": lambda a, v, x, *_: (f", {v} sessions in all there is.", a.line(x["exercise"], x["exercise"], over="all")),
+    "lifts[].sessions": lambda a, v, x, *_: (f", {v} sessions {a.over_all(x['exercise'])}.", a.line(x["exercise"], x["exercise"], over="all")),
     "lifts[].last_trained": lambda a, v, x, *_: (f"{x['exercise']}: {(DAY - date.fromisoformat(v)).days} days, last on {on(v, False)}",
                                                 a.text("days since each lift")),
     "lifts[].current_estimated_max_kg": lambda a, v, x, *_: (f" {formatting.show(v, 'estimated_max')}, ", a.line("progress", x["exercise"])),
@@ -350,15 +355,17 @@ for where in ("lifts[].", "lift."):  # how a lift moved, the same of each and of
         return lambda a, v, m, x, *_: (says(v, m), a.line(name, x["exercise"]))
     SAID |= {f"{where}moved[].{field}": says for field, says in {
         "now": of(lambda v, m: f" {shown(m['measure'], v)}, "),
-        "twelve_weeks_ago": of(lambda v, m: f": estimated max {formatting.show(v, 'estimated_max').split()[0]} to " if m["measure"] ==
-                               "estimated_max_kg" else f": {shown(m['measure'], v).split()[0]} to "),
+        "twelve_weeks_ago": of(lambda v, m: f": estimated max from {formatting.show(v, 'estimated_max')} to " if m["measure"] ==
+                               "estimated_max_kg" else f": from {shown(m['measure'], v)} to "),
         "change_12_weeks": of(lambda v, m: f"Over 12 weeks: +{shown(m['measure'], v)} (+{m['change_12_weeks_pct']}%)."),
         "change_12_weeks_pct": of(lambda v, m: f"Over 12 weeks: +{shown(m['measure'], m['change_12_weeks'])} (+{v}%)."),
         "change_1_year": of(lambda v, m: f"Over a year: +{shown(m['measure'], v)} (+{m['change_1_year_pct']}%)."),
         "change_1_year_pct": of(lambda v, m: f"Over a year: +{shown(m['measure'], m['change_1_year'])} (+{v}%)."),
         "best.value": lambda a, v, b, m, x, *_: (f"{formatting.show(v, UNITS[m['measure']])} on {on(b['date'])}, ", a.line("best", x["exercise"])),
         "best.sessions_since": lambda a, v, b, m, x, *_: (f"on {on(b['date'])}, {v} session", a.line("best", x["exercise"])),
-        "sessions_last_12_weeks": of(lambda v, m: f", {v} sessions in these 12 weeks."),
+        # A lift first logged in these 12 weeks has all its sessions in them, and its record is not said to be longer than it is.
+        "sessions_last_12_weeks": lambda a, v, m, x, *_: (
+            f", {v} sessions {'so far' if v == x['sessions'] else 'in these 12 weeks'}.", a.line("progress", x["exercise"])),
         "sessions_12_weeks_before": lambda a, v, m, x, *_: (f"of the last 12 weeks, and on {v} of the 12 before.",
                                                             a.text(f"{x['exercise']} plateau"))}.items()}
 GOALS_AT = ("goals[].", "lift.goal.", "lift.goals[].")

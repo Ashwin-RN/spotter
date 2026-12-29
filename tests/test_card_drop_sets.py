@@ -25,7 +25,8 @@ def test_a_drop_set_is_one_block_of_its_parts_and_3_sets_read_as_3(chat):
     first, second, third = tile["sets"]["blocks"]
     assert (first, second) == ("8", "8") and third["parts"] == [["8", 80], ["6", 60], ["8", 40]]
     assert third["says"] == "Set 3: 80 kg × 8, then 60 × 6, then 40 × 8"
-    assert tile["figure"] == "3 sets" and "then 60 × 6, then 40 × 8" in tile["note"] and tile["sets"]["load"] == "up to 80 kg"
+    assert tile["figure"] == tile["sets"]["load"] == "80 kg" and tile["sets"]["text"] == "80 kg × 8, 8, 8, then 60 × 6, then 40 × 8"
+    assert tile["sets"]["under"] == [[""], [""], ["", "60 kg", "40 kg"]]  # each drop's weight stands under its own step
 
 
 def test_a_rest_pause_has_parts_of_one_weight(chat):
@@ -39,7 +40,9 @@ def test_the_set_after_a_drop_set_is_the_next_one(chat):
 
 
 def test_one_drop_set_alone_is_1_set(chat):
-    assert chat.tile(**send(done(80, 8), done(60, 6, True), done(40, 8, True)))["figure"] == "1 set"
+    tile = chat.tile(**send(done(80, 8), done(60, 6, True), done(40, 8, True)))
+    [block] = tile["sets"]["blocks"]
+    assert tile["figure"] == "80 kg" and block["parts"] == [["8", 80], ["6", 60], ["8", 40]]
 
 
 def test_a_drop_set_among_other_lifts_keeps_its_own_parts(chat):
@@ -54,11 +57,11 @@ def test_a_drop_with_no_weight_on_it_is_still_a_part(chat, kg):
     assert block["parts"] == [["8", 0], ["4", 0]]
 
 
-def test_a_lift_with_its_line_has_its_blocks_too_only_when_a_set_has_parts(chat):
+def test_a_lift_with_its_line_has_its_blocks_too_whether_a_set_has_parts_or_not(chat):
     for n in (21, 14, 7):
         chat.send(**chat.lifts(BENCH, 75, n=n))
     plain = chat.tile(**chat.lifts(BENCH, 77.5, n=3))
-    assert "trail" in plain and "sets" not in plain
+    assert "trail" in plain and plain["sets"]["blocks"] == ["5", "5", "5"]
     dropped = chat.tile(**send(*DROPS))
     assert "trail" in dropped and [b if isinstance(b, str) else len(b["parts"]) for b in dropped["sets"]["blocks"]] == ["8", "8", 3]
 

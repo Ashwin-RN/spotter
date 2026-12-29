@@ -136,7 +136,7 @@ def test_the_pages_figures_are_the_other_reads_own(diary):
     out, whole = page_reads.answer(uid, ask(uid, "trends")), review.get_trends(uid)["summary"]
     assert whole in said(out) and whole.startswith(out["summary"])  # whole in its result; its summary is as much as fits
     moved = progress.get_progress(uid, "Bench Press")["lift"]["moved"][0]
-    assert f"estimated max {moved['twelve_weeks_ago']:g} to {moved['now']:g} kg" in said(page_reads.answer(uid, ask(uid, "bench")))
+    assert f"estimated max from {moved['twelve_weeks_ago']:g} kg to {moved['now']:g} kg" in said(page_reads.answer(uid, ask(uid, "bench")))
 
 
 def test_an_answer_no_link_can_say_in_full_has_none_and_says_so(diary):

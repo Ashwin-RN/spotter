@@ -213,14 +213,20 @@ def said(today, n, year=False):
     return f"{on.day} {on:%b}" + (f" {on.year}" if year else "")
 
 
+def stretch(today, first, last):
+    """Two days as a range: the month once when both are in it."""
+    one, other = (today - dt.timedelta(days=n) for n in (first, last))
+    return f"{one.day if one.month == other.month else said(today, first)} to {said(today, last)}"
+
+
 def test_before_and_after_the_flu_with_their_days_and_no_cause(asked):
     user_id, today, verdict, answer = asked("figures_flu")
     d = lambda n: said(today, n)  # noqa: E731
     spotters = answer("bench around flu")
     # The constants and Spotter agree, each by its own sum, and the record has 28 days each side.
     (before, after), (last, first) = figures.flu_figures()[:2]
-    assert f"Before, {d(61)} to {d(34)}: {before:.1f} kg on average, on 8 days." in spotters
-    assert f"After, {d(28)} to {d(1)}: {after:.1f} kg on average, on 8 days." in spotters
+    assert f"Before, {stretch(today, 61, 34)}: {before:.1f} kg on average, on 8 days." in spotters
+    assert f"After, {stretch(today, 28, 1)}: {after:.1f} kg on average, on 8 days." in spotters
     assert f"was {last:g} kg on {d(36)}, the first one after {first:.1f} kg on {d(27)}" in spotters
     assert verdict(spotters) == []
     b, a = f"{before:.1f} kg", f"{after:.1f} kg"

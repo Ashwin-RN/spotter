@@ -237,8 +237,8 @@ def test_every_page_breaks_a_line_at_the_same_day(site, held):
     for path, days in ((f"/day/{DAY}", before), ("/progress", before), ("/progress?weight=3m", len(SILENT[held]) - 1)):
         page = client.get(path).text
         line, runs = signed_in.weight_line(page), joined_dots(page)
-        assert len(line["dots"]) == days + 1 and line["lined"] == (days + 1 >= 5)  # under 5 days, dots alone
-        assert [len(run) for run in runs] == ([days, 1] if line["lined"] else []), path
+        assert len(line["dots"]) == days + 1 and line["lined"]  # a line from the 2nd day on
+        assert [len(run) for run in runs] == [days, 1], path
     for frame in ("1m", "3m"):
         assert len(lines(client.get(f"/progress/back-squat?range={frame}").text, "progress-chart")) == (joined or frame == "3m")
     for name in ("weight", "lift:back-squat"):

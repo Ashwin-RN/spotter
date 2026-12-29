@@ -50,7 +50,7 @@ def draw(chromium):
 def test_a_card_is_drawn_in_its_own_letters_and_asks_for_its_height(draw):
     frame = draw({"tiles": [LIFT], "lines": [{"mark": "new", "name": "Steps", "figure": "8,400"}]})
     assert frame.inner_text(".figure") == "3 × 5 at 100 kg".replace("0 kg", "0\u00a0kg") and frame.inner_text(".lines strong") == "8,400"
-    assert frame.evaluate("document.fonts.size") == 2 and frame.evaluate(f"document.fonts.check('20px \"{cards.TALL}\"')")
+    assert frame.evaluate("document.fonts.size") == 1 and frame.evaluate(f"document.fonts.check('20px \"{cards.FONT}\"')")
     assert draw.height == frame.evaluate("Math.ceil(document.querySelector('.log').getBoundingClientRect().height)")
 
 
@@ -79,11 +79,11 @@ def test_red_is_for_what_is_over_a_goal_to_stay_under_and_for_nothing_else(draw)
 
 @pytest.mark.parametrize("card, last", [(FOOD, "Left today, 780 kcal"), (LIFT, "15 Dec, 116.7 kg")], ids=["a dial", "a line"])
 def test_a_graph_answers_to_mouse_finger_and_keys(draw, card, last):
-    frame = draw({"tiles": [card], "lines": []})
-    said = lambda: frame.get_attribute("[role=slider]", "aria-valuetext")
-    rest, box = said(), frame.query_selector("[role=slider]").bounding_box()
+    frame, graph = draw({"tiles": [card], "lines": []}), ".dials [role=slider], .trail[role=slider]"  # a lift's sets are read by hand too, over it
+    said = lambda: frame.get_attribute(graph, "aria-valuetext")
+    rest, box = said(), frame.query_selector(graph).bounding_box()
     middle = (box["x"] + box["width"] * .45, box["y"] + box["height"] * .6)
-    frame.focus("[role=slider]")
+    frame.focus(graph)
     draw.page.keyboard.press("End")
     assert said() == last
     draw.page.keyboard.press("Escape")
@@ -98,12 +98,12 @@ def test_a_graph_answers_to_mouse_finger_and_keys(draw, card, last):
     draw.page.mouse.click(*middle)
     draw.page.mouse.move(1, 1)
     assert said() == rest
-    assert frame.evaluate("getComputedStyle(document.querySelector('[role=slider]')).touchAction") == "pan-y"
+    assert set(frame.eval_on_selector_all("[role=slider]", "all => all.map(e => getComputedStyle(e).touchAction)")) == {"pan-y"}
 
 
 @pytest.mark.parametrize("answer, words", [
-    ({"structuredContent": {"summary": "Weigh-in 80 kg on Mon 28 Dec. More."}}, "Logged Weigh-in 80 kg on Mon 28 Dec."),
-    ({"structuredContent": {"error": "invalid"}, "isError": True}, "Not logged The chat says why."),
+    ({"structuredContent": {"summary": "Weigh-in 80 kg on Mon 28 Dec. More."}}, "Logged Weigh-in 80 kg on Mon 28 Dec"),
+    ({"structuredContent": {"error": "invalid"}, "isError": True}, "One try did not go in What went in has a card of its own"),
     ({}, "Logged")], ids=["a log", "a refusal", "nothing at all"])
 def test_a_card_whose_figures_were_kept_back_is_1_plain_line(draw, answer, words):
     assert " ".join(draw(**answer).inner_text(".lines").split()) == words
@@ -134,7 +134,7 @@ def test_a_drop_set_is_one_block_that_steps_down_on_one_base_line(draw, many):
     frame = draw({"tiles": [tile], "lines": []})
     assert frame.locator(".blocks").first.evaluate("e => e.children.length") == 3
     high, middle, low = frame.evaluate(STEPS)
-    full = frame.evaluate("document.querySelector('.blocks > i').getBoundingClientRect().height")
+    full = frame.evaluate("document.querySelector('.blocks .part > i').getBoundingClientRect().height")
     assert high[0] == full and middle[0] == pytest.approx(full * .75, abs=.5) and low[0] == pytest.approx(max(18, full / 2), abs=.5)
     assert high[1] == middle[1] == low[1] and high[3] == middle[2] and middle[3] == low[2]  # one base line, and no gap
 
@@ -162,7 +162,8 @@ def test_a_drop_set_says_itself_when_touched_and_nothing_moves(draw, many):
     draw.page.keyboard.press("End")
     assert DROP["says"] in said()
     draw.page.keyboard.press("ArrowLeft")
-    assert "Estimated max" in said() and not frame.is_visible(".tag")
+    assert "Estimated max" in said() and frame.is_visible(".tag") == (not many)  # of one lift, the sets' own words stand there too
+    assert many or frame.inner_text(".tag") == "Estimated max 100 kg"
 
 
 BENCH_LINE = {"says": "Estimated max, since 7 Dec", "reads": "95 to 100 kg", "breaks": [], "points": [
@@ -170,17 +171,18 @@ BENCH_LINE = {"says": "Estimated max, since 7 Dec", "reads": "95 to 100 kg", "br
 
 
 @pytest.mark.parametrize("many", [False, True], ids=["one thing", "2 things"])
-def test_a_drop_set_stands_between_the_words_and_the_line_and_is_touched_on_its_own(draw, many):
+def test_a_drop_set_stands_between_the_figure_and_the_words_and_is_touched_on_its_own(draw, many):
     tile = bench("8", "8", DROP, figure="3 sets", note="Up from 97 kg.", trail=BENCH_LINE)
     frame = draw({"tiles": [tile, bench("5", figure="1 set")] if many else [tile], "lines": []})
 
     def box(what):
         return frame.locator(what).first.bounding_box()
-    note, steps, line = box(".note"), box(".steps"), box(".graph")
-    assert note["y"] + note["height"] <= steps["y"] and steps["y"] + steps["height"] <= line["y"]
+    figure, steps, note, line = order = [box(".figure"), box(".steps"), box(".note"), box(".graph")]
+    assert all(over["y"] + over["height"] <= under["y"] for over, under in zip(order, order[1:]))
     size = "JSON.stringify(document.querySelector('.log').getBoundingClientRect())"
     before = frame.evaluate(size)
     draw.page.mouse.move(steps["x"] + steps["width"] * .8, steps["y"] + steps["height"] * .9)
     assert frame.locator(".tag:visible").inner_text() == DROP["says"] and frame.evaluate(size) == before
     draw.page.mouse.move(line["x"] + 2, line["y"] + line["height"] / 2)
-    assert not frame.locator(".tag:visible").count() and "95 kg" in frame.locator(".figure").first.inner_text().replace("\xa0", " ").lower()
+    assert not frame.locator(".tag:visible").count() and "95 kg" in frame.locator(".here:visible").inner_text().replace("\xa0", " ").lower()
+    assert frame.locator(".figure").first.inner_text() == "3 sets"  # the large figure stays

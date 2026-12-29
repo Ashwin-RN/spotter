@@ -32,12 +32,13 @@ def test_the_script_reads_the_figures_where_the_answer_puts_them():
     assert f"const KEY = '{cards.KEY}';" in SCRIPT
 
 
-def test_the_tall_letters_are_one_word_and_each_font_has_its_licence():
+def test_both_cards_hold_one_font_and_it_has_its_licence():
     held = lambda page: [f["name"] for f in json.loads(re.search(r'id="fonts">(.*?)</script>', page).group(1))]
-    assert held(cards.page("Bebas Neue")) == ["DM Sans", "Bebas Neue"] and held(cards.page("DM Sans")) == ["DM Sans"]
-    assert cards.page(cards.TALL) == cards.PAGE and set(cards.TALL_LETTERS) == set(cards.FONTS)
-    for file, _ in cards.FONTS.values():
-        assert "SIL OPEN FONT LICENSE" in (cards.HERE / "fonts" / f"OFL-{file.removesuffix('.woff2')}.txt").read_text(encoding="utf-8").upper()
+    assert held(cards.PAGE) == held(cards.ANSWER_PAGE) == ["Bebas Neue"] == [cards.FONT]
+    assert cards.page() == cards.PAGE and cards.page("answer") == cards.ANSWER_PAGE
+    assert [x.name for x in (cards.HERE / "fonts").glob("*.woff2")] == [cards.FILE]
+    licence = cards.HERE / "fonts" / f"OFL-{cards.FILE.removesuffix('.woff2')}.txt"
+    assert "SIL OPEN FONT LICENSE" in licence.read_text(encoding="utf-8").upper()
 
 
 def test_one_switch_turns_cards_off():
