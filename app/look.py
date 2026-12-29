@@ -16,7 +16,7 @@ from typing import NamedTuple
 from app import rules
 
 COUNTED = {"calories": "food", "protein": "protein", "carbs": "carbs", "fat": "fat"}  # what a meal counts: its figure, by the name a limit has for it
-ONE_OF = {"day": ("dial", "bar"), "size": ("full", "short"), "cards": ("always", "questions", "never")}  # the standard one first
+ONE_OF = {"chart": ("dial", "bar"), "size": ("full", "short"), "cards": ("always", "questions", "never")}  # the standard one first
 FIELDS = ("colour", "hide", "lead", *ONE_OF)
 KEPT_AS = "look_"  # before a field's name, in the table of a person's answers
 DRAWS = {"always": ("log", "question"), "questions": ("question",), "never": ()}  # the cards that each choice of cards leaves
@@ -28,7 +28,7 @@ class Look(NamedTuple):
     colour: str | None = None
     hide: tuple[str, ...] = ()
     lead: str = "calories"
-    day: str = "dial"
+    chart: str = "dial"
     size: str = "full"
     cards: str = "always"
 
@@ -55,7 +55,7 @@ class Look(NamedTuple):
         return card in DRAWS[self.cards]
 
     def sent(self) -> dict:
-        return {**({"names": names(self.colour)} if self.colour else {}), **({"day": self.day} if self.day != STANDARD.day else {})}
+        return {**({"names": names(self.colour)} if self.colour else {}), **({"chart": self.chart} if self.chart != STANDARD.chart else {})}
 
     def asked(self, data: Mapping) -> tuple[dict[str, str | None], list[dict]]:
         """hide adds to what is left out and show brings back, since a new chat does not know what was left out before. The last word

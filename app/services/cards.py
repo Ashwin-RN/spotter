@@ -4,7 +4,7 @@ of(user_id, function, out, started_at)
     out: the finished answer of a write. started_at: when its call began (db.utcnow()).
     Returns {"tiles": [tile], "lines": [line]}, one of them with something in it, or None when the figures cannot be read:
     the entry is saved by then and the words go out as they are, so nothing here may fail an answer. With a look of the person's own
-    (app/look.py) it has look too, {names, day}. NOTHING for a person who wants no card after a log.
+    (app/look.py) it has look too, {names, chart}. NOTHING for a person who wants no card after a log.
 example(user_id, function, out, started_at)
     the same of set_look's answer: a made-up meal and a made-up lift in the look it speaks of, each drawn as if alone (apart).
 

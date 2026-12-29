@@ -399,7 +399,7 @@ function draw({ tiles = [], lines = [], look = {}, apart = false }) {
   const log = make('article', 'log');
   log.setAttribute('aria-label', 'Spotter');
   for (const some of apart ? tiles.map(t => [t]) : tiles.length ? [tiles] : []) {
-    const all = make('div', 'tiles', ...some.map(t => tile(t, some.length === 1, look.day === 'bar')));
+    const all = make('div', 'tiles', ...some.map(t => tile(t, some.length === 1, look.chart === 'bar')));
     all.dataset.n = String(some.length);
     log.append(all);
   }

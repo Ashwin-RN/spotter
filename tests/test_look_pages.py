@@ -78,17 +78,17 @@ def test_what_is_left_out_has_no_row_and_what_leads_stands_first():
 
 
 def test_a_day_as_a_bar_is_the_first_of_the_bars_and_no_dial():
-    held = signed_in_web.eaten(FOOD, look.Look(day="bar"))
+    held = signed_in_web.eaten(FOOD, look.Look(chart="bar"))
     assert held["dial"] is None and [row["name"] for row in held["macros"]] == ["Calories", "Protein", "Carbs", "Fat"]
     first = held["macros"][0]
     assert (first["number"], first["after"], first["of"]) == ("500\xa0kcal", "left", "1,500 of 2,000\xa0kcal")
     assert signed_in_web.eaten(FOOD, look.STANDARD)["dial"]
-    assert rows(look.Look(day="bar", lead="protein")) == ["Protein", "Calories", "Carbs", "Fat"]
-    assert rows(look.Look(day="bar", lead="protein", hide=("calories",))) == ["Protein", "Carbs", "Fat", "Calories"]
+    assert rows(look.Look(chart="bar", lead="protein")) == ["Protein", "Calories", "Carbs", "Fat"]
+    assert rows(look.Look(chart="bar", lead="protein", hide=("calories",))) == ["Protein", "Carbs", "Fat", "Calories"]
 
 
 def test_only_a_goal_to_stay_under_has_an_over():
-    held = {row["name"]: str(row["bar"]) for row in signed_in_web.eaten({**FOOD, "total_kcal": 2300, "remaining_kcal": -300}, look.Look(day="bar"))["macros"]}
+    held = {row["name"]: str(row["bar"]) for row in signed_in_web.eaten({**FOOD, "total_kcal": 2300, "remaining_kcal": -300}, look.Look(chart="bar"))["macros"]}
     assert 'class="over"' in held["Calories"] and 'class="over"' not in held["Protein"]
 
 
@@ -102,11 +102,11 @@ def test_what_is_over_is_drawn_last_so_a_picked_meal_does_not_hide_it():
 def test_each_row_keeps_its_own_choice_and_leaves_the_others(site):
     client, person = site
     send(client, "colour", colour="own", colour_own=GREEN)
-    send(client, "day", day="bar")
+    send(client, "chart", chart="bar")
     send(client, "hide", shown=["protein", "fat"])
     send(client, "cards", cards="questions")
     with db.new_session() as s:
-        assert looks.of(s, person) == look.Look(colour=GREEN, hide=("calories", "carbs"), lead="calories", day="bar", cards="questions")
+        assert looks.of(s, person) == look.Look(colour=GREEN, hide=("calories", "carbs"), lead="calories", chart="bar", cards="questions")
     assert "#2ec27e" in client.get("/settings").text
     send(client, "colour", colour="standard", colour_own=GREEN)
     send(client, "hide", shown=["calories", "protein", "carbs", "fat"])
@@ -139,7 +139,7 @@ def test_with_the_calories_left_out_the_row_of_what_leads_says_what_does(site):
     assert re.findall(r'name="lead" value="(\w+)" checked', row(client, "lead")) == ["protein"]
 
 
-@pytest.mark.parametrize("asks, sent", [("hide", {}), ("day", {"day": "pie"}), ("colour", {"colour": "own", "colour_own": "red"})])
+@pytest.mark.parametrize("asks, sent", [("hide", {}), ("chart", {"chart": "pie"}), ("colour", {"colour": "own", "colour_own": "red"})])
 def test_what_was_refused_is_tied_to_its_words(site, asks, sent):
     client, _ = site
     [form] = [one for one in re.findall(r"<form.*?</form>", send(client, asks, **sent).text, re.DOTALL) if f'name="asks" value="{asks}"' in one]

@@ -44,16 +44,16 @@ def names(tile):
 def test_an_example_keeps_nothing_and_a_yes_keeps_only_what_was_named(chat):
     said = ok(looks.set_look(chat.uid, {"colour": "#2ec27e"}, "claude"))
     assert said["dry_run"] is True and said["look"]["colour"] == "#2ec27e" and rows(chat.uid) == {}
-    assert "dry_run" not in pick(chat.uid, colour="#2ec27e") and pick(chat.uid, day="bar")["changed"] == ["day"]
-    assert rows(chat.uid) == {"look_colour": "#2ec27e", "look_day": "bar"}
+    assert "dry_run" not in pick(chat.uid, colour="#2ec27e") and pick(chat.uid, chart="bar")["changed"] == ["chart"]
+    assert rows(chat.uid) == {"look_colour": "#2ec27e", "look_chart": "bar"}
     with db.new_session() as s:
-        assert looks.of(s, chat.uid) == look.Look(colour="#2ec27e", day="bar")
+        assert looks.of(s, chat.uid) == look.Look(colour="#2ec27e", chart="bar")
 
 
 def test_what_was_sent_is_left_as_it_was(chat):
-    sent = {"day": "bar", "keep": True}
+    sent = {"chart": "bar", "keep": True}
     ok(looks.set_look(chat.uid, sent, "claude"))
-    assert sent == {"day": "bar", "keep": True}
+    assert sent == {"chart": "bar", "keep": True}
 
 
 def test_the_way_back_is_1_call_and_needs_no_example(chat):
@@ -68,8 +68,8 @@ def test_turning_cards_off_is_kept_at_once(chat):
     assert "dry_run" not in ok(looks.set_look(chat.uid, {"cards": "never"}, "claude")) and rows(chat.uid) == {"look_cards": "never"}
 
 
-@pytest.mark.parametrize("sent, code", [({}, "nothing_to_change"), ({"keep": True}, "nothing_to_change"), ({"keep": "yes", "day": "bar"}, "invalid_field"),
-                                        ({"standard": True, "day": "bar"}, "invalid_field"), ({"day": "bar", "colour": "teal", "keep": True}, "invalid_field")])
+@pytest.mark.parametrize("sent, code", [({}, "nothing_to_change"), ({"keep": True}, "nothing_to_change"), ({"keep": "yes", "chart": "bar"}, "invalid_field"),
+                                        ({"standard": True, "chart": "bar"}, "invalid_field"), ({"chart": "bar", "colour": "teal", "keep": True}, "invalid_field")])
 def test_a_refusal_keeps_nothing(chat, sent, code):
     refused = looks.set_look(chat.uid, sent, "claude")
     assert refused["error"] == code and refused["fix"] and rows(chat.uid) == {}
@@ -114,9 +114,9 @@ def test_no_choice_leaves_the_card_as_it_was(chat):
 def test_the_colours_and_the_bar_go_with_the_figures(chat):
     chat.settings(**GOALS)
     before = chat.tile(**MEAL)
-    pick(chat.uid, colour="#2ec27e", day="bar")
+    pick(chat.uid, colour="#2ec27e", chart="bar")
     chat.send(**{**MEAL, "allow_repeat": True})
-    assert chat.card["look"] == {"names": look.names("#2ec27e"), "day": "bar"} and names(chat.card["tiles"][0]) == names(before)
+    assert chat.card["look"] == {"names": look.names("#2ec27e"), "chart": "bar"} and names(chat.card["tiles"][0]) == names(before)
 
 
 def test_what_is_left_out_is_on_no_meal_s_card_nor_on_a_correction_s_line(chat):
@@ -289,9 +289,9 @@ def test_a_look_that_can_not_be_read_is_the_standard_one(chat, monkeypatch):
 
 def test_an_example_is_a_meal_and_a_lift_that_say_what_they_are(chat):
     chat.settings(**GOALS)
-    said, card = show(chat, colour="#2ec27e", day="bar")
+    said, card = show(chat, colour="#2ec27e", chart="bar")
     meal, lift = card["tiles"]
-    assert card["apart"] and card["look"] == {"names": look.names("#2ec27e"), "day": "bar"}
+    assert card["apart"] and card["look"] == {"names": look.names("#2ec27e"), "chart": "bar"}
     assert all(tile["name"].startswith("Example: ") for tile in card["tiles"]) and names(meal) == ["Calories", "Protein"]
     assert meal["figure"] == "592 kcal" and lift["trail"]["passed"] and rows(chat.uid) == {}
 
@@ -315,7 +315,7 @@ def test_an_example_is_drawn_by_the_code_that_draws_a_real_meal(chat):
 
 def test_a_call_with_nothing_to_show_draws_nothing(chat):
     assert show(chat, cards="questions")[1] == cards.NOTHING
-    refused = looks.set_look(chat.uid, {"day": "pie"}, "claude")
+    refused = looks.set_look(chat.uid, {"chart": "pie"}, "claude")
     assert cards.example(chat.uid, "set_look", refused, db.utcnow()) == cards.NOTHING
 
 

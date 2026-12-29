@@ -25,7 +25,7 @@ from app.want_store import PersonWant
 log_ = logging.getLogger("spotter.cards")
 
 NAMES = {KEPT_AS + field: field for field in FIELDS}
-SAID = {"colour": "colour", "hide": "left out", "lead": "first", "day": "the day so far", "size": "after a log", "cards": "when a card comes"}
+SAID = {"colour": "colour", "hide": "left out", "lead": "first", "chart": "the day so far", "size": "after a log", "cards": "when a card comes"}
 STANDARD_IS = "standard"
 CARDS_ARE = {"always": "A card comes after a log and with a question.", "questions": "A card comes only with a question.", "never": "No card comes."}
 
@@ -113,7 +113,7 @@ def _state(held: Look, changed: bool, keep: bool, of_this: list[str]) -> str:
 def _words(held: Look, leads: str | None) -> str:
     """Every choice as it stands, in sentences. leads: what does, with what a limit note holds back passed over."""
     left_out = f" Left out: {lifts._joined([*held.hide])}." if held.hide else ""
-    return (f"Colour: {held.colour or 'the standard ones'}. A meal's card: {f'{leads} first, ' if leads else ''}as a {held.day}.{left_out} "
+    return (f"Colour: {held.colour or 'the standard ones'}. A meal's card: {f'{leads} first, ' if leads else ''}as a {held.chart}.{left_out} "
             f"After a log: {'the whole card' if held.size == 'full' else 'a short card, with no graph'}. {CARDS_ARE[held.cards]}")
 
 

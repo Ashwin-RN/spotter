@@ -39,7 +39,7 @@ def test_an_example_first_and_kept_on_their_yes(send):
 
 
 def test_a_choice_that_is_none_is_refused_in_words(send):
-    out, card = said(send, day="pie")
+    out, card = said(send, chart="pie")
     assert "dial" in out["fix"] and "bar" in out["fix"] and card == {"nothing": True}
 
 
@@ -67,13 +67,13 @@ def test_the_same_key_twice_keeps_it_once_and_answers_the_same(send):
 
 def test_its_page_gives_every_input(send):
     how = str(send("tools/call", name="guide", arguments={"topic": "set_look"})["structuredContent"])
-    assert all(name in how for name in ("colour", "hide", "show", "lead", "day", "size", "cards", "standard", "keep"))
+    assert all(name in how for name in ("colour", "hide", "show", "lead", "chart", "size", "cards", "standard", "keep"))
 
 
 def test_the_export_says_a_look_in_words_and_it_is_no_health_data(send):
     person = only_user().id
-    said(send, colour="#2ec27e", day="bar", keep=True)
-    said(send, day="dial", keep=True)
+    said(send, colour="#2ec27e", chart="bar", keep=True)
+    said(send, chart="dial", keep=True)
     assert web.holds_health_data(person) is False
     kept = list(csv.reader(io.StringIO(services.export_data(person)["files"]["your_answers.csv"])))
     assert [row[:2] for row in kept[1:]] == [["Look of the cards: colour", "#2ec27e"], ["Look of the cards: the day so far", "standard"]]

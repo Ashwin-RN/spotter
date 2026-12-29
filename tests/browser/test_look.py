@@ -36,7 +36,7 @@ def test_a_colour_stays_while_the_card_asks_for_another_time(answer):
 @pytest.mark.parametrize("many", [1, 2, 3, 4])
 def test_the_day_as_a_bar_has_no_dial(log, many):
     dials = [FOOD["dials"][0], *({**FOOD["dials"][0], "name": name, "unit": "g", "says": "g left"} for name in ("Protein", "Carbs", "Fat"))][:many]
-    frame = log(meal(*dials, look={"day": "bar"}))
+    frame = log(meal(*dials, look={"chart": "bar"}))
     assert frame.locator(".dial").count() == 0 and frame.locator(".bar").count() == many
     assert log(meal(*dials)).locator(".dial").count() > 0
 
@@ -45,7 +45,7 @@ def test_past_a_goal_to_stay_under_is_told_by_stripes_in_every_look(log):
     for worn in ({}, {"look": GREEN}, {"look": {"names": look.names("#ff0000")}}):
         dash = log(meal(OVER, **worn)).evaluate("getComputedStyle(document.querySelector('.dial .past')).strokeDasharray")
         assert dash != "none"
-        assert "gradient" in log(meal(OVER, **{"look": {**worn.get("look", {}), "day": "bar"}})).evaluate("getComputedStyle(document.querySelector('.bar .past')).backgroundImage")
+        assert "gradient" in log(meal(OVER, **{"look": {**worn.get("look", {}), "chart": "bar"}})).evaluate("getComputedStyle(document.querySelector('.bar .past')).backgroundImage")
 
 
 def test_an_example_is_2_cards_each_as_wide_as_a_card_alone(log):

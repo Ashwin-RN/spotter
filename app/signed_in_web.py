@@ -62,9 +62,9 @@ def eaten(food: Mapping | None, look: Look = STANDARD) -> dict | None:
     macros = [m for m in (food.get("macros") or {}).values() if isinstance(m, Mapping)]
     label = show(total, "kcal") + (f" of {show(target, 'kcal')}" if target else "")
     rows = {key: functools.partial(macro, food, field, held) for field, key in DAY_KEYS.items() if (food.get("macros") or {}).get(key)}
-    if target and look.day == "bar":
+    if target and look.chart == "bar":
         rows["calories"] = functools.partial(calories, food, held, label)
-    return {"dial": drawn.dial(total, target, [m.kcal for m in held], "Eaten", label) if target and look.day == "dial" else None,
+    return {"dial": drawn.dial(total, target, [m.kcal for m in held], "Eaten", label) if target and look.chart == "dial" else None,
             "macros": [rows[word]() for word in dict.fromkeys((*look.order, "calories")) if word in rows],
             "meals": held, "so_far": any(m.get("entries_without") and m.get("g") is not None for m in macros)}
 

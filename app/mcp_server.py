@@ -2890,7 +2890,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="What a meal's card leaves out: calories, protein, carbs, fat.")] = None,
         show: Annotated[list[str] | str | None, Field(description="What it brings back, of the same 4.")] = None,
         lead: Annotated[str | None, Field(description="The one of the 4 that stands first, and large.")] = None,
-        day: Annotated[str | None, Field(description="The day so far: dial or bar.")] = None,
+        chart: Annotated[str | None, Field(description="The day so far: dial or bar.")] = None,
         size: Annotated[str | None, Field(description="After a log: full, or short, with no graph.")] = None,
         cards: Annotated[str | None, Field(
             description="When a card comes: always, questions (only with an answer to one) or never.")] = None,
@@ -2898,7 +2898,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         keep: Annotated[StrictBool | None, Field(description="true keeps it: only once they said yes to the example.")] = None,
         key: Key = None,
     ) -> Annotated[CallToolResult, shaped(SetLookResult, True)]:
-        data = _sent(colour=colour, hide=hide, show=show, lead=lead, day=day, size=size, cards=cards, standard=standard, keep=keep)
+        data = _sent(colour=colour, hide=hide, show=show, lead=lead, chart=chart, size=size, cards=cards, standard=standard, keep=keep)
         return await wrapper.call("set_look", SetLookResult, lambda account: looks.set_look(account, data, "claude"))
 
     # After the others, so everyone's list is those in their order, then this one (SpotterServer.list_tools).
