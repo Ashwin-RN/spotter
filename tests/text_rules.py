@@ -274,8 +274,9 @@ _CHAT = _word_pattern(WORDS_CHAT)
 _AI = _word_pattern(WORDS_AI)
 
 
-# "the lunch I just logged": a person speaking of a moment ago. There "just" is a time, and no filler.
-_A_MOMENT_AGO = re.compile(r"(?<![\w-])I just(?= \w+ed\b)")
+# "the lunch I just logged": a person speaking of what they did to their log a moment ago. There "just" is a time, and no
+# filler. The deeds are named: "need" ends as a deed does, and "I just wanted" is filler.
+_A_MOMENT_AGO = re.compile(r"(?<![\w-])I just(?= (?:logged|saved|added|changed|deleted)\b)")
 
 
 def check_filler(text: str) -> list[Finding]:
@@ -354,11 +355,16 @@ _LONG_NUMBER = re.compile(r"(?<!\d)(?<!\d[.,])\d{4,}(?!\d)")
 _MONTHS = ("Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|January|February|March|April|June|"
            "July|August|September|October|November|December")
 _BEFORE_YEAR = re.compile(rf"\b(?:{_MONTHS})\s+$")
-# "a 2025 study": a year that says which one, between "a" and what it names. A unit after it makes it an amount.
+# "a 2025 study": a year that says which one, between "a" and what it names. Anything measured or counted after it, one or
+# many, makes it an amount.
 _YEAR = re.compile(r"(?:19|20)\d\d")
 _AFTER_A = re.compile(r"\ba\s+$", re.IGNORECASE)
-_NAMES_A_THING = re.compile(r"\s+(?!(?:kg|kcal|calories?|g|grams?|cm|bpm|km|min|minutes?|h|hours?|ml|steps?|reps?|sets?|"
-                            r"lb|mi|miles?|m|met(?:re|er)s?|kj)\b)[A-Za-z]", re.IGNORECASE)
+_NAMES_A_THING = re.compile(
+    r"\s+(?!(?:s|sec|second|min|minute|h|hr|hour|day|week|month|"
+    r"mm|cm|m|km|mi|inch|inche|foot|feet|ft|yard|yd|mile|(?:centi|milli|kilo)?met(?:re|er)|"
+    r"mg|g|kg|oz|lb|gram|kilo|kilogram|ounce|pound|ml|l|lit(?:re|er)|millilit(?:re|er)|"
+    r"kcal|cal|calorie|kj|joule|kilojoule|w|watt|bpm|kmh|mph|"
+    r"step|rep|set|lift|lap|entry|entrie|word|character)s?\b)[A-Za-z]", re.IGNORECASE)
 # An entry word, then a whole number that is not a figure: no decimal, no unit after it.
 _UNITS = r"(?:kg|kcal|g|cm|bpm|km|km/h|min|minutes|h|ml|steps|reps|sets|%|lb|mi|mph)"  # lb, mi, mph: units.md R18
 _ID = re.compile(r"\b(?:lift\s+session|cardio\s+session|session|food\s+entry|cardio\s+entry|entry|weigh-in|"

@@ -12,7 +12,7 @@ from datetime import date, timedelta
 import pytest
 from markupsafe import escape
 
-from app import charts, db, formatting, rules, services, signed_in_web, web
+from app import charts, db, formatting, mcp_schemas, rules, services, signed_in_web, web
 from app.models import CallLog
 from tests.live import Goal, LiftSession, revision_of
 from app.services import context_activity, goals as goal_rules
@@ -1080,6 +1080,13 @@ def test_the_reader_reads_a_bare_error_call_and_skips_only_a_dropped_refusal():
 
 FORMS = {"bodyweight": FORM_WEIGHT, "lift": FORM_LIFT, "cardio_best": FORM_RUN, "measurement": FORM_WAIST, "reps": FORM_REPS,
          "distance": FORM_FAR, "climb": FORM_CLIMB, "times_weight": FORM_TIMES}
+
+
+def test_the_goals_page_names_each_kind_an_assistant_can_set_and_no_other():
+    """The kinds are the code's own list, goal_rules.KINDS_NOW: what set_goal takes, and what its description names."""
+    named = [kind for kind, _ in web.GOAL_KINDS]
+    assert sorted(named) == sorted(goal_rules.KINDS_NOW)
+    assert sorted(re.findall(r"[a-z_]+", mcp_schemas.GOAL_KINDS_TEXT.replace(" or ", " "))) == sorted(named)
 
 
 @pytest.mark.parametrize("by", ["BY", ""], ids=["dated", "no date"])
