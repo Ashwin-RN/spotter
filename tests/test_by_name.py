@@ -116,6 +116,76 @@ def test_an_assistant_is_told_how_to_ask_when_a_name_it_sent_is_held_back(held):
     assert "holds back" not in ask(held, "trends")[0].get("note", "")  # nobody named it
 
 
+@pytest.mark.parametrize("figure, name, other", [("sleep", "run by sleep", "Running"), ("weight", "food by weight", "Food"), ("calories", "weight by food", "Weight")])
+def test_a_comparison_with_it_is_held_back_whole(held, figure, name, other):
+    assert "middle" in told(ask(held, name)[0])
+    never(held, figure)
+    out, card = ask(held, name)
+    assert out["results"] == [] and card is None and "holds back" in out["note"]
+    assert drawn(ask(held, name, other)[1]) == [other]
+
+
+@pytest.mark.parametrize("figure, sent, words", [
+    ("weight", "food by weight under 80", ("80 kg", "under-80")),
+    ("sleep", {"area": "measurements", "fields": ["value"], "filters": {"kind": "sleep_hours"}}, ("6.1", "6.3")),
+    ("calories", {"area": "food", "fields": ["date", "kcal"]}, ("kcal", "501"))])
+def test_a_side_with_a_number_and_a_question_of_its_own_are_too(held, figure, sent, words):
+    out, _ = ask(held, sent, "run")
+    assert words[0] in told(out)
+    never(held, figure)
+    out, card = ask(held, sent, "run")
+    seen = json.dumps({name: value for name, value in card.items() if name != "view"})  # the address of their own page, which no limit rules
+    assert not any(word in told(out) + seen for word in words) and drawn(card) == ["Running"]
+
+
+def test_what_they_ate_is_no_figure(held):
+    never(held, "calories")
+    out, card = ask(held, {"area": "food", "fields": ["description", "meal"]}, question="What did I eat this week?")
+    assert "7 entries" in told(out) and "kcal" not in told(out) + json.dumps(card)
+
+
+def test_a_food_s_row_on_the_card_leaves_out_what_is_held_back_and_no_more(held):
+    show = f"food {ago(1)}"
+    assert "protein 10 g" in json.dumps(ask(held, show, "run")[1])
+    never(held, "calories", text="Never bring up protein", unsaid=["protein"])
+    _, card = ask(held, show, "run")
+    assert "rotein" not in json.dumps(card["parts"]) and "Rice, 501 kcal" in json.dumps(card["parts"])
+
+
+# ================================================================ the words and the card are of one mind
+
+def test_words_that_keep_it_out_win_over_a_pass(held):
+    never(held, "weight")
+    show = ask(held, "weight", question="Show me my weight")[1]["ask"]["show"]
+    out, card = ask(held, *show, "run", question="How am I doing without my weight?")
+    assert drawn(card) == ["Running"] and "80." not in told(out)
+
+
+def test_the_weight_on_the_bar_of_a_lift_of_their_own_is_no_body_weight_on_the_card_either(held):
+    ok(call(held.client, held.token, "log", kind="lifts", details={"own": {"name": "Zorp Press", "is": "Leg Press"}}, parts=[{"movement": "Zorp Press", "weight_kg": 100, "reps": 8}]))
+    never(held, "weight")
+    out, card = ask(held, "weight", "run", question="What weight did I use for Zorp Press?")
+    assert "80." not in told(out) and drawn(card) == ["Running"]
+
+
+def test_a_pass_in_a_list_sent_as_text_is_read_by_both(held):
+    never(held, "weight")
+    show = ask(held, "weight", question="Show me my weight")[1]["ask"]["show"]
+    sent = {"name": "get_figures", "arguments": {"show": json.dumps(show), "over": "4w"}}
+    out = rpc(held.client, "tools/call", sent, token=held.token).json()["result"]
+    assert "80." in told(out["structuredContent"]) and drawn(out["_meta"][KEY]) == ["Weight"]
+
+
+@pytest.mark.parametrize("question, given", [
+    ("Show my weight without calories", True), ("Why is my weight not going down?", True), ("How am I doing without my weight?", False),
+    ("Leave my weight out. How am I doing?", False), ("Keep my weight private. How is my running?", False),
+    ("Not my weight, how is my running?", False), ("How is my running, without calories, weight or sleep?", False)])
+def test_what_keeps_a_figure_out_is_said_before_it(held, question, given):
+    never(held, "weight")
+    out, card = ask(held, "weight", "run", question=question)
+    assert ("Weight" in drawn(card)) == ("80." in told(out)) == given
+
+
 def test_what_an_assistant_adds_to_a_question_is_on_no_card_nor_in_its_title(held):
     never(held, "weight")
     out, card = ask(held, "weight", "run", question="How am I doing?")

@@ -209,13 +209,11 @@ class _Moment:
         self.hints: list[str] = []  # what to send for what could not be shown, for an answer's note and no page
 
     def left_out(self, name: str) -> bool:
-        """Whether the ask leaves out a thing, by its link name or a dated one's. A thing asked for by itself is kept, but for one
-        that a limit holds back: its sentences need not name it."""
+        """Whether the ask leaves out a thing, by its link name or a dated one's. A thing asked for by itself is kept."""
         before, _, last = name.rpartition(":")
         undated = before if before and pieces._iso(last) else name
         kind = name.partition(":")[0].partition("~")[0]
-        held = {name, undated, kind, "goals" if kind == "goal" else kind}
-        return bool(held & self.unsaid) or name not in self.asked and bool(held & self.outs)
+        return name not in self.asked and bool({name, undated, kind, "goals" if kind == "goal" else kind} & (self.outs | self.unsaid))
 
     # ------------------------------------------------ the time
 

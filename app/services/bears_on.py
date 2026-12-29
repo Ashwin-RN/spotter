@@ -811,12 +811,18 @@ def _read(b: _Beside, part: Part, unread: list[str]):
         return None
 
 
+def _hold_back(m: page_reads._Moment, unsaid: frozenset[str]) -> None:
+    """Has a moment read nothing of these figures. Before it reads anything."""
+    m.unsaid, m.ask = unsaid, by_name.left(m.ask, unsaid)
+    m.asked = {pieces.link_name(want) for want in m.ask.wants if not want.out}
+
+
 def begin_quiet(show, m: page_reads._Moment) -> Callable[[dict], dict]:
     """begin for an answer with no question: nothing is put beside it, and what the person never wants brought up is left out of it
     as of any other. show: as it was sent, with the passes of the card that sent it."""
     from app import agent_text  # here, not above: it imports the functions, which import this
     notes = _live(m.known("notes_kept", ()), m.today)
-    m.unsaid = _unsaid(notes, by_name.given(m.user.id, notes, show=show))
+    _hold_back(m, _unsaid(notes, by_name.given(m.user.id, notes, show=show)))
     held = ", ".join(sorted(subjects.figures_in(json.dumps(by_name.names(show))) & m.unsaid)).replace("-", " ")
     said = agent_text.HELD_BACK.format(figures=held) if held else None
     return lambda out: {**out, "note": " ".join(filter(None, (said, out.get("note"))))} if said else out
@@ -826,7 +832,7 @@ def begin(asked_: Asked, m: page_reads._Moment) -> Callable[[dict], dict]:
     """Takes a question to the moment its figures are read in, before any is read, and gives what puts the parts beside them:
     out -> out. What is unsaid is left out of the figures too, by the moment's own rule."""
     b = _Beside(asked_, m)
-    m.unsaid = b.unsaid
+    _hold_back(m, b.unsaid)
 
     def beside(out: dict) -> dict:
         b.out, unread = out, []

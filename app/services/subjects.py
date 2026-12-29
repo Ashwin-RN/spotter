@@ -53,10 +53,10 @@ _ON_THE_BAR = frozenset(("weight", "weights"))  # said with a lift, this is the 
 OWN_WORDS = frozenset(("description", "notes", "name"))  # fields of an answer that hold what the person typed
 WORDS_MAX = 4  # the most words of a sentence that are read as one name
 UNSAID = "unsaid:"  # a figure a limit keeps quiet, before its key
-# Words that keep out what stands with them in the same part of a sentence, those that go on with the names before them, and
-# where a part ends.
+# Words that keep out what stands after them in the same part of a sentence, those that go on with the names before them, and
+# where a part ends. My weight without calories asks for the weight.
 _KEEPS_OUT = re.compile(r"\b(?:without|no|not|never|nor|don\W?t|skip(?:ping)?|except|exclud(?:e|ing)|ignor(?:e|ing)|omit(?:ting)?|"
-                        r"hid(?:e|ing)|leav(?:e|ing)\b.*\bout|(?:other|apart|aside) (?:than|from))\b", re.IGNORECASE)
+                        r"hid(?:e|ing)|leav(?:e|ing)\b.*\bout|keep\b.*\b(?:out|private|quiet)|(?:other|apart|aside) (?:than|from))\b", re.IGNORECASE)
 _AND = frozenset(("and", "or", "nor", "my", "the", "any"))
 _ENDS = re.compile(r"[.?!;:\n]+|\bbut\b", re.IGNORECASE)
 
@@ -201,7 +201,11 @@ def _parts(text: str, look) -> Iterable[tuple[bool, list[tuple[str, list]]]]:
             found = _in_words(part, look)
             named = [word for said, _ in found for word in said.split()]
             alone = named and not {word.casefold() for word in _WORD.findall(part)} - {*map(str.casefold, named), *_AND}
-            out = bool(_KEEPS_OUT.search(part)) or bool(out and alone)
+            keeps = _KEEPS_OUT.search(part)
+            out = bool(keeps) or bool(out and alone)
+            if keeps:
+                yield False, _in_words(part[:keeps.start()], look)
+                found = _in_words(part[keeps.start():], look)
             yield out, found
 
 
