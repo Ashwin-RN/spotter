@@ -1225,9 +1225,11 @@ async def refuse(request: Request) -> Response:
 
 
 def not_found_page(request: Request) -> Response:
-    """The one 404: it never says whether the thing exists for someone else, or repeats the address."""
-    return message(request, "Page not found", "There is nothing here.", "Go back to Today and start from there.",
-                   status_code=404)
+    """The one 404: it never says whether the thing exists for someone else, or repeats the address. Each is sent to the
+    page its first button opens."""
+    signed_in = getattr(request.state, "user", None) is not None
+    return message(request, "Page not found", "There is nothing here.",
+                   f"Go back to {'Today' if signed_in else 'Home'} and start from there.", status_code=404)
 
 
 def server_error_page(request: Request) -> Response:
@@ -1238,7 +1240,8 @@ def server_error_page(request: Request) -> Response:
 
 
 async def unrouted(request: Request) -> Response:
-    """A path no route answers: the 404 page. It carries no session, so it is signed out."""
+    """A path no route answers: the 404 page, in the frame of whoever is signed in."""
+    await current_user(request)
     return not_found_page(request)
 
 
@@ -1270,10 +1273,20 @@ def mcp_headers_for(settings: Settings) -> dict[str, str]:
 
 
 def fallback(settings: Settings, mcp_app: ASGIApp) -> ASGIApp:
+def session_cookie(settings: Settings) -> dict:
+    """What SessionCookie is built with, for every page that knows who is signed in."""
+    https = settings.site_origin.startswith("https://")
+    return {"secret_key": settings.session_key, "session_cookie": SESSION_COOKIE if https else LOCAL_SESSION_COOKIE,  # D21
+            "max_age": SESSION_SECONDS, "same_site": "lax", "https_only": https}
+
+
     """Mounted at "/", last: /mcp, /.well-known and anything under them go to mcp_app, whose answers gain
     mcp_headers_for's headers where they set none of their own and are otherwise untouched. Every other path no
     route answered, by any method, gets the designed 404 with the page header."""
-    page_app = SecurityHeaders(PageErrors(request_response(unrouted)), headers_for(settings))
+    answer = request_response(unrouted)
+    if problem(settings) is None:
+        answer = SessionCookie(answer, **session_cookie(settings))
+    page_app = SecurityHeaders(PageErrors(answer), headers_for(settings))
     mcp_app = SecurityHeaders(mcp_app, mcp_headers_for(settings))
 
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
@@ -6174,10 +6187,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
     policies = [("/privacy", privacy_page, ["GET"]), ("/health-data", health_data_page, ["GET"]),
                 ("/terms", terms_page, ["GET"])]
     if reason is None:
-        https = settings.site_origin.startswith("https://")
-        stack.append(Middleware(SessionCookie, secret_key=settings.session_key,
-                                session_cookie=SESSION_COOKIE if https else LOCAL_SESSION_COOKIE,  # D21
-                                max_age=SESSION_SECONDS, same_site="lax", https_only=https))
+        stack.append(Middleware(SessionCookie, **session_cookie(settings)))
         loads = PageLoads()  # this app's page-load count: one app a process, so one count
         early = PageLoads()  # and its count of the tabs loaded ahead
         exports = ExportGate()  # and its export count, the same way
