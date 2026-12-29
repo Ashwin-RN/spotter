@@ -62,7 +62,7 @@ A person with no choice gets the bytes they got before. Each choice is seen on b
 
 **29 December 2026, package 4.** The 4 pages and Settings.
 
-- On a page nothing is "just logged". So every area takes the person's colour, and what is picked and a new best are the same hue, 1.7 times as far from the ground. The card's darker shade (decision 3) can not be read on a panel. A colour with no room over it is drawn a little darker. `look.sheet` makes the names, and `/look/<colour>.css` gives them, after the pages' own sheet. The address says a colour and not whose it is.
+- On a page nothing is "just logged". So every area takes the person's colour, and what is picked and a new best are the same hue, 1.7 times as far from the ground. The card's darker shade (decision 3) can not be read on a panel. A colour with no room over it is drawn a little darker. `look.sheet` makes the names, and `/settings/look/<colour>.css` gives them, after the pages' own sheet. The address says a colour and not whose it is.
 - `hide` and `lead` rule the rows under the day's food. The calories stay on Today, also when a card leaves them out.
 - `chart` as a bar puts the calories among those rows, and draws no dial.
 - What is past a goal to stay under is striped on the dial and the bars, over a picked meal too. Past a goal to reach, the bar runs on. `targets.OF` says which. This holds for the 2 targets of a week too.

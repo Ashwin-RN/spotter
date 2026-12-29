@@ -6204,7 +6204,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
     # The icon at the site's root too, where favicon crawlers look (icon-addresses.md): static's headers, no
     # session, no database, no page limit, in both arms.
     built.append(Route("/favicon.ico", root_favicon, methods=["GET"], middleware=static))
-    built.append(Route("/look/{colour}.css", look_sheet, methods=["GET"], middleware=static))
+    built.append(Route("/settings/look/{colour}.css", look_sheet, methods=["GET"], middleware=static))
     built.append(Mount("/static", app=Static(directory=str(HERE / "static")), name="static", middleware=static))
     return built
 

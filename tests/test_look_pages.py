@@ -40,7 +40,7 @@ def send(client, row, **fields):
 
 def test_with_no_choice_no_page_asks_for_a_sheet_of_its_own(site):
     client, _ = site
-    assert all("/look/" not in client.get(page, follow_redirects=True).text for page in PAGES)
+    assert all("/settings/look/" not in client.get(page, follow_redirects=True).text for page in PAGES)
 
 
 def test_a_colour_is_on_all_4_pages_after_their_own_sheet(site):
@@ -49,15 +49,15 @@ def test_a_colour_is_on_all_4_pages_after_their_own_sheet(site):
     for page in PAGES:
         assert client.get(page, follow_redirects=True).status_code == 200, page
         text = client.get(page, follow_redirects=True).text
-        assert text.index("signed-in.css") < text.index('href="/look/2ec27e.css"'), page
-    sheet = client.get("/look/2ec27e.css")
+        assert text.index("signed-in.css") < text.index('href="/settings/look/2ec27e.css"'), page
+    sheet = client.get("/settings/look/2ec27e.css")
     assert sheet.headers["content-type"].startswith("text/css") and "--mine:#" in sheet.text
     assert all(f"--{area}:{GREEN}" in sheet.text for area in ("food", "lifts", "cardio", "body"))
 
 
 @pytest.mark.parametrize("asked", ["red", "2ec27", "2ec27e;}", "2EC27E"])
 def test_a_sheet_is_of_a_colour_and_of_nothing_else(site, asked):
-    assert site[0].get(f"/look/{asked}.css").status_code == 404
+    assert site[0].get(f"/settings/look/{asked}.css").status_code == 404
 
 
 @pytest.mark.parametrize("colour", ["#000000", "#00205b", "#7a0000", GREEN, "#ffffff", "#ffff00", "#ff00ff"])
@@ -110,7 +110,7 @@ def test_each_row_keeps_its_own_choice_and_leaves_the_others(site):
     assert "#2ec27e" in client.get("/settings").text
     send(client, "colour", colour="standard", colour_own=GREEN)
     send(client, "hide", shown=["calories", "protein", "carbs", "fat"])
-    assert "/look/" not in client.get("/settings").text
+    assert "/settings/look/" not in client.get("/settings").text
 
 
 def test_leaving_out_all_4_is_refused_in_its_row(site):

@@ -174,7 +174,7 @@ def _at(colour: str, stands: float) -> str:
     else:
         white = (want - _bright(full)) / (1 - _bright(full))
         light = [x + (1 - x) * white for x in full]
-    return "#" + "".join(f"{round(255 * (12.92 * x if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055)):02x}" for x in light)
+    return "#" + bytes(round(255 * (12.92 * x if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055)) for x in light).hex()
 
 
 def lifted(colour: str) -> bool:
