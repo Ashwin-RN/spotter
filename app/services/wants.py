@@ -25,6 +25,7 @@ from app.want_store import PersonWant
 from app.wants import BY_NAME, QUESTIONS, Choice
 
 TOWARDS, SAID = "towards", "said"
+ASKED = (TOWARDS, *BY_NAME)  # what a row is of when it answers the set-up. The table holds a person's look too (app/services/looks.py)
 TOWARDS_ASKS, TOWARDS_SAID = "What do you work towards?", "Answered: your goals and notes hold it"
 
 

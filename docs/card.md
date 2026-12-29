@@ -9,7 +9,7 @@ Written 28 December 2026, from the code. If you change what a card shows or how 
 
 ## What is running
 
-- A chat app that can draw cards shows one after every `write_log` and `edit_entry`: what was logged in gold, what came before in blue, a goal as a dashed line. A new best or a goal reached has a larger gold dot on its graph. Red is only for what is over a goal to stay under, such as calories.
+- A chat app that can draw cards shows one after every `write_log` and `edit_entry`: what was logged in gold, what came before in blue, a goal as a dashed line. A new best or a goal reached has a larger gold dot on its graph. Red is only for what is over a goal to stay under, such as calories, and it is striped, so that it is seen in any colour.
 - Food, lifts, cardio and body weight have a graph. Everything else is 1 plain line: a refusal, a note, a repeat, a rest day, sleep, a correction. A card is never empty.
 - One message sent in one call is one card. The latest day with something to draw leads and has the graphs. Everything else it held is a line under them: first what waits for a yes, then what was logged, then what was there already.
 - A lift says what was lifted, large: "72.5 kg". Where its sets had different weights it is "up to 75 kg", and each weight stands under its block. A lift with no weight says its reps, its time or its distance the same way. A lighter part of a drop set has "then 60 kg" under its step. Over a graph the sets are always there, not only when one has parts. All of it is `drawn_sets`, and the question card draws the same.
@@ -22,6 +22,7 @@ Written 28 December 2026, from the code. If you change what a card shows or how 
 - What is left of the day's protein is "91 g left". With a food nobody knows the protein of, it is "91 g left at most", as the true figure can only be lower.
 - No sentence is cut. A long text gives its first whole sentences, 140 characters at most, and always one. No card has a ";": what a service joins by one is a sentence of its own (`stops`).
 - Nothing on the card can be changed by hand yet, so no such change is kept.
+- A person can have a look of their own: [below](#a-persons-own-look). With no choice made, nothing here is different.
 - `CARDS=0` turns all of it off. The answers' words are the same with cards and without.
 
 ## How it works
@@ -34,6 +35,7 @@ Written 28 December 2026, from the code. If you change what a card shows or how 
 | 4. The function names the page's address, and the app fetches the page there. The address holds a digest of the page. An older one answers with today's page | `ADDRESS` and `OLDER`, `app/cards/__init__.py` |
 | 5. The page draws what it is handed and works nothing out. It loads nothing from outside, and a typed word is shown as text | `app/cards/log.js`, `app/cards/log.css` |
 | 6. If the app kept the figures back, the page shows the first sentence of the answer | `asked`, `app/cards/log.js` |
+| 7. For a person who wants no cards, the answer says `nothing` in place of the figures, also a refusal and an answer over the limit. The page then draws nothing | `_card` and `_undrawn`, `app/mcp_server.py`, `app/cards/look.js` |
 
 A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins of 4 weeks, an activity's is its last 12 sessions. All of it goes to the chat app with the log.
 
@@ -62,8 +64,28 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 - **A kind with a graph:** a row in `GRAPHS`. **A kind with 1 line:** a row in `SAYS`. **One more thing tracked in food:** `_tracked`. All 3 are in `app/services/cards.py`, and the page needs no change for them.
 - **Before anything is drawn:** ask how it appears, and what would make it stand out to a person who looks back at it. The cue is a shape or a place, never a colour alone, so that it holds in every look a person may pick later (the owner's word, 28 December 2026).
 - **A function with a card:** its line in `CARDS` and `meta=card(...)` where it is declared, both in `app/mcp_server.py`.
-- **The look:** the colours are the names at the top of `log.css`, the font is `FONT` in `app/cards/__init__.py`, and which kinds have a graph is `GRAPHS`. The parts stand in the order `drawn` puts them, in `cards.py`. The look is kept apart from the figures and the drawing, so that people could design their own card some day.
+- **The look:** the colours are the names at the top of `log.css`, the font is `FONT` in `app/cards/__init__.py`, and which kinds have a graph is `GRAPHS`. The parts stand in the order `drawn` puts them, in `cards.py`. The look is kept apart from the figures and the drawing.
+- **A choice of a look:** its row in `app/look.py`. `tests/test_look.py`, `tests/test_looks.py` and `tests/browser/test_look.py` hold them.
 - **The tests:** `tests/test_cards.py` (the figures), `tests/test_card_hook.py` (what is sent), `tests/test_card_page.py` and `tests/browser/test_card_page.py` (the page). Then draw it at phone and computer width and look. It must draw in under 200 ms on a processor slowed 4 times.
+
+# A person's own look
+
+Written 29 December 2026. What was decided: [own-look](contracts/own-look.md). No assistant can call for it yet: `set_look` is built as a service and stands on no list of functions.
+
+| Choice | What it does on the cards |
+|---|---|
+| A colour | It takes gold's place on both cards. What came before is the same hue, darker. One too dark to be seen is made just light enough |
+| Left out | Calories, protein, carbs or fat is off the card after a meal and off a correction's line. At least 1 stays |
+| Leads | That figure is the large one, and its dial is the first |
+| Bar | The day's food is bars in place of dials |
+| Short | The card after a log has no graph. A meal says what is left of what leads |
+| Questions only, or never | The answer says `nothing`, and the page draws nothing |
+
+- The choices are read once a card (`looks.of`). They change which figures are drawn, their order and their form, and never a figure.
+- A limit note wins over a look. Both go through the one rule of the card, `unsaid`.
+- `app/cards/look.js` stands before both cards' own script. It sets the colours by their names in the sheets, so the question card needs no build for a look.
+- An example is a made-up meal and lift, each marked Example. The meal is drawn by the code that draws a real one, against the goals the person has.
+- Not known: what each chat app leaves on the screen for a card that draws nothing. The page asks for a height of 0.
 
 # The question card
 

@@ -354,7 +354,8 @@ const rise = ({ what, now, was }, says) => {
 
 // ---------------------------------------------------------------- the card
 
-function tile(t, only) {
+/** flat: the day as a bar, for who likes it so, in place of a dial. */
+function tile(t, only, flat) {
   const name = make('h3', '', t.name), figure = make('p', 'figure', t.figure ?? ''), words = make('div', 'words', name), box = make('section', 'tile', words);
   box.dataset.kind = t.kind;
   if (t.figure) { figure.style.setProperty('--letters', String(t.figure.length)); words.append(figure); }
@@ -366,13 +367,13 @@ function tile(t, only) {
   if (t.trail) graph = trail(t.trail);
   else if (t.rows) graph = rows(t.rows);
   else if (t.dials?.length) {
-    const own = only ? t.dials : t.dials.slice(0, 1), big = d => d.of ? dial(d) : bar(d, t.when);
+    const own = only ? t.dials : t.dials.slice(0, 1), round = d => d.of && !flat, big = d => round(d) ? dial(d) : bar(d, t.when);
     if (own.length < 3) {
       const gauges = own.map(big);
       meals(gauges, t.foods, bubble(words));
       graph = make('div', 'dials', ...gauges.map(g => g.box));
     } else {
-      const first = own[0].of ? [dial(own[0])] : [], one = together(own.slice(first.length), t.when);
+      const first = round(own[0]) ? [dial(own[0])] : [], one = together(own.slice(first.length), t.when);
       meals([...first, ...one.rows], t.foods, bubble(words), one.head);
       graph = make('div', 'dials many', ...first.map(g => g.box), one.box);
       box.style.setProperty('--rows', String(one.rows.length));
@@ -393,12 +394,13 @@ const plain = lines => make('ul', 'lines', ...lines.map(({ mark, name, words, fi
   return li;
 }));
 
-function draw({ tiles = [], lines = [] }) {
+/** apart: each tile is a card by itself, as an example of 2 cards is. */
+function draw({ tiles = [], lines = [], look = {}, apart = false }) {
   const log = make('article', 'log');
   log.setAttribute('aria-label', 'Spotter');
-  if (tiles.length) {
-    const all = make('div', 'tiles', ...tiles.map(t => tile(t, tiles.length === 1)));
-    all.dataset.n = String(tiles.length);
+  for (const some of apart ? tiles.map(t => [t]) : tiles.length ? [tiles] : []) {
+    const all = make('div', 'tiles', ...some.map(t => tile(t, some.length === 1, look.day === 'bar')));
+    all.dataset.n = String(some.length);
     log.append(all);
   }
   if (lines.length) log.append(plain(lines));

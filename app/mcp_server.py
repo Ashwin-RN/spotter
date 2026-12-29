@@ -129,7 +129,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, bears_on, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, meaning, memory, question_card, routines, weight
+from app.services import asks, bears_on, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, looks, meaning, memory, question_card, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -214,9 +214,9 @@ ALL_READS = READ_FUNCTIONS + FIGURES_READS
 WITH_ITEMS = ("log", "edit_entry", "restore_entry")
 # The functions a chat app draws a card for: what works the card's figures out, of (account, function, answer, the time the call
 # began), and the page they are drawn on. A delete has none: on most accounts it only gives a link.
-CARDS: dict[str, tuple[Callable[..., dict | None], str]] = {
-    "log": (cards.of, card_page.ADDRESS), "edit_entry": (cards.of, card_page.ADDRESS),
-    "get_figures": (lambda account, _, answer, __: question_card.of(account, answer), card_page.ANSWER_ADDRESS)}
+CARDS: dict[str, tuple[Callable[..., dict | None], str, str]] = {
+    "log": (cards.of, card_page.ADDRESS, "log"), "edit_entry": (cards.of, card_page.ADDRESS, "log"),
+    "get_figures": (lambda account, _, answer, __: question_card.of(account, answer), card_page.ANSWER_ADDRESS, "question")}
 # Each card's page, for the app that asks for its address: name, title, what it is, today's address, any older build's, the page.
 CARD_PAGES = (
     ("logged", "The card for what was logged", "The page a chat app draws beside write_log's answer.",
@@ -1076,7 +1076,7 @@ class Wrapper:
         """A refusal with no full row (D3, D4): the sparse row, one a minute per account, function and code."""
         if self.admission.sparse("mcp", account_id, function, result["error"]):
             await anyio.to_thread.run_sync(calllog.refused_row, function, started_at, result["error"], account_id)
-        return _plain(result)
+        return await self._undrawn(function, account_id, _plain(result))
 
     def _over(self, function: str, account_id: int, sent: dict | None = None, read: dict | None = None) -> dict | None:
         """D3: the account's windows in memory, counted before the call's row: writes, reads, and find_food's own limit.
@@ -1200,8 +1200,8 @@ class Wrapper:
                     closed = await _closed(function, subject, found.id, authority)
                     if closed is not None:
                         return withheld(closed, kept)
-                    return CallToolResult(content=[TextContent(type="text", text=_json_text(kept)[0])],
-                                          structured_content=kept, is_error="error" in kept)
+                    return await self._undrawn(function, found.id, CallToolResult(
+                        content=[TextContent(type="text", text=_json_text(kept)[0])], structured_content=kept, is_error="error" in kept))
                 return await self._sparse(function, started_at, found.id, over)
             # D6: what this door required, checked again under the lock: active, no delete, all three boxes.
             called.append(common.CALL.set(common.Call(function, "claude", found.id, MCP_NEEDS)))
@@ -1309,6 +1309,13 @@ class Wrapper:
             return None
         drawn = await anyio.to_thread.run_sync(CARDS[function][0], account_id, function, result, started_at)
         return drawn and {card_page.KEY: drawn}
+
+    async def _undrawn(self, function: str, account_id: int, answer: CallToolResult) -> CallToolResult:
+        """An answer that goes out with no figures: it says "draw nothing" to a person who wants no cards, for whom the card would
+        else show a line of its words."""
+        if self.cards and function in CARDS and await anyio.to_thread.run_sync(looks.off, account_id, CARDS[function][2]):
+            return answer.model_copy(update={"meta": {card_page.KEY: cards.NOTHING}})
+        return answer
 
 
 async def _closed(function: str, subject: str | None, account_id: int, authority: dict) -> dict | None:

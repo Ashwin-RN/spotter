@@ -1,0 +1,52 @@
+# The own look contract
+
+**Goal: a person says how the 2 chat cards and the 4 signed-in pages look, in a few choices, once, and it holds in every chat app and on the site. The figures stay Spotter's.**
+
+Written 29 December 2026 against `main` at `c96b333`. The owner's yes to the scope: 29 December 2026.
+
+## The choices
+
+| Choice | Kept as | Standard | Where |
+|---|---|---|---|
+| `colour` | `look_colour`, `#rrggbb` | gold on blue, an area its own colour on the pages | both cards, 4 pages |
+| `hide` | `look_hide`, some of calories, protein, carbs, fat | none | the card after a meal, the 3 rows on Today |
+| `lead` | `look_lead`, one of the same 4 | calories | the same |
+| `day` | `look_day`, bar | dial | the card after a meal, Today |
+| `size` | `look_size`, short | full | the card after a log |
+| `cards` | `look_cards`, questions or never | always | both cards |
+
+They are rows of `person_want`, so there is no migration. A choice put back to standard keeps its row with no answer. `app/look.py` is the one table of them, and pure. `app/services/looks.py` reads and keeps them.
+
+## Decisions
+
+1. **The look never changes a figure.** It says which figures are drawn, in what order and how, and works out no number.
+2. **Standard is today's card, to the byte.** A person with no choice is sent what they were sent before.
+3. **1 colour makes them all.** What was just logged takes the colour, at 6 to 1 or more on the card's ground. What came before is the same hue, 2.9 times darker, as blue is to gold, and never lighter than that blue is. A colour too dark is made just light enough, and the answer says so. The goal's mark, the words and the red stay.
+4. **Over a goal is told by stripes,** in every look, the standard one too, on a dial and on a bar. Only a goal to stay under has an over (`targets.OF`): the drawing follows the kind of goal, on the cards and on the pages.
+5. **Leaving out is of the drawing.** A figure left out is not on the card after a meal, nor on the line of a correction, nor are the calories of a run. The assistant can still say it. A limit note is what stops the words, and it wins over any look: a figure that a limit holds back is not drawn, whatever leads.
+6. **At least 1 of the 4 stays.** Leaving out all is refused. Naming a figure to lead brings it back.
+7. **What leads is the large figure and the first dial.** Protein, carbs or fat that leads says "Estimated" when its grams were guessed. One that is not tracked (no goal, and no grams of the person's own) can not lead: the next one does, and the answer says why.
+8. **Short has no graph**: what was logged, a new best, what is left of what leads. The sets of several lifts stay.
+9. **"Draw nothing" is a word of its own** (`nothing`), in place of the figures. Every answer of a function with a card carries it while the person's cards are off for that function: a refusal, a repeat and an answer over the limit too. An answer to somebody whose account is not known, or is closed, does not.
+10. **An example before the yes.** Asked with no `keep`, nothing is kept, and the card is an example meal and an example lift in that look, each drawn as if alone. The meal goes through the same code as a real one. Asking for `standard`, or only for `cards`, needs no example first. A call that changes only `cards` draws nothing.
+11. **Each call changes only what it names**, and the answer says every choice as it stands. `hide` adds to what is left out already and `show` brings back, so "drop the carbs too" is right in a new chat, where nobody knows what was left out before.
+12. **1 script before both cards' own** (`app/cards/look.js`) takes the colours and "draw nothing", so neither card knows of a look but for the bar, which the logging card draws.
+
+## The packages
+
+| # | What | When |
+|---|---|---|
+| 1 | `app/look.py`, `app/services/looks.py`, both cards, `nothing`, stripes on the card | now |
+| 2 | `set_look` on the list of functions, its words and page, the card taken off the list of a person who has none | on top of the fixes' branch |
+| 3 | The export and the health check read the answers of the set-up by name, not every row | on top of the fixes' branch |
+| 4 | The pages: colour, stripes, protein over its goal, the 3 rows, bar. Settings: the choices, and the way back | after the pages' other changes |
+| 5 | The cues | with 4 |
+| 6 | A second font | last, and the first to be left out |
+
+## Tests
+
+New: `tests/test_look.py` (the choices and the colours), `tests/test_looks.py` (kept, read, on the cards, through the endpoint), `tests/browser/test_look.py` (drawn). No old test changes for package 1.
+
+## Done when
+
+A person with no choice gets the bytes they got before. Each choice is seen on both cards at 320, 375 and 700 px. The first picture of a logging card with a look comes in under 200 ms on a processor slowed 4 times.

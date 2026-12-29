@@ -71,6 +71,7 @@ Read these only for how a thing came to be: [figures-phase-0](figures-phase-0.md
 
 | Contract | What it holds |
 |---|---|
+| [own-look](own-look.md) | How a person picks the look of the cards and the pages |
 | [log-and-guide](log-and-guide.md) | One function for every entry, and `guide` |
 | [routines-and-programs](routines-and-programs.md) | Workouts and the program over weeks |
 | [switch](switch.md) | "Read, log and delete" or "Read and log"; a delete that asks first |

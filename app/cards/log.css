@@ -63,7 +63,9 @@ h3 { font: 24px/26px var(--font); letter-spacing: .02em; }
 .before { stroke: var(--field); background: var(--field); }
 .mine { background: var(--mine); }
 .dial .mine { stroke: var(--mine); background: none; }
-.past { stroke: var(--past); background: var(--past); }
+/* past a goal to stay under is told by its stripes, so it is seen in any colour a person picks */
+.past { stroke: var(--past); background: var(--past) repeating-linear-gradient(90deg, transparent 0 4px, var(--ground) 4px 7px); }
+.dial .past { stroke-dasharray: 3.4 2.6; }
 .face { fill: none; }
 .seams { stroke: var(--ground); stroke-width: 2; }
 /* a goal's mark stands on a strip of the ground, so it is seen on gold too */
@@ -81,6 +83,7 @@ h3 { font: 24px/26px var(--font); letter-spacing: .02em; }
 .bar { position: relative; display: flex; height: 22px; margin-top: 6px; background: var(--track); border-radius: 3px; }
 .bar::after { content: ""; position: absolute; left: calc(100% / 1.2 - 1px); top: -4px; bottom: -4px; border-left: 3px dashed var(--goal); background: var(--ground); box-shadow: 0 0 0 2px var(--ground); }
 .bar i { flex-basis: 0; }
+.bar:not(.open) + .of { margin-top: 7px; }  /* clear of the goal's mark */
 /* no goal: nothing to pass */
 .bar.open::after { display: none; }
 .bar.open { overflow: clip; overflow-clip-margin: 8px; }
@@ -254,7 +257,7 @@ h3 { font: 24px/26px var(--font); letter-spacing: .02em; }
 
 /* what has no graph: a plain row each. The mark at the left says what the words say too: new, there already, not in the record */
 .lines { border-radius: 16px; overflow: hidden; background: var(--ground); }
-.tiles + .lines { margin-top: 6px; }
+.tiles + :is(.lines, .tiles) { margin-top: 6px; }
 .lines li { display: flex; align-items: center; gap: 14px; padding: 12px 24px 12px 0; min-height: 60px; }
 .lines li + li { border-top: 2px solid var(--track); }
 .lines li::before { content: ""; align-self: stretch; flex: 0 0 6px; margin: -12px 4px -12px 0; background: var(--mine); }

@@ -9,8 +9,8 @@ one set of figures. Nothing is worked out here but how a line is cut and how hig
 
 of(user_id, out)
     out: the finished answer of get_figures.
-    Returns None when there is nothing to draw, or the figures cannot be read: the words go out as they are. Else
-    {title, lead, view, ask, parts}
+    Returns None when there is nothing to draw, or the figures cannot be read: the words go out as they are. cards.NOTHING for a
+    person who wants no cards. Else {title, lead, view, ask, parts}, and look for a person with a look of their own (app/look.py)
 
     ask: {show, over}, what the card sends get_figures again to go further back or to add a thing. show is empty when the answer
     is of certain days or of a question's own, which no period changes.
@@ -41,7 +41,7 @@ from types import SimpleNamespace
 
 from app import calllog, db, formatting, pieces, plots, users
 from app.models import User
-from app.services import cards, memory, page_reads, subjects
+from app.services import cards, looks, memory, page_reads, subjects
 
 log_ = logging.getLogger("spotter.cards")
 
@@ -57,6 +57,9 @@ def of(user_id: int, out: dict) -> dict | None:
         view = (out.get("links") or {}).get("view", "")
         with db.new_session() as s:
             user = s.get(User, user_id)
+            look = looks.of(s, user_id)
+            if not look.draws("question"):
+                return cards.NOTHING
             if user is None or "?" not in view:
                 return None
             today = users.today_for(user)
@@ -71,7 +74,7 @@ def of(user_id: int, out: dict) -> dict | None:
         if not any(part["kind"] != "words" or part["says"] for part in parts):
             return None  # one sentence is the whole answer, and the chat has said it
         return cards.worded({"title": held.title, "lead": subjects.without(held.lead, unsaid), "view": view, "ask": _again(ask),
-                            "parts": parts})
+                            "parts": parts, **({"look": sent} if (sent := look.sent()) else {})})
     except Exception as error:  # noqa: BLE001 - no answer fails for its card
         log_.error("A question's card could not be worked out: %s.", calllog.crash_text(error))
         return None
