@@ -4,6 +4,8 @@
 .shot { opacity: 0; transform: translateX(5%); transition: opacity .45s var(--ease), transform .6s var(--ease); font-size: clamp(12.5px, 2.45cqw, 15px); line-height: 1.2; letter-spacing: -.01em; white-space: nowrap; }
 .shot.past { transform: translateX(-5%); }
 .shot.on { opacity: 1; transform: none; }
+/* base.css gives .on, the story's own class, 15 screens of height: a step's screen and its panel keep theirs. */
+.shot.on, .panel.on { height: auto; }
 .take.out { opacity: 0; }
 [data-say]::before { content: attr(data-say); }
 .screen small { font-size: inherit; color: var(--ink-2); }

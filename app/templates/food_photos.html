@@ -1,0 +1,49 @@
+{% extends "site/base.html" %}
+{% block search %}{{ site.search("Log food with a photo in ChatGPT or Claude: Spotter", "How your AI estimates calories from a meal photo, how accurate that is, and how to make it better.", "/food-photos", origin) }}{% endblock %}
+{% block sheets %}<link rel="stylesheet" href="{{ site_files["pages.css"] }}">
+  <script src="{{ site_files["page.js"] }}" defer></script>{% endblock %}
+{# numbers: web.PAGE_NUMBERS. The study's own numbers are typed, as the study is not Spotter's. #}
+{% block main %}
+<section class="opening" aria-labelledby="title">
+  {{ site.paint("snack") }}
+  <div class="intro">
+    <h1 id="title">Can I log food with a photo?</h1>
+    <p class="lead">Yes. Send your AI a photo of your meal and ask it to log it.</p>
+  </div>
+</section>
+{# The photo is drawn at the first step alone: from there on only lines of words and numbers go on to the log. #}
+<div class="room path">
+  <ol>
+    <li><svg viewBox="0 0 120 84" aria-hidden="true"><rect x="8" y="6" width="104" height="72" rx="6"></rect><circle cx="60" cy="42" r="26"></circle><circle cx="60" cy="42" r="17"></circle><path d="M20 26v10a5 5 0 0 0 10 0V26M25 26v34M98 26c-7 4-7 16 0 18v16"></path></svg><p>Your AI looks at the photo and works out what is on the plate.</p></li>
+    <li><svg viewBox="0 0 120 84" aria-hidden="true"><path d="M14 20h44M86 20h20M14 42h54M86 42h20M14 64h34M86 64h20"></path></svg><p>It sends Spotter the foods, the amounts and the calories.</p></li>
+    <li><svg viewBox="0 0 120 84" aria-hidden="true"><path d="M22 6h68a8 8 0 0 1 8 8v56a8 8 0 0 1-8 8H22zM34 6v72M46 24h24M46 42h30M46 60h18"></path><path class="mark-est" d="M82 24q3-4 6 0t6 0M82 42q3-4 6 0t6 0M82 60q3-4 6 0t6 0"></path></svg><p>Spotter saves them, marked as an estimate.</p></li>
+  </ol>
+  <p>The photo stays with your AI app. Spotter never gets it.</p>
+</div>
+{% call site.part("accurate", "How accurate is ChatGPT at counting calories from a photo?") %}
+  <p>A photo gives you a rough number. It cannot show the oil in the pan or how deep the bowl is.</p>
+  <p>In <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12655113/" target="_blank" rel="noreferrer">a 2025 study</a>, ChatGPT-5 looked at photos of 195 dishes. Its calories were off by about 30% on average. With the foods and amounts added, that fell to about 14%.</p>
+  <p>So help your AI a little:</p>
+  <ul class="lines"><li>Say what the food is.</li><li>Say how much there was.</li><li>Mention oil, butter and sauces.</li><li>For packaged food, take a photo of the nutrition label.</li></ul>
+  <p>You can correct a meal any time. Say "It was half that" or "There was no cheese".</p>
+{% endcall %}
+{% call site.part("restaurant", "Can my AI look up a restaurant meal?") %}
+  <p>Yes, if your AI can search the web. Ask it to find the numbers, then log the meal.</p>
+{% endcall %}
+{% call site.part("estimates", "Which numbers are estimates?") %}
+  <p>Spotter works out its numbers with fixed rules, from what you logged. Some of them are still estimates:</p>
+  <ul class="lines"><li>the calories of food your AI had to guess</li><li>calories burned in cardio</li><li>how much you need to eat to stay the same weight</li><li>the most you could lift once</li><li>the date you'll reach a goal</li></ul>
+  <p>If you know the calories of a food, say them. Spotter keeps your number.</p>
+{% endcall %}
+{% call site.part("numbers", "How are they worked out?") %}
+  <dl class="rows">
+    <div><dt>The most you could lift once.</dt><dd>Spotter estimates it from sets of {{ numbers.epley_min|show("count") }} to {{ numbers.epley_max|show("count") }} reps, with a well-known formula called Epley. If you did one rep, that weight is the number.</dd></div>
+    <div><dt>Your weight now.</dt><dd>Your latest weigh-in, as you said it.</dd></div>
+    <div><dt>Your weight trend.</dt><dd>Which way your weight is going, from your weigh-ins over the last {{ numbers.pace_weeks|show("count") }} weeks. It needs at least {{ numbers.pace_days|show("count") }} days with a weigh-in.</dd></div>
+    <div><dt>Calories burned.</dt><dd>From the activity, how long it took and your body weight. Spotter needs a weigh-in for this. An activity you added yourself gets no estimate.</dd></div>
+    <div><dt>Calories to stay the same weight.</dt><dd>From what you ate and how your weight changed over {{ numbers.maintenance_days|show("count") }} days. It needs food on at least {{ numbers.maintenance_logged|show("count") }} of those days. It also needs weigh-ins from now and from {{ numbers.maintenance_weeks|show("count") }} weeks ago.</dd></div>
+    <div><dt>Your goal date.</dt><dd>From your own entries so far. If there are too few, or they are not moving towards your goal, Spotter gives no date.</dd></div>
+  </dl>
+{% endcall %}
+{{ site.onward("wave", [("/setup", "Add Spotter to your AI")]) }}
+{% endblock %}

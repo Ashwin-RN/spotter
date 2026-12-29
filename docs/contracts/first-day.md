@@ -411,3 +411,7 @@ A single rep is its own weight, and more reps go by the Epley formula."
 ## Note, 2026-12-15: the directory policy
 
 Line 245. Both sentences there, "If it carries new_account_note, do what it says." and "If it carries setup, walk setup.missing as setup.how says.", left `whoami`'s description for the Claude directory policy (2F), on the owner's word. Each note still carries its instruction: `new_account_note` says to offer setup once, as setup.how says, and `setup.how` says to ask for the first step in missing, one question at a time. The core eval run on this branch checks it.
+
+## Note, 2026-12-29: the approved public words
+
+The page's words are new again, from words the owner approved one by one (`app/templates/hi.html`). What it said of keeping, limits and each number's working out went: the numbers are on `/food-photos`, what Spotter logs on `/what-it-can-do`, who sees it on `/faq`.

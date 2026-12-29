@@ -149,3 +149,7 @@ The feedback work is built on a tree of its own from the same edit-history code.
 ## Note, 2026-12-15: the directory policy
 
 Decision 11. The sentence "If it carries new_account_note, do what it says." left `whoami`'s description for the Claude directory policy (2F), on the owner's word. The note itself still carries the instruction: "Offer once to set Spotter up together, as setup.how says." The core eval run on this branch checks it.
+
+## Note, 2026-12-29: the approved public words
+
+The words behind `/hi` are new again: see `first-day.md`, the note of the same day.

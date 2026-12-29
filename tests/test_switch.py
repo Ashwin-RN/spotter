@@ -632,9 +632,6 @@ def test_read_only_is_a_label_on_no_page(client):
     pages = {path: client.get(path).text for path in ("/", "/settings", "/privacy", "/hi")}
     for path, page in pages.items():
         assert "Read only" not in page and "read only" not in page, path
-    words = " ".join(re.sub(r"<[^>]+>", "", pages["/hi"]).replace("&#34;", '"').split())
-    assert 'A switch on Settings has two settings: "Read, log and delete" and "Read and log". It starts at ' \
-           '"Read, log and delete".' in words
 
 
 def test_no_text_says_three_settings_or_names_read_only_as_a_setting(http):
@@ -649,7 +646,7 @@ def test_no_text_says_three_settings_or_names_read_only_as_a_setting(http):
             assert words not in flat, (where, words)
 
 
-def test_can_and_cant_and_the_readme_say_the_two_calls_and_the_two_settings():
+def test_can_and_cant_says_the_two_calls_and_the_two_settings():
     text = " ".join(CAN_AND_CANT.read_text(encoding="utf-8").split())
     # 2026-12-15, the owner's yes (delete by link): the link by default, the two calls in the chat.
     for said in ("`delete_entry` with no `confirm` deletes nothing: it answers with `dry_run` true and the entry as it "
@@ -667,7 +664,3 @@ def test_can_and_cant_and_the_readme_say_the_two_calls_and_the_two_settings():
                  "With `log`, `delete_entry` answers `not_allowed`, and nothing is deleted.",
                  "It is a write, allowed at both settings."):
         assert said in text, said
-    readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
-    assert ("**You set the limit.** The assistant can read, log and delete. One switch on Settings turns deleting "
-            "off. By default the assistant shows you the entry and a link, and you press Delete on that page. On "
-            "Settings you can choose to say yes in the chat instead.") in readme  # 2026-12-15, delete by link

@@ -1,5 +1,5 @@
 """What the frame of a public page holds (app/templates/site), as check functions. Every page a visitor meets is drawn in it:
-Home, Set up, First day, Questions, sign-in, the choices, the policies and every message. The signed-in pages keep base.html,
+Home, Set up, First day, Questions, Why Spotter, What it can do, Food photos, sign-in, the choices, the policies and every message. The signed-in pages keep base.html,
 whose rules are in test_page_rules.py.
 
 Each check takes a page as test_page_rules.Seen (its markup, its elements, who sees it) and returns a list of findings: an
@@ -13,7 +13,7 @@ STATIC = "/static/site/"
 VERSION = re.compile(r"\?v=[0-9a-f]{12}")
 HOME, WORDS, FORMS, BOARD = "home", "words", "forms", "board"
 # The pages with an address of their own, and which kind of page each is. Any other page in this frame is one of FORMS.
-KINDS = {"/": HOME, "/setup": WORDS, "/hi": WORDS, "/faq": WORDS}
+KINDS = {"/": HOME, "/setup": WORDS, "/hi": WORDS, "/faq": WORDS, "/why": WORDS, "/what-it-can-do": WORDS, "/food-photos": WORDS}
 SHEETS = {HOME: ["base.css", "home.css"], WORDS: ["base.css", "pages.css"],
           FORMS: ["base.css", "pages.css", "app-pages.css"], BOARD: ["signed-in.css"]}
 SCRIPTS = {HOME: ["story.js", "page.js"], WORDS: ["page.js"], FORMS: [], BOARD: ["page.js", "tabs.js"]}
@@ -25,7 +25,7 @@ ICONS = [{"rel": "icon", "href": "/static/favicon.svg", "type": "image/svg+xml"}
          {"rel": "apple-touch-icon", "href": "/static/apple-touch-icon.png"}]
 FONTS = [{"rel": "preload", "href": f"{STATIC}fonts/{name}.woff2", "as": "font", "type": "font/woff2", "crossorigin": ""}
          for name in ("bebas-neue", "dm-sans")]
-# What a search engine and a shared link read, on the 4 pages with an address. The last ones need the site's own address.
+# What a search engine and a shared link read, on the 7 pages with an address. The last ones need the site's own address.
 SEARCH = ["description", "og:site_name", "og:type", "og:title", "og:description"]
 SHARED = ["og:url", "og:image", "og:image:width", "og:image:height", "og:image:alt", "twitter:card"]
 TABS = [("today", "/today", "Today"), ("progress", "/progress", "Progress"), ("goals", "/goals", "Goals"),
@@ -110,7 +110,7 @@ def script_findings(s) -> list[str]:
 
 
 def nav_findings(s) -> list[str]:
-    """Signed out: the name, the menu (4 parts of Home, First day, Questions), Sign in while web sign-in is set up, and Add
+    """Signed out: the name, the menu (4 parts of Home, Why Spotter, What it can do, First day, Questions), Sign in while web sign-in is set up, and Add
     Spotter. Signed in: the name, the 4 tabs and Sign out. Home keeps its own bar in both: the menu's 4 parts are its own, and
     the way in is Today or Sign in. The Menu button opens the menu, and the one button that stops the motion is in the story."""
     bars = s.dom.find_all("header")
@@ -122,7 +122,8 @@ def nav_findings(s) -> list[str]:
     posts = [(f.attrs.get("method"), f.attrs.get("action")) for f in bar.find_all("form")]
     home = kind_of(s) == HOME
     menu = [(("" if home else "/") + f"#{part}", words) for part, words in (("your-day", "Your day"), ("switch-ai", "Switch AI"),
-            ("progress", "Progress"), ("price", "Price"))] + [("/hi", "First day"), ("/faq", "Questions")]
+            ("progress", "Progress"), ("price", "Price"))] + [("/why", "Why Spotter"), ("/what-it-can-do", "What it can do"),
+            ("/hi", "First day"), ("/faq", "Questions")]
     if home or not s.signed_in:
         if [(b.text(), b.attrs.get("popovertarget")) for b in bar.find_all("button")] != [("Menu", "menu")] or \
                 [n.attrs.get("id") for n in bar.find_all("nav")] != ["menu"]:

@@ -289,7 +289,8 @@ def test_the_homepage_line_sits_above_sign_in_to_start_only_where_it_shows(web_c
             "you and to the assistant you connect. Privacy policy.")
     out = web_client().get("/").text
     said = line.replace("the assistant you connect", "the AI you connect")  # Home's words, 2026-12-27: your AI
-    hello = out[out.index('aria-labelledby="h-hello"'):out.index('aria-labelledby="h-more"')]
+    hello = out[out.index('aria-labelledby="h-hello"'):]
+    hello = hello[:hello.index("</section>")]
     assert said in plain_words(hello) and '<a class="in-line" href="/privacy">Privacy policy</a>.</p>' in hello
     line = said
     assert line not in plain_words(web_client(**NO_WEB).get("/").text)
@@ -318,8 +319,6 @@ def test_the_export_readme_starts_with_its_line():
 
 def test_a_deleted_entry_is_hidden_in_the_page_lines():
     assert web.CLAUDE_CAN_LINES["log_delete"].endswith("Undo brings a deleted entry back.")
-    said = [said for _, rows in web.SAY_GROUPS for said in rows if isinstance(said, tuple)]
-    assert ("Bring back the lunch I deleted.", "A deleted entry is hidden, so Undo brings it back.") in said
     for path in ("templates/home.html", "templates/hi.html", "web.py"):
         assert "Nothing is erased" not in (web.HERE / path).read_text(encoding="utf-8")
 

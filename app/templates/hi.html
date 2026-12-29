@@ -1,91 +1,41 @@
 {% extends "site/base.html" %}
-{% block search %}{{ site.search("Your first day with Spotter: what to say", "Say one line and your AI sets Spotter up with you. Then log lifts, food, cardio and weight in your own words, ask how you are doing, and fix what went in wrong.", "/hi", origin) }}{% endblock %}
+{% block search %}{{ site.search("How to log workouts with ChatGPT or Claude: Spotter", "What to say to log a workout, save a meal, set a goal or fix a mistake. Everyday examples for your first day with Spotter.", "/hi", origin) }}{% endblock %}
 {% block sheets %}<link rel="stylesheet" href="{{ site_files["pages.css"] }}">
   <script src="{{ site_files["page.js"] }}" defer></script>{% endblock %}
-{# First day (contract first-day.md): the same words for everyone. Every saying is a constant of web.py (SETUP_SAY, FIRST_DAY, SAY_GROUPS), laid out by
-   site.first_day, and drawn while its set-up steps are on offer. Every number of how each is worked out comes from web.HI_WORKS
-   and web.HI_AHEAD, every count and list of what is kept from web.HI_KEEPS, and your say is web.YOUR_DATA. #}
+{# First day (contract first-day.md): the same words for everyone. The line that starts it is web.SETUP_SAY. #}
 {% block main %}
 <section class="opening" aria-labelledby="title">
   {{ site.paint("runner") }}
   <div class="intro">
-    <h1 id="title">Say one line to start</h1>
+    <h1 id="title">How to log your first workout with Spotter</h1>
+    <p class="lead">Start a new chat and say this:</p>
     {{ site.copy("start", setup_say, "the first line", true) }}
-    <p class="lead">Your AI asks a few short questions. Skip any of them.</p>
+    <p class="lead">Your AI asks a few short questions. You can skip any of them.</p>
   </div>
 </section>
-<section class="room" aria-labelledby="head-start">
-  <h2 id="head-start">Give your AI a head start</h2>
-  <div class="do">
-    <dl class="rows lines">{% for title, item in start %}<div><dt>{{ title }}</dt><dd>"{{ item.say|yours }}"</dd></div>{% endfor %}</dl>
-    <details><summary>{{ later|length|show("count") }} more, any time</summary>
-      <ul class="facts">{% for item in later %}<li><p><b>{{ item.title }}</b> "{{ item.say|yours }}"</p> <p>{% for piece in item.does %}{% if loop.cycle(false, true) %}"{{ piece|yours }}" {% else %}{{ piece|yours }} {% endif %}{% endfor %}</p></li>{% endfor %}</ul>
-      <p>If your AI does not know your time zone, it asks once which city you are in.</p></details>
-  </div>
-</section>
-<section class="room" aria-labelledby="say">
-  <h2 id="say">Log it, ask it, fix it</h2>
-  <div class="do">
-    <p>Your second brain for fitness. Log it once, and any AI you connect can read it.</p>
-    <dl class="rows lines">{% for title, line in shown.items() %}<div><dt>{{ title }}</dt><dd>"{{ line|yours }}"</dd></div>{% endfor %}</dl>
-    <details><summary>What you can say</summary>
-      {% for label, rows in more_to_say if rows %}<h3>{{ label }}</h3>
-      <ul class="facts">{% for said, does in rows %}<li>"{{ said|yours }}"{% if does %} <span>{{ does|yours }}</span>{% endif %}</li>{% endfor %}</ul>
-      {% endfor %}</details>
-  </div>
-</section>
-<section class="room" aria-labelledby="details">
-  <h2 id="details">The details, when you need them</h2>
-  <div class="do folds">
-    <details><summary id="help">When something looks wrong</summary>
-      <ul class="facts">{% for bold, line in help_lines %}<li><b>{{ bold }}</b> {{ line }}</li>{% endfor %}</ul>
-      <p>Still stuck? Use Contact at the foot of this page. Say which AI you use and what it answered.</p></details>
-    <details><summary id="numbers">How each number is worked out</summary>
-      <p>Spotter works out every number in code, from what you logged. Your AI is told to quote them.</p>
-      <ul class="facts">
-        <li><b>Bests.</b> Each weighted set of {{ works.epley_min|show("count") }} to {{ works.epley_max|show("count") }} reps
-          gives an estimated one-rep max. A single rep is its own weight, and more reps go by the Epley formula.
-          A new best beats every earlier set of that lift, by that estimate or by weight.
-          A hold counts by time, a carry by load, a band by reps and help by less of it.
-          Your lift now is your best session of the last {{ works.recent_days|show("count") }} days, or your latest before that.
-          One light day does not pull it down.</li>
-        <li><b>Body weight now.</b> Your latest weigh-in, as it was logged. A sum such as calories goes by the average of the last {{ works.average_days|show("count") }} days' weigh-ins, or by your latest when they have none.</li>
-        <li><b>The weight trend.</b> A straight line through your weigh-ins. Its rate a week needs weigh-ins on {{ works.pace_days|show("count") }} days of the last {{ works.pace_weeks|show("count") }} weeks, with no long break since.</li>
-        <li><b>Goal pace.</b> Each goal with a date shows the pace a week it needs to make it, and your pace so far. A goal needs no date: it then has no pace, no plan line and no day. Your pace so far is a straight line through your entries since you set the goal, or since your last long break. It looks back {{ works.fit_weeks|show("count") }} to {{ ahead.most_weeks|show("count") }} weeks, and needs at least {{ works.fit_points|show("count") }} points on {{ works.fit_days|show("count") }} days.</li>
-        <li><b>When you get there.</b> Those entries give a first day you can reach the target and, once there is enough to go on, a last day. They are meant to hold the true day {{ ahead.held|show("count") }} times in {{ ahead.of|show("count") }}. There is no day with entries on under {{ ahead.entry_days|show("count") }} days or over less than {{ ahead.over_weeks|show("count") }} weeks, or after a long silence. There is none either when the line is flat or points away, or when the target is further off than twice your history. Nor is there one while the first day is all there is and it is too near to tell you anything.</li>
-        <li><b>On track.</b> On track means you can still reach the target by your date. The chance of that goes by those entries and how much they swing. When it is under {{ ahead.behind|show("count") }} in {{ ahead.behind_of|show("count") }}, Spotter says how far there is to go. A pace that is flat or points away has no chance. A goal in its first {{ ahead.young_weeks|show("count") }} weeks is too early to say, unless it is on track already.</li>
-        <li><b>The plan line.</b> A straight line from your start to your target, by their dates. It shows where the plan would have you today.</li>
-        <li><b>Calories.</b> Your average a day over the last {{ works.week_days|show("count") }} and {{ works.window_days|show("count") }} days, counting only days with food logged. It says how much of that is estimates. Today's food counts once the day is over, here and in maintenance.</li>
-        <li><b>Cardio calories.</b> From the activity's MET value, the minutes and your own body weight. With no weigh-in there is no estimate.</li>
-        <li><b>Maintenance.</b> About what you eat to stay the same weight: your food, less your weight change, over {{ works.maintenance_days|show("count") }} days. It needs food on {{ works.maintenance_logged|show("count") }} of those days, a weigh-in in the last {{ works.maintenance_latest|show("count") }} days and one from {{ works.maintenance_from|show("count") }} to {{ works.maintenance_to|show("count") }} days ago. It is an estimate, and it never changes your target.</li>
-      </ul></details>
-    <details><summary id="keeps">What Spotter keeps, and your say over it</summary>
-      <h3>What it keeps</h3>
-      <ul class="facts">
-        <li><b>Lifts.</b> {{ keeps.lifts|show("count") }} lifts by name, each session with its sets.</li>
-        <li><b>Cardio.</b> {{ keeps.cardio|show("count") }} activities.</li>
-        <li><b>Body.</b> Weigh-ins, and {{ keeps.measurements|show("count") }} measurements: {{ keeps.measurement_words }}.</li>
-        <li><b>Food.</b> What you ate, by meal: {{ keeps.meals }}.</li>
-        <li><b>Goals.</b> {{ keeps.goal_kinds|show("count") }} kinds: {{ keeps.goal_words }}.</li>
-        <li><b>Targets.</b> Calories, protein, carbs, fat, {{ keeps.day_words }} a day, lift sessions a week and cardio minutes a week.</li>
-        {%- if routines %}
-        <li><b>Routines.</b> Your fixed workouts by name, each with what you usually do in it.</li>
-        {%- endif %}
-        <li><b>Climbs.</b> Each with its grade, and its tries if you say. Tell your AI, or add one from Settings.</li>
-        <li><b>Notes.</b> Any entry can carry one. Private notes hold what you tell your AI about yourself. The boxes you tick when you join turn them on, and Settings turns them off.</li>
-      </ul>
-      <h3>What it leaves out</h3>
-      <ul class="facts">
-        <li>It gives no medical advice, and knows nothing of injury, pain, form or recovery but what your notes say.</li>
-        <li>It shows weights in kg or lb, body sizes in cm and distances in km or miles: say which you use. A weight said in stones and a body size said in inches are taken and converted.</li>
-        <li>It counts calories, protein, carbs and fat, and no other nutrient such as fibre or salt.</li>
-        <li>It knows lifts by its own list of {{ keeps.lifts|show("count") }} names. A plain word such as squat takes the usual lift, or the one you have logged. A lift Spotter does not have is kept as your own, in your words, and your AI tells you.</li>
-        <li>It sends no reminders and no email, and does not sync with a phone or a watch.</li>
-      </ul>
-      <h3>Your say</h3>
-      <ul class="facts">{% for bold, line in your_data %}<li><b>{{ bold|yours }}</b> {{ line|yours }}</li>{% endfor %}</ul></details>
-    <p class="next">Not connected yet? <a href="/setup">Add Spotter to your AI</a></p>
-  </div>
-</section>
-{{ site.onward("plate", "What does it cost?", "/faq", site_answers|show("count") ~ " short answers") }}
+{% call site.part("log", "Log a workout or a meal") %}
+  <p>You do not need special words. Write it the way you would text a friend.</p>
+  {{ site.said("I did squats and bench press today.", "Went for a run this morning. Felt good.", "Had eggs on toast and a coffee for breakfast.", "Here's a photo of my lunch.", "I weighed myself this morning.") }}
+  <p>If something is missing, your AI asks:</p>
+  <ul class="lines"><li>For a lift, it asks for the weight, sets and reps.</li><li>For a run or a walk, it asks how long it took.</li><li>For food, it asks how much you had.</li></ul>
+{% endcall %}
+{% call site.part("ask", "Ask about your log") %}
+  {{ site.said("What did I eat yesterday?", "How was this week compared to last week?", "Hey Spotter, what can you do for me?") }}
+{% endcall %}
+{% call site.part("goal", "Set a goal") %}
+  {{ site.said("I want to lose some weight before summer.", "I want to run further.", "I want to eat more protein every day.") }}
+  <p>Your AI asks how much, and by when if you have a date in mind. Later you can ask "Am I on track?"</p>
+{% endcall %}
+{% call site.part("repeat", "Save what you repeat") %}
+  {{ site.said("Save this as my usual breakfast.", "Save today's workout as my Monday workout.") }}
+  <p>Next time, say "Had my usual breakfast."</p>
+{% endcall %}
+{% call site.part("import", "Bring your old data") %}
+  <p>Most fitness apps let you download your data as a file. Give that file to Spotter in Settings. If your AI app reads files, you can send it there too.</p>
+  <p>You see what will be added before you say yes. <a href="/what-it-can-do#import">Which files can Spotter read?</a></p>
+{% endcall %}
+{% call site.part("fix", "Fix a mistake") %}
+  {{ site.said("That was the wrong weight. Change it.", "Undo that.", "Bring back the lunch I deleted.") }}
+{% endcall %}
+{{ site.onward("wave", [("/setup", "Add Spotter to your AI")], ask="Not connected yet?") }}
 {% endblock %}
