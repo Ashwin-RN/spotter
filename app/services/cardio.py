@@ -135,7 +135,14 @@ def cardio_dict(entry: CardioEntry) -> dict:
 
 def cardio_key(on, exercise_id: int, values: dict) -> str:
     """What makes two cardio entries the same: the date, the activity and the numbers given."""
-    return dedupe_key(on, exercise_id, *[values.get(f) for f in NUMBER_FIELDS])
+    return dedupe_key(on, exercise_id, *[near_minutes(values[f]) if f == "minutes" and values.get(f) is not None
+                                         else values.get(f) for f in NUMBER_FIELDS])
+
+
+def near_minutes(minutes: float) -> float:
+    """The minutes two sessions are compared by, to 1 decimal: how every entry was kept before one held its second, so a file
+    imported then is still known when it comes again."""
+    return rules.keep(minutes, 1)
 
 
 def week_minutes(s, user, today: date) -> dict:

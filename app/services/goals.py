@@ -17,7 +17,7 @@ set_goal(user_id, data, by)
                    water_ml are refused: they are a day's amount, met or missed each day, not a state to
                    reach by a date.
       cardio_best  exercise (a cardio activity) and distance_km (0.1 to 300, 2 dp). target_value: minutes
-                   for that distance, 1 to 600, 1 dp, at a speed log_cardio takes (time_limits: 0.1 to
+                   for that distance, 1 to 600, 2 dp, at a speed log_cardio takes (time_limits: 0.1 to
                    60 km/h), start_value too. A session counts when its distance is at or over
                    the goal's; its time for the goal distance is its pace x the goal distance.
       reps         exercise (a lift that records reps) and at_weight, the weight they are at, in weight_unit: left out for a
@@ -182,6 +182,7 @@ GOAL_MEASUREMENTS = ("waist", "hips", "chest", "arm", "thigh", "resting_hr")
 LIFT_MAX = metrics.epley(rules.HARD_RULES["weight_kg"][1], metrics.EPLEY_MAX_REPS)
 DISTANCE_KM = (0.1, 300)  # 10 times body weight, below, is a cap too, over twice the most ever lifted
 UNIT = "kg"
+PLACES = 2  # what a target and a start are kept at: a time holds its second there
 TIME_STEP = 0.01  # a cardio time goal's should_be_today and ahead_by: minutes at 2 dp, as its latest
 
 
@@ -193,7 +194,7 @@ class Kind:
 
     name: what a message calls it. unit, quantity: what its values are kept in, and how they are shown (app.formatting).
     sent_as: how a value a person sends is shown back. low to high: its range, low itself left out with above; whole: whole
-    numbers alone, else kept at places. given, missing: how its target is asked for. direction: which way it points, or ""
+    numbers alone, else kept at PLACES. given, missing: how its target is asked for. direction: which way it points, or ""
     for the way its target lies from its start.
 
     What it needs: exercise, the list its exercise is on (lift or cardio, "" for none), and measures, what a set of that lift
@@ -246,7 +247,6 @@ class Kind:
     food_leads: bool = False
     above: bool = False
     whole: bool = False
-    places: int = 2
     given: str = "in {unit}"
     missing: str = ""
     direction: str = ""
@@ -345,7 +345,7 @@ KINDS: dict[str, Kind] = {
                                                        f"{formatting.show(g.target_value, 'goal_time')}"),
         {"best_28d": f"the best time {BEST_DAYS}", "latest": "the latest time, on {on}"},
         "{exercise} session of {distance} or more",
-        places=1, given="as the minutes for the goal's distance", missing="in minutes for the distance", direction="down",
+        given="as the minutes for the goal's distance", missing="in minutes for the distance", direction="down",
         exercise="cardio", distance="the distance the time is for", things=("activity",), reached="a time of {}"),
     "reps": Kind(
         "reps", "reps", "reps", *rules.HARD_RULES["reps"], ("lifts",),
@@ -833,7 +833,7 @@ def _value(value, field: str, row: Kind, units=None, distance_km: float | None =
         minutes, tail = _time_words(distance_km, units)
         fix = f"{given}, {minutes} {tail}, as a cardio entry takes."
     number, err = in_range(rules.converted(value, other[1]) if other else value, field, lo, hi, fix,
-                           low_open=row.above, places=row.places)
+                           low_open=row.above, places=PLACES)
     if err and other:
         err = rules.call_unit(err, field, value, other[1], (lo, hi), row.sent_as)
         err = {**err, "fix": fix}
@@ -1571,7 +1571,7 @@ def _to_send(row: Kind, value: float, units) -> str:
     """A figure as Spotter suggests it: at the step it is shown at, inside what the kind takes, in the call's unit."""
     quantity = row.quantity or rules.UNIT_QUANTITIES[row.unit]
     value = min(max(value, row.step or row.low), row.high)
-    number = rules.keep(value, row.places) if quantity == "goal_time" else formatting.shown_number(value, quantity, units=units)
+    number = rules.keep(value, PLACES) if quantity == "goal_time" else formatting.shown_number(value, quantity, units=units)
     return rules.as_sent(number)
 
 

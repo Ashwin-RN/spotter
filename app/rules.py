@@ -147,7 +147,7 @@ NUMBERS = {
     "protein_g_per_serving": (0, 1_250, 1),
     "carbs_g_per_serving": (0, 1_250, 1),
     "fat_g_per_serving": (0, 555, 1),
-    "minutes": (1, 600, 1),
+    "minutes": (1, 600, "second"),  # kept_minutes: a time holds its second
     "distance_km": (0.01, 300, 2),
     "incline_pct": (0, 40, 2),
     "speed_kmh": (0.1, 60, 2),
@@ -403,6 +403,12 @@ def keep(number: float, places: int) -> float:
         return number
     step = Decimal(1).scaleb(-places)
     return float(Decimal(repr(float(number))).quantize(step, rounding=ROUND_HALF_UP)) + 0.0
+
+
+def kept_minutes(minutes: float) -> float:
+    """A session's minutes at its whole second: 41:20 sent as 41.33, as 41.333333 or as 2,480 seconds is one time. 4 decimals
+    hold a second closely enough for a pace over any distance to come out as it would from the seconds."""
+    return keep(keep(minutes * 60, 0) / 60, 4)
 
 
 def to_date(value) -> date | None:
@@ -1080,6 +1086,8 @@ def bounded(field: str, value, where: str = "") -> tuple[float | int | None, dic
         return None, error("invalid_field", f"{at}{field} must be a whole number, not {as_sent(value)}.", fix)
     if not lo <= number <= hi:  # the number as sent, unrounded: 5000.4 kcal is outside, never kept as 5000
         return None, error("invalid_field", f"{at}{field} {as_sent(value)} is outside {limits}.", fix)
+    if how == "second":
+        return kept_minutes(number), None
     return (int(keep(number, 0)) if how in ("whole", "round") else keep(number, how)), None
 
 

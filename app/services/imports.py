@@ -982,7 +982,7 @@ def _check_cardio(s, raw: dict, factor: float, activities: dict, user_id: int | 
     given = {f: values[f] if not _blank(data.get(f)) else None for f in cardio.NUMBER_FIELDS}
     km = values["distance_km"]
     out = {"exercise": exercise, "values": values, "given": given, "notes": notes,
-           "match": (exercise.id, round(values["minutes"], 1), None if km is None else round(km, 2))}
+           "match": (exercise.id, cardio.near_minutes(values["minutes"]), None if km is None else round(km, 2))}
     if kept is not None:
         out["kept"] = kept
     return out, [], missed
@@ -1175,7 +1175,7 @@ def _held(s, user_id: int, kind: str, dates: set, keys: set, today: date) -> _He
                         notes=notes)
             else:
                 km = None if row.distance_km is None else round(row.distance_km, 2)
-                out.add(row.date, row.exercise_id, (row.exercise_id, round(row.minutes, 1), km), row.id, live, key=key,
+                out.add(row.date, row.exercise_id, (row.exercise_id, cardio.near_minutes(row.minutes), km), row.id, live, key=key,
                         notes=notes)
     return out
 
