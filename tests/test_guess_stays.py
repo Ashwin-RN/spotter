@@ -93,6 +93,12 @@ def test_a_guess_of_a_meals_food_needs_its_portion_as_a_logged_one_does(uid):
     assert refused["error"] == "missing_field" and "Item 1: portion is missing for an estimate." in refused["message"]
 
 
+def test_get_data_tells_the_guessed_foods_from_the_others(uid):
+    plain(uid, estimated=True), plain(uid, name="Roti")
+    out = ok(services.get_data(uid, {"area": "saved_foods", "fields": ["name", "macros_estimated"], "filters": {"estimated": True}}))
+    assert (out["columns"], out["rows"]) == (["name", "macros_estimated"], [["Usual lunch", False]])
+
+
 # ---------------------------------------------------------------- when a guess stops being one
 
 def test_the_same_number_saved_again_with_nothing_said_of_it_stays_a_guess(uid):

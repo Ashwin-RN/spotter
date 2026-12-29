@@ -630,6 +630,7 @@ def load_saved_foods(s: Session, user: User, start, end) -> Sequence[Row]:
                  "serving_label": f.serving_label, "kcal_per_serving": f.kcal_per_serving,
                  "grams_per_serving": f.grams_per_serving, "protein_g_per_serving": f.protein_g_per_serving,
                  "carbs_g_per_serving": f.carbs_g_per_serving, "fat_g_per_serving": f.fat_g_per_serving,
+                 "estimated": f.estimated, "macros_estimated": f.macros_estimated,
                  "times_logged": used.get(f.id, (0, None))[0], "last_logged": used.get(f.id, (0, None))[1]}
                 for f in s.scalars(select(SavedFood).where(SavedFood.user_id == user.id,
                                                             SavedFood.deleted_at.is_(None)).order_by(SavedFood.id))]
@@ -1487,6 +1488,8 @@ SAVED_FOODS = Area(
               ("food_saved.serving_label",), _at("serving_label")),
         Field("kcal_per_serving", "Calories in one serving.", "kcal_per_serving", "kcal", True, ("avg", "max", "min"),
               False, False, ("food_saved.kcal_per_serving",), _at("kcal_per_serving")),
+        Field("estimated", "true when the calories, or a part of a meal's, are an estimate.", None, None, True, (), True,
+              False, ("food_saved.estimated",), _at("estimated"), match=true_or_false("estimated")),
         Field("grams_per_serving", "Grams in one serving, or null.", "grams", "g", True, (), False, False,
               ("food_saved.grams_per_serving",), _at("grams_per_serving")),
         Field("protein_g_per_serving", "Protein in grams in one serving, or null.", "grams", "g", True,
@@ -1497,6 +1500,9 @@ SAVED_FOODS = Area(
               ("food_saved.carbs_g_per_serving",), _at("carbs_g_per_serving"), total_quantity=GRAMS_AVG),
         Field("fat_g_per_serving", "Fat in grams in one serving, or null.", "grams", "g", True, ("avg", "max", "min"),
               False, False, ("food_saved.fat_g_per_serving",), _at("fat_g_per_serving"), total_quantity=GRAMS_AVG),
+        Field("macros_estimated", "true when the grams of protein, carbs and fat are an estimate.", None, None, True, (),
+              True, False, ("food_saved.macros_estimated",), _at("macros_estimated"),
+              match=true_or_false("macros_estimated")),
         Field("times_logged", "Live entries of it in the range.", "count", None, False, ("sum", "max"), False, False,
               (), _at("times_logged"), total_quantity=AVG),
         Field("last_logged", "The day of its latest live entry, or null.", None, None, False, (), False, False, (),
