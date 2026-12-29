@@ -1,0 +1,107 @@
+Date,Name,Type,Quantity,Units,Calories,Fat (g),Saturated Fat (g),Cholesterol (mg),Sodium (mg),Carbohydrates (g),Fiber (g),Sugars (g),Protein (g)
+2026-09-01,Oatmeal with banana,Breakfast,1,serving,320,6,1,0,15,58,8,18,12
+2026-09-01,Black coffee,Breakfast,1,cup,5,0,0,0,5,0,0,0,0
+2026-09-01,Grilled chicken salad,Lunch,1,serving,420,18,4,85,650,22,6,4,45
+2026-09-01,Protein shake (whey),Snacks,1,scoop,120,2,1,30,150,4,2,24
+2026-09-01,Salmon with rice,Dinner,1,serving,580,22,5,95,480,55,2,3,42
+2026-09-02,Greek yogurt + berries,Breakfast,1,serving,180,4,2,15,70,22,14,16
+2026-09-02,Scrambled eggs,Breakfast,2,eggs,180,14,4,370,160,2,1,12
+2026-09-02,Turkey sandwich,Lunch,1,sandwich,450,12,3,55,920,48,4,6,32
+2026-09-02,Apple,Snacks,1,medium,95,0,0,0,2,25,4,19,0
+2026-09-02,Beef stir fry,Dinner,1,serving,520,24,8,90,780,35,5,8,38
+2026-09-03,Protein oatmeal,Breakfast,1,serving,380,7,2,10,25,55,7,12,28
+2026-09-03,Chicken breast + veggies,Lunch,1,serving,380,8,2,95,420,18,6,5,52
+2026-09-03,Almonds,Snacks,1,oz,160,14,1,0,0,6,4,1,6
+2026-09-03,Pasta with meat sauce,Dinner,1,serving,620,18,6,55,890,75,6,12,32
+2026-09-04,Eggs and toast,Breakfast,1,serving,320,16,5,370,480,28,2,3,18
+2026-09-04,Tuna salad,Lunch,1,serving,350,15,3,40,520,12,2,3,35
+2026-09-04,Rice cakes + PB,Snacks,2,cakes,220,12,2,0,150,22,2,4,8
+2026-09-04,Grilled steak + potato,Dinner,1,serving,680,28,12,110,420,45,5,2,52
+2026-09-05,Smoothie (banana protein),Breakfast,1,serving,290,4,1,20,120,42,5,28,22
+2026-09-05,Chicken burrito bowl,Lunch,1,serving,550,18,5,75,980,55,8,6,42
+2026-09-05,Cottage cheese,Snacks,1,cup,180,5,3,25,700,8,6,25
+2026-09-05,Salmon + quinoa,Dinner,1,serving,540,20,4,90,380,42,5,2,40
+2026-09-06,Oatmeal,Breakfast,1,serving,280,5,1,0,10,52,6,12,10
+2026-09-06,Leftover stir fry,Lunch,1,serving,480,20,7,80,720,40,4,6,32
+2026-09-06,Protein bar,Snacks,1,bar,200,8,3,10,180,22,3,8,20
+2026-09-06,Chicken thighs + rice,Dinner,1,serving,610,28,8,120,560,48,1,1,42
+2026-09-07,Yogurt parfait,Breakfast,1,serving,250,6,3,15,90,35,4,22,14
+2026-09-07,Turkey wrap,Lunch,1,wrap,420,14,4,50,880,42,3,4,28
+2026-09-07,Banana,Snacks,1,medium,105,0,0,0,1,27,3,14,1
+2026-09-07,Pork chops + veggies,Dinner,1,serving,520,24,9,95,480,22,5,6,45
+2026-09-08,Eggs + avocado toast,Breakfast,1,serving,380,22,5,370,420,28,8,2,16
+2026-09-08,Chicken salad,Lunch,1,serving,400,16,3,80,580,20,5,4,42
+2026-09-08,Trail mix,Snacks,0.5,cup,280,18,3,0,120,22,4,12,8
+2026-09-08,Fish tacos,Dinner,2,tacos,480,20,5,60,720,42,6,4,28
+2026-09-09,Protein pancakes,Breakfast,1,serving,350,8,2,80,380,42,3,8,28
+2026-09-09,Beef bowl,Lunch,1,serving,580,22,8,85,650,50,4,5,40
+2026-09-09,Greek yogurt,Snacks,1,cup,150,4,2,15,65,12,0,8,18
+2026-09-09,Chicken pasta,Dinner,1,serving,640,16,5,90,780,72,4,6,42
+2026-09-10,Oatmeal + whey,Breakfast,1,serving,360,6,2,15,30,50,6,10,28
+2026-09-10,Tuna sandwich,Lunch,1,sandwich,420,14,3,45,850,45,3,5,32
+2026-09-10,Orange,Snacks,1,medium,60,0,0,0,0,15,3,12,1
+2026-09-10,Steak + sweet potato,Dinner,1,serving,620,26,10,100,380,40,6,8,48
+2026-09-15,Smoothie,Breakfast,1,serving,280,3,1,15,100,45,4,25,18
+2026-09-15,Sandwich,Lunch,1,sandwich,460,14,4,55,900,50,3,5,28
+2026-09-15,Almonds,Snacks,1,oz,160,14,1,0,0,6,4,1,6
+2026-09-15,Fish + veggies,Dinner,1,serving,420,16,3,70,380,22,6,5,38
+2026-09-20,Oatmeal + banana,Breakfast,1,serving,340,6,1,0,15,62,8,20,12
+2026-09-20,Leftover beef,Lunch,1,serving,520,20,8,80,600,40,2,2,38
+2026-09-20,Protein shake,Snacks,1,scoop,120,2,1,30,150,4,2,24
+2026-09-20,Chicken pasta,Dinner,1,serving,620,16,5,90,780,70,4,6,40
+2026-09-25,Eggs + toast,Breakfast,1,serving,320,16,5,370,480,28,2,3,18
+2026-09-25,Tuna salad,Lunch,1,serving,350,15,3,40,520,12,2,3,35
+2026-09-25,Rice cakes + PB,Snacks,2,cakes,220,12,2,0,150,22,2,4,8
+2026-09-25,Chicken thighs + potato,Dinner,1,serving,580,26,8,120,520,40,4,2,42
+2026-09-30,Smoothie,Breakfast,1,serving,280,3,1,15,100,45,4,25,18
+2026-09-30,Beef bowl,Lunch,1,serving,580,22,8,85,650,50,4,5,40
+2026-09-30,Protein shake,Snacks,1,scoop,120,2,1,30,150,4,2,24
+2026-09-30,Steak + salad,Dinner,1,serving,560,26,10,100,380,18,4,3,50
+2026-10-05,Smoothie,Breakfast,1,serving,290,4,1,20,120,42,5,28,22
+2026-10-05,Sandwich,Lunch,1,sandwich,460,14,4,55,900,50,3,5,28
+2026-10-05,Banana,Snacks,1,medium,105,0,0,0,1,27,3,14,1
+2026-10-05,Salmon + veggies,Dinner,1,serving,480,20,4,90,360,22,6,4,40
+2026-10-10,Oatmeal + banana,Breakfast,1,serving,340,6,1,0,15,62,8,20,12
+2026-10-10,Leftover chicken,Lunch,1,serving,450,12,3,95,420,40,2,2,42
+2026-10-10,Cottage cheese,Snacks,1,cup,180,5,3,25,700,8,6,25
+2026-10-10,Pork + veggies,Dinner,1,serving,500,22,8,90,480,25,5,5,42
+2026-10-15,Oatmeal,Breakfast,1,serving,280,5,1,0,10,52,6,12,10
+2026-10-15,Sandwich,Lunch,1,sandwich,460,14,4,55,900,50,3,5,28
+2026-10-15,Greek yogurt,Snacks,1,cup,150,4,2,15,65,12,0,8,18
+2026-10-15,Chicken thighs + rice,Dinner,1,serving,610,28,8,120,560,48,1,1,42
+2026-10-20,Greek yogurt,Breakfast,1,cup,160,4,2,15,70,14,0,10,18
+2026-10-20,Chicken salad,Lunch,1,serving,390,14,3,85,550,18,5,4,45
+2026-10-20,Banana,Snacks,1,medium,105,0,0,0,1,27,3,14,1
+2026-10-20,Fish tacos,Dinner,2,tacos,480,20,5,60,720,42,6,4,28
+2026-10-25,Yogurt parfait,Breakfast,1,serving,250,6,3,15,90,35,4,22,14
+2026-10-25,Tuna sandwich,Lunch,1,sandwich,420,14,3,45,850,45,3,5,32
+2026-10-25,Almonds,Snacks,1,oz,160,14,1,0,0,6,4,1,6
+2026-10-25,Pasta with meat sauce,Dinner,1,serving,620,18,6,55,890,75,6,12,32
+2026-10-30,Eggs + avocado toast,Breakfast,1,serving,380,22,5,370,420,28,8,2,16
+2026-10-30,Chicken wrap,Lunch,1,wrap,440,15,4,70,820,40,3,4,35
+2026-10-30,Apple + PB,Snacks,1,serving,250,14,2,0,80,28,5,18,8
+2026-10-30,Beef stir fry,Dinner,1,serving,520,24,8,90,780,35,5,8,38
+2026-11-05,Protein pancakes,Breakfast,1,serving,350,8,2,80,380,42,3,8,28
+2026-11-05,Beef bowl,Lunch,1,serving,580,22,8,85,650,50,4,5,40
+2026-11-05,Apple,Snacks,1,medium,95,0,0,0,2,25,4,19,0
+2026-11-05,Fish tacos,Dinner,2,tacos,480,20,5,60,720,42,6,4,28
+2026-11-10,Eggs + toast,Breakfast,1,serving,320,16,5,370,480,28,2,3,18
+2026-11-10,Sandwich,Lunch,1,sandwich,460,14,4,55,900,50,3,5,28
+2026-11-10,Rice cakes + PB,Snacks,2,cakes,220,12,2,0,150,22,2,4,8
+2026-11-10,Pork + veggies,Dinner,1,serving,500,22,8,90,480,25,5,5,42
+2026-11-15,Protein pancakes,Breakfast,1,serving,350,8,2,80,380,42,3,8,28
+2026-11-15,Chicken wrap,Lunch,1,wrap,440,15,4,70,820,40,3,4,35
+2026-11-15,Cottage cheese,Snacks,1,cup,180,5,3,25,700,8,6,25
+2026-11-15,Beef + rice,Dinner,1,serving,600,24,9,90,650,50,2,2,42
+2026-11-20,Protein oatmeal,Breakfast,1,serving,380,7,2,10,25,55,7,12,28
+2026-11-20,Leftover steak,Lunch,1,serving,520,22,10,90,380,30,3,2,45
+2026-11-20,Greek yogurt,Snacks,1,cup,150,4,2,15,65,12,0,8,18
+2026-11-20,Salmon + veggies,Dinner,1,serving,480,20,4,90,360,22,6,4,40
+2026-11-25,Protein pancakes,Breakfast,1,serving,350,8,2,80,380,42,3,8,28
+2026-11-25,Sandwich,Lunch,1,sandwich,460,14,4,55,900,50,3,5,28
+2026-11-25,Cottage cheese,Snacks,1,cup,180,5,3,25,700,8,6,25
+2026-11-25,Steak + salad,Dinner,1,serving,580,28,11,105,420,18,4,3,52
+2026-11-30,Eggs + avocado toast,Breakfast,1,serving,380,22,5,370,420,28,8,2,16
+2026-11-30,Chicken salad,Lunch,1,serving,390,14,3,85,550,18,5,4,45
+2026-11-30,Banana,Snacks,1,medium,105,0,0,0,1,27,3,14,1
+2026-11-30,Steak + potato,Dinner,1,serving,680,28,12,110,420,45,5,2,52
