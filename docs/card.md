@@ -82,7 +82,8 @@ Written 29 December 2026. What was decided: [own-look](contracts/own-look.md). N
 | Questions only, or never | The answer says `nothing`, and the page draws nothing |
 
 - The choices are read once a card (`looks.of`). They change which figures are drawn, their order and their form, and never a figure.
-- A limit note wins over a look. Both go through the one rule of the card, `unsaid`.
+- A limit note wins over a look. A limit takes out words and figures (`unsaid`). A look takes out figures alone (`undrawn`), so a food named Protein Bar keeps its name.
+- When what leads is not known for a food of the meal, the card says so: "Protein not logged for 1 food".
 - `app/cards/look.js` stands before both cards' own script. It sets the colours by their names in the sheets, so the question card needs no build for a look.
 - An example is a made-up meal and lift, each marked Example. The meal is drawn by the code that draws a real one, against the goals the person has.
 - Not known: what each chat app leaves on the screen for a card that draws nothing. The page asks for a height of 0.

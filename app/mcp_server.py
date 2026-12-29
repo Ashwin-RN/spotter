@@ -1158,6 +1158,7 @@ class Wrapper:
         start = time.monotonic()
         authority = None
         account_id = row_id = done = frame = None  # done: the work's own result, once it has one
+        found = None  # the account the gate found
         started = reply = repeat = False  # repeat: the first answer again, from either guard: nothing ran
         sent = _SENT.get() or {}
         read = _READ.get() or sent
@@ -1299,8 +1300,9 @@ class Wrapper:
             closed = await _closed(function, subject, account_id, authority)
             if closed is not None:
                 return withheld(closed, done if function not in ALL_READS else None)
-        return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=result,
-                              is_error=is_error, _meta=await self._card(function, account_id, result, started_at))
+        answer = CallToolResult(content=[TextContent(type="text", text=text)], structured_content=result,
+                                is_error=is_error, _meta=await self._card(function, account_id, result, started_at))
+        return answer if answer.meta or found is None else await self._undrawn(function, found.id, answer)
 
     async def _card(self, function: str, account_id: int | None, result: dict, started_at) -> dict | None:
         """What the app's card draws, beside the answer and never in it (CARDS): the assistant's words get no

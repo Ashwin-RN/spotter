@@ -8,7 +8,7 @@
     if (!card) return;
     if (card.nothing) {
       // A card that is up asked for more, and cards were turned off since: it hears of no figures and stays as it is.
-      if (method !== 'ui/notifications/tool-result') return void delete result._meta;
+      if (method !== 'ui/notifications/tool-result') return void delete result?._meta;
       e.stopImmediatePropagation();
       return parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { height: 0 } }, '*');
     }

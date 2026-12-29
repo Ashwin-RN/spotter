@@ -7,23 +7,23 @@ set_look(user_id, data, by) -> dict
     data: the choices to change (Look.asked), keep, and standard: true for every choice back to today's look.
     Returns {summary, look, changed, seen, links[, dry_run]}, or {error, message, fix}. look: every choice as it then stands. seen: those
     this call spoke of that an example can show. dry_run: true without keep, when nothing is written and the answer is of an example.
-    What needs no example is kept at once: standard, and cards by itself.
+    What needs no example is kept at once, with no keep: standard, and cards by itself.
 told(out) -> Look          the look that set_look's answer speaks of, for the example.
 drawn_anew(out) -> bool    whether that answer is of anything that can be seen in an example."""
 import logging
 
 from sqlalchemy import select
 
-from app import calllog, db, links, look, rules
-from app.look import COUNTED, FIELDS, KEPT_AS, Look
-from app.services import lifts, targets, wants
+from app import calllog, db, links, look, rules, users
+from app.look import COUNTED, FIELDS, KEPT_AS, STANDARD, Look
+from app.services import lifts, memory, targets, wants
 from app.services.common import check_by, check_data, check_write_limit, error, lock_user, no_account
 from app.want_store import PersonWant
 
 log_ = logging.getLogger("spotter.cards")
 
 NAMES = {KEPT_AS + field: field for field in FIELDS}
-CARDS_ARE = {"always": "after a log and with a question", "questions": "only with a question", "never": "never"}
+CARDS_ARE = {"always": "A card comes after a log and with a question.", "questions": "A card comes only with a question.", "never": "No card comes."}
 
 
 def of(s, user_id: int) -> Look:
@@ -45,14 +45,15 @@ def set_look(user_id: int, data: dict | None, by: str) -> dict:
     if err := err or check_by(by):
         return err
     asked = {**data}  # the caller keeps its own
-    flags = {name: asked.pop(name, False) for name in ("keep", "standard")}
+    at_once = "standard" in asked or asked.keys() == {"cards"}
+    flags = {"keep": asked.pop("keep", at_once), "standard": asked.pop("standard", False)}
     if wrong := [name for name, value in flags.items() if not isinstance(value, bool)]:
         return error("invalid_field", f"{wrong[0]} is true or false.", "Send true, or leave it out.")
     if flags["standard"] and asked:
         return error("invalid_field", "standard puts every choice back, so it goes alone.", "Send standard: true by itself, then the new choices.")
     if not asked and not flags["standard"]:
         return error("nothing_to_change", "No choice was given.", f"Give one of: {', '.join(look.TAKES)}, or standard: true.")
-    keep = flags["keep"] or flags["standard"] or asked.keys() == {"cards"}
+    keep = flags["keep"]
     with db.session_scope() as s:
         user = lock_user(s, user_id)
         if user is None:
@@ -66,8 +67,9 @@ def set_look(user_id: int, data: dict | None, by: str) -> dict:
         if keep:
             wants.keep(s, user.id, {KEPT_AS + field: value for field, value in values.items()})
         then = now.with_(values)
-        of_this = [field for field in FIELDS if flags["standard"] or field in values or field in asked]
-        said = [_state(then, bool(values), keep), _words(then), *_notes(targets.settings(user), then, of_this)]
+        of_this = [field for field in FIELDS if flags["standard"] or field in values or field in asked or field == "hide" and "show" in asked]
+        leads = next((word for word in then.order if COUNTED[word] not in memory.unsaid(s, user.id, users.today_for(user))), None)
+        said = [_state(then, bool(values), keep, of_this), _words(then, leads), *_notes(targets.settings(user), then, leads, of_this)]
         return {"summary": " ".join(said), "look": _shown(then), "changed": [*values], "seen": [field for field in of_this if field != "cards"],
                 **({} if keep else {"dry_run": True}), "links": {"settings": links.page("settings")}}
 
@@ -85,30 +87,32 @@ def drawn_anew(out: dict) -> bool:
     return bool(out["seen"])
 
 
-def _state(held: Look, changed: bool, keep: bool) -> str:
+def _state(held: Look, changed: bool, keep: bool, of_this: list[str]) -> str:
     if not keep:
-        return "An example, and nothing is kept yet: send the same with keep true once the person says yes."
+        return f"{'Nothing' if of_this == ['cards'] else 'An example, and nothing'} is kept yet: send the same with keep true once the person says yes."
     if not changed:
         return "Nothing changed: it was so already."
     return "Back to the standard look." if held.standard else "Kept, for every chat app and Spotter's own pages."
 
 
-def _words(held: Look) -> str:
-    """Every choice as it stands, in sentences."""
+def _words(held: Look, leads: str | None) -> str:
+    """Every choice as it stands, in sentences. leads: what does, with what a limit note holds back passed over."""
     left_out = f" Left out: {lifts._joined([*held.hide])}." if held.hide else ""
-    return (f"Colour: {held.colour or 'the standard ones'}. A meal's card: {held.leads} first, as a {held.day}.{left_out} "
-            f"After a log: {'the whole card' if held.size == 'full' else 'a short card, with no graph'}. Cards come {CARDS_ARE[held.cards]}.")
+    return (f"Colour: {held.colour or 'the standard ones'}. A meal's card: {f'{leads} first, ' if leads else ''}as a {held.day}.{left_out} "
+            f"After a log: {'the whole card' if held.size == 'full' else 'a short card, with no graph'}. {CARDS_ARE[held.cards]}")
 
 
-def _notes(goals: dict, held: Look, of_this: list[str]) -> list[str]:
+def _notes(goals: dict, held: Look, leads: str | None, of_this: list[str]) -> list[str]:
     """What the person would not expect of the choices this call spoke of."""
     out = []
     if "colour" in of_this and held.colour and look.lifted(held.colour):
         out.append("That colour is too dark to see on black, so the closest that can be seen is drawn: say so.")
     if "hide" in of_this and held.hide:
         out.append("Leaving out is of the drawing: you may still say these figures. If they never want to hear them, save a limit note too.")
-    if {"hide", "lead"} & {*of_this} and goals[targets.OF[COUNTED[held.leads]].column] is None and held.leads != look.STANDARD.lead:
-        out.append(f"With no {held.leads} goal, {held.leads} is on the card only when they give its grams themselves: say so, and offer the goal.")
+    if {"hide", "lead"} & {*of_this} and leads != held.leads:
+        out.append(f"A limit note of theirs holds {held.leads} back, so it is on no card: say so.")
+    if {"hide", "lead"} & {*of_this} and leads not in (None, STANDARD.lead) and goals[targets.OF[COUNTED[leads]].column] is None:
+        out.append(f"With no {leads} goal, {leads} is on the card only when they give its grams themselves: say so, and offer the goal.")
     if "cards" in of_this and held.cards != "always":
         out.append("An app may show an empty card until a new chat is opened.")
     return out

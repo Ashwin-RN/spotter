@@ -42,7 +42,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 
 from app import calllog, day_rules, db, details, fitness_store, formatting, lifting, metrics, rules, shapes, users
-from app.look import STANDARD, Look
+from app.look import COUNTED, STANDARD, Look
 from app.models import Exercise, User
 from app.services import (
     body, cardio, common, context_activity, day_facts, entries, food, glance, goals, happened, lifts, looks, measure, measurements, memory,
@@ -54,7 +54,8 @@ log_ = logging.getLogger("spotter.cards")
 
 NEW, SAME, NONE = "new", "same", "none"
 NOTHING = {"nothing": True}  # in place of the figures: the app opens a card's frame before there is an answer, so an answer has to say that it draws none
-COLUMN_OF = {"calories": "kcal", "protein": "protein_g", "carbs": "carbs_g", "fat": "fat_g"}  # what a meal counts, by its column
+COLUMN_OF = {"calories": "kcal", **{name: column for column, name in food.MACRO_NAMES.items()}}  # what a meal counts (app/look.py), by its column
+FIGURE_OF = {column: COUNTED[word] for word, column in COLUMN_OF.items()}  # and a column's figure, by the name a limit has for it
 # The example of a look, made up. Its goals stand in for those the person has, so it counts what their own card does.
 EXAMPLE_FOOD = (("breakfast", "Oats and milk", "1 bowl", 490, (20, 70, 13)), ("lunch", "Lentil soup", "1 bowl", 233, (10, 38, 5)),
                 ("dinner", "Salmon", "1 fillet", 312, (30, 0, 20)), ("dinner", "Potatoes", "1 plate", 280, (7, 58, 1)))
@@ -209,7 +210,8 @@ class _Card:
         self.did = VERBS.get(function, "logged")
         self.today, self.units = users.today_for(user), users.units_for(user)
         self.notes = memory.shared(s, user.id, self.today)
-        self.unsaid = memory.unsaid_of(self.notes) | look.unsaid
+        self.unsaid = memory.unsaid_of(self.notes)  # said in no word and drawn in no graph
+        self.undrawn = self.unsaid | look.unsaid  # a look is of the figures alone: a food named Protein Bar keeps its name
 
     # ------------------------------------------------ the whole card
 
@@ -406,7 +408,7 @@ class _Card:
             changed = {} if kind_figure else self._changes(row["kind"], found[0], figure)
             told, left = {column: self._sentence(*one, figure) for column, one in changed.items()}, self._left(row, found[0])
             change = " ".join(told.values()) or ("" if kind_figure else _whole(re.sub(r"(?:^|(?<=\. ))[a-z]", lambda found: found[0].upper(),
-                subjects.without(row.get("summary", "").partition(" changed: ")[2], self.unsaid))))
+                subjects.without(row.get("summary", "").partition(" changed: ")[2], self.undrawn))))
             was = next((old for _, old, now in changed.values() if now == figure), "") if figure else ""
             pairs = tuple((f"{what} {now}".strip(), old) for what, old, now in changed.values() if not was or now != figure)
             drawn = {"was": was, "estimated": bool(figure) and bool(getattr(found[0], "estimated", False)),
@@ -427,7 +429,7 @@ class _Card:
         said = {}
         for what, (old, now) in pairs.items():
             one = food.MACRO_WORDS.get(what, ""), old, now
-            if not self._quiet(self._sentence(*one, figure)):
+            if FIGURE_OF.get(what) not in self.undrawn and not self._quiet(self._sentence(*one, figure)):
                 said[what] = one
         return dict(itertools.islice(said.items(), CHANGES))
 
@@ -514,7 +516,7 @@ class _Card:
         name = _capital(found[0].meal) if one else f"{formatting.show(len(found), 'count')} foods"
         if self.did != "logged":  # a change is of one food, and not of its meal
             name = found[0].description
-        figure = "" if "food" in self.unsaid else formatting.show(sum(int(e.kcal) for e in found), "kcal")
+        figure = "" if "food" in self.undrawn else formatting.show(sum(int(e.kcal) for e in found), "kcal")
         words = _named([e.description for e in found]) if self.did == "logged" else self._when(found[0])
         return name + self._on(found[0].date), words, figure
 
@@ -714,7 +716,7 @@ class _Card:
         time = formatting.show(entry.minutes, "session_time")
         far = formatting.show(entry.distance_km, "km", units=self.units) if entry.distance_km else ""
         parts = [part.removeprefix(f"{far}, ") for part in cardio.summary_parts(entry, self.today, self.units)[1:]]
-        said = " ".join(f"{_capital(part)}." for part in parts if not self._quiet(part))
+        said = " ".join(f"{_capital(part)}." for part in parts if not subjects.quiet(part, self.undrawn))
         return entry.exercise.name, f"{far} in {time}" if far else time, said
 
     def _runs(self, found: list) -> list[dict]:
@@ -795,12 +797,15 @@ class _Card:
         name = _capital(mine[0].meal) if len({e.meal for e in mine}) == 1 else f"{formatting.show(len({e.meal for e in mine}), 'count')} meals"
         note = _named([e.description for e in mine])
         figure, first = {}, next(iter(held), None)
-        if first == "kcal" or first and self.look.order != STANDARD.order:  # a figure other than the calories is large only for who chose so
+        if first == "kcal" or first and self.look.leads != STANDARD.leads:  # a figure other than the calories is large only for who chose so
             (what, _, value, said, *_), known = held[first], [e for e in mine if held[first][2](e) is not None]
+            unknown = len(mine) - len(known)
             if known:
                 figure = {"figure": said(rules.keep(sum(map(value, known)), 1)) + ("" if first == "kcal" else f" {what.lower()}")}
             if any(_guessed(e, first) for e in known):
                 note += " Estimated."
+            if unknown:
+                note += f" {what} not logged for {formatting.show(unknown, 'count')} food{'' if unknown == 1 else 's'}."
         foods = [[[e.description, self._much(e), *(said(value(e)) for _, _, value, said, *_ in tracked)]
                   for e in rows] for _, rows in meals]
         return {"kind": "food", "name": name + self._on(on), **figure, "note": note,
@@ -818,12 +823,12 @@ class _Card:
         the foods with none). Calories, which every food has. Protein, carbs and fat with a goal for the day, and without one when the grams of a
         food of that day are the person's own: an assistant sends its estimate of them for everybody, and a USDA food has all 3."""
         out = {}
-        if "food" not in self.unsaid:
+        if "food" not in self.undrawn:
             out["kcal"] = ("Calories", "kcal", lambda e: int(e.kcal), lambda v: formatting.show(v, "kcal"), day["total_kcal"],
                            day["target_kcal"], _under("food"), day["remaining_kcal"], 0)
         for column, key in food.MACRO_NAMES.items():
             held = (day.get("macros") or {}).get(key)
-            if held is None or key in self.unsaid or held["target_g"] is None and not any(
+            if held is None or key in self.undrawn or held["target_g"] is None and not any(
                     getattr(e, column) is not None and e.source != "usda" and not e.macros_estimated for e in eaten):
                 continue
             out[column] = (food.MACRO_WORDS[column], "g", lambda e, column=column: getattr(e, column),

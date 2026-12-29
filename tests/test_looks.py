@@ -1,5 +1,7 @@
 """A person's own look (app/services/looks.py) as it is kept, and as both cards, their quiet answers and the example take it.
 Synthetic data through the MCP endpoint; no network; the clock is frozen."""
+from datetime import timedelta
+
 import pytest
 from sqlalchemy import select
 
@@ -125,8 +127,48 @@ def test_what_is_left_out_is_on_no_meal_s_card_nor_on_a_correction_s_line(chat):
     assert "592 kcal" in chat.said["summary"]  # the words are the assistant's still
     with db.new_session() as s:
         entry = s.scalar(select(FoodLog).where(FoodLog.user_id == chat.uid, FoodLog.description == "Salmon"))
-    chat.send("edit_entry", kind="food_entry", id=entry.id, revision=entry.revision, changes={"kcal": 400})
-    assert chat.card["lines"] and not any("kcal" in text for text in texts(chat.card))
+    line = chat.line("edit_entry", kind="food", entry_id=entry.id, revision=entry.revision, details={"kcal": 400, "protein_g": 31})
+    assert line["name"] == "Changed: Salmon" and "31 g" in str(line) and not any("kcal" in text for text in texts(line))
+    line = chat.line("edit_entry", kind="food", entry_id=entry.id, revision=entry.revision + 1, details={"kcal": 410})
+    assert line["name"] == "Changed: Salmon" and not any("kcal" in text or "410" in text for text in texts(line))
+
+
+def test_a_look_leaves_out_figures_and_never_words(chat):
+    pick(chat.uid, hide=["protein", "fat"])
+    chat.send(**food(("Bar", 200, {"protein_g": 20})))
+    line = chat.line("edit_entry", kind="food", entry_id=chat.said["ids"][0], revision=1, details={"description": "Protein Bar"})
+    assert "Protein Bar" in line["words"]
+    part = {"movement": "deadlift", "reps": 5, "weight_kg": 100, "setup": "fat grip"}
+    tile = chat.tile(kind="lifts", parts=[part] * 3)
+    pick(chat.uid, show=["protein", "fat"])
+    chat.clock[0] += timedelta(days=1)
+    assert tile["sets"]["blocks"] == chat.tile(kind="lifts", parts=[part] * 3)["sets"]["blocks"]
+
+
+def test_a_large_figure_says_when_a_food_of_it_is_not_known(chat):
+    chat.settings(**GOALS)
+    pick(chat.uid, lead="protein", size="short")
+    tile = chat.tile(**food(("Eggs", 200, {"protein_g": 18, "macros_estimated": False}), ("Curry", 400, {})))
+    assert tile["figure"] == "18 g protein" and "Protein not logged for 1 food" in tile["note"]
+
+
+def test_only_who_chose_so_has_another_figure_large(chat):
+    chat.settings(**GOALS)
+    ok(memory.save(chat.uid, {"text": "Never bring up calories", "kind": "limit", "about": ["food"], "lasts": "until changed", "unsaid": ["calories"]}, "web"))
+    pick(chat.uid, hide=["fat"])
+    assert "figure" not in chat.tile(**MEAL)
+
+
+def test_the_answer_keeps_to_the_person_s_limits(chat):
+    ok(memory.save(chat.uid, {"text": "Never bring up protein", "kind": "limit", "about": ["food"], "lasts": "until changed", "unsaid": ["protein"]}, "web"))
+    said = pick(chat.uid, lead="protein")["summary"]
+    assert "limit note" in said and "calories first" in said and "protein goal" not in said
+
+
+def test_what_a_call_says_of_an_example_is_so(chat):
+    assert "dry_run" in ok(looks.set_look(chat.uid, {"cards": "never", "keep": False}, "claude")) and rows(chat.uid) == {}
+    said, card = show(chat, show=["protein"])
+    assert said["summary"].startswith("An example") and card["tiles"]
 
 
 def test_a_food_entry_still_has_a_card_with_its_calories_left_out(chat):
@@ -211,9 +253,25 @@ def test_every_answer_of_a_function_with_a_card_says_draw_nothing(ask, monkeypat
     monkeypatch.setattr(common, "WRITE_LIMIT", 0)
     over = log(**SQUAT)
     assert over["structuredContent"]["error"] == "too_many_writes" and drawn(over) == cards.NOTHING
-    pick_back = looks.off
+
+
+def test_a_crash_before_the_work_draws_nothing_too(ask, monkeypatch):
+    from app.mcp_server import Wrapper
+    send = ask(cards=True)
+
+    async def broken(*_):
+        raise RuntimeError
+    monkeypatch.setattr(Wrapper, "_account", broken)
+    log = lambda: send("tools/call", name="write_log", arguments=SQUAT)  # noqa: E731
+    assert page.KEY not in (log().get("_meta") or {})
+    pick(only_user().id, cards="never")
+    crashed = log()
+    assert crashed["structuredContent"]["error"] == "internal_error" and crashed["_meta"][page.KEY] == cards.NOTHING
+
+
+def test_a_look_that_can_not_be_read_is_the_standard_one(chat, monkeypatch):
     monkeypatch.setattr(looks, "of", lambda *a: 1 / 0)
-    assert pick_back(uid, "log") is False
+    assert looks.off(chat.uid, "log") is False
 
 
 # ================================================================ the example

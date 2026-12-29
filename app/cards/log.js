@@ -405,7 +405,7 @@ function draw({ tiles = [], lines = [], look = {}, apart = false }) {
   }
   if (lines.length) log.append(plain(lines));
   root.replaceChildren(log);
-  broad = 0;
+  broad = tall = 0;
   size();
 }
 
