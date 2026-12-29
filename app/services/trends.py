@@ -67,7 +67,7 @@ from typing import NamedTuple
 
 from sqlalchemy import exists, or_, select
 
-from app import day_rules, db, formatting, links, metrics, rules, users
+from app import day_rules, db, formatting, links, metrics, users
 from app.fitness_store import (
     ActivityCardio as CardioEntry, ActivityClimb as Climb, ActivitySession as LiftSession, FoodLog as FoodEntry,
 )
@@ -269,7 +269,7 @@ class _Figures:
 
     def a_week(self, name: str, total, spoken: Collection[bool]) -> float:
         """total by the weeks that are known, 1 dp, 0.0 with none."""
-        return self.total(name, rules.keep(total / sum(spoken), 1) if any(spoken) else 0.0, spoken)
+        return self.total(name, round(total / sum(spoken), 1) if any(spoken) else 0.0, spoken)
 
 
 def _weeks(s, user_id: int, trained: Mapping[date, Collection[str]], start: date, today: date) -> _Weeks:
