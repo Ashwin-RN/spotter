@@ -2,40 +2,30 @@
 {# Home: the story (site/story.html, played by story.js as the page is scrolled), then plain words. With scripts off the story
    is its words, one part after another; so it is too until story.js is here, over a still of its first picture (.first). The
    bar's links to a part of the story are worked by story.js. #}
-{% block search %}{{ site.search("Spotter: free AI fitness tracker for Claude and ChatGPT", "A free AI fitness tracker and a second brain for fitness, outside your AI. Log workouts, food, weight and runs by chatting with Claude, ChatGPT or Antigravity.", "/", origin) }}{% endblock %}
+{% block search %}{{ site.search("Spotter: free AI fitness tracker for Claude and ChatGPT", "A free fitness log you keep by talking to Claude, ChatGPT or another AI. Log workouts, food and weight in one message, and ask how you're doing.", "/", origin) }}{% endblock %}
 {% block sheets %}<link rel="stylesheet" href="{{ site_files["home.css"] }}">
   <script type="module" src="{{ site_files["story.js"] }}"></script>
   <script src="{{ site_files["page.js"] }}" defer></script>{% endblock %}
-{% block bar %}<a class="skip" href="#more">Skip to every app, step by step</a>
+{% block bar %}<a class="skip" href="#more">Skip to the page</a>
   <header class="{{ "top" if signed_in else "top-out" }}"><span>Spotter</span>
     {{ site.menu("/", ("/today", "Today") if signed_in else ("/sign-in", "Sign in") if web_ready else none, "#set-it-up") }}
   </header>{% endblock %}
 {% block main %}
 <div class="story" id="story" data-address="{{ address }}">{% include "site/story.html" %}</div>
 <div class="first">{{ site.paint("lifter-first") }}</div>
+<section class="after" id="more" tabindex="-1" aria-labelledby="h-why">
+  <p class="lead">Spotter is a free fitness log for Claude, ChatGPT and other AIs. You log workouts and meals right in the chat.</p>
+  <h2 id="h-why">Why not a fitness app?</h2>
+  <div><ul class="lines"><li>Tell your AI about your whole day in one message.</li><li>Send a photo of your meal. Your AI estimates the calories.</li><li>Log any exercise, even one we've never heard of.</li><li>Use it with Claude, ChatGPT or both. It's the same log.</li></ul>
+    <p><a href="/why">Why use Spotter?</a></p></div>
+</section>
 <section class="after" aria-labelledby="h-hello">
   <h2 id="h-hello">Say hello</h2>
-  <div>{{ site.copy("hello", "Hey Spotter, what can you do for me?", "the greeting") }}
-    <p>If your AI asks to use Spotter, allow it. Your record is yours. Export it or delete it any time. It is never sold.</p>
+  <div>{{ site.copy("hello", setup_say, "the first line") }}
+    <p>If your AI asks to use Spotter, allow it. Your log is yours. Download it whenever you want. Delete your account, and Spotter deletes your log. Your AI app keeps its own chats. It is never sold.</p>
     {% if web_ready and not signed_in %}<p>{% for words, href in privacy_line %}{% if href %}<a class="in-line" href="{{ href }}">{{ words }}</a>{% else %}{{ words|yours }}{% endif %}{% endfor %}</p>{% endif %}
-    <p><a href="/hi">What to say on your first day</a></p></div>
-</section>
-<section class="after" id="more" tabindex="-1" aria-labelledby="h-more">
-  <div><h2 id="h-more">Every app, step by step</h2><p><a href="/setup">See each step with pictures</a></p></div>
-  <ul class="all">
-    {%- for app in apps %}
-    <li><details><summary>{{ site.mark(app.key) }}<span>{{ app.label }}</span>{% if app.early %}<small>{{ app.early }}</small>{% endif %}</summary><div>
-      {% if app.needs %}<p>{{ app.needs }}</p>{% endif %}
-      {% if app.key not in ("cursor", "zed") %}{{ site.copy("addr-" ~ app.key, address, "the address for " ~ app.label) }}{% endif %}
-      <ol>{% for step in app.long %}<li>{{ step|quoted }}</li>{% endfor %}</ol>
-      {% if app.code %}{{ site.copy("lines-" ~ app.key, app.code, "the " ~ app.label ~ " lines") }}{% endif %}
-      {% if app.after %}<p class="sub">{{ app.after }}</p>{% endif %}
-      {% if app.filled %}<p><a href="{{ app.filled }}" target="_blank" rel="noreferrer">Or open {{ app.label }} with the link filled in</a></p>{% endif %}
-      {% if app.link %}<p class="sub">{{ {"yes": "Tried with Spotter. ", "web": "Tried with Spotter on the website. ", "no": "Not tried with Spotter yet. "}[app.tried] }}<a href="{{ app.link }}" target="_blank" rel="noreferrer">{{ app.label }}'s own guide</a></p>{% endif %}
-      {% if app.tool %}<h3>{{ "An app that only takes local tools" if app.key == "other" else app.tool.label }}</h3><p>{{ app.tool.before|quoted }}</p>{{ site.copy("tool-" ~ app.key, app.tool.code, "the " ~ app.tool.label ~ " command") }}{% if app.tool.after %}<p>{{ app.tool.after|quoted }}</p>{% endif %}{% endif %}
-    </div></details></li>
-    {%- endfor %}
-  </ul>
+    <p><a href="/hi">What to say on your first day</a></p>
+    <p><a class="btn" href="/setup">See the steps for your app</a></p></div>
 </section>
 {% endblock %}
 {% block foot_first %}<p>For AI agents and developers: Spotter is a remote fitness MCP server. Streamable HTTP, OAuth sign-in, no API key. The address: {{ address }}</p>{% endblock %}

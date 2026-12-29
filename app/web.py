@@ -5,12 +5,13 @@ and Settings.
                                    address (app/site.py, app/site_apps.py, templates/site)
     /setup                         Set up: every app's steps, the line that starts it, and the rule to paste into the
                                    person's own AI, with where it goes. The same words for everyone, with no page limit
-    /hi                            the hi there page whoami hands a new person's assistant: how to set up,
-                                   in setup's own order, what to say, what Spotter works out, what it keeps
-                                   and does not do, and what stays the person's own. The same words for
-                                   everyone, signed in or out, with no page limit (contracts hi-there.md
-                                   and first-day.md)
-    /faq                           Questions: 9 doubts and their answers, the same for everyone, with no page limit
+    /hi                            First day, the page whoami hands a new person's assistant: the line that starts it, and
+                                   what to say to log, ask, set a goal, save what repeats and fix a mistake (contract first-day.md)
+    /faq                           Questions: short answers, each one open
+    /why                           Why Spotter: what it adds to an AI, and what a fitness app does that it does its own way
+    /what-it-can-do                What it can do: what it logs, answers, plans and reads from other apps
+    /food-photos                   Food photos: how a photo becomes numbers, how near they are, and which numbers are
+                                   estimates. These five are the same words for everyone, with no page limit
     /privacy, /health-data, /terms the three policy pages, word for word, for everyone, with no page limit; 503
                                    until OPERATOR_NAME, OPERATOR_CITY, OPERATOR_STATE and CONTACT_EMAIL are set
                                    (contract consent-and-policy.md)
@@ -91,7 +92,7 @@ after the mark and the status (consent_gated): with no box 1, only /consent, exp
 box 1 and not box 2, Settings by GET (restricted), export, delete and the two take-backs; boxes 1 and 2 open every
 page. The owner's pages need box 1. Logging off, the time zone form is not drawn.
 
-Every page but /, /setup, /hi, /faq, the three policy pages, /sign-in and /consent needs sign-in. Every web write calls the service Claude's function calls,
+Every page but the public ones (PUBLIC_PAGES), /sign-in and /consent needs sign-in. Every web write calls the service Claude's function calls,
 then writes a call-log row under the same function name (rule 9 of stage 3), so the write limit counts
 web and Claude together. The services' error texts are written for Claude; the pages say what went
 wrong in their own words.
@@ -311,8 +312,8 @@ def _environment() -> Environment:
     env.globals["style_href"] = style_href()
     env.globals["form_key"] = form_key
     # The public pages' own (templates/site).
-    env.globals.update(site_files=site.FILES, site_pages=site.PAGES, site_menu=site.MENU, site_questions=site.QUESTIONS, site_answers=site.ANSWERS)
-    env.filters.update(yours=site.yours, quoted=site.quoted)
+    env.globals.update(site_files=site.FILES, site_pages=site.PAGES, site_menu=site.MENU)
+    env.filters.update(yours=site.yours, linked=site.linked)
     env.globals["unit_word"] = formatting.unit_word  # "Weight ({{ unit_word('weight', units) }})"
     env.globals["form_field"] = form_field  # the name a form field is drawn and posted under, in units
     # The drawings of a link's page, and the filter that holds each number to its unit there.
@@ -2149,13 +2150,6 @@ def _db_safe(endpoint):
 
 # ---------------------------------------------------------------- pages
 
-# The landing page (section L, Landing page). The one line and the second line: the first screen's words,
-# and the page's description and link-preview text.
-LANDING_LINES = ("A fitness log you keep by talking to your assistant.",
-                 "Tell your assistant what you lifted, ate or weighed. Spotter stores it and works out your bests, "
-                 "trends and goal pace in code, and your assistant quotes those numbers.")
-# The link preview's own words, beside LANDING_LINES. No og:image: no platform documents an SVG as a preview picture.
-LANDING_PREVIEW = {"title": "Spotter", "type": "website"}
 # The README's "Your assistant" table, where each assistant's steps and plan limits live.
 README_TABLE = links.REPOSITORY + "#your-assistant"
 # The landing's list of assistants: the README table's rows, in its order (tests/test_web.py holds the two equal).
@@ -2177,25 +2171,6 @@ ASSISTANT_NOTES = {
     "Cursor": "From its docs.",
 }
 
-# The landing's Things to say first, which the hi there page says too: (what to say, what it does). Then the
-# Everyday logging lines, a no-break space before each unit.
-SAY_FIRST = (("Am I on track for my goals?", "Each goal against its plan line, and when you could reach it."),
-             ("How am I doing?", "Your weight trend, calories a day, lift sessions, cardio and maintenance."),
-             ("Lunch was two rotis and dal.",
-              "Asks how much dal, then logs the meal. Each number is tagged: you said, saved food, USDA or estimate."))
-SAY_EVERYDAY = ("Back squat, 3 sets of 5 at 60\u00a0kg", "I weighed 72.5\u00a0kg this morning",
-                "30\u00a0minutes on the treadmill")
-# The landing's Your data lines, which the hi there page's Your say draws too: (the bold words, the sentence). The
-# switch's sentence names CLAUDE_CAN_LABELS in models.CLAUDE_CAN's order and the column's default, filled at each
-# render by your_data().
-YOUR_DATA = (("You decide what your assistant may do.",
-              'A switch on Settings has two settings: "{0}" and "{1}". It starts at "{start}".'),
-             ("Export.", "Settings gives you everything you have logged, as a zip of CSV files. Private notes go in when "
-                        "you tick their box."),
-             ("Undo.",
-              "Right after a delete, Undo brings the entry back. Your assistant can restore an entry it deleted."),
-             ("Delete your account.", "On Settings. It removes every entry and your sign-in, and it cannot be undone."))
-
 # The homepage's line above Sign in to start (consent-and-policy.md, appendix D): (words, address or None), the last
 # two words a link to /privacy. Drawn only where that button is.
 PRIVACY_LINE = (("Spotter uses your Google name, email and sign-in id to make and protect your account. It shows them "
@@ -2211,13 +2186,6 @@ def site_foot() -> dict[str, list[tuple[str, str]]]:
                       ("/health-data", "Consumer health data privacy policy"), ("/privacy#nevada", "Nevada health data"),
                       ("/terms", "Terms"),
                       (f"mailto:{address}" if address else links.REPOSITORY + "/issues", "Contact")]}
-
-
-def your_data() -> list[tuple[str, str]]:
-    """YOUR_DATA with the switch's settings filled in, read at each render as the landing always read them."""
-    labels = [CLAUDE_CAN_LABELS[value] for value in CLAUDE_CAN]
-    start = CLAUDE_CAN_LABELS[User.__table__.c.claude_can.default.arg]
-    return [(bold, line.format(*labels, start=start)) for bold, line in YOUR_DATA]
 
 
 # The two counts read once, when the app starts (section L, Where the counts come from). The new-account cap is read
@@ -2248,27 +2216,29 @@ def function_count() -> int:
 
 
 def on_this_server() -> dict:
-    """What Home and Set up say of this server: how each app adds it, at its own address, and whether new accounts are open."""
+    """What Home and Set up say of this server: its address, how each app adds it, and whether new accounts are open."""
     settings = get_settings()
     return {**site.apps(settings.mcp_resource_url if settings.configured else None), "signups_per_day": settings.signups_per_day}
 
 
 async def home(request: Request) -> Response:
     await current_user(request)
-    return page(request, "home.html", **on_this_server(), privacy_line=PRIVACY_LINE)
+    return page(request, "home.html", **on_this_server(), setup_say=SETUP_SAY, privacy_line=PRIVACY_LINE)
 
 
 async def setup_page(request: Request) -> Response:
     """Set up: every app's steps, the same for everyone, and the rule a person can paste into their own AI."""
     await current_user(request)
-    return page(request, "setup.html", **on_this_server(), setup_say=SETUP_SAY, paste_rule=agent_text.PASTE_RULE,
-                places=rule_places())
+    return page(request, "setup.html", **on_this_server(), setup_say=SETUP_SAY, paste_rule=agent_text.PASTE_RULE)
 
 
-async def questions_page(request: Request) -> Response:
-    """Questions: 9 doubts and their answers, the same for everyone."""
-    await current_user(request)
-    return page(request, "faq.html")
+def words_page(template: str, **values):
+    """The view of a public page that is words alone, the same for everyone. A visitor with no session reads no database."""
+    async def view(request: Request) -> Response:
+        await current_user(request)
+        return page(request, template, **values)
+
+    return view
 
 
 def in_words(items) -> str:
@@ -2277,89 +2247,20 @@ def in_words(items) -> str:
     return ", ".join(words[:-1]) + " and " + words[-1] if len(words) > 1 else "".join(words)
 
 
-# The hi there page's What Spotter keeps (contract hi-there.md, section 3): each count and list read from the
-# table that holds it. Its template types none of them.
-HI_KEEPS = {"lifts": len(exercise_list.LIFTS), "cardio": len(exercise_list.CARDIO),
-            "measurements": len(MEASUREMENT_KINDS),
-            "measurement_words": in_words(measurements.kind_word(kind) for kind in MEASUREMENT_KINDS),
-            "meals": in_words(MEALS), "goal_kinds": len(GOAL_KINDS),
-            "goal_words": in_words(words for _, words in GOAL_KINDS),
-            # What a person keeps to each day that is a measurement: steps, sleep and water.
-            "day_words": in_words(measurements.kind_word(one.measured).lower() for one in amounts_kept.OF.values() if one.measured)}
-# The function the feedback group asks the assistant to use, read from mcp_server.NEEDS at each render.
-FEEDBACK_FUNCTION = "send_feedback"
-
-# The hi there page's words (contract first-day.md, section 4). Each saying is here, a no-break space before each unit.
+# What a person keeps to each day that is a measurement, in a sentence: steps, sleep and water.
+DAY_WORDS = in_words(measurements.kind_word(one.measured).lower() for one in amounts_kept.OF.values() if one.measured)
+# The line a person sends first, on every page that says it.
 SETUP_SAY = "Set up Spotter with me, and use it for my diet and exercise in all our chats."
-# Your first day: one item each, with the setup steps it stands for (account.SETUP_STEPS). An item is drawn while
-# every one of its steps is on offer. does: the line under the saying, a saying of its own at every second piece.
-FIRST_DAY = (
-    {"title": "Where you stand.", "steps": ("weigh_in", "lift_session"),
-     "say": "I weigh 82 kg. Yesterday I squatted 3 sets of 5 at 80 kg.",
-     "does": ("Spotter keeps the weigh-in, and the session's best becomes the mark to beat.",)},
-    {"title": "A goal with a date.", "steps": ("goal",), "say": "I want to weigh 78 kg by the end of March.",
-     "does": ("Spotter keeps where you start, and works out the pace a week the goal needs.",)},
-    {"title": "Your targets.", "steps": ("calorie_target", "sessions_target", "cardio_target"),
-     "say": "2,200 kcal a day, 4 lift sessions a week, 150 minutes of cardio a week.",
-     "does": ("Each day's food is shown against the calories, and each week against the other two.",)},
-    {"title": "Foods you eat often.", "steps": ("saved_food",), "say": "Save roti: one roti is 120 kcal.",
-     "does": ("After that, two rotis are logged from the saved food, not from a guess.",)},
-    {"title": "Your fixed routines.", "steps": ("routine",),
-     "say": "Save my push day: bench press 3 sets of 8 at 60 kg, then dips 3 sets of 10.",
-     "does": ("After that,", "log my push day", "logs those sets.")},
-    {"title": "Your old data.", "steps": ("import",), "say": "Here is the export file from my old app.",
-     "does": ("Your assistant shows a preview first, and is told to write only when you say yes.",)},
-)
-# What you can say: (label, rows), each row (what to say, what comes back or None). The landing's sayings are its
-# own objects. A group in SAY_GROUP_NEEDS is drawn only while its function is offered, read at each render.
-SAY_GROUPS = (
-    ("Log it", ((SAY_EVERYDAY[0], "Sets said one by one go into that day's session."), (SAY_EVERYDAY[1], None),
-                SAY_FIRST[2], (SAY_EVERYDAY[2], "Its calories are estimated from your own body weight."))),
-    ("Ask", (SAY_FIRST[0], SAY_FIRST[1],
-             ("How is my bench press going?", "Its best each session, its new bests and its trend."),
-             ("What did I do this week?", "Each day's lifts, food, weigh-in, measurements and cardio, up to "
-              f"{formatting.show(mcp_server.LOG_DAYS[1], 'count')} days at a time."))),
-    ("Fix or undo", (("That was 85 kg, not 80.", "The entry is changed where it stands."),
-                     ("Undo that change.", "The entry's last change is put back, once."),
-                     ("Delete yesterday's lunch.", "Your assistant shows you the entry and a link to "
-                                                    "delete it, or asks first if you chose that on Settings."),
-                     ("Bring back the lunch I deleted.", "A deleted entry is hidden, so Undo brings it back."))),
-    ("Goals", (("I want to bench 100 kg by the end of June.", "A lift goal is an estimated one-rep max."),
-               ("I hit my squat goal.", "The goal is closed as reached."))),
-    ("Tell the maker", (("Send feedback: the weight chart confuses me.", "It reaches the person who runs Spotter."),)),
-)
-SAY_GROUP_NEEDS = {"Tell the maker": FEEDBACK_FUNCTION}
-# The one line to say of each kind that First day shows at once: the others fold under their groups.
-SAY_SHOWN = {"Log": SAY_EVERYDAY[0], "Ask": SAY_FIRST[0][0], "Fix": SAY_GROUPS[2][1][0][0]}
-# What Spotter works out: each number read from the constant the code uses. Two have none: the Epley line's lower
-# end, as metrics.epley gives a value from 1 rep, and the 2 days the fitted line needs its points on, as
-# metrics.projection asks for 2 different dates. A test holds each against the function.
-HI_WORKS = {"epley_min": 1, "epley_max": metrics.EPLEY_MAX_REPS, "recent_days": metrics.RECENT_BEST_DAYS,
-            "average_days": metrics.BODYWEIGHT_AVG_DAYS, "pace_days": body.PACE_DAYS, "pace_weeks": body.PACE_WEEKS,
-            "fit_weeks": metrics.PROJECTION_DAYS // 7, "fit_points": metrics.PROJECTION_MIN_POINTS, "fit_days": 2,
-            "week_days": trend_rules.WEEK_DAYS, "window_days": trend_rules.WINDOW_DAYS, "maintenance_days": metrics.MAINTENANCE_DAYS,
-            "maintenance_logged": metrics.MAINTENANCE_MIN_LOGGED, "maintenance_latest": metrics.BODYWEIGHT_AVG_DAYS,
-            "maintenance_from": metrics.MAINTENANCE_DAYS,
-            "maintenance_to": metrics.MAINTENANCE_DAYS + metrics.BODYWEIGHT_AVG_DAYS - 1}
-# The numbers of its two lines on goals, from app.finish's own.
-HI_AHEAD = {"most_weeks": finish.MOST_DAYS // 7, "entry_days": finish.ENTRY_DAYS,
-            "over_weeks": finish.OVER_DAYS // 7, "young_weeks": finish.YOUNG_DAYS // 7,
-            "held": finish.HELD[0], "of": finish.HELD[1], "behind": finish.BEHIND[0], "behind_of": finish.BEHIND[1]}
-
-
-async def hi_there(request: Request) -> Response:
-    """First day: the same words for everyone. A visitor with no session reads no database. A session naming a
-    person who is gone costs one read and is cleared, as on the landing. It builds no link with links.page, so it
-    draws with no site address too. The setup steps on offer, and so the first day's items and the Routines line, and
-    the feedback group, are read from mcp_server.NEEDS at each render."""
-    await current_user(request)
-    steps = account_checks.setup_steps(mcp_server.NEEDS)
-    groups = [(label, rows) for label, rows in SAY_GROUPS
-              if label not in SAY_GROUP_NEEDS or SAY_GROUP_NEEDS[label] in mcp_server.NEEDS]
-    laid_out = site.first_day([item for item in FIRST_DAY if all(step in steps for step in item["steps"])], groups, SAY_SHOWN,
-                              capped=bool(get_settings().signups_per_day))
-    return page(request, "hi.html", setup_say=SETUP_SAY, works=HI_WORKS, ahead=HI_AHEAD, keeps=HI_KEEPS,
-                routines="routine" in steps, your_data=your_data(), **laid_out)
+# The numbers of the public pages' words, each read from the constant the code uses. The Epley line's lower end has none, as
+# metrics.epley gives a value from 1 rep: tests/test_public_words.py holds it against the function. undo_days: how long an import can be undone.
+PAGE_NUMBERS = {"epley_min": 1, "epley_max": metrics.EPLEY_MAX_REPS, "pace_days": body.PACE_DAYS, "pace_weeks": body.PACE_WEEKS,
+                "maintenance_days": metrics.MAINTENANCE_DAYS, "maintenance_logged": metrics.MAINTENANCE_MIN_LOGGED,
+                "maintenance_weeks": metrics.MAINTENANCE_DAYS // 7, "undo_days": calllog.VERSION_DAYS}
+hi_there = words_page("hi.html", setup_say=SETUP_SAY)
+questions_page = words_page("faq.html", source_code=links.REPOSITORY)
+why_page = words_page("why.html")
+what_it_can_do_page = words_page("what_it_can_do.html", numbers=PAGE_NUMBERS)
+food_photos_page = words_page("food_photos.html", numbers=PAGE_NUMBERS)
 
 
 # Setting up the person's own AI (contract first-time-set-up.md, piece 5). Where the rule goes: (the app, the way there), as
@@ -5623,7 +5524,7 @@ def _delete_counts(user_id: int) -> list[tuple[str, int]]:
         # An amount to keep to each day is no goal, though it is a row beside them: it has a line of its own.
         goals = s.scalar(select(func.count()).select_from(fitness_store.PlanGoal).where(*fitness_store.goals_of(user_id)))
         kept, counts[labels[fitness_store.PlanGoal.__tablename__]] = extra.get(fitness_store.PlanGoal.__tablename__, 0), goals
-        return list((counts | ({f"Amounts of {HI_KEEPS['day_words']}": kept - goals} if kept > goals else {})).items())
+        return list((counts | ({f"Amounts of {DAY_WORDS}": kept - goals} if kept > goals else {})).items())
 
 
 # Delete my account when a fault stops it, and every page of an account marked for delete (consent-and-policy.md,
@@ -6168,9 +6069,12 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
              ("/settings/exercises", own_exercises_page, ["GET", "POST"]),
              ("/settings/weigh-in-confirm", weight_page, ["GET", "POST"]), *VIEW_PAGES]
     stack = [Middleware(SecurityHeaders, headers=headers_for(settings)), Middleware(PageErrors)]
-    # The three policy pages, straight after /faq, in both arms, never behind the page limit (the route table).
-    policies = [("/privacy", privacy_page, ["GET"]), ("/health-data", health_data_page, ["GET"]),
-                ("/terms", terms_page, ["GET"])]
+    # The pages anyone may read (PUBLIC_PAGES), first in both arms, never behind the page limit (the route table).
+    public = [("/", home, ["GET"]), ("/setup", setup_page, ["GET"]), ("/hi", hi_there, ["GET"]),
+              ("/faq", questions_page, ["GET"]), ("/why", why_page, ["GET"]),
+              ("/what-it-can-do", what_it_can_do_page, ["GET"]), ("/food-photos", food_photos_page, ["GET"]),
+              ("/privacy", privacy_page, ["GET"]), ("/health-data", health_data_page, ["GET"]),
+              ("/terms", terms_page, ["GET"])]
     if reason is None:
         https = settings.site_origin.startswith("https://")
         stack.append(Middleware(SessionCookie, secret_key=settings.session_key,
@@ -6179,11 +6083,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
         loads = PageLoads()  # this app's page-load count: one app a process, so one count
         early = PageLoads()  # and its count of the tabs loaded ahead
         exports = ExportGate()  # and its export count, the same way
-        table = [("/", home, ["GET"]),
-                 ("/setup", setup_page, ["GET"]),
-                 ("/hi", hi_there, ["GET"]),
-                 ("/faq", questions_page, ["GET"]),
-                 *policies,
+        table = [*public,
                  ("/sign-in", sign_in, ["GET"]),
                  ("/sign-in/go", sign_in_go, ["GET"]),
                  ("/auth/callback", callback, ["GET"]),
@@ -6213,11 +6113,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
                   for path in PLACEHOLDERS.values()]
     else:
         off = _off(reason)
-        table = [("/", home, ["GET"]),
-                 ("/setup", setup_page, ["GET"]),
-                 ("/hi", hi_there, ["GET"]),
-                 ("/faq", questions_page, ["GET"]),
-                 *policies,
+        table = [*public,
                  ("/sign-in", off, ["GET"]),
                  ("/sign-in/go", off, ["GET"]),
                  ("/auth/callback", off, ["GET"]),
@@ -6262,7 +6158,7 @@ async def root_favicon(request: Request) -> FileResponse:
 
 # The pages anyone may read with no sign-in, in the sitemap's order. Every crawler may read them, search and AI bots
 # alike (the owner's pick, 2026-12-15).
-PUBLIC_PAGES = ("/", "/setup", "/hi", "/faq", "/privacy", "/health-data", "/terms")
+PUBLIC_PAGES = (*(path for path, _ in site.PAGES), "/privacy", "/health-data", "/terms")
 # The sign-in steps: no page worth listing, and /sign-in/go writes the sign-in state into the session.
 SIGN_IN_PATHS = ("/sign-in", "/sign-in/go", "/auth/callback", "/consent", "/sign-out")
 SITEMAP_NAMESPACE = "http://www.sitemaps.org/schemas/sitemap/0.9"

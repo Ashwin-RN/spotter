@@ -1,14 +1,41 @@
 {% extends "site/base.html" %}
-{% block search %}{{ site.search("Spotter questions: price, privacy, phones, plans", "What Spotter costs, which phones and AI plans it works with, who can see your log, which numbers are estimates, and who runs it. " ~ (site_answers|show("count")) ~ " short answers.", "/faq", origin) }}{% endblock %}
+{% block search %}{{ site.search("Questions about Spotter: cost, privacy and your log", "What Spotter costs, who can see your log, how it works on your phone, and how to leave with all your data.", "/faq", origin) }}{% endblock %}
 {% block sheets %}<link rel="stylesheet" href="{{ site_files["pages.css"] }}">
   <script src="{{ site_files["page.js"] }}" defer></script>{% endblock %}
 {% block main %}
-<section class="opening" aria-labelledby="title">{{ site.paint("plate") }}<div class="intro"><h1 id="title">Questions</h1><p class="lead">{{ site_answers|show("count") }} short answers on your second brain for fitness.</p></div></section>
-{% for id, title, pairs in site_questions %}
-<section class="room" aria-labelledby="{{ id }}">
-  <h2 id="{{ id }}">{{ title }}</h2>
-  <dl class="rows">{% for asked, answer in pairs %}<div><dt>{{ asked }}</dt><dd>{{ answer }}</dd></div>{% endfor %}</dl>
-</section>
-{% endfor %}
-{{ site.onward("wave", "Give your AI the address", "/setup", "Add Spotter to your AI") }}
+<section class="opening" aria-labelledby="title">{{ site.paint("plate") }}<div class="intro"><h1 id="title">Questions about Spotter</h1></div></section>
+{% call site.part("before", "Before you add it") %}
+  <dl class="rows">
+    <div><dt>What is Spotter?</dt><dd>A free fitness log you keep by talking to your AI. It keeps your workouts, food, weight and goals.</dd></div>
+    <div><dt>What does it cost?</dt><dd>Spotter is free, and there are no ads. Some AI apps need a paid plan before you can add Spotter to them.</dd></div>
+    <div><dt>Do I need a new app?</dt><dd>No. Spotter works inside the AI app you already use.</dd></div>
+    <div><dt>Do I need a Google account?</dt><dd>Yes. It is the only way to sign in.</dd></div>
+    <div><dt>Does it work on my phone?</dt><dd>Yes, if your AI app allows it on a phone. You need a computer once, to add Spotter.</dd></div>
+    <div><dt>Why not use a fitness app?</dt><dd>There are no forms. Tell your AI about your day in one message, or send a photo of your meal. <a href="/why">Why use Spotter?</a></dd></div>
+    <div><dt>Can ChatGPT or Claude do this alone?</dt><dd>Not for long. They can forget or mix up what you told them. Spotter keeps every entry and works out the numbers.</dd></div>
+  </dl>
+{% endcall %}
+{% call site.part("using", "Using it") %}
+  <dl class="rows">
+    <div><dt>What if my exercise is not on the list?</dt><dd>Say it anyway. Spotter saves it under the name you use, with its own history. The size of the list does not matter.</dd></div>
+    <div><dt>Can I log food with a photo?</dt><dd>Yes. Your AI estimates the calories and Spotter saves them. The photo stays with your AI app. <a href="/food-photos#accurate">How accurate is it?</a></dd></div>
+    <div><dt>Can I use two AIs?</dt><dd>Yes. They share the same log. Log each thing once, and both can see it.</dd></div>
+    <div><dt>What if I change AI?</dt><dd>Add Spotter to the new one and sign in with the same Google account. Your whole log is there.</dd></div>
+    <div><dt>Can I bring data from my old app?</dt><dd>Yes. Spotter reads export files from Hevy, MyFitnessPal, Cronometer and Strava. It also reads CSV and JSON files. <a href="/hi#import">How does it work?</a></dd></div>
+    <div><dt>What about my watch, reminders or no signal?</dt><dd>Your AI can help with those. <a href="/why#how">Watches, labels, reminders and no signal</a></dd></div>
+    <div><dt>What if something is saved wrong?</dt><dd>Say so in the chat. You can change it or undo it.</dd></div>
+    <div><dt>Can my AI delete things?</dt><dd>It can delete what it logged in the last hour. It can also remove a note about you, or an event such as a trip. For anything else, it gives you a link where you press Delete. You can restore a deleted entry.</dd></div>
+  </dl>
+{% endcall %}
+{% call site.part("data", "Your data") %}
+  <dl class="rows">
+    <div><dt>Who can see my log?</dt><dd><ul class="lines"><li>You.</li><li>Your AI and the company behind it, such as OpenAI for ChatGPT.</li><li>The person who runs Spotter, who can reach the database.</li><li>The companies that host Spotter and run its sign-in.</li></ul> <p>It is never sold and never used for ads. <a href="/privacy">Privacy</a></p></dd></div>
+    <div><dt>How do I disconnect Spotter?</dt><dd>Remove it in your AI app. Your log stays in Spotter until you delete it.</dd></div>
+    <div><dt>Can I leave?</dt><dd>Yes. Download your log and delete your account in Settings.</dd></div>
+    <div><dt>Is it medical advice?</dt><dd>No. It's a log.</dd></div>
+    <div><dt>Who runs it?</dt><dd>One person, in India. <a href="{{ source_code }}">The code is open</a> for anyone to read. Use Contact below to write to them.</dd></div>
+  </dl>
+{% endcall %}
+{{ site.onward("wave", [("/setup", "Add Spotter to your AI")]) }}
 {% endblock %}
+{% block foot_last %}<p><small>Not related to ThoughtSpot's Spotter.</small></p>{% endblock %}

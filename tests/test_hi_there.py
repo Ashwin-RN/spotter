@@ -875,7 +875,7 @@ def test_the_route_tables_differ_from_before_by_hi_alone(state):
         joined = joined[:at] + [row] + joined[at:]
     before = joined if state == "signed out" else [(p, m, False) for p, m, _ in joined]
     assert route_rows(OVERRIDES[state]) == before[:1] + [
-        (path, "GET HEAD", False) for path in ("/setup", "/hi", "/faq")] + POLICY_ROUTES + before[1:]
+        (path, "GET HEAD", False) for path in ("/setup", "/hi", "/faq", "/why", "/what-it-can-do", "/food-photos")] + POLICY_ROUTES + before[1:]
 
 
 def test_a_load_of_the_page_writes_nothing(client):

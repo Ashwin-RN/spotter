@@ -806,7 +806,7 @@ NAMED = {"/": LANDING, "/progress": "Progress", "/goals": "Goals", "/foods": "Fo
          "/settings/delete": "Delete my account", "/hi": "Hi there", "/routines": "Routines",
          "/settings/stop-health": "Stop keeping my health data"}  # consent-and-policy.md, K4
 # The public pages, since 2026-12-27: each title is whole as it stands, written for a search engine and a shared link.
-PUBLIC_TITLES = {"/": "Spotter: free AI fitness tracker for Claude and ChatGPT", "/hi": "Your first day with Spotter: what to say"}
+PUBLIC_TITLES = {"/": "Spotter: free AI fitness tracker for Claude and ChatGPT", "/hi": "How to log workouts with ChatGPT or Claude: Spotter"}
 PUBLIC_FRAME = 'href="/static/site/base.css?v='
 EDIT_KINDS = {"bodyweight": "weigh-in", "measurement": "measurement", "lift_session": "lift session",
               "food_entry": "food entry", "cardio_entry": "cardio session"}

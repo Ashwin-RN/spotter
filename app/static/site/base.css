@@ -11,8 +11,8 @@ ul { list-style: none; } a { color: inherit; } button, input, select, textarea, 
 header { position: fixed; inset: 0 0 auto; z-index: 5; display: flex; justify-content: space-between; align-items: center; padding: 10px var(--edge) 14px; pointer-events: none; background: linear-gradient(var(--page) 72%, transparent); } header > span { font-size: 21px; font-weight: 640; } nav { display: flex; align-items: center; gap: clamp(12px, 2vw, 28px); pointer-events: auto; } nav > *, header > .line, .menu { min-width: 48px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); font-size: 16px; text-decoration: none; white-space: nowrap; } nav > :hover, .menu:hover, nav [aria-current] { color: var(--ink); } header > .line, .menu { pointer-events: auto; } header > .line { margin-left: clamp(12px, 2vw, 28px); color: var(--ink); font-weight: 580; }
 /* The menu: names in the bar on a laptop, a panel the Menu button opens on anything narrower. */
 #menu { inset: auto; margin: 0 0 0 auto; padding: 0; border: 0; width: auto; height: auto; overflow: visible; background: none; color: inherit; } .menu { display: none; }
-@media (min-width: 1000px) { #menu { position: static; } #menu [aria-current] { box-shadow: inset 0 -2px var(--lead); } }
-@media (max-width: 999px) {
+@media (min-width: 1160px) { #menu { position: static; } #menu [aria-current] { box-shadow: inset 0 -2px var(--lead); } }
+@media (max-width: 1159px) {
   .menu { display: inline-flex; margin-left: 12px; } header > .line { margin-left: auto; } #menu:not(:popover-open) { display: none; }
   #menu { position: fixed; inset: 60px var(--edge) auto auto; width: min(300px, 100vw - 2 * var(--edge)); max-height: calc(100svh - 72px); overflow: auto; flex-direction: column; align-items: stretch; gap: 0; padding: 8px 20px; border-radius: 14px; background: #12151d; box-shadow: 0 0 0 1px #2b2f38, 0 18px 50px #000; } #menu > * { justify-content: flex-start; min-height: 48px; font-size: 17px; color: var(--ink); } #menu > * + * { border-top: 1px solid #20242e; } #menu [aria-current] { color: var(--lead); }
 }
@@ -39,7 +39,6 @@ blockquote { margin-top: 24px; max-width: 27em; font-size: clamp(17px, 1.5vw, 22
 .sea p span { color: var(--ink); } .sea p { position: absolute; z-index: 1; left: 70%; top: 50%; translate: -50% -50%; text-align: center; color: var(--ink-2); font-size: 16px; white-space: nowrap; } .sea p span { display: block; } .sea b { display: block; color: var(--ink); font-size: clamp(52px, min(7.6vw, 14svh), 122px); }
 
 .chart { align-self: stretch; display: grid; grid-template-rows: 2.7fr 4.4fr 1.5fr auto; gap: clamp(8px, 2svh, 16px); } .chart div { display: grid; grid-template-columns: 200px minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 24px; } .chart dt { color: var(--ink-2); font-size: 16px; line-height: 1.3; } .chart dd { grid-column: 1; font-weight: 600; line-height: 1.3; margin-top: 4px; } .chart i { grid-area: 1 / 2 / 3 / 3; } .chart p { margin-left: 224px; display: flex; justify-content: space-between; color: var(--ink-2); font-size: 16px; }
-.free sup { color: var(--lead); font-size: .62em; line-height: 0; vertical-align: .34em; margin-left: .04em; } .free .lead sup { font-size: 1em; vertical-align: -.12em; margin: 0 .2em 0 0; }
 .free h2 { font-size: clamp(64px, min(11vw, 25svh), 190px); }
 
 /* Adding Spotter: the words on one side, the app's screen in its painted frame on the other. */
@@ -53,9 +52,10 @@ blockquote { margin-top: 24px; max-width: 27em; font-size: clamp(17px, 1.5vw, 22
 .copy { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-block: 1px solid #2b2f38; } .copy code { font-weight: 500; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-user-select: all; user-select: all; padding: 10px 0; } .copy button { flex: none; min-width: 76px; min-height: 48px; text-align: right; font-weight: 580; } .copy button:hover { text-decoration: underline; text-underline-offset: 5px; }
 
 /* Under the story: plain words, plain scroll. */
-.after { padding: clamp(56px, 10svh, 110px) var(--edge) 0; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 20px clamp(40px, 6vw, 96px); align-items: start; scroll-margin-top: 20px; } .after:focus { outline: none; } .after h2 { font-size: clamp(36px, min(4.6vw, 10svh), 76px); } .after p { margin-top: 14px; color: var(--ink-2); max-width: 60ch; } .after a { color: var(--ink); display: inline-block; padding: 10px 0; }
-summary { min-height: 56px; display: flex; align-items: center; gap: 13px; cursor: pointer; border-bottom: 1px solid #2b2f38; font-size: 19px; font-weight: 560; list-style: none; } summary::-webkit-details-marker { display: none; } summary::after { content: "+"; margin-left: auto; font-size: 24px; font-weight: 400; color: var(--ink-2); } [open] > summary::after { content: "–"; } summary svg { width: 21px; height: 21px; flex: none; } summary small { font-size: 16px; font-weight: 430; color: var(--ink-2); }
-details > div { padding: 4px 0 30px; } details .copy { margin-top: 14px; } details ol { margin: 16px 0 0 1.3em; display: grid; gap: 8px; max-width: 60ch; } details h3 { margin-top: 24px; font-size: 18px; font-weight: 600; }
+.after { padding: clamp(56px, 10svh, 110px) var(--edge) 0; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 20px clamp(40px, 6vw, 96px); align-items: start; scroll-margin-top: 20px; } .after:focus { outline: none; } .after h2 { font-size: clamp(36px, min(4.6vw, 10svh), 76px); } .after p { margin-top: 14px; color: var(--ink-2); max-width: 60ch; } .after a:not(.btn) { color: var(--ink); display: inline-block; padding: 10px 0; }
+.after .lead { grid-column: 1 / -1; margin: 0 0 clamp(20px, 5svh, 48px); max-width: 30em; color: var(--ink); }
+/* A plain list, each line with a small mark of its own. */
+.lines { display: grid; gap: 12px; } .lines li { position: relative; padding-left: 22px; max-width: 36em; color: var(--ink-2); text-wrap: pretty; } .lines li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: #5b6270; }
 .site-foot { display: contents; } .foot { margin-top: clamp(56px, 10svh, 110px); padding: 28px var(--edge) 48px; color: var(--ink-2); font-size: 16px; display: grid; gap: 10px; overflow-wrap: anywhere; } .links { display: flex; flex-wrap: wrap; gap: 0 24px; } .links a { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; }
 
 @media (max-width: 820px) and (min-height: 481px) {
@@ -83,4 +83,4 @@ details > div { padding: 4px 0 30px; } details .copy { margin-top: 14px; } detai
 .story:not(.on) { & .stage { grid-template-rows: minmax(calc(100svh - var(--over) - var(--under)), auto); row-gap: 0; } & .scene:not(.hero) { grid-area: auto / 1 / auto / -1; margin-top: 72px; scroll-margin-top: 72px; } & canvas, & .figure, & .screen, & .copy button, & .apps, & .hold { display: none; }
   & .kept div, & .frames p { opacity: 1; } & .sea p { position: static; translate: none; text-align: left; margin-left: 40px; } & .setup, & .frames, & .frames li { display: block; } & .frames p { min-height: 0; margin-bottom: 12px; } }
 /* A notice of the server's own set-up, which stands in the story too (.live), and a link inside a sentence. */
-.live { display: contents; } .after .in-line { padding: 11px 0; margin: -11px 0; } .notice { display: block; max-width: 34em; margin-top: 14px; font-size: 15px; line-height: 1.4; color: var(--ink); }
+.live { display: contents; } .after a.in-line:not(.btn) { padding: 11px 0; margin: -11px 0; } .notice { display: block; max-width: 34em; margin-top: 14px; font-size: 15px; line-height: 1.4; color: var(--ink); }

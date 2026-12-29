@@ -46,7 +46,7 @@ Disallow: /view
 
 Sitemap: https://spotter.example.app/sitemap.xml
 """
-PUBLIC = ["/", "/setup", "/hi", "/faq", "/privacy", "/health-data", "/terms"]
+PUBLIC = ["/", "/setup", "/hi", "/faq", "/why", "/what-it-can-do", "/food-photos", "/privacy", "/health-data", "/terms"]
 # Every path a built app answers that is not a page to close: the public pages, the files and the two answers here.
 OPEN_ROUTES = {*PUBLIC, "/favicon.ico", "/static", "/robots.txt", "/sitemap.xml", "/health", "/ready"}
 

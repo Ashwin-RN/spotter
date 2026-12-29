@@ -28,7 +28,7 @@ FOLDER = STATIC / "site"
 TEMPLATES = Path(web.HERE) / "templates"
 ADDRESS = f"{SITE}/mcp"
 ELSEWHERE = "https://log.example.net"
-PAGES = ("/", "/setup", "/hi", "/faq")
+PAGES = ("/", "/setup", "/hi", "/faq", "/why", "/what-it-can-do", "/food-photos")
 FILLED = {"operator_name": "Asha Example", "operator_city": "Testpur", "operator_state": "Teststate",
           "contact_email": "help@spotter.example.app"}
 OTHERS = ("/sign-in", "/privacy", "/health-data", "/terms")
@@ -229,7 +229,8 @@ def test_the_pages_say_this_servers_own_address_and_never_another(web_client):
 
 
 def test_no_file_of_the_site_types_an_address_of_spotters():
-    files = [*FOLDER.glob("*.*"), *(TEMPLATES / "site").iterdir(), *(TEMPLATES / f"{n}.html" for n in ("home", "setup", "hi", "faq")),
+    files = [*FOLDER.glob("*.*"), *(TEMPLATES / "site").iterdir(), *(TEMPLATES / f"{n}.html" for n in (
+        "home", "setup", "hi", "faq", "why", "what_it_can_do", "food_photos")),
              Path(site.__file__), Path(site_apps.__file__)]
     for path in files:
         assert "spottermcp" not in path.read_text(encoding="utf-8").casefold(), path.name

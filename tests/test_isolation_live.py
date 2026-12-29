@@ -679,7 +679,7 @@ ALL = (*KINDS[:-1], "climb")  # and all that the pages delete and bring back bes
 # {route: [what is sent to it]}: plain, then each page and form that takes something of B's
 PAGES = {
     **{f"GET {path}": (lambda b, path=path: [go(path)]) for path in (
-        "/", "/setup", "/hi", "/faq", "/privacy", "/health-data", "/terms", "/sign-in", "/sign-in/go", "/settings", "/today", "/foods", "/routines",
+        "/", "/setup", "/hi", "/faq", "/why", "/what-it-can-do", "/food-photos", "/privacy", "/health-data", "/terms", "/sign-in", "/sign-in/go", "/settings", "/today", "/foods", "/routines",
         "/progress", "/goals", "/settings/stop-health", "/settings/delete", "/settings/climbing", "/settings/exercises",
         "/settings/weigh-in-confirm", "/settings/targets", "/settings/claude-can", "/settings/delete-confirm", "/health", "/ready",
         "/favicon.ico", "/robots.txt", "/sitemap.xml", "/consent")},
