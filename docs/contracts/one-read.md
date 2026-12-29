@@ -109,7 +109,8 @@ Another file the change needs: say which and why in the hand-over.
 The owner's word, in place of the last sentence of point 2 of the note above. A tap on an old card brought back a weight the person had said never to bring up, since a card sends names as an assistant does.
 
 1. **With no question sent, a limit holds.** What `show` names is no asking, whoever sends it. The rule stands in `app/services/by_name.py`, for every figure and both reads.
-2. **A card made for an ask by name keeps the figure.** It is given a pass, which it sends back on the first of its names, so another time on that card still draws it. The pass is signed for 1 account, 1 figure and the limits about it as they stand. A changed, dropped or new limit about that figure ends it.
+2. **A card made for an ask by name keeps the figure.** It is given a pass, which it sends back on the first of its names, so another time on that card still draws it. The pass is signed for 1 account, 1 figure and the limits about it as they stand. It holds only while those limits stand as they did.
 3. **Any other card has no pass:** one made before the limit, one of an answer the figure was only beside, one from before this change.
-4. A figure held back is in no title of a card and in no name a card sends back.
-5. A graph drawn before the limit stays in the old chat. No design takes it out.
+4. A figure held back is taken out of the ask before anything is read, on either side of a comparison and in a question of its own, for the words and the card alike. So it is in no title of a card and in no name a card sends back.
+5. Words that are sent decide alone: a pass beside "without my weight" is not read. What keeps a figure out is said before it: "my weight without calories" asks for the weight.
+6. A graph drawn before the limit stays in the old chat. No design takes it out.

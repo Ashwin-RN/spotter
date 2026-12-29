@@ -8,14 +8,27 @@ import json
 import pytest
 
 from app import config, db, services
-from app.services import bears_on, by_name, memory, page_reads, question_card
+from app.cards import KEY
+from app.services import by_name, memory
 from tests.test_cards import ago, chat, food, run, weigh  # noqa: F401 - fixtures
 from tests.test_rebirth_activity_surfaces import call
-from tests.test_rebirth_memory import DAY, ok, site, switched  # noqa: F401 - fixtures
-from tests.test_web import seam, web_client  # noqa: F401 - fixtures
+from tests.conftest import claims, rpc, sign
+from tests.test_rebirth_memory import DAY, ok, switched  # noqa: F401 - fixtures
+from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
-LIMITS = {"weight": "Never bring up my weight", "calories": "Never bring up calories"}
-OF = {"weight": ("weight", "Show me my weight", "80."), "calories": ("food", "How many calories do I eat?", "kcal")}  # what a limit calls it: its name in show, an ask for it, what its figures hold
+LIMITS = {"weight": "Never bring up my weight", "calories": "Never bring up calories", "sleep": "Never bring up my sleep"}
+OF = {"weight": ("weight", "Show me my weight", "80."), "calories": ("food", "How many calories do I eat?", "kcal"),
+      "sleep": ("sleep", "How is my sleep?", " h")}  # what a limit calls it: its name in show, an ask for it, what its figures hold
+
+
+@pytest.fixture
+def site(switched, web_client):  # noqa: F811
+    """A signed-in person whose app draws cards: the client, their token, their id and the clock."""
+    options, clock = switched
+    client = web_client(**options, cards=True)
+    sign_in(client)
+    ok(services.update_settings(only_user().id, {"time_zone": "UTC"}, "web"))
+    return client, sign(claims(sub=only_user().subject), seed=False), only_user().id, clock
 
 
 @pytest.fixture
@@ -32,15 +45,15 @@ def never(chat, figure, **more):  # noqa: F811
 
 
 def ask(chat, *show, question=None, over="4w"):  # noqa: F811
-    out = call(chat.client, chat.token, "get_figures", over=over, **{name: value for name, value in (("show", [*show]), ("question", question)) if value})
-    return out, question_card.of(chat.uid, out, question=question, show=[*show])
+    sent = {"over": over, **{name: value for name, value in (("show", [*show]), ("question", question)) if value}}
+    out = rpc(chat.client, "tools/call", {"name": "get_figures", "arguments": sent}, token=chat.token).json()["result"]
+    assert "error" not in out["structuredContent"], out
+    return out["structuredContent"], (out.get("_meta") or {}).get(KEY)
 
 
 def tap(chat, show, over="1y"):  # noqa: F811
     """What a card sends for another time: the names it was given, as they were, and no words."""
-    asked, missed = page_reads.asked(chat.uid, by_name.names(show), over, None)
-    out = page_reads.answer(chat.uid, asked, missed, functools.partial(bears_on.begin_quiet, show))
-    return out, question_card.of(chat.uid, out, show=show)
+    return ask(chat, *show, over=over)
 
 
 def told(out):
@@ -93,6 +106,84 @@ def test_a_name_with_nobody_s_words_is_no_ask(held, figure):
     never(held, figure)
     out, card = ask(held, name)
     assert words not in told(out) and card is None
+
+
+def test_an_assistant_is_told_how_to_ask_when_a_name_it_sent_is_held_back(held):
+    never(held, "weight")
+    assert "note" not in ask(held, "run")[0] or "holds back" not in ask(held, "run")[0]["note"]
+    out, _ = ask(held, "weight", "run")
+    assert out["note"].startswith("A limit of theirs holds back weight. If they asked for it by name, send question too")
+    assert "holds back" not in ask(held, "trends")[0].get("note", "")  # nobody named it
+
+
+@pytest.mark.parametrize("figure, name, other", [("sleep", "run by sleep", "Running"), ("weight", "food by weight", "Food"), ("calories", "weight by food", "Weight")])
+def test_a_comparison_with_it_is_held_back_whole(held, figure, name, other):
+    assert "middle" in told(ask(held, name)[0])
+    never(held, figure)
+    out, card = ask(held, name)
+    assert out["results"] == [] and card is None and "holds back" in out["note"]
+    assert drawn(ask(held, name, other)[1]) == [other]
+
+
+@pytest.mark.parametrize("figure, sent, words", [
+    ("weight", "food by weight under 80", ("80 kg", "under-80")),
+    ("sleep", {"area": "measurements", "fields": ["value"], "filters": {"kind": "sleep_hours"}}, ("6.1", "6.3")),
+    ("calories", {"area": "food", "fields": ["date", "kcal"]}, ("kcal", "501"))])
+def test_a_side_with_a_number_and_a_question_of_its_own_are_too(held, figure, sent, words):
+    out, _ = ask(held, sent, "run")
+    assert words[0] in told(out)
+    never(held, figure)
+    out, card = ask(held, sent, "run")
+    seen = json.dumps({name: value for name, value in card.items() if name != "view"})  # the address of their own page, which no limit rules
+    assert not any(word in told(out) + seen for word in words) and drawn(card) == ["Running"]
+
+
+def test_what_they_ate_is_no_figure(held):
+    never(held, "calories")
+    out, card = ask(held, {"area": "food", "fields": ["description", "meal"]}, question="What did I eat this week?")
+    assert "7 entries" in told(out) and "kcal" not in told(out) + json.dumps(card)
+
+
+def test_a_food_s_row_on_the_card_leaves_out_what_is_held_back_and_no_more(held):
+    show = f"food {ago(1)}"
+    assert "protein 10 g" in json.dumps(ask(held, show, "run")[1])
+    never(held, "calories", text="Never bring up protein", unsaid=["protein"])
+    _, card = ask(held, show, "run")
+    assert "rotein" not in json.dumps(card["parts"]) and "Rice, 501 kcal" in json.dumps(card["parts"])
+
+
+# ================================================================ the words and the card are of one mind
+
+def test_words_that_keep_it_out_win_over_a_pass(held):
+    never(held, "weight")
+    show = ask(held, "weight", question="Show me my weight")[1]["ask"]["show"]
+    out, card = ask(held, *show, "run", question="How am I doing without my weight?")
+    assert drawn(card) == ["Running"] and "80." not in told(out)
+
+
+def test_the_weight_on_the_bar_of_a_lift_of_their_own_is_no_body_weight_on_the_card_either(held):
+    ok(call(held.client, held.token, "log", kind="lifts", details={"own": {"name": "Zorp Press", "is": "Leg Press"}}, parts=[{"movement": "Zorp Press", "weight_kg": 100, "reps": 8}]))
+    never(held, "weight")
+    out, card = ask(held, "weight", "run", question="What weight did I use for Zorp Press?")
+    assert "80." not in told(out) and drawn(card) == ["Running"]
+
+
+def test_a_pass_in_a_list_sent_as_text_is_read_by_both(held):
+    never(held, "weight")
+    show = ask(held, "weight", question="Show me my weight")[1]["ask"]["show"]
+    sent = {"name": "get_figures", "arguments": {"show": json.dumps(show), "over": "4w"}}
+    out = rpc(held.client, "tools/call", sent, token=held.token).json()["result"]
+    assert "80." in told(out["structuredContent"]) and drawn(out["_meta"][KEY]) == ["Weight"]
+
+
+@pytest.mark.parametrize("question, given", [
+    ("Show my weight without calories", True), ("Why is my weight not going down?", True), ("How am I doing without my weight?", False),
+    ("Leave my weight out. How am I doing?", False), ("Keep my weight private. How is my running?", False),
+    ("Not my weight, how is my running?", False), ("How is my running, without calories, weight or sleep?", False)])
+def test_what_keeps_a_figure_out_is_said_before_it(held, question, given):
+    never(held, "weight")
+    out, card = ask(held, "weight", "run", question=question)
+    assert ("Weight" in drawn(card)) == ("80." in told(out)) == given
 
 
 def test_what_an_assistant_adds_to_a_question_is_on_no_card_nor_in_its_title(held):
@@ -170,6 +261,14 @@ def test_no_pass_can_be_made_up_or_turned_into_another(held, monkeypatch):
     other = dataclasses.replace(config.get_settings(), session_secret="another-secret-that-is-long-enough-for-it")
     monkeypatch.setattr(by_name, "get_settings", lambda: other)
     assert given(show=[mine]) == frozenset()
+
+
+def test_a_pass_of_one_figure_is_none_of_another_that_the_same_limit_holds_back(held):
+    never(held, "weight", unsaid=["weight", "calories"])
+    [show] = ask(held, "weight", question="Show me my weight")[1]["ask"]["show"]
+    turned = show.replace("asked~weight", "asked~food")
+    assert by_name.given(held.uid, notes_of(held), show=show) == {"weight"} and turned != show
+    assert by_name.given(held.uid, notes_of(held), show=turned) == frozenset() and "kcal" not in told(tap(held, [turned, "food", "run"])[0])
 
 
 def test_with_no_key_there_is_no_pass_and_none_is_taken(held, monkeypatch):

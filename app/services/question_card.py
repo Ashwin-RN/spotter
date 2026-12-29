@@ -43,7 +43,7 @@ from types import SimpleNamespace
 
 from app import calllog, db, formatting, pieces, plots, users
 from app.models import User
-from app.services import by_name, cards, looks, memory, page_reads, subjects
+from app.services import by_name, cards, common, looks, memory, page_reads, subjects
 
 log_ = logging.getLogger("spotter.cards")
 
@@ -66,10 +66,12 @@ def of(user_id: int, out: dict, question: str | None = None, show=None) -> dict 
                 return None
             today = users.today_for(user)
             notes = memory.shared(s, user_id, today)
+            common.own(s, user_id)  # their own lifts, as the answer read the question with them
         asked_for = by_name.given(user_id, notes, question, show)
         unsaid = memory.unsaid_of(notes) - asked_for
         ask = pieces.read_link(view.partition("?")[2], today)
-        held = page_reads.shown(user_id, ask) if ask else None
+        ask = ask and by_name.left(ask, unsaid)
+        held = page_reads.shown(user_id, ask) if ask and (ask.wants or ask.questions) else None
         if held is None or isinstance(held, dict):
             return None
         sets = _sets(held, users.units_for(user), unsaid)
@@ -79,21 +81,20 @@ def of(user_id: int, out: dict, question: str | None = None, show=None) -> dict 
             return None  # one sentence is the whole answer, and the chat has said it
         title = parts[0]["name"] if subjects.quiet(held.title, unsaid) else held.title
         return cards.worded({"title": title, "lead": subjects.without(held.lead, unsaid), "view": view,
-                            "ask": _again(ask, unsaid, lambda show: by_name.with_passes(show, user_id, notes, asked_for)),
+                            "ask": _again(ask, lambda show: by_name.with_passes(show, user_id, notes, asked_for)),
                             "parts": parts, **({"look": sent} if (sent := look.sent()) else {})})
     except Exception as error:  # noqa: BLE001 - no answer fails for its card
         log_.error("A question's card could not be worked out: %s.", calllog.crash_text(error))
         return None
 
 
-def _again(ask, unsaid, passed: Callable[[list[str]], list[str]]) -> dict:
+def _again(ask, passed: Callable[[list[str]], list[str]]) -> dict:
     """What gives this card once more over another time. passed: puts the passes on the names."""
     wants = [want for want in ask.wants if not want.out]
     moves = ask.on is None and not ask.questions and len(wants) == len(ask.wants) and any(
         want.name != pieces.ONE_DAY and want.day is None and not pieces._own_time(want) for want in wants)
     over = None if all(want.name == "goals" for want in wants) else pieces.period(ask)  # where goals stand is of today, whatever was asked
-    drawn = [pieces.link_name(want) for want in wants if not unsaid & {want.name, want.by}]
-    return {"show": passed(drawn) if moves else [], "over": over.isoformat() if isinstance(over, date) else over}
+    return {"show": passed([pieces.link_name(want) for want in wants]) if moves else [], "over": over.isoformat() if isinstance(over, date) else over}
 
 
 def _weighed(held) -> dict:
@@ -155,9 +156,9 @@ def _part(drawing, held, unsaid, sets, drawn) -> dict | None:
         part["muscles"] = {name: [drawn["muscles"][name][key] for key in ("said", "shade")] for name in (*order, *drawn["muscles"])}
         part["shades"] = [list(one) for one in drawn["ranges"]]
     elif part["kind"] == "bars":
-        part["rows"] = [_row(group) for read in reads for group in read.groups or ()]
+        part["rows"] = [row for read in reads for group in read.groups or () if not subjects.quiet(f"{(row := _row(group))['name']} {row['words']}", unsaid)]
     elif part["kind"] == "list":
-        part["rows"] = [entry["text"] for read in reads for entry in read.entries or ()][:LISTED]
+        part["rows"] = [text for read in reads for entry in read.entries or () if (text := _row_said(entry["text"], unsaid))][:LISTED]
     return part if texts or any(part.get(key) for key in ("rows", "muscles")) else None
 
 
@@ -179,6 +180,11 @@ def _about(read) -> str:
 
 def _said(texts, unsaid) -> list[str]:
     return [said for text in texts if (said := subjects.without(text, unsaid))]
+
+
+def _row_said(text: str, unsaid) -> str:
+    """An entry's row, less its facts about these figures."""
+    return subjects.facts_without(text, unsaid).rstrip(".") if subjects.quiet(text, unsaid) else text
 
 
 def _best(points: list, when, least: bool) -> str:

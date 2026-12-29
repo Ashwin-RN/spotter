@@ -9,26 +9,32 @@ figure was only beside, one from before there were passes.
 given(user_id, notes, question, show) -> the figures asked for, by the names a limit has for them
 with_passes(show, user_id, notes, figures) -> a card's names, with a pass for each of these figures that a limit holds back
 names(show) -> show with no pass in it, for whatever reads the names
+left(ask, unsaid) -> an ask (pieces.Ask) less every name and every question of its own that is of a held-back figure
 
-notes: the person's notes that hold today. A pass is signed for 1 account, 1 figure, and the limits about it as they stand, so it
-ends when one of them is changed, dropped or joined by another. A site with no key gives none and takes none.
+Words, when they are sent, decide alone: a pass beside them is not read. A figure held back goes before anything is read, on
+either side of a comparison, since a sentence about it need not name it.
+
+notes: the person's notes that hold today. A pass is signed for 1 account, 1 figure and the limits about it, and holds only while
+they stand as they did: not with one of them changed, dropped or joined by another. A site with no key gives none and takes none.
 """
 import hmac
 import json
 from collections.abc import Collection, Iterable
+from dataclasses import replace
 from hashlib import sha256
 
 from app.config import get_settings
-from app.services import memory, subjects
+from app.services import common, memory, subjects
 
 PASS = " asked~"  # after a name: then the figure, ~ and its seal. On a name, as show takes so many names and no more
 LABEL = b"Spotter: a figure asked for by name\n"  # this key signs the session too, and no seal is ever taken for the other
 
 
 def given(user_id: int, notes: Collection, question: str | None = None, show=None) -> frozenset[str]:
-    asked = subjects.asked_for(question) if question else ()
+    if question:
+        return frozenset(subjects.asked_for(question))
     held = [one for name in _texts(show) for one in name.split(PASS)[1:]]
-    return frozenset({*asked, *(figure for one in held if (figure := _opened(user_id, notes, one)))})
+    return frozenset(figure for one in held if (figure := _opened(user_id, notes, one)))
 
 
 def with_passes(show: list[str], user_id: int, notes: Collection, figures: Iterable[str]) -> list[str]:
@@ -38,7 +44,18 @@ def with_passes(show: list[str], user_id: int, notes: Collection, figures: Itera
 
 
 def names(show):
+    show = common.listed(show)
     return [_name(one) for one in show] if isinstance(show, list | tuple) else _name(show)
+
+
+def left(ask, unsaid: Collection[str]):
+    def held(want) -> bool:
+        return any(side.partition(":")[0] in unsaid for side in (want.name, want.by or ""))
+
+    def named(sent: dict) -> bool:  # its area is a kind of entry, whose other fields stay: what a meal was, and not its calories
+        return subjects._tells(json.dumps({name: value for name, value in sent.items() if name != "area"}), unsaid)
+    return replace(ask, wants=tuple(want for want in ask.wants if want.out or not held(want)),
+                   questions=tuple(sent for sent in ask.questions if not named(sent)))
 
 
 def _name(one):
@@ -46,6 +63,7 @@ def _name(one):
 
 
 def _texts(show) -> list[str]:
+    show = common.listed(show)
     return [one for one in (show if isinstance(show, list | tuple) else [show]) if isinstance(one, str)]
 
 
