@@ -414,7 +414,7 @@ def edge_account(user_id: int) -> None:
     for n in (21, 14, 10, 7, 3, 0):  # the same weight throughout: a rate of zero
         _ok(services.log_bodyweight(user_id, {"kg": 80, "date": ago(n)}, "claude"))
     for n, kg in ((12, 95), (5, 100), (0, 102.5)):
-        _ok(services.log_lifts(user_id, {"date": ago(n), "notes": "Felt good",
+        _ok(services.log_lifts(user_id, {"date": ago(n), "notes": "Grip held on the last set",
                                          "sets": [{"exercise": "Back Squat", "weight_kg": kg, "reps": 5}] * 3},
                                "claude"))
     _ok(services.log_lifts(user_id, {"date": ago(2), "sets": [{"exercise": "Bench Press", "weight_kg": 40,
