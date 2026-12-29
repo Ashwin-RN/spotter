@@ -117,6 +117,7 @@
 {% if not restricted %}
 {# A person's own look (contract own-look.md): a row and a form a choice, each through set_look. A form names its row in asks, so
    saving one leaves the others as they are. The way back is there while a choice is not the standard one. #}
+{% macro look_wrong(asks) %}{% if look_refused == asks %} aria-invalid="true" aria-describedby="look-error"{% endif %}{% endmacro %}
 {% macro look_form(asks) %}<form class="stack" method="post" action="/settings#{{ cards.look }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="{{ card_field }}" value="{{ cards.look }}">
@@ -133,10 +134,10 @@
     {% call look_form("colour") %}
       <fieldset class="choices">
         <legend class="sr">Colour</legend>
-        <label class="choice"><input type="radio" name="colour" value="standard"{% if not look.colour %} checked{% endif %}><span><strong>Standard<br></strong> Each area has a colour of its own.</span></label>
-        <label class="choice"><input type="radio" name="colour" value="own"{% if look.colour %} checked{% endif %}><span><strong>One of your own<br></strong> What is new is brighter than what came before.</span></label>
+        <label class="choice"><input type="radio" name="colour" value="standard"{% if not look.colour %} checked{% endif %}{{ look_wrong("colour") }}><span><strong>Standard<br></strong> Each area has a colour of its own.</span></label>
+        <label class="choice"><input type="radio" name="colour" value="own"{% if look.colour %} checked{% endif %}{{ look_wrong("colour") }}><span><strong>One of your own<br></strong> What is new is brighter than what came before.</span></label>
       </fieldset>
-      <div class="field"><label for="colour-own">Your colour</label><input type="color" id="colour-own" name="colour_own" value="{{ look.colour or "#2ec27e" }}"></div>
+      <div class="field"><label for="colour-own">Your colour</label><input type="color" id="colour-own" name="colour_own" value="{{ look.colour or "#2ec27e" }}"{{ look_wrong("colour") }}></div>
       {% if look_lifted %}<p class="note">Your colour is too dark to see on black. The closest one that shows is used.</p>{% endif %}
       <div class="form-actions"><button class="primary">Save</button></div>
     {% endcall %}
@@ -146,7 +147,7 @@
       <fieldset class="choices">
         <legend class="sr">What a meal shows</legend>
         {% for word in counted %}
-        <label class="choice"><input type="checkbox" name="shown" value="{{ word }}"{% if word not in look.hide and look_refused != "hide" %} checked{% endif %}><span>{{ word|capitalize }}</span></label>
+        <label class="choice"><input type="checkbox" name="shown" value="{{ word }}"{% if word not in look.hide and look_refused != "hide" %} checked{% endif %}{{ look_wrong("hide") }}><span>{{ word|capitalize }}</span></label>
         {% endfor %}
       </fieldset>
       <p class="note">This changes the drawing. Your AI can still say these figures. Today always shows your calories.</p>
@@ -159,7 +160,7 @@
       <fieldset class="choices">
         <legend class="sr">{{ row.name }}</legend>
         {% for value, words, line in row.choices %}
-        {{ choice(row.field, value, words, line, row.given == value) }}
+        {{ choice(row.field, value, words, line, row.given == value, row.refused, "look-error") }}
         {% endfor %}
       </fieldset>
       <div class="form-actions"><button class="primary">Save</button></div>

@@ -855,7 +855,7 @@ class SpotterServer(MCPServer):
         tools, admission = await super().list_tools(), self.wrapper and self.wrapper.admission
         if admission and self.wrapper.cards and await admission.slot(key := slot_key()):
             try:
-                off = await anyio.to_thread.run_sync(looks.none_of, key[1])
+                off = await anyio.to_thread.run_sync(cards_unwanted, key[1])
             finally:
                 admission.free(key)
             tools = [tool.model_copy(update={"meta": None}) if tool.name in CARDS and CARDS[tool.name][2] in off else tool for tool in tools]
@@ -996,6 +996,17 @@ def gate(subject: str | None) -> User | None:
     if user.status == SUSPENDED or consent.can_share(user):
         return user
     return None
+
+
+def cards_unwanted(subject: str | None) -> frozenset[str]:
+    """The sorts of card to leave off the list this person is given: none for one whose calls are refused, whose choices are not an app's
+    to know. It never raises: the list then goes out as it is. Runs in a worker thread."""
+    try:
+        user = gate(subject)
+        return frozenset() if user is None or user.status == SUSPENDED else looks.none_of(user.id)
+    except Exception as err:  # noqa: BLE001 - a list with every card is still a list
+        log.error("A look could not be read: %s.", calllog.crash_text(err))
+        return frozenset()
 
 
 def may_hold_notes(function: str) -> bool:

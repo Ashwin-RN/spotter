@@ -7,7 +7,7 @@ import pytest
 
 from app import cards as page
 from app import services, web
-from app.services import looks
+from app.services import consent, looks
 from tests.test_card_hook import SQUAT, ask  # noqa: F401 - fixtures
 from tests.test_looks import rows
 from tests.test_rebirth_memory import ok, switched  # noqa: F401 - fixtures
@@ -79,3 +79,22 @@ def test_the_export_says_a_look_in_words_and_it_is_no_health_data(send):
     assert [row[:2] for row in kept[1:]] == [["Look of the cards: colour", "#2ec27e"], ["Look of the cards: the day so far", "standard"]]
     ok(services.update_settings(person, {"towards": []}, "web"))
     assert web.holds_health_data(person) is True
+
+
+def test_who_took_back_the_yes_to_sharing_is_given_the_list_as_anybody_is(send):
+    whole = send("tools/list")["tools"]
+    said(send, cards="never")
+    consent.take_back(only_user().id, "assistant")
+    assert send("tools/list")["tools"] == whole
+
+
+def test_the_list_is_made_from_one_read_of_the_look(send, monkeypatch):
+    said(send, cards="never")
+    read, held = looks.of, []
+    monkeypatch.setattr(looks, "of", lambda *a: held.append(1) or read(*a))
+    assert with_a_card(send) == {"set_look"} and held == [1]
+
+
+def test_standard_false_is_no_way_round_the_example(send):
+    out, _ = said(send, colour="#2ec27e", standard=False)
+    assert out["dry_run"] is True and rows(only_user().id) == {}

@@ -126,3 +126,22 @@ def test_the_way_back_is_one_button_and_there_only_for_a_look_of_their_own(site)
     send(client, "standard-look")
     with db.new_session() as s:
         assert looks.of(s, person).standard
+
+
+def row(client, asks):
+    [form] = [one for one in re.findall(r"<form.*?</form>", client.get("/settings").text, re.DOTALL) if f'name="asks" value="{asks}"' in one]
+    return form
+
+
+def test_with_the_calories_left_out_the_row_of_what_leads_says_what_does(site):
+    client, person = site
+    pick(person, hide=["calories", "carbs"])
+    assert re.findall(r'name="lead" value="(\w+)" checked', row(client, "lead")) == ["protein"]
+
+
+@pytest.mark.parametrize("asks, sent", [("hide", {}), ("day", {"day": "pie"}), ("colour", {"colour": "own", "colour_own": "red"})])
+def test_what_was_refused_is_tied_to_its_words(site, asks, sent):
+    client, _ = site
+    [form] = [one for one in re.findall(r"<form.*?</form>", send(client, asks, **sent).text, re.DOTALL) if f'name="asks" value="{asks}"' in one]
+    asked = re.findall(r'<input type="(?:radio|checkbox|color)"[^>]*>', form)
+    assert 'id="look-error"' in form and asked and all('aria-invalid="true" aria-describedby="look-error"' in one for one in asked)

@@ -1,6 +1,6 @@
 {# A radio choice with its line under its words, for a question a person is asked once (app/wants.py) on Settings. error: the
-   line for a refused form, tied to every radio. #}
-{% macro choice(name, value, words, line, chosen, error=none) %}<label class="choice">
-    <input type="radio" name="{{ name }}" value="{{ value }}"{% if chosen %} checked{% endif %}{% if error %} aria-invalid="true" aria-describedby="answers-error"{% endif %}>
+   line for a refused form, tied to every radio by its error_id. #}
+{% macro choice(name, value, words, line, chosen, error=none, error_id="answers-error") %}<label class="choice">
+    <input type="radio" name="{{ name }}" value="{{ value }}"{% if chosen %} checked{% endif %}{% if error %} aria-invalid="true" aria-describedby="{{ error_id }}"{% endif %}>
     <span><strong>{{ words }}<br></strong> {{ line }}</span>
   </label>{% endmacro %}

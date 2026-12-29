@@ -3,7 +3,7 @@ choice they made, by its field with KEPT_AS before it.
 
 of(s, user_id) -> Look     in one read. No row, or one with no answer, is the standard choice.
 off(user_id, card)         whether the person wants no card of a sort, log or question. It never raises: a card is then drawn.
-none_of(subject)           the sorts of card that the person a token names wants none of. It never raises either.
+none_of(user_id)           the sorts of card that the person wants none of, in one read.
 as_read(row)               a kept choice as the export says it: (what it is of, the choice).
 set_look(user_id, data, by) -> dict
     data: the choices to change (Look.asked), keep, and standard: true for every choice back to today's look.
@@ -44,13 +44,10 @@ def off(user_id: int, card: str) -> bool:
         return False
 
 
-def none_of(subject: str | None) -> frozenset[str]:
-    try:
-        user = users.find_user(subject)
-    except Exception as err:  # noqa: BLE001 - the list of functions goes out as it is
-        log_.error("A look could not be read: %s.", calllog.crash_text(err))
-        return frozenset()
-    return frozenset(card for card in look.DRAWS["always"] if user is not None and off(user.id, card))
+def none_of(user_id: int) -> frozenset[str]:
+    with db.new_session() as s:
+        held = of(s, user_id)
+    return frozenset(card for card in look.DRAWS["always"] if not held.draws(card))
 
 
 def as_read(row: PersonWant) -> tuple[str, str]:
@@ -63,7 +60,7 @@ def set_look(user_id: int, data: dict | None, by: str) -> dict:
     if err := err or check_by(by):
         return err
     asked = {**data}  # the caller keeps its own
-    at_once = "standard" in asked or asked.keys() == {"cards"}
+    at_once = asked.get("standard") is True or asked.keys() == {"cards"}
     flags = {"keep": asked.pop("keep", at_once), "standard": asked.pop("standard", False)}
     if wrong := [name for name, value in flags.items() if not isinstance(value, bool)]:
         return error("invalid_field", f"{wrong[0]} is true or false.", "Send true, or leave it out.")

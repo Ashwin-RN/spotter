@@ -2648,7 +2648,8 @@ def own_look(user_id: int) -> look.Look:
 
 def look_rows(held: look.Look, refused: str | None = None) -> list[dict]:
     """The choices of a look that are 1 of several, as Settings draws them. refused: the field a post was refused for."""
-    return [{"field": field, "name": name, "given": getattr(held, field), "set_to": choices[getattr(held, field)][0], "refused": field == refused,
+    now = held._asdict() | {"lead": held.leads}  # what does lead, with what is left out passed over
+    return [{"field": field, "name": name, "given": now[field], "set_to": choices[now[field]][0], "refused": field == refused,
              "choices": [(value, words, line) for value, (words, line) in choices.items() if field != "lead" or value not in held.hide]}
             for field, name, choices in LOOK_ROWS]
 
