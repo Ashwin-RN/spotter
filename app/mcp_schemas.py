@@ -1643,7 +1643,7 @@ class LogMeasurementResult(BaseModel):
 class EditEntryResult(BaseModel):
     model_config = TOP
 
-    kind: str = Field(description="The kind of entry edited: lift_session, bodyweight or measurement.")
+    kind: str = Field(description="The kind of entry edited.")
     id: int = Field(description="The entry's id. An edit never changes it.")
     changed: list[str] = Field(description="The fields this edit changed.")
     before: dict = Field(description="The entry as it was, with the fields of its kind.")
@@ -1913,10 +1913,10 @@ class GetTrendsResult(BaseModel):
 class ImportUnits(BaseModel):
     """Only the units the call named: a unit is never assumed, so one left out is absent here."""
 
-    weight: str | None = Field(default=None, description="The call's weight_unit, kg or lb. Absent when not sent.")
+    weight: str | None = Field(default=None, description="The call's weight_unit. Absent when not sent.")
     distance: str | None = Field(
-        default=None, description="The call's distance_unit, km or mi. Absent when not sent.")
-    length: str | None = Field(default=None, description="The call's length_unit, cm or in. Absent when not sent.")
+        default=None, description="The call's distance_unit. Absent when not sent.")
+    length: str | None = Field(default=None, description="The call's length_unit. Absent when not sent.")
 
 
 class ImportCount(BaseModel):
