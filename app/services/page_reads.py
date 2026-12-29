@@ -659,16 +659,15 @@ class _Moment:
 
     def line(self, name: str) -> tuple:
         """The one line of a thing that is a number a day."""
-        thing = name.partition(":")[0]
-        quantity = compare.quantity(name, True)
+        piece = pieces.piece(name.partition(":")[0])
+        done, today, held = pieces.done(piece), self.open_figure(name), self.figures(name)
+        several = self.cut(len(held) + (today is not None), done) is not None  # each mark is of several days, and no day's own
+        quantity = compare.quantity(name, several)
 
         def say(value):
-            return self.plotted(value, quantity), self.shown(name, value, True)
-        piece = pieces.piece(thing)
-        done = pieces.done(piece)
-        today = self.open_figure(name)
+            return self.plotted(value, quantity), self.shown(name, value, several)
         return (("", self.marks(
-            name, self.figures(name), say, total=done, gaps=piece.daily != "level" and not done,
+            name, held, say, total=done, gaps=piece.daily != "level" and not done,
             so_far=None if today is None else (self.today, say(today)[0], self.shown(name, today) + " so far"),
             breaks=() if done else day_rules.breaks(d for d in self.every(name) if d <= self.last))),)
 
@@ -3019,10 +3018,10 @@ def _along(m: _Moment, read: Read) -> tuple[str, str] | None:
         cut, went = m.cut(pieces.MARKS + 1, pieces.done(read.piece)), m.went.get(name)  # a long line of this period, as this one is or not
         spans = () if cut is None or cut[0] == "day" else dict(m._spans(*cut))
         if not (went and went.text and all(day in spans for day, _ in held)):
+            return None
         change, _, since = went.text.partition(" since ")
         return _lower(change), since
     days, ends = zip(held[0], held[-1])
-            return None
     lift = read.piece.name == "lift"
     weighed = read.piece.name == "weight" and m.line_of_weight.by != "week"  # each a weigh-in, as the answer says it, and no average
     quantity = MEASURE_QUANTITY[read.figure] if lift else compare.quantity(name, not weighed)

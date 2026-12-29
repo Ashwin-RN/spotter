@@ -296,6 +296,10 @@ def spoken(s, user, by: str, first: date | None, last: date, *,
     return happened, without, other, may
 
 
+# How an average of a thing is shown, where that is not as one figure of it is.
+AVERAGED = {"count": "count_avg", "weigh_in": "bodyweight_derived", "grams": "grams_avg", "minutes": "minutes_avg"}
+
+
 @lru_cache(1000)  # asked for each mark of a line, and the same for everybody
 def quantity(name: str, average: bool = False) -> str:
     thing = pieces.figure_of(name)
@@ -309,7 +313,7 @@ def quantity(name: str, average: bool = False) -> str:
     else:
         kind = _field(thing.name).quantity
     if average:
-        return {"count": "count_avg", "weigh_in": "bodyweight_derived"}.get(kind, kind)
+        return AVERAGED.get(kind, kind)
     return kind
 
 
@@ -323,14 +327,14 @@ def hours(value) -> int:
     return int(formatting.rounded(float(Fraction(str(value)) * 60), "count"))
 
 
-def seen(name: str, value, units) -> int | float:
-    kind = quantity(name)
+def seen(name: str, value, units, average: bool = False) -> int | float:
+    kind = quantity(name, average)
     return hours(value) if kind == "hours" else formatting.shown_number(value, kind, units=units)
 
 
-def as_seen(name: str, units) -> Callable[[float], int | float]:
+def as_seen(name: str, units, average: bool = False) -> Callable[[float], int | float]:
     """seen for one thing, for a figure and its target to be judged by as they are printed (targets.meets)."""
-    return lambda value: seen(name, float(value), units)
+    return lambda value: seen(name, float(value), units, average)
 
 
 def _middle(figures: dict[date, Decimal], shown: dict[date, int | float]) -> tuple[int | float, Decimal, bool]:

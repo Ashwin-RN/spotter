@@ -293,8 +293,8 @@ def _allows(s, user, today: date, by_day: Mapping[str, Mapping[date, Decimal]], 
 
 
 def _meets(name: str, figure: float | Fraction, allowed: float | Fraction, units) -> bool:
-    """Whether a figure is on the right side of what its target allows, both as they are printed."""
-    return targets.meets(name, figure, allowed, compare.as_seen(name, units))
+    """Whether an average is on the right side of what its target allows, both as they are printed."""
+    return targets.meets(name, figure, allowed, compare.as_seen(name, units, True))
 
 
 def _last_days(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal]], held: targets.Held, name: str) -> Miss | None:
@@ -306,7 +306,7 @@ def _last_days(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal
     counted = {day: n for day, n in by_days[name].items() if day >= first}
     if len(counted) < day_rules.WHOLE_DAYS:
         return None
-    units, quantity, side = users.units_for(user), compare.quantity(name), targets.OF[name].side
+    units, quantity, side = users.units_for(user), compare.quantity(name, True), targets.OF[name].side
     added = _allows(s, user, today, by_days, name, trends.WEEK_DAYS)
     average, allowed = sum(map(Fraction, counted.values()), Fraction(0)) / len(counted), Fraction(aim) + added
     if _meets(name, average, allowed, units):
