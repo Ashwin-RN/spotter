@@ -129,8 +129,8 @@ def _colour(field: str, value, errors: list) -> str | None:
 def _some(field: str, value, errors: list) -> tuple[str, ...]:
     said = [value] if isinstance(value, str) else value if isinstance(value, list) else [None]
     words = [x.strip().casefold() if isinstance(x, str) else None for x in said]
-    if not words or any(x not in COUNTED for x in words):
-        errors.append(_wrong(field, f"'{rules.quote(value)}' is not something a meal counts", f"Use some of: {', '.join(COUNTED)}."))
+    if wrong := [one for one, word in zip(said, words) if word not in COUNTED] or ([value] if not words else []):
+        errors.append(_wrong(field, f"'{rules.quote(wrong[0])}' is not something a meal counts", f"Use some of: {', '.join(COUNTED)}."))
         return ()
     return tuple(words)
 

@@ -36,6 +36,11 @@ def test_what_is_no_choice_is_refused_with_what_would_do(sent):
     assert values == {} and refused["error"] == "invalid_field" and refused["fix"] and next(iter(sent)) in refused["message"]
 
 
+def test_a_refusal_names_the_word_that_is_wrong():
+    [refused] = look.STANDARD.asked({"hide": ["protein", "sugar"]})[1]
+    assert refused["message"] == "hide 'sugar' is not something a meal counts."
+
+
 def test_every_kept_word_fits_its_column():
     from app.want_store import wants
     longest = " ".join(look.COUNTED)
