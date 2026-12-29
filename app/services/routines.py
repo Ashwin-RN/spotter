@@ -404,7 +404,7 @@ def _cardio_check(n: int):
     """A cardio item's numbers through log_cardio's own checks, at lift n: the pairs (a mile number in km, unrounded),
     each number in its range (a refusal of a mile number said in miles), then cardio.with_speed, as log_cardio runs
     it: a stated speed against the distance and the minutes, and a worked-out one in its range. The values are kept
-    as log_cardio stores them: miles as km and mph as km/h at 2 dp, minutes at 1 dp. with_speed is run for its
+    as log_cardio stores them: miles as km and mph as km/h at 2 dp, minutes at the whole second. with_speed is run for its
     refusal alone: no speed is worked out into the plan."""
     def check(row: dict) -> tuple[dict, list[dict]]:
         data, in_miles, errors = cardio.check_pairs(row)

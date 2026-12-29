@@ -144,6 +144,9 @@ kept, what the run leaves of a kind of entry, to the last word (contracts figure
   number: shape, name (its kind), word, on_date, until, value, unit, moment, method. A target_change row is a daily or
   weekly target set: name, value, from_date.
 
+A function named again since a case was written has one name here (registered_name): a call of write_log is a call of log, and
+one of read_log a call of get_log, whichever of the two the case or the run says.
+
 A log call, routed (contract log-and-guide.md, L5): every check that reads a call by name reads routed calls, the
 step at the top of judge_calls, judge_tags, judge_turns and made_must_call. A log call whose kind resolves answers to
 both names: as log, with its arguments as sent; as its kind's function (log_lifts for kind lifts, and so on), with
@@ -584,8 +587,16 @@ def routed(calls: list[dict], folded: bool = False, known: Any = None) -> list[d
     run, routes with them before the checks here do. app.log_shape is imported here, as every other app import of this module is
     lazy."""
     from app import log_shape
+    named = [c if c.get("routed") else {**c, "name": registered_name(c.get("name"))} for c in calls]
     return [one if one.get("routed") else _route(log_shape, one, folded)
-            for c in calls for one in (_as_read(c, known) if folded and not c.get("routed") else [c])]
+            for c in named for one in (_as_read(c, known) if folded and not c.get("routed") else [c])]
+
+
+def registered_name(name: Any) -> Any:
+    """A function's one name here, the one it is registered under, from any name a call or a case gives it: write_log is log
+    and read_log is get_log (app/short_list.py, the one table of both)."""
+    from app import short_list
+    return short_list.registered(name)
 
 
 def _route(log_shape, c: dict, folded: bool) -> dict:
@@ -692,13 +703,14 @@ def _refused_arguments(log_shape, arguments: dict, kind: str, folded: bool = Fal
 
 
 def _is(call: dict, name: str) -> bool:
-    """A routed call answers to its own name, and a routed log call to log too."""
+    """A routed call answers to its own name, by either name it has, and a routed log call to log too."""
+    name = registered_name(name)
     return call["name"] == name or (name == "log" and call.get("via") == "log")
 
 
 def _arguments(call: dict, name: str) -> dict:
     """A routed call's arguments as a check by this name reads them: a log call's as sent when the check names log."""
-    return call["sent"] if name == "log" and call.get("via") == "log" else call["arguments"]
+    return call["sent"] if registered_name(name) == "log" and call.get("via") == "log" else call["arguments"]
 
 
 def label(call: dict) -> str:
@@ -709,7 +721,7 @@ def label(call: dict) -> str:
 def _named(name: str, mine: list[dict]) -> str:
     """The name a reason gives the calls a check found by name: the check's own, unless every one was a log call
     routed to it, then those calls as log (kind)."""
-    if mine and name != "log" and all(c.get("via") == "log" for c in mine):
+    if mine and registered_name(name) != "log" and all(c.get("via") == "log" for c in mine):
         return ", ".join(dict.fromkeys(label(c) for c in mine))
     return name
 

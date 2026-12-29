@@ -99,6 +99,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 
 from app import calllog, db, fitness_store, formatting, links, rules, users
+from migrations import guess_v1
 from app.fitness_store import ActivityCardio as CardioEntry, FoodLog as FoodEntry, FoodSaved as SavedFood
 from app.models import IMPORTED, UsdaFood, User
 from app.services import common, targets, usda, weight
@@ -121,10 +122,12 @@ MACRO_TARGETS = {"protein_g": "protein_target_g", "carbs_g": "carbs_target_g", "
 PER_SERVING = tuple(f"{m}_per_serving" for m in rules.MACROS)  # a saved food's macros a serving
 ATWATER = "atwater"  # the call log's key for the ratios of the macros' kcal to the kcal sent
 ATWATER_KCAL = {"protein_g": 4, "carbs_g": 4, "fat_g": 9}  # kcal a gram
-SAVE_FIELDS = ("name", "serving_label", "kcal_per_serving", "grams_per_serving", *PER_SERVING, "items")
-# What a meal's item takes: a saved food, a USDA food, or the person's own number and macros.
-ITEM_FIELDS = ("description", "kcal", "protein_g", "carbs_g", "fat_g", "saved_food_id", "servings", "usda_fdc_id",
-               "grams")
+MARKS = guess_v1.MARKS  # which numbers are an estimate, of an entry and of a saved food alike: its kcal, its macros
+SAVE_FIELDS = ("name", "serving_label", "kcal_per_serving", "estimated", "grams_per_serving", *PER_SERVING,
+               "macros_estimated", "items")
+# What a meal's item takes: a saved food, a USDA food, or its own number and macros, stated or estimated.
+ITEM_FIELDS = ("description", "kcal", "estimated", "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated",
+               "saved_food_id", "servings", "usda_fdc_id", "grams")
 MEAL_LABEL = "1 meal"  # a meal's serving_label when none is sent
 
 
@@ -169,7 +172,7 @@ def meal_items(f: SavedFood) -> list[dict] | None:
 def food_dict(f: SavedFood) -> dict:
     return {"id": f.id, "name": f.name, "serving_label": f.serving_label, "kcal_per_serving": f.kcal_per_serving,
             "grams_per_serving": f.grams_per_serving, **{column: getattr(f, column) for column in PER_SERVING},
-            "items": meal_items(f), "revision": f.revision}
+            "items": meal_items(f), **{mark: True for mark in MARKS if getattr(f, mark)}, "revision": f.revision}
 
 
 def saved_parts(e: FoodEntry) -> dict:
@@ -222,7 +225,7 @@ def day_numbers(user, food_rows: list, cardio_rows: list, targets: dict | None =
     False for a day said to have all its food logged and none is: what was eaten, what is left and the net are then not
     known, and not_known names the total, 0 since a number has to be there."""
     total = sum(int(e.kcal) for e in food_rows)
-    estimated = sum(int(e.kcal) for e in food_rows if e.source == "claude_estimate")
+    estimated = sum(int(e.kcal) for e in food_rows if e.estimated)
     target = (targets or targets_now(user))["calorie_target_kcal"]
     net = None
     if user.add_back_exercise_kcal and known:
@@ -319,10 +322,10 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
         what = f"{formatting.show(servings, 'servings')} servings of {food.name}"
         kcal, err = _worked(food.kcal_per_serving * servings, where, what, "Give fewer servings")
         worked, errs = _worked_macros({m: times(getattr(food, f"{m}_per_serving"), servings) for m in rules.MACROS},
-                                      where, what, "Give fewer servings")
+                                      where, what, "Give fewer servings", food.macros_estimated)
         if err or errs:
             return None, ([err] if err else []) + errs
-        out.update(source="saved_food", saved_food_id=food.id, servings=servings, kcal=kcal,
+        out.update(source="saved_food", estimated=food.estimated, saved_food_id=food.id, servings=servings, kcal=kcal,
                    description=description or food.name, **worked)
     elif "usda_fdc_id" in ids:
         fdc_id = entry_id(raw["usda_fdc_id"])
@@ -373,9 +376,9 @@ def _worked(value: float, where: str, what: str, fewer: str, field: str = "kcal"
                              "for one entry.", f"{fewer}: the app supplies the number for a saved or USDA food.")
 
 
-def _worked_macros(values: dict, where: str, what: str, fewer: str) -> tuple[dict, list[dict]]:
+def _worked_macros(values: dict, where: str, what: str, fewer: str, guess=False) -> tuple[dict, list[dict]]:
     """A saved or USDA food's macros for the amount, each held to its range ({} of errors when they fit), and its
-    mark: false when it holds any, else null."""
+    mark: the food's own, guess, when it holds any, else null."""
     out, errors = {}, []
     for m, value in values.items():
         if value is None:
@@ -383,7 +386,7 @@ def _worked_macros(values: dict, where: str, what: str, fewer: str) -> tuple[dic
             continue
         out[m], err = _worked(value, where, what, fewer, m)
         errors += [err] if err else []
-    out["macros_estimated"] = False if any(out[m] is not None for m in rules.MACROS) else None
+    out["macros_estimated"] = guess if any(out[m] is not None for m in rules.MACROS) else None
     return out, errors
 
 
@@ -400,7 +403,8 @@ def amount_of(row) -> tuple | None:
 def reworked(s, row, amount: float) -> tuple[dict, list[str], list[dict]]:
     """(an entry's kcal and macros for another amount of the same food, the macros that stay since the person stated them,
     errors). No network: from the food as it is held here, as a log works them out. Where that is not the food the entry was
-    logged from, as it was changed or is gone since, from the entry's own numbers, by how much the amount moved."""
+    logged from, as it was changed or is gone since, from the entry's own numbers, by how much the amount moved. So is a number
+    whose mark is not the food's: the person confirmed it here, or the food's became a guess, or a stated one, later."""
     was, food_id, table, per, of = amount_of(row)
     held, found = getattr(row, was), s.get(table, getattr(row, food_id))
     fields = ("kcal", *rules.MACROS)
@@ -414,9 +418,13 @@ def reworked(s, row, amount: float) -> tuple[dict, list[str], list[dict]]:
     def same(field: str) -> bool:
         stored, worked = getattr(row, field), for_it(field, held)
         return stored == worked if None in (stored, worked) else rules.bounded(field, worked)[0] == stored
+
+    def alike(field: str) -> bool:
+        mark = "estimated" if field == "kcal" else "macros_estimated"
+        return bool(getattr(row, mark)) == bool(getattr(found, mark, False))
     by_food = each["kcal"] is not None and same("kcal")
     stays = [f for f in rules.MACROS if by_food and not same(f)]
-    values = {f: for_it(f, amount) if by_food else times(getattr(row, f), amount / held) for f in fields if f not in stays}
+    values = {f: for_it(f, amount) if by_food and alike(f) else times(getattr(row, f), amount / held) for f in fields if f not in stays}
     out, errors = {}, []
     what = f"{formatting.show(amount, was)}{' servings' if was == 'servings' else ''} of {row.description}"
     for f, value in values.items():
@@ -438,23 +446,33 @@ def _usda_ids(raw) -> list[int]:
     return out
 
 
+def whose(entry, words: dict = SOURCES_SHOWN) -> list[str]:
+    """Who supplied an entry's kcal, in words by its source, and that it is an estimate where the food it came from is one."""
+    get = entry.get if isinstance(entry, dict) else lambda k: getattr(entry, k)
+    guess = [words["claude_estimate"]] if get("estimated") else []
+    return list(dict.fromkeys([words.get(get("source"), get("source")), *guess]))
+
+
 def _summary(on, today, rows: list[FoodEntry], day: dict) -> str:
     """'Tue 10 Nov. Lunch: Roti, 240 kcal, saved food. Day total 2,430 kcal, 980 kcal of it estimated.
     430 kcal over the 2,000 kcal target.' One sentence an entry, its tag in its own slot."""
     kcal = lambda n: formatting.show(n, "kcal")  # noqa: E731
     return f"{formatting.day(on, today)}." + "".join(
-        f" {e.meal.capitalize()}: {e.description}, {kcal(e.kcal)}, {SOURCES_SHOWN[e.source]}." for e in rows
+        f" {e.meal.capitalize()}: {e.description}, {kcal(e.kcal)}, {', '.join(whose(e))}." for e in rows
     ) + day_text(day)
+
+
+def total_text(day: dict) -> str:
+    """What was eaten in a day, and how much of it is a guess: "Day total 2,430 kcal, 980 kcal of it estimated." """
+    guess = f", {formatting.show(day['estimated_kcal'], 'kcal')} of it estimated" if day["estimated_kcal"] else ""
+    return f"Day total {formatting.show(day['total_kcal'], 'kcal')}{guess}."
 
 
 def day_text(day: dict) -> str:
     """The day's own sentences of a food log's summary, each with a space before it: ' Day total 2,430 kcal, 980 kcal
     of it estimated. 430 kcal over the 2,000 kcal target.', then the macros'."""
     kcal = lambda n: formatting.show(n, "kcal")  # noqa: E731
-    text = f" Day total {kcal(day['total_kcal'])}"
-    if day["estimated_kcal"]:
-        text += f", {kcal(day['estimated_kcal'])} of it estimated"
-    text += "."
+    text = f" {total_text(day)}"
     if day["remaining_kcal"] is not None:
         left, target = formatting.show(day["remaining_kcal"], "kcal_left"), kcal(day["target_kcal"])
         text += f" {left} {'the' if day['remaining_kcal'] < 0 else 'of the'} {target} target."
@@ -605,7 +623,7 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
                "entries": [entry_dict(r) for r in rows], "day": day,
                "summary": ("Already logged: " if duplicate else "") + _summary(on, today, rows, day),
                "links": {"day": links.page("day", date=on), "foods": links.page("foods")}}
-        guesses = sum(1 for r in rows if r.source == "claude_estimate")
+        guesses = sum(1 for r in rows if r.estimated)
         if duplicate:
             out["summary"] += common.note_left_out([(entry_tuple(e), e.get("notes", "")) for e in checked],
                                                    [(entry_tuple(r), r.notes) for r in rows])
@@ -776,6 +794,8 @@ def _save_food_locked(user_id: int, data: dict, by: str, drawn_at, meal: bool, r
             if stale:
                 return stale
         was_deleted = not created and food.deleted_at is not None
+        if not meal:
+            values.update(_marks(food, values, data))
         if not meal and not created and food.items is not None and not was_deleted:
             return meal_name_taken(food.name)  # a plain save would drop the meal's foods
         if not meal and was_deleted:  # one brought back plain starts from what is sent, never a meal's sums
@@ -796,9 +816,25 @@ def _save_food_locked(user_id: int, data: dict, by: str, drawn_at, meal: bool, r
         foods = f", from {formatting.show(len(items), 'count')} foods" if items else ""
         return {"kind": "saved_food", "id": food.id, "created": created, "food": food_dict(food),
                 "summary": (f"{verb} {food.name}: {food.serving_label} is "
-                            f"{formatting.show(food.kcal_per_serving, 'kcal_per_serving')}{grams}{foods}."
+                            f"{formatting.show(food.kcal_per_serving, 'kcal_per_serving')}"
+                            f"{', an estimate' if food.estimated else ''}{grams}{foods}."
                             + serving_macros_text(food)),
                 "links": {"foods": links.page("foods")}}
+
+
+def _marks(food: SavedFood, values: dict, data: dict) -> dict:
+    """Which of a plain food's numbers are an estimate: as the save says. Where it says nothing, a number that stays as it was
+    stays what it was, a new kcal is the person's, and new macros are what the kcal is."""
+    said = {mark: truthy(data[mark]) for mark in MARKS if data.get(mark) not in (None, "")}
+
+    def moved(*fields) -> bool:
+        return any(f in values and values[f] != getattr(food, f) for f in fields)
+    kcal = said.get("estimated", bool(food.estimated) and not moved("kcal_per_serving"))
+    macros = said.get("macros_estimated", kcal if moved(*PER_SERVING) else bool(food.macros_estimated))
+    held = [f for f in PER_SERVING if values.get(f, getattr(food, f)) is not None]
+    if not macros and not all(f in values for f in held):  # one mark for the three: the person's own only together, as an entry's
+        macros = bool(food.macros_estimated)
+    return {"estimated": kcal, "macros_estimated": macros and bool(held)}
 
 
 def _save_values(s, user: User, data: dict, resolved: dict, meal: bool, add_up: bool) -> tuple[list, dict]:
@@ -816,12 +852,14 @@ def _save_values(s, user: User, data: dict, resolved: dict, meal: bool, add_up: 
         sent = [f for f in ("kcal_per_serving", *PER_SERVING) if data.get(f) not in (None, "")]
         errors += [rules.error("invalid_field", f"{f} was sent with items.",
                                f"Leave {f} out: Spotter adds up a meal's numbers from its items.") for f in sent]
+        errors += [rules.error("invalid_field", f"{mark} was sent with items.",
+                               f"Send {mark} on each item that is an estimate.") for mark in MARKS if truthy(data.get(mark))]
         items, errs = _meal_items(s, user.id, data["items"], resolved)
         errors += errs
         if items is not None and not errs and add_up:
             sums, errs = _meal_sums(items)
             errors += errs
-            values.update(sums, items=json.dumps(items))
+            values.update(sums, items=json.dumps(items), **{mark: any(one.get(mark) for one in items) for mark in MARKS})
     else:
         values["kcal_per_serving"], err = rules.bounded("kcal_per_serving", data.get("kcal_per_serving"))
         errors += [err] if err else []
@@ -855,13 +893,13 @@ def serving_macros_text(f: SavedFood) -> str:
     if not held:
         return ""
     words = held[0] if len(held) == 1 else ", ".join(held[:-1]) + " and " + held[-1]
-    return f" {words[:1].upper()}{words[1:]} a serving."
+    return f" {words[:1].upper()}{words[1:]} a serving{', an estimate' if f.macros_estimated else ''}."
 
 
 def _meal_items(s, user_id: int, raw, resolved: dict) -> tuple[list[dict] | None, list[dict]]:
     """A meal's items, each checked as a food entry is (_check_entry) and kept as resolved: {description, kcal,
-    protein_g, carbs_g, fat_g, source, saved_food_id, servings, usda_fdc_id, grams}. Or the errors, every one at once.
-    An estimate, or a saved food that is a meal itself, is refused (decision 10)."""
+    protein_g, carbs_g, fat_g, source, saved_food_id, servings, usda_fdc_id, grams}, with its portion and its marks where it
+    has them, and a false one of macros beside a guessed kcal, so that an item sent back as it was given stays as it is. Or the errors, every one at once. A saved food that is a meal itself is refused (decision 10)."""
     lo, hi = rules.MEAL_ITEMS
     if not isinstance(raw, list) or not lo <= len(raw) <= hi:
         count = len(raw) if isinstance(raw, list) else 0
@@ -874,25 +912,30 @@ def _meal_items(s, user_id: int, raw, resolved: dict) -> tuple[list[dict] | None
             errors.append(rules.error("invalid_field", f"{where}: an item must be an object of named fields.",
                                       "Send each item with saved_food_id, usda_fdc_id, or description and kcal."))
             continue
-        if truthy(item.get("estimated")):
-            errors.append(rules.meal_item_refused(where, "estimated"))
-            continue
-        unknown = [k for k in item if k not in ITEM_FIELDS and k != "estimated"]
+        unknown = [k for k in item if k not in ITEM_FIELDS]
         if unknown:
             errors += [rules.error("invalid_field", f"{where}: '{rules.quote(k)}' is not a field of a meal's item.",
                                    f"Use: {', '.join(ITEM_FIELDS)}.") for k in unknown]
             continue
-        entry, errs = _check_entry(s, user_id, {k: v for k, v in item.items() if k != "estimated"}, where, "lunch",
-                                   resolved)
+        entry, errs = _check_entry(s, user_id, _marked(item), where, "lunch", resolved)
         if errs:
             errors += errs
             continue
         if entry["saved_food_id"] is not None and s.get(SavedFood, entry["saved_food_id"]).items is not None:
-            errors.append(rules.meal_item_refused(where, "meal"))
+            errors.append(rules.meal_in_a_meal(where))
             continue
-        items.append({k: entry[k] for k in ("description", "kcal", *rules.MACROS, "source", "saved_food_id",
-                                            "servings", "usda_fdc_id", "grams")})
+        items.append({**{k: entry[k] for k in ("description", "kcal", *rules.MACROS, "source", "saved_food_id",
+                                               "servings", "usda_fdc_id", "grams")},
+                      **{k: entry[k] for k in ("portion", *MARKS)
+                         if entry[k] or k == "macros_estimated" and entry["estimated"] and entry[k] is not None}})
     return (None if errors else items), errors
+
+
+def _marked(item: dict) -> dict:
+    """An item whose macros come with no mark: they are what its kcal is, as a plain food's are (_marks)."""
+    sent = any(item.get(m) not in (None, "") for m in rules.MACROS)
+    mark = {"macros_estimated": truthy(item.get("estimated"))} if sent and item.get("macros_estimated") is None else {}
+    return {**item, **mark}
 
 
 def _meal_sums(items: list[dict]) -> tuple[dict, list[dict]]:

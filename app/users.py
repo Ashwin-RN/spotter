@@ -72,6 +72,16 @@ def _signups_today(session: Session, now: datetime) -> int:
     return session.scalar(select(func.count()).select_from(User).where(User.created_at >= midnight)) or 0
 
 
+def _no_more(now: datetime, cap: int) -> dict:
+    """The refusal once a day's new accounts are made. The day they are counted by is UTC's, which is nobody's own, so it says
+    how long that day still is, in whole hours and never too few, and names no time. A cap of 0 is no day's: it is closed."""
+    if not cap:
+        return error("signups_closed", "Spotter is not taking new accounts right now.", "Try again another day.")
+    left = 24 - now.hour
+    return error("signups_closed", "Spotter is not taking any more new accounts today.",
+                 f"Try again in {left} hour{'s' if left != 1 else ''}.")
+
+
 def _refresh(session: Session, user: User, email: str | None, name: str | None, issuer: str | None) -> None:
     """Update what changed. A missing value never erases one the other sign-in path supplied."""
     now = db.utcnow()
@@ -120,8 +130,7 @@ def user_for_identity(subject: str | None, email: str | None, name: str | None,
         now = db.utcnow()
         cap = settings.signups_per_day
         if cap is not None and _signups_today(session, now) >= cap:
-            return error("signups_closed", "Spotter is not taking new accounts for the rest of today.",
-                         "Try again after midnight UTC.")
+            return _no_more(now, cap)
         user = User(provider=provider, subject=subject, email=email, name=name, issuer=issuer,
                     created_at=now, updated_at=now, last_seen_at=now)
         session.add(user)
@@ -198,8 +207,7 @@ def signups_closed(session: Session | None = None, made_here: tuple = ()) -> dic
     still_there = ({(row.id, row.created_at) for row in session.execute(
         select(User.id, User.created_at).where(User.id.in_([number for number, _ in mine])))} & mine) if mine else set()
     if len(mine) + today - len(still_there) >= cap:
-        return error("signups_closed", "Spotter is not taking new accounts for the rest of today.",
-                     "Try again after midnight UTC.")
+        return _no_more(now, cap)
     return None
 
 

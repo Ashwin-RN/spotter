@@ -25,7 +25,7 @@ import time
 from collections import defaultdict
 from typing import Any
 
-from evals.judge import DATA_READS
+from evals.judge import DATA_READS, registered_name
 
 
 def token_key(token: str) -> str:
@@ -186,5 +186,5 @@ class CallRecorder:
                         "started": started,
                         "ended": ended,
                     })
-                    if params.get("name") in DATA_READS:
+                    if registered_name(params.get("name")) in DATA_READS:
                         self._calls[key][-1]["answer"] = answer_of(result)

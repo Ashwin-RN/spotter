@@ -267,7 +267,7 @@ def _food_per_kilo(m, want: Want) -> list[Read]:
     if isinstance(found, usual.Short):
         says, how = _too_few(title, found, m.within)
         return _read(want, title, says, (*how, _left_out(m, thing)))
-    quantity, one = compare.quantity(thing, True), formatting.convert(1, "weigh_in", m.units)  # one: the units in 1 kg
+    quantity, one = compare.quantity(thing), formatting.convert(1, "weigh_in", m.units)  # one: the units in 1 kg
 
     def say(value) -> tuple:
         return m.plotted(value / one, quantity), m.number(value / one, quantity)

@@ -630,6 +630,7 @@ def load_saved_foods(s: Session, user: User, start, end) -> Sequence[Row]:
                  "serving_label": f.serving_label, "kcal_per_serving": f.kcal_per_serving,
                  "grams_per_serving": f.grams_per_serving, "protein_g_per_serving": f.protein_g_per_serving,
                  "carbs_g_per_serving": f.carbs_g_per_serving, "fat_g_per_serving": f.fat_g_per_serving,
+                 "estimated": f.estimated, "macros_estimated": f.macros_estimated,
                  "times_logged": used.get(f.id, (0, None))[0], "last_logged": used.get(f.id, (0, None))[1]}
                 for f in s.scalars(select(SavedFood).where(SavedFood.user_id == user.id,
                                                             SavedFood.deleted_at.is_(None)).order_by(SavedFood.id))]
@@ -1135,6 +1136,8 @@ ADDED_UP = ("weight x reps, x 2 for a pair of weights, x 2 for one side at a tim
             "or distance adds nothing. A session of holds or carries alone counts 0.")
 CARDIO_NAMES = [name for name, _, _, _ in exercises.CARDIO]
 AVG = {"avg": "count_avg", "per_day": "count_avg"}
+GRAMS_AVG = {"avg": "grams_avg", "per_day": "grams_avg"}
+MINUTES_AVG = {"avg": "minutes_avg", "per_day": "minutes_avg"}
 SUM = {"sum": "count_avg", "per_day": "count_avg"}
 
 
@@ -1331,7 +1334,7 @@ CARDIO = Area(
               match=one_of("category", "category", exercises.CARDIO_CATEGORIES)),
         Field("minutes", "How long.", "minutes", "min", True, T, False, False,
               ("activity_cardio.minutes",),
-              _at("minutes")),
+              _at("minutes"), total_quantity=MINUTES_AVG),
         Field("distance_km", "How far, when given.", "km", "distance", True, T, False, False,
               ("activity_cardio.distance_km",), _at("distance_km")),
         Field("pace_per_km", "Minutes per distance as m:ss. Its avg is total minutes over total distance. Its min is "
@@ -1453,16 +1456,16 @@ FOOD = Area(
         Field("servings", "Servings of the saved food.", "servings", None, True, ("sum", "avg"), False, False,
               ("food_log.servings",), _at("servings")),
         Field("grams", "Grams of the USDA food.", "grams", "g", True, ("sum", "avg"), False, False,
-              ("food_log.grams",), _at("grams")),
+              ("food_log.grams",), _at("grams"), total_quantity=GRAMS_AVG),
         Field("usda_fdc_id", "The USDA food's id, or null.", None, None, True, (), False, False,
               ("food_log.usda_fdc_id",), _at("usda_fdc_id")),
         # macros-and-asking.md decision 17: a macro's totals are Spotter's sums over the entries that hold it.
         Field("protein_g", "Protein in grams, or null: not logged, never 0 g. Its totals skip the nulls.", "grams", "g",
-              True, T, False, False, ("food_log.protein_g",), _at("protein_g"), by_day=("per_day",)),
+              True, T, False, False, ("food_log.protein_g",), _at("protein_g"), by_day=("per_day",), total_quantity=GRAMS_AVG),
         Field("carbs_g", "Carbs in grams, or null: not logged, never 0 g. Its totals skip the nulls.", "grams", "g",
-              True, T, False, False, ("food_log.carbs_g",), _at("carbs_g"), by_day=("per_day",)),
+              True, T, False, False, ("food_log.carbs_g",), _at("carbs_g"), by_day=("per_day",), total_quantity=GRAMS_AVG),
         Field("fat_g", "Fat in grams, or null: not logged, never 0 g. Its totals skip the nulls.", "grams", "g", True,
-              T, False, False, ("food_log.fat_g",), _at("fat_g"), by_day=("per_day",)),
+              T, False, False, ("food_log.fat_g",), _at("fat_g"), by_day=("per_day",), total_quantity=GRAMS_AVG),
         Field("macros_estimated", "true when the grams are an estimate, null with none.", None, None, True, (), True,
               False, ("food_log.macros_estimated",), _at("macros_estimated"),
               match=true_or_false("macros_estimated")),
@@ -1485,16 +1488,21 @@ SAVED_FOODS = Area(
               ("food_saved.serving_label",), _at("serving_label")),
         Field("kcal_per_serving", "Calories in one serving.", "kcal_per_serving", "kcal", True, ("avg", "max", "min"),
               False, False, ("food_saved.kcal_per_serving",), _at("kcal_per_serving")),
+        Field("estimated", "true when the calories, or a part of a meal's, are an estimate.", None, None, True, (), True,
+              False, ("food_saved.estimated",), _at("estimated"), match=true_or_false("estimated")),
         Field("grams_per_serving", "Grams in one serving, or null.", "grams", "g", True, (), False, False,
               ("food_saved.grams_per_serving",), _at("grams_per_serving")),
         Field("protein_g_per_serving", "Protein in grams in one serving, or null.", "grams", "g", True,
               ("avg", "max", "min"), False, False,
-              ("food_saved.protein_g_per_serving",), _at("protein_g_per_serving")),
+              ("food_saved.protein_g_per_serving",), _at("protein_g_per_serving"), total_quantity=GRAMS_AVG),
         Field("carbs_g_per_serving", "Carbs in grams in one serving, or null.", "grams", "g", True,
               ("avg", "max", "min"), False, False,
-              ("food_saved.carbs_g_per_serving",), _at("carbs_g_per_serving")),
+              ("food_saved.carbs_g_per_serving",), _at("carbs_g_per_serving"), total_quantity=GRAMS_AVG),
         Field("fat_g_per_serving", "Fat in grams in one serving, or null.", "grams", "g", True, ("avg", "max", "min"),
-              False, False, ("food_saved.fat_g_per_serving",), _at("fat_g_per_serving")),
+              False, False, ("food_saved.fat_g_per_serving",), _at("fat_g_per_serving"), total_quantity=GRAMS_AVG),
+        Field("macros_estimated", "true when the grams of protein, carbs and fat are an estimate.", None, None, True, (),
+              True, False, ("food_saved.macros_estimated",), _at("macros_estimated"),
+              match=true_or_false("macros_estimated")),
         Field("times_logged", "Live entries of it in the range.", "count", None, False, ("sum", "max"), False, False,
               (), _at("times_logged"), total_quantity=AVG),
         Field("last_logged", "The day of its latest live entry, or null.", None, None, False, (), False, False, (),
@@ -1516,7 +1524,7 @@ DAYS = Area(
         Field("cardio_entries", "Cardio entries that day.", "count", None, False, ("sum", "avg", "max"), False, False,
               (), _at("cardio_entries"), total_quantity=AVG, of_training=True),
         Field("cardio_minutes", "Cardio minutes that day.", "minutes", "min", False, ("sum", "avg", "max"), False,
-              False, (), _at("cardio_minutes"), of_training=True),
+              False, (), _at("cardio_minutes"), total_quantity=MINUTES_AVG, of_training=True),
         Field("food_entries", "Food entries that day.", "count", None, False, ("sum", "avg", "max"), False, False, (),
               _at("food_entries"), total_quantity=AVG, by_day=("avg",)),
         Field("kcal", "Calories that day, 0 when nothing was eaten, or null with no food.", "kcal", "kcal", False,

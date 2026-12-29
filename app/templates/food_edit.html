@@ -16,7 +16,8 @@
 </div>
 <div class="card">
   <p class="small">What you logged before keeps its kcal: a change here applies from now on.</p>
-  <form class="stack" method="post" action="/foods/{{ food.id }}/edit">
+  {% if food.estimated %}<p class="small">This number is <span class="tag tag-estimate">estimate</span>. If you change the kcal, it becomes a number you said.</p>
+  {% endif %}  <form class="stack" method="post" action="/foods/{{ food.id }}/edit">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if loose %}<div class="error">{% for words in loose %}<p>{{ words }}</p>{% endfor %}</div>{% endif %}
     {{ parts.field("edit-serving_label", "serving_label", "One serving is", errors.get("serving_label"), values.serving_label, maxlength=limits.serving_label) }}

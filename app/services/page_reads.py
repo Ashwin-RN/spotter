@@ -53,7 +53,6 @@ drawn the lines are the answer.
 
 How somebody is doing as a whole is app/services/review.py's: its sentences lead the trends page and answer, its order is
 theirs, and a goal or a target put beside what was asked for goes by its rule (review.beside, review.tells)."""
-import itertools
 import json
 import logging
 import re
@@ -660,16 +659,15 @@ class _Moment:
 
     def line(self, name: str) -> tuple:
         """The one line of a thing that is a number a day."""
-        thing = name.partition(":")[0]
-        quantity = compare.quantity(name, True)
+        piece = pieces.piece(name.partition(":")[0])
+        done, today, held = pieces.done(piece), self.open_figure(name), self.figures(name)
+        several = self.cut(len(held) + (today is not None), done) is not None  # each mark is of several days, and no day's own
+        quantity = compare.quantity(name, several)
 
         def say(value):
-            return self.plotted(value, quantity), self.shown(name, value, True)
-        piece = pieces.piece(thing)
-        done = pieces.done(piece)
-        today = self.open_figure(name)
+            return self.plotted(value, quantity), self.shown(name, value, several)
         return (("", self.marks(
-            name, self.figures(name), say, total=done, gaps=piece.daily != "level" and not done,
+            name, held, say, total=done, gaps=piece.daily != "level" and not done,
             so_far=None if today is None else (self.today, say(today)[0], self.shown(name, today) + " so far"),
             breaks=() if done else day_rules.breaks(d for d in self.every(name) if d <= self.last))),)
 
@@ -1733,7 +1731,8 @@ def noted(text: str, note: str | None) -> str:
 def _food_line(m: _Moment, e: dict) -> str:
     amount = f"{formatting.show(e['servings'], 'servings')} servings" if e["servings"] is not None else (
         m.number(e["grams"], "grams") if e["grams"] is not None else e["portion"])
-    macros = [f"{word} {m.number(e[key], 'grams')}" for key, word in
+    guess = " estimated" if e["macros_estimated"] else ""
+    macros = [f"{word} {m.number(e[key], 'grams')}{guess}" for key, word in
               (("protein_g", "protein"), ("carbs_g", "carbs"), ("fat_g", "fat")) if e[key] is not None]
     kcal = m.number(e["kcal"], "kcal") + (" estimated" if e["estimated"] else "")
     return ", ".join(str(x) for x in (e["saved_food_name"] or e["description"], amount, kcal, *macros) if x)
@@ -2128,7 +2127,9 @@ def _slight_words(m: _Moment, slight: chance.Slight | None, one, other, small, f
     with the least that counts. One for every comparison here and of reads_details."""
     if slight is None:
         return f"{chance.NONE}."
-    return f"{_small(m, slight, one, other, small, figure, quantity)}, under the {figure(small)} that counts. {around.NOT_WHY}"
+    said, least = _small(m, slight, one, other, small, figure, quantity), figure(small)
+    alike = said == chance.small_words(least, slight.of)  # the size and the least that counts, the same once rounded
+    return f"{said}{f'. It counts when it is over {least}' if alike else f', under the {least} that counts'}. {around.NOT_WHY}"
 
 
 def _claim_words(m: _Moment, want: Want, pair: _Pair, title: str, head: str, side: str, counts: str = "",
@@ -3007,28 +3008,27 @@ def _drawn(m: _Moment, page: bool) -> tuple[str, str, list[pieces.Drawing]]:
 def _along(m: _Moment, read: Read) -> tuple[str, str] | None:
     """How a thing went by its own line, and since when: ("up 14.2 kg", "9 Oct"), from the first figure on it to the last, by the
     two as they are said. The card has it under the line, and the answer first, so a person is told one change (28 December 2026).
-    Bars are set beside each other where each is of several days, and what is added up in them of as many: a day of food against
-    another says nothing of how it goes, and a week that has begun is less than a whole one. None there, with under 2, and for a
-    line that is not the thing's own, such as how long its workouts were (its name has a "~")."""
+    Bars go by the change the answer has of them (_went), of weeks against weeks: one bar against another is luck, and can say
+    no change where that one is up. None there where each bar is a day, with under 2, and for a line that is not the thing's
+    own, such as how long its workouts were (its name has a "~")."""
     held = [(day, number) for label, points in read.series or () if not label for day, number, _ in points if number is not None]
-    name, adds, total = pieces.read_name(read), read.piece.daily == "amount", pieces.done(read.piece)
-    if total:  # what is done begins with the first bar that has any: one of 0 before it is no start to go by
-        held = list(itertools.dropwhile(lambda mark: not mark[1], held))
+    name = pieces.read_name(read)
     if len(held) < 2 or read.piece.about == "goal" or "~" in name:
         return None
-    days, ends = zip(held[0], held[-1])
-    if adds:
-        unit, size = m.cut(pieces.MARKS + 1, total)  # what a long line of this period is cut in, whether or not this one was
-        spans = {} if unit == "day" else dict(m._spans(unit, size))
-        if not all(day in spans for day, _ in held) or total and spans[days[0]] - days[0] != spans[days[1]] - days[1]:
+    if read.piece.daily == "amount":
+        cut, went = m.cut(pieces.MARKS + 1, pieces.done(read.piece)), m.went.get(name)  # a long line of this period, as this one is or not
+        spans = () if cut is None or cut[0] == "day" else dict(m._spans(*cut))
+        if not (went and went.text and all(day in spans for day, _ in held)):
             return None
+        change, _, since = went.text.partition(" since ")
+        return _lower(change), since
+    days, ends = zip(held[0], held[-1])
     lift = read.piece.name == "lift"
     weighed = read.piece.name == "weight" and m.line_of_weight.by != "week"  # each a weigh-in, as the answer says it, and no average
     quantity = MEASURE_QUANTITY[read.figure] if lift else compare.quantity(name, not weighed)
     change = m.change((ends[-1] - ends[0]) / formatting.convert(1, quantity, m.units), quantity)
     if change != "no change":
         change = f"{change} of help" if read.figure == "least_help" else _noun(change, counts(name)) if not lift and compare.counted(name) else change
-        change += " a day" if adds and not total else ""
     return change, formatting.days(days[0], days[0], m.today)
 
 

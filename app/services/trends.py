@@ -308,7 +308,7 @@ def _calories(user, eaten: list, today, food: days.Counted) -> tuple[dict | None
     for f in eaten:
         d = metrics.on_or_before(f.date, today)
         logged[d] = logged.get(d, 0) + int(f.kcal)
-        estimated += int(f.kcal) if f.source == "claude_estimate" and d not in food.left else 0
+        estimated += int(f.kcal) if f.estimated and d not in food.left else 0
     totals, left = food.split(logged)
     if not totals:
         return None, totals, left

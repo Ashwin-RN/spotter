@@ -432,8 +432,4 @@ def test_the_pages_with_food_today_alone_have_no_average(site):
     assert signed_in.rows(food) == {"Calories to keep your weight": "Not known yet"} and "No food logged" not in signed_in.text(food)
 
 
-def test_hi_says_when_todays_food_counts(site):
-    assert "Today's food counts once the day is over" in words(site[0].get("/hi"))
-
-
 # ================================================================ before the switch

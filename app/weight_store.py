@@ -17,7 +17,7 @@ details_v1.extend(history)  # the request that kept a version (0037)
 LIMIT = 2_147_483_647
 # The one revision this code runs at: the last, where every table it names is there and none it does not know. An earlier
 # one would lack tables the purge and the account delete read (review, 2026-12-19).
-REVISION = "0040"
+REVISION = "0041"
 # Each kind's table, whose ids the kind's counter gives out. Frozen in migrations/versions/0033 too.
 TABLES = {"bodyweight": "weight_reading", "measurement": "measurement_event", "lift_session": "activity_session",
           "cardio_entry": "activity_cardio", "climb": "activity_climb", "saved_food": "food_saved",

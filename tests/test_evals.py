@@ -2,6 +2,7 @@
 the call recorder. Nothing here calls the model or starts the Claude CLI."""
 
 import datetime as dt
+import itertools
 import json
 import os
 import re
@@ -2988,3 +2989,29 @@ def test_main_with_transcripts_keeps_the_runs_and_says_where(monkeypatch, capsys
         assert f"transcripts: kept in {workdir}: out-<case>-<n>.json a turn" in out and f"Kept: {workdir}" in out
     finally:
         run.shutil.rmtree(workdir, ignore_errors=True)
+
+
+def test_a_function_named_again_is_one_function_to_the_checks_by_either_name():
+    """write_log is log and read_log is get_log (app/short_list.py): a case written before a chat was given the new names
+    judges it as it judged the old ones, and a case may say the new one."""
+    weighed = {"items": [{"kind": "bodyweight", "details": {"kg": 80}}]}
+    for name, says in itertools.product(("log", "write_log"), repeat=2):
+        saved = [{**call(name, weighed), "answered": True, "result": {"results": [{"item": 0, "kind": "bodyweight", "id": 1}]}}]
+        assert judge.judge_calls({"function": says, "ok_calls": {says: 1}}, saved, "Saved.") == []
+        assert judge.judge_calls({"function": "log_bodyweight", "inputs_include": {"kg": 80}}, saved, "Saved.") == []
+        for forbidden in (says, "log_bodyweight"):
+            assert "should not have been" in " ".join(judge.judge_calls({"no_call": [forbidden]}, saved, "Saved.")), (name, forbidden)
+            assert judge.judge_tags({"must": [], "may": [], "must_not": [forbidden]}, saved), (name, forbidden)
+    day = [answered("read_log", {"days": [{"summary": "Weigh-in 80.4 kg."}]}, {"days": 1})]
+    assert judge.judge_calls({"function": "get_log", "read_any": True, "quotes_spotter": 1}, day, "You weighed 80.4 kg.") == []
+    assert judge.judge_calls({"no_call": ["get_log"]}, day, "") and judge.made_data_read({"calls": day})
+
+
+def test_the_recorder_keeps_the_answer_of_a_read_by_its_new_name(provider, make_user, token_for):
+    make_user(subject="user_rec_c", email="c@example.com", name="C")
+    recorder, token = CallRecorder(create_app(settings(), fetch=provider.fetch)), token_for("user_rec_c")
+    with TestClient(recorder) as client:
+        client.post("/mcp", headers={**HEADERS, "Authorization": f"Bearer {token}"}, json={
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "read_log", "arguments": {}}})
+    [read] = recorder.calls(token)
+    assert read["name"] == "read_log" and read["answer"]["days"] is not None

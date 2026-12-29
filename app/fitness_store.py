@@ -18,12 +18,14 @@ from app.models import Base, Exercise, User, UtcDateTime
 from migrations import details_v1
 from migrations.activity_v1 import tables as activity_tables
 from migrations.food_v1 import tables as food_tables
+from migrations.guess_v1 import extend as marked
 from migrations.notebook_v1 import loosen
 from migrations.notes_v1 import extend
 from migrations.plan_v1 import tables as plan_tables
 
 sessions, parts, cardio, climbs, revisions = activity_tables(Base.metadata, UtcDateTime())
 saved, eaten = food_tables(Base.metadata, UtcDateTime())
+marked(saved)  # which of its numbers are an estimate (0041)
 extend(climbs, eaten)  # their notes (0035); sessions and cardio have had one from the start
 goals, routines, programs, changes = plan_tables(Base.metadata, UtcDateTime())
 details_v1.extend(sessions, parts, cardio, climbs, goals)  # what a person said of one beside its numbers (0037)

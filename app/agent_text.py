@@ -465,8 +465,9 @@ DESCRIPTIONS = {
     ),
     "save_food": (
         "Saves a food the person eats often, with its serving and calories per serving, so it can be logged later "
-        "by id and an amount. Saving the same name again updates it. With items, it saves a meal of several foods: "
-        "Spotter adds up the meal's numbers, and it is logged by its id as one food."
+        "by id and an amount. Saving the same name again updates it. A number you worked out, of a food or of a part of a "
+        "meal, goes with estimated true: each entry logged from it is then marked as an estimate. With items, it saves a "
+        "meal of several foods: Spotter adds up the meal's numbers, and it is logged by its id as one food."
     ),
     "get_trends": (
         "How the person is doing as a whole, from their own logs: body weight as last weighed and its rate per week, "

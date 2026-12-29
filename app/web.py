@@ -5,12 +5,13 @@ and Settings.
                                    address (app/site.py, app/site_apps.py, templates/site)
     /setup                         Set up: every app's steps, the line that starts it, and the rule to paste into the
                                    person's own AI, with where it goes. The same words for everyone, with no page limit
-    /hi                            the hi there page whoami hands a new person's assistant: how to set up,
-                                   in setup's own order, what to say, what Spotter works out, what it keeps
-                                   and does not do, and what stays the person's own. The same words for
-                                   everyone, signed in or out, with no page limit (contracts hi-there.md
-                                   and first-day.md)
-    /faq                           Questions: 9 doubts and their answers, the same for everyone, with no page limit
+    /hi                            First day, the page whoami hands a new person's assistant: the line that starts it, and
+                                   what to say to log, ask, set a goal, save what repeats and fix a mistake (contract first-day.md)
+    /faq                           Questions: short answers, each one open
+    /why                           Why Spotter: what it adds to an AI, and what a fitness app does that it does its own way
+    /what-it-can-do                What it can do: what it logs, answers, plans and reads from other apps
+    /food-photos                   Food photos: how a photo becomes numbers, how near they are, and which numbers are
+                                   estimates. These five are the same words for everyone, with no page limit
     /privacy, /health-data, /terms the three policy pages, word for word, for everyone, with no page limit; 503
                                    until OPERATOR_NAME, OPERATOR_CITY, OPERATOR_STATE and CONTACT_EMAIL are set
                                    (contract consent-and-policy.md)
@@ -91,7 +92,7 @@ after the mark and the status (consent_gated): with no box 1, only /consent, exp
 box 1 and not box 2, Settings by GET (restricted), export, delete and the two take-backs; boxes 1 and 2 open every
 page. The owner's pages need box 1. Logging off, the time zone form is not drawn.
 
-Every page but /, /setup, /hi, /faq, the three policy pages, /sign-in and /consent needs sign-in. Every web write calls the service Claude's function calls,
+Every page but the public ones (PUBLIC_PAGES), /sign-in and /consent needs sign-in. Every web write calls the service Claude's function calls,
 then writes a call-log row under the same function name (rule 9 of stage 3), so the write limit counts
 web and Claude together. The services' error texts are written for Claude; the pages say what went
 wrong in their own words.
@@ -105,8 +106,9 @@ person's last sign-out. A signed-in visit renews it at most once a RENEW_SECONDS
 Max-Age only when Keep me signed in was ticked (SessionCookie); otherwise it ends with the browser. Every non-GET
 route checks the CSRF token first.
 
-A link to /view opened signed out goes through the sign-in beside its state (VIEW_KEPT): the callback takes it out with
-the state and lands on it once, for an account may_land names. An entry's forms opened from such a page carry its link
+A link a chat gives, to /view or to a delete page, opened signed out goes through the sign-in beside its state (VIEW_KEPT,
+kept_link): the callback takes it out with the state and lands on it once, for an account may_land names. An entry's forms
+opened from a page of the record carry its link
 as back, and landing gives the address of every exit. Both are read by read_view and built again from what it read:
 nothing that was sent is ever an address.
 
@@ -163,7 +165,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache, partial
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from xml.sax.saxutils import escape as xml_escape
 from zoneinfo import ZoneInfo
 
@@ -198,7 +200,7 @@ from app.services import account as account_checks, asks, body, common, consent,
 from app.services import days as days_, glance as page_glance
 from app.services import progress as progress_data
 from app.services import export as export_service
-from app.services import feedback as feedback_service
+from app.services import feedback as feedback_service, food as food_service
 from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules, usda
 from app.services import import_parts, spells, targets as amounts_kept
 from app.services import memory, wants as kept_wants
@@ -311,8 +313,8 @@ def _environment() -> Environment:
     env.globals["style_href"] = style_href()
     env.globals["form_key"] = form_key
     # The public pages' own (templates/site).
-    env.globals.update(site_files=site.FILES, site_pages=site.PAGES, site_menu=site.MENU, site_questions=site.QUESTIONS, site_answers=site.ANSWERS)
-    env.filters.update(yours=site.yours, quoted=site.quoted)
+    env.globals.update(site_files=site.FILES, site_pages=site.PAGES, site_menu=site.MENU)
+    env.filters.update(yours=site.yours, linked=site.linked)
     env.globals["unit_word"] = formatting.unit_word  # "Weight ({{ unit_word('weight', units) }})"
     env.globals["form_field"] = form_field  # the name a form field is drawn and posted under, in units
     # The drawings of a link's page, and the filter that holds each number to its unit there.
@@ -348,8 +350,8 @@ STATE = "sign_in_state"
 PKCE_VERIFIER = "sign_in_verifier"  # D26: the PKCE verifier beside the state while SIGN_IN_PKCE is on, gone with it
 STATE_STARTED = "sign_in_started"  # D17: a signed-in start's own start time, beside the state, gone with it
 STATE_ASKER = "sign_in_asker"  # D31: the account a fresh sign-in was asked for, beside the state, gone with it
-# The link to a page of the record that was opened signed out, beside the state, gone with it: the whole path, /view or
-# /view?..., as links.view writes it, never empty. The sign-in page's address and form carry it under the same name.
+# The link of a chat's that was opened signed out, beside the state, gone with it: the whole path, as kept_link writes it,
+# never empty. The sign-in page's address and form carry it under the same name.
 VIEW_KEPT = "view"
 # What a browser keeps of one cookie, in bytes; it drops a longer one whole. COOKIE_REST: the most that the signature, its
 # time and the cookie's attributes take of it.
@@ -1149,7 +1151,8 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
         # (owner-accounts.md decision 15), and the form would take the person off an open page such as Delete.
         # Nor for an account marked for delete: every page refuses it (consent-and-policy.md, decision 18).
         # And off while logging is off (consent-and-policy.md, the route table): Settings refuses the post then.
-        "time_zone_missing": (user is not None and not user.time_zone and user.status != owner_service.SUSPENDED
+        # And never on a message, such as an address no page has: the save brings the person back to a page, and it is none.
+        "time_zone_missing": (name != "message.html" and user is not None and not user.time_zone and user.status != owner_service.SUSPENDED
                               and user.delete_started_at is None and logging_on(request)),
         # Where the automatic zone save brings the person back to. Never set on an error page, so a
         # 404 never repeats the address it was given.
@@ -1224,9 +1227,11 @@ async def refuse(request: Request) -> Response:
 
 
 def not_found_page(request: Request) -> Response:
-    """The one 404: it never says whether the thing exists for someone else, or repeats the address."""
-    return message(request, "Page not found", "There is nothing here.", "Go back to Today and start from there.",
-                   status_code=404)
+    """The one 404: it never says whether the thing exists for someone else, or repeats the address. Each is sent to the
+    page its first button opens."""
+    signed_in = getattr(request.state, "user", None) is not None
+    return message(request, "Page not found", "There is nothing here.",
+                   f"Go back to {'Today' if signed_in else 'Home'} and start from there.", status_code=404)
 
 
 def server_error_page(request: Request) -> Response:
@@ -1237,7 +1242,8 @@ def server_error_page(request: Request) -> Response:
 
 
 async def unrouted(request: Request) -> Response:
-    """A path no route answers: the 404 page. It carries no session, so it is signed out."""
+    """A path no route answers: the 404 page, in the frame of whoever is signed in."""
+    await current_user(request)
     return not_found_page(request)
 
 
@@ -1268,11 +1274,21 @@ def mcp_headers_for(settings: Settings) -> dict[str, str]:
     return values
 
 
+def session_cookie(settings: Settings) -> dict:
+    """What SessionCookie is built with, for every page that knows who is signed in."""
+    https = settings.site_origin.startswith("https://")
+    return {"secret_key": settings.session_key, "session_cookie": SESSION_COOKIE if https else LOCAL_SESSION_COOKIE,  # D21
+            "max_age": SESSION_SECONDS, "same_site": "lax", "https_only": https}
+
+
 def fallback(settings: Settings, mcp_app: ASGIApp) -> ASGIApp:
     """Mounted at "/", last: /mcp, /.well-known and anything under them go to mcp_app, whose answers gain
     mcp_headers_for's headers where they set none of their own and are otherwise untouched. Every other path no
     route answered, by any method, gets the designed 404 with the page header."""
-    page_app = SecurityHeaders(PageErrors(request_response(unrouted)), headers_for(settings))
+    answer = request_response(unrouted)
+    if problem(settings) is None:
+        answer = SessionCookie(answer, **session_cookie(settings))
+    page_app = SecurityHeaders(PageErrors(answer), headers_for(settings))
     mcp_app = SecurityHeaders(mcp_app, mcp_headers_for(settings))
 
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
@@ -2006,6 +2022,27 @@ def kept_view(value: object, today: date | None = None) -> str | None:
     return None if ask is None else view_path(ask)
 
 
+def kept_link(value: object) -> str | None:
+    """A link a chat gives, as the sign-in's address, form or session carries it: its one path, built from what was read, or
+    None when it is none of them. A page of the record (kept_view), or the page that deletes one thing."""
+    named = DELETE_LINK.fullmatch(value) if isinstance(value, str) else None
+    if named is None:
+        return kept_view(value)
+    kind, entry_id = named.groups()
+    return on_page(links.delete_page(kind, int(entry_id))) if kind in (*DELETE_PAGE_KINDS, NOTE) and plain_id(entry_id) else None
+
+
+def to_sign_in(link: str) -> Response:
+    """To the sign-in page, which carries the link on (kept_link)."""
+    kept = kept_link(link)
+    return redirect(links.page("sign_in") + ("" if kept is None else f"?{urlencode({VIEW_KEPT: kept})}"))
+
+
+def signed_in_at(link: object) -> str:
+    """Where a sign-in ends: the link it was started from, else Today."""
+    return urljoin(links.page("today"), kept_link(link) or "")
+
+
 def days_shown(ask: pieces.Ask, today: date | None) -> list[tuple[date | None, date | None]]:
     """The first and the last day of each thing the page of this ask draws; None where it has no such end."""
     asked = [want for want in ask.wants if not want.out]
@@ -2037,7 +2074,7 @@ def shows_day(ask: pieces.Ask, on: date, today: date | None) -> bool:
 
 def landing(back: str | None, on: date | None, mark: tuple[str, str] | None, *, today: date | None = None,
             place: str | None = None, other: str | None = None) -> str:
-    """Where a person goes next: the one function that decides it, for every exit of an entry's pages and for the sign-in.
+    """Where a person goes next: the one function that decides it, for every exit of an entry's pages.
 
     back: the link to /view they came from, as it was sent. on: the day of the entry a write left. mark: what the page
     after it says (marked). today: the person's own. place: the entry's id on the page (entry_place).
@@ -2149,52 +2186,8 @@ def _db_safe(endpoint):
 
 # ---------------------------------------------------------------- pages
 
-# The landing page (section L, Landing page). The one line and the second line: the first screen's words,
-# and the page's description and link-preview text.
-LANDING_LINES = ("A fitness log you keep by talking to your assistant.",
-                 "Tell your assistant what you lifted, ate or weighed. Spotter stores it and works out your bests, "
-                 "trends and goal pace in code, and your assistant quotes those numbers.")
-# The link preview's own words, beside LANDING_LINES. No og:image: no platform documents an SVG as a preview picture.
-LANDING_PREVIEW = {"title": "Spotter", "type": "website"}
 # The README's "Your assistant" table, where each assistant's steps and plan limits live.
 README_TABLE = links.REPOSITORY + "#your-assistant"
-# The landing's list of assistants: the README table's rows, in its order (tests/test_web.py holds the two equal).
-# The page never reads the README. The one place the page names products, so the one place it says Claude.
-ASSISTANTS = ("Claude apps", "Claude Code", "ChatGPT", "Gemini app", "Grok", "Mistral", "Perplexity",
-              "GitHub Copilot in VS Code", "Cursor")
-# Each assistant's line on the landing: the README table's Status cell, word for word (tests/test_web.py holds them).
-ASSISTANT_NOTES = {
-    "Claude apps": "Tried on the web. Desktop: from its docs. The phone apps use it once it is added on the web or "
-                   "desktop. Free plans get one custom connector. On Team and Enterprise an owner adds it.",
-    "Claude Code": "Tried with Spotter.",
-    "ChatGPT": "From its docs. Added on the web only. Full access needs Business, Enterprise or Edu.",
-    "Gemini app": "From its docs. Added on the web only, then it works in the phone app too. US only, 18 or over, "
-                  "personal account, English, History on.",
-    "Grok": "From its docs.",
-    "Mistral": "Tried with Spotter. On Free, Pro and Student plans the account owner adds it.",
-    "Perplexity": "From its docs. In an organization, an admin must let members add connectors.",
-    "GitHub Copilot in VS Code": "From its docs.",
-    "Cursor": "From its docs.",
-}
-
-# The landing's Things to say first, which the hi there page says too: (what to say, what it does). Then the
-# Everyday logging lines, a no-break space before each unit.
-SAY_FIRST = (("Am I on track for my goals?", "Each goal against its plan line, and when you could reach it."),
-             ("How am I doing?", "Your weight trend, calories a day, lift sessions, cardio and maintenance."),
-             ("Lunch was two rotis and dal.",
-              "Asks how much dal, then logs the meal. Each number is tagged: you said, saved food, USDA or estimate."))
-SAY_EVERYDAY = ("Back squat, 3 sets of 5 at 60\u00a0kg", "I weighed 72.5\u00a0kg this morning",
-                "30\u00a0minutes on the treadmill")
-# The landing's Your data lines, which the hi there page's Your say draws too: (the bold words, the sentence). The
-# switch's sentence names CLAUDE_CAN_LABELS in models.CLAUDE_CAN's order and the column's default, filled at each
-# render by your_data().
-YOUR_DATA = (("You decide what your assistant may do.",
-              'A switch on Settings has two settings: "{0}" and "{1}". It starts at "{start}".'),
-             ("Export.", "Settings gives you everything you have logged, as a zip of CSV files. Private notes go in when "
-                        "you tick their box."),
-             ("Undo.",
-              "Right after a delete, Undo brings the entry back. Your assistant can restore an entry it deleted."),
-             ("Delete your account.", "On Settings. It removes every entry and your sign-in, and it cannot be undone."))
 
 # The homepage's line above Sign in to start (consent-and-policy.md, appendix D): (words, address or None), the last
 # two words a link to /privacy. Drawn only where that button is.
@@ -2211,13 +2204,6 @@ def site_foot() -> dict[str, list[tuple[str, str]]]:
                       ("/health-data", "Consumer health data privacy policy"), ("/privacy#nevada", "Nevada health data"),
                       ("/terms", "Terms"),
                       (f"mailto:{address}" if address else links.REPOSITORY + "/issues", "Contact")]}
-
-
-def your_data() -> list[tuple[str, str]]:
-    """YOUR_DATA with the switch's settings filled in, read at each render as the landing always read them."""
-    labels = [CLAUDE_CAN_LABELS[value] for value in CLAUDE_CAN]
-    start = CLAUDE_CAN_LABELS[User.__table__.c.claude_can.default.arg]
-    return [(bold, line.format(*labels, start=start)) for bold, line in YOUR_DATA]
 
 
 # The two counts read once, when the app starts (section L, Where the counts come from). The new-account cap is read
@@ -2248,27 +2234,29 @@ def function_count() -> int:
 
 
 def on_this_server() -> dict:
-    """What Home and Set up say of this server: how each app adds it, at its own address, and whether new accounts are open."""
+    """What Home and Set up say of this server: its address, how each app adds it, and whether new accounts are open."""
     settings = get_settings()
     return {**site.apps(settings.mcp_resource_url if settings.configured else None), "signups_per_day": settings.signups_per_day}
 
 
 async def home(request: Request) -> Response:
     await current_user(request)
-    return page(request, "home.html", **on_this_server(), privacy_line=PRIVACY_LINE)
+    return page(request, "home.html", **on_this_server(), setup_say=SETUP_SAY, privacy_line=PRIVACY_LINE)
 
 
 async def setup_page(request: Request) -> Response:
     """Set up: every app's steps, the same for everyone, and the rule a person can paste into their own AI."""
     await current_user(request)
-    return page(request, "setup.html", **on_this_server(), setup_say=SETUP_SAY, paste_rule=agent_text.PASTE_RULE,
-                places=rule_places())
+    return page(request, "setup.html", **on_this_server(), setup_say=SETUP_SAY, paste_rule=agent_text.PASTE_RULE)
 
 
-async def questions_page(request: Request) -> Response:
-    """Questions: 9 doubts and their answers, the same for everyone."""
-    await current_user(request)
-    return page(request, "faq.html")
+def words_page(template: str, **values):
+    """The view of a public page that is words alone, the same for everyone. A visitor with no session reads no database."""
+    async def view(request: Request) -> Response:
+        await current_user(request)
+        return page(request, template, **values)
+
+    return view
 
 
 def in_words(items) -> str:
@@ -2277,116 +2265,28 @@ def in_words(items) -> str:
     return ", ".join(words[:-1]) + " and " + words[-1] if len(words) > 1 else "".join(words)
 
 
-# The hi there page's What Spotter keeps (contract hi-there.md, section 3): each count and list read from the
-# table that holds it. Its template types none of them.
-HI_KEEPS = {"lifts": len(exercise_list.LIFTS), "cardio": len(exercise_list.CARDIO),
-            "measurements": len(MEASUREMENT_KINDS),
-            "measurement_words": in_words(measurements.kind_word(kind) for kind in MEASUREMENT_KINDS),
-            "meals": in_words(MEALS), "goal_kinds": len(GOAL_KINDS),
-            "goal_words": in_words(words for _, words in GOAL_KINDS),
-            # What a person keeps to each day that is a measurement: steps, sleep and water.
-            "day_words": in_words(measurements.kind_word(one.measured).lower() for one in amounts_kept.OF.values() if one.measured)}
-# The function the feedback group asks the assistant to use, read from mcp_server.NEEDS at each render.
-FEEDBACK_FUNCTION = "send_feedback"
-
-# The hi there page's words (contract first-day.md, section 4). Each saying is here, a no-break space before each unit.
+# What a person keeps to each day that is a measurement, in a sentence: steps, sleep and water.
+DAY_WORDS = in_words(measurements.kind_word(one.measured).lower() for one in amounts_kept.OF.values() if one.measured)
+# The line a person sends first, on every page that says it.
 SETUP_SAY = "Set up Spotter with me, and use it for my diet and exercise in all our chats."
-# Your first day: one item each, with the setup steps it stands for (account.SETUP_STEPS). An item is drawn while
-# every one of its steps is on offer. does: the line under the saying, a saying of its own at every second piece.
-FIRST_DAY = (
-    {"title": "Where you stand.", "steps": ("weigh_in", "lift_session"),
-     "say": "I weigh 82 kg. Yesterday I squatted 3 sets of 5 at 80 kg.",
-     "does": ("Spotter keeps the weigh-in, and the session's best becomes the mark to beat.",)},
-    {"title": "A goal with a date.", "steps": ("goal",), "say": "I want to weigh 78 kg by the end of March.",
-     "does": ("Spotter keeps where you start, and works out the pace a week the goal needs.",)},
-    {"title": "Your targets.", "steps": ("calorie_target", "sessions_target", "cardio_target"),
-     "say": "2,200 kcal a day, 4 lift sessions a week, 150 minutes of cardio a week.",
-     "does": ("Each day's food is shown against the calories, and each week against the other two.",)},
-    {"title": "Foods you eat often.", "steps": ("saved_food",), "say": "Save roti: one roti is 120 kcal.",
-     "does": ("After that, two rotis are logged from the saved food, not from a guess.",)},
-    {"title": "Your fixed routines.", "steps": ("routine",),
-     "say": "Save my push day: bench press 3 sets of 8 at 60 kg, then dips 3 sets of 10.",
-     "does": ("After that,", "log my push day", "logs those sets.")},
-    {"title": "Your old data.", "steps": ("import",), "say": "Here is the export file from my old app.",
-     "does": ("Your assistant shows a preview first, and is told to write only when you say yes.",)},
-)
-# What you can say: (label, rows), each row (what to say, what comes back or None). The landing's sayings are its
-# own objects. A group in SAY_GROUP_NEEDS is drawn only while its function is offered, read at each render.
-SAY_GROUPS = (
-    ("Log it", ((SAY_EVERYDAY[0], "Sets said one by one go into that day's session."), (SAY_EVERYDAY[1], None),
-                SAY_FIRST[2], (SAY_EVERYDAY[2], "Its calories are estimated from your own body weight."))),
-    ("Ask", (SAY_FIRST[0], SAY_FIRST[1],
-             ("How is my bench press going?", "Its best each session, its new bests and its trend."),
-             ("What did I do this week?", "Each day's lifts, food, weigh-in, measurements and cardio, up to "
-              f"{formatting.show(mcp_server.LOG_DAYS[1], 'count')} days at a time."))),
-    ("Fix or undo", (("That was 85 kg, not 80.", "The entry is changed where it stands."),
-                     ("Undo that change.", "The entry's last change is put back, once."),
-                     ("Delete yesterday's lunch.", "Your assistant shows you the entry and a link to "
-                                                    "delete it, or asks first if you chose that on Settings."),
-                     ("Bring back the lunch I deleted.", "A deleted entry is hidden, so Undo brings it back."))),
-    ("Goals", (("I want to bench 100 kg by the end of June.", "A lift goal is an estimated one-rep max."),
-               ("I hit my squat goal.", "The goal is closed as reached."))),
-    ("Tell the maker", (("Send feedback: the weight chart confuses me.", "It reaches the person who runs Spotter."),)),
-)
-SAY_GROUP_NEEDS = {"Tell the maker": FEEDBACK_FUNCTION}
-# The one line to say of each kind that First day shows at once: the others fold under their groups.
-SAY_SHOWN = {"Log": SAY_EVERYDAY[0], "Ask": SAY_FIRST[0][0], "Fix": SAY_GROUPS[2][1][0][0]}
-# What Spotter works out: each number read from the constant the code uses. Two have none: the Epley line's lower
-# end, as metrics.epley gives a value from 1 rep, and the 2 days the fitted line needs its points on, as
-# metrics.projection asks for 2 different dates. A test holds each against the function.
-HI_WORKS = {"epley_min": 1, "epley_max": metrics.EPLEY_MAX_REPS, "recent_days": metrics.RECENT_BEST_DAYS,
-            "average_days": metrics.BODYWEIGHT_AVG_DAYS, "pace_days": body.PACE_DAYS, "pace_weeks": body.PACE_WEEKS,
-            "fit_weeks": metrics.PROJECTION_DAYS // 7, "fit_points": metrics.PROJECTION_MIN_POINTS, "fit_days": 2,
-            "week_days": trend_rules.WEEK_DAYS, "window_days": trend_rules.WINDOW_DAYS, "maintenance_days": metrics.MAINTENANCE_DAYS,
-            "maintenance_logged": metrics.MAINTENANCE_MIN_LOGGED, "maintenance_latest": metrics.BODYWEIGHT_AVG_DAYS,
-            "maintenance_from": metrics.MAINTENANCE_DAYS,
-            "maintenance_to": metrics.MAINTENANCE_DAYS + metrics.BODYWEIGHT_AVG_DAYS - 1}
-# The numbers of its two lines on goals, from app.finish's own.
-HI_AHEAD = {"most_weeks": finish.MOST_DAYS // 7, "entry_days": finish.ENTRY_DAYS,
-            "over_weeks": finish.OVER_DAYS // 7, "young_weeks": finish.YOUNG_DAYS // 7,
-            "held": finish.HELD[0], "of": finish.HELD[1], "behind": finish.BEHIND[0], "behind_of": finish.BEHIND[1]}
-
-
-async def hi_there(request: Request) -> Response:
-    """First day: the same words for everyone. A visitor with no session reads no database. A session naming a
-    person who is gone costs one read and is cleared, as on the landing. It builds no link with links.page, so it
-    draws with no site address too. The setup steps on offer, and so the first day's items and the Routines line, and
-    the feedback group, are read from mcp_server.NEEDS at each render."""
-    await current_user(request)
-    steps = account_checks.setup_steps(mcp_server.NEEDS)
-    groups = [(label, rows) for label, rows in SAY_GROUPS
-              if label not in SAY_GROUP_NEEDS or SAY_GROUP_NEEDS[label] in mcp_server.NEEDS]
-    laid_out = site.first_day([item for item in FIRST_DAY if all(step in steps for step in item["steps"])], groups, SAY_SHOWN,
-                              capped=bool(get_settings().signups_per_day))
-    return page(request, "hi.html", setup_say=SETUP_SAY, works=HI_WORKS, ahead=HI_AHEAD, keeps=HI_KEEPS,
-                routines="routine" in steps, your_data=your_data(), **laid_out)
-
-
-# Setting up the person's own AI (contract first-time-set-up.md, piece 5). Where the rule goes: (the app, the way there), as
-# each maker's own help pages gave it on 26 December 2026. An app whose pages were not read is not named: the last row is
-# for every other one. {rule} is the rule's own length.
-RULE_PLACES = (
-    ("Claude", 'Settings, then "Your Claude", then the box "Instructions". In an older layout: Settings, then "Account", '
-               'then "Instructions for Claude".'),
-    ("ChatGPT", "Settings, then Personalization, then Custom instructions. The free plan takes 1,500 characters there, and "
-                "this rule is {rule}."),
-    ("Any other app", "Look for custom instructions or personalization in its settings. If it has none, paste the rule as "
-                      "your first message."),
-)
-
-
-def rule_places() -> list[tuple[str, str]]:
-    """RULE_PLACES with the rule's own length written in."""
-    length = formatting.show(len(agent_text.PASTE_RULE), "count")
-    return [(app, way.format(rule=length)) for app, way in RULE_PLACES]
+# The numbers of the public pages' words, each read from the constant the code uses. The Epley line's lower end has none, as
+# metrics.epley gives a value from 1 rep: tests/test_public_words.py holds it against the function. undo_days: how long an import can be undone.
+PAGE_NUMBERS = {"epley_min": 1, "epley_max": metrics.EPLEY_MAX_REPS, "pace_days": body.PACE_DAYS, "pace_weeks": body.PACE_WEEKS,
+                "maintenance_days": metrics.MAINTENANCE_DAYS, "maintenance_logged": metrics.MAINTENANCE_MIN_LOGGED,
+                "maintenance_weeks": metrics.MAINTENANCE_DAYS // 7, "undo_days": calllog.VERSION_DAYS}
+hi_there = words_page("hi.html", setup_say=SETUP_SAY)
+questions_page = words_page("faq.html", source_code=links.REPOSITORY)
+why_page = words_page("why.html")
+what_it_can_do_page = words_page("what_it_can_do.html", numbers=PAGE_NUMBERS)
+food_photos_page = words_page("food_photos.html", numbers=PAGE_NUMBERS)
 
 
 async def sign_in(request: Request) -> Response:
     """The sign-in page (decision 3): the unticked Keep me signed in box and the button, a GET form to /sign-in/go.
     It sets no cookie. Signed in: on to Today, unless ?to= names an action of FRESH_TARGETS (D31): then the same page
     as Sign in again, its form carrying the action on. Anyone else gets the plain page whatever ?to= says. An owner
-    page's action is the owner's alone: for anyone else it is no action (owner_target). ?view= is a link to /view opened
-    signed out: its form carries it on, in its one form; someone signed in goes to it (landing). An action comes first."""
+    page's action is the owner's alone: for anyone else it is no action (owner_target). ?view= is a chat's link opened
+    signed out (kept_link): its form carries it on, in its one form; someone signed in goes to it. An action comes first."""
     user = await current_user(request)
     signed_in = user is not None
     to = owner_target(fresh_target(request.query_params.get("to")), user)
@@ -2394,8 +2294,8 @@ async def sign_in(request: Request) -> Response:
         return page(request, "sign_in.html", keep_words=KEEP_WORDS, privacy_line=PRIVACY_LINE, again=to)
     view = request.query_params.get(VIEW_KEPT)
     if signed_in:
-        return redirect(landing(view, None, None))
-    return page(request, "sign_in.html", keep_words=KEEP_WORDS, privacy_line=PRIVACY_LINE, view=kept_view(view))
+        return redirect(signed_in_at(view))
+    return page(request, "sign_in.html", keep_words=KEEP_WORDS, privacy_line=PRIVACY_LINE, view=kept_link(view))
 
 
 def cookie_holds(session: dict) -> bool:
@@ -2421,7 +2321,7 @@ async def sign_in_go(request: Request) -> Response:
     so a link cannot replace a sign-in under way. Then the address count (D19). With SIGN_IN_PKCE on (D26), a verifier
     is kept in the session beside the state and its S256 challenge is sent. An owner page's action is the owner's
     alone (owner_target). The provider's address (and the verifier) is built first, and the session written only once
-    it is built: a start that fails there leaves the session as it was. A link to /view sent along is kept beside the
+    it is built: a start that fails there leaves the session as it was. A chat's link sent along is kept beside the
     state (VIEW_KEPT), never in it, so the provider is told nothing of it. A start with none, or with an action, takes an
     earlier one's out. Signed in with no action: on to the link."""
     if request.headers.get("sec-fetch-site") in ("cross-site", "same-site") or request.method == "HEAD":
@@ -2432,7 +2332,7 @@ async def sign_in_go(request: Request) -> Response:
     if asker is None:
         to = None  # D31: only a signed-in person is asked again; anyone else signs in as usual
     elif to is None:
-        return redirect(landing(request.query_params.get(VIEW_KEPT), None, None))
+        return redirect(signed_in_at(request.query_params.get(VIEW_KEPT)))
     refused = gates_of(request).address(request)
     if refused is not None:
         return refused
@@ -2460,7 +2360,7 @@ async def sign_in_go(request: Request) -> Response:
     if verifier is not None:
         request.session[PKCE_VERIFIER] = verifier
     request.session.pop(VIEW_KEPT, None)  # and so does its link
-    view = kept_view(request.query_params.get(VIEW_KEPT)) if to is None else None
+    view = kept_link(request.query_params.get(VIEW_KEPT)) if to is None else None
     # A cookie too long is dropped whole, the state with it: the link is never the reason a sign-in fails.
     if view is not None and cookie_holds({**request.session, VIEW_KEPT: view}):
         request.session[VIEW_KEPT] = view
@@ -2550,7 +2450,7 @@ async def callback(request: Request) -> Response:
         if user.status != owner_service.SUSPENDED and (given["terms"] is None or given["health"] is None):
             return redirect(links.page("consent"))  # the boxes first (decision 7)
         # Decision 1: a person starts on Today, not Settings; or on the link they opened.
-        return redirect(landing(view if may_land(user, given) else None, None, None))
+        return redirect(signed_in_at(view if may_land(user, given) else None))
 
     closed = await _db(users.signups_closed, None, gates.signups.today())  # decision 21, D20: before anything is held
     if closed is not None:
@@ -3443,7 +3343,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 prev_day=prev_day, next_day=next_day,
                 strip=day_strip(request.query_params), form_error=form_error or {},
                 meals=MEALS,
-                source_lines=SOURCE_LINES, measurement_quantity=measurement_quantity, peaks=page_glance.peaks(day["sessions"]),
+                source_line=lambda entry: " ".join(food_service.whose(entry, SOURCE_LINES)), measurement_quantity=measurement_quantity, peaks=page_glance.peaks(day["sessions"]),
                 food=food, cardio=cardio,
                 # The side cards: a measurement's name, the fold-outs' choices (each activity, each kind
                 # with its unit), and whether any cardio row says No estimate, for the footnote.
@@ -3454,7 +3354,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 # The Food card: each entry's lines, the estimates row's condition, the fold-out's choices,
                 # what was typed into it before an error, and the marks that send it open (?add=food).
                 food_name=food_name, food_note=food_note, serving_words=serving_words,
-                has_estimate=any(e.get("source") == "claude_estimate"
+                has_estimate=any(e.get("estimated")
                                  for meal in ((food or {}).get("meals") or {}).values() for e in meal),
                 # The macros (contract macros-and-asking.md): each entry's line, and Confirm.
                 macro_line=macro_line, day_holds_macros=holds_macros(food),
@@ -4056,7 +3956,7 @@ async def edit_page(request: Request) -> Response:
                 revision=revision, event_words=event_words(entry) if kind == "measurement" else None,
                 meal_choices=MEAL_CHOICES,
                 activity_choices=[(name, name) for name in activities],
-                source_words=SOURCE_WORDS, estimate_kcal=estimate["kcal"] if estimate else None,
+                whose=food_service.whose, estimate_kcal=estimate["kcal"] if estimate else None,
                 shows_estimate=estimate is not None, portion_limit=rules.TEXT_LIMITS["portion"],
                 notes_box=NOTES_BOX)
 
@@ -4180,14 +4080,13 @@ def edit_changes(kind: str, entry: dict, form, units=None) -> dict:
 def confirmable(entry: dict) -> bool:
     """Whether a food entry offers Confirm: its kcal is an estimate, or its macros are (macros-and-asking.md,
     decision 4: a label's kcal with the assistant's protein)."""
-    return entry.get("source") == "claude_estimate" or entry.get("macros_estimated") is True
+    return bool(entry.get("estimated")) or entry.get("macros_estimated") is True
 
 
 def confirmed_changes(entry: dict) -> dict:
-    """What Confirm sends edit_entry: the kcal, only when it is an estimate (a kcal edit of a saved or USDA food's
-    entry would clear its link), and each macro the entry holds, at its own value, so the mark becomes false: the
+    """What Confirm sends edit_entry: the kcal, only when it is an estimate, and each macro the entry holds, at its own value, so the mark becomes false: the
     person confirmed the line they saw."""
-    changes = {"kcal": entry["kcal"]} if entry.get("source") == "claude_estimate" else {}
+    changes = {"kcal": entry["kcal"]} if entry.get("estimated") else {}
     if entry.get("macros_estimated") is True:
         changes.update({m: entry[m] for m in rules.MACROS if entry.get(m) is not None})
     return changes
@@ -4330,7 +4229,9 @@ def meal_item_words(item: dict) -> str:
         words += f", {amount}{NBSP}{'serving' if amount == '1' else 'servings'}"
     elif item.get("grams") is not None:
         words += f", {formatting.show(item['grams'], 'grams', page=True)}"
-    return words
+    elif item.get("portion"):
+        words += f", {item['portion']}"
+    return words + (f", {SOURCE_WORDS['claude_estimate']}" if item.get("estimated") else "")
 
 
 def food_key(name: object) -> str:
@@ -4728,6 +4629,7 @@ DELETE_PAGE_NOTE = "Delete hides it. Undo on the next page brings it back."
 # A private note: its link page and its delete are the notes page's own
 # (context_web.note_delete_page and delete_note), and go back to it.
 NOTE = "context"
+DELETE_LINK = re.compile(re.escape(links.DELETE_PATH).replace(r"\{kind\}", "([a-z_]+)").replace(r"\{entry_id\}", "([0-9]+)"))
 
 
 def delete_line(kind: str, found: dict, today, units) -> tuple[str, list[str]]:
@@ -4762,12 +4664,12 @@ climb_words = context_activity.climb_words
 
 async def delete_entry_page(request: Request) -> Response:
     """GET: one of the person's own live entries, saved foods, routines or their program, with Delete and Keep it.
-    Signed out: sign in first. Any other kind, an id that is not plain, another person's entry or a deleted one: the
+    Signed out: sign in first, and back here. Any other kind, an id that is not plain, another person's entry or a deleted one: the
     one 404, as the edit and Foods pages answer."""
     user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
     kind, entry_id = request.path_params["kind"], request.path_params["entry_id"]
+    if user is None:
+        return to_sign_in(links.DELETE_PATH.format(kind=kind, entry_id=entry_id))
     if kind == NOTE:
         from app.context_web import note_delete_page
         return await note_delete_page(request, user, entry_id)
@@ -5223,7 +5125,8 @@ GOAL_LEGEND = (
 
 
 # A limit's card: what its tag says, by kept, and the side it is past, in its own words. Never reached, and never behind.
-LIMIT_TAGS = {True: ("Kept", "tag-good"), False: ("Not kept", "tag-behind"), None: ("Not known", "tag-nodata")}
+LIMIT_TAGS = {"kept": ("Kept", "tag-good"), "past": ("Not kept", "tag-behind"), "coming": ("On the way", "tag-nodata"),
+              "not known": ("Not known", "tag-nodata")}
 LIMIT_LEGEND = (
     (('<polyline class="series" ', '<circle class="dot is-latest" '), "key line", "Actual"),
     (('<line class="goal" ',), "key line goal", "Limit"),
@@ -5231,9 +5134,9 @@ LIMIT_LEGEND = (
 
 
 def limit_words(limit: dict, units=None) -> dict:
-    """One card's words for a goal with limits, from goal_charts' own fields: the now words, its tag and the tag's class, and
+    """One card's words for a goal with limits, from goal_charts' own fields (stands is how it stands in one word): the now words, its tag and the tag's class, and
     its line without the label, which is the card's title."""
-    tag, tag_class = LIMIT_TAGS[limit["kept"]]
+    tag, tag_class = LIMIT_TAGS[limit["stands"]]
     stands = limit["line"].removeprefix(limit["label"]).lstrip(":. ")
     return {"now": now_words(limit, units), "tag": tag, "tag_class": tag_class, "stands": f"{stands[:1].upper()}{stands[1:]}"}
 
@@ -5623,7 +5526,7 @@ def _delete_counts(user_id: int) -> list[tuple[str, int]]:
         # An amount to keep to each day is no goal, though it is a row beside them: it has a line of its own.
         goals = s.scalar(select(func.count()).select_from(fitness_store.PlanGoal).where(*fitness_store.goals_of(user_id)))
         kept, counts[labels[fitness_store.PlanGoal.__tablename__]] = extra.get(fitness_store.PlanGoal.__tablename__, 0), goals
-        return list((counts | ({f"Amounts of {HI_KEEPS['day_words']}": kept - goals} if kept > goals else {})).items())
+        return list((counts | ({f"Amounts of {DAY_WORDS}": kept - goals} if kept > goals else {})).items())
 
 
 # Delete my account when a fault stops it, and every page of an account marked for delete (consent-and-policy.md,
@@ -5997,8 +5900,7 @@ async def view_page(request: Request) -> Response:
     user = await current_user(request)
     sent = f"{links.VIEW_PATH}?{request.scope['query_string'].decode('latin-1')}"
     if user is None:
-        kept = kept_view(sent)
-        return redirect(links.page("sign_in") + ("" if kept is None else f"?{urlencode({VIEW_KEPT: kept})}"))
+        return to_sign_in(sent)
     today = users.today_for(user)
     ask = read_view(sent, today)
     if ask is None:
@@ -6168,22 +6070,18 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
              ("/settings/exercises", own_exercises_page, ["GET", "POST"]),
              ("/settings/weigh-in-confirm", weight_page, ["GET", "POST"]), *VIEW_PAGES]
     stack = [Middleware(SecurityHeaders, headers=headers_for(settings)), Middleware(PageErrors)]
-    # The three policy pages, straight after /faq, in both arms, never behind the page limit (the route table).
-    policies = [("/privacy", privacy_page, ["GET"]), ("/health-data", health_data_page, ["GET"]),
-                ("/terms", terms_page, ["GET"])]
+    # The pages anyone may read (PUBLIC_PAGES), first in both arms, never behind the page limit (the route table).
+    public = [("/", home, ["GET"]), ("/setup", setup_page, ["GET"]), ("/hi", hi_there, ["GET"]),
+              ("/faq", questions_page, ["GET"]), ("/why", why_page, ["GET"]),
+              ("/what-it-can-do", what_it_can_do_page, ["GET"]), ("/food-photos", food_photos_page, ["GET"]),
+              ("/privacy", privacy_page, ["GET"]), ("/health-data", health_data_page, ["GET"]),
+              ("/terms", terms_page, ["GET"])]
     if reason is None:
-        https = settings.site_origin.startswith("https://")
-        stack.append(Middleware(SessionCookie, secret_key=settings.session_key,
-                                session_cookie=SESSION_COOKIE if https else LOCAL_SESSION_COOKIE,  # D21
-                                max_age=SESSION_SECONDS, same_site="lax", https_only=https))
+        stack.append(Middleware(SessionCookie, **session_cookie(settings)))
         loads = PageLoads()  # this app's page-load count: one app a process, so one count
         early = PageLoads()  # and its count of the tabs loaded ahead
         exports = ExportGate()  # and its export count, the same way
-        table = [("/", home, ["GET"]),
-                 ("/setup", setup_page, ["GET"]),
-                 ("/hi", hi_there, ["GET"]),
-                 ("/faq", questions_page, ["GET"]),
-                 *policies,
+        table = [*public,
                  ("/sign-in", sign_in, ["GET"]),
                  ("/sign-in/go", sign_in_go, ["GET"]),
                  ("/auth/callback", callback, ["GET"]),
@@ -6213,11 +6111,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
                   for path in PLACEHOLDERS.values()]
     else:
         off = _off(reason)
-        table = [("/", home, ["GET"]),
-                 ("/setup", setup_page, ["GET"]),
-                 ("/hi", hi_there, ["GET"]),
-                 ("/faq", questions_page, ["GET"]),
-                 *policies,
+        table = [*public,
                  ("/sign-in", off, ["GET"]),
                  ("/sign-in/go", off, ["GET"]),
                  ("/auth/callback", off, ["GET"]),
@@ -6262,7 +6156,7 @@ async def root_favicon(request: Request) -> FileResponse:
 
 # The pages anyone may read with no sign-in, in the sitemap's order. Every crawler may read them, search and AI bots
 # alike (the owner's pick, 2026-12-15).
-PUBLIC_PAGES = ("/", "/setup", "/hi", "/faq", "/privacy", "/health-data", "/terms")
+PUBLIC_PAGES = (*(path for path, _ in site.PAGES), "/privacy", "/health-data", "/terms")
 # The sign-in steps: no page worth listing, and /sign-in/go writes the sign-in state into the session.
 SIGN_IN_PATHS = ("/sign-in", "/sign-in/go", "/auth/callback", "/consent", "/sign-out")
 SITEMAP_NAMESPACE = "http://www.sitemaps.org/schemas/sitemap/0.9"

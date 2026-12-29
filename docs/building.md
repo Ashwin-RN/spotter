@@ -8,11 +8,11 @@ or a migration.
 | Kind | Example | Check |
 |---|---|---|
 | Docs only | README, a contract, BUILD_LOG | The tests that read docs: `test_docs`, `test_mcp`, `test_web`, `test_switch`, `test_text_rules` (README), `test_evals`, `test_switch` (`docs/evals.md`), `test_data` (`docs/contracts/data-on-request.md`), `test_policy_pages`, `test_web` (`docs/contracts/consent-and-policy.md`), `test_kept_and_offered` (`library/wants.md`), `tests/browser/test_import_p5.py` (`docs/rebirth.md`), `test_rebirth_review_fixes` (`CONTEXT.md`), `test_rebirth_agent_surface` (`playbooks/plateau.md`) |
-| Code | A service, a page | The test files for the code touched, plain and with `-W error`. The whole suite runs by hand before the push |
+| Code | A service, a page | The tests that read what changed, each once, with `-W error`. A merge or a wide change runs the whole suite once too |
 | Model-read text | A function's description, the server's instructions, `docs/can-and-cant-switched.md`, text inside a result such as a note or a fix line | As code. When `python -m evals.need main` says yes, an eval run is owed at the release. That command does not read `CONTEXT.md` or `playbooks/plateau.md`: a change to either always needs a `--switched` run |
 | Migration | A new table or column | As code. And one run on a local Postgres that already holds a written row: migrate up, down, then up again |
 
-Tests: `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider <files>`, then the same with `-W error`. Never
+Tests: `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider -W error <files>`. A warning counts as red. Never
 run app code from the repo root without a database set: it leaves a `spotter.db` that fails the schema test.
 
 ## How an item is built
@@ -32,10 +32,16 @@ each in its own git worktree, and are joined after.
 
 ## Tests before a push
 
-There is no commit hook. Before a push, the test files of the files touched run plain and with
-`-W error`, then the whole suite once on a clean export of the exact commit (`git archive` of it). A
-docs-only push skips the whole suite: the tests that read the changed docs are enough (the owner's word,
-2026-12-09). A red run is never pushed.
+There is no commit hook.
+
+- No push on a red run, unless the owner okays it for that push.
+- Red because the code is wrong: fix the code, never the test.
+- Red only because an old test's words are out of date: edit the test with the owner's okay, rerun that test and the
+  tests its change touches, then push. The whole suite is not run again for it.
+- Changing a test needs the owner's okay. The owner may give it ahead, for changes that are expected.
+- A push that holds a merge or a wide change runs the whole suite once, on a clean export of the exact commit. A smaller
+  change runs the tests that read what changed, each once, with `-W error`. A docs-only push runs only the tests that
+  read the changed docs.
 
 The clean export: `git archive` of the exact commit into a new folder, then `git init`, one commit and
 `git branch -m main` inside it, so `tests/test_eval_need.py` can run. Run with `-p no:cacheprovider` and keep the

@@ -1,7 +1,6 @@
 """The import page's first guess for a file no shape knows, in Chromium: one test a rule, each on a small synthetic file
-made here, then the files another AI made up for the owner's rehearsal, each read cold and
-what it writes recorded (lines starting RECORD, shown with -rP). That last test is skipped where the folder is absent:
-its files are read from there, never copied in."""
+made here, then the made-up files of tests/fixtures/imports/made_up, each read cold and
+what it writes recorded (lines starting RECORD, shown with -rP)."""
 
 from pathlib import Path
 
@@ -14,7 +13,7 @@ from app import rules
 from .test_import_own import rows_field
 from .test_import_page import every_set, pick, send, staged_rows, tags
 
-SAMPLES = Path(__file__).resolve().parent.parent.parent / "private" / "stage-9" / "samples" / "grok"
+SAMPLES = Path(__file__).resolve().parent.parent / "fixtures" / "imports" / "made_up"
 LB = 0.45359237
 
 
@@ -212,15 +211,12 @@ def test_some_rows_with_values_past_the_header_are_counted_and_the_rest_sent(pag
 COLD = ["fitbod_export.csv", "garmin_activities.csv", "loseit_food.csv", "my_spreadsheet.csv", "strong_export.csv"]
 
 
-@pytest.mark.skipif(not SAMPLES.is_dir(), reason="the rehearsal's sample files are not on this machine")
 @pytest.mark.parametrize("name", COLD)
 def test_each_rehearsal_file_read_cold_records_what_it_writes(page, served, name):
     """Each file picked and previewed with no choice made: what the page guessed, then what the preview would write,
     what it left out and why, or what it asked first. Only what no rule leaves in question is asserted: no value of a
     file is sent as a column name, and nothing is sent before the person previews."""
     path = SAMPLES / name
-    if not path.is_file():
-        pytest.skip(f"{name} is not in the samples folder")
     pick(page, name, path.read_bytes())
     p = page.page
     headers = p.locator(".map-columns th label").all_inner_texts()

@@ -384,3 +384,12 @@ No merge, deploy or eval run without the owner's word.
 - Decision 6 stands: Spotter never makes up a figure. When the person has a daily goal of protein, carbs or fat, and a food just logged has no figure for it, the answer's note asks the assistant to send its own estimate with `edit_entry` and `estimated` true, and to say that it is one. Before, the answer said "At most 120 g of protein left today" after every meal and nobody filled the gap.
 - What is left of a macro is not said while no food of the day has a figure for it.
 - A food from a saved food or the USDA table is not asked for: its numbers are its own. `food.asked` has the rule.
+
+## Note, 2026-12-29: a guess stays a guess
+
+- Decision 10 is replaced: a meal takes a food whose numbers the assistant worked out, with `estimated` true and its portion, as a log does. Refusing it did not keep a guess out: the assistant sent the same number again without the mark, and it read as the person's own from then on.
+- A saved food has the two marks of a food entry, `estimated` for its kcal and `macros_estimated` for its protein, carbs and fat (migration 0041). A meal has a mark when a food in it has it. An entry logged from a marked food is marked too, so the day's total says how much of it is estimated. Its source is still `saved_food`.
+- A save that says nothing of a mark: a number that stays the same keeps it, a new kcal is the person's, and new macros are what the kcal is.
+- Confirmed on its entry at the number it has, an estimate becomes the person's and the entry stays of its food. The saved food keeps its mark until it is saved again.
+- Foods saved before 0041 are not marked: nothing says which of them were guessed. The way down refuses while a mark would be lost.
+- `food._marks` has the rule, `food.whose` the words.

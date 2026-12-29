@@ -220,6 +220,8 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
             day_said = [(row, clash) for row, clash in said if on(row) == day]
             words = {row.name: row.word for row in days_.in_turn(row for row, _ in day_said)}
             whole = day_rules.left_out([day] if food_rows else [], {day: words.get(days_.FOOD)}).get(day)
+            eaten_that_day = food.day_numbers(user, food_rows, cardio_rows, held.on(day),
+                                              known=whole != day_rules.NONE_LOGGED)
             out_days.append({
                 "date": day.isoformat(),
                 "sessions": [{**lifts.session_dict(t), "new_bests": bests.get(t.id, [])} for t in day_sessions],
@@ -227,8 +229,7 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                 "mean_kg": weight.daily([(day, row.kg) for row in weighed])[0][1] if weighed else None,
                 "weigh_in": row_dict(weighed[-1]) if weighed else None,
                 "measurements": [m.as_dict() for m in measured if on(m) == day],
-                "food": {"meals": meals, **food.day_numbers(user, food_rows, cardio_rows, held.on(day),
-                                                            known=whole != day_rules.NONE_LOGGED)},
+                "food": {"meals": meals, **eaten_that_day},
                 "cardio": [cardio.cardio_dict(c) for c in cardio_rows],
                 **({"climbs": day_climbs} if day_climbs else {}),
                 **({"kind_of_day": [day_facts.shown_of(*pair) for pair in day_said]} if day_said else {}),
@@ -237,6 +238,7 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                 **({"held": day_waits} if day_waits else {}),
                 "summary": " ".join(filter(None, (
                     _day_summary(day_sessions, weighed[-1] if weighed else None, cardio_rows, today, units, len(day_climbs)),
+                    food.total_text(eaten_that_day) if food_rows else "",
                     *(day_facts.sentence(*pair) for pair in day_said),
                     *(f"{happened.said(row)}{', ' + happened.dates(row, today) if shape == happened.EVENT else ''}."
                       for shape in happened.KINDS for row in own[shape].get(day, ())),

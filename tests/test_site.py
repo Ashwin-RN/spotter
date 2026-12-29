@@ -1,9 +1,9 @@
-"""The public pages: Home, Set up, First day and Questions, and the frame they share with sign-in, the choices, the policies
+"""The public pages: Home, Set up, First day, Questions, Why Spotter, What it can do and Food photos, and the frame they share with sign-in, the choices, the policies
 and every message (app/site.py, app/site_apps.py, templates/site, static/site).
 
 Held here: the frame's rules in every state (site_frame.py); every file a page asks for is there and is the site's own; every
 link on a page answers and every place inside a page exists; each page says this server's own address; the words Home's
-script plays are the words the page holds; the rule to paste is the app's own; and what is counted is counted."""
+script plays are the words the page holds; and the rule to paste is the app's own."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from app import agent_text, site, site_apps, web
-from app.services import account
 
 from . import site_frame, text_rules as tr
 from .conftest import started
@@ -28,7 +27,7 @@ FOLDER = STATIC / "site"
 TEMPLATES = Path(web.HERE) / "templates"
 ADDRESS = f"{SITE}/mcp"
 ELSEWHERE = "https://log.example.net"
-PAGES = ("/", "/setup", "/hi", "/faq")
+PAGES = ("/", "/setup", "/hi", "/faq", "/why", "/what-it-can-do", "/food-photos")
 FILLED = {"operator_name": "Asha Example", "operator_city": "Testpur", "operator_state": "Teststate",
           "contact_email": "help@spotter.example.app"}
 OTHERS = ("/sign-in", "/privacy", "/health-data", "/terms")
@@ -229,7 +228,8 @@ def test_the_pages_say_this_servers_own_address_and_never_another(web_client):
 
 
 def test_no_file_of_the_site_types_an_address_of_spotters():
-    files = [*FOLDER.glob("*.*"), *(TEMPLATES / "site").iterdir(), *(TEMPLATES / f"{n}.html" for n in ("home", "setup", "hi", "faq")),
+    files = [*FOLDER.glob("*.*"), *(TEMPLATES / "site").iterdir(), *(TEMPLATES / f"{n}.html" for n in (
+        "home", "setup", "hi", "faq", "why", "what_it_can_do", "food_photos")),
              Path(site.__file__), Path(site_apps.__file__)]
     for path in files:
         assert "spottermcp" not in path.read_text(encoding="utf-8").casefold(), path.name
@@ -250,7 +250,7 @@ def test_every_apps_steps_are_filled_in(client):
         assert "{address" not in page and "{{" not in page, path
     shown = Page("/setup", client.get("/setup").text)
     for app in site.apps(ADDRESS)["apps"]:
-        assert shown.dom.find_all("section") and f'id="how-{app["key"]}"' in shown.markup, app["key"]
+        assert shown.dom.find_all("section") and f'id="{app["key"]}"' in shown.markup, app["key"]
         if app.get("code"):
             assert ADDRESS in app["code"], app["key"]
 
@@ -263,7 +263,6 @@ def test_the_pages_say_the_cap_to_a_visitor_from_the_setting(web_client, cap, li
     for path in ("/", "/setup"):
         said = words(made.get(path).text)
         assert (line in said) if line else ("capped" not in said and "not taking new accounts" not in said), path
-    assert ("You cannot make an account today." in words(made.get("/hi").text)) == bool(cap)
     if cap != 0:
         sign_in(made)
         assert "New accounts are capped" not in words(made.get("/").text)
@@ -333,46 +332,12 @@ def test_the_line_to_say_first_is_one_line_on_both_pages(client):
         assert web.SETUP_SAY in words(client.get(path).text), path
 
 
-def test_set_up_holds_the_rule_to_paste_whole_and_where_it_goes(client):
+def test_set_up_holds_the_rule_to_paste_whole(client):
     page = Page("/setup", client.get("/setup").text)
     [rule] = [n for n in page.dom.iter() if n.attrs.get("id") == "paste-rule"]
     assert rule.tag == "code" and rule.text() == agent_text.PASTE_RULE
     [button] = [b for b in page.dom.find_all("button") if b.attrs.get("data-copy-for") == "paste-rule"]
     assert button.text() == "Copy"
-    [section] = [n for n in page.dom.find_all("section") if n.attrs.get("id") == "rule"]
-    shown = [li.text() for li in section.find_all("li")]
-    assert shown == [tr.squash(f"{app}. {site.yours(way)}") for app, way in web.rule_places()] and len(shown) == len(web.RULE_PLACES)
-
-
-def test_the_rule_is_one_closed_line_and_its_address_points_inside_it(client):
-    """The rule is a backup, so nothing of it shows until it is asked for. /setup#forgets opens it: a browser opens a fold by
-    itself for an address inside it, and not for one on the fold's own line."""
-    page = Page("/setup", client.get("/setup").text)
-    [section] = [n for n in page.dom.find_all("section") if n.attrs.get("id") == "rule"]
-    [fold] = section.find_all("details")
-    [line] = fold.find_all("summary")
-    assert "open" not in fold.attrs and section.text() == fold.text() and line.text() == "Does your AI forget to use Spotter?"
-    [first] = [n for n in fold.iter() if n.attrs.get("id") == "forgets"]
-    assert first.tag == "p" and "forgets" not in [n.attrs.get("id") for n in line.iter()]
-
-
-def test_what_is_counted_is_counted(client):
-    rows = Page("/faq", client.get("/faq").text).dom.find_all("dl", "rows")
-    drawn = sum(len(dl.find_all("dt")) for dl in rows)
-    assert drawn == site.ANSWERS and f"{drawn} short answers" in words(client.get("/faq").text)
-    assert f"{drawn} short answers" in words(client.get("/hi").text)
-
-
-def test_every_set_up_step_of_first_day_is_shown_or_folded_once(client):
-    page = Page("/hi", client.get("/hi").text)
-    [part] = [n for n in page.dom.find_all("section") if n.attrs.get("aria-labelledby") == "head-start"]
-    first = [title for title, _ in site.HEAD_START]
-    assert [dt.text() for dt in part.find_all("dt")] == first
-    folded = [li.find_all("b")[0].text() for li in part.find_all("li")]
-    titles = [item["title"] for item in web.FIRST_DAY]
-    assert sorted(folded + [title for _, title in site.HEAD_START]) == sorted(titles)
-    steps = [step for item in web.FIRST_DAY for step in item["steps"]]
-    assert set(steps) | {"time_zone"} == set(account.SETUP_STEPS)
 
 
 def test_a_visitor_reads_no_database(client):

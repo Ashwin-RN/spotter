@@ -899,12 +899,12 @@ def _confirmed(e: Edit) -> set:
     """A stated number makes an estimate the person's, even when it is the number already there (stage-4.md, decision 1:
     "yes, that's right" is the same number, stated). On a saved or USDA entry the same number is no change, so its link,
     servings and grams stay (logic-audit.md, R8). The same number sent as worked out is one the person did not give: it
-    goes back to an estimate."""
+    goes back to an estimate, and still of its food. USDA's own number is nobody's guess."""
     row, new = e.row, e.new
     if _worked_out(e):
-        return {field for field, theirs in (("kcal", row.source == "you_said"), *((m, row.macros_estimated is False)
+        return {field for field, theirs in (("kcal", not row.estimated and row.source != "usda"), *((m, row.macros_estimated is False)
                 for m in rules.MACROS)) if theirs and new.get(field) is not None}
-    kcal = {"kcal"} & set(new) if row.source == "claude_estimate" else set()
+    kcal = {"kcal"} & set(new) if row.estimated else set()
     return kcal | (_all_macros(row, new) if row.macros_estimated is True else set())
 
 
@@ -923,7 +923,7 @@ def _amount(e: Edit) -> dict | None:
     if of and "kcal" not in numbers:
         return error("invalid_field", f"The portion was sent with no {of[0]}: this entry's numbers are worked out from its "
                                       f"{of[0]}.", f"Send {of[0]} with the new amount, and Spotter works the numbers out.")
-    guesses = {f for f in ("kcal",) if row.source == "claude_estimate"} | {
+    guesses = {f for f in ("kcal",) if row.estimated} | {
         m for m in rules.MACROS if row.macros_estimated and getattr(row, m) is not None}
     if guesses - numbers:
         lacks = _names(guesses - numbers)
@@ -975,8 +975,10 @@ def _marks(e: Edit) -> None:
     """Whose number a food's kcal and macros are, once one is edited."""
     row, notes, guess = e.row, [e.note], _worked_out(e)
     if "kcal" in e.changed and "kcal" not in e.worked_out:  # the person's number, unless the call says it was worked out
-        row.source, row.estimated = ("claude_estimate", True) if guess else ("you_said", False)
-        row.saved_food_id = row.servings = row.usda_fdc_id = row.grams = None
+        row.estimated = guess
+        if e.new["kcal"] != e.old["kcal"] or row.source in ("you_said", "claude_estimate"):  # a food's own is still the food's
+            row.source = "claude_estimate" if guess else "you_said"
+            row.saved_food_id = row.servings = row.usda_fdc_id = row.grams = None
         notes.append(ESTIMATE_NOTE if guess else KCAL_NOTE)
     if set(rules.MACROS) & (set(e.changed) - e.worked_out):
         if all(getattr(row, m) is None for m in rules.MACROS):
@@ -995,7 +997,7 @@ def _marks(e: Edit) -> None:
 
 
 def _food_said(e: Edit) -> list[str]:
-    """A food in a person's words: what its calories were, and for a new amount what it was of and what that makes it."""
+    """A food in a person's words: for a new amount, what it was of and what that makes it, then each other field that changed."""
     def grams(field) -> str:
         return f"{formatting.show(e.new[field], 'grams')} of {food.MACRO_NAMES[field]}"
 
@@ -1013,9 +1015,6 @@ def _food_said(e: Edit) -> list[str]:
         if makes:
             says = [f"It was {was}", f"{amount(e.new)} makes it {lifts._joined(makes)}"]
             rest = [f for f in rest if f not in e.worked_out | {"grams", "servings"}]
-    if "kcal" in rest and e.old["kcal"] != e.new["kcal"]:
-        says.append(f"It was {formatting.show(e.old['kcal'], 'kcal')}")
-        rest.remove("kcal")
     return [*says, *(_said(e, field) for field in rest)]
 
 
@@ -1498,7 +1497,7 @@ def _said(e: Edit, field: str) -> str:
     if old is None:  # an empty field filled
         return f"{name} set to {shown(new)}{how}"
     if old == new and not worked_out:
-        return f"{name} {shown(new)} confirmed by the person"
+        return f"{name} {shown(new)} {'an estimate again' if _worked_out(e) else 'confirmed by the person'}"
     was, now = _change(field, old, new, e.row, e.today, units)
     return f"{name} from {was} to {now}{how}"
 

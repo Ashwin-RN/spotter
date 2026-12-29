@@ -100,7 +100,10 @@ _TABLE = {
     "weight_rate": ("0.01", None, 2),
     "weight_target": ("0.01", None, 2),
     # get_data's (contract data-on-request.md): a number of minutes, never m:ss, and weight x reps.
-    "minutes": ("0.1", "min", 1),
+    "minutes": ("0.01", "min", 2),
+    # An average of those that are kept at 2 decimals: 1, as an average weight and an average count have.
+    "minutes_avg": ("0.1", "min", 2),
+    "grams_avg": ("0.1", "g", 2),
     "volume": ("0.1", "kg", 2),
     # A lift set's time and distance (contract exercise-list.md R14, R16): whole seconds, and metres up to 2 dp, on
     # every account.

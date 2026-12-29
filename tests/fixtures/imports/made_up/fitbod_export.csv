@@ -1,0 +1,141 @@
+Date,Exercise,Reps,Weight(kg),Duration(s),Distance(m),Incline,Resistance,isWarmup,Note,multiplier
+2026-09-03 17:30:00 +0000,Barbell Bench Press,10,60.0,,,,,false,,1
+2026-09-03 17:30:00 +0000,Barbell Bench Press,8,80.0,,,,,false,,1
+2026-09-03 17:30:00 +0000,Barbell Bench Press,6,90.0,,,,,false,,1
+2026-09-03 17:30:00 +0000,Dumbbell Incline Press,12,30.0,,,,,false,,2
+2026-09-03 17:30:00 +0000,Dumbbell Incline Press,10,32.5,,,,,false,,2
+2026-09-03 17:30:00 +0000,Cable Crossover,15,15.0,,,,,false,,1
+2026-09-03 17:30:00 +0000,Tricep Rope Pushdown,15,25.0,,,,,false,,1
+2026-09-03 17:30:00 +0000,Dumbbell Lateral Raise,15,10.0,,,,,false,,2
+2026-09-05 06:45:00 +0000,Barbell Back Squat,8,60.0,,,,,true,,1
+2026-09-05 06:45:00 +0000,Barbell Back Squat,5,100.0,,,,,false,,1
+2026-09-05 06:45:00 +0000,Barbell Back Squat,5,120.0,,,,,false,,1
+2026-09-05 06:45:00 +0000,Barbell Back Squat,3,130.0,,,,,false,,1
+2026-09-05 06:45:00 +0000,Romanian Deadlift,10,80.0,,,,,false,,1
+2026-09-05 06:45:00 +0000,Leg Press,12,180.0,,,,,false,,1
+2026-09-05 06:45:00 +0000,Seated Leg Curl,12,50.0,,,,,false,,1
+2026-09-05 06:45:00 +0000,Dumbbell Walking Lunge,10,20.0,,,,,false,,2
+2026-09-05 06:45:00 +0000,Machine Calf Raise,15,90.0,,,,,false,,1
+2026-09-07 18:20:00 +0000,Conventional Deadlift,5,60.0,,,,,true,,1
+2026-09-07 18:20:00 +0000,Conventional Deadlift,3,100.0,,,,,false,,1
+2026-09-07 18:20:00 +0000,Conventional Deadlift,3,140.0,,,,,false,,1
+2026-09-07 18:20:00 +0000,Conventional Deadlift,2,160.0,,,,,false,,1
+2026-09-07 18:20:00 +0000,Assisted Pull-Up,8,0.0,,,,,false,,1
+2026-09-07 18:20:00 +0000,Barbell Bent Over Row,10,70.0,,,,,false,,1
+2026-09-07 18:20:00 +0000,Face Pull,15,20.0,,,,,false,,1
+2026-09-07 18:20:00 +0000,Hammer Curl,12,15.0,,,,,false,,2
+2026-09-10 17:45:00 +0000,Barbell Overhead Press,8,40.0,,,,,false,,1
+2026-09-10 17:45:00 +0000,Barbell Overhead Press,6,50.0,,,,,false,,1
+2026-09-10 17:45:00 +0000,Close Grip Bench Press,10,70.0,,,,,false,,1
+2026-09-10 17:45:00 +0000,Cable Lateral Raise,15,10.0,,,,,false,,1
+2026-09-10 17:45:00 +0000,Skullcrusher,12,25.0,,,,,false,,1
+2026-09-10 17:45:00 +0000,Push-Up,20,0.0,,,,,false,,1
+2026-09-12 06:50:00 +0000,Front Squat,8,60.0,,,,,false,,1
+2026-09-12 06:50:00 +0000,Barbell Hip Thrust,10,100.0,,,,,false,,1
+2026-09-12 06:50:00 +0000,Bulgarian Split Squat,10,20.0,,,,,false,,2
+2026-09-12 06:50:00 +0000,Lying Leg Curl,12,45.0,,,,,false,,1
+2026-09-12 06:50:00 +0000,Standing Calf Raise,15,80.0,,,,,false,,1
+2026-09-14 19:10:00 +0000,Pendlay Row,8,70.0,,,,,false,,1
+2026-09-14 19:10:00 +0000,Lat Pulldown,12,60.0,,,,,false,,1
+2026-09-14 19:10:00 +0000,Chest Supported Row,12,40.0,,,,,false,,1
+2026-09-14 19:10:00 +0000,Rear Delt Fly,15,10.0,,,,,false,,2
+2026-09-14 19:10:00 +0000,EZ Bar Curl,12,25.0,,,,,false,,1
+2026-09-17 17:55:00 +0000,Barbell Bench Press,10,60.0,,,,,false,,1
+2026-09-17 17:55:00 +0000,Barbell Bench Press,8,85.0,,,,,false,,1
+2026-09-17 17:55:00 +0000,Barbell Bench Press,6,95.0,,,,,false,,1
+2026-09-17 17:55:00 +0000,Machine Incline Press,12,40.0,,,,,false,,1
+2026-09-17 17:55:00 +0000,Pec Deck Fly,15,40.0,,,,,false,,1
+2026-09-19 06:40:00 +0000,Barbell Back Squat,5,110.0,,,,,false,,1
+2026-09-19 06:40:00 +0000,Barbell Back Squat,5,125.0,,,,,false,,1
+2026-09-19 06:40:00 +0000,Romanian Deadlift,8,90.0,,,,,false,,1
+2026-09-19 06:40:00 +0000,Leg Press,12,200.0,,,,,false,,1
+2026-09-19 06:40:00 +0000,Hack Squat,10,80.0,,,,,false,,1
+2026-09-21 18:50:00 +0000,Conventional Deadlift,3,120.0,,,,,false,,1
+2026-09-21 18:50:00 +0000,Conventional Deadlift,3,150.0,,,,,false,,1
+2026-09-21 18:50:00 +0000,Conventional Deadlift,1,170.0,,,,,false,,1
+2026-09-21 18:50:00 +0000,Chin-Up,6,0.0,,,,,false,,1
+2026-09-21 18:50:00 +0000,Seated Cable Row,12,55.0,,,,,false,,1
+2026-09-24 17:30:00 +0000,Barbell Overhead Press,6,52.5,,,,,false,,1
+2026-09-24 17:30:00 +0000,Assisted Dip,10,0.0,,,,,false,,1
+2026-09-24 17:30:00 +0000,Dumbbell Lateral Raise,15,12.0,,,,,false,,2
+2026-09-26 06:35:00 +0000,Barbell Back Squat,5,115.0,,,,,false,,1
+2026-09-26 06:35:00 +0000,Barbell Back Squat,4,130.0,,,,,false,,1
+2026-09-26 06:35:00 +0000,Good Morning,10,40.0,,,,,false,,1
+2026-09-26 06:35:00 +0000,Nordic Hamstring Curl,6,0.0,,,,,false,,1
+2026-09-28 20:00:00 +0000,Meadows Row,10,30.0,,,,,false,left side felt off,1
+2026-09-28 20:00:00 +0000,Meadows Row,8,35.0,,,,,false,left side felt off,1
+2026-09-28 20:00:00 +0000,Wide Grip Lat Pulldown,12,65.0,,,,,false,,1
+2026-09-28 20:00:00 +0000,Single Arm Dumbbell Row,10,30.0,,,,,false,,1
+2026-09-28 20:00:00 +0000,Machine Reverse Fly,15,30.0,,,,,false,,1
+2026-10-01 17:40:00 +0000,Barbell Bench Press,6,90.0,,,,,false,,1
+2026-10-01 17:40:00 +0000,Barbell Bench Press,5,100.0,,,,,false,,1
+2026-10-01 17:40:00 +0000,Dumbbell Incline Press,10,32.5,,,,,false,,2
+2026-10-03 06:55:00 +0000,Barbell Back Squat,5,120.0,,,,,false,,1
+2026-10-03 06:55:00 +0000,Barbell Back Squat,4,135.0,,,,,false,,1
+2026-10-03 06:55:00 +0000,Romanian Deadlift,8,100.0,,,,,false,,1
+2026-10-05 19:00:00 +0000,Conventional Deadlift,3,130.0,,,,,false,,1
+2026-10-05 19:00:00 +0000,Conventional Deadlift,2,160.0,,,,,false,,1
+2026-10-05 19:00:00 +0000,Conventional Deadlift,1,175.0,,,,,false,,1
+2026-10-05 19:00:00 +0000,Pull-Up,7,0.0,,,,,false,,1
+2026-10-08 17:50:00 +0000,Barbell Overhead Press,5,55.0,,,,,false,,1
+2026-10-08 17:50:00 +0000,Close Grip Bench Press,10,75.0,,,,,false,,1
+2026-10-10 06:45:00 +0000,Front Squat,6,85.0,,,,,false,,1
+2026-10-10 06:45:00 +0000,Barbell Hip Thrust,10,110.0,,,,,false,,1
+2026-10-10 06:45:00 +0000,Bulgarian Split Squat,10,22.5,,,,,false,,2
+2026-10-12 19:25:00 +0000,Pendlay Row,8,75.0,,,,,false,,1
+2026-10-12 19:25:00 +0000,Lat Pulldown,12,70.0,,,,,false,,1
+2026-10-15 18:00:00 +0000,Barbell Bench Press,6,95.0,,,,,false,,1
+2026-10-15 18:00:00 +0000,Barbell Bench Press,4,105.0,,,,,false,,1
+2026-10-17 06:50:00 +0000,Barbell Back Squat,5,125.0,,,,,false,,1
+2026-10-17 06:50:00 +0000,Barbell Back Squat,3,140.0,,,,,false,,1
+2026-10-17 06:50:00 +0000,Romanian Deadlift,8,110.0,,,,,false,,1
+2026-10-19 18:40:00 +0000,Conventional Deadlift,3,140.0,,,,,false,,1
+2026-10-19 18:40:00 +0000,Conventional Deadlift,2,165.0,,,,,false,,1
+2026-10-19 18:40:00 +0000,Conventional Deadlift,1,180.0,,,,,false,,1
+2026-10-22 17:35:00 +0000,Barbell Overhead Press,5,57.5,,,,,false,,1
+2026-10-22 17:35:00 +0000,Assisted Dip,12,0.0,,,,,false,,1
+2026-10-24 06:40:00 +0000,Barbell Back Squat,5,130.0,,,,,false,,1
+2026-10-24 06:40:00 +0000,Barbell Back Squat,3,145.0,,,,,false,,1
+2026-10-24 06:40:00 +0000,Good Morning,10,50.0,,,,,false,,1
+2026-10-24 06:40:00 +0000,Nordic Hamstring Curl,7,0.0,,,,,false,,1
+2026-10-26 20:10:00 +0000,Meadows Row,10,35.0,,,,,false,,1
+2026-10-26 20:10:00 +0000,Wide Grip Lat Pulldown,12,70.0,,,,,false,,1
+2026-10-29 17:55:00 +0000,Barbell Bench Press,5,100.0,,,,,false,,1
+2026-10-29 17:55:00 +0000,Barbell Bench Press,3,110.0,,,,,false,,1
+2026-10-31 06:50:00 +0000,Barbell Back Squat,5,135.0,,,,,false,,1
+2026-10-31 06:50:00 +0000,Barbell Back Squat,3,150.0,,,,,false,,1
+2026-10-31 06:50:00 +0000,Barbell Back Squat,1,160.0,,,,,false,,1
+2026-11-02 18:45:00 +0000,Conventional Deadlift,3,145.0,,,,,false,,1
+2026-11-02 18:45:00 +0000,Conventional Deadlift,2,170.0,,,,,false,,1
+2026-11-02 18:45:00 +0000,Conventional Deadlift,1,185.0,,,,,false,,1
+2026-11-05 17:40:00 +0000,Barbell Overhead Press,5,60.0,,,,,false,,1
+2026-11-05 17:40:00 +0000,Close Grip Bench Press,10,80.0,,,,,false,,1
+2026-11-07 06:45:00 +0000,Front Squat,6,90.0,,,,,false,,1
+2026-11-07 06:45:00 +0000,Barbell Hip Thrust,10,120.0,,,,,false,,1
+2026-11-09 19:15:00 +0000,Pendlay Row,8,80.0,,,,,false,,1
+2026-11-09 19:15:00 +0000,Lat Pulldown,12,75.0,,,,,false,,1
+2026-11-12 17:50:00 +0000,Barbell Bench Press,5,105.0,,,,,false,,1
+2026-11-12 17:50:00 +0000,Barbell Bench Press,3,115.0,,,,,false,,1
+2026-11-14 06:55:00 +0000,Barbell Back Squat,5,140.0,,,,,false,,1
+2026-11-14 06:55:00 +0000,Barbell Back Squat,3,155.0,,,,,false,,1
+2026-11-14 06:55:00 +0000,Barbell Back Squat,1,165.0,,,,,false,,1
+2026-11-16 18:50:00 +0000,Conventional Deadlift,3,150.0,,,,,false,,1
+2026-11-16 18:50:00 +0000,Conventional Deadlift,2,175.0,,,,,false,,1
+2026-11-16 18:50:00 +0000,Conventional Deadlift,1,190.0,,,,,false,,1
+2026-11-19 17:45:00 +0000,Barbell Overhead Press,5,62.5,,,,,false,,1
+2026-11-21 06:50:00 +0000,Barbell Back Squat,5,145.0,,,,,false,,1
+2026-11-21 06:50:00 +0000,Barbell Back Squat,3,160.0,,,,,false,,1
+2026-11-21 06:50:00 +0000,Barbell Back Squat,1,170.0,,,,,false,,1
+2026-11-23 19:50:00 +0000,Meadows Row,10,40.0,,,,,false,,1
+2026-11-23 19:50:00 +0000,Wide Grip Lat Pulldown,12,75.0,,,,,false,,1
+2026-11-26 17:40:00 +0000,Barbell Bench Press,5,110.0,,,,,false,,1
+2026-11-26 17:40:00 +0000,Barbell Bench Press,3,120.0,,,,,false,,1
+2026-11-26 17:40:00 +0000,Barbell Bench Press,1,125.0,,,,,false,,1
+2026-11-28 06:45:00 +0000,Barbell Back Squat,5,150.0,,,,,false,,1
+2026-11-28 06:45:00 +0000,Barbell Back Squat,3,165.0,,,,,false,,1
+2026-11-28 06:45:00 +0000,Barbell Back Squat,1,175.0,,,,,false,,1
+2026-11-30 18:30:00 +0000,Conventional Deadlift,3,155.0,,,,,false,,1
+2026-11-30 18:30:00 +0000,Conventional Deadlift,2,180.0,,,,,false,,1
+2026-11-30 18:30:00 +0000,Conventional Deadlift,1,195.0,,,,,false,,1
+2026-11-30 18:30:00 +0000,Pull-Up,9,0.0,,,,,false,,1
+2026-11-30 18:30:00 +0000,Plank Hold,0,0.0,60,,,,false,,0
