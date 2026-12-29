@@ -1524,7 +1524,8 @@ def limit_numbers(goals: list, loaded: dict, today: date, charts: bool = False, 
     """Where each open goal with limits stands, by the figure a goal of its kind reads: what it is of, its limits, latest, kept
     (None: nobody knows, or they are still on the way to it, _on_the_way), since (the day it has been past one from) and line, the sentence. It has no target, no pace, no
     status and no day it may be reached. loaded: load_numbers for these goals. latest is unrounded; for a kind whose figures
-    are an order it is the grade itself, as its limits are. charts: add the path, now_basis, the limits as figures (edges)
+    are an order it is the grade itself, as its limits are. charts: add how it stands in one word (stands: kept, past, coming or not
+    known), the path, now_basis, the limits as figures (edges)
     and in words (ends), and whether latest is shown one place finer (widened). asked and names: as goal_numbers has them."""
     out, asked = [], asked or today
     for g in goals:
@@ -1547,6 +1548,7 @@ def limit_numbers(goals: list, loaded: dict, today: date, charts: bool = False, 
             "start_date": g.start_date.isoformat(), "target_date": g.target_date and g.target_date.isoformat(),
             "revision": g.revision}
         if charts:
+            numbers["stands"] = "coming" if coming else "not known" if past is None else "past" if past else "kept"
             first = min(g.start_date, today - timedelta(days=SILENT_DAYS - 1))  # one set today has a line too
             series = [] if not row.amount else row.stood(g, loaded, today, first) if row.stood \
                 else metrics.goal_now_series(row.now, points, today, first)

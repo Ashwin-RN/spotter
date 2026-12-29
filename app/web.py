@@ -5223,7 +5223,8 @@ GOAL_LEGEND = (
 
 
 # A limit's card: what its tag says, by kept, and the side it is past, in its own words. Never reached, and never behind.
-LIMIT_TAGS = {True: ("Kept", "tag-good"), False: ("Not kept", "tag-behind"), None: ("Not known", "tag-nodata")}
+LIMIT_TAGS = {"kept": ("Kept", "tag-good"), "past": ("Not kept", "tag-behind"), "coming": ("On the way", "tag-nodata"),
+              "not known": ("Not known", "tag-nodata")}
 LIMIT_LEGEND = (
     (('<polyline class="series" ', '<circle class="dot is-latest" '), "key line", "Actual"),
     (('<line class="goal" ',), "key line goal", "Limit"),
@@ -5231,9 +5232,9 @@ LIMIT_LEGEND = (
 
 
 def limit_words(limit: dict, units=None) -> dict:
-    """One card's words for a goal with limits, from goal_charts' own fields: the now words, its tag and the tag's class, and
+    """One card's words for a goal with limits, from goal_charts' own fields (stands is how it stands in one word): the now words, its tag and the tag's class, and
     its line without the label, which is the card's title."""
-    tag, tag_class = LIMIT_TAGS[limit["kept"]]
+    tag, tag_class = LIMIT_TAGS[limit["stands"]]
     stands = limit["line"].removeprefix(limit["label"]).lstrip(":. ")
     return {"now": now_words(limit, units), "tag": tag, "tag_class": tag_class, "stands": f"{stands[:1].upper()}{stands[1:]}"}
 
