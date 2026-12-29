@@ -199,7 +199,7 @@ from app.services import account as account_checks, asks, body, common, consent,
 from app.services import days as days_, glance as page_glance
 from app.services import progress as progress_data
 from app.services import export as export_service
-from app.services import feedback as feedback_service
+from app.services import feedback as feedback_service, food as food_service
 from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules, usda
 from app.services import import_parts, spells, targets as amounts_kept
 from app.services import memory, wants as kept_wants
@@ -3479,7 +3479,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 prev_day=prev_day, next_day=next_day,
                 strip=day_strip(request.query_params), form_error=form_error or {},
                 meals=MEALS,
-                source_lines=SOURCE_LINES, measurement_quantity=measurement_quantity, peaks=page_glance.peaks(day["sessions"]),
+                source_line=lambda entry: " ".join(food_service.whose(entry, SOURCE_LINES)), measurement_quantity=measurement_quantity, peaks=page_glance.peaks(day["sessions"]),
                 food=food, cardio=cardio,
                 # The side cards: a measurement's name, the fold-outs' choices (each activity, each kind
                 # with its unit), and whether any cardio row says No estimate, for the footnote.
@@ -3490,7 +3490,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 # The Food card: each entry's lines, the estimates row's condition, the fold-out's choices,
                 # what was typed into it before an error, and the marks that send it open (?add=food).
                 food_name=food_name, food_note=food_note, serving_words=serving_words,
-                has_estimate=any(e.get("source") == "claude_estimate"
+                has_estimate=any(e.get("estimated")
                                  for meal in ((food or {}).get("meals") or {}).values() for e in meal),
                 # The macros (contract macros-and-asking.md): each entry's line, and Confirm.
                 macro_line=macro_line, day_holds_macros=holds_macros(food),
@@ -4092,7 +4092,7 @@ async def edit_page(request: Request) -> Response:
                 revision=revision, event_words=event_words(entry) if kind == "measurement" else None,
                 meal_choices=MEAL_CHOICES,
                 activity_choices=[(name, name) for name in activities],
-                source_words=SOURCE_WORDS, estimate_kcal=estimate["kcal"] if estimate else None,
+                whose=food_service.whose, estimate_kcal=estimate["kcal"] if estimate else None,
                 shows_estimate=estimate is not None, portion_limit=rules.TEXT_LIMITS["portion"],
                 notes_box=NOTES_BOX)
 
@@ -4216,14 +4216,13 @@ def edit_changes(kind: str, entry: dict, form, units=None) -> dict:
 def confirmable(entry: dict) -> bool:
     """Whether a food entry offers Confirm: its kcal is an estimate, or its macros are (macros-and-asking.md,
     decision 4: a label's kcal with the assistant's protein)."""
-    return entry.get("source") == "claude_estimate" or entry.get("macros_estimated") is True
+    return bool(entry.get("estimated")) or entry.get("macros_estimated") is True
 
 
 def confirmed_changes(entry: dict) -> dict:
-    """What Confirm sends edit_entry: the kcal, only when it is an estimate (a kcal edit of a saved or USDA food's
-    entry would clear its link), and each macro the entry holds, at its own value, so the mark becomes false: the
+    """What Confirm sends edit_entry: the kcal, only when it is an estimate, and each macro the entry holds, at its own value, so the mark becomes false: the
     person confirmed the line they saw."""
-    changes = {"kcal": entry["kcal"]} if entry.get("source") == "claude_estimate" else {}
+    changes = {"kcal": entry["kcal"]} if entry.get("estimated") else {}
     if entry.get("macros_estimated") is True:
         changes.update({m: entry[m] for m in rules.MACROS if entry.get(m) is not None})
     return changes
@@ -4366,7 +4365,9 @@ def meal_item_words(item: dict) -> str:
         words += f", {amount}{NBSP}{'serving' if amount == '1' else 'servings'}"
     elif item.get("grams") is not None:
         words += f", {formatting.show(item['grams'], 'grams', page=True)}"
-    return words
+    elif item.get("portion"):
+        words += f", {item['portion']}"
+    return words + (f", {SOURCE_WORDS['claude_estimate']}" if item.get("estimated") else "")
 
 
 def food_key(name: object) -> str:

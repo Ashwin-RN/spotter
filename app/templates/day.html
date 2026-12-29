@@ -64,7 +64,7 @@
   {% for meal in eaten.meals %}
   <details data-meal="{{ loop.index0 }}" data-name="{{ meal.name|capitalize }}" data-figure="{{ meal.kcal|show("kcal") }}"><summary><span>{{ meal.name|capitalize }}</span> <b>{{ meal.kcal|show("kcal", unit=False) }}<span class="sr"> kcal</span></b></summary><ul class="inside">
     {% for f in meal.entries %}
-    {% set served, note, macros, source = serving_words(f), food_note(f), macro_line(f, day_holds_macros), source_lines.get(f.source, f.source) %}
+    {% set served, note, macros, source = serving_words(f), food_note(f), macro_line(f, day_holds_macros), source_line(f) %}
     <li><span class="entry-name">{{ food_name(f) }}</span> <span>{{ f.kcal|show("kcal") }}</span>
       <small>{% if served or f.portion %}{{ [served, f.portion]|select|join(", ") }}. {% endif %}{% if macros %}{{ macros }}. {% endif %}{{ source }}{% if note %} {{ note }}{% endif %}</small>
       {{ parts.entry_note(f.notes) }}{{ acts("food_entry", f, confirmable(f)) }}</li>

@@ -123,9 +123,6 @@ NEAR_MISSES = {
     "lift": dict.fromkeys(("weight", "weight_lbs", "lbs", "lb", "kg", "weight_kgs"), _SET_WEIGHT),
     "log_bodyweight": dict.fromkeys(("weight", "weight_kg", "weight_lb", "lbs"), _BODY_WEIGHT),
     "update_settings": {"length_unit": "Spotter keeps body sizes in cm: there is no length unit to set."},
-    # save_food's items (macros-and-asking.md, decision 10): a meal holds no estimate.
-    "item": {"estimated": "If the kcal is the person's own, send the item without estimated; else ask them for it. "
-                          "Nothing was saved."},
     # log's (contract log-and-guide.md): a part's or a kind's own field sent at log's top, in route's own words for
     # the same mistake; and a part's near misses, as a set's and a cardio session's are.
     "log": {**dict.fromkeys(("movement", "exercise", "sets", "weight_kg", "weight_lb", "reps", "time_s", "distance_m",
@@ -293,8 +290,7 @@ class FoodEntryIn(BaseModel):
 
 
 # save_food's items: a saved meal's foods (contract macros-and-asking.md, decision 8). Each is a saved food, a USDA
-# food or the person's own number: never an estimate (decision 10). The field words are FoodEntryIn's where they mean
-# the same.
+# food, the person's own number or an estimate, marked as one. The field words are FoodEntryIn's where they mean the same.
 class MealItemIn(BaseModel):
     """One food of a saved meal."""
 
@@ -309,9 +305,14 @@ class MealItemIn(BaseModel):
     description: str | None = Field(
         default=None, description="The food, in the person's words, when it is sent with kcal: no id.")
     kcal: Number | None = Field(default=None, description="The person's own calories for it, 0 to 5,000.")
+    estimated: StrictBool | None = Field(
+        default=None, description="true when you worked its kcal out, always. Then send portion too.")
+    portion: str | None = Field(default=None, description="How much of it, in the person's words. Needed with estimated true.")
     protein_g: Number | None = Field(default=None, description="The person's own protein in grams for it.")
     carbs_g: Number | None = Field(default=None, description="The person's own carbs in grams for it.")
     fat_g: Number | None = Field(default=None, description="The person's own fat in grams for it.")
+    macros_estimated: StrictBool | None = Field(
+        default=None, description="true when you worked these grams out. Left out, they are what the kcal is.")
 
 
 # ---------------------------------------------------------------- the five log functions
@@ -1311,7 +1312,10 @@ class MealItemOut(BaseModel):
     protein_g: float | None = Field(default=None, description="Its protein in grams, or null.")
     carbs_g: float | None = Field(default=None, description="Its carbs in grams, or null.")
     fat_g: float | None = Field(default=None, description="Its fat in grams, or null.")
-    source: str = Field(description="Where its numbers came from: you_said, saved_food or usda.")
+    source: str = Field(description="Where its numbers came from: you_said, claude_estimate, saved_food or usda.")
+    portion: str | None = Field(default=None, description="How much of it, in the person's words. Absent when not said.")
+    estimated: bool | None = Field(default=None, description="True when its calories are an estimate. Absent when not.")
+    macros_estimated: bool | None = Field(default=None, description="True when its grams are an estimate. Absent when not.")
     saved_food_id: int | None = Field(default=None, description="The saved food it is, or null.")
     servings: float | None = Field(default=None, description="Servings of that saved food, or null.")
     usda_fdc_id: int | None = Field(default=None, description="The USDA food it is, or null.")
@@ -1329,6 +1333,10 @@ class SavedFood(BaseModel):
     fat_g_per_serving: float | None = Field(default=None, description="Fat in grams in one serving, or null.")
     items: list[MealItemOut] | None = Field(
         default=None, description="A saved meal's foods, each with its numbers in the meal; null for a plain food.")
+    estimated: bool | None = Field(
+        default=None, description="True when its calories, or a part of a meal's, are an estimate: each entry logged from it "
+                                  "is one too. Absent when not.")
+    macros_estimated: bool | None = Field(default=None, description="The same of its protein, carbs and fat.")
 
 
 class SavedFoodLinks(BaseModel):

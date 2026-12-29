@@ -1136,14 +1136,9 @@ def portion_missing(where: str) -> dict:
                  + NOT_LOGGED)
 
 
-def meal_item_refused(where: str, why: str) -> dict:
-    """An item a saved meal does not take: a meal inside a meal, or an estimate (macros-and-asking.md, decision 10)."""
-    if why == "meal":
-        return error("invalid_field", f"{where} is a saved meal itself.",
-                     "Send that meal's foods as items instead.")
-    return error("invalid_field", f"{where}: estimated was sent.",
-                 "If the kcal is the person's own, send the item without estimated; else ask them for it. "
-                 "Nothing was saved.")
+def meal_in_a_meal(where: str) -> dict:
+    """An item a saved meal does not take: a meal inside a meal (macros-and-asking.md, decision 10)."""
+    return error("invalid_field", f"{where} is a saved meal itself.", "Send that meal's foods as items instead.")
 
 
 def match_meal(name, where: str = "") -> tuple[str | None, dict | None]:

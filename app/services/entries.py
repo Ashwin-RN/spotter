@@ -904,7 +904,7 @@ def _confirmed(e: Edit) -> set:
     if _worked_out(e):
         return {field for field, theirs in (("kcal", row.source == "you_said"), *((m, row.macros_estimated is False)
                 for m in rules.MACROS)) if theirs and new.get(field) is not None}
-    kcal = {"kcal"} & set(new) if row.source == "claude_estimate" else set()
+    kcal = {"kcal"} & set(new) if row.estimated else set()
     return kcal | (_all_macros(row, new) if row.macros_estimated is True else set())
 
 
@@ -923,7 +923,7 @@ def _amount(e: Edit) -> dict | None:
     if of and "kcal" not in numbers:
         return error("invalid_field", f"The portion was sent with no {of[0]}: this entry's numbers are worked out from its "
                                       f"{of[0]}.", f"Send {of[0]} with the new amount, and Spotter works the numbers out.")
-    guesses = {f for f in ("kcal",) if row.source == "claude_estimate"} | {
+    guesses = {f for f in ("kcal",) if row.estimated} | {
         m for m in rules.MACROS if row.macros_estimated and getattr(row, m) is not None}
     if guesses - numbers:
         lacks = _names(guesses - numbers)
@@ -975,8 +975,10 @@ def _marks(e: Edit) -> None:
     """Whose number a food's kcal and macros are, once one is edited."""
     row, notes, guess = e.row, [e.note], _worked_out(e)
     if "kcal" in e.changed and "kcal" not in e.worked_out:  # the person's number, unless the call says it was worked out
-        row.source, row.estimated = ("claude_estimate", True) if guess else ("you_said", False)
-        row.saved_food_id = row.servings = row.usda_fdc_id = row.grams = None
+        row.estimated = guess
+        if e.new["kcal"] != e.old["kcal"] or not food.amount_of(row):  # a food's own number, confirmed, is still the food's
+            row.source = "claude_estimate" if guess else "you_said"
+            row.saved_food_id = row.servings = row.usda_fdc_id = row.grams = None
         notes.append(ESTIMATE_NOTE if guess else KCAL_NOTE)
     if set(rules.MACROS) & (set(e.changed) - e.worked_out):
         if all(getattr(row, m) is None for m in rules.MACROS):

@@ -483,14 +483,14 @@
     estimated_kcal: "Spotter's calorie estimate", estimate_weight_kg: "The body weight Spotter's estimate used, in kg",
     protein_g: "Protein, in grams", carbs_g: "Carbs, in grams", fat_g: "Fat, in grams",
     portion: "Portion eaten, as written", portion_unit: "Portion's unit, written after the portion",
-    source: "Who gave the calories, as Spotter writes it", macros_estimated: "Spotter's mark: macros estimated",
+    source: "Who gave the calories, as Spotter writes it", estimated: "Spotter's mark: calories estimated", macros_estimated: "Spotter's mark: macros estimated",
     servings: "Servings of a saved food", grams: "Grams of a USDA food", usda_fdc_id: "USDA food id",
     session: "Its session: dated from lift_sessions.csv, and sent as the session's id in the app"
   };
-  // A Spotter export's own words on a food entry: who gave its number, its macros' mark, and a saved or USDA food's
+  // A Spotter export's own words on a food entry: who gave its number, its marks of an estimate, and a saved or USDA food's
   // amount and id, sent as written only for a Spotter file (imports._food_kept). The saved food's own id is not sent:
   // saved foods are not imported, so it would name nothing in this account.
-  var SPOTTER_FOOD = ["source", "macros_estimated", "servings", "grams", "usda_fdc_id"];
+  var SPOTTER_FOOD = ["source", "estimated", "macros_estimated", "servings", "grams", "usda_fdc_id"];
   function spotterFood(entry) { return !!(entry.shape && entry.shape.source === "spotter" && entry.kind === "food"); }
   // A Spotter export's own notes column on a weigh-in or a food, sent as it stands. The other kinds take one of any file.
   function spotterNoted(entry) {
@@ -700,7 +700,7 @@
       test: function (h) { return all(h, ["id", "date", "meal", "description", "kcal", "deleted_at"]); },
       fields: { date: "date", meal: "meal", description: "description", kcal: "kcal", deleted_at: "deleted",
         protein_g: "protein_g", carbs_g: "carbs_g", fat_g: "fat_g", portion: "portion", source: "source",
-        macros_estimated: "macros_estimated", servings: "servings", grams: "grams", usda_fdc_id: "usda_fdc_id", notes: "notes" } },
+        estimated: "estimated", macros_estimated: "macros_estimated", servings: "servings", grams: "grams", usda_fdc_id: "usda_fdc_id", notes: "notes" } },
     { id: "spotter_cardio", app: "Spotter", source: "spotter", verified: true, kind: "cardio", format: "iso", units: { distance_unit: "km" },
       test: function (h) { return all(h, ["id", "date", "exercise", "minutes", "distance_km", "deleted_at"]); },
       fields: { id: "source_id", date: "date", exercise: "exercise", minutes: "minutes", distance_km: "distance", incline_pct: "incline_pct", speed_kmh: "speed",

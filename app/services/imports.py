@@ -197,7 +197,7 @@ FOOD_FIELDS = ("description", "kcal", "meal")
 BOUND_FOOD_FIELDS = (*FOOD_FIELDS, *rules.MACROS, "portion", "notes")
 # A Spotter export read back (namespace spotter): who supplied the number, the macros' mark, and a saved or USDA food's
 # amount and USDA id, as its food_entries.csv names them (_food_kept).
-SPOTTER_FOOD_FIELDS = (*BOUND_FOOD_FIELDS, "source", "macros_estimated", "servings", "grams", "usda_fdc_id")
+SPOTTER_FOOD_FIELDS = (*BOUND_FOOD_FIELDS, "source", "estimated", "macros_estimated", "servings", "grams", "usda_fdc_id")
 CALL_FIELDS = ("rows", "dry_run", "weight_unit", "distance_unit", "length_unit")
 BOUND_FIELDS = (*CALL_FIELDS, "token", "source", "own")
 NAMESPACE = re.compile(r"[a-z0-9][a-z0-9_.-]{0,31}")  # a source's namespace: the app, such as hevy
@@ -845,6 +845,7 @@ def _food_kept(item: dict, entry: dict, spotter: bool, where: str) -> tuple[dict
     (Stage 9, fix job F). Nothing is estimated or worked out: each number is the file's.
     The macros' mark: null with no macro. Another app's macros are the file's numbers, so false. A Spotter export's
     mark is its own, true or false; left blank, true, as log reads a mark left out.
+    Its mark of the kcal is of a saved food's entry alone: every other source says it by itself.
     Who supplied the number: another app's file, and a Spotter row with no source, stays you_said with estimated
     false: the model has no value for "from a file", and the entry's logged_by import
     says where it came from. A Spotter row keeps its source: you_said, claude_estimate (estimated true), saved_food
@@ -853,16 +854,19 @@ def _food_kept(item: dict, entry: dict, spotter: bool, where: str) -> tuple[dict
     errors, out = [], dict(entry)
     held = any(out[m] is not None for m in rules.MACROS)
     out["macros_estimated"] = (True if held else None) if spotter else (False if held else None)
-    if spotter and held and not _blank(item.get("macros_estimated")):
-        mark = item["macros_estimated"]
+    marks = {}
+    for field in ("estimated", "macros_estimated") if spotter else ():
+        if _blank(item.get(field)):
+            continue
+        mark = item[field]
         text = mark.strip().casefold() if isinstance(mark, str) else mark
-        if text in (True, "true"):
-            out["macros_estimated"] = True
-        elif text in (False, "false"):
-            out["macros_estimated"] = False
+        if text in (True, "true", False, "false"):
+            marks[field] = text in (True, "true")
         else:
-            errors.append(rules.error("invalid_field", f"{where}: macros_estimated '{rules.quote(mark)}' is not true or "
-                                                       "false.", "Send macros_estimated as true or false, or leave it out."))
+            errors.append(rules.error("invalid_field", f"{where}: {field} '{rules.quote(mark)}' is not true or false.",
+                                      f"Send {field} as true or false, or leave it out."))
+    if held:
+        out["macros_estimated"] = marks.get("macros_estimated", out["macros_estimated"])
     source = None
     if spotter and not _blank(item.get("source")):
         source = item["source"].strip() if isinstance(item["source"], str) else item["source"]
@@ -891,7 +895,8 @@ def _food_kept(item: dict, entry: dict, spotter: bool, where: str) -> tuple[dict
     if errors:
         return None, errors
     if source is not None:
-        out["source"], out["estimated"] = source, source == "claude_estimate"
+        out["source"] = source
+        out["estimated"] = source == "claude_estimate" or (source == "saved_food" and marks.get("estimated", False))
     return out, []
 
 

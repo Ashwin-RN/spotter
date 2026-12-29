@@ -2749,6 +2749,9 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                         "left out.")] = None,
         kcal_per_serving: Annotated[Number | None, Field(
             description="Calories in one serving, as the person gave them, 0 to 5,000. Needed but with items.")] = None,
+        estimated: Annotated[StrictBool | None, Field(
+            description="true when you worked the kcal out yourself, always: each entry logged from it is then marked as an "
+                        "estimate. Leave out when the person or a label gave it. Not with items: each has its own.")] = None,
         grams_per_serving: Annotated[Number | None, Field(description="Grams in one serving, if known.")] = None,
         protein_g_per_serving: Annotated[Number | None, Field(
             description="Protein in grams in one serving, as the person gave it, 0 to 1,250. Not with items. Left "
@@ -2759,15 +2762,18 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         fat_g_per_serving: Annotated[Number | None, Field(
             description="Fat in grams in one serving, as the person gave it, 0 to 555. Not with items. Left out, a "
                         "saved one is kept; null clears it.")] = not_sent(),
+        macros_estimated: Annotated[StrictBool | None, Field(
+            description="true when you worked the protein, carbs and fat out yourself. Left out, they are what the kcal "
+                        "is.")] = None,
         items: Annotated[list[MealItemIn] | None, Field(
             description="A meal's foods, 2 to 30: a saved food by saved_food_id with servings, a USDA food by "
                         "usda_fdc_id with grams, or the person's own description and kcal, with any macros they gave. "
-                        "No estimate.")] = None,
+                        "A food you estimated goes with estimated true and its portion.")] = None,
         key: Key = None,
     ) -> Annotated[CallToolResult, shaped(save_result, True)]:
         # A macro sent as null is passed on, so the service clears it; one left out is not passed, so a saved one stays.
         data = {**_sent(name=name, serving_label=serving_label, kcal_per_serving=kcal_per_serving,
-                        grams_per_serving=grams_per_serving,
+                        grams_per_serving=grams_per_serving, estimated=estimated, macros_estimated=macros_estimated,
                         items=None if items is None else [x.model_dump(exclude_none=True) for x in items]),
                 **_nullable(protein_g_per_serving=protein_g_per_serving, carbs_g_per_serving=carbs_g_per_serving,
                             fat_g_per_serving=fat_g_per_serving)}

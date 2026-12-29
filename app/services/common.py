@@ -105,6 +105,7 @@ from app.calllog import KEY_HOURS, REQUEST_ID, VERSION_DAYS
 from app.fitness_store import ActivitySession as LiftSession, ActivitySet as LiftSet
 from app.models import CALLERS, STATUSES, CallLog, Exercise, ExerciseAlias, User, WriteKey
 from app.rules import as_sent, error, keep, quote, span, to_float
+from migrations import guess_v1
 from migrations.notes_v1 import TABLES as NOTED_LATER
 
 log = logging.getLogger("spotter.common")
@@ -1028,9 +1029,11 @@ HIDDEN_COLUMNS = ("user_id", "dedupe_key")
 
 def _nothing_said(row) -> dict:
     """{column: what it holds with nothing in it}, for the columns that a row's dict and a version have only when there is
-    something in them: the notes of a table that gained them with 0035, and of day_fact, and the details 0037 added."""
+    something in them: the notes of a table that gained them with 0035, and of day_fact, the details 0037 added, and the
+    marks of an estimate 0041 gave a saved food."""
     table = row.__table__
-    return {**({"notes": ""} if table.name in GAINED_NOTES else {}), **({"details": None} if "details" in table.c else {})}
+    return {**({"notes": ""} if table.name in GAINED_NOTES else {}), **({"details": None} if "details" in table.c else {}),
+            **(dict.fromkeys(guess_v1.MARKS, False) if table.name == guess_v1.TABLE else {})}
 
 
 def row_dict(row, hidden=HIDDEN_COLUMNS) -> dict:
@@ -1042,7 +1045,7 @@ def row_dict(row, hidden=HIDDEN_COLUMNS) -> dict:
         if column.name in hidden:
             continue
         value = getattr(row, column.key)
-        if column.name in empty and value in (None, ""):
+        if column.name in empty and value in (None, "", empty[column.name]):
             continue
         out[column.name] = value.isoformat() if isinstance(value, (date, datetime)) else value
     return out

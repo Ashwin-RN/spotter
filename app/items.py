@@ -642,7 +642,7 @@ def _workout(sets: list, session, today, units) -> str:
 def _foods(held: list, today, count=True) -> str:
     """'2 foods, 610 kcal, 370 kcal of it estimated, on Tue 22 Dec.'"""
     kcal = lambda of: formatting.show(sum(int(e.kcal) for e in of), "kcal")  # noqa: E731
-    guesses = [e for e in held if e.source == "claude_estimate"]
+    guesses = [e for e in held if e.estimated]
     parts = [_n(len(held), "food")] if count else []
     parts.append(kcal(held))
     if guesses:
