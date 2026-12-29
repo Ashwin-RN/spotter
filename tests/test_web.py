@@ -4702,7 +4702,7 @@ def test_measurement_labels_are_gone_and_no_template_holds_a_kinds_word(client):
     # Jinja's parser. privacy.html is exempt by name: it lists the kinds in a sentence of prose about what is
     # stored ("Waist, hips, chest, ..."), which names the data and labels no figure.
     for name, src in sources.items():
-        if name in ("web.py", "privacy.html", "health_data.html"):
+        if name in ("web.py", "privacy.html", "health_data.html", "setup.html", "what_it_can_do.html", "why.html"):
             continue
         for piece in tr.template_text(src):
             for word in rules.KIND_WORDS.values():

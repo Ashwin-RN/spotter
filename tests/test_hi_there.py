@@ -127,7 +127,7 @@ M = metrics
 HI_WORDS = (  # the words the owner approved on 2026-12-29, the same in every state
     "How to log your first workout with Spotter", "Start a new chat and say this:",
     "Set up Spotter with me, and use it for my diet and exercise in all our chats.", "Copy",
-    "Your AI asks a few short questions. You can skip any of them.",
+    "Your AI asks a few short questions. You can skip them. If it asks for your city, Spotter needs that one to get your day right.",
     "Log a workout or a meal", "You do not need special words. Write it the way you would text a friend.",
     '"I did squats and bench press today."', '"Went for a run this morning. Felt good."',
     '"Had eggs on toast and a coffee for breakfast."', '"Here\'s a photo of my lunch."', '"I weighed myself this morning."',
