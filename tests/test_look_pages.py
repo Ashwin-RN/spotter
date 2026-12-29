@@ -139,7 +139,8 @@ def test_with_the_calories_left_out_the_row_of_what_leads_says_what_does(site):
     assert re.findall(r'name="lead" value="(\w+)" checked', row(client, "lead")) == ["protein"]
 
 
-@pytest.mark.parametrize("asks, sent", [("hide", {}), ("chart", {"chart": "pie"}), ("colour", {"colour": "own", "colour_own": "red"})])
+@pytest.mark.parametrize("asks, sent", [("hide", {}), ("chart", {"chart": "pie"}), ("colour", {"colour": "own", "colour_own": "red"}),
+                                        ("colour", {"colour": "standard", "colour_own": "a\x00b"})])
 def test_what_was_refused_is_tied_to_its_words(site, asks, sent):
     client, _ = site
     [form] = [one for one in re.findall(r"<form.*?</form>", send(client, asks, **sent).text, re.DOTALL) if f'name="asks" value="{asks}"' in one]

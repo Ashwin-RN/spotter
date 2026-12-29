@@ -2664,7 +2664,8 @@ def look_sent(form) -> dict:
         out = {"show": shown, "hide": [word for word in look.COUNTED if word not in shown]}
         return {field: words for field, words in out.items() if words} | {"keep": True}
     value = str(form.get(asked) or "")
-    return {asked: str(form.get("colour_own") or "") if asked == "colour" and value == "own" else value, "keep": True}
+    own = str(form.get("colour_own") or "") if asked == "colour" else ""  # drawn with every choice of the row, so read with every one
+    return {asked: own if value == "own" or own and not re.fullmatch("#[0-9a-fA-F]{6}", own) else value, "keep": True}
 
 
 async def look_post(request: Request, user: User, form) -> Response:
