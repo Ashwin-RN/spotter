@@ -860,9 +860,10 @@ confusing, an idea.
   first goal when every question was already asked, and says that past history can be brought in from another app.
 - While nothing is logged, `whoami` carries `new_account_note`: no live entry, no saved food and no open goal.
 - Claude then gives the person `links.hi_there` once, last in the reply.
-- The link is a short read: what to say, what Spotter keeps and how to bring history over. It has nothing to fill in.
+- The link is a short read: what to say on a first day, how to fix a mistake and how to bring history over. It has
+  nothing to fill in.
 - The note goes after the first entry, saved food or open goal. It comes back if the account is emptied again.
-- `links.hi_there` is always there. Give it when the person asks what Spotter can do.
+- `links.hi_there` is always there. Give it when the person asks how to begin.
 
 ## Setting up
 

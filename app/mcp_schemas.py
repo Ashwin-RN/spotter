@@ -917,9 +917,9 @@ class WhoamiLinks(BaseModel):
     settings: str = Field(description="The Settings page: the person's account details.")
     home: str = Field(description="Spotter's home page.")
     hi_there: str = Field(
-        description="A short read for the person: what to say, what Spotter keeps and how to bring history over "
-                    "from another app. Give it when new_account_note is present, or when the person asks what "
-                    "Spotter can do.")
+        description="A short read for the person: what to say on a first day, how to fix a mistake and how to bring "
+                    "history over from another app. Give it when new_account_note is present, or when the person "
+                    "asks how to begin.")
 
 
 class SetupChoice(BaseModel):

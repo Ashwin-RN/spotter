@@ -161,8 +161,8 @@ TIME_ZONE_NOTE = ("No time zone is set, so today is the UTC date. Set it now wit
                   "yourself. The person has nothing to do.")
 # new_account_note, in its parts.
 NOTHING_LOGGED = "Nothing is logged on this account yet."
-HI_THERE = ("Give the person links.hi_there once, last in your reply: it is a short read on how to set up, "
-            "what to say and what Spotter works out. It has nothing to fill in.")
+HI_THERE = ("Give the person links.hi_there once, last in your reply: it is a short read on what to say on "
+            "a first day, how to fix a mistake and how to bring history over. It has nothing to fill in.")
 # The steps of a first day, in the order the hi there page lists them (contract first-day.md).
 SETUP_STEPS = ("time_zone", "weigh_in", "lift_session", "goal", "calorie_target", "sessions_target", "cardio_target",
                "saved_food", "routine", "import")

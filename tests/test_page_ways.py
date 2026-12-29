@@ -3,10 +3,11 @@ they are on the way to, and Sign out where the phone's bar has none."""
 
 import re
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app import config, services, users, web
+from app import config, db, services, users, web
 from tests.test_goal_aims import aim
 from tests.test_pieces_sign_in import LINK, back, change, door, fields_of, go, no_yes  # noqa: F401 - a fixture
 from tests.test_rebirth_memory import ok, site, switched  # noqa: F401 - fixtures
@@ -86,10 +87,17 @@ def test_the_browser_s_time_zone_is_saved_from_a_page_and_never_from_an_error(si
 
 # ---------------------------------------------------------------- words
 
-def test_a_day_s_limit_names_no_hour_of_somebody_else_s_day(db_session):
+@pytest.mark.parametrize("at, wait", [((0, 0), "24 hours"), ((12, 30), "12 hours"), ((22, 59), "2 hours"), ((23, 0), "1 hour"),
+                                      ((23, 59), "1 hour")])
+def test_a_day_s_limit_says_how_long_that_day_still_is(db_session, monkeypatch, at, wait):
+    now = datetime(2026, 12, 29, *at, tzinfo=timezone.utc)
+    monkeypatch.setattr(db, "utcnow", lambda: now)
     config.use_settings(replace(config.get_settings(), signups_per_day=0))
-    refused = users.create_user("one-too-many", None, None)
-    assert refused["error"] == "signups_closed" and "UTC" not in str(refused) and "24 hours" in refused["fix"]
+    for refused in (users.create_user("one-too-many", None, None), users.signups_closed()):
+        assert refused["error"] == "signups_closed" and refused["fix"] == f"Try again in {wait}."
+    config.use_settings(replace(config.get_settings(), signups_per_day=1))
+    monkeypatch.setattr(db, "utcnow", lambda: now + timedelta(hours=int(wait.split()[0])))
+    assert users.signups_closed() is None  # by then the count has begun again
 
 
 def test_a_range_they_are_on_the_way_to_says_so_and_one_nobody_knows_does_not(site):

@@ -77,9 +77,9 @@ class Moment:
 
 
 @pytest.mark.parametrize("small, words", [
-    (3.36, "a clear difference, but a small one: just under the 3.4 kg that counts."),
+    (3.36, "a clear difference, but a small one: 3.4 kg. It counts when it is over 3.4 kg."),
     (4.1, "a clear difference, but a small one: 3.4 kg, under the 4.1 kg that counts.")])
-def test_a_size_that_prints_as_the_least_that_counts_is_said_as_just_under_it(small, words):
+def test_a_size_that_prints_as_the_least_that_counts_is_said_with_what_would_count(small, words):
     def figure(value):
         return formatting.show(float(value), "bodyweight_derived")
     slight = chance.Slight(3.4, "shown")

@@ -2126,9 +2126,9 @@ def _slight_words(m: _Moment, slight: chance.Slight | None, one, other, small, f
     with the least that counts. One for every comparison here and of reads_details."""
     if slight is None:
         return f"{chance.NONE}."
-    said, counts = _small(m, slight, one, other, small, figure, quantity), f"under the {figure(small)} that counts"
-    alike = chance.small_words(figure(small), slight.of)  # the size and the least that counts, the same once rounded
-    return f"{f'{chance.SMALL}: just {counts}' if said == alike else f'{said}, {counts}'}. {around.NOT_WHY}"
+    said, least = _small(m, slight, one, other, small, figure, quantity), figure(small)
+    alike = said == chance.small_words(least, slight.of)  # the size and the least that counts, the same once rounded
+    return f"{said}{f'. It counts when it is over {least}' if alike else f', under the {least} that counts'}. {around.NOT_WHY}"
 
 
 def _claim_words(m: _Moment, want: Want, pair: _Pair, title: str, head: str, side: str, counts: str = "",
