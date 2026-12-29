@@ -447,14 +447,17 @@ def _summary(on, today, rows: list[FoodEntry], day: dict) -> str:
     ) + day_text(day)
 
 
+def total_text(day: dict) -> str:
+    """What was eaten in a day, and how much of it is a guess: "Day total 2,430 kcal, 980 kcal of it estimated." """
+    guess = f", {formatting.show(day['estimated_kcal'], 'kcal')} of it estimated" if day["estimated_kcal"] else ""
+    return f"Day total {formatting.show(day['total_kcal'], 'kcal')}{guess}."
+
+
 def day_text(day: dict) -> str:
     """The day's own sentences of a food log's summary, each with a space before it: ' Day total 2,430 kcal, 980 kcal
     of it estimated. 430 kcal over the 2,000 kcal target.', then the macros'."""
     kcal = lambda n: formatting.show(n, "kcal")  # noqa: E731
-    text = f" Day total {kcal(day['total_kcal'])}"
-    if day["estimated_kcal"]:
-        text += f", {kcal(day['estimated_kcal'])} of it estimated"
-    text += "."
+    text = f" {total_text(day)}"
     if day["remaining_kcal"] is not None:
         left, target = formatting.show(day["remaining_kcal"], "kcal_left"), kcal(day["target_kcal"])
         text += f" {left} {'the' if day['remaining_kcal'] < 0 else 'of the'} {target} target."
