@@ -105,8 +105,9 @@ person's last sign-out. A signed-in visit renews it at most once a RENEW_SECONDS
 Max-Age only when Keep me signed in was ticked (SessionCookie); otherwise it ends with the browser. Every non-GET
 route checks the CSRF token first.
 
-A link to /view opened signed out goes through the sign-in beside its state (VIEW_KEPT): the callback takes it out with
-the state and lands on it once, for an account may_land names. An entry's forms opened from such a page carry its link
+A link a chat gives, to /view or to a delete page, opened signed out goes through the sign-in beside its state (VIEW_KEPT,
+kept_link): the callback takes it out with the state and lands on it once, for an account may_land names. An entry's forms
+opened from a page of the record carry its link
 as back, and landing gives the address of every exit. Both are read by read_view and built again from what it read:
 nothing that was sent is ever an address.
 
@@ -163,7 +164,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache, partial
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from xml.sax.saxutils import escape as xml_escape
 from zoneinfo import ZoneInfo
 
@@ -348,8 +349,8 @@ STATE = "sign_in_state"
 PKCE_VERIFIER = "sign_in_verifier"  # D26: the PKCE verifier beside the state while SIGN_IN_PKCE is on, gone with it
 STATE_STARTED = "sign_in_started"  # D17: a signed-in start's own start time, beside the state, gone with it
 STATE_ASKER = "sign_in_asker"  # D31: the account a fresh sign-in was asked for, beside the state, gone with it
-# The link to a page of the record that was opened signed out, beside the state, gone with it: the whole path, /view or
-# /view?..., as links.view writes it, never empty. The sign-in page's address and form carry it under the same name.
+# The link of a chat's that was opened signed out, beside the state, gone with it: the whole path, as kept_link writes it,
+# never empty. The sign-in page's address and form carry it under the same name.
 VIEW_KEPT = "view"
 # What a browser keeps of one cookie, in bytes; it drops a longer one whole. COOKIE_REST: the most that the signature, its
 # time and the cookie's attributes take of it.
@@ -1272,7 +1273,6 @@ def mcp_headers_for(settings: Settings) -> dict[str, str]:
     return values
 
 
-def fallback(settings: Settings, mcp_app: ASGIApp) -> ASGIApp:
 def session_cookie(settings: Settings) -> dict:
     """What SessionCookie is built with, for every page that knows who is signed in."""
     https = settings.site_origin.startswith("https://")
@@ -1280,6 +1280,7 @@ def session_cookie(settings: Settings) -> dict:
             "max_age": SESSION_SECONDS, "same_site": "lax", "https_only": https}
 
 
+def fallback(settings: Settings, mcp_app: ASGIApp) -> ASGIApp:
     """Mounted at "/", last: /mcp, /.well-known and anything under them go to mcp_app, whose answers gain
     mcp_headers_for's headers where they set none of their own and are otherwise untouched. Every other path no
     route answered, by any method, gets the designed 404 with the page header."""
@@ -2020,6 +2021,27 @@ def kept_view(value: object, today: date | None = None) -> str | None:
     return None if ask is None else view_path(ask)
 
 
+def kept_link(value: object) -> str | None:
+    """A link a chat gives, as the sign-in's address, form or session carries it: its one path, built from what was read, or
+    None when it is none of them. A page of the record (kept_view), or the page that deletes one thing."""
+    named = DELETE_LINK.fullmatch(value) if isinstance(value, str) else None
+    if named is None:
+        return kept_view(value)
+    kind, entry_id = named.groups()
+    return on_page(links.delete_page(kind, int(entry_id))) if kind in (*DELETE_PAGE_KINDS, NOTE) and plain_id(entry_id) else None
+
+
+def to_sign_in(link: str) -> Response:
+    """To the sign-in page, which carries the link on (kept_link)."""
+    kept = kept_link(link)
+    return redirect(links.page("sign_in") + ("" if kept is None else f"?{urlencode({VIEW_KEPT: kept})}"))
+
+
+def signed_in_at(link: object) -> str:
+    """Where a sign-in ends: the link it was started from, else Today."""
+    return urljoin(links.page("today"), kept_link(link) or "")
+
+
 def days_shown(ask: pieces.Ask, today: date | None) -> list[tuple[date | None, date | None]]:
     """The first and the last day of each thing the page of this ask draws; None where it has no such end."""
     asked = [want for want in ask.wants if not want.out]
@@ -2051,7 +2073,7 @@ def shows_day(ask: pieces.Ask, on: date, today: date | None) -> bool:
 
 def landing(back: str | None, on: date | None, mark: tuple[str, str] | None, *, today: date | None = None,
             place: str | None = None, other: str | None = None) -> str:
-    """Where a person goes next: the one function that decides it, for every exit of an entry's pages and for the sign-in.
+    """Where a person goes next: the one function that decides it, for every exit of an entry's pages.
 
     back: the link to /view they came from, as it was sent. on: the day of the entry a write left. mark: what the page
     after it says (marked). today: the person's own. place: the entry's id on the page (entry_place).
@@ -2399,8 +2421,8 @@ async def sign_in(request: Request) -> Response:
     """The sign-in page (decision 3): the unticked Keep me signed in box and the button, a GET form to /sign-in/go.
     It sets no cookie. Signed in: on to Today, unless ?to= names an action of FRESH_TARGETS (D31): then the same page
     as Sign in again, its form carrying the action on. Anyone else gets the plain page whatever ?to= says. An owner
-    page's action is the owner's alone: for anyone else it is no action (owner_target). ?view= is a link to /view opened
-    signed out: its form carries it on, in its one form; someone signed in goes to it (landing). An action comes first."""
+    page's action is the owner's alone: for anyone else it is no action (owner_target). ?view= is a chat's link opened
+    signed out (kept_link): its form carries it on, in its one form; someone signed in goes to it. An action comes first."""
     user = await current_user(request)
     signed_in = user is not None
     to = owner_target(fresh_target(request.query_params.get("to")), user)
@@ -2408,8 +2430,8 @@ async def sign_in(request: Request) -> Response:
         return page(request, "sign_in.html", keep_words=KEEP_WORDS, privacy_line=PRIVACY_LINE, again=to)
     view = request.query_params.get(VIEW_KEPT)
     if signed_in:
-        return redirect(landing(view, None, None))
-    return page(request, "sign_in.html", keep_words=KEEP_WORDS, privacy_line=PRIVACY_LINE, view=kept_view(view))
+        return redirect(signed_in_at(view))
+    return page(request, "sign_in.html", keep_words=KEEP_WORDS, privacy_line=PRIVACY_LINE, view=kept_link(view))
 
 
 def cookie_holds(session: dict) -> bool:
@@ -2435,7 +2457,7 @@ async def sign_in_go(request: Request) -> Response:
     so a link cannot replace a sign-in under way. Then the address count (D19). With SIGN_IN_PKCE on (D26), a verifier
     is kept in the session beside the state and its S256 challenge is sent. An owner page's action is the owner's
     alone (owner_target). The provider's address (and the verifier) is built first, and the session written only once
-    it is built: a start that fails there leaves the session as it was. A link to /view sent along is kept beside the
+    it is built: a start that fails there leaves the session as it was. A chat's link sent along is kept beside the
     state (VIEW_KEPT), never in it, so the provider is told nothing of it. A start with none, or with an action, takes an
     earlier one's out. Signed in with no action: on to the link."""
     if request.headers.get("sec-fetch-site") in ("cross-site", "same-site") or request.method == "HEAD":
@@ -2446,7 +2468,7 @@ async def sign_in_go(request: Request) -> Response:
     if asker is None:
         to = None  # D31: only a signed-in person is asked again; anyone else signs in as usual
     elif to is None:
-        return redirect(landing(request.query_params.get(VIEW_KEPT), None, None))
+        return redirect(signed_in_at(request.query_params.get(VIEW_KEPT)))
     refused = gates_of(request).address(request)
     if refused is not None:
         return refused
@@ -2474,7 +2496,7 @@ async def sign_in_go(request: Request) -> Response:
     if verifier is not None:
         request.session[PKCE_VERIFIER] = verifier
     request.session.pop(VIEW_KEPT, None)  # and so does its link
-    view = kept_view(request.query_params.get(VIEW_KEPT)) if to is None else None
+    view = kept_link(request.query_params.get(VIEW_KEPT)) if to is None else None
     # A cookie too long is dropped whole, the state with it: the link is never the reason a sign-in fails.
     if view is not None and cookie_holds({**request.session, VIEW_KEPT: view}):
         request.session[VIEW_KEPT] = view
@@ -2564,7 +2586,7 @@ async def callback(request: Request) -> Response:
         if user.status != owner_service.SUSPENDED and (given["terms"] is None or given["health"] is None):
             return redirect(links.page("consent"))  # the boxes first (decision 7)
         # Decision 1: a person starts on Today, not Settings; or on the link they opened.
-        return redirect(landing(view if may_land(user, given) else None, None, None))
+        return redirect(signed_in_at(view if may_land(user, given) else None))
 
     closed = await _db(users.signups_closed, None, gates.signups.today())  # decision 21, D20: before anything is held
     if closed is not None:
@@ -4742,6 +4764,7 @@ DELETE_PAGE_NOTE = "Delete hides it. Undo on the next page brings it back."
 # A private note: its link page and its delete are the notes page's own
 # (context_web.note_delete_page and delete_note), and go back to it.
 NOTE = "context"
+DELETE_LINK = re.compile(re.escape(links.DELETE_PATH).replace(r"\{kind\}", "([a-z_]+)").replace(r"\{entry_id\}", "([0-9]+)"))
 
 
 def delete_line(kind: str, found: dict, today, units) -> tuple[str, list[str]]:
@@ -4776,12 +4799,12 @@ climb_words = context_activity.climb_words
 
 async def delete_entry_page(request: Request) -> Response:
     """GET: one of the person's own live entries, saved foods, routines or their program, with Delete and Keep it.
-    Signed out: sign in first. Any other kind, an id that is not plain, another person's entry or a deleted one: the
+    Signed out: sign in first, and back here. Any other kind, an id that is not plain, another person's entry or a deleted one: the
     one 404, as the edit and Foods pages answer."""
     user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
     kind, entry_id = request.path_params["kind"], request.path_params["entry_id"]
+    if user is None:
+        return to_sign_in(links.DELETE_PATH.format(kind=kind, entry_id=entry_id))
     if kind == NOTE:
         from app.context_web import note_delete_page
         return await note_delete_page(request, user, entry_id)
@@ -6012,8 +6035,7 @@ async def view_page(request: Request) -> Response:
     user = await current_user(request)
     sent = f"{links.VIEW_PATH}?{request.scope['query_string'].decode('latin-1')}"
     if user is None:
-        kept = kept_view(sent)
-        return redirect(links.page("sign_in") + ("" if kept is None else f"?{urlencode({VIEW_KEPT: kept})}"))
+        return to_sign_in(sent)
     today = users.today_for(user)
     ask = read_view(sent, today)
     if ask is None:

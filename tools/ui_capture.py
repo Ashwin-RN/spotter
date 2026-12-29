@@ -140,6 +140,8 @@ APP_PAGES = (
     # newest live row of that kind, filled once the four weeks are seeded (entry_ids).
     ("full-delete-session", "full", "/entries/lift_session/{lift_session}/delete", 200),
     ("full-delete-food", "full", "/entries/food_entry/{food_entry}/delete", 200),
+    ("full-delete-account", "full", "/settings/delete", 200),
+    ("full-not-found", "full", "/no-such-page", 404),
     ("new-settings", "new", "/settings", 200),
     ("new-today", "new", "/today", 200),
     ("new-progress", "new", "/progress", 200),
