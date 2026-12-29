@@ -129,7 +129,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, bears_on, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, looks, meaning, memory, question_card, routines, weight
+from app.services import asks, bears_on, by_name, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, looks, meaning, memory, question_card, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -216,7 +216,8 @@ WITH_ITEMS = ("log", "edit_entry", "restore_entry")
 # began), and the page they are drawn on. A delete has none: on most accounts it only gives a link.
 CARDS: dict[str, tuple[Callable[..., dict | None], str, str]] = {
     "log": (cards.of, card_page.ADDRESS, "log"), "edit_entry": (cards.of, card_page.ADDRESS, "log"),
-    "get_figures": (lambda account, _, answer, __: question_card.of(account, answer), card_page.ANSWER_ADDRESS, "question")}
+    "get_figures": (lambda account, _, answer, __: question_card.of(account, answer, *((_READ.get() or {}).get(name) for name in ("question", "show"))),
+                    card_page.ANSWER_ADDRESS, "question")}
 # Each card's page, for the app that asks for its address: name, title, what it is, today's address, any older build's, the page.
 CARD_PAGES = (
     ("logged", "The card for what was logged", "The page a chat app draws beside write_log's answer.",
@@ -2171,6 +2172,7 @@ def figures_work(show, over, account: int, from_date=None, to_date=None, context
     (page_reads.answer). A name that cannot be read is said beside the others, and refused when it is all there was. With a
     question, or what it is about: what bears on it too (bears_on), and show may be left out."""
     beside = None
+    sent_show, show = show, by_name.names(show)
     question, about, then = (None if blank(sent) else sent for sent in (question, about, then))
     if question is not None or about is not None:
         beside = bears_on.asked(account, question, about, show, then)
@@ -2209,7 +2211,7 @@ def figures_work(show, over, account: int, from_date=None, to_date=None, context
             " ".join([*whys, *again]) or f"Send show again with one of {', '.join(pieces.FALLBACK)}.", field="show")
     if beside is not None:  # their notes are among what bears on it, so context adds nothing
         return page_reads.answer(account, ask, missed, functools.partial(bears_on.begin, beside))
-    answer = page_reads.answer(account, ask, missed, functools.partial(bears_on.begin_quiet, show))
+    answer = page_reads.answer(account, ask, missed, functools.partial(bears_on.begin_quiet, sent_show))
     return with_fitting(answer, account, context, **page_reads.notes_of(account, ask)) if context else answer
 
 

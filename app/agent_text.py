@@ -93,6 +93,7 @@ _GOES = "about {about}. It goes along with answers about that{until}."
 NOTE_KEPT = {"limit": "Kept as a limit, " + _GOES, "aim": "Kept as an aim, " + _GOES,
              "trying": "Kept as something they are trying, " + _GOES, "fact": "Kept as a fact, " + _GOES,
              None: "Kept, " + _GOES}
+HELD_BACK = "A limit of theirs holds back {figures}. If they asked for it by name, send question too, their words as they said them."
 NOTE_UNSAID = "Spotter leaves out the numbers of {figures}, unless a question asks for them by name."
 NOTE_NO_END, NOTE_TO_DAY = " until they change it", " through {day}, and is found by a search after"
 NOTE_PAST = "Its last day, {day}, is past, so it goes along with no answer. A search by filters.about finds it."

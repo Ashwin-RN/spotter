@@ -15,6 +15,7 @@ for what stands beside it, and an assistant that got no limits knows whether the
 
 What the person never wants brought up (memory.unsaid) is left out of all of it and of the figures, and nothing says so. A
 figure asked for by its name is given."""
+import json
 import logging
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
@@ -813,9 +814,12 @@ def _read(b: _Beside, part: Part, unread: list[str]):
 def begin_quiet(show, m: page_reads._Moment) -> Callable[[dict], dict]:
     """begin for an answer with no question: nothing is put beside it, and what the person never wants brought up is left out of it
     as of any other. show: as it was sent, with the passes of the card that sent it."""
+    from app import agent_text  # here, not above: it imports the functions, which import this
     notes = _live(m.known("notes_kept", ()), m.today)
     m.unsaid = _unsaid(notes, by_name.given(m.user.id, notes, show=show))
-    return lambda out: out
+    held = ", ".join(sorted(subjects.figures_in(json.dumps(by_name.names(show))) & m.unsaid)).replace("-", " ")
+    said = agent_text.HELD_BACK.format(figures=held) if held else None
+    return lambda out: {**out, "note": " ".join(filter(None, (said, out.get("note"))))} if said else out
 
 
 def begin(asked_: Asked, m: page_reads._Moment) -> Callable[[dict], dict]:
