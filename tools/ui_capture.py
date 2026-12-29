@@ -229,6 +229,8 @@ SWITCHED_PAGES = (
     ("record-day", "record", "/day/{past}", 200),
     ("record-day-waits", "record", "/day/{waits}", 200),
     ("record-edit-ride", "record", "/entries/cardio_entry/{ride}/edit", 200),
+    ("record-edit-guess", "record", "/entries/food_entry/{guess}/edit", 200),
+    ("record-foods", "record", "/foods", 200),
     ("record-progress", "record", "/progress", 200),
     ("record-lift", "record", "/progress/bench-press", 200),
     ("record-goals", "record", "/goals", 200),
@@ -1081,14 +1083,14 @@ def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
     not all of its food was logged. Every value is worked out from its day, so 2 runs of one day are the same.
     {past}: the last day with a workout before today; {past_week}: 6 days before it; {goal}: the lift's goal; {own}: the
     own exercise's id; {waits}: a day with a set that waits for a yes; {ahead}: a day 8 weeks on; {flu}, {trip}, {cut} and
-    {cut_before}: things that happened; {ride}: a ride with a time moving."""
+    {cut_before}: things that happened; {ride}: a ride with a time moving; {guess}: a snack on {past} of a saved meal with a guess in it."""
     from datetime import datetime, timedelta, timezone
 
     from sqlalchemy import select
 
     from app import db, details, fitness_store, measure_store, rules, weight_store
     from app.models import Exercise
-    from app.services import day_facts, exercises_own, goals, happened, lifts
+    from app.services import day_facts, exercises_own, food as food_service, goals, happened, lifts
 
     def done(result: dict) -> dict:
         if "error" in result or "errors" in result:
@@ -1225,11 +1227,17 @@ def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
     slip = lifts.log_lifts(user_id, {"date": waits, "sets": [{"exercise": "Back Squat", "weight_kg": 215, "reps": 5}]}, "claude")
     if slip.get("error") != "ask_first":
         raise RuntimeError(f"no set waits: {slip}")
+    done(food_service.save_food(user_id, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120}, "claude"))
+    meal = done(food_service.save_food(user_id, {"name": "Tea and a samosa", "items": [
+        {"description": "Tea with milk", "kcal": 60}, {"description": "Samosa", "kcal": 260, "estimated": True, "portion": "1 large"}]},
+        "claude"))["food"]["id"]
+    guess = done(food_service.log_food(user_id, {"date": past.isoformat(), "entries": [{"meal": "snack", "saved_food_id": meal, "servings": 1}]},
+                               "claude"))["ids"][0]
     Cardio = fitness_store.ActivityCardio
     with db.new_session() as s:
         ride = s.scalar(select(Cardio.id).where(Cardio.user_id == user_id, Cardio.details.like("%moving_min%"))
                         .order_by(Cardio.date.desc()).limit(1))
-    return {"ride": ride, "past": past.isoformat(), "past_week": (past - timedelta(days=6)).isoformat(), "goal": lift, "own": own,
+    return {"ride": ride, "guess": guess, "past": past.isoformat(), "past_week": (past - timedelta(days=6)).isoformat(), "goal": lift, "own": own,
             "waits": waits, "ahead": (today + timedelta(days=56)).isoformat(), "flu": flu, "trip": trip, "cut": cut,
             "cut_before": cut_before}
 
