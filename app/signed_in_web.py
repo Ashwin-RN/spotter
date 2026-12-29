@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from datetime import date
 
 from app import charts, drawn, formatting
+from app.look import STANDARD, Look
 from app.services import glance
 from app.services import goals as goal_rules, targets
 from app.services.lifts import whole_sets
@@ -49,18 +50,34 @@ def day_blocks(days: list, today) -> list[dict]:
 
 # ---------------------------------------------------------------- the day's food
 
-def eaten(food: Mapping | None) -> dict | None:
+def eaten(food: Mapping | None, look: Look = STANDARD) -> dict | None:
     """The day's food against its goals: the dial, a row for each macro, and each meal, with what the script says of a meal
-    once it is opened. None on a day with no entry."""
+    once it is opened. None on a day with no entry. look: which macros have a row, in what order, and whether the day stands as a
+    dial or as the first of the bars. The calories are always there."""
     held = glance.meals(food)
     if not held:
         return None
     target, total = food.get("target_kcal"), food["total_kcal"]
     macros = [m for m in (food.get("macros") or {}).values() if isinstance(m, Mapping)]
     label = show(total, "kcal") + (f" of {show(target, 'kcal')}" if target else "")
-    return {"dial": drawn.dial(total, target, [m.kcal for m in held], "Eaten", label) if target else None,
-            "macros": [macro(food, field, held) for field in MACROS if (food.get("macros") or {}).get(DAY_KEYS[field])],
+    fields = [field for word in look.order for field, key in DAY_KEYS.items() if key == word and (food.get("macros") or {}).get(key)]
+    return {"dial": drawn.dial(total, target, [m.kcal for m in held], "Eaten", label) if target and look.day == "dial" else None,
+            "macros": [*([calories(food, held, label)] if target and look.day == "bar" else []), *(macro(food, field, held) for field in fields)],
             "meals": held, "so_far": any(m.get("entries_without") and m.get("g") is not None for m in macros)}
+
+
+def stays_under(thing: str) -> bool:
+    """Whether a target is one to stay under."""
+    return targets.OF[thing].side == "or less"
+
+
+def calories(food: Mapping, held: list, label: str) -> dict:
+    """The day's calories as a row like a macro's."""
+    left = food.get("remaining_kcal")
+    return {"name": "Calories", "of": f"{show(food['total_kcal'], 'kcal', unit=False)} of {show(food['target_kcal'], 'kcal')}",
+            "bar": drawn.bar(food["total_kcal"], food["target_kcal"], [m.kcal for m in held], "Calories", label, stays_under("food")),
+            "number": "" if left is None else show(abs(left), "kcal"), "after": "" if left is None else "left" if left >= 0 else "over",
+            "picks": [show(m.kcal, "kcal") for m in held]}
 
 
 def macro(food: Mapping, field: str, held: list) -> dict:
@@ -74,7 +91,7 @@ def macro(food: Mapping, field: str, held: list) -> dict:
     if target is None or left is None:
         return {"name": name, "bar": None, "number": show(grams, "grams"), "after": "", "picks": picks}
     label = f"{show(grams, 'grams')} of {show(target, 'grams')}"
-    return {"name": name, "of": f"{show(grams, 'grams', unit=False)} of {show(target, 'grams')}", "bar": drawn.bar(grams, target, [m.grams[field] or 0 for m in held], name, label),
+    return {"name": name, "of": f"{show(grams, 'grams', unit=False)} of {show(target, 'grams')}", "bar": drawn.bar(grams, target, [m.grams[field] or 0 for m in held], name, label, stays_under(DAY_KEYS[field])),
             "number": show(abs(left), "grams"), "after": "left" if left >= 0 else "over", "picks": picks}
 
 
@@ -149,8 +166,8 @@ def food_days(grid: Mapping, target, today: date) -> dict:
 def week_targets(trends: Mapping) -> list[dict]:
     """The 2 targets of a week, each with its last 7 days. A figure that is not known is not drawn."""
     out, unknown = [], trends.get("not_known") or []
-    for name, area, block, field, aim, quantity in (("Lift sessions", "lifts", "sessions", "this_week", "target_per_week", "count"),
-                                                    ("Cardio", "cardio", "cardio", "minutes_this_week", "target_minutes", "week_minutes")):
+    for thing, name, area, block, field, aim, quantity in (("workouts", "Lift sessions", "lifts", "sessions", "this_week", "target_per_week", "count"),
+                                                           ("cardio", "Cardio", "cardio", "cardio", "minutes_this_week", "target_minutes", "week_minutes")):
         held = trends.get(block) or {}
         target, now = held.get(aim), held.get(field)
         if target is None:
@@ -159,7 +176,7 @@ def week_targets(trends: Mapping) -> list[dict]:
             out.append({"name": name, "area": area, "bar": None, "of": f"Target {show(target, quantity)}", "number": "", "after": "Not known"})
             continue
         left = glance.to_go(now, target)
-        out.append({"name": name, "area": area, "bar": drawn.bar(now, target, (), f"{name}, last 7 days", f"{show(now, quantity)} of {show(target, quantity)}"),
+        out.append({"name": name, "area": area, "bar": drawn.bar(now, target, (), f"{name}, last 7 days", f"{show(now, quantity)} of {show(target, quantity)}", stays_under(thing)),
                     "number": show(left, quantity) if left else "", "after": "left" if left else "Done"})
     return out
 

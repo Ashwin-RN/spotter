@@ -114,6 +114,63 @@
 </div></section>
 {% endif %}
 
+{% if not restricted %}
+{# A person's own look (contract own-look.md): a row and a form a choice, each through set_look. A form names its row in asks, so
+   saving one leaves the others as they are. The way back is there while a choice is not the standard one. #}
+{% macro look_form(asks) %}<form class="stack" method="post" action="/settings#{{ cards.look }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="{{ card_field }}" value="{{ cards.look }}">
+      <input type="hidden" name="asks" value="{{ asks }}">
+      {{ refusal("look-error", look_error if look_refused == asks else none) }}
+      {{ caller() }}
+      <input type="hidden" name="key" value="{{ form_key() }}">
+    </form>{% endmacro %}
+<section class="panel whole" aria-labelledby="look-title"><h2 id="look-title">Your look</h2>
+<p class="note">For the cards in your chats and for these pages. Your AI can change it too: "make my card green".</p>
+{{ saved_at(cards.look) }}
+<div class="list in-columns" id="{{ cards.look }}">
+  <details{% if look_refused == "colour" %} open{% endif %}><summary><span>Colour</span> <em>{{ look.colour or "Standard" }}<i class="swatch{% if not look.colour %} two{% endif %}"></i></em></summary><div class="inside">
+    {% call look_form("colour") %}
+      <fieldset class="choices">
+        <legend class="sr">Colour</legend>
+        <label class="choice"><input type="radio" name="colour" value="standard"{% if not look.colour %} checked{% endif %}><span><strong>Standard<br></strong> Each area has a colour of its own.</span></label>
+        <label class="choice"><input type="radio" name="colour" value="own"{% if look.colour %} checked{% endif %}><span><strong>One of your own<br></strong> What is new is brighter than what came before.</span></label>
+      </fieldset>
+      <div class="field"><label for="colour-own">Your colour</label><input type="color" id="colour-own" name="colour_own" value="{{ look.colour or "#2ec27e" }}"></div>
+      {% if look_lifted %}<p class="note">Your colour is too dark to see on black. The closest one that shows is used.</p>{% endif %}
+      <div class="form-actions"><button class="primary">Save</button></div>
+    {% endcall %}
+  </div></details>
+  {% call rows.row("On a meal", words="All 4" if not look.hide else look.order|join(", ")|capitalize, open=look_refused == "hide") %}
+    {% call look_form("hide") %}
+      <fieldset class="choices">
+        <legend class="sr">What a meal shows</legend>
+        {% for word in counted %}
+        <label class="choice"><input type="checkbox" name="shown" value="{{ word }}"{% if word not in look.hide and look_refused != "hide" %} checked{% endif %}><span>{{ word|capitalize }}</span></label>
+        {% endfor %}
+      </fieldset>
+      <p class="note">This changes the drawing. Your AI can still say these figures. Today always shows your calories.</p>
+      <div class="form-actions"><button class="primary">Save</button></div>
+    {% endcall %}
+  {% endcall %}
+  {% for row in look_rows %}
+  {% call rows.row(row.name, words=row.set_to, open=row.refused) %}
+    {% call look_form(row.field) %}
+      <fieldset class="choices">
+        <legend class="sr">{{ row.name }}</legend>
+        {% for value, words, line in row.choices %}
+        {{ choice(row.field, value, words, line, row.given == value) }}
+        {% endfor %}
+      </fieldset>
+      <div class="form-actions"><button class="primary">Save</button></div>
+    {% endcall %}
+  {% endcall %}
+  {% endfor %}
+</div>
+{% if not look.standard %}{% call look_form(look_back) %}<div class="form-actions"><button class="primary">Back to the standard look</button></div>{% endcall %}{% endif %}
+</section>
+{% endif %}
+
 <section class="panel whole" aria-labelledby="data-title"><h2 id="data-title">{{ "Export" if restricted else "Import and export" }}</h2>
 <div class="list in-columns">
   {% if not restricted %}{{ rows.go("Import a file", "/settings/import") }}{% endif %}

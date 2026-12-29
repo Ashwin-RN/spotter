@@ -6,7 +6,8 @@
 {% block scheme %}<meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#07080b">{% endblock %}
 {% block sheet %}<link rel="preload" href="/static/site/fonts/bebas-neue.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="{{ site_files["signed-in.css"] }}">
+  <link rel="stylesheet" href="{{ site_files["signed-in.css"] }}">{% if look and look.colour %}
+  <link rel="stylesheet" href="/look/{{ look.colour[1:] }}.css">{% endif %}
   <script src="{{ site_files["page.js"] }}" defer></script>
   <script src="{{ site_files["tabs.js"] }}" defer></script>{% endblock %}
 {% block main_id %} id="main"{% if signed_in %}{% set at, lasts = today_is(request.state.user) %} data-today="{{ at }}" data-today-lasts="{{ lasts }}"{% endif %}{% endblock %}

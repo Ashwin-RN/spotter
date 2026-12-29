@@ -5,7 +5,8 @@ Look       a person's choices, each the word it is kept by or the standard one. 
            asked(data) -> (values, errors): what a call changes, by field, as it is kept, None for the standard choice.
            sent(): what a card is handed beside its figures, {} for the standard look.
 of(rows)   the look of what is kept, {field: answer}. A word that is no longer a choice reads as the standard one.
-names(c)   the colours a card and a page are drawn in, by their names in the sheets, all of them made of c.
+sheet(c)   the colours of a page, made of c, as a sheet read after signed-in.css.
+names(c)   the colours a card is drawn in, by their names in its sheet, all of them made of c.
 
 A look says which figures are drawn and how, and works out none."""
 import re
@@ -179,6 +180,18 @@ def _at(colour: str, stands: float) -> str:
 def lifted(colour: str) -> bool:
     """Whether a colour is too dark to be seen on a card, so that a lighter one is drawn."""
     return contrast(colour, GROUND) < SEEN
+
+
+AREAS = ("--food", "--lifts", "--cardio", "--body")  # a page's colours, 1 an area while nobody chose any
+ROOM, PICKED = 11.0, 1.7  # how far an area stands out from the ground at most, and how far what is picked and a new best stand over it
+
+
+def sheet(colour: str) -> str:
+    """A page has no "just logged": every area takes the colour, and what is picked is the same hue, lighter. A colour with no room
+    over it is drawn a little darker."""
+    stands = min(max(contrast(colour, GROUND), SEEN), ROOM)
+    area = colour if contrast(colour, GROUND) == stands else _at(colour, stands)
+    return f":root{{--mine:{_at(colour, stands * PICKED)};{';'.join(f'{name}:{area}' for name in AREAS)}}}\n"
 
 
 def names(colour: str) -> dict[str, str]:

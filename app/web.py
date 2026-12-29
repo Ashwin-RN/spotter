@@ -190,7 +190,7 @@ from sqlalchemy import func, select, true
 
 from app import calllog, charts, csrf, db, details as said_details, drawn, exercises as exercise_list, formatting, links, mcp_server, rules, services, signed_in_web, site
 from app import (
-    agent_text, day_rules, finish, fitness_store, grades, measure_store, metrics, pieces, shapes, short_list, users, web_auth,
+    agent_text, day_rules, finish, fitness_store, grades, look, measure_store, metrics, pieces, shapes, short_list, users, web_auth,
     weight_store,
 )
 from app.services import weight as weight_service
@@ -203,7 +203,7 @@ from app.services import export as export_service
 from app.services import feedback as feedback_service, food as food_service
 from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules, usda
 from app.services import import_parts, spells, targets as amounts_kept
-from app.services import memory, wants as kept_wants
+from app.services import looks, memory, wants as kept_wants
 from app.services.routines import page_read as routine_page_read
 from app.wants import QUESTIONS, Question
 
@@ -534,6 +534,7 @@ SETTINGS_CARDS = {"time_zone": "zone", "claude_can": "assistant", "units": "unit
                   "delete_in_chat": "assistant",
                   "questions": "questions",  # whether Spotter may suggest one
                   "answers": "answers",  # the questions a person is asked once
+                  "look": "look",  # a person's own look
                   # Your choices (consent-and-policy.md, K4): the choices page and both take-backs land on it.
                   "choices": "choices", "stop_assistant": "choices", "stop_health": "choices"}
 ZONE_CARD_FIELD = "card"
@@ -542,7 +543,7 @@ SETTINGS_SAVED = {"time_zone": "Time zone saved.",
                   "claude_can": "Your assistant's access saved.", "units": "Units saved.",
                   "delete_in_chat": "Where you confirm a delete saved.",
                   "questions": "Your choice about questions saved.",
-                  "answers": "Your answers saved.",
+                  "answers": "Your answers saved.", "look": "Your look saved.",
                   "stop_assistant": "Sending to your assistant stopped. It can no longer read or log for you.",
                   "stop_health": "Your health log is erased."}
 # Settings restricted (box 1, not box 2): the choices card says so once (appendix D, changed 2026-12-05).
@@ -567,6 +568,16 @@ NOT_SET = "Not set"
 ANSWER_ROWS = {"next_step": ("Next steps in training", {"no": "Only my numbers", "program": "From my program",
                                                         "when_asked": "When I ask", "always": "Without waiting"}),
                "detail": ("How detailed", {"key_numbers": "Key numbers"}), "missed": ("A missed target", {})}
+# A person's own look (app/look.py), a row a choice with one thing to pick: (its field, its name, {a choice: (its words, its line)}).
+LOOK_ROWS = (
+    ("lead", "First on a meal", {"calories": ("Calories", ""), "protein": ("Protein", ""), "carbs": ("Carbs", ""), "fat": ("Fat", "")}),
+    ("day", "The day so far", {"dial": ("Dial", "Your calories go round a dial."), "bar": ("Bar", "Your calories are a bar, like the rest.")}),
+    ("size", "After you log", {"full": ("Full card", "What you logged, with its graph."), "short": ("Short card", "What you logged, with no graph.")}),
+    ("cards", "When a card comes", {"always": ("Always", "After you log, and with an answer."),
+                                    "questions": ("With an answer", "No card comes after you log."), "never": ("Never", "Your AI answers in words alone.")}))
+LOOK_BACK = "standard-look"  # what the button that puts every choice back asks
+LOOK_ERROR = "Your look was not saved. Choose from what is shown, then save again."
+LOOK_EMPTY = "Leave at least 1 on the card."
 # What the cards say for a refusal, in the page's own words, by the refusal's code (update_settings and
 # set_claude_can give no field). Any other code takes its card's general line. The time zone and the switch say it
 # in the card, the targets under each field: their ranges are update_settings' own (rules.NUMBERS).
@@ -2630,10 +2641,54 @@ async def answers_post(request: Request, user: User, form) -> Response:
     return redirect(settings_landing("answers", answers_mark(result)))
 
 
+def own_look(user_id: int) -> look.Look:
+    with db.new_session() as s:
+        return looks.of(s, user_id)
+
+
+def look_rows(held: look.Look, refused: str | None = None) -> list[dict]:
+    """The choices of a look that are 1 of several, as Settings draws them. refused: the field a post was refused for."""
+    return [{"field": field, "name": name, "given": getattr(held, field), "set_to": choices[getattr(held, field)][0], "refused": field == refused,
+             "choices": [(value, words, line) for value, (words, line) in choices.items() if field != "lead" or value not in held.hide]}
+            for field, name, choices in LOOK_ROWS]
+
+
+def look_sent(form) -> dict:
+    """What a row of a person's look asks for, as set_look takes it. asks names the row."""
+    asked = str(form.get("asks") or "")
+    if asked == LOOK_BACK:
+        return {"standard": True}
+    if asked == "hide":
+        shown = [str(word) for word in form.getlist("shown")]
+        out = {"show": shown, "hide": [word for word in look.COUNTED if word not in shown]}
+        return {field: words for field, words in out.items() if words} | {"keep": True}
+    value = str(form.get(asked) or "")
+    return {asked: str(form.get("colour_own") or "") if asked == "colour" and value == "own" else value, "keep": True}
+
+
+async def look_post(request: Request, user: User, form) -> Response:
+    """A row of Your look: one choice through set_look, as an assistant sets it, or every one back. Back to the card: saved, or marked
+    as no change."""
+    result = await write(user, "set_look", looks.set_look, user.id, look_sent(form), "web")
+    if "too_many_writes" in codes(result):
+        return too_many(request, result)
+    if failed(result):
+        return await settings_view(request, user, look_refused=str(form.get("asks") or ""), status_code=400)
+    return redirect(settings_landing("look", ("saved", "look") if result["changed"] else UNCHANGED))
+
+
+async def look_sheet(request: Request) -> Response:
+    """The sheet of the pages of a person who chose a colour. It is of a colour, and says nothing of whose it is."""
+    colour = f"#{request.path_params['colour']}"
+    if not re.fullmatch("#[0-9a-f]{6}", colour):
+        return Response(status_code=404)
+    return Response(look.sheet(colour), media_type="text/css")
+
+
 # The posts to /settings that name their card (ZONE_CARD_FIELD), by the card's id. One that names none, or the Time zone
 # card's, is a time zone.
 CARD_POSTS = {SETTINGS_CARDS["units"]: units_post, SETTINGS_CARDS["questions"]: questions_post,
-              SETTINGS_CARDS["answers"]: answers_post}
+              SETTINGS_CARDS["answers"]: answers_post, SETTINGS_CARDS["look"]: look_post}
 
 
 def page_path(name: str) -> str:
@@ -2674,7 +2729,7 @@ def target_errors(result: dict, sent: dict) -> tuple[dict[str, str], list[str]]:
 
 async def settings_view(request: Request, user: User, zone_error: str | None = None, switch_error: str | None = None,
                         units_error: str | None = None, choices_error: str | None = None, delete_confirm_error: str | None = None,
-                        questions_error: str | None = None, answers_refused: dict | None = None,
+                        questions_error: str | None = None, answers_refused: dict | None = None, look_refused: str | None = None,
                         status_code: int = 200) -> Response:
     """Settings: a row for each thing that is set, which opens on its form in place. A form sent back with its refusal keeps
     what was chosen (answers_refused, the answers) and shows no saved line. The Units rows show the units in use, kg and km
@@ -2684,10 +2739,10 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
     groups, selected = zone_choices(user.time_zone)
     given = choices_of(request)
     refused = bool(zone_error or switch_error or units_error or choices_error
-                   or delete_confirm_error or questions_error or answers_refused is not None)
+                   or delete_confirm_error or questions_error or answers_refused is not None or look_refused is not None)
     # The erase is offered while box 2 is given, and after it while anything it erases is still there.
     health_held = given["health"] is not None or await _db(holds_health_data, user.id)
-    in_use = users.units_for(user)
+    in_use, held = users.units_for(user), await _db(own_look, user.id)
     saved = request.query_params.get("saved")
     saved_card = SETTINGS_CARDS[saved] if saved in SETTINGS_SAVED and not refused else None
     return page(request, "settings.html", status_code=status_code, user=user, cards=SETTINGS_CARDS,
@@ -2704,6 +2759,9 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 delete_confirm_error=delete_confirm_error,
                 questions_on=await _db(suggests_questions, user.id),
                 questions_error=questions_error,
+                look=held, look_rows=look_rows(held, look_refused), counted=look.COUNTED, look_refused=look_refused, look_back=LOOK_BACK,
+                look_error=None if look_refused is None else LOOK_EMPTY if look_refused == "hide" else LOOK_ERROR,
+                look_lifted=held.colour is not None and look.lifted(held.colour),
                 asked_rows=question_rows(await _db(held_wants, user.id), answers_refused),
                 answers_error=ANSWERS_ERROR if answers_refused is not None else None,
                 unit_choices=UNIT_CHOICES, units_error=units_error,
@@ -3325,9 +3383,10 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     # The glance block, on today's page only: "now" figures, which would mislead on a past day.
     glance = await glance_of(user.id, users.units_for(user)) if on == today else None
     weighed = await _db(_trend, user.id, today) if glance else {"bodyweight": None}  # as Progress reads it, without its goal
-    return page(request, "day.html", status_code=status_code, day=day, on=on, today=today, import_note=import_note,
+    held = await _db(own_look, user.id)
+    return page(request, "day.html", status_code=status_code, look=held, day=day, on=on, today=today, import_note=import_note,
                 said_label=lambda about: getattr(shapes.named(about), "label", about),  # what was said of the day
-                glance=glance, eaten=signed_in_web.eaten(food),
+                glance=glance, eaten=signed_in_web.eaten(food, held),
                 latest_weight=signed_in_web.latest_weight((glance or {}).get("trends"), weighed["bodyweight"], (glance or {}).get("days"),
                                                           users.units_for(user)),
                 weight_line=signed_in_web.weight(weighed["bodyweight"] and {**weighed["bodyweight"], "goal": None}, "weight",
@@ -4857,7 +4916,7 @@ async def progress_page(request: Request) -> Response:
         cardio = await _db(services.get_cardio, user.id)
     activities = None if failed(cardio) or cardio["today"] != today.isoformat() else cardio["activities"]
     going_on = await _db(spells.happened, user.id, today)
-    return page(request, "progress.html", lifts=result["lifts"], best_sets=result.get("best_sets") or {},
+    return page(request, "progress.html", look=await _db(own_look, user.id), lifts=result["lifts"], best_sets=result.get("best_sets") or {},
                 reps_only=result.get("reps_only") or {}, records=result.get("records") or {},
                 record_words=record_words, no_estimate=lifts.NO_ESTIMATE,
                 glance=glance, points=points, spark=drawn.spark,
@@ -5300,7 +5359,7 @@ async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, 
     goals, limits, today = [*(charted.get("goals") or []), *(charted.get("undated") or [])], charted.get("limits") or [], date.fromisoformat(charted["today"])
     words = {g["goal_id"]: goal_words(g, units) for g in goals} | {n["goal_id"]: limit_words(n, units) for n in limits}
     trends, held = await _db(services.get_trends, user.id), await _db(_amounts, user.id)
-    return page(request, "goals.html", status_code=status_code, notes=notes,
+    return page(request, "goals.html", status_code=status_code, look=await _db(own_look, user.id), notes=notes,
                 rows_of=[signed_in_web.goal(g, today, units, words[g["goal_id"]]) for g in goals]
                 + [signed_in_web.limit(n, today, units, words[n["goal_id"]]) for n in limits],
                 standing=page_glance.standing(goals, limits), wishes=await _db(_wishes, user.id, today), notes_page=links.NOTES_PATH, weight_unit=GOAL_WEIGHT_UNIT,
@@ -6143,6 +6202,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
     # The icon at the site's root too, where favicon crawlers look (icon-addresses.md): static's headers, no
     # session, no database, no page limit, in both arms.
     built.append(Route("/favicon.ico", root_favicon, methods=["GET"], middleware=static))
+    built.append(Route("/look/{colour}.css", look_sheet, methods=["GET"], middleware=static))
     built.append(Mount("/static", app=Static(directory=str(HERE / "static")), name="static", middleware=static))
     return built
 
