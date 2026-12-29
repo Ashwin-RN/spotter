@@ -92,12 +92,18 @@ def test_the_browser_s_time_zone_is_saved_from_a_page_and_never_from_an_error(si
 def test_a_day_s_limit_says_how_long_that_day_still_is(db_session, monkeypatch, at, wait):
     now = datetime(2026, 12, 29, *at, tzinfo=timezone.utc)
     monkeypatch.setattr(db, "utcnow", lambda: now)
-    config.use_settings(replace(config.get_settings(), signups_per_day=0))
+    assert users.create_user("the-first", None, None).id
+    config.use_settings(replace(config.get_settings(), signups_per_day=1))
     for refused in (users.create_user("one-too-many", None, None), users.signups_closed()):
         assert refused["error"] == "signups_closed" and refused["fix"] == f"Try again in {wait}."
-    config.use_settings(replace(config.get_settings(), signups_per_day=1))
     monkeypatch.setattr(db, "utcnow", lambda: now + timedelta(hours=int(wait.split()[0])))
     assert users.signups_closed() is None  # by then the count has begun again
+
+
+def test_a_server_closed_to_new_accounts_names_no_hour(db_session):
+    config.use_settings(replace(config.get_settings(), signups_per_day=0))
+    refused = users.signups_closed()
+    assert (refused["message"], refused["fix"]) == ("Spotter is not taking new accounts right now.", "Try again another day.")
 
 
 def test_a_range_they_are_on_the_way_to_says_so_and_one_nobody_knows_does_not(site):

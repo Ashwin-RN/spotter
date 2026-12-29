@@ -126,8 +126,55 @@ def test_a_guess_confirmed_on_its_entry_is_the_persons_and_still_of_its_food(uid
 def test_a_number_confirmed_by_mistake_is_said_to_be_a_guess_again_and_is_still_of_its_food(uid):
     [entry] = eat(uid, plain(uid, estimated=True))["entries"]
     ok(services.edit_entry(uid, "food_entry", entry["id"], {"kcal": 400}, "web"))
-    out = ok(services.edit_entry(uid, "food_entry", entry["id"], {"kcal": 400, "estimated": True}, "claude"))["after"]
+    said = ok(services.edit_entry(uid, "food_entry", entry["id"], {"kcal": 400, "estimated": True}, "claude"))
+    out = said["after"]
     assert (out["source"], out["kcal"], out["estimated"]) == ("saved_food", 400, True)
+    assert "an estimate again" in said["summary"] and "confirmed" not in said["summary"], said["summary"]
+
+
+def test_a_new_amount_never_takes_the_number_of_a_food_without_its_mark(uid):
+    [stated] = eat(uid, plain(uid))["entries"]
+    plain(uid, kcal=400.4, estimated=True)  # the food's number is a guess now, and prints as the entry's own
+    out = ok(services.edit_entry(uid, "food_entry", stated["id"], {"servings": 3}, "claude"))["after"]
+    assert out["kcal"] == 1200 and marks(out) == (False, False)
+
+
+def test_a_new_amount_of_a_guess_the_person_confirmed_is_of_their_number(uid):
+    [entry] = eat(uid, plain(uid, estimated=True))["entries"]
+    ok(services.edit_entry(uid, "food_entry", entry["id"], {"kcal": 400}, "web"))
+    out = ok(services.edit_entry(uid, "food_entry", entry["id"], {"servings": 2}, "claude"))["after"]
+    assert out["kcal"] == 800 and marks(out) == (False, False)
+
+
+def test_a_guess_that_came_in_a_file_keeps_its_servings_when_it_is_confirmed(person):  # noqa: F811
+    batch = staged(person, eaten("2026-12-10", {"description": "Curry", "kcal": "400", "meal": "lunch", "source": "saved_food",
+                                                "servings": "2", "estimated": "true"}), source="spotter")
+    ok(yes(person, batch))
+    with db.new_session() as s:
+        entry = s.query(fitness_store.FoodLog.id).filter_by(user_id=person).scalar()
+    out = ok(services.edit_entry(person, "food_entry", entry, {"kcal": 400}, "web"))["after"]
+    assert (out["source"], out["servings"], out["estimated"]) == ("saved_food", 2, False)
+
+
+def test_a_meals_foods_sent_back_as_they_were_given_are_the_same_meal(uid):
+    curry = {**GUESS, "macros_estimated": False}  # the calories are a guess, the protein is off the pack
+    first = save(uid, items=[curry, OWN])
+    assert marks(first) == (True, False)
+    fields = ("description", "kcal", "protein_g", "estimated", "macros_estimated", "portion")
+    again = save(uid, name="The same lunch", items=[{k: one[k] for k in fields if one.get(k) is not None} for one in first["items"]])
+    assert marks(again) == (True, False)
+
+
+def test_a_mark_sent_for_a_whole_meal_is_refused_and_not_dropped(uid):
+    out = services.save_food(uid, {"name": "Lunch", "items": [OWN, OWN], "estimated": True}, "claude")
+    assert out["message"] == "estimated was sent with items." and out["fix"] == "Send estimated on each item that is an estimate."
+    assert marks(ok(services.save_food(uid, {"name": "Lunch", "items": [OWN, OWN], "estimated": False}, "claude"))["food"]) == (False, False)
+
+
+def test_guessed_grams_are_said_to_be_so(uid):
+    said = ok(services.save_food(uid, {"name": "Dal", "serving_label": "1 bowl", "kcal_per_serving": 180, "protein_g_per_serving": 9,
+                                       "estimated": True}, "claude"))["summary"]
+    assert said.endswith("Protein 9 g a serving, an estimate."), said
 
 
 def test_a_label_with_the_very_number_that_was_guessed_makes_it_the_persons(uid):

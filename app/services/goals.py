@@ -836,7 +836,9 @@ def _value(value, field: str, row: Kind, units=None, distance_km: float | None =
         lo, hi = time_limits(distance_km)
         minutes, tail = _time_words(distance_km, units)
         fix = f"{given}, {minutes} {tail}, as a cardio entry takes."
-    number, err = in_range(rules.converted(value, other[1]) if other else value, field, lo, hi, fix,
+    time = rules.to_float(value) if row.quantity == "goal_time" else None  # held at its second first: that is what the range is of
+    sent = rules.converted(value, other[1]) if other else value if time is None else _time_kept(time)
+    number, err = in_range(sent, field, lo, hi, fix,
                            low_open=row.above, places=PLACES)
     if err and other:
         err = rules.call_unit(err, field, value, other[1], (lo, hi), row.sent_as)
@@ -849,7 +851,7 @@ def _value(value, field: str, row: Kind, units=None, distance_km: float | None =
     if row.whole and number != int(number):
         return None, rules.error("invalid_field", f"{field} must be a whole number, not {rules.as_sent(value)}.",
                                  fix, field=field)
-    return (float(int(number)) if row.whole else _time_kept(number) if row.quantity == "goal_time" else number) + 0.0, None
+    return (float(int(number)) if row.whole else number) + 0.0, None
 
 
 # ---------------------------------------------------------------- reading what the goals need

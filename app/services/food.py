@@ -403,7 +403,8 @@ def amount_of(row) -> tuple | None:
 def reworked(s, row, amount: float) -> tuple[dict, list[str], list[dict]]:
     """(an entry's kcal and macros for another amount of the same food, the macros that stay since the person stated them,
     errors). No network: from the food as it is held here, as a log works them out. Where that is not the food the entry was
-    logged from, as it was changed or is gone since, from the entry's own numbers, by how much the amount moved."""
+    logged from, as it was changed or is gone since, from the entry's own numbers, by how much the amount moved. So is a number
+    whose mark is not the food's: the person confirmed it here, or the food's became a guess, or a stated one, later."""
     was, food_id, table, per, of = amount_of(row)
     held, found = getattr(row, was), s.get(table, getattr(row, food_id))
     fields = ("kcal", *rules.MACROS)
@@ -417,9 +418,13 @@ def reworked(s, row, amount: float) -> tuple[dict, list[str], list[dict]]:
     def same(field: str) -> bool:
         stored, worked = getattr(row, field), for_it(field, held)
         return stored == worked if None in (stored, worked) else rules.bounded(field, worked)[0] == stored
+
+    def alike(field: str) -> bool:
+        mark = "estimated" if field == "kcal" else "macros_estimated"
+        return bool(getattr(row, mark)) == bool(getattr(found, mark, False))
     by_food = each["kcal"] is not None and same("kcal")
     stays = [f for f in rules.MACROS if by_food and not same(f)]
-    values = {f: for_it(f, amount) if by_food else times(getattr(row, f), amount / held) for f in fields if f not in stays}
+    values = {f: for_it(f, amount) if by_food and alike(f) else times(getattr(row, f), amount / held) for f in fields if f not in stays}
     out, errors = {}, []
     what = f"{formatting.show(amount, was)}{' servings' if was == 'servings' else ''} of {row.description}"
     for f, value in values.items():
@@ -847,6 +852,8 @@ def _save_values(s, user: User, data: dict, resolved: dict, meal: bool, add_up: 
         sent = [f for f in ("kcal_per_serving", *PER_SERVING) if data.get(f) not in (None, "")]
         errors += [rules.error("invalid_field", f"{f} was sent with items.",
                                f"Leave {f} out: Spotter adds up a meal's numbers from its items.") for f in sent]
+        errors += [rules.error("invalid_field", f"{mark} was sent with items.",
+                               f"Send {mark} on each item that is an estimate.") for mark in MARKS if truthy(data.get(mark))]
         items, errs = _meal_items(s, user.id, data["items"], resolved)
         errors += errs
         if items is not None and not errs and add_up:
@@ -886,13 +893,13 @@ def serving_macros_text(f: SavedFood) -> str:
     if not held:
         return ""
     words = held[0] if len(held) == 1 else ", ".join(held[:-1]) + " and " + held[-1]
-    return f" {words[:1].upper()}{words[1:]} a serving."
+    return f" {words[:1].upper()}{words[1:]} a serving{', an estimate' if f.macros_estimated else ''}."
 
 
 def _meal_items(s, user_id: int, raw, resolved: dict) -> tuple[list[dict] | None, list[dict]]:
     """A meal's items, each checked as a food entry is (_check_entry) and kept as resolved: {description, kcal,
     protein_g, carbs_g, fat_g, source, saved_food_id, servings, usda_fdc_id, grams}, with its portion and its marks where it
-    has them. Or the errors, every one at once. A saved food that is a meal itself is refused (decision 10)."""
+    has them, and a false one of macros beside a guessed kcal, so that an item sent back as it was given stays as it is. Or the errors, every one at once. A saved food that is a meal itself is refused (decision 10)."""
     lo, hi = rules.MEAL_ITEMS
     if not isinstance(raw, list) or not lo <= len(raw) <= hi:
         count = len(raw) if isinstance(raw, list) else 0
@@ -919,7 +926,8 @@ def _meal_items(s, user_id: int, raw, resolved: dict) -> tuple[list[dict] | None
             continue
         items.append({**{k: entry[k] for k in ("description", "kcal", *rules.MACROS, "source", "saved_food_id",
                                                "servings", "usda_fdc_id", "grams")},
-                      **{k: entry[k] for k in ("portion", *MARKS) if entry[k]}})
+                      **{k: entry[k] for k in ("portion", *MARKS)
+                         if entry[k] or k == "macros_estimated" and entry["estimated"] and entry[k] is not None}})
     return (None if errors else items), errors
 
 

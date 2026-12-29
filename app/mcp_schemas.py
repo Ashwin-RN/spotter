@@ -1315,7 +1315,7 @@ class MealItemOut(BaseModel):
     source: str = Field(description="Where its numbers came from: you_said, claude_estimate, saved_food or usda.")
     portion: str | None = Field(default=None, description="How much of it, in the person's words. Absent when not said.")
     estimated: bool | None = Field(default=None, description="True when its calories are an estimate. Absent when not.")
-    macros_estimated: bool | None = Field(default=None, description="True when its grams are an estimate. Absent when not.")
+    macros_estimated: bool | None = Field(default=None, description="True when its grams are an estimate.")
     saved_food_id: int | None = Field(default=None, description="The saved food it is, or null.")
     servings: float | None = Field(default=None, description="Servings of that saved food, or null.")
     usda_fdc_id: int | None = Field(default=None, description="The USDA food it is, or null.")

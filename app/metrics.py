@@ -439,10 +439,10 @@ def cardio_kcal(met: float, weight_kg: float, minutes: float) -> int:
 
 def pace(distance_km: float | None, minutes: float) -> str | None:
     """Minutes per km as "m:ss" (5.6 minutes a km is "5:36"), through formatting.clock. None without a
-    distance."""
+    distance. From the time's whole seconds, as a session holds them: 10:05 over 2 km is a half second, and rounds up."""
     if not distance_km:
         return None
-    return formatting.clock(minutes / distance_km)
+    return formatting.clock(round(minutes * 60) / 60 / distance_km)
 
 
 def speed(distance_km: float | None, minutes: float) -> float | None:

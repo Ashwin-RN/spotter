@@ -976,7 +976,7 @@ def _marks(e: Edit) -> None:
     row, notes, guess = e.row, [e.note], _worked_out(e)
     if "kcal" in e.changed and "kcal" not in e.worked_out:  # the person's number, unless the call says it was worked out
         row.estimated = guess
-        if e.new["kcal"] != e.old["kcal"] or not food.amount_of(row):  # a food's own number, confirmed, is still the food's
+        if e.new["kcal"] != e.old["kcal"] or row.source in ("you_said", "claude_estimate"):  # a food's own is still the food's
             row.source = "claude_estimate" if guess else "you_said"
             row.saved_food_id = row.servings = row.usda_fdc_id = row.grams = None
         notes.append(ESTIMATE_NOTE if guess else KCAL_NOTE)
@@ -1497,7 +1497,7 @@ def _said(e: Edit, field: str) -> str:
     if old is None:  # an empty field filled
         return f"{name} set to {shown(new)}{how}"
     if old == new and not worked_out:
-        return f"{name} {shown(new)} confirmed by the person"
+        return f"{name} {shown(new)} {'an estimate again' if _worked_out(e) else 'confirmed by the person'}"
     was, now = _change(field, old, new, e.row, e.today, units)
     return f"{name} from {was} to {now}{how}"
 

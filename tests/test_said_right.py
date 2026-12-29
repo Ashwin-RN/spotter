@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pytest
 
-from app import chance, db, formatting, services
+from app import chance, db, formatting, metrics, rules, services
 from app.services import compare, goals, page_reads
 from tests.test_cards import chat, run  # noqa: F401 - a fixture
 from tests.test_how_it_went import asked
@@ -102,6 +102,16 @@ def test_a_run_of_the_very_time_of_its_goal_is_at_the_goal(uid, today):
     ok(services.log_cardio(uid, {"exercise": "Outdoor Run", "minutes": 25.01, "distance_km": 5, "date": today.isoformat()}, "claude"))
     [held] = [g for g in services.goal_charts(uid)["goals"] if g["goal_id"] == goal["id"]]
     assert held["status"] == "reached", held
+
+
+@pytest.mark.parametrize("sent, held", [(25.042, 25.05), (301 / 60, 5.02), (27.25, 27.25)])
+def test_a_goal_s_time_is_the_second_that_a_session_of_it_is(sent, held):
+    got, refused = goals._value(sent, "target_value", goals.KINDS["cardio_best"], None, 5.01)
+    assert refused is None and got == held and formatting.show(got, "goal_time") == formatting.show(rules.kept_minutes(sent), "goal_time")
+
+
+def test_a_pace_of_a_half_second_rounds_up_as_every_number_does():
+    assert metrics.pace(2, rules.kept_minutes(10 + 5 / 60)) == "5:03"
 
 
 @pytest.mark.parametrize("km, least, most", [(5, 5, 600), (5.01, 5.02, 600), (0.123, 1, 73.8)])
