@@ -24,5 +24,10 @@
     </div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
+  {# On a phone the top bar hides its own Sign out. The suspended page's form. #}
+  <form class="sign-out" method="post" action="/sign-out">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="secondary">Sign out</button>
+  </form>
 </div>
 {% endblock %}
