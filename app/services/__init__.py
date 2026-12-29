@@ -30,6 +30,7 @@ One module per area, so each later stage adds its own:
   routines      save_routine, get_routines (a workout saved by name, each lift with the weight to log, and the
                 program when one is saved)
   programs      save_program (the person's training program: a weekday schedule in blocks of weeks, one a person)
+  looks         set_look (how a person's cards and pages look)
   data          what_is_logged, get_data (data on request: any question about the person's own entries, from the
                 field list in fields)
   common        the by-id lookup, the user-row lock, the write limit, the read throttle, the duplicate guard
@@ -61,6 +62,7 @@ from app.services.goals import get_goals, goal_charts, set_goal
 from app.services.imports import import_entries
 from app.services.lifts import log_lifts
 from app.services.log import get_log
+from app.services.looks import set_look
 from app.services.measurements import log_measurement
 from app.services.owner import owner_accounts, owner_calls, set_account_status
 from app.services.programs import save_program
@@ -76,7 +78,7 @@ __all__ = [
     "get_routines", "get_trends", "import_entries", "list_exercises", "list_saved_foods",
     "log_bodyweight", "log_cardio", "log_food", "log_lifts", "log_measurement", "owner_accounts", "owner_calls",
     "owner_delete_feedback", "owner_feedback", "restore_entry", "save_food", "save_program", "save_routine",
-    "send_feedback",
+    "send_feedback", "set_look",
     "set_account_status", "set_claude_can", "set_delete_in_chat",
     "set_goal", "update_settings", "what_is_logged", "whoami",
 ]

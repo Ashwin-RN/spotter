@@ -2899,7 +2899,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         key: Key = None,
     ) -> Annotated[CallToolResult, shaped(SetLookResult, True)]:
         data = _sent(colour=colour, hide=hide, show=show, lead=lead, chart=chart, size=size, cards=cards, standard=standard, keep=keep)
-        return await wrapper.call("set_look", SetLookResult, lambda account: looks.set_look(account, data, "claude"))
+        return await wrapper.call("set_look", SetLookResult, lambda account: services.set_look(account, data, "claude"))
 
     # After the others, so everyone's list is those in their order, then this one (SpotterServer.list_tools).
     @server.tool(

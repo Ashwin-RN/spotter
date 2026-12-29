@@ -2670,7 +2670,7 @@ def look_sent(form) -> dict:
 async def look_post(request: Request, user: User, form) -> Response:
     """A row of Your look: one choice through set_look, as an assistant sets it, or every one back. Back to the card: saved, or marked
     as no change."""
-    result = await write(user, "set_look", looks.set_look, user.id, look_sent(form), "web")
+    result = await write(user, "set_look", services.set_look, user.id, look_sent(form), "web")
     if "too_many_writes" in codes(result):
         return too_many(request, result)
     if failed(result):
