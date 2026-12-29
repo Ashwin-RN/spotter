@@ -2646,6 +2646,12 @@ def own_look(user_id: int) -> look.Look:
         return looks.of(s, user_id)
 
 
+def wants_and_look(user_id: int) -> tuple[kept_wants.Wants, look.Look]:
+    """A person's answers and their look in one read, for a page that draws both."""
+    with db.new_session() as s:
+        return looks.beside(s, user_id)
+
+
 def look_rows(held: look.Look, refused: str | None = None) -> list[dict]:
     """The choices of a look that are 1 of several, as Settings draws them. refused: the field a post was refused for."""
     now = held._asdict() | {"lead": held.leads}  # what does lead, with what is left out passed over
@@ -2744,7 +2750,7 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                    or delete_confirm_error or questions_error or answers_refused is not None or look_refused is not None)
     # The erase is offered while box 2 is given, and after it while anything it erases is still there.
     health_held = given["health"] is not None or await _db(holds_health_data, user.id)
-    in_use, held = users.units_for(user), await _db(own_look, user.id)
+    in_use, (asked, held) = users.units_for(user), await _db(wants_and_look, user.id)
     saved = request.query_params.get("saved")
     saved_card = SETTINGS_CARDS[saved] if saved in SETTINGS_SAVED and not refused else None
     return page(request, "settings.html", status_code=status_code, user=user, cards=SETTINGS_CARDS,
@@ -2764,7 +2770,7 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 look=held, look_rows=look_rows(held, look_refused), counted=look.COUNTED, look_refused=look_refused, look_back=LOOK_BACK,
                 look_error=None if look_refused is None else LOOK_EMPTY if look_refused == "hide" else LOOK_ERROR,
                 look_lifted=held.colour is not None and look.lifted(held.colour),
-                asked_rows=question_rows(await _db(held_wants, user.id), answers_refused),
+                asked_rows=question_rows(asked, answers_refused),
                 answers_error=ANSWERS_ERROR if answers_refused is not None else None,
                 unit_choices=UNIT_CHOICES, units_error=units_error,
                 unit_values={"weight_unit": in_use.weight, "distance_unit": in_use.distance},
@@ -3321,11 +3327,12 @@ def measurement_quantity(kind: str) -> str:
     return MEASUREMENT_QUANTITIES[rules.MEASUREMENTS[kind][0]]
 
 
-def today_state(user_id: int) -> tuple[bool, int]:
-    """What today's page asks of the account: whether it holds nothing yet, and how many questions of app/wants.py the person
-    was never asked."""
+def today_state(user_id: int) -> tuple[bool, int, look.Look]:
+    """What today's page asks of the account: whether it holds nothing yet, how many questions of app/wants.py the person
+    was never asked, and their look, which the one read of their answers gives too."""
     state = services.account_empty(user_id)
-    return not failed(state) and state["empty"], len(held_wants(user_id).unasked)
+    asked, held = wants_and_look(user_id)
+    return not failed(state) and state["empty"], len(asked.unasked), held
 
 
 def todays_log(user_id: int) -> tuple[dict, page_glance.Standing | None]:
@@ -3378,14 +3385,13 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     activities = await cardio_names()
     cardio = day.get("cardio") or []
     food = day.get("food")
-    # Both are for today's page alone, so no other day reads them.
-    new_account, unasked = await _db(today_state, user.id) if on == today else (False, 0)
+    # The first 2 are for today's page alone, so no other day reads them. Their look is for every day: today it comes with them.
+    new_account, unasked, held = await _db(today_state, user.id) if on == today else (False, 0, await _db(own_look, user.id))
     asked_href, asked_words = asked_on(choices_of(request))
     said = {(row["about"], row["state"]) for row in day.get("kind_of_day") or ()}  # of the day, by the person
     # The glance block, on today's page only: "now" figures, which would mislead on a past day.
     glance = await glance_of(user.id, users.units_for(user)) if on == today else None
     weighed = await _db(_trend, user.id, today) if glance else {"bodyweight": None}  # as Progress reads it, without its goal
-    held = await _db(own_look, user.id)
     return page(request, "day.html", status_code=status_code, look=held, day=day, on=on, today=today, import_note=import_note,
                 said_label=lambda about: getattr(shapes.named(about), "label", about),  # what was said of the day
                 glance=glance, eaten=signed_in_web.eaten(food, held),

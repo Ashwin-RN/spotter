@@ -4,6 +4,9 @@ order they put what they work towards in (contract first-chat.md, A).
 of(s, user_id) -> Wants    their answers, in one read. Three states a question: not asked (no row), skipped (a row with no
                            answer) and answered. A skip is never asked again. An answer that is no longer in the table
                            reads as skipped, and a row of a question that is gone is not read.
+with_every_row(s, user_id) -> (Wants, {name: answer})
+                           the same, and beside it the answer of every row of theirs by its name, in that one read. The
+                           table holds a person's look too (app/services/looks.py).
 keep(s, user_id, values)   keep answers, None for a skip, in the caller's transaction and under the account's lock. The
                            day of an answer is that of its last change: the same one again moves nothing.
 wishes(wants)              what an assistant is told of them beside an answer, a sentence an answer, or None.
@@ -56,17 +59,25 @@ def _rows(s, user_id: int) -> dict[str, PersonWant]:
 
 
 def of(s, user_id: int) -> Wants:
+    return _among(_rows(s, user_id))
+
+
+def with_every_row(s, user_id: int) -> tuple[Wants, dict[str, str | None]]:
     rows = _rows(s, user_id)
+    return _among(rows), {name: row.answer for name, row in rows.items()}
+
+
+def _among(rows: Mapping[str, PersonWant]) -> Wants:
     return Wants({question.name: question.of(rows[question.name].answer) for question in QUESTIONS if question.name in rows},
                  TOWARDS in rows)
 
 
 def keep(s, user_id: int, values: Mapping[str, str | None]) -> None:
-    rows, now = _rows(s, user_id), db.utcnow()
+    held, now = _rows(s, user_id), db.utcnow()
     for name, answer in values.items():
-        if name in rows:
-            if rows[name].answer != answer:
-                rows[name].answer, rows[name].at = answer, now
+        if name in held:
+            if held[name].answer != answer:
+                held[name].answer, held[name].at = answer, now
         else:
             s.add(PersonWant(user_id=user_id, name=name, answer=answer, at=now))
     s.flush()

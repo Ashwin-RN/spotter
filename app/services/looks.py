@@ -2,6 +2,8 @@
 choice they made, by its field with KEPT_AS before it.
 
 of(s, user_id) -> Look     in one read. No row, or one with no answer, is the standard choice.
+beside(s, user_id) -> (Wants, Look)
+                           their answers to the set-up and their look, in one read for both: a page that needs both reads once.
 off(user_id, card)         whether the person wants no card of a sort, log or question. It never raises: a card is then drawn.
 none_of(user_id)           the sorts of card that the person wants none of, in one read.
 as_read(row)               a kept choice as the export says it: (what it is of, the choice).
@@ -33,6 +35,11 @@ CARDS_ARE = {"always": "A card comes after a log and with a question.", "questio
 def of(s, user_id: int) -> Look:
     rows = s.execute(select(PersonWant.name, PersonWant.answer).where(PersonWant.user_id == user_id, PersonWant.name.in_(NAMES)))
     return look.of({NAMES[name]: answer for name, answer in rows})
+
+
+def beside(s, user_id: int) -> tuple[wants.Wants, Look]:
+    asked, answers = wants.with_every_row(s, user_id)
+    return asked, look.of({NAMES[name]: answer for name, answer in answers.items() if name in NAMES})
 
 
 def off(user_id: int, card: str) -> bool:
