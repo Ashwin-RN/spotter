@@ -1149,7 +1149,8 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
         # (owner-accounts.md decision 15), and the form would take the person off an open page such as Delete.
         # Nor for an account marked for delete: every page refuses it (consent-and-policy.md, decision 18).
         # And off while logging is off (consent-and-policy.md, the route table): Settings refuses the post then.
-        "time_zone_missing": (user is not None and not user.time_zone and user.status != owner_service.SUSPENDED
+        # And never on a message, such as an address no page has: the save brings the person back to a page, and it is none.
+        "time_zone_missing": (name != "message.html" and user is not None and not user.time_zone and user.status != owner_service.SUSPENDED
                               and user.delete_started_at is None and logging_on(request)),
         # Where the automatic zone save brings the person back to. Never set on an error page, so a
         # 404 never repeats the address it was given.
