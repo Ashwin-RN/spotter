@@ -212,6 +212,17 @@ def test_a_figure_marked_as_a_guess_says_so_wherever_it_came_from(chat):
         s.rollback()
 
 
+def test_a_stated_figure_beside_guessed_calories_is_not_called_a_guess(chat):
+    chat.settings(**GOALS)
+    stated = {"protein_g": 18, "macros_estimated": False, "estimated": True, "portion": "a bowl"}
+    marked = lambda tile: ("Estimated" in tile["note"], "estimated" in tile["foods"][-1][0][1])  # noqa: E731
+    pick(chat.uid, lead="protein")
+    assert marked(chat.tile(**food(("Dal", 200, stated)))) == (False, True)  # its calories are on the card, and are one
+    pick(chat.uid, hide=["calories"])
+    assert marked(chat.tile(**food(("Dal", 200, stated), meal="lunch"))) == (False, False)
+    assert marked(chat.tile(**food(("Dal", 200, {**stated, "macros_estimated": True}), meal="snack"))) == (True, True)
+
+
 def test_a_figure_that_is_not_tracked_can_not_lead(chat):
     pick(chat.uid, lead="fat")
     assert names(chat.tile(**MEAL))[0] == "Calories"

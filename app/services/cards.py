@@ -806,17 +806,18 @@ class _Card:
                 note += " Estimated."
             if unknown:
                 note += f" {what} not logged for {formatting.show(unknown, 'count')} food{'' if unknown == 1 else 's'}."
-        foods = [[[e.description, self._much(e), *(said(value(e)) for _, _, value, said, *_ in tracked)]
+        marked = "kcal" if "kcal" in held or first is None else first  # the figure a food's mark is of: one the card draws
+        foods = [[[e.description, self._much(e, marked), *(said(value(e)) for _, _, value, said, *_ in tracked)]
                   for e in rows] for _, rows in meals]
         return {"kind": "food", "name": name + self._on(on), **figure, "note": note,
                 "when": when, **({"dials": dials, "foods": foods} if dials else {})}
 
-    def _much(self, e) -> str:
-        """How much of a food was eaten, as it was said, and whether its calories are an estimate."""
+    def _much(self, e, marked: str) -> str:
+        """How much of a food was eaten, as it was said, and whether its figure in the column marked is an estimate."""
         label = e.saved_food.serving_label if e.saved_food_id is not None and e.saved_food else "serving"
         much = e.portion or (formatting.show(e.grams, "grams") if e.grams else
                              f"{formatting.show(e.servings, 'servings')} × {label}" if e.servings else "amount not logged")
-        return much + (", estimated" if e.estimated else "")
+        return much + (", estimated" if _guessed(e, marked) else "")
 
     def _tracked(self, day: dict, eaten: list) -> dict[str, tuple]:
         """What the person tracks, by its column: (name, unit, an entry's value, its words, the day's total, the goal, whether it is one to stay under, what is left,
