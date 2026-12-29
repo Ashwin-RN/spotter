@@ -1605,6 +1605,17 @@ class UpdateSettingsResult(BaseModel):
                                   "open: a first goal to offer the person.")
 
 
+class SetLookResult(BaseModel):
+    model_config = TOP
+
+    summary: str = Field(description="What was kept or drawn, and every choice as it stands. Say what it asks you to say.")
+    look: dict[str, Any] = Field(description="Every choice as it stands, by its input's name.")
+    changed: list[str] = Field(description="The choices this call changed.")
+    seen: list[str] = Field(description="The choices the example shows.")
+    dry_run: bool | None = Field(default=None, description="true: nothing is kept yet.")
+    links: SettingsLinks = Field(description="Pages to offer the person.")
+
+
 # ---------------------------------------------------------------- log_measurement
 
 class MeasurementOut(BaseModel):
@@ -3046,6 +3057,7 @@ RESULTS = {
     "get_goals": RevisedGetGoalsResult,
     "import_entries": ImportEntriesResult,
     "send_feedback": SendFeedbackResult,
+    "set_look": SetLookResult,
     "save_routine": RevisedSaveRoutineResult,
     "save_program": RevisedSaveProgramResult,
     "get_routines": RevisedGetRoutinesResult,

@@ -121,7 +121,7 @@ from app.mcp_schemas import (
     CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, GOAL_KINDS_TEXT, IMPORT_ROWS, KEY_DESCRIPTION, NEAR_CUTOFF, NEAR_MISSES,
     PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SAID_ARGUMENTS, SHAPE_RESULTS, STEP_ARGUMENTS, LogClimbResult,
     EditEntryResult, ExercisesResult, Figures, FoodEntryIn, Key, LogSetIn, LoggedItemsResult, LooseNoteSaveResult, MealItemIn,
-    LimitIn, Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn,
+    LimitIn, Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn, SetLookResult,
     UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, folded_import, folded_whoami, note_edit, note_entry,
     left_out_said_once, revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_about, with_ask_field, with_climbs, with_context, with_day_facts,
     with_earlier_targets, with_entry_notes, with_first_log, with_held, with_import_note, with_items, with_left_out,
@@ -201,7 +201,7 @@ NEEDS = {
     "delete_entry": "log_delete",
     "get_trends": "read", "get_goals": "read",
     "import_entries": "log",
-    "send_feedback": "log",
+    "send_feedback": "log", "set_look": "log",
     "save_routine": "log", "save_program": "log", "get_routines": "read",
     "what_is_logged": "read", "get_data": "read",
 }
@@ -213,9 +213,10 @@ ALL_READS = READ_FUNCTIONS + FIGURES_READS
 # The writes that take several entries in one call, as items (app/items.py).
 WITH_ITEMS = ("log", "edit_entry", "restore_entry")
 # The functions a chat app draws a card for: what works the card's figures out, of (account, function, answer, the time the call
-# began), and the page they are drawn on. A delete has none: on most accounts it only gives a link.
+# began), the page they are drawn on, and the sort of card, of which a person may want none (app/look.py). A delete has none: on
+# most accounts it only gives a link.
 CARDS: dict[str, tuple[Callable[..., dict | None], str, str]] = {
-    "log": (cards.of, card_page.ADDRESS, "log"), "edit_entry": (cards.of, card_page.ADDRESS, "log"),
+    "set_look": (cards.example, card_page.ADDRESS, "example"), "log": (cards.of, card_page.ADDRESS, "log"), "edit_entry": (cards.of, card_page.ADDRESS, "log"),
     "get_figures": (lambda account, _, answer, __: question_card.of(account, answer, *((_READ.get() or {}).get(name) for name in ("question", "show"))),
                     card_page.ANSWER_ADDRESS, "question")}
 # Each card's page, for the app that asks for its address: name, title, what it is, today's address, any older build's, the page.
@@ -849,8 +850,16 @@ class SpotterServer(MCPServer):
     wrapper: "Wrapper | None" = None  # build_server sets it: a schema refusal runs through it
 
     async def list_tools(self) -> list:
-        """What an app reads at the start: the short list (short_list.listing), made from the functions as registered."""
-        return short_list.listing(await super().list_tools())
+        """What an app reads at the start: the short list (short_list.listing), made from the functions as registered, less the
+        card of each that this person wants no card of. With no slot free the list goes out as it is."""
+        tools, admission = await super().list_tools(), self.wrapper and self.wrapper.admission
+        if admission and self.wrapper.cards and await admission.slot(key := slot_key()):
+            try:
+                off = await anyio.to_thread.run_sync(looks.none_of, key[1])
+            finally:
+                admission.free(key)
+            tools = [tool.model_copy(update={"meta": None}) if tool.name in CARDS and CARDS[tool.name][2] in off else tool for tool in tools]
+        return short_list.listing(tools)
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context=None):
         """The library's call, with the arguments as sent held for the wrapper (tried) while it runs. A call that
@@ -2855,6 +2864,31 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                      token=token, source=source, own=own)
         return await wrapper.call("import_entries", import_result,
                                   lambda account: services.import_entries(account, data, "claude"))
+
+    @server.tool(
+        name="set_look",
+        title="Set the look",
+        description=words["set_look"],
+        annotations=SETTING,
+        meta=card("set_look"),
+    )
+    async def set_look(
+        colour: Annotated[str | None, Field(
+            description="One colour for all of it, as #rrggbb, from their word: #2ec27e for green. standard: Spotter's own.")] = None,
+        hide: Annotated[list[str] | str | None, Field(
+            description="What a meal's card leaves out: calories, protein, carbs, fat.")] = None,
+        show: Annotated[list[str] | str | None, Field(description="What it brings back, of the same 4.")] = None,
+        lead: Annotated[str | None, Field(description="The one of the 4 that stands first, and large.")] = None,
+        day: Annotated[str | None, Field(description="The day so far: dial or bar.")] = None,
+        size: Annotated[str | None, Field(description="After a log: full, or short, with no graph.")] = None,
+        cards: Annotated[str | None, Field(
+            description="When a card comes: always, questions (only with an answer to one) or never.")] = None,
+        standard: Annotated[StrictBool | None, Field(description="true puts every choice back. Goes alone.")] = None,
+        keep: Annotated[StrictBool | None, Field(description="true keeps it: only once they said yes to the example.")] = None,
+        key: Key = None,
+    ) -> Annotated[CallToolResult, shaped(SetLookResult, True)]:
+        data = _sent(colour=colour, hide=hide, show=show, lead=lead, day=day, size=size, cards=cards, standard=standard, keep=keep)
+        return await wrapper.call("set_look", SetLookResult, lambda account: looks.set_look(account, data, "claude"))
 
     # After the others, so everyone's list is those in their order, then this one (SpotterServer.list_tools).
     @server.tool(

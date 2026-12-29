@@ -913,6 +913,7 @@ Claude may call these functions, and nothing else. In the list it reads at the s
 | `import_entries` | Brings history over from another app's export, as dated rows: a preview first, then the rows. |
 | `whoami` | Says whose account this is, today's date for them, what Claude may do, and where the record has something: each area's first and last day, the open goals and the routines. |
 | `update_settings` | Sets the person's time zone, units and targets, what they want of Spotter, the order of what they work towards, and whether Spotter may suggest a question. |
+| `set_look` | Changes how Spotter's cards in the chat look, or whether one comes: a colour, what a meal's card leaves out and what stands first, a dial or a bar, a short card. An example first, then kept once the person says yes. |
 | `guide` | The page of any function or kind, by its name, and with no topic the index of them all. How to log a kind: what its parts take, and its fields with their units and rules. How a note is kept, and where each thing the person says belongs. The longer guides, such as plateau. |
 | `send_feedback` | Sends a note to Spotter's maker, when the person asks or says yes to the offer. |
 

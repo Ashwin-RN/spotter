@@ -70,7 +70,7 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 
 # A person's own look
 
-Written 29 December 2026. What was decided: [own-look](contracts/own-look.md). No assistant can call for it yet: `set_look` is built as a service and stands on no list of functions.
+Written 29 December 2026. What was decided: [own-look](contracts/own-look.md). `set_look` is on the list of functions. A person who wants no card of a sort is given the list without it (`list_tools`, `app/mcp_server.py`).
 
 | Choice | What it does on the cards |
 |---|---|

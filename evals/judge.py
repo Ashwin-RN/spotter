@@ -214,7 +214,7 @@ NAME_LISTS = TAG_KEYS + ("no_call",)
 # whose must holds one is a logging case: the release bar of the contract's exit check 6.
 WRITE_FUNCTIONS = ("log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "save_routine",
                    "save_program", "log_cardio", "set_goal", "update_settings", "edit_entry", "delete_entry",
-                   "restore_entry", "import_entries", "send_feedback")
+                   "restore_entry", "import_entries", "send_feedback", "set_look")
 DAYS_AGO = 60  # {{days_ago:N}} for N from 0 to this (evals/run.py's dates_for gives them)
 WEEKDAY_N = 6  # {{weekday:N}} for N from 0 to this: the weekday N days after today (routines-and-programs.md, R15)
 DB_KEYS = {"table", "state", "where", "count", "all", "rows"}

@@ -116,7 +116,7 @@ from app import details, fitness_store, import_store, measure_store, memory_stor
 from app import weight_store as store
 from app import db, formatting, lifting, users
 from app.models import Exercise, ExerciseAlias, Feedback, User
-from app.services import goals, targets, wants as kept_wants
+from app.services import goals, looks, targets, wants as kept_wants
 from app.services.common import VERSION_DAYS, no_account, version_sets
 from app.want_store import PersonWant
 
@@ -686,8 +686,9 @@ def _files(s, user: User, names: dict, climbs, words: dict):
 
 
 def _answer_row(user: User, row: PersonWant) -> list:
-    """A row of your_answers.csv, in the words a person reads (app/services/wants.py)."""
-    return [*kept_wants.as_read(row), users.today_for(user, row.at)]
+    """A row of your_answers.csv, in the words a person reads (app/services/wants.py), and a choice of their look (app/services/looks.py)."""
+    says = looks if row.name in looks.NAMES else kept_wants
+    return [*says.as_read(row), users.today_for(user, row.at)]
 
 
 def _columns(s, model, columns, user_id: int) -> tuple[list[str], object]:

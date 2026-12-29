@@ -50,3 +50,12 @@ New: `tests/test_look.py` (the choices and the colours), `tests/test_looks.py` (
 ## Done when
 
 A person with no choice gets the bytes they got before. Each choice is seen on both cards at 320, 375 and 700 px. The first picture of a logging card with a look comes in under 200 ms on a processor slowed 4 times.
+
+## Built since
+
+**29 December 2026, packages 2 and 3.** `set_look` is on the list of functions, with its page in `guide`. Its card is the example of decision 10.
+
+- The list an app reads at the start has no card on a function whose sort of card the person wants none of. `set_look` keeps its own. When the look cannot be read, the list goes out as it is.
+- `your_answers.csv` has a row a choice, such as "Look of the cards: colour".
+- A look is no health data: a person who holds nothing else is not told that Spotter holds any. Taking back the yes to health data still erases the look with the other answers.
+- No read shows a look, so a call whose answer was lost is told to send it again.

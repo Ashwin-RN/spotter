@@ -186,7 +186,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 
 from app import calllog, charts, csrf, db, details as said_details, drawn, exercises as exercise_list, formatting, links, mcp_server, rules, services, signed_in_web, site
 from app import (
@@ -3158,7 +3158,7 @@ def holds_health_data(user_id: int) -> bool:
     """True when health data purge erases is there: an entry of any kind, a version, a note, or a target. A form's
     write key is no health data: a person holding only keys is told nothing is there."""
     with db.new_session() as s:
-        if any(s.scalar(select(model.user_id).where(model.user_id == user_id).limit(1)) is not None
+        if any(s.scalar(select(model.user_id).where(model.user_id == user_id, account_checks.HEALTH_ROWS.get(model, true())).limit(1)) is not None
                for model in account_checks.ERASED
                if model not in account_checks.NOT_HEALTH):
             return True

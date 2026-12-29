@@ -485,6 +485,11 @@ DESCRIPTIONS = {
         "get_figures. Quote these numbers." + CONTEXT_LINE
     ),
     "import_entries": IMPORT_DESCRIPTION,
+    "set_look": (
+        "Changes how Spotter's cards in the chat look, or whether one comes. Only when the person asks. Send only what they "
+        "asked to change. The first call keeps nothing and draws an example: once they say yes, send the same with keep true. "
+        "standard, and cards alone, are kept at once."
+    ),
     "send_feedback": (  # {cap} and {hours}: the dial's numbers, read when the server is built (descriptions)
         "Sends a note to Spotter's maker, the person who runs Spotter: a problem, something confusing, an idea. Use "
         "it when the person asks to tell Spotter's maker something. When the person complains about Spotter, or "

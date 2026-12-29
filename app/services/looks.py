@@ -3,6 +3,8 @@ choice they made, by its field with KEPT_AS before it.
 
 of(s, user_id) -> Look     in one read. No row, or one with no answer, is the standard choice.
 off(user_id, card)         whether the person wants no card of a sort, log or question. It never raises: a card is then drawn.
+none_of(subject)           the sorts of card that the person a token names wants none of. It never raises either.
+as_read(row)               a kept choice as the export says it: (what it is of, the choice).
 set_look(user_id, data, by) -> dict
     data: the choices to change (Look.asked), keep, and standard: true for every choice back to today's look.
     Returns {summary, look, changed, seen, links[, dry_run]}, or {error, message, fix}. look: every choice as it then stands. seen: those
@@ -23,6 +25,8 @@ from app.want_store import PersonWant
 log_ = logging.getLogger("spotter.cards")
 
 NAMES = {KEPT_AS + field: field for field in FIELDS}
+SAID = {"colour": "colour", "hide": "left out", "lead": "first", "day": "the day so far", "size": "after a log", "cards": "when a card comes"}
+STANDARD_IS = "standard"
 CARDS_ARE = {"always": "A card comes after a log and with a question.", "questions": "A card comes only with a question.", "never": "No card comes."}
 
 
@@ -38,6 +42,20 @@ def off(user_id: int, card: str) -> bool:
     except Exception as err:  # noqa: BLE001 - no answer fails for its card
         log_.error("A look could not be read: %s.", calllog.crash_text(err))
         return False
+
+
+def none_of(subject: str | None) -> frozenset[str]:
+    try:
+        user = users.find_user(subject)
+    except Exception as err:  # noqa: BLE001 - the list of functions goes out as it is
+        log_.error("A look could not be read: %s.", calllog.crash_text(err))
+        return frozenset()
+    return frozenset(card for card in look.DRAWS["always"] if user is not None and off(user.id, card))
+
+
+def as_read(row: PersonWant) -> tuple[str, str]:
+    field = NAMES[row.name]
+    return f"Look of the cards: {SAID[field]}", row.answer or STANDARD_IS
 
 
 def set_look(user_id: int, data: dict | None, by: str) -> dict:

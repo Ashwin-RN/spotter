@@ -27,7 +27,7 @@ A new sport is a page in layer 2 and rows in layer 4, as climbs are: `write_log`
 | Plan | `set_goal`, `save_routine`, `save_program`, `get_routines` |
 | Food and names | `find_food`, `save_food`, `list_exercises` |
 | Put it right | `edit_entry`, `delete_entry`, `restore_entry`, `import_entries` |
-| The person and Spotter | `whoami`, `update_settings`, `guide`, `send_feedback` |
+| The person and Spotter | `whoami`, `update_settings`, `set_look`, `guide`, `send_feedback` |
 
 - **In full at the start:** `write_log`, `read_log`, `get_figures`, `guide`. They are the everyday ones, and an extra step there is felt.
   Every other one is a line, and its page in `guide` has its words and inputs in full. `log` is now `write_log` and `get_log` is now

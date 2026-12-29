@@ -884,6 +884,8 @@ ADDED = (store.Weight, store.PriorWeight, store.Proposal, store.Receipt, measure
 # account by their keys. QuestionChoice is in no list of purge's: a setting, which it keeps.
 # Rows that are no health data by themselves: a key, the choice to keep notes.
 NOT_HEALTH = (WriteKey, memory_store.MemoryChoice)
+# And a table that is so in part: the rows of it that are health data. A person's look (app/services/looks.py) is none.
+HEALTH_ROWS = {PersonWant: PersonWant.name.in_(wants.ASKED)}
 # The targets purge clears (decision 13). The other settings stay: units, time zone, the add-back switch, the switch for
 # Spotter's questions.
 TARGETS = ("calorie_target_kcal", *MACRO_TARGETS, "target_sessions_per_week", "target_cardio_minutes_per_week")
