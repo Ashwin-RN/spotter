@@ -995,7 +995,7 @@ def _marks(e: Edit) -> None:
 
 
 def _food_said(e: Edit) -> list[str]:
-    """A food in a person's words: what its calories were, and for a new amount what it was of and what that makes it."""
+    """A food in a person's words: for a new amount, what it was of and what that makes it, then each other field that changed."""
     def grams(field) -> str:
         return f"{formatting.show(e.new[field], 'grams')} of {food.MACRO_NAMES[field]}"
 
@@ -1013,9 +1013,6 @@ def _food_said(e: Edit) -> list[str]:
         if makes:
             says = [f"It was {was}", f"{amount(e.new)} makes it {lifts._joined(makes)}"]
             rest = [f for f in rest if f not in e.worked_out | {"grams", "servings"}]
-    if "kcal" in rest and e.old["kcal"] != e.new["kcal"]:
-        says.append(f"It was {formatting.show(e.old['kcal'], 'kcal')}")
-        rest.remove("kcal")
     return [*says, *(_said(e, field) for field in rest)]
 
 
