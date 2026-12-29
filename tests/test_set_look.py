@@ -4,10 +4,12 @@ import csv
 import io
 
 import pytest
+from sqlalchemy import update
 
 from app import cards as page
-from app import services, web
+from app import db, services, web
 from app.services import consent, looks
+from app.weight_store import Receipt
 from tests.test_card_hook import SQUAT, ask  # noqa: F401 - fixtures
 from tests.test_looks import rows
 from tests.test_rebirth_memory import ok, switched  # noqa: F401 - fixtures
@@ -63,6 +65,17 @@ def test_the_same_key_twice_keeps_it_once_and_answers_the_same(send):
     sent = {"colour": "#2ec27e", "keep": True, "key": "the-same-look-1"}
     first = send("tools/call", name="set_look", arguments=sent)
     assert send("tools/call", name="set_look", arguments=sent)["structuredContent"] == first["structuredContent"]
+
+
+def test_a_choice_whose_answer_was_lost_says_to_send_it_again(send):
+    sent = {"colour": "#2ec27e", "keep": True, "key": "the-same-look-2"}
+    send("tools/call", name="set_look", arguments=sent)
+    with db.session_scope() as s:
+        s.execute(update(Receipt).values(answer=None))
+    out = send("tools/call", name="set_look", arguments=sent)["structuredContent"]
+    assert out["error"] == "already_done" and out["fix"] == "Send it again with a new key. The same choices twice change nothing."
+    again = send("tools/call", name="set_look", arguments={**sent, "key": "the-same-look-3"})["structuredContent"]
+    assert again["look"]["colour"] == "#2ec27e" and rows(only_user().id) == {"look_colour": "#2ec27e"}
 
 
 def test_its_page_gives_every_input(send):
