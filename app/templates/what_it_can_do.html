@@ -1,0 +1,54 @@
+{% extends "site/base.html" %}
+{% block search %}{{ site.search("What can Spotter track? Workouts, food and goals", "Log sets, runs, meals, sleep and weight. See your progress, save workouts, and bring your history from another app.", "/what-it-can-do", origin) }}{% endblock %}
+{% block sheets %}<link rel="stylesheet" href="{{ site_files["pages.css"] }}">
+  <script src="{{ site_files["page.js"] }}" defer></script>{% endblock %}
+{# numbers: web.PAGE_NUMBERS. #}
+{% block main %}
+<section class="opening" aria-labelledby="title">
+  {{ site.paint("lifter") }}
+  <div class="intro">
+    <h1 id="title">What can Spotter track?</h1>
+    <p class="lead">Workouts, food, weight and goals, all in one log. You tell your AI, and it saves them for you.</p>
+  </div>
+</section>
+{% call site.part("log", "Things you can log") %}
+  <dl class="rows index">
+    <div><dt>Workouts.</dt><dd>Sets, reps and weights. Planks and other holds, by time. Say if a set was a warm-up or one side only.</dd></div>
+    <div><dt>Cardio.</dt><dd>Runs, rides, swims, walks and more, with time, distance and heart rate.</dd></div>
+    <div><dt>Food.</dt><dd>Calories, protein, carbs and fat. Save the meals you eat often and log them by name.</dd></div>
+    <div><dt>Your body.</dt><dd>Weight, waist and other sizes, sleep, steps, water and resting heart rate.</dd></div>
+    <div><dt>Climbing.</dt><dd>The grade, the tries, and if you finished it.</dd></div>
+    <div><dt>How you felt.</dt><dd>Energy, mood, hunger and how well you slept.</dd></div>
+    <div><dt>What else was going on.</dt><dd>Rest days, being ill, trips and races.</dd></div>
+  </dl>
+  <p>You can log all of it in one message.</p>
+{% endcall %}
+{% call site.part("ask", "Things you can ask") %}
+  {{ site.said("What did I lift last time?", "Am I getting stronger?", "Which muscles did I train least this month?", "Do I lift better when I sleep well?", "Is my left arm weaker than my right?", "When will I reach my goal?") }}
+  <p>The answers come from your own log. Some need a few weeks of entries first. If there are too few, Spotter says so.</p>
+{% endcall %}
+{% call site.part("goals", "Goals and plans") %}
+  <ul class="lines"><li>Set a goal for your weight, a lift, a run or a body size.</li><li>Set daily amounts for food, steps, sleep and water.</li><li>Save a workout by name. Next time, say you did it.</li><li>Follow a program over several weeks. Ask "What's my workout today?"</li></ul>
+{% endcall %}
+{% call site.part("import", "Bring your history") %}
+  <p>You do not have to start from zero. Spotter reads export files from:</p>
+  <ul class="lines"><li>Hevy</li><li>MyFitnessPal</li><li>Cronometer</li><li>Strava</li></ul>
+  <p>It also reads files from other apps if they are CSV or JSON files. If yours is an Excel file, save it as CSV first.</p>
+  <p>You see what will be added before you say yes. You can undo the import for {{ numbers.undo_days|show("count") }} days.</p>
+{% endcall %}
+{% call site.part("fix", "Fix a mistake") %}
+  {{ site.said("That was the wrong weight. Change it.", "Undo that.", "Delete the lunch I just logged.", "Bring back the lunch I deleted.") }}
+  <p>For something older, your AI gives you a link where you press Delete.</p>
+{% endcall %}
+{% call site.part("website", "Check your progress on the website") %}
+  <p>Sign in here to see your day, your progress, your goals and your foods. Some AI apps also show a small card in the chat.</p>
+{% endcall %}
+{% call site.part("decide", "You decide") %}
+  <ul class="lines"><li>Use kilos or pounds, kilometres or miles.</li><li>Choose if your AI may delete older entries by itself.</li><li>Tell it what not to mention, such as calories.</li><li>Download your log, or delete your account.</li></ul>
+{% endcall %}
+{% call site.part("adds", "What your AI adds") %}
+  <p>Your AI can read a photo of your meal, a screenshot from your watch or a nutrition label. <a href="/food-photos">Can I log food with a photo?</a></p>
+  <p>Spotter does not give medical advice.</p>
+{% endcall %}
+{{ site.onward("wave", [("/setup", "Add Spotter to your AI")]) }}
+{% endblock %}

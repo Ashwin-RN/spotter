@@ -1,0 +1,44 @@
+{% extends "site/base.html" %}
+{% block search %}{{ site.search("Why use Spotter with ChatGPT or Claude?", "Your workouts and meals stay in one log, outside the chat. Use two AIs or switch, and your log stays the same.", "/why", origin) }}{% endblock %}
+{% block sheets %}<link rel="stylesheet" href="{{ site_files["pages.css"] }}">
+  <script src="{{ site_files["page.js"] }}" defer></script>{% endblock %}
+{% block main %}
+<section class="opening" aria-labelledby="title">
+  {{ site.paint("wave") }}
+  <div class="intro">
+    <h1 id="title">Why use Spotter with your AI?</h1>
+    <p class="lead">Spotter is a free fitness log. You keep it by talking to Claude, ChatGPT or another AI.</p>
+    <a class="btn" href="/setup">Add Spotter to your AI</a>
+  </div>
+</section>
+{% call site.part("remember", "Will ChatGPT or Claude remember my workouts in a new chat?") %}
+  <p>They can forget, or mix things up. Spotter keeps your workouts and meals outside the chat.</p>
+  <p>Ask about last month in a new chat, and your AI reads it from Spotter. Spotter also works out your totals, your bests and your progress.</p>
+{% endcall %}
+{% call site.part("say", "What do I say?") %}
+  <p>Say what you did, in your own words:</p>
+  <blockquote>Went to the gym this morning. Had chicken, rice and a salad for lunch, then walked the dog after dinner.</blockquote>
+  <p>Your AI asks for what is missing, such as which exercises you did. Then it saves the workout, the lunch and the walk.</p>
+{% endcall %}
+{% call site.part("switch", "What if I change AI?") %}
+  <p>Add Spotter to the new one and sign in with the same Google account. Your log and goals are there. Your old chats stay in the old app.</p>
+  <p>You can also use two AIs together. Log each workout once, and both can see it.</p>
+{% endcall %}
+{% call site.part("app", "Why not use a fitness app?") %}
+  <dl class="rows">
+    <div><dt>No forms.</dt><dd>Tell your AI about your whole day in one message.</dd></div>
+    <div><dt>Food from a photo.</dt><dd>Many food apps charge extra for this. Your AI estimates the calories, and Spotter saves them.</dd></div>
+    <div><dt>Any exercise.</dt><dd>If it is not on our list, Spotter saves it under the name you use.</dd></div>
+    <div><dt>Answers about you.</dt><dd>Ask "Am I getting stronger?" and the answer comes from your own log.</dd></div>
+  </dl>
+{% endcall %}
+{% call site.part("how", "How do I") %}
+  <dl class="rows">
+    <div><dt>Add data from my watch?</dt><dd>Send your AI a screenshot of your workout, steps or sleep. If your watch's app connects to your AI, it can read them from there.</dd></div>
+    <div><dt>Log packaged food?</dt><dd>Take a photo of the pack instead of scanning a barcode. Get the nutrition label in the photo, and you log the same numbers.</dd></div>
+    <div><dt>Get reminders?</dt><dd>If your AI can use your calendar, ask it to add your workouts.</dd></div>
+    <div><dt>Log without signal?</dt><dd>Tell your AI later, and say when it was. Spotter puts it on the right day.</dd></div>
+  </dl>
+{% endcall %}
+{{ site.onward("lifter", [("/setup", "Add Spotter to your AI"), ("/what-it-can-do", "Everything Spotter can do")], after="Photos and calendars depend on your AI app.") }}
+{% endblock %}

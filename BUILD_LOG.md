@@ -2870,3 +2870,41 @@ Written 2026-12-28. Built 27 and 28 December 2026 on the branch `build/website`,
 
 - The old Home's lists and counts are still in `app/web.py`, read by old tests alone.
 - The steps for ChatGPT and Antigravity were not done to the end with Spotter.
+
+## The cards, the 4 signed-in pages and goals said in any words
+
+Written 2026-12-29. Built 28 and 29 December 2026, and live since 29 December, 9:15 AM IST, as `c96b333`: 206 commits after `f01a2f5`, 66 of them merges, in 374 files. New contracts: `docs/contracts/signed-in-look.md`, `one-way-in.md`. How it works now: `docs/card.md`, `docs/goals.md`, `docs/exercises.md`, `docs/logging.md`, `docs/pages.md`.
+
+| Part | What it did |
+|---|---|
+| The logging card | A chat app that can draw cards shows one after every log and correction. One message sent in one call is one card. `CARDS=0` turns all cards off for the whole server |
+| The question card | "How has my bench gone?" is drawn too: the answer, the sets, then the graph. Built with React and Motion on a developer's machine: the server runs only the finished file |
+| Today, Progress, Goals and Settings | A new look, always dark, in one font. A pressed tab answers at once, and the other 3 load while the first is read |
+| Goals | One way in: `set_goal` takes a figure, an amount for each day or week, or plain words. Steps, sleep and water a day are new. A goal needs no date and nothing logged first, and nobody is told that they are behind |
+| Body weight | Everywhere the weigh-in itself, never a 7-day average. Over more than 3 months the line has a point a week. A goal is reached the day the scale first shows it, and stays reached |
+| Exercises | 227 lifts added: 469 lifts and 25 activities. A name is read by its words. One that is new to Spotter is kept in the same call |
+| Drop sets | A drop set or a rest-pause is one set with parts, in the answer, on the card and on the page. It counts as 1 set, with all of it in the volume |
+| Answers | A log says what it means: a new best, or what is left of the day. A changed amount of food has its numbers worked out again. "Undo that" takes back what an assistant logged in the last hour. A person who skipped the set-up is asked 1 question on a later day, and once more at most |
+| Words | No ";" in what Spotter says. The privacy page says what an assistant gets to draw a card |
+
+No database migration went out. `migrations/notebook_v1.py` changed only to know the families of the added lifts.
+
+3 small pushes went out on 28 December before it, after the new public pages: `442a140`, the lines on notes say what is true now; `7e6ce06`, the documents sorted by area; `f01a2f5`, one line of `docs/architecture.md`.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The whole suite, on GitHub's machines | 20,632 passed, 0 failed |
+| The browser tests, on this PC | 368 passed, 0 failed |
+| A made-up person's first week, 25 messages to Sonnet 5.6, on `359afc6`, before the last fixes | 8 faults and 5 smaller ones, each handed on to be put right |
+
+154 test files were changed and 40 added. The old tests changed for what the owner had agreed: a weight is the last weigh-in, a goal needs no date, amounts and wishes are goals, nothing says "behind", the new look, and smaller changes of words.
+
+### Open
+
+- Not checked before the release: a real iPhone, how long Today takes on the live server, a log's card in ChatGPT on the live code, the evals, and PostgreSQL.
+- The faults of the made-up week were not all said again on the final commit, as far as is recorded.
+- The 6 older amounts still stand in the account's own columns. The migration that moves them is in `one-way-in.md`, not built.
+- A person cannot turn the cards off for themselves: "stop sharing graphs" is kept as a note.
+- Found by test chats on 29 December, on the live version's code: a food the assistant guessed loses its estimate mark once it is saved as a meal and logged by name. A run of 41:20 reads back as 41:18. A heart rate read from a picture of a watch went into the note.

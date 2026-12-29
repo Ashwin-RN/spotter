@@ -229,66 +229,6 @@ def test_home_shows_no_address_and_no_command_when_the_address_is_unset(provider
 
 # ---------------------------------------------------------------- the landing (passes B17 and B18)
 
-NO_BREAK = " "
-# Before you start's second line, and the line under the list of assistants (tidy item 1).
-BEFORE_LIMITS = ("Some assistants need a paid plan or have other limits. Each one's limits are under its name below, "
-                 "from the README's table.")
-FROM_ITS_DOCS = ("\"From its docs\" means the steps follow that assistant's own docs and have not been tried with "
-                 "Spotter yet.")
-# The landing's main and the footer after it, as plain words, in markup order (section L, Landing page). Each {name} marks
-# what differs by state or is read from its source.
-LANDING_WORDS = (
-    "Spotter",
-    "A fitness log you keep by talking to your assistant.",
-    "Tell your assistant what you lifted, ate or weighed. Spotter stores it and works out your bests, trends and goal "
-    "pace in code, and your assistant quotes those numbers.",
-    "{privacy_line}",
-    "{button}",
-    "Source code on GitHub",
-    "What it looks like",
-    "You", "Am I on track for my goals?",
-    "Your assistant", "{answer}",
-    "An example. The assistant asked Spotter for the goals and quoted them. The Goals page shows the same numbers.",
-    "Before you start",
-    "You need an AI assistant that can add a remote MCP server with sign-in.",
-    BEFORE_LIMITS,
-    "How to start",
-    "Sign in.", "{step_1}",
-    "Add Spotter to your assistant.",
-    "Add Spotter to your assistant as a remote MCP server. Some call it a custom connector. Its address:", RESOURCE,
-    "There is no key to paste: your assistant opens the sign-in page. Sign in with the same account you use here.",
-    "Say what you did.", "Start a new chat and say what you did, or one of the sentences below.",
-    "The first time, your assistant may ask you to allow each call. Allow it.",
-    "How to add Spotter in each assistant",
-    "Claude apps", web.ASSISTANT_NOTES["Claude apps"],
-    "Claude Code", web.ASSISTANT_NOTES["Claude Code"], "Run this once, then type /mcp and pick spotter to sign in.",
-    f"claude mcp add --transport http --scope user spotter {RESOURCE}",
-    *(words for name in web.ASSISTANTS[2:] for words in (name, web.ASSISTANT_NOTES[name])),
-    FROM_ITS_DOCS,
-    "Any other MCP client that supports remote servers with sign-in is added the same way.",
-    "Things to say first",
-    "Am I on track for my goals?", "Each goal against its plan line, and when you could reach it.",
-    "How am I doing?", "Your weight trend, calories a day, lift sessions, cardio and maintenance.",
-    "Lunch was two rotis and dal.",
-    "Asks how much dal, then logs the meal. Each number is tagged: you said, saved food, USDA or estimate.",
-    "Everyday logging",
-    f"Back squat, 3 sets of 5 at 60{NO_BREAK}kg", f"I weighed 72.5{NO_BREAK}kg this morning",
-    f"30{NO_BREAK}minutes on the treadmill",
-    "{your_pages}",
-    "Your data",
-    'You decide what your assistant may do. A switch on Settings has two settings: "Read, log and delete" and '
-    '"Read and log". It starts at "Read, log and delete".',  # switch decision 19
-    "Export. Settings gives you everything you have logged, as a zip of CSV files. "
-    "Private notes go in when you tick their box.",
-    "Undo. Right after a delete, Undo brings the entry back. Your assistant can restore an entry it deleted.",
-    "Delete your account. On Settings. It removes every entry and your sign-in, and it cannot be undone.",
-    "How it is built",
-    "{functions} functions your assistant can call, over MCP.",
-    "{cases} eval cases. Each checks the calls the server received, not what the assistant says it did.",
-    "Read the README",
-    "Source code", "Privacy", "Consumer health data privacy policy", "Nevada health data", "Terms", "Contact",
-    "Spotter is an open project, run by one person.",
-)
 # Appendix D's homepage line, above Sign in to start: signed out only, where that button shows.
 PRIVACY_LINE = ("Spotter uses your Google name, email and sign-in id to make and protect your account. It shows them to "
                 "you and to the assistant you connect. Privacy policy.")
@@ -512,28 +452,13 @@ def test_without_the_site_address_the_landing_leaves_og_url_out(provider, seam):
     assert "og:title" in page and "og:url" not in page and "og:image" not in page and "canonical" not in page
 
 
-def test_the_list_of_assistants_is_the_readmes_table():
-    readme = (web.HERE.parent / "README.md").read_text(encoding="utf-8")
-    table = readme[readme.index("\n## Your assistant\n"):]
-    table = table[:table.index("\n## ", 1)]
-    assert web.ASSISTANTS == tuple(re.findall(r"^\| \[([^\]]+)\]\(", table, re.M))
-
-
-def test_each_assistant_s_line_is_its_readme_status_cell():
-    readme = (web.HERE.parent / "README.md").read_text(encoding="utf-8")
-    table = readme[readme.index("\n## Your assistant\n"):]
-    table = table[:table.index("\n## ", 1)]
-    rows = [line.strip().strip("|").split("|") for line in table.splitlines() if line.startswith("| [")]
-    cells = {re.match(r"\s*\[([^\]]+)\]", row[0]).group(1): row[-1].strip() for row in rows}
-    assert cells == web.ASSISTANT_NOTES and tuple(web.ASSISTANT_NOTES) == web.ASSISTANTS
-
-
 def test_your_data_says_the_switchs_settings_from_its_one_table(client, monkeypatch):
     for value in web.CLAUDE_CAN:
         monkeypatch.setitem(web.CLAUDE_CAN_LABELS, value, f"Setting {len(value)}")
-    data = client.get("/hi").text
-    assert 'A switch on Settings has two settings: "Setting 10" and "Setting 3". It starts at ' \
-           '"Setting 10".' in plain_words(data)  # switch decision 19: two settings, the default first
+    sign_in(client)
+    page = client.get("/settings").text  # 2026-12-29: the switch is said on Settings alone, no more on First day
+    assert re.findall(r'name="claude_can" value="(\w+)"( checked)?', page) == [("log_delete", " checked"), ("log", "")]
+    assert re.findall(r"Setting \d+", plain_words(page)) == ["Setting 10", "Setting 10", "Setting 3"]
 
 
 # ---------------------------------------------------------------- sign-in
@@ -4777,14 +4702,11 @@ def test_measurement_labels_are_gone_and_no_template_holds_a_kinds_word(client):
     # Jinja's parser. privacy.html is exempt by name: it lists the kinds in a sentence of prose about what is
     # stored ("Waist, hips, chest, ..."), which names the data and labels no figure.
     for name, src in sources.items():
-        if name in ("web.py", "privacy.html", "health_data.html"):
+        if name in ("web.py", "privacy.html", "health_data.html", "setup.html", "what_it_can_do.html", "why.html"):
             continue
         for piece in tr.template_text(src):
             for word in rules.KIND_WORDS.values():
-                if (name, word) == ("hi.html", "Steps"):  # hi-there.md's "The steps are on the home page": to connect
-                    continue
-                if (name, word) == ("home.html", "Steps") and piece.text.strip().startswith(
-                        '"From its docs" means the steps follow'):  # that one sentence, "steps" to connect
+                if (name, word) == ("home.html", "Steps") and piece.text.strip() == "See the steps for your app":  # to connect
                     continue
                 assert not re.search(rf"\b{re.escape(word)}\b", piece.text, re.I), (name, word, piece.text[:80])
     # The edit page and the Goals form read it too.

@@ -414,7 +414,7 @@ def edge_account(user_id: int) -> None:
     for n in (21, 14, 10, 7, 3, 0):  # the same weight throughout: a rate of zero
         _ok(services.log_bodyweight(user_id, {"kg": 80, "date": ago(n)}, "claude"))
     for n, kg in ((12, 95), (5, 100), (0, 102.5)):
-        _ok(services.log_lifts(user_id, {"date": ago(n), "notes": "Felt good",
+        _ok(services.log_lifts(user_id, {"date": ago(n), "notes": "Grip held on the last set",
                                          "sets": [{"exercise": "Back Squat", "weight_kg": kg, "reps": 5}] * 3},
                                "claude"))
     _ok(services.log_lifts(user_id, {"date": ago(2), "sets": [{"exercise": "Bench Press", "weight_kg": 40,
@@ -806,7 +806,7 @@ NAMED = {"/": LANDING, "/progress": "Progress", "/goals": "Goals", "/foods": "Fo
          "/settings/delete": "Delete my account", "/hi": "Hi there", "/routines": "Routines",
          "/settings/stop-health": "Stop keeping my health data"}  # consent-and-policy.md, K4
 # The public pages, since 2026-12-27: each title is whole as it stands, written for a search engine and a shared link.
-PUBLIC_TITLES = {"/": "Spotter: free AI fitness tracker for Claude and ChatGPT", "/hi": "Your first day with Spotter: what to say"}
+PUBLIC_TITLES = {"/": "Spotter: free AI fitness tracker for Claude and ChatGPT", "/hi": "How to log workouts with ChatGPT or Claude: Spotter"}
 PUBLIC_FRAME = 'href="/static/site/base.css?v='
 EDIT_KINDS = {"bodyweight": "weigh-in", "measurement": "measurement", "lift_session": "lift session",
               "food_entry": "food entry", "cardio_entry": "cardio session"}
@@ -910,12 +910,14 @@ def claude_sentences(address: str, markup: str, route: str | None = None,
                      entered: list[str] | tuple = ()) -> list[tuple[str, str]]:
     """Every sentence of visible text that says Claude, with its element: page text, the title and read
     attributes. Only the landing's list of assistants may, and since 2026-12-27 the home page, which names every app and
-    shows its steps. The person's own text (entered: their notes,
+    shows its steps. A public page's title may too, whole as PUBLIC_TITLES has it (2026-12-29). The person's own text (entered: their notes,
     descriptions, names, as page_findings is handed them) is masked first: it is theirs, not the page's."""
-    if (route or route_of(address)) == "/" and PUBLIC_FRAME in markup:
+    route = route or route_of(address)
+    if route == "/" and PUBLIC_FRAME in markup:
         return []
-    shown = without_assistants(markup) if (route or route_of(address)) == "/" else markup
-    return [(p.tag, sentence) for p in tr.html_text(shown)
+    shown = without_assistants(markup) if route == "/" else markup
+    titled = PUBLIC_TITLES.get(route) if PUBLIC_FRAME in markup else None
+    return [(p.tag, sentence) for p in tr.html_text(shown) if p.tag not in ("title", "meta") or p.text != titled
             for sentence in _SENTENCE.split(tr.mask_entered(p.text, entered)) if CLAUDE.search(sentence)]
 
 
