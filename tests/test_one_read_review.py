@@ -226,7 +226,7 @@ def test_a_run_is_with_the_knee_in_a_question_and_at_a_save(limits):
 def test_what_an_assistant_picks_to_show_is_no_asking(quiet):
     assert "kcal" not in told(ask(quiet, "What should I eat tonight?", show=["food"]))
     assert "1,100 kcal" in ask(quiet, "How many calories today?", show=["food"])["food_today"]
-    assert "1,100 kcal" in ok(quiet[0](about=["food"], show=["food"]))["food_today"]  # no question: show asks
+    assert "kcal" not in told(ok(quiet[0](about=["food"], show=["food"])))  # no question: nobody asked
 
 
 # ---------------------------------------------------------------- 8: at their best
@@ -445,8 +445,8 @@ def test_a_review_with_no_question_says_nothing_of_a_figure_kept_quiet(quiet):
 
 
 @pytest.mark.parametrize("show", [["food"], ["calories"], ["trends", "food"], [{"area": "food", "fields": ["date", "kcal"], "limit": 5}]])
-def test_a_figure_that_show_names_is_given_with_no_question(quiet, show):
-    assert "kcal" in told(ok(quiet[0]("get_figures", show=show)))
+def test_a_figure_that_show_names_is_left_out_with_no_question(quiet, show):
+    assert "kcal" not in told(ok(quiet[0]("get_figures", show=show)))
 
 
 # ---------------------------------------------------------------- dropped by a name that was shown

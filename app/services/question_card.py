@@ -4,15 +4,16 @@ It reads what the answer's own link reads (page_reads.shown), so the card, the p
 one set of figures. Nothing is worked out here but how a line is cut and how high it stands, and that by the page's own rules:
 
 - A line stops where its record breaks off, at the mark of no figure the page's line has there, and says for how long.
-- What the answer left out, since the person never wants it brought up, is not drawn either.
+- What the person never wants brought up is not drawn either, unless they asked for it by name (by_name.py).
 - A graph is never less high than a few times the least change that matters (plots._line), so a small wobble stays small.
 
-of(user_id, out)
-    out: the finished answer of get_figures.
+of(user_id, out, question, show)
+    out: the finished answer of get_figures. question, show: as the call sent them.
     Returns None when there is nothing to draw, or the figures cannot be read: the words go out as they are. cards.NOTHING for a
     person who wants no cards. Else {title, lead, view, ask, parts}, and look for a person with a look of their own (app/look.py)
 
-    ask: {show, over}, what the card sends get_figures again to go further back or to add a thing. show is empty when the answer
+    ask: {show, over}, what the card sends get_figures again to go further back or to add a thing, each name as it stands here:
+    the first may hold the pass of a figure asked for by name (by_name.py). show is empty when the answer
     is of certain days or of a question's own, which no period changes.
 
     One rule for every question on how a thing goes: the answer, which is its latest figure and how far it has moved, then its graph, with
@@ -36,12 +37,13 @@ of(user_id, out)
 
 import functools
 import logging
+from collections.abc import Callable
 from datetime import date, timedelta
 from types import SimpleNamespace
 
 from app import calllog, db, formatting, pieces, plots, users
 from app.models import User
-from app.services import cards, looks, memory, page_reads, subjects
+from app.services import by_name, cards, looks, memory, page_reads, subjects
 
 log_ = logging.getLogger("spotter.cards")
 
@@ -51,7 +53,7 @@ LISTED = 5  # the entries a card lists: the rest are behind the link
 ROW = 110  # characters of a sentence that stands by itself on a card
 
 
-def of(user_id: int, out: dict) -> dict | None:
+def of(user_id: int, out: dict, question: str | None = None, show=None) -> dict | None:
     """See the module notes. It never raises."""
     try:
         view = (out.get("links") or {}).get("view", "")
@@ -63,7 +65,9 @@ def of(user_id: int, out: dict) -> dict | None:
             if user is None or "?" not in view:
                 return None
             today = users.today_for(user)
-            unsaid = _left_out(memory.unsaid(s, user_id, today), out)
+            notes = memory.shared(s, user_id, today)
+        asked_for = by_name.given(user_id, notes, question, show)
+        unsaid = memory.unsaid_of(notes) - asked_for
         ask = pieces.read_link(view.partition("?")[2], today)
         held = page_reads.shown(user_id, ask) if ask else None
         if held is None or isinstance(held, dict):
@@ -73,27 +77,23 @@ def of(user_id: int, out: dict) -> dict | None:
         parts = [part for drawing in held.drawings if (part := _part(drawing, held, unsaid, sets, drawn))]
         if not any(part["kind"] != "words" or part["says"] for part in parts):
             return None  # one sentence is the whole answer, and the chat has said it
-        return cards.worded({"title": held.title, "lead": subjects.without(held.lead, unsaid), "view": view, "ask": _again(ask),
+        title = parts[0]["name"] if subjects.quiet(held.title, unsaid) else held.title
+        return cards.worded({"title": title, "lead": subjects.without(held.lead, unsaid), "view": view,
+                            "ask": _again(ask, unsaid, lambda show: by_name.with_passes(show, user_id, notes, asked_for)),
                             "parts": parts, **({"look": sent} if (sent := look.sent()) else {})})
     except Exception as error:  # noqa: BLE001 - no answer fails for its card
         log_.error("A question's card could not be worked out: %s.", calllog.crash_text(error))
         return None
 
 
-def _again(ask) -> dict:
-    """What gives this card once more over another time."""
+def _again(ask, unsaid, passed: Callable[[list[str]], list[str]]) -> dict:
+    """What gives this card once more over another time. passed: puts the passes on the names."""
     wants = [want for want in ask.wants if not want.out]
     moves = ask.on is None and not ask.questions and len(wants) == len(ask.wants) and any(
         want.name != pieces.ONE_DAY and want.day is None and not pieces._own_time(want) for want in wants)
     over = None if all(want.name == "goals" for want in wants) else pieces.period(ask)  # where goals stand is of today, whatever was asked
-    return {"show": [pieces.link_name(want) for want in wants] if moves else [], "over": over.isoformat() if isinstance(over, date) else over}
-
-
-def _left_out(unsaid, out: dict) -> frozenset[str]:
-    """Of the figures the person never wants brought up, those the answer left out. It gives one they asked for by name, and what
-    it gives is drawn."""
-    said = " ".join([out.get("summary", ""), *(text for row in out.get("results") or () for text in row["says"])])
-    return frozenset(name for name in unsaid if not subjects.quiet(said, {name}))
+    drawn = [pieces.link_name(want) for want in wants if not unsaid & {want.name, want.by}]
+    return {"show": passed(drawn) if moves else [], "over": over.isoformat() if isinstance(over, date) else over}
 
 
 def _weighed(held) -> dict:

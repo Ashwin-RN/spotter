@@ -84,9 +84,10 @@ def test_a_call_with_no_question_is_what_it_was_whatever_they_told_spotter(site,
     client, token, uid, _ = signed_in
     before = raw(client, token, "get_figures", show=["trends", "food"], over="last month")
     note(uid, "Bigger breakfast", "trying", ["breakfast"], 20)
-    note(uid, "Never bring up calories", "limit", ["food"], unsaid=["calories"])
     assert raw(client, token, "get_figures", show=["trends", "food"], over="last month") == before
     assert not {*PARTS} & {*json.loads(before)}
+    note(uid, "Never bring up calories", "limit", ["food"], unsaid=["calories"])
+    assert "kcal" in before and "kcal" not in raw(client, token, "get_figures", show=["trends", "food"], over="last month")
 
 
 def test_a_note_changes_no_figure(site):

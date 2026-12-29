@@ -111,7 +111,7 @@ Written 29 December 2026. What was decided: [own-look](contracts/own-look.md). N
 | 1. `get_figures` answers as without a card | `app/services/page_reads.py` |
 | 2. The card's figures are read through the answer's own link, so the card, the words and the page behind the link are one set | `question_card.of`, `app/services/question_card.py` |
 | 3. The page draws them. It works out places, never a figure: every number comes with its words | `app/cards/answer.js`, `app/cards/answer.css` |
-| 4. For another period it sends `get_figures` through the chat app, with the names the answer gave, and tells the assistant what now stands on the card. If the app does not let a card ask, there are no buttons | `again` and `tell`, `tools/question_card/src/main.tsx` |
+| 4. For another period it sends `get_figures` through the chat app, with the names the answer gave, and tells the assistant what now stands on the card. If the app does not let a card ask, there are no buttons. A tap holds nobody's words, so it never brings back a figure a limit holds back, but on the card that was made for an ask of it by name (`app/services/by_name.py`) | `again` and `tell`, `tools/question_card/src/main.tsx` |
 
 ## To change its look or what it does
 

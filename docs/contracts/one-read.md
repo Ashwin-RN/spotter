@@ -103,3 +103,13 @@ Another file the change needs: say which and why in the hand-over.
 3. **E1 for lifts, runs and climbs.** Each goes when its own figure is unsaid. One that the question names is still given.
 4. Two notes can be shown by one name, any bench and Bench Press. A drop by that name lists both and asks which.
 5. An aim about a meal counts the days with that meal, and not every day with food.
+
+## Note, 2026-12-29: only the person's own words ask for a figure by name
+
+The owner's word, in place of the last sentence of point 2 of the note above. A tap on an old card brought back a weight the person had said never to bring up, since a card sends names as an assistant does.
+
+1. **With no question sent, a limit holds.** What `show` names is no asking, whoever sends it. The rule stands in `app/services/by_name.py`, for every figure and both reads.
+2. **A card made for an ask by name keeps the figure.** It is given a pass, which it sends back on the first of its names, so another time on that card still draws it. The pass is signed for 1 account, 1 figure and the limits about it as they stand. A changed, dropped or new limit about that figure ends it.
+3. **Any other card has no pass:** one made before the limit, one of an answer the figure was only beside, one from before this change.
+4. A figure held back is in no title of a card and in no name a card sends back.
+5. A graph drawn before the limit stays in the old chat. No design takes it out.

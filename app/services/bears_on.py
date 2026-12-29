@@ -30,7 +30,7 @@ from app import around, chance, db, formatting, pieces, rules, times, users
 from app.fitness_store import ActivityCardio, ActivitySession, ActivitySet
 from app.measure_store import Event
 from app.models import Exercise, User
-from app.services import (asks, common, compare, fields, food, lifts, memory, page_reads, reads_around, review, routines,
+from app.services import (asks, by_name, common, compare, fields, food, lifts, memory, page_reads, reads_around, review, routines,
                           spells, subjects, targets, towards)
 
 log_ = logging.getLogger("spotter.bears_on")
@@ -64,8 +64,8 @@ KINDS = {"lift": "workouts", "cardio": "cardio", "climb": "climbs"}  # each kind
 
 @dataclass(frozen=True)
 class Asked:
-    """names: the subjects, stored, the person's own words among them. by_name: the figures that are asked for by name: by the
-    question, for what an assistant picks to show is no asking, and with no question by show. then: the earlier time, as sent.
+    """names: the subjects, stored, the person's own words among them. by_name: the figures the question asks for by
+    name (by_name.given). then: the earlier time, as sent.
     show: what to show when nothing was sent in show."""
     names: tuple[str, ...]
     by_name: frozenset[str]
@@ -87,21 +87,12 @@ def asked(user_id: int, question=None, about=None, show=None, then=None) -> Aske
             return rules.combine(errors)
         texts = [name for name in common.listed(show) or () if isinstance(name, str)]
         names = dict.fromkeys([*named, *(name for text in (*texts, question) for name in subjects.spoken(text))])
-        by_name = frozenset(subjects.asked_for(question)) if question else _shown(show)
         notes = _guarded("a question", user_id, lambda _, __, notes: notes) or ()  # begin says that they could not be read
-        unsaid = _unsaid(notes, by_name)
+        asked_for = by_name.given(user_id, notes, question)
+        unsaid = _unsaid(notes, asked_for)
         shows = [subjects.called(name, user_id) for name in (subjects.TAPES.get(name, name) for name in named)
                  if name.startswith(("lift:", "family:", "sort:", "figure:")) and name.removeprefix("figure:") not in unsaid]
-    return Asked(tuple(names), by_name, then or None, tuple(filter(None, dict.fromkeys(shows)))[:SHOWN_MOST] or ("trends",))
-
-
-def _shown(show) -> frozenset[str]:
-    """The figures that show names, in a name or in a question of get_data's: what is asked for where nobody's words were sent.
-    A ready answer, such as trends, names none."""
-    def texts(value) -> Iterable[str]:
-        held = value.values() if isinstance(value, dict) else value if isinstance(value, list | tuple) else ()
-        return [value] if isinstance(value, str) else [text for one in held for text in texts(one)]
-    return frozenset(key for text in texts(show) for key in subjects.figures_in(text))
+    return Asked(tuple(names), asked_for, then or None, tuple(filter(None, dict.fromkeys(shows)))[:SHOWN_MOST] or ("trends",))
 
 
 def _text(value, field: str, errors: list) -> str:
@@ -110,9 +101,9 @@ def _text(value, field: str, errors: list) -> str:
     return text or ""
 
 
-def _unsaid(notes, by_name: Collection[str]) -> frozenset[str]:
-    """The figures the person never wants brought up, less those a call asks for by name."""
-    return memory.unsaid_of(notes) - set(by_name)
+def _unsaid(notes, asked_for: frozenset[str]) -> frozenset[str]:
+    """The figures the person never wants brought up, less those they asked for by name."""
+    return memory.unsaid_of(notes) - asked_for
 
 
 # ================================================================ one answer
@@ -821,8 +812,9 @@ def _read(b: _Beside, part: Part, unread: list[str]):
 
 def begin_quiet(show, m: page_reads._Moment) -> Callable[[dict], dict]:
     """begin for an answer with no question: nothing is put beside it, and what the person never wants brought up is left out of it
-    as of any other."""
-    m.unsaid = _unsaid(_live(m.known("notes_kept", ()), m.today), _shown(show))
+    as of any other. show: as it was sent, with the passes of the card that sent it."""
+    notes = _live(m.known("notes_kept", ()), m.today)
+    m.unsaid = _unsaid(notes, by_name.given(m.user.id, notes, show=show))
     return lambda out: out
 
 
