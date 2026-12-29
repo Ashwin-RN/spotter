@@ -134,6 +134,14 @@ node build.mjs
 
 **The tests:** `tests/test_question_card.py` (the figures), `tests/test_answer_page.py` and `tests/browser/test_answer_page.py` (the page).
 
+# Both cards in a light and in a dark app
+
+- A card is drawn on its own dark ground, with round corners, and its page is see-through round them, so the chat shows there.
+- A browser lets a page be seen through only when the page is light or dark as its frame is. Where they differ it paints a ground of its own behind the page: white in a dark app, which showed as white corners (found 29 December 2026).
+- So the page is light or dark as the chat app says it is: `theme` in the app's first answer, and again each time the app changes it. Until the app has said which, the page is as the device is. One piece does it for both cards, `app/cards/theme.js`, which `page` in `app/cards/__init__.py` puts after each card's own script.
+- The card's own colours do not change with it. The tests: `tests/test_card_theme.py` and `tests/browser/test_card_theme.py`, which reads the colour of the corner itself.
+- Seen in Chromium, in a stand-in app. Not yet seen in a real chat app or on an iPhone.
+
 ## What is left
 
 - A weight's line is the one every page draws: `body.line`, with a stop where the record breaks off (`day_rules.breaks`). It says from how many days on a line is by the week, and the weeks go from Monday to Sunday. The large figure is `body.latest`.

@@ -5,9 +5,9 @@ ADDRESS and ANSWER_ADDRESS are their ui:// addresses, which hold a digest of the
 cannot show an old one for a new one. A page loads nothing and holds nobody's data. What it draws comes to it beside the answer,
 under KEY in _meta, from app.services.cards and app.services.question_card.
 
-log.js and log.css are written by hand, and so is look.js, which stands before either card's own script: it takes the person's
-colours (app/look.py) and an answer that draws nothing. answer.js and answer.css are built from tools/question_card, on a PC and
-never on the server, and LICENCES.txt holds the licences of the packages inside them.
+log.js and log.css are written by hand, and so are look.js and theme.js, which stand in both pages. look.js comes before a card's own
+script: it takes the person's colours (app/look.py) and an answer that draws nothing. theme.js comes after it. answer.js and answer.css
+are built from tools/question_card, on a PC and never on the server, and LICENCES.txt holds the licences of the packages inside them.
 
 The letters: Bebas Neue for every word and every figure (the owner's word, 28 December 2026), cut to what a card uses, with its
 licence (OFL) beside it in fonts/. It has capitals alone and one weight, so the sheets put things in order by size and shade. A letter
@@ -22,16 +22,18 @@ KEY = "spotter/card"
 # Any build's address: an old chat's cards go on drawing, on today's page.
 OLDER, ANSWER_OLDER = "ui://spotter/logged-{build}.html", "ui://spotter/answer-{build}.html"
 FONT, FILE = "Bebas Neue", "bebas-neue.woff2"
+THEME = "theme.js"  # in both pages, after the card's own script: the page is light or dark as the chat app is
 
 
 def page(name: str = "log") -> str:
     """The whole page of a card, log or answer."""
     fonts = [{"name": FONT, "weight": "400", "data": base64.b64encode((HERE / "fonts" / FILE).read_bytes()).decode()}]
-    sheet, look, script = ((HERE / file).read_text(encoding="utf-8") for file in (f"{name}.css", "look.js", f"{name}.js"))
+    sheet, look, script, theme = ((HERE / file).read_text(encoding="utf-8") for file in (f"{name}.css", "look.js", f"{name}.js", THEME))
     return ('<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width">\n'
+            '<meta name="color-scheme" content="light dark">\n'
             f"<title>Spotter</title>\n<style>\n{sheet}</style>\n</head>\n<body>\n"
             f'<div id="root"></div>\n<script type="application/json" id="fonts">{json.dumps(fonts)}</script>\n'
-            f"<script>\n{look}{script}</script>\n</body>\n</html>\n")
+            f"<script>\n{look}{script}\n{theme}</script>\n</body>\n</html>\n")
 
 
 def address(of: str, older: str = OLDER) -> str:
