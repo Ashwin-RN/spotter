@@ -899,10 +899,10 @@ def _confirmed(e: Edit) -> set:
     """A stated number makes an estimate the person's, even when it is the number already there (stage-4.md, decision 1:
     "yes, that's right" is the same number, stated). On a saved or USDA entry the same number is no change, so its link,
     servings and grams stay (logic-audit.md, R8). The same number sent as worked out is one the person did not give: it
-    goes back to an estimate."""
+    goes back to an estimate, and still of its food. USDA's own number is nobody's guess."""
     row, new = e.row, e.new
     if _worked_out(e):
-        return {field for field, theirs in (("kcal", row.source == "you_said"), *((m, row.macros_estimated is False)
+        return {field for field, theirs in (("kcal", not row.estimated and row.source != "usda"), *((m, row.macros_estimated is False)
                 for m in rules.MACROS)) if theirs and new.get(field) is not None}
     kcal = {"kcal"} & set(new) if row.estimated else set()
     return kcal | (_all_macros(row, new) if row.macros_estimated is True else set())

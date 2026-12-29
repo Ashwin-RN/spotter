@@ -123,6 +123,25 @@ def test_a_guess_confirmed_on_its_entry_is_the_persons_and_still_of_its_food(uid
     assert day(uid)["food"]["estimated_kcal"] == 0
 
 
+def test_a_number_confirmed_by_mistake_is_said_to_be_a_guess_again_and_is_still_of_its_food(uid):
+    [entry] = eat(uid, plain(uid, estimated=True))["entries"]
+    ok(services.edit_entry(uid, "food_entry", entry["id"], {"kcal": 400}, "web"))
+    out = ok(services.edit_entry(uid, "food_entry", entry["id"], {"kcal": 400, "estimated": True}, "claude"))["after"]
+    assert (out["source"], out["kcal"], out["estimated"]) == ("saved_food", 400, True)
+
+
+def test_a_label_with_the_very_number_that_was_guessed_makes_it_the_persons(uid):
+    plain(uid, estimated=True)
+    assert marks(plain(uid, estimated=False)) == (False, False)
+
+
+def test_the_page_that_edits_a_guessed_food_says_that_it_is_one(site):  # noqa: F811
+    client, _, uid, _ = site
+    guessed, stated = plain(uid, estimated=True), plain(uid, name="Roti")
+    said = [">estimate</span>. If you change the kcal" in client.get(f"/foods/{f['id']}/edit").text for f in (guessed, stated)]
+    assert said == [True, False]
+
+
 def test_a_new_amount_of_a_guess_is_a_guess(uid):
     [entry] = eat(uid, save(uid, items=[GUESS, OWN]))["entries"]
     out = ok(services.edit_entry(uid, "food_entry", entry["id"], {"servings": 2}, "claude"))["after"]

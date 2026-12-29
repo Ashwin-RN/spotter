@@ -788,7 +788,7 @@ def _at(err: dict, field: str) -> dict:
 def time_limits(distance_km: float | None) -> tuple[float, float]:
     """The minutes a cardio time goal takes for its distance (inputs.md decision 16): the speeds log_cardio takes,
     0.1 to 60 km/h, inside 1 to 600 minutes. From max(1, d) to min(600, 600 x d), the low bound rounded up and
-    the high one down to the minutes' step (0.1). No distance: 1 to 600."""
+    the high one down to a whole second, as a time is kept (_time_kept). No distance: 1 to 600."""
     row = KINDS["cardio_best"]
     lo, hi = row.low, row.high
     if not distance_km:
@@ -796,10 +796,14 @@ def time_limits(distance_km: float | None) -> tuple[float, float]:
     speed_lo, speed_hi = rules.NUMBERS["speed_kmh"][:2]
     fastest, slowest = Decimal(repr(distance_km)) * 60 / Decimal(repr(speed_hi)), \
         Decimal(repr(distance_km)) * 60 / Decimal(repr(speed_lo))
-    step = Decimal("0.1")
-    low = (max(Decimal(lo), fastest) / step).to_integral_value(rounding=ROUND_CEILING) * step
-    high = (min(Decimal(hi), slowest) / step).to_integral_value(rounding=ROUND_FLOOR) * step
-    return float(low) + 0.0, float(high) + 0.0
+    low = (max(Decimal(lo), fastest) * 60).to_integral_value(rounding=ROUND_CEILING) / 60
+    high = (min(Decimal(hi), slowest) * 60).to_integral_value(rounding=ROUND_FLOOR) / 60
+    return _time_kept(float(low)), _time_kept(float(high))
+
+
+def _time_kept(minutes: float) -> float:
+    """A time as a goal holds it: at its whole second, as a session keeps it, so a run of that very time is at the goal."""
+    return rules.keep(rules.kept_minutes(minutes), PLACES)
 
 
 def _time_words(distance_km: float, units=None) -> tuple[str, str]:
@@ -845,7 +849,7 @@ def _value(value, field: str, row: Kind, units=None, distance_km: float | None =
     if row.whole and number != int(number):
         return None, rules.error("invalid_field", f"{field} must be a whole number, not {rules.as_sent(value)}.",
                                  fix, field=field)
-    return (float(int(number)) if row.whole else number) + 0.0, None
+    return (float(int(number)) if row.whole else _time_kept(number) if row.quantity == "goal_time" else number) + 0.0, None
 
 
 # ---------------------------------------------------------------- reading what the goals need
@@ -1573,7 +1577,7 @@ def _to_send(row: Kind, value: float, units) -> str:
     """A figure as Spotter suggests it: at the step it is shown at, inside what the kind takes, in the call's unit."""
     quantity = row.quantity or rules.UNIT_QUANTITIES[row.unit]
     value = min(max(value, row.step or row.low), row.high)
-    number = rules.keep(value, PLACES) if quantity == "goal_time" else formatting.shown_number(value, quantity, units=units)
+    number = _time_kept(value) if quantity == "goal_time" else formatting.shown_number(value, quantity, units=units)
     return rules.as_sent(number)
 
 

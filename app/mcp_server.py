@@ -2751,7 +2751,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="Calories in one serving, as the person gave them, 0 to 5,000. Needed but with items.")] = None,
         estimated: Annotated[StrictBool | None, Field(
             description="true when you worked the kcal out yourself, always: each entry logged from it is then marked as an "
-                        "estimate. Leave out when the person or a label gave it. Not with items: each has its own.")] = None,
+                        "estimate. false when the person or a label gave it. Not with items: each has its own.")] = None,
         grams_per_serving: Annotated[Number | None, Field(description="Grams in one serving, if known.")] = None,
         protein_g_per_serving: Annotated[Number | None, Field(
             description="Protein in grams in one serving, as the person gave it, 0 to 1,250. Not with items. Left "

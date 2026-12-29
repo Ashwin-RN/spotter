@@ -26,6 +26,11 @@ def base(tmp_path):
                 revision=2, created_at=NOW, updated_at=NOW)
         _insert(c, "fitness_revision", user_id=1, kind="saved_food", entry_id=5, created_at=NOW, by="claude",
                 why="edit", before=json.dumps({"name": "Roti", "kcal_per_serving": 110}))
+        _insert(c, "food_log", id=7, user_id=1, date="2026-12-29", meal="lunch", description="Roti", kcal=120, source="saved_food",
+                estimated=0, macros_estimated=0, saved_food_id=5, servings=1, revision=2, created_at=NOW, updated_at=NOW,
+                logged_by="claude", dedupe_key="roti-lunch")
+        _insert(c, "fitness_revision", user_id=1, kind="food_entry", entry_id=7, created_at=NOW, by="claude", why="edit",
+                before=json.dumps({"description": "Roti", "source": "claude_estimate", "estimated": True}))
     yield config, engine
     engine.dispose()
 
@@ -50,7 +55,11 @@ def test_0041_goes_up_down_and_up_over_a_written_food(base):
 @pytest.mark.parametrize("marked, found", [
     ("UPDATE food_saved SET estimated = 1", "1 rows of food_saved marked"),
     ("UPDATE food_saved SET macros_estimated = 1", "1 rows of food_saved marked"),
-    ("""UPDATE fitness_revision SET before = '{"name": "Roti", "estimated": true}'""", "1 rows of fitness_revision"),
+    ("""UPDATE fitness_revision SET before = '{"name": "Roti", "estimated": true}' WHERE kind = 'saved_food'""",
+     "1 rows of fitness_revision, of a saved food"),
+    ("UPDATE food_log SET estimated = 1, saved_food_id = NULL", "1 rows of food_log"),
+    ("""UPDATE fitness_revision SET before = '{"description": "Roti", "source": "saved_food", "estimated": true}'
+        WHERE kind = 'food_entry'""", "1 rows of fitness_revision, of an entry"),
 ])
 def test_0041_does_not_go_down_over_a_guess(base, marked, found):
     config, engine = base

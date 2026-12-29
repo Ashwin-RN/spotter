@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 
 from app import chance, db, formatting, services
-from app.services import compare, page_reads
+from app.services import compare, goals, page_reads
 from tests.test_cards import chat, run  # noqa: F401 - a fixture
 from tests.test_how_it_went import asked
 from tests.test_rebirth_memory import ok, site, switched  # noqa: F401 - fixtures
@@ -93,6 +93,20 @@ def test_an_average_of_minutes_has_1_decimal_and_one_run_keeps_its_seconds(uid, 
                                "claude"))
     out = ok(services.get_data(uid, {"area": "cardio", "totals": {"minutes": ["avg", "max"]}}))
     assert out["totals"]["values"] == [33.9, 41.33]
+
+
+def test_a_run_of_the_very_time_of_its_goal_is_at_the_goal(uid, today):
+    end = (today + timedelta(days=90)).isoformat()
+    goal = ok(services.set_goal(uid, {"kind": "cardio_best", "exercise": "Outdoor Run", "distance_km": 5, "target_value": 25.01,
+                                      "start_value": 30, "target_date": end}, "claude"))["goal"]
+    ok(services.log_cardio(uid, {"exercise": "Outdoor Run", "minutes": 25.01, "distance_km": 5, "date": today.isoformat()}, "claude"))
+    [held] = [g for g in services.goal_charts(uid)["goals"] if g["goal_id"] == goal["id"]]
+    assert held["status"] == "reached", held
+
+
+@pytest.mark.parametrize("km, least, most", [(5, 5, 600), (5.01, 5.02, 600), (0.123, 1, 73.8)])
+def test_a_goal_s_time_takes_every_second_a_session_does(km, least, most):
+    assert goals.time_limits(km) == (least, most)
 
 
 # ---------------------------------------------------------------- one change for bars
