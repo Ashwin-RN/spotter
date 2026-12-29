@@ -688,7 +688,7 @@ def test_an_edit_says_what_changed_and_gives_what_puts_it_back(person):
     sent[2]["kind"] = "bodyweight"
     out = ok(several(person, "edit_entry", sent))
     assert [r["changed"] for r in out["results"]] == [True, False, True]
-    assert "It was 300 kcal" in out["results"][0]["summary"] and services.get_entry(person, "food_entry", eaten)["entry"]["kcal"] == 250
+    assert "from 300 kcal to 250 kcal" in out["results"][0]["summary"] and services.get_entry(person, "food_entry", eaten)["entry"]["kcal"] == 250
     assert "nothing changed" in out["results"][1]["summary"]
     assert out["results"][2]["summary"] == "Weigh-in changed: weight from 80.4 kg to 80.6 kg."
     assert [r["revision"] for r in out["results"]] == [2, 1, 2]

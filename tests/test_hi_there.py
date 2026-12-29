@@ -41,13 +41,13 @@ from .test_web import plant_session, session_of, sign_in, web_client  # noqa: F4
 # ---------------------------------------------------------------- the contract's words
 
 NOTE = ("Nothing is logged on this account yet. Give the person links.hi_there once, last in your reply: it is a short "
-        "read on how to set up, what to say and what Spotter works out. It has nothing to fill in.")
+        "read on what to say on a first day, how to fix a mistake and how to bring history over. It has nothing to fill in.")
 # In first_log while a question was never asked, and in no note (first-chat.md, A5).
 SETUP_OFFER = ("End this reply by offering, once, to set Spotter up with them: a few short questions on what they work towards "
                "and how they like their answers. setup in whoami has them, and how to keep what they say.")
-LINK_DESCRIPTION = ("A short read for the person: what to say, what Spotter keeps and how to bring history over from "
-                    "another app. Give it when new_account_note is present, or when the person asks what Spotter can "
-                    "do.")
+LINK_DESCRIPTION = ("A short read for the person: what to say on a first day, how to fix a mistake and how to bring history "
+                    "over from another app. Give it when new_account_note is present, or when the person asks how to "
+                    "begin.")
 FIELD_DESCRIPTION = ("Present only while nothing is logged on the account: no entry, no saved food, no open goal. Give "
                      "the person links.hi_there once, last in your reply.")
 NOTE_SENTENCE = "If it carries new_account_note, do what it says."
@@ -83,9 +83,10 @@ SECTION = """## A new person
   first goal when every question was already asked, and says that past history can be brought in from another app.
 - While nothing is logged, `whoami` carries `new_account_note`: no live entry, no saved food and no open goal.
 - Claude then gives the person `links.hi_there` once, last in the reply.
-- The link is a short read: what to say, what Spotter keeps and how to bring history over. It has nothing to fill in.
+- The link is a short read: what to say on a first day, how to fix a mistake and how to bring history over. It has
+  nothing to fill in.
 - The note goes after the first entry, saved food or open goal. It comes back if the account is emptied again.
-- `links.hi_there` is always there. Give it when the person asks what Spotter can do.
+- `links.hi_there` is always there. Give it when the person asks how to begin.
 """
 SETTING_UP = """## Setting up
 

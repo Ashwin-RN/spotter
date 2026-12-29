@@ -287,7 +287,7 @@ def made_on_web(kind: str) -> int:
 
 def test_the_page_signs_a_signed_out_visitor_in_first(client):
     r = client.get("/entries/bodyweight/1/delete")
-    assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in"
+    assert r.status_code == 303 and r.headers["location"] == SITE + "/sign-in?view=%2Fentries%2Fbodyweight%2F1%2Fdelete"
 
 
 @pytest.mark.parametrize("kind", KINDS)

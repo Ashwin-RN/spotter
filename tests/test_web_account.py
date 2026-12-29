@@ -1677,14 +1677,16 @@ def test_the_delete_page_in_the_contracts_order_with_none_logged(signed):
         ("ul", " ".join(f"{label}0" for _, label in web.DELETE_COUNTS)),
         ("p", "Your settings go too, and so does your sign-in: signing in again starts a new, empty account."),
         ("p", "To keep a copy, use Export my data on Settings first."),
-        ("form", "Delete my account Keep my account")]
+        ("form", "Delete my account Keep my account"),
+        ("form", "Sign out")]
     assert card.find_all("strong")[0].text() == "This cannot be undone."
     lines = re.findall(r'<li class="entry-line"><span>([^<]+)</span><strong>(\d+)</strong></li>', page)
     assert lines == [(label, "0") for _, label in web.DELETE_COUNTS]
     assert [label for _, label in web.DELETE_COUNTS] == ["Lift sessions", "Weigh-ins", "Measurements", "Food entries",
                                                          "Cardio sessions", "Saved foods", "Routines", "Programs",
                                                          "Goals"]
-    [form] = card.find_all("form")
+    form, leave = card.find_all("form")
+    assert leave.attrs == {"class": "sign-out", "method": "post", "action": "/sign-out"}
     assert form.attrs == {"method": "post", "action": "/settings/delete"}
     assert [(b.classes, b.text()) for b in form.find_all("button")] == [(["danger"], "Delete my account")]
     assert [(a.attrs, a.text()) for a in form.find_all("a")] == [({"class": "action", "href": "/settings"},

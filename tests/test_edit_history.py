@@ -246,6 +246,8 @@ def test_a_version_holds_every_stored_column_but_four_the_hidden_one_too_and_a_s
         columns -= {"notes"}
     if first.get("details") is None:  # nor any details, when nobody gave one (figures-phase-2.md, section C)
         columns -= {"details"}
+    if kind == "saved_food" and not first["estimated"] and not first["macros_estimated"]:  # nor a mark, on a food that is no guess
+        columns -= {"estimated", "macros_estimated"}
     assert set(held) == columns | ({"sets"} if kind == "lift_session" else set())
     assert {"dedupe_key"} <= set(held) or kind == "saved_food"  # the hidden column: an undo puts it back as it was
     for name in columns:

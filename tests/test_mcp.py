@@ -742,9 +742,9 @@ def test_the_arguments_are_typed_parameters(http):
     assert list(schemas["log_food"]["$defs"]["FoodEntryIn"]["properties"]) == [
         "description", "meal", "kcal", "estimated", "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated",
         "saved_food_id", "servings", "usda_fdc_id", "grams"]  # macros-and-asking.md: the five after estimated
-    assert list(schemas["save_food"]["properties"]) == ["name", "serving_label", "kcal_per_serving", "grams_per_serving",
+    assert list(schemas["save_food"]["properties"]) == ["name", "serving_label", "kcal_per_serving", "estimated", "grams_per_serving",
                                                         "protein_g_per_serving", "carbs_g_per_serving",
-                                                        "fat_g_per_serving", "items", "key"]
+                                                        "fat_g_per_serving", "macros_estimated", "items", "key"]
     assert schemas["save_food"]["required"] == ["name"]  # serving_label and kcal_per_serving: a relaxation only
     assert list(schemas["log_cardio"]["properties"]) == [
         "exercise", "minutes", "date", "distance_km", "distance_mi", "incline_pct", "speed_kmh", "speed_mph", "avg_hr",
@@ -1191,7 +1191,7 @@ OPTIONAL_ARGUMENTS = {
     "find_food": {"limit": 5},
     "save_food": {"serving_label": "1 roti", "kcal_per_serving": 120.0, "grams_per_serving": 40.0,
                   "protein_g_per_serving": 3.5, "carbs_g_per_serving": 18.5, "fat_g_per_serving": 0.5,
-                  "items": [{"description": "Dal", "kcal": 180.0}, {"saved_food_id": 7, "servings": 2.0}]},
+                  "estimated": True, "macros_estimated": True, "items": [{"description": "Dal", "kcal": 180.0}, {"saved_food_id": 7, "servings": 2.0}]},
     "get_trends": {"context": True},
     "get_goals": {"include_closed": True, "context": True},
     "import_entries": {"dry_run": False, "weight_unit": "lb", "distance_unit": "mi", "length_unit": "in",

@@ -136,9 +136,9 @@ def test_bars_are_set_beside_each_other_by_the_week_and_never_a_day_beside_a_day
     for n in range(80):
         chat.send(**food(("Rice", 1000 + 10 * n, {}), n=n))
     weeks = line(ask(chat, "food"))
-    first, last = [int(point[1]) for point in (weeks["points"][0], [p for p in weeks["points"] if p[1] is not None][-1])]
-    began = date.fromisoformat(weeks["points"][0][0])
-    assert weeks["note"] == f"Down {first - last} kcal a day since {formatting.days(began, began, began)}"
+    # The answer's own change, of weeks against weeks: 28 days of 1,655 kcal on average, and the last 27 whole days of 1,140.
+    began, ended = (date.fromisoformat(ago(n)) for n in (79, 52))
+    assert weeks["note"] == f"Down 515 kcal a day since the average of {formatting.days(began, ended, began)}"
     days = question_card.of(chat.uid, call(chat.client, chat.token, "get_figures", show=["food"], over="4w"))["parts"][0]["lines"][0]
     assert days["points"][-1][1] and days["note"] == ""
 

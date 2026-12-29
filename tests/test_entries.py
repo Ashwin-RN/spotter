@@ -313,7 +313,7 @@ def test_editing_a_food_entrys_kcal_makes_it_the_persons_number(user):
     r = edit(user, "food_entry", guess["ids"][0], kcal=150)
     assert r["changed"] == ["kcal"] and r["after"]["kcal"] == 150
     assert (r["before"]["source"], r["after"]["source"], r["after"]["estimated"]) == ("claude_estimate", "you_said", False)
-    assert r["summary"] == "Food entry changed: It was 180 kcal." and "you_said" in r["note"]
+    assert r["summary"] == "Food entry changed: calories from 180 kcal to 150 kcal." and "you_said" in r["note"]
     roti = services.save_food(user.id, {"name": "Roti", "serving_label": "1", "kcal_per_serving": 120}, "web")
     by_id = meal_of(user, saved_food_id=roti["id"], servings=2)
     r = edit(user, "food_entry", by_id["ids"][0], kcal=250)

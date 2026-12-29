@@ -200,8 +200,9 @@ def old_get_log(user_id, date_=None, days=1, any_date=False):
                                  for m in measured if m.date == day],
                 "food": {"meals": meals, **food.day_numbers(user, food_rows, cardio_rows)},
                 "cardio": [cardio.cardio_dict(c) for c in cardio_rows],
-                "summary": log_service._day_summary(day_sessions, weighed[-1] if weighed else None, cardio_rows,
-                                                    today, units),
+                "summary": " ".join(filter(None, (
+                    log_service._day_summary(day_sessions, weighed[-1] if weighed else None, cardio_rows, today, units),
+                    food.total_text(food.day_numbers(user, food_rows, cardio_rows)) if food_rows else ""))),  # 29 December 2026
             })
         totals = {"sessions": len(sessions), "weigh_ins": len(weigh_ins), "measurements": len(measured),
                   "food_entries": len(eaten), "cardio_entries": len(moved)}

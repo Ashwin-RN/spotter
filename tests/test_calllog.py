@@ -196,7 +196,7 @@ MARKED_CALLS = [
     ("log", {"kind": "food", "details": {"entries": [{"description": MARKER, "kcal": 100}]}}),  # succeeds
     ("save_food", {"name": MARKER, "serving_label": MARKER, "kcal_per_serving": 100}),  # succeeds
     # A saved meal's items (macros-and-asking.md): an item's own description, marked. It succeeds.
-    ("save_food", {"name": "Usual lunch", "items": [{"description": MARKER, "kcal": 100},
+    ("save_food", {"name": "Usual lunch", "items": [{"description": MARKER, "kcal": 100, "portion": MARKER},
                                                      {"description": "Dal", "kcal": 180}]}),
     ("log", {"kind": "cardio", "parts": [{"movement": MARKER, "minutes": 30}], "date": MARKER, "notes": MARKER}),
     ("get_trends", {}),  # no string arguments: in the table so their rows are checked too

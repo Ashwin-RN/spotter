@@ -95,12 +95,13 @@ def head_findings(s) -> list[str]:
 
 
 def script_findings(s) -> list[str]:
-    """The kind's own scripts, each an empty file of the site's, and time-zone.js last, only for a person with no time zone."""
+    """The kind's own scripts, each an empty file of the site's, and time-zone.js last, only for a person with no time zone, on
+    a page that is no message: that one has no form for it."""
     scripts = s.dom.find_all("script")
     out = ["a script with code inside"] if any(n.text() for n in scripts) else []
     out += [f"a script tag says {sorted(n.attrs)}" for n in scripts if set(n.attrs) - {"src", "type", "defer"}]
     addresses = [n.attrs.get("src", "") for n in scripts]
-    if s.signed_in and s.zone_missing:
+    if s.signed_in and s.zone_missing and not s.message:
         if addresses[-1:] != [TIME_ZONE]:
             return out + ["no time-zone.js for a person with no time zone"]
         addresses.pop()

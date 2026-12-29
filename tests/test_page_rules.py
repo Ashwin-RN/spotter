@@ -148,11 +148,11 @@ def resource_findings(s: Seen) -> list[str]:
 
 
 def script_findings(s: Seen) -> list[str]:
-    """The one script is time-zone.js, empty, only on a page for a person with no time zone saved."""
+    """The one script is time-zone.js, empty, only on a page for a person with no time zone saved, and on no message page."""
     if site_frame.drawn(s) or site_frame.board(s):  # the site's look, public or signed in: its frame has rules of its own
         return site_frame.script_findings(s)
     scripts = s.dom.find_all("script")
-    want = 1 if s.signed_in and s.zone_missing else 0
+    want = 1 if s.signed_in and s.zone_missing and not s.message else 0
     out = [] if len(scripts) == want else [f"{len(scripts)} scripts, not {want}"]
     for script in scripts:
         if script.attrs != {"src": "/static/time-zone.js"} or script.text():
