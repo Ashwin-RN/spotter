@@ -28,7 +28,7 @@ from tests.test_web import only_user, seam, sign_in, web_client  # noqa: F401 - 
 # (one-read.md, first-chat.md): a question, the order they work towards, the open questions, climbs with no tries.
 # On 2026-12-29 (one-way-in.md): any goal by set_goal, weight as it was weighed, a new name kept, "undo that", drops in a set.
 SWITCHED_TOOLS = {
-    "whoami": "e08fcede089b1a967ee0d68c9053ae47b5ae63123a96351a3e63ceb8dcbf2837",
+    "whoami": "76b007d3b406d3ce840ab16c5f0df1bf15723b464c079e1cbc7869543c50f7f8",
     "list_exercises": "21d5e46e2bc419ac65b19b3ec4cbbd998ed466b18bdb4986a05c407d470e8350",
     "log": "cd05da239ec99eb57a69c8e7f3ef8e9dc131192d34614c1f16ef3533f4d1d809",
     "guide": "3e8349b4451db1421649e1d1bd367115d5cd09636f75378ebbeb061b6ffd86e2",
@@ -36,15 +36,15 @@ SWITCHED_TOOLS = {
     "get_progress": "12410de38f62438dd25f358b1d8089c9835104411beeb3526a86a956d7a0498d",
     "update_settings": "a7a65fdf1a95230ab8242611d6e551d5a17b8746ea806ed2ef85261154db9646",
     "get_log": "36962975c10efc794ffd3d87a64e2c1fb697e010344feb7c84c3016c77ee2fff",
-    "edit_entry": "04d0eaa813df64f59562fcd57e084581fe73baeb7a237215b4a57f2dd2084763",
+    "edit_entry": "9862a745df67f6f0b59a5058d2463beb93fbffed3e690452fbfcd4b8ccb8f30e",
     "restore_entry": "ca778934d449571b20830a7604eccc37afbc5e0369fab7f8658d4ba195fc62c5",
     "delete_entry": "f047457c01bb20fb347096e66633c65a1ef3d14aa14d943215e1d5fed98b6504",
-    "find_food": "ef7b6c4de0f011d6f24fdc129ba031dc9676e7ee281d45c2df28ac7490fcc3cf",
-    "save_food": "fe63d789cad7c03b27b407a362ff191e8e97307c46a00b77b231e5d60da5f744",
+    "find_food": "5dfccee90a797bc10ea011b565c0e894027c70221dc4070f966b080240bb2dfb",
+    "save_food": "94658c20b273d5112587f07539004280d8a97ec2be0847e5f67ecda0dbbc17d6",
     "get_trends": "a81814d9221fa530110c5bb8aaa169c1639037a5ec9dcebe5e76610ed41fae89",
     "get_figures": "7d45c97e0d72d423cf1d198bd31ebc49788a019d4b13018589c345c2c78cd418",
     "get_goals": "0aab44dbed53e61ca5ead6100f536029adab06473de74c9f0821509374ec3509",
-    "import_entries": "3e675a11365b07bc3d91ef9439c502008318168b7378c67c339cb343be0412f9",
+    "import_entries": "73f65821a7565fdadf76b69e457059a9057a0d5d177186ff5ab22957def0b61b",
     "send_feedback": "1f6ddad12fa712924928c62513df7895713ebe6b511ac6bbf7eb4a2c85cb86f1",
     "save_routine": "eeac2e395b5013ec8c12dffa561e68f4df1348c792a26a4990a00fa445094969",
     "save_program": "b313741a2d0e3aa957768b77223276d8350442410a90b3791883c2eff4284f67",
@@ -54,7 +54,7 @@ SWITCHED_TOOLS = {
 }
 SWITCHED_INSTRUCTIONS = "62af7d731ff443a2a01ee044e41e741318eb1278f395251df2194fefe5ce3288"
 # The list an app is given, whole: 20 functions, most of them as one line (app/short_list.py).
-GIVEN_LIST = "958f6b01242799615937bb7dc4eb754006dc9636d2a09f4ff79282387ce37009"
+GIVEN_LIST = "a8c2a909308fe630386e276a84228f825939c55b36dc26192f1387dd94c4e72a"
 
 # The mixed states: some stores switched, not all six. Each keeps the old words.
 SIZES = {"activity": ACTIVITY, "food": FOOD, "plan": PLAN, "memory": {"note": 0}}
