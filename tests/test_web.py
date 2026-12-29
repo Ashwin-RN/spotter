@@ -6205,7 +6205,13 @@ def test_food_dated_after_today_counts_as_todays_in_the_eaten_panel(client):
     assert [words.split(": ")[1] for _, words, _ in food_bars(page)[:-1]] == ["Nothing logged"] * 6
 
 
-def test_a_past_day_and_a_day_after_today_have_no_days_and_no_drawing_of_now(client, stocked):
+@pytest.fixture
+def at_noon(monkeypatch):
+    """Noon in UTC: the same day in Pago Pago, so the two weigh-ins stay on two days there."""
+    monkeypatch.setattr(db, "utcnow", lambda: FIXED_NOW)
+
+
+def test_a_past_day_and_a_day_after_today_have_no_days_and_no_drawing_of_now(at_noon, client, stocked):
     user, s = only_user(), reader()
     pages = [day_of(client, stocked["yesterday"]), day_of(client, (stocked["today"] - timedelta(days=40)).isoformat())]
     services.update_settings(user.id, {"time_zone": "Pacific/Kiritimati"}, "web")

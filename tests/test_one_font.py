@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from app import drawn, formatting, signed_in_web
+from app import db, drawn, formatting, signed_in_web
 from app.services import glance
 from tests.test_pages_text import parse
 from tests.test_signed_in_look import full, main_of, pages  # noqa: F401 - full is a fixture
@@ -65,7 +65,13 @@ def test_the_new_bests_counted_are_the_lifts_that_have_one():
     assert glance.peaks([]) == 0
 
 
-def test_todays_head_counts_the_peaks_on_the_page(full):
+@pytest.fixture
+def a_monday(monkeypatch):
+    """The person of 4 weeks lifts on a Monday, with new bests, and not on every day."""
+    monkeypatch.setattr(db, "utcnow", lambda: datetime(2026, 12, 28, 12, tzinfo=timezone.utc))
+
+
+def test_todays_head_counts_the_peaks_on_the_page(a_monday, full):
     main = main_of(full.get(pages()[0]).text)
     [head] = main.find_all("span", "won")
     peaks = [one for one in main.find_all("summary", "lift") if one.find_all("i", "best") or one.find_all("span", "best")]
