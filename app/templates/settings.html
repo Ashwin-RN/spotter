@@ -129,7 +129,7 @@
 <p class="note">For the cards in your chats and for these pages. Your AI can change it too: "make my card green".</p>
 {{ saved_at(cards.look) }}
 <div class="list in-columns" id="{{ cards.look }}">
-  <details{% if look_refused == "colour" %} open{% endif %}><summary><span>Colour</span> <em>{{ look.colour or "Standard" }}<i class="swatch{% if not look.colour %} two{% endif %}"></i></em></summary><div class="inside">
+  <details{% if look_refused == "colour" %} open{% endif %}><summary><span>Colour</span> <em>{{ "Your own" if look.colour else "Standard" }}<i class="swatch{% if not look.colour %} two{% endif %}"></i></em></summary><div class="inside">
     {% call look_form("colour") %}
       <fieldset class="choices">
         <legend class="sr">Colour</legend>

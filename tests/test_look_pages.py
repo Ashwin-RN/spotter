@@ -83,6 +83,8 @@ def test_a_day_as_a_bar_is_the_first_of_the_bars_and_no_dial():
     first = held["macros"][0]
     assert (first["number"], first["after"], first["of"]) == ("500\xa0kcal", "left", "1,500 of 2,000\xa0kcal")
     assert signed_in_web.eaten(FOOD, look.STANDARD)["dial"]
+    assert rows(look.Look(day="bar", lead="protein")) == ["Protein", "Calories", "Carbs", "Fat"]
+    assert rows(look.Look(day="bar", lead="protein", hide=("calories",))) == ["Protein", "Carbs", "Fat", "Calories"]
 
 
 def test_only_a_goal_to_stay_under_has_an_over():

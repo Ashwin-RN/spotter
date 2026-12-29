@@ -1,6 +1,7 @@
 """What Today, Progress and Goals draw (contract signed-in-look.md): services' figures put in the page's order, each with its
 words and its drawing. app/web.py reads and calls these; the templates only place what they give. No figure is worked out
 here: a sum, a difference or what is left is app/services/glance.py's."""
+import functools
 import re
 from collections.abc import Mapping
 from datetime import date
@@ -52,17 +53,19 @@ def day_blocks(days: list, today) -> list[dict]:
 
 def eaten(food: Mapping | None, look: Look = STANDARD) -> dict | None:
     """The day's food against its goals: the dial, a row for each macro, and each meal, with what the script says of a meal
-    once it is opened. None on a day with no entry. look: which macros have a row, in what order, and whether the day stands as a
-    dial or as the first of the bars. The calories are always there."""
+    once it is opened. None on a day with no entry. look: which macros have a row, in what order, and whether the day's calories
+    stand as a dial or as a bar among them. The calories are always there, last where a card leaves them out."""
     held = glance.meals(food)
     if not held:
         return None
     target, total = food.get("target_kcal"), food["total_kcal"]
     macros = [m for m in (food.get("macros") or {}).values() if isinstance(m, Mapping)]
     label = show(total, "kcal") + (f" of {show(target, 'kcal')}" if target else "")
-    fields = [field for word in look.order for field, key in DAY_KEYS.items() if key == word and (food.get("macros") or {}).get(key)]
+    rows = {key: functools.partial(macro, food, field, held) for field, key in DAY_KEYS.items() if (food.get("macros") or {}).get(key)}
+    if target and look.day == "bar":
+        rows["calories"] = functools.partial(calories, food, held, label)
     return {"dial": drawn.dial(total, target, [m.kcal for m in held], "Eaten", label) if target and look.day == "dial" else None,
-            "macros": [*([calories(food, held, label)] if target and look.day == "bar" else []), *(macro(food, field, held) for field in fields)],
+            "macros": [rows[word]() for word in dict.fromkeys((*look.order, "calories")) if word in rows],
             "meals": held, "so_far": any(m.get("entries_without") and m.get("g") is not None for m in macros)}
 
 

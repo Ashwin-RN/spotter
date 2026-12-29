@@ -59,3 +59,12 @@ A person with no choice gets the bytes they got before. Each choice is seen on b
 - `your_answers.csv` has a row a choice, such as "Look of the cards: colour".
 - A look is no health data: a person who holds nothing else is not told that Spotter holds any. Taking back the yes to health data still erases the look with the other answers.
 - No read shows a look, so a call whose answer was lost is told to send it again.
+
+**29 December 2026, package 4.** The 4 pages and Settings.
+
+- On a page nothing is "just logged". So every area takes the person's colour, and what is picked and a new best are the same hue, 1.7 times as far from the ground. The card's darker shade (decision 3) can not be read on a panel. A colour with no room over it is drawn a little darker. `look.sheet` makes the names, and `/look/<colour>.css` gives them, after the pages' own sheet. The address says a colour and not whose it is.
+- `hide` and `lead` rule the rows under the day's food. The calories stay on Today, also when a card leaves them out.
+- `day` as a bar puts the calories among those rows, and draws no dial.
+- What is past a goal to stay under is striped on the dial and the bars, over a picked meal too. Past a goal to reach, the bar runs on. `targets.OF` says which. This holds for the 2 targets of a week too.
+- Settings has Your look, a row a choice, each through `set_look`, and one button back while a choice is not the standard one.
+- Package 5, the cues, is not built.
