@@ -2908,3 +2908,42 @@ No database migration went out. `migrations/notebook_v1.py` changed only to know
 - The 6 older amounts still stand in the account's own columns. The migration that moves them is in `one-way-in.md`, not built.
 - A person cannot turn the cards off for themselves: "stop sharing graphs" is kept as a note.
 - Found by test chats on 29 December, on the live version's code: a food the assistant guessed loses its estimate mark once it is saved as a meal and logged by name. A run of 41:20 reads back as 41:18. A heart rate read from a picture of a watch went into the note.
+
+## The new words of the public pages, and faults put right
+
+Written 2026-12-29. Built on 29 December 2026, and goes out the same day: 40 commits after `c96b333`, 3 of them merges, in 133 files. How it works now: `docs/website.md` for the public pages.
+
+| Part | What it did |
+|---|---|
+| The public pages | New words on Home, Set up, First day and Questions, and in the README. 3 new pages: Why Spotter, What it can do and Food photos. Each app has its own place on Set up. Home's drawn app screens show again |
+| A guess stays a guess | A food whose numbers the assistant worked out keeps its estimate mark when it is saved, when it is part of a meal and each time it is logged from there. Foods saved before this release have no mark, as nothing says which of them were guesses |
+| Times | A run of 41:20 is kept, compared and shown at that second. It read back as 41:18 before. The assistant is told the name of the field for a heart rate, which had gone into the note |
+| What Spotter says | A corrected food says its calories from and to. The one line of a day has its food. What is added up, such as minutes of running, has one change and no second one that says "no change". An average in grams or minutes has 1 decimal |
+| The signed-in pages | A wrong address shows a signed-in person their own page. A link to delete an account leads back to it after signing in. The page that deletes an account has its own Sign out. Somebody turned away by the day's limit on new accounts is told how many hours to wait |
+| The checks of the test chats | They know `write_log` and `read_log`. The import page's made-up files are in the tests' own folder, so that test runs on GitHub too |
+
+1 database migration went out: `0041`, the estimate marks of a saved food.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| The whole suite, on GitHub's machines | 20,811 passed, 0 failed |
+| The browser tests, on a developer's machine | 373 passed, 0 failed |
+| Reviews | The public pages twice and the faults once, by an outside model. What it found was put right, but for a few small things that were left on purpose |
+| Test chats, on the faults put right | 44 examples, 22 each by Sonnet 5.6 and Astra 6.3, every one read. No miss came from the words changed here. The older ones are under "Open". A heart rate was not tried from a picture |
+
+Old tests were changed only where the owner had agreed to the edit. 51 files of tests were changed and 6 added, and 15 tests of what the public pages no longer say are gone. The edits follow the new words of the pages and answers, the estimate marks, times kept to the second, and the migration.
+
+### Open
+
+- Spotter keeps no backups yet. A copy of the whole database every night is built, and comes as a release of its own.
+- A meal saved with a guess in it: an assistant said that its calories are an estimate, and not that its protein, carbs and fat are. When asked, it said so.
+- On a small model, "save my pre-workout" was logged as eaten and not saved, and "Hi, how do I begin?" without the word Spotter did not reach Spotter. The first was so before this release too.
+- "Save my evening snack" can be saved under the food's name and not the person's, so their own name for it finds nothing later. It was so before this release too.
+- A weekly average of 40.25 minutes can read 40.2 on Progress and 40.3 in an answer. It is older than this release.
+- The page that asks before a delete shows guessed calories with no mark.
+- The export's read-me says "Claude's estimate" for an estimate by any assistant.
+- On a small model, an assistant can suggest meat to a person whose note says they are vegetarian. It was so before this release too.
+- A figure that a person said never to bring up can come back when they tap another time frame, such as "4 weeks", on a card already in the chat. It is mended, and not in this release.
+- A person cannot turn the cards off for themselves: "stop sharing graphs" is kept as a note.
