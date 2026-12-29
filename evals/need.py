@@ -273,6 +273,18 @@ def export(base: str, repo: Path, into: Path) -> Path:
     return tree
 
 
+def _surface(tree: Path, out: Path, run: subprocess.Popen) -> dict:
+    """What one tree's process wrote, once it is done."""
+    try:
+        _, err = run.communicate(timeout=DUMP_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise NeedError(f"reading the surface of {tree} took over {DUMP_SECONDS} s") from None
+    if run.returncode != 0 or not out.exists():
+        tail = "\n".join(err.decode(errors="replace").strip().splitlines()[-5:])
+        raise NeedError(f"reading the surface of {tree} failed:\n{tail}")
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
 def surfaces(trees: list[Path]) -> list[dict]:
     """Each tree's surface, read in its own subprocess, all at once."""
     with tempfile.TemporaryDirectory(prefix="spotter-need-") as tmp:
@@ -283,19 +295,13 @@ def surfaces(trees: list[Path]) -> list[dict]:
             runs.append((tree, out, subprocess.Popen(
                 [sys.executable, "-I", str(Path(__file__).resolve()), "--dump", str(tree), str(out)],
                 cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)))
-        read = []
-        for tree, out, run in runs:
-            try:
-                _, err = run.communicate(timeout=DUMP_SECONDS)
-            except subprocess.TimeoutExpired:
-                run.kill()
+        try:
+            return [_surface(*one) for one in runs]
+        finally:  # one still running holds the folder, and Windows cannot clear it: its error would stand in place of the reason
+            for _, _, run in runs:
+                if run.poll() is None:
+                    run.kill()
                 run.communicate()
-                raise NeedError(f"reading the surface of {tree} took over {DUMP_SECONDS} s") from None
-            if run.returncode != 0 or not out.exists():
-                tail = "\n".join(err.decode(errors="replace").strip().splitlines()[-5:])
-                raise NeedError(f"reading the surface of {tree} failed:\n{tail}")
-            read.append(json.loads(out.read_text(encoding="utf-8")))
-        return read
 
 
 # ---------------------------------------------------------------- what differs

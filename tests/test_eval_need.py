@@ -312,3 +312,21 @@ def test_a_ref_that_is_no_commit_is_exit_2_and_says_so(capsys):
     assert need.main(["no-such-ref-for-need"]) == 2
     out = capsys.readouterr()
     assert out.out == "" and "no-such-ref-for-need is not a commit" in out.err
+
+
+def test_a_tree_that_fails_while_the_other_is_still_read_gives_its_own_reason(tmp_path, monkeypatch):
+    """The other tree's process works in the folder that is cleared: left running, Windows cannot clear it, and that error
+    was given in the place of the reason."""
+    from types import SimpleNamespace
+
+    slow = "import time; time.sleep(60)"
+    trees, started, popen = [tmp_path / "bad", tmp_path / "slow"], [], subprocess.Popen
+
+    def one(command, **how):
+        fails = command[command.index("--dump") + 1].endswith("bad")
+        started.append(popen([sys.executable, "-c", "raise SystemExit('no such module')" if fails else slow], **how))
+        return started[-1]
+    monkeypatch.setattr(need, "subprocess", SimpleNamespace(**{**vars(subprocess), "Popen": one}))
+    with pytest.raises(need.NeedError, match="no such module"):
+        need.surfaces(trees)
+    assert len(started) == 2 and all(run.poll() is not None for run in started)
