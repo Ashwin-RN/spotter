@@ -22,7 +22,7 @@
 <section class="after" aria-labelledby="h-hello">
   <h2 id="h-hello">Say hello</h2>
   <div>{{ site.copy("hello", setup_say, "the first line") }}
-    <p>If your AI asks to use Spotter, allow it. Your log is yours. Download it whenever you want. Delete your account, and Spotter deletes your log. Your AI app keeps its own chats. It is never sold.</p>
+    <p>If your AI asks to use Spotter, allow it. Your log is yours, and it is never sold. Download it whenever you want. Delete your account, and Spotter deletes your log. Your AI app keeps its own chats.</p>
     {% if web_ready and not signed_in %}<p>{% for words, href in privacy_line %}{% if href %}<a class="in-line" href="{{ href }}">{{ words }}</a>{% else %}{{ words|yours }}{% endif %}{% endfor %}</p>{% endif %}
     <p><a href="/hi">What to say on your first day</a></p>
     <p><a class="btn" href="/setup">See the steps for your app</a></p></div>

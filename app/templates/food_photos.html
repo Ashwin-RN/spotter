@@ -38,7 +38,7 @@
 {% call site.part("numbers", "How are they worked out?") %}
   <dl class="rows">
     <div><dt>The most you could lift once.</dt><dd>Spotter estimates it from sets of {{ numbers.epley_min|show("count") }} to {{ numbers.epley_max|show("count") }} reps, with a well-known formula called Epley. If you did one rep, that weight is the number.</dd></div>
-    <div><dt>Your weight now.</dt><dd>Your latest weigh-in, just as you said it.</dd></div>
+    <div><dt>Your weight now.</dt><dd>Your latest weigh-in, as you said it.</dd></div>
     <div><dt>Your weight trend.</dt><dd>Which way your weight is going, from your weigh-ins over the last {{ numbers.pace_weeks|show("count") }} weeks. It needs at least {{ numbers.pace_days|show("count") }} days with a weigh-in.</dd></div>
     <div><dt>Calories burned.</dt><dd>From the activity, how long it took and your body weight. Spotter needs a weigh-in for this. An activity you added yourself gets no estimate.</dd></div>
     <div><dt>Calories to stay the same weight.</dt><dd>From what you ate and how your weight changed over {{ numbers.maintenance_days|show("count") }} days. It needs food on at least {{ numbers.maintenance_logged|show("count") }} of those days. It also needs weigh-ins from now and from {{ numbers.maintenance_weeks|show("count") }} weeks ago.</dd></div>

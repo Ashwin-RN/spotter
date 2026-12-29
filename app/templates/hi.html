@@ -2,7 +2,7 @@
 {% block search %}{{ site.search("How to log workouts with ChatGPT or Claude: Spotter", "What to say to log a workout, save a meal, set a goal or fix a mistake. Everyday examples for your first day with Spotter.", "/hi", origin) }}{% endblock %}
 {% block sheets %}<link rel="stylesheet" href="{{ site_files["pages.css"] }}">
   <script src="{{ site_files["page.js"] }}" defer></script>{% endblock %}
-{# First day (contract first-day.md, its note of 2026-12-29): the same words for everyone. The line that starts it is web.SETUP_SAY. #}
+{# First day (contract first-day.md): the same words for everyone. The line that starts it is web.SETUP_SAY. #}
 {% block main %}
 <section class="opening" aria-labelledby="title">
   {{ site.paint("runner") }}
@@ -28,7 +28,7 @@
 {% endcall %}
 {% call site.part("repeat", "Save what you repeat") %}
   {{ site.said("Save this as my usual breakfast.", "Save today's workout as my Monday workout.") }}
-  <p>Next time, just say "Had my usual breakfast."</p>
+  <p>Next time, say "Had my usual breakfast."</p>
 {% endcall %}
 {% call site.part("import", "Bring your old data") %}
   <p>Most fitness apps let you download your data as a file. Give that file to Spotter in Settings. If your AI app reads files, you can send it there too.</p>

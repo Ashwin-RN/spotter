@@ -85,13 +85,6 @@ def test_no_function_count_is_written(readme):
     assert function_counts(readme) == [], f"README.md states an MCP function count: {function_counts(readme)}"
 
 
-def test_the_page_list_names_every_top_level_page(readme):
-    listed = page_list(readme)
-    assert listed is not None, "README.md has no page list after 'a web app'"
-    missing = missing_pages(listed, top_level_pages())
-    assert not missing, f"README.md's page list does not name {missing}"
-
-
 def test_no_case_count_is_written(readme):
     assert case_counts(readme) == [], f"README.md states an eval case count: {case_counts(readme)}"
 

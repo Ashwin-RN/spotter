@@ -274,8 +274,14 @@ _CHAT = _word_pattern(WORDS_CHAT)
 _AI = _word_pattern(WORDS_AI)
 
 
+# "the lunch I just logged": a person speaking of a moment ago. There "just" is a time, and no filler.
+_A_MOMENT_AGO = re.compile(r"(?<![\w-])I just(?= \w+ed\b)")
+
+
 def check_filler(text: str) -> list[Finding]:
-    return _findings(FILLER, _FILLER, text)
+    moments = {m.end() for m in _A_MOMENT_AGO.finditer(text)}
+    return [Finding(FILLER, m.group(0), _context(text, m.start(), m.end())) for m in _FILLER.finditer(text)
+            if m.end() not in moments]
 
 
 def check_chat_phrases(text: str) -> list[Finding]:
@@ -348,6 +354,11 @@ _LONG_NUMBER = re.compile(r"(?<!\d)(?<!\d[.,])\d{4,}(?!\d)")
 _MONTHS = ("Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|January|February|March|April|June|"
            "July|August|September|October|November|December")
 _BEFORE_YEAR = re.compile(rf"\b(?:{_MONTHS})\s+$")
+# "a 2025 study": a year that says which one, between "a" and what it names. A unit after it makes it an amount.
+_YEAR = re.compile(r"(?:19|20)\d\d")
+_AFTER_A = re.compile(r"\ba\s+$", re.IGNORECASE)
+_NAMES_A_THING = re.compile(r"\s+(?!(?:kg|kcal|calories?|g|grams?|cm|bpm|km|min|minutes?|h|hours?|ml|steps?|reps?|sets?|"
+                            r"lb|mi|miles?|m|met(?:re|er)s?|kj)\b)[A-Za-z]", re.IGNORECASE)
 # An entry word, then a whole number that is not a figure: no decimal, no unit after it.
 _UNITS = r"(?:kg|kcal|g|cm|bpm|km|km/h|min|minutes|h|ml|steps|reps|sets|%|lb|mi|mph)"  # lb, mi, mph: units.md R18
 _ID = re.compile(r"\b(?:lift\s+session|cardio\s+session|session|food\s+entry|cardio\s+entry|entry|weigh-in|"
@@ -372,10 +383,12 @@ def check_trailing_zero(text: str, widened: bool = False) -> list[Finding]:
 
 def check_thousands(text: str) -> list[Finding]:
     """A whole part of four or more digits with no comma. A year after a month name passes: "Tue 10 Nov
-    2025", "Sunday 8 November 2025", "3 to 9 Nov 2025"."""
+    2025", "Sunday 8 November 2025", "3 to 9 Nov 2025". So does one that says which: "a 2025 study"."""
     out = []
     for m in _LONG_NUMBER.finditer(text):
         if len(m.group(0)) == 4 and _BEFORE_YEAR.search(text, 0, m.start()):
+            continue
+        if _YEAR.fullmatch(m.group(0)) and _AFTER_A.search(text, 0, m.start()) and _NAMES_A_THING.match(text, m.end()):
             continue
         out.append(Finding(THOUSANDS, m.group(0), _context(text, m.start(), m.end())))
     return out

@@ -66,8 +66,8 @@ APPS = (
      "guide": ("Perplexity's guide", "https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors")},
     {"key": "vscode", "name": "VS Code",
      "guide": ("VS Code's guide", "https://code.visualstudio.com/docs/agent-customization/mcp-servers")},
-    {"key": "cursor", "name": "Cursor",
-     "guide": ("Cursor's guide", "https://docs.grok.com/build/agents-window/mcp")},
+    {"key": "cursor", "name": "Grok Build (was Cursor)",
+     "guide": ("Grok Build (was Cursor) guide", "https://docs.grok.com/build/agents-window/mcp")},
     {"key": "zed", "name": "Zed",
      "guide": ("Zed's guide", "https://zed.dev/docs/ai/mcp")},
 )

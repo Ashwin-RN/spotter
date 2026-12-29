@@ -910,12 +910,14 @@ def claude_sentences(address: str, markup: str, route: str | None = None,
                      entered: list[str] | tuple = ()) -> list[tuple[str, str]]:
     """Every sentence of visible text that says Claude, with its element: page text, the title and read
     attributes. Only the landing's list of assistants may, and since 2026-12-27 the home page, which names every app and
-    shows its steps. The person's own text (entered: their notes,
+    shows its steps. A public page's title may too, whole as PUBLIC_TITLES has it (2026-12-29). The person's own text (entered: their notes,
     descriptions, names, as page_findings is handed them) is masked first: it is theirs, not the page's."""
-    if (route or route_of(address)) == "/" and PUBLIC_FRAME in markup:
+    route = route or route_of(address)
+    if route == "/" and PUBLIC_FRAME in markup:
         return []
-    shown = without_assistants(markup) if (route or route_of(address)) == "/" else markup
-    return [(p.tag, sentence) for p in tr.html_text(shown)
+    shown = without_assistants(markup) if route == "/" else markup
+    titled = PUBLIC_TITLES.get(route) if PUBLIC_FRAME in markup else None
+    return [(p.tag, sentence) for p in tr.html_text(shown) if p.tag not in ("title", "meta") or p.text != titled
             for sentence in _SENTENCE.split(tr.mask_entered(p.text, entered)) if CLAUDE.search(sentence)]
 
 

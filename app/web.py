@@ -2152,24 +2152,6 @@ def _db_safe(endpoint):
 
 # The README's "Your assistant" table, where each assistant's steps and plan limits live.
 README_TABLE = links.REPOSITORY + "#your-assistant"
-# The landing's list of assistants: the README table's rows, in its order (tests/test_web.py holds the two equal).
-# The page never reads the README. The one place the page names products, so the one place it says Claude.
-ASSISTANTS = ("Claude apps", "Claude Code", "ChatGPT", "Gemini app", "Grok", "Mistral", "Perplexity",
-              "GitHub Copilot in VS Code", "Cursor")
-# Each assistant's line on the landing: the README table's Status cell, word for word (tests/test_web.py holds them).
-ASSISTANT_NOTES = {
-    "Claude apps": "Tried on the web. Desktop: from its docs. The phone apps use it once it is added on the web or "
-                   "desktop. Free plans get one custom connector. On Team and Enterprise an owner adds it.",
-    "Claude Code": "Tried with Spotter.",
-    "ChatGPT": "From its docs. Added on the web only. Full access needs Business, Enterprise or Edu.",
-    "Gemini app": "From its docs. Added on the web only, then it works in the phone app too. US only, 18 or over, "
-                  "personal account, English, History on.",
-    "Grok": "From its docs.",
-    "Mistral": "Tried with Spotter. On Free, Pro and Student plans the account owner adds it.",
-    "Perplexity": "From its docs. In an organization, an admin must let members add connectors.",
-    "GitHub Copilot in VS Code": "From its docs.",
-    "Cursor": "From its docs.",
-}
 
 # The homepage's line above Sign in to start (consent-and-policy.md, appendix D): (words, address or None), the last
 # two words a link to /privacy. Drawn only where that button is.
@@ -2261,25 +2243,6 @@ questions_page = words_page("faq.html", source_code=links.REPOSITORY)
 why_page = words_page("why.html")
 what_it_can_do_page = words_page("what_it_can_do.html", numbers=PAGE_NUMBERS)
 food_photos_page = words_page("food_photos.html", numbers=PAGE_NUMBERS)
-
-
-# Setting up the person's own AI (contract first-time-set-up.md, piece 5). Where the rule goes: (the app, the way there), as
-# each maker's own help pages gave it on 26 December 2026. An app whose pages were not read is not named: the last row is
-# for every other one. {rule} is the rule's own length.
-RULE_PLACES = (
-    ("Claude", 'Settings, then "Your Claude", then the box "Instructions". In an older layout: Settings, then "Account", '
-               'then "Instructions for Claude".'),
-    ("ChatGPT", "Settings, then Personalization, then Custom instructions. The free plan takes 1,500 characters there, and "
-                "this rule is {rule}."),
-    ("Any other app", "Look for custom instructions or personalization in its settings. If it has none, paste the rule as "
-                      "your first message."),
-)
-
-
-def rule_places() -> list[tuple[str, str]]:
-    """RULE_PLACES with the rule's own length written in."""
-    length = formatting.show(len(agent_text.PASTE_RULE), "count")
-    return [(app, way.format(rule=length)) for app, way in RULE_PLACES]
 
 
 async def sign_in(request: Request) -> Response:

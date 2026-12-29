@@ -46,8 +46,4 @@ The public pages are what anybody can read without signing in, with sign-in, the
 
 `tests/test_site.py`, `tests/test_pages_text.py`, `tests/test_hi_there.py`, `tests/test_policy_pages.py` and `tests/test_robots_and_sitemap.py`. Then `python tools/ui_capture.py app`, and look at its pictures.
 
-## Lists no page uses
-
-`ASSISTANTS` and `ASSISTANT_NOTES` in `app/web.py` are drawn on no page. They were the README's table of apps, which Set up took the place of on 29 December 2026. `RULE_PLACES` there says where the paste rule goes in each app. No page draws it since the same day.
-
 How the pages came to be: `BUILD_LOG.md`, "The new public pages".

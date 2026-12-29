@@ -302,6 +302,23 @@ def test_a_year_needs_a_month_name_before_it():
     assert matches(tr.check_thousands("No 2025")) == ["2025"]
 
 
+@pytest.mark.parametrize("text, found", [
+    ("In a 2025 study, ChatGPT-5 looked at photos.", []), ("A 1999 log", []),
+    ("a 2000 kcal day", ["2000"]), ("a 2000 calorie day", ["2000"]), ("a 2000 step walk", ["2000"]), ("a 2025 m run", ["2025"]),
+    ("a 2500 study", ["2500"]), ("a 12025 study", ["12025"]), ("the 2025 entries", ["2025"]), ("a 2025.", ["2025"]),
+])
+def test_a_year_that_says_which_one_passes_and_an_amount_does_not(text, found):
+    assert matches(tr.check_thousands(text)) == found
+
+
+@pytest.mark.parametrize("text, found", [
+    ("Delete the lunch I just logged.", []), ("I just logged it, just once", ["just"]),
+    ("Next time, just say you did it.", ["just"]), ("I just want it", ["just"]), ("You just logged it", ["just"]),
+])
+def test_just_passes_only_where_a_person_speaks_of_a_moment_ago(text, found):
+    assert matches(tr.check_filler(text)) == found
+
+
 # ---------------------------------------------------------------- page rules
 
 

@@ -1985,12 +1985,11 @@ PHOTO_LINE = ("Spotter never receives a photo. The assistant reads a photo of a 
               "numbers, as estimates with their portions.")
 
 
-def test_can_and_cant_and_the_readme_state_the_macros_the_portion_the_meal_and_the_photo_line():
+def test_can_and_cant_states_the_macros_the_portion_the_meal_and_the_photo_line():
     """macros-and-asking.md: food's macros and their mark, the portion asked before an estimate, the saved meal, the three
-    daily goals as settings, and the photo line word for word in both."""
+    daily goals as settings, and the photo line word for word."""
     text = " ".join(CAN_AND_CANT.read_text(encoding="utf-8").split())
-    readme = " ".join((CAN_AND_CANT.parent.parent / "README.md").read_text(encoding="utf-8").split())
-    assert PHOTO_LINE in text and PHOTO_LINE in readme
+    assert PHOTO_LINE in text
     for words in ("`protein_g`, `carbs_g` and `fat_g`", "never 0 g", "`macros_estimated`",
                   "left out, they count as Claude's estimate", "An estimate needs `portion`",
                   "the fix says to ask the person once", "`save_food` with `items` saves a meal of 2 to 30 foods",
