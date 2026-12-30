@@ -98,7 +98,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
-from app import calllog, db, fitness_store, formatting, links, rules, users
+from app import calllog, db, fitness_store, formatting, links, rules, users, whole
 from migrations import guess_v1
 from app.fitness_store import ActivityCardio as CardioEntry, FoodLog as FoodEntry, FoodSaved as SavedFood
 from app.models import IMPORTED, UsdaFood, User
@@ -202,21 +202,29 @@ def times(per: float | None, amount: float) -> float | None:
     return rules.keep(float(Decimal(repr(float(per))) * Decimal(repr(float(amount)))), 1)
 
 
+def day_sums(food_rows: list) -> dict[str, whole.Sum]:
+    """What the entries come to in kcal and in each macro, by its column: how much of it is an estimate, and how many of them
+    have no figure. An answer has a macro's estimated part nowhere: a card does."""
+    return {"kcal": whole.added((int(e.kcal), bool(e.estimated)) for e in food_rows),
+            **{m: whole.added((getattr(e, m), bool(e.macros_estimated)) for e in food_rows) for m in rules.MACROS}}
+
+
 def day_macros(user, food_rows: list, targets: dict | None = None, known: bool = True) -> dict | None:
     """The day's macros (FoodDay.macros), or None when no entry of the day holds one and no daily macro goal is set:
     so such a day answers as before. Each macro's g is the sum over the entries that hold it, at 1 dp, null when none
     does; target_g the person's daily goal or null; left_g the goal minus g (g as 0 while null), at 1 dp, or null with
     no goal. targets and known: of that day, as day_numbers takes them."""
-    held = {m: [getattr(e, m) for e in food_rows if getattr(e, m) is not None] for m in rules.MACROS}
+    sums = day_sums(food_rows)
     goals = {m: (targets or targets_now(user))[MACRO_TARGETS[m]] for m in rules.MACROS}
-    if not any(held.values()) and all(goal is None for goal in goals.values()):
+    if all(sums[m].value is None and goals[m] is None for m in rules.MACROS):
         return None
     out = {}
-    for m, values in held.items():
-        g, goal = (rules.keep(sum(values), 1) if values else None), goals[m]
+    for m in rules.MACROS:
+        held, goal = sums[m], goals[m]
+        g = None if held.value is None else rules.keep(held.value, 1)
         out[MACRO_NAMES[m]] = {"g": g, "target_g": goal,
                                "left_g": rules.keep(goal - (g or 0), 1) if goal is not None and known else None,
-                               "entries_without": len(food_rows) - len(values)}
+                               "entries_without": held.without}
     return out
 
 
@@ -224,8 +232,8 @@ def day_numbers(user, food_rows: list, cardio_rows: list, targets: dict | None =
     """See the module notes. targets: the targets the person had that day (targets.Held.on), in place of today's. known:
     False for a day said to have all its food logged and none is: what was eaten, what is left and the net are then not
     known, and not_known names the total, 0 since a number has to be there."""
-    total = sum(int(e.kcal) for e in food_rows)
-    estimated = sum(int(e.kcal) for e in food_rows if e.estimated)
+    kcal = day_sums(food_rows)["kcal"]
+    total, estimated = kcal.value or 0, kcal.estimated
     target = (targets or targets_now(user))["calorie_target_kcal"]
     net = None
     if user.add_back_exercise_kcal and known:
