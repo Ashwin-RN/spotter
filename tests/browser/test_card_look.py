@@ -613,3 +613,49 @@ def test_an_app_that_lets_a_card_ask_nothing_has_no_button_to_change_it(draw):  
     assert draw({"card": asked(thing("Weight"))}, can={}).query_selector("button") is None
     nothing_to_ask = asked(thing("Weight")) | {"ask": {"show": [], "over": None}}
     assert draw({"card": nothing_to_ask}).query_selector("button") is None
+
+
+# ================================================================ a way to a goal, groups, entries and the body
+
+@pytest.mark.parametrize("start, now, goal, done", [(80, 78, 77, 2 / 3), (87.5, 87.5, 100, 0), (87.5, 85, 100, 0), (80, 76, 77, 1), (77, 77, 77, 1)],
+                         ids=["on the way", "nothing yet", "the other way", "past it", "all in one place"])
+def test_the_way_to_a_goal_is_a_bar_filled_as_far_as_it_is_done_with_its_mark_at_the_end(deck, start, now, goal, done):
+    frame = deck([one(picture={"kind": "path", "start": start, "now": now, "goal": goal})])[0]
+    way = frame.locator(".meter").evaluate("e => ({ wide: e.clientWidth, mark: getComputedStyle(e, '::after').left, parts: [...e.children].map(x => [x.className, x.getBoundingClientRect().width]) })")
+    filled = sum(w for name, w in way["parts"] if name == "added")
+    assert filled / way["wide"] == pytest.approx(done, abs=.01) and float(way["mark"][:-2]) == pytest.approx(way["wide"], abs=2)
+    assert frame.evaluate(FAULTS) == []
+
+
+def test_groups_are_as_long_as_they_are_of_the_largest_and_one_nobody_knows_has_no_bar(deck):
+    rows = [{"name": "Monday", "number": 1500, "words": "1,500 kcal"}, {"name": "Tuesday", "number": None, "words": "too few days to average"}, {"name": "Sunday", "number": 2000, "words": "2,000 kcal"}, {"name": "Friday", "number": 0, "words": "0 kcal"}]
+    for frame in deck([asked({"id": "a", "name": "Food by weekday", "picture": {"kind": "amounts", "rows": rows}})] * 2, "answer"):
+        items = frame.locator(".amounts > li").all()
+        assert [said_of.inner_text().split("\n")[0] for said_of in items] == [r["name"] for r in rows]  # in the answer's order
+        long = [item.locator(".as-long").bounding_box()["width"] if item.locator(".as-long").count() else 0 for item in items]
+        assert long[0] / long[2] == pytest.approx(.75, abs=.01) and long[1] == long[3] == 0 and all(r["words"] in said(frame) for r in rows)
+
+
+def test_entries_are_a_line_of_words_each(deck):
+    rows = ["12 Dec: left knee, 2 days", BAD]
+    frame = deck([one(picture={"kind": "list", "rows": rows})])[0]
+    assert [t.replace("\u00a0", " ") for t in frame.locator(".entries > li").all_inner_texts()] == rows and frame.query_selector("img") is None
+
+
+NAMES = ("chest", "shoulders", "biceps", "triceps", "forearms", "abdominals", "quadriceps", "adductors", "abductors", "glutes", "hamstrings", "calves", "lower back", "lats", "middle back", "traps", "neck")
+BODY = {"kind": "body", "muscles": {"biceps": ["Biceps: 16.5 sets", 3], "chest": ["Chest: 9 sets", 2], "calves": ["Calves: 4.5 sets", 1], **{n: [f"{n.capitalize()}: none", 0] for n in NAMES if n not in ("biceps", "chest", "calves")}},
+        "shades": [[0, "none"], [1, "0.5 to 5.5 sets"], [2, "6 to 11 sets"], [3, "11.5 to 16.5 sets"]]}
+
+
+def test_the_body_has_a_shade_for_how_much_and_the_words_of_each_muscle(deck):
+    body = {"id": "muscles", "name": "Muscles", "answer": {"words": "Biceps: 16.5 sets"}, "picture": BODY}
+    frame, behind = deck([asked(body), asked(thing("Weight"), body)], "answer")
+    fill = "n => getComputedStyle(document.querySelector(`[data-m=\"${n}\"] path`)).fill"
+    assert len({frame.evaluate(fill, n) for n in ("biceps", "chest", "calves", "neck")}) == 4 and frame.locator(".shades > span").count() == 4
+    assert frame.evaluate("document.querySelector('.body').closest('[data-place]').dataset.place") == "picture" and frame.evaluate(FAULTS) == []
+    assert said(frame, ".pick") == "Biceps: 16.5 sets"  # at rest the one with the most
+    frame.click("[aria-label='Next muscle']")
+    assert said(frame, ".pick") == "Triceps: none"
+    frame.focus("svg.body"); deck.tab.keyboard.press("Home")
+    assert said(frame, ".pick") == "Chest: 9 sets" and frame.get_attribute("svg.body", "aria-valuetext") == "Chest: 9 sets"
+    assert behind.locator("svg.body").count() == 0 and said(behind, "[data-id=muscles]") == "Muscles Biceps: 16.5 sets"

@@ -1,7 +1,7 @@
 // The parts of the card, one way of drawing for each kind of thing. A graph takes its places from the numbers it is handed, and every
 // figure it says is the answer's own words.
 import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { figures, names } from './body';
+import { Figure as Body } from './figure';
 import { kept, split, time, type Bit, type Line, type Part, type Point, type Sets } from './card';
 import { useGlide } from './motion';
 
@@ -144,31 +144,6 @@ function Figure({ line }: { line: Line }) {
   return <Answer {...{ line, reads: useRead(line).reads }} />;
 }
 
-const muscleAt = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<SVGElement>('[data-m]')?.dataset.m;
-const Shapes = () => useMemo(() => <g dangerouslySetInnerHTML={{ __html: figures }} />, []); // the project's own drawing, and no word that was handed over
-function Body({ part }: { part: Extract<Part, { kind: 'body' }> }) {
-  const svg = useRef<SVGSVGElement>(null), press = useRef({ x: -9, y: -9 }), most = Object.keys(part.muscles)[0];
-  const [chosen, choose] = useState<string>(), [passing, pass] = useState<string>(), at = passing ?? chosen, shown = at ?? most, i = names.indexOf(shown), says = part.muscles[shown][0];
-  const step = (by: number) => { pass(undefined); choose(names[(i + by + names.length) % names.length]); };
-  useLayoutEffect(() => { for (const g of svg.current!.querySelectorAll<SVGElement>('[data-m]')) g.setAttribute('class', `shade-${part.muscles[g.dataset.m!][1]}${g.dataset.m === at ? ' chosen' : ''}`); });
-  return <>
-    <div className="top"><h3>{part.name}</h3></div>
-    <p className="shades">{part.shades.map(([n, words]) => <span key={n}><i className={`shade-${n}`} />{words}</span>)}</p>
-    <svg ref={svg} className="body" viewBox="0 0 640 622" tabIndex={0} role="slider" aria-label={`${part.name}, front and back`} aria-valuemin={1} aria-valuemax={names.length} aria-valuenow={i + 1} aria-valuetext={says}
-      onKeyDown={e => { const by = ({ ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 } as Record<string, number>)[e.key]; if (by) { e.preventDefault(); step(by); } else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); choose(names.at(e.key === 'Home' ? 0 : -1)); } else if (e.key === 'Escape' && chosen) { e.preventDefault(); choose(undefined); } }}
-      onPointerMove={e => { if (e.pointerType !== 'touch') pass((e.target as Element).closest<SVGElement>('[data-m]')?.dataset.m); }} onPointerLeave={() => pass(undefined)}
-      onPointerDown={e => { press.current = { x: e.clientX, y: e.clientY }; }}
-      onClick={e => { // a click is told in whole pixels, enough to miss a thin muscle on a phone, so the press keeps the exact place
-        const p = Math.hypot(press.current.x - e.clientX, press.current.y - e.clientY) < 2 ? press.current : { x: e.clientX, y: e.clientY };
-        let m = muscleAt(p.x, p.y); // a tap in a seam finds the nearest muscle, and a direct hit always wins
-        for (let far = 2; !m && far <= 10; far += 2) for (let j = 0; !m && j < 8; j++) m = muscleAt(p.x + far * Math.cos(Math.PI / 4 * j), p.y + far * Math.sin(Math.PI / 4 * j));
-        if (m) { pass(undefined); choose(m === chosen ? undefined : m); }
-      }}><Shapes /></svg>
-    <div className="pick"><Arrow name="Previous muscle" d="M15 5l-7 7 7 7" go={() => step(-1)} /><p aria-live="polite">{kept(says)}</p><Arrow name="Next muscle" d="M9 5l7 7-7 7" go={() => step(1)} /></div>
-  </>;
-}
-const Arrow = ({ name, d, go }: { name: string; d: string; go: () => void }) => <button type="button" aria-label={name} onClick={go}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg></button>;
-
 /** Groups of a thing, a row each, in the answer's order. Every row says its figure, so there is nothing to touch. */
 function Rows({ part }: { part: Extract<Part, { kind: 'bars' }> }) {
   const top = Math.max(...part.rows.map(r => r.number ?? 0)) || 1;
@@ -181,5 +156,5 @@ export function Draw({ bit }: { bit: Bit }) {
   if ('line' in bit) return bit.picture ? <Drawn line={bit.line} lead={bit.lead} /> : <Figure line={bit.line} />;
   const { part } = bit;
   if (part.kind === 'body' && !bit.picture) return <Says of={[Object.values(part.muscles)[0][0]]} />;
-  return part.kind === 'body' ? <Body part={part} /> : part.kind === 'bars' ? <Rows part={part} /> : part.kind === 'list' ? <List part={part} /> : part.says.length > 1 ? <><h3>{part.says[0]}</h3><Says of={part.says.slice(1)} /></> : <Says of={part.says} />;  // a goal, and where it stands
+  return part.kind === 'body' ? <><div className="top"><h3>{part.name}</h3></div><Body {...part} /></> : part.kind === 'bars' ? <Rows part={part} /> : part.kind === 'list' ? <List part={part} /> : part.says.length > 1 ? <><h3>{part.says[0]}</h3><Says of={part.says.slice(1)} /></> : <Says of={part.says} />;  // a goal, and where it stands
 }

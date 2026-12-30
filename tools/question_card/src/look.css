@@ -108,6 +108,13 @@ button svg { width: 20px; margin: auto; fill: none; stroke: currentColor; stroke
 .sorry { padding: 0 var(--side) 14px; font-size: 16px; }
 .off { position: absolute; top: 6px; right: 6px; z-index: 1; min-width: 44px; } .off svg { width: 24px; height: 24px; padding: 4px; border-radius: 50%; background: var(--ink); stroke: var(--ground); stroke-width: 3; }
 .bit:has(.off) .top, .bit:has(.off) > h3 { padding-right: 34px; }
+/* the body on a card by its places (app/cards/places.css): the most is what is new, less is before in 2 steps, and none is an empty part */
+[data-place="picture"] { --less: color-mix(in srgb, var(--before) 55%, var(--ground)); }
+[data-place="picture"] .shades { margin: 0 0 6px; font-size: var(--label-size); line-height: 20px; color: var(--label-colour); }
+[data-place="picture"] .shade-0 { fill: var(--track); background: var(--track); } [data-place="picture"] .shade-1 { fill: var(--less); background: var(--less); } [data-place="picture"] .shade-2 { fill: var(--before); background: var(--before); } [data-place="picture"] .shade-3 { fill: var(--mine); background: var(--mine); }
+[data-place="picture"] .shades .shade-0 { box-shadow: inset 0 0 0 1.5px var(--track-edge); }
+[data-place="picture"] .body { margin-top: 0; } [data-place="picture"] .skin { fill: var(--ground); stroke: var(--track-edge); } [data-place="picture"] .head { fill: var(--track); stroke: var(--track); } [data-place="picture"] .detail { stroke: var(--track-edge); }
+[data-place="picture"] .pick { margin: 0 -12px; } [data-place="picture"] .pick > p { color: var(--ink); }
 @media (hover: hover) { button:hover { color: var(--ink); } .body [data-m]:hover { stroke: var(--ink); } }
 @media (prefers-reduced-motion: reduce) { [data-busy] { animation: none; opacity: .5; } .body [data-m] { transition: none; } }
 @container card (max-width: 559px) { .brief { display: inline; } .long { display: none; } }

@@ -5,8 +5,9 @@ type Thing = { id: string; name: string; picture?: { kind: string; periods?: { l
 /** A graph of a thing: where its marks stand, and a way to draw it with them somewhere else. */
 type Plotted = HTMLElement & { marks(): Mark[]; draw(at?: Mark[]): void };
 declare const places: {
-  /** One thing in its 5 places. picture: whether its picture has room. row: what stands under it. */
-  part(p: Thing, how?: { picture?: boolean; row?: Element }): HTMLElement;
+  /** One thing in its 5 places. picture: whether its picture has room. row: what stands under it. own: a picture that
+      the card draws itself. */
+  part(p: Thing, how?: { picture?: boolean; row?: Element; own?: Element }): HTMLElement;
   /** The same in 1 row: its name, its figure, and small words. */
   brief(p: Thing): HTMLElement;
   /** What only the drawn card can tell: how large an answer is, and how wide a graph. */

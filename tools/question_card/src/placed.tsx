@@ -4,6 +4,7 @@ import { domMax, LazyMotion } from 'motion/react';
 import * as m from 'motion/react-m';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Figure, type Muscles } from './figure';
 import { glide, SPRING } from './motion';
 
 export type Card = { parts: Thing[]; title?: string; ask?: { show: string[]; over: string | null } };
@@ -23,10 +24,11 @@ const rowsOf = (card?: Card) => (card?.parts ?? []).flatMap(p => p.compared).fla
 
 /** One thing, drawn once for what it was handed. Its graphs glide from what they were. */
 function Drawn({ part, brief, picture, row }: { part: Thing; brief: boolean; picture: boolean; row?: Element }) {
+  const [frame] = useState(() => document.createElement('div')), body = !brief && picture && part.picture?.kind === 'body' ? part.picture as unknown as Muscles : undefined; // the 1 picture that this card alone has
   const at = useRef<HTMLDivElement>(null), stood = useRef<Mark[][]>([]);
   useLayoutEffect(() => {
     const on = document.activeElement as HTMLElement, old = stood.current;
-    at.current!.replaceChildren(brief ? places.brief(part) : places.part(part, { picture, row }));
+    at.current!.replaceChildren(brief ? places.brief(part) : places.part(part, { picture, row, own: body && frame }));
     if (on.isConnected && on !== document.activeElement) on.focus({ preventScroll: true }); // a button of the row was only moved
     places.fit(at.current!);
     const stops = [...at.current!.querySelectorAll<Plotted>('.plotted')].map((graph, i) => {
@@ -37,7 +39,7 @@ function Drawn({ part, brief, picture, row }: { part: Thing; brief: boolean; pic
     stood.current.length = stops.length;
     return () => stops.forEach(stop => stop?.());
   }, [part, brief, picture, row]);
-  return <div ref={at} />;
+  return <><div ref={at} />{body && createPortal(<Figure name={part.name} {...body} />, frame)}</>;
 }
 /** How far back the card goes. 1 tap moves every graph on it. The words are cut short where the row has no room for them (the sheet). */
 const Periods = ({ of: { list, chosen }, busy, take }: { of: NonNullable<NonNullable<Thing['picture']>['periods']>; busy: string; take: (id: string) => void }) => list.map(([id, name]) =>

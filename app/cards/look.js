@@ -242,7 +242,7 @@ const places = (() => {
     return { t, xs, base, wide, floor, lifted, known, dotted: xs.at(-1) - xs[0] >= ROOM * (xs.length - 1), marks: known.map(i => ({ t: t[i], v: [xs[i], Y(points[i][1])] })),
       level: goal && Y(goal.number), ways: plans.map(p => p.points.map(q => [X(Date.parse(q[0]) / DAY), Y(q[1])])) };
   }
-  const n1 = v => v.toFixed(1), path = at => at.map(([x, y], i) => `${i ? 'L' : 'M'}${n1(x)} ${n1(y)}`).join('');
+  const n1 = v => v.toFixed(1), through = at => at.map(([x, y], i) => `${i ? 'L' : 'M'}${n1(x)} ${n1(y)}`).join('');
   const shown = new WeakMap(); // each graph of a card, and what puts a day up on it: all of them read the same day
 
   /** The graph of a line, which takes the width it is given. It has no words in it. label: what it is of, for who hears it. */
@@ -274,7 +274,7 @@ const places = (() => {
       w = box.clientWidth; h = Math.round(between(96, w * .26, 150));
       svg.setAttribute('viewBox', `0 0 ${w} ${h}`); svg.setAttribute('height', h);
       at = plot(line, w, h);
-      put('floor', at.floor.map(([a, b]) => `M${n1(a)} ${at.base + 1}H${n1(b)}`).join('')); put('level', at.level === undefined ? '' : `M0 ${n1(at.level)}H${w}`); put('way', at.ways.map(path).join(''));
+      put('floor', at.floor.map(([a, b]) => `M${n1(a)} ${at.base + 1}H${n1(b)}`).join('')); put('level', at.level === undefined ? '' : `M0 ${n1(at.level)}H${w}`); put('way', at.ways.map(through).join(''));
       draw();
     }
     /** Its figure and its day stand over a point that is read. The large figure of the card is the latest one, and stays. */
@@ -307,8 +307,27 @@ const places = (() => {
   }
   const line = ({ lines }, _, { name }) => lines.flatMap(one => [...(lines.length > 1 && one.name ? [make('p', 'line-name', one.name)] : []), graph(one, one.name ?? name), ...underIt(one)]);
 
-  const PICTURES = { bars, sets, line };
-  const picture = (p, stood, of, row) => place('picture', 'div', ...(PICTURES[p?.kind]?.(p, stood, of) ?? []), ...(row ? [row] : []));
+  // -------------------------------------------------------------- a way to a goal, groups side by side, and entries in words
+
+  /** How much of the way to a goal is done: a bar that fills up to its mark, and stays empty where a person went the other way. */
+  function path({ start, now, goal }) {
+    const way = make('div', 'meter', ...pieces([[goal === start ? 1 : between(0, (now - start) / (goal - start), 1), 'added'], [goal === start ? 0 : between(0, (goal - now) / (goal - start), 1), 'empty']].filter(([long]) => long)));
+    way.style.setProperty('--goal-at', '100%');
+    return [make('div', 'reach first', way)];
+  }
+  /** Groups of a thing in the answer's order, each as long as it is of the largest. One with no figure has its words and no bar. */
+  function amounts({ rows }) {
+    const most = Math.max(...rows.map(r => r.number ?? 0));
+    return [make('ul', 'amounts', ...rows.map(r => {
+      const e = make('li', '', make('p', 'pair-up', make('span', '', r.name), make('b', r.number === null ? 'unknown-one' : '', r.words)));
+      if (r.number > 0) { e.append(make('i', 'as-long')); e.lastChild.style.width = `${r.number / most * 100}%`; }
+      return e;
+    }))];
+  }
+  const list = ({ rows }) => [make('ul', 'entries', ...rows.map(r => make('li', '', r)))];
+
+  const PICTURES = { bars, sets, line, path, amounts, list };
+  const picture = (p, stood, of, row, own) => place('picture', 'div', ...(own ? [own] : PICTURES[p?.kind]?.(p, stood, of) ?? []), ...(row ? [row] : []));
   /** What stands of a lift is told under its sets, found by its id, and not a second time over the picture: [by id, the rest]. */
   function apart({ compared: rows }, p) {
     const drawn = new Set(p?.kind === 'sets' ? [...p.rows, ...(p.more?.rows ?? [])].map(r => r.id) : []), is = r => drawn.has(r.id);
@@ -331,11 +350,12 @@ const places = (() => {
   }
   const next = rows => place('next', 'div', ...rows.map(r => make('p', '', r.words)));
 
-  /** One thing by its places. picture: whether its picture has room. row: what stands under the picture, or in its place where it has none. */
-  function part(p, { picture: room = true, row } = {}) {
+  /** One thing by its places. picture: whether its picture has room. row: what stands under the picture, or in its place where it has none.
+      own: a picture that a card draws itself. */
+  function part(p, { picture: room = true, row, own } = {}) {
     const drawn = room ? p.picture : undefined, [stood, left] = apart(p, drawn);
     const e = make('section', 'thing', ...place('name', 'h3', p.name), ...place('answer', 'p', make('span', '', p.answer.words)),
-      ...[p.note, p.answer.note].filter(Boolean).map(words => make('p', 'aside', words)), ...compared(left), ...picture(drawn, stood, p, row), ...next(p.next));
+      ...[p.note, p.answer.note].filter(Boolean).map(words => make('p', 'aside', words)), ...compared(left), ...picture(drawn, stood, p, row, own), ...next(p.next));
     e.dataset.id = p.id;
     return e;
   }
