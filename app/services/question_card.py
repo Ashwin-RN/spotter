@@ -10,8 +10,8 @@ one set of figures. Nothing is worked out here but how a line is cut and how hig
 - A line needs cards.POINTS points. With fewer it is its latest figure in words, as a thing with one entry is.
 - A graph is never less high than a few times the least change that matters (plots._line), so a small wobble stays small.
 
-of(user_id, out, question, show)
-    out: the finished answer of get_figures. question, show: as the call sent them.
+of(user_id, out, question, show, then, wanted)
+    out: the finished answer of get_figures. The others: as the call sent them. wanted: its card, False when the assistant wants none.
     Returns None when the card cannot be worked out: the words go out as they are. cards.NOTHING when there is nothing to draw, for an
     answer with no figures, as talk or a refusal, and for a person who wants no cards. Else {title, lead, view, ask, parts}, and look
     for a person with a look of their own (app/look.py)
@@ -63,8 +63,10 @@ NO_CHANGE = "Nothing that Spotter holds changed around that day"
 OVERALL = ("goals", "trends")  # what asks how a person is doing, and of no one thing: one part, with a row for each
 
 
-def of(user_id: int, out: dict, question: str | None = None, show=None, then=None) -> dict | None:
+def of(user_id: int, out: dict, question: str | None = None, show=None, then=None, wanted=None) -> dict | None:
     """See the module notes. It never raises."""
+    if wanted is False:
+        return cards.NOTHING
     try:
         view = (out.get("links") or {}).get("view", "")
         with db.new_session() as s:

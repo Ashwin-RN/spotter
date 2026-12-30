@@ -218,7 +218,7 @@ WITH_ITEMS = ("log", "edit_entry", "restore_entry")
 CARDS: dict[str, tuple[Callable[..., dict | None], str, str]] = {
     "set_look": (cards.example, card_page.ADDRESS, "example"), "log": (cards.of, card_page.ADDRESS, "log"), "edit_entry": (cards.of, card_page.ADDRESS, "log"),
     "set_goal": (plan_cards.of, card_page.ADDRESS, "log"), "save_routine": (plan_cards.of, card_page.ADDRESS, "log"),
-    "get_figures": (lambda account, _, answer, __: question_card.of(account, answer, *((_READ.get() or {}).get(name) for name in ("question", "show", "then"))),
+    "get_figures": (lambda account, _, answer, __: question_card.of(account, answer, *((_READ.get() or {}).get(name) for name in ("question", "show", "then", "card"))),
                     card_page.ANSWER_ADDRESS, "question")}
 # Each card's page, for the app that asks for its address: name, title, what it is, today's address, any older build's, the page.
 CARD_PAGES = (
@@ -3037,6 +3037,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         from_date: Annotated[str | None, Field(description=agent_text.FIGURES_FROM_WORDS)] = None,
         to_date: Annotated[str | None, Field(description=agent_text.FIGURES_TO_WORDS)] = None,
         context: Annotated[StrictBool, Field(description=CONTEXT_WORDS)] = False,
+        card: Annotated[StrictBool, Field(description=agent_text.CARD_WORDS)] = True,  # noqa: ARG001 - read by CARDS, and by no answer
     ) -> Annotated[CallToolResult, figures_result]:
         return await wrapper.call("get_figures", figures_result, functools.partial(
             figures_work, show, over, from_date=from_date, to_date=to_date, context=context, question=question, about=about,

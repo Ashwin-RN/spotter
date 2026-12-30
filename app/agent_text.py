@@ -895,6 +895,7 @@ THEN_WORDS = ("With question, the earlier time to set beside now: a period, such
               "out: the time before.")
 OVER_WORDS = ("With show, the time: 4w, 12w, 1y, all, this month, last week, June 2026, since 1 June, or the first day as "
               "YYYY-MM-DD. Left out: the last 12 weeks for most. Certain days go in from_date and to_date.")
+CARD_WORDS = "false: the person sees no card. For talk, when they did not ask to see, compare or check a figure."
 FIGURES_FROM_WORDS = "In place of over: the first of certain days, YYYY-MM-DD."
 FIGURES_TO_WORDS = "The last of them, YYYY-MM-DD. Leave out for today."
 

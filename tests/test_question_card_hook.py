@@ -59,3 +59,11 @@ def test_with_cards_off_nothing_of_it_is_sent(ask):  # noqa: F811
     send("tools/call", name="write_log", arguments=SQUAT)
     assert not any("ui" in (tool.get("_meta") or {}) for tool in send("tools/list")["tools"])
     assert page.KEY not in (figures(send).get("_meta") or {})
+
+
+def test_an_assistant_that_says_no_card_gets_the_same_answer_and_draws_nothing(ask):  # noqa: F811
+    send = ask(cards=True)
+    send("tools/call", name="write_log", arguments=SQUAT)
+    with_one, without = figures(send), figures(send, card=False)
+    assert without["_meta"][page.KEY] == {"nothing": True} != with_one["_meta"][page.KEY]
+    assert without["structuredContent"] == with_one["structuredContent"] == figures(send, card=True)["structuredContent"]

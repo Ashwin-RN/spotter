@@ -91,6 +91,7 @@ SHOW = (
     "as goal bench. progress: every lift. today's workout. Or a lift, an activity, or one of weight, waist, food, protein, "
     "workouts, sets, volume, cardio, climbs, sleep, steps, energy. Side by side: bench by sleep, food by weekday. Ahead: "
     "bench to 120 kg, weight in 8 weeks. One lift closer: bench set by set. More names: guide, topic get_figures.")
+CARD = "false: no card. For talk, when they did not ask to see, compare or check a figure."
 OVER = "4w, 12w, 1y, all, this month, last week or June 2026. Left out: the last 12 weeks for most."
 
 LIST = {
@@ -103,7 +104,7 @@ LIST = {
         Listed("what_is_logged", "What Spotter holds on them: each kind, how many and since when.")),
     "How it's going": (
         Listed("get_figures", FIGURES, {"question": QUESTION, "about": ABOUT, "show": SHOW, "then": THEN, "over": OVER,
-                                        "from_date": "", "to_date": "", "context": ""},
+                                        "card": CARD, "from_date": "", "to_date": "", "context": ""},
                open=True),),
     "Plan": (
         Listed("set_goal", "Keeps any goal they say: a number, an amount a day or week, or words like get abs.",
