@@ -167,8 +167,64 @@ const places = (() => {
     return [list];
   }
 
-  const PICTURES = { bars };
-  const picture = p => PICTURES[p?.kind] ? place('picture', 'div', ...PICTURES[p.kind](p)) : [];
+  // -------------------------------------------------------------- sets
+
+  const heavy = row => row.blocks.some(b => b.weight || b.steps?.some(s => s[1]));
+  /** One set: what was done, cut into its block, and the weight under it where it is not the one beside them all. A set that went on, such
+      as a drop set, is 1 block of its steps, joined on one base line, each as high as its weight is of the heaviest. */
+  function block({ words, steps, under, todo }) {
+    const name = todo ? 'done todo' : 'done', told = under ? under.split(', ') : [];
+    const held = (word, small, share = 1) => {
+      const e = make('span', 'held', make('i', name, word), ...(small ? [make('small', '', small)] : []));
+      e.style.setProperty('--share', String(share));
+      return e;
+    };
+    if (!(steps?.length > 1)) return held(words, under);
+    // A weight is told where it changes. Where the words are not as many as the changes, they stand under the block as they came.
+    const turns = steps.map(([, weight], i) => !i || weight !== steps[i - 1][1]), paired = turns.filter(Boolean).length === told.length, top = Math.max(...steps.map(s => s[1]));
+    const stair = make('span', 'stair', ...steps.map(([word, weight], i) => held(word, paired && turns[i] ? told.shift() : '', 1 - (top - weight) / (Math.abs(top) || 1))));
+    return paired || !under ? stair : make('span', 'whole', stair, make('small', '', under));
+  }
+  /** The sets of one lift in a row. More that was said of a set is told over it when it is touched. */
+  function setsOf({ blocks, text }) {
+    const all = blocks.map(block), e = make('span', 'sets', ...all), told = make('span', 'told-over'), stops = blocks.flatMap((b, i) => b.says ? [i] : []);
+    if (!stops.length) {
+      e.setAttribute('role', 'img');
+      e.setAttribute('aria-label', kept(text || blocks.map(b => b.words).join(', ')));
+      return e;
+    }
+    e.append(told);
+    const on = (x, i) => { const r = all[i].getBoundingClientRect(); return x >= r.left && x <= r.right; };
+    touch(e, kept(text), stops.length, x => stops.findIndex(i => on(x, i)), at => {
+      const says = kept(blocks[stops[at]]?.says ?? '');
+      e.classList.toggle('is-touched', !!says);
+      stops.forEach((i, k) => all[i].classList.toggle('pointed', k === at));
+      told.textContent = says;
+      return says;
+    });
+    return e;
+  }
+  /** A lift: its name, its sets, the weight they are at, and how it stands to the last time. What is the part itself has its name and
+      its figure over it already. */
+  function lift(row, was, own) {
+    const last = was?.sets ?? was?.was?.words, since = make('span', 'last');
+    if (was?.best) since.append(make('i', 'peak-of'), 'New best', last ? '. ' : '');
+    if (last) since.append(kept(`Last time ${last}, ${was.when}`));
+    return make('li', 'lift', ...(own ? [] : [make('span', 'lift-name', row.name)]), setsOf(row), ...(!own && row.figure && heavy(row) ? [make('b', 'load', row.figure)] : []), ...(since.hasChildNodes() ? [since] : []));
+  }
+  function sets({ rows, more }, stood, id) {
+    const said = r => `${r.name}${heavy(r) && r.figure ? ` ${r.figure}` : ''}${stood.get(r.id)?.best ? ' (new best)' : ''}`;
+    return [make('ul', 'lifts', ...rows.map(r => lift(r, stood.get(r.id), r.id === id)), ...(more ? [make('li', '', ...rest(more.count, more.rows.map(said)))] : []))];
+  }
+
+  const PICTURES = { bars, sets };
+  const picture = (p, stood, id) => PICTURES[p?.kind] ? place('picture', 'div', ...PICTURES[p.kind](p, stood, id)) : [];
+  /** What stands of a lift is told under its sets, found by its id, and not a second time over the picture: [by id, the rest]. */
+  function apart({ picture: p, compared: rows }) {
+    const drawn = new Set(p?.kind === 'sets' ? [...p.rows, ...(p.more?.rows ?? [])].map(r => r.id) : []), is = r => drawn.has(r.id);
+    const left = rows.filter(r => !is(r)).map(r => r.kind === 'more' ? { ...r, rows: r.rows.filter(x => !is(x)) } : r).map(r => r.kind === 'more' ? { ...r, count: r.rows.length } : r);
+    return [new Map(rows.flatMap(r => r.kind === 'more' ? r.rows : [r]).filter(is).map(r => [r.id, r])), left.filter(r => r.count !== 0)];
+  }
 
 
   /** What the answer is held against: words, or a row for each thing. */
@@ -185,8 +241,9 @@ const places = (() => {
 
   /** One thing by its places. */
   function part(p) {
+    const [stood, left] = apart(p);
     const e = make('section', 'thing', ...place('name', 'h3', p.name), ...place('answer', 'p', make('span', '', p.answer.words)),
-      ...[p.note, p.answer.note].filter(Boolean).map(words => make('p', 'aside', words)), ...compared(p.compared), ...picture(p.picture), ...next(p.next));
+      ...[p.note, p.answer.note].filter(Boolean).map(words => make('p', 'aside', words)), ...compared(left), ...picture(p.picture, stood, p.id), ...next(p.next));
     e.dataset.id = p.id;
     return e;
   }
@@ -203,8 +260,16 @@ const places = (() => {
     return e;
   }
 
-  /** What only the drawn card can tell: an answer is as large as its line lets it be, and stands on 2 where that would be too small. */
+  /** What only the drawn card can tell. Sets that have no room in 1 row are narrower first (the sheet does that), then the weights go up
+      beside the names, in every lift alike, and only then do sets go on in a second row. An answer is as large as its line lets it be, and
+      stands on 2 where that would be too small. */
   function fit(root) {
+    for (const list of root.querySelectorAll('.places .lifts')) {
+      const over = () => [...list.querySelectorAll('.sets')].some(s => s.scrollWidth > s.clientWidth + 1);
+      list.classList.remove('load-up', 'goes-on');
+      list.classList.toggle('load-up', over());
+      list.classList.toggle('goes-on', over());
+    }
     for (const e of root.querySelectorAll('.places [data-place="answer"]')) {
       e.style.fontSize = '';
       e.classList.remove('wraps');

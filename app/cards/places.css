@@ -76,6 +76,30 @@
 .places .stub > i { display: block; height: 100%; background: var(--before); }
 .places .stub.beyond > i { background: repeating-linear-gradient(135deg, var(--before) 0 3px, var(--ground) 3px 5px); }
 
+/* sets: a block each, filled where it is done and an outline where it is still to do */
+.places .lifts { --high: 36px; --wide: 46px; display: grid; gap: 14px; }
+.places .lift { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; }
+.places .lift > :is(.lift-name, .last) { grid-column: 1 / -1; }
+.places .sets { position: relative; display: flex; gap: 4px; }
+.places .sets > * { flex: 0 1 auto; min-width: min-content; }
+.places .stair { display: flex; }
+.places .held { --own: max(18px, calc(var(--high) * var(--share))); flex: 0 1 var(--wide); display: flex; flex-direction: column; min-width: min-content; }
+.places .done { display: grid; place-items: center; min-width: 30px; height: var(--own); margin-top: calc(var(--high) - var(--own)); padding: 0 4px; border: var(--set-border); border-radius: var(--set-corners); background: var(--mine); color: var(--on-mine); font-size: min(var(--name-size), calc(var(--own) * .9)); line-height: 1; white-space: nowrap; }
+.places .todo { border: var(--set-todo-border); border-radius: var(--set-todo-corners); background: none; color: var(--ink); }
+.places .stair > .held { flex-basis: 32px; }
+.places .stair > .held:not(:last-child) > .done { border-start-end-radius: 0; border-end-end-radius: 0; }
+.places .stair > .held + .held > .done { border-start-start-radius: 0; border-end-start-radius: 0; border-left: 1.5px solid var(--ground); }
+.places .stair > .held + .held > .todo { border-left: 0; }
+.places .sets small { padding: 2px 3px 0; font-size: var(--label-size); line-height: 18px; color: var(--label-colour); text-align: center; white-space: nowrap; }
+.places .load { font-size: var(--next-size); line-height: var(--high); white-space: nowrap; }
+.places .last { font-size: var(--label-size); line-height: 20px; color: var(--label-colour); }
+.places .peak-of { display: inline-block; width: 11px; height: 10px; margin-right: 6px; background: var(--mine); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.places .load-up .lift > .lift-name { grid-column: 1; }
+.places .load-up .lift > .load { grid-area: 1 / 2; line-height: 22px; }
+.places .load-up .lift > .sets { grid-column: 1 / -1; }
+.places .goes-on .sets { flex-wrap: wrap; }
+.places .pointed { outline: 2px solid var(--ink); outline-offset: 2px; }
+
 /* what is read by hand: told over the words above it, so nothing moves */
 .places [role="slider"] { touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-tap-highlight-color: transparent; }
 .places [role="slider"]:focus { outline: none; }

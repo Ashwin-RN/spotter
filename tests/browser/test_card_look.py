@@ -229,3 +229,111 @@ def test_a_meal_of_many_foods_stays_on_the_card_and_counts_what_has_no_room(deck
     told, card = frame.locator(".told-over").bounding_box(), frame.locator(".panel").bounding_box()
     left = frame.locator(".told-over li").count()
     assert told["y"] >= card["y"] and 0 < left < 12 and f"and {12 - left} more" in said(frame, ".told-over") and BAD in said(frame, ".told-over") and frame.query_selector("img") is None
+
+
+# ================================================================ sets
+
+SETS = {"done": ".done:not(.todo)", "todo": ".done.todo", "best": ".lift .peak-of"}
+LIFTS = {
+    "looks: done, and still to do": ({"done": 2, "todo": 1}, ["80 kg"], []),
+    "looks: sets that differ, a drop set, and no weight": ({"done": 9, "todo": 0, "best": 1}, ["85 kg", "15 kg", "New best. Last time 92.5 kg, 23 Dec"], [" 0 kg", "up to 9 reps"]),
+    "edges: done beside still to do": ({"done": 2, "todo": 4}, [], []),
+    "cards: 5 routine saved": ({"done": 0, "todo": 6}, ["Last time 3 × 5 at 52.5 kg, 28 Dec"], ["Was", "10 reps"]),
+    "cards: 11 a drop set still to do": ({"done": 0, "todo": 2}, ["10 kg", "7.5 kg"], []),
+    "cards: 2 a workout of 7 lifts": ({"done": 20, "todo": 0}, ["and 3 more", "Lift 5 40 kg, Lift 6 40 kg, Lift 7 40 kg"], []),
+}
+
+
+def done(words="8", weight=80, under="", todo=False, **more):
+    return {"words": words, "weight": weight, "under": under, "todo": todo, **more}
+
+
+def lift(*blocks, id="lift:a", name="Bench Press", figure="80 kg", text="as it was said"):
+    return {"id": id, "name": name, "figure": figure, "text": text, "blocks": list(blocks)}
+
+
+def workout(*lifts, compared=(), **more):
+    return one(picture={"kind": "sets", "rows": list(lifts), **more}, compared=list(compared))
+
+
+DROP = done("8", 80, "80 kg, 60 kg, 20 kg", steps=[["8", 80], ["6", 60], ["10", 20]], says="8 at 80 kg, then 6 at 60 kg, then 10 at 20 kg")
+
+
+def test_each_set_is_a_block_filled_where_it_is_done_and_an_outline_where_it_is_not(deck):
+    for (name, (signs, words, never)), frame in zip(LIFTS.items(), deck([ALL[n] for n in LIFTS]), strict=True):
+        text, seen = said(frame), count(frame, SETS)
+        assert {k: seen[k] for k in signs} == signs, name
+        assert [w for w in words if w not in text] == [] == [w for w in never if w in text], name
+        fills = frame.eval_on_selector_all(".done", "all => all.map(e => [e.matches('.todo'), getComputedStyle(e).backgroundColor === 'rgba(0, 0, 0, 0)', parseFloat(getComputedStyle(e).borderTopWidth) > 0])")
+        assert all(todo == hollow == edged for todo, hollow, edged in fills), name
+
+
+@pytest.mark.parametrize("todo", [False, True], ids=["done", "still to do"])
+def test_a_drop_set_is_1_joined_block_that_steps_down(deck, todo):
+    frame = deck([workout(lift(done(todo=todo), {**DROP, "todo": todo}))])[0]
+    boxes = frame.eval_on_selector_all(".stair .done", "all => all.map(e => (r => [r.top, r.bottom, r.left, r.right])(e.getBoundingClientRect()))")
+    high = frame.evaluate("document.querySelector('.done').getBoundingClientRect().height")
+    assert len({round(b[1], 1) for b in boxes}) == 1 and [round(a[3] - b[2], 1) for a, b in zip(boxes, boxes[1:])] == [0, 0]
+    assert [round(b[1] - b[0]) for b in boxes] == [high, round(high * .75), 18]
+    assert frame.locator(".held small").all_inner_texts() == ["80\u00a0kg", "60\u00a0kg", "20\u00a0kg"]
+
+
+def test_a_weight_stands_under_the_step_it_belongs_to(deck):
+    """The words are given for the first step and for each change, so a step at the same weight has none. Lifts with less help than
+    none at all are drawn the same way."""
+    same = {**DROP, "steps": [["8", 80], ["5", 80], ["10", 20]], "under": "80 kg, 20 kg"}
+    helped = {**DROP, "steps": [["8", -20], ["6", -40]], "under": "20 kg help, 40 kg help"}
+    other = {**DROP, "under": "80 kg down to 20 kg"}
+    under = "all => all.map(e => e.querySelector('small')?.textContent.replaceAll('\\u00a0', ' ') ?? '')"
+    first, second, third = deck([workout(lift(b)) for b in (same, helped, other)])
+    assert first.eval_on_selector_all(".stair .held", under) == ["80 kg", "", "20 kg"]
+    assert second.eval_on_selector_all(".stair .held", under) == ["20 kg help", "40 kg help"]
+    heights = second.eval_on_selector_all(".stair .done", "all => all.map(e => e.getBoundingClientRect().height)")
+    assert heights[0] > heights[1] >= 18
+    assert third.eval_on_selector_all(".stair .held", under) == ["", "", ""] and "80 kg down to 20 kg" in said(third)
+
+
+@pytest.mark.parametrize("wide", [288, 320, 358])
+def test_5_sets_stand_in_1_row_beside_their_weight(deck, wide):
+    rows = "() => [...document.querySelectorAll('.sets')].map(s => new Set([...s.querySelectorAll('.done')].map(e => e.getBoundingClientRect().top)).size)"
+    five, long, twelve = deck([workout(lift(*[done("12")] * 5)), workout(lift(*[done("12")] * 5, figure="up to 102.5 kg"), lift(done("8"))), workout(lift(*[done("12")] * 12))], wide=wide)
+    load = "() => [...document.querySelectorAll('.lift')].map(e => e.querySelector('.load').getBoundingClientRect().top < e.querySelector('.sets').getBoundingClientRect().top - 5)"
+    assert five.evaluate(rows) == [1] and five.evaluate(load) == [False]
+    assert long.evaluate(rows) == [1, 1] and len(set(long.evaluate(load))) == 1  # the weights stand under each other, in every lift alike
+    assert twelve.evaluate(rows)[0] in (2, 3) and twelve.evaluate(load) == [True]
+    assert all(f.evaluate(FAULTS) == [] for f in (five, long, twelve))
+
+
+def test_what_stands_of_a_lift_is_told_under_its_sets_and_nowhere_else(deck):
+    """By its id, the lifts that are left out too, and what belongs to no lift of the picture stays over it."""
+    now = lambda n, best=False: {"id": f"lift:{n}", "name": f"Lift {n}", "now": {"words": "80 kg"}, "was": {"words": "75 kg"}, "when": "23 Dec", "best": best}
+    lifts = [lift(done(), id=f"lift:{n}", name=f"Lift {n}") for n in range(7)]
+    held = [now(0), now(1, True), {"kind": "training", "words": "3 workouts a week"}, now("x"), {"kind": "more", "count": 3, "rows": [now(5, True), now(6), now("y")]}]
+    frame = deck([workout(*lifts[:4], compared=held, more={"count": 3, "rows": lifts[4:]})])[0]
+    assert said(frame, "[data-place=compared]") == "3 workouts a week Lift x 80 kg Was 75 kg, 23 Dec and 1 more Lift y"
+    under = [" ".join(t.replace("\u00a0", " ").split()) for t in frame.locator(".lift .last").all_inner_texts()]
+    assert under == ["Last time 75 kg, 23 Dec", "New best. Last time 75 kg, 23 Dec"]
+    assert "Lift 4 80 kg, Lift 5 80 kg (new best), Lift 6 80 kg" in said(frame)
+    only = deck([workout(lifts[0], compared=[now(0)])])[0]
+    assert only.locator("[data-place=compared]").count() == 0
+
+
+def test_a_lift_that_is_the_card_itself_has_its_name_and_figure_once(deck):
+    frame = deck([{"parts": [part(id="lift:a", name="Bench Press", answer={"words": "80 kg"}, picture={"kind": "sets", "rows": [lift(done(), done())]})], "lines": []}])[0]
+    assert said(frame) == "Bench Press 80 kg 8 8"
+
+
+def test_what_more_was_said_of_a_set_is_told_over_it_and_nothing_moves(deck):
+    plain, told = done("8"), done("6", says=f"Set 3: 6, {BAD}")
+    frame = deck([workout(lift(plain, DROP, told))])[0]
+    tall, sets, bubble = deck.tall[0], frame.locator("[role=slider]"), frame.locator(".sets .told-over")
+    assert sets.get_attribute("aria-valuetext") == "as it was said" and not bubble.is_visible()
+    box = lambda i: frame.locator(".sets > *").nth(i).bounding_box()
+    deck.tab.mouse.move(box(1)["x"] + 5, box(1)["y"] + 20)
+    assert bubble.is_visible() and bubble.inner_text().replace("\u00a0", " ") == DROP["says"] and frame.locator(".pointed").count() == 1
+    assert bubble.bounding_box()["y"] + bubble.bounding_box()["height"] <= box(1)["y"]
+    deck.tab.mouse.move(box(0)["x"] + 5, box(0)["y"] + 20)
+    assert not bubble.is_visible() and frame.locator(".pointed").count() == 0
+    sets.focus(); deck.tab.keyboard.press("End")
+    assert BAD in bubble.inner_text() and frame.query_selector("img") is None
+    assert frame.evaluate("Math.ceil(document.getElementById('root').getBoundingClientRect().height)") == tall
