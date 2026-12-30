@@ -394,8 +394,9 @@ const plain = lines => make('ul', 'lines', ...lines.map(({ mark, name, words, fi
   return li;
 }));
 
-/** apart: each tile is a card by itself, as an example of 2 cards is. */
-function draw({ tiles = [], lines = [], look = {}, apart = false }) {
+/** apart: each tile is a card by itself, as an example of 2 cards is. card: the same by its places, which is drawn where there is one. */
+function draw({ tiles = [], lines = [], look = {}, apart = false, card }) {
+  if (card) return put(places.card(card));
   const log = make('article', 'log');
   log.setAttribute('aria-label', 'Spotter');
   for (const some of apart ? tiles.map(t => [t]) : tiles.length ? [tiles] : []) {
@@ -404,7 +405,10 @@ function draw({ tiles = [], lines = [], look = {}, apart = false }) {
     log.append(all);
   }
   if (lines.length) log.append(plain(lines));
-  root.replaceChildren(log);
+  put(log);
+}
+function put(drawn) {
+  root.replaceChildren(drawn);
   broad = tall = 0;
   size();
 }
@@ -412,6 +416,7 @@ function draw({ tiles = [], lines = [], look = {}, apart = false }) {
 /** What only the drawn card can tell. A figure in tall letters is as large as its column lets it be, and sets that would break
     over 2 lines beside their name go under it. */
 function fit() {
+  places.fit(root);
   for (const list of root.querySelectorAll('.rows')) {
     list.classList.remove('under');
     list.classList.toggle('under', [...list.querySelectorAll('.blocks')].some(b => b.lastChild.offsetTop > b.firstChild.offsetTop));
@@ -426,6 +431,7 @@ function fit() {
     words, so no card is ever empty. */
 function asked({ _meta, structuredContent, isError }) {
   const card = _meta?.[KEY];
+  if (card?.card?.parts) return card;
   if (card?.tiles?.length || card?.lines?.length) return card;
   const said = String(structuredContent?.summary ?? '').split(/(?<=\.) /)[0].replace(/\.$/, '');
   return { lines: [isError || structuredContent?.error ? { mark: 'none', name: 'One try did not go in', words: 'Nothing from that try was saved' } : { mark: 'new', name: 'Logged', words: said }] };

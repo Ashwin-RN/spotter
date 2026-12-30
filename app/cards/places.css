@@ -27,3 +27,34 @@
 
 /* An empty part always has its outline: its fill alone stands 1.4 from the ground, which is hard to see. */
 .places .meter { background: var(--track); box-shadow: inset 0 0 0 var(--track-border) var(--track-edge); }
+
+:where(.places, .places *) { box-sizing: border-box; min-width: 0; margin: 0; padding: 0; list-style: none; font-weight: inherit; font-style: inherit; }
+.places { container: places / inline-size; font: 400 var(--note-size)/22px var(--letters); letter-spacing: .02em; color: var(--ink); font-synthesis: none; overflow-wrap: anywhere; }
+.places .panel { padding: 16px var(--card-side) 14px; border: var(--card-border); border-radius: var(--card-corners); box-shadow: var(--card-shadow); background: var(--ground); }
+.places .panel + .panel { margin-top: 6px; }
+
+/* the 5 places */
+.places [data-place="name"] { font: var(--name-italic) var(--name-bold) var(--name-size)/1.09 var(--letters); letter-spacing: var(--name-spacing); text-transform: var(--name-capitals); color: var(--name-colour); text-wrap: pretty; }
+.places [data-place="answer"] { margin: 5px 0 3px -.02em; font: var(--answer-italic) var(--answer-bold) var(--answer-size)/1 var(--letters); letter-spacing: var(--answer-spacing); text-transform: var(--answer-capitals); color: var(--answer-colour); text-shadow: var(--answer-shadow); white-space: nowrap; }
+.places [data-place="answer"].wraps { line-height: 1.02; white-space: normal; text-wrap: balance; }
+.places [data-place="compared"] { font: var(--compared-italic) var(--compared-bold) var(--compared-size)/22px var(--letters); letter-spacing: var(--compared-spacing); text-transform: var(--compared-capitals); color: var(--compared-colour); text-wrap: pretty; }
+.places [data-place="compared"] > li:has(.pair-up) { margin-top: 7px; }
+.places [data-place="next"] { margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--row-colour); font: var(--label-size)/20px var(--letters); color: var(--label-colour); text-wrap: pretty; }
+.places [data-place="next"] > :first-child { font: var(--next-italic) var(--next-bold) var(--next-size)/1.09 var(--letters); letter-spacing: var(--next-spacing); text-transform: var(--next-capitals); color: var(--next-colour); }
+.places [data-place="next"] > * + * { margin-top: 4px; }
+
+/* the small words */
+.places .aside { max-width: 60ch; color: var(--note-colour); text-wrap: pretty; }
+.places .label { font-size: var(--label-size); line-height: 20px; color: var(--label-colour); text-wrap: pretty; }
+.places .pair-up { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 14px; }
+.places .pair-up > b { margin-left: auto; color: var(--ink); text-align: right; }
+.places .side { color: var(--label-colour); }
+.places .and-more { color: var(--ink); }
+
+/* the other things of a message */
+.places .beside > * + * { margin-top: 9px; }
+.places .thing + .beside { margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--row-colour); }
+
+@container places (max-width: 559px) {
+  .places .panel { --card-side: 18px; }
+}
