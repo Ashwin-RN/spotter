@@ -105,11 +105,12 @@ class _Read:
         self.first, self.last = (min(date.fromisoformat(out[end]), self.today) for end in ("from", "to"))
         self.days = [self.first + timedelta(days=n) for n in range((self.last - self.first).days + 1)]
         self.wants, self.targets = wants.of(s, user.id), targets.held(s, user, self.today)
-        self.quiet = False  # whether anything was left out as never to be brought up
+        self.quiet = False  # whether anything was left out
         self.entries = self._entries()
 
     def _entries(self) -> dict[str, dict[date, list]]:
-        """{kind: {day: its entries}} of the days, by the day each counts on, less what the person never wants brought up."""
+        """{kind: {day: its entries}} of the days, by the day each counts on, less what the person never wants brought up and what their look
+        leaves out."""
         out: dict[str, dict[date, list]] = {}
         last = None if self.last == self.today else self.last  # what is dated after today is today's (metrics.on_or_before)
         for kind, model in cards.kinds().items():
@@ -123,7 +124,7 @@ class _Read:
                     model.user_id == self.user.id, model.deleted_at.is_(None), model.date >= self.first, *([model.date <= last] if last else [])))]
             order = measure_store.order if kind in READINGS else lambda row: row.id
             for day, row in sorted(rows, key=lambda one: (one[0], order(one[1]))):
-                if self.log._quietly(kind, [row]):
+                if self.log._thing_of(kind, [row]) in self.undrawn:
                     self.quiet = True
                 else:
                     out.setdefault(kind, {}).setdefault(day, []).append(row)
@@ -248,8 +249,8 @@ class _Read:
         things = self._things()
         followed = self._in_order(things)
         lead = next((thing for thing in followed if thing.known), None)
-        others = [thing for thing in (*followed, *(thing for id_, thing in things.items() if thing not in followed and id_ not in places.COLUMN_OF
-                                                   and id_ not in self.undrawn)) if thing is not lead]
+        others = [thing for thing in (*followed, *(thing for id_, thing in things.items() if thing not in followed and id_ not in places.COLUMN_OF))
+                  if thing is not lead]
         lines = [line for thing in others if (line := self._thing_line(thing, lead))]
         said = {self.log.told[line["of"]]["id"] for line in lines} | ({lead.id} if lead else set())
         return lead and self._lead(lead), lines + self._kinds(said)

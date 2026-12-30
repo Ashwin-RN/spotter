@@ -482,6 +482,25 @@ def test_an_average_is_said_by_the_step_of_its_quantity_and_rounded_once(chat):
     assert (line(card, "Sleep")["figure"]["words"], line(card, "Sleep")["figure"]["value"]) == ("7.25 h a day", 7.25)
 
 
+@pytest.mark.parametrize("asked_", [{}, {"days": 7}])
+def test_what_a_look_leaves_out_has_no_line_either(chat, asked_):
+    before(chat, things=[("water", 2000)])
+    ok(looks.set_look(chat.uid, {"keep": True, "hide": ["water"]}, "claude"))
+    eat(chat, 0, 1800)
+    chat.send(**water(500))
+    ok(chat.said)
+    card = read(chat, **asked_)
+    assert card["parts"] and not [text for text in texts(card) if "water" in text.lower() or " ml" in text]
+
+
+def test_a_day_said_to_be_all_with_no_food_names_no_figure_that_is_never_brought_up(chat):
+    said_of(chat, 1, "all")
+    assert "calories are not known" in " ".join(texts(read(chat, date=ago(1))))
+    limit(chat, "calories")
+    held = read(chat, date=ago(1))
+    assert not nothing(held) and "calories" not in " ".join(texts(held)).lower()
+
+
 # ================================================================ the same signs on a line of get_figures
 
 def asked(chat, **more):

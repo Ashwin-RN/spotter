@@ -352,8 +352,13 @@ class _Card:
     def _quietly(self, kind: str, found: list = ()) -> str | None:
         """The figure that some entries of a kind are, when the person never wants it brought up. A meal is none: it holds several, and
         each of those is left off by itself."""
-        figure = rules.link_name(found[0].kind) if kind == measure.KIND and found else ENTRY_OF.get(kind)
+        figure = self._thing_of(kind, found)
         return figure if figure in self.unsaid else None
+
+    @staticmethod
+    def _thing_of(kind: str, found: list) -> str | None:
+        """The figure that entries of a kind are, by the name a limit and a look have for it."""
+        return rules.link_name(found[0].kind) if kind == measure.KIND and found else ENTRY_OF.get(kind)
 
     def _on(self, day: date) -> str:
         """The day of an entry in a line's name, only when it is not today."""
@@ -532,7 +537,7 @@ class _Card:
         return "Climb" + self._on(found[0].date), f"{_capital(words)}.", entry["grade"]
 
     def _of_day(self, found: list) -> tuple[str, str, str]:
-        clash = " ".join(day_facts.clashes(self.s, self.user.id, found[0].date, day_facts.part_of(found[0]), self.today))
+        clash = subjects.without(" ".join(day_facts.clashes(self.s, self.user.id, found[0].date, day_facts.part_of(found[0]), self.today)), self.undrawn)
         return _capital(shapes.shown(found[0].name, found[0].word)), clash or self._when(found[0]), ""
 
     def _of_happened(self, found: list) -> tuple[str, str, str]:
