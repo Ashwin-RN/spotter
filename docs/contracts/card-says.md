@@ -31,7 +31,7 @@ A figure never gives way. The line for who hears a card (`text`) has no most.
 | Field | Holds |
 |---|---|
 | `parts` | 1 part for a log, a goal, a routine, how much to eat, "how am I doing". Up to 4 for a question that names several things |
-| `lines` | The other things of a message, 1 line each: `{mark, name, figure, day, was, left, words}`. A correction, or a try that did not go in, is a line beside something else, and a part when it is alone |
+| `lines` | The other things of a message, 1 line each: `{mark, name, figure, day, was, left, words, best}`. A correction, or a try that did not go in, is a line beside something else, and a part when it is alone |
 | `title`, `view`, `ask`, `look` | The title of several parts, the page's address, what a button sends, the person's own look |
 
 **A part** has `id`, `name`, `answer`, `compared` and `next` always, `picture` and `note` when there is one, and no other field. `id` is the name `get_figures` has for the thing, or the row's own id, since a person can rename a thing. `note` is 1 short line that the answer cannot stand without.
@@ -142,4 +142,5 @@ A figure never gives way. The line for who hears a card (`text`) has no most.
 - **The food of 1 meal is 1 thing, with its sum,** also where a message sent the foods apart.
 - **What a person never wants brought up takes itself off a card, and nothing beside it.** With no calories, a meal keeps its protein. A goal that names such a figure is in no place, and is not counted.
 - **What a person typed is whole sentences too,** beside something else as by itself. Only a first sentence that is too long is cut, at a word.
+- **30 December 2026, a new best.** A part that is 1 lift has `best: true` when its last session set a new best, and else it is left out. The card draws the sign before the `note`, whose words tell it. A line has `best: true` too, and its `words` start with it: "New best. 3 × 5 at 90 kg".
 - **2 lines above were added:** how an assistant says that nothing is to be drawn, and a gap under 50 kcal with no way to the goal. Both were built so from the start.

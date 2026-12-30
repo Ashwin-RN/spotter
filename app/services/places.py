@@ -85,9 +85,9 @@ def exercise(row) -> str:
 
 
 def part(id_: str, name: str, answer: dict, compared: Iterable[dict] = (), next_: Iterable[dict] = (), picture: dict | None = None,
-         note: str = "") -> dict:
+         note: str = "", best: bool = False) -> dict:
     return {"id": id_, "name": cut(name), "answer": answer, "compared": _few(list(compared)), "next": list(next_)[:NEXT],
-            **({"picture": picture} if picture else {}), **({"note": note} if note else {})}
+            **({"picture": picture} if picture else {}), **({"note": note} if note else {}), **({"best": True} if best and note else {})}
 
 
 def _few(rows: list[dict]) -> list[dict]:

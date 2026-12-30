@@ -71,9 +71,13 @@ def faults(card, today=date(2026, 12, 30)):
     walk(card, "card")
     if card["lines"] and not card["parts"] and len(card["lines"]) == 1: out.append("1 line alone, and it should be a part")
     if len(card["lines"]) > (UNDER if card["parts"] else ALONE): out.append(f"{len(card['lines'])} lines")
+    # The sign of a new best and the words for it come together: `best` says there is a sign, and the words are never the only place it is told.
+    for one, words, told in (*((part, part.get("note", ""), part["id"].startswith("lift:") and "new best" in part.get("note", "").lower()) for part in card["parts"]),
+                             *((line, line.get("words", ""), bool(re.match(r"New best\b|\d+ new bests?\b", line.get("words", "")))) for line in card["lines"])):
+        if told != (one.get("best") is True) or "best" in one and (one["best"] is not True or "new best" not in words.lower()): out.append(f"{one['name']}: a new best, and its sign")
     for part in card["parts"]:
         at, pic, answer = part["name"], part.get("picture"), part["answer"]
-        if not {"id", "name", "answer", "compared", "next"} <= set(part) <= {"id", "name", "answer", "compared", "next", "picture", "note"}: out.append(f"{at}: places {set(part)}")
+        if not {"id", "name", "answer", "compared", "next"} <= set(part) <= {"id", "name", "answer", "compared", "next", "picture", "note", "best"}: out.append(f"{at}: places {set(part)}")
         if part["id"].startswith(DONE) and answer.get("estimated"): out.append(f"{at}: what was done is marked as an estimate")
         if len(part["compared"]) > ROWS or len(part["next"]) > 3: out.append(f"{at}: too many rows")
         for row in part["compared"]:
@@ -148,6 +152,9 @@ SPOILED = (("1 meal", lambda c: c["parts"][0]["picture"]["rows"][0]["left"].upda
            ("8 a year by the week", lambda c: c["parts"][0]["picture"]["lines"][0].update(each="day")),
            ("8 a year by the week", lambda c: c["parts"][0]["picture"]["lines"][0].pop("each")),
            ("8 one thing", lambda c: c["parts"][0]["picture"]["periods"].update(chosen="1w")),
+           ("2 one lift, a new best", lambda c: c["parts"][0].pop("best")),
+           ("2 one lift, a new best", lambda c: c["parts"][0].pop("note")),
+           ("1 meal, and a new best beside it", lambda c: c["lines"][0].pop("best")),
            ("8 one lift", lambda c: c["parts"][0]["compared"][2].pop("blocks")),
            ("8 bars, 1 empty before a break", lambda c: c["parts"][0]["picture"]["lines"][0].pop("gaps")),
            ("4 day closed", lambda c: c["parts"][0]["compared"][1]["now"].update(estimated=60)),

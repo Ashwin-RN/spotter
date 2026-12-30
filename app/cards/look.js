@@ -44,6 +44,8 @@ const places = (() => {
     return [e];
   };
   const small = words => words ? [make('p', 'label', words)] : [];
+  /** The small peak, where a new best is told: it stands before the words that say so. */
+  const peak = best => best ? [make('i', 'peak-of')] : [];
   const upper = text => text.slice(0, 1).toUpperCase() + text.slice(1);
   /** Facts in one line of small words. */
   const joined = (...facts) => facts.filter(Boolean).join('. ');
@@ -54,7 +56,7 @@ const places = (() => {
     return make('b', '', short, make('span', 'side', ` ${SIDE[side]} `), target.words);
   }
   /** A name and its figure on one line, the figure on a line of its own where both have no room, and small words under them. */
-  const fact = (name, figure, words) => make('li', '', make('p', 'pair-up', make('span', '', name), figure), ...small(words));
+  const fact = (name, figure, words, best) => make('li', '', make('p', 'pair-up', make('span', '', name), figure), ...(words ? [make('p', 'label', ...peak(best), words)] : []));
   /** What more than 5 leave out: a short bar for each that has a target, then how many, then their names. */
   const rest = (count, names, stubs = []) => [make('div', 'and-more', ...(stubs.length ? [make('span', 'stubs', ...stubs)] : []), `and ${count} more`), ...small(names.join(', '))];
 
@@ -208,7 +210,7 @@ const places = (() => {
       its figure over it already. */
   function lift(row, was, own) {
     const last = was?.sets ?? was?.was?.words, since = make('span', 'last');
-    if (was?.best) since.append(make('i', 'peak-of'), 'New best', last ? '. ' : '');
+    if (was?.best) since.append(...peak(true), 'New best', last ? '. ' : '');
     if (last) since.append(kept(`Last time ${last}, ${was.when}`));
     return make('li', 'lift', ...(own ? [] : [make('span', 'lift-name', row.name)]), setsOf(row), ...(!own && row.figure && heavy(row) ? [make('b', 'load', row.figure)] : []), ...(since.hasChildNodes() ? [since] : []));
   }
@@ -355,20 +357,21 @@ const places = (() => {
   function part(p, { picture: room = true, row, own } = {}) {
     const drawn = room ? p.picture : undefined, [stood, left] = apart(p, drawn);
     const e = make('section', 'thing', ...place('name', 'h3', p.name), ...place('answer', 'p', make('span', '', p.answer.words)),
-      ...[p.note, p.answer.note].filter(Boolean).map(words => make('p', 'aside', words)), ...compared(left), ...picture(drawn, stood, p, row, own), ...next(p.next));
+      ...(p.note ? [make('p', 'aside', ...peak(p.best), p.note)] : []), ...(p.answer.note ? [make('p', 'aside', p.answer.note)] : []), ...compared(left), ...picture(drawn, stood, p, row, own), ...next(p.next));
     e.dataset.id = p.id;
     return e;
   }
   /** A thing that stands in 1 row: its name, its figure, and in small words what that is held against, what is next and its note. */
   function brief(p) {
+    const said = joined(...p.compared.filter(r => r.kind !== 'session').map(r => r.words), ...p.next.map(r => r.words)), note = joined(p.note, p.answer.note);
     const e = make('section', 'thing in-brief', make('p', 'pair-up', make('span', '', p.name), make('b', '', p.answer.words)),
-      ...small(joined(...p.compared.filter(r => r.kind !== 'session').map(r => r.words), ...p.next.map(r => r.words), p.note, p.answer.note)));
+      ...(said || note ? [make('p', 'label', said && note ? `${said}. ` : said, ...peak(p.best), note)] : []));
     e.dataset.id = p.id;
     return e;
   }
   /** The other things of a message, a line of words each: what is new, repeated or not logged is said, and no colour tells it. */
   const lines = some => some.length ? [make('ul', 'beside', ...some.map(l => fact(l.name, l.figure ? make('b', '', l.figure.words) : '',
-    joined(l.words, l.was && `Was ${l.was.words}`, l.day && `${l.day.words} today`, l.left?.words))))] : [];
+    joined(l.words, l.was && `Was ${l.was.words}`, l.day && `${l.day.words} today`, l.left?.words), l.best)))] : [];
 
   /** A whole card. Each part is a card by itself, as 2 examples are, and the lines stand on the last. */
   function card({ parts, lines: others }) {

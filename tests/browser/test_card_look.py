@@ -808,3 +808,19 @@ def test_a_goal_among_others_says_what_it_is_and_how_far(deck):
             {"id": "lift:a", "name": "Bench Press", "left": {"kind": "goal", "words": "Bench Press 100 kg. Nothing logged yet"}}]
     said_ = said(deck([{"parts": [{"id": "goals", "name": "Goals", "answer": {"words": "1 on track"}, "compared": rows, "next": []}], "lines": []}])[0])
     assert "Weight 79 kg Body weight 75 kg. 4 kg to go. On track" in said_ and said_.endswith("Bench Press Bench Press 100 kg. Nothing logged yet")
+
+
+# ================================================================ a new best
+
+@pytest.mark.parametrize("name", ["2 one lift, a new best", "1 meal, and a new best beside it"])
+def test_the_peak_stands_once_before_the_words_of_a_new_best(deck, name):
+    frame = deck([ALL[f"cards: {name}"]])[0]
+    after = frame.locator(".peak-of").evaluate_all("all => all.map(e => e.nextSibling.textContent.replaceAll('\\u00a0', ' ').startsWith('New best'))")
+    assert after == [True] * said(frame).lower().count("new best") != [] and frame.evaluate(FAULTS) == []
+
+
+def test_a_question_s_best_has_its_peak_by_itself_and_in_a_row(deck):
+    best = {"note": "Estimated max, a new best", "best": True}
+    frame = deck([asked(thing("Bench", **best), thing("Squat", **best), thing("Row", note="Estimated max"), title="3 things")], "answer")[0]
+    before = "e => [e.previousSibling?.textContent ?? '', e.nextSibling.textContent]"
+    assert frame.locator(".peak-of").evaluate_all(f"all => all.map({before})") == [["", best["note"]], ["Squat is up. ", best["note"]]]

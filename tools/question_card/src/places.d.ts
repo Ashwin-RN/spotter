@@ -1,6 +1,6 @@
 // What both cards draw the same (app/cards/look.js), which stands in the page before this card's own script.
 type Mark = { t: number; v: number[] };
-type Thing = { id: string; name: string; picture?: { kind: string; periods?: { list: [id: string, words: string][]; chosen: string | null } };
+type Thing = { id: string; name: string; note?: string; best?: true; picture?: { kind: string; periods?: { list: [id: string, words: string][]; chosen: string | null } };
   compared: { id?: string; name?: string; rows?: { id?: string; name?: string }[] }[] };
 /** A graph of a thing: where its marks stand, and a way to draw it with them somewhere else. */
 type Plotted = HTMLElement & { marks(): Mark[]; draw(at?: Mark[]): void };

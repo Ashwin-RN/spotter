@@ -381,7 +381,8 @@ def _thing(name: str, lines: list[dict], held, units, unsaid, moves: bool) -> di
         compared.append({"kind": "before", "words": now.before})
     compared += _sessions(name, held, units, unsaid) if first["sets"] else []
     return places.part(name, first["name"].partition(", ")[0] if len(lines) > 1 else first["name"], answer, compared,
-                       _next(name, _goals_of(name, held, unsaid), held, units, _measures(name, first["of"])), picture, _upper(", ".join(filter(None, note))))
+                       _next(name, _goals_of(name, held, unsaid), held, units, _measures(name, first["of"])), picture,
+                       _upper(", ".join(filter(None, note))), first["best"])
 
 
 def _aim(part: dict, wents: list, held, units) -> dict:

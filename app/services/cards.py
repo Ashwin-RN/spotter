@@ -326,7 +326,7 @@ class _Card:
         block = {"words": str(EXAMPLE_REPS), "weight": kg, "under": "", "todo": False}
         row = {"id": "lift:bench-press", "name": tile["name"], "figure": tile["figure"], "text": tile["sets"]["text"], "blocks": [block] * 3}
         top = places.done(EXAMPLE_LIFT[self.units.weight][-1], formatting.unit_word("weight", self.units), tile["figure"])
-        return places.part(row["id"], row["name"], top, (), (), places.sets([row]), tile["best"])
+        return places.part(row["id"], row["name"], top, (), (), places.sets([row]), tile["best"], True)
 
     def _example_lift(self) -> dict:
         weights = [n * formatting.LB if self.units.weight == "lb" else n for n in EXAMPLE_LIFT[self.units.weight]]
@@ -1003,6 +1003,8 @@ class _Card:
                                self._kg(was["kg"]) if kind == "bodyweight" else self._measured_as(e.kind, was["value"]))
             told["changes"] = [one for column, one in changes.items() if column != moved]
             told["left"] = self._left_of(row, e)
+        elif self.did == "logged" and kind == lifts.KIND:
+            told["best"] = self._told_best(found)
         elif told["figure"] and self.did == "logged" and kind in (food.KIND, measure.KIND):
             told["day"] = self._whole_day(kind, found, told["figure"])
         self.told.append({key: value for key, value in told.items() if value})
@@ -1033,8 +1035,11 @@ class _Card:
             words = ". ".join(_changed(*one) for one in told["changes"]) if told.get("changes") else "" if "was" in told else line.get("words", "")
         else:
             words = ". ".join(filter(None, ("" if "figure" in told else line.get("figure"), line.get("words"))))
+            if "best" in told:  # what was logged never gives way to it
+                words = next((both for said in told["best"] if len(both := f"{said}. {words}") <= places.WORDS), told["best"][-1])
             words = "" if "figure" in told and words.rstrip(".") == self._day(self.today) else words
-        return {"mark": line["mark"], "name": places.cut(told.get("name") or line["name"]), **{key: told[key] for key in ("figure", "day", "was", "left") if key in told},
+        return {"mark": line["mark"], "name": places.cut(told.get("name") or line["name"]),
+                **{key: told[key] for key in ("figure", "day", "was", "left") if key in told}, **({"best": True} if "best" in told else {}),
                 **({"words": said} if (said := places.short(words) or (places.cut(words, places.WORDS) if line.get("typed") else "")) else {})}
 
     def _alone(self, line: dict) -> dict:
@@ -1107,20 +1112,17 @@ class _Card:
         names = list(dict.fromkeys(x.exercise.name for x in sets))
         history = lifts.once(self.s, self.user.id, self.today, names={*names, *goals.open_lifts(self.s, self.user)})
         on = metrics.on_or_before(session.date, self.today)
-        rows, compared, bests, firsts = [], [], {}, []
+        rows, compared, bests, firsts = [], [], self._bests(session, sets, old, history), []
         for name in names:
             mine = [x for x in sets if x.exercise.name == name]
             held, id_ = self._whole(name, mine, session), places.exercise(mine[0].exercise)
             rows.append(placed_sets(id_, name, held, self.units, self.unsaid))
-            hit = self._best(name, mine, [x for x in old if x.exercise.name == name], session, history)
-            if hit is not None:
-                bests[name] = hit
-            elif history["logged"].get(name) == 1 and not any(x.exercise.name == name for x in old):
+            if name not in bests and history["logged"].get(name) == 1 and not any(x.exercise.name == name for x in old):
                 firsts.append(name)
             if last := self._last(name, on, history):
                 day, before = last
                 compared.append({"id": id_, "name": places.cut(name), "now": top_figure(name, held, self.units),
-                                 "was": top_figure(name, before, self.units), "when": self._day(day), "best": hit is not None})
+                                 "was": top_figure(name, before, self.units), "when": self._day(day), "best": name in bests})
         aims = [g for g in self._goals(history) if g["exercise"] in names] if on == self.today else []
         next_, picture = places.aims(aims, self.units, self.today, named=len(names) > 1), places.sets(rows)
         if len(names) == 1:
@@ -1128,13 +1130,31 @@ class _Card:
             note = self._best_words(name, bests[name], session, history) if name in bests else "Your first one logged" if firsts else ""
             was = [{"kind": "before", "words": f"{one['was']['words']} on {one['when']}"} for one in compared]
             top = top_figure(name, self._whole(name, sets, session), self.units)
+            kept = subjects.without(note, self.unsaid)
             return places.part(rows[0]["id"], name + self._day_after(on), {**top, "words": rows[0]["figure"]}, was, next_, picture,
-                               subjects.without(note, self.unsaid)), [session]
+                               kept if kept == note else "", name in bests), [session]
         done = sum(len(row["blocks"]) for row in rows)
-        says = (f"{formatting.show(len(bests), 'count')} new best{'' if len(bests) == 1 else 's'}" if bests else
-                f"{formatting.show(done, 'count')} set{'' if done == 1 else 's'}")
+        says = _new_bests(len(bests)) if bests else f"{formatting.show(done, 'count')} set{'' if done == 1 else 's'}"
         return places.part("workout", f"{formatting.show(len(names), 'count')} lifts{self._day_after(on)}", {"words": says}, compared, next_,
                            picture), [session]
+
+    def _bests(self, session, new: list, old: list, history) -> dict[str, dict]:
+        """{lift: the best that the new sets of a session set}, in the order they were done."""
+        of = lambda sets, name: [x for x in sets if x.exercise.name == name]  # noqa: E731
+        return {name: hit for name in dict.fromkeys(x.exercise.name for x in new)
+                if (hit := self._best(name, of(new, name), of(old, name), session, history)) is not None}
+
+    def _told_best(self, found: list) -> list[str]:
+        """What a line can say of the bests of some sessions, the longest first: "New best" where the line is of 1 lift, and which or how
+        many where it is of more. [] with none, or none that may be said."""
+        names, bests = set(), {}
+        for session in found:
+            new, old = self._new_sets(session)
+            names |= {x.exercise.name for x in session.sets}  # as the line names them, those from earlier in the day too
+            history = lifts.once(self.s, self.user.id, self.today, names={*names, *goals.open_lifts(self.s, self.user)})
+            bests |= self._bests(session, new, old, history)
+        ways = [] if not bests else ["New best"] if len(names) == 1 else [f"New best: {lifts._joined(list(bests))}", _new_bests(len(bests))]
+        return [said for said in ways if not subjects.quiet(said, self.unsaid)]
 
     def _last(self, name: str, on: date, history) -> tuple[date, list[dict]] | None:
         """(the day, the sets) of a lift's last session of an earlier day."""
@@ -1219,6 +1239,10 @@ def _changed(what: str, was: str, now: str) -> str:
 def _guessed(e, column: str) -> bool:
     """Whether an entry's figure is the assistant's estimate."""
     return bool(e.estimated if column == "kcal" else e.macros_estimated)
+
+
+def _new_bests(n: int) -> str:
+    return f"{formatting.show(n, 'count')} new best{'' if n == 1 else 's'}"
 
 
 # The kinds with a graph, and how each is drawn from its new entries. Any other kind is a line.
