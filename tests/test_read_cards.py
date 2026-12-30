@@ -614,3 +614,13 @@ def test_a_week_of_figures_keeps_its_7_places(chat):
     held = drawn_of(chat, "calories", "1w")
     assert held["names"] == ["Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Today"] and [point[1] for point in held["points"]] == [None, *[2000] * 5, None]
     assert "going" not in held  # the outline of a day that goes on stands on its bar, and today has none
+
+
+def test_a_line_goes_on_to_a_day_logged_in_part_at_its_end(chat):
+    before(chat, calorie_target_kcal=2300)
+    for n in range(2, 9):
+        eat(chat, n, 2000)
+    eat(chat, 1, 900)
+    said_of(chat, 1, "part")
+    for held in (drawn_of(chat, "calories", "4w"), graph(part(chat, days=14))):
+        assert held["points"][-1][:2] == [ago(1), 900] and held["torn"] == [7] and held["gaps"] == ["1 day may not be complete"]

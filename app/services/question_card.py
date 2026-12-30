@@ -468,7 +468,7 @@ def _when(points: list, total: bool, held) -> tuple:
 
 
 def _every_mark(points: list, breaks: list[dict], spans: dict, total: bool, not_whole, period) -> tuple[list, list[dict], dict[int, bool]]:
-    """What adds up, with a mark for every day or week from its first figure to its last, or for each day of a week, whose marks have their
+    """What adds up, with a mark for every day or week from its first sum to its last, or for each day of a week, whose marks have their
     names: (the marks, the breaks among them, {the place of each empty mark outside a break: whether it has an entry}). spans: as _when has
     it, empty where a mark is a day. total: of what is done on some days, whose days without it are no gap. not_whole: the days with an
     entry and no figure. period: has the first day and the last."""
@@ -478,8 +478,8 @@ def _every_mark(points: list, breaks: list[dict], spans: dict, total: bool, not_
         return [], [], {}
     first, last = min(figures), max(figures)
     if not spans and not total:
-        if (period.last - period.first).days < places.NAMED:
-            first, last = period.first, period.last
+        logged = [*figures, *(day for day, value in not_whole.items() if value is not None)]
+        first, last = (period.first, period.last) if (period.last - period.first).days < places.NAMED else (min(logged), max(logged))
         held = {mark[0]: mark for mark in places.every_day(held, first, last)}
     marks = [held[day] for day in sorted(held) if first <= day <= last]
     at = {day: place for place, (day, _, _) in enumerate(marks)}
