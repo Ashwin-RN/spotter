@@ -4,7 +4,9 @@ import json
 
 import pytest
 
-from app.services import bears_on, question_card, subjects
+from app import cards as page
+from app import db
+from app.services import bears_on, cards, question_card, subjects
 from tests.test_cards import texts
 from tests.test_one_read import ask, ok, site  # noqa: F401 - site is a fixture
 from tests.test_rebirth_memory import choose, site as signed_in, switched  # noqa: F401 - fixtures
@@ -103,3 +105,15 @@ def test_a_closed_goal_of_the_thing_comes_when_closed_ones_are_asked_for(goals):
 
 def test_a_card_asks_again_for_what_stands_on_it(goals):
     assert on_the_card(goals[0], "weight", "goals")[0]["ask"]["show"] == ["weight"]
+
+
+# ---------------------------------------------------------------- a try that did not go in
+
+@pytest.mark.parametrize("sent", [{"kind": "food", "details": {"kcal": 500}}, {"kind": "bodyweight", "details": {"kg": -4}}])
+def test_a_try_that_did_not_go_in_speaks_of_itself_alone(site, sent):  # noqa: F811
+    """It may be the last word on it, so it promises no card of what went in. The page says the same where it has no figures."""
+    at = db.utcnow()
+    out = site[0]("log", **sent)
+    [line] = cards.of(site[1], "log", out, at)["lines"]
+    assert out["error"] and line == {"mark": "none", "name": "One try did not go in", "words": "Nothing from that try was saved"}
+    assert f"name: '{line['name']}', words: '{line['words']}'" in page.PAGE

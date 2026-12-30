@@ -428,7 +428,7 @@ function asked({ _meta, structuredContent, isError }) {
   const card = _meta?.[KEY];
   if (card?.tiles?.length || card?.lines?.length) return card;
   const said = String(structuredContent?.summary ?? '').split(/(?<=\.) /)[0].replace(/\.$/, '');
-  return { lines: [isError || structuredContent?.error ? { mark: 'none', name: 'One try did not go in', words: 'What went in has a card of its own' } : { mark: 'new', name: 'Logged', words: said }] };
+  return { lines: [isError || structuredContent?.error ? { mark: 'none', name: 'One try did not go in', words: 'Nothing from that try was saved' } : { mark: 'new', name: 'Logged', words: said }] };
 }
 
 /** The seal round a card lets no font file in. One handed over as bytes is not a file. */

@@ -68,11 +68,12 @@ BESIDE, ALONE = 4, 12  # the most lines under a graph, and on a card with none
 TOLD = ("on track", "reached")  # a goal's status that says something. Without a date or a start there is none
 # What a person reads when a write is refused for something that is theirs to settle, or to wait for, by the refusal's code.
 # {day}: the first day the message names. Any other refusal is of how the assistant wrote the call. It mends most of those by
-# itself, and then a card of what went in stands under this one: MENDED and SAYS_WHY hold whether it does or not.
+# itself, and then a card of what went in stands under this one. Nobody knows here whether it will, so MENDED and SAYS_WHY speak of this
+# one try alone: a call is saved whole or not at all, so they hold with no card after it too. log.js says the same where it has no figures.
 REFUSED = {"date_in_future": "{day} is still to come.", "date_too_old": "{day} is more than 2 years ago.",
            "too_many_writes": "Too much was sent in a few minutes. Wait a little, then send it again.",
            "database_unavailable": "Spotter could not be reached. Try again in a minute."}
-MENDED, SAYS_WHY = "One try did not go in", "What went in has a card of its own."
+MENDED, SAYS_WHY = "One try did not go in", "Nothing from that try was saved."
 ASKS = "The chat asks about it first."
 CHANGES = 2  # of what a correction changed, how much a line says
 LONG = 140  # characters of a line's words. A longer text, such as a typed note, gives its first whole sentences
