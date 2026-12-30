@@ -428,6 +428,17 @@ def test_what_adds_up_is_all_of_its_day_with_no_target_too(chat):
     assert line(read(chat), "Water")["figure"]["words"] == "800 ml"
 
 
+def test_2_readings_of_a_day_are_in_the_order_they_were_taken(chat):
+    eat(chat, 1, 1800)
+    for hour, kg in (("18", 74.6), ("07", 74.2)):
+        entry = weigh(kg, 1)
+        entry["details"].update(mode="reading", occurred_at=f"{ago(1)}T{hour}:00:00Z")
+        chat.send(**entry)
+        ok(chat.said)
+    held = line(read(chat, days=7), "Body weight")
+    assert (held["figure"]["words"], held["was"]["words"]) == ("74.6 kg", "74.2 kg")
+
+
 # ================================================================ the same signs on a line of get_figures
 
 def asked(chat, **more):

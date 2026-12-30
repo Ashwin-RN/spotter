@@ -26,6 +26,7 @@ from app.services import (
 
 log_ = logging.getLogger("spotter.cards")
 LEAST = 4  # full days that an average needs (library/data.md)
+READINGS = ("bodyweight", measure.KIND)  # of 1 day in the order they were taken, and not the one they were logged in (body.reading_order)
 
 
 def of(user_id: int, function: str, out: dict, started_at: datetime | None, card: bool = True) -> dict | None:  # noqa: ARG001
@@ -118,7 +119,8 @@ class _Read:
             else:
                 rows = [(metrics.on_or_before(row.date, self.today), row) for row in self.s.scalars(select(model).where(
                     model.user_id == self.user.id, model.deleted_at.is_(None), model.date >= self.first, *([model.date <= last] if last else [])))]
-            for day, row in sorted(rows, key=lambda one: (one[0], one[1].id)):
+            order = measure_store.order if kind in READINGS else lambda row: row.id
+            for day, row in sorted(rows, key=lambda one: (one[0], order(one[1]))):
                 if self.log._quietly(kind, [row]):
                     self.quiet = True
                 else:
