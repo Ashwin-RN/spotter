@@ -41,3 +41,10 @@ def test_what_was_just_logged_stands_apart_from_what_came_before_and_an_empty_pa
         made = look.names("#" + bytes(round(255 * max(0, min(1, abs((hue / 60 + k) % 6 - 3) - 1))) for k in (0, 4, 2)).hex())
         assert look.contrast(made["--mine"], made["--field"]) >= 3, hue
     assert look.contrast(NAMES["soft"], NAMES["ground"]) >= 4.5
+
+
+def test_no_class_of_it_is_one_of_the_cards_own_sheets():
+    """The 2 drawings stand in 1 page, so a name that both had would dress the wrong one."""
+    classes = lambda css: set(re.findall(r"\.([a-z][\w-]*)", re.sub(r"/\*.*?\*/|url\([^)]*\)", "", css, flags=re.S)))
+    own = "".join((cards.HERE / file).read_text(encoding="utf-8") for file in ("log.css", "answer.css"))
+    assert classes(RULES) & classes(own) == set()

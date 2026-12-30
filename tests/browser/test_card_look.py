@@ -127,3 +127,105 @@ def test_an_example_is_a_card_for_each_part_and_a_log_is_1_card(deck):
     boxes = [f.locator(".places .panel").evaluate_all("all => all.map(e => Math.round(e.getBoundingClientRect().width))") for f in frames]
     assert boxes == [[320, 320], [320]]
     assert "Steps 8,400 steps" in said(frames[0], ".panel:last-child") and "Steps" not in said(frames[0], ".panel:first-child")
+
+
+# ================================================================ bars: what adds up over the day
+
+COUNT = {"goals": ".meter", "over": ".meter > .beyond", "torn": ".meter > .torn", "stubs": ".stub", "over_in_more": ".stub.beyond", "earlier": ".meter > .earlier", "added": ".meter > .added"}
+# What stands on a card, by the made-up cards of the look: how many of each sign, and the words that go with it.
+BARS = {
+    "past its limit with this meal": ({"over": 1, "goals": 1, "torn": 0}, ["1,995 of at most 1,800 kcal", "550 kcal of it estimated", "About 195 kcal over today"]),
+    "past its limit before this meal": ({"over": 2, "goals": 1}, ["2,845 of at most 1,800 kcal", "About 1,045 kcal over today"]),
+    "past a number to reach": ({"over": 0, "goals": 2}, ["152 of at least 130 g"]),
+    "a figure that is not whole": ({"torn": 1, "goals": 1}, ["120 mg of it estimated, 1 of 5 not known"]),
+    "no figure at all": ({"goals": 0}, ["Magnesium: not known"]),
+    "5 things followed": ({"goals": 5, "stubs": 0, "added": 5, "earlier": 5}, []),
+    "8 things followed, 1 of the hidden ones over": ({"goals": 4, "stubs": 4, "over_in_more": 1}, ["and 4 more", "Fibre, Magnesium, Salt (over), Iron"]),
+    "a thing followed with no target": ({"goals": 0}, ["Calories 1,700 kcal", "Carbs 208 g"]),
+    "long names": ({"goals": 2}, []),
+}
+
+
+def count(frame, of):
+    return {name: frame.locator(css).count() for name, css in of.items()}
+
+
+def row(name="Calories", day=1000, before=600, target=2000, side="under", **more):
+    of = lambda n, **k: {"value": n, "unit": "kcal", "words": f"{n:,} kcal", "estimated": 0, "without": 0, "of": 1, **k}
+    return {"id": name.lower(), "name": name, "before": of(before), "this": of(day - before), "day": of(day, without=more.pop("without", 0)), "target": of(target), "side": side,
+            "stands": "over" if side == "under" and day > target else "left", **more}
+
+
+def day_of(*rows, **more):
+    return one(picture={"kind": "bars", "rows": list(rows), **more})
+
+
+def test_each_sign_of_a_bar_is_drawn_as_often_as_it_is_true(deck):
+    for (name, (signs, words)), frame in zip(BARS.items(), deck([ALL[f"looks: {name}"] for name in BARS]), strict=True):
+        seen, text = count(frame, COUNT), said(frame)
+        assert {k: seen[k] for k in signs} == signs, name
+        assert [w for w in words if w not in text] == [] and ("more" in text) == bool(seen["stubs"]), name
+
+
+def test_a_bar_is_as_long_as_the_day_and_its_mark_stands_at_the_target(deck):
+    """By where each edge lies, as a share of the bar. Within 1 pixel."""
+    ends = """() => { const bar = document.querySelector('.meter'), of = bar.getBoundingClientRect(), mark = getComputedStyle(bar, '::after');
+      return [[...bar.querySelectorAll('.earlier, .added')].map(e => (e.getBoundingClientRect().right - of.left) / of.width), (parseFloat(mark.left) + parseFloat(mark.borderLeftWidth) / 2) / of.width]; }"""
+    cases = [(row(), [.3, .5], 1), (row(day=2500, before=1500), [.6, .8, 1], .8), (row(day=2500, before=2200), [.8, .88, 1], .8),
+             (row(day=2500, before=1500, side="reach"), [.6, 1], .8), (row(day=1000, before=0), [.5], 1), (row(day=1000, before=1000), [.5], 1)]
+    for (given, parts, mark), frame in zip(cases, deck([day_of(c[0]) for c in cases]), strict=True):
+        assert frame.evaluate(ends) == [pytest.approx(parts, abs=.008), pytest.approx(mark, abs=.008)], given
+
+
+def test_past_a_limit_is_stripes_in_every_colour_and_no_card_has_red(deck):
+    """Past a number to reach nothing marks it, since that is no fault."""
+    cards_ = [day_of(row(day=2500, before=1500, side=side)) | worn for side in ("under", "reach") for worn in ({}, {"look": {"names": {"--mine": "#66ff66", "--field": "#1f7a1f"}}})]
+    for card, frame in zip(cards_, deck(cards_), strict=True):
+        fills = frame.eval_on_selector_all(".meter > i", "all => all.map(e => getComputedStyle(e).backgroundImage + getComputedStyle(e).backgroundColor)")
+        assert sum("repeating-linear-gradient" in f for f in fills) == (card["parts"][0]["picture"]["rows"][0]["side"] == "under")
+        assert not any("229, 73, 45" in f for f in fills)
+    assert "--past" not in (cards.HERE / "places.css").read_text(encoding="utf-8")
+
+
+def test_a_sum_that_is_not_whole_has_a_torn_end_and_an_estimate_alone_has_none(deck):
+    shapes = [row(without=1), row(day=2500, before=1500, without=1), row(day=6, before=2, without=1), row(before=1000, without=1), row(note="Estimated")]
+    for given, frame in zip(shapes, deck([day_of(s) for s in shapes]), strict=True):
+        torn = frame.eval_on_selector_all(".torn", "all => all.map(e => [getComputedStyle(e).clipPath.startsWith('polygon'), e.getBoundingClientRect().width >= 4, !e.nextElementSibling || e.nextElementSibling.matches('.empty')])")
+        assert torn == ([[True, True, True]] if given["day"]["without"] else []), given
+
+
+def test_a_figure_has_a_line_of_its_own_where_a_long_name_leaves_no_room(deck):
+    place = "() => [...document.querySelectorAll('.count .pair-up')].map(p => [...p.children].map(e => e.getBoundingClientRect())).map(([a, b]) => [b.top >= a.bottom - 1, b.right])"
+    frame = deck([day_of(row(), row("Omega 3 from the blue fish oil bottle by the sink"))])[0]
+    (beside, edge), (under, same) = frame.evaluate(place)
+    assert (beside, under) == (False, True) and edge == same
+
+
+def test_a_bar_that_is_touched_tells_its_meals_and_nothing_moves(deck):
+    frame = deck([ALL["cards: 1 meal"]])[0]
+    tall, bar, told = deck.tall[0], frame.locator("[role=slider]").first, frame.locator(".told-over").first
+    rest = bar.get_attribute("aria-valuetext")
+    assert rest.replace("\u00a0", " ") == "Calories: 2,000 kcal of at most 2,300 kcal" and not told.is_visible()
+    bar.focus()
+    deck.tab.keyboard.press("ArrowRight"); deck.tab.keyboard.press("ArrowRight")
+    assert bar.get_attribute("aria-valuetext").replace("\u00a0", " ") == "Lunch, 810 kcal. Chicken wrap, 1, 620 kcal. Yoghurt, 150 g, 190 kcal"
+    assert " ".join(told.inner_text().replace("\u00a0", " ").split()) == "Lunch 810 kcal Chicken wrap 1 620 kcal Yoghurt 150 g 190 kcal"
+    assert frame.evaluate("Math.ceil(document.getElementById('root').getBoundingClientRect().height)") == tall
+    box, way = told.bounding_box(), bar.bounding_box()
+    assert box["y"] + box["height"] <= way["y"] and box["y"] >= frame.locator(".panel").bounding_box()["y"]
+    deck.tab.keyboard.press("Escape")
+    assert bar.get_attribute("aria-valuetext") == rest and not told.is_visible()
+    deck.tab.mouse.move(way["x"] + way["width"] * .3, way["y"] + way["height"] / 2)
+    assert told.is_visible() and told.inner_text().startswith("Lunch")
+    deck.tab.mouse.move(1, 899)
+    assert not told.is_visible()
+
+
+def test_a_meal_of_many_foods_stays_on_the_card_and_counts_what_has_no_room(deck):
+    figure = {"value": 1000, "unit": "kcal", "words": "1,000 kcal", "estimated": 0, "without": 0, "of": 1}
+    meal = {"name": "Dinner", "figure": figure, "new": True, "rows": [[f"{BAD} {n}", "1 bowl", "100 kcal"] for n in range(12)]}
+    frame = deck([day_of(row(before=0, entries=[meal]))])[0]
+    frame.focus("[role=slider]"); deck.tab.keyboard.press("ArrowRight")
+    told, card = frame.locator(".told-over").bounding_box(), frame.locator(".panel").bounding_box()
+    left = frame.locator(".told-over li").count()
+    assert told["y"] >= card["y"] and 0 < left < 12 and f"and {12 - left} more" in said(frame, ".told-over") and BAD in said(frame, ".told-over") and frame.query_selector("img") is None

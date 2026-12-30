@@ -44,7 +44,7 @@ const drawn = (name, inside, w, h, more = '') => {
   e.innerHTML = `<svg viewBox="0 0 ${w} ${h}" ${more} aria-hidden="true">${inside}</svg>`;
   return e;
 };
-const between = (low, v, high) => Math.min(high, Math.max(low, v));
+const { between, touch } = places;
 
 /** Words that give way to others in their own place while a graph is touched. What is under them never moves: the others take no
     room of their own. */
@@ -53,45 +53,6 @@ function swap(e) {
   e.replaceChildren(make('span', 'rest', ...e.childNodes), read);
   e.classList.add('swap');
   return (...of) => { e.classList.toggle('on', of.length > 0); read.replaceChildren(...of.map(x => typeof x === 'string' ? kept(x) : x)); };
-}
-
-/** Reading a graph by hand, the same on every graph: a mouse reads by passing over it, a finger as soon as it lands, the arrow
-    keys one by one. Letting go or clicking keeps what is read; the same again, or Escape, lets it go. A finger that moves up or
-    down still scrolls the chat (touch-action in the sheet).
-    n: how many things it can say. find: which of them lies at a place on the screen. put: puts it up, -1 for at rest, and gives
-    its words. */
-function touch(on, label, n, find, put) {
-  let at = -1, held, met, stays = -1, again = -2; // met: what the press landed on. A click is told in whole pixels, so on the line between 2 parts its own place can say the other one
-  const go = i => {
-    if (i === at) return;
-    at = i;
-    const said = put(i);
-    on.setAttribute('aria-valuenow', String(i + 1));
-    on.setAttribute('aria-valuetext', i < 0 ? label : said);
-  };
-  const keep = i => go(stays = i), where = e => find(e.clientX, e.clientY);
-  on.tabIndex = 0;
-  on.classList.add('touch');
-  const says = { role: 'slider', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': String(n), 'aria-valuenow': '0', 'aria-valuetext': label };
-  for (const [name, value] of Object.entries(says)) on.setAttribute(name, value);
-  const hears = (name, does) => on.addEventListener(name, does);
-  hears('pointerdown', e => {
-    if (e.button || held !== undefined) return;
-    held = e.pointerId; met = where(e); again = met === stays ? stays : -2;
-    if (e.isTrusted) on.setPointerCapture(e.pointerId);
-    go(met);
-  });
-  hears('pointermove', e => { if (held === e.pointerId || (held === undefined && e.pointerType !== 'touch')) go(where(e)); });
-  hears('pointerup', e => { if (held === e.pointerId) { held = undefined; keep(met = where(e)); } });
-  hears('pointercancel', () => { held = undefined; go(stays); });
-  hears('click', e => { const i = met ?? where(e); keep(i === again ? -1 : i); again = -2; met = undefined; }); // a browser may cancel the press of a plain tap and send only the click
-  hears('pointerleave', () => { if (held === undefined) go(stays); });
-  hears('keydown', e => {
-    const to = { ArrowLeft: at - 1, ArrowUp: at - 1, ArrowRight: at + 1, ArrowDown: at + 1, Home: 0, End: n - 1, Escape: -1 }[e.key];
-    if (to === undefined || (e.key === 'Escape' && at < 0)) return;
-    e.preventDefault();
-    keep(e.key === 'Escape' ? -1 : between(0, to, n - 1));
-  });
 }
 
 // ---------------------------------------------------------------- the day's food: dials, bars, and one graph of many
