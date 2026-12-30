@@ -731,6 +731,11 @@ def stands_figure(value: float, quantity: str, widened: bool = False, units=None
     return figure(value, quantity if widened else AS_LOGGED.get(quantity, quantity), widened, units)
 
 
+def apart(target, now) -> Decimal:
+    """How far a goal's target is from where the person is, by the two as they are kept: 80.05 to 77 is 3.05, where floats give 3.0499."""
+    return abs(Decimal(str(target)) - Decimal(str(now)))
+
+
 def plotted(value: float, quantity: str, units=None) -> int | float:
     """A goal's figure as a number alone, for a drawing: as it is said, and a time in minutes, which is said as a clock."""
     return value if quantity == "goal_time" else formatting.shown_number(value, quantity, units=units)
@@ -1128,7 +1133,7 @@ def progress_line(g, now: float | None, quantity: str, units=None, past: bool = 
     '7 kg to go by Tue 12 Jan.', or once it is past '7 kg to go. The date was Tue 12 Jan.' asked: the day it is read on."""
     if g.start_value is None or now is None:
         return _starts_from(g, units) if g.start_value is None else "Nothing logged yet."
-    left = g.target_value - now
+    left = apart(g.target_value, now)
     wide = formatting.widen([now, g.target_value], quantity, units=units)
     now_text, start = (stands_figure(x, quantity, wide, units) for x in (now, g.start_value))
     target = figure(g.target_value, quantity, wide, units)
@@ -1140,7 +1145,7 @@ def progress_line(g, now: float | None, quantity: str, units=None, past: bool = 
     elif formatting.is_zero(left, quantity):  # shown as the target, and a hair from it
         rest = "at the target"
     else:
-        rest = f"{figure(abs(left), quantity, wide, units)} to go"
+        rest = f"{figure(left, quantity, wide, units)} to go"
         if today is not None and g.target_date is not None:
             day = formatting.day(g.target_date, asked or today)
             rest += f". The date was {day}" if today > g.target_date else f" by {day}"

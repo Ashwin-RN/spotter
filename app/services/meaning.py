@@ -379,7 +379,7 @@ def _to_go(now: _Saved, of: str, g: dict) -> Point | None:
     if not goals.KINDS[g["kind"]].amount:
         return None
     by = f" by {now.on(date.fromisoformat(g['target_date']))}" if g["target_date"] else ""
-    quantity, left = goals.goal_quantity(g["kind"], g["unit"]), abs(g["target_value"] - g["latest"])
+    quantity, left = goals.goal_quantity(g["kind"], g["unit"]), goals.apart(g["target_value"], g["latest"])
     finer = formatting.is_zero(left, quantity, units=now.units)  # 0 left is a goal reached
     gap = goals.figure(left, "time_gap" if quantity == "goal_time" else quantity, finer, now.units)
     return Point(of, g["label"], f"{gap} to go to your goal, {g['label']}{by}.", TO_GO, _figures(g))

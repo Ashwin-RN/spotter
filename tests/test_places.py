@@ -446,6 +446,22 @@ def test_a_lift_s_last_sessions_have_their_blocks_and_a_drop_set_is_1_of_them(ch
     assert not any(row["kind"] == "session" for one in asked(chat, "bench press", "squat")["parts"] for row in one["compared"])
 
 
+def test_what_is_left_of_a_goal_is_the_same_on_both_cards_and_in_the_chat(chat):  # noqa: F811
+    for n in (24, 18, 12, 6):
+        chat.send(**weigh(80.05 + n / 10, n=n))
+    goal(chat, kind="bodyweight", target_value=77)
+    assert words(part(chat, **weigh(80.05))["next"])[0] == "3.1 kg to go by 15 Feb"
+    assert words(only(chat, "weight")["next"])[0] == "3.1 kg to go by 15 Feb"
+    assert "3.1 kg left, from 80.05 kg now." in chat.said["results"][0]["says"]
+
+
+def test_1_more_of_a_thing_is_said_as_1(chat):  # noqa: F811
+    for n in (38, 33, 26, 19, 12, 10, 4, 3):
+        chat.send(**chat.lifts("Bench Press", 80, n=n))
+    assert words(only(chat, "workouts", over="4w")["compared"]) == ["Up 1 workout since 20 Nov"]
+    assert chat.said["summary"].startswith("Workouts: up 1 workout since 20 Nov. ")
+
+
 def test_several_things_are_a_part_each_with_their_own_goal_and_1_title(chat):  # noqa: F811
     for n in (24, 18, 12, 6, 0):
         chat.send(items=[weigh(80 + n / 10, n=n), chat.lifts("Bench Press", 80, n=n)])

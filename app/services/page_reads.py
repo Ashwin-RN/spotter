@@ -1470,7 +1470,7 @@ def _goal(m: _Moment, name: str, *, line: str = "whole", beside: bool = False) -
     if g["status"] == "reached":
         says.append(f"Reached by {m.on(m.last)}." if m.past else "Reached.")
     elif g["latest"] is not None and g["should_be_today"] is not None:  # a grade has no distance left: its line says it
-        left = abs(Decimal(str(g["target_value"])) - Decimal(str(g["latest"])))
+        left = goals.apart(g["target_value"], g["latest"])
         says.append(f"{goals.figure(left, quantity, units=m.units)} left, from "
                     f"{goals.stands_figure(g['latest'], quantity, units=m.units)} {f'on {m.on(m.last)}' if m.past else 'now'}.")
     m.went[name] = _goal_went(m, g, quantity)
@@ -3067,7 +3067,7 @@ def _along(m: _Moment, read: Read) -> tuple[str, str] | None:
     quantity = MEASURE_QUANTITY[read.figure] if lift else compare.quantity(name, not weighed)
     change = m.change((ends[-1] - ends[0]) / formatting.convert(1, quantity, m.units), quantity)
     if change != "no change":
-        change = f"{change} of help" if read.figure == "least_help" else _noun(change, counts(name)) if not lift and compare.counted(name) else change
+        change = f"{change} of help" if read.figure == "least_help" else f"{change} {_word(change.rpartition(' ')[2], counts(name))}" if not lift and compare.counted(name) else change
     return change, formatting.days(days[0], days[0], m.today)
 
 
