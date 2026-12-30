@@ -118,6 +118,13 @@ def test_a_label_in_another_spelling_adds_to_the_same_thing_and_is_kept_as_it_wa
     assert come_to(s, me)["Zorbium"].held.value == 100
 
 
+@pytest.mark.parametrize("word, unit", [("mgs", "mg"), ("mcgs", "mcg"), ("gm", "g"), ("gms", "g"), ("mg.", "mg")])
+def test_the_unit_after_a_short_form_is_taken_and_the_short_form_is_kept_as_it_was_said(s, me, word, unit):
+    for said in (word, unit):
+        wrote(amounts.first(s, food(s, me), [Told("Zorbium", "label", 5, said)]))
+    assert [(r["value"], r["unit"], r["said_unit"]) for r in read(s, me)] == [(5, unit, word), (5, unit, unit)]
+
+
 @pytest.mark.parametrize("holder", [food, taken, saved, pill])
 def test_each_thing_that_can_hold_an_amount_holds_it(s, me, holder):
     row = holder(s, me)

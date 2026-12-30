@@ -26,8 +26,8 @@ THINGS_MOST = 500  # a person's things, deleted ones too, as own exercises count
 NAMES_MOST = 1_000  # the names of all of them: as many as own exercises may have
 IN_MCG = {"mcg": 1, "mg": 1_000, "g": 1_000_000}  # the only units known, to turn one into another
 # How each of them is written. Its two signs for micro, U+00B5 and U+03BC, are one in lower case.
-UNIT_WORDS = {"mcg": ("mcg", chr(0x3bc) + "g", "ug", "microgram", "micrograms"), "mg": ("mg", "milligram", "milligrams"),
-              **reading.UNIT_WORDS["grams"]}
+UNIT_WORDS = {"mcg": ("mcg", "mcgs", chr(0x3bc) + "g", "ug", "microgram", "micrograms"),
+              "mg": ("mg", "mgs", "milligram", "milligrams"), "g": (*reading.UNIT_WORDS["grams"]["g"], "gm", "gms")}
 _UNIT_OF = {said: unit for unit, words in UNIT_WORDS.items() for said in words}
 WROTE_NOTHING = "Nothing was changed."
 
@@ -47,8 +47,9 @@ def _one_of(value, field: str, words: tuple) -> dict | None:
 
 def one_unit(unit) -> str:
     """The one reading of a unit, before it is kept or compared: a known one by its own word, however it was written, and any other
-    in the person's words, on one line."""
-    words = " ".join(str(unit or "").split())
+    in the person's words, on one line. A point at the end is no part of it."""
+    said = " ".join(str(unit or "").split())
+    words = said.rstrip(" .") or said
     return _UNIT_OF.get(words.casefold(), words)
 
 

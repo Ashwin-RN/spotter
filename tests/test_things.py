@@ -226,6 +226,21 @@ def test_the_first_unit_of_a_thing_may_be_spelled_any_way(s, me, unit, words):
     assert all(things.join(s, each, a, "web")[1] is None for each in others)
 
 
+@pytest.mark.parametrize("unit, word", [
+    ("mcg", "mcgs"), ("mcg", "\u00b5g."), ("mcg", "micrograms."), ("mg", "mgs"), ("mg", "mg."), ("mg", "MGS."), ("mg", "mg ."), ("g", "gm"),
+    ("g", "Gms"), ("g", "gm."), ("g", "g.")])
+def test_a_short_form_or_a_point_at_the_end_is_no_other_unit(s, me, unit, word):
+    first, plain = made(s, me, "Zorbium", unit=word), made(s, me, "Quell", unit=unit)
+    assert first.unit == plain.unit == unit and things.join(s, first, plain, "web")[1] is None
+    assert things.in_unit(5, unit, word) == things.in_unit(5, word, unit) == (Decimal(5), None)
+
+
+@pytest.mark.parametrize("word, kept", [("tab.", "tab"), ("Heaped scoops.", "Heaped scoops"), ("fl. oz.", "fl. oz"), (".", ".")])
+def test_a_point_at_the_end_falls_away_from_any_unit_and_leaves_one(s, me, word, kept):
+    assert made(s, me, "Zorbium", unit=word).unit == kept
+    assert things.in_unit(5, word, kept) == (Decimal(5), None)
+
+
 @pytest.mark.parametrize("unit", ["scoop", "Heaped scoop", "IU", "mcg DFE", "mg/ml", "grain", "drops"])
 def test_a_unit_that_is_none_of_the_three_stays_as_the_person_wrote_it(s, me, unit):
     assert made(s, me, "Zorbium", unit=unit).unit == unit
