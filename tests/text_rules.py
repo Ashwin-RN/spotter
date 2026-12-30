@@ -930,6 +930,8 @@ EXEMPT_LINES = (
               "A curly apostrophe stripped from a lift name in a link. No one reads it."),
     Exemption("app/rules.py", "shown = shown if len(shown) <= QUOTE_MAX else shown[:QUOTE_MAX - 1] + \"\u2026\"",
               "The cut mark of rules.quote. T2 treats quote's output as text the person entered."),
+    Exemption("app/services/places.py", "CUT = \"\u2026\"  # the end of a name or of a person's words that were cut",
+              "The cut mark of a name on a card, as rules.quote has it."),
     Exemption("app/auth.py", "return text if len(text) <= LOG_VALUE_LIMIT else text[:LOG_VALUE_LIMIT] + \"...(cut)\"",
               "Three ASCII dots in a log line. No one reads it on a page or in a result."),
     Exemption("app/services/common.py", "return f\"{value + 0.0:.2f}\"  # + 0.0 turns -0.0 into 0.0",

@@ -52,7 +52,7 @@ def test_a_corrected_food_has_its_figure_what_it_was_and_what_is_left_apart(chat
 # ================================================================ how it has gone
 
 def test_a_lift_asked_for_has_its_answer_and_its_last_3_sessions_the_latest_first(chat):
-    for n, kg in ((20, 60), (13, 65), (6, 70)):
+    for n, kg in ((20, 60), (16, 62.5), (13, 65), (6, 70)):
         chat.send(**chat.lifts(BENCH, kg, n=n))
     chat.send(**send(done(72.5, 5), done(72.5, 4), done(60, 8, True)))
     one = line(ask(chat, "bench press"))
@@ -62,15 +62,15 @@ def test_a_lift_asked_for_has_its_answer_and_its_last_3_sessions_the_latest_firs
 
 
 def test_the_sets_of_a_lift_stand_once_whichever_way_it_is_asked(chat):
-    for n in (6, 0):
+    for n in (24, 18, 12, 6, 0):
         chat.send(**chat.lifts(BENCH, 70 - n, n=n))
     both, alone = ask(chat, "bench press", "bench press set by set"), ask(chat, "bench press set by set")
-    assert len(line(both)["points"]) == 2 and len(line(both)["sets"]) == 2
+    assert len(line(both)["points"]) == 5 and len(line(both)["sets"]) == 3
     assert line(alone)["points"] == [] and line(alone)["sets"] == line(both)["sets"]
 
 
 def test_a_figure_that_is_not_the_one_it_moved_to_says_which_it_was(chat):
-    for n, kg in ((20, 60), (6, 72.5), (0, 70)):
+    for n, kg in ((20, 60), (16, 60), (12, 60), (6, 72.5), (0, 70)):
         chat.send(**chat.lifts(BENCH, kg, n=n))
     one = line(ask(chat, "bench press"))
     assert one["points"][-1][2] == "81.7 kg" and one["note"] == f"Up 11.7 kg since {on(20)}. Best: 84.6 kg on {on(6)}" and not one["best"]
@@ -125,7 +125,7 @@ def test_a_goal_stands_under_its_own_name_where_what_it_is_about_is_drawn_alread
 
 def test_the_words_are_the_change_the_graph_shows_and_the_answer_names_its_own(chat):
     """The answer sets the best of 4 weeks beside the best of the 4 before the graph begins, so it has another figure."""
-    for n, kg in ((90, 60), (80, 50), (40, 70), (2, 80)):
+    for n, kg in ((90, 60), (80, 50), (60, 60), (50, 65), (40, 70), (2, 80)):
         chat.send(**chat.lifts(BENCH, kg, n=n, reps=1))
     one = line(ask(chat, "bench press"))
     assert one["points"][0][2:] == ["50 kg", on(80)] and one["note"] == f"Up 30 kg since {on(80)}"

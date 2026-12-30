@@ -103,7 +103,7 @@ def test_a_graph_answers_to_mouse_finger_and_keys(draw, card, last):
 
 @pytest.mark.parametrize("answer, words", [
     ({"structuredContent": {"summary": "Weigh-in 80 kg on Mon 28 Dec. More."}}, "Logged Weigh-in 80 kg on Mon 28 Dec"),
-    ({"structuredContent": {"error": "invalid"}, "isError": True}, "One try did not go in What went in has a card of its own"),
+    ({"structuredContent": {"error": "invalid"}, "isError": True}, "One try did not go in Nothing from that try was saved"),
     ({}, "Logged")], ids=["a log", "a refusal", "nothing at all"])
 def test_a_card_whose_figures_were_kept_back_is_1_plain_line(draw, answer, words):
     assert " ".join(draw(**answer).inner_text(".lines").split()) == words

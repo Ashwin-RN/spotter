@@ -59,7 +59,7 @@ def test_nothing_to_draw_draws_nothing_and_asks_for_no_height(chromium, page, mo
     tab, faults = chromium.new_page(viewport={"width": 358, "height": 900}), []
     tab.on("pageerror", lambda e: faults.append(str(e)))
     sealed = page.replace("<head>", f'<head><meta http-equiv="Content-Security-Policy" content="{SEAL}">', 1)
-    assert tab.evaluate(CHAT, [sealed, {"content": [], **more, "_meta": {cards.KEY: {"nothing": True}}}]) == 0
+    assert tab.evaluate(CHAT, [sealed, {"content": [], **more, "_meta": {cards.KEY: {"nothing": True}}}]) == 1  # and then 0, below
     tab.wait_for_timeout(1700)  # past the wait for the letters, after which a card would be there
     assert tab.frames[-1].evaluate("document.getElementById('root').childElementCount") == 0
     assert tab.evaluate("document.querySelector('iframe').style.height") == "0px" and faults == []

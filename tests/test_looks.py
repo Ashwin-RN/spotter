@@ -108,7 +108,7 @@ def test_the_answer_says_what_the_person_would_not_expect(chat):
 def test_no_choice_leaves_the_card_as_it_was(chat):
     chat.settings(**GOALS)
     tile = chat.tile(**MEAL)
-    assert set(chat.card) == {"tiles", "lines"} and tile["figure"] == "592 kcal" and names(tile) == ["Calories", "Protein"]
+    assert set(chat.card) == {"tiles", "lines", "card"} and tile["figure"] == "592 kcal" and names(tile) == ["Calories", "Protein"]
 
 
 def test_the_colours_and_the_bar_go_with_the_figures(chat):

@@ -18,7 +18,7 @@ def figures(send, **more):
 def test_get_figures_names_its_own_page_and_the_functions_that_log_theirs(ask):  # noqa: F811
     tools = {tool["name"]: tool.get("_meta") or {} for tool in ask(cards=True)("tools/list")["tools"]}
     named = {name: meta["ui"]["resourceUri"] for name, meta in tools.items() if "ui" in meta}
-    assert named == {"write_log": page.ADDRESS, "edit_entry": page.ADDRESS, "get_figures": page.ANSWER_ADDRESS}
+    assert named == {**dict.fromkeys(("write_log", "edit_entry", "set_goal", "save_routine", "set_look"), page.ADDRESS), "get_figures": page.ANSWER_ADDRESS}
     assert tools["get_figures"]["ui/resourceUri"] == page.ANSWER_ADDRESS
 
 
@@ -45,7 +45,7 @@ def test_a_card_that_fails_or_a_refusal_leaves_the_words_as_they_were(ask, monke
     send = ask(cards=True)
     send("tools/call", name="write_log", arguments=SQUAT)
     said = figures(send)["structuredContent"]
-    assert page.KEY not in (send("tools/call", name="get_figures", arguments={"show": ["no such thing"]}).get("_meta") or {})
+    assert send("tools/call", name="get_figures", arguments={"show": ["no such thing"]})["_meta"][page.KEY] == {"nothing": True}
 
     def broken(*args, **more):
         raise RuntimeError

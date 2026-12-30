@@ -31,7 +31,7 @@ def edit(chat, entry, revision=1, kind="food", **details):
     {"kind": "food", "details": {"kcal": 500}}, {"kind": "cardio", "details": {"activity": "walk"}}])
 def test_a_refusal_the_assistant_can_mend_says_nothing_that_a_later_card_makes_untrue(chat, sent):
     line = chat.line(**sent)
-    assert chat.said["error"] and line == {"mark": "none", "name": "One try did not go in", "words": "What went in has a card of its own"}
+    assert chat.said["error"] and line == {"mark": "none", "name": "One try did not go in", "words": "Nothing from that try was saved"}
 
 
 @pytest.mark.parametrize("gap, name", [({"kind": "bodyweight", "details": {}}, "Weigh-in"), ({"kind": "cardio", "details": {"activity": "walk"}}, None)])
@@ -160,7 +160,8 @@ def test_since_names_the_day_the_earlier_best_was_done(chat):
 # ================================================================ one weight a day
 
 def test_a_goal_s_line_ends_on_the_later_weigh_in_of_a_day(chat):
-    chat.send(**weigh(74.2, n=6))
+    for n in (6, 5, 4, 3):
+        chat.send(**weigh(74.2, n=n))
     ok(call(chat.client, chat.token, "set_goal", kind="bodyweight", target_value=77.2, weight_unit="kg"))
     with db.new_session() as s:  # set on the day of the first
         s.query(PlanGoal).filter(PlanGoal.user_id == chat.uid).one().start_date = date.fromisoformat(ago(6))

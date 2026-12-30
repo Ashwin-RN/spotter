@@ -431,7 +431,7 @@ def test_a_lift_says_what_its_figure_is_and_keeps_its_last_sessions(chat):  # no
         chat.send(**chat.lifts("Bench Press", 90 - n / 7, n=n))
     lift = only(chat, "bench press")
     assert (lift["id"], lift["answer"]["words"], lift["note"]) == ("lift:bench-press", "105 kg", "Estimated max, a new best")
-    assert [one["words"] for one in lift["compared"] if one["kind"] == "training"] == [
+    assert [one["words"] for one in lift["compared"] if one["kind"] == "session"] == [
         "17 Dec: 3 × 5 at 90 kg", "10 Dec: 3 × 5 at 89 kg", "3 Dec: 3 × 5 at 88 kg"]
 
 

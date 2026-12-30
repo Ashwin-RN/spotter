@@ -69,7 +69,7 @@ def changed(chat, note, **sent):  # noqa: F811
 
 
 def drawn(card):
-    return [line["name"] for part in card["parts"] for line in part.get("lines", ())] if card else []
+    return [line["name"] for part in card["parts"] for line in part.get("lines", ())] if card != {"nothing": True} else []
 
 
 # ================================================================ an ask, and a tap
@@ -94,7 +94,7 @@ def test_a_tap_on_any_other_card_never_brings_it_back(held, figure):
     assert drawn(alone) and len(drawn(beside)) == 2
     never(held, figure)
     out, card = tap(held, alone["ask"]["show"])
-    assert words not in told(out) and card is None
+    assert words not in told(out) and card == {"nothing": True}
     out, card = tap(held, beside["ask"]["show"])
     assert drawn(card) == ["Running"] and words not in told(out)
 
@@ -105,7 +105,7 @@ def test_a_name_with_nobody_s_words_is_no_ask(held, figure):
     assert words in told(ask(held, name)[0])
     never(held, figure)
     out, card = ask(held, name)
-    assert words not in told(out) and card is None
+    assert words not in told(out) and card == {"nothing": True}
 
 
 def test_an_assistant_is_told_how_to_ask_when_a_name_it_sent_is_held_back(held):
@@ -121,7 +121,7 @@ def test_a_comparison_with_it_is_held_back_whole(held, figure, name, other):
     assert "middle" in told(ask(held, name)[0])
     never(held, figure)
     out, card = ask(held, name)
-    assert out["results"] == [] and card is None and "holds back" in out["note"]
+    assert out["results"] == [] and card == {"nothing": True} and "holds back" in out["note"]
     assert drawn(ask(held, name, other)[1]) == [other]
 
 
@@ -134,7 +134,7 @@ def test_a_side_with_a_number_and_a_question_of_its_own_are_too(held, figure, se
     assert words[0] in told(out)
     never(held, figure)
     out, card = ask(held, sent, "run")
-    seen = json.dumps({name: value for name, value in card.items() if name != "view"})  # the address of their own page, which no limit rules
+    seen = json.dumps(card).replace(json.dumps(card["view"]), "")  # the address of their own page, which no limit rules
     assert not any(word in told(out) + seen for word in words) and drawn(card) == ["Running"]
 
 

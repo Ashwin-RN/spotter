@@ -58,7 +58,7 @@ def test_a_drop_with_no_weight_on_it_is_still_a_part(chat, kg):
 
 
 def test_a_lift_with_its_line_has_its_blocks_too_whether_a_set_has_parts_or_not(chat):
-    for n in (21, 14, 7):
+    for n in (28, 21, 14, 7):
         chat.send(**chat.lifts(BENCH, 75, n=n))
     plain = chat.tile(**chat.lifts(BENCH, 77.5, n=3))
     assert "trail" in plain and plain["sets"]["blocks"] == ["5", "5", "5"]

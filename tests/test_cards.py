@@ -212,7 +212,7 @@ def test_a_break_in_the_record_is_marked_and_a_line_never_reaches_past_the_first
 
 @pytest.mark.parametrize("kind", ["lift", "reps"])
 def test_a_goal_is_drawn_only_on_a_line_of_its_own_measure(chat, kind):
-    for n in (21, 14, 7):
+    for n in (28, 21, 14, 7):
         chat.send(**chat.lifts("Back Squat", 80, n=n))
     target = {"target_value": 100, "weight_unit": "kg"} if kind == "lift" else {"target_value": 12, "at_weight": 80, "weight_unit": "kg"}
     ok(call(chat.client, chat.token, "set_goal", kind=kind, exercise="Back Squat", target_date="2027-03-08", **target))
@@ -235,9 +235,10 @@ def test_a_run_has_the_pace_of_the_last_12_and_no_earlier_one(chat):
 
 def test_cardio_with_no_distance_has_its_time_and_never_a_pace(chat):
     chat.send(**run(5, 30, n=9))
-    chat.send(**run(None, 40, n=5))
+    for n in (8, 7, 6, 5):
+        chat.send(**run(None, 40, n=n))
     tile = chat.tile(**run(None, 45))
-    assert tile["figure"] == "45:00" and tile["trail"]["reads"] == "40:00 to 45:00" and tile["trail"]["says"] == "Time over the last 2 sessions"
+    assert tile["figure"] == "45:00" and tile["trail"]["reads"] == "40:00 to 45:00" and tile["trail"]["says"] == "Time over the last 5 sessions"
 
 
 def test_a_weigh_in_is_on_the_line_of_the_weigh_ins_themselves_with_its_goal(chat):
@@ -255,7 +256,8 @@ def test_a_weigh_in_is_on_the_line_of_the_weigh_ins_themselves_with_its_goal(cha
 
 def test_a_goal_with_no_date_and_no_start_has_no_status(chat, monkeypatch):
     """As such a goal will be given: the card reads what is there."""
-    chat.send(**weigh(80, n=3))
+    for n in (6, 5, 4, 3):
+        chat.send(**weigh(80, n=n))
     monkeypatch.setattr(cards.goals, "open_numbers", lambda *a, **k: [
         {"kind": "bodyweight", "exercise": None, "label": "Body weight 78 kg", "target_value": 78, "target_date": None, "status": None,
          "latest": 80, "unit": "kg"}])
@@ -278,10 +280,10 @@ def test_pounds_and_miles_are_the_answer_s_words(chat):
     assert (tile["figure"], tile["sets"]["text"], tile["best"]) == ("185 lb", "3 × 5 at 185 lb", "New best: estimated max 215.8 lb")
     assert tile["rise"] == {"what": "Estimated max", "now": "215.8 lb", "was": "204.2 lb on 10 Dec"}
     assert "185 lb" in chat.said["summary"] and "215.8 lb" in chat.said["summary"]
-    chat.send(**run(4.828032, 28, n=2))
+    for n in (5, 4, 3, 2):
+        chat.send(items=[run(4.828032, 28, n=n), weigh(181, n=n, unit="lb")])
     tile = chat.tile(**run(4.828032, 27))
     assert (tile["figure"], tile["trail"]["reads"]) == ("3 mi in 27:00", "9:20 to 9:00 per mi")
-    chat.send(**weigh(181, n=2, unit="lb"))
     tile = chat.tile(**weigh(180, unit="lb"))
     assert tile["figure"] == "180 lb" and tile["trail"]["reads"] == "181 to 180 lb"
     assert not any(re.search(r"\d (kg|km)\b", text) for text in texts(chat.card))
@@ -291,7 +293,7 @@ def test_pounds_and_miles_are_the_answer_s_words(chat):
 
 def test_every_figure_of_a_card_is_in_the_answer_or_is_one_a_read_gives(chat):
     chat.settings(calorie_target_kcal=2000)
-    for n in (21, 14, 7):
+    for n in (28, 21, 14, 7):
         chat.send(**chat.lifts("Back Squat", 80, n=n))
         chat.send(**run(5, 30, n=n))
     tiles = chat.send(items=[chat.lifts("Back Squat", 90), food(("Salmon", 312, {})), run(5, 29), weigh(80)])["tiles"]
@@ -332,7 +334,7 @@ def test_a_repeat_and_a_call_sent_again_are_there_already(chat):
 @pytest.mark.parametrize("sent, name, words", [
     ({"date": "2027-02-03"}, "Not logged", "3 Feb 2027 is still to come"),
     ({"date": "2020-01-01"}, "Not logged", "1 Jan 2020 is more than 2 years ago"),
-    ({"parts": [{"movement": "Bench Press", "reps": 8, "weight_kg": -900}]}, "One try did not go in", "What went in has a card of its own")])
+    ({"parts": [{"movement": "Bench Press", "reps": 8, "weight_kg": -900}]}, "One try did not go in", "Nothing from that try was saved")])
 def test_a_refusal_is_1_plain_line_and_no_field_name(chat, sent, name, words):
     assert chat.line(**{**chat.lifts("Back Squat", 100), **sent}) == {"mark": "none", "name": name, "words": words}
 
@@ -399,7 +401,7 @@ def test_a_note_changed_ended_or_refused_is_a_line(chat):
     fix = lambda revision, **details: chat.line("edit_entry", **note, revision=revision, details=details)
     assert fix(1, text="Right knee is sore.") == {"mark": "new", "name": "Note changed", "words": "Right knee is sore"}
     assert fix(2, text="Right knee is sore.") == {"mark": "same", "name": "Nothing to change: a note", "words": "Right knee is sore"}
-    assert fix(1, text="No.") == {"mark": "none", "name": "One try did not go in", "words": "What went in has a card of its own"}
+    assert fix(1, text="No.") == {"mark": "none", "name": "One try did not go in", "words": "Nothing from that try was saved"}
     assert fix(2, state="resolved") == {"mark": "new", "name": "Note ended", "words": "Right knee is sore"}
 
 

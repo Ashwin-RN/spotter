@@ -10,7 +10,7 @@ THEME = (cards.HERE / cards.THEME).read_text(encoding="utf-8")
 def test_both_pages_hold_the_same_piece_after_their_own_script_and_say_they_take_light_or_dark():
     for page, own in ((cards.PAGE, "log.js"), (cards.ANSWER_PAGE, "answer.js")):
         script, end, after = page.partition("<script>\n")[2].partition("</script>")
-        assert script == f"{(cards.HERE / own).read_text(encoding='utf-8')}\n{THEME}" and "</script" not in after
+        assert script == f"{(cards.HERE / 'look.js').read_text(encoding='utf-8')}{(cards.HERE / own).read_text(encoding='utf-8')}\n{THEME}" and "</script" not in after
         assert page.count('<meta name="color-scheme" content="light dark">') == 1
 
 

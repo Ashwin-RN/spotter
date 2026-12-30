@@ -53,7 +53,7 @@ def test_a_line_stops_at_a_long_break_and_says_how_long_it_was(chat):
 def test_the_card_says_which_days_a_lift_s_two_figures_are_of(chat):
     """The card's change is from the first figure on its graph. The earlier best is of the days before the graph begins, and the
     answer names its day."""
-    for n, kg in ((90, 80), (80, 70), (40, 85), (2, 90)):
+    for n, kg in ((90, 80), (80, 70), (60, 75), (50, 80), (40, 85), (2, 90)):
         chat.send(**chat.lifts(BENCH, kg, n=n, reps=1))
     one = line(ask(chat, "bench press"))
     assert one["note"] == "Up 20 kg since 28 Sep" and min(p[1] for p in one["points"] if p[1]) == 70 and one["says"] == []
@@ -130,12 +130,12 @@ def test_two_things_are_two_parts_and_one_never_logged_is_said_in_words(chat):
 
 @pytest.mark.parametrize("show", ["squat", "weight", "goals"])
 def test_with_nothing_to_draw_there_is_no_card(chat, show):
-    assert ask(chat, show) is None and chat.said["summary"]
+    assert ask(chat, show) == {"nothing": True} and chat.said["summary"]
 
 
 def test_a_refused_ask_and_one_with_no_link_have_no_card(chat):
-    assert ask(chat, "qwertyuiop") is None
-    assert question_card.of(chat.uid, {"error": "invalid_field", "message": "No."}) is None
+    assert ask(chat, "qwertyuiop") == {"nothing": True}
+    assert question_card.of(chat.uid, {"error": "invalid_field", "message": "No."}) == {"nothing": True}
 
 
 def test_a_figure_never_to_be_brought_up_is_drawn_only_where_the_answer_gives_it(chat):
@@ -171,7 +171,7 @@ def test_a_name_somebody_typed_goes_as_it_is(chat):
 
 @pytest.mark.parametrize("over", ["1w", "4w", "12w"])
 def test_a_weight_s_line_is_the_weigh_ins_themselves(chat, over):
-    weighed = {n: 80 + (n * 7 % 5) / 2 for n in range(83, 0, -3)}
+    weighed = {n: 80 + (n * 7 % 5) / 2 for n in range(83, 0, -1)}
     for n, kg in weighed.items():
         chat.send(**weigh(kg, n=n))
     one, days = line(ask(chat, "weight", over=over)), {"1w": 7, "4w": 28, "12w": 84}[over]
@@ -194,10 +194,11 @@ def test_a_long_weight_s_line_is_each_week_s_average_and_the_latest_weigh_in_sta
 
 
 def test_two_weigh_ins_of_one_day_are_not_made_into_one(chat):
-    chat.send(**weigh(81, n=3))
+    for n in (6, 5, 4, 3):
+        chat.send(**weigh(81, n=n))
     for kg in (80, 79):
         chat.send(**weigh(kg, n=1))
-    assert [p[1] for p in line(ask(chat, "weight", over="4w"))["points"]] == [81, 79]
+    assert [p[1] for p in line(ask(chat, "weight", over="4w"))["points"]] == [81, 81, 81, 81, 79]
 
 
 @pytest.mark.parametrize("days, by", [(92, None), (93, "Average of each week")])

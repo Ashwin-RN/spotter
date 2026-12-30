@@ -140,7 +140,7 @@ def test_a_gain_is_food_alone():
 
 def test_a_gain_that_goes_too_fast_is_told_to_eat_less_and_never_to_move_more():
     found = person(2500, 3200, kg=70, goal=72, pace=0.25)
-    assert (found.need, found.kcal, [one.way for one in found.ways]) == (2780, 2750, [FOOD])
+    assert (found.need, found.kcal, [one.way for one in found.ways]) == (2780, 2800, [FOOD])
 
 
 def test_a_gap_inside_the_swings_is_nothing_to_change():
