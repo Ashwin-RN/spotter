@@ -319,7 +319,8 @@ def _placed(ask, held, parts: list[dict], lead: str, units, unsaid, moves: bool)
 def _goals_of(name: str, held, unsaid) -> list:
     """Where each goal that the answer reads of a thing stands, as Shown.went has it."""
     reads = (read for drawing in held.drawings for read in drawing.data if read.piece.about == "goal" and not subjects.quiet(read.said, unsaid))
-    return [went for read in reads if _about(read) == name and (went := held.went.get(pieces.read_name(read)))]
+    some = (went for read in reads if _about(read) == name and (went := held.went.get(pieces.read_name(read))))
+    return [went for went in some if not (went.goal and subjects.quiet(went.goal["label"], unsaid))]  # "Back Squat" can be 2 times body weight
 
 
 def _next(name: str, wents: list, held, units, measures: str) -> list[dict]:
@@ -421,15 +422,21 @@ def _overall(name: str, held, lines: dict[str, list[dict]], lead: str, units, un
         if "now" not in row and goal["latest"] is not None and goals.KINDS[goal["kind"]].amount:
             words = goals.stands_figure(goal["latest"], quantity, units=units)
             row["now"] = places.done(goals.plotted(goal["latest"], quantity, units), goals.unit_word(goal["unit"], units), words)
-        rows.setdefault(of, {**row, **({"stands": goal["status"]} if goal["status"] in glance.GOING_WELL else {})})
+        stands = {"stands": goal["status"]} if goal["status"] in glance.GOING_WELL else {}
+        if name == "goals":  # what each goal is, and how far, a row each
+            left, reached = glance.left(goal, units), goal["status"] == "reached"
+            to_go = f"{left}{glance.by_day(goal, held.today)}" if left else "Reached" if reached else "Nothing logged yet"
+            of = f"goal:{goal['goal_id']}" if of in rows else of
+            row, stands = {**row, "id": of, "left": {"kind": "goal", "words": f"{goal['label']}. {to_go}"}}, {} if reached else stands
+        rows.setdefault(of, {**row, **stands})
     for of, one in lines.items() if name == "trends" else ():
         if of not in rows and "now" in (row := _moved(of, held, lines)):
             piece = pieces.piece(of.partition(":")[0])
             each = " a week" if pieces.done(piece) else f" a {page_reads._day_word(of)}" if piece.daily == "amount" else ""
             rows[of] = {"id": of, "name": places.cut(one[0]["name"] + (each if "was" in row else "")), **row}
-    standing = glance.standing([goal for *_, goal in some], held.limits)
+    standing = glance.standing([goal for *_, goal in some], [limit for limit in held.limits if not subjects.quiet(limit["label"], unsaid)])
     answer = standing.said if standing else places.short(lead) or f"{formatting.show(len(rows), 'count')} things logged"
-    near = next(((said, left) for _, said, goal in some if goal["target_date"] and (left := glance.left(goal, units))), None)
+    near = next(((said, left) for _, said, goal in some if name == "trends" and goal["target_date"] and (left := glance.left(goal, units))), None)
     next_ = [{"kind": "nearest", "words": places.cut(f"Nearest: {near[0]}, {near[1]}", places.WORDS)}] if near else []
     return [places.part(name, held.title, {"words": answer}, rows.values(), next_)] if rows or standing else []
 

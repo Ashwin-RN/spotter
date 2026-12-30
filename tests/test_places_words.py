@@ -413,3 +413,31 @@ def test_a_long_note_by_itself_gives_whole_sentences_and_always_the_first(chat):
     short = "Left knee is sore after every long run"
     held = part(chat, kind="context", details={"about": "knee", "lasts": "until changed", "text": f"{short}. " * 8})
     assert held["answer"] == {"words": short} and set(held["note"].split(". ")) == {short}
+
+
+# ================================================================ what the old card did right, and the places did not yet
+
+def test_a_lift_put_in_place_of_another_names_the_one_that_went(chat):  # noqa: F811
+    chat.send(**chat.lifts("Back Squat", 80))
+    squat = chat.said["id"]
+    lift = part(chat, "edit_entry", kind="lifts", entry_id=squat, revision=1, parts=[done(100, 5, lift="Deadlift")] * 2)
+    said = [lift["answer"].get("words", ""), *words(lift["compared"])]
+    assert any("Back Squat 3 × 5 at 80 kg" in text for text in said) and not any(text.startswith(",") for text in said), lift
+
+
+def test_2_goals_are_a_row_each_that_says_what_it_is_and_how_far(chat):  # noqa: F811
+    chat.send(**weigh(79))
+    for sent_ in ({"kind": "bodyweight", "target_value": 75}, {"kind": "lift", "exercise": BENCH, "target_value": 100},
+                  {"kind": "bodyweight", "target_value": 80}):
+        ok(call(chat.client, chat.token, "set_goal", weight_unit="kg", **sent_))
+    rows = only(chat, "goals")["compared"]
+    assert {row["left"]["words"] for row in rows} == {
+        "Body weight 75 kg. 4 kg to go", f"{BENCH} 100 kg. Nothing logged yet", "Body weight 80 kg. 1 kg to go"}
+    assert len({row["id"] for row in rows}) == 3
+
+
+def test_a_long_note_beside_something_else_gives_whole_sentences_too(chat):  # noqa: F811
+    short = "Left knee is sore after every long run"
+    note = {"kind": "context", "details": {"about": "knee", "lasts": "until changed", "text": f"{short}. " * 8}}
+    [line] = sent(chat, items=[weigh(80), note])["lines"]
+    assert {text.strip(". ") for text in line["words"].split(". ")} == {short}, line

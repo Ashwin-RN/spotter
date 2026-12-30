@@ -406,9 +406,10 @@ class _Card:
     def _quiet(self, text: str) -> bool:
         return subjects.quiet(text, self.unsaid)
 
-    def _quietly(self, kind: str) -> str | None:
-        """The figure an entry of this kind is, when the person never wants it brought up."""
-        figure = ENTRY_OF.get(kind)
+    def _quietly(self, kind: str, found: list = ()) -> str | None:
+        """The figure that some entries of a kind are, when the person never wants it brought up. A meal is none: it holds several, and
+        each of those is left off by itself."""
+        figure = rules.link_name(found[0].kind) if kind == measure.KIND and found else ENTRY_OF.get(kind)
         return figure if figure in self.unsaid else None
 
     def _on(self, day: date) -> str:
@@ -459,8 +460,7 @@ class _Card:
             return []
         name, words, figure = SAYS.get(row["kind"], _Card._of_food)(self, found)
         words = _whole(words)
-        taped = rules.link_name(found[0].kind) if row["kind"] == measure.KIND else None
-        kind_figure = self._quietly(row["kind"]) or (taped if taped in self.unsaid else None)
+        kind_figure = self._quietly(row["kind"], found)
         if kind_figure:
             words, figure = "", ""
         on = {"on": found[0].date} if words == self._when(found[0]) else {}
@@ -650,9 +650,9 @@ class _Card:
         return f"over {weeks} weeks" if first <= start else f"since {formatting.days(first, first, self.today)}"
 
     def _goals(self, history=None) -> list[dict]:
-        """Every open goal as it stands today, once a card."""
+        """Every open goal as it stands today, once a card, less those of what the person never wants brought up."""
         if not hasattr(self, "_open_goals"):
-            self._open_goals = goals.open_numbers(self.s, self.user, self.today, history=history)
+            self._open_goals = [goal for goal in goals.open_numbers(self.s, self.user, self.today, history=history) if not self._quiet(goal["label"])]
         return self._open_goals
 
     # ------------------------------------------------ lifts
@@ -916,10 +916,15 @@ class _Card:
         if self.did == "deleted":
             return None
         part, inside = self._first_part(rows, entries_of)
+        left: list[tuple] = []
         for row, found in zip(rows, entries_of):
-            left = [e for e in found if (row["kind"], e.id) not in inside]
-            if left or not found:
-                lines = lines + self._lines(row, left)
+            rest = [e for e in found if (row["kind"], e.id) not in inside]
+            same = (meal := self._meal_of(row, rest)) and next((held for of, held in left if self._meal_of(of, held) == meal), None)
+            if same:
+                same.extend(rest)
+            elif rest or not found:
+                left.append((row, rest))
+        lines = lines + [line for row, found in left for line in self._lines(row, found)]
         lines = self._few(self._by_days(lines + ([] if "error" in self.out else self._asked())), BESIDE if part else ALONE)
         if part is None and len(lines) == 1:
             part, lines = self._alone(lines[0]), []
@@ -927,10 +932,15 @@ class _Card:
             return None
         return {"parts": [part] if part else [], "lines": [self._beside(line) for line in lines], **self._looks()}
 
+    def _meal_of(self, row: dict, found: list) -> tuple | None:
+        """The meal that the foods of a row are of: 1 thing, with its sum, also where a message sent its foods apart."""
+        whole_ = self.did == "logged" and row["kind"] == food.KIND and not row.get("waiting") and len({(e.date, e.meal) for e in found}) == 1
+        return (found[0].date, found[0].meal, bool(row.get("duplicate")), self._is_new(found[0])) if whole_ else None
+
     def _first_part(self, rows: list[dict], entries_of: list[list]) -> tuple[dict | None, set]:
         """(the part, the entries it is of). As with the graphs, the latest day with one leads, and a kind with none leads only by itself."""
         fresh = [(row["kind"], new) for row, found in zip(rows, entries_of) if self.did == "logged" and row["kind"] in PARTS
-                 and not row.get("waiting") and not self._left_out(row["kind"], found) and (new := [e for e in found if self._is_new(e)])]
+                 and not row.get("waiting") and not self._quietly(row["kind"], found) and (new := [e for e in found if self._is_new(e)])]
         leads = max((new[0].date for kind, new in fresh if kind in GRAPHS), default=None) or max((new[0].date for _, new in fresh), default=None)
         on = [e for _, new in fresh for e in new if e.date == leads]
         first = None
@@ -943,10 +953,6 @@ class _Card:
                 return made
             first = first or (made if part else None)
         return first or (None, set())
-
-    def _left_out(self, kind: str, found: list) -> bool:
-        """Whether the person never wants an entry like these brought up."""
-        return bool(found) and (self._quietly(kind) or self._id_of(kind, found)) in self.unsaid
 
     @staticmethod
     def _id_of(kind: str, found: list) -> str:
@@ -1029,7 +1035,7 @@ class _Card:
             words = ". ".join(filter(None, ("" if "figure" in told else line.get("figure"), line.get("words"))))
             words = "" if "figure" in told and words.rstrip(".") == self._day(self.today) else words
         return {"mark": line["mark"], "name": places.cut(told.get("name") or line["name"]), **{key: told[key] for key in ("figure", "day", "was", "left") if key in told},
-                **({"words": said} if (said := places.cut(words, places.WORDS) if line.get("typed") else places.short(words)) else {})}
+                **({"words": said} if (said := places.short(words) or (places.cut(words, places.WORDS) if line.get("typed") else "")) else {})}
 
     def _alone(self, line: dict) -> dict:
         """A line with nothing beside it, as a part."""
@@ -1048,7 +1054,8 @@ class _Card:
             answer = told["figure"]
         elif changes:
             what, was, now = changes.pop(0)
-            answer, compared = {"words": f"{what} {now}".strip()}, [{"kind": "before", "words": f"It was {was}"}] if was else []
+            said = f"{what} {now}".strip()
+            answer, compared = {"words": said or f"It was {was}"}, [{"kind": "before", "words": f"It was {was}"}] if was and said else []
         else:
             first = texts.pop(0) if texts else STANDS[line["mark"]]
             answer = {"words": first if len(first) <= places.WORDS else places.cut(first, places.WORDS) if line.get("typed") else ASKS}
@@ -1205,7 +1212,8 @@ def _of_kind(kind: str, some: list) -> list:
 
 
 def _changed(what: str, was: str, now: str) -> str:
-    return _capital(f"{what} {now}".strip()) + (f", was {was}" if was else "")
+    said = _capital(f"{what} {now}".strip())
+    return f"{said}, was {was}" if said and was else said or f"It was {was}"
 
 
 def _guessed(e, column: str) -> bool:

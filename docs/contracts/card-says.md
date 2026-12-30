@@ -133,3 +133,12 @@ A figure never gives way. The line for who hears a card (`text`) has no most.
 - A figure under 1,500 has the doctor's words in `note`. Nobody is told a figure to eat under 1,200.
 - What exercise burns is on no card. "3 workouts and 85 minutes of cardio a week are in it" is in `compared`.
 - "Look again in 3 weeks" is `worked.LOOK_AGAIN`.
+
+## Added later
+
+30 December 2026:
+
+- **The card of "goals" has a row for each goal, with `left`:** `{kind: "goal", words}`, what the goal is and how far: "Body weight 75 kg. 4 kg to go by 5 Mar", "Bench Press 100 kg. Nothing logged yet", "Back Squat 90 kg. Reached". 2 goals on 1 thing are 2 rows, and the second has the goal's own id. It has no `nearest`, since each row says how far it is. "How am I doing" is as it was.
+- **The food of 1 meal is 1 thing, with its sum,** also where a message sent the foods apart.
+- **What a person never wants brought up takes itself off a card, and nothing beside it.** With no calories, a meal keeps its protein. A goal that names such a figure is in no place, and is not counted.
+- **What a person typed is whole sentences too,** beside something else as by itself. Only a first sentence that is too long is cut, at a word.

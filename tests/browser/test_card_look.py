@@ -801,3 +801,10 @@ def test_a_tap_and_a_thing_added_send_a_pass_back_as_it_was(draw):  # noqa: F811
     heard = draw.page.evaluate("heard")
     assert [one["arguments"] for one in heard if isinstance(one, dict)] == [{"show": held, "over": "1y"}, {"show": ["trends"]}, {"show": [*held, "food"], "over": "1y"}]
     assert not any(by_name.PASS in one for one in heard if isinstance(one, str)) and by_name.PASS.strip() not in frame.text_content("article")
+
+
+def test_a_goal_among_others_says_what_it_is_and_how_far(deck):
+    rows = [{"id": "weight", "name": "Weight", "now": {"value": 79, "unit": "kg", "words": "79 kg"}, "left": {"kind": "goal", "words": "Body weight 75 kg. 4 kg to go"}, "stands": "on track"},
+            {"id": "lift:a", "name": "Bench Press", "left": {"kind": "goal", "words": "Bench Press 100 kg. Nothing logged yet"}}]
+    said_ = said(deck([{"parts": [{"id": "goals", "name": "Goals", "answer": {"words": "1 on track"}, "compared": rows, "next": []}], "lines": []}])[0])
+    assert "Weight 79 kg Body weight 75 kg. 4 kg to go. On track" in said_ and said_.endswith("Bench Press Bench Press 100 kg. Nothing logged yet")

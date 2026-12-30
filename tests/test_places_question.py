@@ -570,3 +570,21 @@ def test_the_figures_go_beside_the_answer_and_make_it_no_longer(chat):  # noqa: 
     assert part["answer"]["words"] == "116.7 kg" and "picture" not in part and card["view"] == said["links"]["view"]  # 1 session is no line yet
     [session] = [one for one in part["compared"] if one["kind"] == "session"]
     assert (session["figure"], [block["words"] for block in session["blocks"]]) == ("100 kg", ["5", "5", "5"])
+
+
+# ================================================================ a goal that is itself of what is never to be brought up
+
+def test_a_goal_in_times_of_their_body_weight_is_in_no_place_of_either_card(held):  # noqa: F811
+    goal(held, kind="times_weight", exercise="Back Squat", target_value=2)
+    said = lambda: (seen(asked(held, "back squat", question="How is my squat?")[1]), seen(held.send(**held.lifts("Back Squat", 100))["card"]))  # noqa: E731
+    assert all("body weight" in one for one in said())
+    never(held, "weight")
+    assert not any("body weight" in one or " to go" in one for one in said())
+
+
+def test_a_weight_to_stay_at_is_not_even_counted(held):  # noqa: F811
+    goal(held, kind="bodyweight", aim="between", low=78, high=83)
+    assert "1" in seen(asked(held, "trends", question="How am I doing?")[1])
+    never(held, "weight")
+    _, card = asked(held, "trends", question="How am I doing?")
+    assert "on track" not in seen(card) and "goal" not in seen(card).lower()

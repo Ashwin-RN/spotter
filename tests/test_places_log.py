@@ -526,3 +526,29 @@ def test_an_example_has_the_places_and_the_rows_of_a_real_meal(chat, size):
     assert set(example) == set(real) and example["answer"] == real["answer"] and ("picture" in real) is (size == "full")
     if size == "full":
         assert followed(example) == followed(real) == ["protein", "calories"]
+
+
+# ================================================================ what the old card did right, and the places did not yet
+
+def test_protein_with_a_goal_stays_when_only_the_calories_are_never_to_be_brought_up(chat):  # noqa: F811
+    chat.settings(calorie_target_kcal=2000, protein_target_g=100)
+    limit(chat, "calories")
+    eaten = part(chat, **food(("Eggs", 200, {"protein_g": 18})))
+    assert "82 g left of the 100 g goal" in chat.said["summary"]
+    assert "picture" in eaten and followed(eaten) == ["protein"], eaten
+
+
+def test_the_example_is_the_real_card_under_a_limit_too(chat):  # noqa: F811
+    chat.settings(protein_target_g=90)
+    limit(chat, "calories")
+    example = show(chat, lead="protein")[1]["card"]["parts"][0]
+    pick(chat.uid, lead="protein")
+    real = part(chat, **MEAL)
+    assert real["answer"] == example["answer"], real
+
+
+def test_1_meal_sent_as_2_foods_is_1_line_with_its_sum_and_2_meals_are_2(chat):  # noqa: F811
+    rice, dal, eggs = food(("Rice", 200, {})), food(("Dal", 180, {})), food(("Eggs", 150, {}), meal="breakfast")
+    card = sent(chat, items=[chat.lifts("Back Squat", 90), rice, dal, eggs])
+    assert [(line["name"], line["figure"]["words"], line["words"]) for line in card["lines"]] == [
+        ("Dinner", "380 kcal", "Rice, Dal"), ("Breakfast", "150 kcal", "Eggs")]

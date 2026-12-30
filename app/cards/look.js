@@ -344,7 +344,7 @@ const places = (() => {
       if (r.kind === 'more') return make('li', '', ...rest(r.count, r.rows.map(x => x.name)));
       if ('words' in r) return make('li', '', r.words);
       const { now, was } = r, figure = r.target ? against(now, r.target, r.side) : make('b', '', now?.words ?? r.sets ?? was?.words ?? '');
-      return fact(r.name, figure, joined(now?.note, now && was && `Was ${was.words}, ${r.when}`, !r.target && r.stands && upper(r.stands)));
+      return fact(r.name, figure, joined(now?.note, now && was && `Was ${was.words}, ${r.when}`, !r.target && r.left?.words, !r.target && r.stands && upper(r.stands)));
     });
     return place('compared', 'ul', ...said, ...sessions(rows.filter(r => r.kind === 'session')));
   }
