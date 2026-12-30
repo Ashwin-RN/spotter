@@ -144,3 +144,12 @@ A figure never gives way. The line for who hears a card (`text`) has no most.
 - **What a person typed is whole sentences too,** beside something else as by itself. Only a first sentence that is too long is cut, at a word.
 - **30 December 2026, a new best.** A part that is 1 lift has `best: true` when its last session set a new best, and else it is left out. The card draws the sign before the `note`, whose words tell it. A line has `best: true` too, and its `words` start with it: "New best. 3 × 5 at 90 kg".
 - **2 lines above were added:** how an assistant says that nothing is to be drawn, and a gap under 50 kcal with no way to the goal. Both were built so from the start.
+- **A read of days has a card.** 1 day is drawn by its things, and several by their days. A read with no figure draws `nothing`.
+- **1 day:** the parts and lines of a logged meal, with every entry of the day in them. Today, `answer` is what is left. A past day, `answer` is what it came to, and `compared` how that stood to the target of that day. A day that is not whole has why in `note`, and nothing against the target.
+- **Several days:** the part is the first thing the person follows that has a figure on those days. `answer` is the average of the full days, from 4 of them on, and `compared` says how many they are and on how many the target was met. With fewer, `answer` is how many days are logged, and `next` what an average needs. Anything else of those days is a line.
+- **A day is a date everywhere** but in `names`.
+- **A picture that adds up can have `targets`:** `[number, side]` for each mark, or null, by the target and the side that day had. `goal.words` says it, and an earlier one. With no `targets`, `goal` is every mark's.
+- **`torn`:** the places of the marks whose sum is not all of it. They are drawn, and `gaps` counts them. A row of `bars` has `torn: true`.
+- **`going: true`:** the last mark is a day that is not over.
+- **`names`:** the weekday of each mark, or "Today", for up to 7 marks. An empty mark at an end then stays.
+- **`goal.name`:** what stands before the goal's words, "Target" for a number to hold each day. With none, it is "Goal".

@@ -1,15 +1,18 @@
 """A card by its places: what a thing is called, its answer, what it is held against, its picture, and what is next. Both cards
 have it under the key card, and docs/contracts/card-says.md says what stands where.
 
-followed(s, user, on, new, look, undrawn)
+followed(s, user, on, new, look, undrawn[, read, today])
     [Followed], what a person follows over one day: the one function that says which things those are, and in what order. new: the
     entries just logged. row: what was there before them, what they add, the day, and where its target stands. next: the same target in
     words, what is left of it or how a day that is over closed, None with no target. A thing that nothing in new counts for is not
-    there, and neither is what the person leaves out.
+    there, and neither is what the person leaves out. read: the entries of a day that was read, none of them just logged: with all of
+    today's food said, today is over for it. today: that of the whole card
 follows(s, user)
     {id: name} of everything a person follows over a day, food first: what a look can put first or leave out
 tracked(day, eaten, look, undrawn)
     what of a day's food a person follows, by its column
+signs(line, held, thing, torn, going)
+    a line of what adds up by the day with its targets, its days that are not whole, today and the weekdays: the one place that puts them on
 part(...), bars(rows), sets(rows), line(...)
     the shapes, each with the most it may hold. A line with fewer than POINTS points is None
 aims(some, units, today, large, named)
@@ -20,18 +23,20 @@ cut(text), short(text), listed(names)
 Every number is worked out by the service that has it (food.day_sums, food.day_numbers, measure.day_of), app/whole.py says how much of
 one is known, and every word of one is app.formatting's."""
 from collections.abc import Callable, Iterable, Sequence
-from datetime import date
+from datetime import date, timedelta
+from itertools import groupby
 from typing import NamedTuple
 
-from app import formatting, links, measure_store, pieces, plots, rules, users, whole
+from app import day_rules, formatting, links, measure_store, pieces, plots, rules, users, whole
 from app.look import FOOD, STANDARD, Look
-from app.services import food, glance, goals, measure, measurements, subjects, targets
+from app.services import days, food, glance, goals, measure, measurements, subjects, targets
 
 NAME, WORDS = 64, 110  # the most letters of a name, and of any other words
 CUT = "…"  # the end of a name or of a person's words that were cut
 ROWS, FIRST = 5, 4  # the most rows of a picture, and how many stand there when there are more
 BLOCKS = 12  # the most sets in a row
 NEXT = 3  # the most entries of next
+THAT_DAY = "that day"  # how the words of a target name a day that is past
 POINTS = 5  # the fewest points of a line, on both cards: 2, 3 or 4 of a figure that only wobbles go straight up or down too often by chance
 COLUMN_OF = {"calories": "kcal", **{name: column for column, name in food.MACRO_NAMES.items()}}  # what a meal counts (app/look.py), by its column
 WORD_OF = {column: word for word, column in COLUMN_OF.items()}
@@ -135,6 +140,44 @@ def line(points: list[list], small, breaks: Iterable[dict] = (), goal: dict | No
             "each": each, "breaks": list(breaks), **({"gaps": list(gaps)} if gaps else {}), **({"by": by} if by else {}), **({"goal": goal} if goal else {}), **({"plans": list(plans)} if plans else {})}
 
 
+NAMED = 7  # marks that have room for their weekday under them
+SIDE_WORDS = {"under": "at most", "reach": "at least"}
+
+
+def signs(one: dict, held, thing: str, torn: Sequence[int] = (), going: bool = False) -> dict:
+    """A line of what adds up by the day, with what each day had for a target, and the weekday under each mark of a week. held: targets.held's. thing:
+    by its name in targets.OF. torn: the places of the marks that are not all of their day. going: whether the last mark is of today, and can still grow."""
+    marks = [date.fromisoformat(point[0]) for point in one["points"]]
+    names = ["Today" if day == held.today else formatting.weekday(day) for day in marks] if len(marks) <= NAMED else []
+    one = {**one, **({"torn": list(torn)} if torn else {}), **({"going": True} if going else {}), **({"names": names} if names else {})}
+    aims = [(held.aim(thing, day), "reach" if held.least(thing, day) else "under") for day in marks] if (
+        thing in targets.OF and targets.OF[thing].days == 1 and "goal" not in one) else []
+    if not any(aim is not None for aim, _ in aims):
+        return one
+    most = max(aim for aim, _ in aims if aim is not None)
+    return {**one, "high": max(one["high"], most * 1.04), "targets": [None if aim is None else [aim, side] for aim, side in aims],
+            "goal": _aimed_at(aims, marks, thing, held.today)}
+
+
+def _aimed_at(aims: list[tuple], marks: list[date], thing: str, today: date) -> dict:
+    """The last target some days had, in words, with the one before it, or the last day it held where it was taken away."""
+    runs = [(aim, side, [day for _, day in some][-1]) for (aim, side), some in groupby(zip(aims, marks), key=lambda at: at[0]) if aim is not None]
+    say, on = lambda v: formatting.show(v, targets.OF[thing].quantity), lambda day: formatting.days(day, day, today)  # noqa: E731
+    aim, side, until = runs[-1]
+    words = f"{SIDE_WORDS[side]} {say(aim)} a day"
+    if until != marks[-1]:
+        words += f" to {on(until)}"
+    elif len(runs) > 1:
+        before, way, ended = runs[-2]
+        words += f", {f'{SIDE_WORDS[way]} ' if way != side else ''}{say(before)} to {on(ended)}"
+    return {"name": _capital(targets.WORD), "number": aim, "words": words}
+
+
+def every_day(held: dict[date, tuple], first: date, last: date) -> list[tuple]:
+    """A mark for each day from first to last: (day, its number, its words), with none for a day that has no figure."""
+    return [held.get(day, (day, None, pieces.NO_FIGURE)) for day in (first + timedelta(days=n) for n in range((last - first).days + 1))]
+
+
 def empty(marks: Iterable[bool], each: str) -> list[str]:
     """The words for the marks of a line that have no figure: how many have nothing logged, and how many have an entry that may not be
     all of it. marks: for each of them, whether it has an entry. each: what 1 mark is of."""
@@ -203,14 +246,15 @@ def follows(s, user) -> dict[str, str]:
     return FOOD | {id_: name for id_, name in held.items() if id_ in goals}
 
 
-def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str]) -> list[Followed]:
+def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str], read: bool = False, today: date | None = None) -> list[Followed]:
     """See the module notes."""
-    today = users.today_for(user)
-    goals, over = targets.held(s, user, today).on(on), on < today
+    today = today or users.today_for(user)
+    goals, over = targets.held(s, user, today).on(on), THAT_DAY if on < today else ""
+    all_eaten = THAT_DAY if over else "today" if read and not day_rules.not_over(today, days.said(s, user.id, on, on, today).get(days.FOOD, {})) else ""
     eaten, moved = food._day_rows(s, user.id, on)
     mine = {e.id for e in new if isinstance(e, food.FoodEntry)}
     rows = of_food([e for e in eaten if e.id not in mine], [e for e in eaten if e.id in mine],
-                   food.day_numbers(user, eaten, moved, goals), look, undrawn, over)
+                   food.day_numbers(user, eaten, moved, goals), look, undrawn, all_eaten, read)
     for kind in dict.fromkeys(e.kind for e in new if isinstance(e, measure_store.Event) and e.kind in measure.ADDING):
         id_ = rules.link_name(kind)
         goal = goals.get(targets.OF[id_].column) if id_ in targets.OF else None
@@ -232,13 +276,13 @@ def adds_up(s, user, kind: str, new: list) -> tuple[whole.Sum, whole.Sum]:
             whole.Sum(whole.added([(now, False), (-was, False)]).value, 0, 0, len(held) - len(before)))
 
 
-def of_food(before: list, mine: list, day: dict, look: Look, undrawn: frozenset[str], over: bool) -> list[Followed]:
+def of_food(before: list, mine: list, day: dict, look: Look, undrawn: frozenset[str], over: str, read: bool = False) -> list[Followed]:
     """What is followed of a day's food: before and mine are its foods, those that were there and those just logged. day: food.day_numbers' of
-    them all. over: whether the day is past."""
+    them all. over: as _row has it. read: whether they were read, so that none of them is the meal just logged."""
     if not mine:
         return []
     was, now = food.day_sums(before), food.day_sums(mine)
-    meals = [(cut(meal.capitalize()) if part is before else f"This {meal}", part is mine, rows)
+    meals = [(cut(meal.capitalize()) if part is before or read else f"This {meal}", part is mine, rows)
              for part in (before, mine) for meal in rules.MEALS if (rows := [e for e in part if e.meal == meal])]
     out = []
     for column, (name, unit, value, said, _, goal, less, *_) in tracked(day, [*before, *mine], look, undrawn).items():
@@ -262,9 +306,10 @@ def _in_order(rows: list[Followed], look: Look) -> list[Followed]:
     return sorted(rows, key=lambda held: (held.row["id"] != first, "target" not in held.row))
 
 
-def _row(id_: str, name: str, unit: str, say: Callable[[float], str], was: whole.Sum, now: whole.Sum, goal, less: bool, over: bool,
+def _row(id_: str, name: str, unit: str, say: Callable[[float], str], was: whole.Sum, now: whole.Sum, goal, less: bool, over: str,
          entries: Sequence[dict] = ()) -> Followed:
-    """One thing over a day. A sum with nothing before it has no before. over: a day that is past has nothing left of it."""
+    """One thing over a day. A sum with nothing before it has no before. over: "" while the day goes on. One that is over has nothing left of
+    it, and over is then how its words name it."""
     day = whole.together(was, now)
     row = {"id": id_, "name": name, **({"before": whole.figure(was, unit, say)} if was.of else {}), "this": whole.figure(now, unit, say),
            "day": whole.figure(day, unit, say), **({"entries": list(entries)} if entries else {})}
@@ -282,10 +327,10 @@ def _row(id_: str, name: str, unit: str, say: Callable[[float], str], was: whole
         row["left"] = left
     said = left["words"] if id_ == "calories" else f"{left['words']} {name.lower()}"  # kcal says what it is of
     if there and not less:
-        return Followed(row, {"kind": "stands", "words": f"{name} target reached"})
+        return Followed(row, {"kind": "stands", "words": f"{name} {targets.WORD} reached"})
     if past:
-        return Followed(row, {"kind": "over", "words": _capital(f"{said} over {'the target that day' if over else 'today'}")})
-    return Followed(row, {"kind": "stands", "words": _capital(f"{said} under the target that day")} if over else
+        return Followed(row, {"kind": "over", "words": _capital(f"{said} over {f'the {targets.WORD} {over}' if over == THAT_DAY else 'today'}")})
+    return Followed(row, {"kind": "stands", "words": _capital(f"{said} under the {targets.WORD} {over}")} if over else
                     {"kind": "left", "words": _capital(f"{said} left today")})
 
 

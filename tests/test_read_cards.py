@@ -1,0 +1,381 @@
+"""The card of a read of days (app/services/read_cards.py): what comes for each kind of read, and the rules of its days, each by an
+example that goes wrong without it. The 11 made-up reads of the contract are in tests/fixtures/card_says/days.json. Synthetic data
+through the MCP endpoint, with no network. The clock is frozen and moved a minute a call."""
+import json
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import delete, select
+
+from app import db, look
+from app.models import User
+from app.want_store import PersonWant
+from app.services import log, looks, read_cards, targets
+from app.shape_store import TargetChange
+from app.weight_store import Weight
+from tests.card_shape import faults
+from tests.test_cards import DAY, ago, chat, food, rest, run, tape, texts, weigh  # noqa: F401 - chat is a fixture
+from tests.test_places import aim, examples, water, words
+from tests.test_places_log import limit
+from tests.test_rebirth_memory import choose, ok, site, switched  # noqa: F401 - fixtures
+from tests.test_web import seam, web_client  # noqa: F401 - fixtures
+
+WEEK = "11 to 17 Dec"
+
+
+def read(chat, card=True, **asked):
+    """The card of one read, held to the shape."""
+    answer = ok(log.get_log_page(chat.uid, climbs=True, **asked))
+    held = read_cards.of(chat.uid, "get_log", answer, None, card)
+    drawn = held.get("card", held)
+    assert not faults(json.loads(json.dumps(drawn)), DAY), drawn
+    return drawn
+
+
+def nothing(card):
+    return card == {"nothing": True}
+
+
+def part(chat, **asked):
+    [one] = read(chat, **asked)["parts"]
+    return one
+
+
+def line(card, name):
+    return next((one for one in card["lines"] if one["name"] == name), None)
+
+
+def eat(chat, n, kcal, grams=None, meal="dinner", what="Fish and rice", **more):
+    chat.send(**food((what, kcal, {**({} if grams is None else {"protein_g": grams, "macros_estimated": False}), **more}), n=n, meal=meal))
+    ok(chat.said)
+
+
+def said_of(chat, n, state):
+    chat.send(kind="day", date=ago(n), details={"about": "food", "state": state})
+    ok(chat.said)
+
+
+def before(chat, n=30, things=(), **settings):
+    """Targets that were set n days ago, so that the days since have them."""
+    chat.clock[0] -= timedelta(days=n)
+    if settings:
+        chat.settings(**settings)
+    for thing, value in things:
+        aim(chat, thing, value)
+    chat.clock[0] += timedelta(days=n)
+
+
+def since(chat, *changes):
+    """The targets as they were: (thing, value, how many days ago it was set, None for always)."""
+    with db.new_session() as s:
+        s.execute(delete(TargetChange).where(TargetChange.user_id == chat.uid))
+        for thing, value, n in changes:
+            s.add(TargetChange(user_id=chat.uid, name=targets.OF[thing].column, value=value, from_date=None if n is None else DAY - timedelta(days=n),
+                               created_at=db.utcnow()))
+        s.commit()
+
+
+def not_told(chat):
+    with db.new_session() as s:
+        s.add(PersonWant(user_id=chat.uid, name="missed", answer="when_asked", at=db.utcnow()))
+        s.commit()
+
+
+def graph(one):
+    [held] = one["picture"]["lines"]
+    return held
+
+
+# ================================================================ what comes for each read
+
+@pytest.mark.parametrize("name", [*examples("days")])
+def test_every_example_has_the_shape(name):
+    assert faults(examples("days")[name], DAY) == []
+
+
+def test_today_is_what_is_left_a_bar_for_each_thing_and_a_line_for_each_meal_and_other_entry(chat):
+    chat.settings(calorie_target_kcal=2300, protein_target_g=130)
+    eat(chat, 0, 560, 20, "breakfast", "Oats")
+    eat(chat, 0, 920, 72, "lunch", "Chicken")
+    chat.send(**weigh(74.2))
+    card = read(chat)
+    [one] = card["parts"]
+    assert (one["name"], one["answer"]["words"], one["compared"]) == ("Today", "820 kcal left", [])
+    assert [(row["name"], row["day"]["words"], row["stands"]) for row in one["picture"]["rows"]] == [("Calories", "1,480 kcal", "left"), ("Protein", "92 g", "left")]
+    assert [(held["name"], held["figure"]["words"]) for held in card["lines"]] == [("Body weight", "74.2 kg"), ("Breakfast", "560 kcal"), ("Lunch", "920 kcal")]
+
+
+def test_a_past_day_is_what_it_came_to_and_how_that_stood_to_the_target_of_that_day(chat):
+    before(chat, calorie_target_kcal=2300)
+    eat(chat, 1, 2720)
+    one = part(chat, date=ago(1))
+    assert (one["name"], one["answer"]["words"], words(one["compared"])) == ("16 Dec", "2,720 kcal", ["420 kcal over the target that day"])
+
+
+def test_today_said_to_be_all_is_over_and_nothing_is_left_of_it(chat):
+    chat.settings(calorie_target_kcal=2300)
+    eat(chat, 0, 1480)
+    said_of(chat, 0, "all")
+    one = read(chat)["parts"][0]
+    assert (one["name"], one["answer"]["words"], words(one["compared"])) == ("Today", "1,480 kcal", ["820 kcal under the target today"])
+
+
+def test_today_with_nothing_in_it_is_all_that_its_targets_leave(chat):
+    assert nothing(read(chat))
+    chat.settings(calorie_target_kcal=2300, protein_target_g=130)
+    aim(chat, "steps", 8000)
+    one = part(chat)
+    assert (one["answer"]["words"], words(one["compared"]), one["note"]) == ("2,300 kcal left", ["130 g protein left", "8,000 steps left"], "Nothing logged yet")
+    assert "picture" not in one
+
+
+def test_what_was_done_alone_on_a_day_is_the_card_as_after_a_log(chat):
+    chat.settings(calorie_target_kcal=2300)
+    chat.send(**run(3, 32, 3, name="Walk"))
+    one = part(chat, date=ago(3))
+    assert (one["name"], one["answer"]["words"]) == ("Outdoor Walk on 14 Dec", "3 km in 32:00")
+
+
+def test_past_days_with_nothing_draw_nothing(chat):
+    before(chat, calorie_target_kcal=2300)
+    assert nothing(read(chat, date=ago(3))) and nothing(read(chat, date=ago(3), days=7))
+
+
+def test_a_week_is_its_average_with_a_bar_a_day_and_the_same_weekdays_whatever_is_logged(chat):
+    before(chat, calorie_target_kcal=2300)
+    for n, kcal in ((5, 2200), (4, 2400), (3, 2100), (2, 2300), (1, 2000), (0, 900)):
+        eat(chat, n, kcal)
+    one = part(chat, days=7)
+    held = graph(one)
+    assert (one["name"], one["answer"]["words"], words(one["compared"])) == (f"Calories, {WEEK}", "2,200 kcal a day", ["Average of 5 full days", "Target met on 4 of 5 days"])
+    assert held["names"] == ["Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Today"] and held["points"][0][1] is None
+    assert held["going"] is True and held["points"][-1][2] == "900 kcal so far" and held["gaps"] == ["1 day has nothing logged"]
+
+
+def test_a_longer_read_has_no_weekdays_and_no_empty_mark_at_an_end(chat):
+    for n in range(2, 11):
+        eat(chat, n, 2000)
+    held = graph(part(chat, days=14))
+    assert "names" not in held and (held["points"][0][0], held["points"][-1][0]) == (ago(10), ago(2)) and "going" not in held
+
+
+@pytest.mark.parametrize("full", [1, 2, 3, 4])
+def test_with_too_few_days_for_a_picture_each_is_a_row_and_from_4_the_average_is_there_too(chat, full):
+    for n in range(1, full + 1):
+        eat(chat, n, 2000)
+    one = part(chat, days=7)
+    assert "picture" not in one and [row["name"] for row in one["compared"] if "now" in row] == [f"{17 - n} Dec" for n in range(full, 0, -1)]
+    assert one["answer"]["words"] == ("2,000 kcal a day" if full == 4 else f"{full} of 7 days logged")
+    assert words(one["next"]) == ([] if full == 4 else [f"An average needs 4 full days, {full} so far"])
+
+
+def test_days_with_no_food_are_about_the_first_other_thing_and_the_rest_are_lines(chat):
+    for n in (5, 3):
+        chat.send(**chat.lifts("Bench Press", 80, n=n))
+    chat.send(**run(5, 30, 4))
+    chat.send(**weigh(74.6, 5))
+    chat.send(**weigh(74.2, 1))
+    card = read(chat, days=7)
+    [one] = card["parts"]
+    assert (one["name"], one["answer"]["words"], one["note"]) == (f"Workouts, {WEEK}", "2", "12 and 14 Dec")
+    assert [(held["name"], held["figure"]["words"]) for held in card["lines"]] == [("Cardio", "30 min"), ("Body weight", "74.2 kg")]
+    assert card["lines"][1]["was"]["words"] == "74.6 kg"
+
+
+def test_one_other_thing_alone_is_the_card_and_is_not_called_corrected(chat):
+    chat.send(**weigh(74.6, 5))
+    chat.send(**weigh(74.2, 1))
+    one = part(chat, days=7)
+    assert (one["name"], one["answer"]["words"], words(one["compared"])) == (f"Body weight, {WEEK}", "74.2 kg", ["It was 74.6 kg"])
+
+
+def test_a_workout_of_today_alone_says_its_day(chat):
+    chat.send(**chat.lifts("Bench Press", 80))
+    assert part(chat, days=7)["note"] == "Today"
+
+
+@pytest.mark.parametrize("sent, told", [(tape("waist", 81), "Waist"), (tape("sleep_hours", 7.5), "Sleep"), (rest(0), None),
+                                        ({"kind": "climb", "details": {"grade": "V4", "scale": "V", "completed": True}}, "Climbs")])
+def test_whatever_a_person_keeps_has_a_line_beside_their_food(chat, sent, told):
+    for n in range(1, 6):
+        eat(chat, n, 2000)
+    chat.send(**sent)
+    ok(chat.said)
+    card = read(chat, days=7)
+    assert len(card["lines"]) == 1 and (told is None or card["lines"][0]["name"] == told), card["lines"]
+
+
+def test_no_card_where_the_assistant_says_so_where_cards_are_off_and_for_an_error(chat):
+    eat(chat, 0, 900)
+    assert nothing(read(chat, card=False)) and not nothing(read(chat))
+    assert read_cards.of(chat.uid, "get_log", {"error": "invalid_date"}, None) == {"nothing": True}
+    ok(looks.set_look(chat.uid, {"keep": True, "cards": "never"}, "claude"))
+    assert nothing(read(chat))
+
+
+def test_a_card_that_cannot_be_worked_out_costs_nothing_but_the_card(chat, monkeypatch, logs):
+    def broken(*args, **more):
+        raise RuntimeError("Salmon 312")
+    eat(chat, 0, 900, what="Salmon")
+    answer = ok(log.get_log_page(chat.uid))
+    monkeypatch.setattr(read_cards.places, "followed", broken)
+    assert read_cards.of(chat.uid, "get_log", answer, None) is None
+    assert "A card could not be worked out" in logs.text and "Salmon" not in logs.text
+
+
+# ================================================================ the rules of the days
+
+def test_the_average_the_count_and_the_bars_are_of_the_same_days_with_a_target_or_without(chat):
+    before(chat, 4, things=[("steps", 8000)])
+    for n in range(1, 8):
+        chat.send(**tape("steps", 9000 if n > 1 else 5000), date=ago(n))
+    one = part(chat, date=ago(1), days=7)
+    assert len(graph(one)["points"]) == 7 and words(one["compared"]) == ["Average of 7 full days", "Target met on 3 of 4 days"]
+    assert graph(one)["targets"] == [None] * 3 + [[8000, "reach"]] * 4
+
+
+def test_a_target_that_changed_and_one_that_was_taken_away_say_until_when(chat):
+    chat.settings(calorie_target_kcal=2100)
+    for n in range(0, 7):
+        eat(chat, n, 2000)
+    since(chat, ("food", 2500, None), ("food", 2100, 3))
+    held = graph(part(chat, days=7))
+    assert held["targets"] == [[2500, "under"]] * 3 + [[2100, "under"]] * 4 and held["goal"]["words"] == "at most 2,100 kcal a day, 2,500 kcal to 13 Dec"
+    chat.settings(calorie_target_kcal=None)
+    since(chat, ("food", 2500, None), ("food", None, 3))
+    held = graph(part(chat, days=7))
+    assert held["targets"] == [[2500, "under"]] * 3 + [None] * 4 and held["goal"]["words"] == "at most 2,500 kcal a day to 13 Dec"
+    since(chat, ("food", 2500, None), ("food", None, 5), ("food", 2100, 2))
+    chat.settings(calorie_target_kcal=2100)
+    held = graph(part(chat, days=7))
+    assert [one and one[0] for one in held["targets"]][:4] == [2500, None, None, None] and held["targets"][-1] == [2100, "under"]
+
+
+def test_nothing_eaten_is_0_and_counts_and_is_not_nothing_logged(chat):
+    for n in (1, 2, 3, 4, 5):
+        eat(chat, n, 2000)
+    said_of(chat, 6, "nothing")
+    one = part(chat, days=7)
+    assert one["answer"]["value"] == pytest.approx(1666.7) and words(one["compared"])[0] == "Average of 6 full days"
+    assert graph(one)["points"][0][1] == 0 and graph(one)["gaps"] == ["1 day has nothing logged"]
+
+
+def test_an_entry_with_no_known_figure_is_not_an_empty_day_and_the_card_is_about_what_is_known(chat):
+    ok(looks.set_look(chat.uid, {"keep": True, "lead": "protein"}, "claude"))
+    for n in range(1, 7):
+        eat(chat, n, 2000)
+    assert part(chat, days=7)["id"] == "calories"
+    chat.settings(protein_target_g=100)
+    for n in range(2, 7):
+        eat(chat, n, 200, 60, "breakfast", "Eggs")
+    held = read(chat, days=7)["parts"][0]
+    assert held["id"] == "protein" and "nothing logged" not in " ".join(graph(held)["gaps"][1:])
+    assert any("may not be complete" in gap for gap in graph(held)["gaps"])
+
+
+def test_half_a_day_of_food_tears_no_other_bar(chat):
+    before(chat, calorie_target_kcal=2300, things=[("water", 2500)])
+    eat(chat, 1, 900)
+    said_of(chat, 1, "part")
+    chat.send(**water(2600), date=ago(1))
+    one = read(chat, date=ago(1))["parts"][0]
+    assert {row["name"]: row.get("torn", False) for row in one["picture"]["rows"]} == {"Calories": True, "Water": False}
+    assert (one["answer"]["words"], one["note"], one["compared"]) == ("900 kcal", "Only part logged", [])
+
+
+def test_a_day_that_is_not_whole_is_not_held_against_its_target_in_a_row_or_a_bar(chat):
+    before(chat, calorie_target_kcal=2300)
+    eat(chat, 1, 2000)
+    eat(chat, 2, 900)
+    said_of(chat, 2, "part")
+    eat(chat, 0, 500)
+    rows = {row["name"]: row for row in part(chat, days=7)["compared"]}
+    assert rows["16 Dec"]["stands"] == "reached" and not {"target", "stands"} & {*rows["15 Dec"], *rows["17 Dec"]}
+    assert rows["15 Dec"]["now"]["note"] == "Only part logged" and rows["17 Dec"]["now"]["words"] == "500 kcal so far"
+
+
+def test_what_is_dated_after_today_is_today_s(chat):
+    chat.settings(calorie_target_kcal=2300)
+    eat(chat, 0, 900)
+    chat.send(**weigh(74.2))
+    with db.session_scope() as s:
+        row = s.scalar(select(Weight).where(Weight.user_id == chat.uid))
+        row.date = DAY + timedelta(days=1)
+    assert line(read(chat), "Body weight")["figure"]["words"] == "74.2 kg"
+
+
+def test_an_average_says_its_full_days_and_its_estimate_on_a_line_too(chat):
+    for n in range(1, 6):
+        eat(chat, n, 2000, 100, estimated=n == 5, portion="a plate")
+    card = read(chat, days=7)
+    assert card["parts"][0]["answer"]["note"] == "400 kcal of it estimated"
+    assert (line(card, "Protein")["figure"]["words"], line(card, "Protein")["words"]) == ("100 g a day", "Average of 5 full days")
+
+
+def test_a_miss_is_told_only_to_who_wants_it_told_on_a_day_and_on_a_week(chat):
+    before(chat, calorie_target_kcal=2300)
+    for n in range(1, 6):
+        eat(chat, n, 2720)
+    not_told(chat)
+    day, week = read(chat, date=ago(1))["parts"][0], part(chat, days=7)
+    assert (day["compared"], day["picture"]["rows"][0]["stands"]) == ([], "over") and words(week["compared"]) == ["Average of 5 full days"]
+
+
+@pytest.mark.parametrize("thing, value, day, said", [("steps", 8000, 9000, "9,000 steps a day"), ("water", 2500, 2600, "2,600 ml a day"), ("sleep", 8, 7.5, "7.5 h a day")])
+def test_a_figure_is_said_by_its_own_unit(chat, thing, value, day, said):
+    aim(chat, thing, value)
+    kind = targets.OF[thing].measured
+    for n in range(1, 6):
+        chat.send(**tape(kind, day), date=ago(n))
+    held = read(chat, days=7)
+    [one] = held["parts"]
+    assert said in {words_ for words_ in texts(held)} and one
+
+
+def test_what_is_never_brought_up_is_in_no_count_and_no_name(chat):
+    chat.settings(calorie_target_kcal=2300)
+    eat(chat, 1, 2000, 100)
+    chat.send(**weigh(74.2, 1))
+    limit(chat, "weight")
+    assert "weight" not in " ".join(texts(read(chat, date=ago(1)))).lower()
+    limit(chat, "calories")
+    assert "kcal" not in " ".join(texts(read(chat, date=ago(1)) | {"days": read(chat, days=7)}))
+
+
+def test_a_day_whose_only_entry_is_never_brought_up_is_not_said_to_be_empty(chat):
+    chat.settings(calorie_target_kcal=2300)
+    chat.send(**weigh(74.2))
+    limit(chat, "weight")
+    one = part(chat)
+    assert one["answer"]["words"] == "2,300 kcal left" and "note" not in one
+
+
+@pytest.mark.parametrize("off, limit_, reach", [(0, "reached", "reached"), (-1, "reached", "left"), (1, "over", "reached")])
+def test_on_the_line_1_under_and_1_over_for_both_sides(chat, off, limit_, reach):
+    before(chat, calorie_target_kcal=2000, protein_target_g=100)
+    eat(chat, 1, 2000 + off, 100 + off)
+    rows = {row["id"]: row["stands"] for row in read(chat, date=ago(1))["parts"][0]["picture"]["rows"]}
+    assert rows == {"calories": limit_, "protein": reach}
+
+
+def test_a_day_has_the_same_sums_as_the_card_after_its_last_log(chat):
+    chat.settings(calorie_target_kcal=2300, protein_target_g=130)
+    eat(chat, 0, 560, 20, "breakfast")
+    eat(chat, 0, 920, 72, "lunch")
+    logged = {row["id"]: row["day"] for row in chat.card["card"]["parts"][0]["picture"]["rows"]}
+    assert {row["id"]: row["day"] for row in read(chat)["parts"][0]["picture"]["rows"]} == logged
+
+
+def test_midnight_between_the_read_and_the_card_leaves_the_day_that_was_read(chat):
+    eat(chat, 0, 900)
+    answer = ok(log.get_log_page(chat.uid))
+    chat.clock[0] += timedelta(days=1)
+    [one] = read_cards.of(chat.uid, "get_log", answer, None)["card"]["parts"]
+    assert (one["name"], one["answer"]["words"]) == ("17 Dec", "900 kcal")
+
+
+def test_a_short_look_has_the_words_and_no_picture(chat):
+    ok(looks.set_look(chat.uid, {"keep": True, "size": "short"}, "claude"))
+    for n in range(0, 6):
+        eat(chat, n, 2000)
+    assert "picture" not in read(chat)["parts"][0] and "picture" not in part(chat, days=7) and look.STANDARD.size == "full"

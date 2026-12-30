@@ -1,6 +1,8 @@
 """Both cards in a dark and in a light chat app, in Chromium: what shows round a card's corners is the app's own ground, never a
 ground of the page's. The page is light or dark as the app says it is (app/cards/theme.js)."""
+import json
 import zlib
+from pathlib import Path
 
 import pytest
 
@@ -81,3 +83,22 @@ def test_before_the_app_has_said_which_the_page_is_as_the_device_is(shown, which
         page = shown(which, device, device, said)
         assert colour(page, 0, 0) == GROUND[device]
         assert page.frames[-1].evaluate("document.documentElement.style.colorScheme") == ""
+
+
+# ================================================================ the cards of days, by their own examples
+
+DAYS = json.loads((Path(__file__).parents[1] / "fixtures" / "card_says" / "days.json").read_text(encoding="utf-8"))
+NEW = {name: (cards.PAGE, held) for name, held in DAYS.items() if name.startswith(("day 1", "day 3", "week 2", "14 days"))}
+
+
+@pytest.mark.parametrize("app", list(GROUND))
+@pytest.mark.parametrize("device", list(GROUND))
+@pytest.mark.parametrize("name", list(NEW))
+def test_round_all_4_corners_of_a_card_of_days_is_the_apps_own_ground(shown, monkeypatch, name, app, device):
+    page_, one = NEW[name]
+    monkeypatch.setitem(PAGES, name, (page_, {"card": one}))
+    page = shown(name, app, device)
+    page.set_viewport_size({"width": 358, "height": 1600})
+    tall = page.evaluate("document.querySelector('iframe').getBoundingClientRect().height")
+    assert [colour(page, x, y) for x in (0, 357) for y in (0, int(tall) - 1)] == [GROUND[app]] * 4
+    assert colour(page, 30, 4) == CARD

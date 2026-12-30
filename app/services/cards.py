@@ -103,6 +103,11 @@ def example(user_id: int, function: str, out: dict, started_at: datetime) -> dic
         return None
 
 
+def kinds() -> dict[str, type]:
+    """{kind: its model} of every entry a line is made of."""
+    return {**entries.entry_kinds(), "climb": fitness_store.ActivityClimb, day_facts.KIND: day_facts.Said, **happened.MODELS}
+
+
 def _line(mark: str, name: str, words: str = "", figure: str = "") -> dict:
     return {"mark": mark, "name": name, **({"words": words} if words else {}), **({"figure": figure} if figure else {})}
 
@@ -265,7 +270,7 @@ class _Card:
                                        **dict(zip(rules.MACROS, grams))) for meal, what, much, kcal, grams in EXAMPLE_FOOD]
         aims = targets.as_aims({column: None if value is None else EXAMPLE_GOALS.get(column) for column, value in kept.items()}, kept.up, kept.words)
         mine, before = [e for e in eaten if e.meal == "dinner"], [e for e in eaten if e.meal != "dinner"]
-        held = places.of_food(before, mine, food.day_numbers(self.user, eaten, [], aims), self.look, self.undrawn, False)
+        held = places.of_food(before, mine, food.day_numbers(self.user, eaten, [], aims), self.look, self.undrawn, "")
         parts = [{**part, "name": f"Example: {part['name']}"} for part in (self._meal(self.today, mine, held), self._example_lift())]
         return {"parts": parts, "lines": [], **self._looks()}
 
@@ -329,7 +334,7 @@ class _Card:
         ids: dict[str, set] = {}
         for kind, entry in (key for row in rows for key in self._keys(row)):
             ids.setdefault(kind, set()).add(entry)
-        models = {**entries.entry_kinds(), "climb": fitness_store.ActivityClimb, day_facts.KIND: day_facts.Said, **happened.MODELS}
+        models = kinds()
         return {(kind, e.id): e for kind, some in ids.items() if kind in models for e in self.s.scalars(
             select(models[kind]).where(models[kind].user_id == self.user.id, models[kind].id.in_(some)))}
 

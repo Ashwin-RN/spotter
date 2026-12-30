@@ -55,6 +55,7 @@ class Target(NamedTuple):
     turns: str | None = None
 
 
+WORD = "target"  # what a person reads for a number to hold over a day or a week. A goal is what they are on the way to
 SIDES = {"or less": operator.le, "or more": operator.ge}
 WAYS = {"down": "or less", "up": "or more"}  # as a direction is kept, for the side it is
 WAY_OF = {side: way for way, side in WAYS.items()}
@@ -112,6 +113,11 @@ def said(thing: str, value: float, side: str) -> str:
         word = word if value == 1 else thing
     per = "a week" if target.days == 7 else "a day"
     return " ".join(filter(None, (formatting.show(value, target.quantity), word, per, side)))
+
+
+def left(thing: str, value: float) -> str:
+    """"2,300 kcal left", "130 g protein left", "4,000 steps left"."""
+    return " ".join(filter(None, (formatting.show(value, OF[thing].quantity), NAMED.get(thing, "").removeprefix("of "), "left")))
 
 
 def turning(s, user: User, today: date, kind: str) -> dict[str, tuple[float, str, str]]:

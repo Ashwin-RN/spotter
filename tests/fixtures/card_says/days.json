@@ -1,0 +1,1555 @@
+{
+ "week 1: a day past the limit, today still going": {
+  "parts": [
+   {
+    "id": "calories",
+    "name": "Calories, 11 to 17 Dec",
+    "answer": {
+     "value": 2273.0,
+     "unit": "kcal",
+     "words": "2,273 kcal a day",
+     "estimated": 453.3,
+     "without": 0,
+     "of": 6,
+     "note": "453 kcal of it estimated"
+    },
+    "compared": [
+     {
+      "kind": "now",
+      "words": "Average of 6 full days"
+     },
+     {
+      "kind": "target",
+      "words": "Target met on 5 of 6 days"
+     }
+    ],
+    "next": [],
+    "picture": {
+     "kind": "line",
+     "lines": [
+      {
+       "points": [
+        [
+         "2026-12-11",
+         2230,
+         "2,230 kcal",
+         "11 Dec"
+        ],
+        [
+         "2026-12-12",
+         2720,
+         "2,720 kcal",
+         "12 Dec"
+        ],
+        [
+         "2026-12-13",
+         2140,
+         "2,140 kcal",
+         "13 Dec"
+        ],
+        [
+         "2026-12-14",
+         2230,
+         "2,230 kcal",
+         "14 Dec"
+        ],
+        [
+         "2026-12-15",
+         2050,
+         "2,050 kcal",
+         "15 Dec"
+        ],
+        [
+         "2026-12-16",
+         2268,
+         "2,268 kcal",
+         "16 Dec"
+        ],
+        [
+         "2026-12-17",
+         1480,
+         "1,480 kcal so far",
+         "17 Dec"
+        ]
+       ],
+       "low": 0.0,
+       "high": 2720.0,
+       "adds": true,
+       "each": "day",
+       "breaks": [],
+       "going": true,
+       "names": [
+        "Fri",
+        "Sat",
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Today"
+       ],
+       "targets": [
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ]
+       ],
+       "goal": {
+        "name": "Target",
+        "number": 2300,
+        "words": "at most 2,300 kcal a day"
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "lines": [
+   {
+    "mark": "same",
+    "name": "Protein",
+    "figure": {
+     "value": 122.5,
+     "unit": "g",
+     "words": "122.5 g a day",
+     "estimated": 19.7,
+     "without": 0,
+     "of": 6,
+     "note": "19.7 g of it estimated"
+    },
+    "words": "Target met on 3 of 6 days"
+   },
+   {
+    "mark": "same",
+    "name": "Workouts",
+    "figure": {
+     "value": 3,
+     "unit": "workouts",
+     "words": "3",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    },
+    "words": "12, 14 and 16 Dec"
+   },
+   {
+    "mark": "same",
+    "name": "Body weight",
+    "figure": {
+     "value": 74.2,
+     "unit": "kg",
+     "words": "74.2 kg",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    },
+    "was": {
+     "value": 74.6,
+     "unit": "kg",
+     "words": "74.6 kg",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    }
+   }
+  ]
+ },
+ "week 2: a goal that changed, a day not whole, a day with nothing logged": {
+  "parts": [
+   {
+    "id": "calories",
+    "name": "Calories, 11 to 17 Dec",
+    "answer": {
+     "value": 2277.5,
+     "unit": "kcal",
+     "words": "2,278 kcal a day",
+     "estimated": 0.0,
+     "without": 0,
+     "of": 4
+    },
+    "compared": [
+     {
+      "kind": "now",
+      "words": "Average of 4 full days"
+     },
+     {
+      "kind": "target",
+      "words": "Target met on 3 of 4 days"
+     }
+    ],
+    "next": [],
+    "picture": {
+     "kind": "line",
+     "lines": [
+      {
+       "points": [
+        [
+         "2026-12-11",
+         2430,
+         "2,430 kcal",
+         "11 Dec"
+        ],
+        [
+         "2026-12-12",
+         900,
+         "900 kcal",
+         "12 Dec"
+        ],
+        [
+         "2026-12-13",
+         2380,
+         "2,380 kcal",
+         "13 Dec"
+        ],
+        [
+         "2026-12-14",
+         null,
+         "No figure",
+         "14 Dec"
+        ],
+        [
+         "2026-12-15",
+         2060,
+         "2,060 kcal",
+         "15 Dec"
+        ],
+        [
+         "2026-12-16",
+         2240,
+         "2,240 kcal",
+         "16 Dec"
+        ],
+        [
+         "2026-12-17",
+         640,
+         "640 kcal so far",
+         "17 Dec"
+        ]
+       ],
+       "low": 0.0,
+       "high": 2600.0,
+       "adds": true,
+       "each": "day",
+       "breaks": [],
+       "gaps": [
+        "1 day has nothing logged",
+        "1 day may not be complete"
+       ],
+       "torn": [
+        1
+       ],
+       "going": true,
+       "names": [
+        "Fri",
+        "Sat",
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Today"
+       ],
+       "targets": [
+        [
+         2500,
+         "under"
+        ],
+        [
+         2500,
+         "under"
+        ],
+        [
+         2500,
+         "under"
+        ],
+        [
+         2100,
+         "under"
+        ],
+        [
+         2100,
+         "under"
+        ],
+        [
+         2100,
+         "under"
+        ],
+        [
+         2100,
+         "under"
+        ]
+       ],
+       "goal": {
+        "name": "Target",
+        "number": 2100,
+        "words": "at most 2,100 kcal a day, 2,500 kcal to 13 Dec"
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "lines": [
+   {
+    "mark": "same",
+    "name": "Cardio",
+    "figure": {
+     "value": 85.0,
+     "unit": "min",
+     "words": "85 min",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    },
+    "words": "Outdoor Run, Outdoor Walk"
+   }
+  ]
+ },
+ "week 3: a number to reach, passed on 2 days": {
+  "parts": [
+   {
+    "id": "protein",
+    "name": "Protein, 11 to 17 Dec",
+    "answer": {
+     "value": 134.0,
+     "unit": "g",
+     "words": "134 g a day",
+     "estimated": 19.7,
+     "without": 0,
+     "of": 6,
+     "note": "19.7 g of it estimated"
+    },
+    "compared": [
+     {
+      "kind": "now",
+      "words": "Average of 6 full days"
+     },
+     {
+      "kind": "target",
+      "words": "Target met on 4 of 6 days"
+     }
+    ],
+    "next": [],
+    "picture": {
+     "kind": "line",
+     "lines": [
+      {
+       "points": [
+        [
+         "2026-12-11",
+         131.0,
+         "131 g",
+         "11 Dec"
+        ],
+        [
+         "2026-12-12",
+         118.0,
+         "118 g",
+         "12 Dec"
+        ],
+        [
+         "2026-12-13",
+         172.0,
+         "172 g",
+         "13 Dec"
+        ],
+        [
+         "2026-12-14",
+         130.0,
+         "130 g",
+         "14 Dec"
+        ],
+        [
+         "2026-12-15",
+         96.0,
+         "96 g",
+         "15 Dec"
+        ],
+        [
+         "2026-12-16",
+         157.0,
+         "157 g",
+         "16 Dec"
+        ],
+        [
+         "2026-12-17",
+         61.0,
+         "61 g so far",
+         "17 Dec"
+        ]
+       ],
+       "low": 0.0,
+       "high": 172.0,
+       "adds": true,
+       "each": "day",
+       "breaks": [],
+       "going": true,
+       "names": [
+        "Fri",
+        "Sat",
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Today"
+       ],
+       "targets": [
+        [
+         130,
+         "reach"
+        ],
+        [
+         130,
+         "reach"
+        ],
+        [
+         130,
+         "reach"
+        ],
+        [
+         130,
+         "reach"
+        ],
+        [
+         130,
+         "reach"
+        ],
+        [
+         130,
+         "reach"
+        ],
+        [
+         130,
+         "reach"
+        ]
+       ],
+       "goal": {
+        "name": "Target",
+        "number": 130,
+        "words": "at least 130 g a day"
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "lines": [
+   {
+    "mark": "same",
+    "name": "Calories",
+    "figure": {
+     "value": 2000.0,
+     "unit": "kcal",
+     "words": "2,000 kcal a day",
+     "estimated": 333.3,
+     "without": 0,
+     "of": 6,
+     "note": "333 kcal of it estimated"
+    },
+    "words": "Average of 6 full days"
+   }
+  ]
+ },
+ "week 4: 2 days logged": {
+  "parts": [
+   {
+    "id": "calories",
+    "name": "Calories, 11 to 17 Dec",
+    "answer": {
+     "words": "2 of 7 days logged"
+    },
+    "compared": [
+     {
+      "id": "2026-12-15",
+      "name": "15 Dec",
+      "now": {
+       "value": 2050,
+       "unit": "kcal",
+       "words": "2,050 kcal",
+       "estimated": 0,
+       "without": 0,
+       "of": 2
+      },
+      "target": {
+       "value": 2300,
+       "unit": "kcal",
+       "words": "2,300 kcal",
+       "estimated": 0,
+       "without": 0,
+       "of": 1
+      },
+      "side": "under",
+      "stands": "reached"
+     },
+     {
+      "id": "2026-12-16",
+      "name": "16 Dec",
+      "now": {
+       "value": 2480,
+       "unit": "kcal",
+       "words": "2,480 kcal",
+       "estimated": 0,
+       "without": 0,
+       "of": 2
+      },
+      "target": {
+       "value": 2300,
+       "unit": "kcal",
+       "words": "2,300 kcal",
+       "estimated": 0,
+       "without": 0,
+       "of": 1
+      },
+      "side": "under",
+      "stands": "over"
+     }
+    ],
+    "next": [
+     {
+      "kind": "log",
+      "words": "An average needs 4 full days, 2 so far"
+     }
+    ]
+   }
+  ],
+  "lines": [
+   {
+    "mark": "same",
+    "name": "Workouts",
+    "figure": {
+     "value": 1,
+     "unit": "workouts",
+     "words": "1",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    },
+    "words": "15 Dec"
+   }
+  ]
+ },
+ "week 5: no food in it": {
+  "parts": [
+   {
+    "id": "workouts",
+    "name": "Workouts, 11 to 17 Dec",
+    "answer": {
+     "value": 3,
+     "unit": "workouts",
+     "words": "3",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    },
+    "compared": [],
+    "next": [],
+    "note": "12, 14 and 16 Dec"
+   }
+  ],
+  "lines": [
+   {
+    "mark": "same",
+    "name": "Cardio",
+    "figure": {
+     "value": 60.0,
+     "unit": "min",
+     "words": "60 min",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    },
+    "words": "Outdoor Run, Outdoor Walk"
+   },
+   {
+    "mark": "same",
+    "name": "Body weight",
+    "figure": {
+     "value": 74.2,
+     "unit": "kg",
+     "words": "74.2 kg",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    },
+    "was": {
+     "value": 74.6,
+     "unit": "kg",
+     "words": "74.6 kg",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    }
+   }
+  ]
+ },
+ "14 days": {
+  "parts": [
+   {
+    "id": "calories",
+    "name": "Calories, 4 to 17 Dec",
+    "answer": {
+     "value": 2229.2,
+     "unit": "kcal",
+     "words": "2,229 kcal a day",
+     "estimated": 226.7,
+     "without": 0,
+     "of": 12,
+     "note": "227 kcal of it estimated"
+    },
+    "compared": [
+     {
+      "kind": "now",
+      "words": "Average of 12 full days"
+     },
+     {
+      "kind": "target",
+      "words": "Target met on 9 of 12 days"
+     }
+    ],
+    "next": [],
+    "picture": {
+     "kind": "line",
+     "lines": [
+      {
+       "points": [
+        [
+         "2026-12-04",
+         2210,
+         "2,210 kcal",
+         "4 Dec"
+        ],
+        [
+         "2026-12-05",
+         2350,
+         "2,350 kcal",
+         "5 Dec"
+        ],
+        [
+         "2026-12-06",
+         2100,
+         "2,100 kcal",
+         "6 Dec"
+        ],
+        [
+         "2026-12-07",
+         2480,
+         "2,480 kcal",
+         "7 Dec"
+        ],
+        [
+         "2026-12-08",
+         2240,
+         "2,240 kcal",
+         "8 Dec"
+        ],
+        [
+         "2026-12-09",
+         2190,
+         "2,190 kcal",
+         "9 Dec"
+        ],
+        [
+         "2026-12-10",
+         null,
+         "No figure",
+         "10 Dec"
+        ],
+        [
+         "2026-12-11",
+         2230,
+         "2,230 kcal",
+         "11 Dec"
+        ],
+        [
+         "2026-12-12",
+         2720,
+         "2,720 kcal",
+         "12 Dec"
+        ],
+        [
+         "2026-12-13",
+         2140,
+         "2,140 kcal",
+         "13 Dec"
+        ],
+        [
+         "2026-12-14",
+         2230,
+         "2,230 kcal",
+         "14 Dec"
+        ],
+        [
+         "2026-12-15",
+         2050,
+         "2,050 kcal",
+         "15 Dec"
+        ],
+        [
+         "2026-12-16",
+         1810,
+         "1,810 kcal",
+         "16 Dec"
+        ],
+        [
+         "2026-12-17",
+         1480,
+         "1,480 kcal so far",
+         "17 Dec"
+        ]
+       ],
+       "low": 0.0,
+       "high": 2720.0,
+       "adds": true,
+       "each": "day",
+       "breaks": [],
+       "gaps": [
+        "1 day has nothing logged"
+       ],
+       "going": true,
+       "targets": [
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ],
+        [
+         2300,
+         "under"
+        ]
+       ],
+       "goal": {
+        "name": "Target",
+        "number": 2300,
+        "words": "at most 2,300 kcal a day"
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "lines": []
+ },
+ "day 1: today, what is left": {
+  "parts": [
+   {
+    "id": "day",
+    "name": "Today",
+    "answer": {
+     "words": "About 820 kcal left"
+    },
+    "compared": [],
+    "next": [],
+    "picture": {
+     "kind": "bars",
+     "rows": [
+      {
+       "id": "calories",
+       "name": "Calories",
+       "this": {
+        "value": 1480,
+        "unit": "kcal",
+        "words": "1,480 kcal",
+        "estimated": 920,
+        "without": 0,
+        "of": 2,
+        "note": "920 kcal of it estimated"
+       },
+       "day": {
+        "value": 1480,
+        "unit": "kcal",
+        "words": "1,480 kcal",
+        "estimated": 920,
+        "without": 0,
+        "of": 2,
+        "note": "920 kcal of it estimated"
+       },
+       "entries": [
+        {
+         "name": "Breakfast",
+         "figure": {
+          "value": 560,
+          "unit": "kcal",
+          "words": "560 kcal",
+          "estimated": 0,
+          "without": 0,
+          "of": 1
+         },
+         "new": true,
+         "rows": [
+          [
+           "Oats, banana, 2 eggs",
+           "amount not logged",
+           "560 kcal"
+          ]
+         ]
+        },
+        {
+         "name": "Lunch",
+         "figure": {
+          "value": 920,
+          "unit": "kcal",
+          "words": "920 kcal",
+          "estimated": 920,
+          "without": 0,
+          "of": 1,
+          "note": "Estimated"
+         },
+         "new": true,
+         "rows": [
+          [
+           "Chicken and rice",
+           "a plate",
+           "920 kcal"
+          ]
+         ]
+        }
+       ],
+       "target": {
+        "value": 2300,
+        "unit": "kcal",
+        "words": "2,300 kcal",
+        "estimated": 0,
+        "without": 0,
+        "of": 1
+       },
+       "side": "under",
+       "stands": "left",
+       "left": {
+        "value": 820.0,
+        "unit": "kcal",
+        "words": "about 820 kcal",
+        "estimated": 0,
+        "without": 0,
+        "of": 1
+       }
+      },
+      {
+       "id": "protein",
+       "name": "Protein",
+       "this": {
+        "value": 92.0,
+        "unit": "g",
+        "words": "92 g",
+        "estimated": 72.0,
+        "without": 0,
+        "of": 2,
+        "note": "72 g of it estimated"
+       },
+       "day": {
+        "value": 92.0,
+        "unit": "g",
+        "words": "92 g",
+        "estimated": 72.0,
+        "without": 0,
+        "of": 2,
+        "note": "72 g of it estimated"
+       },
+       "entries": [
+        {
+         "name": "Breakfast",
+         "figure": {
+          "value": 20.0,
+          "unit": "g",
+          "words": "20 g",
+          "estimated": 0,
+          "without": 0,
+          "of": 1
+         },
+         "new": true,
+         "rows": [
+          [
+           "Oats, banana, 2 eggs",
+           "amount not logged",
+           "20 g"
+          ]
+         ]
+        },
+        {
+         "name": "Lunch",
+         "figure": {
+          "value": 72.0,
+          "unit": "g",
+          "words": "72 g",
+          "estimated": 72.0,
+          "without": 0,
+          "of": 1,
+          "note": "Estimated"
+         },
+         "new": true,
+         "rows": [
+          [
+           "Chicken and rice",
+           "a plate",
+           "72 g"
+          ]
+         ]
+        }
+       ],
+       "target": {
+        "value": 130,
+        "unit": "g",
+        "words": "130 g",
+        "estimated": 0,
+        "without": 0,
+        "of": 1
+       },
+       "side": "reach",
+       "stands": "left",
+       "left": {
+        "value": 38.0,
+        "unit": "g",
+        "words": "about 38 g",
+        "estimated": 0,
+        "without": 0,
+        "of": 1
+       }
+      },
+      {
+       "id": "water",
+       "name": "Water",
+       "this": {
+        "value": 2600,
+        "unit": "ml",
+        "words": "2,600 ml",
+        "estimated": 0,
+        "without": 0,
+        "of": 1
+       },
+       "day": {
+        "value": 2600,
+        "unit": "ml",
+        "words": "2,600 ml",
+        "estimated": 0,
+        "without": 0,
+        "of": 1
+       },
+       "target": {
+        "value": 2500,
+        "unit": "ml",
+        "words": "2,500 ml",
+        "estimated": 0,
+        "without": 0,
+        "of": 1
+       },
+       "side": "reach",
+       "stands": "reached",
+       "left": {
+        "value": 0,
+        "unit": "ml",
+        "words": "0 ml",
+        "estimated": 0,
+        "without": 0,
+        "of": 1
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "lines": [
+   {
+    "mark": "same",
+    "name": "Breakfast",
+    "figure": {
+     "value": 560,
+     "unit": "kcal",
+     "words": "560 kcal",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    },
+    "words": "Oats, banana, 2 eggs"
+   },
+   {
+    "mark": "same",
+    "name": "Lunch",
+    "figure": {
+     "value": 920,
+     "unit": "kcal",
+     "words": "920 kcal",
+     "estimated": 920,
+     "without": 0,
+     "of": 1,
+     "note": "Estimated"
+    },
+    "words": "Chicken and rice"
+   },
+   {
+    "mark": "same",
+    "name": "2 lifts",
+    "words": "Bench Press 3 × 5 at 80 kg and Overhead Press 3 × 5 at 50 kg"
+   }
+  ]
+ },
+ "day 2: yesterday, past the limit": {
+  "parts": [
+   {
+    "id": "day",
+    "name": "16 Dec",
+    "answer": {
+     "value": 2720,
+     "unit": "kcal",
+     "words": "2,720 kcal",
+     "estimated": 1240,
+     "without": 0,
+     "of": 3,
+     "note": "1,240 kcal of it estimated"
+    },
+    "compared": [
+     {
+      "kind": "target",
+      "words": "About 420 kcal over the target that day"
+     }
+    ],
+    "next": [],
+    "picture": {
+     "kind": "bars",
+     "rows": [
+      {
+       "id": "calories",
+       "name": "Calories",
+       "this": {
+        "value": 2720,
+        "unit": "kcal",
+        "words": "2,720 kcal",
+        "estimated": 1240,
+        "without": 0,
+        "of": 3,
+        "note": "1,240 kcal of it estimated"
+       },
+       "day": {
+        "value": 2720,
+        "unit": "kcal",
+        "words": "2,720 kcal",
+        "estimated": 1240,
+        "without": 0,
+        "of": 3,
+        "note": "1,240 kcal of it estimated"
+       },
+       "entries": [
+        {
+         "name": "Breakfast",
+         "figure": {
+          "value": 560,
+          "unit": "kcal",
+          "words": "560 kcal",
+          "estimated": 0,
+          "without": 0,
+          "of": 1
+         },
+         "new": true,
+         "rows": [
+          [
+           "Oats, banana, 2 eggs",
+           "amount not logged",
+           "560 kcal"
+          ]
+         ]
+        },
+        {
+         "name": "Lunch",
+         "figure": {
+          "value": 920,
+          "unit": "kcal",
+          "words": "920 kcal",
+          "estimated": 0,
+          "without": 0,
+          "of": 1
+         },
+         "new": true,
+         "rows": [
+          [
+           "Chicken and rice",
+           "amount not logged",
+           "920 kcal"
+          ]
+         ]
+        },
+        {
+         "name": "Dinner",
+         "figure": {
+          "value": 1240,
+          "unit": "kcal",
+          "words": "1,240 kcal",
+          "estimated": 1240,
+          "without": 0,
+          "of": 1,
+          "note": "Estimated"
+         },
+         "new": true,
+         "rows": [
+          [
+           "Pizza, salad",
+           "a plate",
+           "1,240 kcal"
+          ]
+         ]
+        }
+       ],
+       "target": {
+        "value": 2300,
+        "unit": "kcal",
+        "words": "2,300 kcal",
+        "estimated": 0,
+        "without": 0,
+        "of": 1
+       },
+       "side": "under",
+       "stands": "over"
+      },
+      {
+       "id": "protein",
+       "name": "Protein",
+       "this": {
+        "value": 148.0,
+        "unit": "g",
+        "words": "148 g",
+        "estimated": 56.0,
+        "without": 0,
+        "of": 3,
+        "note": "56 g of it estimated"
+       },
+       "day": {
+        "value": 148.0,
+        "unit": "g",
+        "words": "148 g",
+        "estimated": 56.0,
+        "without": 0,
+        "of": 3,
+        "note": "56 g of it estimated"
+       },
+       "entries": [
+        {
+         "name": "Breakfast",
+         "figure": {
+          "value": 20.0,
+          "unit": "g",
+          "words": "20 g",
+          "estimated": 0,
+          "without": 0,
+          "of": 1
+         },
+         "new": true,
+         "rows": [
+          [
+           "Oats, banana, 2 eggs",
+           "amount not logged",
+           "20 g"
+          ]
+         ]
+        },
+        {
+         "name": "Lunch",
+         "figure": {
+          "value": 72.0,
+          "unit": "g",
+          "words": "72 g",
+          "estimated": 0,
+          "without": 0,
+          "of": 1
+         },
+         "new": true,
+         "rows": [
+          [
+           "Chicken and rice",
+           "amount not logged",
+           "72 g"
+          ]
+         ]
+        },
+        {
+         "name": "Dinner",
+         "figure": {
+          "value": 56.0,
+          "unit": "g",
+          "words": "56 g",
+          "estimated": 56.0,
+          "without": 0,
+          "of": 1,
+          "note": "Estimated"
+         },
+         "new": true,
+         "rows": [
+          [
+           "Pizza, salad",
+           "a plate",
+           "56 g"
+          ]
+         ]
+        }
+       ],
+       "target": {
+        "value": 130,
+        "unit": "g",
+        "words": "130 g",
+        "estimated": 0,
+        "without": 0,
+        "of": 1
+       },
+       "side": "reach",
+       "stands": "reached"
+      }
+     ]
+    }
+   }
+  ],
+  "lines": [
+   {
+    "mark": "same",
+    "name": "Body weight",
+    "figure": {
+     "value": 74.2,
+     "unit": "kg",
+     "words": "74.2 kg",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    }
+   },
+   {
+    "mark": "same",
+    "name": "Breakfast",
+    "figure": {
+     "value": 560,
+     "unit": "kcal",
+     "words": "560 kcal",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    },
+    "words": "Oats, banana, 2 eggs"
+   },
+   {
+    "mark": "same",
+    "name": "Lunch",
+    "figure": {
+     "value": 920,
+     "unit": "kcal",
+     "words": "920 kcal",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    },
+    "words": "Chicken and rice"
+   },
+   {
+    "mark": "same",
+    "name": "Dinner",
+    "figure": {
+     "value": 1240,
+     "unit": "kcal",
+     "words": "1,240 kcal",
+     "estimated": 1240,
+     "without": 0,
+     "of": 1,
+     "note": "Estimated"
+    },
+    "words": "Pizza, salad"
+   }
+  ]
+ },
+ "day 3: a day that is not whole": {
+  "parts": [
+   {
+    "id": "day",
+    "name": "14 Dec",
+    "answer": {
+     "value": 900,
+     "unit": "kcal",
+     "words": "900 kcal",
+     "estimated": 0,
+     "without": 0,
+     "of": 2
+    },
+    "compared": [],
+    "next": [],
+    "picture": {
+     "kind": "bars",
+     "rows": [
+      {
+       "id": "calories",
+       "name": "Calories",
+       "this": {
+        "value": 900,
+        "unit": "kcal",
+        "words": "900 kcal",
+        "estimated": 0,
+        "without": 0,
+        "of": 2
+       },
+       "day": {
+        "value": 900,
+        "unit": "kcal",
+        "words": "900 kcal",
+        "estimated": 0,
+        "without": 0,
+        "of": 2
+       },
+       "entries": [
+        {
+         "name": "Breakfast",
+         "figure": {
+          "value": 560,
+          "unit": "kcal",
+          "words": "560 kcal",
+          "estimated": 0,
+          "without": 0,
+          "of": 1
+         },
+         "new": true,
+         "rows": [
+          [
+           "Oats, banana, 2 eggs",
+           "amount not logged",
+           "560 kcal"
+          ]
+         ]
+        },
+        {
+         "name": "Lunch",
+         "figure": {
+          "value": 340,
+          "unit": "kcal",
+          "words": "340 kcal",
+          "estimated": 0,
+          "without": 0,
+          "of": 1
+         },
+         "new": true,
+         "rows": [
+          [
+           "Soup",
+           "amount not logged",
+           "340 kcal"
+          ]
+         ]
+        }
+       ],
+       "target": {
+        "value": 2300,
+        "unit": "kcal",
+        "words": "2,300 kcal",
+        "estimated": 0,
+        "without": 0,
+        "of": 1
+       },
+       "side": "under",
+       "stands": "reached",
+       "torn": true
+      },
+      {
+       "id": "protein",
+       "name": "Protein",
+       "this": {
+        "value": 41.0,
+        "unit": "g",
+        "words": "41 g",
+        "estimated": 0,
+        "without": 1,
+        "of": 2,
+        "note": "1 of 2 not known"
+       },
+       "day": {
+        "value": 41.0,
+        "unit": "g",
+        "words": "41 g",
+        "estimated": 0,
+        "without": 1,
+        "of": 2,
+        "note": "1 of 2 not known"
+       },
+       "entries": [
+        {
+         "name": "Breakfast",
+         "figure": {
+          "value": 41.0,
+          "unit": "g",
+          "words": "41 g",
+          "estimated": 0,
+          "without": 0,
+          "of": 1
+         },
+         "new": true,
+         "rows": [
+          [
+           "Oats, banana, 2 eggs",
+           "amount not logged",
+           "41 g"
+          ]
+         ]
+        },
+        {
+         "name": "Lunch",
+         "figure": {
+          "value": null,
+          "unit": "g",
+          "words": "not known",
+          "estimated": 0,
+          "without": 1,
+          "of": 1
+         },
+         "new": true,
+         "rows": [
+          [
+           "Soup",
+           "amount not logged",
+           "not logged"
+          ]
+         ]
+        }
+       ],
+       "target": {
+        "value": 130,
+        "unit": "g",
+        "words": "130 g",
+        "estimated": 0,
+        "without": 0,
+        "of": 1
+       },
+       "side": "reach",
+       "stands": "left",
+       "torn": true
+      }
+     ]
+    },
+    "note": "Only part logged"
+   }
+  ],
+  "lines": [
+   {
+    "mark": "same",
+    "name": "Breakfast",
+    "figure": {
+     "value": 560,
+     "unit": "kcal",
+     "words": "560 kcal",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    },
+    "words": "Oats, banana, 2 eggs"
+   },
+   {
+    "mark": "same",
+    "name": "Lunch",
+    "figure": {
+     "value": 340,
+     "unit": "kcal",
+     "words": "340 kcal",
+     "estimated": 0,
+     "without": 0,
+     "of": 1
+    },
+    "words": "Soup"
+   }
+  ]
+ },
+ "day 4: today, nothing logged yet": {
+  "parts": [
+   {
+    "id": "day",
+    "name": "Today",
+    "answer": {
+     "words": "2,300 kcal left"
+    },
+    "compared": [
+     {
+      "kind": "target",
+      "words": "130 g protein left"
+     },
+     {
+      "kind": "target",
+      "words": "2,500 ml water left"
+     }
+    ],
+    "next": [],
+    "note": "Nothing logged yet"
+   }
+  ],
+  "lines": []
+ },
+ "day 5: a walk alone": {
+  "parts": [
+   {
+    "id": "activity:outdoor-walk",
+    "name": "Outdoor Walk on 14 Dec",
+    "answer": {
+     "words": "3 km in 32:00"
+    },
+    "compared": [],
+    "next": [],
+    "note": "Pace 10:40 per km"
+   }
+  ],
+  "lines": []
+ }
+}
