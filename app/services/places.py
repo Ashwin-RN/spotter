@@ -62,6 +62,12 @@ def short(text: str, most: int = WORDS) -> str:
     return out
 
 
+def named(name: str, figure: dict, sign: str = "") -> str:
+    """A name with its figure in a list, and in brackets what the figure would be read wrong without."""
+    beside = ", ".join(filter(None, (sign, figure.get("note", ""))))
+    return " ".join(filter(None, (name, figure.get("words"), beside and f"({beside})")))
+
+
 def listed(names: Sequence[str], most: int = WORDS) -> str:
     """The first of some names and how many more there are, as many as fit."""
     names = [cut(name) for name in names]

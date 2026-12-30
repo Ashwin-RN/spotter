@@ -9,7 +9,7 @@ import pytest
 
 from app import db, look
 from app.models import User
-from app.services import cards, looks, memory
+from app.services import cards, looks, memory, places
 from tests.test_cards import ago, call, chat, food, rest, run, tape, texts, weigh  # noqa: F401 - chat is a fixture
 from tests.test_looks import GOALS, MEAL, pick, rows, show
 from tests.test_places import only, part, sent, words
@@ -250,7 +250,7 @@ def test_past_4_lines_under_a_picture_the_last_names_all_the_rest(chat):
                              {"kind": "climb", "details": {"scale": "V", "grade": "V5", "attempts": 3, "completed": False}}, tape("sleep_hours", 7.5)])
     assert card["parts"][0]["name"] == "2 lifts" and [row["name"] for row in card["parts"][0]["picture"]["rows"]] == ["Deadlift", "Back Squat"]
     assert [(line["mark"], line["name"]) for line in card["lines"]] == [("new", "Outdoor Run"), ("new", "Waist"), ("new", "Steps"), ("new", "And 3 more")]
-    assert [line["figure"]["words"] for line in card["lines"][1:3]] == ["84 cm", "8,400"] and card["lines"][-1]["words"] == "Body weight, Climb, Sleep"
+    assert [line["figure"]["words"] for line in card["lines"][1:3]] == ["84 cm", "8,400"] and card["lines"][-1]["words"] == "Body weight 79.4 kg, Climb V5 (not completed), Sleep 7.5 h"
 
 
 def test_with_no_picture_every_small_thing_has_room(chat):
@@ -552,3 +552,31 @@ def test_1_meal_sent_as_2_foods_is_1_line_with_its_sum_and_2_meals_are_2(chat): 
     card = sent(chat, items=[chat.lifts("Back Squat", 90), rice, dal, eggs])
     assert [(line["name"], line["figure"]["words"], line["words"]) for line in card["lines"]] == [
         ("Dinner", "380 kcal", "Rice, Dal"), ("Breakfast", "150 kcal", "Eggs")]
+
+
+def _climbed(grade, done):
+    return {"kind": "climb", "details": {"scale": "V", "grade": grade, "attempts": 3, "completed": done}}
+
+
+def _more(chat, *items):
+    """The last line of a log of 2 lifts, a run, a waist, steps and these."""
+    last = sent(chat, items=[chat.lifts("Deadlift", 140), chat.lifts("Back Squat", 90), run(3, 17), tape("waist", 84), tape("steps", 8400), *items])["lines"][-1]
+    return last["name"], last["words"]
+
+
+@pytest.mark.parametrize("meal, said", [({}, "Lunch 340 kcal"), ({"estimated": True, "portion": "a plate"}, "Lunch about 340 kcal")])
+def test_what_a_log_has_no_room_for_has_its_figure_and_an_estimate_is_said_as_one(chat, meal, said):
+    name, words_ = _more(chat, weigh(79.4), tape("sleep_hours", 7.5), food(("Soup", 340, meal), meal="lunch"))
+    assert name == "And 3 more" and sorted(words_.split(", ")) == sorted(["Body weight 79.4 kg", "Sleep 7.5 h", said])
+
+
+def test_a_climb_with_no_room_says_when_it_was_not_completed_and_only_then(chat):
+    assert _more(chat, weigh(79.4), _climbed("V5", False), _climbed("V3", True))[1] == "Body weight 79.4 kg, Climb V5 (not completed), Climb V3"
+
+
+def test_a_long_list_on_a_log_ends_with_how_many_more_and_never_goes_missing(chat):
+    kinds = [("sleep_hours", 7.5), ("chest", 101), ("hips", 98), ("arm", 36), ("thigh", 58), ("resting_hr", 58), ("water_ml", 1500)]
+    name, said = _more(chat, weigh(79.4), _climbed("V5", False), *(tape(*one) for one in kinds))
+    assert name == "And 9 more" and said.startswith("Body weight 79.4 kg, Climb V5 (not completed), Sleep 7.5 h") and len(said) <= places.WORDS
+    shown, _, rest_ = said.rpartition(", and ")
+    assert len(shown.split(", ")) + int(rest_.removesuffix(" more")) == 9, said

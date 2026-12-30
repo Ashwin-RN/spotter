@@ -314,16 +314,20 @@ class _Card:
         month = months.pop() if len(months) == 1 else ""  # said once, at the end, when it is the same for all
         return lifts._joined([text.removesuffix(month) for text, _ in said]) + month
 
-    @staticmethod
-    def _few(lines: list[dict], most: int) -> list[dict]:
+    def _few(self, lines: list[dict], most: int) -> list[dict]:
         """What waits for the person or was not written comes first, and what was there already last. Those there is no room for are
-        named in one line."""
+        in one line, each by its name and figure."""
         lines = sorted(lines, key=lambda line: (NONE, NEW, SAME).index(line["mark"]))
         if len(lines) <= most:
             return lines
         rest = lines[most - 1:]
         return [*lines[:most - 1], _line(rest[0]["mark"], f"And {formatting.show(len(rest), 'count')} more",
-                                         _named([line["name"] for line in rest]))]
+                                         f"{places.listed([self._in_a_list(line) for line in rest])}.")]
+
+    def _in_a_list(self, line: dict) -> str:
+        told = self.told[line["of"]] if "of" in line else {}
+        figure = whole.listed(told["figure"]) if "figure" in told else {"words": line.get("figure")}
+        return places.named(line["name"], figure, told.get("sign", ""))
 
     @staticmethod
     def _keys(row: dict) -> list[tuple]:
@@ -729,9 +733,11 @@ class _Card:
 
     def _tell(self, row: dict, found: list, quiet: bool) -> int:
         """Keeps what the line of one row says as figures, and gives its place: id, name, figure, day (the whole day of a thing that adds
-        up, where that is more), was, changes [(what, what it was, what it is)] and left. quiet: the figure is left out."""
+        up, where that is more), sign (what its figure would be read wrong without), was, changes [(what, what it was, what it is)] and
+        left. quiet: the figure is left out."""
         kind, e = row["kind"], found[0]
-        told = {"id": self._id_of(kind, found), "figure": None if quiet else self._figure_of(kind, found)}
+        told = {"id": self._id_of(kind, found), "figure": None if quiet else self._figure_of(kind, found),
+                "sign": None if quiet or getattr(e, "completed", True) else context_activity.done_words(common.row_dict(e))}
         if self.did == "changed" and row.get("changed"):
             told["name"] = SAYS.get(kind, _Card._of_food)(self, found)[0]
             said = (told["figure"] or {}).get("words")
