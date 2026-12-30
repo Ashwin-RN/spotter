@@ -461,6 +461,15 @@ def test_food_has_its_line_beside_something_else_of_the_same_days(chat):
     assert card["parts"][0]["id"] == "water" and [(held["name"], held["words"]) for held in card["lines"]] == [("Calories", "5 of 7 days logged")]
 
 
+def test_a_day_said_to_be_trained_is_a_workout_as_in_every_other_count(chat):
+    chat.send(**chat.lifts("Bench Press", 80, n=3))
+    for n in (3, 1):
+        chat.send(kind="day", date=ago(n), details={"about": "training", "state": "trained"})
+        ok(chat.said)
+    one = part(chat, days=7)
+    assert (one["answer"]["words"], one["note"]) == ("2", "14 and 16 Dec")
+
+
 # ================================================================ the same signs on a line of get_figures
 
 def asked(chat, **more):

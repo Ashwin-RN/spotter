@@ -17,7 +17,7 @@ from typing import NamedTuple
 
 from sqlalchemy import select
 
-from app import calllog, day_rules, db, formatting, measure_store, metrics, rules, users, whole
+from app import calllog, day_rules, db, formatting, measure_store, metrics, pieces, rules, users, whole
 from app.look import STANDARD, figure_of
 from app.models import User
 from app.services import (
@@ -332,9 +332,11 @@ class _Read:
         return out + self.log._by_days(single)
 
     def _done(self, name: str, some: list) -> dict:
-        """What was done, by how often and on which days."""
-        count, on = formatting.show(len(some), "count"), sorted({metrics.on_or_before(e.date, self.today) for e in some})
-        return self._line(name.lower(), name, places.done(len(some), name.lower(), count), self.log._days(on))
+        """What was done, by how often and on which days. A day said to be trained with no details is a workout too (days.unsure)."""
+        id_, on = name.lower(), {metrics.on_or_before(e.date, self.today) for e in some}
+        told = set() if pieces.narrower(id_) else days.unsure(days.trained(self.s, self.user.id, self.first, self.last, self.today))
+        count = len(some) + len(told)
+        return self._line(id_, name, places.done(count, id_, formatting.show(count, "count")), self.log._days(sorted(on | told)))
 
     def _moved(self, some: list) -> dict:
         """What was done for some time, by all of it and its names."""
