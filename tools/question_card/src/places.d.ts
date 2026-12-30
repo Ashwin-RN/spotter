@@ -1,9 +1,12 @@
 // What both cards draw the same (app/cards/look.js), which stands in the page before this card's own script.
 type Mark = { t: number; v: number[] };
-type Thing = { id: string; name: string; picture?: { kind: string }; compared: { id?: string; name?: string; rows?: { id?: string; name?: string }[] }[] };
+type Thing = { id: string; name: string; picture?: { kind: string; periods?: { list: [id: string, words: string][]; chosen: string | null } };
+  compared: { id?: string; name?: string; rows?: { id?: string; name?: string }[] }[] };
+/** A graph of a thing: where its marks stand, and a way to draw it with them somewhere else. */
+type Plotted = HTMLElement & { marks(): Mark[]; draw(at?: Mark[]): void };
 declare const places: {
-  /** One thing in its 5 places. picture: whether its picture has room. */
-  part(p: Thing, how?: { picture?: boolean }): HTMLElement;
+  /** One thing in its 5 places. picture: whether its picture has room. row: what stands under it. */
+  part(p: Thing, how?: { picture?: boolean; row?: Element }): HTMLElement;
   /** The same in 1 row: its name, its figure, and small words. */
   brief(p: Thing): HTMLElement;
   /** What only the drawn card can tell: how large an answer is, and how wide a graph. */

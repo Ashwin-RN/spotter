@@ -3,7 +3,8 @@
 import { domMax, LazyMotion } from 'motion/react';
 import * as m from 'motion/react-m';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { SPRING } from './motion';
+import { createPortal } from 'react-dom';
+import { glide, SPRING } from './motion';
 
 export type Card = { parts: Thing[]; title?: string; ask?: { show: string[]; over: string | null } };
 /** The chat app around the card, as the card needs it (main.tsx). */
@@ -20,12 +21,28 @@ const HOW_YOU_ARE = 'trends'; // the answer whose rows are offered to add: what 
 const OF_NO_THING = 'goal:'; // a row's id where it is a goal and of no 1 thing, so there is nothing to add
 const rowsOf = (card?: Card) => (card?.parts ?? []).flatMap(p => p.compared).flatMap(r => r.rows ?? [r]).flatMap(r => r.id && r.name && !r.id.startsWith(OF_NO_THING) ? [[r.id, r.name] as const] : []);
 
-/** One thing, drawn once for what it was handed. */
-function Drawn({ part, brief, picture }: { part: Thing; brief: boolean; picture: boolean }) {
-  const at = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { at.current!.replaceChildren(brief ? places.brief(part) : places.part(part, { picture })); }, [part, brief, picture]);
+/** One thing, drawn once for what it was handed. Its graphs glide from what they were. */
+function Drawn({ part, brief, picture, row }: { part: Thing; brief: boolean; picture: boolean; row?: Element }) {
+  const at = useRef<HTMLDivElement>(null), stood = useRef<Mark[][]>([]);
+  useLayoutEffect(() => {
+    const on = document.activeElement as HTMLElement, old = stood.current;
+    at.current!.replaceChildren(brief ? places.brief(part) : places.part(part, { picture, row }));
+    if (on.isConnected && on !== document.activeElement) on.focus({ preventScroll: true }); // a button of the row was only moved
+    places.fit(at.current!);
+    const stops = [...at.current!.querySelectorAll<Plotted>('.plotted')].map((graph, i) => {
+      if (!old[i]) return void (stood.current[i] = graph.marks());
+      graph.classList.add('glides');
+      return glide(old[i], graph.marks(), now => { graph.draw(stood.current[i] = now); });
+    });
+    stood.current.length = stops.length;
+    return () => stops.forEach(stop => stop?.());
+  }, [part, brief, picture, row]);
   return <div ref={at} />;
 }
+/** How far back the card goes. 1 tap moves every graph on it. The words are cut short where the row has no room for them (the sheet). */
+const Periods = ({ of: { list, chosen }, busy, take }: { of: NonNullable<NonNullable<Thing['picture']>['periods']>; busy: string; take: (id: string) => void }) => list.map(([id, name]) =>
+  <button type="button" key={id} aria-label={name} aria-pressed={id === chosen} data-busy={busy === id || undefined} onClick={() => { if (id !== chosen || busy) take(id); }}>
+    <span className="in-full">{name}</span><span className="cut-short">{id.length < name.length ? id.toUpperCase() : name}</span></button>);
 
 export function Placed({ first, talk }: { first: Card; talk: Talk }) {
   const [card, setCard] = useState(first), [off, setOff] = useState<ReadonlySet<string>>(new Set()), [open, setOpen] = useState(false), [others, setOthers] = useState<(readonly [string, string])[]>();
@@ -33,6 +50,9 @@ export function Placed({ first, talk }: { first: Card; talk: Talk }) {
   const shown = card.parts.filter(p => !off.has(p.id)), { asks, full, most, other } = now, sent = card.ask ?? { show: [], over: null }, can = asks && sent.show.length > 0;
   // In a chat 1 picture is drawn, and what comes after it is a row each. The full page has room for them all.
   const pictured = shown.findIndex(p => p.picture), lead = full || pictured < 0 ? shown.length : pictured, gives = !full && pictured >= 0 && roomy;
+
+  // 1 row of periods, under the first graph that has them. It is 1 element, so a button keeps its place under the hand that tapped it.
+  const [row] = useState(() => Object.assign(document.createElement('div'), { className: 'periods', role: 'group', ariaLabel: 'How far back' })), timed = can ? shown.findIndex((p, i) => i <= lead && p.picture?.periods) : -1;
 
   /** The height: what the card is, never what the chat has no room for. Past that the picture gives way to its figure. */
   const fit = useCallback(() => {
@@ -72,9 +92,10 @@ export function Placed({ first, talk }: { first: Card; talk: Talk }) {
   return <LazyMotion features={domMax} strict><article ref={whole} className="places" aria-label="Spotter" aria-busy={!!busy} data-room={full ? 'full' : 'chat'}><div className="panel">
     {title && <h2 className="heading">{title}</h2>}
     <div className="things">{shown.map((p, i) => <m.div key={p.id} layout="position" transition={SPRING} className={open && shown.length > 1 ? 'one-of loose' : 'one-of'}>
-      <Drawn part={p} brief={i > lead} picture={full || roomy} />
+      <Drawn part={p} brief={i > lead} picture={full || roomy} row={i === timed ? row : undefined} />
       {open && shown.length > 1 && <button type="button" className="take-off" aria-label={`Take off ${p.name}`} onClick={() => leave(new Set([...off, p.id]))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg></button>}
     </m.div>)}</div>
+    {timed >= 0 && createPortal(<Periods of={shown[timed].picture!.periods!} busy={busy} take={id => again(id, sent.show, id)} />, row)}
     {(can || other) && <div className="foot">
       {can && <button type="button" aria-expanded={open} onClick={change}>{open ? 'Done' : 'Change'}</button>}
       {other && <button type="button" aria-label={full ? 'Back to the chat' : 'Open the full page'} onClick={other}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={full ? 'M10 4v6H4M10 10L4 4M14 20v-6h6M14 14l6 6' : 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'} /></svg></button>}

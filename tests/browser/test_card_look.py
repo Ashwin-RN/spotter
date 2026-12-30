@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from app import cards
-from tests.browser.test_answer_page import draw  # noqa: F401 - a fixture: a chat app that answers when a card asks
+from tests.browser.test_answer_page import CHAT, draw  # noqa: F401 - a chat app that answers when a card asks
 from tests.browser.test_card_page import BAD, SEAL
 
 FILES = sorted((Path(__file__).parents[1] / "fixtures" / "card_says").glob("*.json"))
@@ -484,6 +484,92 @@ def test_the_buttons_stand_beside_the_last_words_where_those_leave_room(deck):
     short, long = deck([asked({"id": "a", "name": "A", "next": [{"kind": "goal", "words": w}]}) for w in ("2 kg to go", "12.5 kg to go by the end of February")], "answer")
     beside = "() => document.querySelector('.foot').getBoundingClientRect().top < document.querySelector('.things').getBoundingClientRect().bottom"
     assert [f.evaluate(beside) for f in (short, long)] == [True, False] and short.evaluate(FAULTS) == long.evaluate(FAULTS) == []
+
+
+TIMES = [["1w", "1 week"], ["4w", "4 weeks"], ["12w", "12 weeks"], ["1y", "1 year"], ["all", "All"]]
+
+
+def timed(name, times=TIMES, chosen="12w", points=((1, 80), (3, 81), (5, 82), (8, 83), (12, 84)), **more):
+    held = thing(name, points, **more)
+    return {**held, "picture": {**held["picture"], "periods": {"list": times, "chosen": chosen}}}
+
+
+@pytest.mark.parametrize("wide", [288, 320, 358, 760])
+def test_the_periods_are_1_row_of_buttons_each_with_room_for_a_finger(deck, wide):
+    few = [TIMES[2], TIMES[3]]
+    for frame, times, chosen in zip(deck([asked(timed("Weight")), asked(timed("Weight", few, None))], "answer", wide), (TIMES, few), ("12 weeks", None), strict=True):
+        buttons = frame.locator(".periods button")
+        at = buttons.evaluate_all("all => all.map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })")
+        assert buttons.evaluate_all("all => all.map(e => e.ariaLabel)") == [name for _, name in times]
+        assert len({y for _, y, _, _ in at}) == 1 and all(w >= 44 and h >= 44 for _, _, w, h in at)
+        assert all(b[0] - a[0] - a[2] >= 3.9 for a, b in zip(at, at[1:]))
+        assert buttons.evaluate_all("all => all.filter(e => e.ariaPressed === 'true').map(e => e.ariaLabel)") == ([chosen] if chosen else [])
+        words = [w.strip() for w in buttons.all_inner_texts()]
+        assert words in ([name for _, name in times], [name if len(id) == len(name) else id.upper() for id, name in times])  # all in full, or all cut short
+        assert frame.evaluate("document.querySelector('.periods').parentElement.dataset.place") == "picture"
+        assert frame.evaluate("document.querySelector('.foot').getBoundingClientRect().top - document.querySelector('.periods').getBoundingClientRect().bottom") >= -8
+        assert frame.evaluate(FAULTS) == []
+
+
+def test_the_chosen_period_is_told_by_a_line_and_not_by_its_colour_alone(deck):
+    lined = deck([asked(timed("Weight"))], "answer")[0].locator(".periods button").evaluate_all(
+        "all => all.map(e => getComputedStyle([...e.children].find(x => x.offsetWidth)).borderBottomColor !== 'rgba(0, 0, 0, 0)')")
+    assert lined == [name == "12 weeks" for _, name in TIMES]
+
+
+def test_1_row_of_periods_stands_under_the_first_graph_and_where_the_graph_had_no_room(deck):
+    whole = deck([asked(timed("Weight"), timed("Bench"))], "answer", 760, displayMode="fullscreen")[0]
+    assert whole.locator(".periods").count() == 1 and whole.locator("[data-id=weight] .periods").count() == 1
+    tight = deck([asked(timed("Weight"))], "answer", containerDimensions={"maxHeight": 260})[0]
+    assert tight.locator(".plotted").count() == 0 and tight.locator("[data-place=picture] > .periods button").count() == 5
+
+
+def test_a_period_is_asked_for_by_the_answer_s_own_names_and_the_hand_stays_on_its_button(draw):  # noqa: F811
+    frame, year = draw({"card": asked(timed("Weight"))}), asked(timed("Weight", chosen="1y", points=((1, 60), (12, 84))), over="1y")
+    draw.page.evaluate("r => { next = r }", {"structuredContent": {"summary": "Up 24 kg."}, "_meta": {cards.KEY: {"card": year}}})
+    frame.focus("[aria-label='1 year']")
+    draw.page.keyboard.press("Enter")
+    frame.wait_for_selector("[aria-label='1 year'][aria-pressed=true]")
+    asks, told = draw.page.evaluate("heard")
+    assert asks == {"name": "get_figures", "arguments": {"show": ["weight"], "over": "1y"}} and told.endswith("It now shows: Weight. Up 24 kg.")
+    assert "60 kg, 1 Dec" in said(frame, ".two-ends") and frame.evaluate("document.activeElement.ariaLabel") == "1 year"
+    draw.page.evaluate("next = null")
+    frame.click("[aria-label='1 week']")
+    frame.wait_for_selector("[role=status]")
+    assert frame.get_attribute("[aria-pressed=true]", "aria-label") == "1 year" and "60 kg, 1 Dec" in said(frame, ".two-ends")
+
+
+def test_a_graph_glides_to_its_new_figures_and_rests_on_them(chromium):
+    tab = chromium.new_page(viewport={"width": 358, "height": 900}, reduced_motion="no-preference")
+    tab.evaluate(CHAT, [cards.ANSWER_PAGE, {"content": [], "_meta": {cards.KEY: {"card": asked(timed("Weight"))}}}, {"serverTools": {}}, None])
+    then = asked(timed("Weight", chosen="1y", points=((1, 60), (3, 81), (5, 82), (8, 83), (12, 84))))
+    tab.evaluate("r => { next = r }", {"_meta": {cards.KEY: {"card": then}}})
+    seen, words = tab.frames[-1].evaluate("""async () => {
+      const at = () => document.querySelector('.run').getAttribute('d'), all = [at()], words = new Set();
+      document.querySelector("[aria-label='1 year']").click();
+      for (const end = performance.now() + 1500; performance.now() < end;) {
+        await new Promise(requestAnimationFrame);
+        if (all.at(-1) !== at()) all.push(at());
+        words.add(document.querySelector('[data-place=answer]').innerText);
+      }
+      return [all, [...words]]; }""")
+    assert len(seen) > 5 and len(words) == 1  # the line moves, and no figure is counted up or hidden on the way
+    tab.evaluate(CHAT, [cards.ANSWER_PAGE, {"content": [], "_meta": {cards.KEY: {"card": then}}}, {"serverTools": {}}, None])
+    assert tab.frames[-1].get_attribute(".run", "d") == seen[-1]
+    tab.close()
+
+
+def test_the_last_sessions_of_a_lift_are_rows_of_blocks_between_its_words_and_its_graph(deck):
+    card = {**ALL["cards: 8 one lift"], "ask": {"show": ["lift:bench-press"], "over": "12w"}}
+    frame = deck([card], "answer")[0]
+    rows, given = frame.locator(".last-time").all(), [c for c in card["parts"][0]["compared"] if c["kind"] == "session"]
+    assert len(rows) == len(given) == 3 and frame.locator("[data-place=compared] > li").last.evaluate("e => e.matches('.last-times')")
+    for row, c in zip(rows, given, strict=True):
+        assert c["words"] not in said(frame) and row.inner_text().replace("\u00a0", " ").startswith(c["when"])
+        assert row.locator(".sets").get_attribute("aria-label").replace("\u00a0", " ") == c["text"]
+        boxes = row.locator(".done").evaluate_all("all => all.map(e => { const r = e.getBoundingClientRect(); return [r.width, r.height, getComputedStyle(e).backgroundColor]; })")
+        assert len(boxes) == sum(len(b.get("steps") or [0]) for b in c["blocks"]) and all(w >= 30 and h <= 28 for w, h, _ in boxes) and len({x for *_, x in boxes}) == 1
+    assert len({row.locator(".sets").bounding_box()["x"] for row in rows}) == 1  # under each other, whatever the day and the weight
 
 
 def logged(id, name):

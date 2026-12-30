@@ -232,8 +232,8 @@ const places = (() => {
     const apart = Math.min(...t.slice(1).map((d, i) => d - t[i]).filter(d => d > 0)), step = adds ? w / ((to - from) / apart + 1 || 1) : 0, wide = Math.min(36, step > 8 ? step - 4 : step * .66);
     const base = h - AIR, X = scale(from, to, adds ? step / 2 : SIDE_OF, w - (adds ? step / 2 : SIDE_OF + 4)), Y = scale(low, high, base, AIR), xs = t.map(X);
     const known = points.flatMap((p, i) => p[1] === null ? [] : [i]), cuts = new Set(breaks.map(b => b.after));
-    // Where nobody knows what was between, the pen is lifted: at a break, and at a mark with no figure.
-    const lifted = known.map((i, k) => !k || known[k - 1] !== i - 1 || cuts.has(i - 1)), floor = [];
+    // The days before which the pen is lifted, since nobody knows what was between: after a break, and after a mark with no figure.
+    const lifted = new Set(known.filter((i, k) => k && (known[k - 1] !== i - 1 || cuts.has(i - 1))).map(i => t[i])), floor = [];
     if (adds) { // the ground line breaks at an empty mark, and never by how far apart 2 days are
       let edge = 0;
       points.forEach((p, i) => { if (p[1] !== null) return; if (xs[i] - step / 2 > edge + 1) floor.push([edge, xs[i] - step / 2]); edge = xs[i] + step / 2; });
@@ -265,8 +265,8 @@ const places = (() => {
         put('column', v.slice(0, -1).map(column).join('')); put('column now', column(end));
         return;
       }
-      const up = i => marks.length === at.marks.length ? at.lifted[i] : !i, dot = ([x, y]) => `M${n1(x)} ${n1(y)}h0`;
-      put('run', v.map((p, i) => up(i) ? `${dot(p)}` : `L${n1(p[0])} ${n1(p[1])}`).join(''));
+      const dot = ([x, y]) => `M${n1(x)} ${n1(y)}h0`;
+      put('run', v.map((p, i) => !i || at.lifted.has(marks[i].t) ? dot(p) : `L${n1(p[0])} ${n1(p[1])}`).join(''));
       put('marks', at.dotted ? v.map(dot).join('') : ''); put('clear', dot(end)); put('latest', dot(end));
     }
     function size() {
@@ -308,7 +308,7 @@ const places = (() => {
   const line = ({ lines }, _, { name }) => lines.flatMap(one => [...(lines.length > 1 && one.name ? [make('p', 'line-name', one.name)] : []), graph(one, one.name ?? name), ...underIt(one)]);
 
   const PICTURES = { bars, sets, line };
-  const picture = (p, stood, of) => PICTURES[p?.kind] ? place('picture', 'div', ...PICTURES[p.kind](p, stood, of)) : [];
+  const picture = (p, stood, of, row) => place('picture', 'div', ...(PICTURES[p?.kind]?.(p, stood, of) ?? []), ...(row ? [row] : []));
   /** What stands of a lift is told under its sets, found by its id, and not a second time over the picture: [by id, the rest]. */
   function apart({ compared: rows }, p) {
     const drawn = new Set(p?.kind === 'sets' ? [...p.rows, ...(p.more?.rows ?? [])].map(r => r.id) : []), is = r => drawn.has(r.id);
@@ -317,23 +317,25 @@ const places = (() => {
   }
 
 
-  /** What the answer is held against: words, or a row for each thing. */
+  /** The last sessions of a lift, a row each: the day, the weight, and the sets. */
+  const sessions = rows => rows.length ? [make('li', 'last-times', ...rows.map(r => make('p', 'last-time', make('span', '', r.when), make('b', '', r.figure), setsOf(r))))] : [];
+  /** What the answer is held against: words, or a row for each thing, and then the last sessions. */
   function compared(rows) {
-    const said = rows.map(r => {
+    const said = rows.filter(r => r.kind !== 'session').map(r => {
       if (r.kind === 'more') return make('li', '', ...rest(r.count, r.rows.map(x => x.name)));
       if ('words' in r) return make('li', '', r.words);
       const { now, was } = r, figure = r.target ? against(now, r.target, r.side) : make('b', '', now?.words ?? r.sets ?? was?.words ?? '');
       return fact(r.name, figure, joined(now?.note, now && was && `Was ${was.words}, ${r.when}`, !r.target && r.stands && upper(r.stands)));
     });
-    return said.length ? place('compared', 'ul', ...said) : [];
+    return place('compared', 'ul', ...said, ...sessions(rows.filter(r => r.kind === 'session')));
   }
   const next = rows => place('next', 'div', ...rows.map(r => make('p', '', r.words)));
 
-  /** One thing by its places. picture: whether its picture has room. */
-  function part(p, { picture: room = true } = {}) {
+  /** One thing by its places. picture: whether its picture has room. row: what stands under the picture, or in its place where it has none. */
+  function part(p, { picture: room = true, row } = {}) {
     const drawn = room ? p.picture : undefined, [stood, left] = apart(p, drawn);
     const e = make('section', 'thing', ...place('name', 'h3', p.name), ...place('answer', 'p', make('span', '', p.answer.words)),
-      ...[p.note, p.answer.note].filter(Boolean).map(words => make('p', 'aside', words)), ...compared(left), ...picture(drawn, stood, p), ...next(p.next));
+      ...[p.note, p.answer.note].filter(Boolean).map(words => make('p', 'aside', words)), ...compared(left), ...picture(drawn, stood, p, row), ...next(p.next));
     e.dataset.id = p.id;
     return e;
   }
@@ -357,11 +359,11 @@ const places = (() => {
     return e;
   }
 
-  /** Whether something of a card stands in a box: its words, a graph, a bar or a set. */
+  /** Whether something of a card stands in a box: its words, a graph, a bar, a set, or the row of periods, which has its line to itself. */
   function taken(root, { left, top, right, bottom }) {
     const words = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), of = document.createRange(), hits = r => r.width && r.right > left && r.left < right && r.bottom > top && r.top < bottom;
     while (words.nextNode()) { of.selectNodeContents(words.currentNode); if ([...of.getClientRects()].some(hits)) return true; }
-    return [...root.querySelectorAll('svg, .meter, .held')].some(e => hits(e.getBoundingClientRect()));
+    return [...root.querySelectorAll('svg, .meter, .held, .periods')].some(e => hits(e.getBoundingClientRect()));
   }
   /** What only the drawn card can tell. Sets that have no room in 1 row are narrower first (the sheet does that), then the weights go up
       beside the names, in every lift alike, and only then do sets go on in a second row. An answer is as large as its line lets it be, and
@@ -384,6 +386,10 @@ const places = (() => {
       let size = Math.max(one, LEAST);
       e.style.fontSize = `${size}px`;
       while (one < LEAST && size > SMALLEST && inside.getClientRects().length > LINES) e.style.fontSize = `${--size}px`;
+    }
+    for (const row of root.querySelectorAll('.places .periods')) { // cut short all together, so that they read as 1 row
+      row.classList.remove('in-short');
+      row.classList.toggle('in-short', row.scrollWidth > row.clientWidth + 1);
     }
     for (const foot of root.querySelectorAll('.places .foot')) {
       foot.classList.add('shares');

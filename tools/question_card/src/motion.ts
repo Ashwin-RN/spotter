@@ -16,6 +16,24 @@ function across(marks: Mark[]) {
 }
 const between = (a: number[], b: number[], p: number) => b.map((n, k) => a[k] + (n - a[k]) * p);
 
+/** Marks from where they are to where they belong. Another period is a zoom in time: marks that stay slide along, older ones run in
+    from the side or out of it. */
+function pairs(old: Mark[], to: Mark[]) {
+  const before = across(old), after = across(to), held = new Map(old.map(m => [m.t, m.v])), first = old[0].t, end = old.at(-1)!.t;
+  return [
+    ...old.filter(m => m.t < to[0].t).map(m => ({ t: m.t, a: m.v, b: [after(m.t), ...m.v.slice(1)] })),
+    ...to.map(m => ({ t: m.t, a: held.get(m.t) ?? [before(m.t), ...(m.t < first || m.t > end ? m : nearest(old, m.t)).v.slice(1)], b: m.v }))
+  ];
+}
+/** Glides marks to new places, and gives what stops it. put: draws them where they are. A graph that has not changed stays still. */
+export function glide(old: Mark[], to: Mark[], put: (now: Mark[]) => void) {
+  if (calm || !old.length || !to.length || JSON.stringify(old) === JSON.stringify(to)) return put(to);
+  const of = pairs(old, to), at = (p: number) => put(of.map(({ t, a, b }) => ({ t, v: between(a, b, p) })));
+  at(0);
+  const run = animate(0, 1, { ...SPRING, onUpdate: at, onComplete: () => put(to) });
+  return () => run.stop();
+}
+
 /** Draws marks and glides them to new numbers from wherever they are now, a move cut short included. Another period is a zoom in
     time: marks that stay slide along, older ones run in from the side or out of it. at: what the graph is drawn in, its width. When
     that changes the marks follow at once. */
@@ -32,12 +50,8 @@ export function useGlide(to: Mark[], at: number, enter: (m: Mark) => number[], d
       const run = animate(0, 1.3, { ...GROW, onUpdate: p => put(to.map((m, i) => ({ ...m, v: between(start[i], m.v, Math.max(0, Math.min(1, p - .3 * i / last))) }))), onComplete: () => put(to) });
       return () => run.stop();
     }
-    const before = across(old), after = across(to), held = new Map(old.map(m => [m.t, m.v])), first = old[0].t, end = old.at(-1)!.t;
-    const pairs = [
-      ...old.filter(m => m.t < to[0].t).map(m => ({ t: m.t, a: m.v, b: [after(m.t), ...m.v.slice(1)] })),
-      ...to.map(m => ({ t: m.t, a: held.get(m.t) ?? [before(m.t), ...(m.t < first || m.t > end ? m : nearest(old, m.t)).v.slice(1)], b: m.v }))
-    ];
-    const run = animate(0, 1, { ...SPRING, onUpdate: p => put(pairs.map(({ t, a, b }) => ({ t, v: between(a, b, p) }))), onComplete: () => put(to) });
+    const of = pairs(old, to);
+    const run = animate(0, 1, { ...SPRING, onUpdate: p => put(of.map(({ t, a, b }) => ({ t, v: between(a, b, p) }))), onComplete: () => put(to) });
     return () => run.stop();
   }, [at, to.map(m => `${m.t}:${m.v.map(n => n.toFixed(1))}`).join()]);
 }
