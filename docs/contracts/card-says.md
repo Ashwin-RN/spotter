@@ -145,6 +145,9 @@ A figure never gives way. The line for who hears a card (`text`) has no most.
 - **What a person typed is whole sentences too,** beside something else as by itself. Only a first sentence that is too long is cut, at a word.
 - **30 December 2026, a new best.** A part that is 1 lift has `best: true` when its last session set a new best, and else it is left out. The card draws the sign before the `note`, whose words tell it. A line has `best: true` too, and its `words` start with it: "New best. 3 × 5 at 90 kg".
 - **2 lines above were added:** how an assistant says that nothing is to be drawn, and a gap under 50 kcal with no way to the goal. Both were built so from the start.
+
+31 December 2026:
+
 - **A read of days has a card.** 1 day is drawn by its things, and several by their days. A read with no figure draws `nothing`.
 - **1 day:** the parts and lines of a logged meal, with every entry of the day in them. Today, `answer` is what is left. A past day, `answer` is what it came to, and `compared` how that stood to the target of that day. A day that is not whole has why in `note`, and nothing against the target.
 - **Several days:** the part is the first thing the person follows that has a figure on those days. `answer` is the average of the full days, from 4 of them on, and `compared` says how many they are and on how many the target was met. With fewer, `answer` is how many days are logged, and `next` what an average needs. Anything else of those days is a line.
