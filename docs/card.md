@@ -2,7 +2,7 @@
 
 Written 28 December 2026, from the code. If you change what a card shows or how it is sent, update this page in the same commit.
 
-- **The logging card**, after a log. It is running.
+- **The logging card**, after a log. It is running. `read_log` has a card too: a day by its things, and several days by their days.
 - **The question card**, the answer to a question such as "how has my bench gone?". It is running: `get_figures` sends it.
 
 # The logging card

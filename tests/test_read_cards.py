@@ -7,13 +7,14 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import delete, select
 
-from app import db, look
+from app import cards as page, db, look
 from app.models import User
 from app.want_store import PersonWant
 from app.services import log, looks, read_cards, targets
 from app.shape_store import TargetChange
 from app.weight_store import Weight
 from tests.card_shape import faults
+from tests.test_card_hook import ask  # noqa: F401 - a fixture
 from tests.test_cards import DAY, ago, chat, food, rest, run, tape, texts, weigh  # noqa: F401 - chat is a fixture
 from tests.test_places import aim, examples, water, words
 from tests.test_places_log import limit
@@ -221,6 +222,15 @@ def test_a_card_that_cannot_be_worked_out_costs_nothing_but_the_card(chat, monke
     monkeypatch.setattr(read_cards.places, "followed", broken)
     assert read_cards.of(chat.uid, "get_log", answer, None) is None
     assert "A card could not be worked out" in logs.text and "Salmon" not in logs.text
+
+
+def test_the_read_carries_its_card_over_the_connection_and_none_when_asked_for_none(ask):
+    send = ask(cards=True)
+    send("tools/call", name="write_log", arguments={"items": [food(("Oats", 900, {}))]})
+    drawn, none = (send("tools/call", name="read_log", arguments=asked)["_meta"][page.KEY] for asked in ({}, {"card": False}))
+    assert drawn["card"]["parts"][0]["name"] == "Today" and none == {"nothing": True}
+    tools = {tool["name"]: tool.get("_meta") or {} for tool in send("tools/list")["tools"]}
+    assert tools["read_log"] == tools["write_log"]
 
 
 # ================================================================ the rules of the days

@@ -129,7 +129,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, bears_on, by_name, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, looks, meaning, memory, plan_cards, question_card, routines, weight
+from app.services import asks, bears_on, by_name, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, looks, meaning, memory, plan_cards, question_card, read_cards, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -218,6 +218,7 @@ WITH_ITEMS = ("log", "edit_entry", "restore_entry")
 CARDS: dict[str, tuple[Callable[..., dict | None], str, str]] = {
     "set_look": (cards.example, card_page.ADDRESS, "example"), "log": (cards.of, card_page.ADDRESS, "log"), "edit_entry": (cards.of, card_page.ADDRESS, "log"),
     "set_goal": (plan_cards.of, card_page.ADDRESS, "log"), "save_routine": (plan_cards.of, card_page.ADDRESS, "log"),
+    "get_log": (lambda account, name, answer, began: read_cards.of(account, name, answer, began, (_READ.get() or {}).get("card") is not False), card_page.ADDRESS, "question"),
     "get_figures": (lambda account, _, answer, __: question_card.of(account, answer, *((_READ.get() or {}).get(name) for name in ("question", "show", "then", "card"))),
                     card_page.ANSWER_ADDRESS, "question")}
 # Each card's page, for the app that asks for its address: name, title, what it is, today's address, any older build's, the page.
@@ -2585,6 +2586,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         title="Get the log",
         description=words["get_log"],
         annotations=READ_ONLY,
+        meta=card("get_log"),
     )
     async def get_log(
         date: Annotated[str | None, Field(
@@ -2593,6 +2595,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="How many days to show, ending on date: 1 to 14. Leave out for one day.",
             json_schema_extra={"minimum": LOG_DAYS[0], "maximum": LOG_DAYS[1]})] = None,
         before: Annotated[str | None, Field(description=BEFORE_WORDS)] = None,
+        card: Annotated[StrictBool, Field(description=agent_text.CARD_WORDS)] = True,  # noqa: ARG001
     ) -> Annotated[CallToolResult, log_result]:
         def work(account: int) -> dict:
             asked = before_page(**as_read(date=date, before=before))

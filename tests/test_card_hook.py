@@ -36,7 +36,7 @@ def ask(switched, web_client):
 def test_the_functions_that_log_and_correct_name_the_card_s_address_and_no_other_does(ask):
     tools = {tool["name"]: tool.get("_meta") or {} for tool in ask(cards=True)("tools/list")["tools"]}
     assert {name: meta["ui"]["resourceUri"] for name, meta in tools.items() if "ui" in meta} == {
-        **dict.fromkeys(("write_log", "edit_entry", "set_goal", "save_routine", "set_look"), page.ADDRESS), "get_figures": page.ANSWER_ADDRESS}
+        **dict.fromkeys(("write_log", "edit_entry", "set_goal", "save_routine", "set_look", "read_log"), page.ADDRESS), "get_figures": page.ANSWER_ADDRESS}
     assert tools["write_log"] == tools["edit_entry"] == {"ui": {"resourceUri": page.ADDRESS}, "ui/resourceUri": page.ADDRESS}
 
 

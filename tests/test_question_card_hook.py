@@ -18,7 +18,7 @@ def figures(send, **more):
 def test_get_figures_names_its_own_page_and_the_functions_that_log_theirs(ask):  # noqa: F811
     tools = {tool["name"]: tool.get("_meta") or {} for tool in ask(cards=True)("tools/list")["tools"]}
     named = {name: meta["ui"]["resourceUri"] for name, meta in tools.items() if "ui" in meta}
-    assert named == {**dict.fromkeys(("write_log", "edit_entry", "set_goal", "save_routine", "set_look"), page.ADDRESS), "get_figures": page.ANSWER_ADDRESS}
+    assert named == {**dict.fromkeys(("write_log", "edit_entry", "set_goal", "save_routine", "set_look", "read_log"), page.ADDRESS), "get_figures": page.ANSWER_ADDRESS}
     assert tools["get_figures"]["ui/resourceUri"] == page.ANSWER_ADDRESS
 
 

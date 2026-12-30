@@ -1216,7 +1216,7 @@ OF_ANOTHER_CALL = {
                    "about", "lasts", "unsaid", "for_date"},  # a note's alone, taken only with notes on: tests/test_notes_surface.py
     "restore_entry": {"items"},  # tests/test_calls_items.py
     "delete_entry": {"about"},  # in place of kind and entry_id: tests/test_notebook.py
-    "get_log": {"before"},  # in place of date: tests/test_rebirth_folded.py
+    "get_log": {"before", "card"},  # in place of date: tests/test_rebirth_folded.py
     "find_food": {"repeat", "food_id", "servings"},  # another service's: tests/test_rebirth_folded.py
     "get_data": {"queries", "view"},  # in place of area, and of area context alone: tests/test_rebirth_folded.py
 }

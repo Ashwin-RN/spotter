@@ -125,7 +125,7 @@ def test_every_answer_of_a_function_with_a_card_says_draw_nothing(ask, monkeypat
     answers = [log(**SQUAT, key="the-same-call-1"), log(**SQUAT, key="the-same-call-1"), log(kind="lifts", parts=[{"movement": "squat", "reps": -1}]),
                send("tools/call", name="get_figures", arguments={"show": ["squat"]}), send("tools/call", name="get_figures", arguments={"show": ["???"]})]
     assert [drawn(answer) for answer in answers] == [cards.NOTHING] * len(answers)
-    assert drawn(send("tools/call", name="read_log", arguments={})) is None
+    assert drawn(send("tools/call", name="whoami", arguments={})) is None
     monkeypatch.setattr(common, "WRITE_LIMIT", 0)
     over = log(**SQUAT)
     assert over["structuredContent"]["error"] == "too_many_writes" and drawn(over) == cards.NOTHING

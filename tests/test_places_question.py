@@ -563,7 +563,7 @@ def test_the_figures_go_beside_the_answer_and_make_it_no_longer(chat):  # noqa: 
     assert names(again) == ["Already logged: Back Squat"]
     _, refused = beside(chat, "write_log", kind="lifts", parts=[{"movement": "squat", "reps": -1}])
     assert names(refused) == ["One try did not go in"]
-    read = rpc(chat.client, "tools/call", {"name": "read_log", "arguments": {}}, token=chat.token).json()["result"]
+    read = rpc(chat.client, "tools/call", {"name": "whoami", "arguments": {}}, token=chat.token).json()["result"]
     assert KEY not in (read.get("_meta") or {})
     said, card = beside(chat, "get_figures", show=["lift:back-squat"])
     [part] = card["parts"]
