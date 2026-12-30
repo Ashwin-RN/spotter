@@ -5,6 +5,7 @@ from datetime import date
 
 KINDS = {"bars", "amounts", "sets", "line", "path", "body", "list"}
 LEAST, ROWS, FIRST = 5, 5, 4
+EACH = ("day", "week", "month")
 BLOCKS, UNDER, ALONE = 12, 4, 12   # blocks in a row, lines under a picture, lines on a card with none
 NAME, WORDS = 64, 110   # characters
 DONE = ("lift:", "routine:", "workout", "weight", "cardio", "activity:")     # what a person did, and never an estimate
@@ -96,6 +97,13 @@ def faults(card, today=date(2026, 12, 30)):
                 held = [p for p in one["points"] if p[1] is not None]
                 days += [date.fromisoformat(p[0]) for p in held]
                 if [p[0] for p in held] != sorted(p[0] for p in held): out.append(f"{at}: days out of order")
+                every, none = [date.fromisoformat(p[0]) for p in one["points"]], [i for i, p in enumerate(one["points"]) if p[1] is None]
+                apart = {(b - a).days for a, b in zip(every, every[1:])}
+                in_breaks = [i for i in none if any(b["after"] < i and all(one["points"][k][1] is None for k in range(b["after"] + 1, i + 1)) for b in one["breaks"])]
+                if one["adds"] and none and len(apart) > 1 and not apart <= {28, 29, 30, 31}: out.append(f"{at}: a day of the bars has no mark: {sorted(apart)} days apart")
+                if one["adds"] and (none[:1] == [0] or none[-1:] == [len(every) - 1]): out.append(f"{at}: an empty mark at an end")
+                if sum(int(words.split()[0]) for words in one.get("gaps", [])) != (len(none) - len(in_breaks) if one["adds"] else 0): out.append(f"{at}: the gaps do not add up")
+                if one.get("each") not in EACH or one.get("by") and one["each"] == "day": out.append(f"{at}: what each mark is of")
                 if any(set(b) != {"after", "words"} or not 0 <= b["after"] < len(one["points"]) for b in one["breaks"]): out.append(f"{at}: breaks")
                 if any(not one["low"] <= n <= one["high"] for n in [p[1] for p in held] + ([one["goal"]["number"]] if "goal" in one else [])): out.append(f"{at}: outside low and high")
                 for plan in one.get("plans", []):
@@ -104,14 +112,14 @@ def faults(card, today=date(2026, 12, 30)):
             if len(days) < LEAST: out.append(f"{at}: a line of {len(days)} points")
             if periods := pic.get("periods"):
                 names, shorter = [p[0] for p in periods["list"]], 0
-                if len(names) < 2 or periods["chosen"] not in [None, *names]: out.append(f"{at}: periods")
-                if any(one.get("by") for one in pic["lines"]) or any(" to " in point[3] for one in pic["lines"] for point in one["points"]):
-                    names = []  # a mark of several days tells nothing of a shorter period
-                here = names[:names.index(periods["chosen"]) + 1] if periods["chosen"] in names else names
-                for name in here:   # each holds 5 points, and more than the one before it. A longer one than is drawn is not to be seen here
-                    held = sum((today - day).days < DAYS[name] for day in days)
-                    if held < LEAST or held <= shorter: out.append(f"{at}: period {name} holds {held}")
-                    shorter = held
+                if len(names) < 2 or periods["chosen"] not in [None, *names] or names != sorted(names, key=DAYS.get): out.append(f"{at}: periods")
+                if {one.get("each") for one in pic["lines"]} == {"day"}:   # a mark of several days tells nothing of a shorter period
+                    back = DAYS.get(periods["chosen"], (today - min(days, default=today)).days + 1)
+                    for name in (name for name in names if DAYS[name] <= back):   # each holds 5 points, and more than the one before it. A longer one than is drawn is not to be seen here
+                        held = sum((today - day).days < DAYS[name] for day in days)
+                        if held < LEAST or held <= shorter: out.append(f"{at}: period {name} holds {held}")
+                        shorter = held
+                    if any((today - day).days >= back for day in days): out.append(f"{at}: more is drawn than {periods['chosen']}")
     return out
 
 
@@ -130,4 +138,9 @@ SPOILED = (("1 meal", lambda c: c["parts"][0]["picture"]["rows"][0]["left"].upda
            ("8 one thing", lambda c: c["parts"][0]["picture"]["lines"][0]["points"].pop(3)),
            ("8 a goal with its way", lambda c: c["parts"][0]["picture"]["lines"][0]["plans"][0]["points"].pop()),
            ("4 day closed", lambda c: c["parts"][0]["compared"][1]["now"].update(estimated=60)),
-           ("2 workout", lambda c: c["parts"][0].update(sixth="x")))
+           ("2 workout", lambda c: c["parts"][0].update(sixth="x")),
+           ("8 bars with empty days", lambda c: c["parts"][0]["picture"]["lines"][0].pop("gaps")),
+           ("8 bars with empty days", lambda c: c["parts"][0]["picture"]["lines"][0]["points"].pop(1)),
+           ("8 a year by the week", lambda c: c["parts"][0]["picture"]["lines"][0].update(each="day")),
+           ("8 a year by the week", lambda c: c["parts"][0]["picture"]["lines"][0].pop("each")),
+           ("8 one thing", lambda c: c["parts"][0]["picture"]["periods"].update(chosen="1w")))

@@ -11,7 +11,7 @@ import pytest
 from app import db, formatting, whole, worked
 from app.look import Look
 from app.models import User
-from app.services import bears_on, cards, memory, page_reads, places, plan_cards, question_card, targets
+from app.services import bears_on, cards, day_facts, memory, page_reads, places, plan_cards, question_card, targets
 from tests.card_shape import SPOILED, faults
 from tests.test_by_name import never
 from tests.test_cards import ago, call, chat, food, run, texts, weigh  # noqa: F401 - fixtures
@@ -611,6 +611,70 @@ def test_what_is_not_to_be_brought_up_is_no_way_and_no_calorie_card(diary):  # n
     ok(memory.save(uid, {"text": "Never bring up cardio", "kind": "limit", "about": ["body"], "lasts": "until changed", "unsaid": ["cardio"]}, "web"))
     [part] = eating(uid)["parts"]
     assert [one["way"] for one in part["next"]] == ["food"] and "cardio" not in " ".join(texts(part))
+
+
+# ================================================================ the marks of what adds up
+
+def bars(chat, show, **more):
+    """The one line of a card of what adds up: its marks as (day of the month, figure), its words for the empty ones, its breaks, and each."""
+    [one] = asked(chat, show, **more)["parts"][0]["picture"]["lines"]
+    assert one["adds"] is True
+    return [(int(p[0][8:]), p[1]) for p in one["points"]], one.get("gaps", []), [b["words"] for b in one["breaks"]], one["each"]
+
+
+def drank(n, ml=2000):
+    return {"kind": "measurement", "measurement_kind": "water", "value": ml, "date": ago(n)}
+
+
+@pytest.mark.parametrize("show, entry", [("food", lambda n: food(("Rice", 2000, {}), n=n)), ("water", drank)])
+def test_a_day_with_nothing_logged_has_its_empty_mark_and_is_counted(chat, show, entry):  # noqa: F811
+    for n in (10, 9, 7, 6, 3, 2, 1):
+        chat.send(items=[entry(n)])
+    assert bars(chat, show, over="4w") == ([(7, 2000), (8, 2000), (9, None), (10, 2000), (11, 2000), (12, None), (13, None), (14, 2000), (15, 2000), (16, 2000)],
+                                           ["3 days have nothing logged"], [], "day")
+
+
+def test_today_has_its_mark_only_once_something_is_logged(chat):  # noqa: F811
+    for n in (6, 5, 4, 3, 1):
+        chat.send(items=[drank(n)])
+    assert bars(chat, "water", over="4w")[0][-1] == (16, 2000) and bars(chat, "water", over="4w")[1] == ["1 day has nothing logged"]
+    chat.send(items=[drank(0, 400)])
+    assert bars(chat, "water", over="4w")[0][-1] == (17, 400) and bars(chat, "water", over="4w")[1] == ["1 day has nothing logged"]
+
+
+def test_a_day_logged_in_part_is_not_said_to_have_nothing(chat):  # noqa: F811
+    for n in (8, 7, 6, 5, 3, 1):
+        chat.send(items=[food(("Rice", 2000, {}), n=n)])
+    ok(day_facts.log_day(chat.uid, {"date": ago(5), "about": "food", "state": "part"}, "claude"))
+    assert bars(chat, "food", over="4w")[1] == ["2 days have nothing logged", "1 day may not be complete"]
+
+
+def test_a_break_is_said_once_and_not_counted(chat):  # noqa: F811
+    for n in (60, 59, 58, 57, 55, 3, 2, 1):
+        chat.send(items=[drank(n)])
+    marks, gaps, breaks, _ = bars(chat, "water", over="12w")
+    assert len(marks) == 60 and gaps == ["1 day has nothing logged"] and len(breaks) == 1
+
+
+def test_by_the_week_a_week_nobody_can_speak_for_is_a_gap_and_the_first_mark_has_a_figure(chat):  # noqa: F811
+    for n in (55, 48, 34, 20, 13, 6):
+        chat.send(items=[run(5, 30, n=n)])
+    marks, gaps, _, each = bars(chat, "run", over="12w")
+    assert each == "week" and marks[0][1] == 30 and marks[-1][1] == 30
+    assert gaps == [f"{(n := sum(number is None for _, number in marks))} week{'s have' if n > 1 else ' has'} nothing logged"]
+
+
+def test_what_is_done_on_some_days_has_no_gap_for_a_day_without_it(chat):  # noqa: F811
+    for n in (9, 7, 5, 3, 1):
+        chat.send(items=[run(5, 30, n=n)])
+    part = asked(chat, "run", over="1w")["parts"][0]
+    assert "gaps" not in json.dumps(part)
+
+
+def test_a_weight_s_line_says_what_1_mark_is_of(chat):  # noqa: F811
+    for n in range(1, 200, 6):
+        chat.send(items=[weigh(80, n=n)])
+    assert [asked(chat, "weight", over=over)["parts"][0]["picture"]["lines"][0]["each"] for over in ("4w", "1y")] == ["day", "week"]
 
 
 # ================================================================ nothing to draw

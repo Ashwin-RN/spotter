@@ -122,15 +122,24 @@ def _blocks(blocks: list[dict]) -> list[dict]:
 
 
 def line(points: list[list], small, breaks: Iterable[dict] = (), goal: dict | None = None, name: str = "", adds: bool = False,
-         by: str | None = None, plans: Sequence[dict] = ()) -> dict | None:
+         by: str | None = None, plans: Sequence[dict] = (), each: str = "day", gaps: Sequence[str] = ()) -> dict | None:
     """One line, or None where it has too few points. points: [day, how high it stands or None, its words, its day in words]. small: the
     least change that matters, so that a small wobble stays small. goal: {number, words}. by: what each point is an average of. plans: a
-    goal's way, {label, points} each."""
+    goal's way, {label, points} each. each: what 1 point is of, day, week or month. gaps: empty's words."""
     if sum(point[1] is not None for point in points) < POINTS:
         return None
     low, high = plots._line(points, small, [*([goal["number"]] if goal else []), *(point[1] for plan in plans for point in plan["points"])])[1]
     return {**({"name": cut(name)} if name else {}), "points": points, "low": 0.0 if adds else float(low), "high": float(high), "adds": adds,
-            "breaks": list(breaks), **({"by": by} if by else {}), **({"goal": goal} if goal else {}), **({"plans": list(plans)} if plans else {})}
+            "each": each, "breaks": list(breaks), **({"gaps": list(gaps)} if gaps else {}), **({"by": by} if by else {}), **({"goal": goal} if goal else {}), **({"plans": list(plans)} if plans else {})}
+
+
+def empty(marks: Iterable[bool], each: str) -> list[str]:
+    """The words for the marks of a line that have no figure: how many have nothing logged, and how many have an entry that may not be
+    all of it. marks: for each of them, whether it has an entry. each: what 1 mark is of."""
+    marks = list(marks)
+    held, none = sum(marks), len(marks) - sum(marks)
+    return [*([f"{none} {each} has nothing logged" if none == 1 else f"{none} {each}s have nothing logged"] if none else ()),
+            *([f"{held} {each}{'' if held == 1 else 's'} may not be complete"] if held else ())]
 
 
 # ---------------------------------------------------------------- where goals stand

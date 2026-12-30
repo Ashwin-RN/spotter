@@ -212,6 +212,7 @@ class _Moment:
         self.line_of_weight: body.Line | None = None  # the line of body weight, once it is drawn
         self.holes: dict[str, list[tuple[date, date]]] = {}  # the stretches of a thing's line with no figure, and
         self.began: dict[str, date] = {}  # the first day it has one of, by the thing's name, both noted where the line is made
+        self.each: dict[str, tuple[str, int]] = {}  # Shown.each, noted there too
         self.notes: dict[str, list[str]] = {}  # for a page, what goes with each strip's line (_noted)
         self.told_of: set[date] = set()  # the workouts with no details that a sentence has spoken of, by their days
         self.went: dict[str, Went] = {}  # Shown.went, noted where each is said
@@ -446,6 +447,12 @@ class _Moment:
         """The first day that a figure a week of the period goes by: with no first day asked for, the first of its own."""
         return self.start if self.first is not None else min(held, default=self.start)
 
+    def not_whole(self, name: str) -> set[date]:
+        """The period's days that have an entry and no figure of a thing: its food may not be whole, or a workout has no details."""
+        if pieces.done(pieces.piece(name.partition(":")[0])):
+            return set(compare.unsure(name, self.trained, self.s, self.user, today=self.today))
+        return set(self._amount(name)[1]) - {self.today}
+
     def partly(self, name: str) -> int:
         """How many of the period's days that leaves out since their food may not be whole."""
         return len(self._amount(name)[1]) - (self.open_figure(name) is not None)
@@ -627,6 +634,7 @@ class _Moment:
         of. cut: its marks."""
         unit, size = cut or ("day", 1)
         self.holes[name] = day_rules.holes(days, MARK_DAYS[unit] * size)
+        self.each[name] = unit, size
         self.began[name] = min((*own, self.began.get(name, self.last)))
 
     def marks(self, name: str, by_day: Mapping[date, Decimal], say: Callable, *, total: bool, gaps: bool = False,
@@ -3004,7 +3012,8 @@ class Shown:
     thing: how it went over the period}. sets: {the link name of a lift asked for by itself, or set by set: _last_sets}. moved: {the
     link name of a thing with a line: how far that goes from its first figure to its last, "Up 14.2 kg since 9 Oct"}. For a card alone, by
     the link name of a thing: now, its latest figure. periods, {list, chosen} of the periods worth a button (_periods). level, of one
-    that stands still. And limits, goals.open_limits', and open_goals, [(the link name of what one is about, or None, its name, its
+    that stands still. each, what 1 mark of its line is of, (day, week or month, how many of them). not_whole, for what adds up: the days
+    with an entry and no figure (_Moment.not_whole). And limits, goals.open_limits', and open_goals, [(the link name of what one is about, or None, its name, its
     numbers)], the nearest to being reached first."""
     title: str
     lead: str
@@ -3025,6 +3034,8 @@ class Shown:
     now: Mapping[str, Now] = field(default_factory=dict)
     periods: Mapping[str, dict] = field(default_factory=dict)
     level: Mapping[str, Level] = field(default_factory=dict)
+    each: Mapping[str, tuple[str, int]] = field(default_factory=dict)
+    not_whole: Mapping[str, set[date]] = field(default_factory=dict)
     open_goals: tuple[tuple[str | None, str, dict], ...] = ()
     limits: tuple[dict, ...] = ()
 
@@ -3248,7 +3259,9 @@ def _for_a_card(m: _Moment, drawings: list[pieces.Drawing]) -> dict:
     now = {pieces.read_name(r): held for r in reads if (held := m.tried("now", partial(_now, m, r), None))}
     goals_ = [(_about(m, g), g) for g in m.known("goal_numbers", ())]
     return {"now": now, "periods": {name: held for name in now if (held := m.tried("periods", partial(_periods, m, name), None))},
-            "level": m.level, "open_goals": tuple((of, m.said(of) if of else g["label"], g) for of, g in goals_),
+            "level": m.level, "each": m.each,
+            "not_whole": {name: m.tried("not whole", partial(m.not_whole, name), set()) for name in m.each if pieces.piece(name.partition(":")[0]).daily == "amount"},
+            "open_goals": tuple((of, m.said(of) if of else g["label"], g) for of, g in goals_),
             "limits": tuple(m.known("limits", ()))}
 
 
