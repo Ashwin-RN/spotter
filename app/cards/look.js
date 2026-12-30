@@ -159,7 +159,8 @@ const places = (() => {
     svg.append(shape('way-round', band(0, 1)), ...parts.map(([from, to, name]) => shape(name, band(from, to, name.includes('torn')))));
     svg.append(shape('tenths', Array.from({ length: 11 }, (_, i) => (i + 1) / 10).filter(x => x !== 1).map(x => across(x / RUNS, INNER, OUTER)).join('')));
     svg.append(...parts.filter(([, , name]) => name.includes('starts')).map(([from]) => shape('start', across(from, INNER, OUTER))));
-    svg.append(...parts.filter(([, , name]) => name.includes('beyond')).map(([from, to]) => shape('stripes', `M${on(from, 82)}${sweep(from, to, 82)}`)));
+    svg.append(...parts.filter(([, , name]) => name.includes('beyond')).map(([from, to, name]) => [from, name.includes('torn') ? to - (TOOTH + 2) / TURN : to]).filter(([from, to]) => to > from)
+      .map(([from, to]) => shape('stripes', `M${on(from, 82)}${sweep(from, to, 82)}`)));
     svg.append(shape('under-target', across(aim, INNER - 1, OUTER + 1)), shape('target-at', across(aim, INNER - 5, OUTER + 6)));
     svg.setAttribute('aria-hidden', 'true');
     const said = against(day, target, side), [now, ...of] = said.childNodes, box = make('div', 'reach', svg, make('div', 'inside-it', make('b', '', now), make('span', 'label', ...[...of].map(x => x.textContent)))), pick = shape('touched-arc', '');
@@ -328,9 +329,10 @@ const places = (() => {
         // A sum that is not whole ends torn, what is over a limit is cut to the ground, and what is left of a day that goes on is an outline.
         const open = new Set(torn), left = x => n1(x - at.wide / 2), right = x => n1(x + at.wide / 2);
         const stood = v.map(([x, y], i) => { const aim = at.aims[at.known[i]]; return [x, aim?.side === 'under' && points[at.known[i]][1] > aim.number ? Math.min(y, aim.y - SEEN) : y]; });
-        const teeth = (x, y) => { const n = Math.max(at.wide < 14 ? 1 : 2, Math.round(at.wide / 9)), deep = Math.min(6, at.base - y); return `V${n1(y + deep)}` + Array.from({ length: n * 2 }, (_, k) => `L${n1(x - at.wide / 2 + at.wide * (k + 1) / n / 2)} ${n1(k % 2 ? y + deep : y)}`).join(''); };
+        const foot = y => Math.min(y + 6, at.base); // where a tear begins, and the cuts of what is over stop
+        const teeth = (x, y) => { const n = Math.max(at.wide < 14 ? 1 : 2, Math.round(at.wide / 9)); return `V${n1(foot(y))}` + Array.from({ length: n * 2 }, (_, k) => `L${n1(x - at.wide / 2 + at.wide * (k + 1) / n / 2)} ${n1(k % 2 ? foot(y) : y)}`).join(''); };
         const column = ([x, y], i) => at.base - y < .4 ? '' : `M${left(x)} ${at.base}${open.has(at.known[i]) ? teeth(x, y) : `V${n1(y)}H${right(x)}`}V${at.base}Z`;
-        const past = ([x, y], i) => { const aim = at.aims[at.known[i]]; return aim?.side === 'under' && y < aim.y ? stripes(x - at.wide / 2, y, x + at.wide / 2, aim.y) : ''; };
+        const past = ([x, y], i) => { const aim = at.aims[at.known[i]], top = open.has(at.known[i]) ? foot(y) + 2 : y; return aim?.side === 'under' && top < aim.y ? stripes(x - at.wide / 2, top, x + at.wide / 2, aim.y) : ''; };
         const [x, y] = stood.at(-1), aim = at.aims[at.known.at(-1)];
         put('column', stood.slice(0, -1).map(column).join('')); put('column now', column(stood.at(-1), v.length - 1)); put('cuts', stood.map(past).join('')); paths.cuts.style.strokeWidth = `${n1(between(1.6, at.wide * .22, 4))}px`;
         put('to-do', going && aim && y > aim.y ? `M${left(x + .75)} ${n1(y)}V${n1(aim.y)}H${right(x - .75)}V${n1(y)}` : '');

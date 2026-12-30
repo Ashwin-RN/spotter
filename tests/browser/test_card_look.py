@@ -2,6 +2,7 @@
 frame sealed as a chat app seals one. What is held here is what a person sees: every word that was handed over, each sign as a shape,
 and nothing past an edge or on something else."""
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from app import cards, look
 from app.services import by_name
 from tests.browser.test_answer_page import CHAT, draw  # noqa: F401 - a chat app that answers when a card asks
 from tests.browser.test_card_page import BAD, SEAL
+from tests.browser.test_card_theme import colour
 
 FILES = sorted((Path(__file__).parents[1] / "fixtures" / "card_says").glob("*.json"))
 ALL = {f"{file.stem}: {name}": card for file in FILES for name, card in json.loads(file.read_text(encoding="utf-8")).items() if not card.get("nothing")}
@@ -987,3 +989,45 @@ def test_the_words_and_more_never_break_however_many_short_bars_stand_before_the
     lines = "e => { const r = document.createRange(); r.selectNodeContents(e.lastChild); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size; }"
     for frame, n in zip(deck([many(n) for n in (2, 5, 9, 24)]), (2, 5, 9, 24), strict=True):
         assert frame.eval_on_selector(".and-more", lines) == 1 and frame.locator(".stub").count() == n and frame.evaluate(FAULTS) == [], n
+
+
+def _past(much, limit, unit="kcal"):
+    """A thing past its limit, of whose day 1 entry of 3 is not known."""
+    of = lambda n, **k: {"value": n, "unit": unit, "words": f"{n:,} {unit}", "estimated": 0, "without": 0, "of": 3, **k}  # noqa: E731
+    day = of(much, without=1, note="1 of 3 not known")
+    return {"id": "calories", "name": "Calories", "this": day, "day": day, "target": of(limit), "side": "under", "stands": "over"}
+
+
+@pytest.mark.parametrize("much", [2520, 2800, 4000])
+def test_a_bar_past_its_limit_is_whole_where_its_tear_begins_and_striped_before_it(deck, much):
+    box = deck([day_of(_past(much, 2300))])[0].locator(".meter > .beyond.torn").bounding_box()
+    down = lambda x: {colour(deck.tab, x, box["y"] + box["height"] * share) for share in (.1, .3, .5, .7, .9)}  # noqa: E731
+    assert len(down(box["x"] + box["width"] - 10)) == 1  # the foot of the teeth, from top to bottom
+    assert len(down(box["x"] + 5)) == 2  # the stripes and the ground between them
+
+
+@pytest.mark.parametrize("much", [2160, 2200, 2300, 2360])
+def test_a_dial_past_its_limit_is_whole_where_its_tear_begins(deck, much):
+    frame = deck([{**day_of(_past(much, 2000)), "look": {"chart": "dial"}}])[0]
+    box = frame.locator(".round svg").bounding_box()
+
+    def at(far, radius=82):  # a point of the dial, whose box is 200 wide, by how far round it is
+        turn = math.radians(far * 220 - 200)
+        return colour(deck.tab, box["x"] + (100 + radius * math.cos(turn)) * box["width"] / 200, box["y"] + (100 + radius * math.sin(turn)) * box["width"] / 200)
+    end = much / 2400
+    assert {at(end - 5 / 220, radius) for radius in (76, 82, 88)} == {at(.29)}  # the foot of the teeth is the colour of the dial, between 2 of its tenths
+
+
+def test_a_day_past_its_limit_is_whole_where_its_tear_begins_and_striped_before_it(deck):
+    days = [[f"2026-12-{n}", much, f"{much:,} kcal", f"{n} Dec"] for n, much in ((11, 2100), (12, 3400), (13, 2000), (14, 1900), (15, 2050))]
+    line = {"name": "Calories", "points": days, "each": "day", "low": 0, "high": 3500, "breaks": [], "gaps": [], "adds": True, "torn": [1],
+            "targets": [[2300, "under"]] * 5, "goal": {"name": "Target", "number": 2300, "words": "at most 2,300 kcal a day"}}
+    frame = deck([one(picture={"kind": "line", "lines": [line]})])[0]
+    # the day that is over, in px of the tab: its left, its top and its width
+    left, top, wide, frame_box = *frame.evaluate("""() => { const p = document.querySelector('.plotted .column'), svg = p.ownerSVGElement.getBoundingClientRect();
+        const all = p.getAttribute('d').split('M').filter(Boolean).map(d => d.match(/-?[\\d.]+/g).map(Number)), xs = d => Number(d[0]);
+        const torn = p.getAttribute('d').split('M').filter(d => d.includes('L'))[0], n = torn.match(/[ML]?-?[\\d.]+ -?[\\d.]+/g).map(s => s.replace(/[ML]/, '').split(' ').map(Number));
+        const x = n.map(a => a[0]), y = n.map(a => a[1]); return [svg.left + Math.min(...x), svg.top + Math.min(...y), Math.max(...x) - Math.min(...x)]; }"""), deck.tab.locator("iframe").bounding_box()
+    across = lambda down: {colour(deck.tab, frame_box["x"] + left + wide * share, frame_box["y"] + top + down) for share in (.15, .3, .45, .6, .75, .85)}  # noqa: E731
+    assert len(across(7)) == 1  # the foot of the teeth, from side to side
+    assert len(across(14)) >= 2  # the stripes and the ground between them

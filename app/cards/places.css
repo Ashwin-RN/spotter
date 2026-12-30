@@ -67,8 +67,10 @@
 .places .meter > :first-child { border-radius: var(--bar-corners) 0 0 var(--bar-corners); }
 .places .full > :nth-last-child(1 of :not(.touched)) { border-radius: 0 var(--bar-corners) var(--bar-corners) 0; }
 .places .full > :first-child:nth-last-child(1 of :not(.touched)) { border-radius: var(--bar-corners); }
-.places .meter > .beyond { background: repeating-linear-gradient(135deg, var(--fill) 0 6px, var(--ground) 6px 10px); }
+.places .meter > .beyond { --cuts: repeating-linear-gradient(135deg, var(--fill) 0 6px, var(--ground) 6px 10px); background: var(--cuts); }
 .places .meter > .torn { --deep: min(9px, 60%); border-radius: 0; clip-path: polygon(0 0, 100% 0, calc(100% - var(--deep)) 25%, 100% 50%, calc(100% - var(--deep)) 75%, 100% 100%, 0 100%); }
+/* Stripes and a tear are both cut to the ground, so the stripes stop where the tear begins. */
+.places .meter > .beyond.torn { background: linear-gradient(to left, var(--fill) calc(var(--deep) + 2px), transparent 0), var(--cuts); }
 /* a goal's mark stands on a strip of the ground, so it is seen on any fill */
 .places .meter::after { content: ""; position: absolute; z-index: 1; left: calc(var(--goal-at) - var(--mark-width) / 2); top: -5px; bottom: -5px; border-left: var(--mark-width) dashed var(--goal); background: var(--ground); box-shadow: 0 0 0 2px var(--ground); }
 /* and those that a card leaves out, each a short bar */
