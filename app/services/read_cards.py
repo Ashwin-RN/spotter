@@ -52,12 +52,14 @@ def of(user_id: int, function: str, out: dict, started_at: datetime | None, card
 
 class _Thing(NamedTuple):
     """One thing over the days that were read. sums: {day: what its entries come to}, of the days that have any, and 0 of a day of nothing
-    eaten. left: {day: why} of the days whose sum is not all of it. whole: {day: its figure} of the others."""
+    eaten. left: {day: why} of the days whose sum is not all of it. whole: {day: its figure} of the others. part: the days a person said to
+    be logged in part, today too, which is left out first for not being over."""
     id: str
     name: str
     unit: str
     sums: Mapping[date, whole.Sum]
     left: Mapping[date, str]
+    part: frozenset[date] = frozenset()
 
     @property
     def aim(self) -> str:
@@ -78,6 +80,14 @@ class _Thing(NamedTuple):
     def going(self, day: date) -> bool:
         """Whether its day can still grow."""
         return self.left.get(day) == day_rules.NOT_OVER
+
+    def torn(self, day: date) -> bool:
+        """Whether its day is over and not all of it is known."""
+        return day in self.left and not self.going(day)
+
+    def why(self, day: date) -> str:
+        """Why its day is not whole, "" where its own figure says it, or where that is only that the day goes on."""
+        return day_rules.WHY[day_rules.PART] if day in self.part else "" if self.going(day) else self.left.get(day, "")
 
     def figure(self, day: date) -> dict:
         """Its figure of a day, as it stands by itself in a row or over a mark."""
@@ -163,6 +173,7 @@ class _Read:
         """{its name: a thing} of all that adds up over a day, and of what a target for a day can be of."""
         first, last = self.first, self.last
         eaten = days.food(self.s, self.user.id, first, last, self.today)
+        part = frozenset(day for day, word in days.said(self.s, self.user.id, first, last, self.today).get(days.FOOD, {}).items() if word == day_rules.PART)
         by_day = {day: food.day_sums(rows) for day, rows in self.entries.get(food.KIND, {}).items()} | {
             day: dict.fromkeys(places.WORD_OF, whole.Sum(0, 0, 0, 1)) for day in eaten.nothing}
         out = [(id_, "Calories" if column == "kcal" else food.MACRO_WORDS[column], "kcal" if column == "kcal" else "g",
@@ -176,7 +187,8 @@ class _Read:
                             {day: whole.Sum(measure_store.fold(some), 0, 0, len(some)) for day, some in events.items() if some},
                             growing if adds else days.Counted()))
         return {id_: _Thing(id_, name, unit, dict(sorted(sums.items())), {**{
-            day: "" for day, held in sums.items() if held.without}, **{day: why for day, why in counted.left.items() if day in sums}})
+            day: "" for day, held in sums.items() if held.without}, **{day: why for day, why in counted.left.items() if day in sums}},
+                            part if counted is eaten else frozenset())
             for id_, name, unit, sums, counted in out if sums}
 
     def _followed(self, day: date) -> list[dict]:
@@ -195,14 +207,13 @@ class _Read:
         name = "Today" if day == self.today else self.log._day(day)
         if first is None:
             return self._to_come(name) if day == self.today and not self.entries else None, self.log._by_days(self._each(day, set()))
-        why = {id_: "" if thing.going(day) else thing.left.get(day, "") for id_, thing in things.items()}
-        row, over = first.row, "left" not in first.row
+        row, over, lead = first.row, "left" not in first.row, things[first.row["id"]]
         missed = row.get("stands") == "over" or over and row.get("stands") == "left"
-        stands = first.next["words"] if first.next and not why[row["id"]] and self._tells(missed) else ""
-        picture = places.bars([one.row | ({"torn": True} if why[one.row["id"]] else {}) for one in rows]) if self.look.size == STANDARD.size else None
+        stands = first.next["words"] if first.next and not lead.torn(day) and self._tells(missed) else ""
+        picture = places.bars([one.row | ({"torn": True} if things[one.row["id"]].torn(day) else {}) for one in rows]) if self.look.size == STANDARD.size else None
         return places.part("day", name, row["day"] if over or not stands else {"words": stands.removesuffix(" today")},
                            [{"kind": "target", "words": stands}] if stands and over else (), (), picture,
-                           cards._capital(why[row["id"]])), self._each(day, {one.row["id"] for one in rows})
+                           cards._capital(lead.why(day))), self._each(day, {one.row["id"] for one in rows})
 
     def _to_come(self, name: str) -> dict | None:
         """Today with nothing in it yet: all that its targets leave."""
@@ -211,11 +222,12 @@ class _Read:
         return places.part("day", name, {"words": said[0]["words"]}, said[1:], note="" if self.quiet else "Nothing logged yet") if said else None
 
     def _each(self, day: date, bars: set[str]) -> list[dict]:
-        """A line for each meal and each other entry of a day, less what its bars say. With bars the card is named by the day, and no line is."""
+        """A line for each meal and each other entry of a day, less what its bars say: those of food say what was said of the food. With bars the card is named by
+        the day, and no line is."""
         out, on = [], self.log._on(day)
         for kind in self.entries:
             for some in self._apart(kind, self._of(kind)):
-                if kind == measure.KIND and rules.link_name(some[0].kind) in bars or kind == day_facts.KIND and bars and some[0].name == days.FOOD:
+                if kind == measure.KIND and rules.link_name(some[0].kind) in bars or kind == day_facts.KIND and some[0].name == days.FOOD and bars & places.COLUMN_OF.keys():
                     continue
                 for line in self.log._lines({"kind": kind, "ids": [e.id for e in some]}, some):
                     if "of" in line:
@@ -284,8 +296,8 @@ class _Read:
         row, now, aim = {"id": day.isoformat(), "name": self.log._day(day)}, thing.figure(day), None
         if day not in thing.left:
             aim = self.targets.aim(thing.aim, day) if thing.aim in targets.OF else None
-        elif not thing.going(day) and thing.left[day]:
-            now["note"] = cards._capital(", ".join(filter(None, (now.get("note"), thing.left[day]))))
+        elif why := thing.why(day):
+            now["note"] = cards._capital(", ".join(filter(None, (now.get("note"), why))))
         if aim is None:
             return row | {"now": now}
         stood = places._row(thing.id, thing.name, thing.unit, thing.say, whole.Sum(), thing.sums[day], aim, not self.targets.least(thing.aim, day), places.THAT_DAY)
@@ -297,7 +309,7 @@ class _Read:
         first, last = (self.first, self.last) if week else (thing.known[0], thing.known[-1])
         held = {day: (day, thing.sums[day].value, thing.figure(day)["words"]) for day in thing.known}
         marks = places.every_day(held, first, last)
-        torn = [n for n, (day, number, _) in enumerate(marks) if number is not None and day in thing.left and not thing.going(day)]
+        torn = [n for n, (day, number, _) in enumerate(marks) if number is not None and thing.torn(day)]
         gaps = places.empty([day in thing.sums for day, number, _ in marks if number is None] + [True] * len(torn), "day")
         line = places.line([[day.isoformat(), number, words, self.log._day(day)] for day, number, words in marks], None, adds=True, gaps=gaps)
         return line and {"kind": "line", "lines": [places.signs(line, self.targets, thing.aim, torn, marks[-1][1] is not None and thing.going(last))]}

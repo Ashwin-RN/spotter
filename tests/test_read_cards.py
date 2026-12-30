@@ -501,6 +501,34 @@ def test_a_day_said_to_be_all_with_no_food_names_no_figure_that_is_never_brought
     assert not nothing(held) and "calories" not in " ".join(texts(held)).lower()
 
 
+def test_a_day_with_a_food_of_no_known_figure_is_torn_and_not_held_against_its_target(chat):
+    before(chat, protein_target_g=130)
+    ok(looks.set_look(chat.uid, {"keep": True, "lead": "protein"}, "claude"))
+    eat(chat, 1, 500, 40, "lunch")
+    eat(chat, 1, 700)
+    one = part(chat, date=ago(1))
+    rows = {row["id"]: row.get("torn", False) for row in one["picture"]["rows"]}
+    assert rows == {"protein": True, "calories": False} and (one["answer"]["words"], one["answer"]["note"], one["compared"]) == ("40 g", "1 of 2 not known", [])
+
+
+def test_today_with_part_of_its_food_logged_says_so(chat):
+    chat.settings(calorie_target_kcal=2300)
+    eat(chat, 0, 500)
+    assert "note" not in part(chat)
+    said_of(chat, 0, "part")
+    one = part(chat)
+    assert (one["name"], one["note"]) == ("Today", "Only part logged") and "torn" not in one["picture"]["rows"][0]
+    assert part(chat, days=7)["compared"][0]["now"]["note"] == "Only part logged"
+
+
+def test_a_day_of_nothing_eaten_says_so_beside_the_bar_of_something_else(chat):
+    before(chat, things=[("water", 2000)])
+    chat.send(**water(500), date=ago(1))
+    said_of(chat, 1, "nothing")
+    card = read(chat, date=ago(1))
+    assert [row["id"] for row in card["parts"][0]["picture"]["rows"]] == ["water"] and "nothing eaten" in " ".join(texts(card)).lower()
+
+
 # ================================================================ the same signs on a line of get_figures
 
 def asked(chat, **more):
