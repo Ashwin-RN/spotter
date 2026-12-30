@@ -318,6 +318,6 @@ def limit(held: Mapping, today: date, units, words: Mapping) -> dict:
 def amounts(held: Mapping[str, float], aims: targets.Aims) -> list[tuple[str, str]]:
     """The amounts of a day that are set, each (its figure, its word). held: targets.now's. An amount whose unit is its word, such
     as steps, has no unit after its figure."""
-    rows = [(value, targets.OF[thing], aims.other(thing), "kcal" if thing == "food" else targets.OF[thing].word.removesuffix(" target"))
+    rows = [(value, targets.OF[thing], aims.other(thing), "kcal" if thing == "food" else targets.OF[thing].word.removesuffix(f" {targets.WORD}"))
             for thing, value in held.items() if targets.OF[thing].days == 1]
     return [(" ".join(filter(None, (show(value, target.quantity, unit=target.quantity != word.lower()), other))), word) for value, target, other, word in rows]

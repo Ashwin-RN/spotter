@@ -79,10 +79,10 @@ day_numbers(user, food_rows, cardio_rows)
     One day's numbers: total, estimated, estimated share, target, remaining, net. log_food and
     get_log both use it. net_kcal only with add_back_exercise_kcal on: food minus each cardio
     entry's estimate, or its machine number when it has no estimate. macros, only when an entry of the day holds a
-    macro or a daily macro goal is set: {protein, carbs, fat}, each {g: the sum over the entries that hold it, or
-    null when none does, entries_without: the day's entries with it null, target_g: the daily goal (the user's
+    macro or a daily macro target is set: {protein, carbs, fat}, each {g: the sum over the entries that hold it, or
+    null when none does, entries_without: the day's entries with it null, target_g: the daily target (the user's
     protein_target_g, carbs_target_g, fat_target_g) or null, left_g: target_g minus g, g counted as 0 while null,
-    below 0 past it, or null with no goal}. The summary's sentence a macro is said only while g is held.
+    below 0 past it, or null with no target}. The summary's sentence a macro is said only while g is held.
 
 entry_dict and food_dict carry the row's revision, and a write refuses an account without authority (weight._allowed),
 before any USDA lookup and again under the lock. A saved food brought back unchanged keeps no version but still moves to
@@ -119,7 +119,7 @@ MACRO_NAMES = {"protein_g": "protein", "carbs_g": "carbs", "fat_g": "fat"}  # a 
 TARGET_OF = {thing: targets.OF[thing].column for thing in ("food", *MACRO_NAMES.values())}
 SIDE_OF = {thing: targets.OF[thing].side for thing in TARGET_OF}  # what each is by itself
 MACRO_WORDS = {"protein_g": "Protein", "carbs_g": "Carbs", "fat_g": "Fat"}
-# A macro's column, and the user's daily goal for it in grams (macros-and-asking.md, decision 2 A).
+# A macro's column, and the user's daily target for it in grams (macros-and-asking.md, decision 2 A).
 MACRO_TARGETS = {"protein_g": "protein_target_g", "carbs_g": "carbs_target_g", "fat_g": "fat_target_g"}
 PER_SERVING = tuple(f"{m}_per_serving" for m in rules.MACROS)  # a saved food's macros a serving
 ATWATER = "atwater"  # the call log's key for the ratios of the macros' kcal to the kcal sent
@@ -212,10 +212,10 @@ def day_sums(food_rows: list) -> dict[str, whole.Sum]:
 
 
 def day_macros(user, food_rows: list, targets: dict | None = None, known: bool = True) -> dict | None:
-    """The day's macros (FoodDay.macros), or None when no entry of the day holds one and no daily macro goal is set:
+    """The day's macros (FoodDay.macros), or None when no entry of the day holds one and no daily macro target is set:
     so such a day answers as before. Each macro's g is the sum over the entries that hold it, at 1 dp, null when none
-    does; target_g the person's daily goal or null; left_g the goal minus g (g as 0 while null), at 1 dp, or null with
-    no goal. targets and known: of that day, as day_numbers takes them."""
+    does; target_g the person's daily target or null; left_g the target minus g (g as 0 while null), at 1 dp, or null with
+    no target. targets and known: of that day, as day_numbers takes them."""
     sums = day_sums(food_rows)
     targets = targets_now(user) if targets is None else targets
     goals = {m: targets[MACRO_TARGETS[m]] for m in rules.MACROS}
@@ -510,8 +510,8 @@ def day_text(day: dict) -> str:
     text = f" {total_text(day)}"
     if day["remaining_kcal"] is not None:
         left, target = formatting.show(day["remaining_kcal"], "kcal_left"), kcal(day["target_kcal"])
-        text += (f" The {target} target is reached." if reached(day, "food") else
-                 f" {left} {'the' if day['remaining_kcal'] < 0 else 'of the'} {target} target.")
+        text += (f" The {target} {targets.WORD} is reached." if reached(day, "food") else
+                 f" {left} {'the' if day['remaining_kcal'] < 0 else 'of the'} {target} {targets.WORD}.")
     return text + macros_text(day.get("macros"))
 
 
@@ -532,9 +532,9 @@ def macros_text(macros: dict | None) -> str:
         if held.get("left_g") is not None:
             left, target = held["left_g"], formatting.show(held["target_g"], "grams")
             if reached(held, MACRO_NAMES[m]):
-                out += f", the {target} target is reached"
+                out += f", the {target} {targets.WORD} is reached"
             else:
-                out += f", {formatting.show(abs(left), 'grams')} {'over the' if left < 0 else 'left of the'} {target} target"
+                out += f", {formatting.show(abs(left), 'grams')} {'over the' if left < 0 else 'left of the'} {target} {targets.WORD}"
         out += "."
     return out
 

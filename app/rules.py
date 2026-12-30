@@ -154,7 +154,7 @@ NUMBERS = {
     "avg_hr": (30, 240, "whole"),
     "machine_kcal": (1, 5_000, "whole"),
     "calorie_target_kcal": (800, 10_000, "whole"),
-    # The daily goals in grams (macros-and-asking.md, decision 3): caps from the 10,000 kcal target cap at 4 kcal a
+    # The daily targets in grams (macros-and-asking.md, decision 3): caps from the 10,000 kcal target cap at 4 kcal a
     # gram of protein or carbs and 9 of fat, rounded down. Named as caps, revisited from the call log.
     "protein_target_g": (1, 2_500, "whole"),
     "carbs_target_g": (1, 2_500, "whole"),

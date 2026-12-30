@@ -903,9 +903,9 @@ class GoalNumbers(BaseModel):
 class Targets(BaseModel):
     calorie_target_kcal: int | None = Field(default=None, description="Daily calorie target, or null when not set.")
     # macros-and-asking.md P3. Short words: get_data's entry is held to 7,550 characters (data-on-request.md).
-    protein_target_g: int | None = Field(default=None, description="Protein goal, grams a day, or null.")
-    carbs_target_g: int | None = Field(default=None, description="Carbs goal, grams a day, or null.")
-    fat_target_g: int | None = Field(default=None, description="Fat goal, grams a day, or null.")
+    protein_target_g: int | None = Field(default=None, description="Protein target, grams a day, or null.")
+    carbs_target_g: int | None = Field(default=None, description="Carbs target, grams a day, or null.")
+    fat_target_g: int | None = Field(default=None, description="Fat target, grams a day, or null.")
     target_sessions_per_week: int | None = Field(default=None, description="Training sessions a week, or null when not set.")
     target_cardio_minutes_per_week: int | None = Field(default=None, description="Cardio minutes a week, or null when not set.")
 
@@ -1263,9 +1263,9 @@ TARGET_SIDE_WORDS = "or more: to reach, so never over. or less: a limit. Absent 
 
 class MacroDay(BaseModel):
     g: float | None = Field(description="Grams on the day, over the entries that hold it, or null when none does.")
-    target_g: float | None = Field(default=None, description="The daily goal in grams, or null when none is set.")
+    target_g: float | None = Field(default=None, description="The daily target in grams, or null when none is set.")
     left_g: float | None = Field(
-        default=None, description="The goal minus g, with g as 0 while null; below 0 past it. Null without a goal.")
+        default=None, description="The target minus g, with g as 0 while null; below 0 past it. Null without a target.")
     target_side: str | None = Field(default=None, description=TARGET_SIDE_WORDS)
     entries_without: int = Field(description="The day's entries with no grams of it: g is so far while above 0.")
 

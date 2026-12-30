@@ -70,7 +70,7 @@ def _amount(held: dict, unsaid: frozenset[str]) -> dict | None:
     """What a day or a week is to hold."""
     if held["says"] is None or held["of"] in unsaid:
         return None
-    return places.part(held["of"], "Goal", {"words": held["says"]}, [
+    return places.part(held["of"], targets.WORD.capitalize(), {"words": held["says"]}, [
         {"kind": "before", "words": f"{held['stood']} before"}] if "stood" in held else ())
 
 

@@ -86,9 +86,9 @@ def test_a_look_is_no_answer_to_the_set_up(chat):
 def test_the_answer_says_what_the_person_would_not_expect(chat):
     assert "too dark" in pick(chat.uid, colour="#004d00")["summary"] and "too dark" not in pick(chat.uid, colour="#2ec27e")["summary"]
     assert "limit note" in pick(chat.uid, hide=["carbs"])["summary"]
-    assert "no protein goal" in pick(chat.uid, lead="protein")["summary"]
+    assert "no protein target" in pick(chat.uid, lead="protein")["summary"]
     chat.settings(**GOALS)
-    assert "no protein goal" not in pick(chat.uid, lead="protein")["summary"]
+    assert "no protein target" not in pick(chat.uid, lead="protein")["summary"]
 
 
 # ================================================================ on the card after a log
@@ -96,7 +96,7 @@ def test_the_answer_says_what_the_person_would_not_expect(chat):
 def test_the_answer_keeps_to_the_person_s_limits(chat):
     ok(memory.save(chat.uid, {"text": "Never bring up protein", "kind": "limit", "about": ["food"], "lasts": "until changed", "unsaid": ["protein"]}, "web"))
     said = pick(chat.uid, lead="protein")["summary"]
-    assert "limit note" in said and "calories first" in said and "protein goal" not in said
+    assert "limit note" in said and "calories first" in said and "protein target" not in said
 
 
 def test_a_food_entry_still_has_a_card_with_its_calories_left_out(chat):

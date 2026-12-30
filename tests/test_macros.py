@@ -343,7 +343,7 @@ def test_through_mcp_the_day_with_a_goal_fits_the_published_shape(http):
     food_out = LogFoodResult.model_json_schema()
     mcp_schemas.untitled(food_out)  # as every published schema is (figures-phase-2.md, note on 2m)
     left = food_out["$defs"]["MacroDay"]["properties"]["left_g"]
-    assert left["description"] == "The goal minus g, with g as 0 while null; below 0 past it. Null without a goal."
+    assert left["description"] == "The target minus g, with g as 0 while null; below 0 past it. Null without a target."
     assert tools["get_log"]["outputSchema"]["$defs"]["MacroDay"] == food_out["$defs"]["MacroDay"]
 
 

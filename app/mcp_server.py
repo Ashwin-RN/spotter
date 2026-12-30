@@ -2545,11 +2545,11 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         calorie_target_kcal: Annotated[Whole | None, Field(
             description="The daily calorie target, 800 to 10,000. null clears it.")] = not_sent(),
         protein_target_g: Annotated[Whole | None, Field(
-            description="The daily protein goal in grams, 1 to 2,500. null clears it.")] = not_sent(),
+            description="The daily protein target in grams, 1 to 2,500. null clears it.")] = not_sent(),
         carbs_target_g: Annotated[Whole | None, Field(
-            description="The daily carbs goal in grams, 1 to 2,500. null clears it.")] = not_sent(),
+            description="The daily carbs target in grams, 1 to 2,500. null clears it.")] = not_sent(),
         fat_target_g: Annotated[Whole | None, Field(
-            description="The daily fat goal in grams, 1 to 1,111. null clears it.")] = not_sent(),
+            description="The daily fat target in grams, 1 to 1,111. null clears it.")] = not_sent(),
         target_sessions_per_week: Annotated[Whole | None, Field(
             description="Training sessions a week the person aims for, 0 to 14. null clears it.")] = not_sent(),
         target_cardio_minutes_per_week: Annotated[Whole | None, Field(

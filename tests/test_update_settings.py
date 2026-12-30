@@ -415,8 +415,8 @@ def test_the_summary_names_each_goal_set_and_cleared_and_whoami_and_get_data_car
     r = services.update_settings(user.id, {"protein_target_g": 150, "carbs_target_g": 2_500, "fat_target_g": 70},
                                  "claude")
     assert r["changed"] == list(GOALS) and set(r) == KEYS
-    assert r["summary"].startswith("Protein goal set to 150 g a day. Carbs goal set to 2,500 g a day. "
-                                   "Fat goal set to 70 g a day. Today is ")
+    assert r["summary"].startswith("Protein target set to 150 g a day. Carbs target set to 2,500 g a day. "
+                                   "Fat target set to 70 g a day. Today is ")
     targets = {"calorie_target_kcal": None, "protein_target_g": 150, "carbs_target_g": 2_500, "fat_target_g": 70,
                "target_sessions_per_week": None, "target_cardio_minutes_per_week": None}
     assert services.whoami(user.id)["targets"] == targets
@@ -424,7 +424,7 @@ def test_the_summary_names_each_goal_set_and_cleared_and_whoami_and_get_data_car
     assert services.get_data(user.id, {"area": "food"})["targets"] == targets
     cleared = services.update_settings(user.id, {"protein_target_g": None, "fat_target_g": ""}, "web")
     assert cleared["changed"] == ["protein_target_g", "fat_target_g"]
-    assert cleared["summary"].startswith("Protein goal cleared. Fat goal cleared. Today is ")
+    assert cleared["summary"].startswith("Protein target cleared. Fat target cleared. Today is ")
     row = stored(user.id)
     assert (row.protein_target_g, row.carbs_target_g, row.fat_target_g) == (None, 2_500, None)
     again = services.update_settings(user.id, {"carbs_target_g": "2500"}, "web")  # a form's text, already set
@@ -463,9 +463,9 @@ def test_update_settings_words_name_the_daily_grams_and_keep_the_text_rules(http
     assert "The targets: daily calories, daily grams of protein, carbs and fat, sessions a week" in tool["description"]
     props = tool["inputSchema"]["properties"]
     assert [props[f]["description"] for f in GOALS] == [
-        "The daily protein goal in grams, 1 to 2,500. null clears it.",
-        "The daily carbs goal in grams, 1 to 2,500. null clears it.",
-        "The daily fat goal in grams, 1 to 1,111. null clears it."]
+        "The daily protein target in grams, 1 to 2,500. null clears it.",
+        "The daily carbs target in grams, 1 to 2,500. null clears it.",
+        "The daily fat target in grams, 1 to 1,111. null clears it."]
     for text in (tool["description"], *(props[f]["description"] for f in GOALS)):
         assert tr.check(text, tr.CLAUDE) == [], text
 
@@ -478,7 +478,7 @@ def test_through_the_function_a_goal_sent_null_is_cleared_and_one_left_out_is_ke
     set_ = ok(http, token, "update_settings", {"protein_target_g": 150, "carbs_target_g": 200, "fat_target_g": 60})
     assert set_["changed"] == list(GOALS)
     cleared = ok(http, token, "update_settings", {"protein_target_g": None})
-    assert cleared["changed"] == ["protein_target_g"] and cleared["summary"].startswith("Protein goal cleared.")
+    assert cleared["changed"] == ["protein_target_g"] and cleared["summary"].startswith("Protein target cleared.")
     assert who(http, token)["targets"] == {"calorie_target_kcal": None, "protein_target_g": None,
                                                "carbs_target_g": 200, "fat_target_g": 60,
                                                "target_sessions_per_week": None,

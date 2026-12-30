@@ -23,7 +23,7 @@ first_offer(s, user_id)
     a date, and with a goal open neither. Each names the import from another app.
 
 update_settings(user_id, data, by)
-    Change the person's own settings (SETTABLE): time_zone; calorie_target_kcal (800 to 10,000), the daily goals
+    Change the person's own settings (SETTABLE): time_zone; calorie_target_kcal (800 to 10,000), the daily targets
     protein_target_g and carbs_target_g (1 to 2,500 g) and fat_target_g (1 to 1,111 g) (contract
     macros-and-asking.md, decision 2 A), target_sessions_per_week (0 to 14) and target_cardio_minutes_per_week
     (0 to 3,000), whole numbers, null to clear; add_back_exercise_kcal, true or false; weight_unit (kg or lb) and
@@ -194,7 +194,7 @@ TIME_ZONE_MAX = 64  # the column's length
 TIME_ZONE_FIX = ("Use an IANA name such as Asia/Kolkata, worked out from the city the person is in. An "
                  "abbreviation or an offset is not enough, because it does not say when the clocks change.")
 NEVER_SETTABLE = {"claude_can": "what Claude may do", "delete_in_chat": "where a delete is confirmed"}
-# The daily goals in grams beside calorie_target_kcal (macros-and-asking.md, decision 2 A), and each one's word.
+# The daily targets in grams beside calorie_target_kcal (macros-and-asking.md, decision 2 A), and each one's word.
 MACRO_TARGETS = {"protein_target_g": "Protein", "carbs_target_g": "Carbs", "fat_target_g": "Fat"}
 
 
@@ -470,7 +470,7 @@ def _keep_order(s, user, order) -> None:
 SETTABLE = {row.name: row for row in (
     _column("time_zone", _time_zone, lambda v: f"Time zone set to {v}"),
     _target("calorie_target_kcal", "Calorie target", lambda v: f"{formatting.show(v, 'kcal')} a day"),
-    *(_target(name, f"{word} goal", lambda v: f"{formatting.show(v, 'grams')} a day")
+    *(_target(name, f"{word} {targets.WORD}", lambda v: f"{formatting.show(v, 'grams')} a day")
       for name, word in MACRO_TARGETS.items()),
     _target("target_sessions_per_week", "Weekly sessions target", lambda v: formatting.show(v, "count")),
     _target("target_cardio_minutes_per_week", "Weekly cardio target",

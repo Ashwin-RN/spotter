@@ -832,7 +832,7 @@ def test_whoami_s_targets_carry_the_three_daily_goals_set_and_cleared(http):
                             "target_sessions_per_week", "target_cardio_minutes_per_week"]
     for field, word in (("protein_target_g", "protein"), ("carbs_target_g", "carbs"), ("fat_target_g", "fat")):
         text = schema[field]["description"]
-        assert text == f"{word.capitalize()} goal, grams a day, or null." and tr.check(text, tr.CLAUDE) == []
+        assert text == f"{word.capitalize()} target, grams a day, or null." and tr.check(text, tr.CLAUDE) == []
 
 
 # ---------------------------------------------------------------- whoami: setup

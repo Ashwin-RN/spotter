@@ -50,7 +50,16 @@ NOW_SENT_AS = {
 # What was told in other words, or is told no more, each with the words that stand for it now.
 REWORDED = {
     # a number to reach is never told as gone over, 30 December 2026
-    "The goal minus g, with g as 0 while null; below 0 when over.": "The goal minus g, with g as 0 while null; below 0 past it.",
+    "The goal minus g, with g as 0 while null; below 0 when over.": "The target minus g, with g as 0 while null; below 0 past it.",
+    # a number to hold each day is a target, and a goal is what a person is on the way to, 30 December 2026
+    "Protein goal, grams a day, or null.": "Protein target, grams a day, or null.",
+    "Carbs goal, grams a day, or null.": "Carbs target, grams a day, or null.",
+    "Fat goal, grams a day, or null.": "Fat target, grams a day, or null.",
+    "The daily goal in grams, or null when none is set.": "The daily target in grams, or null when none is set.",
+    "Null without a goal.": "Null without a target.",
+    "The daily protein goal in grams, 1 to 2,500.": "The daily protein target in grams, 1 to 2,500.",
+    "The daily carbs goal in grams, 1 to 2,500.": "The daily carbs target in grams, 1 to 2,500.",
+    "The daily fat goal in grams, 1 to 1,111.": "The daily fat target in grams, 1 to 1,111.",
     # edit_entry's words, shortened on 2026-12-28 so that a limit's figures fit under its own ceiling
     "a lift session, a weigh-in, a measurement, a food entry, a cardio entry, a climb, a kind of day, an event, a number or "
     "a note.":

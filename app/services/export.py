@@ -204,7 +204,7 @@ README = """Spotter export
 Your Spotter log, one CSV file per kind of record. Some records Spotter holds are not in this zip: the Privacy page lists them, and a copy is sent on request.
 
   account.csv         the account and its settings, one row; protein_target_g, carbs_target_g and
-                      fat_target_g are the daily goals in grams; suggest_questions is true while
+                      fat_target_g are the daily targets in grams; suggest_questions is true while
                       Spotter may suggest a question to ask you, and false once you turn that off
   lift_sessions.csv   each lift session
   lift_sets.csv       each set, by session_id (the id in lift_sessions.csv): reps, or a hold's

@@ -449,7 +449,7 @@ SOURCE_LINES = {"you_said": "You gave this number.", "saved_food": "From your sa
                 "claude_estimate": "Estimate."}
 ATTRIBUTION = ("Calorie estimates use MET values from the 2024 Adult Compendium of Physical Activities "
                "(CC BY-NC-ND 4.0).")
-# The daily goals in grams sit beside the calorie target (contract macros-and-asking.md, decision 2 A).
+# The daily targets in grams sit beside the calorie target (contract macros-and-asking.md, decision 2 A).
 TARGET_FIELDS = ("calorie_target_kcal", "protein_target_g", "carbs_target_g", "fat_target_g",
                  "target_sessions_per_week", "target_cardio_minutes_per_week")
 DRAWN = "drawn_"  # before a field's name: the hidden field that says what the form drew it with

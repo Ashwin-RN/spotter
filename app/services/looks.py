@@ -178,7 +178,7 @@ def _notes(goals: dict, held: Look, leads: str | None, of_this: list[str]) -> li
     if {"hide", "lead"} & {*of_this} and leads != held.leads:
         out.append(f"A limit note of theirs holds {_name(held, held.leads)} back, so it is on no card: say so.")
     if {"hide", "lead"} & {*of_this} and leads in COUNTED and leads != STANDARD.lead and goals[targets.OF[figure_of(leads)].column] is None:
-        out.append(f"With no {leads} goal, {leads} is on the card only when they give its grams themselves: say so, and offer the goal.")
+        out.append(f"With no {leads} {targets.WORD}, {leads} is on the card only when they give its grams themselves: say so, and offer the {targets.WORD}.")
     if "cards" in of_this and held.cards != "always":
         out.append("An app may show an empty card until a new chat is opened.")
     return out

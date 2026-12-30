@@ -58,14 +58,15 @@ class Target(NamedTuple):
 SIDES = {"or less": operator.le, "or more": operator.ge}
 WAYS = {"down": "or less", "up": "or more"}  # as a direction is kept, for the side it is
 WAY_OF = {side: way for way, side in WAYS.items()}
+WORD = "target"  # what a number to hold each day or week is called, wherever one is spoken of. A goal is what a person is on the way to
 OF = {thing: Target(column, *rest) for column, (thing, *rest) in zip(TARGETS, (
-    ("food", "Calorie target", "or less", 1, "kcal", None, "bodyweight"), ("protein", "Protein target", "or more", 1, "grams"),
-    ("carbs", "Carbs target", "or more", 1, "grams"), ("fat", "Fat target", "or more", 1, "grams"),
-    ("workouts", "Workout target", "or more", 7, "count"),
-    ("cardio", "Cardio target", "or more", 7, "week_minutes")), strict=True)} | {
-    "steps": Target("steps_per_day", "Steps target", "or more", 1, "steps", "steps"),
-    "sleep": Target("sleep_hours_per_day", "Sleep target", "or more", 1, "hours", "sleep_hours"),
-    "water": Target("water_ml_per_day", "Water target", "or more", 1, "ml", "water_ml")}
+    ("food", f"Calorie {WORD}", "or less", 1, "kcal", None, "bodyweight"), ("protein", f"Protein {WORD}", "or more", 1, "grams"),
+    ("carbs", f"Carbs {WORD}", "or more", 1, "grams"), ("fat", f"Fat {WORD}", "or more", 1, "grams"),
+    ("workouts", f"Workout {WORD}", "or more", 7, "count"),
+    ("cardio", f"Cardio {WORD}", "or more", 7, "week_minutes")), strict=True)} | {
+    "steps": Target("steps_per_day", f"Steps {WORD}", "or more", 1, "steps", "steps"),
+    "sleep": Target("sleep_hours_per_day", f"Sleep {WORD}", "or more", 1, "hours", "sleep_hours"),
+    "water": Target("water_ml_per_day", f"Water {WORD}", "or more", 1, "ml", "water_ml")}
 COLUMNS = tuple(target.column for target in OF.values())
 THINGS = {target.column: thing for thing, target in OF.items()}
 NAMED = {"workouts": "workout", "protein": "of protein", "carbs": "of carbs", "fat": "of fat", "cardio": "of cardio",

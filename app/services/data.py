@@ -162,7 +162,7 @@ def _earlier(s, user: User, query: Query) -> tuple[dict, str | None]:
 
 
 def _targets(user: User) -> dict:
-    """The daily and weekly amounts, as whoami gives them (R5), the daily goals in grams too (macros-and-asking.md)."""
+    """The daily and weekly amounts, as whoami gives them (R5), the daily targets in grams too (macros-and-asking.md)."""
     return targets_held.settings(user)
 
 
