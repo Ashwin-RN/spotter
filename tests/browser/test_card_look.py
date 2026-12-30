@@ -816,8 +816,16 @@ def test_nothing_to_draw_asks_for_1_and_then_for_no_height(chromium, page, off):
 @pytest.mark.parametrize("page, answer, words", [
     ("log", {"structuredContent": {"summary": "Weigh-in 80 kg on Mon 28 Dec. More."}}, "Logged Weigh-in 80 kg on Mon 28 Dec"),
     ("log", {"structuredContent": {"error": "invalid"}, "isError": True}, "One try did not go in Nothing from that try was saved"), ("log", {}, "Logged"),
-    ("answer", {"structuredContent": {"summary": "No food logged yet. More."}}, "No food logged yet")], ids=["a log", "a refusal", "nothing at all", "a question"])
-def test_an_answer_whose_figures_an_app_kept_back_is_its_first_sentence(chromium, page, answer, words):
+    ("log", {"structuredContent": {"summary": "Bench Press, 3 sets. More."}, "_meta": {"spotter/card": {"tiles": [{"name": "Bench Press", "big": "80 kg"}]}}},
+     "Logged Bench Press, 3 sets"),
+    ("log", {"structuredContent": {"summary": "Thu 17 Dec. Dinner: Salmon, 450 kcal, 2.5 fillets. Day total 700 kcal."}}, "Logged Thu 17 Dec. Dinner: Salmon, 450 kcal, 2.5 fillets"),
+    ("answer", {"structuredContent": {"summary": "No food logged yet. More."}}, "No food logged yet"),
+    ("answer", {"isError": True}, "Not read. The chat says why"),
+    ("answer", {"structuredContent": {"summary": "Up 2 kg since 3 Dec. More."}, "_meta": {"spotter/card": {"title": "Weight", "parts": [{"kind": "line"}]}}},
+     "Up 2 kg since 3 Dec")],
+    ids=["a log", "a refusal", "nothing at all", "a log in an old chat", "a log that begins with its day", "a question", "a question that was not read", "a question in an old chat"])
+def test_an_answer_with_no_card_by_its_places_is_its_first_sentence(chromium, page, answer, words):
+    """An app that keeps the figures back, and a card of a chat from before the places."""
     tab = chromium.new_page(viewport={"width": 358, "height": 900}, reduced_motion="reduce")
     tab.evaluate(CHAT, [PAGES[page], {"content": [], **answer}, {}, None])
     assert said(tab.frames[-1]) == words and tab.frames[-1].evaluate(FAULTS) == []

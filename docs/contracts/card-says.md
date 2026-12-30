@@ -4,7 +4,7 @@
 
 Written 30 December 2026. The code: `app/services/places.py` has the shape and the most of each, `cards.py` the card after a log, `question_card.py` the card of a question, `plan_cards.py` the card of a goal or a routine, `reads_worked.py` the card of how much to eat, `app/whole.py` a figure and how much of it is known. The examples: 88 made-up cards in `tests/fixtures/card_says/`. `tests/card_shape.py` works every sum of a card out again, and holds the examples and the cards of the tests to this page.
 
-It is handed over under 1 key, `card`, beside the fields that the pages draw from today. When the pages draw from `card` alone, those go.
+It is handed over under 1 key, `card`, beside the fields that the pages draw from today. When the pages draw from `card` alone, those go. **Changed 30 December 2026:** they are gone. `spotter/card` holds `card` and nothing else, or `{"nothing": true}` where no card is drawn, and an old chat's card shows the first sentence of its answer.
 
 ## Rules over all
 

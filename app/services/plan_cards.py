@@ -39,7 +39,7 @@ def of(user_id: int, function: str, out: dict, started_at: datetime) -> dict | N
         if part is None:
             return cards.NOTHING
         sent = look.sent()
-        return cards.worded({**cards.NOTHING, "card": {"parts": [part], "lines": [], **({"look": sent} if sent else {})}})
+        return {"card": cards.worded({"parts": [part], "lines": [], **({"look": sent} if sent else {})})}
     except Exception as error:  # noqa: BLE001 - it is saved: no answer fails for its card
         log_.error("A card could not be worked out: %s.", calllog.crash_text(error))
         return None

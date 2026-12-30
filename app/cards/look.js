@@ -6,7 +6,7 @@
   let worn = [];
   addEventListener('message', e => {
     if (e.source !== parent || e.data?.jsonrpc !== '2.0') return;
-    const { method, params, result } = e.data, sent = own(params) ?? own(result), card = sent?.card ?? sent; // the card by its places says for itself whether it draws, whatever stands beside it
+    const { method, params, result } = e.data, sent = own(params) ?? own(result), card = sent?.card ?? sent; // an answer that draws nothing has no card, and says so in place of it
     if (!card) return;
     if (card.nothing) {
       // A card that is up asked for more, and cards were turned off since: it hears of no figures and stays as it is.
@@ -16,9 +16,9 @@
       return CLOSED.forEach((height, i) => setTimeout(() => parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { height } }, '*'), i * APART));
     }
     for (const name of worn) root.removeProperty(name);
-    const names = (card.look ?? sent.look)?.names ?? {}, all = names['--field'] ? { ...names, '--before': names['--field'] } : names; // 1 colour by its 2 names, one in each drawing
-    worn = Object.keys(all);
-    for (const name of worn) root.setProperty(name, all[name]);
+    const names = card.look?.names ?? {};
+    worn = Object.keys(names);
+    for (const name of worn) root.setProperty(name, names[name]);
   });
 }
 // What both cards draw the same: a card by its places (docs/contracts/card-says.md), in places.css. It works out no number: a bare
@@ -464,5 +464,5 @@ const places = (() => {
       foot.classList.toggle('shares', !taken(all, { left: left - 4, top: top + 6, right: foot.getBoundingClientRect().right, bottom }));
     }
   }
-  return { between, brief, card, fit, part, touch };
+  return { brief, card, fit, kept, part };
 })();

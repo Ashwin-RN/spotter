@@ -39,7 +39,7 @@ def test_what_was_just_logged_stands_apart_from_what_came_before_and_an_empty_pa
     assert look.contrast(NAMES["track-edge"], NAMES["ground"]) >= 3  # an empty part by its outline, since its fill is near the ground
     for hue in range(0, 360, 5):
         made = look.names("#" + bytes(round(255 * max(0, min(1, abs((hue / 60 + k) % 6 - 3) - 1))) for k in (0, 4, 2)).hex())
-        assert look.contrast(made["--mine"], made["--field"]) >= 3, hue
+        assert look.contrast(made["--mine"], made["--before"]) >= 3, hue
     assert look.contrast(NAMES["soft"], NAMES["ground"]) >= 4.5
 
 

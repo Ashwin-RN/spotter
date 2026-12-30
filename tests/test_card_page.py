@@ -15,14 +15,6 @@ def test_the_page_loads_nothing_and_reaches_nothing():
     assert not re.search(r"\b(src|href)=[\"'](?!#)", cards.PAGE)  # the one href is of a shape in the same drawing
 
 
-def test_a_word_handed_over_is_never_read_as_markup():
-    """The only markup made is a drawing's, out of numbers, and no value of it is a word that was handed over."""
-    assert SCRIPT.count("innerHTML") == 1 and "outerHTML" not in SCRIPT and "insertAdjacentHTML" not in SCRIPT and "eval(" not in SCRIPT
-    drawings = re.findall(r"drawn\('\w+', `(.*?)`, ", SCRIPT)
-    assert len(drawings) == 2
-    assert not re.search(r"\b(name|left|says|whole|reads|aim|unit|figure|note)\b", " ".join(re.findall(r"\$\{(.*?)\}", " ".join(drawings))))
-
-
 def test_a_changed_page_has_another_address():
     assert cards.ADDRESS == cards.address(cards.PAGE) and re.fullmatch(r"ui://spotter/logged-[0-9a-f]{10}\.html", cards.ADDRESS)
     assert cards.address(cards.PAGE + " ") != cards.ADDRESS

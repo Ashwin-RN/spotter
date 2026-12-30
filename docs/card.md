@@ -9,17 +9,17 @@ Written 28 December 2026, from the code. If you change what a card shows or how 
 
 ## What is running
 
-- A chat app that can draw cards shows one after every `write_log` and `edit_entry`: what was logged in gold, what came before in blue, a goal as a dashed line. A new best or a goal reached has a larger gold dot on its graph. Red is only for what is over a goal to stay under, such as calories, and it is striped, so that it is seen in any colour.
-- Food, lifts, cardio and body weight have a graph. Everything else is 1 plain line: a refusal, a note, a repeat, a rest day, sleep, a correction. A card is never empty.
-- One message sent in one call is one card. The latest day with something to draw leads and has the graphs. Everything else it held is a line under them: first what waits for a yes, then what was logged, then what was there already.
-- A lift says what was lifted, large: "72.5 kg". Where its sets had different weights it is "up to 75 kg", and each weight stands under its block. A lift with no weight says its reps, its time or its distance the same way. A lighter part of a drop set has "then 60 kg" under its step. Over a graph the sets are always there, not only when one has parts. All of it is `drawn_sets`, and the question card draws the same.
-- A new best is one row: the small peak of the web pages with "New best" beside it, and the new figure. Under it stand what it is, and the old figure with its day. Among several lifts the peak and its word stand by the name.
+- A chat app that can draw cards shows one after every `write_log` and `edit_entry`, by its places ([card-says](contracts/card-says.md)): what the thing is called, its answer, what that is held against, a picture, and what is next. What was just logged is gold, what came before is blue, a goal is a dashed mark. What is over a goal to stay under is cut into stripes, so that it is seen in any colour.
+- Food, lifts, cardio, body weight and measurements have a picture. Everything else is words: a refusal, a note, a repeat, a rest day, sleep, a correction. A card is never empty.
+- One message sent in one call is one card. The latest day with something to draw leads: the first thing of it with a picture is the card. Everything else the message held is a line under it: first what waits for a yes, then what was logged, then what was there already.
+- A lift says what was lifted, large: "72.5 kg". Where its sets had different weights it is "up to 75 kg", and each weight stands under its block. A lift with no weight says its reps, its time or its distance the same way. A drop set is 1 block that steps down, with a weight under each step where it changes. All of it is `placed_sets`, and the question card draws the same.
+- A new best is said under the figure, with the old one and its day. Among several lifts "New best" stands under the sets of its lift, with a small peak before it, beside what was done the last time.
 - The large figure is the latest, and never changes under a finger. A point that is touched says its own figure and day over itself.
-- Lines that differ only in their day are one line: "Rest days: 26 and 27 Dec." Under a graph there is room for 4 lines, alone for 12. The last one names what there was no room for.
+- Lines that differ only in their day are one line: "Rest days: 26 and 27 Dec." Under a picture there is room for 4 lines, alone for 12. The last one names what there was no room for.
 - A call is saved whole or not at all. When a part of it is refused for something that is the person's to settle, such as a day still to come, the card says "Nothing logged" and why.
 - Any other refusal is of how the assistant wrote the call, which it mends by itself most of the time. Its card speaks of that one try, so it stays true whether or not a card of what went in comes after it: "One try did not go in. Nothing from that try was saved." What waits because something was left out is "Not logged yet: Weigh-in" and "The chat asks about it first", with no field's name.
-- A correction stands in parts: the figure as it is now with "Was 560 kcal" under it, the other change with what it was, then what is left of today. At most 2 changes, those a person speaks of first.
-- What is left of the day's protein is "91 g left". With a food nobody knows the protein of, it is "91 g left at most", as the true figure can only be lower.
+- A correction has the figure as it is now, "It was 560 kcal" under it, the other change with what it was, then what is left of today. At most 2 changes, those a person speaks of first.
+- What is left of a day stands last: "91 g protein left today". With a food nobody knows the protein of it is "about 91 g", the end of the bar is torn, and the card asks for what is missing.
 - No sentence is cut. A long text gives its first whole sentences, 140 characters at most, and always one. No card has a ";": what a service joins by one is a sentence of its own (`stops`).
 - Nothing on the card can be changed by hand yet, so no such change is kept.
 - A person can have a look of their own: [below](#a-persons-own-look). With no choice made, nothing here is different.
@@ -33,8 +33,8 @@ Written 28 December 2026, from the code. If you change what a card shows or how 
 | 2. The card's figures are worked out from the record. If that fails, the entry stays saved and the words go alone | `cards.of`, `app/services/cards.py` |
 | 3. They go beside the answer, in `_meta` under `spotter/card`, so the assistant's answer gets no longer | `Wrapper._card`, `app/mcp_server.py` |
 | 4. The function names the page's address, and the app fetches the page there. The address holds a digest of the page. An older one answers with today's page | `ADDRESS` and `OLDER`, `app/cards/__init__.py` |
-| 5. The page draws what it is handed and works nothing out. It loads nothing from outside, and a typed word is shown as text | `app/cards/log.js`, `app/cards/log.css` |
-| 6. If the app kept the figures back, the page shows the first sentence of the answer | `asked`, `app/cards/log.js` |
+| 5. The page draws what it is handed and works nothing out. It loads nothing from outside, and a typed word is shown as text | `places`, `app/cards/look.js`, and `app/cards/places.css`. The talk with the app is `app/cards/log.js` |
+| 6. If the app kept the card back, or an old chat holds one from before the places, the page shows the first sentence of the answer | `cardOf`, `app/cards/log.js` |
 | 7. For a person who wants no cards, the answer says `nothing` in place of the figures, also a refusal and an answer over the limit. The page then draws nothing | `_card` and `_undrawn`, `app/mcp_server.py`, `app/cards/look.js` |
 
 A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins of 4 weeks, an activity's is its last 12 sessions. All of it goes to the chat app with the log.
@@ -50,7 +50,7 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 | A line has the answer's own words. When one reads badly, the service that says it is put right. A correction is the one that has words of its own, from the version the edit kept, since the answer names fields for an assistant (28 December 2026) | A second wording for the card, which could come to differ from the chat |
 | A refusal always has a card | None at all: the app opens the card's frame for the function, before there is an answer |
 | Plain script and style, with the fonts inside the page | React, tried first on a drawn card: about 7 times the size, and a build step. The question card has it, for its moving parts |
-| Red means one thing on both cards: over something to stay under, such as calories or the high side of a range. Which goals those are is `OF` in `app/services/targets.py`. A new best and a goal reached are gold (the owner's word, 28 December 2026) | Red for whatever is past a mark: a new best and enough protein looked like a fault |
+| No red on either card. What is over something to stay under, such as calories or the high side of a range, is cut into stripes. Which goals those are is `OF` in `app/services/targets.py`. A new best and a goal reached are gold | Red for whatever is past a mark: a new best and enough protein looked like a fault |
 | A weight's line goes through the weigh-ins themselves, and the large figure is the latest one: it is the person's actual data (the owner's word, 28 December 2026). Over more than 3 months (92 days) it has a point a week, and says "Average of each week" | A smoothed line and a 7-day average: they showed a weight that no scale had shown, and "Reached" stood above its goal line |
 | A drop set or a rest-pause is one block of its parts, joined on one base line, each as high as its weight is of the set's heaviest and never under 18 px, so that its reps fit. Touched, it says the set in one line (the owner's yes to the sketch, 28 December 2026) | A block for each part: 3 sets read as 5 |
 | Each point of a line is a small dot where the points are 9 px apart or more, on average. Closer, it is the plain line. The space decides, not the range, on both cards and for every line | Dots on every line: at 12 weeks on a phone they run together |
@@ -61,12 +61,12 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 
 ## To add or take away
 
-- **A kind with a graph:** a row in `GRAPHS`. **A kind with 1 line:** a row in `SAYS`. **One more thing tracked in food:** `_tracked`. All 3 are in `app/services/cards.py`, and the page needs no change for them.
+- **A kind that can be the card:** a row in `PARTS`, and its name in `GRAPHS` where it leads. **A kind with 1 line:** a row in `SAYS`. Both are in `app/services/cards.py`. **One more thing to follow over a day:** its target (`app/services/targets.py`), and `places.followed` has it. The page needs no change for them.
 - **Before anything is drawn:** ask how it appears, and what would make it stand out to a person who looks back at it. The cue is a shape or a place, never a colour alone, so that it holds in every look a person may pick later (the owner's word, 28 December 2026).
 - **A function with a card:** its line in `CARDS` and `meta=card(...)` where it is declared, both in `app/mcp_server.py`.
-- **The look:** the names at the top of `app/cards/places.css`, which stands in both pages before a card's own sheet, hold the standard look: colours, letters, sizes, corners and lines. A rule in it reads a name and never a value (`tests/test_card_places.py`). The drawing of the old fields still reads the names at the top of `log.css`, the font is `FONT` in `app/cards/__init__.py`, and which kinds have a graph is `GRAPHS`. The parts stand in the order `drawn` puts them, in `cards.py`. The look is kept apart from the figures and the drawing.
+- **The look:** the names at the top of `app/cards/places.css`, which stands in both pages before a card's own sheet, hold the standard look: colours, letters, sizes, corners and lines. A rule in it reads a name and never a value (`tests/test_card_places.py`). The font is `FONT` in `app/cards/__init__.py`. The look is kept apart from the figures and the drawing.
 - **A choice of a look:** its row in `app/look.py`. `tests/test_look.py`, `tests/test_looks.py` and `tests/browser/test_look.py` hold them.
-- **The tests:** `tests/test_cards.py` (the figures), `tests/test_card_hook.py` (what is sent), `tests/test_card_page.py` and `tests/browser/test_card_page.py` (the page). Then draw it at phone and computer width and look. It must draw in under 200 ms on a processor slowed 4 times.
+- **The tests:** `tests/test_places.py`, `tests/test_places_log.py` and `tests/test_places_words.py` (the figures), `tests/test_card_hook.py` (what is sent), `tests/test_card_page.py` and `tests/browser/test_card_look.py` (the page). Then draw it at phone and computer width and look. It must draw in under 200 ms on a processor slowed 4 times.
 
 # A person's own look
 
@@ -94,10 +94,10 @@ Written 29 December 2026. What was decided: [own-look](contracts/own-look.md). `
 ## What it shows
 
 - One rule for every question on how a thing goes: the answer, then the graph, with the least words (the owner's word, 28 December 2026). The answer is the latest figure, large, and one line on how far it moved: "Up 14.2 kg since 9 Oct". That is the graph's own change, from the first figure drawn to the last, so the words and the picture agree. Where the graph went higher than it ends, the line says so: "Best: 92.5 kg on 18 Dec". The answer in the chat begins with the same change, so one screen has one. After it a lift's best of 4 weeks stands beside its best of the 4 before, and says that it is a best. Bars of a day each, and a week that is not over, get no such line. A goal says "Now 78.6 kg. 1.6 kg to go". The peak before it says that the last session set a new best.
-- A lift asked for alone has its last 3 sessions between the two, the latest first, in the logging card's blocks. They stand in place of the bars set by set.
+- A lift asked for alone has its last 3 sessions between the two, the latest first, in the logging card's blocks, smaller.
 - Of the answer's sentences only the first of a thing stands on the card, and only one that is short (`ROW`, 110 characters) and names it. How a figure is made, what was not counted and long lists of muscles are the chat's to say.
 - A line needs 5 points, on both cards (`POINTS`, `app/services/cards.py`). With fewer, the thing has its latest figure and no graph. A point is a mark with at least 1 entry behind it: a week with nothing in it is none.
-- Each thing asked about, by its kind: a line on 3 blues with its latest figure, bars from 0 for what adds up over a day, the body for muscles, rows for groups such as weekdays, a list, or the answer's own sentences.
+- Each thing asked about, by its kind: a line with its latest point larger, bars from 0 for what adds up over a day, the body for muscles, rows for groups such as weekdays, a list, or the answer's own sentences.
 - A long break in the record parts the line, and the card says how long it was. No line is drawn across it.
 - A graph is never less high than a few times the least change that matters, so a small wobble stays small. Bars start at 0.
 - Touching a graph by mouse, finger or arrow keys shows that day's figure over its point, on every graph at once, and the large figure stays the latest. Letting go or clicking keeps it, and the same again, or Escape, lets it go.
@@ -111,8 +111,8 @@ Written 29 December 2026. What was decided: [own-look](contracts/own-look.md). `
 |---|---|
 | 1. `get_figures` answers as without a card | `app/services/page_reads.py` |
 | 2. The card's figures are read through the answer's own link, so the card, the words and the page behind the link are one set | `question_card.of`, `app/services/question_card.py` |
-| 3. The page draws them. It works out places, never a figure: every number comes with its words | `app/cards/answer.js`, `app/cards/answer.css` |
-| 4. For another period it sends `get_figures` through the chat app, with the names the answer gave, and tells the assistant what now stands on the card. If the app does not let a card ask, there are no buttons. A tap holds nobody's words, so it never brings back a figure a limit holds back, but on the card that was made for an ask of it by name (`app/services/by_name.py`) | `again` and `tell`, `tools/question_card/src/main.tsx` |
+| 3. The page draws them. It works out places, never a figure: every number comes with its words | `places`, `app/cards/look.js`, and `Placed`, `tools/question_card/src/placed.tsx` |
+| 4. For another period it sends `get_figures` through the chat app, with the names the answer gave, and tells the assistant what now stands on the card. If the app does not let a card ask, there are no buttons. A tap holds nobody's words, so it never brings back a figure a limit holds back, but on the card that was made for an ask of it by name (`app/services/by_name.py`) | `again`, `tools/question_card/src/placed.tsx`, and `talk`, `tools/question_card/src/main.tsx` |
 
 ## To change its look or what it does
 
@@ -133,7 +133,7 @@ node build.mjs
 | A lift's change names the day the earlier of its two figures was done: "Its best is up 12.3 kg since 1 Oct." It can be a day before the graph begins, and stands in the answer alone, after the change of the line. A record younger than the period is "so far", and no period is said that is longer than the record | "Its two figures are its best of 8 Sep to 5 Oct and of 1 to 28 Dec", and "2 sessions in these 12 weeks" to somebody 1 week in |
 | The server cuts the line, says the break and sets the height | The card doing it, which could then differ from the page behind the link |
 
-**The tests:** `tests/test_question_card.py` (the figures), `tests/test_answer_page.py` and `tests/browser/test_answer_page.py` (the page).
+**The tests:** `tests/test_places.py` and `tests/test_places_question.py` (the figures), `tests/test_answer_page.py` and `tests/browser/test_answer_page.py` (the page).
 
 # Both cards in a light and in a dark app
 

@@ -6,7 +6,7 @@ import pytest
 
 from app import cards, look
 
-SHEET = (cards.HERE / "log.css").read_text(encoding="utf-8")
+SHEET = (cards.HERE / "places.css").read_text(encoding="utf-8")
 TODAY = dict(re.findall(r"(--[\w-]+): (#[0-9a-f]{6});", SHEET))
 GROUND, INK = TODAY["--ground"], TODAY["--ink"]
 SAID = ["#ff0000", "#00a400", "#004d00", "#000000", "#ffffff", "#800080", "#0000ff", "#7f7f7f", "#ffc738", "#120000", "#00ffff"]
@@ -96,13 +96,13 @@ def test_how_often_a_card_is_drawn(cards_, log, question):
 @pytest.mark.parametrize("said", SAID)
 def test_any_colour_can_be_seen_and_new_stands_apart_from_before(said):
     names = look.names(said)
-    assert set(names) == {"--mine", "--field", "--field-2", "--field-3"} <= set(TODAY)
+    assert set(names) == {"--mine", "--before"} <= set(TODAY)
     assert look.contrast(names["--mine"], GROUND) >= 5.95
-    assert look.contrast(names["--mine"], names["--field"]) >= 2.8  # gold on blue is 2.93
+    assert look.contrast(names["--mine"], names["--before"]) >= 2.8  # gold on blue is 2.93
     assert look.contrast(TODAY["--on-mine"], names["--mine"]) >= 4.5  # the reps cut into a set
-    for shade in ("--field", "--field-2", "--field-3"):  # words stand on the water
+    for shade in ("--before",):  # words stand on the water
         assert look.contrast(INK, names[shade]) >= min(4.1, look.contrast(INK, TODAY[shade])), shade
-    order = [look.contrast(names[shade], GROUND) for shade in ("--mine", "--field", "--field-2", "--field-3")]
+    order = [look.contrast(names[shade], GROUND) for shade in ("--mine", "--before")]
     assert order == sorted(order, reverse=True) and order[-1] > 1.1
 
 

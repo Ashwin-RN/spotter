@@ -128,6 +128,5 @@ def test_what_is_added_up_has_one_change_and_no_other_beside_it(chat, before, af
     and these 12 have 27, 2.25 a week."""
     for n in range(111, 0, -3):
         chat.send(**run(5, before if n >= 84 else after, n=n))
-    said, note, _ = asked(chat, "run")
+    said = asked(chat, "run")
     assert said.count(" since ") == 1 and said.startswith(f"Running: {change} since the weeks of "), said
-    assert note.startswith(f"{change[0].upper()}{change[1:]} since the weeks of ") and note.rpartition(" since ")[2] in said

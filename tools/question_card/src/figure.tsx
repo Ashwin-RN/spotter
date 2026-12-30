@@ -2,7 +2,6 @@
 // that is pointed at. The arrows beside the words reach a muscle that is too thin for a finger.
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { figures, names } from './body';
-import { kept } from './card';
 
 export type Muscles = { muscles: Record<string, [says: string, shade: number]>; shades: [shade: number, words: string][] };
 
@@ -25,7 +24,7 @@ export function Figure({ name, muscles, shades }: Muscles & { name: string }) {
         for (let far = 2; !m && far <= 10; far += 2) for (let j = 0; !m && j < 8; j++) m = muscleAt(p.x + far * Math.cos(Math.PI / 4 * j), p.y + far * Math.sin(Math.PI / 4 * j));
         if (m) { pass(undefined); choose(m === chosen ? undefined : m); }
       }}><Shapes /></svg>
-    <div className="pick"><Arrow name="Previous muscle" d="M15 5l-7 7 7 7" go={() => step(-1)} /><p aria-live="polite">{kept(says)}</p><Arrow name="Next muscle" d="M9 5l7 7-7 7" go={() => step(1)} /></div>
+    <div className="pick"><Arrow name="Previous muscle" d="M15 5l-7 7 7 7" go={() => step(-1)} /><p aria-live="polite">{places.kept(says)}</p><Arrow name="Next muscle" d="M9 5l7 7-7 7" go={() => step(1)} /></div>
   </>;
 }
 const Arrow = ({ name, d, go }: { name: string; d: string; go: () => void }) => <button type="button" aria-label={name} onClick={go}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg></button>;

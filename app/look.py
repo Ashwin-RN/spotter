@@ -220,7 +220,6 @@ def sheet(colour: str) -> str:
 
 
 def names(colour: str) -> dict[str, str]:
-    """--mine: what was just logged. --field and its 2 darker shades: what came before, and the ground a line stands on."""
+    """--mine: what was just logged. --before: what came before it."""
     mine = _at(colour, SEEN) if lifted(colour) else colour
-    before = min(contrast(mine, GROUND) / APART, BEFORE)
-    return {"--mine": mine, "--field": _at(mine, before), "--field-2": _at(mine, 1 + (before - 1) * .45), "--field-3": _at(mine, 1 + (before - 1) * .19)}
+    return {"--mine": mine, "--before": _at(mine, min(contrast(mine, GROUND) / APART, BEFORE))}

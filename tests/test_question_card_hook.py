@@ -28,19 +28,6 @@ def test_the_address_answers_with_today_s_page(ask, uri):  # noqa: F811
     assert held["text"] == page.ANSWER_PAGE and held["mimeType"] == "text/html;profile=mcp-app" and held["uri"] == uri
 
 
-def test_the_figures_go_beside_the_answer_and_make_it_no_longer(ask):  # noqa: F811
-    on, sent = ask(cards=True), {**SQUAT, "key": "the-same-call-1"}
-    on("tools/call", name="write_log", arguments=sent)
-    answer = figures(on)
-    card = answer["_meta"][page.KEY]
-    [part] = card["parts"]
-    [one] = part["lines"]
-    assert card["title"] and part["kind"] == "line" and one["points"] == []  # one session is its figure and its sets, and no line yet
-    assert one["latest"][0] == "116.7 kg" and [(row["figure"], row["blocks"]) for row in one["sets"]] == [("100 kg", ["5", "5", "5"])]
-    assert card["view"] == answer["structuredContent"]["links"]["view"]
-    assert page.KEY not in answer["content"][0]["text"] and "parts" not in answer["structuredContent"]
-
-
 def test_a_card_that_fails_or_a_refusal_leaves_the_words_as_they_were(ask, monkeypatch):  # noqa: F811
     send = ask(cards=True)
     send("tools/call", name="write_log", arguments=SQUAT)

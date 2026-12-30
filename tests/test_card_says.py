@@ -66,54 +66,9 @@ def on_the_card(site, *show, over="4w"):  # noqa: F811
     return card, " ".join(texts([card["parts"], card["title"], card["lead"]]))
 
 
-def test_goals_beside_a_named_thing_are_only_its_own(goals):
-    site, _ = goals  # noqa: F811
-    card, said = on_the_card(site, "weight", "goals")
-    assert [part["show"] for part in card["parts"]] == ["weight"] and card["title"] == "Weight" and "75 kg" in said
-    assert "Back Squat" not in said and "Outdoor Run" not in said
-    assert on_the_card(site, "goals", "weight")[0]["parts"] == card["parts"]  # whichever is named first
-
-
-def test_a_thing_brings_the_goals_of_what_it_leans_on(goals):
-    site, _ = goals  # noqa: F811
-    _, said = on_the_card(site, "food", "goals")
-    assert "Body weight 75 kg" in said and "Back Squat" not in said
-    _, said = on_the_card(site, "sleep", "goals")
-    assert "75 kg" not in said and "Back Squat" not in said
-
-
-def test_goals_alone_and_beside_the_whole_picture_are_all_of_them(goals):
-    site, _ = goals  # noqa: F811
-    for show in (["goals"], ["trends", "goals"]):
-        _, said = on_the_card(site, *show)
-        assert all(words in said for words in ("Body weight 75 kg", "Back Squat 120 kg", "Outdoor Run")), show
-
-
 def test_the_words_the_assistant_is_handed_keep_every_goal(goals):
     said = json.dumps(ok(goals[0][0](show=["weight", "goals"], over="4w")))
     assert all(words in said for words in ("Body weight 75 kg", "Back Squat 120 kg", "Outdoor Run"))
 
 
-def test_a_closed_goal_of_the_thing_comes_when_closed_ones_are_asked_for(goals):
-    site, ids = goals  # noqa: F811
-    for one in ids[:2]:
-        ok(site[0]("set_goal", goal_id=one, status="dropped"))
-    assert "dropped" not in on_the_card(site, "weight", "goals")[1]
-    _, said = on_the_card(site, "weight", "closed goals")
-    assert "Body weight 75 kg" in said and "Back Squat" not in said
-
-
-def test_a_card_asks_again_for_what_stands_on_it(goals):
-    assert on_the_card(goals[0], "weight", "goals")[0]["ask"]["show"] == ["weight"]
-
-
 # ---------------------------------------------------------------- a try that did not go in
-
-@pytest.mark.parametrize("sent", [{"kind": "food", "details": {"kcal": 500}}, {"kind": "bodyweight", "details": {"kg": -4}}])
-def test_a_try_that_did_not_go_in_speaks_of_itself_alone(site, sent):  # noqa: F811
-    """It may be the last word on it, so it promises no card of what went in. The page says the same where it has no figures."""
-    at = db.utcnow()
-    out = site[0]("log", **sent)
-    [line] = cards.of(site[1], "log", out, at)["lines"]
-    assert out["error"] and line == {"mark": "none", "name": "One try did not go in", "words": "Nothing from that try was saved"}
-    assert f"name: '{line['name']}', words: '{line['words']}'" in page.PAGE

@@ -2,27 +2,12 @@
 
 of(user_id, function, out, started_at)
     out: the finished answer of a write. started_at: when its call began (db.utcnow()).
-    Returns {"tiles": [tile], "lines": [line]}, one of them with something in it, or None when the figures cannot be read:
-    the entry is saved by then and the words go out as they are, so nothing here may fail an answer. With a look of the person's own
-    (app/look.py) it has look too, {names, chart}. NOTHING where there is nothing to draw, and for a person who wants no card after a log.
+    Returns {"card": {parts, lines[, look]}} by its places (places.py, and docs/contracts/card-says.md for what stands where), or None
+    when the figures cannot be read: the entry is saved by then and the words go out as they are, so nothing here may fail an answer.
+    look: of a person with a look of their own (app/look.py). NOTHING where there is nothing to draw, and for a person who wants no
+    card after a log.
 example(user_id, function, out, started_at)
-    the same of set_look's answer: a made-up meal and a made-up lift in the look it speaks of, each drawn as if alone (apart).
-
-    tile: {kind, name, and what it has of: figure, best, rise, note, trail, sets, rows, dials, foods, when}
-        figure  what was done: the weight on a lift's sets, or its reps where it takes none, never how many sets there were
-        best    a new best or a goal's status, in words. rise {what, now, was}: a new best of one lift as it is drawn, with its sign
-        trail   {says, reads, points [[day, place, name, figure]], breaks [index of the last point before one], goal, aim, passed}
-                passed: it ends on a new best or on a goal reached
-        sets    drawn_sets of what was logged, and says [name, figure]: the lift's own figure for that day
-        rows    [{name, sets, best}], a row a lift
-        dials   [{name, now, add, of, under, left, says, whole, unit, parts [[size, name, figure, unit]]}], a thing the person tracks
-                each. under: its goal is one to stay under, so what goes past it is red (targets.OF says which)
-        foods   [[[what, how much, a figure a dial]]], a list a meal, in the order of every dial's parts
-    With card: the same by its places (places.py, and docs/contracts/card-says.md for what stands where). It stands beside the
-    other fields until the page draws from it alone.
-    line: {mark, name, words, figure}, for what has no graph. mark: new, same (it was there already) or none (not in the record).
-        A correction has the same once more in its parts, which are drawn in place of the words: was (the figure before), estimated,
-        pairs [[what it is, what it was]] and left (what is left of today)
+    the same of set_look's answer: a made-up meal and a made-up lift in the look it speaks of, a part each.
 
 Every figure is one Spotter already gives and every word of it is app.formatting's, so the card says what the answer says. A
 place, a size and a goal are where a mark stands in the drawing, in stored units; the card shows none of them as a number.
@@ -47,8 +32,8 @@ from app import calllog, chance, day_rules, db, details, fitness_store, formatti
 from app.look import STANDARD, Look, figure_of
 from app.models import Exercise, User
 from app.services import (
-    body, cardio, common, context_activity, day_facts, entries, food, glance, goals, happened, lifts, looks, measure, measurements, memory,
-    page_reads, places, subjects, targets,
+    body, cardio, common, context_activity, day_facts, entries, food, goals, happened, lifts, looks, measure, measurements, memory,
+    places, subjects, targets,
 )
 from app.services.bears_on import ENTRY_OF
 
@@ -62,12 +47,11 @@ FIGURE_OF = {column: figure_of(word) for word, column in COLUMN_OF.items()}  # a
 EXAMPLE_FOOD = (("breakfast", "Oats and milk", "1 bowl", 490, (20, 70, 13)), ("lunch", "Lentil soup", "1 bowl", 233, (10, 38, 5)),
                 ("dinner", "Salmon", "1 fillet", 312, (30, 0, 20)), ("dinner", "Potatoes", "1 plate", 280, (7, 58, 1)))
 EXAMPLE_GOALS = {"calorie_target_kcal": 2000, "protein_target_g": 120, "carbs_target_g": 230, "fat_target_g": 70}
-EXAMPLE_LIFT, EXAMPLE_REPS = {"kg": (70, 72.5, 72.5, 75, 77.5, 80), "lb": (155, 160, 160, 165, 170, 175)}, 8  # a week apart
+EXAMPLE_LIFT, EXAMPLE_REPS = {"kg": 80, "lb": 175}, 8
 LIFT_WEEKS, WEIGHT_WEEKS, LAST = 12, 4, 12  # how far back a lift's line goes, a weight's, and how many runs a pace's has
 POINTS = places.POINTS
 NAMED = 4  # foods named in a note
 BESIDE, ALONE = 4, 12  # the most lines under a graph, and on a card with none
-TOLD = ("on track", "reached")  # a goal's status that says something. Without a date or a start there is none
 # What a person reads when a write is refused for something that is theirs to settle, or to wait for, by the refusal's code.
 # {day}: the first day the message names. Any other refusal is of how the assistant wrote the call. It mends most of those by
 # itself, and then a card of what went in stands under this one. Nobody knows here whether it will, so MENDED and SAYS_WHY speak of this
@@ -99,7 +83,8 @@ def of(user_id: int, function: str, out: dict, started_at: datetime) -> dict | N
             if user is None:
                 return None
             look = looks.of(s, user_id)
-            return worded(_Card(s, user, function, out, started_at, look).drawn()) if look.draws("log") else NOTHING
+            card = _Card(s, user, function, out, started_at, look).drawn() if look.draws("log") else None
+            return {"card": worded(card)} if card else NOTHING
     except Exception as error:  # noqa: BLE001 - the entry is saved: no answer fails for its card
         log_.error("A card could not be worked out: %s.", calllog.crash_text(error))
         return None
@@ -112,7 +97,7 @@ def example(user_id: int, function: str, out: dict, started_at: datetime) -> dic
     try:
         with db.new_session() as s:
             user = s.get(User, user_id)
-            return None if user is None else worded(_Card(s, user, function, out, started_at, looks.told(out)).example())
+            return None if user is None else {"card": worded(_Card(s, user, function, out, started_at, looks.told(out)).example())}
     except Exception as error:  # noqa: BLE001 - the words say the look too
         log_.error("An example card could not be worked out: %s.", calllog.crash_text(error))
         return None
@@ -210,13 +195,12 @@ def placed_sets(id_: str, name: str, sets: list[dict], units, unsaid=frozenset()
 
 
 def drawn_sets(name: str, sets: list[dict], units, unsaid=frozenset()) -> dict:
-    """Some sets of one lift as both cards draw them: {figure, load, text, blocks, under}. sets: lifts.whole_sets', each part with
-    its stored row.
+    """Some sets of one lift as they are done and said: {figure, text, blocks, under}. sets: lifts.whole_sets', each part with its stored row.
 
     figure: what was done, "72.5 kg", or "up to 75 kg" where the sets differ. Of a lift with no weight it is the reps, the seconds or
-    the metres. A drop goes on from its set, so it is no other set. load: the figure where it is a weight, else "".
-    text: all of them in one line, for who hears the card. blocks: a word a set, what was done in it. A set that went on, or one that more
-    was said of, is {says, parts [[word, weight]]}: the set in one line, and each part with where its height comes from.
+    the metres. A drop goes on from its set, so it is no other set. text: all of them in one line, for who hears the card. blocks: a
+    word a set, what was done in it. A set that went on, or one that more was said of, is {says, parts [[word, weight]]}: the set in
+    one line, and each part with where its height comes from.
     under: the weights that stand under each block, one a part: each set's own where they differ, and each drop's. "" for none."""
     on, done = functools.partial(_on, name, units), functools.partial(_done, name, units)
     rows = [[part["row"] for part in one["parts"]] for one in sets]
@@ -236,7 +220,7 @@ def drawn_sets(name: str, sets: list[dict], units, unsaid=frozenset()) -> dict:
         told = {k: v for k, v in (one["parts"][0].get("details") or {}).items() if k != lifting.SAME_SET}
         plain = len(some) == 1 and not details.words(told, units)
         blocks.append(cut[0][0] if plain else {"says": subjects.without(one["text"], unsaid), "parts": cut})
-    return {"figure": figure, "load": figure if weighed else "", "blocks": blocks, "under": [under(some) for some in rows],
+    return {"figure": figure, "blocks": blocks, "under": [under(some) for some in rows],
             "text": subjects.without(lifts.sets_text([(name, *lifts.set_row(part["row"])[2:6], lifts.only_part(part.get("details")))
                                                       for one in sets for part in one["parts"]], units).removeprefix(f"{name} "), unsaid)}
 
@@ -261,50 +245,18 @@ class _Card:
     # ------------------------------------------------ the whole card
 
     def drawn(self) -> dict | None:
-        """One message is one card. The latest day with something to draw leads: its entries have their graphs. Everything else
-        the message held is a line under them."""
-        tiles, lines = [], []
+        """One message is one card, or None for nothing to draw."""
         if "error" in self.out:
-            lines, rows, entries_of = self._refused(), [], []
-        else:
-            rows = [row for row in self.out.get("results") or [self.out] if row.get("kind")]
-            if not rows and "saved" in self.out:  # a note's answer while an assistant may not read notes: only that it is kept
-                lines = [self._note(self.out)]
-            held = self._held(rows)
-            entries_of = [[held[key] for key in self._keys(row) if key in held] for row in rows]
-            first = list(lines)
-            fresh = [[e for e in found if self._is_new(e)] if self._graphed(row) else [] for row, found in zip(rows, entries_of)]
-            leads = max((e.date for new in fresh for e in new), default=None)
-            drawn: dict[str, dict] = {}  # what has a graph, by its kind: {its id: the entry}
-            for row, found, new in zip(rows, entries_of, fresh):
-                if new and new[0].date == leads:
-                    drawn.setdefault(row["kind"], {}).update((e.id, e) for e in new)
-                else:
-                    lines += self._lines(row, found)
-            for kind, new in drawn.items():
-                tiles += map(self._sized, GRAPHS[kind](self, list(new.values())))
-            lines += self._asked()
-        card = self._placed(lines if "error" in self.out else first, rows, entries_of)
-        lines = [self._plain(line) for line in self._few(self._by_days(lines), BESIDE if tiles else ALONE)]
-        return {"tiles": tiles, "lines": lines, "card": card or NOTHING, **self._looks()} if tiles or lines else NOTHING
-
-    @staticmethod
-    def _plain(line: dict) -> dict:
-        return {key: value for key, value in line.items() if key not in ("of", "typed")}
+            return self._placed(self._refused(), [], [])
+        rows = [row for row in self.out.get("results") or [self.out] if row.get("kind")]
+        lines = [self._note(self.out)] if not rows and "saved" in self.out else []  # a note's answer while an assistant may not read notes: only that it is kept
+        held = self._held(rows)
+        return self._placed(lines, rows, [[held[key] for key in self._keys(row) if key in held] for row in rows])
 
     def _looks(self) -> dict:
         """What the page is handed of the person's look, and nothing for the standard one."""
         sent = self.look.sent()
         return {"look": sent} if sent else {}
-
-    def _sized(self, tile: dict) -> dict:
-        """A tile as large as the person likes it: short has no graph, and says what is left of the first thing it would have drawn."""
-        if self.look.size == STANDARD.size:
-            return tile
-        first = next(iter(tile.get("dials", ())), {})
-        left = f"{self._left_words({'': first})}." if "of" in first and tile["when"] == "today" else ""
-        note = " ".join(filter(None, (tile.get("note"), left)))
-        return {key: value for key, value in tile.items() if key not in ("dials", "foods", "trail")} | ({"note": note} if note else {})
 
     def example(self) -> dict:
         """The meal goes the way a real one does, against the goals this person has, so it shows what they will see."""
@@ -312,37 +264,19 @@ class _Card:
         eaten = [fitness_store.FoodLog(meal=meal, description=what, portion=much, kcal=kcal, source="you_said", macros_estimated=True,
                                        **dict(zip(rules.MACROS, grams))) for meal, what, much, kcal, grams in EXAMPLE_FOOD]
         aims = {column: None if value is None else EXAMPLE_GOALS.get(column) for column, value in kept.items()}
-        meal = self._food_tile(self.today, [e for e in eaten if e.meal == "dinner"], eaten, food.day_numbers(self.user, eaten, [], aims))
-        lift = self._example_lift()
-        tiles = [{**self._sized(tile), "name": f"Example: {tile['name']}"} for tile in (meal, lift)]
-        mine = [e for e in eaten if e.meal == "dinner"]
-        before = [e for e in eaten if e.meal != "dinner"]
+        mine, before = [e for e in eaten if e.meal == "dinner"], [e for e in eaten if e.meal != "dinner"]
         held = places.of_food(before, mine, food.day_numbers(self.user, eaten, [], aims), self.look, self.undrawn, False)
-        parts = [{**part, "name": f"Example: {part['name']}"} for part in (self._meal(self.today, mine, held), self._example_sets(lift))]
-        return {"tiles": tiles, "lines": [], "apart": True, "card": {"parts": parts, "lines": [], **self._looks()}, **self._looks()}
-
-    def _example_sets(self, tile: dict) -> dict:
-        kg = [n * formatting.LB if self.units.weight == "lb" else n for n in EXAMPLE_LIFT[self.units.weight]][-1]
-        block = {"words": str(EXAMPLE_REPS), "weight": kg, "under": "", "todo": False}
-        row = {"id": "lift:bench-press", "name": tile["name"], "figure": tile["figure"], "text": tile["sets"]["text"], "blocks": [block] * 3}
-        top = places.done(EXAMPLE_LIFT[self.units.weight][-1], formatting.unit_word("weight", self.units), tile["figure"])
-        return places.part(row["id"], row["name"], top, (), (), places.sets([row]), tile["best"], True)
+        parts = [{**part, "name": f"Example: {part['name']}"} for part in (self._meal(self.today, mine, held), self._example_lift())]
+        return {"parts": parts, "lines": [], **self._looks()}
 
     def _example_lift(self) -> dict:
-        weights = [n * formatting.LB if self.units.weight == "lb" else n for n in EXAMPLE_LIFT[self.units.weight]]
-        days = [self.today - timedelta(weeks=n) for n in reversed(range(len(weights)))]
-        best = [metrics.epley(kg, EXAMPLE_REPS) for kg in weights]
-        said = [formatting.show(value, "estimated_max", units=self.units) for value in best]
-        load = formatting.show(weights[-1], "weight_kg", units=self.units)
-        shown = [(day, value, self._day(day), text) for day, value, text in zip(days, best, said)]
-        return {"kind": "lift", "name": "Bench Press", "figure": load, "best": f"New best: estimated max {said[-1]}",
-                "sets": {"load": load, "text": f"3 × {EXAMPLE_REPS} at {load}", "blocks": [str(EXAMPLE_REPS)] * 3, "under": [[""]] * 3},
-                "rise": {"what": "Estimated max", "now": said[-1], "was": f"{said[-2]} on {self._day(days[-2])}"},
-                "trail": {**self._trail("Estimated max", self._span(days[0], days[0] + timedelta(days=1), LIFT_WEEKS), shown, days), "passed": True}}
-
-    def _graphed(self, row: dict) -> bool:
-        return (self.did == "logged" and row["kind"] in GRAPHS and not row.get("waiting")
-                and self._quietly(row["kind"]) is None)
+        last = EXAMPLE_LIFT[self.units.weight]
+        kg = last * formatting.LB if self.units.weight == "lb" else last
+        load, best = formatting.show(kg, "weight_kg", units=self.units), formatting.show(metrics.epley(kg, EXAMPLE_REPS), "estimated_max", units=self.units)
+        row = {"id": "lift:bench-press", "name": "Bench Press", "figure": load, "text": f"3 × {EXAMPLE_REPS} at {load}",
+               "blocks": [{"words": str(EXAMPLE_REPS), "weight": kg, "under": "", "todo": False}] * 3}
+        return places.part(row["id"], row["name"], places.done(last, formatting.unit_word("weight", self.units), load), (), (),
+                           places.sets([row]), f"New best: estimated max {best}", True)
 
     def _by_days(self, lines: list[dict]) -> list[dict]:
         """Lines that say the same of different days are one line with all of them. A line that says no more than its day has it
@@ -413,7 +347,7 @@ class _Card:
         return figure if figure in self.unsaid else None
 
     def _on(self, day: date) -> str:
-        """The day of an entry in a tile's name, only when it is not today."""
+        """The day of an entry in a line's name, only when it is not today."""
         return "" if day >= self.today else f" on {self._day(day)}"
 
     def _day(self, day: date) -> str:
@@ -468,22 +402,13 @@ class _Card:
         return [line | {"of": told} for line in self._of_row(row, found, name, words, figure, on, bool(kind_figure))]
 
     def _of_row(self, row: dict, found: list, name: str, words: str, figure: str, on: dict, kind_figure: bool) -> list[dict]:
-        if self.did == "deleted":
-            gone = self.out.get("deleted") is True
-            return [_line(NONE, f"Deleted: {name}" if gone else f"Not deleted yet: {name}", words, figure)]
         if self.did == "changed":
             if not row.get("changed"):
                 return [_line(SAME, f"Nothing to change: {name}", words, figure)]
             changed = {} if kind_figure else self._changes(row["kind"], found[0], figure)
-            told, left = {column: self._sentence(*one, figure) for column, one in changed.items()}, self._left(row, found[0])
-            change = " ".join(told.values()) or ("" if kind_figure else _whole(re.sub(r"(?:^|(?<=\. ))[a-z]", lambda found: found[0].upper(),
-                subjects.without(row.get("summary", "").partition(" changed: ")[2], self.undrawn))))
-            was = next((old for _, old, now in changed.values() if now == figure), "") if figure else ""
-            pairs = tuple((f"{what} {now}".strip(), old) for what, old, now in changed.values() if not was or now != figure)
-            drawn = {"was": was, "estimated": bool(figure) and bool(getattr(found[0], "estimated", False)),
-                     "pairs": pairs, "left": self._left_words(left)} if changed else {}
-            return [_line(NEW, f"Changed: {name}", " ".join(filter(None, (change or words, self._stands(left, told)))), figure)
-                    | {key: value for key, value in drawn.items() if value}]
+            change = " ".join(self._sentence(*one, figure) for one in changed.values()) or ("" if kind_figure else _whole(
+                re.sub(r"(?:^|(?<=\. ))[a-z]", lambda found: found[0].upper(), subjects.without(row.get("summary", "").partition(" changed: ")[2], self.undrawn))))
+            return [_line(NEW, f"Changed: {name}", change or words, figure)]
         if self.did == "logged" and (row.get("duplicate") or not any(map(self._is_new, found))):
             return [_line(SAME, f"Already logged: {name}", "" if on else words, figure) | on]
         return [_line(NEW, name if self.did == "logged" else f"{_capital(self.did)}: {name}", "" if on else words, figure) | on]
@@ -538,32 +463,6 @@ class _Card:
             if old != now:  # a lift is named once: by the line where it is the only one, else by its sets now, or as they were
                 out[name] = (old.removeprefix(f"{name} ") if now else old, now.removeprefix(f"{name} ") if len(said[1]) == 1 else now)
         return out
-
-    def _left(self, row: dict, entry) -> dict[str, dict]:
-        """{its column: the dial} of each goal of today that a change of a food moved."""
-        if row["kind"] != food.KIND or entry.date != self.today:
-            return {}
-        changed = {column for column, value in self._was(entry).items() if value != getattr(entry, column)}
-        eaten, moved = food._day_rows(self.s, self.user.id, entry.date)
-        day = food.day_numbers(self.user, eaten, moved, targets.held(self.s, self.user, self.today).on(entry.date))
-        return {column: d for column, one in places.tracked(day, eaten, self.look, self.undrawn).items()
-                if (column in changed or "date" in changed) and "of" in (d := self._dial([], [], "today", *one))}
-
-    @staticmethod
-    def _left_words(dials: dict[str, dict]) -> str:
-        """The same in one line: "Left today: 1,744 kcal and 63 g protein"."""
-        out: dict[str, list[str]] = {}
-        for d in dials.values():
-            out.setdefault(_capital(d["says"].removeprefix(f"{d['unit']} ")), []).append(
-                f"{d['left']} {d['unit']}{'' if d['unit'] == 'kcal' else ' ' + d['name'].lower()}")
-        return ". ".join(f"{word} today: {lifts._joined(some)}" for word, some in out.items())
-
-    @staticmethod
-    def _stands(dials: dict[str, dict], told: dict) -> str:
-        """The same in sentences. told: what the words before them say was changed."""
-        if len(dials) == 1 and next(iter(dials)) in told:  # the words before it have named the figure
-            return " ".join(f"{d['left']} {d['says'].removeprefix(d['unit'] + ' ')} today." for d in dials.values())
-        return " ".join(f"{'' if d['unit'] == 'kcal' else d['name'] + ': '}{d['left']} {d['says']} today." for d in dials.values())
 
     def _note(self, row: dict) -> dict:
         """A note, with its words only where the person lets an assistant read them. typed: they are the person's, and no sentence of
@@ -627,27 +526,20 @@ class _Card:
         dates = happened.dates(e, self.today) if e.shape == happened.EVENT else self._day(e.on_date)
         return happened.said(e), f"{_capital(dates)}.", ""
 
-    # ------------------------------------------------ a line on its water
+    # ------------------------------------------------ a line
 
-    def _trail(self, what: str, span: str, shown: list[tuple], every: Iterable[date], goal: dict | None = None,
-               quantity: str = "") -> dict | None:
-        """shown: [(day, place, name, figure)], the last one what was logged. every: all the days there is a point of, for where
-        the record breaks off. goal: a goal's numbers, on the same measure as the places."""
-        if self._quiet(what):
+    def _line_of(self, what: str, points: list[list], every: Iterable[date], small, goal: dict | None = None, quantity: str = "") -> dict | None:
+        """A line as a picture. points: [day, number, words, name], the last one what was logged. every: all the days there is a point
+        of, for where the record breaks off. goal: a goal's numbers, on the same measure as the points."""
+        if self._quiet(what) or len(points) < POINTS or self.look.size != STANDARD.size:
             return None
         ends = set(day_rules.breaks(every))
-        (began, _, unit), stands = shown[0][3].partition(" "), shown[-1][3]
-        out = {"says": f"{what} {span}", "reads": f"{began if stands.endswith(f' {unit}') else shown[0][3]} to {stands}",
-               "points": [[day.isoformat(), place, name, figure] for day, place, name, figure in shown],
-               "breaks": [i for i, (one, later) in enumerate(zip(shown, shown[1:])) if any(one[0] <= end < later[0] for end in ends)]}
-        if goal is not None and goal.get("target_value") is not None:
-            aim = formatting.show(goal["target_value"], quantity, units=self.units)
-            out |= {"goal": goal["target_value"], "aim": f"Goal {aim}"}
-        return out
-
-    def _span(self, first: date, start: date, weeks: int) -> str:
-        """How far back a line goes: its weeks, or since the first entry there is, when that is later."""
-        return f"over {weeks} weeks" if first <= start else f"since {formatting.days(first, first, self.today)}"
+        breaks = [{"after": i, "words": places.gap(one + timedelta(days=1), later - timedelta(days=1), self.today)}
+                  for i, ((one, *_), (later, *_)) in enumerate(itertools.pairwise(points)) if any(one <= end < later for end in ends)]
+        aim = {"number": goal["target_value"], "words": formatting.show(goal["target_value"], quantity, units=self.units)} if (
+            goal is not None and goal.get("target_value") is not None) else None
+        one = places.line([[day.isoformat(), *rest] for day, *rest in points], small, breaks, aim)
+        return one and {"kind": "line", "lines": [one]}
 
     def _goals(self, history=None) -> list[dict]:
         """Every open goal as it stands today, once a card, less those of what the person never wants brought up."""
@@ -656,10 +548,6 @@ class _Card:
         return self._open_goals
 
     # ------------------------------------------------ lifts
-
-    def _workouts(self, found: list) -> list[dict]:
-        """A tile for each workout, of the sets this call put in it."""
-        return [tile for session in found if (tile := self._workout(session))]
 
     def _new_sets(self, session) -> tuple[list, list]:
         """(the sets that are new, those that were there), as stored. There before: what the oldest version kept since the call
@@ -684,42 +572,6 @@ class _Card:
     def _set_key(items) -> tuple:
         """A set by its lift and its numbers, whatever its place among the others."""
         return (items[0], *items[2:6])
-
-    def _workout(self, session) -> dict | None:
-        new, old = self._new_sets(session)
-        if not new:
-            return None
-        names = list(dict.fromkeys(x.exercise.name for x in new))
-        history = lifts.once(self.s, self.user.id, self.today, names={*names, *goals.open_lifts(self.s, self.user)})
-        by_lift = {name: [x for x in new if x.exercise.name == name] for name in names}
-        on = metrics.on_or_before(session.date, self.today)
-        told = {name: self._lift(name, by_lift[name], [x for x in old if x.exercise.name == name], session, history, on)
-                for name in names}
-        if len(names) == 1:
-            return {"kind": "lift", "name": names[0] + self._on(on), **told[names[0]]}
-        bests = [name for name in names if "best" in told[name]]
-        rows = [{"name": name, "sets": told[name]["sets"], **({"best": True} if name in bests else {})} for name in names]
-        return {"kind": "lift", "name": f"{formatting.show(len(names), 'count')} lifts{self._on(on)}", "rows": rows,
-                **({"best": f"New best: {lifts._joined(bests)}"} if bests else {})}
-
-    def _lift(self, name: str, new: list, old: list, session, history, on: date) -> dict:
-        """The tile of one lift, less its name: its sets, what they are of its record, and its line once it has one."""
-        sets = self._blocks(name, self._whole(name, new, session), history, on)
-        out, notes = {"figure": sets.pop("figure"), "sets": sets}, []
-        hit = self._best(name, new, old, session, history)
-        if hit is not None:
-            best, was = re.split(r", (?:up|down) from ", lifts.shown_best(hit, self.units)["text"].removeprefix(f"{name} "))
-            out["best"], what = f"New best: {best}", lifts.BEST_LABELS[hit["kind"]]
-            day = self._beaten(name, hit, session, history)
-            out["rise"] = {"what": _capital(what), "now": best.removeprefix(f"{what} "),
-                           "was": was + (f" on {self._day(day)}" if day else "")}
-        elif history["logged"].get(name) == 1 and not old:
-            notes.append("Your first one logged.")
-        reached = [g["label"] for g in self._goals(history) if g["exercise"] == name and g["status"] == "reached"] if on == self.today else []
-        notes += [f"Goal reached: {label}." for label in reached]
-        trail = self._strength(name, history, on, hit is not None or bool(reached))
-        kept = subjects.without(" ".join(notes), self.unsaid)
-        return {**out, **({"note": kept} if kept else {}), **({"trail": trail} if trail else {})}
 
     def _best(self, name: str, new: list, old: list, session, history) -> dict | None:
         """The best these sets set, the lift's own measure first: one that this session holds, that its sets from before do not,
@@ -747,40 +599,11 @@ class _Card:
         return next((on for on, _, sets in self._before(name, session, history) for x in sets
                      if figure(*x) == hit["previous"] and (at is None or x[column] == hit[at])), None)
 
-    def _measured(self, name: str, history, on: date) -> tuple[dict, str, Callable[[float], str]]:
-        """A lift's figure a day (lifts.by_day) up to a day, its name, and how one of them is written."""
-        held = lifts.by_day(history, name, on - timedelta(weeks=LIFT_WEEKS), on)
-        quantity = page_reads.MEASURE_QUANTITY[held["measure"]]
-
-        def said(value: float) -> str:
-            text = formatting.show(value, quantity, units=self.units)
-            return f"{text} {formatting.counted(text, 'reps')}" if quantity == "reps" else text
-        return held, _capital(page_reads.MEASURE_WORDS[held["measure"]]), said
-
-    def _strength(self, name: str, history, on: date, passed: bool) -> dict | None:
-        held, what, said = self._measured(name, history, on)
-        days = held["days"]
-        if len(days) < POINTS or on not in days:
-            return None
-        way, every = 1 if held["better"] == "up" else -1, [row[0] for row in history.sets[name]]
-        goal = next((g for g in self._goals(history) if g["kind"] == held["measure"].replace("estimated_max", "lift")
-                     and g["exercise"] == name), None)
-        trail = self._trail(what, self._span(min(every), on - timedelta(weeks=LIFT_WEEKS), LIFT_WEEKS), [
-            (day, way * value, formatting.days(day, day, self.today), said(value))
-            for day, value in days.items()], every, goal, "estimated_max")
-        return trail and {**trail, "passed": passed}
-
     def _whole(self, name: str, new: list, session) -> list[dict]:
         """The sets that hold what is new, as lifts.whole_sets has them, each part with its stored row: a drop added to a set
         that was there is shown with its set."""
         rows = sorted((x for x in session.sets if x.exercise.name == name), key=lambda x: x.id)
         return [one for one in sets_of(rows, self.units) if any(part["row"] in new for part in one["parts"])]
-
-    def _blocks(self, name: str, sets: list[dict], history, on: date) -> dict:
-        """Its sets as they are drawn, with the lift's figure for a touch."""
-        held, what, said = self._measured(name, history, on)
-        tells = {"says": [what, said(held["days"][on])]} if on in held["days"] and not self._quiet(what) else {}
-        return {**drawn_sets(name, sets, self.units, self.unsaid), **tells}
 
     # ------------------------------------------------ cardio
 
@@ -792,123 +615,35 @@ class _Card:
         said = " ".join(f"{_capital(part)}." for part in parts if not subjects.quiet(part, self.undrawn))
         return entry.exercise.name, f"{far} in {time}" if far else time, said
 
-    def _runs(self, found: list) -> list[dict]:
-        """A tile an activity, its line ending on the last of those logged."""
-        return [self._run([e for e in found if e.exercise_id == activity]) for activity in dict.fromkeys(e.exercise_id for e in found)]
-
-    def _run(self, found: list) -> dict:
-        entry = max(found, key=lambda e: metrics.order_key(e.date, e.id, self.today))
-        name, figure, said = self._ran(entry)
-        every = cardio.sessions_of(self.s, self.user, entry.exercise, self.today)[::-1]
-        first, upto = len(every) == len(found), every[:[e.id for e in every].index(entry.id) + 1]
+    def _pace(self, entry) -> dict | None:
+        """The line of an activity, up to one entry of it."""
+        name, every = entry.exercise.name, cardio.sessions_of(self.s, self.user, entry.exercise, self.today)[::-1]
+        upto = every[:[e.id for e in every].index(entry.id) + 1]
         alike = [e for e in upto if bool(e.distance_km) == bool(entry.distance_km)]  # a pace is no time: one measure on a line
         shown, mile = alike[-LAST:], formatting.MI if self.units.distance == "mi" else 1
-        trail = None
-        if len(shown) >= POINTS:
-            word, points = formatting.unit_word("distance", self.units), []
-            for e in shown:
-                on, day = metrics.on_or_before(e.date, self.today), formatting.days(e.date, e.date, self.today)
-                if e.distance_km:  # up is faster
-                    points.append((on, -e.minutes / e.distance_km, f"{day}, {formatting.show(e.distance_km, 'km', units=self.units)}",
-                                   f"{metrics.pace(e.distance_km / mile, e.minutes)} per {word}"))
-                else:
-                    points.append((on, e.minutes, f"{day}, {name.lower()}", formatting.show(e.minutes, "session_time")))
-            trail = self._trail("Pace" if entry.distance_km else "Time", f"over the last {formatting.show(len(shown), 'count')} sessions", points,
-                                [metrics.on_or_before(e.date, self.today) for e in upto])
-        more = [f"The last of {formatting.show(len(found), 'count')} logged."] if len(found) > 1 else []
-        note = " ".join([said, *more, *(["Your first one logged."] if first and len(found) == 1 else [])]).strip()
-        return {"kind": "run", "name": name + self._on(entry.date), "figure": figure, **({"note": note} if note else {}),
-                **({"trail": trail} if trail else {})}
+        if len(shown) < POINTS:
+            return None
+        word, points = formatting.unit_word("distance", self.units), []
+        for e in shown:
+            on, day = metrics.on_or_before(e.date, self.today), formatting.days(e.date, e.date, self.today)
+            if e.distance_km:  # up is faster
+                points.append([on, -e.minutes / e.distance_km, f"{metrics.pace(e.distance_km / mile, e.minutes)} per {word}",
+                               f"{day}, {formatting.show(e.distance_km, 'km', units=self.units)}"])
+            else:
+                points.append([on, e.minutes, formatting.show(e.minutes, "session_time"), f"{day}, {name.lower()}"])
+        return self._line_of("Pace" if entry.distance_km else "Time", points, [metrics.on_or_before(e.date, self.today) for e in upto], None)
 
     # ------------------------------------------------ body weight
 
-    def _weight(self, found: list) -> list[dict]:
-        """One tile: the last of the weigh-ins logged, on the line of the weigh-ins themselves (body.line)."""
-        entry = max(found, key=lambda e: body.reading_order(e, self.today))
-        on = metrics.on_or_before(entry.date, self.today)
+    def _weighed(self, entry, on: date, goal: dict | None) -> dict | None:
+        """The weigh-ins themselves (body.line), up to one of them."""
         every = [(row.date, row.kg) for row in body.weigh_ins(self.s, self.user.id, self.today)]
         weighed = [day for d, _ in every if (day := metrics.on_or_before(d, self.today)) <= on]
-        start, notes, out = on - timedelta(weeks=WEIGHT_WEEKS) + timedelta(days=1), [], {}
-        goal = next((g for g in self._goals() if g["kind"] == "bodyweight"), None)
-        if goal is not None and on == self.today:  # what the goal is stands at its line
-            if goal["status"] != "reached":
-                notes.append(f"{glance.left({**goal, 'latest': entry.kg}, self.units)}{page_reads.by_day(goal, self.today)}.")
-            if goal.get("status") in TOLD:
-                out["best"] = _capital(goal["status"])
-        if len(every) == len(found) == 1:
-            notes.append("Your first one logged.")
-        shown = [(p.first, p.kg, formatting.days(p.first, p.first, self.today), formatting.show(p.kg, "weigh_in", units=self.units))
-                 for p in body.line(every, self.today, start, on).points]
-        if len(shown) >= POINTS:
-            out["trail"] = self._trail("Weigh-ins", self._span(min(weighed), start, WEIGHT_WEEKS), shown, weighed, goal,
-                                       "bodyweight_derived")
-            if out["trail"] and "best" in out and goal["status"] == "reached":
-                out["trail"]["passed"] = True
-        return [{"kind": "weight", "name": "Body weight" + self._on(on),
-                 "figure": formatting.show(entry.kg, "weigh_in", units=self.units), **({"note": " ".join(notes)} if notes else {}), **out}]
+        points = [[p.first, p.kg, formatting.show(p.kg, "weigh_in", units=self.units), self._day(p.first)]
+                  for p in body.line(every, self.today, on - timedelta(weeks=WEIGHT_WEEKS) + timedelta(days=1), on).points]
+        return self._line_of("Weigh-ins", points, weighed, chance.small("weight", entry.kg), goal, "bodyweight_derived")
 
-    # ------------------------------------------------ food
-
-    def _foods(self, found: list) -> list[dict]:
-        """A tile a day of food."""
-        return [self._day_of_food(on, {e.id for e in found if e.date == on}) for on in dict.fromkeys(e.date for e in found)]
-
-    def _day_of_food(self, on: date, new: set[int]) -> dict:
-        eaten, moved = food._day_rows(self.s, self.user.id, on)
-        day = food.day_numbers(self.user, eaten, moved, targets.held(self.s, self.user, self.today).on(on))
-        return self._food_tile(on, [e for e in eaten if e.id in new], eaten, day)
-
-    def _food_tile(self, on: date, mine: list, eaten: list, day: dict) -> dict:
-        """mine: what was just logged, of all that was eaten that day."""
-        # The meals of the day in their order, those of before and then these: what every dial is made of.
-        meals = [(_capital(meal) if part is not mine else f"This {meal}", rows)
-                 for part in ([e for e in eaten if e not in mine], mine)
-                 for meal in rules.MEALS if (rows := [e for e in part if e.meal == meal])]
-        when, held = "today" if on >= self.today else "that day", places.tracked(day, eaten, self.look, self.undrawn)
-        tracked = list(held.values())
-        dials = [self._dial(meals, mine, when, *one) for one in tracked]
-        name = _capital(mine[0].meal) if len({e.meal for e in mine}) == 1 else f"{formatting.show(len({e.meal for e in mine}), 'count')} meals"
-        note = _named([e.description for e in mine])
-        figure, first = {}, next(iter(held), None)
-        if first == "kcal" or first and self.look.leads != STANDARD.leads:  # a figure other than the calories is large only for who chose so
-            (what, _, value, said, *_), known = held[first], [e for e in mine if held[first][2](e) is not None]
-            unknown = len(mine) - len(known)
-            if known:
-                figure = {"figure": said(rules.keep(sum(map(value, known)), 1)) + ("" if first == "kcal" else f" {what.lower()}")}
-            if any(_guessed(e, first) for e in known):
-                note += " Estimated."
-            if unknown:
-                note += f" {what} not logged for {formatting.show(unknown, 'count')} food{'' if unknown == 1 else 's'}."
-        marked = "kcal" if "kcal" in held or first is None else first  # the figure a food's mark is of: one the card draws
-        foods = [[[e.description, self._much(e, marked), *(said(value(e)) for _, _, value, said, *_ in tracked)]
-                  for e in rows] for _, rows in meals]
-        return {"kind": "food", "name": name + self._on(on), **figure, "note": note,
-                "when": when, **({"dials": dials, "foods": foods} if dials else {})}
-
-    def _much(self, e, marked: str) -> str:
-        """How much of a food was eaten, as it was said, and whether its figure in the column marked is an estimate."""
-        return places.much(e) + (", estimated" if _guessed(e, marked) else "")
-
-    @staticmethod
-    def _dial(meals: list, mine: list, when: str, name: str, unit: str, value: Callable, said: Callable, now, goal, under: bool,
-              left, without: int) -> dict:
-        """One thing the person tracks, over the day. With foods nobody knows it of, what is left is the most it can be."""
-        def total(rows) -> float | None:
-            known = [v for e in rows if (v := value(e)) is not None]
-            return rules.keep(sum(known), 1) if known else None
-
-        def number(v) -> str:
-            return said(v).removesuffix(f" {unit}")
-        parts = [[0, meal, "", "not logged"] if (v := total(rows)) is None else [v, meal, number(v)] for meal, rows in meals]
-        out = {"name": name, "unit": unit, "now": now, "add": total(mine) or 0, "parts": parts}
-        if goal is None:
-            return {**out, "left": number(now), "says": f"{unit} so far" if without else unit}
-        over, room = left < 0, number(abs(left))
-        words = ("over at least" if without else "over") if over else ("left at most" if without else "left")
-        parts.append([max(0, left), "Over the goal" if over else f"Left {when}", room])
-        return {**out, "of": goal, "under": under, "left": room, "says": f"{unit} {words}", "whole": said(goal)}
-
-    # ------------------------------------------------ the same card, by its places (docs/contracts/card-says.md)
+    # ------------------------------------------------ the parts and the lines (docs/contracts/card-says.md)
 
     def _placed(self, lines: list[dict], rows: list[dict], entries_of: list[list]) -> dict | None:
         """The first thing of the message with something to draw is the part, and all the rest is a line each. lines: those of no entry.
@@ -1171,25 +906,28 @@ class _Card:
 
     def _cardio_part(self, first, new: list) -> tuple[dict | None, list]:
         mine = [e for e in _of_kind(cardio.KIND, new) if e.exercise_id == first.exercise_id]
-        tile, entry = self._run(mine), max(mine, key=lambda e: metrics.order_key(e.date, e.id, self.today))
-        before = next((e for e in cardio.sessions_of(self.s, self.user, entry.exercise, self.today)
+        entry = max(mine, key=lambda e: metrics.order_key(e.date, e.id, self.today))
+        every = cardio.sessions_of(self.s, self.user, entry.exercise, self.today)
+        before = next((e for e in every
                        if e.date < entry.date and bool(e.distance_km) == bool(entry.distance_km)), None)
         aims = [g for g in self._goals() if g["exercise"] == entry.exercise.name] if entry.date >= self.today else []
-        return places.part(places.exercise(entry.exercise), entry.exercise.name + self._day_after(entry.date), {"words": tile["figure"]},
+        name, figure, said = self._ran(entry)
+        note = f"{said} The last of {formatting.show(len(mine), 'count')} logged." if len(mine) > 1 else f"{said} Your first one logged." if len(every) == 1 else said
+        return places.part(places.exercise(entry.exercise), name + self._day_after(entry.date), {"words": figure},
                            [{"kind": "before", "words": f"{self._ran(before)[1]} on {self._day(before.date)}"}] if before else (),
-                           places.aims(aims, self.units, self.today), self._line_of(tile.get("trail"), None), places.short(tile.get("note", ""))), mine
+                           places.aims(aims, self.units, self.today), self._pace(entry), places.short(note)), mine
 
     def _weight_part(self, first, new: list) -> tuple[dict | None, list]:
         mine = _of_kind("bodyweight", new)
-        tile, = self._weight(mine)
         entry = max(mine, key=lambda e: body.reading_order(e, self.today))
         on = metrics.on_or_before(entry.date, self.today)
         every = body.weigh_ins(self.s, self.user.id, self.today)
         before = next((row for row in reversed(every) if metrics.on_or_before(row.date, self.today) < on), None)
-        aims = [{**g, "latest": entry.kg} for g in self._goals() if g["kind"] == "bodyweight"] if on == self.today else []
+        held = [g for g in self._goals() if g["kind"] == "bodyweight"]
+        aims = [{**g, "latest": entry.kg} for g in held] if on == self.today else []
         return places.part("weight", "Body weight" + self._day_after(on), self._kg(entry.kg),
                            [{"kind": "before", "words": f"{formatting.show(before.kg, 'weigh_in', units=self.units)} on {self._day(before.date)}"}] if before else (),
-                           places.aims(aims, self.units, self.today, "bodyweight"), self._line_of(tile.get("trail"), chance.small("weight", entry.kg)),
+                           places.aims(aims, self.units, self.today, "bodyweight"), self._weighed(entry, on, next(iter(held), None)),
                            "Your first one logged" if len(every) == len(mine) == 1 else ""), mine
 
     def _measure_part(self, first, new: list) -> tuple[dict | None, list]:
@@ -1207,24 +945,11 @@ class _Card:
                                [one.next for one in held if one.next], places.bars([one.row for one in held]) if self.look.size == STANDARD.size else None), mine
         days = [d for d in measure_store.days(self.s, self.user.id, kinds=(first.kind,), today=self.today) if d.date <= on]
         start = on - timedelta(weeks=LIFT_WEEKS)
-        shown = [(d.date, d.value, self._day(d.date), measurements.shown(d.kind, d.value)) for d in days if d.date >= start]
-        trail = self._trail(word, "", shown, [d.date for d in days]) if len(shown) >= POINTS and self.look.size == STANDARD.size else None
+        points = [[d.date, d.value, measurements.shown(d.kind, d.value), self._day(d.date)] for d in days if d.date >= start]
         before = next((d for d in reversed(days) if d.date < on), None)
         return places.part(id_, name, self._measured_as(first.kind, days[-1].value),
                            [{"kind": "before", "words": f"{measurements.shown(first.kind, before.value)} on {self._day(before.date)}"}] if before else (),
-                           (), self._line_of(trail, chance.small(id_, days[-1].value)), "Your first one logged" if len(days) == 1 else ""), mine
-
-    def _line_of(self, trail: dict | None, small) -> dict | None:
-        """A trail as a picture."""
-        if trail is None or self.look.size != STANDARD.size:
-            return None
-        points = [[day, place, figure, name] for day, place, name, figure in trail["points"]]
-        ends = [(date.fromisoformat(points[i][0]), date.fromisoformat(points[i + 1][0])) for i in trail["breaks"]]
-        breaks = [{"after": i, "words": places.gap(one + timedelta(days=1), later - timedelta(days=1), self.today)}
-                  for i, (one, later) in zip(trail["breaks"], ends)]
-        goal = {"number": trail["goal"], "words": trail["aim"].removeprefix("Goal ")} if "goal" in trail else None
-        one = places.line(points, small, breaks, goal)
-        return one and {"kind": "line", "lines": [one]}
+                           (), self._line_of(word, points, [d.date for d in days], chance.small(id_, days[-1].value)), "Your first one logged" if len(days) == 1 else ""), mine
 
 
 def _of_kind(kind: str, some: list) -> list:
@@ -1236,18 +961,11 @@ def _changed(what: str, was: str, now: str) -> str:
     return f"{said}, was {was}" if said and was else said or f"It was {was}"
 
 
-def _guessed(e, column: str) -> bool:
-    """Whether an entry's figure is the assistant's estimate."""
-    return bool(e.estimated if column == "kcal" else e.macros_estimated)
-
-
 def _new_bests(n: int) -> str:
     return f"{formatting.show(n, 'count')} new best{'' if n == 1 else 's'}"
 
 
-# The kinds with a graph, and how each is drawn from its new entries. Any other kind is a line.
-GRAPHS: dict[str, Callable[[_Card, list], list[dict]]] = {
-    lifts.KIND: _Card._workouts, food.KIND: _Card._foods, cardio.KIND: _Card._runs, "bodyweight": _Card._weight}
+GRAPHS = {lifts.KIND, food.KIND, cardio.KIND, "bodyweight"}  # the kinds with a graph: they lead
 # The kinds that can be the part of a card, and how each is made: the kinds with a graph, and a measurement.
 PARTS: dict[str, Callable[[_Card, object, list], tuple[dict | None, list]]] = {
     lifts.KIND: _Card._lifts_part, food.KIND: _Card._food_part, cardio.KIND: _Card._cardio_part, "bodyweight": _Card._weight_part,

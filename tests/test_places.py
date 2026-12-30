@@ -381,7 +381,7 @@ def test_a_long_note_of_the_person_s_is_cut_and_a_long_name_too(chat):  # noqa: 
 def test_a_look_goes_with_the_card_and_a_delete_has_none(chat):  # noqa: F811
     pick(chat.uid, colour="#2ec27e")
     assert sent(chat, **food(("Rice", 200, {})))["look"]["names"]
-    assert chat.send("delete_entry", kind="food", entry_id=chat.said["ids"][0], revision=1)["card"] == {"nothing": True}
+    assert chat.send("delete_entry", kind="food", entry_id=chat.said["ids"][0], revision=1) == {"nothing": True}
 
 
 def test_the_example_of_a_look_is_2_parts(chat):  # noqa: F811
@@ -747,7 +747,6 @@ def planned(chat, function="set_goal", **what):
     """The part of the card beside a goal or a routine, held to the shape. None where there is nothing to show."""
     chat.said = call(chat.client, chat.token, function, **what)
     card = plan_cards.of(chat.uid, function, chat.said, None)
-    assert card["nothing"] is True  # what the page draws until it draws from card
     if "card" not in card:
         return None
     assert not faults(json.loads(json.dumps(card["card"])), TODAY)
