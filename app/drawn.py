@@ -77,7 +77,7 @@ def dial(total: float, target: float, parts: Sequence[float], title: str, desc: 
     if target <= 0:
         return Markup("")
     now, aim = _far(total, target), 1 / ROOM
-    out = [_arc("track", 0, 1), _arc("eaten", 0, min(now, aim)),
+    out = [_arc("track", 0, 1), _arc("eaten", 0, now),
            *(_arc("picked", start, end, f' data-pick="{i}" hidden') for i, (start, end) in enumerate(_stretches(parts, target))),
            _arc("over", aim, now)]
     seams = "".join(f"M{_at(n / BLOCKS / ROOM, 70)}L{_at(n / BLOCKS / ROOM, 94)}"
@@ -101,17 +101,17 @@ def _dashed(across: float, top: float, bottom: float) -> str:
 
 
 def _over(start: float, end: float) -> str:
-    """What is past a goal to stay under, drawn last, over a picked meal too: stripes, so it is seen in any colour a person picks."""
+    """What is past a goal to stay under: stripes cut out of it, drawn last, so each part keeps its own colour, a picked meal too."""
     return "" if end <= start else f'<line class="over" x1="{_c(start * 100)}%" x2="{_c(end * 100)}%" y1="16" y2="16"/>'
 
 
 def bar(now: float, target: float, parts: Sequence[float], title: str, desc: str, limit: bool = True) -> Markup:
-    """32 px high, the width of its place. parts: as dial's. limit: the goal is one to stay under, so what is past it stands apart.
+    """32 px high, the width of its place. parts: as dial's. limit: the goal is one to stay under, so what is past it is striped.
     Past a goal to reach the bar runs on."""
     if target <= 0:
         return Markup("")
     far, aim = _far(now, target), 1 / ROOM
-    out = [_rect("track", 0, 1), _rect("eaten", 0, min(far, aim) if limit else far)]
+    out = [_rect("track", 0, 1), _rect("eaten", 0, far)]
     out += [_rect("picked", start, end, f' data-pick="{i}" hidden') for i, (start, end) in enumerate(_stretches(parts, target))]
     out += [_over(aim, far)] if limit else []
     return Markup(_svg(title, desc, 'class="bar" height="32"', *out, _dashed(AIM, 0, 32)))
