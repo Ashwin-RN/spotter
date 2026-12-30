@@ -18,13 +18,13 @@ from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import and_, func, select
 
-from app import db, fitness_store, pieces, rules, users, whole
+from app import fitness_store, pieces, rules, users, whole
 from app.fitness_store import FoodLog
 from app.services import common, things
-from app.thing_store import Amount, Tally, Thing
-from migrations.things_v1 import HOLDERS, MOST, SOURCES
+from app.thing_store import SAID, Amount, Tally, Thing, amounts_of, link, replace, said
+from migrations.things_v1 import MOST, SOURCES
 
 NONE = "none"  # the source of an amount nobody knows
 ESTIMATED = ("web", "estimate")  # the sources a sum counts as estimated
@@ -54,21 +54,6 @@ class Wrote(NamedTuple):
     elsewhere: list[str]
 
 
-def link(row_or_model) -> str:
-    """The column of amount that names a row of this table."""
-    return HOLDERS[row_or_model.__table__.name]
-
-
-def of(s, rows: list) -> dict[int, list[Amount]]:
-    """{the id of each row: its amounts, in the order they were written}, for rows of one person and table."""
-    held = {row.id: [] for row in rows}
-    if rows:
-        on = getattr(Amount, link(rows[0]))
-        for amount in s.scalars(select(Amount).where(Amount.user_id == rows[0].user_id, on.in_(held)).order_by(Amount.id)):
-            held[getattr(amount, link(rows[0]))].append(amount)
-    return held
-
-
 # ---------------------------------------------------------------- writing
 
 def _figure(value, field: str, name: str, *, above: bool = False) -> tuple[float | None, dict | None]:
@@ -83,18 +68,18 @@ def _figure(value, field: str, name: str, *, above: bool = False) -> tuple[float
 
 def _known(told: Told, unit: str, count: float) -> tuple[dict | None, dict | None]:
     """The columns of a figure: its value in the thing's unit, and the figure as it was said."""
-    said, err = _figure(told.value, "value", told.name)
+    figure, err = _figure(told.value, "value", told.name)
     per, wrong = (None, None) if told.per is None else _figure(told.per, "per", told.name, above=True)
     if err or wrong:
         return None, err or wrong
     words, no_unit = things.line(told.unit, "unit")
-    held, err = (None, no_unit) if no_unit else things.in_unit(said, words, unit)
+    held, err = (None, no_unit) if no_unit else things.in_unit(figure, words, unit)
     if err:
         return None, {**err, "message": f"{rules.quote(told.name)}: {err['message']}"}
     if per is not None:
         held = held / Decimal(str(per)) * Decimal(str(count))
     value, err = _figure(float(held), "value", told.name)
-    return (None, err) if err else (dict(value=value, said_value=said, said_unit=words, said_per=per), None)
+    return (None, err) if err else (dict(value=value, said_value=figure, said_unit=words, said_per=per), None)
 
 
 def _worked_out(s, user_id: int, told: Told, count: float) -> tuple[tuple[Thing, dict] | None, dict | None]:
@@ -111,9 +96,8 @@ def _worked_out(s, user_id: int, told: Told, count: float) -> tuple[tuple[Thing,
         thing, err = things.make(s, user_id, told.name, things.SUBSTANCE, told.unit)
         if err:
             return None, err
-    figure, err = (dict.fromkeys(("value", "said_value", "said_unit", "said_per")), None) if told.value is None else _known(
-        told, thing.unit, count)
-    return (None, err) if err else ((thing, {"thing_id": thing.id, "source": told.source, **figure}), None)
+    figure, err = ({}, None) if told.value is None else _known(told, thing.unit, count)
+    return (None, err) if err else ((thing, {**dict.fromkeys(SAID), "thing_id": thing.id, "source": told.source, **figure}), None)
 
 
 def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: bool) -> tuple[Wrote | None, dict | None]:
@@ -140,7 +124,7 @@ def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: boo
                                      f"Send it once. {things.WROTE_NOTHING}")
         new[roots[thing.id]] = (thing, columns)
     held: dict[int, list[Amount]] = {}
-    for amount in of(s, [row])[row.id]:
+    for amount in amounts_of(s, [row])[row.id]:
         held.setdefault(roots[amount.thing_id], []).append(amount)
     if len(held.keys() | new.keys()) > AMOUNTS_MOST:
         return None, rules.error("too_many_amounts", f"One entry holds {AMOUNTS_MOST} amounts at most.",
@@ -151,16 +135,12 @@ def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: boo
         if known and not over:
             kept += known
             del new[root]
-        elif [{name: getattr(amount, name) for name in new[root][1]} for amount in there] == [new[root][1]]:
+        elif [said(amount) for amount in there] == [new[root][1]]:
             del new[root]  # it says so already
     if new:
         if by is not None:
-            common.keep_version(s, row, by)
-        gone = [amount.id for root in new for amount in held.get(root, [])]
-        s.execute(delete(Amount).where(Amount.user_id == row.user_id, Amount.id.in_(gone)))
-        now = db.utcnow()
-        s.add_all(Amount(user_id=row.user_id, created_at=now, **{link(row): row.id}, **columns) for _, columns in new.values())
-        s.flush()
+            common.keep_version(s, row, by, of_amounts=True)
+        replace(s, row, [amount for root in new for amount in held.get(root, [])], [columns for _, columns in new.values()])
     return Wrote([thing for thing, _ in new.values()], kept, elsewhere), None
 
 

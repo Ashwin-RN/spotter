@@ -4,9 +4,11 @@ shape shapes.TALLY, whose value is how many, whose word is the form as it was sa
 for a thing touches no entry.
 
 app/services/things.py reads and writes the first two, app/services/amounts.py the third. Their ids are the database's own."""
-from app import shape_store, shapes
+from sqlalchemy import delete, select
+
+from app import db, shape_store, shapes
 from app.models import Base, UtcDateTime
-from migrations.things_v1 import amount_table, thing_tables
+from migrations.things_v1 import HOLDERS, amount_table, thing_tables
 
 NAME = "thing"
 
@@ -31,3 +33,33 @@ class Amount(Base):
 
 
 Tally = shape_store.of_shape(shapes.TALLY)
+
+# What an amount says, beside whose it is and what holds it.
+SAID = ("thing_id", "value", "source", "said_value", "said_unit", "said_per")
+
+
+def link(row_or_model) -> str | None:
+    """The column of amount that names a row of this table. None: the table holds no amounts."""
+    return HOLDERS.get(row_or_model.__table__.name)
+
+
+def amounts_of(s, rows: list) -> dict[int, list[Amount]]:
+    """{the id of each row: its amounts, in the order they were written}, for rows of one person and table."""
+    held = {row.id: [] for row in rows}
+    if rows:
+        on = getattr(Amount, link(rows[0]))
+        for amount in s.scalars(select(Amount).where(Amount.user_id == rows[0].user_id, on.in_(held)).order_by(Amount.id)):
+            held[getattr(amount, link(rows[0]))].append(amount)
+    return held
+
+
+def said(amount: Amount) -> dict:
+    return {name: getattr(amount, name) for name in SAID}
+
+
+def replace(s, row, gone: list[Amount], new: list[dict]) -> None:
+    """The one place an amount is written or taken off a row. new: what each says (SAID)."""
+    s.execute(delete(Amount).where(Amount.user_id == row.user_id, Amount.id.in_([amount.id for amount in gone])))
+    now = db.utcnow()
+    s.add_all(Amount(user_id=row.user_id, created_at=now, **{link(row): row.id}, **one) for one in new)
+    s.flush()

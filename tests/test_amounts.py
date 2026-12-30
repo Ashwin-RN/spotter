@@ -1,18 +1,19 @@
 """How much of a thing a food or a thing that is taken holds (app/services/amounts.py): the one writer, and the one reader that adds
 it up. Every person, thing and figure is made up, and every sum is worked out by hand beside it."""
+import json
 from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
-from app import db
+from app import db, thing_store
 from app.fitness_store import FoodLog, FoodSaved, Revision
 from app.models import User
-from app.services import amounts, things
+from app.services import account, amounts, common, entries, things
 from app.services.amounts import Told
 from app.services.things import OWN, SUBSTANCE
-from app.thing_store import NAME, Amount, Tally, Thing
+from app.thing_store import NAME, Amount, Tally, Thing, ThingName, amounts_of
 from app.whole import Sum
 
 TODAY = date(2026, 12, 20)
@@ -68,7 +69,7 @@ def wrote(answer: tuple) -> amounts.Wrote:
 def held(s, row) -> dict[str, tuple]:
     """{thing: (value, source)} of what a row holds."""
     names = dict(s.execute(select(Thing.id, Thing.name)).all())
-    return {names[a.thing_id]: (a.value, a.source) for a in amounts.of(s, [row])[row.id]}
+    return {names[a.thing_id]: (a.value, a.source) for a in amounts_of(s, [row])[row.id]}
 
 
 def read(s, user: User, first: date | None = TODAY, last: date | None = TODAY) -> tuple:
@@ -92,7 +93,7 @@ def test_a_label_is_worked_out_for_what_was_taken_and_kept_as_it_was_said(s, me)
     assert [t.name for t in out.written] == ["Zorbium", "Quell", "Flarn", "Plim"] and out.kept == out.elsewhere == []
     # 200 per 2, taken 3: 300. 0.1 g per 3, taken 3: 0.1. A figure of the whole is not multiplied.
     assert held(s, row) == {"Zorbium": (300, "label"), "Quell": (0.1, "label"), "Flarn": (5, "web"), "Plim": (None, "none")}
-    first = amounts.of(s, [row])[row.id][0]
+    first = amounts_of(s, [row])[row.id][0]
     assert (first.said_value, first.said_unit, first.said_per) == (200, "mg", 2)
     assert row.revision == 1 and s.scalars(select(Revision)).all() == []  # a new entry has nothing before it
 
@@ -255,3 +256,125 @@ def test_a_nutrient_nobody_listed_goes_from_a_write_to_the_sum(s, me):
     app = Path(amounts.__file__).parents[1]
     assert not [path for path in app.rglob("*") if path.suffix in (".py", ".js", ".html", ".md", ".json")
                 and name.lower() in path.read_text(encoding="utf-8").lower()]
+
+
+# ---------------------------------------------------------------- undo, delete, bring back, erase
+
+TWENTY = [Told(f"Made up {n}x", "label", n, "mg") for n in range(1, 21)]
+AS_LOGGED = {f"Made up {n}x": (n, "label") for n in range(1, 21)}
+
+
+def undo(s, row) -> None:
+    """What restore_entry with undo_edit does, for a kind no call reads yet."""
+    version = common.newest_version(s, row)
+    common.keep_version(s, row, "web", "undo")
+    common.put_back(s, row, common.read_version(type(row), version))
+
+
+def test_twenty_amounts_are_one_entry_one_revision_and_one_undo(s, me):
+    row = taken(s, me)
+    wrote(amounts.first(s, row, TWENTY))
+    assert row.revision == 1 and held(s, row) == AS_LOGGED and len(s.scalars(select(Tally)).all()) == 1
+    wrote(amounts.change(s, row, [told._replace(value=99) for told in TWENTY], "web"))
+    assert row.revision == 2 and len(s.scalars(select(Revision)).all()) == 1 and set(held(s, row).values()) == {(99, "label")}
+    undo(s, row)
+    assert row.revision == 3 and held(s, row) == AS_LOGGED
+    wrote(amounts.change(s, row, [TWENTY[4]._replace(value=7)], "web"))
+    assert held(s, row) == {**AS_LOGGED, "Made up 5x": (7, "label")}
+    assert (row.value, row.thing_id) == (1, pill(s, me).id)
+
+
+@pytest.mark.parametrize("holder", [food, taken, saved, pill])
+def test_an_undo_takes_off_what_was_added_and_keeps_the_figure_as_it_was_said(s, me, holder):
+    row = holder(s, me)
+    wrote(amounts.first(s, row, [Told("Zorbium", "label", 200, "mcg", 2)]))
+    was = [thing_store.said(one) for one in amounts_of(s, [row])[row.id]]
+    wrote(amounts.add(s, row, [Told("Quell", "web", 3, "mg")], "web"))
+    undo(s, row)
+    assert [thing_store.said(one) for one in amounts_of(s, [row])[row.id]] == was
+    undo(s, row)  # what the undo took off is kept too
+    assert set(held(s, row)) == {"Zorbium", "Quell"}
+
+
+def test_a_version_says_nothing_of_amounts_there_never_were_and_leaves_them_as_they_are(s, me):
+    row = food(s, me)
+    common.keep_version(s, row, "web")
+    version = s.scalars(select(Revision)).one()
+    assert "amounts" not in json.loads(version.before)  # as one kept before there were any
+    wrote(amounts.first(s, row, [ZORB]))
+    common.put_back(s, row, common.read_version(FoodLog, version))
+    assert held(s, row) == {"Zorbium": (10, "label")}
+
+
+def test_an_undo_goes_back_one_change_at_a_time_whatever_changed(s, me):
+    row = food(s, me)
+    common.keep_version(s, row, "web")
+    row.description = "Broth"  # a change of the words, while it holds none
+    wrote(amounts.add(s, row, [ZORB], "web"))
+    undo(s, row)
+    assert held(s, row) == {} and row.description == "Broth"
+    wrote(amounts.add(s, row, [ZORB], "web"))
+    common.keep_version(s, row, "web")
+    row.description = "Soup"  # and one while it holds some
+    undo(s, row)
+    assert held(s, row) == {"Zorbium": (10, "label")} and row.description == "Broth"
+
+
+def test_many_entries_keep_their_versions_in_as_many_statements_as_one(s, me):
+    rows = [food(s, me, f"Dish {n}") for n in range(12)]
+    for n, row in enumerate(rows):
+        wrote(amounts.first(s, row, [ZORB._replace(value=n)]))
+    asked = []
+    event.listen(db.get_engine(), "before_cursor_execute", listener := lambda *a: asked.append(a[2]))
+    try:
+        common.keep_versions(s, rows, "web")
+    finally:
+        event.remove(db.get_engine(), "before_cursor_execute", listener)
+    assert len([one for one in asked if "FROM amount" in one]) == 1
+    kept = s.execute(select(Revision.entry_id, Revision.before)).all()
+    assert {at: json.loads(before)["amounts"][0]["value"] for at, before in kept} == {row.id: n for n, row in enumerate(rows)}
+
+
+def test_an_edit_an_undo_a_delete_and_a_restore_by_the_entry_functions(make_user):
+    """The door a person comes through: a food's amounts go and come back with it, and an edit of its words leaves them."""
+    user_id = make_user().id
+    with db.session_scope() as s:
+        user = s.get(User, user_id)
+        row = food(s, user)
+        wrote(amounts.first(s, row, [ZORB]))
+        at = row.id
+
+    def stands() -> tuple:
+        with db.session_scope() as s:
+            user, row = s.get(User, user_id), s.get(FoodLog, at)
+            return row.description, held(s, row), [r["value"] for r in amounts.load(s, user, None, None)]
+    first = stands()
+    assert first == ("Stew", {"Zorbium": (10, "label")}, [10])
+    assert "error" not in entries.edit_entry(user_id, "food_entry", at, {"description": "Broth"}, "web")
+    assert stands() == ("Broth", *first[1:])
+    with db.session_scope() as s:
+        wrote(amounts.change(s, s.get(FoodLog, at), [ZORB._replace(value=12)], "web"))
+    assert entries.restore_entry(user_id, "food_entry", at, "web", undo_edit=True)["undone"]
+    assert stands() == ("Broth", *first[1:])
+    assert "error" not in entries.delete_entry(user_id, "food_entry", at, "web")
+    assert stands() == ("Broth", first[1], [])  # kept with it, and in no sum
+    assert "error" not in entries.restore_entry(user_id, "food_entry", at, "web")
+    assert stands() == ("Broth", *first[1:])
+
+
+@pytest.mark.parametrize("erase", [account.purge, account.delete_account])
+def test_an_erase_leaves_no_row_of_one_person_and_every_row_of_the_other(make_user, erase):
+    one, other = make_user().id, make_user().id
+    for user_id in (one, other):
+        with db.session_scope() as s:
+            user = s.get(User, user_id)
+            for holder in (food, taken, pill):
+                wrote(amounts.first(s, holder(s, user), [ZORB]))
+            things.join(s, things.make(s, user_id, "Zorb", SUBSTANCE, "mg")[0], things.find(s, user_id, "Zorbium", SUBSTANCE), "web")
+
+    def rows(user_id: int) -> list[int]:
+        with db.session_scope() as s:
+            return [len(s.scalars(select(model).where(model.user_id == user_id)).all()) for model in (Thing, ThingName, Amount, Tally)]
+    assert rows(one) == rows(other) == [3, 3, 3, 1]
+    assert "error" not in erase(one)
+    assert rows(one) == [0, 0, 0, 0] and rows(other) == [3, 3, 3, 1]
