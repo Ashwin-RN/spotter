@@ -2,20 +2,23 @@
 rows a person follows, and what each kind of log puts where. Everything is logged through the MCP functions, no network."""
 import copy
 import json
-from datetime import date
+from datetime import date, timedelta
+from functools import partial
 from pathlib import Path
 
 import pytest
 
-from app import db, formatting, whole
+from app import db, formatting, whole, worked
 from app.look import Look
 from app.models import User
-from app.services import cards, places, question_card, targets
+from app.services import bears_on, cards, memory, page_reads, places, question_card, targets
 from tests.card_shape import SPOILED, faults
 from tests.test_by_name import never
 from tests.test_cards import ago, call, chat, food, run, texts, weigh  # noqa: F401 - fixtures
 from tests.test_looks import pick
-from tests.test_rebirth_memory import site, switched  # noqa: F401 - fixtures
+from tests.test_pieces_areas import diary  # noqa: F401 - fixture
+from tests.test_rebirth_memory import DAY, ok, person, site, switched  # noqa: F401 - fixtures
+from tests.test_to_eat import live
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
 EXAMPLES = Path(__file__).parent / "fixtures" / "card_says"
@@ -550,3 +553,61 @@ def test_the_body_and_a_list_are_as_they_were(chat):  # noqa: F811
     chat.send(**chat.lifts("Bench Press", 80))
     body = only(chat, "muscles")
     assert body["picture"]["kind"] == "body" and body["picture"]["muscles"]["chest"][1] == 3 and "chest" in body["answer"]["words"]
+
+
+# ================================================================ how much to eat
+
+def eating(uid, question="How much should I eat?", show=None, over=None, then=None, on=None):
+    """The card of a question, as get_figures answers it, held to the shape."""
+    beside = bears_on.asked(uid, question, None, show, then)
+    ask, missed = page_reads.asked(uid, show or list(beside.show), over, on)
+    card = question_card.of(uid, page_reads.answer(uid, ask, missed, partial(bears_on.begin, beside)), question, show, then)["card"]
+    assert not faults(json.loads(json.dumps(card)), TODAY)
+    return card
+
+
+def test_how_much_to_eat_is_1_figure_what_it_rests_on_and_every_way(diary):  # noqa: F811
+    [part] = eating(live(diary, by=70, run=40))["parts"]
+    assert (part["id"], part["answer"]["value"], part["answer"]["words"]) == ("calories", 2150, "2,150 kcal")
+    assert words(part["compared"]) == ["You eat 2,500", "You burn 2,500", "1 workout and 40 minutes of cardio a week are in it"]
+    assert [(one["way"], one["kcal"], one["minutes"], one["day"], one.get("late")) for one in part["next"]] == [
+        ("food", 2150, 0, "2027-02-21", None), ("movement", 2500, 110, "2027-04-22", "2027-08-27"),
+        ("both", 2300, 100, "2027-02-18", "2027-03-08")]
+    assert "picture" not in part and "note" not in part
+
+
+@pytest.mark.parametrize("person_, answer, kind, says, note", [
+    (dict(goal=None), "2,500 kcal", "goal", "This holds your weight. Set a goal to change it", None),
+    (dict(goal=85.0), "2,500 kcal", "goal", "This holds your weight. A gain needs a later day", None),
+    (dict(kg=78.6, food=2200, change=-0.87, by=56), "2,200 kcal", "keep", "Keep to it. Look again in 3 weeks", None),
+    (dict(kg=55.0, food=1100, goal=52.0, by=70), "1,200 kcal", "ask", "Is all of your food logged?", worked.DOCTOR),
+    (dict(kg=55.0, food=1100, goal=None), "1,200 kcal", "ask", "Less than this holds your weight. Is all of your food logged?", worked.DOCTOR),
+    (dict(kg=55.0, food=1200, goal=52.0, by=70, change=0.3, walk=300), "1,200 kcal", "ask", "What is safe for you is for a doctor to say", worked.DOCTOR),
+    (dict(kg=55.0, food=1200, goal=52.0, by=70, change=-0.55, walk=300), "1,200 kcal", "way", "Keep to it: around 12 Apr 2027", worked.DOCTOR),
+    (dict(by=70, days=range(4, 28)), "2,170 kcal", "log", "The way there takes 2 more days of food in the last 7", "What your goal needs."),
+    (dict(by=70, days=range(1, 6)), "Not known yet", "log", "Needs food logged on 9 more of the last 21 days", None),
+])
+def test_each_case_of_calories_ends_on_what_to_do(diary, person_, answer, kind, says, note):  # noqa: F811
+    [part] = eating(live(diary, **person_))["parts"]
+    assert (part["answer"]["words"], part["next"][0]["kind"], part["next"][0]["words"]) == (answer, kind, says)
+    assert part.get("note") == (note and note.removesuffix("."))
+
+
+def test_no_card_gives_a_figure_to_eat_under_1200(diary):  # noqa: F811
+    [part] = eating(live(diary, kg=55.0, food=1400, goal=52.0, by=70, days=range(4, 28)))["parts"]
+    assert part["answer"]["words"] == "1,200 kcal" and part["note"].startswith("Your goal needs less than this. Under 1,500")
+
+
+def test_how_far_back_to_look_leaves_the_calorie_card_and_certain_days_are_the_question(diary):  # noqa: F811
+    uid = live(diary, by=70, run=40)
+    for sent in (dict(show=["food", "weight", "workouts", "cardio", "goals"], over="4w"), dict(show=["weight"]), dict(over="12w")):
+        assert [part["id"] for part in eating(uid, "What should my daily calories be?", **sent)["parts"]] == ["calories"], sent
+    for sent in (dict(over="last week"), dict(on=(DAY - timedelta(days=1),) * 2), dict(show=["food", "weight"], then="November")):
+        assert "calories" not in [part["id"] for part in eating(uid, "How many calories did I eat?", **sent)["parts"]], sent
+
+
+def test_what_is_not_to_be_brought_up_is_no_way_and_no_calorie_card(diary):  # noqa: F811
+    uid = live(diary, by=70, run=40)
+    ok(memory.save(uid, {"text": "Never bring up cardio", "kind": "limit", "about": ["body"], "lasts": "until changed", "unsaid": ["cardio"]}, "web"))
+    [part] = eating(uid)["parts"]
+    assert [one["way"] for one in part["next"]] == ["food"] and "cardio" not in " ".join(texts(part))

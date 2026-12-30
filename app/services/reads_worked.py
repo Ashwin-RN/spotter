@@ -18,7 +18,8 @@ its rest what stands beside that (pieces.Read). Too few days is a Read with the 
 here is claimed and none of it is given a cause.
 
 to_eat(m) is no such reader: it is what to eat today for the goal of body weight they have, whatever was asked for
-(contract card-says.md, "Calories"), and to_eat_says its sentences, which bears_on puts beside a question about food.
+(contract card-says.md, "Calories"), to_eat_says its sentences, which bears_on puts beside a question about food, and
+to_eat_part the same as the part of a card.
 
 page_reads can not be imported here, since it imports the readers."""
 from bisect import bisect_left, bisect_right
@@ -33,7 +34,7 @@ from sqlalchemy import select
 from app import chance, day_rules, exercises, formatting, metrics, pieces, rules, usual, worked
 from app.models import Exercise
 from app.pieces import Read, Want
-from app.services import body, compare, days, fields, lifts, subjects, target_offer, trends
+from app.services import body, compare, days, fields, lifts, places, subjects, target_offer, trends
 
 IN_A_ROW = 3           # days outside the usual range, one after the other, before the row is said
 RATIO = "goal_target"  # how a figure by body weight is shown: 0.01, with no unit
@@ -279,6 +280,10 @@ def way_words(m, held: ToEat, way: worked.Way) -> str:
     return f"{do}: {'around ' if way.late is None else ''}{formatting.days(way.day, way.late or way.day, m.today)}"
 
 
+def _missing(found: worked.Calories) -> str:
+    return " and ".join(_count(one.missing, TO_LOG[one.what]) for one in found.short)
+
+
 def _to_eat_first(m, held: ToEat) -> list[str]:
     """The answer of the case, the figure first, or what is missing."""
     found, limits = held.found, f"{formatting.show(worked.LOWEST, 'kcal')} a day"
@@ -294,8 +299,7 @@ def _to_eat_first(m, held: ToEat) -> list[str]:
     needs = (f"About {_kcal(found.need)} a day {held.pace.says}." if found.need >= worked.LOWEST else
              f"The pace of your goal needs less than {limits}, and Spotter gives no figure that low.")
     if found.case == worked.TOO_LITTLE:
-        more = " and ".join(_count(one.missing, TO_LOG[one.what]) for one in found.short)
-        return [needs, f"The way there is not worked out yet: it takes {more}."]
+        return [needs, f"The way there is not worked out yet: it takes {_missing(found)}."]
     if found.case == worked.NO_CHANGE:
         return [f"Nothing to change: stay at about {kcal} a day.", needs,
                 f"What is between them is inside the normal swings of your scale, about {_kcal(found.swings)} a day."
@@ -325,6 +329,43 @@ def to_eat_says(m, held: ToEat) -> list[str]:
     out += ["The minutes are a rough figure, so the days are far apart. Build up to them bit by bit."] if any(way.minutes for way in found.ways) else []
     out += [f"Look again after {worked.LOOK_AGAIN} weeks. {target_offer.NOT_FOR}"] if found.need is not None else []
     return subjects.without([x for x in out if x], m.unsaid)
+
+
+def to_eat_part(m, held: ToEat) -> dict:
+    """The same as the part of a card (app/services/places.py): the figure, what they eat, burn and train, and all the ways, since
+    the card is drawn before anybody has picked one."""
+    found, case = held.found, held.found.case
+
+    def number(kcal: float) -> str:
+        return formatting.show(kcal, "maintenance", unit=False)
+    compared, note = [], [*found.notes]
+    if found.steady is not None:
+        done = [f"{n} {formatting.counted(n, 'workouts', {'workouts': 'workout'})}" for n in (formatting.show(held.workouts, "count_avg"),) if held.workouts]
+        done += [f"{formatting.show(held.minutes, 'week_minutes', unit=False)} minutes of cardio"] if held.minutes else []
+        compared = [("eaten", f"You eat {number(found.eats)}") if found.eats is not None else None, ("burned", f"You burn {number(found.steady)}"),
+                    ("training", f"{' and '.join(done)} a week {'is' if done[0].startswith('1 ') and len(done) == 1 else 'are'} in it") if done else None]
+    low = found.steady is not None and (found.need if found.need is not None else found.steady) < worked.LOWEST
+    logged = "Is all of your food logged?"
+    if case == worked.NOT_KNOWN:
+        next_ = [("log", places.short(held.gap))]
+    elif case == worked.HOLDS:
+        next_ = [("ask", f"Less than this holds your weight. {logged}") if low else
+                 ("goal", f"This holds your weight. {'A gain needs a later day' if held.goal else 'Set a goal to change it'}")]
+    elif case == worked.UNDER_LOWEST:
+        next_ = [("ask", logged)]
+    elif case == worked.TOO_LITTLE:
+        note.insert(0, "Your goal needs less than this" if low else "What your goal needs")
+        next_ = [("log", f"The way there takes {_missing(found)}")]
+    elif case == worked.NO_CHANGE:
+        next_ = [("keep", f"Keep to it. Look again in {worked.LOOK_AGAIN} weeks")]
+    else:
+        next_ = [("way", f"Keep to it: around {formatting.days(way.day, way.day, m.today)}" if way.way == worked.AS_NOW else way_words(m, held, way), {
+            "way": way.way, "kcal": way.kcal, "minutes": way.minutes, "day": way.day.isoformat(),
+            **({"late": way.late.isoformat()} if way.late else {})}) for way in found.ways] or [("ask", "What is safe for you is for a doctor to say")]
+    answer = {"words": "Not known yet"} if found.kcal is None else places.done(found.kcal, "kcal", _kcal(found.kcal))
+    return places.part("calories", "How much to eat", answer, [{"kind": kind, "words": words} for kind, words in filter(None, compared)],
+                       [{"kind": kind, "words": places.cut(words, places.WORDS), **dict(*more)} for kind, words, *more in next_],
+                       note=" ".join(f"{one.removesuffix('.')}." for one in note))
 
 
 def weekend_and_week(m, want: Want) -> list[Read]:

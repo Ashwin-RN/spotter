@@ -217,7 +217,7 @@ WITH_ITEMS = ("log", "edit_entry", "restore_entry")
 # most accounts it only gives a link.
 CARDS: dict[str, tuple[Callable[..., dict | None], str, str]] = {
     "set_look": (cards.example, card_page.ADDRESS, "example"), "log": (cards.of, card_page.ADDRESS, "log"), "edit_entry": (cards.of, card_page.ADDRESS, "log"),
-    "get_figures": (lambda account, _, answer, __: question_card.of(account, answer, *((_READ.get() or {}).get(name) for name in ("question", "show"))),
+    "get_figures": (lambda account, _, answer, __: question_card.of(account, answer, *((_READ.get() or {}).get(name) for name in ("question", "show", "then"))),
                     card_page.ANSWER_ADDRESS, "question")}
 # Each card's page, for the app that asks for its address: name, title, what it is, today's address, any older build's, the page.
 CARD_PAGES = (

@@ -3232,6 +3232,16 @@ def _long_enough(m: _Moment) -> Ask:
                  if _points_over(m, name, logged, over)[0] >= places.POINTS), ask)
 
 
+def to_eat(user_id: int, ask: Ask, unsaid: Collection[str]) -> dict | None:
+    """The part of a card that says how much to eat (reads_worked.to_eat_part). unsaid: what is not to be brought up."""
+    def work(s, user, today):
+        m = _Moment(s, user, ask, today)
+        m.unsaid = frozenset(unsaid)
+        held = reads_worked.to_eat(m)
+        return held and reads_worked.to_eat_part(m, held)
+    return _open(user_id, work)
+
+
 def _for_a_card(m: _Moment, drawings: list[pieces.Drawing]) -> dict:
     """What Shown has for a card alone. A figure that cannot be read is left out, and takes nothing else with it."""
     reads = [read for drawing in drawings for read in drawing.data]

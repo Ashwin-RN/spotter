@@ -16,7 +16,7 @@ of(user_id, out, question, show)
     person who wants no cards. Else {title, lead, view, ask, parts}, and look for a person with a look of their own (app/look.py)
 
     With card: the same by its places (places.py, and docs/contracts/card-says.md for what stands where): a part for each thing, or
-    one for where all their goals stand. It stands beside the other fields until the page draws from it alone.
+    one for where all their goals stand, or for how much to eat, where the answer says that (bears_on's calories). It stands beside the other fields until the page draws from it alone.
 
     ask: {show, over}, what the card sends get_figures again to go further back or to add a thing, each name as it stands here:
     the first may hold the pass of a figure asked for by name (by_name.py). show is empty when the answer
@@ -62,7 +62,7 @@ NO_CHANGE = "Nothing that Spotter holds changed around that day"
 OVERALL = ("goals", "trends")  # what asks how a person is doing, and of no one thing: one part, with a row for each
 
 
-def of(user_id: int, out: dict, question: str | None = None, show=None) -> dict | None:
+def of(user_id: int, out: dict, question: str | None = None, show=None, then=None) -> dict | None:
     """See the module notes. It never raises."""
     try:
         view = (out.get("links") or {}).get("view", "")
@@ -81,19 +81,20 @@ def of(user_id: int, out: dict, question: str | None = None, show=None) -> dict 
         ask = pieces.read_link(view.partition("?")[2], today)
         ask = ask and by_name.left(ask, unsaid)
         ask = ask and page_reads.with_own_goals(user_id, ask, bears_on.leans)
+        eat = page_reads.to_eat(user_id, ask, unsaid) if ask and out.get("calories") and not (then or _certain_days(ask)) else None
         held = page_reads.shown(user_id, ask, card=True) if ask and (ask.wants or ask.questions) else None
         if held is None or isinstance(held, dict):
-            return None
+            return _alone(eat, view, look)
         sets = _sets(held, users.units_for(user), unsaid)
         drawn = {pieces.strip_of(read) for drawing in held.drawings if drawing.picture != "bars" for read in drawing.data}
         units = users.units_for(user)
         parts = [part for drawing in held.drawings if (part := _part(drawing, held, unsaid, sets, drawn, units))]
         if not any(part["kind"] != "words" or part["says"] for part in parts):
-            return None  # one sentence is the whole answer, and the chat has said it
+            return _alone(eat, view, look)  # one sentence is the whole answer, and the chat has said it
         title = parts[0]["name"] if subjects.quiet(held.title, unsaid) else held.title
         lead, sent = subjects.without(held.lead, unsaid), {"look": sent} if (sent := look.sent()) else {}
         again = _again(ask, lambda show: by_name.with_passes(show, user_id, notes, asked_for))
-        placed = _placed(ask, held, parts, lead, units, unsaid, bool(again["show"]))
+        placed = [eat] if eat else _placed(ask, held, parts, lead, units, unsaid, bool(again["show"]))
         card = {"parts": placed, "lines": [], **({"title": title} if len(placed) > 1 else {}), "view": view, "ask": again, **sent} if placed else cards.NOTHING
         for one in (one for part in parts for one in part.get("lines", ())):
             del one["drawn"]
@@ -101,6 +102,20 @@ def of(user_id: int, out: dict, question: str | None = None, show=None) -> dict 
     except Exception as error:  # noqa: BLE001 - no answer fails for its card
         log_.error("A question's card could not be worked out: %s.", calllog.crash_text(error))
         return None
+
+
+def _alone(eat: dict | None, view: str, look) -> dict | None:
+    """The card of an answer with nothing to draw but how much to eat."""
+    if eat is None:
+        return None
+    card = {"parts": [eat], "lines": [], "view": view, "ask": {"show": [], "over": None}, **({"look": sent} if (sent := look.sent()) else {})}
+    return cards.worded({**cards.NOTHING, "card": card})
+
+
+def _certain_days(ask) -> bool:
+    """Whether an ask is of days it names, as last week or since 1 June: then those are the question. How far back up to today says
+    only how much the answer rests on."""
+    return ask.on is not None or isinstance(ask.over, date) or any(want.day for want in ask.wants)
 
 
 def _again(ask, passed: Callable[[list[str]], list[str]]) -> dict:
