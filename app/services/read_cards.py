@@ -331,7 +331,7 @@ class _Read:
     def _done(self, name: str, some: list) -> dict:
         """What was done, by how often and on which days."""
         count, on = formatting.show(len(some), "count"), sorted({metrics.on_or_before(e.date, self.today) for e in some})
-        return self._line(name.lower(), name, places.done(len(some), name.lower(), count), "Today" if on == [self.today] else self.log._days(on))
+        return self._line(name.lower(), name, places.done(len(some), name.lower(), count), self.log._days(on))
 
     def _moved(self, some: list) -> dict:
         """What was done for some time, by all of it and its names."""

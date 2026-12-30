@@ -190,9 +190,10 @@ def test_one_other_thing_alone_is_the_card_and_is_not_called_corrected(chat):
     assert (one["name"], one["answer"]["words"], words(one["compared"])) == (f"Body weight, {WEEK}", "74.2 kg", ["It was 74.6 kg"])
 
 
-def test_a_workout_of_today_alone_says_its_day(chat):
-    chat.send(**chat.lifts("Bench Press", 80))
-    assert part(chat, days=7)["note"] == "Today"
+def test_the_days_of_the_workouts_are_dates_and_today_is_one_of_them(chat):
+    for back, said in ((0, "17 Dec"), (1, "16 and 17 Dec"), (3, "14, 16 and 17 Dec")):
+        chat.send(**chat.lifts("Bench Press", 80) | {"date": ago(back)})
+        assert part(chat, days=7)["note"] == said
 
 
 @pytest.mark.parametrize("sent, told", [(tape("waist", 81), "Waist"), (tape("sleep_hours", 7.5), "Sleep"), (rest(0), None),
