@@ -17,9 +17,10 @@ say. "Now" is the last day of the period asked for, so one that ended is read as
 its rest what stands beside that (pieces.Read). Too few days is a Read with the counts in its sentence and no picture. Nothing
 here is claimed and none of it is given a cause.
 
-to_eat(m) is no such reader: it is what to eat today for the goal of body weight they have, whatever was asked for
-(contract card-says.md, "Calories"), to_eat_says its sentences, which bears_on puts beside a question about food, and
-to_eat_part the same as the part of a card.
+    how_much_to_eat    food~to-eat
+
+to_eat(m) is what that last one says: what to eat today for the goal of body weight they have. to_eat_says is its sentences, which
+bears_on puts beside any question about food too, and to_eat_part the same as the part of a card (contract card-says.md).
 
 page_reads can not be imported here, since it imports the readers."""
 from bisect import bisect_left, bisect_right
@@ -559,6 +560,15 @@ def race_time(m, want: Want) -> list[Read]:
         f"{m.on(found.run.day)}.", *found.notes))
 
 
+def how_much_to_eat(m, want: Want) -> list[Read]:
+    """The advice as an answer of its own, in the sentences that stand beside any question about food. Nothing where it rests on
+    what is not to be brought up."""
+    if not m.every("food"):
+        return _never(m, want, "How much to eat")
+    held = to_eat(m)
+    return _read(want, "How much to eat", to_eat_says(m, held)) if held else []
+
+
 # By the names of pieces.ANSWERS.
-READERS = {"usual-range": usual_range, "rate": calories_for_rate, "maintenance": maintenance, "weekend-and-week": weekend_and_week, "per-kilo": per_kilo,
+READERS = {pieces.TO_EAT: how_much_to_eat, "usual-range": usual_range, "rate": calories_for_rate, "maintenance": maintenance, "weekend-and-week": weekend_and_week, "per-kilo": per_kilo,
            "per-beat": per_beat, "race": race_time}

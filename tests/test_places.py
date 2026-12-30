@@ -642,7 +642,7 @@ def test_no_card_gives_a_figure_to_eat_under_1200(diary):  # noqa: F811
 
 def test_how_far_back_to_look_leaves_the_calorie_card_and_certain_days_are_the_question(diary):  # noqa: F811
     uid = live(diary, by=70, run=40)
-    for sent in (dict(show=["food", "weight", "workouts", "cardio", "goals"], over="4w"), dict(show=["weight"]), dict(over="12w")):
+    for sent in (dict(show=["how much to eat"], over="4w"), dict(show=["how much to eat"]), dict(show=["how much to eat"], over="12w")):
         assert [part["id"] for part in eating(uid, "What should my daily calories be?", **sent)["parts"]] == ["calories"], sent
     for sent in (dict(over="last week"), dict(on=(DAY - timedelta(days=1),) * 2), dict(show=["food", "weight"], then="November")):
         assert "calories" not in [part["id"] for part in eating(uid, "How many calories did I eat?", **sent)["parts"]], sent
@@ -659,8 +659,8 @@ def test_what_is_not_to_be_brought_up_is_no_way_and_no_calorie_card(diary):  # n
 def test_how_much_to_eat_is_no_answer_to_what_is_not_about_food(diary, said):  # noqa: F811
     uid = live(diary, by=70)
     assert "calories" not in [part["id"] for part in eating(uid, said, show=["weight", "food"])["parts"]]
-    assert [part["id"] for part in eating(uid, "What should my daily calories be?", show=["weight", "food"])["parts"]] == ["calories"]
-    assert [part["id"] for part in eating(uid, None, show=["food"])["parts"]] == ["calories"]
+    assert [part["id"] for part in eating(uid, "What should my daily calories be?", show=["how much to eat"])["parts"]] == ["calories"]
+    assert [part["id"] for part in eating(uid, None, show=["how much to eat"])["parts"]] == ["calories"]
 
 
 # ================================================================ the marks of what adds up
@@ -823,3 +823,18 @@ def test_what_stands_under_and_more_has_its_figure_for_a_list_only_where_it_is_n
     drawn = places.bars(rows)
     assert drawn["rows"] == rows[:4] and drawn["more"]["rows"][0] == rows[4]
     assert [row["listed"] for row in drawn["more"]["rows"][1:]] == [{"words": "about 6 mg"}, {"words": "7 mg", "note": "3 mg of it estimated, 1 of 2 not known"}]
+
+
+@pytest.mark.parametrize("answer", ["maintenance calories", "calories to lose 0.5 kg a week", "how much to eat"])
+def test_an_answer_named_before_its_thing_leaves_the_thing_its_own_name(diary, answer):  # noqa: F811
+    diary.eat(DAY, 900)  # today so far: a day that is left out gives "maintenance calories" a line of its own to draw
+    uid = live(diary, by=70, run=40)
+    [food] = [part for part in eating(uid, None, show=[answer, "food"], over="4w")["parts"] if part["id"] == "food"]
+    assert (food["name"], food["answer"]["words"]) == ("Food", "900 kcal")
+
+
+def test_how_the_calories_went_is_the_graph_whatever_the_period(diary):  # noqa: F811
+    uid = live(diary, by=70, run=40)
+    for over in ("4w", "1w", "this month", None):
+        [part] = eating(uid, "How have my calories been this month?", show=["calories"], over=over)["parts"]
+        assert (part["id"], part["picture"]["kind"]) == ("food", "line"), over

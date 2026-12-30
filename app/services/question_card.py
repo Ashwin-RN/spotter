@@ -15,7 +15,7 @@ of(user_id, out, question, show, then, wanted)
     Returns None when the card cannot be worked out: the words go out as they are. cards.NOTHING when there is nothing to draw, for an
     answer with no figures, as talk or a refusal, and for a person who wants no cards. Else {"card": {parts, lines[, title], view, ask[, look]}}
     by its places (places.py, and docs/contracts/card-says.md for what stands where): a part for each thing, or one for where all their
-    goals stand, or for how much to eat, where the answer says that (bears_on's calories). look: of a person with a look of their own (app/look.py).
+    goals stand. How much to eat is a part where it was named to show or asked in just those words (pieces.TO_EAT), and nowhere else. look: of a person with a look of their own (app/look.py).
 
     ask: {show, over}, what the card sends get_figures again to go further back or to add a thing, each name as it stands here:
     the first may hold the pass of a figure asked for by name (by_name.py). show is empty when the answer
@@ -83,7 +83,7 @@ def of(user_id: int, out: dict, question: str | None = None, show=None, then=Non
         ask = pieces.read_link(view.partition("?")[2], today)
         ask = ask and by_name.left(ask, unsaid)
         ask = ask and page_reads.with_own_goals(user_id, ask, bears_on.leans)
-        eat = page_reads.to_eat(user_id, ask, unsaid) if ask and out.get("calories") and _on_food(question) and not (then or _certain_days(ask)) else None
+        eat = page_reads.to_eat(user_id, ask, unsaid) if ask and any(want.by == pieces.TO_EAT for want in ask.wants) else None
         held = page_reads.shown(user_id, ask, card=True) if ask and (ask.wants or ask.questions) else None
         if held is None or isinstance(held, dict):
             return _alone(eat, view, look)
@@ -96,7 +96,7 @@ def of(user_id: int, out: dict, question: str | None = None, show=None, then=Non
         title = things[0]["name"] if subjects.quiet(held.title, unsaid) else held.title
         lead, sent = subjects.without(held.lead, unsaid), {"look": sent} if (sent := look.sent()) else {}
         again = _again(ask, lambda show: by_name.with_passes(show, user_id, notes, asked_for))
-        parts = [eat] if eat else _placed(ask, held, things, lead, units, unsaid, bool(again["show"]))
+        parts = _placed(ask, held, things, lead, units, unsaid, bool(again["show"]), eat)
         return {"card": cards.worded({"parts": parts, "lines": [], **({"title": title} if len(parts) > 1 else {}), "view": view, "ask": again, **sent})} if parts else cards.NOTHING
     except Exception as error:  # noqa: BLE001 - no answer fails for its card
         log_.error("A question's card could not be worked out: %s.", calllog.crash_text(error))
@@ -108,18 +108,6 @@ def _alone(eat: dict | None, view: str, look) -> dict:
     if eat is None:
         return cards.NOTHING
     return {"card": cards.worded({"parts": [eat], "lines": [], "view": view, "ask": {"show": [], "over": None}, **({"look": sent} if (sent := look.sent()) else {})})}
-
-
-def _on_food(question: str | None) -> bool:
-    """Whether what the person said is about food. An assistant reads food for an answer to talk too, as "I have no energy today", and
-    how much to eat answers nothing there. With no question sent, what it named to show is the question."""
-    return not question or "figure:food" in subjects.asked_about(question)
-
-
-def _certain_days(ask) -> bool:
-    """Whether an ask is of days it names, as last week or since 1 June: then those are the question. How far back up to today says
-    only how much the answer rests on."""
-    return ask.on is not None or isinstance(ask.over, date) or any(want.day for want in ask.wants)
 
 
 def _again(ask, passed: Callable[[list[str]], list[str]]) -> dict:
@@ -170,7 +158,7 @@ def _part(drawing, held, unsaid, sets, drawn, units) -> dict | None:
         if of in drawn:  # its sets stand under its own figure
             return None
         lines = [_figure(first, of, sets[of], sets=True)]
-    elif drawing.picture in (None, "entries") and first.piece.about != "goal" and (went := held.went.get(of)) and went.to:
+    elif drawing.picture in (None, "entries") and first.piece.about != "goal" and (went := held.went.get(pieces.strip_of(first))) and went.to:
         when = _day(went.on, held.today) if went.on else ""
         what = went.measure.replace("_", " ") or ("" if went.on else "a week" if pieces.done(first.piece) else "a day on average")
         lines = [_figure(first, of, [" ".join(went.to.split(" ")[:2]), when], of=what, note=went.text, best=went.best, sets=_of_one(sets, of))]
@@ -289,8 +277,8 @@ def _lines(reads: list, held, unsaid, sets, units) -> list[dict]:
 
 # ------------------------------------------------ the parts of the card (docs/contracts/card-says.md)
 
-def _placed(ask, held, parts: list[dict], lead: str, units, unsaid, moves: bool) -> list[dict]:
-    """The parts of a card, one for each thing. moves: whether another period changes what the card says."""
+def _placed(ask, held, parts: list[dict], lead: str, units, unsaid, moves: bool, eat: dict | None) -> list[dict]:
+    """The parts of a card, one for each thing. moves: whether another period changes what the card says. eat: how much to eat, where it was named."""
     asked = {want.name for want in ask.wants if not want.out}
     lines: dict[str, list[dict]] = {}
     for one in (one for part in parts for one in part.get("lines", ())):
@@ -303,10 +291,13 @@ def _placed(ask, held, parts: list[dict], lead: str, units, unsaid, moves: bool)
             for one in part["lines"]:
                 if one["show"] not in out:
                     out[one["show"]] = _thing(one["show"], lines[one["show"]], held, units, unsaid, moves)
-        elif part["show"] not in out and part["show"] not in lines:
+        elif part["show"] not in out and part["show"] not in lines and not (eat and part["show"] == f"food~{pieces.TO_EAT}"):
             goal = _goals_of(part["show"], held, unsaid) if part["kind"] == "words" else []
             out[part["show"]] = _aim(part, goal, held, units) if goal else _drawing(part, lead if part is parts[0] else "")
-    return [part for part in out.values() if part][:THINGS]
+    some = [part for part in out.values() if part]
+    if eat:  # where it was named among the others
+        some.insert([want.by for want in ask.wants if not want.out].index(pieces.TO_EAT), eat)
+    return some[:THINGS]
 
 
 def _goals_of(name: str, held, unsaid) -> list:

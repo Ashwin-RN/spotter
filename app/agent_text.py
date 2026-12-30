@@ -108,6 +108,7 @@ OLDER_NOTES = "Notes past their last day were left out: filters.about, filters.q
 OVERALL_RULE = "To answer how the person is doing as a whole, call get_figures, with show trends."
 # In every description of a read that assistants went to with "What should I lift today?" (the set-up's chats, 2026-12-26).
 TODAY_RULE = "What to lift or train today comes from get_figures, with show today's workout."
+EAT_RULE = "What they should eat comes with show how much to eat. Food is what was eaten."
 INSTRUCTIONS = (
     "Spotter is the person's own record of lifts, body weight, measurements, food, cardio and goals. "
     "Record entries with write_log: what one message holds goes in one call, as items. "
@@ -870,7 +871,7 @@ FIGURES_DESCRIPTION = (
     "Answers how one thing or several are going, or go together, and when one may reach a figure, such as weight to 78 kg "
     "or squat to 140 kg. Gives one link that draws them. show says what, in a few words. Spotter picks the figures, works "
     "them out over one period and answers in sentences to quote. No other call comes first. note says what Spotter does "
-    "not keep. " + TODAY_RULE + " For what was done on a day, use read_log. How the person is doing as a whole: show trends. "
+    "not keep. " + TODAY_RULE + " " + EAT_RULE + " For what was done on a day, use read_log. How the person is doing as a whole: show trends. "
     + short_list.PAST_RULE + CONTEXT_LINE)
 SHOW_WORDS = (
     "What the question is about, 1 to 10 names, the main one first: a lift or activity, such as lunge; measurements (the "

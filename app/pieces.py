@@ -777,6 +777,7 @@ _LONG_RUNS = {"half marathon": 21.1, "marathon": 42.2}  # km
 _NUMBER = r"(?:0|[1-9][0-9]{0,2})(?:\.[0-9]?[1-9])?"  # as _kept writes one, under 1,000
 _RATE = re.compile(rf"rate:-?(?!0$){_NUMBER}", re.ASCII)
 _RACE = re.compile(rf"race:(?!0$){_NUMBER}", re.ASCII)
+TO_EAT = "to-eat"
 _MEALS = ("breakfast", "lunch", "dinner", "snack")
 _BODY_WEIGHT = r"(?:body ?weight|weight|size)"
 
@@ -1144,6 +1145,10 @@ ANSWERS: tuple[Answer, ...] = (
         r"(?:calories|kcal|food|(?:how much|what) (?:to|should i|can i|do i) eat|eat|eating) (?:to|for) "
         r"(?:maintain|maintenance|stay (?:the same|steady))(?: (?:my )?(?:body ?)?weight)?"), "maintenance", "food", over="3w",
         own=True),
+    # What to eat for the goal they have (services/reads_worked.py): the advice, where food alone is what was eaten.
+    Answer(TO_EAT, lambda name, by: name == "food" and by == TO_EAT, "How much to eat", _phrases(
+        r"(?:how much|how many (?:calories|kcal)|what) (?:to|(?:should|can|do|must) i) eat(?: (?:a|per|each|every) day| daily| today)?"),
+        TO_EAT, "food", over="3w", own=True),
     Answer("weekend-and-week", lambda name, by: name == "food" and by == "weekend-and-week", "{}, weekend against the week",
            _phrases(r"(?:OF,? )??(?:at |on )?(?:the )?weekends? (?:against|vs\.?|versus|and|compared (?:to|with)) (?:the )?"
                     r"(?:week|weekdays?)", r"weekend (?:eating|overeating)"), "weekend-and-week", "food", over="3w", own=True),

@@ -93,7 +93,15 @@ def asked(user_id: int, question=None, about=None, show=None, then=None) -> Aske
         unsaid = _unsaid(notes, asked_for)
         shows = [subjects.called(name, user_id) for name in (subjects.TAPES.get(name, name) for name in (*named, *subjects.asked_about(question)))
                  if name.startswith(("lift:", "family:", "sort:", "figure:")) and name.removeprefix("figure:") not in unsaid]
+    shows = _whole(user_id, question) or shows
     return Asked(tuple(names), asked_for, then or None, tuple(filter(None, dict.fromkeys(shows)))[:SHOWN_MOST] or ("trends",))
+
+
+def _whole(user_id: int, question: str) -> list[str]:
+    """The answer of its own that a question is, word for word, as "How much should I eat?": it is what is asked for."""
+    read = page_reads.asked(user_id, [question]) if question else {}
+    wants = [] if isinstance(read, dict) or read[1] else read[0].wants
+    return [pieces.link_name(want) for want in wants if pieces._own_time(want)]
 
 
 def _text(value, field: str, errors: list) -> str:

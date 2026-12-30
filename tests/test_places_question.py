@@ -54,7 +54,7 @@ def test_asked_for_by_name_it_is_on_the_card_and_a_tap_on_that_card_keeps_it(hel
     name, question, words = OF[figure]
     never(held, figure)
     _, card = asked(held, name, question=question)
-    assert [part["id"] for part in card["parts"]] == ["calories" if figure == "calories" else name]  # that ask is of how much to eat
+    assert [part["id"] for part in card["parts"]] == [name]
     for over in ("12w", "1y"):  # and again on the card that comes
         out, card = asked(held, card["ask"]["show"][0], over=over)
         [part] = card["parts"]
@@ -588,3 +588,9 @@ def test_a_weight_to_stay_at_is_not_even_counted(held):  # noqa: F811
     never(held, "weight")
     _, card = asked(held, "trends", question="How am I doing?")
     assert "on track" not in seen(card) and "goal" not in seen(card).lower()
+
+
+def test_how_much_to_eat_says_nothing_of_a_record_that_a_limit_holds_back(held):  # noqa: F811
+    never(held, "weight")
+    out, card = asked(held, "how much to eat", question="What should I eat?")
+    assert card.get("nothing") and out["results"] == []

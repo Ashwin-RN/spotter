@@ -52,7 +52,7 @@ SAID = {
     "what fits in 45 minutes": "workouts~length:45", "hard sets for chest": "sets~near-failure:chest",
     "next weight for bench for 8 reps": "lift:bench-press~next:8", "maintenance calories": "food~maintenance",
     "personal records": "progress~best-list", "record": "progress~best-list", "my best": "progress~best-list",
-    "bench personal records": "lift:bench-press~best-list"}
+    "bench personal records": "lift:bench-press~best-list", "how much to eat": "food~to-eat"}
 
 
 def asked(text: str, pounds: bool = False) -> tuple[list[str], list[dict]]:

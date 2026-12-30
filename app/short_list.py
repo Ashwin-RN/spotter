@@ -88,7 +88,7 @@ THEN = (
     "highest; or something they told Spotter, such as new job.")
 SHOW = (
     "Left out: what about names. Or 1 to 10 names, the main one first. trends: the whole picture. goals: every goal and whether it is on track, or one, such "
-    "as goal bench. progress: every lift. today's workout. Or a lift, an activity, or one of weight, waist, food, protein, "
+    "as goal bench. progress: every lift. today's workout. how much to eat: what they should eat, where food is what they ate. Or a lift, an activity, or one of weight, waist, food, protein, "
     "workouts, sets, volume, cardio, climbs, sleep, steps, energy. Side by side: bench by sleep, food by weekday. Ahead: "
     "bench to 120 kg, weight in 8 weeks. One lift closer: bench set by set. More names: guide, topic get_figures.")
 CARD = "false: no card. For talk, when they did not ask to see, compare or check a figure."
