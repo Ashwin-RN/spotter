@@ -731,6 +731,11 @@ def stands_figure(value: float, quantity: str, widened: bool = False, units=None
     return figure(value, quantity if widened else AS_LOGGED.get(quantity, quantity), widened, units)
 
 
+def plotted(value: float, quantity: str, units=None) -> int | float:
+    """A goal's figure as a number alone, for a drawing: as it is said, and a time in minutes, which is said as a clock."""
+    return value if quantity == "goal_time" else formatting.shown_number(value, quantity, units=units)
+
+
 def unit_word(unit: str, units=None) -> str:
     """A goal's unit as the person has it: kg in lb and km in miles for one who reads those, any other as it is."""
     return formatting.unit_word(SAID_IN[unit][1], units) if unit in SAID_IN else unit

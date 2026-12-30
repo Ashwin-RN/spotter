@@ -10,9 +10,10 @@ import pytest
 from app import db, formatting, whole
 from app.look import Look
 from app.models import User
-from app.services import cards, places, targets
+from app.services import cards, places, question_card, targets
 from tests.card_shape import SPOILED, faults
-from tests.test_cards import Chat, ago, call, chat, food, run, texts, weigh  # noqa: F401
+from tests.test_by_name import never
+from tests.test_cards import ago, call, chat, food, run, texts, weigh  # noqa: F401 - fixtures
 from tests.test_looks import pick
 from tests.test_rebirth_memory import site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
@@ -388,3 +389,164 @@ def test_the_example_of_a_look_is_2_parts(chat):  # noqa: F811
 def test_a_figure_that_is_not_whole_is_made_in_1_place():
     held = whole.figure(whole.Sum(55, 55, 1, 4), "g", lambda v: formatting.show(v, "grams"))
     assert held["note"] == "Estimated, 1 of 4 not known"
+
+
+# ================================================================ a question
+
+def asked(chat, *show, **more):
+    """The card of an answer, held to the shape."""
+    chat.said = call(chat.client, chat.token, "get_figures", show=list(show), **more)
+    card = question_card.of(chat.uid, chat.said)["card"]
+    assert not faults(json.loads(json.dumps(card)), TODAY)
+    return card
+
+
+def only(chat, *show, **more):
+    [one] = asked(chat, *show, **more)["parts"]
+    return one
+
+
+def goal(chat, **what):
+    return call(chat.client, chat.token, "set_goal", target_date=ago(-60), **what)
+
+
+def test_a_thing_has_its_latest_figure_how_far_it_moved_its_line_and_its_goal(chat):  # noqa: F811
+    for n in (24, 18, 12, 6, 0):
+        chat.send(**weigh(80 + n / 10, n=n))
+    goal(chat, kind="bodyweight", target_value=77)
+    weight = only(chat, "weight")
+    assert (weight["id"], weight["answer"]["value"], weight["answer"]["words"]) == ("weight", 80, "80 kg")
+    assert weight["compared"] == [{"kind": "since", "words": "Down 2.4 kg since 23 Nov"}]
+    assert words(weight["next"])[0] == "3 kg to go by 15 Feb"
+    line, = weight["picture"]["lines"]
+    assert line["goal"] == {"number": 77, "words": "77 kg"} and line["low"] <= 77 and len(line["points"]) == 5
+
+
+def test_a_lift_says_what_its_figure_is_and_keeps_its_last_sessions(chat):  # noqa: F811
+    for n in (28, 21, 14, 7, 0):
+        chat.send(**chat.lifts("Bench Press", 90 - n / 7, n=n))
+    lift = only(chat, "bench press")
+    assert (lift["id"], lift["answer"]["words"], lift["note"]) == ("lift:bench-press", "105 kg", "Estimated max, a new best")
+    assert [one["words"] for one in lift["compared"] if one["kind"] == "training"] == [
+        "17 Dec: 3 × 5 at 90 kg", "10 Dec: 3 × 5 at 89 kg", "3 Dec: 3 × 5 at 88 kg"]
+
+
+def test_several_things_are_a_part_each_with_their_own_goal_and_1_title(chat):  # noqa: F811
+    for n in (24, 18, 12, 6, 0):
+        chat.send(items=[weigh(80 + n / 10, n=n), chat.lifts("Bench Press", 80, n=n)])
+    goal(chat, kind="lift", exercise="Bench Press", target_value=110)
+    card = asked(chat, "weight", "bench press")
+    assert [one["id"] for one in card["parts"]] == ["weight", "lift:bench-press"] and card["title"]
+    assert card["parts"][0]["next"] == [] and words(card["parts"][1]["next"])[0].startswith("16.7 kg to go")
+
+
+def test_what_a_day_holds_says_how_much_of_it_is_a_guess_and_the_days_before_it(chat):  # noqa: F811
+    for n in range(6, 0, -1):
+        chat.send(**food(("Rice", 500, {"protein_g": 100}), ("Oil", 90, {}), n=n))
+    protein = only(chat, "protein")
+    assert protein["answer"]["words"] == "100 g" and protein["answer"]["note"] == "Estimated, 1 of 2 not known"
+    assert words(protein["compared"]) == ["100 g a day on average, the 5 logged days before"]
+    assert protein["picture"]["lines"][0]["adds"] and protein["picture"]["lines"][0]["low"] == 0
+
+
+def test_a_mark_of_several_days_says_which(chat):  # noqa: F811
+    for n in (40, 33, 26, 19, 12, 5):
+        chat.send(**run(5, 30, n=n))
+    ran = only(chat, "outdoor run", over="12w")
+    assert (ran["answer"]["words"], ran["note"]) == ("30 min", "11 to 17 Dec")
+
+
+def test_under_5_points_a_thing_has_words_and_its_day(chat):  # noqa: F811
+    for n in (9, 6, 3):
+        chat.send(**weigh(80 + n / 10, n=n))
+    weight = only(chat, "weight")
+    assert "picture" not in weight and weight["note"] == "14 Dec" and words(weight["compared"]) == ["Down 0.6 kg since 8 Dec"]
+
+
+# ================================================================ the periods
+
+def test_a_period_has_a_button_when_it_has_a_line_and_days_that_no_shorter_one_has(chat):  # noqa: F811
+    for n in (60, 50, 40, 25, 20, 15, 10, 5, 0):
+        chat.send(**weigh(80 + n / 10, n=n))
+    held = only(chat, "weight", over="12w")["picture"]["periods"]
+    assert held == {"list": [["4w", "4 weeks"], ["12w", "12 weeks"]], "chosen": "12w"}  # 1 week has 2, and a year no more than 12 weeks
+    assert only(chat, "weight", over="4w")["picture"]["periods"]["chosen"] == "4w"
+    assert only(chat, "weight", over="1y")["picture"]["periods"]["chosen"] == "12w"  # the same days
+    assert only(chat, "weight", over="6w")["picture"]["periods"]["chosen"] is None
+
+
+def test_with_1_period_to_choose_there_are_no_buttons(chat):  # noqa: F811
+    for n in (24, 18, 12, 6, 0):
+        chat.send(**weigh(80, n=n))
+    assert "periods" not in only(chat, "weight")["picture"]
+
+
+def test_an_answer_with_no_time_named_goes_back_until_it_has_a_line(chat):  # noqa: F811
+    waist = lambda n: {"kind": "measurement", "date": ago(n), "details": {"kind": "waist", "value": 90 - n / 100}}  # noqa: E731
+    for n in (300, 250, 200, 15, 5):
+        chat.send(**waist(n))
+    assert only(chat, "waist")["picture"]["kind"] == "line"
+    assert chat.said["from"] == ago(363) and "over=1y" in chat.said["links"]["view"]  # the words and the card are of the same days
+    assert "picture" not in only(chat, "waist", over="12w") and chat.said["from"] == ago(83)  # a time that was said stays
+    chat.send(**weigh(80))
+    assert call(chat.client, chat.token, "get_figures", show=["weight"])["from"] == ago(83)  # no time has enough
+
+
+# ================================================================ how they are doing, and why it stopped
+
+def test_how_i_am_doing_is_1_part_with_a_row_each_and_the_nearest_goal(chat):  # noqa: F811
+    for n in range(28, -1, -4):
+        chat.send(items=[weigh(80 + n / 20, n=n), run(5, 30, n=n), chat.lifts("Bench Press", 90 - n / 2, n=n)])
+    goal(chat, kind="bodyweight", target_value=77)
+    goal(chat, kind="lift", exercise="Bench Press", target_value=120)
+    doing = only(chat, "how am i doing")
+    assert (doing["name"], doing["answer"]) == ("How you are doing", {"words": "2 of 2 on track"}) and "picture" not in doing
+    first = doing["compared"][0]
+    assert (first["id"], first["now"]["words"], first["was"]["words"], first["stands"]) == ("weight", "80 kg", "81.2 kg", "on track")
+    assert "Cardio a week" in [row["name"] for row in doing["compared"]]
+    assert doing["next"] == [{"kind": "nearest", "words": "Nearest: Weight, 3 kg to go"}]
+    assert [row["id"] for row in only(chat, "goals")["compared"]] == ["weight", "lift:bench-press"]
+
+
+def test_goals_of_a_time_and_of_reps_have_their_rows_too(chat):  # noqa: F811
+    for n in range(28, -1, -4):
+        chat.send(items=[run(5, 30, n=n), chat.lifts("Pull-Up", None, n=n)])
+    goal(chat, kind="cardio_best", exercise="run", distance_km=5, target_value=25)
+    goal(chat, kind="reps", exercise="Pull-Up", target_value=12)
+    now = {row["name"]: row["now"] for row in only(chat, "goals")["compared"]}
+    assert [(one["value"], one["unit"], one["words"]) for one in now.values()] == [(30, "min", "30:00"), (5, "reps", "5 reps")], now
+
+
+def test_no_row_says_that_somebody_is_behind(chat):  # noqa: F811
+    for n in range(28, -1, -4):
+        chat.send(items=[weigh(80 - n / 10, n=n), chat.lifts("Bench Press", 80, n=n)])  # away from the goal
+    goal(chat, kind="bodyweight", target_value=77)
+    goal(chat, kind="lift", exercise="Bench Press", target_value=120)
+    assert all(row.get("stands", "on track") in ("on track", "reached") for row in only(chat, "goals")["compared"])
+    assert "behind" not in " ".join(texts(asked(chat, "how am i doing")))
+
+
+def test_a_lift_that_stopped_says_since_when_and_what_else_changed(chat):  # noqa: F811
+    for n in range(150, 40, -5):
+        chat.send(items=[chat.lifts("Back Squat", 150 - n / 2, n=n), food(("Rice", 2400, {}), n=n), food(("Rice", 2400, {}), n=n - 1)])
+    for n in range(40, 0, -4):
+        chat.send(items=[chat.lifts("Back Squat", 130, n=n), food(("Rice", 1700, {}), n=n), food(("Rice", 1700, {}), n=n - 1)])
+    still = only(chat, "squat stuck")
+    assert still["id"] == "lift:back-squat" and still["answer"]["words"].startswith("Level at 151.7 kg since ")
+    assert any(text.startswith("Food: 2,400 kcal") for text in words(still["compared"])) and {one["kind"] for one in still["compared"]} == {"changed"}
+    assert [one["kind"] for one in still["next"]] == ["sure", "ask"] and words(still["next"])[0] == "The record does not say why"
+    assert still["picture"]["lines"][0]["points"][0][0] < ago(41)  # the turn is seen
+
+
+def test_what_somebody_never_wants_said_is_in_no_place(chat):  # noqa: F811
+    for n in (24, 18, 12, 6, 0):
+        chat.send(items=[weigh(80, n=n), food(("Rice", 900, {}), n=n), chat.lifts("Bench Press", 80, n=n)])
+    never(chat, "weight")
+    said = " ".join(texts(asked(chat, "how am i doing")["parts"]))
+    assert "eight" not in said and "Bench Press" in said
+
+
+def test_the_body_and_a_list_are_as_they_were(chat):  # noqa: F811
+    chat.send(**chat.lifts("Bench Press", 80))
+    body = only(chat, "muscles")
+    assert body["picture"]["kind"] == "body" and body["picture"]["muscles"]["chest"][1] == 3 and "chest" in body["answer"]["words"]

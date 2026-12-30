@@ -250,9 +250,14 @@ def day_numbers(user, food_rows: list, cardio_rows: list, targets: dict | None =
     return out
 
 
-def _day_rows(s, user_id: int, on) -> tuple[list, list]:
-    food = list(s.scalars(select(FoodEntry).where(FoodEntry.user_id == user_id, FoodEntry.date == on,
+def rows_on(s, user_id: int, days) -> list:
+    """The foods of some days."""
+    return list(s.scalars(select(FoodEntry).where(FoodEntry.user_id == user_id, FoodEntry.date.in_(days),
                                                   FoodEntry.deleted_at.is_(None)).order_by(FoodEntry.id)))
+
+
+def _day_rows(s, user_id: int, on) -> tuple[list, list]:
+    food = rows_on(s, user_id, [on])
     cardio = list(s.scalars(select(CardioEntry).where(CardioEntry.user_id == user_id, CardioEntry.date == on,
                                                       CardioEntry.deleted_at.is_(None))))
     return food, cardio

@@ -12,6 +12,7 @@ moved(points, today, units)    how far the weight went over the days drawn, in w
 rate(per_week, units)          body weight's pace in words"""
 from collections import Counter
 from collections.abc import Iterable, Mapping
+from datetime import date
 from typing import NamedTuple
 
 from app import exercises, formatting, rules
@@ -90,6 +91,14 @@ def left(goal: Mapping, units=None) -> str | None:
     quantity, apart = goal_rules.goal_quantity(goal["kind"], goal["unit"]), abs(goal["target_value"] - goal["latest"])
     faster = " faster" if quantity == "goal_time" else ""  # a time is beaten: it is no way that is still to go
     return f"{goal_rules.figure(apart, quantity, formatting.is_zero(apart, quantity, units=units), units)}{faster} to go"
+
+
+def by_day(g: Mapping, today: date) -> str:
+    """' by 5 Mar', the day a goal is for on a card, with its year where it is a year away or more. "" for a goal with none."""
+    if not g.get("target_date"):
+        return ""
+    until = date.fromisoformat(str(g["target_date"])[:10])
+    return f" by {formatting.days(until, until, until if abs((until - today).days) < 365 else today)}"
 
 
 class Standing(NamedTuple):

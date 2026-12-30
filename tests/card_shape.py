@@ -105,7 +105,10 @@ def faults(card, today=date(2026, 12, 30)):
             if periods := pic.get("periods"):
                 names, shorter = [p[0] for p in periods["list"]], 0
                 if len(names) < 2 or periods["chosen"] not in [None, *names]: out.append(f"{at}: periods")
-                for name in names:   # each holds 5 points, and more than the one before it. Points of a day each, in these examples
+                if any(one.get("by") for one in pic["lines"]) or any(" to " in point[3] for one in pic["lines"] for point in one["points"]):
+                    names = []  # a mark of several days tells nothing of a shorter period
+                here = names[:names.index(periods["chosen"]) + 1] if periods["chosen"] in names else names
+                for name in here:   # each holds 5 points, and more than the one before it. A longer one than is drawn is not to be seen here
                     held = sum((today - day).days < DAYS[name] for day in days)
                     if held < LEAST or held <= shorter: out.append(f"{at}: period {name} holds {held}")
                     shorter = held

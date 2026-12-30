@@ -745,12 +745,14 @@ def _goes_on(stood: list[tuple[date, float]], today: date, days_: int, small: Fr
 
 class _Still(NamedTuple):
     """How a thing stands still, or does not. says: that, in a sentence or two. rest: its figures. since: the day it is level
-    from, None for one that is not. cut: the days before and after that day, None where nothing is set beside them. thing: it."""
+    from, None for one that is not. cut: the days before and after that day, None where nothing is set beside them. thing: it.
+    now: its latest figure in words."""
     says: tuple[str, ...]
     rest: tuple[str, ...] = ()
     since: date | None = None
     cut: around.Cut | None = None
     thing: _Thing | None = None
+    now: str = ""
 
 
 def _still(m, name: str) -> _Still:
@@ -794,7 +796,7 @@ def _still(m, name: str) -> _Still:
         late, early = (f"{'up' if x > 0 else 'down'} {thing.figure(abs(x))}" for x in moves)
         return _Still((f"{head} has not stalled: {late} in the last {page_reads._count(many, 'days')}, {early} in the "
                        f"{formatting.show(many, 'count')} before.",), (answer, *rest), thing=thing)
-    return _Still((answer,), tuple(rest), since, cut, thing)
+    return _Still((answer,), tuple(rest), since, cut, thing, thing.figure(last))
 
 
 def level(m, want) -> list:
@@ -880,6 +882,8 @@ def _beside(m, name: str, held: _Still) -> tuple[list[str], list[str]]:
         apart = abs(b - a) > (thing_.least((a + b) / 2) or 0)
         (moved if apart else still).append((thing_.head, f"{thing_.head}: {thing_.said(a)} before, {thing_.said(b)} since."))
     names = list(dict.fromkeys([*(b.time.said for b in changed), *(page_reads._lower(head) for head, _ in moved)]))
+    dated = {b.time.said: f"{b.time.said} {_when(m, [(b.time.first, b.time.last)])}" for b in changed}
+    m.level[name] = page_reads.Level(held.now, held.since, tuple(map(page_reads._upper, [*dated.values(), *(text for _, text in moved)][:CHANGED_MOST])))
     more = len(names) - CHANGED_MOST
     named = page_reads._list(names[:CHANGED_MOST] + ([page_reads._count(more, "more things")] if more > 0 else []))
     rest += _beside_words(m, [cut._replace(beside=tuple(changed))])

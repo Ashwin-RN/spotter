@@ -1115,7 +1115,7 @@ class _Card:
                 compared.append({"id": id_, "name": places.cut(name), "now": _top_figure(name, held, self.units),
                                  "was": _top_figure(name, before, self.units), "when": self._day(day), "best": hit is not None})
         aims = [g for g in self._goals(history) if g["exercise"] in names] if on == self.today else []
-        next_, picture = self._aims(aims, named=len(names) > 1), places.sets(rows)
+        next_, picture = places.aims(aims, self.units, self.today, named=len(names) > 1), places.sets(rows)
         if len(names) == 1:
             name, = names
             note = self._best_words(name, bests[name], session, history) if name in bests else "Your first one logged" if firsts else ""
@@ -1142,24 +1142,6 @@ class _Card:
         day = self._beaten(name, hit, session, history)
         return f"New best: {best}. It was {was}" + (f" on {self._day(day)}" if day else "")
 
-    def _aims(self, some: list[dict], large: str = "", named: bool = False) -> list[dict]:
-        """Where some goals stand, as entries of next. large: the kind of goal that the large figure is of. Any other says what it measures,
-        and to where. named: with what each is about."""
-        out = []
-        for g in some:
-            if g["status"] == "reached":
-                out.append({"kind": "stands", "words": f"Goal reached: {g['label']}"})
-            elif left := glance.left(g, self.units):
-                quantity = goals.goal_quantity(g["kind"], g["unit"])
-                to = "" if g["kind"] == large or not left.endswith("to go") else f" to {goals.figure(g['target_value'], quantity, units=self.units)}"
-                measure_ = "estimated_max" if g["kind"] == "lift" else g["kind"]
-                of = "" if g["kind"] == large else page_reads.MEASURE_WORDS.get(measure_, measure_.replace("_", " "))
-                before = ", ".join(filter(None, (g["exercise"] if named else "", of)))
-                out.append({"kind": "goal", "words": f"{_capital(before)}{': ' if before else ''}{left}{to}{page_reads.by_day(g, self.today)}"})
-                if len(some) == 1 and g["status"] in TOLD:
-                    out.append({"kind": "stands", "words": _capital(g["status"])})
-        return out
-
     def _cardio_part(self, first, new: list) -> tuple[dict | None, list]:
         mine = [e for e in _of_kind(cardio.KIND, new) if e.exercise_id == first.exercise_id]
         tile, entry = self._run(mine), max(mine, key=lambda e: metrics.order_key(e.date, e.id, self.today))
@@ -1168,7 +1150,7 @@ class _Card:
         aims = [g for g in self._goals() if g["exercise"] == entry.exercise.name] if entry.date >= self.today else []
         return places.part(places.exercise(entry.exercise), entry.exercise.name + self._day_after(entry.date), {"words": tile["figure"]},
                            [{"kind": "before", "words": f"{self._ran(before)[1]} on {self._day(before.date)}"}] if before else (),
-                           self._aims(aims), self._line_of(tile.get("trail"), None), places.short(tile.get("note", ""))), mine
+                           places.aims(aims, self.units, self.today), self._line_of(tile.get("trail"), None), places.short(tile.get("note", ""))), mine
 
     def _weight_part(self, first, new: list) -> tuple[dict | None, list]:
         mine = _of_kind("bodyweight", new)
@@ -1180,7 +1162,7 @@ class _Card:
         aims = [{**g, "latest": entry.kg} for g in self._goals() if g["kind"] == "bodyweight"] if on == self.today else []
         return places.part("weight", "Body weight" + self._day_after(on), self._kg(entry.kg),
                            [{"kind": "before", "words": f"{formatting.show(before.kg, 'weigh_in', units=self.units)} on {self._day(before.date)}"}] if before else (),
-                           self._aims(aims, "bodyweight"), self._line_of(tile.get("trail"), chance.small("weight", entry.kg)),
+                           places.aims(aims, self.units, self.today, "bodyweight"), self._line_of(tile.get("trail"), chance.small("weight", entry.kg)),
                            "Your first one logged" if len(every) == len(mine) == 1 else ""), mine
 
     def _measure_part(self, first, new: list) -> tuple[dict | None, list]:

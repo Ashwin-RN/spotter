@@ -500,7 +500,8 @@ class Ask:
     are missing takes the ask's time. on: the first and last of certain days, today's when a ready day has none. over: how
     far back, up to today, None for the subject's own (period). less: words of NOT_KEPT. dropped: the link held something
     that could not be read. unset: each thing that is read and is not set against the second time said for it, as a miss has
-    it (named): for the answer's note, and no part of what the ask is."""
+    it (named): for the answer's note, and no part of what the ask is. timed: whether a time was said, which over does not tell
+    once it is the subject's own (_settled). No part of what the ask is either."""
     wants: tuple[Want, ...]
     questions: tuple[dict, ...]
     on: tuple[date, date] | None
@@ -510,6 +511,7 @@ class Ask:
     scale: str | None
     dropped: bool
     unset: tuple[dict, ...] = field(default=(), compare=False)
+    timed: bool = field(default=False, compare=False)
 
 
 ALONE = "The answer is without that time: ask for it in a call of its own."
@@ -1366,6 +1368,7 @@ def _settled(ask: Ask, today: date | None = None) -> Ask:
     """The one form an ask has, so that a link and an ask are each other's reverse: a day alone keeps its date in on, and
     the days of a period it is asked over, a period that is the subject's own is left out, and what goes with one page goes
     only with it."""
+    ask = replace(ask, timed=ask.timed or ask.over is not None or ask.on is not None)
     asked = [w for w in ask.wants if not w.out]
     if len(asked) == 1 and asked[0].name == "day" and asked[0].day and ask.on is None:
         ask = replace(ask, on=(asked[0].day,) * 2)
