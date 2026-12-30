@@ -261,15 +261,15 @@ def _lines(reads: list, held, unsaid, sets, units) -> list[dict]:
             else:
                 each, size = held.each.get(pieces.read_name(own), ("day", 1))
                 part = held.not_whole.get(pieces.read_name(own), {})
-                marks, stops, bare = _every_mark(points, breaks, spans, total, part) if adds else (points, breaks, ())
-                marks, torn = _so_far(marks, part, held.holes.get(pieces.read_name(own), ()), name) if adds and not (total or spans) else (marks, ())
+                marks, stops, bare = _every_mark(points, breaks, spans, total, part, held) if adds else (points, breaks, {})
+                marks, torn = _so_far(marks, part, bare, name) if adds and not (total or spans) else (marks, ())
                 drawn = places.line(
                     _points(marks, when), row["small"], [{"after": gap["after"], "words": gap["says"].removesuffix(".")} for gap in stops],
                     None if row["label"] else _aimed(name, own, held, units, unsaid), row["label"] and one["name"], adds, weight and weight["by"],
                     [{"label": label, "points": _points(plan, functools.partial(_day, today=held.today))} for label, plan in zip(row["keys"], row["plans"])],
-                    each, places.empty(bare, each if size == 1 else "bar"))
+                    each, places.empty(bare.values(), each if size == 1 else "bar"))
                 if drawn and adds and not (total or spans) and held.targets:
-                    drawn = places.signs(drawn, held.targets, name, torn, marks[-1][0] == held.today)
+                    drawn = places.signs(drawn, held.targets, name, torn, marks[-1][0] == held.today and name in held.growing)
                 one["drawn"] = drawn
             first, own_sets = False, False  # said once, under the first
     return out
@@ -467,32 +467,36 @@ def _when(points: list, total: bool, held) -> tuple:
     return lambda day: _day(day, held.today), {}
 
 
-def _every_mark(points: list, breaks: list[dict], spans: dict, total: bool, not_whole) -> tuple[list, list[dict], list[bool]]:
-    """What adds up, with a mark for every day or week from its first figure to its last: (the marks, the breaks among them, for each
-    empty mark outside a break whether it has an entry). spans: as _when has it, empty where a mark is a day. total: of what is done on
-    some days, whose days without it are no gap. not_whole: the days with an entry and no figure."""
+def _every_mark(points: list, breaks: list[dict], spans: dict, total: bool, not_whole, period) -> tuple[list, list[dict], dict[int, bool]]:
+    """What adds up, with a mark for every day or week from its first figure to its last, or for each day of a week, whose marks have their
+    names: (the marks, the breaks among them, {the place of each empty mark outside a break: whether it has an entry}). spans: as _when has
+    it, empty where a mark is a day. total: of what is done on some days, whose days without it are no gap. not_whole: the days with an
+    entry and no figure. period: has the first day and the last."""
     held = {day: (day, number, words) for day, number, words in points if number is not None or day in spans}
     figures = [day for day, number, _ in held.values() if number is not None]
     if not figures:
-        return [], [], []
+        return [], [], {}
     first, last = min(figures), max(figures)
     if not spans and not total:
+        if (period.last - period.first).days < places.NAMED:
+            first, last = period.first, period.last
         held = {mark[0]: mark for mark in places.every_day(held, first, last)}
     marks = [held[day] for day in sorted(held) if first <= day <= last]
     at = {day: place for place, (day, _, _) in enumerate(marks)}
     stops = [{**gap, "after": at[points[gap["after"]][0]]} for gap in breaks]
-    said, inside, bare = {gap["after"] for gap in stops}, False, []  # inside: in a break, whose own words say it
+    said, inside, bare = {gap["after"] for gap in stops}, False, {}  # inside: in a break, whose own words say it
     for place, (day, number, _) in enumerate(marks):
         if number is not None:
             inside = place in said
         elif not inside:
-            bare.append(any(day <= on <= spans.get(day, day) for on in not_whole))
+            bare[place] = any(day <= on <= spans.get(day, day) for on in not_whole)
     return marks, stops, bare
 
 
-def _so_far(marks: list, part, holes, name: str) -> tuple[list, list[int]]:
-    """(the marks, with what was logged of a day that is not whole, the places of those). A day inside a break stays in it, whose words say it."""
-    torn = [n for n, (day, number, _) in enumerate(marks) if number is None and part.get(day) and not any(first <= day <= last for first, last in holes)]
+def _so_far(marks: list, part, bare: dict[int, bool], name: str) -> tuple[list, list[int]]:
+    """(the marks, with what was logged of a day that is not whole, the places of those). bare: as _every_mark has it: a day inside a break
+    stays in it, whose words say it."""
+    torn = [n for n in bare if part.get(marks[n][0]) is not None]
     for n in torn:
         day = marks[n][0]
         marks[n] = (day, float(part[day]), formatting.show(part[day], compare.quantity(name)))

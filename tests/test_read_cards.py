@@ -573,3 +573,43 @@ def test_a_line_by_the_week_has_no_sign_of_a_day(chat):
         eat(chat, n, 2000)
     held = asked(chat, over="all")
     assert held["each"] != "day" and not {"targets", "torn", "going", "names"} & {*held}
+
+
+def drawn_of(chat, thing, over):
+    """The line of a thing that get_figures draws."""
+    card = question_card.of(chat.uid, ok(call(chat.client, chat.token, "get_figures", show=[thing], over=over)), None, [thing], None)["card"]
+    assert not faults(json.loads(json.dumps(card)), DAY), card
+    return graph(card["parts"][0])
+
+
+def test_only_a_sum_that_can_still_grow_goes_on(chat):
+    before(chat, calorie_target_kcal=2300, things=[("sleep", 8)])
+    for n in range(8):
+        eat(chat, n, 1800)
+        chat.send(**tape("sleep_hours", 7.5), date=ago(n))
+        ok(chat.said)
+    assert drawn_of(chat, "calories", "4w")["going"] is True and "going" not in drawn_of(chat, "sleep", "4w")
+    said_of(chat, 0, "all")
+    held = drawn_of(chat, "calories", "4w")
+    assert held["points"][-1][:2] == [ago(0), 1800] and "going" not in held
+
+
+@pytest.mark.parametrize("apart, kcal", [(12, 900), (2, 0)], ids=["far from any other day", "with 0 kcal"])
+def test_a_day_logged_in_part_is_drawn_wherever_it_stands_and_whatever_it_came_to(chat, apart, kcal):
+    before(chat, calorie_target_kcal=2300)
+    for n in (1, 2, 3, 3 + apart, 4 + apart, 5 + apart):
+        eat(chat, n, 1800)
+    middle = 3 + apart // 2
+    eat(chat, middle, kcal)
+    said_of(chat, middle, "part")
+    held = drawn_of(chat, "calories", "4w")
+    at = [point[0] for point in held["points"]].index(ago(middle))
+    assert held["points"][at][1:3] == [kcal, f"{kcal} kcal"] and held["torn"] == [at]
+
+
+def test_a_week_of_figures_keeps_its_7_places(chat):
+    before(chat, calorie_target_kcal=2300)
+    for n in range(1, 6):
+        eat(chat, n, 2000)
+    held = drawn_of(chat, "calories", "1w")
+    assert held["names"] == ["Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Today"] and [point[1] for point in held["points"]] == [None, *[2000] * 5, None]
