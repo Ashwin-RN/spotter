@@ -278,8 +278,20 @@ const places = (() => {
   const n1 = v => v.toFixed(1), through = at => at.map(([x, y], i) => `${i ? 'L' : 'M'}${n1(x)} ${n1(y)}`).join('');
   const shown = new WeakMap(); // each graph of a card, and what puts a day up on it: all of them read the same day
 
-  /** The graph of a line, which takes the width it is given. It has no words in it. label: what it is of, for who hears it. */
-  function graph(line, label) {
+  /** Each of the 2 ends in words stands under the mark it is of: the middle of both as near as the row's edges and the other word let it.
+      from, to: where the 2 marks are. Words with no room for both in 1 row are on 2, where neither is in the other's way. */
+  function stand(row, from, to) {
+    const ends = [...row.children], w = row.getBoundingClientRect().width;
+    for (const e of ends) e.style.transform = '';
+    const [a, b] = ends.map(e => e.getBoundingClientRect()), first = from - a.width / 2, last = to - b.width / 2, end = w - b.width;
+    const apart = a.top === b.top ? b.left - a.left : -w; // the least from the start of the one to the start of the other
+    const at = between(0, Math.min(first, (first + last - apart) / 2), Math.min(w - a.width, end - apart)), then = between(Math.max(0, at + apart), last, end);
+    [at, then - (b.left - a.left)].forEach((x, i) => { ends[i].style.transform = `translateX(${x}px)`; });
+  }
+
+  /** The graph of a line, which takes the width it is given. It has no words in it. label: what it is of, for who hears it. ends: its 2
+      ends in words, which stand under it. */
+  function graph(line, label, ends) {
     const { points, adds } = line, box = make('div', 'plotted'), svg = document.createElementNS(SVG, 'svg'), paths = {};
     svg.setAttribute('aria-hidden', 'true');
     for (const name of ['floor', 'level', 'way', 'column', 'column now', 'run', 'marks', 'clear', 'latest', 'upright']) {
@@ -308,7 +320,7 @@ const places = (() => {
       svg.setAttribute('viewBox', `0 0 ${w} ${h}`); svg.setAttribute('height', h);
       at = plot(line, w, h);
       put('floor', at.floor.map(([a, b]) => `M${n1(a)} ${at.base + 1}H${n1(b)}`).join('')); put('level', at.level === undefined ? '' : `M0 ${n1(at.level)}H${w}`); put('way', at.ways.map(through).join(''));
-      draw();
+      draw(); stand(ends, at.marks[0].v[0], at.marks.at(-1).v[0]);
     }
     /** Its figure and its day stand over a point that is read. The large figure of the card is the latest one, and stays. */
     function read(i) {
@@ -332,13 +344,14 @@ const places = (() => {
   }
 
   const key = (kind, words) => make('p', `goal-key ${kind}`, words);
-  /** What stands under a graph: its 2 ends in words, then what its marks are, what is missing, and what a dashed line is. */
-  function underIt({ points, by, gaps = [], breaks, goal, plans = [] }) {
-    const known = points.filter(p => p[1] !== null), end = p => make('span', '', `${p[2]}, ${p[3]}`), told = breaks.slice(-2), more = breaks.length - told.length;
-    return [make('p', 'two-ends', end(known[0]), end(known.at(-1))), ...[by, ...gaps, ...told.map(b => b.words), more && `${more} more ${more > 1 ? 'breaks' : 'break'} before that`].filter(Boolean).flatMap(small),
+  /** A graph and what stands under it: its 2 ends in words, then what its marks are, what is missing, and what a dashed line is. */
+  function graphed(one, label) {
+    const { points, by, gaps = [], breaks, goal, plans = [] } = one, known = points.filter(p => p[1] !== null), end = p => make('span', '', `${p[2]}, ${p[3]}`), told = breaks.slice(-2), more = breaks.length - told.length;
+    const ends = make('p', 'two-ends', end(known[0]), end(known.at(-1)));
+    return [graph(one, label, ends), ends, ...[by, ...gaps, ...told.map(b => b.words), more && `${more} more ${more > 1 ? 'breaks' : 'break'} before that`].filter(Boolean).flatMap(small),
       ...(goal ? [key('for-goal', `Goal ${goal.words}`)] : []), ...plans.map(p => key('for-way', upper(p.label)))];
   }
-  const line = ({ lines }, _, { name }) => lines.flatMap(one => [...(lines.length > 1 && one.name ? [make('p', 'line-name', one.name)] : []), graph(one, one.name ?? name), ...underIt(one)]);
+  const line = ({ lines }, _, { name }) => lines.flatMap(one => [...(lines.length > 1 && one.name ? [make('p', 'line-name', one.name)] : []), ...graphed(one, one.name ?? name)]);
 
   // -------------------------------------------------------------- a way to a goal, groups side by side, and entries in words
 

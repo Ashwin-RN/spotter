@@ -416,6 +416,40 @@ def test_a_small_wobble_stays_small(deck):
     assert frame.evaluate("document.querySelector('.run').getBBox().height") < 8
 
 
+WAY = {"goal": {"number": 75, "words": "75 kg"}, "plans": [{"label": "The way to 75 kg", "points": [["2026-12-01", 84, "84 kg", "1 Dec"], ["2026-12-31", 75, "75 kg", "31 Dec"]]}], "low": 75, "high": 84}
+RECORD = {"all along it": (1, 8, 15, 23, 31), "early": (1, 2, 3, 4, 5), "in the middle": (13, 14, 15, 16, 17), "late": (27, 28, 29, 30, 31), "all on 2 days": (30, 30, 30, 31, 31)}
+# Each graph's 2 ends in words: how far the middle of each is from its own mark, how far that is where the card's edge and the other word
+# allow no nearer, the room between the 2, and what they say. The first and the last mark are read off the line that is drawn.
+ENDS = """() => [...document.querySelectorAll('.two-ends')].filter(e => e.getClientRects().length).map(e => {
+  const svg = e.parentElement.querySelector('.plotted > svg').getBoundingClientRect(), row = e.getBoundingClientRect(), [a, b] = [...e.children].map(c => c.getBoundingClientRect());
+  const across = [...e.parentElement.querySelector('.run').getAttribute('d').matchAll(/[ML]([\\d.]+)/g)].map(m => svg.left + +m[1]), gap = 14;
+  const off = [a.left + a.width / 2 - across[0], b.left + b.width / 2 - across.at(-1)], least = [], beside = Math.abs(a.top - b.top) < 1;
+  for (let l = row.left; l <= row.right - a.width - (beside ? gap + b.width : 0) + .01; l += .5) for (let r = beside ? l + a.width + gap : row.left; r <= row.right - b.width + .01; r += .5)
+    { const d = Math.hypot(l + a.width / 2 - across[0], r + b.width / 2 - across.at(-1)); if (!(d > least[0])) least[0] = d; }
+  return { far: Math.hypot(...off), least: least[0], beside, gap: b.left - a.right, inside: a.left >= row.left - .1 && b.right <= row.right + .1, words: [...e.children].map(c => c.innerText.replace(/\\u00a0/g, ' ')) }; })"""
+
+
+@pytest.mark.parametrize("wide", [288, 320, 358])
+@pytest.mark.parametrize("room", [{}, {"displayMode": "fullscreen"}], ids=["card", "full page"])
+@pytest.mark.parametrize("way", [WAY, {}], ids=["with a way", "with none"])
+def test_the_2_ends_in_words_stand_as_near_their_own_marks_as_the_edges_and_each_other_let_them(deck, way, room, wide):
+    """A way to a goal starts before the record or ends after it, and the words stay with the record's own first and last mark."""
+    some = {name: graph([(d, 84 - n) for n, d in enumerate(days)], **way) for name, days in RECORD.items()}
+    for (name, days), frame in zip(RECORD.items(), deck(some.values(), "answer", wide, **room), strict=True):
+        [ends] = frame.evaluate(ENDS)
+        assert ends["words"] == [f"84 kg, {days[0]} Dec", f"80 kg, {days[-1]} Dec"], name
+        assert ends["far"] <= ends["least"] + 1.5 and ends["inside"] and ends["beside"] and ends["gap"] >= 13.9, (name, ends)
+        assert frame.evaluate(FAULTS) == [], name
+
+
+def test_2_ends_too_long_for_1_line_stand_each_under_its_own_mark_on_2(deck):
+    held = graph([(d, 80) for d in (13, 14, 15, 16, 17)], **WAY)
+    for point in held["parts"][0]["picture"]["lines"][0]["points"]:
+        point[3] = "28 December to 3 January"
+    [ends] = deck([held], "answer", 288)[0].evaluate(ENDS)
+    assert not ends["beside"] and ends["inside"] and ends["far"] <= ends["least"] + 1.5
+
+
 @pytest.mark.parametrize("adds", [False, True], ids=["a line", "bars"])
 def test_a_graph_is_read_by_mouse_finger_and_keys_and_the_large_figure_stays(deck, adds):
     frame = deck([graph([(1, 80), (2, None), (3, 85), (12, 90)], adds=adds)])[0]

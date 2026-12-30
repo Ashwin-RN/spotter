@@ -144,8 +144,7 @@
 .places .told-point > b { margin-right: 4px; color: var(--ink); }
 .places .is-read > .told-point { display: block; }
 .places .line-name { color: var(--name-colour); }
-.places .two-ends { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 14px; margin-top: 8px; font-size: var(--label-size); line-height: 20px; color: var(--label-colour); }
-.places .two-ends > :last-child { margin-left: auto; }
+.places .two-ends { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 8px; font-size: var(--label-size); line-height: 20px; color: var(--label-colour); }
 .places .goal-key { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: var(--label-size); line-height: 20px; color: var(--goal); }
 .places .goal-key::before { content: ""; flex: none; width: 26px; border-top: 2px dashed var(--goal); }
 .places .for-way::before { height: 3px; border: 0; background: radial-gradient(circle, var(--goal) 1.5px, transparent 0) 0 0 / 7px 3px; }
