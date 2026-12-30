@@ -379,7 +379,8 @@ SAID_WORDS = """  day_facts.csv       what you said of a day, by its kind. day: 
                       method, how it was done
   target_changes.csv  each target you changed: target is its name, value what it became (blank for
                       no target) and from_date the first day it held. A row with no from_date is
-                      what it was before the first change Spotter wrote down
+                      what it was before the first change Spotter wrote down. direction is down for
+                      at most, up for at least, blank when you did not say
 """
 ASKED_FILE_NAME = "questions_asked.csv"
 ASKED_FILE = """  questions_asked.csv

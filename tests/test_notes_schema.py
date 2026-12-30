@@ -295,4 +295,4 @@ def test_the_models_and_0035_agree(tmp_path):
     # 0040: what a note is about and how long it holds are always there, in place of the four columns that could be null
     assert not note.about.nullable and not note.lasts.nullable
     assert not {"exercise", "family", "body_region", "subject"} & set(note.keys())
-    assert weight_store.REVISION == "0041"
+    assert weight_store.REVISION == "0043"

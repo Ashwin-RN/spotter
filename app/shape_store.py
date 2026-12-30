@@ -13,8 +13,10 @@ from sqlalchemy.orm import synonym
 from app import shapes
 from app.models import Base, UtcDateTime
 from migrations.shapes_v1 import tables
+from migrations.sides_v1 import extend as sided
 
 facts, changes, questions, choices = tables(Base.metadata, UtcDateTime())
+sided(changes)  # which way the person said a target goes (0043)
 
 
 class DayFact(Base):
