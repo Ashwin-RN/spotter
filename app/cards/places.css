@@ -100,6 +100,31 @@
 .places .goes-on .sets { flex-wrap: wrap; }
 .places .pointed { outline: 2px solid var(--ink); outline-offset: 2px; }
 
+/* a graph: 1 line in 1 colour with its latest point larger, or bars from 0. No words stand in it */
+.places .plotted { position: relative; }
+.places .plotted > svg { display: block; width: 100%; overflow: visible; }
+.places .plotted path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.places .run { stroke: var(--before); stroke-width: var(--line-width); }
+.places .marks { stroke: var(--before); stroke-width: calc(var(--line-width) + 4.6px); }
+.places .plotted .clear { stroke: var(--ground); stroke-width: calc(var(--point-size) + 6px); }
+.places .latest { stroke: var(--mine); stroke-width: var(--point-size); }
+.places .plotted .column { fill: var(--before); }
+.places .plotted .now { fill: var(--mine); }
+.places .plotted .floor { stroke: var(--track-edge); stroke-width: 2; stroke-linecap: butt; }
+.places .plotted .level { stroke: var(--goal); stroke-width: 2; stroke-dasharray: 6 5; stroke-linecap: butt; }
+.places .way { stroke: var(--goal); stroke-width: 3; stroke-dasharray: 0 7; }
+.places .plotted .upright { display: none; stroke: var(--ink); }
+.places .is-read .upright { display: block; }
+.places .told-point { display: none; position: absolute; z-index: 3; transform: translate(-50%, -100%); padding: 5px 11px; border-radius: 10px; background: var(--bubble); box-shadow: 0 0 0 3px var(--ground); font-size: var(--label-size); line-height: 20px; color: var(--soft); white-space: nowrap; }
+.places .told-point > b { margin-right: 4px; color: var(--ink); }
+.places .is-read > .told-point { display: block; }
+.places .line-name { color: var(--name-colour); }
+.places .two-ends { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 14px; margin-top: 8px; font-size: var(--label-size); line-height: 20px; color: var(--label-colour); }
+.places .two-ends > :last-child { margin-left: auto; }
+.places .goal-key { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: var(--label-size); line-height: 20px; color: var(--goal); }
+.places .goal-key::before { content: ""; flex: none; width: 26px; border-top: 2px dashed var(--goal); }
+.places .for-way::before { height: 3px; border: 0; background: radial-gradient(circle, var(--goal) 1.5px, transparent 0) 0 0 / 7px 3px; }
+
 /* what is read by hand: told over the words above it, so nothing moves */
 .places [role="slider"] { touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-tap-highlight-color: transparent; }
 .places [role="slider"]:focus { outline: none; }
@@ -115,6 +140,10 @@
 .places .beside > * + * { margin-top: 9px; }
 .places .thing + .beside { margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--row-colour); }
 
+@media (prefers-reduced-motion: no-preference) {
+  .places .plotted > svg { animation: places-draw var(--movement-pace) cubic-bezier(.4, 0, .2, 1) backwards; }
+}
+@keyframes places-draw { from { clip-path: inset(-20px 100% -20px -20px); } to { clip-path: inset(-20px -20px -20px -20px); } }
 @container places (max-width: 559px) {
   .places .panel { --card-side: 18px; }
 }

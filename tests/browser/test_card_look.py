@@ -337,3 +337,102 @@ def test_what_more_was_said_of_a_set_is_told_over_it_and_nothing_moves(deck):
     sets.focus(); deck.tab.keyboard.press("End")
     assert BAD in bubble.inner_text() and frame.query_selector("img") is None
     assert frame.evaluate("Math.ceil(document.getElementById('root').getBoundingClientRect().height)") == tall
+
+
+# ================================================================ a line, and bars from 0
+
+GRAPHS = {"goals": ".level[d*=M]", "ways": ".way[d*=M]"}
+STRETCHES = "() => (document.querySelector('.run')?.getAttribute('d')?.match(/M/g) ?? []).length"
+COLUMNS = "() => ['.column:not(.now)', '.column.now'].map(c => (document.querySelector(c)?.getAttribute('d')?.match(/M/g) ?? []).length)"
+LINES = {
+    "looks: 5 periods": (1, [0, 0], ["Goal 77 kg"]), "looks: 1 period: no row": (1, [0, 0], []),
+    "looks: a graph with a break": (2, [0, 0], ["Average of each week"]), "looks: a graph that breaks after a day": (2, [0, 0], ["Nothing logged for 2 weeks"]),
+    "looks: a small wobble stays small": (1, [0, 0], []), "looks: minutes a day, from 0": (0, [4, 1], ["30 min, 18 Dec", "35 min, 30 Dec"]),
+    "looks: a run": (1, [0, 0], ["Goal 27:00", "31:00, 21 Nov"]), "cards: 8 bars with empty days": (0, [5, 1], ["3 days have nothing logged", "1 day may not be complete"]),
+    "cards: 8 a goal with its way": (1, [0, 0], ["Goal 77 kg", "The way to 77 kg"]),
+}
+
+
+def dates(days, start="2026-12-"):
+    return [[f"{start}{d:02}", n, "No figure" if n is None else f"{n} kg", f"{d} Dec"] for d, n in days]
+
+
+def graph(points, **more):
+    held = [n for _, n in points if n is not None]
+    return one(picture={"kind": "line", "lines": [{"points": dates(points), "each": "day", "low": 0 if more.get("adds") else min(held), "high": max(held), "breaks": [], "adds": False, **more}]})
+
+
+def test_a_line_is_lifted_at_each_break_and_what_adds_up_is_bars(deck):
+    for (name, (stretches, columns, words)), frame in zip(LINES.items(), deck([ALL[n] for n in LINES]), strict=True):
+        assert (frame.evaluate(STRETCHES), frame.evaluate(COLUMNS)) == (stretches, columns), name
+        assert [w for w in words if w not in said(frame)] == [], name
+        line = ALL[name]["parts"][0]["picture"]["lines"][0]
+        assert count(frame, GRAPHS) == {"goals": int("goal" in line), "ways": int("plans" in line)}, name
+        assert frame.locator(".plotted text").count() == 0
+
+
+def test_the_pen_is_lifted_where_nobody_knows_and_one_day_alone_is_still_seen(deck):
+    shapes = [([(1, 80), (2, 81), (3, 82)], {}, 1), ([(1, 80), (2, None), (3, 82)], {}, 2), ([(1, 80), (2, 81), (20, 82), (21, 83), (30, 80)], {"breaks": [{"after": 1, "words": "a"}, {"after": 3, "words": "b"}]}, 3)]
+    for (points, more, stretches), frame in zip(shapes, deck([graph(p, **m) for p, m, _ in shapes]), strict=True):
+        assert frame.evaluate(STRETCHES) == stretches, points
+        assert all("h0" in run for run in frame.get_attribute(".run", "d").split("M")[1:])  # a stretch of 1 day is a dot
+
+
+def test_the_ground_line_breaks_at_an_empty_day_and_not_at_a_day_that_was_not_handed_over(deck):
+    floor = "() => document.querySelector('.floor').getAttribute('d').split('M').slice(1).map(x => x.split(/[ H]/).map(Number)).map(([a, , b]) => [a, b])"
+    empty, apart = deck([graph([(1, 80), (2, None), (3, 70), (4, 90)], adds=True), graph([(1, 80), (3, 70), (4, 90), (9, 50)], adds=True)])
+    gaps, whole = empty.evaluate(floor), apart.evaluate(floor)
+    wide = empty.evaluate("document.querySelector('.plotted').clientWidth")
+    assert [[pytest.approx(x, abs=1) for x in g] for g in ([0, wide / 4], [wide / 2, wide])] == gaps and len(whole) == 1
+
+
+def test_bars_stand_from_0_and_the_latest_is_told_apart(deck):
+    frame = deck([graph([(1, 100), (2, 50), (3, 0), (4, 75)], adds=True)])[0]
+    high = [e["height"] for e in frame.evaluate("() => ['.column:not(.now)', '.column.now'].map(c => (r => ({ height: r.height }))(document.querySelector(c).getBBox()))")]
+    assert high[1] / high[0] == pytest.approx(.75, abs=.01) and frame.evaluate(COLUMNS) == [2, 1]  # a true 0 has its ground and no bar
+    colours = frame.evaluate("() => ['.column:not(.now)', '.column.now'].map(c => getComputedStyle(document.querySelector(c)).fill)")
+    assert len(set(colours)) == 2
+
+
+@pytest.mark.parametrize("days, dots", [(range(1, 29, 3), True), (range(1, 29), True), (range(1, 32), False)], ids=["every third day", "28 days", "too many"])
+def test_each_point_is_a_dot_where_there_is_room(deck, days, dots):
+    given = [(d, 80 + d % 3) for d in days]
+    if not dots:
+        given = [(d, n) for d, n in given for _ in range(2)]  # 2 a day, which share the width of the day
+    frame = deck([graph(given)])[0]
+    assert len([x for x in (frame.get_attribute(".marks", "d") or "").split("M") if x]) == (len(given) if dots else 0)
+    xs = [float(x.split(" ")[0]) for x in frame.get_attribute(".run", "d").replace("L", "M").split("M")[1:]]
+    assert xs == sorted(xs) and len(set(xs)) == len(given)
+
+
+def test_a_small_wobble_stays_small(deck):
+    frame = deck([ALL["looks: a small wobble stays small"], graph([(1, 80), (2, 80.4), (3, 80), (4, 80.4)], low=75, high=85)])[1]
+    assert frame.evaluate("document.querySelector('.run').getBBox().height") < 8
+
+
+@pytest.mark.parametrize("adds", [False, True], ids=["a line", "bars"])
+def test_a_graph_is_read_by_mouse_finger_and_keys_and_the_large_figure_stays(deck, adds):
+    frame = deck([graph([(1, 80), (2, None), (3, 85), (12, 90)], adds=adds)])[0]
+    on, tall, text = frame.locator("[role=slider]"), deck.tall[0], said(frame)
+    at = lambda: on.get_attribute("aria-valuetext").replace("\u00a0", " ")
+    rest, box = at(), on.bounding_box()
+    assert rest == "A thing: 90 kg, 12 Dec"
+    on.focus(); deck.tab.keyboard.press("Home")
+    assert at() == "80 kg, 1 Dec" and said(frame, ".told-point") == "80 kg 1 Dec"
+    deck.tab.keyboard.press("ArrowRight")
+    assert at() == "No figure, 2 Dec" and frame.evaluate(FAULTS) == []
+    deck.tab.keyboard.press("Escape")
+    assert at() == rest and said(frame) == text
+    deck.tab.mouse.move(box["x"] + box["width"] - 4, box["y"] + 20)
+    assert at() == "90 kg, 12 Dec" and said(frame, "[data-place=answer]") == "12 kg"
+    deck.tab.mouse.move(1, 899)
+    assert at() == rest and frame.evaluate("Math.ceil(document.getElementById('root').getBoundingClientRect().height)") == tall
+
+
+def test_all_graphs_of_a_card_read_the_same_day(deck):
+    first, second = graph([(1, 80), (5, 85), (12, 90)]), graph([(2, 60), (6, 61), (12, 62)])
+    frame = deck([{"parts": [first["parts"][0], {**second["parts"][0], "id": "y"}], "lines": []}])[0]
+    frame.locator("[role=slider]").first.focus(); deck.tab.keyboard.press("Home")
+    assert [" ".join(t.replace("\u00a0", " ").split()) for t in frame.locator(".told-point").all_inner_texts()] == ["80 kg 1 Dec", "60 kg 2 Dec"]
+    deck.tab.keyboard.press("Escape")
+    assert not any(frame.locator(".told-point").nth(i).is_visible() for i in (0, 1))

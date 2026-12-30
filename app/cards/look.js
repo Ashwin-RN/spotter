@@ -212,13 +212,103 @@ const places = (() => {
     if (last) since.append(kept(`Last time ${last}, ${was.when}`));
     return make('li', 'lift', ...(own ? [] : [make('span', 'lift-name', row.name)]), setsOf(row), ...(!own && row.figure && heavy(row) ? [make('b', 'load', row.figure)] : []), ...(since.hasChildNodes() ? [since] : []));
   }
-  function sets({ rows, more }, stood, id) {
+  function sets({ rows, more }, stood, { id }) {
     const said = r => `${r.name}${heavy(r) && r.figure ? ` ${r.figure}` : ''}${stood.get(r.id)?.best ? ' (new best)' : ''}`;
     return [make('ul', 'lifts', ...rows.map(r => lift(r, stood.get(r.id), r.id === id)), ...(more ? [make('li', '', ...rest(more.count, more.rows.map(said)))] : []))];
   }
 
-  const PICTURES = { bars, sets };
-  const picture = (p, stood, id) => PICTURES[p?.kind] ? place('picture', 'div', ...PICTURES[p.kind](p, stood, id)) : [];
+  // -------------------------------------------------------------- a line, or bars from 0
+
+  const ROOM = 9; // px between the points of a line, on average, for each to have its dot: closer, the dots would run together
+  const DAY = 864e5, SVG = 'http://www.w3.org/2000/svg', AIR = 10, SIDE_OF = 6; // px over and under a graph, and beside it
+  const scale = (a, b, p, q) => v => b === a ? (p + q) / 2 : p + (v - a) / (b - a) * (q - p);
+  const near = (all, to) => all.reduce((a, v, i) => Math.abs(v - to) <= Math.abs(all[a] - to) ? i : a, 0);
+  /** Where each mark of a line stands, in a graph of w by h. marks: [{t, v: [across, down]}], the known ones, in days. */
+  function plot({ points, low, high, adds, breaks, goal, plans = [] }, w, h) {
+    // Days stand as far apart as they were. What fell on one day shares the width of that day, the last of it on the day itself.
+    const days = points.map(p => Date.parse(p[0]) / DAY), t = days.map((d, i) => d - (days.lastIndexOf(d) - i) / days.filter(x => x === d).length);
+    const ends = [...t, ...plans.flatMap(p => p.points.map(q => Date.parse(q[0]) / DAY))], from = Math.min(...ends), to = Math.max(...ends);
+    // Bars are as wide as the 2 nearest marks let them be.
+    const apart = Math.min(...t.slice(1).map((d, i) => d - t[i]).filter(d => d > 0)), step = adds ? w / ((to - from) / apart + 1 || 1) : 0, wide = Math.min(36, step > 8 ? step - 4 : step * .66);
+    const base = h - AIR, X = scale(from, to, adds ? step / 2 : SIDE_OF, w - (adds ? step / 2 : SIDE_OF + 4)), Y = scale(low, high, base, AIR), xs = t.map(X);
+    const known = points.flatMap((p, i) => p[1] === null ? [] : [i]), cuts = new Set(breaks.map(b => b.after));
+    // Where nobody knows what was between, the pen is lifted: at a break, and at a mark with no figure.
+    const lifted = known.map((i, k) => !k || known[k - 1] !== i - 1 || cuts.has(i - 1)), floor = [];
+    if (adds) { // the ground line breaks at an empty mark, and never by how far apart 2 days are
+      let edge = 0;
+      points.forEach((p, i) => { if (p[1] !== null) return; if (xs[i] - step / 2 > edge + 1) floor.push([edge, xs[i] - step / 2]); edge = xs[i] + step / 2; });
+      if (w > edge + 1) floor.push([edge, w]);
+    }
+    return { t, xs, base, wide, floor, lifted, known, dotted: xs.at(-1) - xs[0] >= ROOM * (xs.length - 1), marks: known.map(i => ({ t: t[i], v: [xs[i], Y(points[i][1])] })),
+      level: goal && Y(goal.number), ways: plans.map(p => p.points.map(q => [X(Date.parse(q[0]) / DAY), Y(q[1])])) };
+  }
+  const n1 = v => v.toFixed(1), path = at => at.map(([x, y], i) => `${i ? 'L' : 'M'}${n1(x)} ${n1(y)}`).join('');
+  const shown = new WeakMap(); // each graph of a card, and what puts a day up on it: all of them read the same day
+
+  /** The graph of a line, which takes the width it is given. It has no words in it. label: what it is of, for who hears it. */
+  function graph(line, label) {
+    const { points, adds } = line, box = make('div', 'plotted'), svg = document.createElementNS(SVG, 'svg'), paths = {};
+    svg.setAttribute('aria-hidden', 'true');
+    for (const name of ['floor', 'level', 'way', 'column', 'column now', 'run', 'marks', 'clear', 'latest', 'upright']) {
+      paths[name] = document.createElementNS(SVG, 'path');
+      paths[name].setAttribute('class', name);
+      svg.append(paths[name]);
+    }
+    const here = make('p', 'told-point'), put = (name, d) => paths[name].setAttribute('d', d), last = points.findLastIndex(p => p[1] !== null);
+    box.append(svg, here);
+    let at, w = 0, h = 0;
+    /** marks: where they stand now, which is on their way while a graph glides to other figures. */
+    function draw(marks = at.marks) {
+      const v = marks.map(m => m.v), end = v.at(-1);
+      if (adds) {
+        const column = ([x, y]) => at.base - y < .4 ? '' : `M${n1(x - at.wide / 2)} ${at.base}V${n1(y)}h${n1(at.wide)}V${at.base}Z`;
+        put('column', v.slice(0, -1).map(column).join('')); put('column now', column(end));
+        return;
+      }
+      const up = i => marks.length === at.marks.length ? at.lifted[i] : !i, dot = ([x, y]) => `M${n1(x)} ${n1(y)}h0`;
+      put('run', v.map((p, i) => up(i) ? `${dot(p)}` : `L${n1(p[0])} ${n1(p[1])}`).join(''));
+      put('marks', at.dotted ? v.map(dot).join('') : ''); put('clear', dot(end)); put('latest', dot(end));
+    }
+    function size() {
+      if (!box.clientWidth || box.clientWidth === w) return;
+      w = box.clientWidth; h = Math.round(between(96, w * .26, 150));
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`); svg.setAttribute('height', h);
+      at = plot(line, w, h);
+      put('floor', at.floor.map(([a, b]) => `M${n1(a)} ${at.base + 1}H${n1(b)}`).join('')); put('level', at.level === undefined ? '' : `M0 ${n1(at.level)}H${w}`); put('way', at.ways.map(path).join(''));
+      draw();
+    }
+    /** Its figure and its day stand over a point that is read. The large figure of the card is the latest one, and stays. */
+    function read(i) {
+      const p = points[i];
+      box.classList.toggle('is-read', !!p);
+      if (!p || !at) return '';
+      const x = at.xs[i], y = p[1] === null ? at.base : at.marks[at.known.indexOf(i)].v[1];
+      put('upright', `M${n1(x)} 0V${at.base}`);
+      here.replaceChildren(make('b', '', p[2]), ' ', kept(p[3]));
+      const half = here.offsetWidth / 2;
+      here.style.left = `${between(half, x, Math.max(half, w - half))}px`; here.style.top = `${y - 14}px`;
+      return kept(`${p[2]}, ${p[3]}`);
+    }
+    touch(box, kept(`${label}: ${points[last][2]}, ${points[last][3]}`), points.length, x => near(at.xs, x - box.getBoundingClientRect().left), i => {
+      for (const other of box.closest('.places')?.querySelectorAll('.plotted') ?? []) if (other !== box) shown.get(other)?.(at.t[i]);
+      return read(i);
+    });
+    shown.set(box, t => t === undefined ? read(-1) : at && read(near(at.t, t)));
+    new ResizeObserver(size).observe(box);
+    return Object.assign(box, { size, draw, marks: () => at?.marks ?? [] });
+  }
+
+  const key = (kind, words) => make('p', `goal-key ${kind}`, words);
+  /** What stands under a graph: its 2 ends in words, then what its marks are, what is missing, and what a dashed line is. */
+  function underIt({ points, by, gaps = [], breaks, goal, plans = [] }) {
+    const known = points.filter(p => p[1] !== null), end = p => make('span', '', `${p[2]}, ${p[3]}`), told = breaks.slice(-2), more = breaks.length - told.length;
+    return [make('p', 'two-ends', end(known[0]), end(known.at(-1))), ...[by, ...gaps, ...told.map(b => b.words), more && `${more} more ${more > 1 ? 'breaks' : 'break'} before that`].filter(Boolean).flatMap(small),
+      ...(goal ? [key('for-goal', `Goal ${goal.words}`)] : []), ...plans.map(p => key('for-way', upper(p.label)))];
+  }
+  const line = ({ lines }, _, { name }) => lines.flatMap(one => [...(lines.length > 1 && one.name ? [make('p', 'line-name', one.name)] : []), graph(one, one.name ?? name), ...underIt(one)]);
+
+  const PICTURES = { bars, sets, line };
+  const picture = (p, stood, of) => PICTURES[p?.kind] ? place('picture', 'div', ...PICTURES[p.kind](p, stood, of)) : [];
   /** What stands of a lift is told under its sets, found by its id, and not a second time over the picture: [by id, the rest]. */
   function apart({ picture: p, compared: rows }) {
     const drawn = new Set(p?.kind === 'sets' ? [...p.rows, ...(p.more?.rows ?? [])].map(r => r.id) : []), is = r => drawn.has(r.id);
@@ -243,7 +333,7 @@ const places = (() => {
   function part(p) {
     const [stood, left] = apart(p);
     const e = make('section', 'thing', ...place('name', 'h3', p.name), ...place('answer', 'p', make('span', '', p.answer.words)),
-      ...[p.note, p.answer.note].filter(Boolean).map(words => make('p', 'aside', words)), ...compared(left), ...picture(p.picture, stood, p.id), ...next(p.next));
+      ...[p.note, p.answer.note].filter(Boolean).map(words => make('p', 'aside', words)), ...compared(left), ...picture(p.picture, stood, p), ...next(p.next));
     e.dataset.id = p.id;
     return e;
   }
@@ -264,6 +354,7 @@ const places = (() => {
       beside the names, in every lift alike, and only then do sets go on in a second row. An answer is as large as its line lets it be, and
       stands on 2 where that would be too small. */
   function fit(root) {
+    for (const one of root.querySelectorAll('.plotted')) one.size(); // called on a draw too: a frame that is off the screen is told of no change
     for (const list of root.querySelectorAll('.places .lifts')) {
       const over = () => [...list.querySelectorAll('.sets')].some(s => s.scrollWidth > s.clientWidth + 1);
       list.classList.remove('load-up', 'goes-on');
