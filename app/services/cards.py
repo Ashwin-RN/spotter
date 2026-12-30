@@ -759,7 +759,7 @@ class _Card:
     def _whole_day(self, kind: str, found: list, figure: dict) -> dict | None:
         """What the day of an entry comes to, for a thing that adds up over a day and has more in it than the entry."""
         if kind == food.KIND:
-            day = self._kcal(food.day_sums(food._day_rows(self.s, self.user.id, found[0].date)[0])["kcal"])
+            day = self._kcal(food.day_sums(food._day_rows(self.s, self.user.id, found[0].date, self.today)[0])["kcal"])
         elif found[0].kind in measure.ADDING:
             day = self._measured_as(found[0].kind, measure.day_of(self.s, self.user.id, found[0].kind, found[0].date)["value"])
         else:
@@ -841,7 +841,7 @@ class _Card:
 
     def _not_known(self, row: dict, on: date, mine: list) -> str:
         """Which foods of a day a thing is not known for."""
-        eaten = food._day_rows(self.s, self.user.id, on)[0] or mine
+        eaten = food._day_rows(self.s, self.user.id, on, self.today)[0] or mine
         names = [e.description for e in eaten if getattr(e, COLUMN_OF.get(row["id"], ""), None) is None]
         said = f"{row['name']} is not known for {formatting.show(row['day']['without'], 'count')} food{'' if row['day']['without'] == 1 else 's'}"
         return f"{said}: {places.listed(names, places.WORDS - len(said) - 2)}".removesuffix(": ")

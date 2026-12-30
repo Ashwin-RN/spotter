@@ -392,6 +392,19 @@ def test_a_short_look_has_the_words_and_no_picture(chat):
     assert "picture" not in read(chat)["parts"][0] and "picture" not in part(chat, days=7) and look.STANDARD.size == "full"
 
 
+def test_a_meal_dated_after_today_is_in_today_s_sum_as_in_its_meals(chat):
+    chat.settings(time_zone="America/Los_Angeles", calorie_target_kcal=2300)
+    eat(chat, 0, 500, meal="lunch")
+    chat.clock[0] = chat.clock[0].replace(hour=18)
+    chat.settings(time_zone="Asia/Tokyo")
+    eat(chat, -1, 700)
+    chat.settings(time_zone="America/Los_Angeles")
+    card = read(chat)
+    [one] = card["parts"]
+    assert (one["answer"]["words"], one["picture"]["rows"][0]["day"]["value"]) == ("1,100 kcal left", 1200)
+    assert [held["figure"]["value"] for held in card["lines"]] == [500, 700]
+
+
 # ================================================================ the same signs on a line of get_figures
 
 def asked(chat, **more):

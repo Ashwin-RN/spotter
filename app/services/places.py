@@ -263,7 +263,7 @@ def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str], 
     today = today or users.today_for(user)
     goals, over = targets.held(s, user, today).on(on), THAT_DAY if on < today else ""
     all_eaten = THAT_DAY if over else "today" if read and not day_rules.not_over(today, days.said(s, user.id, on, on, today).get(days.FOOD, {})) else ""
-    eaten, moved = food._day_rows(s, user.id, on)
+    eaten, moved = food._day_rows(s, user.id, on, today)
     mine = {e.id for e in new if isinstance(e, food.FoodEntry)}
     rows = of_food([e for e in eaten if e.id not in mine], [e for e in eaten if e.id in mine],
                    food.day_numbers(user, eaten, moved, goals), look, undrawn, all_eaten, read)

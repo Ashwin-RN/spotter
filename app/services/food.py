@@ -98,7 +98,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
-from app import calllog, db, fitness_store, formatting, links, rules, users, whole
+from app import calllog, db, fitness_store, formatting, links, metrics, rules, users, whole
 from migrations import guess_v1
 from app.fitness_store import ActivityCardio as CardioEntry, FoodLog as FoodEntry, FoodSaved as SavedFood
 from app.models import IMPORTED, UsdaFood, User
@@ -261,11 +261,14 @@ def rows_on(s, user_id: int, days) -> list:
                                                   FoodEntry.deleted_at.is_(None)).order_by(FoodEntry.id)))
 
 
-def _day_rows(s, user_id: int, on) -> tuple[list, list]:
-    food = rows_on(s, user_id, [on])
-    cardio = list(s.scalars(select(CardioEntry).where(CardioEntry.user_id == user_id, CardioEntry.date == on,
-                                                      CardioEntry.deleted_at.is_(None))))
-    return food, cardio
+def _day_rows(s, user_id: int, on, today=None) -> tuple[list, list]:
+    """The foods and the cardio that count on a day: what is dated after today is today's (metrics.on_or_before). today: that of a
+    whole answer. Left out, it is theirs now."""
+    today = today or users.today_for(s.get(User, user_id))
+    day = metrics.on_or_before(on, today)
+    return tuple(list(s.scalars(select(model).where(model.user_id == user_id, model.deleted_at.is_(None),
+                                                    model.date >= day if day == today else model.date == day).order_by(model.id)))
+                 for model in (FoodEntry, CardioEntry))
 
 
 def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
