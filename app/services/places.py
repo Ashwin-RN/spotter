@@ -6,6 +6,8 @@ followed(s, user, on, new, look, undrawn)
     entries just logged. row: what was there before them, what they add, the day, and where its target stands. next: the same target in
     words, what is left of it or how a day that is over closed, None with no target. A thing that nothing in new counts for is not
     there, and neither is what the person leaves out.
+follows(s, user)
+    {id: name} of everything a person follows over a day, food first: what a look can put first or leave out
 tracked(day, eaten, look, undrawn)
     what of a day's food a person follows, by its column
 part(...), bars(rows), sets(rows), line(...)
@@ -22,7 +24,7 @@ from datetime import date
 from typing import NamedTuple
 
 from app import formatting, links, measure_store, pieces, plots, rules, users, whole
-from app.look import COUNTED, STANDARD, Look
+from app.look import FOOD, STANDARD, Look
 from app.services import food, glance, goals, measure, measurements, subjects, targets
 
 NAME, WORDS = 64, 110  # the most letters of a name, and of any other words
@@ -191,7 +193,14 @@ def tracked(day: dict, eaten: list, look: Look, undrawn: frozenset[str]) -> dict
         out[column] = (food.MACRO_WORDS[column], "g", lambda e, column=column: getattr(e, column),
                        lambda v: "not logged" if v is None else formatting.show(v, "grams"), held["g"] or 0, held["target_g"],
                        under(key), held["left_g"], held["entries_without"])
-    return {column: out[column] for column in (COLUMN_OF[word] for word in look.order) if column in out}
+    return {column: out[column] for column in map(COLUMN_OF.get, look.order) if column in out}
+
+
+def follows(s, user) -> dict[str, str]:
+    """See the module notes. What adds up over a day beside food is followed with a target for it, as followed has it."""
+    goals = targets.now(s, user)
+    held = {rules.link_name(kind): measurements.kind_word(kind) for kind in rules.MEASUREMENTS if kind in measure.ADDING}
+    return FOOD | {id_: name for id_, name in held.items() if id_ in goals}
 
 
 def under(thing: str) -> bool:

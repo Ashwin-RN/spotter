@@ -44,7 +44,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 
 from app import calllog, chance, day_rules, db, details, fitness_store, formatting, lifting, measure_store, metrics, rules, shapes, users, whole
-from app.look import COUNTED, STANDARD, Look
+from app.look import STANDARD, Look, figure_of
 from app.models import Exercise, User
 from app.services import (
     body, cardio, common, context_activity, day_facts, entries, food, glance, goals, happened, lifts, looks, measure, measurements, memory,
@@ -57,7 +57,7 @@ log_ = logging.getLogger("spotter.cards")
 NEW, SAME, NONE = "new", "same", "none"
 NOTHING = {"nothing": True}  # in place of the figures: the app opens a card's frame before there is an answer, so an answer has to say that it draws none
 COLUMN_OF = places.COLUMN_OF
-FIGURE_OF = {column: COUNTED[word] for word, column in COLUMN_OF.items()}  # and a column's figure, by the name a limit has for it
+FIGURE_OF = {column: figure_of(word) for word, column in COLUMN_OF.items()}  # and a column's figure, by the name a limit has for it
 # The example of a look, made up. Its goals stand in for those the person has, so it counts what their own card does.
 EXAMPLE_FOOD = (("breakfast", "Oats and milk", "1 bowl", 490, (20, 70, 13)), ("lunch", "Lentil soup", "1 bowl", 233, (10, 38, 5)),
                 ("dinner", "Salmon", "1 fillet", 312, (30, 0, 20)), ("dinner", "Potatoes", "1 plate", 280, (7, 58, 1)))

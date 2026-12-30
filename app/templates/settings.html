@@ -142,12 +142,12 @@
       <div class="form-actions"><button class="primary">Save</button></div>
     {% endcall %}
   </div></details>
-  {% call rows.row("On a meal", words="All 4" if not look.hide else look.order|join(", ")|capitalize, open=look_refused == "hide") %}
+  {% call rows.row("On a meal", words="All" if not look.hide else look.ordered|join(", ")|capitalize, open=look_refused == "hide") %}
     {% call look_form("hide") %}
       <fieldset class="choices">
         <legend class="sr">What a meal shows</legend>
-        {% for word in counted %}
-        <label class="choice"><input type="checkbox" name="shown" value="{{ word }}"{% if word not in look.hide and look_refused != "hide" %} checked{% endif %}{{ look_wrong("hide") }}><span>{{ word|capitalize }}</span></label>
+        {% for word, name in look.follows.items() %}
+        <label class="choice"><input type="checkbox" name="shown" value="{{ word }}"{% if word not in look.hide and look_refused != "hide" %} checked{% endif %}{{ look_wrong("hide") }}><span>{{ name }}</span></label>
         {% endfor %}
       </fieldset>
       <p class="note">This changes the drawing. Your AI can still say these figures. Today always shows your calories.</p>

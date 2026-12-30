@@ -71,3 +71,9 @@ A person with no choice gets the bytes they got before. Each choice is seen on b
 - The choice between a dial and a bar was first called `day`. It is `chart`, since `day` is a date in every other function.
 
 **30 December 2026, the bar is the standard and the dial is the choice.** `chart` is kept as `dial`, and has no answer for a bar. The table above and decisions 2 and 7 say the old way round. The dial is for the calories alone, where they have a target, on the card after a meal and on Today. Past a limit it is cut into stripes in the colour each part has, with no red. It has no needle.
+
+**30 December 2026, anything a person follows.** What stands first and what is left out were 1 of 4: calories, protein, carbs and fat. They take anything the person follows now, by its id.
+
+- `places.follows` gives the list, food first, then what adds up over a day and has a target: water and steps. It is handed to the look, and no other list of them is left. Settings has a box and a choice for each.
+- Each thing left out is a row of its own, `look_hide:` and its id, so no number of them is too many. The row goes when the thing is shown again. No migration.
+- A thing they stopped following is passed over, and its row stays for when they follow it again.

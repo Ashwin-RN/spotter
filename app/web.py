@@ -570,7 +570,7 @@ ANSWER_ROWS = {"next_step": ("Next steps in training", {"no": "Only my numbers",
                "detail": ("How detailed", {"key_numbers": "Key numbers"}), "missed": ("A missed target", {})}
 # A person's own look (app/look.py), a row a choice with one thing to pick: (its field, its name, {a choice: (its words, its line)}).
 LOOK_ROWS = (
-    ("lead", "First on a meal", {"calories": ("Calories", ""), "protein": ("Protein", ""), "carbs": ("Carbs", ""), "fat": ("Fat", "")}),
+    ("lead", "First on a meal", None),  # each thing the person follows
     ("chart", "The day so far", {"bar": ("Bar", "Your calories are a bar, like the rest."), "dial": ("Dial", "Your calories go round a dial.")}),
     ("size", "After you log", {"full": ("Full card", "What you logged, with its bars, sets or graph."), "short": ("Short card", "What you logged, in words. A lift keeps its sets.")}),
     ("cards", "When a card comes", {"always": ("Always", "After you log, and when an answer has something to draw."),
@@ -2655,19 +2655,20 @@ def wants_and_look(user_id: int) -> tuple[kept_wants.Wants, look.Look]:
 def look_rows(held: look.Look, refused: str | None = None) -> list[dict]:
     """The choices of a look that are 1 of several, as Settings draws them. refused: the field a post was refused for."""
     now = held._asdict() | {"lead": held.leads}  # what does lead, with what is left out passed over
+    follows = {id_: (name, "") for id_, name in held.follows.items() if id_ not in held.hide}
     return [{"field": field, "name": name, "given": now[field], "set_to": choices[now[field]][0], "refused": field == refused,
-             "choices": [(value, words, line) for value, (words, line) in choices.items() if field != "lead" or value not in held.hide]}
-            for field, name, choices in LOOK_ROWS]
+             "choices": [(value, words, line) for value, (words, line) in choices.items()]}
+            for field, name, some in LOOK_ROWS for choices in (some or follows,)]
 
 
-def look_sent(form) -> dict:
-    """What a row of a person's look asks for, as set_look takes it. of_look names the row."""
+def look_sent(form, follows) -> dict:
+    """What a row of a person's look asks for, as set_look takes it. of_look names the row. follows: what the person follows."""
     asked = str(form.get("of_look") or "")
     if asked == LOOK_BACK:
         return {"standard": True}
     if asked == "hide":
         shown = [str(word) for word in form.getlist("shown")]
-        out = {"show": shown, "hide": [word for word in look.COUNTED if word not in shown]}
+        out = {"show": shown, "hide": [word for word in follows if word not in shown]}
         return {field: words for field, words in out.items() if words} | {"keep": True}
     value = str(form.get(asked) or "")
     own = str(form.get("colour_own") or "") if asked == "colour" else ""  # drawn with every choice of the row, so read with every one
@@ -2677,7 +2678,8 @@ def look_sent(form) -> dict:
 async def look_post(request: Request, user: User, form) -> Response:
     """A row of Your look: one choice through set_look, as an assistant sets it, or every one back. Back to the card: saved, or marked
     as no change."""
-    result = await write(user, "set_look", services.set_look, user.id, look_sent(form), "web")
+    held = await _db(own_look, user.id)
+    result = await write(user, "set_look", services.set_look, user.id, look_sent(form, held.follows), "web")
     if "too_many_writes" in codes(result):
         return too_many(request, result)
     if failed(result):
@@ -2767,7 +2769,7 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 delete_confirm_error=delete_confirm_error,
                 questions_on=await _db(suggests_questions, user.id),
                 questions_error=questions_error,
-                look=held, look_rows=look_rows(held, look_refused), counted=look.COUNTED, look_refused=look_refused, look_back=LOOK_BACK,
+                look=held, look_rows=look_rows(held, look_refused), look_refused=look_refused, look_back=LOOK_BACK,
                 look_error=None if look_refused is None else LOOK_EMPTY if look_refused == "hide" else LOOK_ERROR,
                 look_lifted=held.colour is not None and look.lifted(held.colour),
                 asked_rows=question_rows(asked, answers_refused),

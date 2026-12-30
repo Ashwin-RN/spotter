@@ -687,7 +687,7 @@ def _files(s, user: User, names: dict, climbs, words: dict):
 
 def _answer_row(user: User, row: PersonWant) -> list:
     """A row of your_answers.csv, in the words a person reads (app/services/wants.py), and a choice of their look (app/services/looks.py)."""
-    says = looks if row.name in looks.NAMES else kept_wants
+    says = looks if looks.is_of_look(row) else kept_wants
     return [*says.as_read(row), users.today_for(user, row.at)]
 
 

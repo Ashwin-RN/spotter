@@ -1,11 +1,12 @@
 """A person's own look (app/look.py, contract own-look.md), read and kept. It is rows of their answers (app/want_store.py), a row a
-choice they made, by its field with KEPT_AS before it.
+choice they made, by its field with KEPT_AS before it, and a row for each thing they left out, by its id with LEFT_OUT before it.
 
-of(s, user_id) -> Look     in one read. No row, or one with no answer, is the standard choice.
+of(s, user_id) -> Look     with what they follow in it. No row, or one with no answer, is the standard choice.
 beside(s, user_id) -> (Wants, Look)
-                           their answers to the set-up and their look, in one read for both: a page that needs both reads once.
+                           their answers to the set-up and their look, the rows of both in one read.
 off(user_id, card)         whether the person wants no card of a sort, log or question. It never raises: a card is then drawn.
 none_of(user_id)           the sorts of card that the person wants none of, in one read.
+is_of_look(row)            whether a row of their answers is one of these.
 as_read(row)               a kept choice as the export says it: (what it is of, the choice).
 set_look(user_id, data, by) -> dict
     data: the choices to change (Look.asked), keep, and standard: true for every choice back to today's look.
@@ -15,31 +16,62 @@ set_look(user_id, data, by) -> dict
 told(out) -> Look          the look that set_look's answer speaks of, for the example.
 drawn_anew(out) -> bool    whether that answer is of anything that can be seen in an example."""
 import logging
+from collections.abc import Mapping
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app import calllog, db, links, look, rules, users
-from app.look import COUNTED, FIELDS, KEPT_AS, STANDARD, Look
-from app.services import lifts, memory, targets, wants
+from app.look import COUNTED, FIELDS, KEPT_AS, STANDARD, Look, figure_of
+from app.models import User
+from app.services import lifts, memory, places, targets, wants
 from app.services.common import check_by, check_data, check_write_limit, error, lock_user, no_account
 from app.want_store import PersonWant
 
 log_ = logging.getLogger("spotter.cards")
 
-NAMES = {KEPT_AS + field: field for field in FIELDS}
+NAMES = {KEPT_AS + field: field for field in FIELDS if field != "hide"}
+LEFT_OUT, YES = f"{KEPT_AS}hide:", "yes"
 SAID = {"colour": "colour", "hide": "left out", "lead": "first", "chart": "the day so far", "size": "after a log", "cards": "when a card comes"}
 STANDARD_IS = "standard"
 CARDS_ARE = {"always": "A card comes after a log and with a question.", "questions": "A card comes only with a question.", "never": "No card comes."}
 
 
 def of(s, user_id: int) -> Look:
-    rows = s.execute(select(PersonWant.name, PersonWant.answer).where(PersonWant.user_id == user_id, PersonWant.name.in_(NAMES)))
-    return look.of({NAMES[name]: answer for name, answer in rows})
+    return look.of(_kept(_rows(s, user_id)), _follows(s, user_id))
 
 
 def beside(s, user_id: int) -> tuple[wants.Wants, Look]:
     asked, answers = wants.with_every_row(s, user_id)
-    return asked, look.of({NAMES[name]: answer for name, answer in answers.items() if name in NAMES})
+    return asked, look.of(_kept(answers), _follows(s, user_id))
+
+
+def _rows(s, user_id: int) -> dict[str, str | None]:
+    """Every row of a look, by its name."""
+    return dict(s.execute(select(PersonWant.name, PersonWant.answer).where(
+        PersonWant.user_id == user_id, PersonWant.name.startswith(KEPT_AS, autoescape=True))).all())
+
+
+def _kept(rows: Mapping[str, str | None]) -> dict[str, str | None]:
+    """The choices of those rows, by their fields."""
+    return {NAMES[name]: answer for name, answer in rows.items() if name in NAMES} | {
+        "hide": " ".join(name.removeprefix(LEFT_OUT) for name, answer in rows.items() if name.startswith(LEFT_OUT) and answer)}
+
+
+def _follows(s, user_id: int) -> Mapping[str, str]:
+    user = s.get(User, user_id)
+    return look.FOOD if user is None else places.follows(s, user)
+
+
+def _keep(s, user_id: int, values: Mapping[str, str | None], follows: Mapping[str, str] | None) -> None:
+    """A thing left out has a row while it is left out, and any other choice keeps its row, with no answer for the standard one.
+    follows: the things the call could speak of, None for every one there is. One they stopped following keeps its row, for when they
+    follow it again."""
+    wants.keep(s, user_id, {KEPT_AS + field: value for field, value in values.items() if field != "hide"})
+    if "hide" in values:
+        names = {LEFT_OUT + id_ for id_ in (values["hide"] or "").split()}
+        back = delete(PersonWant).where(PersonWant.user_id == user_id, PersonWant.name.startswith(LEFT_OUT, autoescape=True), PersonWant.name.not_in(names))
+        s.execute(back if follows is None else back.where(PersonWant.name.in_([LEFT_OUT + id_ for id_ in follows])))
+        wants.keep(s, user_id, dict.fromkeys(names, YES))
 
 
 def off(user_id: int, card: str) -> bool:
@@ -57,7 +89,13 @@ def none_of(user_id: int) -> frozenset[str]:
     return frozenset(card for card in look.DRAWS["always"] if not held.draws(card))
 
 
+def is_of_look(row: PersonWant) -> bool:
+    return row.name.startswith(KEPT_AS)
+
+
 def as_read(row: PersonWant) -> tuple[str, str]:
+    if row.name.startswith(LEFT_OUT):
+        return f"Look of the cards: {SAID['hide']}", row.name.removeprefix(LEFT_OUT)
     field = NAMES[row.name]
     return f"Look of the cards: {SAID[field]}", row.answer or STANDARD_IS
 
@@ -87,17 +125,17 @@ def set_look(user_id: int, data: dict | None, by: str) -> dict:
         if errors:
             return rules.combine(errors)
         if keep:
-            wants.keep(s, user.id, {KEPT_AS + field: value for field, value in values.items()})
+            _keep(s, user.id, *(({"hide": None, **values}, None) if flags["standard"] else (values, now.follows)))
         then = now.with_(values)
         of_this = [field for field in FIELDS if flags["standard"] or field in values or field in asked or field == "hide" and "show" in asked]
-        leads = next((word for word in then.order if COUNTED[word] not in memory.unsaid(s, user.id, users.today_for(user))), None)
+        leads = next((word for word in then.order if figure_of(word) not in memory.unsaid(s, user.id, users.today_for(user))), None)
         said = [_state(then, bool(values), keep, of_this), _words(then, leads), *_notes(targets.settings(user), then, leads, of_this)]
         return {"summary": " ".join(said), "look": _shown(then), "changed": [*values], "seen": [field for field in of_this if field != "cards"],
                 **({} if keep else {"dry_run": True}), "links": {"settings": links.page("settings")}}
 
 
 def _shown(held: Look) -> dict:
-    return held._asdict() | {"colour": held.colour or "standard", "hide": [*held.hide]}
+    return {field: getattr(held, field) for field in FIELDS} | {"colour": held.colour or "standard", "hide": [*held.hide]}
 
 
 def told(out: dict) -> Look:
@@ -119,9 +157,14 @@ def _state(held: Look, changed: bool, keep: bool, of_this: list[str]) -> str:
 
 def _words(held: Look, leads: str | None) -> str:
     """Every choice as it stands, in sentences. leads: what does, with what a limit note holds back passed over."""
-    left_out = f" Left out: {lifts._joined([*held.hide])}." if held.hide else ""
-    return (f"Colour: {held.colour or 'the standard ones'}. A meal's card: {f'{leads} first, ' if leads else ''}as a {held.chart}.{left_out} "
+    left_out = f" Left out: {lifts._joined([_name(held, id_) for id_ in held.hide])}." if held.hide else ""
+    return (f"Colour: {held.colour or 'the standard ones'}. A meal's card: {f'{_name(held, leads)} first, ' if leads else ''}as a {held.chart}.{left_out} "
             f"After a log: {'the whole card' if held.size == 'full' else 'a short card, with no graph'}. {CARDS_ARE[held.cards]}")
+
+
+def _name(held: Look, id_: str) -> str:
+    """A thing by its name, in the middle of a sentence."""
+    return held.follows[id_].lower()
 
 
 def _notes(goals: dict, held: Look, leads: str | None, of_this: list[str]) -> list[str]:
@@ -132,8 +175,8 @@ def _notes(goals: dict, held: Look, leads: str | None, of_this: list[str]) -> li
     if "hide" in of_this and held.hide:
         out.append("Leaving out is of the drawing: you may still say these figures. If they never want to hear them, save a limit note too.")
     if {"hide", "lead"} & {*of_this} and leads != held.leads:
-        out.append(f"A limit note of theirs holds {held.leads} back, so it is on no card: say so.")
-    if {"hide", "lead"} & {*of_this} and leads not in (None, STANDARD.lead) and goals[targets.OF[COUNTED[leads]].column] is None:
+        out.append(f"A limit note of theirs holds {_name(held, held.leads)} back, so it is on no card: say so.")
+    if {"hide", "lead"} & {*of_this} and leads in COUNTED and leads != STANDARD.lead and goals[targets.OF[figure_of(leads)].column] is None:
         out.append(f"With no {leads} goal, {leads} is on the card only when they give its grams themselves: say so, and offer the goal.")
     if "cards" in of_this and held.cards != "always":
         out.append("An app may show an empty card until a new chat is opened.")

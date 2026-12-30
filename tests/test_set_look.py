@@ -36,7 +36,7 @@ def test_an_example_first_and_kept_on_their_yes(send):
     assert card["apart"] is True and all(tile["name"].startswith("Example: ") for tile in card["tiles"])
     out, _ = said(send, colour="#2ec27e", hide=["fat"], keep=True)
     assert out["look"]["colour"] == "#2ec27e" and out["look"]["hide"] == ["fat"] and out["changed"] == ["colour", "hide"]
-    assert rows(only_user().id) == {"look_colour": "#2ec27e", "look_hide": "fat"}
+    assert rows(only_user().id) == {"look_colour": "#2ec27e", "look_hide:fat": "yes"}
     assert "look" in send("tools/call", name="write_log", arguments=SQUAT)["_meta"][page.KEY]
 
 

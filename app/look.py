@@ -4,7 +4,11 @@ is, and the colours that 1 colour makes. Pure: app/services/looks.py reads and k
 Look       a person's choices, each the word it is kept by or the standard one. STANDARD: nobody's choice, today's look.
            asked(data) -> (values, errors): what a call changes, by field, as it is kept, None for the standard choice.
            sent(): what a card is handed beside its figures, {} for the standard look.
-of(rows)   the look of what is kept, {field: answer}. A word that is no longer a choice reads as the standard one.
+of(rows, follows)
+           the look of what is kept, {field: answer}. A word that is no longer a choice reads as the standard one, and a thing they no
+           longer follow is passed over.
+follows    what the person follows, {its id: its name}, in their order. It is handed in (places.follows). What stands first and what is
+           left out are ids of it. FOOD, what every food counts, is the list of a person who follows nothing else.
 sheet(c)   the colours of a page, made of c, as a sheet read after signed-in.css.
 names(c)   the colours a card is drawn in, by their names in its sheet, all of them made of c.
 
@@ -15,7 +19,8 @@ from typing import NamedTuple
 
 from app import rules
 
-COUNTED = {"calories": "food", "protein": "protein", "carbs": "carbs", "fat": "fat"}  # what a meal counts: its figure, by the name a limit has for it
+COUNTED = {"calories": "food", "protein": "protein", "carbs": "carbs", "fat": "fat"}  # what every food counts: its figure, by the name a limit has for it
+FOOD = {word: word.capitalize() for word in COUNTED}
 ONE_OF = {"chart": ("bar", "dial"), "size": ("full", "short"), "cards": ("always", "questions", "never")}  # the standard one first
 FIELDS = ("colour", "hide", "lead", *ONE_OF)
 KEPT_AS = "look_"  # before a field's name, in the table of a person's answers
@@ -31,15 +36,21 @@ class Look(NamedTuple):
     chart: str = "bar"
     size: str = "full"
     cards: str = "always"
+    follows: Mapping[str, str] = FOOD
 
     @property
     def standard(self) -> bool:
-        return self == STANDARD
+        return not any(self.rows().values())
 
     @property
     def order(self) -> tuple[str, ...]:
-        """What is counted, what leads first."""
-        return tuple(word for word in dict.fromkeys((self.lead, *COUNTED)) if word not in self.hide)
+        """What is followed, what leads first."""
+        return tuple(word for word in dict.fromkeys((self.lead, *self.follows)) if word not in self.hide)
+
+    @property
+    def ordered(self) -> tuple[str, ...]:
+        """The names of the same."""
+        return tuple(self.follows[word] for word in self.order)
 
     @property
     def leads(self) -> str:
@@ -48,7 +59,7 @@ class Look(NamedTuple):
     @property
     def unsaid(self) -> frozenset[str]:
         """What is left out, by the names a limit has for it."""
-        return frozenset(COUNTED[word] for word in self.hide)
+        return frozenset(map(figure_of, self.hide))
 
     def draws(self, card: str) -> bool:
         """card: log or question."""
@@ -61,53 +72,58 @@ class Look(NamedTuple):
         """hide adds to what is left out and show brings back, since a new chat does not know what was left out before. The last word
         wins between leaving a figure out and letting it lead."""
         errors: list[dict] = []
-        read = {field: TAKES[field](field, value, errors) if field in TAKES else errors.append(_no_choice(field)) for field, value in data.items()}
+        read = {field: TAKES[field](field, value, errors, self.follows) if field in TAKES else errors.append(_no_choice(field)) for field, value in data.items()}
         if errors:
             return {}, errors
         out = {field: value for field, value in read.items() if field not in ("hide", "show")}
         left_out = {*self.hide, *read.get("hide", ())} - {*read.get("show", ()), read.get("lead")}
-        if left_out == {*COUNTED}:
+        if left_out == {*self.follows}:
             return {}, [_wrong("hide", "would leave a meal with nothing to count", "Leave at least one of them in, or turn cards off with cards: never.")]
         out |= {"hide": left_out} | ({"lead": STANDARD.lead} if out.get("lead", self.lead) in left_out else {})
-        kept, now = {field: _kept(field, value) for field, value in out.items()}, self.rows()
+        kept, now = {field: _kept(field, value, self.follows) for field, value in out.items()}, self.rows()
         return {field: value for field, value in kept.items() if value != now[field]}, []
 
     def rows(self) -> dict[str, str | None]:
         """Its choices as they are kept, None for a standard one."""
-        return {field: _kept(field, value) for field, value in zip(self._fields, self)}
+        return {field: _kept(field, getattr(self, field), self.follows) for field in FIELDS}
 
     def back(self) -> dict[str, None]:
         """What puts every choice back to the standard one."""
         return {field: None for field, value in self.rows().items() if value is not None}
 
     def with_(self, values: Mapping[str, str | None]) -> "Look":
-        return of(self.rows() | dict(values))
+        return of(self.rows() | dict(values), self.follows)
 
 
 STANDARD = Look()
 
 
-def of(rows: Mapping[str, str | None]) -> Look:
-    held = {}
+def figure_of(word: str) -> str:
+    """The name that a limit has for a thing followed."""
+    return COUNTED.get(word, word)
+
+
+def of(rows: Mapping[str, str | None], follows: Mapping[str, str] = FOOD) -> Look:
+    held = {"follows": follows}
     for field in FIELDS:
         word = rows.get(field)
         if field == "hide":
-            some = [x for x in COUNTED if x in (word or "").split()]
-            held[field] = tuple(some) if len(some) < len(COUNTED) else ()
-        elif word is not None and _is_one(field, word):
+            some = [x for x in follows if x in (word or "").split()]
+            held[field] = tuple(some) if len(some) < len(follows) else ()
+        elif word is not None and _is_one(field, word, follows):
             held[field] = word
     return Look(**held)
 
 
 # ---------------------------------------------------------------- what a call may say
 
-def _is_one(field: str, word: str) -> bool:
-    return bool(re.fullmatch("#[0-9a-f]{6}", word)) if field == "colour" else word in (COUNTED if field == "lead" else ONE_OF[field])
+def _is_one(field: str, word: str, follows: Mapping[str, str]) -> bool:
+    return bool(re.fullmatch("#[0-9a-f]{6}", word)) if field == "colour" else word in (follows if field == "lead" else ONE_OF[field])
 
 
-def _kept(field: str, value) -> str | None:
+def _kept(field: str, value, follows: Mapping[str, str]) -> str | None:
     if field == "hide":
-        return " ".join(x for x in COUNTED if x in value) or None
+        return " ".join(x for x in follows if x in value) or None
     return None if value == getattr(STANDARD, field) else value
 
 
@@ -119,25 +135,25 @@ def _no_choice(field) -> dict:
     return _wrong(rules.quote(field), "is not part of a look", f"Use: {', '.join(TAKES)}.")
 
 
-def _colour(field: str, value, errors: list) -> str | None:
+def _colour(field: str, value, errors: list, follows: Mapping[str, str]) -> str | None:
     word = str(value).strip().casefold() if isinstance(value, str) else ""
     word = f"#{word}" if re.fullmatch("[0-9a-f]{6}", word) else word
-    if word != "standard" and not _is_one(field, word):
+    if word != "standard" and not _is_one(field, word, follows):
         errors.append(_wrong(field, f"'{rules.quote(value)}' is no colour", "Give it as #rrggbb, such as #2ec27e for green, or standard."))
     return None if word == "standard" else word
 
 
-def _some(field: str, value, errors: list) -> tuple[str, ...]:
+def _some(field: str, value, errors: list, follows: Mapping[str, str]) -> tuple[str, ...]:
     said = [value] if isinstance(value, str) else value if isinstance(value, list) else [None]
     words = [x.strip().casefold() if isinstance(x, str) else None for x in said]
-    if wrong := [one for one, word in zip(said, words) if word not in COUNTED] or ([value] if not words else []):
-        errors.append(_wrong(field, f"'{rules.quote(wrong[0])}' is not something a meal counts", f"Use some of: {', '.join(COUNTED)}."))
+    if wrong := [one for one, word in zip(said, words) if word not in follows] or ([value] if not words else []):
+        errors.append(_wrong(field, f"'{rules.quote(wrong[0])}' is not something a meal counts", f"Use some of: {', '.join(follows)}."))
         return ()
     return tuple(words)
 
 
-def _one(field: str, value, errors: list) -> str:
-    choices, word = tuple(COUNTED) if field == "lead" else ONE_OF[field], value.strip().casefold() if isinstance(value, str) else None
+def _one(field: str, value, errors: list, follows: Mapping[str, str]) -> str:
+    choices, word = tuple(follows) if field == "lead" else ONE_OF[field], value.strip().casefold() if isinstance(value, str) else None
     if word not in choices:
         errors.append(_wrong(field, f"'{rules.quote(value)}' is not a choice", f"Use one of: {', '.join(choices)}."))
     return word
