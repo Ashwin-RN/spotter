@@ -1,8 +1,10 @@
 """What stands first and what is left out are of anything a person follows (app/look.py, app/services/looks.py), and not of what a food
 counts alone. Water and steps are what is followed beside food."""
+import csv
+import io
 import re
 
-from app import db, look
+from app import db, look, services
 from app.services import looks
 from app.want_store import wants
 from tests.test_cards import chat, food  # noqa: F401 - fixtures
@@ -80,3 +82,28 @@ def test_settings_lists_each_thing_they_follow(chat, pages):
     send(client, "hide", shown=["calories", "protein", "carbs", "fat"])
     assert dict(boxes())["water"] == "" and dict(boxes())["fat"] == " checked"
     assert re.findall(r'name="lead" value="([^"]+)"', row(client, "lead")) == ["calories", "protein", "carbs", "fat"]
+
+
+# ================================================================ the words of it
+
+def test_a_thing_is_named_by_its_name_or_its_id_and_a_refusal_lists_the_names():
+    held = look.of({}, LIST)
+    for said in ("Magnesium", " magnesium ", "thing:1000000000"):
+        assert held.asked({"hide": [said]}) == ({"hide": "thing:1000000000"}, []) and held.asked({"lead": said}) == ({"lead": "thing:1000000000"}, [])
+    for field in ("hide", "show", "lead"):
+        assert held.asked({field: "iron"})[1][0]["fix"].endswith("calories, protein, water, magnesium.")
+
+
+def test_the_export_has_a_row_for_each_choice_in_the_words_of_settings(chat):
+    aim(chat, "water", 2000)
+    pick(chat.uid, colour="#2ec27e", hide=["water", "fat"], lead="protein", chart="dial", size="short", cards="questions")
+    pick(chat.uid, size="full")
+    read = csv.reader(io.StringIO(services.export_data(chat.uid)["files"]["your_answers.csv"]))
+    assert {tuple(row[:2]) for row in read if row[0].startswith("Your look")} == {
+        ("Your look: Colour", "#2ec27e"), ("Your look: On a meal", "Water left out"), ("Your look: On a meal", "Fat left out"), ("Your look: First on a meal", "Protein"),
+        ("Your look: The day so far", "Dial"), ("Your look: After you log", "Standard"), ("Your look: When a card comes", "Questions")}
+
+
+def test_the_answer_says_the_day_apart_from_what_stands_first(chat):
+    said = pick(chat.uid, lead="protein", size="short")["summary"]
+    assert "A meal's card: protein first. The day's calories: a bar. After a log: a short card, in words with no graph." in said

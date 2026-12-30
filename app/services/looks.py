@@ -7,7 +7,8 @@ beside(s, user_id) -> (Wants, Look)
 off(user_id, card)         whether the person wants no card of a sort, log or question. It never raises: a card is then drawn.
 none_of(user_id)           the sorts of card that the person wants none of, in one read.
 is_of_look(row)            whether a row of their answers is one of these.
-as_read(row)               a kept choice as the export says it: (what it is of, the choice).
+follows(s, user_id)        what they follow: {id: its name}.
+as_read(row, follows)      a kept choice as the export says it: (what it is of, the choice). follows: what they follow (follows).
 set_look(user_id, data, by) -> dict
     data: the choices to change (Look.asked), keep, and standard: true for every choice back to today's look.
     Returns {summary, look, changed, seen, links[, dry_run]}, or {error, message, fix}. look: every choice as it then stands. seen: those
@@ -31,18 +32,18 @@ log_ = logging.getLogger("spotter.cards")
 
 NAMES = {KEPT_AS + field: field for field in FIELDS if field != "hide"}
 LEFT_OUT, YES = f"{KEPT_AS}hide:", "yes"
-SAID = {"colour": "colour", "hide": "left out", "lead": "first", "chart": "the day so far", "size": "after a log", "cards": "when a card comes"}
-STANDARD_IS = "standard"
+SAID = {"colour": "Colour", "hide": "On a meal", "lead": "First on a meal", "chart": "The day so far", "size": "After you log", "cards": "When a card comes"}  # as Settings says them
+STANDARD_IS = "Standard"
 CARDS_ARE = {"always": "A card comes after a log and with a question.", "questions": "A card comes only with a question.", "never": "No card comes."}
 
 
 def of(s, user_id: int) -> Look:
-    return look.of(_kept(_rows(s, user_id)), _follows(s, user_id))
+    return look.of(_kept(_rows(s, user_id)), follows(s, user_id))
 
 
 def beside(s, user_id: int) -> tuple[wants.Wants, Look]:
     asked, answers = wants.with_every_row(s, user_id)
-    return asked, look.of(_kept(answers), _follows(s, user_id))
+    return asked, look.of(_kept(answers), follows(s, user_id))
 
 
 def _rows(s, user_id: int) -> dict[str, str | None]:
@@ -57,7 +58,7 @@ def _kept(rows: Mapping[str, str | None]) -> dict[str, str | None]:
         "hide": " ".join(name.removeprefix(LEFT_OUT) for name, answer in rows.items() if name.startswith(LEFT_OUT) and answer)}
 
 
-def _follows(s, user_id: int) -> Mapping[str, str]:
+def follows(s, user_id: int) -> Mapping[str, str]:
     user = s.get(User, user_id)
     return look.FOOD if user is None else places.follows(s, user)
 
@@ -93,11 +94,11 @@ def is_of_look(row: PersonWant) -> bool:
     return row.name.startswith(KEPT_AS)
 
 
-def as_read(row: PersonWant) -> tuple[str, str]:
-    if row.name.startswith(LEFT_OUT):
-        return f"Look of the cards: {SAID['hide']}", row.name.removeprefix(LEFT_OUT)
-    field = NAMES[row.name]
-    return f"Look of the cards: {SAID[field]}", row.answer or STANDARD_IS
+def as_read(row: PersonWant, follows: Mapping[str, str]) -> tuple[str, str]:
+    left_out = row.name.startswith(LEFT_OUT)
+    field, word = ("hide", row.name.removeprefix(LEFT_OUT)) if left_out else (NAMES[row.name], row.answer or STANDARD_IS)
+    said = follows.get(word, word.capitalize())
+    return f"Your look: {SAID[field]}", f"{said} left out" if left_out else said
 
 
 def set_look(user_id: int, data: dict | None, by: str) -> dict:
@@ -158,8 +159,8 @@ def _state(held: Look, changed: bool, keep: bool, of_this: list[str]) -> str:
 def _words(held: Look, leads: str | None) -> str:
     """Every choice as it stands, in sentences. leads: what does, with what a limit note holds back passed over."""
     left_out = f" Left out: {lifts._joined([_name(held, id_) for id_ in held.hide])}." if held.hide else ""
-    return (f"Colour: {held.colour or 'the standard ones'}. A meal's card: {f'{_name(held, leads)} first, ' if leads else ''}as a {held.chart}.{left_out} "
-            f"After a log: {'the whole card' if held.size == 'full' else 'a short card, with no graph'}. {CARDS_ARE[held.cards]}")
+    return (f"Colour: {held.colour or 'the standard ones'}. {f"A meal's card: {_name(held, leads)} first." if leads else ''}{left_out} The day's calories: a {held.chart}. "
+            f"After a log: {'the whole card' if held.size == 'full' else 'a short card, in words with no graph'}. {CARDS_ARE[held.cards]}")
 
 
 def _name(held: Look, id_: str) -> str:

@@ -678,17 +678,18 @@ def _files(s, user: User, names: dict, climbs, words: dict):
     if s.scalar(select(asked.id).where(asked.user_id == user.id).limit(1)) is not None:
         yield (ASKED_FILE_NAME, *_table(s, asked, {"name": "question"}, user.id, names))
     if answers := list(s.scalars(select(PersonWant).where(PersonWant.user_id == user.id).order_by(PersonWant.id))):
-        yield ANSWERS_FILE_NAME, list(ANSWERS_COLUMNS), (_answer_row(user, row) for row in answers)
+        yield ANSWERS_FILE_NAME, list(ANSWERS_COLUMNS), _answer_rows(s, user, answers)
     if climbs:
         c = fitness_store.climbs.c
         yield _with_details(s, CLIMBS_FILE_NAME, fitness_store.ActivityClimb, user.id, words, list(CLIMB_COLUMNS),
                             _batched(s, _climbs_select(user.id, c[SAID])))
 
 
-def _answer_row(user: User, row: PersonWant) -> list:
-    """A row of your_answers.csv, in the words a person reads (app/services/wants.py), and a choice of their look (app/services/looks.py)."""
-    says = looks if looks.is_of_look(row) else kept_wants
-    return [*says.as_read(row), users.today_for(user, row.at)]
+def _answer_rows(s, user: User, rows: list[PersonWant]) -> Iterator[list]:
+    """The rows of your_answers.csv, in the words a person reads (app/services/wants.py), and the choices of their look (app/services/looks.py)."""
+    follows = looks.follows(s, user.id)
+    for row in rows:
+        yield [*(looks.as_read(row, follows) if looks.is_of_look(row) else kept_wants.as_read(row)), users.today_for(user, row.at)]
 
 
 def _columns(s, model, columns, user_id: int) -> tuple[list[str], object]:

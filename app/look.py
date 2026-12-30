@@ -143,20 +143,29 @@ def _colour(field: str, value, errors: list, follows: Mapping[str, str]) -> str 
     return None if word == "standard" else word
 
 
+def _by_name(follows: Mapping[str, str]) -> dict[str, str]:
+    """The id of each thing followed, by what may be said for it: its name, or the id itself."""
+    return {name.casefold(): id_ for id_, name in follows.items()} | {id_: id_ for id_ in follows}
+
+
+def _names(follows: Mapping[str, str]) -> str:
+    return ", ".join(name.lower() for name in follows.values())
+
+
 def _some(field: str, value, errors: list, follows: Mapping[str, str]) -> tuple[str, ...]:
     said = [value] if isinstance(value, str) else value if isinstance(value, list) else [None]
-    words = [x.strip().casefold() if isinstance(x, str) else None for x in said]
-    if wrong := [one for one, word in zip(said, words) if word not in follows] or ([value] if not words else []):
-        errors.append(_wrong(field, f"'{rules.quote(wrong[0])}' is not something a meal counts", f"Use some of: {', '.join(follows)}."))
+    ids, words = _by_name(follows), [x.strip().casefold() if isinstance(x, str) else None for x in said]
+    if wrong := [one for one, word in zip(said, words) if word not in ids] or ([value] if not words else []):
+        errors.append(_wrong(field, f"'{rules.quote(wrong[0])}' is not something a meal counts", f"Use some of: {_names(follows)}."))
         return ()
-    return tuple(words)
+    return tuple(ids[word] for word in words)
 
 
 def _one(field: str, value, errors: list, follows: Mapping[str, str]) -> str:
-    choices, word = tuple(follows) if field == "lead" else ONE_OF[field], value.strip().casefold() if isinstance(value, str) else None
-    if word not in choices:
-        errors.append(_wrong(field, f"'{rules.quote(value)}' is not a choice", f"Use one of: {', '.join(choices)}."))
-    return word
+    ids, word = _by_name(follows) if field == "lead" else {x: x for x in ONE_OF[field]}, value.strip().casefold() if isinstance(value, str) else None
+    if word not in ids:
+        errors.append(_wrong(field, f"'{rules.quote(value)}' is not a choice", f"Use one of: {_names(follows) if field == 'lead' else ', '.join(ids)}."))
+    return ids.get(word)
 
 
 TAKES = {"colour": _colour, "hide": _some, "show": _some, "lead": _one, **dict.fromkeys(ONE_OF, _one)}

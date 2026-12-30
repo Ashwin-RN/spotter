@@ -2889,11 +2889,11 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         colour: Annotated[str | None, Field(
             description="One colour for all of it, as #rrggbb, from their word: #2ec27e for green. standard: Spotter's own.")] = None,
         hide: Annotated[list[str] | str | None, Field(
-            description="What a meal's card leaves out: calories, protein, carbs, fat.")] = None,
-        show: Annotated[list[str] | str | None, Field(description="What it brings back, of the same 4.")] = None,
-        lead: Annotated[str | None, Field(description="The one of the 4 that stands first, and large.")] = None,
-        chart: Annotated[str | None, Field(description="The day so far: dial or bar.")] = None,
-        size: Annotated[str | None, Field(description="After a log: full, or short, with no graph.")] = None,
+            description="What a meal's card leaves out, of what they follow, by its name: calories, protein, carbs, fat, water.")] = None,
+        show: Annotated[list[str] | str | None, Field(description="What it brings back, by the same names.")] = None,
+        lead: Annotated[str | None, Field(description="The one of them that stands first, and large.")] = None,
+        chart: Annotated[str | None, Field(description="The day's calories: bar or dial.")] = None,
+        size: Annotated[str | None, Field(description="After a log: full, or short, in words with no graph.")] = None,
         cards: Annotated[str | None, Field(
             description="When a card comes: always, questions (only with an answer to one) or never.")] = None,
         standard: Annotated[StrictBool | None, Field(description="true puts every choice back. Goes alone.")] = None,
