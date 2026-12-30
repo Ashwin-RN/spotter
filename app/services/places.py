@@ -184,7 +184,7 @@ def tracked(day: dict, eaten: list, look: Look, undrawn: frozenset[str]) -> dict
     out = {}
     if "food" not in undrawn:
         out["kcal"] = ("Calories", "kcal", lambda e: int(e.kcal), lambda v: formatting.show(v, "kcal"), day["total_kcal"],
-                       day["target_kcal"], under("food"), day["remaining_kcal"], 0)
+                       day["target_kcal"], not food.least(day, "food"), day["remaining_kcal"], 0)
     for column, key in food.MACRO_NAMES.items():
         held = (day.get("macros") or {}).get(key)
         if held is None or key in undrawn or held["target_g"] is None and not any(
@@ -192,7 +192,7 @@ def tracked(day: dict, eaten: list, look: Look, undrawn: frozenset[str]) -> dict
             continue
         out[column] = (food.MACRO_WORDS[column], "g", lambda e, column=column: getattr(e, column),
                        lambda v: "not logged" if v is None else formatting.show(v, "grams"), held["g"] or 0, held["target_g"],
-                       under(key), held["left_g"], held["entries_without"])
+                       not food.least(held, key), held["left_g"], held["entries_without"])
     return {column: out[column] for column in map(COLUMN_OF.get, look.order) if column in out}
 
 
@@ -201,10 +201,6 @@ def follows(s, user) -> dict[str, str]:
     goals = targets.now(s, user)
     held = {rules.link_name(kind): measurements.kind_word(kind) for kind in rules.MEASUREMENTS if kind in measure.ADDING}
     return FOOD | {id_: name for id_, name in held.items() if id_ in goals}
-
-
-def under(thing: str) -> bool:
-    return targets.OF[thing].side == "or less"
 
 
 def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str]) -> list[Followed]:
@@ -222,7 +218,7 @@ def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str]) 
             continue
         was, now = adds_up(s, user, kind, [e for e in new if getattr(e, "kind", None) == kind])
         rows.append(_row(id_, measurements.kind_word(kind), rules.MEASUREMENTS[kind][0], lambda v, kind=kind: measurements.shown(kind, v),
-                         was, now, goal, under(id_), over))
+                         was, now, goal, not goals.least(id_), over))
     return _in_order(rows, look)
 
 

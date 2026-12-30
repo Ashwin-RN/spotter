@@ -70,9 +70,8 @@ def _amount(held: dict, unsaid: frozenset[str]) -> dict | None:
     """What a day or a week is to hold."""
     if held["says"] is None or held["of"] in unsaid:
         return None
-    was = held["was"] is not None and held["was"] != held["value"]
     return places.part(held["of"], "Goal", {"words": held["says"]}, [
-        {"kind": "before", "words": f"{formatting.show(held['was'], targets.OF[held['of']].quantity)} before"}] if was else ())
+        {"kind": "before", "words": f"{held['stood']} before"}] if "stood" in held else ())
 
 
 def _now(g: dict, units) -> list[dict]:

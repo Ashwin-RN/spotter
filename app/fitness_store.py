@@ -158,7 +158,7 @@ def plan_facts(row) -> dict:
     if isinstance(row, PlanGoal):
         held = json.loads(row.details) if row.details else {}
         return {"target_value": row.target_value, "target_date": row.target_date, "status": row.status,
-                "low": held.get("low"), "high": held.get("high")}
+                "low": held.get("low"), "high": held.get("high"), **({"direction": row.direction} if row.kind == AMOUNT else {})}
     if isinstance(row, PlanProgram):
         return {"name": row.name, "start_on": row.start_on,
                 "weeks": sum(block["weeks"] for block in json.loads(row.blocks))}

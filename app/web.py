@@ -4767,6 +4767,13 @@ def _amounts(user_id: int) -> dict[str, float]:
         return amounts_kept.now(session, session.get(User, user_id))
 
 
+def _aims(user_id: int) -> amounts_kept.Aims:
+    """Today's targets, each with its side."""
+    with db.session_scope() as session:
+        user = session.get(User, user_id)
+        return amounts_kept.held(session, user, users.today_for(user)).on(users.today_for(user))
+
+
 def _wishes(user_id: int, today: date) -> list[str]:
     """What the person works towards in words, with no number: their live notes of the kind aim."""
     return [note["text"] for note in memory.own_notes(user_id, today)["active"] if note["kind"] == "aim"]
@@ -5368,13 +5375,13 @@ async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, 
     notes = goal_notes_shown(request.query_params.get("notes")) if saved else []
     goals, limits, today = [*(charted.get("goals") or []), *(charted.get("undated") or [])], charted.get("limits") or [], date.fromisoformat(charted["today"])
     words = {g["goal_id"]: goal_words(g, units) for g in goals} | {n["goal_id"]: limit_words(n, units) for n in limits}
-    trends, held = await _db(services.get_trends, user.id), await _db(_amounts, user.id)
+    trends, held, aims = await _db(services.get_trends, user.id), await _db(_amounts, user.id), await _db(_aims, user.id)
     return page(request, "goals.html", status_code=status_code, look=await _db(own_look, user.id), notes=notes,
                 rows_of=[signed_in_web.goal(g, today, units, words[g["goal_id"]]) for g in goals]
                 + [signed_in_web.limit(n, today, units, words[n["goal_id"]]) for n in limits],
                 standing=page_glance.standing(goals, limits), wishes=await _db(_wishes, user.id, today), notes_page=links.NOTES_PATH, weight_unit=GOAL_WEIGHT_UNIT,
-                amounts=signed_in_web.amounts(held), by_chat=_DAILY_WORDS,
-                week=[] if failed(trends) else signed_in_web.week_targets(trends),
+                amounts=signed_in_web.amounts(held, aims), by_chat=_DAILY_WORDS,
+                week=[] if failed(trends) else signed_in_web.week_targets(trends, aims),
                 target_card=TARGETS_CARD, targets=targets_typed if targets_typed is not None else target_values(user),
                 drawn=targets_drawn(user) if drawn is None else drawn, DRAWN=DRAWN,
                 target_errors=targets_refused or {}, targets_loose=targets_loose or [],

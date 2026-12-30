@@ -205,26 +205,28 @@ def _food(now: _Saved) -> list[Point]:
     day, whose end nobody waits for, and nothing with no target."""
     if not any(metrics.on_or_before(row.date, now.today) == now.today for row in now.rows):
         return []
-    day = food.day_numbers(now.user, *food._day_rows(now.s, now.user.id, now.today),
-                           targets.held(now.s, now.user, now.today).on(now.today))
+    aims = targets.held(now.s, now.user, now.today).on(now.today)
+    day = food.day_numbers(now.user, *food._day_rows(now.s, now.user.id, now.today), aims)
     macros = {name: held for name, held in (day.get("macros") or {}).items()  # with no food's figure, what is left is not known
               if held.get("left_g") is not None and held["g"] is not None}
-    of = [("calories", day["remaining_kcal"], day["target_kcal"], "kcal", "", 0)] if day["remaining_kcal"] is not None else []
-    of += [(name, held["left_g"], held["target_g"], "grams", f" of {name}", held["entries_without"])
+    of = [] if day["remaining_kcal"] is None else [
+        ("calories", day["remaining_kcal"], day["target_kcal"], "kcal", "", 0, aims.least("food"))]
+    of += [(name, held["left_g"], held["target_g"], "grams", f" of {name}", held["entries_without"],
+            name == "protein" and aims.least(name))
            for name, held in macros.items() if name == "protein" or not (of or "protein" in macros)]
     of = [row for row in of if now.told(f"{row[0]} target")]
     left, past = [], []
-    for name, n, target, quantity, word, unknown in of:
+    for name, n, target, quantity, word, unknown, floor in of:
         whole = f"{formatting.show(target, quantity)}{word}"
-        if n > 0 or n == 0 and name != "protein":
+        if n > 0 or n == 0 and not floor:
             left.append(f"{'at most ' if unknown else ''}{formatting.show(n, quantity)}{word}")
-        else:  # protein is a floor: more of it is no overrun
-            past.append(f"your {whole} is done" if name == "protein" else f"{formatting.show(-n, quantity)} over your {whole}")
+        else:  # past a floor is no overrun
+            past.append(f"your {whole} is done" if floor else f"{formatting.show(-n, quantity)} over your {whole}")
     parts = [f"{' and '.join(left)} left"] if left else []
     text = f"{', and '.join([*parts, *past])} today."
     return [Point(food.KIND, "today's targets", text[0].upper() + text[1:], LEFT, {
         "left": [{"of": name, "left": n, "target": target, "at_most": bool(unknown)}
-                 for name, n, target, _, _, unknown in of]})] if of else []
+                 for name, n, target, _, _, unknown, _ in of]})] if of else []
 
 
 # ================================================================ body weight and measurements

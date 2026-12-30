@@ -263,7 +263,7 @@ class _Card:
         kept = targets.held(self.s, self.user, self.today).on(self.today)
         eaten = [fitness_store.FoodLog(meal=meal, description=what, portion=much, kcal=kcal, source="you_said", macros_estimated=True,
                                        **dict(zip(rules.MACROS, grams))) for meal, what, much, kcal, grams in EXAMPLE_FOOD]
-        aims = {column: None if value is None else EXAMPLE_GOALS.get(column) for column, value in kept.items()}
+        aims = targets.as_aims({column: None if value is None else EXAMPLE_GOALS.get(column) for column, value in kept.items()}, kept.words)
         mine, before = [e for e in eaten if e.meal == "dinner"], [e for e in eaten if e.meal != "dinner"]
         held = places.of_food(before, mine, food.day_numbers(self.user, eaten, [], aims), self.look, self.undrawn, False)
         parts = [{**part, "name": f"Example: {part['name']}"} for part in (self._meal(self.today, mine, held), self._example_lift())]

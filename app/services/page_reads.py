@@ -69,6 +69,7 @@ from typing import NamedTuple
 from app import around, chance, day_rules, db, details, exercises, finish, formatting, grades, links, metrics, pieces, rules, shapes, times, users, whole
 from app.models import User
 from app.pieces import Ask, Piece, Read, Want
+from app.services.food import reached
 from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, due, fields, food, glance, goals, happened, lifts, log, memory,
                           places, progress, reads_around, reads_details, reads_labels, reads_worked, review, spells, subjects, targets, towards, trends,
                           wants as wants_kept)
@@ -1108,8 +1109,8 @@ def _met_words(m: _Moment, name: str, *span: date, when: str = "") -> tuple[str,
     if not judged or not review.tells(m.wants, met < judged):
         return tuple(still)
     on, spans, each = SPAN_WORDS[target.days]
-    held = [("none" if value is None else f"{m.shown(name, value)} {target.side}{each}") + (
-        f" from {m.on(since)}" if since else ", start not known") for value, since in m.held.of(name, whole)]
+    held = [("none" if value is None else f"{m.shown(name, value)} {side}{each}") + (
+        f" from {m.on(since)}" if since else ", start not known") for value, since, side in m.held.of(name, whole)]
     others = len(held) - TARGETS_NAMED
     return (f"{target.word} met {on} {formatting.show(met, 'count')} of {_count(judged, spans)}{when}"
             + (f", with no target {on} the other {formatting.show(without, 'count')}" if without else "")
@@ -1130,7 +1131,7 @@ def _so_far_words(m: _Moment, name: str, first: date, last: date, total: Fractio
         return []
     away = m.number(abs(m.apart(aim, total, quantity)), quantity)
     return [f"{formatting.days(first, last, m.today)} is not over yet: {m.shown(name, total)} so far, "
-            f"{TARGET_SO_FAR[target.side, met].format(away)}."]
+            f"{TARGET_SO_FAR[m.held.side(name, last), met].format(away)}."]
 
 
 def _hole_words(m: _Moment, read: Read) -> tuple[str, ...]:
@@ -1907,7 +1908,7 @@ def _day_lead(m: _Moment, on: date) -> tuple[str, ...]:
     if any(food["meals"].values()) and not m.left_out("food"):
         left = food["remaining_kcal"]
         says.append(m.number(food["total_kcal"], "kcal") + m.so_far("food", on) + (
-            f", {m.number(left, 'kcal_left')}" if left is not None else "") + ".")
+            ", target reached" if reached(food, "food") else f", {m.number(left, 'kcal_left')}" if left is not None else "") + ".")
     done = list(dict.fromkeys(m.called(x["exercise"]) for t in sessions for x in t["sets"]))
     if sessions and not m.left_out("workouts"):
         names = [*done[:SHOWN], *([f"{len(done) - SHOWN} more"] if len(done) > SHOWN else [])]
@@ -2799,7 +2800,7 @@ def _amount_lines(m: _Moment) -> list[str]:
             continue
         first = metrics.week_start(m.last) if target.days == 7 else m.last - timedelta(days=trends.WEEK_DAYS - 1)
         told = _met_words(m, name, first, m.last, when="" if target.days == 7 else " in the last 7 days")
-        out.append(" ".join((f"{targets.said(name, aim)}.", *told)))
+        out.append(" ".join((f"{targets.said(name, aim, m.held.side(name, m.last))}.", *told)))
     return ["Daily and weekly amounts:", *out] if out else []
 
 
@@ -2829,7 +2830,7 @@ def _under_review(m: _Moment) -> list[str]:
         out.append(f"Of the calories of the last 28 days, {formatting.show(food['estimated_share_pct_28d'], 'percent')} is estimates.")
     for aim in (review.PARTS[name].aim for name in m.review.unsaid):
         target = targets.OF[aim.of]
-        out.append(f"{target.word}: {m.shown(aim.of, m.review.figures[aim.block][aim.field])} {target.side}"
+        out.append(f"{target.word}: {m.shown(aim.of, m.review.figures[aim.block][aim.field])} {m.held.side(aim.of)}"
                    f"{SPAN_WORDS[target.days][2] or ' a day'}.")
     return out
 

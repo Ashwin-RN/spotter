@@ -298,18 +298,20 @@ def _amounts(s, user: User, today: calendar_day, wants: wants_kept.Wants, unsaid
     far, 2,800 steps to go." Food's is in the day's own lines. The amount is said with no figure where none is logged yet."""
     from app.services import compare, review  # here, not above: both read the record through this module
     units, out = users.units_for(user), []
+    aims = targets.held(s, user, today).on(today)
     for name, aim in targets.now(s, user).items():
         target = targets.OF[name]
         if not target.measured or name in unsaid:
             continue
         done = compare.daily(s, user, name, today, today, today=today).get(today)
         if done is None:
-            out.append(f"{targets.said(name, aim)}: nothing logged yet today.")
+            out.append(f"{targets.said(name, aim, aims.side(name))}: nothing logged yet today.")
             continue
-        met, done = targets.meets(name, done, aim, compare.as_seen(name, units)), float(done)
+        met, done = targets.meets(aims.side(name), done, aim, compare.as_seen(name, units)), float(done)
         if review.tells(wants, not met):
-            left = "met" if met else f"{formatting.show(aim - done, target.quantity)} to go"
-            out.append(f"{targets.said(name, aim)}: {formatting.show(done, target.quantity)} so far, {left}.")
+            apart = formatting.show(abs(aim - done), target.quantity)
+            left = ("met" if met else f"{apart} to go") if aims.least(name) else f"{apart} {'left' if met else 'over'}"
+            out.append(f"{targets.said(name, aim, aims.side(name))}: {formatting.show(done, target.quantity)} so far, {left}.")
     return out
 
 

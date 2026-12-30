@@ -1258,11 +1258,15 @@ class LogFoodEntry(FoodEntryOut):
     serving_label: str | None = Field(description="What one serving of the saved food is; else null.")
 
 
+TARGET_SIDE_WORDS = "or more: to reach, so never over. or less: a limit. Absent when it is the usual one."
+
+
 class MacroDay(BaseModel):
     g: float | None = Field(description="Grams on the day, over the entries that hold it, or null when none does.")
     target_g: float | None = Field(default=None, description="The daily goal in grams, or null when none is set.")
     left_g: float | None = Field(
         default=None, description="The goal minus g, with g as 0 while null; below 0 when over. Null without a goal.")
+    target_side: str | None = Field(default=None, description=TARGET_SIDE_WORDS)
     entries_without: int = Field(description="The day's entries with no grams of it: g is so far while above 0.")
 
 
@@ -1278,6 +1282,7 @@ class FoodDay(BaseModel):
     estimated_share_pct: float | None = Field(description="The estimated part as a percentage of the total.")
     target_kcal: int | None = Field(description="The daily calorie target, or null when none is set.")
     remaining_kcal: float | None = Field(description="Target minus total, or null without a target.")
+    target_side: str | None = Field(default=None, description=TARGET_SIDE_WORDS)
     net_kcal: float | None = Field(
         description="Food minus cardio calories, or null unless the person has turned adding them back on.")
     macros: DayMacros | None = Field(

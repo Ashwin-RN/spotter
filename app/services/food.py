@@ -116,6 +116,8 @@ SOURCES_SHOWN = {"you_said": "you said", "saved_food": "saved food", "usda": "US
 ENTRY_FIELDS = ("description", "meal", "kcal", "estimated", "portion", "protein_g", "carbs_g", "fat_g",
                 "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams")
 MACRO_NAMES = {"protein_g": "protein", "carbs_g": "carbs", "fat_g": "fat"}  # a macro's column, and its key in macros
+TARGET_OF = {thing: targets.OF[thing].column for thing in ("food", *MACRO_NAMES.values())}
+SIDE_OF = {thing: targets.OF[thing].side for thing in TARGET_OF}  # what each is by itself
 MACRO_WORDS = {"protein_g": "Protein", "carbs_g": "Carbs", "fat_g": "Fat"}
 # A macro's column, and the user's daily goal for it in grams (macros-and-asking.md, decision 2 A).
 MACRO_TARGETS = {"protein_g": "protein_target_g", "carbs_g": "carbs_target_g", "fat_g": "fat_target_g"}
@@ -215,7 +217,8 @@ def day_macros(user, food_rows: list, targets: dict | None = None, known: bool =
     does; target_g the person's daily goal or null; left_g the goal minus g (g as 0 while null), at 1 dp, or null with
     no goal. targets and known: of that day, as day_numbers takes them."""
     sums = day_sums(food_rows)
-    goals = {m: (targets or targets_now(user))[MACRO_TARGETS[m]] for m in rules.MACROS}
+    targets = targets_now(user) if targets is None else targets
+    goals = {m: targets[MACRO_TARGETS[m]] for m in rules.MACROS}
     if all(sums[m].value is None and goals[m] is None for m in rules.MACROS):
         return None
     out = {}
@@ -224,7 +227,7 @@ def day_macros(user, food_rows: list, targets: dict | None = None, known: bool =
         g = None if held.value is None else rules.keep(held.value, 1)
         out[MACRO_NAMES[m]] = {"g": g, "target_g": goal,
                                "left_g": rules.keep(goal - (g or 0), 1) if goal is not None and known else None,
-                               "entries_without": held.without}
+                               "entries_without": held.without, **_side(targets, MACRO_NAMES[m])}
     return out
 
 
@@ -234,7 +237,8 @@ def day_numbers(user, food_rows: list, cardio_rows: list, targets: dict | None =
     known, and not_known names the total, 0 since a number has to be there."""
     kcal = day_sums(food_rows)["kcal"]
     total, estimated = kcal.value or 0, kcal.estimated
-    target = (targets or targets_now(user))["calorie_target_kcal"]
+    targets = targets_now(user) if targets is None else targets
+    target = targets["calorie_target_kcal"]
     net = None
     if user.add_back_exercise_kcal and known:
         burned = sum(int(c.estimated_kcal if c.estimated_kcal is not None else (c.machine_kcal or 0))
@@ -243,7 +247,8 @@ def day_numbers(user, food_rows: list, cardio_rows: list, targets: dict | None =
     out = {"total_kcal": total, "estimated_kcal": estimated,
            "estimated_share_pct": round(100 * estimated / total) if total else 0,
            "target_kcal": target, "remaining_kcal": target - total if target is not None and known else None,
-           "net_kcal": net, **({} if known else {"not_known": ["total_kcal"]})}
+           "net_kcal": net, **_side(targets, "food"),
+           **({} if known else {"not_known": ["total_kcal"]})}
     macros = day_macros(user, food_rows, targets, known)
     if macros is not None:
         out["macros"] = macros
@@ -475,6 +480,23 @@ def _summary(on, today, rows: list[FoodEntry], day: dict) -> str:
     ) + day_text(day)
 
 
+def _side(aims, thing: str) -> dict:
+    """{target_side: the side of a target that is not what the thing is by itself}, {} where it is or where there is no target."""
+    other = aims.other(thing) if aims[TARGET_OF[thing]] is not None else None
+    return {"target_side": other} if other else {}
+
+
+def least(held: dict, thing: str) -> bool:
+    """Whether a day's target of a thing is one to reach. held: the day for food, its macro for the 3 others."""
+    return held.get("target_side", SIDE_OF[thing]) == "or more"
+
+
+def reached(held: dict, thing: str) -> bool:
+    """Whether a day has as much as a target to reach asks for. One to stay under is never reached."""
+    left = held.get("remaining_kcal" if thing == "food" else "left_g")
+    return least(held, thing) and left is not None and left <= 0
+
+
 def total_text(day: dict) -> str:
     """What was eaten in a day, and how much of it is a guess: "Day total 2,430 kcal, 980 kcal of it estimated." """
     guess = f", {formatting.show(day['estimated_kcal'], 'kcal')} of it estimated" if day["estimated_kcal"] else ""
@@ -488,7 +510,8 @@ def day_text(day: dict) -> str:
     text = f" {total_text(day)}"
     if day["remaining_kcal"] is not None:
         left, target = formatting.show(day["remaining_kcal"], "kcal_left"), kcal(day["target_kcal"])
-        text += f" {left} {'the' if day['remaining_kcal'] < 0 else 'of the'} {target} target."
+        text += (f" The {target} target is reached." if reached(day, "food") else
+                 f" {left} {'the' if day['remaining_kcal'] < 0 else 'of the'} {target} target.")
     return text + macros_text(day.get("macros"))
 
 

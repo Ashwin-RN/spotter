@@ -72,14 +72,14 @@ def _stretches(parts: Sequence[float], target: float) -> list[tuple[float, float
     return out
 
 
-def dial(total: float, target: float, parts: Sequence[float], title: str, desc: str) -> Markup:
+def dial(total: float, target: float, parts: Sequence[float], title: str, desc: str, limit: bool = True) -> Markup:
     """parts: each meal's share of total, in the page's order. title and desc: the drawing in words, as every one here has."""
     if target <= 0:
         return Markup("")
     now, aim = _far(total, target), 1 / ROOM
     out = [_arc("track", 0, 1), _arc("eaten", 0, now),
            *(_arc("picked", start, end, f' data-pick="{i}" hidden') for i, (start, end) in enumerate(_stretches(parts, target))),
-           _arc("over", aim, now)]
+           _arc("over", aim, now) if limit else ""]
     seams = "".join(f"M{_at(n / BLOCKS / ROOM, 70)}L{_at(n / BLOCKS / ROOM, 94)}"
                     for n in range(1, int(BLOCKS * ROOM)) if n != BLOCKS)
     turned = _c(FROM + now * TURN + 90)

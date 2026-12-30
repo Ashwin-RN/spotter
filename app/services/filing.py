@@ -22,7 +22,7 @@ REACH, STAY, AMOUNT, WORDS = "reach", "stay", "amount", "words"
 CALLED = {rules.name_key(name.replace("_", " ")): thing for name, thing in (
     *((thing, thing) for thing in targets.OF), ("calories", "food"), ("kcal", "food"), ("sessions", "workouts"),
     ("cardio_weekly", "cardio"), *((target.measured, thing) for thing, target in targets.OF.items() if target.measured))}
-LIMIT_OF = {"or more": "low", "or less": "high"}  # an amount sent as a limit to keep, by the side that is good
+LIMIT_OF = {"or more": "low", "or less": "high"}  # what an amount is sent as where the person said a side: at least, at most
 THE_WHOLE = "fitness"  # what words are about that name nothing Spotter knows, such as feel fitter: a note is about something
 NO_FIELD = {"target_date": "an amount is kept to every day or week, so it has no date",
             "start_value": "an amount has no start", "exercise": "an amount is of everything of its kind"}
@@ -55,38 +55,58 @@ def _thing(name) -> str | None:
 
 def amount(s, user, thing: str, data: dict, by: str, row=None) -> dict:
     """row: the amount's own, for a call that names it by goal_id."""
-    target, status = targets.OF[thing], data.get("status") or None
+    target, status, today = targets.OF[thing], data.get("status") or None, users.today_for(user)
     if status not in (None, "open", "dropped"):
         return rules.error("invalid_field", "An amount is never hit: it stands until the person takes it away.",
                            "To take it away, send status dropped.", field="status")
-    was = targets.now(s, user).get(thing)
-    raw = next((data[name] for name in ("target_value", LIMIT_OF[target.side]) if common.sent(data.get(name))), None)
+    stands = targets.held(s, user, today).on(today)
+    was, had, words = targets.now(s, user).get(thing), stands.side(thing), stands.words.get(target.column)
+    given = {name: data[name] for name in ("target_value", *LIMIT_OF.values()) if common.sent(data.get(name))}
+    way = data.get("direction") if common.sent(data.get("direction")) else None
+    said = {side for side, name in LIMIT_OF.items() if name in given}
+    said |= {targets.WAYS.get(way)} if way else set()  # None: they take the word back
+    if way not in (None, "none", *targets.WAYS) or len(given) < 2 and len(said) > 1:
+        return rules.error("invalid_field", "direction of an amount is up, down or none.", "At least so much: up. At most so much: "
+                           "down. To take back which: none.", field="direction")
+    if len(given) > 1:
+        return rules.error("invalid_field", "An amount has one number.", "At least so much: send low alone. At most so much: send high "
+                           "alone. Neither said: send target_value.", field=list(given)[-1])
+    raw = next(iter(given.values()), None)
+    word = said.pop() if said else targets.KEEP
     if raw is None and row is not None and status == "open":
         raw = row.target_value
     value, err = (None, None) if status == "dropped" else targets.check(thing, raw)
     if err:
         return {**err, "field": "target_value"}
-    today = users.today_for(user)
-    moved = targets.put(s, user, thing, value, by)
-    held = targets.said(thing, was if value is None else value) if (value, was) != (None, None) else None
+    moved = targets.put(s, user, thing, value, by, word)
+    on = targets.held(s, user, today).on(today)
+    side = had if value is None else on.side(thing)
+    held = targets.said(thing, was if value is None else value, side) if (value, was) != (None, None) else None
     if value is None:
         said = f"Taken away: {held}. The days it held for keep it." if moved else f"There was no {target.word.lower()}."
-    elif moved:
-        said = f"Saved: {held}, from {formatting.day(today, today)}." + (
-            f" It was {formatting.show(was, target.quantity)}." if was is not None else "")
+    elif (value, side) != (was, had):
+        stood = None if was is None else formatting.show(was, target.quantity) + (f" {had}" if side != had else "")
+        said = f"Saved: {held}, from {formatting.day(today, today)}." + (f" It was {stood}." if stood else "")
     else:
         said = f"Set already: {held}."
     kept = targets.row(s, user.id, thing)
     return {"kind": "goal", "shape": AMOUNT, "id": kept and kept.id, "saved": said, "summary": said,
             "amount": {"of": thing, "value": value, "was": was, "says": value is not None and held or None,
-                       "revision": kept and kept.revision, "undo": _undo(thing, was) if moved else None},
+                       "revision": kept and kept.revision,
+                       "undo": _undo(thing, was, words, on.words.get(target.column)) if moved else None,
+                       **({"stood": stood} if value is not None and was is not None and (value, side) != (was, had) else {})},
             "warnings": [f"{name} was ignored: {why}." for name, why in NO_FIELD.items() if common.sent(data.get(name))],
             "links": {"goals": links.page("goals")}}
 
 
-def _undo(thing: str, was) -> dict:
-    """What set_goal takes to put an amount back as it was: the same for all of them, wherever one is kept."""
-    return {"amount_of": thing, **({"status": "dropped"} if was is None else {"target_value": was})}
+def _undo(thing: str, was, word: str | None, stands: str | None) -> dict:
+    """What set_goal takes to put an amount back as it was: the same for all of them, wherever one is kept. word: the side they
+    had said. stands: the one that is there now, None when the amount was taken away."""
+    if was is None:
+        return {"amount_of": thing, "status": "dropped"}
+    if word in ((stands,) if stands else (None, targets.OF[thing].side)):  # the number alone puts it back
+        return {"amount_of": thing, "target_value": was}
+    return {"amount_of": thing, **({LIMIT_OF[word]: was} if word else {"target_value": was, "direction": "none"})}
 
 
 def is_words(data: dict) -> bool:

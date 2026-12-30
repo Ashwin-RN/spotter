@@ -54,7 +54,7 @@
     {% if food.target_kcal is none %}{{ aim_link }}{% endif %}
     {% else %}<p class="big">{{ "Not known" if food and food.not_known else "Nothing eaten" if nothing_eaten else "No food yet" if on_today else "No food logged" }}</p>
     {% if food and food.target_kcal is not none %}<p class="note">Target {{ food.target_kcal|show("kcal") }}</p>{% else %}{{ aim_link }}{% endif %}{% endif %}
-  </div>{% if eaten and eaten.dial %}<div class="dial">{{ eaten.dial }}{% if food.remaining_kcal is not none %}<p class="left"><b>{{ food.remaining_kcal|abs|show("kcal", unit=False) }}</b> {{ "kcal left" if food.remaining_kcal >= 0 else "kcal over" }}</p>{% endif %}</div>{% endif %}</div>
+  </div>{% if eaten and eaten.dial %}<div class="dial">{{ eaten.dial }}{% if food.remaining_kcal is not none %}<p class="left">{% if eaten.reached %}<b>Reached</b>{% else %}<b>{{ food.remaining_kcal|abs|show("kcal", unit=False) }}</b> {{ "kcal left" if food.remaining_kcal >= 0 else "kcal over" }}{% endif %}</p>{% endif %}</div>{% endif %}</div>
   {% if eaten and eaten.macros %}<div class="bars">{% for m in eaten.macros %}{{ rows.against(m) }}{% endfor %}</div>
   {% if eaten.so_far %}<p class="note">Some food has no protein, carbs or fat logged.</p>{% endif %}{% endif %}
   {% if net is not none and eaten %}<dl class="facts">{{ rows.fact("Food minus cardio", net|show("net_kcal")) }}</dl>{% endif %}

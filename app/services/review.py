@@ -239,8 +239,9 @@ def is_missed(goal: Mapping) -> bool:
 def _aim_through(held: targets.Held, name: str, first: date, last: date) -> float | None:
     """The one target that held on each day from first to last, None when there was none on one of them, when it was another
     on some, or when there is none now."""
-    had = {held.aim(name, first + timedelta(days=n)) for n in range((last - first).days + 1)}
-    return had.pop() if len(had) == 1 and held.aim(name) is not None else None
+    days = (first + timedelta(days=n) for n in range((last - first).days + 1))
+    had = {(held.aim(name, day), held.side(name, day)) for day in days}
+    return had.pop()[0] if len(had) == 1 and held.aim(name) is not None else None
 
 
 def _last_week(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal]], held: targets.Held, name: str) -> Miss | None:
@@ -266,8 +267,9 @@ def _last_week(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal
         return None
     number = lambda n, unit=True: formatting.show(float(n), quantity, unit=unit, units=units)  # noqa: E731
     logged, left = f"{number(done, False)} of {number(aim)} logged", held.aim(name) - now
-    return Miss(name, OFF[target.side], f"{name} last week, {logged}", f"{name.capitalize()} last week: {logged}.",
-                f"This week: {number(now, False)} so far, {number(left)} to go by Sunday." if is_known else "")
+    ahead = f"{number(left)} to go by Sunday" if held.least(name) else f"{number(-left)} over"
+    return Miss(name, OFF[held.side(name)], f"{name} last week, {logged}", f"{name.capitalize()} last week: {logged}.",
+                f"This week: {number(now, False)} so far, {ahead}." if is_known else "")
 
 
 def _exercise_kcal(s, user, first: date, today: date) -> dict[date, int]:
@@ -292,9 +294,9 @@ def _allows(s, user, today: date, by_day: Mapping[str, Mapping[date, Decimal]], 
     return Fraction(sum(more.get(day, 0) for day in counted), len(counted) or 1)
 
 
-def _meets(name: str, figure: float | Fraction, allowed: float | Fraction, units) -> bool:
+def _meets(name: str, side: str, figure: float | Fraction, allowed: float | Fraction, units) -> bool:
     """Whether an average is on the right side of what its target allows, both as they are printed."""
-    return targets.meets(name, figure, allowed, compare.as_seen(name, units, True))
+    return targets.meets(side, figure, allowed, compare.as_seen(name, units, True))
 
 
 def _last_days(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal]], held: targets.Held, name: str) -> Miss | None:
@@ -306,10 +308,10 @@ def _last_days(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal
     counted = {day: n for day, n in by_days[name].items() if day >= first}
     if len(counted) < day_rules.WHOLE_DAYS:
         return None
-    units, quantity, side = users.units_for(user), compare.quantity(name, True), targets.OF[name].side
+    units, quantity, side = users.units_for(user), compare.quantity(name, True), held.side(name)
     added = _allows(s, user, today, by_days, name, trends.WEEK_DAYS)
     average, allowed = sum(map(Fraction, counted.values()), Fraction(0)) / len(counted), Fraction(aim) + added
-    if _meets(name, average, allowed, units):
+    if _meets(name, side, average, allowed, units):
         return None
     number = lambda n: formatting.show(float(n), quantity, units=units)  # noqa: E731
     figures = (f"{number(average)} a day over {formatting.show(len(counted), 'count')} logged days, "
@@ -408,13 +410,14 @@ def aims(s, user, today: date, wants: Wants, figures: dict, by_day: Mapping[str,
     out, units = dict(figures), users.units_for(user)
     if tells(wants, True):
         return out
+    stands = targets.held(s, user, today)
     for aim in (part.aim for part in PARTS.values() if part.aim):
         block = out.get(aim.block)
         if not block or block[aim.field] is None:
             continue
         known = [(block[name], size) for name, size in aim.figures.items()
                  if block[name] is not None and f"{aim.block}.{name}" not in out.get("not_known", ())]
-        if not all(_meets(aim.of, figure, block[aim.field] + _allows(s, user, today, by_day, aim.of, size), units)
+        if not all(_meets(aim.of, stands.side(aim.of), figure, block[aim.field] + _allows(s, user, today, by_day, aim.of, size), units)
                    for figure, size in known):
             out[aim.block] = {**block, aim.field: None, "target_left_out": TARGET_LEFT_OUT}
     return out

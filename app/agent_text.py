@@ -615,8 +615,8 @@ NEXT_STEP_WORDS = ("What comes next in training, read from the record, ready to 
 KIND_OF_DAY_WORDS = ("What the person said of the day, each with its id and revision. Absent on a day they said nothing "
                      "of: then it is not known, and is never read as rest, or as all the food logged.")
 EARLIER_TARGETS_WORDS = ("The days of the range that had other targets, from the first to the last of each stretch, with "
-                         "those targets as they were. null: no target then. Judge a past day by these. Absent when the "
-                         "targets were the same.")
+                         "those targets as they were. null: no target then. Judge a past day by these. sides: the side "
+                         "a target had then, where it is another now. Absent when the targets were the same.")
 LEFT_OUT_WORDS = ("The days of the 21 whose food is not counted, by why. Absent when none is left out. Say it with the "
                   "estimate.")
 # The kinds of app/shapes.py in the words of edit_entry, restore_entry and delete_entry, by the shape's own name.

@@ -2441,7 +2441,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                         "alone.")] = None,
         amount_of: Annotated[str | None, Field(
             description="An amount to keep to: food, protein, carbs, fat, steps, sleep or water each day, workouts or cardio each "
-                        "week. target_value is the amount: kcal, g, steps, hours, ml, workouts or minutes.")] = None,
+                        "week. target_value is the amount: kcal, g, steps, hours, ml, workouts or minutes. When they say at most, "
+                        "send it as high instead, and at least as low.")] = None,
         exercise: Annotated[str | None, Field(
             description="A lift, reps or times_weight goal: the lift. A cardio_best or distance goal: the cardio "
                         "activity. Each in the person's own words. One that is new is kept under them: no search first.")] = None,
