@@ -20,7 +20,7 @@ from typing import NamedTuple
 from sqlalchemy import select
 
 from app import calllog, day_rules, db, formatting, measure_store, metrics, pieces, rules, users, whole
-from app.look import STANDARD, figure_of
+from app.look import FOOD, STANDARD, figure_of
 from app.models import User
 from app.services import (
     cards, common, compare, day_facts, days, entries, food, happened, looks, measure, measurements, places, review, targets, wants,
@@ -178,7 +178,7 @@ class _Read:
         part = frozenset(day for day, word in days.said(self.s, self.user.id, first, last, self.today).get(days.FOOD, {}).items() if word == day_rules.PART)
         by_day = {day: food.day_sums(rows) for day, rows in self.entries.get(food.KIND, {}).items()} | {
             day: dict.fromkeys(places.WORD_OF, whole.Sum(0, 0, 0, 1)) for day in eaten.nothing}
-        out = [(id_, "Calories" if column == "kcal" else food.MACRO_WORDS[column], "kcal" if column == "kcal" else "g",
+        out = [(id_, FOOD[id_], pieces.piece(figure_of(id_)).unit,
                 {day: held[column] for day, held in by_day.items()}, eaten) for column, id_ in places.WORD_OF.items()]
         growing = days.growing(self.s, self.user.id, first, last, self.today)
         for kind in dict.fromkeys(e.kind for e in self._of(measure.KIND)):
