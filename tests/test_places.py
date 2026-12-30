@@ -613,6 +613,14 @@ def test_what_is_not_to_be_brought_up_is_no_way_and_no_calorie_card(diary):  # n
     assert [one["way"] for one in part["next"]] == ["food"] and "cardio" not in " ".join(texts(part))
 
 
+@pytest.mark.parametrize("said", ["I have no energy today.", "Feeling good about the cut so far.", "How is my weight?"])
+def test_how_much_to_eat_is_no_answer_to_what_is_not_about_food(diary, said):  # noqa: F811
+    uid = live(diary, by=70)
+    assert "calories" not in [part["id"] for part in eating(uid, said, show=["weight", "food"])["parts"]]
+    assert [part["id"] for part in eating(uid, "What should my daily calories be?", show=["weight", "food"])["parts"]] == ["calories"]
+    assert [part["id"] for part in eating(uid, None, show=["food"])["parts"]] == ["calories"]
+
+
 # ================================================================ the marks of what adds up
 
 def bars(chat, show, **more):

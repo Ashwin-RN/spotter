@@ -84,7 +84,7 @@ def of(user_id: int, out: dict, question: str | None = None, show=None, then=Non
         ask = pieces.read_link(view.partition("?")[2], today)
         ask = ask and by_name.left(ask, unsaid)
         ask = ask and page_reads.with_own_goals(user_id, ask, bears_on.leans)
-        eat = page_reads.to_eat(user_id, ask, unsaid) if ask and out.get("calories") and not (then or _certain_days(ask)) else None
+        eat = page_reads.to_eat(user_id, ask, unsaid) if ask and out.get("calories") and _on_food(question) and not (then or _certain_days(ask)) else None
         held = page_reads.shown(user_id, ask, card=True) if ask and (ask.wants or ask.questions) else None
         if held is None or isinstance(held, dict):
             return _alone(eat, view, look)
@@ -113,6 +113,12 @@ def _alone(eat: dict | None, view: str, look) -> dict:
         return cards.NOTHING
     card = {"parts": [eat], "lines": [], "view": view, "ask": {"show": [], "over": None}, **({"look": sent} if (sent := look.sent()) else {})}
     return cards.worded({**cards.NOTHING, "card": card})
+
+
+def _on_food(question: str | None) -> bool:
+    """Whether what the person said is about food. An assistant reads food for an answer to talk too, as "I have no energy today", and
+    how much to eat answers nothing there. With no question sent, what it named to show is the question."""
+    return not question or "figure:food" in subjects.asked_about(question)
 
 
 def _certain_days(ask) -> bool:
