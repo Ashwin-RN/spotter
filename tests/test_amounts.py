@@ -109,6 +109,15 @@ def test_a_figure_goes_into_the_unit_the_thing_is_kept_in(s, me):
     assert held(s, row) == {"Zorbium": (0.75, "web")}
 
 
+def test_a_label_in_another_spelling_adds_to_the_same_thing_and_is_kept_as_it_was_said(s, me):
+    rows = [food(s, me), food(s, me)]
+    wrote(amounts.first(s, rows[0], [Told("Zorbium", "label", 50, "\u00b5g")]))
+    wrote(amounts.first(s, rows[1], [Told("Zorbium", "label", 0.05, "milligrams")]))
+    assert [(r["value"], r["unit"], r["said_value"], r["said_unit"]) for r in read(s, me)] == [
+        (50, "mcg", 50, "\u00b5g"), (50, "mcg", 0.05, "milligrams")]
+    assert come_to(s, me)["Zorbium"].held.value == 100
+
+
 @pytest.mark.parametrize("holder", [food, taken, saved, pill])
 def test_each_thing_that_can_hold_an_amount_holds_it(s, me, holder):
     row = holder(s, me)

@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
-from app import db, rules
+from app import db, reading, rules
 from app.fitness_store import PlanGoal
 from app.services import common
 from app.thing_store import Amount, Thing, ThingName
@@ -25,6 +25,10 @@ SUBSTANCE, OWN = SORTS
 THINGS_MOST = 500  # a person's things, deleted ones too, as own exercises count hidden ones
 NAMES_MOST = 1_000  # the names of all of them: as many as own exercises may have
 IN_MCG = {"mcg": 1, "mg": 1_000, "g": 1_000_000}  # the only units known, to turn one into another
+# How each of them is written. Its two signs for micro, U+00B5 and U+03BC, are one in lower case.
+UNIT_WORDS = {"mcg": ("mcg", chr(0x3bc) + "g", "ug", "microgram", "micrograms"), "mg": ("mg", "milligram", "milligrams"),
+              **reading.UNIT_WORDS["grams"]}
+_UNIT_OF = {said: unit for unit, words in UNIT_WORDS.items() for said in words}
 WROTE_NOTHING = "Nothing was changed."
 
 
@@ -41,8 +45,15 @@ def _one_of(value, field: str, words: tuple) -> dict | None:
 
 # ---------------------------------------------------------------- units
 
+def one_unit(unit) -> str:
+    """The one reading of a unit, before it is kept or compared: a known one by its own word, however it was written, and any other
+    in the person's words, on one line."""
+    words = " ".join(str(unit or "").split())
+    return _UNIT_OF.get(words.casefold(), words)
+
+
 def unit_key(unit) -> str:
-    return " ".join(str(unit or "").split()).casefold()
+    return one_unit(unit).casefold()
 
 
 def in_unit(value, unit, to) -> tuple[Decimal | None, dict | None]:
@@ -129,7 +140,8 @@ def make(s, user_id: int, name, sort: str, unit=None, followed: str = "no") -> t
     if full:
         return None, full
     now = db.utcnow()
-    thing = Thing(user_id=user_id, sort=sort, name=kept, unit=said, followed=followed, revision=1, created_at=now, updated_at=now)
+    thing = Thing(user_id=user_id, sort=sort, name=kept, unit=said and one_unit(said), followed=followed, revision=1, created_at=now,
+                  updated_at=now)
     s.add(thing)
     s.flush()
     _add_name(s, thing, kept)

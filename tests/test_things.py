@@ -213,6 +213,25 @@ def test_an_amount_in_another_unit(value, unit, to, comes):
     assert things.in_unit(value, unit, to) == (Decimal(comes), None)
 
 
+@pytest.mark.parametrize("unit, words", [
+    ("mcg", ("mcg", "\u00b5g", "\u03bcg", "\u00b5G", "ug", "UG", "microgram", "Micrograms", " mcg ")),
+    ("mg", ("mg", "MG", "milligram", "Milligrams")), ("g", ("g", "G", "gram", "Grams"))])
+def test_the_first_unit_of_a_thing_may_be_spelled_any_way(s, me, unit, words):
+    first = {word: made(s, me, f"Made up {n}x", unit=word) for n, word in enumerate(words)}
+    assert {word: thing.unit for word, thing in first.items()} == dict.fromkeys(words, unit)
+    for one in words:
+        for other in words:
+            assert things.in_unit(5, one, other) == (Decimal(5), None), (one, other)
+    a, *others = first.values()
+    assert all(things.join(s, each, a, "web")[1] is None for each in others)
+
+
+@pytest.mark.parametrize("unit", ["scoop", "Heaped scoop", "IU", "mcg DFE", "mg/ml", "grain", "drops"])
+def test_a_unit_that_is_none_of_the_three_stays_as_the_person_wrote_it(s, me, unit):
+    assert made(s, me, "Zorbium", unit=unit).unit == unit
+    assert code(things.in_unit(5, unit, "mcg")) == "wrong_unit"
+
+
 @pytest.mark.parametrize("unit, to", [("IU", "mcg"), ("mg", "IU"), ("ml", "mg"), ("mcg DFE", "mcg"), (None, "mg"), ("mg", None)])
 def test_a_pair_spotter_does_not_know_is_refused_never_guessed(unit, to):
     assert code(things.in_unit(5, unit, to)) == "wrong_unit"
