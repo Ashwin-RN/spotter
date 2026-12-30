@@ -7,10 +7,10 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import delete, select
 
-from app import cards as page, db, look
+from app import cards as page, db, look, mcp_server
 from app.models import User
 from app.want_store import PersonWant
-from app.services import log, looks, question_card, read_cards, targets
+from app.services import cards, log, looks, question_card, read_cards, targets
 from app.shape_store import TargetChange
 from app.weight_store import Weight
 from tests.card_shape import faults
@@ -624,3 +624,74 @@ def test_a_line_goes_on_to_a_day_logged_in_part_at_its_end(chat):
     said_of(chat, 1, "part")
     for held in (drawn_of(chat, "calories", "4w"), graph(part(chat, days=14))):
         assert held["points"][-1][:2] == [ago(1), 900] and held["torn"] == [7] and held["gaps"] == ["1 day may not be complete"]
+
+
+# ================================================================ midnight, on the card of every answer
+
+@pytest.mark.parametrize("function, sent, says", [
+    ("log", {"items": [food(("Rice", 500, {"protein_g": 20}))]}, "1,800 kcal left today"), ("log", {"items": [water(500), weigh(74.2)]}, "1,500 ml water left today"),
+    ("log", {"items": [run(3, 20), rest(0)]}, "3 km in 20:00"), ("edit_entry", {"kind": "food", "details": {"kcal": 900}}, "1,400 kcal left today"),
+    ("set_look", {"lead": "protein"}, "Example")])
+def test_midnight_between_a_log_and_its_card_leaves_the_card_as_the_answer_was(chat, function, sent, says):
+    before(chat, calorie_target_kcal=2300, things=[("water", 2000)])
+    chat.clock[0] = chat.clock[0].replace(hour=23, minute=50)
+    if function == "edit_entry":
+        chat.send(**food(("Rice", 500, {})))
+        sent = {**sent, "entry_id": chat.said["ids"][0], "revision": 1}
+    began = db.utcnow()
+    answer = ok(call(chat.client, chat.token, function, **sent))
+    made = cards.example if function == "set_look" else cards.of
+    drawn = made(chat.uid, function, answer, began)
+    assert says in " ".join(texts(drawn["card"]))
+    chat.clock[0] += timedelta(minutes=20)
+    assert made(chat.uid, function, answer, began) == drawn
+
+
+@pytest.mark.parametrize("show, over", [("calories", "1w"), ("calories", "4w"), ("water", "1w"), ("weight", "4w")])
+def test_midnight_between_an_answer_of_figures_and_its_card_leaves_the_card_as_the_answer_was(chat, show, over):
+    before(chat, calorie_target_kcal=2300, things=[("water", 2000)])
+    for n in range(8):
+        eat(chat, n, 500 if n == 0 else 2000)
+        for sent in (water(500 if n == 0 else 2100), weigh(75 - n / 10)):
+            chat.send(**sent | {"date": ago(n)})
+            ok(chat.said)
+    chat.clock[0] = chat.clock[0].replace(hour=23, minute=50)
+    began = db.utcnow()
+    answer = ok(call(chat.client, chat.token, "get_figures", show=[show], over=over))
+    drawn = question_card.of(chat.uid, answer, None, [show], began=began)
+    assert "17 Dec" in " ".join(texts(drawn["card"]))
+    chat.clock[0] += timedelta(minutes=20)
+    assert question_card.of(chat.uid, answer, None, [show], began=began) == drawn
+
+
+def test_the_card_of_every_answer_has_the_day_its_call_began_on(ask, switched, monkeypatch):  # noqa: F811
+    seen = {}
+
+    def at_midnight(made):
+        def twice(account, function, *more):
+            there, switched[1][0] = switched[1][0], switched[1][0].replace(hour=23, minute=59)
+            more = (more[0], switched[1][0])
+            before_it = made(account, function, *more)
+            switched[1][0] += timedelta(minutes=2)
+            seen[function], switched[1][0] = (before_it, made(account, function, *more)), there
+            return before_it
+        return twice
+    monkeypatch.setattr(mcp_server, "CARDS", {name: (at_midnight(made), *more) for name, (made, *more) in mcp_server.CARDS.items()})
+    send = ask(cards=True)
+
+    def sent(name, /, **what):
+        answer = send("tools/call", name=name, arguments=what)
+        assert not answer.get("isError") and "error" not in answer["structuredContent"], answer
+        return answer["structuredContent"]
+    sent("update_settings", calorie_target_kcal=2300)
+    for n in (20, 13, 6, 0):
+        eaten = sent("write_log", items=[food(("Rice", 500, {}), n=n), weigh(80 - n / 10) | {"date": ago(n)},
+                                         {"kind": "lifts", "date": ago(n), "parts": [{"movement": "Back Squat", "weight_kg": 100 - n, "reps": 5}] * 3}])
+    sent("edit_entry", kind="food", entry_id=eaten["results"][0]["ids"][0], revision=1, details={"kcal": 600})
+    sent("set_goal", kind="bodyweight", target_value=75, target_date=ago(-30), weight_unit="kg")
+    sent("save_routine", name="Legs", lifts=[{"exercise": "Back Squat", "sets": 3, "reps": 5}])
+    sent("set_look", lead="protein")
+    sent("read_log", days=1)
+    sent("get_figures", show=["calories", "weight", "goals"], over="1w")
+    assert seen.keys() == mcp_server.CARDS.keys() and all("card" in one for one, _ in seen.values())
+    assert [name for name, (one, other) in seen.items() if one != other] == []

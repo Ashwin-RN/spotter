@@ -22,7 +22,7 @@ log_ = logging.getLogger("spotter.cards")
 FIRST_ENTRY = "Nothing logged yet. The first entry is where it starts"
 
 
-def of(user_id: int, function: str, out: dict, started_at: datetime) -> dict | None:  # noqa: ARG001 - every card is made of the same
+def of(user_id: int, function: str, out: dict, started_at: datetime | None) -> dict | None:
     """See the module notes. It never raises."""
     if "error" in out:
         return cards.NOTHING
@@ -31,7 +31,7 @@ def of(user_id: int, function: str, out: dict, started_at: datetime) -> dict | N
             user = s.get(User, user_id)
             if user is None:
                 return None
-            look, today = looks.of(s, user_id), users.today_for(user)
+            look, today = looks.of(s, user_id), users.today_for(user, started_at)
             if not look.draws("log"):
                 return cards.NOTHING
             common.own(s, user_id)

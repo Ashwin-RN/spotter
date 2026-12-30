@@ -10,8 +10,9 @@ one set of figures. Nothing is worked out here but how a line is cut and how hig
 - A line needs cards.POINTS points. With fewer it is its latest figure in words, as a thing with one entry is.
 - A graph is never less high than a few times the least change that matters (plots._line), so a small wobble stays small.
 
-of(user_id, out, question, show, then, wanted)
+of(user_id, out, question, show, then, wanted, began)
     out: the finished answer of get_figures. The others: as the call sent them. wanted: its card, False when the assistant wants none.
+    began: when the call began, whose day is today for all of the card, as cards.of has it.
     Returns None when the card cannot be worked out: the words go out as they are. cards.NOTHING when there is nothing to draw, for an
     answer with no figures, as talk or a refusal, and for a person who wants no cards. Else {"card": {parts, lines[, title], view, ask[, look]}}
     by its places (places.py, and docs/contracts/card-says.md for what stands where): a part for each thing, or one for where all their
@@ -42,7 +43,7 @@ What the answer draws is read first into its things (_part), and the parts of th
 import functools
 import logging
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 from app import around, calllog, db, formatting, pieces, plots, users
@@ -60,7 +61,7 @@ NO_CHANGE = "Nothing that Spotter holds changed around that day"
 OVERALL = ("goals", "trends")  # what asks how a person is doing, and of no one thing: one part, with a row for each
 
 
-def of(user_id: int, out: dict, question: str | None = None, show=None, then=None, wanted=None) -> dict | None:
+def of(user_id: int, out: dict, question: str | None = None, show=None, then=None, wanted=None, began: datetime | None = None) -> dict | None:
     """See the module notes. It never raises."""
     if wanted is False:
         return cards.NOTHING
@@ -75,16 +76,16 @@ def of(user_id: int, out: dict, question: str | None = None, show=None, then=Non
                 return None
             if "?" not in view:
                 return cards.NOTHING
-            today = users.today_for(user)
+            today = users.today_for(user, began)
             notes = memory.shared(s, user_id, today)
             common.own(s, user_id)  # their own lifts, as the answer read the question with them
         asked_for = by_name.given(user_id, notes, question, show)
         unsaid = memory.unsaid_of(notes) - asked_for
         ask = pieces.read_link(view.partition("?")[2], today)
         ask = ask and by_name.left(ask, unsaid)
-        ask = ask and page_reads.with_own_goals(user_id, ask, bears_on.leans)
-        eat = page_reads.to_eat(user_id, ask, unsaid) if ask and any(want.by == pieces.TO_EAT for want in ask.wants) else None
-        held = page_reads.shown(user_id, ask, card=True) if ask and (ask.wants or ask.questions) else None
+        ask = ask and page_reads.with_own_goals(user_id, ask, bears_on.leans, today)
+        eat = page_reads.to_eat(user_id, ask, unsaid, today) if ask and any(want.by == pieces.TO_EAT for want in ask.wants) else None
+        held = page_reads.shown(user_id, ask, card=True, today=today) if ask and (ask.wants or ask.questions) else None
         if held is None or isinstance(held, dict):
             return _alone(eat, view, look)
         drawn = {pieces.strip_of(read) for drawing in held.drawings if drawing.picture != "bars" for read in drawing.data}

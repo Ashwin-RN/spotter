@@ -2987,14 +2987,14 @@ def _merged(reads: Iterable[Read]) -> list[Read]:
     return list(out.values())
 
 
-def _open(user_id: int, work):
-    """work(session, user, today) on one snapshot, or no_account's refusal."""
+def _open(user_id: int, work, today: date | None = None):
+    """work(session, user, today) on one snapshot, or no_account's refusal. today: the day an answer had, for its card."""
     with db.new_session() as s:
         _snapshot(s)
         user = s.get(User, user_id)
         if user is None:
             return common.no_account()
-        return work(s, user, users.today_for(user))
+        return work(s, user, today or users.today_for(user))
 
 
 def pick(s, user, ask: Ask, *, today: date) -> list[tuple[Piece, str | None]]:
@@ -3102,7 +3102,7 @@ def _sets_asked(m: _Moment, drawings: list[pieces.Drawing]) -> dict[str, list[tu
     return {name: _last_sets(m, exercise) for name in lifts_asked & there if (exercise := m.exercise(name))}
 
 
-def with_own_goals(user_id: int, ask: Ask, leans: Callable[[str, Mapping], bool]) -> Ask:
+def with_own_goals(user_id: int, ask: Ask, leans: Callable[[str, Mapping], bool], today: date | None = None) -> Ask:
     """An ask of the goals beside things by their names, for a picture: in place of every goal, those of the things and of what they lean
     on, after them. leans(a thing's name, what a goal is of): whether the goal goes with that thing though it is of another. The goals a
     thing carries by itself (_goals_about) are not asked for again. Any other ask is as it came: the goals alone are all of them, and so
@@ -3122,7 +3122,7 @@ def with_own_goals(user_id: int, ask: Ask, leans: Callable[[str, Mapping], bool]
             _about(m, of[one]) in things or any(leans(thing, of[one]) for thing in things))]
         return replace(ask, closed=False, wants=(*(want for want in ask.wants if want.out or want in named),
                                                  *(pieces._want(f"goal:{one}") for one in more)))
-    return _open(user_id, work)
+    return _open(user_id, work, today)
 
 
 # ------------------------------------------------ for a card
@@ -3248,14 +3248,14 @@ def _long_enough(m: _Moment) -> Ask:
                  if _points_over(m, name, logged, over)[0] >= places.POINTS), ask)
 
 
-def to_eat(user_id: int, ask: Ask, unsaid: Collection[str]) -> dict | None:
+def to_eat(user_id: int, ask: Ask, unsaid: Collection[str], today: date | None = None) -> dict | None:
     """The part of a card that says how much to eat (reads_worked.to_eat_part). unsaid: what is not to be brought up."""
     def work(s, user, today):
         m = _Moment(s, user, ask, today)
         m.unsaid = frozenset(unsaid)
         held = reads_worked.to_eat(m)
         return held and reads_worked.to_eat_part(m, held)
-    return _open(user_id, work)
+    return _open(user_id, work, today)
 
 
 def _for_a_card(m: _Moment, drawings: list[pieces.Drawing]) -> dict:
@@ -3271,8 +3271,8 @@ def _for_a_card(m: _Moment, drawings: list[pieces.Drawing]) -> dict:
             "limits": tuple(m.known("limits", ()))}
 
 
-def shown(user_id: int, ask: Ask, *, card: bool = False) -> Shown | dict:
-    """card: with what only a card has."""
+def shown(user_id: int, ask: Ask, *, card: bool = False, today: date | None = None) -> Shown | dict:
+    """card: with what only a card has. today: the day its answer had."""
     def work(s, user, today):
         m = _Moment(s, user, ask, today)
         title, lead, drawings = _drawn(m, True)
@@ -3284,7 +3284,7 @@ def shown(user_id: int, ask: Ask, *, card: bool = False) -> Shown | dict:
                      users.now_for(user).strftime("%H:%M"), {x: m.link(x) for x in headed if x}, m.under,
                      m.whole.paragraphs if m.whole and lead == m.whole.summary else (), m.holes, _weighed(m), m.went, _sets_asked(m, drawings),
                      {pieces.read_name(r): _upper(" since ".join(went)) for d in drawings for r in d.data if (went := _along(m, r))}, **more)
-    return _open(user_id, work)
+    return _open(user_id, work, today)
 
 
 def read(user_id: int, ask: Ask, *, page: bool) -> tuple[str, str, list[pieces.Drawing]] | dict:

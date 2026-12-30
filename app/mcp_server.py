@@ -219,7 +219,7 @@ CARDS: dict[str, tuple[Callable[..., dict | None], str, str]] = {
     "set_look": (cards.example, card_page.ADDRESS, "example"), "log": (cards.of, card_page.ADDRESS, "log"), "edit_entry": (cards.of, card_page.ADDRESS, "log"),
     "set_goal": (plan_cards.of, card_page.ADDRESS, "log"), "save_routine": (plan_cards.of, card_page.ADDRESS, "log"),
     "get_log": (lambda account, name, answer, began: read_cards.of(account, name, answer, began, (_READ.get() or {}).get("card") is not False), card_page.ADDRESS, "question"),
-    "get_figures": (lambda account, _, answer, __: question_card.of(account, answer, *((_READ.get() or {}).get(name) for name in ("question", "show", "then", "card"))),
+    "get_figures": (lambda account, _, answer, began: question_card.of(account, answer, *((_READ.get() or {}).get(name) for name in ("question", "show", "then", "card")), began),
                     card_page.ANSWER_ADDRESS, "question")}
 # Each card's page, for the app that asks for its address: name, title, what it is, today's address, any older build's, the page.
 CARD_PAGES = (

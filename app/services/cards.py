@@ -1,7 +1,8 @@
 """What the logging card draws: the figures of what was just logged, beside the answer and never in it.
 
 of(user_id, function, out, started_at)
-    out: the finished answer of a write. started_at: when its call began (db.utcnow()).
+    out: the finished answer of a write. started_at: when its call began (db.utcnow()), whose day is today for all of the card: midnight
+    can fall between an answer and its card. So it is for the card of every answer (mcp_server.CARDS).
     Returns {"card": {parts, lines[, look]}} by its places (places.py, and docs/contracts/card-says.md for what stands where), or None
     when the figures cannot be read: the entry is saved by then and the words go out as they are, so nothing here may fail an answer.
     look: of a person with a look of their own (app/look.py). NOTHING where there is nothing to draw, and for a person who wants no
@@ -241,7 +242,7 @@ class _Card:
     def __init__(self, s, user, function: str, out: dict, started_at: datetime, look: Look = STANDARD, today: date | None = None):
         self.s, self.user, self.out, self.started_at, self.look = s, user, out, started_at, look
         self.did = VERBS.get(function, "logged")
-        self.today, self.units = today or users.today_for(user), users.units_for(user)
+        self.today, self.units = today or users.today_for(user, started_at), users.units_for(user)
         self.notes = memory.shared(s, user.id, self.today)
         self.unsaid = memory.unsaid_of(self.notes)  # said in no word and drawn in no graph
         self.undrawn = self.unsaid | look.unsaid  # a look is of the figures alone: a food named Protein Bar keeps its name
@@ -781,7 +782,7 @@ class _Card:
         if row["kind"] != food.KIND or entry.date != self.today:
             return None
         changed = {column for column, value in self._was(entry).items() if value != getattr(entry, column)}
-        return next((one.next for one in places.followed(self.s, self.user, entry.date, [entry], self.look, self.undrawn)
+        return next((one.next for one in places.followed(self.s, self.user, entry.date, [entry], self.look, self.undrawn, today=self.today)
                      if one.next and ("date" in changed or COLUMN_OF.get(one.row["id"]) in changed)), None)
 
     def _beside(self, line: dict) -> dict:
@@ -830,7 +831,7 @@ class _Card:
 
     def _food_part(self, first, new: list) -> tuple[dict | None, list]:
         mine = _of_kind(food.KIND, new)
-        return self._meal(first.date, mine, places.followed(self.s, self.user, first.date, new, self.look, self.undrawn)), mine
+        return self._meal(first.date, mine, places.followed(self.s, self.user, first.date, new, self.look, self.undrawn, today=self.today)), mine
 
     def _meal(self, on: date, mine: list, held: list) -> dict:
         """held: what the person follows of it. Its figure is what they put first, and the calories for who put nothing first."""
@@ -958,7 +959,7 @@ class _Card:
         id_, word, on = rules.link_name(first.kind), measurements.kind_word(first.kind), metrics.on_or_before(first.date, self.today)
         name = word + self._day_after(on)
         if first.kind in measure.ADDING:
-            held = [one for one in places.followed(self.s, self.user, first.date, mine, self.look, self.undrawn) if one.row["id"] == id_]
+            held = [one for one in places.followed(self.s, self.user, first.date, mine, self.look, self.undrawn, today=self.today) if one.row["id"] == id_]
             was, now = places.adds_up(self.s, self.user, first.kind, mine)
             say = functools.partial(measurements.shown, first.kind)
             return places.part(id_, name, whole.figure(now, rules.MEASUREMENTS[first.kind][0], say),
