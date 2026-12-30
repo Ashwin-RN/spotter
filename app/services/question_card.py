@@ -7,6 +7,7 @@ one set of figures. Nothing is worked out here but how a line is cut and how hig
 - What the person never wants brought up is not drawn either, unless they asked for it by name (by_name.py).
 - A thing carries its own goal. The goals beside a thing asked for by its name are those of it and of what it leans on
   (page_reads.with_own_goals), so a question on body weight does not draw a lift's. The words the assistant has keep every goal.
+- A line needs cards.POINTS points. With fewer it is its latest figure in words, as a thing with one entry is.
 - A graph is never less high than a few times the least change that matters (plots._line), so a small wobble stays small.
 
 of(user_id, out, question, show)
@@ -241,8 +242,18 @@ def _lines(reads: list, held, unsaid, sets) -> list[dict]:
                         "low": 0.0 if adds else float(low), "high": float(high),
                         "plans": [{"label": label, "points": _points(plan, functools.partial(_day, today=held.today))}
                                   for label, plan in zip(row["keys"], row["plans"])]})
+            logged = [point for point in points if _stands(point[1], total)]
+            if len(logged) < cards.POINTS:
+                out[-1] |= {"points": [], "breaks": [], "plans": [], "by": None,
+                            "latest": out[-1]["latest"] or ([logged[-1][2], when(logged[-1][0])] if logged else ["", ""])}
             first, says, own_sets = False, [], []  # said once, under the first
     return out
+
+
+def _stands(number, total: bool) -> bool:
+    """Whether a mark is a point: at least 1 entry stands behind it. A sum of what is done on some days is 0 only where nothing was.
+    Any other 0 is a figure somebody gave, such as a lift with no help."""
+    return number is not None and not (total and number == 0)
 
 
 def _points(points: list, when) -> list[list]:

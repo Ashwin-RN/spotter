@@ -62,7 +62,7 @@ EXAMPLE_FOOD = (("breakfast", "Oats and milk", "1 bowl", 490, (20, 70, 13)), ("l
 EXAMPLE_GOALS = {"calorie_target_kcal": 2000, "protein_target_g": 120, "carbs_target_g": 230, "fat_target_g": 70}
 EXAMPLE_LIFT, EXAMPLE_REPS = {"kg": (70, 72.5, 72.5, 75, 77.5, 80), "lb": (155, 160, 160, 165, 170, 175)}, 8  # a week apart
 LIFT_WEEKS, WEIGHT_WEEKS, LAST = 12, 4, 12  # how far back a lift's line goes, a weight's, and how many runs a pace's has
-LIFT_POINTS, POINTS = 4, 2  # the fewest points of a line: a lift has its sets to show in place of one
+POINTS = 5  # the fewest points of a line, on both cards: 2, 3 or 4 of a figure that only wobbles go straight up or down too often by chance
 NAMED = 4  # foods named in a note
 BESIDE, ALONE = 4, 12  # the most lines under a graph, and on a card with none
 TOLD = ("on track", "reached")  # a goal's status that says something. Without a date or a start there is none
@@ -688,7 +688,7 @@ class _Card:
     def _strength(self, name: str, history, on: date, passed: bool) -> dict | None:
         held, what, said = self._measured(name, history, on)
         days = held["days"]
-        if len(days) < LIFT_POINTS or on not in days:
+        if len(days) < POINTS or on not in days:
             return None
         way, every = 1 if held["better"] == "up" else -1, [row[0] for row in history.sets[name]]
         goal = next((g for g in self._goals(history) if g["kind"] == held["measure"].replace("estimated_max", "lift")
