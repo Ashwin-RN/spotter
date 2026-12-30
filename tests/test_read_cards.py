@@ -439,6 +439,28 @@ def test_2_readings_of_a_day_are_in_the_order_they_were_taken(chat):
     assert (held["figure"]["words"], held["was"]["words"]) == ("74.6 kg", "74.2 kg")
 
 
+def test_what_adds_up_is_never_read_off_as_where_it_was_and_where_it_is(chat):
+    for n in (3, 2, 1):
+        eat(chat, n, 1800, 90)
+        for ml in (500, 300):
+            chat.send(**water(ml), date=ago(n))
+            ok(chat.said)
+    card = read(chat, days=7)
+    assert [(held["name"], held.get("figure"), held.get("was"), held["words"]) for held in card["lines"]] == [("Water", None, None, "3 of 7 days logged")]
+
+
+def test_food_has_its_line_beside_something_else_of_the_same_days(chat):
+    before(chat, things=[("water", 2000)])
+    ok(looks.set_look(chat.uid, {"keep": True, "lead": "water"}, "claude"))
+    for n in range(1, 6):
+        chat.send(**water(1800), date=ago(n))
+        eat(chat, n, 900)
+        if n > 2:
+            said_of(chat, n, "part")
+    card = read(chat, days=7)
+    assert card["parts"][0]["id"] == "water" and [(held["name"], held["words"]) for held in card["lines"]] == [("Calories", "5 of 7 days logged")]
+
+
 # ================================================================ the same signs on a line of get_figures
 
 def asked(chat, **more):

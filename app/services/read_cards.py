@@ -305,8 +305,8 @@ class _Read:
             judged, met = self._met(thing)
             rests = "" if met and judged == len(thing.whole) else f"Average of {len(thing.whole)} full days"
             return self._line(thing.id, thing.name, average, ". ".join(filter(None, (rests, met))))
-        if thing.id not in map(rules.link_name, measure.ADDING) and thing.id not in places.COLUMN_OF or lead and lead.sums.keys() == thing.sums.keys():
-            return None
+        if thing.id not in map(rules.link_name, measure.ADDING) and thing.id not in places.COLUMN_OF or lead and {lead.id, thing.id} <= places.COLUMN_OF.keys():
+            return None  # read off by _kinds, or of the same food as the part, which has said its days
         return self._line(thing.id, thing.name, words=self._logged(thing))
 
     def _kinds(self, said: set[str]) -> list[dict]:
