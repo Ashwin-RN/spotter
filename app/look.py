@@ -21,7 +21,7 @@ FIELDS = ("colour", "hide", "lead", *ONE_OF)
 KEPT_AS = "look_"  # before a field's name, in the table of a person's answers
 DRAWS = {"always": ("log", "question"), "questions": ("question",), "never": ()}  # the cards that each choice of cards leaves
 GROUND = "#07080b"  # what every graph stands on: --ground in the sheets
-SEEN, APART, BEFORE = 6.0, 2.93, 4.39  # how far new stands out from the ground at least, how far before stands under new, and at most over the ground: gold on blue
+SEEN, APART, BEFORE = 6.0, 3.05, 4.39  # how far new stands out from the ground at least, how far before stands under new, and at most over the ground: gold on blue
 
 
 class Look(NamedTuple):

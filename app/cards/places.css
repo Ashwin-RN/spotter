@@ -1,0 +1,29 @@
+/* Both cards' sheet for a card by its places (docs/contracts/card-says.md), before each card's own. The names stand here once, each with
+   the standard look's value, and a rule reads a name and never a value: a look of a person's own gives other values for some of them.
+   What is worked out from a name, or stays the same in every look, is a length in a rule. Every rule stands under .places.
+
+   The signs, each a shape, so that it holds in any colour: filled is done, an outline is still to do, dashes are a goal, stripes cut
+   to the ground are over a limit, a torn end is a sum that is not whole, and the small peak is a new best.
+   ::before and ::after of a card, and ::before of a bar, stay unused: they are kept for a drawing of a later look. */
+:root {
+  /* colours, 1 job each */
+  --ground: #07080b; --ink: #f3f5f9; --soft: #b4b9c6; --mine: #ffc738; --before: #3270d5; --track: #23293a; --goal: #f1e8d2;
+  /* worked out from those, and no look's to give: the words on a filled set, the edge of an empty part, what tells of a touched part */
+  --on-mine: #17130a; --track-edge: #6a7387; --bubble: #20242f;
+  --letters: "Bebas Neue", system-ui, sans-serif;
+  /* the places in words */
+  --name-size: 24px; --name-bold: 400; --name-italic: normal; --name-capitals: none; --name-spacing: .02em; --name-colour: var(--ink);
+  --answer-size: 60px; --answer-bold: 400; --answer-italic: normal; --answer-capitals: none; --answer-spacing: .01em; --answer-colour: var(--ink); --answer-shadow: none;
+  --compared-size: 18px; --compared-bold: 400; --compared-italic: normal; --compared-capitals: none; --compared-spacing: .02em; --compared-colour: var(--soft);
+  --next-size: 24px; --next-bold: 400; --next-italic: normal; --next-capitals: none; --next-spacing: .02em; --next-colour: var(--ink);
+  --note-size: 18px; --note-colour: var(--soft); --label-size: 16px; --label-colour: var(--soft);
+  /* the card, and the parts of a picture */
+  --card-corners: 16px; --card-border: 0 solid transparent; --card-shadow: none; --card-side: 24px;
+  --set-corners: 3px; --set-border: 0 solid transparent; --set-todo-corners: 3px; --set-todo-border: 2px solid var(--soft);
+  --bar-corners: 3px; --bar-border: 0 solid transparent; --bar-height: 22px; --track-border: 1.5px;
+  --line-width: 3.4px; --point-size: 18px; --row-colour: var(--track); --mark-width: 3px;
+  --movement-pace: .7s;
+}
+
+/* An empty part always has its outline: its fill alone stands 1.4 from the ground, which is hard to see. */
+.places .meter { background: var(--track); box-shadow: inset 0 0 0 var(--track-border) var(--track-edge); }

@@ -15,7 +15,8 @@
       return CLOSED.forEach((height, i) => setTimeout(() => parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { height } }, '*'), i * APART));
     }
     for (const name of worn) root.removeProperty(name);
-    worn = Object.keys(card.look?.names ?? {});
-    for (const name of worn) root.setProperty(name, card.look.names[name]);
+    const names = card.look?.names ?? {}, all = names['--field'] ? { ...names, '--before': names['--field'] } : names; // 1 colour by its 2 names, one in each drawing
+    worn = Object.keys(all);
+    for (const name of worn) root.setProperty(name, all[name]);
   });
 }
