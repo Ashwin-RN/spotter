@@ -76,8 +76,8 @@ Written 29 December 2026. What was decided: [own-look](contracts/own-look.md). `
 |---|---|
 | A colour | It takes gold's place on both cards. What came before is the same hue, darker. One too dark to be seen is made just light enough |
 | Left out | Calories, protein, carbs or fat is off the card after a meal and off a correction's line. At least 1 stays |
-| Leads | That figure is the large one, and its dial is the first |
-| Bar | The day's food is bars in place of dials |
+| Leads | That figure is the large one, and its bar is the first |
+| Dial | The day's calories go round a dial, where they have a target. Everything else stays a bar |
 | Short | The card after a log has no graph. A meal says what is left of what leads |
 | Questions only, or never | The answer says `nothing`, and the page draws nothing |
 

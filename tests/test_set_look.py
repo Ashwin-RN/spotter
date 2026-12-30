@@ -85,8 +85,8 @@ def test_its_page_gives_every_input(send):
 
 def test_the_export_says_a_look_in_words_and_it_is_no_health_data(send):
     person = only_user().id
-    said(send, colour="#2ec27e", chart="bar", keep=True)
-    said(send, chart="dial", keep=True)
+    said(send, colour="#2ec27e", chart="dial", keep=True)
+    said(send, chart="bar", keep=True)
     assert web.holds_health_data(person) is False
     kept = list(csv.reader(io.StringIO(services.export_data(person)["files"]["your_answers.csv"])))
     assert [row[:2] for row in kept[1:]] == [["Look of the cards: colour", "#2ec27e"], ["Look of the cards: the day so far", "standard"]]

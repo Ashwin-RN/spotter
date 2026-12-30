@@ -69,3 +69,5 @@ A person with no choice gets the bytes they got before. Each choice is seen on b
 - Settings has Your look, a row a choice, each through `set_look`, and one button back while a choice is not the standard one.
 - Package 5, the cues, is not built.
 - The choice between a dial and a bar was first called `day`. It is `chart`, since `day` is a date in every other function.
+
+**30 December 2026, the bar is the standard and the dial is the choice.** `chart` is kept as `dial`, and has no answer for a bar. The table above and decisions 2 and 7 say the old way round. The dial is for the calories alone, where they have a target, on the card after a meal and on Today. Past a limit it is cut into stripes in the colour each part has, with no red. It has no needle.

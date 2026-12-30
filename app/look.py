@@ -16,7 +16,7 @@ from typing import NamedTuple
 from app import rules
 
 COUNTED = {"calories": "food", "protein": "protein", "carbs": "carbs", "fat": "fat"}  # what a meal counts: its figure, by the name a limit has for it
-ONE_OF = {"chart": ("dial", "bar"), "size": ("full", "short"), "cards": ("always", "questions", "never")}  # the standard one first
+ONE_OF = {"chart": ("bar", "dial"), "size": ("full", "short"), "cards": ("always", "questions", "never")}  # the standard one first
 FIELDS = ("colour", "hide", "lead", *ONE_OF)
 KEPT_AS = "look_"  # before a field's name, in the table of a person's answers
 DRAWS = {"always": ("log", "question"), "questions": ("question",), "never": ()}  # the cards that each choice of cards leaves
@@ -28,7 +28,7 @@ class Look(NamedTuple):
     colour: str | None = None
     hide: tuple[str, ...] = ()
     lead: str = "calories"
-    chart: str = "dial"
+    chart: str = "bar"
     size: str = "full"
     cards: str = "always"
 

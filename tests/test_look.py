@@ -19,10 +19,10 @@ def test_no_choice_is_the_standard_look_and_sends_nothing():
 @pytest.mark.parametrize("field, value, kept", [
     ("colour", "#2EC27E", "#2ec27e"), ("colour", "2ec27e", "#2ec27e"), ("colour", "standard", None),
     ("hide", ["protein"], "protein"), ("hide", ["fat", "protein", "fat"], "protein fat"), ("hide", "carbs", "carbs"),
-    ("lead", "Protein", "protein"), ("lead", "calories", None), ("chart", "bar", "bar"), ("chart", "dial", None),
+    ("lead", "Protein", "protein"), ("lead", "calories", None), ("chart", "dial", "dial"), ("chart", "bar", None),
     ("size", "short", "short"), ("size", "full", None), ("cards", "never", "never"), ("cards", "questions", "questions"), ("cards", "always", None)])
 def test_a_choice_is_kept_by_its_own_word_and_the_standard_one_as_nothing(field, value, kept):
-    other = {"colour": "#ff0000", "hide": "calories", "lead": "fat", "chart": "bar", "size": "short", "cards": "never"}[field]
+    other = {"colour": "#ff0000", "hide": "calories", "lead": "fat", "chart": "dial", "size": "short", "cards": "never"}[field]
     held = look.STANDARD if kept else look.of({field: other})  # so that it is a change
     assert held.asked({field: value}) == ({field: kept}, [])
     assert held.asked({}) == ({}, []) and look.of({field: kept}).asked({field: value}) == ({}, [])
@@ -65,7 +65,7 @@ def test_the_last_word_wins_between_leaving_out_and_leading():
     now = look.of({"hide": "protein"})
     assert now.asked({"lead": "protein"}) == ({"lead": "protein", "hide": None}, [])
     assert look.of({"lead": "protein"}).asked({"hide": ["protein"]}) == ({"hide": "protein", "lead": None}, [])
-    assert now.asked({"chart": "bar"}) == ({"chart": "bar"}, [])
+    assert now.asked({"chart": "dial"}) == ({"chart": "dial"}, [])
 
 
 def test_leaving_out_adds_up_from_one_chat_to_the_next_and_show_brings_back():

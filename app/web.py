@@ -571,7 +571,7 @@ ANSWER_ROWS = {"next_step": ("Next steps in training", {"no": "Only my numbers",
 # A person's own look (app/look.py), a row a choice with one thing to pick: (its field, its name, {a choice: (its words, its line)}).
 LOOK_ROWS = (
     ("lead", "First on a meal", {"calories": ("Calories", ""), "protein": ("Protein", ""), "carbs": ("Carbs", ""), "fat": ("Fat", "")}),
-    ("chart", "The day so far", {"dial": ("Dial", "Your calories go round a dial."), "bar": ("Bar", "Your calories are a bar, like the rest.")}),
+    ("chart", "The day so far", {"bar": ("Bar", "Your calories are a bar, like the rest."), "dial": ("Dial", "Your calories go round a dial.")}),
     ("size", "After you log", {"full": ("Full card", "What you logged, with its bars, sets or graph."), "short": ("Short card", "What you logged, in words. A lift keeps its sets.")}),
     ("cards", "When a card comes", {"always": ("Always", "After you log, and when an answer has something to draw."),
                                     "questions": ("With an answer", "No card comes after you log."), "never": ("Never", "Your AI answers in words alone.")}))

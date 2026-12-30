@@ -120,35 +120,66 @@ const places = (() => {
   });
 
   /** One thing over the day: its name, its figure against its target, and its bar. With no target, or a sum nobody knows, the words are all. */
-  function counted(row, i) {
+  function counted(row, i, dial) {
     const { day, target, side } = row, drawn = target && day.value != null;
+    if (drawn && dial && row.id === 'calories') return make('li', 'count round', ...round(row), ...small(day.note));
     const e = make('li', 'count', make('p', 'pair-up', make('span', '', row.name), drawn ? against(day, target, side) : make('b', '', day.words)));
     if (drawn) {
       const { whole, parts, at } = cut(row), way = make('div', 'meter', ...pieces(parts)), box = make('div', i ? 'reach' : 'reach first', way);
       way.style.setProperty('--goal-at', `${at * 100}%`);
       way.classList.toggle('full', at < 1);
       e.append(box);
-      if (row.entries?.length) meals(box, way, row, whole);
+      const pick = make('i', 'touched');
+      if (row.entries?.length) way.append(pick);
+      meals(box, row, whole, x => { const r = way.getBoundingClientRect(); return (x - r.left) / r.width; }, (from, to) => { pick.style.left = `${from * 100}%`; pick.style.right = `${100 - to * 100}%`; });
     }
     e.append(...small(day.note));
     return e;
   }
-  /** What a bar is made of, meal by meal, for a hand on it: told over the words above, so nothing moves and no finger covers it. */
-  function meals(box, way, { name, day, target, side, entries }, whole) {
+  const RUNS = 1.2, FROM = -200, TURN = 220, INNER = 71, OUTER = 93, TOOTH = 4; // a dial runs to 1.2 times its target. Its start and its sweep, in degrees, and its 2 edges and what is torn off its end, in a box 200 wide
+  const on = (far, radius) => { const at = (FROM + far * TURN) * Math.PI / 180; return `${(100 + radius * Math.cos(at)).toFixed(2)} ${(100 + radius * Math.sin(at)).toFixed(2)}`; };
+  const shape = (name, d) => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'path'); e.setAttribute('class', name); e.setAttribute('d', d); return e; };
+  const across = (far, inner, outer) => `M${on(far, inner)}L${on(far, outer)}`;
+  const sweep = (from, to, radius, back) => `A${radius} ${radius} 0 ${+((to - from) * TURN > 180)} ${back ? 0 : 1} ${on(back ? from : to, radius)}`;
+  /** A stretch of a dial between 2 shares of its way. torn: its end is torn off, as a bar's is. */
+  const band = (from, to, torn) => `M${on(from, OUTER)}${sweep(from, to, OUTER)}${torn ? [1, 2, 3].map(i => `L${on(i % 2 ? Math.max(from, to - TOOTH / TURN) : to, OUTER - i * (OUTER - INNER) / 4)}`).join('') : ''}L${on(to, INNER)}${sweep(from, to, INNER, true)}Z`;
+  /** The day's calories round a dial, for who chose one: the same parts as a bar's. Its sum stands inside it. */
+  function round(row) {
+    const { day, target, side } = row, whole = target.value * RUNS, far = v => between(0, v / whole, 1), aim = far(target.value), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    let sum = 0;
+    const parts = cut(row).parts.filter(([, name]) => name !== 'empty').map(([long, name]) => [far(sum), far(sum += long), name]).filter(([from, to]) => to > from);
+    svg.setAttribute('viewBox', '0 0 200 137');
+    svg.append(shape('way-round', band(0, 1)), ...parts.map(([from, to, name]) => shape(name, band(from, to, name.includes('torn')))));
+    svg.append(shape('tenths', Array.from({ length: 11 }, (_, i) => (i + 1) / 10).filter(x => x !== 1).map(x => across(x / RUNS, INNER, OUTER)).join('')));
+    svg.append(...parts.filter(([, , name]) => name.includes('starts')).map(([from]) => shape('start', across(from, INNER, OUTER))));
+    svg.append(...parts.filter(([, , name]) => name.includes('beyond')).map(([from, to]) => shape('stripes', `M${on(from, 82)}${sweep(from, to, 82)}`)));
+    svg.append(shape('under-target', across(aim, INNER - 1, OUTER + 1)), shape('target-at', across(aim, INNER - 5, OUTER + 6)));
+    svg.setAttribute('aria-hidden', 'true');
+    const said = against(day, target, side), [now, ...of] = said.childNodes, box = make('div', 'reach', svg, make('div', 'inside-it', make('b', '', now), make('span', 'label', ...[...of].map(x => x.textContent)))), pick = shape('touched-arc', '');
+    if (row.entries?.length) svg.append(pick);
+    meals(box, row, whole, (x, y) => {
+      const r = svg.getBoundingClientRect(), at = Math.atan2(y - r.top - r.width / 2, x - r.left - r.width / 2) * 180 / Math.PI;
+      return ((at > 90 ? at - 360 : at) - FROM) / TURN;
+    }, (from, to) => pick.setAttribute('d', band(between(0, from, 1), between(0, to, 1))));
+    return [box];
+  }
+  /** What a bar or a dial is made of, meal by meal, for a hand on it: told over the words above, so nothing moves and no finger covers it.
+      share: how far along it a place on the screen lies. put: marks a stretch of it. */
+  function meals(box, { name, day, target, side, entries }, whole, share, put) {
+    if (!entries?.length) return;
     let sum = 0;
     const ends = entries.map(x => sum += known(x.figure)), n = entries.length, least = Math.min(whole / 16, whole / n), from = [0, ...ends].slice(0, n);
     // Each part is found where it is drawn, moved only so far that each has room for a finger, one that added nothing too.
     for (let i = n - 1, next = whole; i >= 0; i--) next = from[i] = Math.min(from[i], next - least);
-    const pick = make('i', 'touched'), told = make('div', 'told-over');
-    way.append(pick);
+    const told = make('div', 'told-over');
     box.append(told);
-    const find = x => { const r = way.getBoundingClientRect(), v = between(0, (x - r.left) / r.width, 1) * whole; return Math.max(0, from.findLastIndex(f => f <= v)); };
+    const find = (x, y) => { const v = between(0, share(x, y), 1) * whole; return Math.max(0, from.findLastIndex(f => f <= v)); };
     touch(box, `${name}: ${kept(day.words)} ${SIDE[side]} ${kept(target.words)}`, n, find, i => {
       const x = entries[i];
       box.classList.toggle('is-touched', !!x);
       if (!x) return '';
       const start = ends[i - 1] ?? 0, foods = x.rows.map(([what, much, figure]) => make('li', '', make('span', '', what, make('small', '', much && ` ${much}`)), make('b', '', figure)));
-      pick.style.left = `${start / whole * 100}%`; pick.style.right = `${100 - ends[i] / whole * 100}%`;
+      put(start / whole, ends[i] / whole);
       const list = make('ul', '', ...foods), room = () => told.getBoundingClientRect().top >= box.closest('.panel').getBoundingClientRect().top + 6;
       told.replaceChildren(make('p', 'pair-up', make('span', '', x.name), make('b', '', x.figure.words)), list);
       for (let shown = foods.length; !room() && shown > 1;) { // it stays on the card: what has no room is counted
@@ -159,8 +190,8 @@ const places = (() => {
       return kept([`${x.name}, ${x.figure.words}`, ...x.rows.map(r => r.filter(Boolean).join(', '))].join('. '));
     });
   }
-  function bars({ rows, more }) {
-    const list = make('ul', 'counts', ...rows.map(counted));
+  function bars({ rows, more }, stood, of, dial) {
+    const list = make('ul', 'counts', ...rows.map((r, i) => counted(r, i, dial)));
     if (more) list.append(make('li', '', ...rest(more.count, more.rows.map(r => over(r) ? `${r.name} (over)` : r.name), more.rows.filter(r => r.target).map(r => {
       const stub = make('i', over(r) ? 'stub beyond' : 'stub', make('i'));
       stub.firstChild.style.width = `${Math.min(1, known(r.day) / r.target.value) * 100}%`;
@@ -329,7 +360,7 @@ const places = (() => {
   const list = ({ rows }) => [make('ul', 'entries', ...rows.map(r => make('li', '', r)))];
 
   const PICTURES = { bars, sets, line, path, amounts, list };
-  const picture = (p, stood, of, row, own) => place('picture', 'div', ...(own ? [own] : PICTURES[p?.kind]?.(p, stood, of) ?? []), ...(row ? [row] : []));
+  const picture = (p, stood, of, row, own, dial) => place('picture', 'div', ...(own ? [own] : PICTURES[p?.kind]?.(p, stood, of, dial) ?? []), ...(row ? [row] : []));
   /** What stands of a lift is told under its sets, found by its id, and not a second time over the picture: [by id, the rest]. */
   function apart({ compared: rows }, p) {
     const drawn = new Set(p?.kind === 'sets' ? [...p.rows, ...(p.more?.rows ?? [])].map(r => r.id) : []), is = r => drawn.has(r.id);
@@ -353,11 +384,11 @@ const places = (() => {
   const next = rows => place('next', 'div', ...rows.map(r => make('p', '', r.words)));
 
   /** One thing by its places. picture: whether its picture has room. row: what stands under the picture, or in its place where it has none.
-      own: a picture that a card draws itself. */
-  function part(p, { picture: room = true, row, own } = {}) {
+      own: a picture that a card draws itself. dial: whether the person chose a dial for their calories. */
+  function part(p, { picture: room = true, row, own, dial } = {}) {
     const drawn = room ? p.picture : undefined, [stood, left] = apart(p, drawn);
     const e = make('section', 'thing', ...place('name', 'h3', p.name), ...place('answer', 'p', make('span', '', p.answer.words)),
-      ...(p.note ? [make('p', 'aside', ...peak(p.best), p.note)] : []), ...(p.answer.note ? [make('p', 'aside', p.answer.note)] : []), ...compared(left), ...picture(drawn, stood, p, row, own), ...next(p.next));
+      ...(p.note ? [make('p', 'aside', ...peak(p.best), p.note)] : []), ...(p.answer.note ? [make('p', 'aside', p.answer.note)] : []), ...compared(left), ...picture(drawn, stood, p, row, own, dial), ...next(p.next));
     e.dataset.id = p.id;
     return e;
   }
@@ -374,8 +405,8 @@ const places = (() => {
     joined(l.words, l.was && `Was ${l.was.words}`, l.day && `${l.day.words} today`, l.left?.words), l.best)))] : [];
 
   /** A whole card. Each part is a card by itself, as 2 examples are, and the lines stand on the last. */
-  function card({ parts, lines: others }) {
-    const all = parts.length ? parts.map(p => [part(p)]) : [[]];
+  function card({ parts, lines: others, look }) {
+    const all = parts.length ? parts.map(p => [part(p, { dial: look?.chart === 'dial' })]) : [[]];
     all.at(-1).push(...lines(others));
     const e = make('article', 'places', ...all.map(of => make('div', 'panel', ...of)));
     e.setAttribute('aria-label', 'Spotter');

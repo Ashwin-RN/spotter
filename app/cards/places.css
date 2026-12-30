@@ -78,6 +78,23 @@
 .places .stub > i { display: block; height: 100%; background: var(--before); }
 .places .stub.beyond > i { background: repeating-linear-gradient(135deg, var(--before) 0 3px, var(--ground) 3px 5px); }
 
+/* the day's calories round a dial, for who chose one: the parts, the mark and the stripes are a bar's */
+.places .round { text-align: center; }
+.places .round > .reach { width: 232px; max-width: 100%; margin: 4px auto 0; padding: 0; }
+.places .round svg { display: block; width: 100%; overflow: visible; }
+.places .round path { fill: none; stroke: var(--ground); }
+.places .round .way-round { fill: var(--track); stroke: var(--track-edge); stroke-width: var(--track-border); }
+.places .round :is(.earlier, .added) { fill: var(--fill); stroke: none; }
+.places .round .tenths { stroke-width: 1.6px; }
+.places .round .start { stroke-width: 2.5px; }
+.places .round .stripes { stroke-width: 24px; stroke-dasharray: 3 4; }
+.places .round .under-target { stroke-width: 8px; }
+.places .round .target-at { stroke: var(--goal); stroke-width: 4px; stroke-dasharray: 6 3; }
+.places .round .touched-arc { display: none; stroke: var(--ink); stroke-width: 2px; }
+.places .round .is-touched .touched-arc { display: block; }
+.places .inside-it { position: absolute; left: 0; right: 0; top: 45%; pointer-events: none; }
+.places .inside-it > b { display: block; font-size: 38px; line-height: 1; color: var(--ink); }
+
 /* sets: a block each, filled where it is done and an outline where it is still to do */
 .places .lifts { --high: 36px; --wide: 46px; --cut: var(--name-size); display: grid; gap: 14px; }
 .places .lift { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; }

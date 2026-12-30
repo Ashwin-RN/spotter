@@ -2511,6 +2511,7 @@ def test_the_day_shows_food_by_meal_with_each_source_and_the_numbers(client, fed
 def test_a_target_shows_target_and_remaining_and_add_back_shows_net(client, fed):
     uid = only_user().id
     services.update_settings(uid, {"calorie_target_kcal": 2200}, "web")
+    services.set_look(uid, {"chart": "dial", "keep": True}, "web")
     food = eaten_of(day_of(client, fed["today"]))
     assert food["under"][0] == "Target 2,200 kcal" and food["below"] == []
     assert food["left"] == "1,740 kcal left"
@@ -3659,6 +3660,7 @@ def test_food_that_totals_zero_is_a_day_with_food(client):
 def test_the_line_under_the_number_is_the_target_and_the_dial_says_what_is_left(client, target, eaten, line, left):
     sign_in(client)
     uid = only_user().id
+    services.set_look(uid, {"chart": "dial", "keep": True}, "web")
     if target is not None:
         assert "error" not in services.update_settings(uid, {"calorie_target_kcal": target}, "web")
     assert "error" not in services.log_food(uid, {"entries": [{"description": "Thali", "kcal": eaten}]}, "claude")
@@ -4036,6 +4038,7 @@ def test_each_total_shows_by_its_condition(client, estimate, target, add_back):
     uid = only_user().id
     changes = {"add_back_exercise_kcal": add_back, **({"calorie_target_kcal": target} if target else {})}
     assert "error" not in services.update_settings(uid, changes, "web")
+    services.set_look(uid, {"chart": "dial", "keep": True}, "web")
     entries = [{"description": "Thali", "kcal": 1500}] + ([{"description": "Lassi", "kcal": 500, "estimated": True, "portion": "1"}]
                                                           if estimate else [])
     assert "error" not in services.log_food(uid, {"entries": entries}, "claude")
@@ -4068,6 +4071,7 @@ def test_over_target_the_dial_says_over(client):
     sign_in(client)
     uid = only_user().id
     services.update_settings(uid, {"calorie_target_kcal": 1000}, "web")
+    services.set_look(uid, {"chart": "dial", "keep": True}, "web")
     services.log_food(uid, {"entries": [{"description": "Thali", "kcal": 1160}]}, "claude")
     page = day_of(client, today_of(only_user()).isoformat())
     assert "-160" not in page and eaten_of(page)["left"] == "160 kcal over"

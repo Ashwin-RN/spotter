@@ -662,6 +662,56 @@ def test_the_body_has_a_shade_for_how_much_and_the_words_of_each_muscle(deck):
     assert behind.locator("svg.body").count() == 0 and said(behind, "[data-id=muscles]") == "Muscles Biceps: 16.5 sets"
 
 
+# ================================================================ the dial, for who chose one
+
+ROUND = {"look": {"chart": "dial"}}
+AT = """share => { // what of the dial is drawn on top at a share of its way, its goal at 5 sixths, in the middle of the band
+  const at = (-200 + share * 220) * Math.PI / 180, dial = document.querySelector('.round svg'), p = new DOMPoint(100 + 82 * Math.cos(at), 100 + 82 * Math.sin(at));
+  return [...dial.querySelectorAll('.way-round, .earlier, .added')].filter(e => e.isPointInFill(p)).at(-1)?.classList[0]; }"""
+
+
+def test_a_dial_is_for_the_calories_alone_and_only_where_they_have_a_target(deck):
+    rows = [row("Protein", 100, 60, 130, "reach"), row(), row("Water", 500, 0, 2000, "reach")]
+    unknown = {**row(), "day": {"value": None, "unit": "kcal", "words": "not known", "estimated": 0, "without": 1, "of": 1}}
+    shapes = [day_of(*rows) | ROUND, day_of(*rows), day_of(rows[0], rows[2]) | ROUND, day_of({k: v for k, v in row().items() if k not in ("target", "side")}) | ROUND, day_of(unknown) | ROUND]
+    frames = deck(shapes)
+    assert [(f.locator(".round svg").count(), f.locator(".meter").count()) for f in frames] == [(1, 2), (0, 3), (0, 2), (0, 0), (0, 0)]
+    assert frames[0].eval_on_selector_all(".count", "all => all.map(e => e.matches('.round'))") == [False, True, False]  # it stands where its row stands
+    assert said(frames[0], ".round") == "1,000 of at most 2,000 kcal"
+
+
+def test_a_dial_is_as_long_as_the_day_and_its_mark_stands_at_5_sixths(deck):
+    cases = [(row(), {.2: "earlier", .3: "added", .45: "way-round", .9: "way-round"}), (row(day=2200, before=1500), {.6: "earlier", .7: "added", .9: "added", .95: "way-round"}),
+             (row(day=9000, before=2100), {.85: "earlier", .95: "added", .999: "added"}), (row(day=0, before=0), {.01: "way-round"})]
+    for (given, places_), frame in zip(cases, deck([day_of(c[0]) | ROUND for c in cases]), strict=True):
+        assert {share: frame.evaluate(AT, share) for share in places_} == places_, given
+        assert frame.evaluate(FAULTS) == []
+    mark = "() => { const p = document.querySelector('.target-at'), a = p.getPointAtLength(0); return (Math.atan2(a.y - 100, a.x - 100) * 180 / Math.PI + 200) / 220; }"
+    assert deck([day_of(row()) | ROUND])[0].evaluate(mark) == pytest.approx(5 / 6, abs=.002)
+
+
+def test_past_a_limit_a_dial_has_the_stripes_of_a_bar_and_no_red(deck):
+    shapes = [row(), row(day=2300, before=1500), row(day=2300, before=2200), row(day=2300, before=1500, side="reach"), row(day=1500, before=600, without=1)]
+    frames = deck([day_of(s) | ROUND for s in shapes])
+    assert [f.locator(".round .stripes").count() for f in frames] == [0, 1, 2, 0, 0] and [f.locator(".round .torn").count() for f in frames] == [0, 0, 0, 0, 1]
+    for frame in frames:
+        assert "229, 73, 45" not in str(frame.eval_on_selector_all(".round path", "all => all.map(e => [getComputedStyle(e).fill, getComputedStyle(e).stroke])"))
+    assert frames[1].eval_on_selector(".stripes", "e => getComputedStyle(e).strokeDasharray") != "none"
+
+
+def test_a_dial_that_is_touched_tells_its_meals_and_nothing_moves(deck):
+    frame = deck([ALL["cards: 1 meal"] | ROUND])[0]
+    tall, dial, told = deck.tall[0], frame.locator(".round [role=slider]"), frame.locator(".round .told-over")
+    assert dial.get_attribute("aria-valuetext").replace("\u00a0", " ") == "Calories: 2,000 kcal of at most 2,300 kcal" and not told.is_visible()
+    box = dial.bounding_box()
+    deck.tab.mouse.move(box["x"] + 16, box["y"] + box["height"] - 12)  # where the day starts, at the foot on the left
+    first = frame.locator(".round .touched-arc").get_attribute("d")
+    assert told.inner_text().startswith("Breakfast") and told.bounding_box()["y"] >= frame.locator(".panel").bounding_box()["y"]
+    deck.tab.mouse.move(box["x"] + box["width"] - 16, box["y"] + box["height"] - 12)  # and past its end, on the right
+    assert told.inner_text().startswith("This dinner") and frame.locator(".round .touched-arc").get_attribute("d") != first
+    assert frame.evaluate("Math.ceil(document.getElementById('root').getBoundingClientRect().height)") == tall
+
+
 # ================================================================ what both cards do, whatever they draw
 
 STANDARD = {"mine": "rgb(255, 199, 56)", "before": "rgb(50, 112, 213)"}
@@ -765,7 +815,7 @@ def test_a_lift_with_no_line_yet_has_its_figure_and_sessions_and_no_graph(deck):
 
 
 @pytest.mark.parametrize("card, of", [(lambda: graph([(1, 80), (3, 85), (12, 90)]), "a line"), (lambda: graph([(1, 80), (3, 85), (12, 90)], adds=True), "bars"),
-                                      (lambda: ALL["cards: 1 meal"], "a day")], ids=["a line", "bars", "a day"])
+                                      (lambda: ALL["cards: 1 meal"], "a day"), (lambda: ALL["cards: 1 meal"] | ROUND, "a dial")], ids=["a line", "bars", "a day", "a dial"])
 def test_a_finger_reads_a_graph_and_the_same_tap_again_lets_it_go(chromium, card, of):
     tab = chromium.new_page(viewport={"width": 358, "height": 900}, reduced_motion="reduce", has_touch=True)
     tab.evaluate(CHAT, [cards.PAGE, {"content": [], "_meta": {cards.KEY: {"card": card()}}}, {}, None])

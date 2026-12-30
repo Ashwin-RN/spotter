@@ -44,10 +44,10 @@ def names(tile):
 def test_an_example_keeps_nothing_and_a_yes_keeps_only_what_was_named(chat):
     said = ok(looks.set_look(chat.uid, {"colour": "#2ec27e"}, "claude"))
     assert said["dry_run"] is True and said["look"]["colour"] == "#2ec27e" and rows(chat.uid) == {}
-    assert "dry_run" not in pick(chat.uid, colour="#2ec27e") and pick(chat.uid, chart="bar")["changed"] == ["chart"]
-    assert rows(chat.uid) == {"look_colour": "#2ec27e", "look_chart": "bar"}
+    assert "dry_run" not in pick(chat.uid, colour="#2ec27e") and pick(chat.uid, chart="dial")["changed"] == ["chart"]
+    assert rows(chat.uid) == {"look_colour": "#2ec27e", "look_chart": "dial"}
     with db.new_session() as s:
-        assert looks.of(s, chat.uid) == look.Look(colour="#2ec27e", chart="bar")
+        assert looks.of(s, chat.uid) == look.Look(colour="#2ec27e", chart="dial")
 
 
 def test_what_was_sent_is_left_as_it_was(chat):
@@ -114,9 +114,9 @@ def test_no_choice_leaves_the_card_as_it_was(chat):
 def test_the_colours_and_the_bar_go_with_the_figures(chat):
     chat.settings(**GOALS)
     before = chat.tile(**MEAL)
-    pick(chat.uid, colour="#2ec27e", chart="bar")
+    pick(chat.uid, colour="#2ec27e", chart="dial")
     chat.send(**{**MEAL, "allow_repeat": True})
-    assert chat.card["look"] == {"names": look.names("#2ec27e"), "chart": "bar"} and names(chat.card["tiles"][0]) == names(before)
+    assert chat.card["look"] == {"names": look.names("#2ec27e"), "chart": "dial"} and names(chat.card["tiles"][0]) == names(before)
 
 
 def test_what_is_left_out_is_on_no_meal_s_card_nor_on_a_correction_s_line(chat):
@@ -289,9 +289,9 @@ def test_a_look_that_can_not_be_read_is_the_standard_one(chat, monkeypatch):
 
 def test_an_example_is_a_meal_and_a_lift_that_say_what_they_are(chat):
     chat.settings(**GOALS)
-    said, card = show(chat, colour="#2ec27e", chart="bar")
+    said, card = show(chat, colour="#2ec27e", chart="dial")
     meal, lift = card["tiles"]
-    assert card["apart"] and card["look"] == {"names": look.names("#2ec27e"), "chart": "bar"}
+    assert card["apart"] and card["look"] == {"names": look.names("#2ec27e"), "chart": "dial"}
     assert all(tile["name"].startswith("Example: ") for tile in card["tiles"]) and names(meal) == ["Calories", "Protein"]
     assert meal["figure"] == "592 kcal" and lift["trail"]["passed"] and rows(chat.uid) == {}
 
