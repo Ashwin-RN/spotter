@@ -104,7 +104,7 @@ A figure never gives way. The line for who hears a card (`text`) has no most.
 | How much to eat | What to eat, what that rests on, and the ways |
 | Talk, a delete, an answer with no part and no line | `nothing` |
 
-`nothing` closes the box: the page asks for a height of 1, and then of 0.
+`nothing` closes the box: the page asks for a height of 1, and then of 0. An assistant that reads figures to answer talk says so with `card` false on `get_figures`, and nothing is drawn. Where it does not say so, the card comes.
 
 ## How much to eat
 
@@ -126,7 +126,7 @@ A figure never gives way. The line for who hears a card (`text`) has no most.
 | No goal, one that is reached, or a gain with no day it can reach | What they burn, 1,200 at the least | That it holds their weight |
 | Under 5 of the last 7 days of food count, or under 5 weigh-ins in the 28 days | What the goal needs, 1,200 at the least | What to log |
 | They eat under 1,200 | 1,200 | Is all of the food logged? |
-| The gap is inside the swings | What they eat now | Nothing to change |
+| The gap is inside the swings, or it is under 50 kcal and there is no way to the goal | What they eat now | Nothing to change |
 | No way that can be counted on | What they eat now | The day that gets them there as they eat now, else a doctor |
 | Else | The food way | The ways |
 
@@ -142,3 +142,4 @@ A figure never gives way. The line for who hears a card (`text`) has no most.
 - **The food of 1 meal is 1 thing, with its sum,** also where a message sent the foods apart.
 - **What a person never wants brought up takes itself off a card, and nothing beside it.** With no calories, a meal keeps its protein. A goal that names such a figure is in no place, and is not counted.
 - **What a person typed is whole sentences too,** beside something else as by itself. Only a first sentence that is too long is cut, at a word.
+- **2 lines above were added:** how an assistant says that nothing is to be drawn, and a gap under 50 kcal with no way to the goal. Both were built so from the start.
