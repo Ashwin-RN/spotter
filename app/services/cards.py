@@ -187,7 +187,7 @@ def _top(name: str, sets: list[dict], units) -> tuple:
     return max(every, key=size), say, size, weighed
 
 
-def _top_figure(name: str, sets: list[dict], units) -> dict:
+def top_figure(name: str, sets: list[dict], units) -> dict:
     """The same as a card's figure: "80 kg", "9 reps"."""
     top, say, size, weighed = _top(name, sets, units)
     if weighed:
@@ -196,14 +196,14 @@ def _top_figure(name: str, sets: list[dict], units) -> dict:
     return places.done(size(top), unit, say(top))
 
 
-def placed_sets(id_: str, name: str, sets: list[dict], units, unsaid=frozenset()) -> dict:
-    """Some sets of one lift as a row of a picture: {id, name, figure, text, blocks}, from drawn_sets. Every one is done."""
+def placed_sets(id_: str, name: str, sets: list[dict], units, unsaid=frozenset(), todo: bool = False) -> dict:
+    """Some sets of one lift as a row of a picture: {id, name, figure, text, blocks}, from drawn_sets. todo: whether they are still to do."""
     drawn, blocks = drawn_sets(name, sets, units, unsaid), []
     for one, block, under in zip(sets, drawn["blocks"], drawn["under"]):
         rows = [part["row"] for part in one["parts"]]
         first = under[0] or (_on(name, units, rows[0]) if any(under) else "")  # a drop steps down from something
         plain = isinstance(block, str)
-        blocks.append({"words": block if plain else block["parts"][0][0], "weight": rows[0].weight_kg or 0, "todo": False,
+        blocks.append({"words": block if plain else block["parts"][0][0], "weight": rows[0].weight_kg or 0, "todo": todo,
                        "under": ", ".join(filter(None, (first, *under[1:]))),
                        **({} if plain else {"says": block["says"], "steps": block["parts"]})})
     return {"id": id_, "name": places.cut(name), "figure": drawn["figure"], "text": drawn["text"], "blocks": blocks}
@@ -1112,15 +1112,15 @@ class _Card:
                 firsts.append(name)
             if last := self._last(name, on, history):
                 day, before = last
-                compared.append({"id": id_, "name": places.cut(name), "now": _top_figure(name, held, self.units),
-                                 "was": _top_figure(name, before, self.units), "when": self._day(day), "best": hit is not None})
+                compared.append({"id": id_, "name": places.cut(name), "now": top_figure(name, held, self.units),
+                                 "was": top_figure(name, before, self.units), "when": self._day(day), "best": hit is not None})
         aims = [g for g in self._goals(history) if g["exercise"] in names] if on == self.today else []
         next_, picture = places.aims(aims, self.units, self.today, named=len(names) > 1), places.sets(rows)
         if len(names) == 1:
             name, = names
             note = self._best_words(name, bests[name], session, history) if name in bests else "Your first one logged" if firsts else ""
             was = [{"kind": "before", "words": f"{one['was']['words']} on {one['when']}"} for one in compared]
-            top = _top_figure(name, self._whole(name, sets, session), self.units)
+            top = top_figure(name, self._whole(name, sets, session), self.units)
             return places.part(rows[0]["id"], name + self._day_after(on), {**top, "words": rows[0]["figure"]}, was, next_, picture,
                                subjects.without(note, self.unsaid)), [session]
         done = sum(len(row["blocks"]) for row in rows)

@@ -129,7 +129,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, bears_on, by_name, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, looks, meaning, memory, question_card, routines, weight
+from app.services import asks, bears_on, by_name, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, looks, meaning, memory, plan_cards, question_card, routines, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -217,6 +217,7 @@ WITH_ITEMS = ("log", "edit_entry", "restore_entry")
 # most accounts it only gives a link.
 CARDS: dict[str, tuple[Callable[..., dict | None], str, str]] = {
     "set_look": (cards.example, card_page.ADDRESS, "example"), "log": (cards.of, card_page.ADDRESS, "log"), "edit_entry": (cards.of, card_page.ADDRESS, "log"),
+    "set_goal": (plan_cards.of, card_page.ADDRESS, "log"), "save_routine": (plan_cards.of, card_page.ADDRESS, "log"),
     "get_figures": (lambda account, _, answer, __: question_card.of(account, answer, *((_READ.get() or {}).get(name) for name in ("question", "show", "then"))),
                     card_page.ANSWER_ADDRESS, "question")}
 # Each card's page, for the app that asks for its address: name, title, what it is, today's address, any older build's, the page.
@@ -2432,6 +2433,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         title="Set or change a goal",
         description=words["set_goal"],
         annotations=WRITE,
+        meta=card("set_goal"),
     )
     async def set_goal(
         kind: Annotated[str | None, Field(
@@ -2934,6 +2936,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         title="Save a routine",
         description=words["save_routine"],
         annotations=SETTING,
+        meta=card("save_routine"),
     )
     async def save_routine(
         name: Annotated[str, Field(

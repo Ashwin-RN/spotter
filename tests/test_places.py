@@ -11,7 +11,7 @@ import pytest
 from app import db, formatting, whole, worked
 from app.look import Look
 from app.models import User
-from app.services import bears_on, cards, memory, page_reads, places, question_card, targets
+from app.services import bears_on, cards, memory, page_reads, places, plan_cards, question_card, targets
 from tests.card_shape import SPOILED, faults
 from tests.test_by_name import never
 from tests.test_cards import ago, call, chat, food, run, texts, weigh  # noqa: F401 - fixtures
@@ -611,3 +611,80 @@ def test_what_is_not_to_be_brought_up_is_no_way_and_no_calorie_card(diary):  # n
     ok(memory.save(uid, {"text": "Never bring up cardio", "kind": "limit", "about": ["body"], "lasts": "until changed", "unsaid": ["cardio"]}, "web"))
     [part] = eating(uid)["parts"]
     assert [one["way"] for one in part["next"]] == ["food"] and "cardio" not in " ".join(texts(part))
+
+
+# ================================================================ a goal set, a routine saved
+
+def planned(chat, function="set_goal", **what):
+    """The part of the card beside a goal or a routine, held to the shape. None where there is nothing to show."""
+    chat.said = call(chat.client, chat.token, function, **what)
+    card = plan_cards.of(chat.uid, function, chat.said, None)
+    assert card["nothing"] is True  # what the page draws until it draws from card
+    if "card" not in card:
+        return None
+    assert not faults(json.loads(json.dumps(card["card"])), TODAY)
+    [one] = card["card"]["parts"]
+    return one
+
+
+def test_a_goal_set_has_its_day_where_they_are_a_path_and_the_pace(chat):  # noqa: F811
+    chat.send(**weigh(80))
+    set_ = planned(chat, kind="bodyweight", target_value=77, target_date=ago(-60))
+    assert set_ == {"id": "weight", "name": "Goal", "answer": {"words": "Body weight 77 kg by 15 Feb"}, "compared": [{"kind": "now", "words": "80 kg now"}],
+                    "next": [{"kind": "pace", "words": "0.35 kg a week"}], "picture": {"kind": "path", "start": 80, "now": 80, "goal": 77}}
+
+
+@pytest.mark.parametrize("what, answer, now, next_, path", [
+    (dict(kind="lift", exercise="Bench Press", target_value=120), "Bench Press 120 kg", "93.3 kg now", "26.7 kg to go", True),
+    (dict(kind="cardio_best", exercise="run", distance_km=5, target_value=25, target_date=ago(-60)), "Outdoor Run 5 km in 25:00 by 15 Feb", "30:00 now", "35 seconds a week", True),
+    (dict(kind="lift", exercise="Bench Press", target_value=60), "Bench Press 60 kg", "93.3 kg now", "Goal reached: Bench Press 60 kg", True),
+    (dict(kind="measurement", measurement_kind="waist", target_value=80), "Waist 80 cm", None, "Nothing logged yet. The first entry is where it starts", False),
+    (dict(kind="climb", scale="V", grade="V5"), "Climb V5", None, "Nothing logged yet. The first entry is where it starts", False),
+    (dict(kind="bodyweight", aim="between", low=78, high=82), "Body weight must stay between 78 kg and 82 kg", "80 kg now", None, False),
+    (dict(amount_of="protein", target_value=130), "130 g of protein a day or more", None, None, False)])
+def test_every_kind_of_goal_says_itself_and_what_is_next(chat, what, answer, now, next_, path):  # noqa: F811
+    chat.send(items=[weigh(80), run(5, 30), chat.lifts("Bench Press", 80)])
+    held = planned(chat, **what)
+    assert (held["answer"]["words"], words(held["compared"]), words(held["next"])) == (answer, [now] if now else [], [next_] if next_ else [])
+    assert ("picture" in held) is path
+
+
+def test_a_goal_closed_refused_or_in_words_alone_has_nothing(chat):  # noqa: F811
+    planned(chat, kind="lift", exercise="Bench Press", target_value=100)
+    assert planned(chat, goal_id=chat.said["id"], revision=chat.said["revision"], status="dropped") is None
+    assert planned(chat, text="Feel strong") is None and planned(chat, kind="lift") is None and "error" in chat.said
+    planned(chat, amount_of="protein", target_value=130)
+    assert words(planned(chat, amount_of="protein", target_value=140)["compared"]) == ["130 g before"]
+    assert planned(chat, amount_of="protein", status="dropped") is None
+
+
+PUSH = [{"exercise": "Overhead Press", "sets": 3, "reps": 8, "weight_kg": 52.5}, {"exercise": "Dip", "sets": 3, "reps": 10},
+        {"exercise": "Plank", "sets": 2, "time_s": 60}, {"exercise": "Outdoor Run", "minutes": 20}]
+
+
+def test_a_routine_has_its_sets_still_to_do_and_the_last_time_beside(chat):  # noqa: F811
+    chat.send(items=[chat.lifts("Overhead Press", 50, n=3), run(5, 30, n=3)])
+    saved = planned(chat, "save_routine", name="Push day", lifts=PUSH)
+    assert (saved["id"], saved["name"], saved["answer"], saved["next"]) == (f"routine:{chat.said['id']}", "Routine saved", {"words": "Push day"}, [])
+    rows = saved["picture"]["rows"]
+    assert [(row["name"], row["figure"], row["text"], len(row["blocks"])) for row in rows] == [
+        ("Overhead Press", "52.5 kg", "3 × 8 at 52.5 kg", 3), ("Dip", "10 reps", "3 × 10", 3), ("Plank", "60 s", "2 × 60 s", 2), ("Outdoor Run", "20 min", "20 min", 1)]
+    assert all(block["todo"] is True for row in rows for block in row["blocks"])
+    assert [(row["id"], row["was"]["words"], row.get("sets"), row["when"]) for row in saved["compared"]] == [
+        ("lift:overhead-press", "50 kg", "3 × 5 at 50 kg", "14 Dec"), ("activity:outdoor-run", "30 min", None, "14 Dec")]
+
+
+def test_a_routine_of_many_lifts_shows_4_and_says_how_many_more(chat):  # noqa: F811
+    names = ["Bench Press", "Dip", "Back Squat", "Pull-Up", "Overhead Press", "Deadlift", "Leg Press"]
+    held = planned(chat, "save_routine", name="All of it", lifts=[{"exercise": name, "sets": 3, "reps": 5} for name in names])["picture"]
+    assert len(held["rows"]) == 4 and held["more"]["count"] == 3
+
+
+def test_a_person_who_wants_no_card_has_none_of_these(chat):  # noqa: F811
+    pick(chat.uid, cards="never")
+    assert planned(chat, kind="lift", exercise="Bench Press", target_value=100) is None
+
+
+def test_a_goal_on_what_is_not_to_be_brought_up_has_no_card(chat):  # noqa: F811
+    never(chat, "weight")
+    assert planned(chat, kind="bodyweight", target_value=77) is None

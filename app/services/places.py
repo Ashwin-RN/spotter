@@ -118,7 +118,7 @@ def _blocks(blocks: list[dict]) -> list[dict]:
     if len(blocks) <= BLOCKS:
         return blocks
     rest = blocks[BLOCKS - 1:]
-    return [*blocks[:BLOCKS - 1], {"words": f"+{len(rest)}", "weight": max(block["weight"] for block in rest), "under": "", "todo": False}]
+    return [*blocks[:BLOCKS - 1], {"words": f"+{len(rest)}", "weight": max(block["weight"] for block in rest), "under": "", "todo": rest[0]["todo"]}]
 
 
 def line(points: list[list], small, breaks: Iterable[dict] = (), goal: dict | None = None, name: str = "", adds: bool = False,
