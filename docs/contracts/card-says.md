@@ -1,0 +1,135 @@
+# What a card says: the contract
+
+**Goal: a card holds the answer to what was just said, in the same 5 places every time, and every figure on it is Spotter's.**
+
+Written 30 December 2026. The code: `app/services/places.py` has the shape and the most of each, `cards.py` the card after a log, `question_card.py` the card of a question, `plan_cards.py` the card of a goal or a routine, `reads_worked.py` the card of how much to eat, `app/whole.py` a figure and how much of it is known. The examples: 88 made-up cards in `tests/fixtures/card_says/`. `tests/card_shape.py` works every sum of a card out again, and holds the examples and the cards of the tests to this page.
+
+It is handed over under 1 key, `card`, beside the fields that the pages draw from today. When the pages draw from `card` alone, those go.
+
+## Rules over all
+
+1. The card works out no number. Each figure comes with its words. A bare number only places a mark, and stands in 1 measure for the whole picture. It is never read out. Pounds are in the words.
+2. A place with nothing true to say is left out, or is an empty list where this page says "always". It is never a 0 or a dash.
+3. 1 shape for every kind of record. No field, and no line of code, names a kind of food, lift or substance.
+4. What the person never wants brought up is on no card.
+
+| What | Most | Past it |
+|---|---|---|
+| A name | 64 letters | Cut at a word, with "…". The chat has the whole |
+| Any other words | 110 letters | Said shorter. A sentence is never cut |
+| Rows in `compared`, `bars`, `sets` | 5 | The first 4, and `more` with the count and the rest |
+| Sets in a row | 12 | 11, and a block with "+4" for the rest |
+| Lines | 4 under a picture, 12 on a card with none | The last one names the rest |
+| `next` | 3 | |
+
+A figure never gives way. The line for who hears a card (`text`) has no most.
+
+## A card
+
+`card` is `{"nothing": true}`, or:
+
+| Field | Holds |
+|---|---|
+| `parts` | 1 part for a log, a goal, a routine, how much to eat, "how am I doing". Up to 4 for a question that names several things |
+| `lines` | The other things of a message, 1 line each: `{mark, name, figure, day, was, left, words}`. A correction, or a try that did not go in, is a line beside something else, and a part when it is alone |
+| `title`, `view`, `ask`, `look` | The title of several parts, the page's address, what a button sends, the person's own look |
+
+**A part** has `id`, `name`, `answer`, `compared` and `next` always, `picture` and `note` when there is one, and no other field. `id` is the name `get_figures` has for the thing, or the row's own id, since a person can rename a thing. `note` is 1 short line that the answer cannot stand without.
+
+## A figure
+
+`{value, unit, words, estimated, without, of}`, and `note`.
+
+| Field | Is |
+|---|---|
+| `value` | The number, or empty when it is not known. Never 0 for "not known" |
+| `unit`, `words` | As the person has them: "80 kg", "2 pills", "no help" |
+| `estimated` | How much of `value` is an estimate, in the same unit |
+| `without`, `of` | How many entries have no figure, out of how many |
+| `note` | There when `estimated` or `without` is over 0 and there is a number: "Estimated", "1 of 5 not known" |
+
+- What a thing holds can be an estimate. What the person did never is: a weight, reps, minutes, a weigh-in.
+- The same figure in 2 places of a card is the same in all its fields.
+- What is left or over from a sum that is not whole starts with "about". Never "at least" or "at most".
+
+## The places
+
+**`answer`** is a figure, or `{words}`. For a log it is what was logged now.
+
+**`compared`** has 0 to 5, each words or a row.
+- Words: `{kind, words}`, of `before`, `since`, `target`, `now`, `eaten`, `burned`, `training`, `changed`.
+- The last 3 sessions of a lift asked for by itself, the latest first: `{kind: "session", words, when, figure, text, blocks}`. `blocks` are those of a picture of `sets`. `words` are for a card that draws none.
+- A row: `{id, name, now, was, when, sets, best, target, side, stands, left}`. `was` is the last one of an earlier day.
+- A target whose bar is in the picture is not said here again.
+
+**`next`** has 0 to 3 of `{kind, words}`, of `left`, `over`, `goal`, `stands`, `program`, `pace`, `nearest`, `way`, `keep`, `log`, `find`, `sure`, `ask`. The first matters most. An answer that ends at a limit or at "not known" always has 1. A goal's words say what they measure when that is not the large figure. No card says that a person is behind.
+
+**`side` and `stands`:** `side` is `reach` or `under`, from the target. `stands` is `left`, `reached` or `over`. Only `under` can be `over`. A day that is closed under its limit is `reached`, with no `left`.
+
+**The order of a person's things:** what they put first, then what has a target or was asked for, then the rest. `places.followed` is the 1 function that says so.
+
+## The pictures
+
+| `kind` | Holds |
+|---|---|
+| `bars` | `rows` of what adds up over the day |
+| `sets` | `rows` of `{id, name, figure, text, blocks}`. A block is `{words, weight, under, todo}`. `todo` is true for a set still to do |
+| `line` | `lines`, and `periods` |
+| `path` | `start`, `now`, `goal`: numbers, to place 3 marks |
+| `amounts` | `rows` of `{name, number, words}` |
+| `body`, `list` | The muscles, and entries in words |
+
+**A row of `bars`:** `{id, name, before, this, day, target, side, stands, left, entries}`. `this` is all of the message. `day` is the day's sum. `before` is left out on the first of the day. With no target `target`, `side`, `stands` and `left` are left out.
+
+**`more`** in `bars` and `sets`: from 6 rows on, `{count, rows}` with the others.
+
+**A `line`:** `{name, points, each, low, high, breaks, gaps, adds, by, goal, plans}`.
+- `points`: `[day, number or empty, words, the day in words]`. `each`: what 1 mark is of, `day`, `week` or `month`. `adds`: bars from 0. `by`: what a mark is an average of.
+- `breaks`: `[{after, words}]`, `after` the place of the last mark before the break.
+- **`gaps`:** words for the empty marks of what adds up: "3 days have nothing logged", "1 day may not be complete". Where a mark is a week it is "2 weeks have nothing logged", and where it is of several months, over 5 years, "3 bars have nothing logged". What counts every day has a mark for each day or week between the first and the last. What is done on some days has no gap for a day without it. A day inside a break is not counted.
+
+**A line needs 5 points.** Fewer: no `picture`. A point is a mark that at least 1 entry stands behind. A true 0 is a point.
+
+**`periods`:** `{list: [[id, words]], chosen}`. A period is in the list if it has 5 points and holds logged days that no shorter one in the list holds. With under 2 in the list it is left out. A person who named a period gets that one. If they named none and theirs has too few points, they get the next longer one that has enough.
+
+## Which card
+
+| What came | Card |
+|---|---|
+| A log | The first thing of the message with something to draw is the part. The rest are lines |
+| What adds up over a day | The day with its bars |
+| A reading, or a session with figures of its own | Its line, or its sets for a lift |
+| A goal that is set, a routine that is saved | The goal with its path, the routine with its sets still to do |
+| A question | What its words ask for, and what the assistant named. "Goals" beside a named thing draws only the goals of that thing |
+| How much to eat | What to eat, what that rests on, and the ways |
+| Talk, a delete, an answer with no part and no line | `nothing` |
+
+`nothing` closes the box: the page asks for a height of 1, and then of 0.
+
+## How much to eat
+
+| Step | Rule |
+|---|---|
+| What the goal needs | What they burn (`metrics.maintenance`) and the goal's pace at 7,700 kcal a kilo |
+| The gap | That, less the food of the last 7 days that count |
+| Normal swings | The scatter of their own weigh-ins round their straight line. A gap inside it is nothing to change |
+| Food | In steps of 50 from what they eat, to the side of the need that keeps the goal's day. Never under 1,200 |
+| Movement | More minutes a week of the cardio they log the most minutes of. (MET - 1) x 1.05 x body weight an hour. Walking for an activity with no MET, and for a person with no cardio |
+| The most movement | 300 minutes a week with all the cardio they do already. A minute at 6 MET or more counts as 2 |
+| Both | Half the gap each, each to its own limit |
+| The day | With food alone 1 day, said with "around". With minutes always from `day` to `late`: `late` counts half of the movement's calories, which can be up to 50% out |
+| A gain | Food alone |
+
+| Case, from the top the first that fits | Large figure | `next` |
+|---|---|---|
+| What they burn is not known | "Not known yet" | What to log |
+| No goal, one that is reached, or a gain with no day it can reach | What they burn, 1,200 at the least | That it holds their weight |
+| Under 5 of the last 7 days of food count, or under 5 weigh-ins in the 28 days | What the goal needs, 1,200 at the least | What to log |
+| They eat under 1,200 | 1,200 | Is all of the food logged? |
+| The gap is inside the swings | What they eat now | Nothing to change |
+| No way that can be counted on | What they eat now | The day that gets them there as they eat now, else a doctor |
+| Else | The food way | The ways |
+
+- A figure under 1,500 has the doctor's words in `note`. Nobody is told a figure to eat under 1,200.
+- What exercise burns is on no card. "3 workouts and 85 minutes of cardio a week are in it" is in `compared`.
+- "Look again in 3 weeks" is `worked.LOOK_AGAIN`.
