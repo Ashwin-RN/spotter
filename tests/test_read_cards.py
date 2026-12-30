@@ -405,6 +405,20 @@ def test_a_meal_dated_after_today_is_in_today_s_sum_as_in_its_meals(chat):
     assert [held["figure"]["value"] for held in card["lines"]] == [500, 700]
 
 
+def test_midnight_between_the_read_and_the_card_leaves_the_days_as_they_were_read(chat):
+    before(chat, calorie_target_kcal=2300)
+    for n in range(1, 7):
+        eat(chat, n, 2000)
+    eat(chat, 0, 500)
+    chat.clock[0] = chat.clock[0].replace(hour=23, minute=59)
+    began = db.utcnow()
+    week, day = (ok(log.get_log_page(chat.uid, climbs=True, **asked)) for asked in ({"days": 7}, {}))
+    chat.clock[0] += timedelta(minutes=2)
+    [one], [today] = (read_cards.of(chat.uid, "get_log", answer, began)["card"]["parts"] for answer in (week, day))
+    assert (one["answer"]["words"], words(one["compared"])) == ("2,000 kcal a day", ["Average of 6 full days", "Target met on 6 of 6 days"])
+    assert graph(one)["going"] is True and graph(one)["names"][-1] == "Today" and (today["name"], today["answer"]["words"]) == ("Today", "1,800 kcal left")
+
+
 # ================================================================ the same signs on a line of get_figures
 
 def asked(chat, **more):

@@ -238,10 +238,10 @@ def sets_of(rows: list, units) -> list[dict]:
 class _Card:
     """One answer's card, with the day, the units and the unsaid figures it is worked out in."""
 
-    def __init__(self, s, user, function: str, out: dict, started_at: datetime, look: Look = STANDARD):
+    def __init__(self, s, user, function: str, out: dict, started_at: datetime, look: Look = STANDARD, today: date | None = None):
         self.s, self.user, self.out, self.started_at, self.look = s, user, out, started_at, look
         self.did = VERBS.get(function, "logged")
-        self.today, self.units = users.today_for(user), users.units_for(user)
+        self.today, self.units = today or users.today_for(user), users.units_for(user)
         self.notes = memory.shared(s, user.id, self.today)
         self.unsaid = memory.unsaid_of(self.notes)  # said in no word and drawn in no graph
         self.undrawn = self.unsaid | look.unsaid  # a look is of the figures alone: a food named Protein Bar keeps its name

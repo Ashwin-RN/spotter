@@ -1,7 +1,8 @@
 """What the card draws beside a read of the log: the days that were read, and nothing else.
 
 of(user_id, function, out, started_at, card=True) -> as cards.of has it
-    out: the finished answer of get_log. card: false where the assistant said that nothing is to be drawn. It never raises.
+    out: the finished answer of get_log. started_at: when the read began, whose day is today for all of the card: midnight can fall
+    before it is drawn. card: false where the assistant said that nothing is to be drawn. It never raises.
 
 A read of days draws what it has a figure for. 1 day is drawn by its things, and several by their days. What is on neither is a line each,
 said as the card after a log says it (cards._Card). With nothing to draw, nothing is drawn.
@@ -16,7 +17,7 @@ from typing import NamedTuple
 
 from sqlalchemy import select
 
-from app import calllog, day_rules, db, formatting, measure_store, metrics, rules, whole
+from app import calllog, day_rules, db, formatting, measure_store, metrics, rules, users, whole
 from app.look import STANDARD, figure_of
 from app.models import User
 from app.services import (
@@ -27,7 +28,7 @@ log_ = logging.getLogger("spotter.cards")
 LEAST = 4  # full days that an average needs (library/data.md)
 
 
-def of(user_id: int, function: str, out: dict, started_at: datetime, card: bool = True) -> dict | None:  # noqa: ARG001
+def of(user_id: int, function: str, out: dict, started_at: datetime | None, card: bool = True) -> dict | None:  # noqa: ARG001
     """See the module notes."""
     if "error" in out or not card:
         return cards.NOTHING
@@ -40,7 +41,7 @@ def of(user_id: int, function: str, out: dict, started_at: datetime, card: bool 
             if not look.draws("question"):
                 return cards.NOTHING
             common.own(s, user_id)
-            drawn = _Read(s, user, look, out).drawn()
+            drawn = _Read(s, user, look, out, users.today_for(user, started_at)).drawn()
             return {"card": cards.worded(drawn)} if drawn else cards.NOTHING
     except Exception as error:  # noqa: BLE001 - the words go out as they are
         log_.error("A card could not be worked out: %s.", calllog.crash_text(error))
@@ -93,10 +94,10 @@ class _Thing(NamedTuple):
 
 
 class _Read:
-    def __init__(self, s, user, look, out: dict):
+    def __init__(self, s, user, look, out: dict, today: date):
         self.s, self.user, self.look = s, user, look
         # All that a read holds is what its card is about, so all of it is new to the log's card, which says each entry.
-        self.log = cards._Card(s, user, "log", {"results": []}, datetime.min.replace(tzinfo=UTC), look)
+        self.log = cards._Card(s, user, "log", {"results": []}, datetime.min.replace(tzinfo=UTC), look, today)
         self.today, self.undrawn = self.log.today, self.log.undrawn
         self.first, self.last = (min(date.fromisoformat(out[end]), self.today) for end in ("from", "to"))
         self.days = [self.first + timedelta(days=n) for n in range((self.last - self.first).days + 1)]
