@@ -7,7 +7,7 @@ Written 28 December 2026, from the code. If you change how a goal is kept, worke
 - A person says what they want, in one place, and Spotter files it. Nobody chooses a kind, and nothing is refused for having no number.
 - A figure to reach, by a date or with none: 8 kinds, such as a lift, a body weight, a waist or a time over a distance.
 - A figure to keep: one limit not to pass, or a range.
-- An amount for each day or week: calories, protein, carbs, fat, steps, sleep, water, workouts and cardio minutes. Calories are so much or less, the others so much or more.
+- An amount for each day or week: calories, protein, carbs, fat, steps, sleep, water, workouts and cardio minutes. Each target is so much or less, or so much or more, as the person said. With nothing said, calories are so much or less, and so much or more while a goal to gain weight is open. All the others are so much or more.
 - Words with no number, such as "get abs": a note, while the person has notes on. With notes off nothing is kept, and the answer says so.
 - A person's weight is the latest weigh-in, everywhere it is said. A smoothed line is used only inside sums, such as the calories that keep a weight, and is never shown as a weight.
 - A body weight or measurement goal is reached the day one entry shows the target, and stays reached.
@@ -19,7 +19,7 @@ Written 28 December 2026, from the code. If you change how a goal is kept, worke
 |---|---|
 | 1. What was sent decides the place: an amount, words, or a goal by its kind | `app/services/filing.py` |
 | 2. A goal is a row of `plan_goal`, and each change of it a row of `plan_change` | `app/services/goals.py` |
-| 3. The 9 amounts are the rows of `OF`: the name, whether the person wants so much or less, or so much or more, and whether it is for a day or a week. Each past day is judged by the amount it had | `app/services/targets.py` |
+| 3. The 9 amounts are the rows of `OF`: the name, whether it is so much or less, or so much or more, when the person said neither, the kind of goal that turns this, and whether it is for a day or a week. Only calories have one: a goal to gain weight. `Aims.side` says which side holds on a day. Each past day is judged by the amount and the side it had | `app/services/targets.py` |
 | 4. Where a goal stands: `goal_numbers` for one to reach, `limit_numbers` for one to keep. Each kind is a row of `KINDS` | `app/services/goals.py` |
 | 5. When a goal may be reached, and whether by its date | `app/finish.py` |
 | 6. The words: `plan_line`, `progress_line`, `headline` and `told` | `app/services/goals.py` |

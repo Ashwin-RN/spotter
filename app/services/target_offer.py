@@ -160,6 +160,11 @@ def made(s, user: User, today: date) -> Offer | None:
     return Offer(settings, tuple(says)) if says else None
 
 
+def may_say(s, user: User, today: date, words: str | None) -> str | None:
+    """The words, None where the person asked never to hear of what they are about."""
+    return words if words and not subjects.quiet(words, memory.unsaid(s, user.id, today)) else None
+
+
 def question(s, user: User, today: date, part: str) -> Offer | None:
     if targets.aim(user, "food") is not None or (targets.aim(user, "protein") is not None or _asked(s, user, CALORIES) if part == PROTEIN
                                                 else not _may_have_enough(s, user, today)):

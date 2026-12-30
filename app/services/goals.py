@@ -2242,7 +2242,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
         if errors:
             return rules.combine(errors)
 
-        offer = None
+        offer = turned = None
         if goal is None:
             own = {**own, "aim": aim, **limits} if limits else own
             goal = Goal(user_id=user.id, kind=kind, exercise_id=exercise.id if exercise else None,
@@ -2294,8 +2294,10 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                 if _open_goals(s, user.id) >= GOALS_OPEN:  # D37: a new goal past the cap
                     return too_many_goals()
                 goal.start_value, goal.direction = start, direction
+                stood = targets.turning(s, user, today, kind)
                 s.add(goal)
                 s.flush()
+                turned = targets.turned(stood, targets.turning(s, user, today, kind))
                 offer = _further(goal, loaded, today, units) if there and by == "claude" else None
                 for g in same:
                     warnings.append(f"There is already an open goal {_text(g, units)} (id {g.id}). Both are kept. "
@@ -2344,6 +2346,9 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
         if by == "claude" and KINDS[goal.kind].food_leads and aimed and progress and progress["status"] != "reached":
             from app.services import target_offer  # here, not above: it reads the goals
             offer = target_offer.at_goal(s, user, today)
+        if turned:  # what they have already comes before what they could set
+            from app.services import target_offer
+            offer = target_offer.may_say(s, user, today, turned) or offer
         if offer:
             out["offer"] = offer
         if goal.status != "open":
@@ -2567,6 +2572,37 @@ def _stood(g, changes: list, day: date, user) -> SimpleNamespace:
     if closed is None and held["status"] != "open" and g.status == held["status"] and g.closed_at:
         closed = _day_of(g.closed_at, user)
     return SimpleNamespace(**held, exercise=g.exercise, closed_on=closed if held["status"] != "open" else None)
+
+
+def turns(s, user, kind: str, today: date) -> list[tuple[date, bool]]:
+    """(a day, whether the newest open goal of this kind went up from then on), in order. A limit goes no way (aim_of). A goal's way is
+    the one it was set with (_begun), so a weigh-in past its target turns nothing."""
+    rows = [g for g in s.scalars(select(Goal).where(*goals_of(user.id), Goal.kind == kind)
+                                 .options(selectinload(Goal.exercise)).order_by(Goal.id)) if aim_of(g) == REACH]
+    if not rows:
+        return []
+    loaded = load_numbers(s, user.id, today, rows) if any(_details(g).get(FIRST) for g in rows) else {}
+    ways = {g.id: (_begun(g, loaded, today) if loaded else g).direction for g in rows}
+    changes: dict[int, list] = {}
+    for change in s.scalars(select(fitness_store.PlanChange).where(
+            fitness_store.PlanChange.user_id == user.id, fitness_store.PlanChange.kind == fitness_store.kind_of(Goal),
+            fitness_store.PlanChange.entry_id.in_(ways)).order_by(fitness_store.PlanChange.id.desc())):
+        changes.setdefault(change.entry_id, []).append(change)
+    days = {g.start_date for g in rows} | {c.on_date for some in changes.values() for c in some if c.field == "status"} | {
+        _day_of(g.closed_at, user) for g in rows if g.closed_at}
+    out = []
+    for day in sorted(days):
+        way = next((ways[g.id] for g in reversed(rows) if g.start_date <= day and ways[g.id]
+                    and _open_on(g, changes.get(g.id, []), day, user)), None)
+        if not out and way != "up" or out and out[-1][1] == (way == "up"):
+            continue
+        out.append((metrics.on_or_before(day, today), way == "up"))
+    return out
+
+
+def _open_on(g, changes: list, day: date, user) -> bool:
+    stood = _stood(g, changes, day, user)
+    return stood.status == "open" or bool(not changes and g.closed_at and day < _day_of(g.closed_at, user))
 
 
 def names_on(s, user, day: date) -> dict[int, str]:

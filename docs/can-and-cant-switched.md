@@ -46,7 +46,9 @@ it, and notes of what they say about themselves, and works out numbers from what
 - **Amounts to keep to:** calories, protein, carbs, fat, steps, sleep and water a day, and workouts and cardio
   minutes a week. `set_goal` takes any of them with `amount_of`, and `update_settings` takes the first four and
   the two of a week as targets. An amount has no start, no date and no pace, and is no goal: each day or week meets
-  it or does not. Calories are so much or less, all the others so much or more. A past day keeps the target it had, from the first change made since 24 December 2026.
+  it or does not. Each target is so much or less, or so much or more, as the person said. With nothing said, calories
+  are so much or less, and so much or more while a goal to gain weight is open. All the others are so much or more. A
+  past day keeps the target it had, from the first change made since 24 December 2026.
 - **Notes on an entry:** what the person says about a lift session, a weigh-in, a measurement, a food
   entry, a cardio entry or a climb, in their words, up to 2,000 characters. Kept with the entry, with no
   choice to turn on.
