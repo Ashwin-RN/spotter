@@ -30,9 +30,9 @@ import pytest
 from sqlalchemy import Engine, MetaData, event, select
 from starlette.routing import Mount
 
-from app import db, fitness_store, memory_store, pieces, services, shapes, web, web_auth, weight_store
+from app import db, fitness_store, memory_store, pieces, services, shapes, thing_store, web, web_auth, weight_store
 from app.models import Base
-from app.services import common, exercises_own, import_file, import_history, import_parts, page_reads
+from app.services import amounts, common, exercises_own, import_file, import_history, import_parts, page_reads, things
 from app.services.fields import AREAS
 from tests.conftest import TEST_DIR, claims, rpc, sign
 from tests.test_mcp import registered_tools
@@ -208,7 +208,7 @@ def settle(p: Person) -> None:
 def fill(p: Person, owner, monkeypatch) -> None:
     """One of everything a person can own, each made as a person makes it: said to the assistant or sent by a page. The two
     of the owner's record alone are the owner's act, so they go in by the service the owner's page calls. The order of their
-    goals and notes, which no function or page writes yet, goes in as its rows."""
+    goals and notes, which no function or page writes yet, goes in as its rows, and so does what they take and what holds it."""
     w, n = p.word, p.number_of
     for action in ("suspend", "lift"):
         done = services.set_account_status(owner, {"account_id": p.id, "action": action, "reason": f"{w}{action}"})
@@ -272,6 +272,14 @@ def fill(p: Person, owner, monkeypatch) -> None:
     with db.session_scope() as s:
         s.add_all(memory_store.PersonOrder(user_id=p.id, place=place, kind=kind, ref_id=p.at(of)) for place, (kind, of) in
                   enumerate((("goal", "goal"), ("note", "context")), start=1))
+        pill, err = things.make(s, p.id, f"{w}pill", things.OWN, f"{w}scoop")
+        assert err is None and things.add_name(s, pill, f"{w}capsule")[1] is None
+        taken = thing_store.Tally(user_id=p.id, date=NOW.date(), name=thing_store.NAME, value=n(3), thing_id=pill.id, dedupe_key=w,
+                                  notes=f"{w}withwater", logged_by="web", revision=1, zone="UTC", created_at=NOW, updated_at=NOW)
+        s.add(taken)
+        s.flush()
+        for row, told in ((pill, n(210)), (taken, n(211)), (s.get(fitness_store.FoodSaved, p.at("saved_food")), n(212))):
+            assert amounts.first(s, row, [amounts.Told(f"{w}zorbium", "label", told, f"{w}drops")])[1] is None
     p.held["code_program"] = p.say("delete_entry", **p.entry("program"))["confirm"]
     p.held["cursor"] = p.say("get_data", area="weigh_ins", limit=1)["more"]
     p.held["view"] = p.say("get_figures", show=[f"{w}press"], over="all")["links"]["view"]

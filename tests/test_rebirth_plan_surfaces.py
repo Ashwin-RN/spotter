@@ -191,7 +191,7 @@ def test_the_delete_page_counts_the_switched_plans_once(person):
 
 HEADERS = {
     "goals.csv": "id kind exercise distance_km measurement_kind unit start_value start_date direction target_value "
-                 "target_date status text created_at updated_at closed_at",
+                 "target_date status text created_at updated_at closed_at thing",
     "routines.csv": "id name lifts saved_on created_at updated_at deleted_at",
     "programs.csv": "id name start_on blocks created_at updated_at deleted_at",
 }

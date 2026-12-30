@@ -1,20 +1,24 @@
 """How much of a thing a food or a thing that is taken holds (app/services/amounts.py): the one writer, and the one reader that adds
 it up. Every person, thing and figure is made up, and every sum is worked out by hand beside it."""
+import csv
+import io
 import json
 from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 from sqlalchemy import event, select
+from sqlalchemy.orm import Session
 
 from app import db, thing_store
-from app.fitness_store import FoodLog, FoodSaved, Revision
-from app.models import User
-from app.services import account, amounts, common, entries, things
+from app.fitness_store import FoodLog, FoodSaved, PlanGoal, Revision
+from app.models import Exercise, User
+from app.services import account, amounts, common, entries, export, things
 from app.services.amounts import Told
 from app.services.things import OWN, SUBSTANCE
 from app.thing_store import NAME, Amount, Tally, Thing, ThingName, amounts_of
 from app.whole import Sum
+from tests.test_end_review_import import needs_node, page, person, seam, site, switched, web_client, zipped  # noqa: F401 - fixtures among them
 
 TODAY = date(2026, 12, 20)
 
@@ -378,3 +382,99 @@ def test_an_erase_leaves_no_row_of_one_person_and_every_row_of_the_other(make_us
     assert rows(one) == rows(other) == [3, 3, 3, 1]
     assert "error" not in erase(one)
     assert rows(one) == [0, 0, 0, 0] and rows(other) == [3, 3, 3, 1]
+
+
+# ---------------------------------------------------------------- the download
+
+THINGS_FILES = ("things.csv", "taken.csv", "amounts.csv")
+
+
+def rows_of(text: str) -> list[dict]:
+    return list(csv.DictReader(io.StringIO(text.lstrip("\ufeff"))))
+
+
+def test_the_download_has_what_was_taken_and_what_held_it_by_name(make_user):
+    user_id = make_user().id
+    with db.session_scope() as s:
+        user = s.get(User, user_id)
+        eaten, gone, took = food(s, user, "Stew"), food(s, user, "Cake"), taken(s, user, 2)
+        took.notes = "with water"
+        wrote(amounts.first(s, eaten, [Told("Vexaplimide", "label", 200, "drops", 100)], count=50))
+        wrote(amounts.first(s, gone, [Told("Vexaplimide", "none")]))
+        gone.deleted_at = db.utcnow()
+        for holder in (took, saved(s, user), pill(s, user)):
+            wrote(amounts.first(s, holder, [Told("Vexa", "web", 3, "drops")]))
+        vexa, whole_ = things.named(s, user_id, "Vexa", SUBSTANCE), things.named(s, user_id, "Vexaplimide", SUBSTANCE)
+        things.add_name(s, vexa, "Vex; two")
+        things.join(s, vexa, whole_, "web")
+        wrote(amounts.change(s, eaten, [Told("Vexaplimide", "label", 5, "drops")], "web"))
+    files = export.export_data(user_id)["files"]
+    assert [(r["name"], r["other_names"], r["unit"], r["followed"], r["joined_to"], r["deleted_at"]) for r in rows_of(files["things.csv"])] == [
+        ("Morning pill", "", "pill", "no", "", ""), ("Vexaplimide", "", "drops", "no", "", ""),
+        ("Vexa", '"Vex; two"', "drops", "no", "Vexaplimide", "")]
+    assert [tuple(r.values()) for r in rows_of(files["taken.csv"])] == [("2026-12-20", "Morning pill", "2", "with water", "")]
+    held_ = [tuple(r.values()) for r in rows_of(files["amounts.csv"])]
+    assert [row[:-1] for row in held_] == [
+        ("2026-12-20", "Cake", "Vexaplimide", "", "drops", "none", "", "", ""),
+        ("2026-12-20", "Morning pill", "Vexa", "3", "drops", "web", "3", "drops", ""),
+        ("", "Oats", "Vexa", "3", "drops", "web", "3", "drops", ""), ("", "Morning pill", "Vexa", "3", "drops", "web", "3", "drops", ""),
+        ("2026-12-20", "Stew", "Vexaplimide", "5", "drops", "label", "5", "drops", "")]
+    assert [bool(row[-1]) for row in held_] == [True, False, False, False, False]
+    assert rows_of(files["day_facts.csv"]) == [] and "thing" not in files["day_facts.csv"]
+    before = [json.loads(r["before"]) for r in rows_of(files["fitness_revisions.csv"])]
+    assert before[0]["joined_to"] is None and before[1]["amounts"] == [
+        {"thing": "Vexaplimide", "value": 100.0, "source": "label", "said_value": 200.0, "said_unit": "drops", "said_per": 100.0}]
+    listed = {r["file"]: r["rows"] for r in rows_of(files["manifest.csv"])}
+    assert [listed[name] for name in THINGS_FILES] == ["3", "1", "5"] and all(f"\n  {name} " in files["README.txt"] for name in THINGS_FILES)
+
+
+def test_a_person_with_no_thing_has_none_of_the_three_files(make_user):
+    one, other = make_user().id, make_user().id
+    with db.session_scope() as s:
+        wrote(amounts.first(s, food(s, s.get(User, other)), [ZORB]))
+    files = export.export_data(one)["files"]
+    assert not set(THINGS_FILES) & set(files) and not any(name in files["README.txt"] for name in THINGS_FILES)
+    assert set(THINGS_FILES) <= set(export.export_data(other)["files"])
+
+
+def test_the_download_reads_each_of_the_new_tables_in_batches(make_user):
+    user_id, asked = make_user().id, []
+    with db.session_scope() as s:
+        wrote(amounts.first(s, taken(s, s.get(User, user_id)), [ZORB]))
+
+    def seen(state):
+        text = str(state.statement) if state.is_select else ""
+        if any(f"FROM {name}" in text for name in ("thing", "thing_name", "amount")) or "shape = " in text or "shape IN" in text:
+            asked.append(state.execution_options.get("yield_per"))
+    event.listen(Session, "do_orm_execute", seen)
+    try:
+        export.export_data(user_id)
+    finally:
+        event.remove(Session, "do_orm_execute", seen)
+    assert len(asked) >= 6 and set(asked) == {export.BATCH_ROWS}
+
+
+def test_a_goal_s_thing_and_what_an_exercise_works_have_their_columns(make_user):
+    user_id, now = make_user().id, db.utcnow()
+    with db.session_scope() as s:
+        thing = things.make(s, user_id, "Zorbium", SUBSTANCE, "mg")[0]
+        s.add(PlanGoal(id=1, user_id=user_id, kind="amount", unit="own", thing_id=thing.id, start_value=0, start_date=now.date(),
+                       target_value=300, direction="up", status="open", text="", revision=1, created_at=now, updated_at=now))
+        s.add(Exercise(key="box_hold", name="Box hold", kind="lift", category="not linked", retired=False, user_id=user_id,
+                       scope=user_id, records="reps", revision=1, created_at=now, updated_at=now, primary_muscles='["quads"]',
+                       muscle_source="said"))
+    files = export.export_data(user_id)["files"]
+    assert [(r["kind"], r["thing"]) for r in rows_of(files["goals.csv"])] == [("amount", "Zorbium")]
+    [own] = rows_of(files["own_exercises.csv"])
+    assert (own["primary_muscles"], own["secondary_muscles"], own["muscle_source"]) == ('["quads"]', "", "said")
+
+
+@needs_node
+def test_the_import_page_says_of_each_file_that_it_is_not_brought_in(page, make_user):  # noqa: F811 - a fixture
+    user_id = make_user().id
+    with db.session_scope() as s:
+        wrote(amounts.first(s, taken(s, s.get(User, user_id)), [ZORB]))
+    files = export.export_data(user_id)["files"]
+    for name in THINGS_FILES:
+        said = page.read(zipped({name: files[name], "bodyweight.csv": files["bodyweight.csv"]}), name="export.zip")["said"]
+        assert "Not imported: what you take and what it holds." in said, (name, said)

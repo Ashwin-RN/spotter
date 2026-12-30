@@ -89,6 +89,10 @@ target_changes.csv, always, and questions_asked.csv only when Spotter asked them
 fitness_revisions.csv. account.csv's last column is suggest_questions. What they want of Spotter (migration 0039) is in
 your_answers.csv, in the words of app/wants.py, only when they were asked.
 
+What a person takes or follows (migration 0044): things.csv, taken.csv, each time one was taken, and amounts.csv, how much of a
+thing each food, saved food, thing and time held, all three only when the person has a thing. Things by name, never an id. A time
+one was taken is not in day_facts.csv. goals.csv names the thing a target is of, and own_exercises.csv what an exercise works.
+
 Streamed (security part 2, D11). With SINK set to a path (web.export_page sets it), the same files are written into
 a zip at that path as their rows are read, and the answer is {rows, summary} with no files. Every table is read in
 batches of BATCH_ROWS (a server-side cursor on Postgres), inside the one transaction of one_moment, and written as
@@ -112,13 +116,15 @@ from pathlib import Path
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import aliased
 
-from app import details, fitness_store, import_store, measure_store, memory_store, shape_store, shapes
+from app import details, fitness_store, import_store, measure_store, memory_store, shape_store, shapes, thing_store
 from app import weight_store as store
 from app import db, formatting, lifting, users
 from app.models import Exercise, ExerciseAlias, Feedback, User
 from app.services import goals, looks, targets, wants as kept_wants
 from app.services.common import VERSION_DAYS, no_account, version_sets
+from app.thing_store import Amount, Tally, Thing, ThingName
 from app.want_store import PersonWant
+from migrations.things_v1 import MUSCLES
 
 # D11: where export_data writes its zip when set (web.export_page), and how many rows each read fetches at once.
 SINK: ContextVar[Path | None] = ContextVar("spotter_export_sink", default=None)
@@ -129,6 +135,7 @@ ACCOUNT_COLUMNS = ("account_id", "email", "name", "time_zone", "weight_unit", "d
                    "target_sessions_per_week", "target_cardio_minutes_per_week", "add_back_exercise_kcal",
                    "claude_can", "delete_in_chat", "created_at")
 LEFT_OUT = ("user_id", "dedupe_key", "name_key")
+NAMED = {"exercise_id": "exercise", "thing_id": "thing"}  # a column whose id a file gives as a name, and the names it is of
 # file -> (model, {column: the name written in its place})
 # Several files read one table: what a row has beside its own file goes in the file of its metadata (METADATA).
 TABLES = {
@@ -139,7 +146,7 @@ TABLES = {
     "weight_revisions.csv": (store.PriorWeight, {}),
     "measurement_events.csv": (measure_store.Event, {}),  # and measurements.csv, each day's value (_measured_days)
     "measurement_revisions.csv": (measure_store.PriorEvent, {}),
-    "goals.csv": (fitness_store.PlanGoal, {"exercise_id": "exercise"}),
+    "goals.csv": (fitness_store.PlanGoal, {"exercise_id": "exercise", "thing_id": "thing"}),
     "saved_foods.csv": (fitness_store.FoodSaved, {}),
     "routines.csv": (fitness_store.PlanRoutine, {}),
     "programs.csv": (fitness_store.PlanProgram, {}),
@@ -231,7 +238,8 @@ Your Spotter log, one CSV file per kind of record. Some records Spotter holds ar
   goals.csv           each goal, open or closed. target_date is blank for one with no date.
                       start_value is blank for one set before anything was logged for it: it
                       starts from the first entry that counts. One of the kind
-                      amount is steps, sleep or water to keep to each day
+                      amount is steps, sleep, water or a thing of your own to keep to each day or
+                      each week. thing names it
   saved_foods.csv     each saved food; protein_g_per_serving, carbs_g_per_serving and
                       fat_g_per_serving are grams a serving, and items holds a saved meal's foods
                       as JSON, each with its numbers in the meal (blank for a plain food).
@@ -303,13 +311,15 @@ A blank cell means no value. Exercises, activities and saved foods are given by 
 # The person's own exercises and their own names for exercises.
 OWN_FILE_NAME = "own_exercises.csv"
 OWN_COLUMNS = ("row", "name", "kind", "records", "linked_to", "hidden", "alias_for", "revision", "created_at",
-               "updated_at")
+               "updated_at", *MUSCLES)
 OWN_FILE = """  own_exercises.csv   your own exercises and your own names for exercises. row is exercise or
                       alias. An exercise row has its name, kind (lift or cardio), what a set of it
                       records, the exercise on Spotter's list it is a kind of (linked_to), and
                       whether it is hidden. An alias row has the words you use in name and the
                       exercise they stand for in alias_for. lift_sets.csv, cardio_entries.csv and
-                      goals.csv name your own exercises as they name the others
+                      goals.csv name your own exercises as they name the others. primary_muscles
+                      and secondary_muscles are what it works, and muscle_source says whether you
+                      said it or your assistant estimated it
 """
 # The record of imports, and the archive's own list of its files.
 BATCHES_FILE_NAME = "import_batches.csv"
@@ -382,6 +392,21 @@ SAID_WORDS = """  day_facts.csv       what you said of a day, by its kind. day: 
                       what it was before the first change Spotter wrote down. direction is down for
                       at most, up for at least, blank when you did not say
 """
+# What those files leave of a table: a time a thing was taken is in taken.csv.
+SAID_ONLY = {"day_facts.csv": {"beside": ("thing_id",), "where": (shape_store.DayFact.shape != shapes.TALLY,)}}
+# What the person takes and what holds it (migration 0044), only when they have a thing.
+THINGS_FILE_NAME, TAKEN_FILE_NAME, AMOUNTS_FILE_NAME = "things.csv", "taken.csv", "amounts.csv"
+THING_COLUMNS = ("name", "other_names", "unit", "followed", "joined_to", "deleted_at")
+TAKEN_COLUMNS = ("date", "thing", "count", "note", "deleted_at")
+AMOUNT_COLUMNS = ("date", "of", "thing", "value", "unit", "source", "said_value", "said_unit", "said_per", "deleted_at")
+THINGS_FILE = """  things.csv          what you take or follow: its name, the other names you use for it, its unit,
+                      whether you follow it, and the thing it was joined to
+"""
+TAKEN_FILE = """  taken.csv           each time you took or did one: the day, what it was, how many, and your note
+"""
+AMOUNTS_FILE = """  amounts.csv         how much of a thing each food and each one you took held. source is said,
+                      label, web, estimate or none. A blank value is not known, and is not 0
+"""
 ASKED_FILE_NAME = "questions_asked.csv"
 ASKED_FILE = """  questions_asked.csv
                       each question Spotter offered to ask you: which one (question), about which
@@ -395,7 +420,8 @@ ANSWERS_FILE = """  your_answers.csv    what you want of Spotter: each question 
 """
 # README.txt's words for the files after README's own, in their order: a file's are there when the archive holds it.
 FILE_WORDS = {OWN_FILE_NAME: OWN_FILE, BATCHES_FILE_NAME: BATCHES_FILE, MAPPINGS_FILE_NAME: MAPPINGS_FILE,
-              UNWRITTEN_FILE_NAME: UNWRITTEN_FILE, "day_facts.csv": SAID_WORDS, ASKED_FILE_NAME: ASKED_FILE,
+              UNWRITTEN_FILE_NAME: UNWRITTEN_FILE, "day_facts.csv": SAID_WORDS, THINGS_FILE_NAME: THINGS_FILE,
+              TAKEN_FILE_NAME: TAKEN_FILE, AMOUNTS_FILE_NAME: AMOUNTS_FILE, ASKED_FILE_NAME: ASKED_FILE,
               ANSWERS_FILE_NAME: ANSWERS_FILE, MANIFEST_NAME: MANIFEST_FILE}
 # context.json, when the person ticked Include my private notes.
 NOTES_FILE = """  context.json        your private notes, here because you ticked Include my private notes: choices
@@ -542,9 +568,9 @@ def _with_details(s, name: str, model, user_id: int, words: dict, header: list[s
 
 
 def _table(s, model, renamed: dict, user_id: int, names: dict, beside: tuple = (),
-           last: tuple = ()) -> tuple[list[str], object]:
+           last: tuple = (), where: tuple = ()) -> tuple[list[str], object]:
     """(the header, the rows as lists), the rows read in batches as they are taken. beside: the columns another file has.
-    last: those that go last in each row and are not in the header (_with_details)."""
+    last: those that go last in each row and are not in the header (_with_details). where: which rows of the person's."""
     columns = [c for c in model.__table__.columns if c.name not in (*LEFT_OUT, *beside, SAID)]
     header = [renamed.get(c.name, c.name) for c in columns]
     statement = select(model)
@@ -554,7 +580,7 @@ def _table(s, model, renamed: dict, user_id: int, names: dict, beside: tuple = (
         header.insert(header.index("saved_food"), "saved_food_id")
         statement = select(model, saved.name).outerjoin(
             saved, (saved.id == model.saved_food_id) & (saved.user_id == user_id))
-    statement = statement.where(model.user_id == user_id).order_by(model.id)
+    statement = statement.where(model.user_id == user_id, *where).order_by(model.id)
 
     def rows():
         for found in _batched(s, statement):
@@ -563,8 +589,8 @@ def _table(s, model, renamed: dict, user_id: int, names: dict, beside: tuple = (
             values = []
             for c in columns:
                 value = unsaid.get(c.key, getattr(row, c.key))
-                if c.name == "exercise_id":
-                    value = names["exercise"].get(value)
+                if c.name in NAMED:
+                    value = names[NAMED[c.name]].get(value)
                 elif c.name == "saved_food_id":
                     values.append(value)
                     value = food
@@ -586,7 +612,7 @@ def _numbered(rows: Iterable) -> Iterator[tuple]:
         yield from zip(held, lifting.numbers((x[1], x[2], details.load(x[7])) for x in held))
 
 
-def _before(version, exercises: dict) -> str:
+def _before(version, exercises: dict, things: dict | None = None) -> str:
     """A version's values as a revisions file gives them. See the module notes."""
     values = {k: x for k, x in json.loads(version.before).items() if k not in LEFT_OUT}
     if "sets" in values:
@@ -596,6 +622,12 @@ def _before(version, exercises: dict) -> str:
                            "distance_m": d, **(_loaded(said[0]) if said else {})}
                           for (e, _, w, r, t, d, *said), n in zip(sets, numbers)]
     values |= _loaded(values.pop(SAID, None))  # by their names, as the files have them; with none, nothing
+    named = things or {}
+    for key, name in (("thing_id", "thing"), ("same_as", "joined_to")):  # a thing by its name, for the id
+        values = {name if k == key else k: named.get(x) if k == key else x for k, x in values.items()}
+    if "amounts" in values:
+        values["amounts"] = [{"thing" if k == "thing_id" else k: named.get(x) if k == "thing_id" else x for k, x in one.items()}
+                             for one in values["amounts"]]
     if version.kind == "goal":
         values |= goals.start_unsaid(values["kind"], values)
     if version.kind in ("cardio_entry", "goal"):  # the activity or a goal's exercise by name, for the id
@@ -664,7 +696,7 @@ def _files(s, user: User, names: dict, climbs, words: dict):
             yield (name, *read(s, model, columns, user.id))
     kept = fitness_store.Revision
     versions = select(kept).where(kept.user_id == user.id, kept.created_at >= _oldest_version()).order_by(kept.id)
-    yield "fitness_revisions.csv", list(VERSION_COLUMNS), _versions(s, versions, exercises)
+    yield "fitness_revisions.csv", list(VERSION_COLUMNS), _versions(s, versions, names)
     # the dated changes of a goal or the program, every one: no sweep takes them
     yield ("plan_changes.csv", *_columns(s, fitness_store.PlanChange, PLAN_CHANGE_COLUMNS, user.id))
     yield OWN_FILE_NAME, list(OWN_COLUMNS), _own_rows(s, user.id)
@@ -674,7 +706,11 @@ def _files(s, user: User, names: dict, climbs, words: dict):
     if unwritten is not None:
         yield UNWRITTEN_FILE_NAME, list(UNWRITTEN_COLUMNS), unwritten
     for name in SAID_FILES:
-        yield (name, *_table(s, *SAID_FILES[name], user.id, names))
+        yield (name, *_table(s, *SAID_FILES[name], user.id, names, **SAID_ONLY.get(name, {})))
+    if names["thing"]:
+        yield THINGS_FILE_NAME, list(THING_COLUMNS), _thing_rows(s, user.id, names["thing"])
+        yield TAKEN_FILE_NAME, list(TAKEN_COLUMNS), _taken_rows(s, user.id, names["thing"])
+        yield AMOUNTS_FILE_NAME, list(AMOUNT_COLUMNS), _amount_rows(s, user.id, names["thing"])
     asked = shape_store.QuestionAsked
     if s.scalar(select(asked.id).where(asked.user_id == user.id).limit(1)) is not None:
         yield (ASKED_FILE_NAME, *_table(s, asked, {"name": "question"}, user.id, names))
@@ -693,6 +729,41 @@ def _answer_rows(s, user: User, rows: list[PersonWant]) -> Iterator[list]:
         yield [*(looks.as_read(row, follows) if looks.is_of_look(row) else kept_wants.as_read(row)), users.today_for(user, row.at)]
 
 
+def _thing_rows(s, user_id: int, things: dict) -> Iterator[list]:
+    """The rows of things.csv: each thing in the order they were made, with the names it goes by beside its own."""
+    others: dict[int, list] = {}
+    for thing_id, name in _batched(s, select(ThingName.thing_id, ThingName.name).where(ThingName.user_id == user_id)
+                                   .order_by(ThingName.id)):
+        if name != things[thing_id]:
+            others.setdefault(thing_id, []).append(name)
+    for (thing,) in _batched(s, select(Thing).where(Thing.user_id == user_id).order_by(Thing.id)):
+        yield [thing.name, _words(others.get(thing.id, [])), thing.unit, thing.followed, things.get(thing.same_as),
+               thing.deleted_at]
+
+
+def _taken_rows(s, user_id: int, things: dict) -> Iterator[list]:
+    """The rows of taken.csv: each time a thing was taken, in the order they were logged."""
+    for (row,) in _batched(s, select(Tally).where(Tally.user_id == user_id).order_by(Tally.id)):
+        yield [row.on_date, things[row.thing_id], row.value, row.notes, row.deleted_at]
+
+
+def _amount_rows(s, user_id: int, things: dict) -> Iterator[list]:
+    """The rows of amounts.csv, in the order they were written: the day and the words of a food, or what was taken, and with no
+    day what a saved food or a thing holds."""
+    holders = (fitness_store.FoodLog, fitness_store.FoodSaved, Tally, Thing)
+    food, saved, taken, thing = alike = tuple(map(aliased, holders))
+    statement = select(Amount, func.coalesce(food.date, taken.on_date), func.coalesce(food.description, saved.name),
+                       func.coalesce(taken.thing_id, thing.id),
+                       func.coalesce(food.deleted_at, saved.deleted_at, taken.deleted_at, thing.deleted_at)).select_from(Amount)
+    for holder, row in zip(holders, alike):
+        on = getattr(Amount, thing_store.link(holder))
+        statement = statement.outerjoin(row, (row.user_id == Amount.user_id) & (row.id == on))
+    units = {i: unit for i, unit in _batched(s, select(Thing.id, Thing.unit).where(Thing.user_id == user_id))}
+    for amount, on, words, of, gone in _batched(s, statement.where(Amount.user_id == user_id).order_by(Amount.id)):
+        yield [on, words if of is None else things[of], things[amount.thing_id], amount.value, units[amount.thing_id],
+               amount.source, amount.said_value, amount.said_unit, amount.said_per, gone]
+
+
 def _columns(s, model, columns, user_id: int) -> tuple[list[str], object]:
     """(the header, the rows) of a file that is these columns of a table as they are, in id order."""
     c = model.__table__.c
@@ -705,9 +776,10 @@ def _oldest_version():
     return db.utcnow() - timedelta(days=VERSION_DAYS)
 
 
-def _versions(s, statement, exercises: dict):
+def _versions(s, statement, names: dict):
     """The rows of entry_versions.csv and fitness_revisions.csv: the versions a statement selects."""
-    return ([v.kind, v.entry_id, v.created_at, v.by, v.why, _before(v, exercises)] for (v,) in _batched(s, statement))
+    return ([v.kind, v.entry_id, v.created_at, v.by, v.why, _before(v, names["exercise"], names["thing"])]
+            for (v,) in _batched(s, statement))
 
 
 def _snapshots(s, model, columns, user_id: int) -> tuple[list[str], object]:
@@ -789,11 +861,12 @@ def _own_rows(s, user_id: int):
     for e, link in _batched(s, select(Exercise, linked.name).outerjoin(linked, linked.id == Exercise.linked_id)
                             .where(Exercise.user_id == user_id).order_by(Exercise.id)):
         yield ["exercise", e.name, e.kind, e.records, link, bool(e.retired), None, e.revision,
-               e.created_at, e.updated_at]
+               e.created_at, e.updated_at, *(getattr(e, name) for name in MUSCLES)]
     for a, name in _batched(s, select(ExerciseAlias, Exercise.name)
                             .join(Exercise, Exercise.id == ExerciseAlias.exercise_id)
                             .where(ExerciseAlias.user_id == user_id).order_by(ExerciseAlias.id)):
-        yield ["alias", a.words, None, None, None, None, name, a.revision, a.created_at, a.updated_at]
+        yield ["alias", a.words, None, None, None, None, name, a.revision, a.created_at, a.updated_at,
+               *(None for _ in MUSCLES)]
 
 
 def _write(archive: zipfile.ZipFile, name: str, header: list[str], rows) -> int:
@@ -831,7 +904,8 @@ def export_data(user_id: int, *, notes=False) -> dict:
         # The exercise list is Spotter's shared list, not the person's rows: its names are held as a map, with the
         # person's own exercises (0031), never another person's.
         names = {"exercise": {i: n for i, n in s.execute(select(Exercise.id, Exercise.name).where(
-            or_(Exercise.user_id.is_(None), Exercise.user_id == user_id)))}}
+            or_(Exercise.user_id.is_(None), Exercise.user_id == user_id)))},
+                 "thing": {i: n for i, n in _batched(s, select(Thing.id, Thing.name).where(Thing.user_id == user_id))}}
         climbs, rows, files, words, kept = _climbs(s, user_id), {}, None, dict(FILE_WORDS), None
         if notes:
             from app.services import memory

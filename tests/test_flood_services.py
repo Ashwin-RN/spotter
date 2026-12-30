@@ -694,7 +694,7 @@ def test_the_streamed_zip_holds_the_same_bytes_as_the_texts(make_user, tmp_path)
 LOGGED = ("activity_session", "activity_set", "activity_cardio", "activity_climb", "weight_reading", "weight_revision",
           "measurement_event", "measurement_revision", "food_log", "food_saved", "plan_goal", "plan_routine",
           "plan_program", "plan_change", "fitness_revision", "feedback", "import_batch", "import_item",
-          "day_fact", "target_change")
+          "day_fact", "target_change", "thing")
 
 
 def test_the_export_reads_each_table_in_batches(make_user):
