@@ -9,7 +9,8 @@ said as the card after a log says it (cards._Card). With nothing to draw, nothin
 
 1 set of figures by day feeds the average, the count, the marks and the rows (_Thing). Which days count is days', each day's target
 targets', what a person follows and where it stands places', and whether a miss is told review's. No thing is named here: whatever adds
-up over a day, or has a target for one, is a _Thing, and any other entry goes by its kind (_OVER) or by its own line."""
+up over a day, or has a target for one, is a _Thing, and any other entry goes by what pieces.PIECES says of its kind (_OVER) or by its own
+line."""
 import logging
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
@@ -22,8 +23,9 @@ from app import calllog, day_rules, db, formatting, measure_store, metrics, piec
 from app.look import STANDARD, figure_of
 from app.models import User
 from app.services import (
-    cardio, cards, common, compare, day_facts, days, entries, food, happened, lifts, looks, measure, measurements, places, review, targets, wants,
+    cards, common, compare, day_facts, days, entries, food, happened, looks, measure, measurements, places, review, targets, wants,
 )
+from app.services.bears_on import ENTRY_OF
 
 log_ = logging.getLogger("spotter.cards")
 LEAST = 4  # full days that an average needs (library/data.md)
@@ -329,12 +331,13 @@ class _Read:
     def _kinds(self, said: set[str]) -> list[dict]:
         """A line for each other thing of the days, by its kind. said: the names of what is on the card already."""
         out, single = [], []
-        for kind in sorted(self.entries, key=lambda kind: [*_OVER].index(kind) if kind in _OVER else len(_OVER)):
+        over = {kind: thing for kind, name in ENTRY_OF.items() if (thing := pieces.piece(name)).daily in _OVER}
+        for kind in sorted(self.entries, key=lambda kind: [*_OVER].index(over[kind].daily) if kind in over else len(_OVER)):
             some = [e for e in self._of(kind) if self.log._id_of(kind, [e]) not in said]
             if kind == food.KIND or not some:
                 continue
-            if kind in _OVER:
-                out.append(_OVER[kind](self, some))
+            if kind in over:
+                out.append(_OVER[over[kind].daily](self, over[kind], some))
                 continue
             by: dict[str, list] = {}
             for e in some:
@@ -348,19 +351,19 @@ class _Read:
                                for line in self.log._lines({"kind": kind, "ids": [e.id]}, [e])]
         return out + self.log._by_days(single)
 
-    def _done(self, name: str, some: list) -> dict:
+    def _done(self, thing: pieces.Piece, some: list) -> dict:
         """What was done, by how often and on which days. A day said to be trained with no details is a workout too (days.unsure)."""
-        id_, on = name.lower(), {metrics.on_or_before(e.date, self.today) for e in some}
-        told = set() if pieces.narrower(id_) else days.unsure(days.trained(self.s, self.user.id, self.first, self.last, self.today))
+        on = {metrics.on_or_before(e.date, self.today) for e in some}
+        told = set() if pieces.narrower(thing.name) else days.unsure(days.trained(self.s, self.user.id, self.first, self.last, self.today))
         count = len(some) + len(told)
-        return self._line(id_, name, places.done(count, id_, formatting.show(count, "count")), self.log._days(sorted(on | told)))
+        return self._line(thing.name, thing.name.capitalize(), places.done(count, thing.name, formatting.show(count, "count")), self.log._days(sorted(on | told)))
 
-    def _moved(self, some: list) -> dict:
+    def _moved(self, thing: pieces.Piece, some: list) -> dict:
         """What was done for some time, by all of it and its names."""
         total = sum(e.minutes for e in some)
-        return self._line("cardio", "Cardio", places.done(total, "min", formatting.show(total, "minutes")), places.listed(list(dict.fromkeys(e.exercise.name for e in some))))
+        return self._line(thing.name, thing.name.capitalize(), places.done(total, thing.unit, formatting.show(total, "minutes")), places.listed(list(dict.fromkeys(e.exercise.name for e in some))))
 
 
-# What several entries of a kind come to over some days. A kind that is not here is read off, or has a line of its own.
-_OVER: dict[str, Callable[[_Read, list], dict]] = {
-    lifts.KIND: lambda read, some: read._done("Workouts", some), "climb": lambda read, some: read._done("Climbs", some), cardio.KIND: _Read._moved}
+# What several entries come to over some days, by what their thing does in a day (pieces.Piece.daily), in the order of the lines. Any other
+# kind is read off, or has a line of its own.
+_OVER: dict[str, Callable[[_Read, pieces.Piece, list], dict]] = {"happens": _Read._done, "amount": _Read._moved}
