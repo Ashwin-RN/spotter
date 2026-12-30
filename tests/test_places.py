@@ -815,3 +815,11 @@ def test_a_person_who_wants_no_card_has_none_of_these(chat):  # noqa: F811
 def test_a_goal_on_what_is_not_to_be_brought_up_has_no_card(chat):  # noqa: F811
     never(chat, "weight")
     assert planned(chat, kind="bodyweight", target_value=77) is None
+
+
+def test_what_stands_under_and_more_has_its_figure_for_a_list_only_where_it_is_not_whole():
+    of = lambda n, *held: {"id": str(n), "name": str(n), "day": whole.figure(whole.Sum(n, *held), "mg", lambda v: f"{v:g} mg")}
+    rows = [of(1, 1, 0, 1), of(2, 0, 0, 1), of(3, 0, 0, 1), of(4, 0, 0, 1), of(5, 0, 0, 1), of(6, 6, 0, 1), of(7, 3, 1, 2)]
+    drawn = places.bars(rows)
+    assert drawn["rows"] == rows[:4] and drawn["more"]["rows"][0] == rows[4]
+    assert [row["listed"] for row in drawn["more"]["rows"][1:]] == [{"words": "about 6 mg"}, {"words": "7 mg", "note": "3 mg of it estimated, 1 of 2 not known"}]

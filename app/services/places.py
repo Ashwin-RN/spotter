@@ -103,7 +103,13 @@ def _few(rows: list[dict]) -> list[dict]:
 
 
 def _more(rows: list[dict]) -> dict:
-    return {"count": len(rows) - FIRST, "rows": rows[FIRST:]}
+    return {"count": len(rows) - FIRST, "rows": [_in_a_list(row) for row in rows[FIRST:]]}
+
+
+def _in_a_list(row: dict) -> dict:
+    """A row that stands by its name and figure alone. listed: that figure, where it is not whole."""
+    figure = row.get("day") or row.get("now") or row.get("was") or {}
+    return row | {"listed": whole.listed(figure)} if "note" in figure else row
 
 
 def _picture(kind: str, rows: list[dict]) -> dict | None:

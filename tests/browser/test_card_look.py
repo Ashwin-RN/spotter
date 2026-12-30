@@ -146,7 +146,7 @@ BARS = {
     "a figure that is not whole": ({"torn": 1, "goals": 1}, ["120 mg of it estimated, 1 of 5 not known"]),
     "no figure at all": ({"goals": 0}, ["Magnesium: not known"]),
     "5 things followed": ({"goals": 5, "stubs": 0, "added": 5, "earlier": 5}, []),
-    "8 things followed, 1 of the hidden ones over": ({"goals": 4, "stubs": 4, "over_in_more": 1}, ["and 4 more", "Fibre, Magnesium, Salt (over), Iron"]),
+    "8 things followed, 1 of the hidden ones over": ({"goals": 4, "stubs": 4, "over_in_more": 1}, ["and 4 more", "Fibre 24 g, Magnesium 340 mg, Salt 7 g (over), Iron 9 mg"]),
     "a thing followed with no target": ({"goals": 0}, ["Calories 1,700 kcal", "Carbs 208 g"]),
     "long names": ({"goals": 2}, []),
 }
@@ -361,7 +361,7 @@ def test_what_stands_of_a_lift_is_told_under_its_sets_and_nowhere_else(deck):
     lifts = [lift(done(), id=f"lift:{n}", name=f"Lift {n}") for n in range(7)]
     held = [now(0), now(1, True), {"kind": "training", "words": "3 workouts a week"}, now("x"), {"kind": "more", "count": 3, "rows": [now(5, True), now(6), now("y")]}]
     frame = deck([workout(*lifts[:4], compared=held, more={"count": 3, "rows": lifts[4:]})])[0]
-    assert said(frame, "[data-place=compared]") == "3 workouts a week Lift x 80 kg Was 75 kg, 23 Dec and 1 more Lift y"
+    assert said(frame, "[data-place=compared]") == "3 workouts a week Lift x 80 kg Was 75 kg, 23 Dec and 1 more Lift y 80 kg"
     under = [" ".join(t.replace("\u00a0", " ").split()) for t in frame.locator(".lift .last").all_inner_texts()]
     assert under == ["Last time 75 kg, 23 Dec", "New best. Last time 75 kg, 23 Dec"]
     assert "Lift 4 80 kg, Lift 5 80 kg (new best), Lift 6 80 kg" in said(frame)
@@ -961,3 +961,29 @@ def test_a_question_s_best_has_its_peak_by_itself_and_in_a_row(deck):
     frame = deck([asked(thing("Bench", **best), thing("Squat", **best), thing("Row", note="Estimated max"), title="3 things")], "answer")[0]
     before = "e => [e.previousSibling?.textContent ?? '', e.nextSibling.textContent]"
     assert frame.locator(".peak-of").evaluate_all(f"all => all.map({before})") == [["", best["note"]], ["Squat is up. ", best["note"]]]
+
+
+def _held(value, unit="mg", **more):
+    return {"value": value, "unit": unit, "words": f"{value:,} {unit}", "estimated": 0, "without": 0, "of": 1, **more}
+
+
+def test_each_thing_under_and_more_has_its_figure_and_what_goes_with_it(deck):
+    rest = [row("Iron", 14), row("Salt", 2500, side="under"), row("Zinc", 6), row("Fibre", 18), {"id": "iodine", "name": "Iodine"}]
+    for one, figure, listed in zip(rest, (_held(13.7), _held(2500), _held(6), _held(18, "g"), {**_held(0), "value": None, "words": "not known"}),
+                                   ({"words": "about 13.7 mg"}, {"words": "2,500 mg", "note": "900 mg of it estimated"}, {"words": "6 mg", "note": "1 of 3 not known"}, None, None), strict=True):
+        one |= {"this": figure, "day": figure, **({"listed": listed} if listed else {})}
+    frame = deck([day_of(*(row(f"Thing {n}") for n in range(4)), more={"count": 5, "rows": rest})])[0]
+    assert "and 5 more Iron about 13.7 mg, Salt 2,500 mg (over, 900 mg of it estimated), Zinc 6 mg (1 of 3 not known), Fibre 18 g, Iodine not known" in said(frame)
+
+
+def test_what_an_answer_is_held_against_has_its_figures_under_and_more_too(deck):
+    now = lambda n, **k: {"id": f"t{n}", "name": f"Thing {n}", "now": {"words": f"{n} kg"}, "best": False, **k}
+    held = [*(now(n) for n in range(1, 5)), {"kind": "more", "count": 4, "rows": [now(5), now(6, listed={"words": "about 6 kg"}), {"kind": "training", "words": "3 workouts a week"}, {"id": "t8", "name": "Thing 8", "was": {"words": "8 kg"}, "when": "23 Dec"}]}]
+    assert said(deck([one(compared=held)])[0], "[data-place=compared]").endswith("and 4 more Thing 5 5 kg, Thing 6 about 6 kg, 3 workouts a week, Thing 8 8 kg")
+
+
+def test_the_words_and_more_never_break_however_many_short_bars_stand_before_them(deck):
+    many = lambda n: day_of(*(row(f"Thing {k}") for k in range(4)), more={"count": n, "rows": [row(f"More {k}") for k in range(n)]})
+    lines = "e => { const r = document.createRange(); r.selectNodeContents(e.lastChild); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size; }"
+    for frame, n in zip(deck([many(n) for n in (2, 5, 9, 24)]), (2, 5, 9, 24), strict=True):
+        assert frame.eval_on_selector(".and-more", lines) == 1 and frame.locator(".stub").count() == n and frame.evaluate(FAULTS) == [], n

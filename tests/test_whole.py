@@ -101,3 +101,17 @@ def test_a_day_s_food_says_how_much_of_each_thing_is_an_estimate():
 def test_calories_can_be_the_person_s_own_while_the_protein_is_a_guess():
     sums = food.day_sums([eaten(700, False, 37, True)])
     assert (sums["kcal"].whole, sums["protein_g"].whole) == (True, False)
+
+
+@pytest.mark.parametrize("held, words, said", [
+    (whole.Sum(700, 0, 0, 1), "700 kcal", None),
+    (whole.Sum(700, 700, 0, 1), "about 700 kcal", None),
+    (whole.Sum(700, 700, 1, 3), "about 700 kcal", "1 of 3 not known"),
+    (whole.Sum(1300, 490, 0, 3), "1,300 kcal", "490 kcal of it estimated"),
+    (whole.Sum(1300, 490, 1, 5), "1,300 kcal", "490 kcal of it estimated, 1 of 5 not known"),
+    (whole.Sum(1300, 0, 1, 5), "1,300 kcal", "1 of 5 not known"),
+    (whole.Sum(None, 0, 2, 2), "not known", None),
+    (whole.Sum(0, 0, 0, 1), "0 kcal", None),
+])
+def test_a_figure_in_a_list_says_what_is_not_sure_once(held, words, said):
+    assert whole.listed(whole.figure(held, "kcal", kcal)) == {"words": words, **({"note": said} if said else {})}

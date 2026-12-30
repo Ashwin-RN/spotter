@@ -59,7 +59,12 @@ const places = (() => {
   }
   /** A name and its figure on one line, the figure on a line of its own where both have no room, and small words under them. */
   const fact = (name, figure, words, best) => make('li', '', make('p', 'pair-up', make('span', '', name), figure), ...(words ? [make('p', 'label', ...peak(best), words)] : []));
-  /** What more than 5 leave out: a short bar for each that has a target, then how many, then their names. */
+  /** A name with its figure in a list, and in brackets what goes with the figure, such as that it is over. */
+  const named = (name, { words, note } = {}, ...signs) => {
+    const beside = [...signs, note].filter(Boolean).map(s => s[0].toLowerCase() + s.slice(1)).join(', ');
+    return [name, words, beside && `(${beside})`].filter(Boolean).join(' ');
+  };
+  /** What more than 5 leave out: a short bar for each that has a target, then how many, then each by its name and figure. */
   const rest = (count, names, stubs = []) => [make('div', 'and-more', ...(stubs.length ? [make('span', 'stubs', ...stubs)] : []), `and ${count} more`), ...small(names.join(', '))];
 
   /** Reading a graph by hand, the same on every graph: a mouse reads by passing over it, a finger as soon as it lands, the arrow
@@ -194,7 +199,7 @@ const places = (() => {
   }
   function bars({ rows, more }, stood, of, dial) {
     const list = make('ul', 'counts', ...rows.map((r, i) => counted(r, i, dial)));
-    if (more) list.append(make('li', '', ...rest(more.count, more.rows.map(r => over(r) ? `${r.name} (over)` : r.name), more.rows.filter(r => r.target).map(r => {
+    if (more) list.append(make('li', '', ...rest(more.count, more.rows.map(r => named(r.name, r.listed ?? r.day, over(r) && 'over')), more.rows.filter(r => r.target).map(r => {
       const stub = make('i', over(r) ? 'stub beyond' : 'stub', make('i'));
       stub.firstChild.style.width = `${Math.min(1, known(r.day) / r.target.value) * 100}%`;
       return stub;
@@ -248,7 +253,7 @@ const places = (() => {
     return make('li', 'lift', ...(own ? [] : [make('span', 'lift-name', row.name)]), setsOf(row), ...(!own && row.figure && heavy(row) ? [make('b', 'load', row.figure)] : []), ...(since.hasChildNodes() ? [since] : []));
   }
   function sets({ rows, more }, stood, { id }) {
-    const said = r => `${r.name}${heavy(r) && r.figure ? ` ${r.figure}` : ''}${stood.get(r.id)?.best ? ' (new best)' : ''}`;
+    const said = r => named(r.name, { words: heavy(r) && r.figure }, stood.get(r.id)?.best && 'new best');
     return [make('ul', 'lifts', ...rows.map(r => lift(r, stood.get(r.id), r.id === id)), ...(more ? [make('li', '', ...rest(more.count, more.rows.map(said)))] : []))];
   }
 
@@ -408,10 +413,11 @@ const places = (() => {
   const sessions = rows => rows.length ? [make('li', 'last-times', ...rows.map(r => make('p', 'last-time', make('span', '', r.when), make('b', '', r.figure), setsOf(r))))] : [];
   /** What the answer is held against: words, or a row for each thing, and then the last sessions. */
   function compared(rows) {
+    const figureOf = r => r.now ?? (r.sets ? { words: r.sets } : r.was);
     const said = rows.filter(r => r.kind !== 'session').map(r => {
-      if (r.kind === 'more') return make('li', '', ...rest(r.count, r.rows.map(x => x.name)));
+      if (r.kind === 'more') return make('li', '', ...rest(r.count, r.rows.map(x => x.words ?? named(x.name, x.listed ?? figureOf(x), over(x) && 'over'))));
       if ('words' in r) return make('li', '', r.words);
-      const { now, was } = r, large = now ?? (r.sets ? { words: r.sets } : was), figure = r.target ? against(now, r.target, r.side) : make('b', '', large?.words ?? '');
+      const { now, was } = r, large = figureOf(r), figure = r.target ? against(now, r.target, r.side) : make('b', '', large?.words ?? '');
       return fact(r.name, figure, joined(large?.note, now && was && `Was ${noted(was)}, ${r.when}`, !r.target && r.left?.words, !r.target && r.stands && upper(r.stands)));
     });
     return place('compared', 'ul', ...said, ...sessions(rows.filter(r => r.kind === 'session')));

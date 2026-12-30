@@ -82,6 +82,7 @@ A figure never gives way. The line for who hears a card (`text`) has no most.
 **A row of `bars`:** `{id, name, before, this, day, target, side, stands, left, entries}`. `this` is all of the message. `day` is the day's sum. `before` is left out on the first of the day. With no target `target`, `side`, `stands` and `left` are left out.
 
 **`more`** in `bars` and `sets`: from 6 rows on, `{count, rows}` with the others.
+- **`listed`:** on a row under `more` whose figure is not whole. `words` is the figure in a list, "about 13.7 mg" for an estimate, and `note` is what goes in brackets after it.
 
 **A `line`:** `{name, points, each, low, high, breaks, gaps, adds, by, goal, plans}`.
 - `points`: `[day, number or empty, words, the day in words]`. `each`: what 1 mark is of, `day`, `week` or `month`. `adds`: bars from 0. `by`: what a mark is an average of.

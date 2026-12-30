@@ -6,6 +6,7 @@ together(*sums) gives a Sum, of sums that are of different entries: what came be
 note(held, say) gives the words of a sum that is not whole, or None. They are made here alone
 figure(held, unit, say) gives a figure as a card has it. say: the words of a number, from app.formatting
 about(figure) gives the same figure, said as one that is not sure
+listed(figure) gives the words of a figure in a list of names, and the note that stands in brackets after them
 """
 
 from collections.abc import Callable, Iterable
@@ -49,12 +50,20 @@ def together(*sums: Sum) -> Sum:
                sum(one.of for one in sums))
 
 
+def _all_a_guess(value: float | None, estimated: float) -> bool:
+    return value is not None and bool(estimated) and estimated >= abs(value)
+
+
+def _missing(without: int, of: int) -> str | None:
+    return f"{without} of {of} {NOT_KNOWN}" if without else None
+
+
 def note(held: Sum, say: Callable[[float], str]) -> str | None:
     if held.value is None:
         return None  # its words say it
-    guess = (None if not held.estimated else "Estimated" if held.estimated >= abs(held.value)
+    guess = (None if not held.estimated else "Estimated" if _all_a_guess(held.value, held.estimated)
              else f"{say(held.estimated)} of it estimated")
-    return ", ".join(filter(None, (guess, f"{held.without} of {held.of} {NOT_KNOWN}" if held.without else None))) or None
+    return ", ".join(filter(None, (guess, _missing(held.without, held.of)))) or None
 
 
 def figure(held: Sum, unit: str, say: Callable[[float], str]) -> dict:
@@ -65,3 +74,10 @@ def figure(held: Sum, unit: str, say: Callable[[float], str]) -> dict:
 
 def about(figure: dict) -> dict:
     return {**figure, "words": f"about {figure['words']}"}
+
+
+def listed(figure: dict) -> dict:
+    """An estimate reads "about 13.7 mg" there. One in part keeps how much: "210 mg", and "90 mg of it estimated"."""
+    guess = _all_a_guess(figure["value"], figure["estimated"])
+    said = _missing(figure["without"], figure["of"]) if guess else figure.get("note")
+    return {"words": (about(figure) if guess else figure)["words"], **({"note": said} if said else {})}
