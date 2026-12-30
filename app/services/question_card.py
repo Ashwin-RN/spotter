@@ -12,8 +12,9 @@ one set of figures. Nothing is worked out here but how a line is cut and how hig
 
 of(user_id, out, question, show)
     out: the finished answer of get_figures. question, show: as the call sent them.
-    Returns None when there is nothing to draw, or the figures cannot be read: the words go out as they are. cards.NOTHING for a
-    person who wants no cards. Else {title, lead, view, ask, parts}, and look for a person with a look of their own (app/look.py)
+    Returns None when the card cannot be worked out: the words go out as they are. cards.NOTHING when there is nothing to draw, for an
+    answer with no figures, as talk or a refusal, and for a person who wants no cards. Else {title, lead, view, ask, parts}, and look
+    for a person with a look of their own (app/look.py)
 
     With card: the same by its places (places.py, and docs/contracts/card-says.md for what stands where): a part for each thing, or
     one for where all their goals stand, or for how much to eat, where the answer says that (bears_on's calories). It stands beside the other fields until the page draws from it alone.
@@ -71,8 +72,10 @@ def of(user_id: int, out: dict, question: str | None = None, show=None, then=Non
             look = looks.of(s, user_id)
             if not look.draws("question"):
                 return cards.NOTHING
-            if user is None or "?" not in view:
+            if user is None:
                 return None
+            if "?" not in view:
+                return cards.NOTHING
             today = users.today_for(user)
             notes = memory.shared(s, user_id, today)
             common.own(s, user_id)  # their own lifts, as the answer read the question with them
@@ -104,10 +107,10 @@ def of(user_id: int, out: dict, question: str | None = None, show=None, then=Non
         return None
 
 
-def _alone(eat: dict | None, view: str, look) -> dict | None:
+def _alone(eat: dict | None, view: str, look) -> dict:
     """The card of an answer with nothing to draw but how much to eat."""
     if eat is None:
-        return None
+        return cards.NOTHING
     card = {"parts": [eat], "lines": [], "view": view, "ask": {"show": [], "over": None}, **({"look": sent} if (sent := look.sent()) else {})}
     return cards.worded({**cards.NOTHING, "card": card})
 

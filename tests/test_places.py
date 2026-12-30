@@ -613,6 +613,20 @@ def test_what_is_not_to_be_brought_up_is_no_way_and_no_calorie_card(diary):  # n
     assert [one["way"] for one in part["next"]] == ["food"] and "cardio" not in " ".join(texts(part))
 
 
+# ================================================================ nothing to draw
+
+@pytest.mark.parametrize("show", ["squat", "weight", "goals", "no such thing"])
+def test_an_answer_with_nothing_to_draw_says_so(chat, show):  # noqa: F811
+    said = call(chat.client, chat.token, "get_figures", show=[show])
+    assert question_card.of(chat.uid, said, show=[show]) == cards.NOTHING
+
+
+def test_a_question_that_is_only_talk_says_so(chat):  # noqa: F811
+    chat.send(**weigh(80))
+    said = call(chat.client, chat.token, "get_figures", question="Hello there")
+    assert question_card.of(chat.uid, said, question="Hello there") == cards.NOTHING
+
+
 # ================================================================ a goal set, a routine saved
 
 def planned(chat, function="set_goal", **what):
