@@ -70,3 +70,7 @@ The other signed-in pages keep the look they had. No migration, no new package.
 - What stretches with the width stands in a `symbol` drawn through `use`. A rule that names the drawing around it does not reach inside, so each shape there has a class of its own.
 - With scripts off, every row still opens, every link still leads and every form still saves.
 - A figure the script shows is one the server wrote, in words, in the page.
+
+## Changed since
+
+**30 December 2026, the graphs.** A line over days is 1 plain line, on Today, Progress and Goals, as on the cards in a chat. The 3 blocks of colour under it are gone. The dots, the goal, the plan, the words and what was going on stand where they stood.

@@ -3,7 +3,7 @@ figures in, SVG out. Pure: nothing is read, and no figure a person reads is work
 
   dial(food, meals)            the day's kcal round a dial, its goal at 5/6 of the way
   bar(now, target, parts)      the same thing flat: protein, carbs and fat, and a week's targets
-  water(points, ...)           a line over days on its water, edge to edge: a goal's path, a limit
+  water(points, ...)           a line over days, edge to edge: a goal's path, a limit
   weight(chart, ...)           the same for body weight: a line through the weigh-ins, each a dot on it
   days(rows, target)           what was eaten on each of 7 days
   spark(values, widest)        a lift's estimated max, beside its name
@@ -117,29 +117,17 @@ def bar(now: float, target: float, parts: Sequence[float], title: str, desc: str
     return Markup(_svg(title, desc, 'class="bar" height="32"', *out, _dashed(AIM, 0, 32)))
 
 
-# ---------------------------------------------------------------- a line over days, on its water
+# ---------------------------------------------------------------- a line over days
 
 WIDE = 300                       # the box that stretches
 LINE = 8, 280                    # where its first and last day stand, so their dots are whole
-WATER = (("w1", 0), ("w2", 13), ("w3", 30))  # the 3 flat blocks, each the line's own shape lower down
 HEAD, FOOT = 14, 50              # kept free over the line and under it, in px
 DOT, APART = 3, .4                # a dot on its line, and the most of the way to the next one it fills, so a year is no string of beads
 
 
-def _stretched(runs: list[list[tuple[float, float]]], name: str, height: int, reach: tuple[float, float] | None) -> tuple[list[str], list[str]]:
-    """(the water, the line on it). reach: how far the water goes before the first point and past the last, or None."""
-    out, lines = [], []
-    for n, run in enumerate(runs):
-        line = "L".join(f"{_c(x)} {_c(y)}" for x, y in run)
-        first = reach[0] if reach and n == 0 else run[0][0]
-        last = reach[1] if reach and n == len(runs) - 1 else run[-1][0]
-        level = f"{_c(first)} {_c(run[0][1])}L{line}L{_c(last)} {_c(run[-1][1])}"
-        shape = f"{name}-{n}"
-        out.append(f'<clipPath id="{shape}c"><path id="{shape}" d="M{level}V{height + 60}H{_c(first)}Z"/></clipPath>'
-                   f'<g clip-path="url(#{shape}c)">'
-                   + "".join(f'<use href="#{shape}" y="{down}" class="{kind}"/>' for kind, down in WATER) + "</g>")
-        lines.append(f'<path class="ln" d="M{line}{"h.01" if len(run) == 1 else ""}"/>')
-    return out, lines
+def _lines(runs: list[list[tuple[float, float]]]) -> list[str]:
+    """The line of each stretch. A stretch of 1 day is a point."""
+    return [f'<path class="ln" d="M{"L".join(f"{_c(x)} {_c(y)}" for x, y in run)}{"h.01" if len(run) == 1 else ""}"/>' for run in runs]
 
 
 def water(points: Iterable[tuple], name: str, title: str, desc: str, words, *, today: date, height: int = 104, small=None, breaks=(),
@@ -164,8 +152,8 @@ def water(points: Iterable[tuple], name: str, title: str, desc: str, words, *, t
     x, y = charts._dates(first, last, start, edge), charts._scale(*ends, HEAD, height - FOOT)
     across = 100 / WIDE
     then = marks.over(spells, first, min(last, today), today)
-    under, over = (_stretched([[(x(d), y(v)) for d, v, _ in run] for run in runs], name, height, None if plan else (0, WIDE)))
-    out = [_stretch(f"{name}-water", WIDE, height, [*under, *marks.under(then, marks.Plot(x, 0, edge, WIDE), 0, height)])]
+    under, over = marks.under(then, marks.Plot(x, 0, edge, WIDE), 0, height), _lines([[(x(d), y(v)) for d, v, _ in run] for run in runs])
+    out = [_stretch(f"{name}-under", WIDE, height, under)] if under else []
     if len(plan) > 1:
         over = [*over, f'<path class="plan" d="M{_c(x(plan[0][0]))} {_c(y(plan[0][1]))}L{_c(x(plan[-1][0]))} {_c(y(plan[-1][1]))}"/>']
     out.append(_stretch(f"{name}-line", WIDE, height, over))

@@ -76,8 +76,8 @@ summary.lift { flex-wrap: wrap; background: none; } summary.lift > span:first-ch
 summary.lift:has(.best) b { position: relative; } summary.lift:has(.best) b::before { position: absolute; right: 1.2em; bottom: calc(100% + 1px); margin: 0; }
 .goal summary em:not(.open)::before { content: ""; display: inline-block; width: 6px; height: 11px; margin: 0 10px 2px 0; border: solid currentColor; border-width: 0 2.5px 2.5px 0; transform: rotate(42deg); }
 
-/* A line on its water, to both edges of its panel. The box stretches, the line and the dots do not. */
-.trail { margin: 8px calc(-1 * var(--pad)) 0; touch-action: pan-y; cursor: crosshair; } .water { display: block; width: 100%; } .w1, .w2, .w3 { stroke: var(--panel); stroke-width: 1.5; vector-effect: non-scaling-stroke; } .w1 { fill: color-mix(in oklab, var(--hue) 56%, var(--page)); } .w2 { fill: color-mix(in oklab, var(--hue) 37%, var(--page)); } .w3 { fill: color-mix(in oklab, var(--hue) 22%, var(--page)); }
+/* A line over days, to both edges of its panel. The box stretches, the line and the dots do not. */
+.trail { margin: 8px calc(-1 * var(--pad)) 0; touch-action: pan-y; cursor: crosshair; } .water { display: block; width: 100%; }
 .ln { fill: none; stroke: var(--hue); stroke-width: 3.4; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; } .plan { fill: none; stroke: var(--goal); stroke-width: 1.8; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
 .weighed { fill: var(--hue); } .weighed.read { fill: var(--ink); }
 .sun, .dot { fill: var(--mine); stroke: var(--panel); stroke-width: 3; paint-order: stroke; } .dot { fill: var(--goal); } .sun.read { fill: var(--ink); } line.goal { stroke: var(--goal); stroke-width: 2; stroke-dasharray: 6 4; } .goal-words { fill: var(--goal); font-size: 16px; } .end.goal-words { text-anchor: end; } .mid.goal-words { text-anchor: middle; }
