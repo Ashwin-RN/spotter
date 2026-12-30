@@ -216,8 +216,10 @@ class _Read:
                            cards._capital(lead.why(day))), self._each(day, {one.row["id"] for one in rows})
 
     def _to_come(self, name: str) -> dict | None:
-        """Today with nothing in it yet: all that its targets leave."""
-        said = [{"kind": "target", "words": targets.left(thing, value)} for thing, value in targets.now(self.s, self.user).items()
+        """Today with nothing in it yet: all that its targets leave, what the person put first the first."""
+        first = figure_of(self.look.leads)
+        said = [{"kind": "target", "words": targets.left(thing, value)}
+                for thing, value in sorted(targets.now(self.s, self.user).items(), key=lambda one: one[0] != first)
                 if targets.OF[thing].days == 1 and thing not in self.undrawn]
         return places.part("day", name, {"words": said[0]["words"]}, said[1:], note="" if self.quiet else "Nothing logged yet") if said else None
 

@@ -529,6 +529,13 @@ def test_a_day_of_nothing_eaten_says_so_beside_the_bar_of_something_else(chat):
     assert [row["id"] for row in card["parts"][0]["picture"]["rows"]] == ["water"] and "nothing eaten" in " ".join(texts(card)).lower()
 
 
+def test_today_with_nothing_in_it_leads_with_what_the_person_put_first(chat):
+    chat.settings(calorie_target_kcal=2300, protein_target_g=130)
+    ok(looks.set_look(chat.uid, {"keep": True, "lead": "protein"}, "claude"))
+    one = part(chat)
+    assert (one["answer"]["words"], words(one["compared"])) == ("130 g protein left", ["2,300 kcal left"])
+
+
 # ================================================================ the same signs on a line of get_figures
 
 def asked(chat, **more):
