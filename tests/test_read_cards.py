@@ -613,3 +613,4 @@ def test_a_week_of_figures_keeps_its_7_places(chat):
         eat(chat, n, 2000)
     held = drawn_of(chat, "calories", "1w")
     assert held["names"] == ["Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Today"] and [point[1] for point in held["points"]] == [None, *[2000] * 5, None]
+    assert "going" not in held  # the outline of a day that goes on stands on its bar, and today has none

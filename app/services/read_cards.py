@@ -316,7 +316,7 @@ class _Read:
         torn = [n for n, (day, number, _) in enumerate(marks) if number is not None and thing.torn(day)]
         gaps = places.empty([day in thing.sums for day, number, _ in marks if number is None] + [True] * len(torn), "day")
         line = places.line([[day.isoformat(), number, words, self.log._day(day)] for day, number, words in marks], None, adds=True, gaps=gaps)
-        return line and {"kind": "line", "lines": [places.signs(line, self.targets, thing.aim, torn, marks[-1][1] is not None and thing.going(last))]}
+        return line and {"kind": "line", "lines": [places.signs(line, self.targets, thing.aim, torn, thing.going(last))]}
 
     def _thing_line(self, thing: _Thing, lead: _Thing | None) -> dict | None:
         """The line of another thing: its average, or on how many days it was logged where the card does not say that already."""

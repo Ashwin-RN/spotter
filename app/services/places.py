@@ -158,10 +158,11 @@ SIDE_WORDS = {"under": "at most", "reach": "at least"}
 
 def signs(one: dict, held, thing: str, torn: Sequence[int] = (), going: bool = False) -> dict:
     """A line of what adds up by the day, with what each day had for a target, and the weekday under each mark of a week. held: targets.held's. thing:
-    by its name in targets.OF. torn: the places of the marks that are not all of their day. going: whether the last mark is of today, and can still grow."""
+    by its name in targets.OF. torn: the places of the marks that are not all of their day. going: whether the last mark is of today, and can
+    still grow: it is drawn on its bar, so an empty one has no sign of it."""
     marks = [date.fromisoformat(point[0]) for point in one["points"]]
     names = ["Today" if day == held.today else formatting.weekday(day) for day in marks] if len(marks) <= NAMED else []
-    one = {**one, **({"torn": list(torn)} if torn else {}), **({"going": True} if going else {}), **({"names": names} if names else {})}
+    one = {**one, **({"torn": list(torn)} if torn else {}), **({"going": True} if going and one["points"][-1][1] is not None else {}), **({"names": names} if names else {})}
     aims = [(held.aim(thing, day), "reach" if held.least(thing, day) else "under") for day in marks] if (
         thing in targets.OF and targets.OF[thing].days == 1 and "goal" not in one) else []
     if not any(aim is not None for aim, _ in aims):
