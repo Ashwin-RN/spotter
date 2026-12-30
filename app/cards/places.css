@@ -137,6 +137,10 @@
 .places .plotted .now { fill: var(--mine); }
 .places .plotted .floor { stroke: var(--track-edge); stroke-width: 2; stroke-linecap: butt; }
 .places .plotted .level { stroke: var(--goal); stroke-width: 2; stroke-dasharray: 6 5; stroke-linecap: butt; }
+.places .plotted .cuts { stroke: var(--ground); stroke-width: 3; stroke-linecap: butt; }
+.places .plotted .to-do { fill: var(--track); stroke: var(--track-edge); stroke-width: var(--track-border); stroke-linecap: butt; }
+.places .plotted .under-target { stroke: var(--ground); stroke-width: 6; stroke-linecap: butt; }
+.places .plotted .target-line { stroke: var(--goal); stroke-width: 2.5; stroke-dasharray: 6 5; stroke-linecap: butt; }
 .places .way { stroke: var(--goal); stroke-width: 3; stroke-dasharray: 0 7; }
 .places .plotted .upright { display: none; stroke: var(--ink); }
 .places .is-read .upright { display: block; }
@@ -144,6 +148,7 @@
 .places .told-point > b { margin-right: 4px; color: var(--ink); }
 .places .is-read > .told-point { display: block; }
 .places .line-name { color: var(--name-colour); }
+.places .mark-names { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: 6px; font-size: var(--label-size); line-height: 20px; color: var(--label-colour); text-align: center; white-space: nowrap; }
 .places .two-ends { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 8px; font-size: var(--label-size); line-height: 20px; color: var(--label-colour); }
 .places .goal-key { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: var(--label-size); line-height: 20px; color: var(--goal); }
 .places .goal-key::before { content: ""; flex: none; width: 26px; border-top: 2px dashed var(--goal); }
