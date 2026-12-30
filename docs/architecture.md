@@ -97,7 +97,7 @@ A short page each: what is running, how it works step by step, why, and how to a
 | Folder or file | Holds |
 |---|---|
 | `app/short_list.py` | The list an app reads at the start, one line a function, and the names a function had before |
-| `app/services/` | One file a subject: `lifts`, `cardio`, `food`, `weight`, `measure`, `happened`, `goals`, `routines`, `programs`, `memory` (notes), `imports`, `data`, `review`; `bears_on` (what goes along with the answer to a question: limits first, then the goals, notes and figures that fit it), `towards` (what a person works towards, in their order), `subjects` (what a note, a goal or a question is about); `filing` (where a wish is kept), `targets` (the 9 amounts of a day or a week), `exercises_own` (names that are new), `meaning` (what a log means), `asks` (the one question a day) |
+| `app/services/` | One file a subject: `lifts`, `cardio`, `food`, `weight`, `measure`, `happened`, `goals`, `routines`, `programs`, `memory` (notes), `imports`, `data`, `review`; `bears_on` (what goes along with the answer to a question: limits first, then the goals, notes and figures that fit it), `towards` (what a person works towards, in their order), `subjects` (what a note, a goal or a question is about); `filing` (where a wish is kept), `targets` (the 9 amounts of a day or a week), `exercises_own` (names that are new), `meaning` (what a log means), `asks` (the one question a day), `things` (what a person takes, by the names they use), `amounts` (how much of a thing a food or a pill holds, and what a day of it comes to) |
 | `app/*_store.py`, `app/models.py` | The tables, one file a store. `migrations/` changes them |
 | `app/exercise_rows.py`, `app/services/fields.py`, `app/shapes.py`, `app/pieces.py` | Lists as data: lifts, fields, kinds of day, things that can be asked. Growing Spotter is mostly a row here |
 | `app/cards/`, `tools/question_card/` | The pages of the 2 cards, and what the second is built from: `docs/card.md` |
@@ -106,6 +106,23 @@ A short page each: what is running, how it works step by step, why, and how to a
 | `library/` | The rules for answers and pictures. `library/CONTEXT.md` says which file to read |
 | `docs/contracts/` | What was agreed for each piece, and what changed since. `docs/contracts/README.md` sorts them |
 | `evals/` | Test chats with real assistants. `tests/` is the suite, with no network |
+
+## What a person takes, and what holds it
+
+The place for it is there, and no function, card or page opens it yet. Only the download has it, for a person with a row.
+
+| Table | A row is |
+|---|---|
+| `thing` | What a person takes or follows. `sort` is `substance`, what a food or a pill holds, or `own`, what is taken or done. `same_as` is the thing it was joined to |
+| `thing_name` | One name of a thing, its own name too. A name is one thing's, for a person and a sort |
+| `amount` | How much of a thing 1 holder has: a food, a saved food, a time something was taken, or a thing that is taken. The value is for the whole entry, or for 1 of a saved food or a thing. `source` is `none` where nobody knows, and then there is no value |
+| `day_fact`, shape `tally` | One time a thing was taken: which, and how many |
+
+- **No list of vitamins, units or forms.** A name nobody has used works from the first write to the sum. Only mg, mcg and g turn into each other.
+- **One reader.** `amounts.load` gives the rows of some days and `amounts.totals` what they come to: the total, how much of it is estimated, and how many entries have no figure. An empty sum is empty, never 0.
+- **Adding never writes over a figure. Changing does,** and keeps the version before, with every amount the entry held.
+- **A join changes how a thing is read** and nothing else, so it can be undone.
+- `plan_goal.thing_id`, for a target on a thing, and the 3 columns of `exercise` on muscles have their place. Nothing writes them yet.
 
 ## What never bends
 
