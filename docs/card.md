@@ -86,7 +86,7 @@ Written 29 December 2026. What was decided: [own-look](contracts/own-look.md). `
 - When what leads is not known for a food of the meal, the card says so: "Protein not logged for 1 food".
 - `app/cards/look.js` stands before both cards' own script. It sets the colours by their names in the sheets, so the question card needs no build for a look.
 - An example is a made-up meal and lift, each marked Example. The meal is drawn by the code that draws a real one, against the goals the person has.
-- Not known: what each chat app leaves on the screen for a card that draws nothing. The page asks for a height of 0.
+- A card that draws nothing asks for a height of 1, and then of 0 a tenth of a second later, the same in every app. Seen on the web on 30 December 2026, with 1 height alone: Claude closes the box at 0 and leaves a line at 1, ChatGPT closes it at 1 and keeps its first height at 0. The 2 one after the other are worked out from that and not yet seen in a real app.
 
 # The question card
 
