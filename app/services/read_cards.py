@@ -13,6 +13,7 @@ up over a day, or has a target for one, is a _Thing, and any other entry goes by
 import logging
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import NamedTuple
 
 from sqlalchemy import select
@@ -88,10 +89,11 @@ class _Thing(NamedTuple):
         full = self.whole
         if len(full) < LEAST:
             return None
-        mean = lambda numbers: rules.keep(sum(numbers) / len(full), 1)  # noqa: E731
+        mean = lambda numbers: sum(Decimal(str(n)) for n in numbers) / len(full)  # noqa: E731
         held = whole.Sum(mean(full.values()), mean([self.sums[day].estimated for day in full]), 0, len(full))
-        figure = whole.figure(held, self.unit, lambda value: self.say(value, True))
-        return {**figure, "words": f"{figure['words']} a day"}
+        figure, step = whole.figure(held, self.unit, lambda value: self.say(value, True)), min(.1, formatting.STEP[compare.quantity(self.aim, True)])
+        kept = {name: formatting.rounded(figure[name], "count", step=step) for name in ("value", "estimated")}  # by its words' step, or by 0.1
+        return {**figure, **kept, "words": f"{figure['words']} a day"}
 
 
 class _Read:

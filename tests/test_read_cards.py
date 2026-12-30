@@ -470,6 +470,18 @@ def test_a_day_said_to_be_trained_is_a_workout_as_in_every_other_count(chat):
     assert (one["answer"]["words"], one["note"]) == ("2", "14 and 16 Dec")
 
 
+def test_an_average_is_said_by_the_step_of_its_quantity_and_rounded_once(chat):
+    before(chat, things=[("sleep", 8)])
+    for n in range(1, 12):
+        eat(chat, n, 1801 if n < 6 else 1800)  # 1,800.45 a day
+        if n < 5:
+            chat.send(**tape("sleep_hours", 7.25), date=ago(n))
+            ok(chat.said)
+    card = read(chat, date=ago(1), days=14)
+    assert card["parts"][0]["answer"]["words"] == "1,800 kcal a day"
+    assert (line(card, "Sleep")["figure"]["words"], line(card, "Sleep")["figure"]["value"]) == ("7.25 h a day", 7.25)
+
+
 # ================================================================ the same signs on a line of get_figures
 
 def asked(chat, **more):
