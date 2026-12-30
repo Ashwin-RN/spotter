@@ -3058,6 +3058,29 @@ def _sets_asked(m: _Moment, drawings: list[pieces.Drawing]) -> dict[str, list[tu
     return {name: _last_sets(m, exercise) for name in lifts_asked & there if (exercise := m.exercise(name))}
 
 
+def with_own_goals(user_id: int, ask: Ask, leans: Callable[[str, Mapping], bool]) -> Ask:
+    """An ask of the goals beside things by their names, for a picture: in place of every goal, those of the things and of what they lean
+    on, after them. leans(a thing's name, what a goal is of): whether the goal goes with that thing though it is of another. The goals a
+    thing carries by itself (_goals_about) are not asked for again. Any other ask is as it came: the goals alone are all of them, and so
+    they are beside a ready page, such as the whole picture."""
+    asked_ = [want for want in ask.wants if not want.out]
+    named = [want for want in asked_ if want.name not in pieces.READY]
+    if not named or [want.name for want in asked_ if want not in named] != ["goals"]:
+        return ask
+    whole = not (ask.on and ask.on[0] == ask.on[1])  # a thing of 1 day carries no goal
+    things = {pieces.link_name(replace(want, by=None, day=None)): whole and want.by is None and want.day is None for want in named}
+
+    def work(s, user, today):
+        m, of = _Moment(s, user, ask, today), goals.things(s, user)
+        open_ = (*m.goal_numbers, *m.limits)
+        carried = {g["goal_id"] for g in open_ if things.get(_about(m, of[g["goal_id"]])) and review.beside(m.wants, g, m.units)}
+        more = [one for one in (g["goal_id"] for g in (*open_, *(m.closed_goals if ask.closed else ()))) if one not in carried and (
+            _about(m, of[one]) in things or any(leans(thing, of[one]) for thing in things))]
+        return replace(ask, closed=False, wants=(*(want for want in ask.wants if want.out or want in named),
+                                                 *(pieces._want(f"goal:{one}") for one in more)))
+    return _open(user_id, work)
+
+
 def shown(user_id: int, ask: Ask) -> Shown | dict:
     def work(s, user, today):
         m = _Moment(s, user, ask, today)

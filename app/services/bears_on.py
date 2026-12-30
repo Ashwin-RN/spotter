@@ -17,7 +17,7 @@ What the person never wants brought up (memory.unsaid) is left out of all of it 
 figure asked for by its name is given."""
 import json
 import logging
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from fractions import Fraction
@@ -445,6 +445,11 @@ ROWS = {**dict.fromkeys(("weight", "food", "protein", "carbs", "fat"), FOOD), "w
 WITHIN = ("sets", "volume", "hard-sets", "effort-minutes", "cardio")
 TOO_EARLY = "They began to try {} on {}. It takes {} days of it to compare with before."
 WENT_WITH = f"What differs went with these days. {around.NOT_WHY}"
+
+
+def leans(thing: str, goal: Mapping) -> bool:
+    """Whether a goal goes with a figure though it is of another, by ROWS, as a goal on body weight does with food."""
+    return any(_matches(ROWS.get(thing, ()), name) for name in towards.about_goal(goal))
 
 
 def _figures(b: _Beside, names: Collection[str]) -> list[str]:

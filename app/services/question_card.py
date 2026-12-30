@@ -5,6 +5,8 @@ one set of figures. Nothing is worked out here but how a line is cut and how hig
 
 - A line stops where its record breaks off, at the mark of no figure the page's line has there, and says for how long.
 - What the person never wants brought up is not drawn either, unless they asked for it by name (by_name.py).
+- A thing carries its own goal. The goals beside a thing asked for by its name are those of it and of what it leans on
+  (page_reads.with_own_goals), so a question on body weight does not draw a lift's. The words the assistant has keep every goal.
 - A graph is never less high than a few times the least change that matters (plots._line), so a small wobble stays small.
 
 of(user_id, out, question, show)
@@ -43,7 +45,7 @@ from types import SimpleNamespace
 
 from app import calllog, db, formatting, pieces, plots, users
 from app.models import User
-from app.services import by_name, cards, common, looks, memory, page_reads, subjects
+from app.services import bears_on, by_name, cards, common, looks, memory, page_reads, subjects
 
 log_ = logging.getLogger("spotter.cards")
 
@@ -71,6 +73,7 @@ def of(user_id: int, out: dict, question: str | None = None, show=None) -> dict 
         unsaid = memory.unsaid_of(notes) - asked_for
         ask = pieces.read_link(view.partition("?")[2], today)
         ask = ask and by_name.left(ask, unsaid)
+        ask = ask and page_reads.with_own_goals(user_id, ask, bears_on.leans)
         held = page_reads.shown(user_id, ask) if ask and (ask.wants or ask.questions) else None
         if held is None or isinstance(held, dict):
             return None
