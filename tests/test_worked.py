@@ -230,6 +230,32 @@ def test_every_figure_of_a_way_is_a_step_and_inside_its_limit():
                     assert one.kcal == found.eats or (found.eats - one.kcal) % 50 == 0 or one.kcal == worked.LOWEST
 
 
+def test_what_there_is_too_little_of_is_named():
+    few = [(ago(n), 55.0) for n in (0, 1, 22, 23)]
+    assert person(1400, kg=55, goal=52, weighed=few).short == (Count(worked.WEIGHED, 4, 5),)
+    assert person(days=range(3)).short == (Count(worked.FOOD, 3, 5),)
+
+
+@pytest.mark.parametrize("sent, need, kcal", [
+    (dict(food=2500), 2170, 2150), (dict(food=2500, week=1800), 2170, 2150),               # a loss: on the need or under it
+    (dict(food=2500, goal=83, pace=0.3), 2830, 2850), (dict(food=2500, week=3200, goal=83, pace=0.3), 2830, 2850)])  # a gain: or over
+def test_a_step_lands_on_the_side_that_keeps_the_goal_s_day(sent, need, kcal):
+    found = person(**sent)
+    assert (found.need, found.kcal) == (need, kcal)
+    assert found.ways[0].day <= WEDNESDAY + timedelta(weeks=10)  # 3 kg at 0.3 kg a week
+
+
+def test_with_no_goal_what_holds_the_weight_is_never_said_under_1200():
+    found = person(1100, kg=55, goal=None, pace=None)
+    assert (found.case, found.kcal, found.steady, found.notes) == (worked.HOLDS, 1200, 1100, (worked.DOCTOR,))
+
+
+def test_at_both_limits_the_day_is_named_where_they_get_there_as_they_eat_now():
+    found = person(1200, kg=55, goal=52, easy=300, change=-0.55)
+    assert (found.case, found.kcal) == (worked.AT_LIMITS, 1200)
+    assert found.ways == (worked.Way(worked.AS_NOW, 1200, 0, date(2027, 4, 25)),)
+
+
 def test_the_swings_are_of_the_scatter_and_not_of_the_change():
     assert round(worked.swings(scale(80), WEDNESDAY)) == 115
     assert round(worked.swings(scale(80, days=(1, 2, 4, 10, 15, 22, 23, 25)), WEDNESDAY)) == 241

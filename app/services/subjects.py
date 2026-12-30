@@ -34,8 +34,9 @@ OF_BODY = ("lift", "family", "part")
 TAPES = {f"part:{area}": f"figure:{rules.link_name(kind)}" for kind, area in exercises.TAPE.items()}  # a part: what is measured of it
 _NO_FIGURE = ("lift", "activity", "area", "muscles", "events", "days-said", "test")  # pieces that are no figure of one thing
 _FIGURE_WORDS = {"calories": "food", "kcal": "food", "meals": "food", "diet": "food", "eat": "food", "eating": "food",
-                 "cals": "food", "training": "workouts", "body weight": "weight", "bodyweight": "weight", "weigh": "weight",
-                 "weighed": "weight", "heavy am i": "weight", "climbing": "climbs", "sleeping": "sleep", "slept": "sleep",
+                 "cals": "food", "deficit": "food", "surplus": "food", "maintenance": "food",
+                 "training": "workouts", "body weight": "weight", "bodyweight": "weight", "weigh": "weight", "weighed": "weight",
+                 "heavy am i": "weight", "climbing": "climbs", "sleeping": "sleep", "slept": "sleep",
                  "hydration": "water", "rhr": "resting-heart-rate", "resting hr": "resting-heart-rate",
                  "resting pulse": "resting-heart-rate"}
 # The words of a figure that say what a person does or has, and do not ask for the figure itself.

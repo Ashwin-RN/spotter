@@ -147,9 +147,9 @@ def test_a_rate_is_a_place_to_start_from_the_steady_figure(diary):
         "Calories to lose 0.5 kg a week: about 1,950 kcal a day, a place to start.",
         "About 2,500 kcal a day keeps your weight steady, from 20 days of food, 27 Nov to 17 Dec.",
         "Left out: today, not over yet.",
-        "Look again after 4 weeks: weight often falls faster than this in the first month, then slower."]
+        "Look again after 3 weeks: weight often falls faster than this in the first month, then slower."]
     assert says(uid, "food~rate:0.25")[0] == "Calories to gain 0.25 kg a week: about 2,780 kcal a day, a place to start."
-    assert says(uid, "food~rate:0.25")[-1] == "Look again after 4 weeks."
+    assert says(uid, "food~rate:0.25")[-1] == "Look again after 3 weeks."
 
 
 def test_a_steady_figure_is_get_trends_own_on_a_record_that_moves(diary):

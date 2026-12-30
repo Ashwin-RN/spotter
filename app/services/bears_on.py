@@ -31,7 +31,7 @@ from app import around, chance, db, formatting, pieces, rules, times, users
 from app.fitness_store import ActivityCardio, ActivitySession, ActivitySet
 from app.measure_store import Event
 from app.models import Exercise, User
-from app.services import (asks, by_name, common, compare, fields, food, lifts, memory, page_reads, reads_around, review, routines,
+from app.services import (asks, by_name, common, compare, fields, food, lifts, memory, page_reads, reads_around, reads_worked, review, routines,
                           spells, subjects, targets, towards)
 
 log_ = logging.getLogger("spotter.bears_on")
@@ -678,6 +678,12 @@ def _food_today(b: _Beside) -> str | None:
     return subjects.without(text, b.unsaid) or None
 
 
+def _calories(b: _Beside) -> list[str] | None:
+    """What to eat for the goal they have, and the ways to it."""
+    held = reads_worked.to_eat(b.m)
+    return held and reads_worked.to_eat_says(b.m, held)
+
+
 def _higher_days(b: _Beside) -> str | None:
     """What makes the days they eat the most differ from their others: the foods that add the most to one."""
     m, last = b.m, b.m.today - _DAY
@@ -784,6 +790,7 @@ class Part(NamedTuple):
 
 PARTS = (
     Part("limits", _limits, lead=(True, True)),
+    Part("calories", _calories, ("figure:food",), broad=False, of="food", lead=(False, True)),
     Part("working_towards", _working_towards, lead=(True, False)),
     Part("then_and_now", _then_and_now),
     Part("notes", lambda b: b.notes.lines),

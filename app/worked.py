@@ -34,7 +34,7 @@ STEADY, WEEKEND, WEEK, FOOD, WEIGHED, RUNS = "steady", "weekend", "week", "food"
 FASTEST = 100      # a loss of more than one part in this of the body weight a week gets no figure: 1%
 LOWEST = 1200      # nor does anything under this many kcal a day
 DOCTORS = 1500     # and every figure under this carries DOCTOR
-LOOK_AGAIN = 4     # weeks: a weight often falls faster than this rule in the first month, then slower
+LOOK_AGAIN = 3     # weeks: the calories that hold a weight are worked out of 21 days, so by then all of them are on the new way
 TOO_FAST, TOO_LOW = "too fast", "too low"  # why there is no figure
 DOCTOR = "Under 1,500 a day for a man, or 1,200 for a woman, is for a doctor to say."
 
@@ -78,7 +78,8 @@ AT_LIMITS = "at both limits"
 WAYS = "ways"
 
 BY_FOOD, BY_MOVEMENT, BY_BOTH = "food", "movement", "both"
-FOOD_STEP, MINUTE_STEP = 50, 10  # kcal a day and minutes a week: a way goes up to the next of these
+AS_NOW = "as now"  # no change: the one way at both limits, where what they eat now does reach the goal
+FOOD_STEP, MINUTE_STEP = 50, 10  # kcal a day and minutes a week: a way goes in steps of these
 LATE = 0.5           # the part of a movement's calories that the later of its 2 days counts on
 MOST_MINUTES = 300   # easy minutes a week of all cardio together, the top of what the World Health Organization advises
 HARD = 6.0           # MET: a minute of this or more counts as 2
@@ -100,15 +101,18 @@ class Way:
 @dataclass(frozen=True)
 class Calories:
     """kcal: the figure of the answer, None where it is not known. steady: what keeps the weight steady. need: what the goal's
-    pace needs. eats: a day, over the last 7 that count. swings: how far off steady can be by chance. Each is None where the
-    case came before it. ways: food first. notes: the sentences that go with the figure, as written."""
+    pace needs. eats: a day, over the last 7, None with under 5 that count. swings: how far off steady can be by chance. chance:
+    whether what is between need and eats is inside them. Each is None where the case came before it. ways: food first, or AS_NOW
+    alone. short: what there is too little of: days of food, weigh-ins. notes: the sentences that go with the figure, as written."""
     case: str
     kcal: int | None = None
     steady: int | None = None
     need: int | None = None
     eats: int | None = None
     swings: float | None = None
+    chance: bool | None = None
     ways: tuple[Way, ...] = ()
+    short: tuple[Count, ...] = ()
 
     @property
     def notes(self) -> tuple[str, ...]:
@@ -147,19 +151,20 @@ def to_goal(steady: Mapping | None, eaten: Mapping[date, float], weigh_ins: Sequ
     if steady is None:
         return Calories(NOT_KNOWN)
     level = steady["kcal"]
-    if kg_a_week is None:
-        return Calories(HOLDS, _said(level), level)
-    need = level + float(kg_a_week) * metrics.KCAL_PER_KG / 7
     week = [float(kcal) for day, kcal in eaten.items() if 0 <= (today - day).days < 7]
+    eats = _said(fmean(week)) if len(week) >= LEAST_DAYS else None
+    if kg_a_week is None:
+        return Calories(HOLDS, max(LOWEST, _said(level)), level, eats=eats)
+    need = level + float(kg_a_week) * metrics.KCAL_PER_KG / 7
     weighed = [day for day, _ in weigh_ins if 0 <= (today - day).days < metrics.MAINTENANCE_DAYS + metrics.BODYWEIGHT_AVG_DAYS]
-    if min(len(week), len(weighed)) < LEAST_DAYS:
-        return Calories(TOO_LITTLE, max(LOWEST, _said(need)), level, _said(need))
-    eats, chance = _said(fmean(week)), swings(weigh_ins, today)
-    held = {"steady": level, "need": _said(need), "eats": eats, "swings": chance}
+    short = tuple(one for one in (Count(FOOD, len(week), LEAST_DAYS), Count(WEIGHED, len(weighed), LEAST_DAYS)) if one.missing)
+    if short:
+        return Calories(TOO_LITTLE, max(LOWEST, _said(need)), level, _said(need), eats, short=short)
+    gap, scatter = need - eats, swings(weigh_ins, today)
+    held = {"steady": level, "need": _said(need), "eats": eats, "swings": scatter, "chance": abs(gap) <= scatter}
     if eats < LOWEST:
         return Calories(UNDER_LOWEST, LOWEST, **held)
-    gap = need - eats
-    if abs(gap) <= chance:
+    if held["chance"]:
         return Calories(NO_CHANGE, eats, **held)
 
     hour = (met - 1) * OVER_SITTING * float(now_kg)  # kcal an hour, over sitting still
@@ -175,12 +180,15 @@ def to_goal(steady: Mapping | None, eaten: Mapping[date, float], weigh_ins: Sequ
         day, late = there(kcal, minutes), there(kcal, minutes, LATE) if minutes else None
         return Way(name, kcal, minutes, day, late) if day and (late or not minutes) else None
 
-    def food(part: float, short: int = 0) -> int:
-        step = max(0, _up(abs(gap) * part, FOOD_STEP) - short)
+    def food(part: float) -> int:
+        """In steps from what they eat, to the side of the need that keeps the goal's day: a loss lands on it or under, a gain on
+        it or over. So a step never goes past what keeps the weight steady."""
+        step = _up(abs(gap) * part, FOOD_STEP)
+        if step > abs(gap) * part and (gap > 0) != (kg_a_week > 0):
+            step -= FOOD_STEP
         return max(LOWEST, eats + step if gap > 0 else eats - step)
 
-    # The step past the gap, or the one before it where that one is past what keeps the weight steady and goes nowhere.
-    ways = [next((found for kcal in (food(1), food(1, FOOD_STEP)) if kcal != eats and (found := way(BY_FOOD, kcal, 0))), None)]
+    ways = [way(BY_FOOD, food(1), 0) if food(1) != eats else None]
     if gap < 0 and kg_a_week < 0:
         room = int(max(0, MOST_MINUTES - easy) // (2 if met >= HARD else 1) // MINUTE_STEP * MINUTE_STEP)
 
@@ -190,7 +198,10 @@ def to_goal(steady: Mapping | None, eaten: Mapping[date, float], weigh_ins: Sequ
         ways += [way(BY_MOVEMENT, eats, more(1)) if room else None, way(BY_BOTH, *half) if half[0] < eats and half[1] else None]
     found = tuple(filter(None, ways))
     kcal = next((one.kcal for one in found if one.way == BY_FOOD), eats)
-    return Calories(WAYS if found else NO_CHANGE if abs(gap) < FOOD_STEP else AT_LIMITS, kcal, **held, ways=found)
+    if found or abs(gap) < FOOD_STEP:
+        return Calories(WAYS if found else NO_CHANGE, kcal, **held, ways=found)
+    as_now = way(AS_NOW, eats, 0)
+    return Calories(AT_LIMITS, eats, **held, ways=(as_now,) if as_now else ())
 
 
 # ---------------------------------------------------------------- the weekend against the week

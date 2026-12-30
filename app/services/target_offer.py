@@ -20,6 +20,7 @@ at_goal(s, user, today) -> str | None
 """
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from typing import NamedTuple
 
 from sqlalchemy import func, select
 
@@ -65,7 +66,7 @@ def _declined(s, user: User, today: date) -> bool:
                for note in memory.shared(s, user.id, today))
 
 
-def _goal(s, user: User, today: date) -> dict | None:
+def goal(s, user: User, today: date) -> dict | None:
     """The open goal of body weight to go by, the newest, while it is not reached."""
     from app.services import goals  # here, not above: set_goal's answer is made with this
     held = [g for g in goals.open_numbers(s, user, today) if g["kind"] == "bodyweight" and g["latest"] is not None
@@ -85,40 +86,51 @@ def _asked(s, user: User, part: str) -> bool:
     return s.scalar(select(Asked.id).where(Asked.user_id == user.id, Asked.name == part).limit(1)) is not None
 
 
-def _pace(g: dict, today: date, units) -> tuple[float | None, str]:
-    """(kg a week to go by, what is said of it), None for a gain with no usable date."""
+class Pace(NamedTuple):
+    """The pace a goal of body weight goes by. kg: a week, under 0 to lose, None for a gain with no usable date. says: what it
+    does, "loses 0.3 kg a week". too_fast: that the goal's own date needs more than is safe, "" where it does not. there: the
+    day a gentle pace gets there, None for the goal's own."""
+    kg: float | None
+    says: str = ""
+    too_fast: str = ""
+    there: date | None = None
+
+
+def pace(g: dict, today: date, units) -> Pace:
     now, target = g["latest"], g["target_value"]
     needed = metrics.needed_per_week(now, target, date.fromisoformat(g["target_date"]), today, target < now) if (
         g["target_date"]) else None
     show = lambda kg: formatting.show(abs(kg), "weigh_in", units=units)  # noqa: E731
     if needed and abs(needed) <= now / worked.FASTEST:
-        return needed, f"{'loses' if needed < 0 else 'gains'} the {show(needed)} a week your goal needs"
+        return Pace(needed, f"{'loses' if needed < 0 else 'gains'} the {show(needed)} a week your goal needs")
     if target > now:
-        return None, ""
+        return Pace(None)
     gentle = -now * GENTLE
-    there = formatting.day(today + timedelta(weeks=(target - now) / gentle), today)
-    why = "Your goal's date needs over 1% of your weight a week, which is too fast. " if needed else ""
-    return gentle, f"loses {show(gentle)} a week, 0.7% of your weight. {why}At that pace you are there around {there}"
+    return Pace(gentle, f"loses {show(gentle)} a week, 0.7% of your weight",
+                "Your goal's date needs over 1% of your weight a week, which is too fast." if needed else "",
+                today + timedelta(weeks=(target - now) / gentle))
 
 
 def _calories(s, user: User, g: dict, today: date) -> tuple[int | None, str]:
     """(the calorie target to offer, where it comes from), or (None, why there is none yet)."""
     from app.services import trends  # its whole read, only when it is needed
     held = trends.read(user.id, today=today, session=s).answer
-    steady, pace = held["maintenance"], _pace(g, today, users.units_for(user))
+    steady, by = held["maintenance"], pace(g, today, users.units_for(user))
     if steady is None:
         return None, f"A calorie target can be worked out from your own days once there are enough. {held['maintenance_note']}"
-    if pace[0] is None:
+    if by.kg is None:
         return None, "A calorie target for a gain needs a date on the goal that is not too soon."
-    rate = worked.for_rate(steady, g["latest"], pace[0])
+    rate = worked.for_rate(steady, g["latest"], by.kg)
     kcal = rate.kcal and int(formatting.rounded(rate.kcal, "maintenance"))
     if not kcal or kcal < worked.DOCTORS:
         return None, (f"At the pace of your goal a calorie target comes out under {formatting.show(worked.DOCTORS, 'kcal')} a day, "
                       "and Spotter offers none that low. A later date makes room for one.")
     level = int(formatting.rounded(steady["kcal"], "maintenance"))
     apart = f"{formatting.show(abs(level - kcal), 'kcal')} {'less' if kcal < level else 'more'}"
-    return kcal, (f"About {formatting.show(level, 'kcal')} a day keeps your weight steady, by your own last "
-                  f"{formatting.show(steady['window_days'], 'count')} days, and {apart} {pace[1]}.")
+    there = by.there and f"At that pace you are there around {formatting.day(by.there, today)}."
+    return kcal, " ".join(filter(None, (
+        f"About {formatting.show(level, 'kcal')} a day keeps your weight steady, by your own last "
+        f"{formatting.show(steady['window_days'], 'count')} days, and {apart} {by.says}.", by.too_fast, there)))
 
 
 def _protein(g: dict) -> tuple[int, str]:
@@ -134,7 +146,7 @@ def made(s, user: User, today: date) -> Offer | None:
     unsaid = memory.unsaid(s, user.id, today)
     if subjects.quiet("body weight", unsaid) or _declined(s, user, today):
         return None
-    g = _goal(s, user, today)
+    g = goal(s, user, today)
     if g is None:
         return None
     settings, says = {}, []

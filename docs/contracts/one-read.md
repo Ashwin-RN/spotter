@@ -123,3 +123,10 @@ Table B said that with nothing in `show` it is what `about` names, else `trends`
 2. A name the question says to leave out is not one of them: "my weight without the calories" is about the weight, and "I have no energy" is about nothing. This is `subjects.asked_about`.
 3. What stands in `show` is drawn as it was sent.
 4. The subjects of a question, which find the notes and the parts beside the figures, are as they were: a name that is left out still finds its notes.
+
+## Note, 2026-12-30: a question about food brings what to eat
+
+1. A question about food or calories has a part `calories`, right after `limits` and before the figures: what to eat for the goal of body weight they have, what that rests on, and up to 3 ways to the goal, each with its day. The sums are `worked.to_goal`, the sentences `reads_worked.to_eat_says`.
+2. It is of today, whatever period the question names. A broad question does not get it.
+3. It is left out for a person who never wants calories or body weight brought up, and with no food ever logged.
+4. "Deficit", "surplus" and "maintenance" are words for food in a question.

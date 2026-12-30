@@ -17,6 +17,9 @@ say. "Now" is the last day of the period asked for, so one that ended is read as
 its rest what stands beside that (pieces.Read). Too few days is a Read with the counts in its sentence and no picture. Nothing
 here is claimed and none of it is given a cause.
 
+to_eat(m) is no such reader: it is what to eat today for the goal of body weight they have, whatever was asked for
+(contract card-says.md, "Calories"), and to_eat_says its sentences, which bears_on puts beside a question about food.
+
 page_reads can not be imported here, since it imports the readers."""
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Mapping
@@ -25,9 +28,12 @@ from datetime import date, timedelta
 from fractions import Fraction
 from statistics import median
 
-from app import chance, day_rules, formatting, metrics, pieces, rules, usual, worked
+from sqlalchemy import select
+
+from app import chance, day_rules, exercises, formatting, metrics, pieces, rules, usual, worked
+from app.models import Exercise
 from app.pieces import Read, Want
-from app.services import body, compare, days, lifts, trends
+from app.services import body, compare, days, fields, lifts, subjects, target_offer, trends
 
 IN_A_ROW = 3           # days outside the usual range, one after the other, before the row is said
 RATIO = "goal_target"  # how a figure by body weight is shown: 0.01, with no unit
@@ -146,13 +152,15 @@ class _Steady:
     left: str
 
 
-def _steady(m) -> _Steady:
-    first = m.last - timedelta(days=metrics.MAINTENANCE_DAYS - 1)
-    eaten = {day: float(kcal) for day, kcal in m.figures("food", first, m.last).items()}
-    held = sorted(eaten.items()), body.series(m.weighed, m.today), m.last
-    left = trends._left_out_text(trends._why_left(days.food(m.s, m.user.id, first, m.last, m.today), first), m.today)
-    told = days.said(m.s, m.user.id, m.last - timedelta(days=trends.WINDOW_DAYS - 1), m.last, m.today).get(days.FOOD)
-    growing = m.open_figure("food", first, m.last) is not None
+def _steady(m, last: date | None = None, weighed: list | None = None) -> _Steady:
+    """last, weighed: a day in place of the last of the period, with the weigh-ins up to it."""
+    last = last or m.last
+    first = last - timedelta(days=metrics.MAINTENANCE_DAYS - 1)
+    eaten = {day: float(kcal) for day, kcal in m.figures("food", first, last).items()}
+    held = sorted(eaten.items()), body.series(m.weighed if weighed is None else weighed, m.today), last
+    left = trends._left_out_text(trends._why_left(days.food(m.s, m.user.id, first, last, m.today), first), m.today)
+    told = days.said(m.s, m.user.id, last - timedelta(days=trends.WINDOW_DAYS - 1), last, m.today).get(days.FOOD)
+    growing = m.open_figure("food", first, last) is not None
     return _Steady(first, eaten, metrics.maintenance(*held),
                    metrics.maintenance_gap(*held, left if told else None, growing), left)
 
@@ -196,6 +204,127 @@ def maintenance(m, want: Want) -> list[Read]:
         f"{_count(held['days_logged'], 'days')} of the {formatting.show(held['window_days'], 'count')} from "
         f"{formatting.days(steady.first, m.last, m.today)}, and of body weight's change over them, "
         f"{m.number(held['weight_change_kg'], 'weight_change')}."), (steady.left,))
+
+
+# ------------------------------------------------ what to eat to reach their goal, as it stands today
+
+# What a way needs more of, over the days it is looked for in.
+TO_LOG = {worked.FOOD: "more days of food in the last 7",
+          worked.WEIGHED: f"more days with a weigh-in in the last {metrics.MAINTENANCE_DAYS + metrics.BODYWEIGHT_AVG_DAYS}"}
+WALK = exercises.ACTIVITY_WORDS["walk"]  # the movement of a way, for who logs no cardio, or most of an activity with no MET
+
+
+@dataclass(frozen=True)
+class ToEat:
+    """found: the answer of the sums. goal: the goal of body weight it is of, or None. pace: target_offer's, of that goal.
+    movement: the activity whose minutes a way adds to. workouts, minutes: a week, over the days that steady is of. lately: the
+    same 2 of the last 7 days. gap: with nothing known, what is missing."""
+    found: worked.Calories
+    goal: dict | None
+    pace: target_offer.Pace
+    movement: str
+    workouts: float
+    minutes: float
+    lately: tuple[float, float]
+    gap: str | None
+
+
+def _movement(m, first: date) -> tuple[str, float, float]:
+    """(the activity they log the most minutes of since a day, its MET, the easy minutes a week of all they log)."""
+    minutes: dict[str, float] = {}
+    for row in fields.load_cardio(m.s, m.user, first, m.today):
+        minutes[row["activity"]] = minutes.get(row["activity"], 0) + float(row["minutes"])
+    met = dict(m.s.execute(select(Exercise.name, Exercise.met).where(Exercise.name.in_((*minutes, WALK)), Exercise.met.is_not(None))).all())
+    easy = sum(held * (2 if met.get(name, 0) >= worked.HARD else 1) for name, held in minutes.items())
+    most = max(minutes, key=minutes.get, default=WALK)
+    most = most if most in met else WALK
+    return most, met[most], easy * 7 / metrics.MAINTENANCE_DAYS
+
+
+def to_eat(m) -> ToEat | None:
+    """What to eat today for the goal of body weight they have, whatever period is asked about. None with no food ever logged, and
+    where calories or body weight are not to be brought up."""
+    if m.unsaid & {"food", "weight"} or not m.every("food"):
+        return None
+    weighed = [(m.counts_for(row.date), row.kg) for row in body.weigh_ins(m.s, m.user.id, m.today)]
+    steady, goal = _steady(m, m.today, weighed), target_offer.goal(m.s, m.user, m.today)
+    pace = target_offer.pace(goal, m.today, m.units) if goal else target_offer.Pace(None)
+    movement, met, easy = _movement(m, steady.first)
+    easy = worked.MOST_MINUTES if "cardio" in m.unsaid else easy  # what is not brought up is no way either
+    now, wanted = (goal["latest"], goal["target_value"]) if goal else (0, None)
+    week = m.today - timedelta(days=6)
+
+    def done(thing: str, first: date) -> float:
+        return 0.0 if thing in m.unsaid else float(sum(m.figures(thing, first, m.today).values()))
+    weeks = metrics.MAINTENANCE_DAYS / 7
+    return ToEat(worked.to_goal(steady.figure, steady.eaten, body.series(weighed, m.today), m.today, now, wanted, pace.kg, met, easy),
+                 goal, pace, movement, done("workouts", steady.first) / weeks, done("cardio", steady.first) / weeks,
+                 (done("workouts", week), done("cardio", week)), steady.gap)
+
+
+def _kcal(value: float) -> str:
+    return formatting.show(value, "maintenance")
+
+
+def _training(workouts: float, minutes: float) -> str:
+    """3 workouts and 85 minutes of cardio."""
+    n = formatting.show(workouts, "count_avg")
+    return f"{n} {formatting.counted(n, 'workouts', {'workouts': 'workout'})} and {formatting.show(minutes, 'week_minutes', unit=False)} minutes of cardio"
+
+
+def way_words(m, held: ToEat, way: worked.Way) -> str:
+    """One way to the goal: what to do, and the day or the days it gets there."""
+    eat, move = f"{_kcal(way.kcal)} a day", f"{held.movement} {formatting.show(way.minutes, 'count')} minutes more a week"
+    do = {worked.BY_FOOD: eat, worked.BY_MOVEMENT: move, worked.BY_BOTH: f"{eat} and {move}"}[way.way]
+    return f"{do}: {'around ' if way.late is None else ''}{formatting.days(way.day, way.late or way.day, m.today)}"
+
+
+def _to_eat_first(m, held: ToEat) -> list[str]:
+    """The answer of the case, the figure first, or what is missing."""
+    found, limits = held.found, f"{formatting.show(worked.LOWEST, 'kcal')} a day"
+    kcal = found.kcal and _kcal(found.kcal)
+    if found.case == worked.NOT_KNOWN:
+        return ["How much to eat is not known yet.", held.gap]
+    if found.case == worked.HOLDS:
+        return [f"About {kcal} a day holds your weight." if found.steady >= worked.LOWEST else
+                f"Less than {limits} holds your weight, and Spotter gives no figure that low. Is all of your food logged?",
+                "A gain needs a day on the goal that is not too soon." if held.goal else "To change it, set a goal for your body weight."]
+    if found.case == worked.UNDER_LOWEST:
+        return [f"You log about {_kcal(found.eats)} a day, and Spotter gives no figure under {limits}. Is all of your food logged?"]
+    needs = (f"About {_kcal(found.need)} a day {held.pace.says}." if found.need >= worked.LOWEST else
+             f"The pace of your goal needs less than {limits}, and Spotter gives no figure that low.")
+    if found.case == worked.TOO_LITTLE:
+        more = " and ".join(_count(one.missing, TO_LOG[one.what]) for one in found.short)
+        return [needs, f"The way there is not worked out yet: it takes {more}."]
+    if found.case == worked.NO_CHANGE:
+        return [f"Nothing to change: stay at about {kcal} a day.", needs,
+                f"What is between them is inside the normal swings of your scale, about {_kcal(found.swings)} a day."
+                if found.chance else
+                f"What is between them is under {formatting.show(worked.FOOD_STEP, 'kcal')} a day, too little to act on."]
+    if found.case == worked.AT_LIMITS:
+        there = (f"As you eat now you get there around {formatting.days(found.ways[0].day, found.ways[0].day, m.today)}." if found.ways else
+                 "As you eat now you do not get there. What is safe for you is for a doctor to say.")
+        return [f"Stay at about {kcal} a day for now.", needs, f"Spotter has no way to that which it can count on, inside {limits} and "
+                                                               f"{worked.MOST_MINUTES} minutes of cardio a week.", there]
+    apart = found.kcal - found.eats
+    than = f"{_kcal(abs(apart))} {'more' if apart > 0 else 'less'} than you eat now" if apart else "what you eat now, with more cardio"
+    return [f"About {kcal} a day: {than}.", needs]
+
+
+def to_eat_says(m, held: ToEat) -> list[str]:
+    """What to eat, as sentences for an assistant: the answer, what it rests on, and the ways."""
+    found = held.found
+    out = [*_to_eat_first(m, held), held.pace.too_fast if found.need is not None else None, *found.notes]
+    if found.steady is not None:
+        eats = f"You eat about {_kcal(found.eats)} a day, by the last 7 days. " if found.eats is not None else ""
+        out += [f"{eats}You burn about {_kcal(found.steady)} a day, by your own food and weight of the last {metrics.MAINTENANCE_DAYS} days.",
+                f"{_training(held.workouts, held.minutes)} a week are in what you burn, so nothing is added for them. The last 7 days had "
+                f"{_training(*held.lately)}."]
+    ways = [way_words(m, held, way) for way in found.ways] if found.case == worked.WAYS else []
+    out += [f"{'Ways to the goal' if len(ways) > 1 else 'The way to the goal'}. {'. '.join(ways)}."] if ways else []
+    out += ["The minutes are a rough figure, so the days are far apart. Build up to them bit by bit."] if any(way.minutes for way in found.ways) else []
+    out += [f"Look again after {worked.LOOK_AGAIN} weeks. {target_offer.NOT_FOR}"] if found.need is not None else []
+    return subjects.without([x for x in out if x], m.unsaid)
 
 
 def weekend_and_week(m, want: Want) -> list[Read]:

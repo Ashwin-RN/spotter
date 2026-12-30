@@ -304,3 +304,7 @@ Phase 2 alone owns the set and workout details, warm-ups, left and right, and la
 - **3c, a repeat** is the same name, words, moment and figure of a day, the figure in the unit the first is kept in.
 - **3a, one event that is there twice** (one brought back beside the same, or one renamed to the same) is one time of it in every count.
 - **3g, marks on a chart, Progress and a lift's page.** Their charts mark only what the person said happened (`spells.happened`): at most 6 are marked, the longest first, and a gap in training or a target would take their place. The pages a link opens mark every source.
+
+## Note, 2026-12-30: look again after 3 weeks
+
+"Calories for a rate" now says to look again after 3 weeks, not 4 (the owner's pick), and what to eat for a goal says the same: 1 number, `worked.LOOK_AGAIN`. The calories that hold a weight are worked out of the last 21 days, so after 3 weeks all of them are on the new way of eating.
