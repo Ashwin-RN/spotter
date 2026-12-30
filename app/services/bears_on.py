@@ -67,7 +67,7 @@ KINDS = {"lift": "workouts", "cardio": "cardio", "climb": "climbs"}  # each kind
 class Asked:
     """names: the subjects, stored, the person's own words among them. by_name: the figures the question asks for by
     name (by_name.given). then: the earlier time, as sent.
-    show: what to show when nothing was sent in show."""
+    show: what to show when nothing was sent in show: the things that about names and that the question's own words ask about."""
     names: tuple[str, ...]
     by_name: frozenset[str]
     then: str | None
@@ -91,7 +91,7 @@ def asked(user_id: int, question=None, about=None, show=None, then=None) -> Aske
         notes = _guarded("a question", user_id, lambda _, __, notes: notes) or ()  # begin says that they could not be read
         asked_for = by_name.given(user_id, notes, question)
         unsaid = _unsaid(notes, asked_for)
-        shows = [subjects.called(name, user_id) for name in (subjects.TAPES.get(name, name) for name in named)
+        shows = [subjects.called(name, user_id) for name in (subjects.TAPES.get(name, name) for name in (*named, *subjects.asked_about(question)))
                  if name.startswith(("lift:", "family:", "sort:", "figure:")) and name.removeprefix("figure:") not in unsaid]
     return Asked(tuple(names), asked_for, then or None, tuple(filter(None, dict.fromkeys(shows)))[:SHOWN_MOST] or ("trends",))
 

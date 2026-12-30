@@ -13,8 +13,8 @@ here.
 A limit can also hold figures the person never wants brought up (contract one-read, E), each as a name of its own sort
 (unsaid): unsaid:food. It is no subject: of takes them off, and unsaid gives them.
 
-spoken finds the names Spotter knows in a question, asked_for the figures it asks for by name, less those it says to leave out,
-and without is what is left of an answer once its sentences and fields about some figures are out: a sentence of Spotter's is
+spoken finds the names Spotter knows in a question, asked_about those less the ones it says to leave out, asked_for the figures it
+asks for by name, and without is what is left of an answer once its sentences and fields about some figures are out: a sentence of Spotter's is
 about the figures it names.
 
 The person's own exercises are read from rules.OWN, which whoever holds the account loads (common.own)."""
@@ -225,6 +225,12 @@ def _in_question(text: str) -> list[tuple[str, tuple[str, ...], bool]]:
 def spoken(text: str) -> list[str]:
     """The names Spotter knows in what a person asks, stored."""
     return list(dict.fromkeys(name for _, names, _ in _in_question(text) for name in names))
+
+
+def asked_about(text: str) -> list[str]:
+    """Those of spoken's names that a question is about, less the ones it says to leave out: How is my weight without the calories is
+    about the weight, and I have no energy about nothing."""
+    return list(dict.fromkeys(name for _, names, out in _in_question(text) if not out for name in names))
 
 
 def asked_for(text: str) -> set[str]:

@@ -114,3 +114,12 @@ The owner's word, in place of the last sentence of point 2 of the note above. A 
 4. A figure held back is taken out of the ask before anything is read, on either side of a comparison and in a question of its own, for the words and the card alike. So it is in no title of a card and in no name a card sends back.
 5. Words that are sent decide alone: a pass beside "without my weight" is not read. What keeps a figure out is said before it: "my weight without calories" asks for the weight.
 6. A graph drawn before the limit stays in the old chat. No design takes it out.
+
+## Note, 2026-12-30: the question's own words say what is drawn too
+
+Table B said that with nothing in `show` it is what `about` names, else `trends`. A question about body weight that an assistant sent with neither was then answered with the whole board.
+
+1. With nothing in `show`, it is what `about` names and then what the question's own words name, up to 4, else `trends`.
+2. A name the question says to leave out is not one of them: "my weight without the calories" is about the weight, and "I have no energy" is about nothing. This is `subjects.asked_about`.
+3. What stands in `show` is drawn as it was sent.
+4. The subjects of a question, which find the notes and the parts beside the figures, are as they were: a name that is left out still finds its notes.
