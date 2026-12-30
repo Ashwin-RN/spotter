@@ -1,11 +1,13 @@
-"""Five figures worked out from two others (contract figures-phase-3, 3g): calories for a rate, the weekend against the
-week, per kilo of body weight, metres per heartbeat and race time.
+"""Figures worked out from others. Five of two others each (contract figures-phase-3, 3g): calories for a rate, the weekend
+against the week, per kilo of body weight, metres per heartbeat and race time. And what to eat to reach a goal, with the ways
+to get there (contract card-says.md, "Calories").
 
 Pure: no database, no clock. Everything is in kg, km and minutes: lb and miles are only how a figure is shown. A caller hands
 over the figures of the days, or the runs, it asks about, and gets the figure with what it rests on, or usual.Short: what
-there is too little of. No figure here is rounded but calories for a rate, which stand on a whole number.
+there is too little of. No figure here is rounded but the calories, which stand on a number a person can keep to.
 
 for_rate(steady, body_kg, kg_a_week) -> Rate | Short          calories to eat a day, to gain or lose so much a week
+to_goal(steady, eaten, ...) -> Calories                       what to eat, and the ways to a goal of body weight
 weekend(eaten, steady) -> Weekend | Short                     Saturdays and Sundays against the other days
 by_weight(figure, weigh_ins, day) -> ByWeight                 one figure by the body weight of its day: a lift, a meal
 per_kilo(figures, weigh_ins, today) -> PerKilo | Short        the same over days of food
@@ -16,9 +18,10 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from statistics import fmean
+from math import ceil, sqrt
+from statistics import fmean, linear_regression
 
-from app import formatting, metrics
+from app import formatting, metrics, rules
 from app.usual import Count, Short
 
 LEAST_DAYS = 5  # days before an average is given: chance.SHOWN, not read from there as chance loads the database's models
@@ -60,6 +63,134 @@ def for_rate(steady: Mapping | None, body_kg: float, kg_a_week: float) -> Rate |
     refused = tuple(why for why, so in ((TOO_FAST, fast), (TOO_LOW, kcal < LOWEST)) if so)
     return Rate(None if refused else kcal, steady["kcal"], refused, float(body_kg) / FASTEST,
                 (DOCTOR,) if not refused and kcal < DOCTORS else ())
+
+
+# ---------------------------------------------------------------- what to eat to reach a goal, and the ways to it
+
+# The case an answer is of, the first that fits. Each has a figure or says why there is none, so that no way to a goal and
+# nothing to change are never the same answer.
+NOT_KNOWN = "not known"                # what keeps the weight steady is not known yet
+HOLDS = "holds"                        # there is no goal to go by, or no pace to it: what keeps the weight steady
+TOO_LITTLE = "too little logged"       # what the goal needs, with too little of the last days to work out a way
+UNDER_LOWEST = "eats under the lowest"
+NO_CHANGE = "nothing to change"
+AT_LIMITS = "at both limits"
+WAYS = "ways"
+
+BY_FOOD, BY_MOVEMENT, BY_BOTH = "food", "movement", "both"
+FOOD_STEP, MINUTE_STEP = 50, 10  # kcal a day and minutes a week: a way goes up to the next of these
+LATE = 0.5           # the part of a movement's calories that the later of its 2 days counts on
+MOST_MINUTES = 300   # easy minutes a week of all cardio together, the top of what the World Health Organization advises
+HARD = 6.0           # MET: a minute of this or more counts as 2
+OVER_SITTING = 1.05  # kcal a kilo of body weight an hour, for each MET over 1
+CHANCE = 1.96        # times the scatter: 19 of 20 swings that are chance alone are smaller
+
+
+@dataclass(frozen=True)
+class Way:
+    """kcal: to eat a day. minutes: more cardio a week. day: when the goal is reached. late: the same with LATE of the
+    movement's calories, None with food alone."""
+    way: str
+    kcal: int
+    minutes: int
+    day: date
+    late: date | None = None
+
+
+@dataclass(frozen=True)
+class Calories:
+    """kcal: the figure of the answer, None where it is not known. steady: what keeps the weight steady. need: what the goal's
+    pace needs. eats: a day, over the last 7 that count. swings: how far off steady can be by chance. Each is None where the
+    case came before it. ways: food first. notes: the sentences that go with the figure, as written."""
+    case: str
+    kcal: int | None = None
+    steady: int | None = None
+    need: int | None = None
+    eats: int | None = None
+    swings: float | None = None
+    ways: tuple[Way, ...] = ()
+
+    @property
+    def notes(self) -> tuple[str, ...]:
+        return (DOCTOR,) if self.kcal is not None and self.kcal < DOCTORS else ()
+
+
+def _said(kcal: float) -> int:
+    """A figure of a day's calories as it is said, so that the sums made of it agree with the words."""
+    return int(formatting.rounded(kcal, "maintenance"))
+
+
+def _up(number: float, step: int) -> int:
+    return ceil(round(number, 6) / step) * step
+
+
+def swings(weigh_ins: Sequence[tuple[date, float]], today: date) -> float:
+    """How many kcal a day of metrics.maintenance's figure can be chance: the scatter of the weigh-ins round their straight line,
+    over the days its 2 averages come from. A change of weight is no scatter. weigh_ins: 1 a day, in both averages."""
+    week = metrics.BODYWEIGHT_AVG_DAYS
+    held = [((day - today).days, float(kg)) for day, kg in weigh_ins if 0 <= (today - day).days < metrics.MAINTENANCE_DAYS + week]
+    slope, start = linear_regression(*zip(*held))
+    scatter = sqrt(sum((kg - start - slope * day) ** 2 for day, kg in held) / (len(held) - 2))
+    now, then = sum(-day < week for day, _ in held), sum(-day >= metrics.MAINTENANCE_DAYS for day, _ in held)
+    return CHANCE * scatter * sqrt(1 / now + 1 / then) * metrics.KCAL_PER_KG / metrics.MAINTENANCE_DAYS
+
+
+def to_goal(steady: Mapping | None, eaten: Mapping[date, float], weigh_ins: Sequence[tuple[date, float]], today: date,
+            now_kg: float, goal_kg: float | None, kg_a_week: float | None, met: float, easy: float) -> Calories:
+    """What to eat to reach a goal, and up to 3 ways there. The gap is between what the goal needs and the food of the last 7
+    days: against the 21 days that steady is of, one step would be taken again each week.
+
+    steady: metrics.maintenance's answer, or None. eaten: the days of food that count (day_rules.food_days). weigh_ins: 1 a
+    day. now_kg, goal_kg, kg_a_week: the goal, and the pace to go by, under 0 to lose. No pace: no goal, one that is reached,
+    or a gain with no day to reach it by. met: of the cardio to do more of. easy: the minutes a week of all the cardio they do,
+    one of HARD or more counted as 2."""
+    if steady is None:
+        return Calories(NOT_KNOWN)
+    level = steady["kcal"]
+    if kg_a_week is None:
+        return Calories(HOLDS, _said(level), level)
+    need = level + float(kg_a_week) * metrics.KCAL_PER_KG / 7
+    week = [float(kcal) for day, kcal in eaten.items() if 0 <= (today - day).days < 7]
+    weighed = [day for day, _ in weigh_ins if 0 <= (today - day).days < metrics.MAINTENANCE_DAYS + metrics.BODYWEIGHT_AVG_DAYS]
+    if min(len(week), len(weighed)) < LEAST_DAYS:
+        return Calories(TOO_LITTLE, max(LOWEST, _said(need)), level, _said(need))
+    eats, chance = _said(fmean(week)), swings(weigh_ins, today)
+    held = {"steady": level, "need": _said(need), "eats": eats, "swings": chance}
+    if eats < LOWEST:
+        return Calories(UNDER_LOWEST, LOWEST, **held)
+    gap = need - eats
+    if abs(gap) <= chance:
+        return Calories(NO_CHANGE, eats, **held)
+
+    hour = (met - 1) * OVER_SITTING * float(now_kg)  # kcal an hour, over sitting still
+    last = rules.goal_latest(today)
+
+    def there(kcal: int, minutes: int, counts: float = 1) -> date | None:
+        """The day the goal is reached, None where it never is, or later than a goal can be set for."""
+        a_week = (kcal - level) * 7 - minutes * hour / 60 * counts
+        weeks = (float(goal_kg) - float(now_kg)) * metrics.KCAL_PER_KG / a_week if a_week else 0
+        return today + timedelta(weeks=weeks) if 0 < weeks <= (last - today).days / 7 else None
+
+    def way(name: str, kcal: int, minutes: int) -> Way | None:
+        day, late = there(kcal, minutes), there(kcal, minutes, LATE) if minutes else None
+        return Way(name, kcal, minutes, day, late) if day and (late or not minutes) else None
+
+    def food(part: float, short: int = 0) -> int:
+        step = max(0, _up(abs(gap) * part, FOOD_STEP) - short)
+        return max(LOWEST, eats + step if gap > 0 else eats - step)
+
+    # The step past the gap, or the one before it where that one is past what keeps the weight steady and goes nowhere.
+    ways = [next((found for kcal in (food(1), food(1, FOOD_STEP)) if kcal != eats and (found := way(BY_FOOD, kcal, 0))), None)]
+    if gap < 0 and kg_a_week < 0:
+        room = int(max(0, MOST_MINUTES - easy) // (2 if met >= HARD else 1) // MINUTE_STEP * MINUTE_STEP)
+
+        def more(part: float) -> int:
+            return min(room, _up(-gap * part * 7 / hour * 60, MINUTE_STEP))
+        half = food(0.5), more(0.5)
+        ways += [way(BY_MOVEMENT, eats, more(1)) if room else None, way(BY_BOTH, *half) if half[0] < eats and half[1] else None]
+    found = tuple(filter(None, ways))
+    kcal = next((one.kcal for one in found if one.way == BY_FOOD), eats)
+    return Calories(WAYS if found else NO_CHANGE if abs(gap) < FOOD_STEP else AT_LIMITS, kcal, **held, ways=found)
 
 
 # ---------------------------------------------------------------- the weekend against the week
