@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from app import cards
+from app import cards, look
+from app.services import by_name
 from tests.browser.test_answer_page import CHAT, draw  # noqa: F401 - a chat app that answers when a card asks
 from tests.browser.test_card_page import BAD, SEAL
 
@@ -659,3 +660,144 @@ def test_the_body_has_a_shade_for_how_much_and_the_words_of_each_muscle(deck):
     frame.focus("svg.body"); deck.tab.keyboard.press("Home")
     assert said(frame, ".pick") == "Chest: 9 sets" and frame.get_attribute("svg.body", "aria-valuetext") == "Chest: 9 sets"
     assert behind.locator("svg.body").count() == 0 and said(behind, "[data-id=muscles]") == "Muscles Biceps: 16.5 sets"
+
+
+# ================================================================ what both cards do, whatever they draw
+
+STANDARD = {"mine": "rgb(255, 199, 56)", "before": "rgb(50, 112, 213)"}
+GREEN = {"names": look.names("#2ec27e")}
+WORN = """() => ({ mine: getComputedStyle(document.querySelector('.meter > .added')).backgroundColor, before: getComputedStyle(document.querySelector('.meter > .earlier')).backgroundColor })"""
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_a_card_is_in_1_font_with_no_small_word_and_asks_for_its_own_height(deck, page):
+    """What a set's figure is cut to is by the height of its block, and no word."""
+    small = """[...document.querySelectorAll('#root *')].filter(e => !e.closest('.done') && e.getClientRects().length && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()))
+        .map(e => getComputedStyle(e)).filter(s => parseFloat(s.fontSize) < 16 || !s.fontFamily.startsWith('"Bebas Neue"')).length"""
+    some = [ALL[n] for n in ("cards: 1 meal", "cards: 8 one lift", "looks: a graph with a break", "looks: 5 periods", "cards: 2 a workout of 7 lifts")]
+    for frame, tall in zip(deck(some, page), deck.tall, strict=True):
+        assert frame.evaluate("document.fonts.size") == 1 and frame.evaluate(f"document.fonts.check('20px \"{cards.FONT}\"')")
+        assert frame.evaluate(small) == 0 and tall == frame.evaluate("Math.ceil(document.getElementById('root').getBoundingClientRect().height)")
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_what_a_person_typed_stays_inside_on_both_cards(deck, page):
+    long = BAD + " " + "long" * 30
+    card = {**asked({**thing("Weight"), "name": long, "note": long, "next": [{"kind": "ask", "words": long}]}), "title": long}
+    frame = deck([card], page)[0]
+    assert said(frame).count(long) == 3 and frame.query_selector("img") is None and frame.title() == "Spotter" and frame.evaluate(FAULTS) == []
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_a_picked_colour_is_on_both_cards_and_no_choice_leaves_them(deck, page):
+    plain, worn = deck([day_of(row()), day_of(row()) | {"look": GREEN}], page)
+    assert plain.evaluate(WORN) == STANDARD
+    seen = worn.evaluate(WORN)
+    assert seen["mine"] == "rgb(46, 194, 126)" and seen["before"] not in (STANDARD["before"], seen["mine"])
+
+
+def test_a_colour_stays_while_the_card_asks_for_another_time(draw):  # noqa: F811
+    colour = "getComputedStyle(document.querySelector('.run')).stroke"
+    standard = draw({"card": asked(timed("Weight"))}).evaluate(colour)
+    frame = draw({"card": asked(timed("Weight")) | {"look": GREEN}})
+    draw.page.evaluate("r => { next = r }", {"_meta": {cards.KEY: {"card": asked(timed("Weight", chosen="1y"), over="1y") | {"look": GREEN}}}})
+    before = frame.evaluate(colour)
+    frame.click("[aria-label='1 year']")
+    frame.wait_for_selector("[aria-label='1 year'][aria-pressed=true]")
+    assert before == frame.evaluate(colour) != standard
+
+
+@pytest.mark.parametrize("off", [{"nothing": True}, {"card": {"nothing": True}}], ids=["outside", "inside"])
+def test_a_card_that_is_up_stays_when_cards_were_turned_off_since(draw, off):  # noqa: F811
+    frame = draw({"card": asked(timed("Weight"), thing("Bench"))})
+    before = said(frame, ".things")
+    draw.page.evaluate("r => { next = r }", {"_meta": {cards.KEY: off}})
+    frame.click("[aria-label='4 weeks']")
+    frame.wait_for_selector("[role=status]")
+    assert said(frame, ".things") == before and frame.locator("[data-id]").count() == 2
+
+
+@pytest.mark.parametrize("page", PAGES)
+@pytest.mark.parametrize("off", [{"nothing": True}, {"card": {"nothing": True}}], ids=["outside", "inside"])
+def test_nothing_to_draw_asks_for_1_and_then_for_no_height(chromium, page, off):
+    tab, faults = chromium.new_page(viewport={"width": 358, "height": 900}), []
+    tab.on("pageerror", lambda e: faults.append(str(e)))
+    tab.evaluate(CHAT, [PAGES[page], {"content": [], "structuredContent": {"summary": "Logged."}, "_meta": {cards.KEY: off}}, {}, None])
+    first = tab.evaluate("height")
+    tab.wait_for_timeout(1700)  # past the wait for the letters, after which a card would be there
+    assert (first, tab.evaluate("height")) == (1, 0) and tab.frames[-1].evaluate("document.getElementById('root').childElementCount") == 0 and faults == []
+    tab.close()
+
+
+@pytest.mark.parametrize("page, answer, words", [
+    ("log", {"structuredContent": {"summary": "Weigh-in 80 kg on Mon 28 Dec. More."}}, "Logged Weigh-in 80 kg on Mon 28 Dec"),
+    ("log", {"structuredContent": {"error": "invalid"}, "isError": True}, "One try did not go in Nothing from that try was saved"), ("log", {}, "Logged"),
+    ("answer", {"structuredContent": {"summary": "No food logged yet. More."}}, "No food logged yet")], ids=["a log", "a refusal", "nothing at all", "a question"])
+def test_an_answer_whose_figures_an_app_kept_back_is_its_first_sentence(chromium, page, answer, words):
+    tab = chromium.new_page(viewport={"width": 358, "height": 900}, reduced_motion="reduce")
+    tab.evaluate(CHAT, [PAGES[page], {"content": [], **answer}, {}, None])
+    assert said(tab.frames[-1]) == words and tab.frames[-1].evaluate(FAULTS) == []
+    tab.close()
+
+
+@pytest.mark.parametrize("steps, same", [([["8", 80], ["3", 80]], True), ([["8", 0], ["4", 0]], True), ([["8", -20], ["4", -25]], False), ([["8", 0], ["4", -20]], False)],
+                         ids=["rest-pause", "no weight", "more help", "help after none"])
+def test_a_step_is_as_high_as_its_weight(deck, steps, same):
+    first, then = deck([workout(lift({**DROP, "under": "", "steps": steps}))])[0].eval_on_selector_all(".stair .done", "all => all.map(e => e.getBoundingClientRect().height)")
+    assert (first == then) == same and first >= then >= 18
+
+
+def test_the_large_figure_is_the_latest_whatever_the_line_is_of(deck):
+    """A line of each week's average ends on an average, and the weigh-in stays the answer."""
+    weekly = thing("Weight", ((1, 81), (8, 80)), answer={"words": "79.4 kg"})
+    weekly["picture"]["lines"][0]["by"] = "Average of each week"
+    frame = deck([asked(weekly)], "answer")[0]
+    on = frame.locator("[role=slider]")
+    assert said(frame, "[data-place=answer]") == "79.4 kg" and "Average of each week" in said(frame)
+    on.focus(); deck.tab.keyboard.press("Home")
+    assert said(frame, ".told-point") == "81 kg 1 Dec" and said(frame, "[data-place=answer]") == "79.4 kg"
+
+
+def test_a_lift_with_no_line_yet_has_its_figure_and_sessions_and_no_graph(deck):
+    held = ALL["cards: 8 one lift"]["parts"][0]
+    frame = deck([{**ALL["cards: 8 one lift"], "ask": {"show": ["lift:bench-press"], "over": "12w"}, "parts": [{k: v for k, v in held.items() if k != "picture"}]}], "answer")[0]
+    assert frame.locator(".plotted, [data-place=picture]").count() == 0 and frame.locator(".last-time").count() == 3 and said(frame, "[data-place=answer]") == held["answer"]["words"]
+
+
+@pytest.mark.parametrize("card, of", [(lambda: graph([(1, 80), (3, 85), (12, 90)]), "a line"), (lambda: graph([(1, 80), (3, 85), (12, 90)], adds=True), "bars"),
+                                      (lambda: ALL["cards: 1 meal"], "a day")], ids=["a line", "bars", "a day"])
+def test_a_finger_reads_a_graph_and_the_same_tap_again_lets_it_go(chromium, card, of):
+    tab = chromium.new_page(viewport={"width": 358, "height": 900}, reduced_motion="reduce", has_touch=True)
+    tab.evaluate(CHAT, [cards.PAGE, {"content": [], "_meta": {cards.KEY: {"card": card()}}}, {}, None])
+    on = tab.frames[-1].locator("[role=slider]").first
+    rest, box, at = on.get_attribute("aria-valuetext"), on.bounding_box(), lambda: on.get_attribute("aria-valuetext")
+    spot = box["x"] + 16, box["y"] + box["height"] - 14
+    tab.touchscreen.tap(*spot)
+    read = at()
+    tab.touchscreen.tap(*spot)
+    assert read != rest and at() == rest, of
+    tab.mouse.click(*spot); tab.mouse.move(1, 1)  # a press keeps what it reads
+    assert at() == read
+    tab.mouse.click(*spot); tab.mouse.move(1, 1)
+    assert at() == rest
+    assert set(tab.frames[-1].eval_on_selector_all("[role=slider]", "all => all.map(e => getComputedStyle(e).touchAction)")) == {"pan-y"}
+    tab.close()
+
+
+def test_a_tap_and_a_thing_added_send_a_pass_back_as_it_was(draw):  # noqa: F811
+    """A name the card was given goes back letter for letter, with the pass on it (app/services/by_name.py), and is on no card and told to nobody."""
+    held = [f"weight{by_name.PASS}weight~{'0f' * 32}"]
+    of = lambda over, *more: {"card": asked(timed("Weight", chosen=over), *more, over=over) | {"ask": {"show": [*held, *(m["id"] for m in more)], "over": over}}}
+    frame = draw(of("12w"))
+    draw.page.evaluate("r => { next = r }", {"structuredContent": {"summary": "Up 1 kg."}, "_meta": {cards.KEY: of("1y")}})
+    frame.click("[aria-label='1 year']")
+    frame.wait_for_selector("[aria-label='1 year'][aria-pressed=true]")
+    draw.page.evaluate("r => { next = r }", {"_meta": {cards.KEY: {"card": asked({"id": "trends", "name": "How", "compared": [logged("food", "Food")]})}}})
+    frame.click("text=Change")
+    frame.wait_for_selector(".to-add button")
+    draw.page.evaluate("r => { next = r }", {"_meta": {cards.KEY: of("1y", thing("Food"))}})
+    frame.click(".to-add button")
+    frame.wait_for_selector("[data-id=food]")
+    heard = draw.page.evaluate("heard")
+    assert [one["arguments"] for one in heard if isinstance(one, dict)] == [{"show": held, "over": "1y"}, {"show": ["trends"]}, {"show": [*held, "food"], "over": "1y"}]
+    assert not any(by_name.PASS in one for one in heard if isinstance(one, str)) and by_name.PASS.strip() not in frame.text_content("article")
