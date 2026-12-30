@@ -10,10 +10,11 @@ import { able, connect, notify, request, type Context, type Result } from './hos
 import './look.css';
 import { SPRING } from './motion';
 import { Draw, ReadDay, type Day } from './parts';
+import { Placed, type Card as ByPlaces, type Talk } from './placed';
 
 const KEY = 'spotter/card'; // where the figures stand beside the answer
 const TIMES = [['1w', '1 week'], ['4w', '4 weeks'], ['12w', '12 weeks'], ['1y', '1 year'], ['all', 'All']] as const; // app/pieces.py, PERIODS
-const PICTURES = 2; // in a chat: so many are drawn, and the rest are said in one figure
+const PICTURES = 1; // in a chat: so many are drawn, and the rest are said in one figure
 const HOW_YOU_ARE = 'trends'; // the answer whose parts are offered to add: what this person logs most
 
 let context: Context = {}, tall = 0, put: ((r: Result) => void) | undefined, dress: (() => void) | undefined;
@@ -98,9 +99,32 @@ const type = Promise.all((JSON.parse(document.getElementById('fonts')!.textConte
   return f.load();
 })).catch(() => {});
 
+/** The card by its places, which stands beside what the old drawing takes. */
+const placesOf = (r: Result) => (r._meta?.[KEY] as { card?: ByPlaces } | undefined)?.card;
+const talk: Talk = {
+  async ask(show, over) {
+    const r = await Promise.race([ask(show, over), new Promise<undefined>(ok => setTimeout(ok, 15_000, undefined))]).catch(() => undefined), card = r && !r.isError ? placesOf(r) : undefined;
+    return card?.parts && { card, said: saidIn(r!) };
+  },
+  tell(names, said = '') {
+    if (able('updateModelContext')) request('ui/update-model-context', { content: [{ type: 'text', text: `The person changed the Spotter card. It now shows: ${names.join(', ')}. ${said}`.trim() }] }).catch(() => {});
+  },
+  height(px) { if (px && px !== tall) notify('ui/notifications/size-changed', { height: tall = px }); },
+  now() {
+    const full = context.displayMode === 'fullscreen', room = full ? 'inline' : 'fullscreen';
+    const other = () => { request<{ mode: Context['displayMode'] }>('ui/request-display-mode', { mode: room }).then(r => { context = { ...context, displayMode: r.mode }; dress?.(); }, () => {}); };
+    return { asks: able('serverTools'), full, most: context.containerDimensions?.maxHeight, other: context.availableDisplayModes?.includes(room) ? other : undefined };
+  },
+  hears(changed) { dress = () => { tall = 0; changed(); }; }
+};
+
+let root: ReturnType<typeof createRoot> | undefined, count = 0;
 async function show(result: Result) {
   await Promise.race([type, new Promise(ok => setTimeout(ok, 1500))]); // widths are measured in the card's own letters
-  if (put) put(result); else flushSync(() => createRoot(document.getElementById('root')!).render(<App first={result} />));
+  const card = placesOf(result);
+  if (!card && put) return put(result);
+  root ??= createRoot(document.getElementById('root')!);
+  flushSync(() => root!.render(card ? <Placed key={++count} first={card} talk={talk} /> : <App first={result} />));
 }
 connect({ result: show, context: next => {
   context = { ...context, ...next };

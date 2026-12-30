@@ -147,7 +147,7 @@ def test_an_app_that_lets_a_card_ask_nothing_and_certain_days_have_no_buttons(dr
 
 def test_with_little_room_a_graph_gives_way_to_its_figure(draw):
     one = card(BENCH, WEIGHT)
-    assert len(draw(one).query_selector_all("svg.chart")) == 2
+    assert len(draw(one).query_selector_all("svg.chart")) == 1
     frame = draw(one, dims={"maxHeight": 600})
     assert len(frame.query_selector_all("svg.chart")) == 1 and "80" in frame.inner_text(".number .big")
     assert draw.page.evaluate("height") <= 600

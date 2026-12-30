@@ -310,7 +310,7 @@ const places = (() => {
   const PICTURES = { bars, sets, line };
   const picture = (p, stood, of) => PICTURES[p?.kind] ? place('picture', 'div', ...PICTURES[p.kind](p, stood, of)) : [];
   /** What stands of a lift is told under its sets, found by its id, and not a second time over the picture: [by id, the rest]. */
-  function apart({ picture: p, compared: rows }) {
+  function apart({ compared: rows }, p) {
     const drawn = new Set(p?.kind === 'sets' ? [...p.rows, ...(p.more?.rows ?? [])].map(r => r.id) : []), is = r => drawn.has(r.id);
     const left = rows.filter(r => !is(r)).map(r => r.kind === 'more' ? { ...r, rows: r.rows.filter(x => !is(x)) } : r).map(r => r.kind === 'more' ? { ...r, count: r.rows.length } : r);
     return [new Map(rows.flatMap(r => r.kind === 'more' ? r.rows : [r]).filter(is).map(r => [r.id, r])), left.filter(r => r.count !== 0)];
@@ -329,11 +329,18 @@ const places = (() => {
   }
   const next = rows => place('next', 'div', ...rows.map(r => make('p', '', r.words)));
 
-  /** One thing by its places. */
-  function part(p) {
-    const [stood, left] = apart(p);
+  /** One thing by its places. picture: whether its picture has room. */
+  function part(p, { picture: room = true } = {}) {
+    const drawn = room ? p.picture : undefined, [stood, left] = apart(p, drawn);
     const e = make('section', 'thing', ...place('name', 'h3', p.name), ...place('answer', 'p', make('span', '', p.answer.words)),
-      ...[p.note, p.answer.note].filter(Boolean).map(words => make('p', 'aside', words)), ...compared(left), ...picture(p.picture, stood, p), ...next(p.next));
+      ...[p.note, p.answer.note].filter(Boolean).map(words => make('p', 'aside', words)), ...compared(left), ...picture(drawn, stood, p), ...next(p.next));
+    e.dataset.id = p.id;
+    return e;
+  }
+  /** A thing that stands in 1 row: its name, its figure, and in small words what that is held against, what is next and its note. */
+  function brief(p) {
+    const e = make('section', 'thing in-brief', make('p', 'pair-up', make('span', '', p.name), make('b', '', p.answer.words)),
+      ...small(joined(...p.compared.filter(r => r.kind !== 'session').map(r => r.words), ...p.next.map(r => r.words), p.note, p.answer.note)));
     e.dataset.id = p.id;
     return e;
   }
@@ -350,9 +357,15 @@ const places = (() => {
     return e;
   }
 
+  /** Whether something of a card stands in a box: its words, a graph, a bar or a set. */
+  function taken(root, { left, top, right, bottom }) {
+    const words = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), of = document.createRange(), hits = r => r.width && r.right > left && r.left < right && r.bottom > top && r.top < bottom;
+    while (words.nextNode()) { of.selectNodeContents(words.currentNode); if ([...of.getClientRects()].some(hits)) return true; }
+    return [...root.querySelectorAll('svg, .meter, .held')].some(e => hits(e.getBoundingClientRect()));
+  }
   /** What only the drawn card can tell. Sets that have no room in 1 row are narrower first (the sheet does that), then the weights go up
       beside the names, in every lift alike, and only then do sets go on in a second row. An answer is as large as its line lets it be, and
-      stands on 2 where that would be too small. */
+      stands on 2 where that would be too small. The buttons at the foot stand beside the last words where those leave room. */
   function fit(root) {
     for (const one of root.querySelectorAll('.plotted')) one.size(); // called on a draw too: a frame that is off the screen is told of no change
     for (const list of root.querySelectorAll('.places .lifts')) {
@@ -372,6 +385,11 @@ const places = (() => {
       e.style.fontSize = `${size}px`;
       while (one < LEAST && size > SMALLEST && inside.getClientRects().length > LINES) e.style.fontSize = `${--size}px`;
     }
+    for (const foot of root.querySelectorAll('.places .foot')) {
+      foot.classList.add('shares');
+      const { left, top, right, bottom } = foot.firstChild.getBoundingClientRect(), all = foot.parentElement.querySelector('.things');
+      foot.classList.toggle('shares', !taken(all, { left: left - 4, top: top + 6, right: foot.getBoundingClientRect().right, bottom }));
+    }
   }
-  return { between, card, fit, touch };
+  return { between, brief, card, fit, part, touch };
 })();

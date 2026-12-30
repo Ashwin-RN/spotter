@@ -23,6 +23,8 @@
   --bar-corners: 3px; --bar-border: 0 solid transparent; --bar-height: 22px; --track-border: 1.5px;
   --line-width: 3.4px; --point-size: 18px; --row-colour: var(--track); --mark-width: 3px;
   --movement-pace: .7s;
+  /* what a phone keeps for itself at the edges of the full page: the chat app says it, and no look does */
+  --safe-top: 0px; --safe-right: 0px; --safe-bottom: 0px; --safe-left: 0px;
 }
 
 
@@ -135,6 +137,32 @@
 .places .told-over li { display: flex; justify-content: space-between; gap: 14px; margin-top: 3px; color: var(--soft); }
 .places .told-over li > b { flex: none; color: var(--ink); }
 .places .told-over small { font-size: 1em; }
+
+/* a question's card: several things in 1 panel, the ways to change it at the foot, and the full page */
+.places .heading { margin-bottom: 12px; font: var(--name-italic) var(--name-bold) var(--name-size)/1.09 var(--letters); letter-spacing: var(--name-spacing); text-transform: var(--name-capitals); color: var(--name-colour); text-wrap: pretty; }
+.places .one-of { position: relative; }
+.places .one-of + .one-of { margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--row-colour); }
+.places .one-of:has(.in-brief) + .one-of { margin-top: 0; padding-top: 11px; border-top: 0; }
+.places .loose { padding-right: 48px; }
+.places button { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--soft); font: var(--label-size)/20px var(--letters); letter-spacing: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.places button:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; border-radius: 4px; }
+.places button > svg { display: block; width: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.places .foot { display: flex; justify-content: flex-end; gap: 4px; margin: 6px -12px -8px 0; }
+.places .foot.shares { position: relative; width: fit-content; margin-top: -36px; margin-left: auto; }
+.places .foot > button { padding: 0 12px; }
+.places .take-off { position: absolute; top: 0; right: -12px; }
+.places .one-of + .one-of > .take-off { top: 1px; }
+.places .take-off > svg { width: 24px; padding: 4px; border-radius: 50%; background: var(--ink); stroke: var(--ground); stroke-width: 3; }
+.places .to-add { padding: 6px 0 8px; font-size: var(--label-size); line-height: 20px; color: var(--soft); }
+.places .to-add > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.places .to-add button { padding: 0 14px; border: 1px solid var(--track-edge); border-radius: 12px; color: var(--ink); }
+.places .sorry-for { padding-bottom: 6px; font-size: var(--label-size); line-height: 20px; }
+.places[aria-busy="true"] .things { opacity: .55; }
+.places[data-room="full"] { max-width: 1200px; margin: auto; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+.places[data-room="full"] > .panel { border-radius: 0; }
+.places[data-room="full"] .things { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 28px 44px; }
+.places[data-room="full"] .one-of { margin: 0; padding-top: 0; border: 0; }
+@media (hover: hover) { .places button:hover { color: var(--ink); } }
 
 /* the other things of a message */
 .places .beside > * + * { margin-top: 9px; }

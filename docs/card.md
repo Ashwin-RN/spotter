@@ -101,8 +101,8 @@ Written 29 December 2026. What was decided: [own-look](contracts/own-look.md). `
 - A long break in the record parts the line, and the card says how long it was. No line is drawn across it.
 - A graph is never less high than a few times the least change that matters, so a small wobble stays small. Bars start at 0.
 - Touching a graph by mouse, finger or arrow keys shows that day's figure over its point, on every graph at once, and the large figure stays the latest. Letting go or clicking keeps it, and the same again, or Escape, lets it go.
-- In a chat there are 2 pictures, and further things are said in one figure each. The full page draws them all. Where a chat gives less height, a picture gives way to its figure.
-- 1 week, 4 weeks, 12 weeks, 1 year or all: the card asks for the figures again. Change takes a thing off, or adds one of the things this person logs most. Nothing of this is saved.
+- In a chat there is 1 picture. Each thing after it is 1 row: its name, its figure and small words. The full page draws them all. Where a chat gives less height, the picture gives way to its figure, for 1 thing too.
+- 1 week, 4 weeks, 12 weeks, 1 year or all: the card asks for the figures again. Change takes a thing off, or adds one of the things this person logs most: the rows of the answer to `trends`, by their ids. Nothing of this is saved.
 - Goals alone are a line each: the goal, what is left, and where it stands. An answer of one sentence, or of today, has nothing for the card, so it shows the answer's first sentence.
 
 ## How it works
@@ -129,7 +129,7 @@ node build.mjs
 | Decision | Turned down |
 |---|---|
 | React and Motion for this card alone: parts come, go and move, and graphs glide from one period to another | The same for the logging card, which only draws once |
-| 2 pictures in the chat | All of them: 5 things came to over 2 screens of a phone |
+| 1 picture in the chat, so an answer on 3 things is seen nearly whole on a phone | 2 pictures, as it was until 30 December 2026: 3 things came to 918 px, and a phone shows about 520. All of them: 5 things came to over 2 screens of a phone |
 | A lift's change names the day the earlier of its two figures was done: "Its best is up 12.3 kg since 1 Oct." It can be a day before the graph begins, and stands in the answer alone, after the change of the line. A record younger than the period is "so far", and no period is said that is longer than the record | "Its two figures are its best of 8 Sep to 5 Oct and of 1 to 28 Dec", and "2 sessions in these 12 weeks" to somebody 1 week in |
 | The server cuts the line, says the break and sets the height | The card doing it, which could then differ from the page behind the link |
 

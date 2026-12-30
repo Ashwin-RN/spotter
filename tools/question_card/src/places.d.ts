@@ -1,0 +1,11 @@
+// What both cards draw the same (app/cards/look.js), which stands in the page before this card's own script.
+type Mark = { t: number; v: number[] };
+type Thing = { id: string; name: string; picture?: { kind: string }; compared: { id?: string; name?: string; rows?: { id?: string; name?: string }[] }[] };
+declare const places: {
+  /** One thing in its 5 places. picture: whether its picture has room. */
+  part(p: Thing, how?: { picture?: boolean }): HTMLElement;
+  /** The same in 1 row: its name, its figure, and small words. */
+  brief(p: Thing): HTMLElement;
+  /** What only the drawn card can tell: how large an answer is, and how wide a graph. */
+  fit(root: Element): void;
+};

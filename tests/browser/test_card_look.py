@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from app import cards
+from tests.browser.test_answer_page import draw  # noqa: F401 - a fixture: a chat app that answers when a card asks
 from tests.browser.test_card_page import BAD, SEAL
 
 FILES = sorted((Path(__file__).parents[1] / "fixtures" / "card_says").glob("*.json"))
@@ -25,7 +26,7 @@ DECK = """async ([html, all, wide, key, room]) => {
       else if (method === 'ui/notifications/initialized') send({ method: 'ui/notifications/tool-result', params: { content: [], structuredContent: { summary: 'Only the sentence.' }, _meta: { [key]: card } } });
       else if (method === 'ui/notifications/size-changed') { f.style.height = params.height + 'px'; tall[i] = params.height; clearTimeout(f.still); f.still = setTimeout(ok, 120); }
     });
-    f.srcdoc = html; document.body.append(f); setTimeout(ok, 8000); // one that never asks for a height is a fault, and no wait without end
+    f.srcdoc = html; document.body.append(f); setTimeout(ok, room.displayMode === 'fullscreen' ? 700 : 8000); // the full page asks for no height. Elsewhere that is a fault, and no wait without end
   })));
   return tall; }"""
 # What lies past the card's edge, and which words lie on other words.
@@ -80,12 +81,16 @@ def words_of(card):
 
 
 @pytest.mark.parametrize("wide", [288, 320, 358, 760])
-def test_every_card_says_its_words_in_the_order_of_the_places_and_nothing_runs_over(deck, wide):
-    for (name, card), frame in zip(ALL.items(), deck(ALL.values(), wide=wide), strict=True):
+@pytest.mark.parametrize("page", PAGES)
+def test_every_card_says_its_words_in_the_order_of_the_places_and_nothing_runs_over(deck, page, wide):
+    some = {name: card for name, card in ALL.items() if page == "log" or not card["lines"]}  # an answer has no other things of a message
+    for (name, card), frame in zip(some.items(), deck(some.values(), page, wide), strict=True):
         text = said(frame)
         assert [w for w in words_of(card) if w and w not in text] == [], name
         for thing, p in zip(frame.locator(".places [data-id]").all(), card["parts"], strict=True):
             places = thing.evaluate("e => [...e.querySelectorAll('[data-place]')].map(x => x.dataset.place)")
+            if thing.evaluate("e => e.matches('.in-brief')"):
+                continue
             assert places == [x for x in ("name", "answer", "compared", "picture", "next") if x in places], name
             assert {"name", "answer"} <= set(places) and ("next" in places) == bool(p["next"]), name
         assert frame.evaluate(FAULTS) == [], name
@@ -94,7 +99,7 @@ def test_every_card_says_its_words_in_the_order_of_the_places_and_nothing_runs_o
 def test_a_card_says_for_itself_whether_it_draws(deck):
     """An answer can be marked to draw nothing beside a card that has something to draw, and the other way round."""
     shapes = [{"nothing": True, "card": one()}, {"card": {"nothing": True}}, {"tiles": [], "lines": [], "card": {"nothing": True}}, {"nothing": True}]
-    for page, drawn in (("log", shapes), ("answer", shapes[1:])):
+    for page, drawn in (("log", shapes), ("answer", shapes)):
         frames = deck(drawn, page, bare=True)
         assert [h > 1 for h in deck.tall] == [bool(said(f)) for f in frames] == [s is shapes[0] for s in drawn], page
     assert said(deck(shapes[:1], bare=True)[0]) == "A thing 12 kg"
@@ -436,3 +441,89 @@ def test_all_graphs_of_a_card_read_the_same_day(deck):
     assert [" ".join(t.replace("\u00a0", " ").split()) for t in frame.locator(".told-point").all_inner_texts()] == ["80 kg 1 Dec", "60 kg 2 Dec"]
     deck.tab.keyboard.press("Escape")
     assert not any(frame.locator(".told-point").nth(i).is_visible() for i in (0, 1))
+
+
+# ================================================================ a question's card
+
+def asked(*parts, title="", over="12w"):
+    """The card of an answer on these things, as it is handed over."""
+    return {"parts": [part(**p) for p in parts], "lines": [], **({"title": title} if title else {}), "view": "", "ask": {"show": [p["id"] for p in parts], "over": over}}
+
+
+def thing(name, points=((1, 80), (3, 81), (5, 82), (8, 83), (12, 84)), **more):
+    return {"id": name.lower(), "name": name, "answer": {"words": f"{points[-1][1]} kg"}, "compared": [{"kind": "since", "words": f"{name} is up"}],
+            "picture": graph(points)["parts"][0]["picture"], **more}
+
+
+def test_in_a_chat_1_picture_is_drawn_and_each_thing_after_it_is_a_row(deck):
+    card = asked({"id": "a", "name": "In words"}, thing("Weight"), thing("Bench", next=[{"kind": "goal", "words": "5 kg to go"}], note="A new best"), {"id": "p", "name": "Protein"}, title="4 things")
+    frame = deck([card], "answer")[0]
+    assert frame.locator(".plotted").count() == 1 and frame.locator(".in-brief").count() == 2 and frame.locator("[data-place=answer]").count() == 2
+    assert said(frame, "[data-id=bench]") == "Bench 84 kg Bench is up. 5 kg to go. A new best"
+    whole = deck([card], "answer", wide=760, displayMode="fullscreen")[0]
+    assert whole.locator(".plotted").count() == 2 and whole.locator(".in-brief").count() == 0 and whole.evaluate(FAULTS) == []
+
+
+@pytest.mark.parametrize("title, over", [("4 things", True), ("Weight", False), ("Weight, with goals", False)])
+def test_a_title_stands_over_several_things_where_it_says_more_than_the_first(deck, title, over):
+    several, alone = deck([asked(thing("Weight"), thing("Bench"), title=title), asked(thing("Weight"), title=title)], "answer")
+    assert several.locator("h2").count() == int(over) and alone.locator("h2").count() == 0
+
+
+def test_with_very_little_room_the_graph_of_1_thing_gives_way_to_its_figure(deck):
+    card = asked(thing("Weight", next=[{"kind": "goal", "words": "5 kg to go"}]))
+    roomy, tight = deck([card], "answer")[0], None
+    high = deck.tall[0]
+    assert roomy.locator(".plotted").count() == 1 and high > 260
+    tight = deck([card], "answer", containerDimensions={"maxHeight": 240})[0]
+    assert tight.locator(".plotted").count() == 0 and deck.tall[0] <= 240
+    assert said(tight).startswith("Weight 84 kg Weight is up 5 kg to go")
+
+
+def test_the_buttons_stand_beside_the_last_words_where_those_leave_room(deck):
+    short, long = deck([asked({"id": "a", "name": "A", "next": [{"kind": "goal", "words": w}]}) for w in ("2 kg to go", "12.5 kg to go by the end of February")], "answer")
+    beside = "() => document.querySelector('.foot').getBoundingClientRect().top < document.querySelector('.things').getBoundingClientRect().bottom"
+    assert [f.evaluate(beside) for f in (short, long)] == [True, False] and short.evaluate(FAULTS) == long.evaluate(FAULTS) == []
+
+
+def logged(id, name):
+    return {"id": id, "name": name, "now": {"words": "1 kg"}}
+
+
+def test_change_offers_the_rows_of_how_you_are_doing_by_their_ids(draw):  # noqa: F811
+    doing = asked({"id": "trends", "name": "How you are doing", "compared": [logged("weight", "Weight"), logged("goal:4", "A goal of no thing"), {"kind": "more", "count": 1, "rows": [logged("lift:squat", "Squat")]}]})
+    frame = draw({"nothing": False, "card": asked(thing("Weight"))})
+    draw.page.evaluate("r => { next = r }", {"_meta": {cards.KEY: {"card": doing}}})
+    frame.click("text=Change")
+    frame.wait_for_selector(".to-add button")
+    assert frame.locator(".to-add button").all_inner_texts() == ["Squat"] and frame.locator(".take-off").count() == 0  # 1 thing alone is not taken off
+    draw.page.evaluate("r => { next = r }", {"structuredContent": {"summary": "Both are up."}, "_meta": {cards.KEY: {"card": asked(thing("Weight"), {**thing("Squat"), "id": "lift:squat"})}}})
+    frame.click(".to-add button")
+    frame.wait_for_selector("[data-id='lift:squat']")
+    *asks, told = draw.page.evaluate("heard")
+    assert asks == [{"name": "get_figures", "arguments": {"show": ["trends"]}}, {"name": "get_figures", "arguments": {"show": ["weight", "lift:squat"], "over": "12w"}}]
+    assert told.endswith("It now shows: Weight, Squat. Both are up.")
+    frame.click("[aria-label='Take off Weight']")
+    frame.wait_for_selector("[data-id=weight]", state="detached")
+    assert frame.locator(".to-add button").all_inner_texts() == ["Weight"] and frame.locator(".plotted").count() == 1  # the next has the picture now
+    frame.click(".to-add button")
+    frame.wait_for_selector("[data-id=weight]")
+    assert len([x for x in draw.page.evaluate("heard") if isinstance(x, dict)]) == 2  # it was there, and is not asked for again
+
+
+def test_what_does_not_come_leaves_the_card_as_it_was_and_says_so(draw):  # noqa: F811
+    frame = draw({"card": asked(thing("Weight"), thing("Bench"))})
+    draw.page.evaluate("r => { next = r }", {"_meta": {cards.KEY: {"card": asked({"id": "trends", "name": "x", "compared": [logged("food", "Food")]})}}})
+    frame.click("text=Change")
+    frame.wait_for_selector(".to-add button")
+    draw.page.evaluate("next = null")
+    before = said(frame, ".things")
+    frame.click(".to-add button")
+    frame.wait_for_selector("[role=status]")
+    assert said(frame, "[role=status]") == "That did not come through. Ask in the chat" and said(frame, ".things") == before
+
+
+def test_an_app_that_lets_a_card_ask_nothing_has_no_button_to_change_it(draw):  # noqa: F811
+    assert draw({"card": asked(thing("Weight"))}, can={}).query_selector("button") is None
+    nothing_to_ask = asked(thing("Weight")) | {"ask": {"show": [], "over": None}}
+    assert draw({"card": nothing_to_ask}).query_selector("button") is None
