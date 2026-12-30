@@ -211,8 +211,7 @@ def _food(now: _Saved) -> list[Point]:
               if held.get("left_g") is not None and held["g"] is not None}
     of = [] if day["remaining_kcal"] is None else [
         ("calories", day["remaining_kcal"], day["target_kcal"], "kcal", "", 0, aims.least("food"))]
-    of += [(name, held["left_g"], held["target_g"], "grams", f" of {name}", held["entries_without"],
-            name == "protein" and aims.least(name))
+    of += [(name, held["left_g"], held["target_g"], "grams", f" of {name}", held["entries_without"], aims.least(name))
            for name, held in macros.items() if name == "protein" or not (of or "protein" in macros)]
     of = [row for row in of if now.told(f"{row[0]} target")]
     left, past = [], []

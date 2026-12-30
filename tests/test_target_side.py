@@ -204,10 +204,10 @@ def test_a_kind_named_as_the_short_list_sends_it_has_its_side(chat):
 
 def test_at_most_30_g_of_carbs_at_20_at_30_and_at_50(chat):
     goal(chat, "carbs", high=30)
-    assert eaten(chat, "Bread", carbs_g=20)["Carbs"] == ("20 g", "under", "left", "10 g") and "10 g left of the 30 g goal" in chat.said["summary"]
+    assert eaten(chat, "Bread", carbs_g=20)["Carbs"] == ("20 g", "under", "left", "10 g") and "10 g left of the 30 g target" in chat.said["summary"]
     assert "10 g left" in today(chat)[0] and not today(chat)[1]
     assert eaten(chat, "Rice", carbs_g=10)["Carbs"][1:] == ("under", "left", "0 g")
-    assert eaten(chat, "Oats", carbs_g=20)["Carbs"] == ("50 g", "under", "over", "20 g") and "20 g over the 30 g goal" in chat.said["summary"]
+    assert eaten(chat, "Oats", carbs_g=20)["Carbs"] == ("50 g", "under", "over", "20 g") and "20 g over the 30 g target" in chat.said["summary"]
     words, stripes = today(chat)
     assert "20 g over" in words and stripes
     assert any("20 g over your 30 g of carbs today." in str(one) for one in chat.said["worth_saying"])

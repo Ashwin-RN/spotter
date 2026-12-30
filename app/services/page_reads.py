@@ -1783,7 +1783,8 @@ def _day_food(m: _Moment, on: date, block: dict, name: str) -> tuple:
             return None, None
         left = macro["left_g"]
         return [f"{m.said(name)}: {m.number(macro['g'], 'grams')}{so_far}" + (
-            "" if left is None else f", {m.number(abs(left), 'grams')} {'left' if left >= 0 else 'over'}") + "."], None
+            "" if left is None else ", target reached" if reached(macro, name) else
+            f", {m.number(abs(left), 'grams')} {'left' if left >= 0 else 'over'}") + "."], None
     says = [f"Food: {m.number(held['total_kcal'], 'kcal')}{so_far}" + (
         f", target {m.number(held['target_kcal'], 'kcal')}" if held["target_kcal"] is not None else "") + "."]
     return says, entries

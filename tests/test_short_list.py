@@ -49,6 +49,8 @@ NOW_SENT_AS = {
 
 # What was told in other words, or is told no more, each with the words that stand for it now.
 REWORDED = {
+    # a number to reach is never told as gone over, 30 December 2026
+    "The goal minus g, with g as 0 while null; below 0 when over.": "The goal minus g, with g as 0 while null; below 0 past it.",
     # edit_entry's words, shortened on 2026-12-28 so that a limit's figures fit under its own ceiling
     "a lift session, a weigh-in, a measurement, a food entry, a cardio entry, a climb, a kind of day, an event, a number or "
     "a note.":

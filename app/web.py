@@ -3572,27 +3572,6 @@ def macro_line(entry: dict, day_holds: bool) -> str | None:
     return text[:1].upper() + text[1:]
 
 
-def macro_rows(food: dict | None) -> list[tuple[str, str]]:
-    """The day's macro rows under the kcal totals, from Spotter's own day (FoodDay.macros): each macro's grams, with
-    "so far" while an entry has none of it, or "Not logged" when no entry holds it; and with a daily goal set, what is
-    left of it, or how far over. No rows when the day has no macros block: a day with no macro shows as before."""
-    macros = (food or {}).get("macros")
-    if not macros:
-        return []
-    rows = []
-    for field, word in MACRO_WORDS:
-        held = macros.get(DAY_MACRO_KEYS[field]) or {}
-        g = held.get("g")
-        if g is None:
-            rows.append((word, "Not logged"))
-        else:
-            rows.append((word, grams(g) + (" so far" if held.get("entries_without") else "")))
-        if held.get("target_g") is not None and held.get("left_g") is not None:
-            left, goal = held["left_g"], grams(held["target_g"])
-            rows.append((f"{word} left", f"{grams(left)} of {goal}" if left >= 0 else f"{grams(-left)} over {goal}"))
-    return rows
-
-
 async def cardio_names() -> list[str]:
     """The cardio activities, every one, in the list's order."""
     result = await _db(services.all_exercises, "cardio")

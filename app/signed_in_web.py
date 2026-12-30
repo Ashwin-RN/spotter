@@ -92,8 +92,9 @@ def macro(food: Mapping, field: str, held: list) -> dict:
     if target is None or left is None:
         return {"name": name, "bar": None, "number": show(grams, "grams"), "after": "", "picks": picks}
     label = f"{show(grams, 'grams')} of {show(target, 'grams')}"
+    met = reached(day, DAY_KEYS[field])
     return {"name": name, "of": f"{show(grams, 'grams', unit=False)} of {show(target, 'grams')}", "bar": drawn.bar(grams, target, [m.grams[field] or 0 for m in held], name, label, not least(day, DAY_KEYS[field])),
-            "number": show(abs(left), "grams"), "after": "left" if left >= 0 else "over", "picks": picks}
+            "number": "" if met else show(abs(left), "grams"), "after": "Reached" if met else "left" if left >= 0 else "over", "picks": picks}
 
 
 # ---------------------------------------------------------------- a session's lifts

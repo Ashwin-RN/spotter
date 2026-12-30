@@ -57,15 +57,15 @@ def changes(uid=None):
 
 # ---------------------------------------------------------------- the proof
 
-def test_130_g_against_120_g_stays_10_g_over_after_the_target_goes_to_150(diary, clock):
+def test_130_g_against_120_g_stays_reached_after_the_target_goes_to_150(diary, clock):
     clock(9)
     setting(diary.uid, protein_target_g=120)
     clock()
-    assert "10 g over the 120 g goal" in ate(diary.uid, 5, "paneer", 130)
+    assert "the 120 g target is reached" in ate(diary.uid, 5, "paneer", 130)
     assert protein(diary.uid, 5) == (120, -10)
     setting(diary.uid, protein_target_g=150)
     assert protein(diary.uid, 5) == (120, -10)
-    assert "10 g over the 120 g goal" in ate(diary.uid, 5, "tea", 0)
+    assert "the 120 g target is reached" in ate(diary.uid, 5, "tea", 0)
 
 
 def test_today_and_a_day_to_come_take_the_target_of_now(diary, clock):

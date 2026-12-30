@@ -1265,7 +1265,7 @@ class MacroDay(BaseModel):
     g: float | None = Field(description="Grams on the day, over the entries that hold it, or null when none does.")
     target_g: float | None = Field(default=None, description="The daily goal in grams, or null when none is set.")
     left_g: float | None = Field(
-        default=None, description="The goal minus g, with g as 0 while null; below 0 when over. Null without a goal.")
+        default=None, description="The goal minus g, with g as 0 while null; below 0 past it. Null without a goal.")
     target_side: str | None = Field(default=None, description=TARGET_SIDE_WORDS)
     entries_without: int = Field(description="The day's entries with no grams of it: g is so far while above 0.")
 

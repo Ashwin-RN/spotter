@@ -8008,10 +8008,10 @@ def test_a_macro_no_entry_holds_reads_not_logged_and_a_goal_shows_what_is_left(c
     assert not re.search(r"\b0 g", said) and "Not logged" in said
 
 
-def test_over_a_macro_goal_the_row_says_over(client):
+def test_past_a_macro_goal_the_row_says_reached(client):
     _, _, page = macro_day(client, [{"description": "Whey", "kcal": 400, "protein_g": 62.5, **STATED}],
                            {"protein_target_g": 50})
-    assert eaten_of(page)["macros"] == {"Protein 62.5 of 50 g": "12.5 g over", "Carbs": "Not logged", "Fat": "Not logged"}
+    assert eaten_of(page)["macros"] == {"Protein 62.5 of 50 g": "Reached", "Carbs": "Not logged", "Fat": "Not logged"}
     assert "-12" not in " ".join(board().text(part) for part in food_parts(page))
 
 
