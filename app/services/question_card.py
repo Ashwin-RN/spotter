@@ -344,6 +344,16 @@ def _aimed(name: str, read, held, units, unsaid) -> dict | None:
     return None
 
 
+def _sessions(name: str, held, units, unsaid) -> list[dict]:
+    """The last sessions of a lift, the latest first: each has its blocks, and its words for a card that draws none."""
+    out = []
+    for day, _, rows in held.sets[name]:
+        when, row = _day(day, held.today), cards.placed_sets(name, rows[0].exercise.name, cards.sets_of(rows, units), units, unsaid)
+        out.append({"kind": "session", "words": places.cut(f"{when}: {row['text']}", places.WORDS), "when": when, "figure": row["figure"],
+                    "text": row["text"], "blocks": places.blocks(row["blocks"])})
+    return out
+
+
 def _thing(name: str, lines: list[dict], held, units, unsaid, moves: bool) -> dict | None:
     """A thing by itself: its latest figure, what it is held against, its line, and where its goals stand."""
     first, now, level = lines[0], held.now.get(name), held.level.get(name)
@@ -368,7 +378,7 @@ def _thing(name: str, lines: list[dict], held, units, unsaid, moves: bool) -> di
     compared = [{"kind": "before" if text.startswith("Best: ") else "since", "words": text.removesuffix(".")} for text in said if text]
     if now and now.before and not compared:
         compared.append({"kind": "before", "words": now.before})
-    compared += [{"kind": "training", "words": places.cut(f"{one['when']}: {one['text']}", places.WORDS)} for one in first["sets"]]
+    compared += _sessions(name, held, units, unsaid) if first["sets"] else []
     return places.part(name, first["name"].partition(", ")[0] if len(lines) > 1 else first["name"], answer, compared,
                        _next(name, _goals_of(name, held, unsaid), held, units, _measures(name, first["of"])), picture, _upper(", ".join(filter(None, note))))
 

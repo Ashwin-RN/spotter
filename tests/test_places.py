@@ -14,6 +14,7 @@ from app.models import User
 from app.services import bears_on, cards, day_facts, memory, page_reads, places, plan_cards, question_card, targets
 from tests.card_shape import SPOILED, faults
 from tests.test_by_name import never
+from tests.test_card_drop_sets import done, send as log_sets
 from tests.test_cards import ago, call, chat, food, run, texts, weigh  # noqa: F401 - fixtures
 from tests.test_looks import pick
 from tests.test_pieces_areas import diary  # noqa: F401 - fixture
@@ -434,6 +435,17 @@ def test_a_lift_says_what_its_figure_is_and_keeps_its_last_sessions(chat):  # no
         "17 Dec: 3 × 5 at 90 kg", "10 Dec: 3 × 5 at 89 kg", "3 Dec: 3 × 5 at 88 kg"]
 
 
+def test_a_lift_s_last_sessions_have_their_blocks_and_a_drop_set_is_1_of_them(chat):  # noqa: F811
+    for n in (21, 14, 7):
+        chat.send(**chat.lifts("Bench Press", 80, n=n))
+    chat.send(**log_sets(done(72.5, 5), done(72.5, 4), done(60, 8, True)))
+    held = [one for one in only(chat, "bench press")["compared"] if one["kind"] == "session"]
+    assert [(one["when"], one["figure"], len(one["blocks"])) for one in held] == [("17 Dec", "72.5 kg", 2), ("10 Dec", "80 kg", 3), ("3 Dec", "80 kg", 3)]
+    assert held[0]["blocks"][1]["steps"] == [["4", 72.5], ["8", 60]] and held[1]["words"] == "10 Dec: 3 × 5 at 80 kg"
+    chat.send(**chat.lifts("Back Squat", 100))
+    assert not any(row["kind"] == "session" for one in asked(chat, "bench press", "squat")["parts"] for row in one["compared"])
+
+
 def test_several_things_are_a_part_each_with_their_own_goal_and_1_title(chat):  # noqa: F811
     for n in (24, 18, 12, 6, 0):
         chat.send(items=[weigh(80 + n / 10, n=n), chat.lifts("Bench Press", 80, n=n)])
@@ -476,6 +488,20 @@ def test_a_period_has_a_button_when_it_has_a_line_and_days_that_no_shorter_one_h
     assert only(chat, "weight", over="4w")["picture"]["periods"]["chosen"] == "4w"
     assert only(chat, "weight", over="1y")["picture"]["periods"]["chosen"] == "12w"  # the same days
     assert only(chat, "weight", over="6w")["picture"]["periods"]["chosen"] is None
+
+
+@pytest.mark.parametrize("thing, over", [("weight", "12w"), ("weight", "1y"), ("food", "12w"), ("food", "1y"), ("outdoor run", "12w"), ("outdoor run", "1y")])
+def test_every_button_of_a_card_gives_a_line_when_it_is_asked_for(chat, thing, over):  # noqa: F811
+    """A mark can be a day under 1 button and a week under another, so a card alone cannot tell."""
+    made = {"weight": lambda n: weigh(80 + n / 100, n=n), "food": lambda n: food(("Rice", 2000 + n, {}), n=n), "outdoor run": lambda n: run(5, 30 + n % 3, n=n)}
+    for last in (240, 160, 80, 0):  # 20 days a message
+        chat.send(items=[made[thing](n) for n in range(last + 76, last - 1, -4)])
+        ok(chat.said)
+    buttons = only(chat, thing, over=over)["picture"]["periods"]["list"]
+    assert len(buttons) > 1
+    for period, _ in buttons:
+        [line] = only(chat, thing, over=period)["picture"]["lines"]
+        assert sum(point[1] is not None for point in line["points"]) >= places.POINTS, period
 
 
 def test_with_1_period_to_choose_there_are_no_buttons(chat):  # noqa: F811

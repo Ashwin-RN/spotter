@@ -110,15 +110,15 @@ def bars(rows: list[dict]) -> dict | None:
 
 
 def sets(rows: list[dict]) -> dict | None:
-    return _picture("sets", [{**row, "blocks": _blocks(row["blocks"])} for row in rows])
+    return _picture("sets", [{**row, "blocks": blocks(row["blocks"])} for row in rows])
 
 
-def _blocks(blocks: list[dict]) -> list[dict]:
+def blocks(given: list[dict]) -> list[dict]:
     """The blocks of one lift: past the most of them, the last stands for the rest, as high as the highest of those."""
-    if len(blocks) <= BLOCKS:
-        return blocks
-    rest = blocks[BLOCKS - 1:]
-    return [*blocks[:BLOCKS - 1], {"words": f"+{len(rest)}", "weight": max(block["weight"] for block in rest), "under": "", "todo": rest[0]["todo"]}]
+    if len(given) <= BLOCKS:
+        return given
+    rest = given[BLOCKS - 1:]
+    return [*given[:BLOCKS - 1], {"words": f"+{len(rest)}", "weight": max(block["weight"] for block in rest), "under": "", "todo": rest[0]["todo"]}]
 
 
 def line(points: list[list], small, breaks: Iterable[dict] = (), goal: dict | None = None, name: str = "", adds: bool = False,

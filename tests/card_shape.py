@@ -3,9 +3,9 @@ every sum worked out again. SPOILED: a card of tests/fixtures/card_says/cards.js
 import re
 from datetime import date
 
+EACH = ("day", "week", "month")   # what each mark of a line is of
 KINDS = {"bars", "amounts", "sets", "line", "path", "body", "list"}
 LEAST, ROWS, FIRST = 5, 5, 4
-EACH = ("day", "week", "month")
 BLOCKS, UNDER, ALONE = 12, 4, 12   # blocks in a row, lines under a picture, lines on a card with none
 NAME, WORDS = 64, 110   # characters
 DONE = ("lift:", "routine:", "workout", "weight", "cardio", "activity:")     # what a person did, and never an estimate
@@ -22,6 +22,11 @@ def add(*figures):
 def near(a, b):
     """Whether 2 numbers are the same, None too: 6.1 and 18.2 are 24.299999999999997 to a computer."""
     return a == b or None not in (a, b) and abs(a - b) < 1e-6
+
+
+def can_draw(blocks):
+    """Whether the sets of a lift can be drawn from its blocks."""
+    return 0 < len(blocks) <= BLOCKS and all({"todo", "under"} < set(b) for b in blocks)
 
 
 def faults(card, today=date(2026, 12, 30)):
@@ -57,7 +62,7 @@ def faults(card, today=date(2026, 12, 30)):
         if now is None:
             if left or "stands" in row: out.append(f"{at}: {row['name']} stands somewhere, and is not known")
             return
-        right = "reached" if row["side"] == "reach" and now >= target else "over" if row["side"] == "under" and now > target else "left"
+        right = "reached" if row["side"] == "reach" and now >= target - 1e-6 else "over" if row["side"] == "under" and now > target + 1e-6 else "left"
         if row["stands"] != right and not (row["stands"] == "reached" and row["side"] == "under" and now <= target and "left" not in row):
             out.append(f"{at}: {row['name']} {row['stands']}, and it is {right}")
         if left and abs(left["value"] - (0 if right == "reached" else abs(target - now))) > .01: out.append(f"{at}: {row['name']} left {left['value']}")
@@ -73,6 +78,7 @@ def faults(card, today=date(2026, 12, 30)):
         if len(part["compared"]) > ROWS or len(part["next"]) > 3: out.append(f"{at}: too many rows")
         for row in part["compared"]:
             if "target" in row: stands(row, at, row["now"])
+            if row.get("kind") == "session" and not ({"words", "when", "figure", "text", "blocks"} <= set(row) and can_draw(row["blocks"])): out.append(f"{at}: a session")
         if pic is None: continue
         if pic["kind"] not in KINDS: out.append(f"{at}: picture {pic['kind']}")
         if pic["kind"] in ("bars", "sets"):
@@ -82,7 +88,7 @@ def faults(card, today=date(2026, 12, 30)):
             if part["id"] == "food" and "value" in answer and answer not in [row["this"] for row in every]: out.append(f"{at}: 1 figure, 2 truths")
             for row in every:
                 if pic["kind"] == "sets":
-                    if len(row["blocks"]) > BLOCKS or any("todo" not in b or "under" not in b for b in row["blocks"]): out.append(f"{at}: blocks of {row['name']}")
+                    if not can_draw(row["blocks"]): out.append(f"{at}: blocks of {row['name']}")
                     continue
                 (sum_, _), day = add(row.get("before"), row["this"]), row["day"]
                 if (sum_ is None) != (day["value"] is None) or sum_ is not None and abs(sum_ - day["value"]) > .01: out.append(f"{at}: the day of {row['name']}")
@@ -137,10 +143,12 @@ SPOILED = (("1 meal", lambda c: c["parts"][0]["picture"]["rows"][0]["left"].upda
            ("8 one thing", lambda c: c["parts"][0]["picture"]["periods"]["list"].pop()),
            ("8 one thing", lambda c: c["parts"][0]["picture"]["lines"][0]["points"].pop(3)),
            ("8 a goal with its way", lambda c: c["parts"][0]["picture"]["lines"][0]["plans"][0]["points"].pop()),
-           ("4 day closed", lambda c: c["parts"][0]["compared"][1]["now"].update(estimated=60)),
-           ("2 workout", lambda c: c["parts"][0].update(sixth="x")),
            ("8 bars with empty days", lambda c: c["parts"][0]["picture"]["lines"][0].pop("gaps")),
            ("8 bars with empty days", lambda c: c["parts"][0]["picture"]["lines"][0]["points"].pop(1)),
            ("8 a year by the week", lambda c: c["parts"][0]["picture"]["lines"][0].update(each="day")),
            ("8 a year by the week", lambda c: c["parts"][0]["picture"]["lines"][0].pop("each")),
-           ("8 one thing", lambda c: c["parts"][0]["picture"]["periods"].update(chosen="1w")))
+           ("8 one thing", lambda c: c["parts"][0]["picture"]["periods"].update(chosen="1w")),
+           ("8 one lift", lambda c: c["parts"][0]["compared"][2].pop("blocks")),
+           ("8 bars, 1 empty before a break", lambda c: c["parts"][0]["picture"]["lines"][0].pop("gaps")),
+           ("4 day closed", lambda c: c["parts"][0]["compared"][1]["now"].update(estimated=60)),
+           ("2 workout", lambda c: c["parts"][0].update(sixth="x")))
