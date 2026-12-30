@@ -28,7 +28,7 @@ IN_MCG = {"mcg": 1, "mg": 1_000, "g": 1_000_000}  # the only units known, to tur
 WROTE_NOTHING = "Nothing was changed."
 
 
-def _line(value, field: str) -> tuple[str | None, dict | None]:
+def line(value, field: str) -> tuple[str | None, dict | None]:
     """Words as the person wrote them, on one line with their spaces folded."""
     kept, err = rules.required_text(value, field, limit=WORDS)
     return (None, err) if err else (" ".join(kept.split()), None)
@@ -112,8 +112,8 @@ def _taken(thing: Thing, name: str) -> dict:
 def make(s, user_id: int, name, sort: str, unit=None, followed: str = "no") -> tuple[Thing | None, dict | None]:
     """A new thing. unit: what an amount of a substance is kept in, or the person's own word for one of what they take. A deleted
     thing of that name comes back as it was, with the unit its amounts are in."""
-    kept, no_name = _line(name, "name")
-    said, no_unit = _line(unit, "unit") if unit not in (None, "") or sort == SUBSTANCE else (None, None)
+    kept, no_name = line(name, "name")
+    said, no_unit = line(unit, "unit") if unit not in (None, "") or sort == SUBSTANCE else (None, None)
     errors = [err for err in (no_name, _one_of(sort, "sort", SORTS), no_unit, _one_of(followed, "followed", FOLLOWED)) if err]
     if errors:
         return None, rules.combine(errors)
@@ -138,7 +138,7 @@ def make(s, user_id: int, name, sort: str, unit=None, followed: str = "no") -> t
 
 def add_name(s, thing: Thing, name) -> tuple[Thing | None, dict | None]:
     """One more name for a thing. One it has is no change."""
-    kept, err = _line(name, "name")
+    kept, err = line(name, "name")
     if err:
         return None, err
     held = named(s, thing.user_id, kept, thing.sort, deleted=True)

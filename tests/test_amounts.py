@@ -1,0 +1,257 @@
+"""How much of a thing a food or a thing that is taken holds (app/services/amounts.py): the one writer, and the one reader that adds
+it up. Every person, thing and figure is made up, and every sum is worked out by hand beside it."""
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+
+from app import db
+from app.fitness_store import FoodLog, FoodSaved, Revision
+from app.models import User
+from app.services import amounts, things
+from app.services.amounts import Told
+from app.services.things import OWN, SUBSTANCE
+from app.thing_store import NAME, Amount, Tally, Thing
+from app.whole import Sum
+
+TODAY = date(2026, 12, 20)
+
+
+@pytest.fixture
+def s():
+    with db.session_scope() as session:
+        yield session
+
+
+@pytest.fixture
+def me(s, make_user) -> User:
+    return s.get(User, make_user().id)
+
+
+def _entry(s, model, user: User, on: date, **more):
+    now = db.utcnow()
+    row = model(user_id=user.id, date=on, dedupe_key="x", notes="", logged_by="web", revision=1, zone="UTC", created_at=now,
+                updated_at=now, **more)
+    s.add(row)
+    s.flush()
+    return row
+
+
+def food(s, user: User, words: str = "Stew", on: date = TODAY) -> FoodLog:
+    return _entry(s, FoodLog, user, on, id=1 + len(s.scalars(select(FoodLog)).all()), meal="lunch", description=words, kcal=300,
+                  source="stated", estimated=False)
+
+
+def pill(s, user: User, name: str = "Morning pill") -> Thing:
+    return things.named(s, user.id, name, OWN) or things.make(s, user.id, name, OWN, "pill")[0]
+
+
+def taken(s, user: User, count: float = 1, on: date = TODAY, name: str = "Morning pill") -> Tally:
+    return _entry(s, Tally, user, on, name=NAME, value=count, thing_id=pill(s, user, name).id)
+
+
+def saved(s, user: User) -> FoodSaved:
+    now = db.utcnow()
+    row = FoodSaved(id=1, user_id=user.id, name="Oats", name_key="oat", serving_label="1 bowl", kcal_per_serving=300, revision=1,
+                    created_at=now, updated_at=now)
+    s.add(row)
+    s.flush()
+    return row
+
+
+def wrote(answer: tuple) -> amounts.Wrote:
+    assert answer[1] is None, answer[1]
+    return answer[0]
+
+
+def held(s, row) -> dict[str, tuple]:
+    """{thing: (value, source)} of what a row holds."""
+    names = dict(s.execute(select(Thing.id, Thing.name)).all())
+    return {names[a.thing_id]: (a.value, a.source) for a in amounts.of(s, [row])[row.id]}
+
+
+def read(s, user: User, first: date | None = TODAY, last: date | None = TODAY) -> tuple:
+    s.info.pop("data_reads", None)  # each answer opens a session of its own
+    return amounts.load(s, user, first, last, TODAY)
+
+
+def come_to(s, user: User) -> dict:
+    return amounts.totals(read(s, user), amounts.foods(s, user, TODAY, TODAY, TODAY))
+
+
+ZORB = Told("Zorbium", "label", 10, "mg")
+
+
+# ---------------------------------------------------------------- writing
+
+def test_a_label_is_worked_out_for_what_was_taken_and_kept_as_it_was_said(s, me):
+    row = taken(s, me, 3)
+    out = wrote(amounts.first(s, row, [Told("Zorbium", "label", 200, "mg", 2), Told("Quell", "label", 0.1, "g", 3),
+                                       Told("Flarn", "web", 5, "IU"), Told("Plim", "none", unit="mg")], count=3))
+    assert [t.name for t in out.written] == ["Zorbium", "Quell", "Flarn", "Plim"] and out.kept == out.elsewhere == []
+    # 200 per 2, taken 3: 300. 0.1 g per 3, taken 3: 0.1. A figure of the whole is not multiplied.
+    assert held(s, row) == {"Zorbium": (300, "label"), "Quell": (0.1, "label"), "Flarn": (5, "web"), "Plim": (None, "none")}
+    first = amounts.of(s, [row])[row.id][0]
+    assert (first.said_value, first.said_unit, first.said_per) == (200, "mg", 2)
+    assert row.revision == 1 and s.scalars(select(Revision)).all() == []  # a new entry has nothing before it
+
+
+def test_a_figure_goes_into_the_unit_the_thing_is_kept_in(s, me):
+    things.make(s, me.id, "Zorbium", SUBSTANCE, "mg")
+    row = food(s, me)
+    wrote(amounts.first(s, row, [Told("zorbium", "web", 250, "mcg", 100)], count=300))
+    assert held(s, row) == {"Zorbium": (0.75, "web")}
+
+
+@pytest.mark.parametrize("holder", [food, taken, saved, pill])
+def test_each_thing_that_can_hold_an_amount_holds_it(s, me, holder):
+    row = holder(s, me)
+    wrote(amounts.first(s, row, [ZORB]))
+    assert held(s, row) == {"Zorbium": (10, "label")}
+    assert len(read(s, me)) == (holder in (food, taken))  # what later entries are copied from is in no sum
+
+
+def test_a_thing_that_others_hold_holds_nothing(s, me):
+    zorb = things.make(s, me.id, "Zorbium", SUBSTANCE, "mg")[0]
+    assert amounts.first(s, zorb, [Told("Quell", "label", 1, "mg")])[1]["error"] == "cannot_hold"
+
+
+def test_what_a_food_keeps_in_columns_of_its_own_is_left_out_and_named(s, me):
+    row = food(s, me)
+    names = ["kcal", "Calories", "Protein", "carbs", "Carbohydrate", "FAT", "protein_g"]
+    out = wrote(amounts.first(s, row, [ZORB, *(Told(name, "label", 5, "g") for name in names)]))
+    assert out.elsewhere == names and held(s, row) == {"Zorbium": (10, "label")}
+    assert s.scalars(select(Thing.name)).all() == ["Zorbium"]
+
+
+@pytest.mark.parametrize("told, code", [
+    (Told("Quell", "guess", 1, "mg"), "invalid_field"), (Told("Quell", "none", 1, "mg"), "invalid_field"),
+    (Told("Quell", "label", None, "mg"), "invalid_field"), (Told("Quell", "label", -1, "mg"), "out_of_range"),
+    (Told("Quell", "label", "lots", "mg"), "out_of_range"), (Told("Quell", "label", float("nan"), "mg"), "out_of_range"),
+    (Told("Quell", "label", 1_000_000_000_000_001, "mg"), "out_of_range"), (Told("Quell", "label", 1, "mg", 0), "out_of_range"),
+    (Told("Quell", "label", 900_000_000_000_000, "mg", 1), "out_of_range"),  # 2 of it is more than is kept
+    (Told("Quell", "label", 1, "mg", 5e-324), "out_of_range"), (Told("Quell", "label", 1), "missing_field"),
+    (Told("Quell", "none"), "missing_field"), (Told("", "label", 1, "mg"), "missing_field"),
+    (Told("Zorbium", "label", 1, "IU"), "wrong_unit"), (Told("zorbiums", "label", 1, "mg"), "sent_twice")])
+def test_one_amount_that_is_refused_refuses_the_whole_write(s, me, told, code):
+    row = food(s, me)
+    out, err = amounts.add(s, row, [ZORB, told], "web", count=2)
+    assert out is None and err["error"] == code and err["message"] and err["fix"]
+    assert s.scalars(select(Thing)).all() == s.scalars(select(Amount)).all() == s.scalars(select(Revision)).all() == []
+    assert row.revision == 1
+
+
+def test_there_is_a_most_of_amounts_on_one_entry(s, me):
+    row = food(s, me)
+    many = [Told(f"Made up {n}x", "label", n, "mg") for n in range(amounts.AMOUNTS_MOST)]
+    wrote(amounts.first(s, row, many))
+    assert amounts.add(s, row, [ZORB], "web")[1]["error"] == "too_many_amounts"
+    assert row.revision == 1 and len(wrote(amounts.change(s, row, many[:1] + [many[1]._replace(value=7)], "web")).written) == 1
+
+
+def test_adding_never_writes_over_a_figure(s, me):
+    row = food(s, me)
+    wrote(amounts.first(s, row, [Told("Zorbium", "estimate", 10, "mg"), Told("Quell", "none", unit="mg")]))
+    out = wrote(amounts.add(s, row, [ZORB._replace(value=99), Told("Quell", "web", 3, "mg"), Told("Flarn", "said", 1, "mg")], "web"))
+    # The estimate stands and comes back with its entry, and what was not known is known now.
+    assert [(a.value, a.source, a.food_log_id) for a in out.kept] == [(10, "estimate", row.id)] and row.revision == 2
+    assert [t.name for t in out.written] == ["Quell", "Flarn"]
+    assert held(s, row) == {"Zorbium": (10, "estimate"), "Quell": (3, "web"), "Flarn": (1, "said")}
+    out = wrote(amounts.add(s, row, [ZORB._replace(value=99)], "web"))
+    assert out.written == [] and len(out.kept) == 1 and row.revision == 2 and len(s.scalars(select(Revision)).all()) == 1
+
+
+def test_changing_writes_over_and_moves_the_entry_on_once(s, me):
+    row = food(s, me)
+    wrote(amounts.first(s, row, [ZORB, Told("Quell", "web", 3, "mg")]))
+    out = wrote(amounts.change(s, row, [ZORB._replace(value=12), Told("Quell", "web", 3, "mg"), Told("Flarn", "said", 1, "mg")], "web"))
+    assert [t.name for t in out.written] == ["Zorbium", "Flarn"] and out.kept == []  # one that says the same is no change
+    assert held(s, row) == {"Quell": (3, "web"), "Zorbium": (12, "label"), "Flarn": (1, "said")} and row.revision == 2
+    wrote(amounts.change(s, row, [Told("Zorbium", "none")], "web"))
+    assert held(s, row)["Zorbium"] == (None, "none") and row.revision == 3
+
+
+def test_a_joined_thing_is_one_with_the_other_when_it_is_written(s, me):
+    row = food(s, me)
+    wrote(amounts.first(s, row, [ZORB]))
+    zorb, citrate = things.find(s, me.id, "Zorbium", SUBSTANCE), things.make(s, me.id, "Zorbium citrate", SUBSTANCE, "mg")[0]
+    things.join(s, citrate, zorb, "web")
+    assert len(wrote(amounts.add(s, row, [Told("Zorbium citrate", "web", 4, "mg")], "web")).kept) == 1
+    wrote(amounts.change(s, row, [Told("Zorbium citrate", "web", 4, "mg")], "web"))
+    assert held(s, row) == {"Zorbium citrate": (4, "web")}  # one amount, under the name it was given
+    assert come_to(s, me)["Zorbium"].held == Sum(4, 4, 0, 1)
+
+
+# ---------------------------------------------------------------- reading
+
+def test_a_row_says_what_an_amount_is_of_and_where_it_is_from(s, me):
+    row = taken(s, me, 2)
+    wrote(amounts.first(s, row, [Told("Zorbium", "label", 200, "mg", 4)], count=2))
+    [one] = read(s, me)
+    assert dict(one) == {"date": TODAY, "id": row.id, "kind": "tally", "name": "Morning pill", "thing": "Zorbium", "value": 100,
+                         "unit": "mg", "source": "label", "said_value": 200, "said_unit": "mg", "said_per": 4, "at": one["at"]}
+
+
+def test_a_day_of_each_sort_of_amount_against_sums_by_hand(s, me):
+    wrote(amounts.first(s, food(s, me, "Porridge"), [Told("Zorbium", "label", 0.1, "mg"), Told("Quell", "none", unit="mg")]))
+    wrote(amounts.first(s, food(s, me, "Soup"), [Told("Zorbium", "estimate", 0.2, "mg")]))
+    wrote(amounts.first(s, food(s, me, "Bread"), [Told("Zorbium", "none", unit="mg")]))
+    gone = food(s, me, "Cake")
+    wrote(amounts.first(s, gone, [Told("Zorbium", "label", 50, "mg")]))
+    gone.deleted_at = db.utcnow()
+    wrote(amounts.first(s, taken(s, me, 2), [Told("Zorbium citrate", "web", 2, "mg", 1)], count=2))
+    food(s, me, "Water")  # it says nothing of either
+    wrote(amounts.first(s, food(s, me, "Eggs", TODAY - timedelta(days=1)), [Told("Zorbium", "label", 7, "mg")]))
+    s.flush()
+    things.join(s, things.find(s, me.id, "Zorbium citrate", SUBSTANCE), things.find(s, me.id, "Zorbium", SUBSTANCE), "web")
+    # 0.1 of a label, 0.2 estimated, 4 of the web, 1 with no figure of 4. Porridge, soup and bread of the 4 foods say something.
+    # Quell: 1 entry that says it is not known, and 3 foods that do not say.
+    assert come_to(s, me) == {"Zorbium": (Sum(4.3, 4.2, 1, 4), 1), "Quell": (Sum(None, 0, 1, 1), 3)}
+    gone.deleted_at = None
+    s.flush()
+    assert come_to(s, me)["Zorbium"] == (Sum(54.3, 4.2, 1, 5), 1)
+
+
+def test_days_nothing_was_said_of_come_to_nothing_and_never_to_0(s, me):
+    assert read(s, me) == () and amounts.totals((), 0) == {}
+    wrote(amounts.first(s, food(s, me), [ZORB._replace(value=0)]))
+    assert come_to(s, me)["Zorbium"].held == Sum(0, 0, 0, 1)  # none of it is a figure
+
+
+def test_the_days_read_are_those_asked_for_and_one_to_come_is_today_s(s, me):
+    for days in (-2, -1, 0, 1):
+        wrote(amounts.first(s, food(s, me, on=TODAY + timedelta(days=days)), [ZORB._replace(value=10 + days)]))
+    yesterday = TODAY - timedelta(days=1)
+    assert [r["value"] for r in read(s, me, yesterday, yesterday)] == [9]
+    assert [r["value"] for r in read(s, me)] == [10, 11] and [r["value"] for r in read(s, me, None, None)] == [8, 9, 10, 11]
+    assert amounts.foods(s, me, yesterday, yesterday, TODAY) == 1 and amounts.foods(s, me, TODAY, TODAY, TODAY) == 2
+
+
+def test_a_deleted_thing_is_in_no_sum_until_it_comes_back(s, me):
+    wrote(amounts.first(s, food(s, me), [ZORB]))
+    zorb = things.find(s, me.id, "Zorbium", SUBSTANCE)
+    things.delete(s, zorb, "web")
+    assert read(s, me) == ()
+    things.make(s, me.id, "Zorbium", SUBSTANCE, "mg")
+    assert [r["value"] for r in read(s, me)] == [10]
+
+
+def test_one_person_s_amounts_are_never_read_or_written_for_another(s, me, make_user):
+    other = s.get(User, make_user().id)
+    row, his = food(s, me), food(s, other)
+    wrote(amounts.first(s, row, [ZORB])), wrote(amounts.first(s, his, [ZORB._replace(value=3, unit="g")]))
+    assert [(r["value"], r["unit"]) for r in read(s, me)] == [(10, "mg")]
+    assert [(r["value"], r["unit"]) for r in read(s, other)] == [(3, "g")]
+    wrote(amounts.change(s, his, [ZORB._replace(value=4, unit="g")], "web"))
+    assert held(s, row) == {"Zorbium": (10, "label")} and amounts.foods(s, other, TODAY, TODAY, TODAY) == 1
+
+
+def test_a_nutrient_nobody_listed_goes_from_a_write_to_the_sum(s, me):
+    name = "Vexaplimide"
+    wrote(amounts.first(s, food(s, me), [Told(name, "label", 1.5, "drops")]))
+    wrote(amounts.first(s, taken(s, me, 2), [Told(name.lower(), "estimate", 3, "drops", 4)], count=2))
+    assert come_to(s, me) == {name: (Sum(3, 1.5, 0, 2), 0)}
+    app = Path(amounts.__file__).parents[1]
+    assert not [path for path in app.rglob("*") if path.suffix in (".py", ".js", ".html", ".md", ".json")
+                and name.lower() in path.read_text(encoding="utf-8").lower()]
