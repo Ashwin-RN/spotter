@@ -47,7 +47,7 @@ from types import SimpleNamespace
 
 from app import around, calllog, db, formatting, pieces, plots, users
 from app.models import User
-from app.services import bears_on, by_name, cards, common, glance, goals, looks, memory, page_reads, places, subjects
+from app.services import bears_on, by_name, cards, common, compare, glance, goals, looks, memory, page_reads, places, subjects
 
 log_ = logging.getLogger("spotter.cards")
 
@@ -272,12 +272,17 @@ def _lines(reads: list, held, unsaid, sets, units) -> list[dict]:
                 one |= {"points": [], "latest": one["latest"] or ([logged[-1][2], when(logged[-1][0])] if logged else ["", ""])}
             else:
                 each, size = held.each.get(pieces.read_name(own), ("day", 1))
-                marks, stops, bare = _every_mark(points, breaks, spans, total, held.not_whole.get(pieces.read_name(own), ())) if adds else (points, breaks, ())
-                one["drawn"] = places.line(
+                part = held.not_whole.get(pieces.read_name(own), {})
+                marks, stops, bare = _every_mark(points, breaks, spans, total, part) if adds else (points, breaks, ())
+                marks, torn = _so_far(marks, part, held.holes.get(pieces.read_name(own), ()), name) if adds and not (total or spans) else (marks, ())
+                drawn = places.line(
                     _points(marks, when), row["small"], [{"after": gap["after"], "words": gap["says"].removesuffix(".")} for gap in stops],
                     None if row["label"] else _aimed(name, own, held, units, unsaid), row["label"] and one["name"], adds, weight and weight["by"],
                     [{"label": label, "points": _points(plan, functools.partial(_day, today=held.today))} for label, plan in zip(row["keys"], row["plans"])],
                     each, places.empty(bare, each if size == 1 else "bar"))
+                if drawn and adds and not (total or spans) and held.targets:
+                    drawn = places.signs(drawn, held.targets, name, torn, marks[-1][0] == held.today)
+                one["drawn"] = drawn
             first, own_sets = False, False  # said once, under the first
     return out
 
@@ -481,7 +486,7 @@ def _every_mark(points: list, breaks: list[dict], spans: dict, total: bool, not_
         return [], [], []
     first, last = min(figures), max(figures)
     if not spans and not total:
-        held = {day: held.get(day, (day, None, pieces.NO_FIGURE)) for day in (first + timedelta(days=n) for n in range((last - first).days + 1))}
+        held = {mark[0]: mark for mark in places.every_day(held, first, last)}
     marks = [held[day] for day in sorted(held) if first <= day <= last]
     at = {day: place for place, (day, _, _) in enumerate(marks)}
     stops = [{**gap, "after": at[points[gap["after"]][0]]} for gap in breaks]
@@ -492,6 +497,15 @@ def _every_mark(points: list, breaks: list[dict], spans: dict, total: bool, not_
         elif not inside:
             bare.append(any(day <= on <= spans.get(day, day) for on in not_whole))
     return marks, stops, bare
+
+
+def _so_far(marks: list, part, holes, name: str) -> tuple[list, list[int]]:
+    """(the marks, with what was logged of a day that is not whole, the places of those). A day inside a break stays in it, whose words say it."""
+    torn = [n for n, (day, number, _) in enumerate(marks) if number is None and part.get(day) and not any(first <= day <= last for first, last in holes)]
+    for n in torn:
+        day = marks[n][0]
+        marks[n] = (day, float(part[day]), formatting.show(part[day], compare.quantity(name)))
+    return marks, torn
 
 
 def _breaks(points: list, today: date, holes) -> list[dict]:

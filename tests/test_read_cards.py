@@ -10,12 +10,12 @@ from sqlalchemy import delete, select
 from app import cards as page, db, look
 from app.models import User
 from app.want_store import PersonWant
-from app.services import log, looks, read_cards, targets
+from app.services import log, looks, question_card, read_cards, targets
 from app.shape_store import TargetChange
 from app.weight_store import Weight
 from tests.card_shape import faults
 from tests.test_card_hook import ask  # noqa: F401 - a fixture
-from tests.test_cards import DAY, ago, chat, food, rest, run, tape, texts, weigh  # noqa: F401 - chat is a fixture
+from tests.test_cards import DAY, ago, call, chat, food, rest, run, tape, texts, weigh  # noqa: F401 - chat is a fixture
 from tests.test_places import aim, examples, water, words
 from tests.test_places_log import limit
 from tests.test_rebirth_memory import choose, ok, site, switched  # noqa: F401 - fixtures
@@ -389,3 +389,42 @@ def test_a_short_look_has_the_words_and_no_picture(chat):
     for n in range(0, 6):
         eat(chat, n, 2000)
     assert "picture" not in read(chat)["parts"][0] and "picture" not in part(chat, days=7) and look.STANDARD.size == "full"
+
+
+# ================================================================ the same signs on a line of get_figures
+
+def asked(chat, **more):
+    """The line of calories that get_figures draws, with no question handed over."""
+    card = question_card.of(chat.uid, call(chat.client, chat.token, "get_figures", show=["calories"], **more), None, ["calories"], None)["card"]
+    assert not faults(json.loads(json.dumps(card)), DAY), card
+    return graph(card["parts"][0])
+
+
+def test_a_month_has_each_day_s_own_target_and_a_torn_mark_for_a_day_that_is_not_whole(chat):
+    chat.settings(calorie_target_kcal=2300)
+    for n in range(0, 28):
+        eat(chat, n, 900 if n == 9 else 2000)
+    said_of(chat, 9, "part")
+    since(chat, ("food", 2500, None), ("food", 2300, 13))
+    held = asked(chat, over="4w")
+    at = [point[0] for point in held["points"]]
+    assert held["torn"] == [at.index(ago(9))] and held["points"][at.index(ago(9))][1] == 900 and "names" not in held
+    assert [aim for aim, _ in held["targets"]] == [2500] * at.index(ago(13)) + [2300] * (len(at) - at.index(ago(13)))
+    assert held["goal"] == {"name": "Target", "number": 2300, "words": "at most 2,300 kcal a day, 2,500 kcal to 3 Dec"}
+
+
+def test_a_month_with_no_target_has_none_of_its_signs_and_one_taken_away_says_until_when(chat):
+    for n in range(0, 28):
+        eat(chat, n, 2000)
+    assert not {"targets", "goal"} & {*asked(chat, over="4w")}
+    since(chat, ("food", 2300, None), ("food", None, 3))
+    held = asked(chat, over="4w")
+    assert held["goal"]["words"] == "at most 2,300 kcal a day to 13 Dec" and held["targets"][-1] is None
+
+
+def test_a_line_by_the_week_has_no_sign_of_a_day(chat):
+    chat.settings(calorie_target_kcal=2300)
+    for n in range(0, 140, 2):
+        eat(chat, n, 2000)
+    held = asked(chat, over="all")
+    assert held["each"] != "day" and not {"targets", "torn", "going", "names"} & {*held}

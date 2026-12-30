@@ -448,11 +448,12 @@ class _Moment:
         """The first day that a figure a week of the period goes by: with no first day asked for, the first of its own."""
         return self.start if self.first is not None else min(held, default=self.start)
 
-    def not_whole(self, name: str) -> set[date]:
-        """The period's days that have an entry and no figure of a thing: its food may not be whole, or a workout has no details."""
+    def not_whole(self, name: str) -> dict[date, Decimal | None]:
+        """The period's days that have an entry and no figure of a thing: its food may not be whole, or a workout has no details. With what
+        was logged of the day, where that is a sum."""
         if pieces.done(pieces.piece(name.partition(":")[0])):
-            return set(compare.unsure(name, self.trained, self.s, self.user, today=self.today))
-        return set(self._amount(name)[1]) - {self.today}
+            return dict.fromkeys(compare.unsure(name, self.trained, self.s, self.user, today=self.today))
+        return {day: value for day, value in self._amount(name)[1].items() if day != self.today}
 
     def partly(self, name: str) -> int:
         """How many of the period's days that leaves out since their food may not be whole."""
@@ -3037,7 +3038,8 @@ class Shown:
     periods: Mapping[str, dict] = field(default_factory=dict)
     level: Mapping[str, Level] = field(default_factory=dict)
     each: Mapping[str, tuple[str, int]] = field(default_factory=dict)
-    not_whole: Mapping[str, set[date]] = field(default_factory=dict)
+    not_whole: Mapping[str, Mapping[date, Decimal | None]] = field(default_factory=dict)
+    targets: "targets.Held | None" = None
     open_goals: tuple[tuple[str | None, str, dict], ...] = ()
     limits: tuple[dict, ...] = ()
 
@@ -3262,7 +3264,8 @@ def _for_a_card(m: _Moment, drawings: list[pieces.Drawing]) -> dict:
     goals_ = [(_about(m, g), g) for g in m.known("goal_numbers", ())]
     return {"now": now, "periods": {name: held for name in now if (held := m.tried("periods", partial(_periods, m, name), None))},
             "level": m.level, "each": m.each,
-            "not_whole": {name: m.tried("not whole", partial(m.not_whole, name), set()) for name in m.each if pieces.piece(name.partition(":")[0]).daily == "amount"},
+            "not_whole": {name: m.tried("not whole", partial(m.not_whole, name), {}) for name in m.each if pieces.piece(name.partition(":")[0]).daily == "amount"},
+            "targets": m.tried("targets", lambda: m.held, None),
             "open_goals": tuple((of, m.said(of) if of else g["label"], g) for of, g in goals_),
             "limits": tuple(m.known("limits", ()))}
 
