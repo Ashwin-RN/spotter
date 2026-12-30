@@ -237,6 +237,51 @@ def test_a_meal_of_many_foods_stays_on_the_card_and_counts_what_has_no_room(deck
     assert told["y"] >= card["y"] and 0 < left < 12 and f"and {12 - left} more" in said(frame, ".told-over") and BAD in said(frame, ".told-over") and frame.query_selector("img") is None
 
 
+# ================================================================ a figure that is not sure says so, wherever it stands
+
+GUESS, SOME = {"note": "Estimated"}, {"note": "Estimated, 1 of 3 not known"}
+
+
+def kcal(words, **more):
+    return {"value": int(words.replace(",", "")), "unit": "kcal", "words": f"{words} kcal", "estimated": 0, "without": 0, "of": 1, **more}
+
+
+@pytest.mark.parametrize("wide", [288, 320, 358])
+@pytest.mark.parametrize("line, said_so", [
+    ({"figure": kcal("300", **GUESS), "words": "Rice"}, "Rice. Estimated"),
+    ({"figure": kcal("300", **GUESS), "words": "Rice", "day": kcal("1,400", **SOME)}, "Rice. Estimated. 1,400 kcal today, estimated, 1 of 3 not known"),
+    ({"figure": kcal("300"), "words": "Rice", "day": kcal("1,400", **GUESS)}, "Rice. 1,400 kcal today, estimated"),
+    ({"figure": kcal("650"), "was": kcal("700", **GUESS), "left": {"kind": "left", "words": "About 350 kcal left today"}},
+     "Was 700 kcal, estimated. About 350 kcal left today"),
+    ({"figure": kcal("300"), "words": "Rice", "day": kcal("1,400")}, "Rice. 1,400 kcal today")])
+def test_a_line_marks_each_figure_that_is_an_estimate_and_no_other(deck, wide, line, said_so):
+    frame = deck([{"parts": [part()], "lines": [{"mark": "new", "name": "Lunch", **line}]}], wide=wide)[0]
+    assert said(frame, ".beside li .label") == said_so and said(frame, ".beside li b") == line["figure"]["words"]
+    assert frame.evaluate(FAULTS) == []
+
+
+def test_a_thing_an_answer_is_held_against_marks_what_was_an_estimate(deck):
+    held = [{"id": "protein", "name": "Protein", "now": kcal("90"), "was": kcal("70", **GUESS), "when": "12 Dec"},
+            {"id": "carbs", "name": "Carbs", "was": kcal("40", **GUESS), "when": "12 Dec"}]
+    frame = deck([one(compared=held)], "answer")[0]
+    rows = [" ".join(row.inner_text().replace("\u00a0", " ").split()) for row in frame.locator("[data-place=compared] li").all()]
+    assert rows == ["Protein 90 kcal Was 70 kcal, estimated, 12 Dec", "Carbs 40 kcal Estimated"]
+
+
+def test_a_meal_that_is_touched_says_whether_it_is_an_estimate(deck):
+    meals = [{"name": "Lunch", "figure": kcal("400", **GUESS), "new": False, "rows": [["Dal", "1 bowl", "400 kcal"]]},
+             {"name": "Dinner", "figure": kcal("600"), "new": True, "rows": [["Rice", "", "600 kcal"]]}]
+    frame = deck([day_of(row(before=400, entries=meals))])[0]
+    bar, told = frame.locator("[role=slider]").first, frame.locator(".told-over").first
+    frame.focus("[role=slider]"); deck.tab.keyboard.press("ArrowRight")
+    seen = [(bar.get_attribute("aria-valuetext"), told.inner_text())]
+    deck.tab.keyboard.press("ArrowRight")
+    seen.append((bar.get_attribute("aria-valuetext"), told.inner_text()))
+    assert [[" ".join(text.replace("\u00a0", " ").split()) for text in both] for both in seen] == [
+        ["Lunch, 400 kcal, estimated. Dal, 1 bowl, 400 kcal", "Lunch 400 kcal Estimated Dal 1 bowl 400 kcal"],
+        ["Dinner, 600 kcal. Rice, 600 kcal", "Dinner 600 kcal Rice 600 kcal"]]
+
+
 # ================================================================ sets
 
 SETS = {"done": ".done:not(.todo)", "todo": ".done.todo", "best": ".lift .peak-of"}

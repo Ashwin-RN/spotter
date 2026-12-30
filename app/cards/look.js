@@ -49,6 +49,8 @@ const places = (() => {
   const upper = text => text.slice(0, 1).toUpperCase() + text.slice(1);
   /** Facts in one line of small words. */
   const joined = (...facts) => facts.filter(Boolean).join('. ');
+  /** A figure inside a sentence, with what is not sure of it right after it, so it is told of this figure and no other. */
+  const noted = ({ words, note }, said = words) => note ? `${said}, ${note.slice(0, 1).toLowerCase()}${note.slice(1)}` : said;
 
   /** A sum and its target. The unit stands once where both end in the same one. */
   function against(now, target, side) {
@@ -181,13 +183,13 @@ const places = (() => {
       const start = ends[i - 1] ?? 0, foods = x.rows.map(([what, much, figure]) => make('li', '', make('span', '', what, make('small', '', much && ` ${much}`)), make('b', '', figure)));
       put(start / whole, ends[i] / whole);
       const list = make('ul', '', ...foods), room = () => told.getBoundingClientRect().top >= box.closest('.panel').getBoundingClientRect().top + 6;
-      told.replaceChildren(make('p', 'pair-up', make('span', '', x.name), make('b', '', x.figure.words)), list);
+      told.replaceChildren(make('p', 'pair-up', make('span', '', x.name), make('b', '', x.figure.words)), ...small(x.figure.note), list);
       for (let shown = foods.length; !room() && shown > 1;) { // it stays on the card: what has no room is counted
         list.children[--shown].remove();
         told.querySelector('.uncounted')?.remove();
         told.append(make('p', 'uncounted', `and ${foods.length - shown} more`));
       }
-      return kept([`${x.name}, ${x.figure.words}`, ...x.rows.map(r => r.filter(Boolean).join(', '))].join('. '));
+      return kept([`${x.name}, ${noted(x.figure)}`, ...x.rows.map(r => r.filter(Boolean).join(', '))].join('. '));
     });
   }
   function bars({ rows, more }, stood, of, dial) {
@@ -389,8 +391,8 @@ const places = (() => {
     const said = rows.filter(r => r.kind !== 'session').map(r => {
       if (r.kind === 'more') return make('li', '', ...rest(r.count, r.rows.map(x => x.name)));
       if ('words' in r) return make('li', '', r.words);
-      const { now, was } = r, figure = r.target ? against(now, r.target, r.side) : make('b', '', now?.words ?? r.sets ?? was?.words ?? '');
-      return fact(r.name, figure, joined(now?.note, now && was && `Was ${was.words}, ${r.when}`, !r.target && r.left?.words, !r.target && r.stands && upper(r.stands)));
+      const { now, was } = r, large = now ?? (r.sets ? { words: r.sets } : was), figure = r.target ? against(now, r.target, r.side) : make('b', '', large?.words ?? '');
+      return fact(r.name, figure, joined(large?.note, now && was && `Was ${noted(was)}, ${r.when}`, !r.target && r.left?.words, !r.target && r.stands && upper(r.stands)));
     });
     return place('compared', 'ul', ...said, ...sessions(rows.filter(r => r.kind === 'session')));
   }
@@ -415,7 +417,7 @@ const places = (() => {
   }
   /** The other things of a message, a line of words each: what is new, repeated or not logged is said, and no colour tells it. */
   const lines = some => some.length ? [make('ul', 'beside', ...some.map(l => fact(l.name, l.figure ? make('b', '', l.figure.words) : '',
-    joined(l.words, l.was && `Was ${l.was.words}`, l.day && `${l.day.words} today`, l.left?.words), l.best)))] : [];
+    joined(l.words, l.figure?.note, l.was && `Was ${noted(l.was)}`, l.day && noted(l.day, `${l.day.words} today`), l.left?.words), l.best)))] : [];
 
   /** A whole card. Each part is a card by itself, as 2 examples are, and the lines stand on the last. */
   function card({ parts, lines: others, look }) {
