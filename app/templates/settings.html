@@ -134,8 +134,8 @@
     {% call look_form("colour") %}
       <fieldset class="choices">
         <legend class="sr">Colour</legend>
-        <label class="choice"><input type="radio" name="colour" value="standard"{% if not look.colour %} checked{% endif %}{{ look_wrong("colour") }}><span><strong>Standard<br></strong> Each area has a colour of its own.</span></label>
-        <label class="choice"><input type="radio" name="colour" value="own"{% if look.colour %} checked{% endif %}{{ look_wrong("colour") }}><span><strong>One of your own<br></strong> What is new is brighter than what came before.</span></label>
+        <label class="choice"><input type="radio" name="colour" value="standard"{% if not look.colour %} checked{% endif %}{{ look_wrong("colour") }}><span><strong>Standard<br></strong> Cards are gold and blue. On the pages, each area has its own colour.</span></label>
+        <label class="choice"><input type="radio" name="colour" value="own"{% if look.colour %} checked{% endif %}{{ look_wrong("colour") }}><span><strong>One of your own<br></strong> One colour on the cards and the pages. On a card, what is new is brighter.</span></label>
       </fieldset>
       <div class="field"><label for="colour-own">Your colour</label><input type="color" id="colour-own" name="colour_own" value="{{ look.colour or "#2ec27e" }}"{{ look_wrong("colour") }}></div>
       {% if look_lifted %}<p class="note">Your colour is too dark to see on black. The closest one that shows is used.</p>{% endif %}
