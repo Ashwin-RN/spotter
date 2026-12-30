@@ -12,7 +12,7 @@ from datetime import date
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session as OrmSession, relationship
 
-from app import db, measure_store, shape_store, weight_store
+from app import db, measure_store, shape_store, thing_store, weight_store
 from app.memory_store import MemoryNote
 from app.models import Base, Exercise, User, UtcDateTime
 from migrations import details_v1
@@ -22,6 +22,7 @@ from migrations.guess_v1 import extend as marked
 from migrations.notebook_v1 import loosen
 from migrations.notes_v1 import extend
 from migrations.plan_v1 import tables as plan_tables
+from migrations.things_v1 import with_targets
 
 sessions, parts, cardio, climbs, revisions = activity_tables(Base.metadata, UtcDateTime())
 saved, eaten = food_tables(Base.metadata, UtcDateTime())
@@ -31,6 +32,7 @@ goals, routines, programs, changes = plan_tables(Base.metadata, UtcDateTime())
 details_v1.extend(sessions, parts, cardio, climbs, goals)  # what a person said of one beside its numbers (0037)
 details_v1.named_foods(eaten)
 loosen(climbs)  # a climb may have no tries (0040)
+with_targets(goals)  # an amount may be of a thing (0044)
 
 
 class ActivitySession(Base):
@@ -119,7 +121,7 @@ def goals_of(user_id: int, *, open_only: bool = False) -> tuple:
 # are written.
 ALLOCATED = {model: model.public_kind for model in (
     ActivitySession, ActivityCardio, ActivityClimb, FoodSaved, FoodLog, *PLANS)} | {MemoryNote: "note"}
-FACTS = tuple(shape_store.MODELS.values())  # what a person says of a day
+FACTS = (*shape_store.MODELS.values(), thing_store.Tally)  # what a person says of a day, and what they took on one
 # The entries the entry functions change, whose versions go in fitness_revision. Not a note: memory.py keeps its own.
 SWITCHED = (*(model for model in ALLOCATED if model is not MemoryNote), ActivitySet, *FACTS)
 TIMED = (ActivitySession, ActivityCardio, ActivityClimb, FoodLog, *FACTS)  # the entries that carry a zone

@@ -14,9 +14,11 @@ from app import shapes
 from app.models import Base, UtcDateTime
 from migrations.shapes_v1 import tables
 from migrations.sides_v1 import extend as sided
+from migrations.things_v1 import with_tallies
 
 facts, changes, questions, choices = tables(Base.metadata, UtcDateTime())
 sided(changes)  # which way the person said a target goes (0043)
+with_tallies(facts)  # one time a thing was taken (0044)
 
 
 class DayFact(Base):
@@ -26,13 +28,13 @@ class DayFact(Base):
     date = synonym("on_date")  # the day of any entry, as the code that serves every kind asks for it
 
 
-def _of(shape: str) -> type[DayFact]:
+def of_shape(shape: str) -> type[DayFact]:
     return type(f"FactOf{shape.capitalize()}", (DayFact,), {
         "__mapper_args__": {"polymorphic_identity": shape}, "public_kind": shape,
         "__doc__": f"A row of day_fact of shape {shape}."})
 
 
-MODELS = {shape: _of(shape) for shape in shapes.SHAPES}
+MODELS = {shape: of_shape(shape) for shape in shapes.SHAPES}
 
 
 class TargetChange(Base):

@@ -1,5 +1,5 @@
 """The account, the exercise list, the call log and what goes with them, as tables. What a person logs is in the stores:
-weight_store, measure_store, fitness_store, memory_store, shape_store, want_store and import_store, whose tables are
+weight_store, measure_store, fitness_store, memory_store, shape_store, thing_store, want_store and import_store, whose tables are
 frozen in migrations/*_v1.py. Migration 0038 dropped the tables the stores took over from, with the entry versions of before.
 
 0005 added the call log's trace columns, 0006 the write keys (write_key), and 0008 the notes people send Spotter's maker
@@ -229,6 +229,10 @@ class Exercise(Base):
     revision: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    # 0044: what an owned row works, each a list of names as JSON text, and who said so: said or estimate.
+    primary_muscles: Mapped[str | None] = mapped_column(Text, nullable=True)
+    secondary_muscles: Mapped[str | None] = mapped_column(Text, nullable=True)
+    muscle_source: Mapped[str | None] = mapped_column(String(8), nullable=True)
 
 
 class ExerciseAlias(Base):
@@ -349,4 +353,5 @@ def user_tables() -> list[str]:
 from app import weight_store as _weight_store  # noqa: E402, F401
 from app import measure_store as _measure_store  # noqa: E402, F401
 from app import fitness_store as _fitness_store  # noqa: E402, F401
+from app import thing_store as _thing_store  # noqa: E402, F401
 from app import want_store as _want_store  # noqa: E402, F401

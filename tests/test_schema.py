@@ -45,7 +45,8 @@ ALL_TABLES = {"user", "exercise", "call_log", "usda_food", "usda_search", "write
               "import_run", "import_rows", "import_part", "import_run_exercise",  # import parts, migration 0034 (2026-12-21)
               "day_fact", "target_change", "question_asked", "question_choice",  # days and targets, migration 0036 (2026-12-24)
               "person_want",  # the first-time set-up, migration 0039 (2026-12-26)
-              "person_order"}  # the order of a person's goals and notes, migration 0040 (2026-12-27)
+              "person_order",  # the order of a person's goals and notes, migration 0040 (2026-12-27)
+              "thing", "thing_name", "amount"}  # what a person takes and what holds it, migration 0044 (2026-12-30)
 # The seven tables 0001 gave an is_sample column and 0004 took it from.
 MARKED_TABLES = ("food_entry", "cardio_entry", "lift_session", "bodyweight", "measurement", "goal", "saved_food")
 
@@ -93,7 +94,8 @@ def test_the_postgres_sql_is_portable():
            "WHERE deleted_at IS NULL" in sql
     assert "BOOLEAN DEFAULT false NOT NULL" in sql and "DEFAULT 0" not in sql
     assert "TIMESTAMP WITH TIME ZONE" in sql
-    assert sql.count("CREATE TABLE") == len(ALL_TABLES - {"person_want", "person_order"}) + 16 + 1  # 0039 and 0040 are later; those 0038 drops, and alembic_version
+    later = {"person_want", "person_order", "thing", "thing_name", "amount"}  # 0039, 0040 and 0044 are later than 0037
+    assert sql.count("CREATE TABLE") == len(ALL_TABLES - later) + 16 + 1  # those 0038 drops, and alembic_version
 
 
 # ---------------------------------------------------------------- one live weigh-in a day
@@ -155,7 +157,7 @@ def test_deleting_a_user_deletes_everything_they_own(make_user, db_session):
 
 def test_the_list_of_tables_with_a_user_id_comes_from_the_schema():
     assert user_tables() == sorted(t.name for t in Base.metadata.tables.values() if "user_id" in t.c)
-    assert user_tables() == ["activity_cardio", "activity_climb", "activity_session", "activity_set",
+    assert user_tables() == ["activity_cardio", "activity_climb", "activity_session", "activity_set", "amount",
                              "call_log", "consent_event", "day_fact", "exercise", "exercise_alias", "feedback",
                              "fitness_receipt", "fitness_revision", "food_log", "food_saved", "import_batch",
                              "import_choice", "import_item", "import_mapping", "import_part", "import_rows",
@@ -163,6 +165,7 @@ def test_the_list_of_tables_with_a_user_id_comes_from_the_schema():
                              "import_undo", "measurement_event", "measurement_revision", "memory_choice",
                              "memory_note", "memory_revision", "person_order", "person_want", "plan_change",
                              "plan_goal", "plan_program", "plan_routine", "question_asked", "question_choice", "target_change",
+                             "thing", "thing_name",
                              "weight_proposal", "weight_reading", "weight_revision", "write_key"]
 
 
