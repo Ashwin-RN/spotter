@@ -1,0 +1,216 @@
+"""What a person takes or follows, by the names they use for it (migration 0044). Nothing here names one: a thing is what the person,
+or their assistant, called it.
+
+named     the thing a name belongs to. find: the one it is read as, which is another where the two were joined.
+make      a new thing, or a deleted one of that name brought back as it was.
+add_name  one more name for a thing.
+join      one thing is read as another from now on, and separate undoes it. It sets same_as and nothing else: no entry, amount or
+          name is changed, so nothing is lost by either.
+delete    a thing out of use. Its names stay its own, so making one of that name brings it back.
+in_unit   an amount in another unit of the three that turn into each other. Any other pair is refused, never guessed.
+
+Each works in the caller's transaction, under the person's lock, on that person's rows alone. Each gives (the answer, None) or
+(None, an error of rules.error), and an error has written nothing."""
+from decimal import Decimal
+
+from sqlalchemy import func, select
+
+from app import db, rules
+from app.fitness_store import PlanGoal
+from app.services import common
+from app.thing_store import Amount, Thing, ThingName
+from migrations.things_v1 import FOLLOWED, HOLDERS, SORTS, WORDS
+
+SUBSTANCE, OWN = SORTS
+THINGS_MOST = 500  # a person's things, deleted ones too, as own exercises count hidden ones
+NAMES_MOST = 1_000  # the names of all of them: as many as own exercises may have
+IN_MCG = {"mcg": 1, "mg": 1_000, "g": 1_000_000}  # the only units known, to turn one into another
+WROTE_NOTHING = "Nothing was changed."
+
+
+def _line(value, field: str) -> tuple[str | None, dict | None]:
+    """Words as the person wrote them, on one line with their spaces folded."""
+    kept, err = rules.required_text(value, field, limit=WORDS)
+    return (None, err) if err else (" ".join(kept.split()), None)
+
+
+def _one_of(value, field: str, words: tuple) -> dict | None:
+    return None if value in words else rules.error(
+        "invalid_field", f"{field} '{rules.quote(value)}' is not one of {', '.join(words)}.", f"Send {field}: {', '.join(words)}.")
+
+
+# ---------------------------------------------------------------- units
+
+def unit_key(unit) -> str:
+    return " ".join(str(unit or "").split()).casefold()
+
+
+def in_unit(value, unit, to) -> tuple[Decimal | None, dict | None]:
+    """value, said in unit, in the unit to. Worked out as it is written, so 0.1 g is 100 mg."""
+    held, said, wanted = Decimal(str(value)), unit_key(unit), unit_key(to)
+    if said == wanted:
+        return held, None
+    if said in IN_MCG and wanted in IN_MCG:
+        return held * IN_MCG[said] / IN_MCG[wanted], None
+    return None, rules.error("wrong_unit", f"Spotter cannot turn {rules.quote(unit)} into {rules.quote(to)}.",
+                             f"Give the amount in {rules.quote(to)}. {WROTE_NOTHING}")
+
+
+# ---------------------------------------------------------------- finding one
+
+def _links(s, user_id: int) -> dict[int, int | None]:
+    return dict(s.execute(select(Thing.id, Thing.same_as).where(Thing.user_id == user_id)).all())
+
+
+def _chain(links: dict, thing_id: int) -> list[int]:
+    """A thing, the one it was joined to, and so on to the one they are all read as. join lets no loop in."""
+    chain = [thing_id]
+    while (after := links[chain[-1]]) is not None:
+        chain.append(after)
+    return chain
+
+
+def roots(s, user_id: int) -> dict[int, int]:
+    """{each of a person's things: the one it is read as}, by their ids."""
+    links = _links(s, user_id)
+    return {thing_id: _chain(links, thing_id)[-1] for thing_id in links}
+
+
+def named(s, user_id: int, name, sort: str, *, deleted: bool = False) -> Thing | None:
+    """The person's thing a name belongs to, before any join. deleted: one that was deleted too."""
+    query = select(Thing).join(ThingName, (ThingName.thing_id == Thing.id) & (ThingName.user_id == Thing.user_id)).where(
+        ThingName.user_id == user_id, ThingName.sort == sort, ThingName.name_key == rules.words_key(name))
+    return s.scalar(query if deleted else query.where(Thing.deleted_at.is_(None)))
+
+
+def find(s, user_id: int, name, sort: str) -> Thing | None:
+    """The person's thing a name is read as."""
+    thing = named(s, user_id, name, sort)
+    return None if thing is None else s.get(Thing, roots(s, user_id)[thing.id])
+
+
+# ---------------------------------------------------------------- making and naming one
+
+def _add_name(s, thing: Thing, name: str) -> None:
+    s.add(ThingName(user_id=thing.user_id, thing_id=thing.id, sort=thing.sort, name=name, name_key=rules.words_key(name),
+                    created_at=db.utcnow()))
+    s.flush()
+
+
+def _full(s, model, user_id: int, most: int, what: str) -> dict | None:
+    held = s.scalar(select(func.count()).select_from(model).where(model.user_id == user_id))
+    return None if held < most else rules.error("too_many_things", f"The person has {held} {what}, the most Spotter keeps.",
+                                                WROTE_NOTHING)
+
+
+def _taken(thing: Thing, name: str) -> dict:
+    was = ", which was deleted" if thing.deleted_at is not None else ""
+    return rules.error("name_taken", f"'{rules.quote(name)}' is a name of {rules.quote(thing.name)}{was}.",
+                       f"Use that one, or send another name. {WROTE_NOTHING}")
+
+
+def make(s, user_id: int, name, sort: str, unit=None, followed: str = "no") -> tuple[Thing | None, dict | None]:
+    """A new thing. unit: what an amount of a substance is kept in, or the person's own word for one of what they take. A deleted
+    thing of that name comes back as it was, with the unit its amounts are in."""
+    kept, no_name = _line(name, "name")
+    said, no_unit = _line(unit, "unit") if unit not in (None, "") or sort == SUBSTANCE else (None, None)
+    errors = [err for err in (no_name, _one_of(sort, "sort", SORTS), no_unit, _one_of(followed, "followed", FOLLOWED)) if err]
+    if errors:
+        return None, rules.combine(errors)
+    held = named(s, user_id, kept, sort, deleted=True)
+    if held is not None:
+        if held.deleted_at is None:
+            return None, _taken(held, kept)
+        held.deleted_at = None
+        common.turn(held)
+        s.flush()
+        return held, None
+    full = _full(s, Thing, user_id, THINGS_MOST, "things") or _full(s, ThingName, user_id, NAMES_MOST, "names of things")
+    if full:
+        return None, full
+    now = db.utcnow()
+    thing = Thing(user_id=user_id, sort=sort, name=kept, unit=said, followed=followed, revision=1, created_at=now, updated_at=now)
+    s.add(thing)
+    s.flush()
+    _add_name(s, thing, kept)
+    return thing, None
+
+
+def add_name(s, thing: Thing, name) -> tuple[Thing | None, dict | None]:
+    """One more name for a thing. One it has is no change."""
+    kept, err = _line(name, "name")
+    if err:
+        return None, err
+    held = named(s, thing.user_id, kept, thing.sort, deleted=True)
+    if held is not None:
+        return (thing, None) if held.id == thing.id else (None, _taken(held, kept))
+    full = _full(s, ThingName, thing.user_id, NAMES_MOST, "names of things")
+    if full:
+        return None, full
+    _add_name(s, thing, kept)
+    return thing, None
+
+
+# ---------------------------------------------------------------- joining two
+
+def _with_target(s, user_id: int, ids: set[int]) -> bool:
+    return s.scalar(select(PlanGoal.id).where(PlanGoal.user_id == user_id, PlanGoal.status == "open",
+                                              PlanGoal.thing_id.in_(ids)).limit(1)) is not None
+
+
+def _holders(s, user_id: int, ids: set[int]) -> set[tuple]:
+    """What holds an amount of any of these things: a deleted entry too, as it may come back."""
+    return {tuple(row) for row in s.execute(select(*(getattr(Amount, link) for link in HOLDERS.values())).where(
+        Amount.user_id == user_id, Amount.thing_id.in_(ids)))}
+
+
+def _apart(thing: Thing, into: Thing, why: str) -> tuple[None, dict]:
+    return None, rules.error("cannot_join", f"{rules.quote(thing.name)} and {rules.quote(into.name)} cannot be joined: {why}.",
+                             f"Keep them apart. {WROTE_NOTHING}")
+
+
+def join(s, thing: Thing, into: Thing, by: str) -> tuple[Thing | None, dict | None]:
+    """thing, and all that was joined to it, is read as into from now on. Gives thing."""
+    if thing.same_as == into.id:
+        return thing, None
+    if thing.sort != into.sort:
+        return _apart(thing, into, "one is what a food or a pill holds, and the other is what is taken or done")
+    if thing.sort == SUBSTANCE and unit_key(thing.unit) != unit_key(into.unit):
+        return _apart(thing, into, f"one is in {rules.quote(thing.unit)} and the other in {rules.quote(into.unit)}")
+    links = _links(s, thing.user_id)
+    chains = {each: _chain(links, each) for each in links}
+    if thing.id in chains[into.id]:
+        return _apart(thing, into, "the second is read as the first already")
+    moving = {each for each, chain in chains.items() if thing.id in chain}
+    staying = {each for each, chain in chains.items() if chain[-1] == chains[into.id][-1]} - moving
+    if _with_target(s, thing.user_id, moving) and _with_target(s, thing.user_id, staying):
+        return _apart(thing, into, "each has an open target")
+    if _holders(s, thing.user_id, moving) & _holders(s, thing.user_id, staying):
+        return _apart(thing, into, "one entry holds an amount of each")
+    return _joined_to(s, thing, into.id, by), None
+
+
+def separate(s, thing: Thing, by: str) -> tuple[Thing, None]:
+    """A join undone: thing is read as itself again, with what was joined to it."""
+    return (thing if thing.same_as is None else _joined_to(s, thing, None, by)), None
+
+
+def _joined_to(s, thing: Thing, other: int | None, by: str) -> Thing:
+    common.keep_version(s, thing, by)
+    thing.same_as = other
+    s.flush()
+    return thing
+
+
+def delete(s, thing: Thing, by: str) -> tuple[Thing | None, dict | None]:
+    """A thing deleted. It is joined to nothing from then on, so nothing in use is ever read as a deleted one."""
+    in_use = ("it has an open target" if _with_target(s, thing.user_id, {thing.id}) else
+              "another is joined to it" if s.scalar(select(Thing.id).where(
+                  Thing.user_id == thing.user_id, Thing.same_as == thing.id).limit(1)) else None)
+    if in_use:
+        return None, rules.error("in_use", f"{rules.quote(thing.name)} cannot be deleted: {in_use}.",
+                                 f"End that first. {WROTE_NOTHING}")
+    _joined_to(s, thing, None, by)
+    thing.deleted_at = db.utcnow()
+    s.flush()
+    return thing, None
