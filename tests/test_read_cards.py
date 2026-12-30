@@ -419,6 +419,15 @@ def test_midnight_between_the_read_and_the_card_leaves_the_days_as_they_were_rea
     assert graph(one)["going"] is True and graph(one)["names"][-1] == "Today" and (today["name"], today["answer"]["words"]) == ("Today", "1,800 kcal left")
 
 
+def test_what_adds_up_is_all_of_its_day_with_no_target_too(chat):
+    for ml in (500, 300):
+        chat.send(**water(ml))
+        ok(chat.said)
+    assert part(chat)["answer"]["words"] == "800 ml"
+    eat(chat, 0, 900)
+    assert line(read(chat), "Water")["figure"]["words"] == "800 ml"
+
+
 # ================================================================ the same signs on a line of get_figures
 
 def asked(chat, **more):

@@ -514,12 +514,17 @@ class _Card:
         return "Body weight", self._when(found[0]), formatting.show(found[0].kg, "weigh_in", units=self.units)
 
     def _of_measurement(self, found: list) -> tuple[str, str, str]:
-        e, words = found[0], self._when(found[0])
+        e, value, words = found[0], self._comes_to(found), self._when(found[0])
         if e.kind in measure.ADDING:  # what adds up over a day has the day's total beside it, once it is another figure
             total = measure.day_of(self.s, self.user.id, e.kind, e.date)["value"]
-            if total != e.value:
+            if total != value:
                 words = f"{measurements.shown(e.kind, total)} in all on {words}"
-        return measurements.kind_word(e.kind), words, measurements.shown(e.kind, e.value)
+        return measurements.kind_word(e.kind), words, measurements.shown(e.kind, value)
+
+    @staticmethod
+    def _comes_to(found: list) -> float:
+        """What some measurements of one kind and day come to: the sum of what adds up, else the reading."""
+        return measure_store.fold(found) if found[0].kind in measure.ADDING else found[0].value
 
     def _of_climb(self, found: list) -> tuple[str, str, str]:
         entry = common.row_dict(found[0])
@@ -717,7 +722,7 @@ class _Card:
             return self._kcal(food.day_sums(found)["kcal"]) if "food" not in self.undrawn else None
         if kind == "bodyweight":
             return self._kg(found[0].kg)
-        return self._measured_as(found[0].kind, found[0].value) if kind == measure.KIND else None
+        return self._measured_as(found[0].kind, self._comes_to(found)) if kind == measure.KIND else None
 
     @staticmethod
     def _kcal(held: whole.Sum) -> dict:
