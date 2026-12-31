@@ -84,6 +84,7 @@ def test_no_word_is_broken_and_only_these_cut_what_runs_past_them():
 
 # Classes a page that is not behind a tab may say with no rule for them: hooks of web.page, not looks.
 HOOKS = {"page", "out", "sign-out", "top", "tabs"}
+HOOKS |= {"import-preview", "import-own", "import-lifts", "flagged"}  # places the browser tests of the import find by name
 
 
 def test_every_class_of_a_page_not_behind_a_tab_has_a_rule():

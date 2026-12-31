@@ -15,11 +15,11 @@ from tests.test_web import client, seam, web_client  # noqa: F401 - fixtures
 
 TEMPLATES = Path(web.HERE) / "templates"
 STILL_OLD = {"athlete_climbing.html", "athlete_weight_confirm.html", "delete_entry.html", "edit.html", "food_edit.html", "foods.html",
-             "import_cap.html", "import_file.html", "memory_notes.html", "own_exercises.html", "owner_accounts.html",
+             "import_cap.html", "memory_notes.html", "own_exercises.html", "owner_accounts.html",
              "owner_calls.html", "owner_feedback.html", "progress_lift.html", "routines.html", "suspended.html"}
 # The pages that are not behind a tab and stand on the new frame, each at an address that draws it.
 MOVED = {"erase_notes.html": "/settings/context?erase=1", "stop_health.html": "/settings/stop-health",
-         "delete_account.html": "/settings/delete"}
+         "delete_account.html": "/settings/delete", "import_file.html": "/settings/import"}
 # The page a link opens is 1 answer in 1 flow on the page's black: his pick, so it has no panel to hold a heading in.
 FLOWS = {"view.html": "/view"}
 

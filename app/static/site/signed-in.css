@@ -158,6 +158,12 @@ summary.lift:has(.best) b { position: relative; } summary.lift:has(.best) b::bef
 .entry-line { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 1rem; line-height: 1.3; } .entry-line span { color: var(--ink-2); } .board.one .panel > * + ul { margin-top: 8px; }
 @media (min-width: 900px) { .entry-line { display: grid; grid-template-columns: 13rem minmax(0, 1fr); } }
 
+.board.one .panel > .sr + * { margin-top: 0; }
+/* The way back, over the title. */
+.up { padding-top: 4px; } .up + .head.plain { min-height: 48px; padding-top: 0; } .up .back { gap: 8px; color: var(--ink-2); text-decoration: none; font-size: 1.125rem; } .up .back::before { content: ""; width: 8px; height: 8px; margin-left: 2px; border: solid; border-width: 0 0 2px 2px; transform: rotate(45deg); }
+/* Whose a number is, beside it. A table: its words at the left, its figures at the right, and what does not fit scrolls in its own box. */
+.tag { color: var(--ink); } .table-wrap { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 1rem; line-height: 1.3; } th { font: inherit; color: var(--ink-2); } :is(th, td) { padding: 8px 12px 8px 0; text-align: left; vertical-align: top; } tr > :last-child { padding-right: 0; } tr > .num { text-align: right; } tbody tr { border-top: 1px solid var(--rule); }
+
 /* view.html, the page a link opens: 1 answer, on the page's black, with no panel. A name in the tall type and the room over it part 2
    things. A name that leads to a page of its own has a chevron after it. Under the answer, what opens and what leads on are rows. */
 .view { --hue: var(--ink); padding: 0 var(--side) 12px; } .view + .foot { margin-top: 0; } body:has(> .view) { padding-bottom: 24px; }
@@ -208,4 +214,20 @@ ol.mark-says { padding-left: 1.4em; } .mark-says li { padding: 2px 0; } ol.mark-
   .view, .view + .foot { width: 46rem; margin-inline: auto; padding-inline: 0; }
   .strips.has-ends { grid-template-columns: max-content minmax(0, 1fr) max-content; } .strip-ends { display: block; margin-left: 8px; overflow: visible; }
   .around-heads { grid-column: 2; grid-auto-flow: column; grid-auto-columns: 1fr; } .around-heads li { display: block; text-align: center; } .around-heads li:first-child { text-align: left; } .around-heads li:last-child { text-align: right; } .around-heads :is(span, b) { display: block; text-align: inherit; }
+}
+
+/* import_file.html, the import, and what static/import.js draws in it: 1 step a panel, one under the other. The place for a file is a
+   dashed box. What a person should check has a "!" in a disc before it, in ink: red is for an error and for what is deleted. */
+.board.one.import > .panel { flex-basis: 100%; max-width: 46rem; } .import h3 { font-size: 1.125rem; } .import .panel > h3 { margin-top: 20px; } .import .panel > .action { margin-top: 4px; } .import .form-actions { align-items: center; } .import .table-wrap, #import-drop { margin-top: 12px; }
+.drop-zone { display: grid; gap: 4px; place-content: center; min-height: 128px; padding: 16px; border: 2px dashed #6b7280; border-radius: 8px; text-align: center; text-wrap: balance; cursor: pointer; } .drop-zone:is(:hover, .is-over) { border-style: solid; background: var(--press); } #import-pick:focus-visible + .drop-zone { outline: 2px solid var(--ink); outline-offset: 2px; } .drop-title { font-size: 1.5rem; line-height: 1.1; }
+.warn-line { position: relative; padding-left: 28px; text-wrap: pretty; } :is(.warn-line, .tag-behind)::before { content: "!"; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); color: var(--page); font-size: 1rem; line-height: 1; letter-spacing: 0; } .warn-line::before { position: absolute; left: 0; top: .15em; } .tag-behind { display: inline-block; white-space: nowrap; } .tag-behind::before { margin-right: 6px; }
+:is(.map-file, .map-units, .map-names, .map-meals, .map-notes) { display: grid; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--rule); } .map-file h3 { font-size: 1.5rem; line-height: 1.1; overflow-wrap: anywhere; } .map-file h3 .tag { margin-left: 4px; font-size: 1rem; color: var(--ink-2); }
+.import .field-row { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); } .map-stack select { width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; background: var(--press); box-shadow: inset 0 0 0 1px #6b7280; } .map-pairs td:last-child { min-width: 15rem; } .own-controls { display: grid; gap: 4px; margin-top: 6px; } .map-stack .count { display: block; } .map-stack label { color: var(--ink); overflow-wrap: anywhere; } td.remark { color: var(--ink-2); overflow-wrap: anywhere; } td.warn-line { color: var(--ink); }
+.examples { display: grid; gap: 4px; margin-top: 6px; font-size: 1rem; line-height: 1.3; color: var(--ink-2); overflow-wrap: anywhere; } .import th.name { color: var(--ink); } .num, .nowrap { white-space: nowrap; } .import-history .nowrap { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; text-underline-offset: 4px; }
+/* A day both hold: the 2 side by side, a gold line round what stands as it is now. */
+.held-days { margin-top: 16px; } .held-days > li { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--rule); } .side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .side-by-side > div { padding: 10px 12px; border-radius: 8px; background: var(--press); } .side-by-side .examples { color: var(--ink); } .is-kept { box-shadow: inset 0 0 0 2px var(--mine); }
+/* On a phone a row of these tables stands by itself: its name and its count on 1 line, then all the rest at full width. */
+@media (max-width: 719px) {
+  :is(.import-counts, .map-stack), :is(.import-counts, .map-stack) :is(tbody, th, td) { display: block; } :is(.import-counts, .map-stack) thead { display: none; }
+  :is(.import-counts, .map-stack) tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; } :is(.import-counts, .map-stack) :is(th, td) { padding: 0; } :is(.import-counts .remark, .import-history td:last-child, .map-stack th, .map-stack td) { grid-column: 1 / -1; } .map-stack td.warn-line { padding-left: 28px; } .map-pairs td:last-child { min-width: 0; } .import-counts th, .import-counts .num { font-size: 1.125rem; color: var(--ink); }
 }
