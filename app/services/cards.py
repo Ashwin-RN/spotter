@@ -8,7 +8,9 @@ of(user_id, function, out, started_at)
     look: of a person with a look of their own (app/look.py). NOTHING where there is nothing to draw, and for a person who wants no
     card after a log.
 example(user_id, function, out, started_at)
-    the same of set_look's answer: a made-up meal and a made-up lift in the look it speaks of, a part each.
+    the same of set_look's answer: a made-up meal and a made-up lift in the look it speaks of, a part each. A look in the person's own
+    words is seen on other kinds of card too before their yes: steps, [{name, parts}], the first of them those 2 parts, and none of a
+    figure the person never wants brought up.
 
 Every figure is one Spotter already gives and every word of it is app.formatting's, so the card says what the answer says. A
 place, a size and a goal are where a mark stands in the drawing, in stored units; the card shows none of them as a number.
@@ -49,6 +51,8 @@ EXAMPLE_FOOD = (("breakfast", "Oats and milk", "1 bowl", 490, (20, 70, 13)), ("l
                 ("dinner", "Salmon", "1 fillet", 312, (30, 0, 20)), ("dinner", "Potatoes", "1 plate", 280, (7, 58, 1)))
 EXAMPLE_GOALS = {"calorie_target_kcal": 2000, "protein_target_g": 120, "carbs_target_g": 230, "fat_target_g": 70}
 EXAMPLE_LIFT, EXAMPLE_REPS = {"kg": 80, "lb": 175}, 8
+EXAMPLE_LIMIT = {"calorie_target_kcal": 1000}  # what that day is past, whatever goals the person has
+EXAMPLE_WEIGHTS, EXAMPLE_GOAL = (79.6, 79.4, 79.5, 79.1, 79.2, 78.9, 79.0, 78.6), 77  # kg, every third day up to today
 LIFT_WEEKS, WEIGHT_WEEKS, LAST = 12, 4, 12  # how far back a lift's line goes, a weight's, and how many runs a pace's has
 POINTS = places.POINTS
 NAMED = 4  # foods named in a note
@@ -269,11 +273,26 @@ class _Card:
         kept = targets.held(self.s, self.user, self.today).on(self.today)
         eaten = [fitness_store.FoodLog(meal=meal, description=what, portion=much, kcal=kcal, source="you_said", macros_estimated=True,
                                        **dict(zip(rules.MACROS, grams))) for meal, what, much, kcal, grams in EXAMPLE_FOOD]
-        aims = targets.as_aims({column: None if value is None else EXAMPLE_GOALS.get(column) for column, value in kept.items()}, kept.up, kept.words)
         mine, before = [e for e in eaten if e.meal == "dinner"], [e for e in eaten if e.meal != "dinner"]
-        held = places.of_food(before, mine, food.day_numbers(self.user, eaten, [], aims), self.look, self.undrawn, "")
-        parts = [{**part, "name": f"Example: {part['name']}"} for part in (self._meal(self.today, mine, held), self._example_lift())]
-        return {"parts": parts, "lines": [], **self._looks()}
+
+        def meal(goals: dict) -> dict:
+            aims = targets.as_aims(goals, kept.up, kept.words)
+            return self._meal(self.today, mine, places.of_food(before, mine, food.day_numbers(self.user, eaten, [], aims), self.look, self.undrawn, ""))
+        named = lambda *parts: [{**part, "name": f"Example: {part['name']}"} for part in parts]
+        parts = named(meal({column: None if value is None else EXAMPLE_GOALS.get(column) for column, value in kept.items()}), self._example_lift())
+        if not self.look.own:
+            return {"parts": parts, "lines": [], **self._looks()}
+        steps = [("Meal and lift", parts), *([("Past a limit", named(meal(dict.fromkeys(kept) | EXAMPLE_LIMIT)))] if FIGURE_OF["kcal"] not in self.undrawn else []),
+                 *([("Weight", named(self._example_weight()))] if self._quietly("bodyweight") is None else [])]
+        return {"parts": parts, "lines": [], "steps": [{"name": name, "parts": of} for name, of in steps], **self._looks()}
+
+    def _example_weight(self) -> dict:
+        say = lambda kg: formatting.show(kg, "weigh_in", units=self.units)
+        days = [self.today - timedelta(days=3 * back) for back in reversed(range(len(EXAMPLE_WEIGHTS)))]
+        points = [[day.isoformat(), kg, say(kg), self._day(day)] for day, kg in zip(days, EXAMPLE_WEIGHTS)]
+        line = places.line(points, chance.small("weight", EXAMPLE_WEIGHTS[-1]), (), {"number": EXAMPLE_GOAL, "words": say(EXAMPLE_GOAL)})
+        return places.part("weight", "Body weight", self._kg(EXAMPLE_WEIGHTS[-1]), [{"kind": "before", "words": f"{points[-2][2]} on {points[-2][3]}"}],
+                           [{"kind": "goal", "words": f"{say(EXAMPLE_WEIGHTS[-1] - EXAMPLE_GOAL)} to go"}], {"kind": "line", "lines": [line]})
 
     def _example_lift(self) -> dict:
         last = EXAMPLE_LIFT[self.units.weight]

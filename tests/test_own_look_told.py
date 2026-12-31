@@ -9,11 +9,11 @@ import pytest
 from app import cards as page
 from app import own_look, own_look_card, own_look_told
 from app.own_look import CRITERIA, NAMES, Choice, Drawings, Group, Number
-from app.services import own_looks
+from app.services import memory, own_looks
 from tests import text_rules as tr
 from tests.test_card_hook import SQUAT, ask  # noqa: F401 - fixtures
 from tests.test_rebirth_memory import switched  # noqa: F401 - fixtures
-from tests.test_web import seam, web_client  # noqa: F401 - fixtures
+from tests.test_web import only_user, seam, web_client  # noqa: F401 - fixtures
 
 LOOKS = json.loads((Path(__file__).parent / "fixtures" / "own_looks.json").read_text(encoding="utf-8"))
 PAPER, GAME = LOOKS["paper"], LOOKS["eight-bit"]
@@ -171,3 +171,22 @@ def test_the_look_they_have_is_read_and_changed_in_a_new_chat(send):
     out = send("tools/call", name="get_data", arguments={"area": "looks", "filters": {"which": "now"}})["structuredContent"]
     assert json.loads(out["rows"][0][out["columns"].index("look")]) == PAPER
     assert set(own_looks.WHICH.values()) == {"now", "before", "example"}
+
+
+# ---------------------------------------------------------------- the other cards of an example
+
+def test_an_example_can_be_seen_on_each_kind_of_card(send):
+    _, card = ok(send, own=PAPER)
+    assert [one["name"] for one in card["steps"]] == ["Meal and lift", "Past a limit", "Weight"] and card["steps"][0]["parts"] == card["parts"]
+    [over], [weight] = card["steps"][1]["parts"], card["steps"][2]["parts"]
+    assert "over" in json.dumps(over) and weight["picture"]["kind"] == "line"
+    assert all(part["name"].startswith("Example: ") for one in card["steps"] for part in one["parts"])
+    assert "steps" not in ok(send, standard=True, keep=False)[1] and "steps" not in ok(send, chart="dial")[1]
+    assert "steps" not in send("tools/call", name="write_log", arguments=SQUAT)["_meta"][page.KEY]["card"]
+
+
+@pytest.mark.parametrize("about, left", [("weight", ["Meal and lift", "Past a limit"]), ("calories", ["Meal and lift", "Weight"])])
+def test_an_example_shows_no_figure_that_they_never_want_brought_up(send, about, left):
+    note = {"text": f"Never bring up my {about}", "kind": "limit", "lasts": "until changed", "unsaid": [about]}
+    assert "error" not in memory.save(only_user().id, note, "web")
+    assert [one["name"] for one in ok(send, own=PAPER)[1]["steps"]] == left

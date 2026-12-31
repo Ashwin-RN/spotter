@@ -2,3 +2,12 @@
 /* a card asks for its own height, so the chat never needs a bar to scroll it; where a chat gives it less, it still scrolls */
 html { scrollbar-width: none; }
 body { margin: 0; background: transparent; -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+
+/* under the example of a look: the cards it can be seen on. It is Spotter's and no part of the look, so it stands outside the card, in the
+   standard look's colours and letters whatever the names of places.css hold by then */
+.steps { display: flex; flex-wrap: wrap; gap: 0 4px; margin-top: 6px; padding: 2px 10px; border-radius: 12px; background: #07080b; }
+.steps > button { min-width: 44px; min-height: 44px; padding: 0 8px; border: 0; background: none; color: #b4b9c6; font: 16px/20px "Bebas Neue", system-ui, sans-serif; letter-spacing: .02em; cursor: pointer; }
+.steps span { display: inline-block; padding: 3px 0; border-bottom: 3px solid transparent; }
+.steps [aria-pressed="true"] { color: #f3f5f9; }
+.steps [aria-pressed="true"] > span { border-color: currentColor; }
+.steps > button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; border-radius: 6px; }
