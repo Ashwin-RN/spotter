@@ -80,6 +80,11 @@ def unit_key(unit) -> str:
     return one_unit(unit).casefold()
 
 
+def same_word(unit, other) -> bool:
+    """Whether two words for one are the same: "session" and "sessions" are."""
+    return rules.words_key(one_unit(unit)) == rules.words_key(one_unit(other))
+
+
 def amount_unit(unit, name) -> tuple[str | None, dict | None]:
     """The unit an amount of a thing of that name was sent in."""
     said, err = line(unit, "unit", rules.quote(name))

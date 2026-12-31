@@ -177,3 +177,4 @@ A figure never gives way. The line for who hears a card (`text`) has no most.
 - **After a log of something taken,** `compared` says "300 mg before it", and the picture has the day's sum of each thing it holds that is tracked. A sum that only says the answer again is left out.
 - **In a line** the amount has no name where the line's own name says it: "Magnesium", "300 mg", "3 × pill". Else it has: "Red one", "200 mg magnesium".
 - **Over some days** something taken is a line of how many and on which days, "3 × tablet", "13, 15 and 16 Dec", unless a line or the part gives its amount by the day already.
+- **31 December 2026, the word after a number.** A unit stands right after its number, in its form for that number: "6 min", "1 session", "2 sessions". The × stands before a thing: "1 × tablet". A word is a unit where Spotter measures with it, or where the person tracks that thing in it (`amounts.a_unit`). The same on a card, on the pages and in the answer.

@@ -43,6 +43,7 @@ show(None, quantity) raises TypeError: the caller shows words instead. An unknow
 ValueError.
 """
 
+import re
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from decimal import MAX_EMAX, MIN_EMIN, ROUND_HALF_UP, Context, Decimal, localcontext
 from types import MappingProxyType
@@ -367,15 +368,47 @@ def _own_step(number: Decimal) -> Decimal:
     return Decimal("0.1") if size >= 1 else Decimal(1).scaleb(size.adjusted() - 1)
 
 
+SIZE_WORDS = ("small", "medium", "large")
+UNIT_WORDS = {"g", "kg", "mg", "mcg", "ml", "l", "oz", "lb", "st", "tbsp", "tsp", "pc", "pcs", "min", "mins", "sec", "secs", "h", "hr", "hrs", "s",
+              "m", "km", "cm", "mm", "mi", "in", "ft", "kcal", "bpm"}
+IRREGULAR = {"child", "person", "man", "woman", "foot", "tooth", "mouse", "goose", "leaf", "loaf", "knife", "half",
+             "fish", "sheep", "deer"}
+
+
+def plural(word: str) -> str | None:
+    """The word with a plain -s, or None when -s would be wrong or a guess (units, -o, -y, -s and the like)."""
+    w = word.casefold()
+    if not w.isalpha() or len(w) < 2 or w in UNIT_WORDS or w in IRREGULAR or w in SIZE_WORDS:
+        return None
+    if w.endswith(("s", "x", "z", "ch", "sh", "y", "o", "f", "fe")):
+        return None
+    return word + "s"
+
+
+def _for_one(word: str) -> str:
+    """The word with its plural s off: session, glass. As it stands where that would be a guess."""
+    if len(word) < 4 or word in UNIT_WORDS or not word.endswith("s") or word.endswith(("ss", "us", "is", "ies")):
+        return word
+    return word[:-2] if word.endswith(("ches", "shes", "sses", "xes")) else word[:-1]
+
+
+def of_so_many(number: str, unit: str) -> str:
+    """A person's word for a unit as it stands after a number as written: 1 session, 2 sessions, 1.5 sessions. A short form, such as IU, iu
+    or cfu, and more than 1 word stay as they were said."""
+    if not (unit.isalpha() and unit.islower()) or not re.search("[aeiouy]", unit) or len(unit) < 4 and unit.endswith("u"):
+        return unit
+    return _for_one(unit) if number == "1" else plural(unit) or unit
+
+
 def amount(value, unit: str | None, page: bool = False) -> str:
-    """How much of a thing: "0.05 mg", "13.7 mcg", "2,361 IU". unit: as it is written, or None for the number alone. page=True
+    """How much of a thing: "0.05 mg", "13.7 mcg", "2,361 IU", "1 session". unit: as it is written, or None for the number alone. page=True
     puts a no-break space before it."""
     with localcontext(_CTX):
         number = _decimal(value)
         step = _own_step(number)
         steps = _units(number, step)
     said = _sign(steps, False) + _digits(steps, step, False)
-    return f"{said}{_NBSP if page else ' '}{unit}" if unit else said
+    return f"{said}{_NBSP if page else ' '}{of_so_many(said, unit)}" if unit else said
 
 
 def amount_number(value) -> float:

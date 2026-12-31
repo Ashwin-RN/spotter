@@ -544,15 +544,18 @@ def _same(s, user, thing: Thing, today: date) -> set[int]:
     return {each for each, root in _roots(s, user, today).items() if root == thing.id}
 
 
+def a_unit(s, thing: Thing, word: str) -> bool:
+    """Whether the word for 1 of what they take or do is a unit: one that Spotter measures with, or that they keep an amount of that name in."""
+    kept = things.find(s, thing.user_id, thing.name, things.SUBSTANCE)
+    return things.one_unit(word) in things.MEASURED or kept is not None and things.same_word(word, kept.unit)
+
+
 def counted(s, user, first_: date | None, last: date | None, today: date, every: Mapping[int, Thing], roots: Mapping[int, int]) -> list[dict]:
     """A count said in the unit a thing is kept in, or in one that turns into it, is an amount of that thing: load's rows of those, "10 min"
     and "half an hour" of what is kept in min. A count in any other unit says nothing of it, and neither does one of an entry that says itself what it holds of that thing.
     every: the things by their ids. A row of one that was deleted is here too: whoever adds up leaves it out. roots: things.roots."""
-    def one_word(unit) -> str:  # "session" and "sessions" are one, as in a repeat (taken.key)
-        return rules.words_key(things.one_unit(unit))
-
     def come_to(count, word, unit) -> float | None:
-        turned, _ = (count, None) if one_word(word) == one_word(unit) else things.in_unit(count, word, unit)
+        turned, _ = (count, None) if things.same_word(word, unit) else things.in_unit(count, word, unit)
         return None if turned is None else float(turned)
 
     by_name = {sort: {} for sort in things.SORTS}

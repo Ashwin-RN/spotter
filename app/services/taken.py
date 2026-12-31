@@ -33,6 +33,12 @@ def much(count: float, form: str | None) -> str:
     return " ".join(filter(None, (f"{formatting.amount(count, None)} ×", form)))
 
 
+def many(s, thing: Thing, count: float, word: str | None, name: str | None = None) -> str:
+    """How many of a thing: "6 min" and "1 session" where the word for 1 is a unit (amounts.a_unit), else "2 × pill". name: what stands after
+    the × in place of the word."""
+    return formatting.amount(count, word) if word and amounts.a_unit(s, thing, word) else much(count, word if name is None else name)
+
+
 def called(s, row) -> Thing:
     """What was taken, as it is read now."""
     return holding.read_as(s, s.get(Thing, row.thing_id))
@@ -46,12 +52,13 @@ def counted_in(s, row) -> tuple[Thing, str]:
 
 class ComesTo(NamedTuple):
     """thing: what was taken, as it is read now. one: the word for 1 of it. count: how many. of: what they hold that stands for them, the only
-    thing 1 of them holds or the only one it is named for, else None. held: how much of that."""
+    thing 1 of them holds or the only one it is named for, else None. held: how much of that. many: how many, in words."""
     thing: Thing
     one: str
     count: float
     of: Thing | None
     held: whole.Sum
+    many: str
 
     @property
     def said(self) -> str:
@@ -66,18 +73,19 @@ def come_to(s, rows: list[Tally]) -> ComesTo:
     of = list({one.id: one for _, one in each}.values())
     of = of if len(of) == 1 else things.named_for(s, thing, of)
     leads = of[0] if len(of) == 1 else None
-    return ComesTo(thing, one_, whole.added((row.value, False) for row in rows).value, leads, whole.added(
-        (one.value, one.source in amounts.ESTIMATED) for one, of_ in each if of_ is leads))
+    count = whole.added((row.value, False) for row in rows).value
+    return ComesTo(thing, one_, count, leads, whole.added(
+        (one.value, one.source in amounts.ESTIMATED) for one, of_ in each if of_ is leads), many(s, thing, count, one_))
 
 
-def _said(row, name: str, holds: str, on: str = "") -> str:
-    return f"{rules.quote(name)}, {much(row.value, row.word and rules.quote(row.word))}{on}{f': {holds}' if holds else ''}."
+def _said(s, row, thing: Thing, holds: str, on: str = "") -> str:
+    return f"{rules.quote(thing.name)}, {rules.quote(many(s, thing, row.value, row.word))}{on}{f': {holds}' if holds else ''}."
 
 
 def sentence(row, today: date) -> str:
     """'Magnesium, 2 × pill, Thu 31 Dec: 200 mg of magnesium (100 mg for 1).'"""
     s = object_session(row)
-    return _said(row, called(s, row).name, holding.in_words(s, row), f", {formatting.day(row.date, today)}")
+    return _said(s, row, called(s, row), holding.in_words(s, row), f", {formatting.day(row.date, today)}")
 
 
 def view(row, *, holds: bool = True) -> dict:
@@ -99,8 +107,8 @@ def on_days(s, rows: list[Tally]) -> dict[int, tuple[dict, str]]:
     if not rows:
         return {}
     roots, holds, words = things.roots(s, rows[0].user_id), holding.of_each(s, rows), holding.words_of(s, rows)
-    names = {row.id: s.get(Thing, roots[row.thing_id]).name for row in rows}
-    return {row.id: (_view(row, names[row.id], holds[row.id]), _said(row, names[row.id], words[row.id])) for row in rows}
+    of = {row.id: s.get(Thing, roots[row.thing_id]) for row in rows}
+    return {row.id: (_view(row, of[row.id].name, holds[row.id]), _said(s, row, of[row.id], words[row.id])) for row in rows}
 
 
 def _in_words(thing: Thing, held: whole.Sum, colon: str = "", after: str = "") -> str:
