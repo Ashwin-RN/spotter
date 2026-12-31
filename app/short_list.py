@@ -54,7 +54,7 @@ WRITE_LOG = (
     "measurement: details: {kind, value}, such as waist, sleep_hours, steps\n"
     "climb: details: {scale, grade, attempts, completed}; attempts only if they say how many, never asked for. "
     "Ask once for any other left out\n"
-    "taken: a pill, powder or supplement: details: {name (theirs), count, form (their word, once), holds: [{name (the nutrient, not "
+    "taken: a pill, powder or supplement: details: {name (theirs), count (\"my Centrum\" is 1), form (their word, once), holds: [{name (the nutrient, not "
     "the compound), amount, unit, from}], per (how many the label's amount is for)}. from: said, label, web or estimate. amount null "
     "when the product is not known: the answer says what is missing\n"
     "thing: details: {name, follow: true, unit (if new)}: they ask to track or watch a nutrient, with no number to keep to\n"
