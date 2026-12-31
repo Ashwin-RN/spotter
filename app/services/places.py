@@ -260,7 +260,8 @@ def follows(s, user) -> dict[str, str]:
 def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str], read: bool = False, today: date | None = None) -> list[Followed]:
     """See the module notes."""
     today = today or users.today_for(user)
-    goals, over = targets.held(s, user, today).on(on), THAT_DAY if on < today else ""
+    aimed = targets.held(s, user, today)
+    goals, over = aimed.on(on), THAT_DAY if on < today else ""
     said = days.said(s, user.id, on, on, today).get(days.FOOD, {})
     all_eaten = THAT_DAY if over else "today" if read and not day_rules.not_over(today, said) else ""
     eaten, moved = food._day_rows(s, user.id, on, today)
@@ -277,9 +278,12 @@ def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str], 
                          was, now, goal, not goals.least(id_), over))
     for thing in things.tracked(s, user.id):
         was, now = amounts.added(s, user, thing, on, new, today)
-        if now.of and things.id_of(thing) not in undrawn:
-            rows.append(_row(things.id_of(thing), _capital(thing.name), thing.unit, lambda v, unit=thing.unit: formatting.amount(v, unit),
-                             was, now, None, False, over, part=amounts.in_food(thing) and said.get(on) == day_rules.PART))
+        id_ = things.id_of(thing)
+        if now.of and id_ not in undrawn:
+            goal = aimed.aim(id_, on, 1) if id_ in aimed.every else None
+            rows.append(_row(id_, _capital(thing.name), thing.unit, lambda v, unit=thing.unit: formatting.amount(v, unit), was, now, goal,
+                             goal is not None and not aimed.least(id_, on), over,
+                             part=amounts.in_food_on(s, user, thing, today)(on) and said.get(on) == day_rules.PART))
     return _in_order(rows, look)
 
 

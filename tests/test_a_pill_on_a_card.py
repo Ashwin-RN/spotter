@@ -2,9 +2,14 @@
 card is held to its shape (tests/card_shape.py). Every name and figure is made up. Through the MCP endpoint, no network; the clock is
 frozen and moved a minute a call."""
 import json
+from datetime import timedelta
 
 import pytest
+from sqlalchemy import select
 
+from app import db
+from app.fitness_store import PlanGoal
+from app.services import log, read_cards, set_goal
 from tests.test_cards import ago, chat, food  # noqa: F401 - chat is a fixture
 from tests.test_looks import pick
 from tests.test_places import part, sent, words
@@ -146,3 +151,65 @@ def test_what_1_of_it_holds_with_no_time_of_it_draws_nothing(chat):
 def test_a_person_who_wants_no_card_after_a_log_has_none_after_a_pill(chat):
     pick(chat.uid, cards="questions")
     assert chat.send(**taken()) == {"nothing": True}
+
+
+# ================================================================ a target of its own
+
+def aim(chat, n=0, **sent_):
+    """A target on Zorbium, as it was set n days ago."""
+    out = set_goal(chat.uid, {"amount_of": "Zorbium", **sent_}, "claude")
+    assert "error" not in out, out
+    with db.session_scope() as s:
+        s.scalar(select(PlanGoal).where(PlanGoal.user_id == chat.uid, PlanGoal.thing_id.is_not(None))).start_date -= timedelta(days=n)
+
+
+def row_of(card, day="day"):
+    rows = [row for part_ in card["parts"] for row in [*part_["compared"], *(part_.get("picture") or {}).get("rows", [])] if "target" in row]
+    return [(row["name"], row[day]["words"], row["target"]["words"], row["side"], row["stands"], row.get("left", {}).get("words")) for row in rows]
+
+
+def test_a_pill_moves_the_bar_of_its_own_target(chat):
+    aim(chat, low="400 mg")
+    card = sent(chat, **taken(holds=[one("Zorbium", 100)]))  # the first of the day
+    assert row_of(card) == [("Zorbium", "100 mg", "400 mg", "reach", "left", "300 mg")]
+    card = sent(chat, **taken(count=2, holds=[one("Zorbium", 100)]))
+    assert row_of(card) == [("Zorbium", "300 mg", "400 mg", "reach", "left", "100 mg")]
+    assert words(card["parts"][0]["next"]) == ["100 mg zorbium left today"]
+    card = sent(chat, **taken(count=3, holds=[one("Zorbium", 100)]))
+    assert row_of(card)[0][1:5] == ("600 mg", "400 mg", "reach", "reached")
+    assert words(card["parts"][0]["next"]) == ["Zorbium target reached"]
+
+
+def test_what_is_left_is_about_that_much_where_a_pill_is_not_known(chat):
+    aim(chat, low="400 mg")
+    chat.send(**taken("Quell", holds=[one("Zorbium", None)]))
+    card = sent(chat, **taken(holds=[one("Zorbium", 100)]))
+    assert row_of(card) == [("Zorbium", "100 mg", "400 mg", "reach", "left", "about 300 mg")]
+
+
+def test_a_limit_that_is_passed_is_over_and_a_target_of_a_week_has_no_mark_on_a_day(chat):
+    aim(chat, high="150 mg")
+    card = sent(chat, **taken(count=2, holds=[one("Zorbium", 100)]))
+    assert row_of(card)[0][1:5] == ("200 mg", "150 mg", "under", "over")
+    assert words(card["parts"][0]["next"]) == ["50 mg zorbium over today"]
+    aim(chat, high="900 mg a week")
+    card = sent(chat, **taken(count=3, holds=[one("Zorbium", 100)]))
+    assert row_of(card) == [] and card["parts"][0]["next"] == []
+
+
+def test_a_day_that_is_read_has_the_same_bar(chat):
+    aim(chat, n=9, low="400 mg")
+    for n in (0, 2):
+        chat.send(**taken(count=3, holds=[one("Zorbium", 100)], n=n))
+    for asked, left in (({}, "100 mg"), ({"date": ago(2)}, None)):
+        card = read_cards.of(chat.uid, "get_log", log.get_log_page(chat.uid, climbs=True, **asked), None, True)["card"]
+        assert row_of(card) == [("Zorbium", "300 mg", "400 mg", "reach", "left", left)], asked
+
+
+def test_the_days_say_on_how_many_the_target_was_met(chat):
+    chat.send(kind="thing", details={"name": "Zorbium", "unit": "mg", "follow": "taken"})  # food counts for nothing
+    aim(chat, n=9, low="200 mg")
+    for n, count in enumerate((2, 1, 3, 2, 4, 2), 1):
+        chat.send(**taken(count=count, holds=[one("Zorbium", 100)], n=n))
+    card = read_cards.of(chat.uid, "get_log", log.get_log_page(chat.uid, climbs=True, days=7), None, True)["card"]
+    assert "Target met on 5 of 6 days" in [one_.get("words") for one_ in card["parts"][0]["compared"]]

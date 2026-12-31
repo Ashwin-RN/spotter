@@ -819,7 +819,7 @@ class _Card:
         if kind == food.KIND:
             day = self._kcal(food.day_sums(food._day_rows(self.s, self.user.id, found[0].date, self.today)[0])["kcal"])
         elif kind == taken.KIND:
-            row = next((row for row in self._comes_of(found) if row["id"] == self._leads(found) and "before" in row), None)
+            row = next((one.row for one in self._comes_of(found) if one.row["id"] == self._leads(found) and "before" in one.row), None)
             return row and self._of_what(taken.come_to(self.s, found), row["day"], beside=True)
         elif found[0].kind in measure.ADDING:
             day = self._measured_as(found[0].kind, measure.day_of(self.s, self.user.id, found[0].kind, found[0].date)["value"])
@@ -1031,21 +1031,22 @@ class _Card:
         """All of 1 thing that the message says they took, by the word they have for 1 of it."""
         mine = [e for e in _of_kind(taken.KIND, new) if taken.counted_in(self.s, e) == taken.counted_in(self.s, first)]
         name, figure, says, next_ = self._took(mine)
-        leads, rows = self._leads(mine), self._comes_of(mine)
+        leads, held = self._leads(mine), self._comes_of(mine)
+        rows = [one.row for one in held]
         before = next((row["before"] for row in rows if row["id"] == leads and "before" in row), None)
-        drawn = [row for row in rows if row["id"] != leads or "before" in row]  # else it says the answer again
+        drawn = [row for row in rows if row["id"] != leads or "before" in row or "target" in row]  # else it says the answer again
         return places.part(self._id_of(taken.KIND, mine), name + self._day_after(first.date), figure,
                            [{"kind": "before", "words": f"{before['words']} before it"}] if before and before["value"] is not None else (),
-                           next_, places.bars(drawn) if self.look.size == STANDARD.size else None, note=says), mine
+                           [*next_, *(one.next for one in held if one.next)], places.bars(drawn) if self.look.size == STANDARD.size else None, note=says), mine
 
     def _leads(self, found: list) -> str | None:
         """What stands for some times of 1 thing taken, by its id."""
         of = taken.come_to(self.s, found).of
         return of and things.id_of(of)
 
-    def _comes_of(self, found: list) -> list[dict]:
+    def _comes_of(self, found: list) -> list[places.Followed]:
         """What the person tracks of what some times of 1 thing hold, by its day."""
-        return [one.row for one in places.followed(self.s, self.user, found[0].date, found, self.look, self.undrawn, today=self.today)]
+        return places.followed(self.s, self.user, found[0].date, found, self.look, self.undrawn, today=self.today)
 
 
 def _of_kind(kind: str, some: list) -> list:

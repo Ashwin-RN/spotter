@@ -217,14 +217,14 @@ class _Days:
         """The same of what a food or a pill holds. open_: what is eaten or drunk whose today goes on. part: the days of food logged in part."""
         out = {}
         for thing, held in amounts.tracked(self.s, self.user, self.first, self.last, self.today):
-            id_, in_food = things.id_of(thing), amounts.in_food(thing)
+            id_, in_food = things.id_of(thing), amounts.in_food_on(self.s, self.user, thing, self.today)
             sums = dict.fromkeys(held.counted.nothing, whole.Sum(0, 0, 0, 1)) | {day: total.every for day, total in held.sums.items()}
             if sums and id_ not in self.undrawn:
                 # that not every amount is known is said by the figure itself
                 left = {day: "" if why == amounts.NOT_ALL_KNOWN else why for day, why in held.counted.left.items() if day in sums}
                 out[id_] = _Thing(id_, cards._capital(thing.name), thing.unit, dict(sorted(sums.items())), left,
                                   lambda value, _, unit=thing.unit: formatting.amount(value, unit), formatting.amount_number,
-                                  part if in_food else frozenset(), self.today if not in_food or "food" in open_ else None)
+                                  frozenset(filter(in_food, part)), self.today if not in_food(self.today) or "food" in open_ else None)
         return out
 
     def _tells(self, missed: bool) -> bool:
