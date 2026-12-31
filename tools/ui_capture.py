@@ -255,6 +255,11 @@ SWITCHED_PAGES = (
     ("shut-given", "shut", "/today", 403),
     ("shut-saved", "shut", "/settings?saved=stop_assistant", 403),
     ("shut-bare", "shut-bare", "/today", 403),
+    # The pages under Settings: recent climbs with a note, no climb yet, and a file with more names than there is room for.
+    ("full-climbing", "full", "/settings/climbing", 200),
+    ("new-climbing", "new", "/settings/climbing", 200),
+    ("room-import", "room", "/settings/import?batch={no_room}", 200),
+    ("room-exercises", "room", "/settings/exercises", 200),
 )
 # A picked file goes into this input; the page is captured once this part shows.
 PICKS = ("#import-pick", "#import-map:not([hidden])")
@@ -937,7 +942,8 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
         accounts.update(suspended_people(accounts["owner"], settings.auth_provider))
         ids = {**switched_notes(accounts["full"]), **switched_import(accounts["full"]),
                **switched_history(accounts["full"]), **switched_shapes(shaped), **switched_record(accounts["record"]),
-               **entry_ids(accounts["full"])}
+               **entry_ids(accounts["full"]), **switched_room(accounts, settings.auth_provider)}
+        switched_climbs(accounts["full"])
     else:
         ids = entry_ids(accounts["full"])
 
@@ -984,6 +990,53 @@ def switched_notes(user_id: int) -> dict[str, int]:
     done(memory.delete(user_id, gone, "web", revision=1))
     note = done(save({"text": "Deload next week.", "kind": "intention", "subject": "training"}))["id"]
     return {"note": note}
+
+
+def switched_climbs(user_id: int) -> None:
+    """3 climbs for --switched, one with a note and one that counted no attempts."""
+    from datetime import timedelta
+
+    from app import db, services
+    from app.services import context_activity
+
+    today = db.utcnow().date()
+    for ago, scale, grade, attempts, completed, note in ((9, "V", "V3", 2, True, None), (4, "Font", "6b+", None, False, None),
+                                                         (1, "V", "V4", 3, True, "Heel hook on the last move, left hand first.")):
+        kept = context_activity.record_climb(user_id, on=today - timedelta(days=ago), scale=scale, grade=grade, attempts=attempts,
+                                             completed=completed, key=f"ui-climb-{ago}", approved=True)
+        if note and "error" not in kept:
+            kept = services.edit_entry(user_id, "climb", kept["id"], {"notes": note, "revision": 1}, "web")
+        if "error" in kept:
+            raise RuntimeError(f"a climb failed: {kept['error']}")
+
+
+def switched_room(accounts: dict[str, int], provider: str) -> dict[str, int]:
+    """A person with room for 3 more own exercises, and a file that names 5. {no_room}: that import, which waits."""
+    from app import db, exercises
+    from app.models import Exercise, User
+    from app.services import consent, exercises_own, import_file
+
+    now, names = db.utcnow(), ("Zorbo Press", "Zorbo Curl", "Plim Lunge", "Yorb Raise with a much longer name than most", "Quill Hold")
+    with db.session_scope() as session:
+        user = User(provider=provider, subject="user_ui_room", email="room@example.com", name="Kim Example", time_zone="UTC",
+                    created_at=now, updated_at=now, last_seen_at=now)
+        session.add(user)
+        session.flush()
+        if "error" in consent.agree(user.id, consent.BOXES, session):
+            raise RuntimeError("the full list's choices failed")
+        accounts["room"] = user.id
+        for n in range(exercises_own.CAP - 3):
+            name = f"Made Up Lift {n + 1}"
+            session.add(Exercise(key=exercises.key_of(name), name=name, kind="lift", category="not linked", retired=False, user_id=user.id,
+                                 scope=user.id, records="reps", revision=1, created_at=now, updated_at=now))
+    data, why = import_file.posted(json.dumps({
+        "rows": [{"kind": "lift_session", "date": now.date().isoformat(), "sets": [{"exercise": n, "weight": 40, "reps": 5} for n in names]}],
+        "units": {"weight_unit": "kg", "distance_unit": "km", "length_unit": "cm"}, "source": None, "left_out": [], "mappings": [],
+        "own": [{"name": n, "kind": "lift", "records": "reps", "linked_to": None} for n in names]}))
+    staged = {"error": why} if why else import_file.stage(accounts["room"], data)
+    if "error" in staged:
+        raise RuntimeError(f"the import with no room failed: {staged['error']}")
+    return {"no_room": staged["batch"]}
 
 
 def switched_import(user_id: int) -> dict[str, int]:

@@ -17,14 +17,17 @@ from tests.test_signed_in_look import full, main_of, pages  # noqa: F401 - full 
 from tests.test_web import client, only_user, seam, web_client  # noqa: F401 - fixtures
 
 TEMPLATES = Path(web.HERE) / "templates"
-STILL_OLD = {"athlete_climbing.html", "athlete_weight_confirm.html", "edit.html", "food_edit.html", "foods.html",
-             "import_cap.html", "import_file.html", "memory_notes.html", "own_exercises.html", "owner_accounts.html",
+STILL_OLD = {"athlete_weight_confirm.html", "edit.html", "food_edit.html", "foods.html",
+             "import_file.html", "owner_accounts.html",
              "owner_calls.html", "owner_feedback.html", "progress_lift.html", "routines.html", "view.html"}
 # The pages that are not behind a tab and stand on the new frame, each at an address that draws it.
 MOVED = {"erase_notes.html": "/settings/context?erase=1", "stop_health.html": "/settings/stop-health",
-         "delete_account.html": "/settings/delete", "delete_entry.html": "/entries/lift_session/{lift_session}/delete"}
+         "delete_account.html": "/settings/delete", "delete_entry.html": "/entries/lift_session/{lift_session}/delete",
+         "memory_notes.html": "/settings/context", "own_exercises.html": "/settings/exercises", "athlete_climbing.html": "/settings/climbing"}
 # The page of a suspended person alone, whatever they open: test_delete_and_suspended_look.py holds it to the same.
 SHUT = {"suspended.html"}
+# A file with more names than there is room for: test_settings_pages_look.py holds it to the same.
+NO_ROOM = {"import_cap.html"}
 
 
 def at(name: str) -> str:
@@ -46,7 +49,7 @@ def test_only_the_pages_not_moved_yet_stand_on_the_old_frame():
 
 
 def test_every_page_on_the_new_frame_is_held_here():
-    assert standing_on("signed_in.html") == {"day.html", "progress.html", "goals.html", "settings.html"} | set(MOVED) | SHUT
+    assert standing_on("signed_in.html") == {"day.html", "progress.html", "goals.html", "settings.html"} | set(MOVED) | SHUT | NO_ROOM
 
 
 def test_a_page_on_the_new_frame_loads_its_own_sheet_once_and_never_the_old_one(full):

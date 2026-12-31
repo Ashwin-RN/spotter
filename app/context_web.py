@@ -179,8 +179,9 @@ async def notes_page(request: Request):
         if "too_many_writes" in web.codes(result):
             return web.too_many(request, result)
         if web.failed(result):
-            return await notes_view(request, user, NOTE_REFUSED, 400)
+            return await notes_view(request, user, NOTE_REFUSED, 400, "add")
         return web.redirect(PAGE_PATH + ("?saved=same" if result.get("duplicate") else "?saved=note"))
+    note_id = None
     if action in NOTE_ACTIONS:
         try:
             note_id = whole(form.get("id"), 1, REVISION_MAX)
@@ -189,17 +190,18 @@ async def notes_page(request: Request):
         answer = await change_note(request, user, action, note_id, form)
         if answer is not None:
             return answer
-    return await notes_view(request, user, NOTE_REFUSED, 400)
+    return await notes_view(request, user, NOTE_REFUSED, 400, note_id)
 
 
-async def notes_view(request: Request, user, error: str | None = None, status_code: int = 200):
+async def notes_view(request: Request, user, error: str | None = None, status_code: int = 200, tried: str | int | None = None):
+    """The page. tried: what a refused form was for, "add" or a note's id, whose row the page opens again."""
     from app import agent_text, web
 
     found = await web._db(_choices_of, user.id)
     listed = await web._db(memory.own_notes, user.id)
     params = request.query_params
     saved = NOTE_SAVED.get(params.get("saved")) if not error else None
-    return web.page(request, "memory_notes.html", user=user, choices=found, notes=listed, error=error,
+    return web.page(request, "memory_notes.html", user=user, tried=tried, choices=found, notes=listed, error=error,
                     saved=saved, deleted=NOTE_DELETED if params.get("deleted") == "1" and not error else None,
                     keep_warning=KEEP_WARNING, kinds=KIND_WORDS, lasting=LASTS_WORDS, ends=memory.ENDS, current_tab="settings",
                     paste_rule=agent_text.PASTE_RULE, status_code=status_code)
@@ -321,7 +323,7 @@ async def climbing_page(request: Request):
     if user is None:
         return web.redirect(web.links.page("sign_in"))
     today = web.users.today_for(user)
-    error = refused = None
+    error = refused = tried = None
     form = await web.posted_form(request) if request.method == "POST" else None  # a line break read as LF
     if form is not None and form.get("action") in CLIMB_ACTIONS:
         answer = await change_climb(request, user, form, today)
@@ -329,7 +331,7 @@ async def climbing_page(request: Request):
             refused, answer = answer, CLIMB_REFUSED
         if not isinstance(answer, str):
             return answer
-        error = answer
+        error, tried = answer, common.entry_id(form.get("id"))  # its row is open again
     elif form is not None:
         try:
             if form.get("confirmed") != "yes":
@@ -351,7 +353,7 @@ async def climbing_page(request: Request):
         except (ValueError, OverflowError):
             error = "Check the date, grade and number of attempts, then confirm the climb."
     climbs = await web._db(recent_climbs, user.id)
-    return web.page(request, "athlete_climbing.html", user=user, today=today.isoformat(), error=error,
+    return web.page(request, "athlete_climbing.html", user=user, tried=tried, today=today.isoformat(), error=error,
                     saved=request.query_params.get("saved") == "1", climbs=climbs,
                     deleted=request.query_params.get("deleted") == "1",
                     unchanged=request.query_params.get("unchanged") == "1",
@@ -612,9 +614,10 @@ async def own_exercises_page(request: Request):
     user = await web.current_user(request)
     if user is None:
         return web.redirect(web.links.page("sign_in"))
-    error = None
+    error = tried = None
     if request.method == "POST":
         form = await request.form()
+        tried = _text(form, "action")  # a refused form's row is open again
         out = await web.write(user, OWN_FUNCTION, _own_change, user.id, {f: _text(form, f) for f in OWN_FIELDS})
         if "too_many_writes" in web.codes(out):
             return web.too_many(request, out)
@@ -629,7 +632,7 @@ async def own_exercises_page(request: Request):
         slug = web.links.slug(item["name"])
         item["page"] = f"/progress/{slug}" if item["kind"] == "lift" and not item["hidden"] \
             and pages.get(slug) == item["name"] else None
-    return web.page(request, "own_exercises.html", user=user, listing=listing, error=error, waiting=waiting,
+    return web.page(request, "own_exercises.html", user=user, tried=tried, listing=listing, error=error, waiting=waiting,
                     saved=OWN_SAID.get(request.query_params.get("saved", "")),
                     own_choices=[(e["id"], e["name"] + (" (hidden)" if e["hidden"] else ""))
                                  for e in listing["exercises"]],

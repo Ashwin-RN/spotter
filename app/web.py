@@ -1107,6 +1107,7 @@ FRAMES = {
     "sign_in.html": (None, "notice-page", None),
     "consent.html": (None, "form-page", None),
     "stop_health.html": (None, None, "settings"),
+    "athlete_climbing.html": (None, None, "settings"),
     "delete_entry.html": (None, None, "today"),  # the view names the tab: Settings for a food or routine
 }
 # The address marks of a page after a write (section L, The calm page): any of these, whatever its value,

@@ -1011,9 +1011,9 @@ def own_lift_names(user_id: int) -> list[str]:
 
 
 def listing(user_id: int) -> dict:
-    """See the module notes. {exercises: [{id, name, kind, records, linked_to, hidden, works, aliases}], names: [{words,
-    exercise}], mergeable: [{name, id, shared}], shared: {lift: [names], cardio: [names]}}. works: works_words of a lift, None
-    for an activity, which has no muscles."""
+    """See the module notes. {exercises: [{id, name, kind, records, linked_to, hidden, works, works_said, aliases}], names: [{words,
+    exercise}], mergeable: [{name, id, shared}], shared: {lift: [names], cardio: [names]}}. works: works_words of a lift, and
+    works_said: the same in parts, for the page. None for an activity, which has no muscles."""
     with db.new_session() as s:
         mine = own(s, user_id)
         rows = list(s.scalars(select(Exercise).where(Exercise.user_id == user_id).order_by(Exercise.id)))
@@ -1021,6 +1021,7 @@ def listing(user_id: int) -> dict:
                   for kind in KINDS}
     words = sorted(mine.words.items(), key=lambda item: item[0].casefold())
     items = [{**_item(e, mine), "works": works_words(e.name) if e.kind == "lift" else None,
+              "works_said": works_said(e.name) if e.kind == "lift" else None,
               "aliases": [w for w, name in words if name == e.name]} for e in rows]
     names = [{"words": w, "exercise": name} for w, name in words]
     return {"exercises": items, "names": names, "mergeable": mergeable(user_id)["exercises"], "shared": shared}

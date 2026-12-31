@@ -1,42 +1,50 @@
-{% extends "base.html" %}
+{# Log a climb (context_web.climbing_page): the form for a new one, then the last ones, a row each with its note, its form and its Delete. A climb whose
+   note was refused comes back as typed (refused), the reason beside the note. tried: the id of the climb a refused form was
+   for, so its row is open again. #}
+{% extends "signed_in.html" %}
+{% import "_parts.html" as parts %}
+{% import "_rows.html" as rows %}
 {% block title %}Log a climb | Spotter{% endblock %}
-{% block main %}{% import "_parts.html" as parts %}
-<div class="page-head"><h1>Log a climb</h1><p><a href="/settings">Back to Settings</a></p></div>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
-{% if saved %}<p role="status">Climb saved.</p>{% endif %}
-<form method="post" action="/settings/climbing" class="card stack">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-<label>Date <input type="date" name="date" value="{{ today }}" max="{{ today }}" required></label>
-<label>Grading system <input name="scale" required maxlength="32" placeholder="V or Font"></label>
-<label>Grade <input name="grade" required maxlength="24" placeholder="V3"></label>
-<label>Attempts, if you counted <input type="number" name="attempts" min="1" max="1000" step="1"></label>
-<label><input type="checkbox" name="completed" value="yes"> Completed</label>
-<label><input type="checkbox" name="confirmed" value="yes" required> Confirm this climb</label>
-<button>Save climb</button>
-<input type="hidden" name="key" value="{{ form_key() }}">
-</form>
-<section class="card" aria-labelledby="climbs-title">
-<h2 id="climbs-title">Recent climbs</h2>
-{% if deleted %}<p role="status">Climb deleted.</p>{% endif %}
-{% if unchanged %}<p role="status">Nothing changed.</p>{% endif %}
-{% for c in climbs %}{# A climb whose note was refused comes back as typed (refused), the reason beside the note. #}{% set typed = refused and refused.id == c.id %}{% set v = refused if typed else c %}
-<form method="post" action="/settings/climbing" class="stack climb">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-<input type="hidden" name="id" value="{{ c.id }}">
-<input type="hidden" name="revision" value="{{ v.revision }}">
-<p>{{ climb_words(c, today_date) }}</p>{{ parts.entry_note(c.notes) }}
-<label>Date <input type="date" name="date" value="{{ v.date }}" max="{{ today }}" required></label>
-<label>Grading system <input name="scale" value="{{ v.scale }}" required maxlength="32"></label>
-<label>Grade <input name="grade" value="{{ v.grade }}" required maxlength="24"></label>
-<label>Attempts, if you counted <input type="number" name="attempts" value="{{ "" if v.attempts is none else v.attempts }}" min="1" max="1000" step="1"></label>
-<label><input type="checkbox" name="completed" value="yes"{% if v.completed %} checked{% endif %}> Completed</label>
-{{ parts.field("climb-" ~ c.id ~ "-notes", "notes", "Notes", refused.words if typed else none, v.notes, rows=2, maxlength=notes_box.most, hint=notes_box.hint) }}
-<button name="action" value="edit">Save changes</button>
-<button name="action" value="delete" class="link" formnovalidate>Delete</button>
-<input type="hidden" name="key" value="{{ form_key() }}">
-</form>
-{% else %}
-<p>No climbs logged yet.</p>
-{% endfor %}
+{% block main %}
+{# What a climb is, for a new one (at: "new") and for one in the list. #}
+{% macro climb_boxes(at, today, v=none) %}
+  <div class="field"><label for="{{ at }}-date">Date</label><input id="{{ at }}-date" type="date" name="date" value="{{ v.date if v else today }}" max="{{ today }}" required></div>
+  <div class="field"><label for="{{ at }}-scale">Grading system</label><input id="{{ at }}-scale" name="scale"{% if v %} value="{{ v.scale }}"{% endif %} required maxlength="32"{% if not v %} placeholder="V or Font"{% endif %}></div>
+  <div class="field"><label for="{{ at }}-grade">Grade</label><input id="{{ at }}-grade" name="grade"{% if v %} value="{{ v.grade }}"{% endif %} required maxlength="24"{% if not v %} placeholder="V3"{% endif %}></div>
+  <div class="field"><label for="{{ at }}-attempts">Attempts, if you counted</label><input id="{{ at }}-attempts" type="number" name="attempts"{% if v %} value="{{ "" if v.attempts is none else v.attempts }}"{% endif %} min="1" max="1000" step="1"></div>
+  <label class="choice"><input type="checkbox" name="completed" value="yes"{% if v and v.completed %} checked{% endif %}> <span>Completed</span></label>
+{% endmacro %}
+{{ rows.title("Log a climb", "Settings", "/settings") }}
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+{% for on, words in ((saved, "Climb saved."), (deleted, "Climb deleted."), (unchanged, "Nothing changed.")) if on %}<p class="ok" role="status">{{ words }}</p>{% endfor %}
+<div class="board">
+<section class="panel" aria-labelledby="new-title"><h2 class="sr" id="new-title">Log a climb</h2>
+  <form method="post" action="/settings/climbing" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {{ climb_boxes("new", today) }}
+    <label class="choice"><input type="checkbox" name="confirmed" value="yes" required> <span>Confirm this climb</span></label>
+    <div class="form-actions"><button class="primary">Save climb</button></div>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
 </section>
+<section class="panel" aria-labelledby="climbs-title">
+  <h2 id="climbs-title">Recent climbs</h2>
+  {% if climbs %}<div class="list">
+  {% for c in climbs %}{% set typed = refused and refused.id == c.id %}{% set v = refused if typed else c %}{% set at = "climb-" ~ c.id %}
+  {% call rows.row(climb_words(c, today_date), open=tried == c.id) %}{{ parts.entry_note(c.notes) }}
+    <form method="post" action="/settings/climbing" class="stack climb">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="id" value="{{ c.id }}">
+      <input type="hidden" name="revision" value="{{ v.revision }}">
+      {{ climb_boxes(at, today, v) }}
+      {{ parts.field(at ~ "-notes", "notes", "Notes", refused.words if typed else none, v.notes, rows=2, maxlength=notes_box.most, hint=notes_box.hint) }}
+      <div class="form-actions"><button class="primary" name="action" value="edit">Save changes</button>
+        <button class="danger" name="action" value="delete" formnovalidate>Delete</button></div>
+      <input type="hidden" name="key" value="{{ form_key() }}">
+    </form>
+  {% endcall %}
+  {% endfor %}</div>
+  {% else %}<p class="note">No climbs logged yet.</p>{% endif %}
+</section>
+</div>
 {% endblock %}
