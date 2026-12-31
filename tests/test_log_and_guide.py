@@ -1900,19 +1900,19 @@ def test_a_field_log_does_not_take_is_refused_by_misfit_as_log_and_its_row_is_lo
     token = person(310)
     read = answer_of(http, token, "log", {"kind": "bodyweight", "kg": 80})
     assert read["weigh_in"]["kg"] == 80 and rows()[-1].tried == "kg kind"
-    top = answer_of(http, token, "log", {"kind": "bodyweight", "colour": 80})
-    assert top["error"] == "invalid_field" and top["message"] == "'colour' is not a field of write_log."
+    top = answer_of(http, token, "log", {"kind": "bodyweight", "flavour": 80})
+    assert top["error"] == "invalid_field" and top["message"] == "'flavour' is not a field of write_log."
     assert top["fix"] == "write_log takes: kind, items, parts, details, date, notes, allow_repeat, key."
     row = rows()[-1]
     assert (row.function, row.outcome, row.notes, row.tried) == ("log", "refused", "kind=bodyweight word=bodyweight",
                                                                  "kind other[1]")
     # A part's field LogPartIn does not take, and a part's wrong type: misfit, before route, its part as "Part n".
-    part = answer_of(http, token, "log", {"kind": "lifts", "parts": [SET, {"movement": "Back Squat", "colour": 100,
+    part = answer_of(http, token, "log", {"kind": "lifts", "parts": [SET, {"movement": "Back Squat", "flavour": 100,
                                                                           "reps": "five"}]})
     by_message = {e["message"]: e["fix"] for e in part["errors"]}
-    assert set(by_message) == {"Part 2: 'colour' is not a field of a part.",
+    assert set(by_message) == {"Part 2: 'flavour' is not a field of a part.",
                                "Part 2: reps must be a whole number, not 'five'."}
-    assert by_message["Part 2: 'colour' is not a field of a part."] == (
+    assert by_message["Part 2: 'flavour' is not a field of a part."] == (
         f"Use: {', '.join(mcp_schemas.LogPartIn.model_fields)}, set_number, weight, distance, "
         f"{', '.join(log_shape.said_names('set'))}.")
     typed = "Part 2: reps must be a whole number, not 'five'."
