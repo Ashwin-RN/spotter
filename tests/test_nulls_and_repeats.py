@@ -239,7 +239,7 @@ def test_an_edit_with_a_blank_date_is_refused_for_every_kind(ask, blank):
             "food": {"kcal": 250}, "climb": {"attempts": 3}, "day": {"state": "rest"}, "event": {"word": "a cold"},
             "number": {"value": 6}, "taken": {"details": {"count": 2}}}
     made = one_of_each(ask)
-    assert set(made) == set(more) == {k for k in reading.EDIT if k not in ("context", "thing")}  # a thing is of no day
+    assert set(made) == set(more) == {k for k in reading.EDIT if k not in ("context", "thing", "exercise")}  # a thing and what a lift works are of no day
     before = json.dumps(day(ask, EARLIER), sort_keys=True)
     for kind, (entry, revision) in made.items():
         out = ask("edit_entry", kind=kind, entry_id=entry, revision=revision, date=blank, **more[kind])

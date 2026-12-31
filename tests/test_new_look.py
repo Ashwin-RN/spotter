@@ -71,8 +71,8 @@ def test_every_page_carries_the_day_and_night_metas_in_order(client, monkeypatch
     seen = sweep(client, "four weeks")
     assert len(seen) >= 20
     wrong = [s.address for s in seen if theme_metas(s.markup) != theme_of(s.markup)]
-    dark = {s.address.split("?")[0] for s in seen if theme_of(s.markup) == PUBLIC_THEME and not s.message}
-    assert {re.sub(r"\d{4}-\d\d-\d\d", "{date}", address) for address in dark} == {"/", "/hi", *ALWAYS_DARK}
+    light = [s.address for s in seen if theme_of(s.markup) != PUBLIC_THEME]
+    assert not light, light  # every page has the one look: none falls back to the old sheet
     assert not wrong, wrong
 
 

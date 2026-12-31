@@ -26,6 +26,7 @@ TWICE = {
     "number": [{"details": {"about": "mood", "value": value}} for value in (6, 7)],
     "taken": [{"details": {"name": "magnesium", "count": count, "form": "tablet"}} for count in (1, 2)],
     "thing": [{"details": {"name": "zinc", "unit": "mg", "follow": follow}} for follow in ("true", "false")],
+    "exercise": [{"details": {"name": "zorbo fly", "main": [muscle], "from": "said"}} for muscle in ("chest", "middle back")],
     "context": [{"details": {"text": text, "about": "training", "lasts": "until changed"}}
                 for text in ("I train at home", "I train at a gym")],
 }
@@ -42,7 +43,7 @@ def everything(uid) -> dict:
     """Every entry a person can delete and every part of one, such as a set, as it stands, but for what a workout that gains
     sets moves of its own."""
     own = [table for table in Base.metadata.sorted_tables if {"user_id", "id"} <= set(table.c.keys()) and "snapshot" not in table.c]
-    entries = {table for table in own if "deleted_at" in table.c}
+    entries = {table for table in own if "deleted_at" in table.c or table.name == "exercise"}  # a lift of their own, with what it works
     parts = {table for table in own if entries & {key.column.table for key in table.foreign_keys}}
     held = {}
     with db.new_session() as s:
@@ -59,9 +60,12 @@ def test_every_kind_a_log_takes_is_tried_below():
 @pytest.mark.parametrize("kind", TWICE)
 def test_a_second_log_leaves_every_row_there_was_as_it_was(send, kind):  # noqa: F811
     first, second = TWICE[kind]
-    ok(send("log", kind=kind, date=ago(1), **first) if kind != "thing" else send("log", kind=kind, **first))
+    of_a_day = {} if kind in ("thing", "exercise") else {"date": ago(1)}
+    if kind == "exercise":  # the muscles are of a lift that is there
+        ok(send("log", kind="lifts", date=ago(1), parts=[{"movement": "zorbo fly", "weight_kg": 20, "reps": 8}], details={"own": ["zorbo fly"]}))
+    ok(send("log", kind=kind, **of_a_day, **first))
     before = everything(send.uid)
-    out = send("log", kind=kind, date=ago(1), **second) if kind != "thing" else send("log", kind=kind, **second)
+    out = send("log", kind=kind, **of_a_day, **second)
     now = everything(send.uid)
     moved = {(*key, name): now[key][name] for key, row in before.items() for name in row if now[key][name] != row[name]}
     assert before and not moved, kind

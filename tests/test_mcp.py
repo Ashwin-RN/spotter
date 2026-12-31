@@ -1188,7 +1188,8 @@ OPTIONAL_ARGUMENTS = {
     "find_food": {"limit": 5},
     "save_food": {"serving_label": "1 roti", "kcal_per_serving": 120.0, "grams_per_serving": 40.0,
                   "protein_g_per_serving": 3.5, "carbs_g_per_serving": 18.5, "fat_g_per_serving": 0.5,
-                  "estimated": True, "macros_estimated": True, "items": [{"description": "Dal", "kcal": 180.0}, {"saved_food_id": 7, "servings": 2.0}]},
+                  "estimated": True, "macros_estimated": True, "items": [{"description": "Dal", "kcal": 180.0}, {"saved_food_id": 7, "servings": 2.0}],
+                  "holds": [{"name": "Iron", "amount": 2.5, "unit": "mg", "from": "label"}]},
     "get_trends": {"context": True},
     "get_goals": {"include_closed": True, "context": True},
     "import_entries": {"dry_run": False, "weight_unit": "lb", "distance_unit": "mi", "length_unit": "in",
@@ -1312,7 +1313,7 @@ def test_the_argument_table_lists_every_optional_argument(http):
         name = tool["name"]
         if name == "get_figures":  # its one service takes them as they are named: tests/test_calls_surface.py
             assert (optional, schema.get("required", [])) == (  # one-read.md B: show may be left out beside a question
-                {"show", "question", "about", "then", "over", "from_date", "to_date", "context"}, [])
+                {"show", "question", "about", "then", "over", "from_date", "to_date", "context", "card"}, [])
             continue
         assert not set(OPTIONAL_ARGUMENTS[name]) & OF_ANOTHER_CALL.get(name, set()), name
         # With items, queries or a delete's about in their place, a kind, an entry_id or an area is asked for by the answer, not the
