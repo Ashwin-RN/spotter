@@ -8,8 +8,8 @@ from app import db
 from app.fitness_store import Revision
 from app.services import amounts, common, entries, things
 from app.services.amounts import Told
-from app.services.things import SUBSTANCE
-from app.thing_store import Amount, Thing, amounts_of
+from app.services.things import OWN, SUBSTANCE
+from app.thing_store import Amount, Tally, Thing, ThingName, amounts_of
 from tests.test_amounts import TODAY, food, held, me, pill, s, taken, wrote  # noqa: F401 - fixtures among them
 
 
@@ -148,3 +148,66 @@ def test_many_entries_are_filled_in_as_many_statements_as_two(s, me):  # noqa: F
         return len(seen)
     asked("Green pill", 1)  # the thing it holds is made here
     assert asked("Red pill", 2) == asked("Blue pill", 40)
+
+
+# ---------------------------------------------------------------- a new name, what is followed, and the word for one
+
+def entries_of(s) -> list[tuple]:
+    return [(row.revision, row.name, row.thing_id, row.value, row.word) for row in s.scalars(select(Tally).order_by(Tally.id))]
+
+
+def test_a_rename_keeps_the_old_name_and_touches_no_entry(s, me):  # noqa: F811 - fixtures
+    thing = pill(s, me)
+    wrote(amounts.first(s, thing, [KNOWN]))
+    log(s, me, 2)
+    stood = entries_of(s), s.scalars(select(Amount.id)).all()
+    assert things.rename(s, thing, "  Evening   pill ", "web") == (thing, None) and (thing.name, thing.revision) == ("Evening pill", 2)
+    assert things.find(s, me.id, "morning pill", OWN) is things.find(s, me.id, "Evening pill", OWN) is thing
+    assert (entries_of(s), s.scalars(select(Amount.id)).all()) == stood
+    assert [row["name"] for row in amounts.load(s, me, TODAY, TODAY, TODAY)] == ["Evening pill"]
+    assert things.rename(s, thing, "Evening pill", "web") == (thing, None) and thing.revision == 2  # it has that name
+    assert things.undo(s, thing, "web") == (thing, None) and thing.name == "Morning pill"
+    assert things.rename(s, thing, "MORNING PILL", "web") == (thing, None) and thing.name == "MORNING PILL"  # one name, written anew
+    assert things.rename(s, thing, "Evening pill", "web") == (thing, None) and len(s.scalars(select(ThingName)).all()) == 3
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_a_name_that_is_another_thing_s_is_refused(s, me, deleted):  # noqa: F811 - fixtures
+    thing, other = pill(s, me), pill(s, me, "Red pill")
+    if deleted:
+        things.delete(s, other, "web")
+    for name, code in (("red pill", "name_taken"), ("", "missing_field")):
+        assert things.rename(s, thing, name, "web")[1]["error"] == code
+    assert (thing.name, thing.revision) == ("Morning pill", 1)
+
+
+@pytest.mark.parametrize("sort", [OWN, SUBSTANCE])
+def test_a_thing_is_followed_from_what_is_taken_or_from_food_too_or_not(s, me, sort):  # noqa: F811 - fixtures
+    thing = things.make(s, me.id, "Zorbium", sort, "mg")[0]
+    for followed in ("all", "taken", "no"):
+        assert things.follow(s, thing, followed, "web") == (thing, None) and thing.followed == followed
+    assert things.follow(s, thing, "no", "web") == (thing, None) and thing.revision == 4  # no change is no version
+    assert things.follow(s, thing, "food", "web")[1]["error"] == "invalid_field" and thing.revision == 4
+    assert things.undo(s, thing, "web") == (thing, None) and thing.followed == "taken"
+
+
+def test_another_word_is_the_thing_s_from_then_on(s, me):  # noqa: F811 - fixtures
+    thing = pill(s, me)
+    wrote(amounts.first(s, thing, [KNOWN]))
+    log(s, me, 2).word = "pill"
+    s.flush()
+    stood = entries_of(s)
+    assert things.word_for_one(s, thing, " heaped  scoop ", "web") == (thing, None) and thing.unit == "heaped scoop"
+    assert entries_of(s) == stood and held(s, thing) == {"Zorbium": (100, "label")}
+    assert things.word_for_one(s, thing, "heaped scoop", "web") == (thing, None) and thing.revision == 2
+    assert things.word_for_one(s, thing, "", "web")[1]["error"] == "missing_field"
+    assert things.undo(s, thing, "web") == (thing, None) and thing.unit == "pill"
+
+
+def test_the_unit_amounts_are_kept_in_does_not_change(s, me):  # noqa: F811 - fixtures
+    thing = things.make(s, me.id, "Zorbium", SUBSTANCE, "mg")[0]
+    refused = things.word_for_one(s, thing, "g", "web")[1]
+    assert (refused["error"], refused["message"]) == ("unit_kept", "The amounts of Zorbium are kept in mg.")
+    drops = things.make(s, me.id, "Quell", SUBSTANCE, "IU")[0]
+    for kept, said in ((thing, "mgs"), (drops, "iu")):  # one unit, however it is written
+        assert things.word_for_one(s, kept, said, "web") == (kept, None) and kept.revision == 1

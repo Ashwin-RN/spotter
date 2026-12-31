@@ -3,7 +3,9 @@ or their assistant, called it.
 
 named     the thing a name belongs to. find: the one it is read as, which is another where the two were joined.
 make      a new thing, or a deleted one of that name brought back as it was.
-add_name  one more name for a thing.
+add_name  one more name for a thing. rename: it goes by another one, and the old one stays its own.
+follow    whether it is added up: no, from what is taken, or from food too.
+word_for_one   the person's word for one of what they take, such as scoop, from now on. What was logged before keeps its own.
 join      one thing is read as another from now on, and separate undoes it. It sets same_as and nothing else: no entry, amount or
           name is changed, so nothing is lost by either.
 delete    a thing out of use. Its names stay its own, so making one of that name brings it back.
@@ -178,6 +180,47 @@ def add_name(s, thing: Thing, name) -> tuple[Thing | None, dict | None]:
     return thing, None
 
 
+# ---------------------------------------------------------------- changing one
+
+def _changed(s, thing: Thing, by: str, **columns) -> Thing:
+    """The one change of a thing that is there: its version kept, then the new values."""
+    common.keep_version(s, thing, by)
+    for column, value in columns.items():
+        setattr(thing, column, value)
+    s.flush()
+    return thing
+
+
+def rename(s, thing: Thing, name, by: str) -> tuple[Thing | None, dict | None]:
+    """An entry names the thing by its id, so none is touched."""
+    _, err = add_name(s, thing, name)
+    if err:
+        return None, err
+    kept, _ = line(name, "name")
+    return (thing if kept == thing.name else _changed(s, thing, by, name=kept)), None
+
+
+def follow(s, thing: Thing, followed, by: str) -> tuple[Thing | None, dict | None]:
+    err = _one_of(followed, "followed", FOLLOWED)
+    if err:
+        return None, err
+    return (thing if followed == thing.followed else _changed(s, thing, by, followed=followed)), None
+
+
+def word_for_one(s, thing: Thing, word, by: str) -> tuple[Thing | None, dict | None]:
+    """The unit the amounts of a substance are kept in is no such word, and stays."""
+    said, err = line(word, "unit")
+    if err:
+        return None, err
+    said = one_unit(said)
+    if said == thing.unit or thing.sort == SUBSTANCE and unit_key(said) == unit_key(thing.unit):
+        return thing, None
+    if thing.sort == SUBSTANCE:
+        return None, rules.error("unit_kept", f"The amounts of {rules.quote(thing.name)} are kept in {rules.quote(thing.unit)}.",
+                                 f"Give each amount in {rules.quote(thing.unit)}. {WROTE_NOTHING}")
+    return _changed(s, thing, by, unit=said), None
+
+
 # ---------------------------------------------------------------- joining two
 
 def _with_target(s, user_id: int, ids: set[int]) -> bool:
@@ -222,19 +265,12 @@ def join(s, thing: Thing, into: Thing, by: str) -> tuple[Thing | None, dict | No
     if thing.same_as == into.id:
         return thing, None
     err = _no_join(s, thing, into)
-    return (None, err) if err else (_joined_to(s, thing, into.id, by), None)
+    return (None, err) if err else (_changed(s, thing, by, same_as=into.id), None)
 
 
 def separate(s, thing: Thing, by: str) -> tuple[Thing, None]:
     """A join undone: thing is read as itself again, with what was joined to it."""
-    return (thing if thing.same_as is None else _joined_to(s, thing, None, by)), None
-
-
-def _joined_to(s, thing: Thing, other: int | None, by: str) -> Thing:
-    common.keep_version(s, thing, by)
-    thing.same_as = other
-    s.flush()
-    return thing
+    return (thing if thing.same_as is None else _changed(s, thing, by, same_as=None)), None
 
 
 def delete(s, thing: Thing, by: str) -> tuple[Thing | None, dict | None]:
@@ -245,10 +281,7 @@ def delete(s, thing: Thing, by: str) -> tuple[Thing | None, dict | None]:
     if in_use:
         return None, rules.error("in_use", f"{rules.quote(thing.name)} cannot be deleted: {in_use}.",
                                  f"End that first. {WROTE_NOTHING}")
-    _joined_to(s, thing, None, by)
-    thing.deleted_at = db.utcnow()
-    s.flush()
-    return thing, None
+    return _changed(s, thing, by, same_as=None, deleted_at=db.utcnow()), None
 
 
 # ---------------------------------------------------------------- undoing a change
