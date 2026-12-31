@@ -18,7 +18,7 @@ twice     two of some things that are read as one: nothing that is not deleted e
           and what comes back all keep to it. standing: which amount counts, where one is a figure and others are not known.
 no_way_in     why something deleted cannot come back, asked before it does.
 no_way_back   why an undo cannot put a version of a row back, asked before it writes. undo: the last change of a thing, undone.
-in_unit   an amount in another unit of the three that turn into each other. Any other pair is refused, never guessed.
+in_unit   an amount in another unit that measures the same (MEASURED). Any other pair is refused, never guessed.
 
 Each works in the caller's transaction, under the person's lock, on that person's rows alone. Each gives (the answer, None) or
 (None, an error of rules.error), and an error has written nothing."""
@@ -33,7 +33,7 @@ from sqlalchemy import func, select
 from app import db, formatting, reading, rules, users
 from app.fitness_store import FoodLog, FoodSaved, PlanChange, PlanGoal, Revision
 from app.models import User
-from app.services import common
+from app.services import common, happened
 from app.thing_store import Amount, Tally, Thing, ThingName, amounts_of, link
 from migrations.things_v1 import FOLLOWED, HOLDERS, SORTS, WORDS
 
@@ -43,11 +43,15 @@ NOT_FOLLOWED, WHEN_TAKEN, IN_FOOD_TOO = FOLLOWED
 TRACKED = "tracked"  # the one word for followed, in what is said
 THINGS_MOST = 500  # a person's things, deleted ones too, as own exercises count hidden ones
 NAMES_MOST = 1_000  # the names of all of them: as many as own exercises may have
-IN_MCG = {"mcg": 1, "mg": 1_000, "g": 1_000_000}  # the only units known, to turn one into another
+IN_MCG = {"mcg": 1, "mg": 1_000, "g": 1_000_000}  # what a food or a pill holds is weighed in these
 # How each of them is written. Its two signs for micro, U+00B5 and U+03BC, are one in lower case.
 UNIT_WORDS = {"mcg": ("mcg", "mcgs", chr(0x3bc) + "g", "ug", "microgram", "micrograms"),
               "mg": ("mg", "mgs", "milligram", "milligrams"), "g": (*reading.UNIT_WORDS["grams"]["g"], "gm", "gms")}
-_UNIT_OF = {said: unit for unit, words in UNIT_WORDS.items() for said in words}
+# Every unit that Spotter measures with: (what it measures, how many it is of the first of its sort). A mass that something holds and a
+# weight that a person lifts are 2 sorts. A count, such as times or reps, measures nothing.
+MEASURED = {unit: ("mass", by) for unit, by in IN_MCG.items()} | {
+    unit: (one.sort, one.by) for unit, one in happened.UNITS.items() if one.sort != "count"}
+_UNIT_OF = {said.casefold(): unit for unit in MEASURED for said in (UNIT_WORDS[unit] if unit in UNIT_WORDS else happened.UNITS[unit].words)}
 WROTE_NOTHING = "Nothing was saved."
 
 
@@ -89,8 +93,9 @@ def in_unit(value, unit, to) -> tuple[Decimal | None, dict | None]:
     held, said, wanted = Decimal(str(value)), unit_key(unit), unit_key(to)
     if said == wanted:
         return held, None
-    if said in IN_MCG and wanted in IN_MCG:
-        return held * IN_MCG[said] / IN_MCG[wanted], None
+    (of, by), (into, each) = (MEASURED.get(one, (None, 1)) for one in (said, wanted))
+    if of is not None and of == into:
+        return held * Decimal(str(by)) / Decimal(str(each)), None
     return None, rules.error("wrong_unit", f"Spotter cannot turn {rules.quote(unit)} into {rules.quote(to)}.",
                              f"{WROTE_NOTHING} Give the amount in {rules.quote(to)}.")
 

@@ -540,11 +540,15 @@ def _same(s, user, thing: Thing, today: date) -> set[int]:
 
 
 def counted(s, user, first_: date | None, last: date | None, today: date, every: Mapping[int, Thing], roots: Mapping[int, int]) -> list[dict]:
-    """A count said in the unit a thing is kept in is an amount of that thing: load's rows of those, "10 min" of what is kept in min. A
-    count in any other unit says nothing of it, and neither does one of an entry that says itself what it holds of that thing.
+    """A count said in the unit a thing is kept in, or in one that turns into it, is an amount of that thing: load's rows of those, "10 min"
+    and "half an hour" of what is kept in min. A count in any other unit says nothing of it, and neither does one of an entry that says itself what it holds of that thing.
     every: the things by their ids. roots: things.roots."""
     def one_word(unit) -> str:  # "session" and "sessions" are one, as in a repeat (taken.key)
         return rules.words_key(things.one_unit(unit))
+
+    def come_to(count, word, unit) -> float | None:
+        turned, _ = (count, None) if one_word(word) == one_word(unit) else things.in_unit(count, word, unit)
+        return None if turned is None else float(turned)
 
     by_name = {sort: {} for sort in things.SORTS}
     for thing_id, sort, key in s.execute(select(ThingName.thing_id, ThingName.sort, ThingName.name_key).where(ThingName.user_id == user.id)):
@@ -560,11 +564,11 @@ def counted(s, user, first_: date | None, last: date | None, today: date, every:
     held = {(entry, roots[thing_id]) for entry, thing_id in s.execute(select(Tally.id, Amount.thing_id).join(Amount, and_(
         Amount.user_id == Tally.user_id, getattr(Amount, link(Tally)) == Tally.id)).where(*mine))}
     return [{"date": on, "id": entry, "kind": Tally.public_kind, "name": every[roots[thing_id]].name, "thing": every[each].name,
-             "value": count, "unit": every[each].unit, "source": SAID_SO, "said_value": 1, "said_unit": word, "said_per": None, "at": entry}
+             "value": figure, "unit": every[each].unit, "source": SAID_SO, "said_value": 1, "said_unit": word, "said_per": None, "at": entry}
             for entry, on, thing_id, count, word in s.execute(select(Tally.id, Tally.date, Tally.thing_id, Tally.value, Tally.word).where(
                 *mine, Tally.word.is_not(None)).order_by(Tally.id))
             for each in sorted(of[roots[thing_id]])
-            if one_word(word) == one_word(every[each].unit) and (entry, each) not in held]
+            if (entry, each) not in held and (figure := come_to(count, word, every[each].unit)) is not None]
 
 
 def load(s, user, first_: date | None, last: date | None, today: date | None = None) -> Iterable[Mapping]:
