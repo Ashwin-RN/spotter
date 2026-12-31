@@ -21,7 +21,7 @@ from app.services.amounts import Told
 from app.thing_store import NAME, Tally, Thing
 
 KIND = "taken"
-CAN_CHANGE = ("date", "form", "notes", "holds")
+CAN_CHANGE = ("date", "count", "form", "notes", "holds")
 
 # ---------------------------------------------------------------- in words
 

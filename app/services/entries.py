@@ -766,6 +766,8 @@ def _shown(field: str, value, row, today, units) -> str:
         return measurements.shown(row.kind, value)
     if field == "state":
         return shapes.shown(row.name, value)
+    if field == "count":
+        return formatting.amount(value, None)
     if isinstance(value, bool):
         return "yes" if value else "no"
     if field in ("description", "portion", "form"):
@@ -817,7 +819,9 @@ class Edit:
     worked_out: set = made(default_factory=set)  # the changed fields nobody sent
     gone: list = made(default_factory=list)  # the sets taken out that had details (details.Set)
     note: str | None = None
+    stated: set = made(default_factory=set)  # the numbers of a food that stay for a new amount, as note says
     ends: str | None = None  # a sentence after the summary
+    moves: dict = made(default_factory=dict)  # what a new amount of the entry makes of the amounts it holds (amounts.moved)
     plan: amounts.Plan | None = None  # what is written of the amounts it holds
     held_note: str | None = None  # what the note says of the amounts, for an answer of several
     brought: list = made(default_factory=list)  # the things nobody had before it (holding.news)
@@ -944,8 +948,16 @@ def _confirmed(e: Edit) -> set:
     return kcal | (_all_macros(row, new) if row.macros_estimated is True else set())
 
 
-def _names(fields) -> str:
-    return " and ".join(["kcal"] * ("kcal" in fields) + [food.MACRO_NAMES[m] for m in rules.MACROS if m in fields])
+def _names(fields, held=()) -> str:
+    """The numbers of a food in words. held: the names of what else it holds."""
+    return " and ".join([*["kcal"] * ("kcal" in fields), *(food.MACRO_NAMES[m] for m in rules.MACROS if m in fields),
+                         *(quote(name) for name in held)])
+
+
+def _stated(fields, held=()) -> str:
+    """That these stay for another amount, as the person stated them."""
+    names = _names(fields, held)
+    return STATED_NOTE.format(what=names if fields else holding.start(names))
 
 
 def _amount(e: Edit) -> dict | None:
@@ -961,14 +973,18 @@ def _amount(e: Edit) -> dict | None:
                                       f"{of[0]}.", f"Send {of[0]} with the new amount, and Spotter works the numbers out.")
     guesses = {f for f in ("kcal",) if row.estimated} | {
         m for m in rules.MACROS if row.macros_estimated and getattr(row, m) is not None}
-    if guesses - numbers:
-        lacks = _names(guesses - numbers)
+    held = [(one, thing) for one, thing in holding.held(e.s, row) if one.value is not None]
+    sent_too = amounts.answered(e.s, row, e.new.get("holds", []))
+    guessed = {thing.name: thing.id in sent_too for one, thing in held if one.source in amounts.ESTIMATED}
+    if guesses - numbers or not all(guessed.values()):
+        lacks = _names(guesses - numbers, [name for name, came in guessed.items() if not came])
         return error("invalid_field", f"The portion was sent with no new {lacks}: what is stored is an estimate for the old one.",
-                     f"Send portion with a new estimate of {_names(guesses)} for it, and estimated true. Say that it is an "
+                     f"Send portion with a new estimate of {_names(guesses, guessed)} for it, and estimated true. Say that it is an "
                      "estimate.")
     stated = {f for f in ("kcal", *rules.MACROS) if getattr(row, f) is not None} - guesses - numbers
     if stated and not of:
-        e.note = STATED_NOTE.format(what=_names(stated))
+        e.note, e.stated = _stated(stated), stated
+    e.moves = {one.id: None for one, thing in held if thing.name not in guessed}
     return None
 
 
@@ -995,6 +1011,8 @@ def _new_amount(e: Edit, of: tuple | None, sent_as: list[str], numbers: set) -> 
     if amount == getattr(row, field):
         return None
     values, stays, errors = food.reworked(e.s, row, amount)
+    e.moves, err = amounts.moved(e.s, row, getattr(row, field), amount, not food.by_its_food(e.s, row))
+    errors += [err] if err else []
     if errors:
         return rules.combine(errors)
     if row.portion is not None and "portion" not in e.new:  # the words for the amount before are not true of this one
@@ -1003,7 +1021,7 @@ def _new_amount(e: Edit, of: tuple | None, sent_as: list[str], numbers: set) -> 
     e.new |= values
     e.worked_out = set(values)
     if stays:
-        e.note = STATED_NOTE.format(what=_names(stays))
+        e.note, e.stated = _stated(stays), set(stays)
     return None
 
 
@@ -1065,22 +1083,36 @@ def _day_said(e: Edit) -> None:
 def _planned(e: Edit) -> dict | None:
     """What was sent of the amounts, as the entry will hold them. No check that refuses comes after it but a day's, and that is
     before anything is set: the things it names are made here."""
-    if "holds" not in e.new:
+    if "holds" not in e.new and not e.moves:
         return None
-    told, had = e.new["holds"], holding.before(e.s, e.user.id)
-    count, err = food.measured(e.row, told, e.new) if isinstance(e.row, FoodEntry) else (1, None)
-    e.plan, err = (None, err) if err else amounts.planned(e.s, e.row, told, count=count)
+    told, had = e.new.get("holds", []), holding.before(e.s, e.user.id)
+    count, err = food.measured(e.row, told, e.new) if isinstance(e.row, FoodEntry) else (e.new.get("count"), None)
+    e.plan, err = (None, err) if err else amounts.planned(e.s, e.row, told, count=count, moves=e.moves)
     if err:
         return err
+    e.old.setdefault("holds", _held(e.row, "holds"))
     e.new["holds"] = holding.after(e.s, e.row, e.plan) if e.plan.new else e.old["holds"]
     news, e.brought = holding.news(e.s, e.user.id, had)
-    e.held_note = holding.said(holding.stays(e.s, e.plan.wrote.kept), holding.left_out(e.row, told, e.plan.wrote.elsewhere), news).get("note")
+    stated = list(dict.fromkeys(holding.read_as(e.s, e.s.get(Thing, one.thing_id)).name for one in e.plan.stated))
+    if stated:
+        e.note = None
+    e.held_note = holding.said(_stated(e.stated, stated) if stated else "", holding.stays(e.s, e.plan.wrote.kept),
+                               holding.left_out(e.row, told, e.plan.wrote.elsewhere), news).get("note")
     e.note = holding.said(e.note, e.held_note).get("note")
     return None
 
 
 def _of_food(e: Edit) -> dict | None:
     return _amount(e) or _planned(e)
+
+
+def _of_taken(e: Edit) -> dict | None:
+    """What it holds goes by the count."""
+    if e.new.get("count", e.row.value) != e.row.value:
+        e.moves, err = amounts.moved(e.s, e.row, e.row.value, e.new["count"], True)
+        if err:
+            return err
+    return _planned(e)
 
 
 # Every table an entry is edited in. The key a food is logged under is its whole set's (of_set): an edit that leaves what
@@ -1098,7 +1130,7 @@ EDITS = {
                          once=lambda row: (day_facts.Said.name == row.name, day_facts.Said.on_date == row.date)),
     **{happened.MODELS[shape]: Own(happened.NOUNS[shape], happened.key, beside=row.beside, check=row.check, settle=row.settle,
                                    checks=row.checks) for shape, row in happened.CHANGES.items()},
-    Tally: Own("entries", taken.key_of, beside=(("per", "holds"),), works=_planned),
+    Tally: Own("entries", taken.key_of, beside=(("per", "holds"),), works=_of_taken),
 }
 
 
@@ -1220,6 +1252,7 @@ CHECKS = {
     "state": _state,
     "form": lambda e, value: things.line(value, "form") if sent(value) else (None, None),
     "holds": _holds,
+    "count": lambda e, value: amounts.number(value, "count"),
 }
 
 
@@ -1239,7 +1272,7 @@ def _held(row, field: str):
     return int(row.kcal) if field == "kcal" else getattr(row, COLUMN.get(field, field))
 
 
-COLUMN = {"state": "word", "form": "word"}  # the fields whose column has another name
+COLUMN = {"state": "word", "form": "word", "count": "value"}  # the fields whose column has another name
 
 
 def _note(kind):

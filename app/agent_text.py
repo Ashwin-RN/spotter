@@ -1034,7 +1034,7 @@ SHAPE_HOW = {"day": (
     "number": "Never an estimate.",
     "climb": "One climb an item. Never fill in what they did not say: ask once, but never for the tries.",
     "taken": "What they took or did, 1 item for each time. A protein powder or anything else eaten for its calories is a food. What it "
-             "holds is sent once: Spotter puts it on each later one. With no count, holds alone is kept and nothing is logged. edit_entry takes form and holds in details.",
+             "holds is sent once: Spotter puts it on each later one. With no count, holds alone is kept and nothing is logged. edit_entry takes count, form and holds in details.",
     "thing": "To track or watch something with no number, such as their iron. unit is for one that is new. edit_entry, kind thing, takes in "
              "details: name (a new one), same_as (the name or id of the one it is the same as, null to part them), follow, form, and "
              "holds with per: what 1 of it holds from now on."}

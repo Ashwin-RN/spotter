@@ -440,31 +440,40 @@ def measured(row, told: list[Told], new: dict | None = None) -> tuple[float, dic
             one.per is not None for one in told) else None
 
 
+def _for_it(found, of: tuple, field: str, much: float) -> float | None:
+    """What this much of a food comes to. of: its row of AMOUNTS."""
+    each = found and getattr(found, f"{field}_{of[3]}")
+    return times(each, much / of[4]) if field != "kcal" or each is None else each * much / of[4]
+
+
+def _as_its_food(row, found, of: tuple, field: str) -> bool:
+    """Whether a number of an entry is what its food comes to for the amount it has."""
+    stored, worked = getattr(row, field), _for_it(found, of, field, getattr(row, of[0]))
+    return stored == worked if None in (stored, worked) else rules.bounded(field, worked)[0] == stored
+
+
+def by_its_food(s, row) -> bool:
+    """Whether the food an entry is of is still the one it was logged from, by its kcal."""
+    of = amount_of(row)
+    found = s.get(of[2], getattr(row, of[1]))
+    return found is not None and _as_its_food(row, found, of, "kcal")
+
+
 def reworked(s, row, amount: float) -> tuple[dict, list[str], list[dict]]:
     """(an entry's kcal and macros for another amount of the same food, the macros that stay since the person stated them,
     errors). No network: from the food as it is held here, as a log works them out. Where that is not the food the entry was
     logged from, as it was changed or is gone since, from the entry's own numbers, by how much the amount moved. So is a number
     whose mark is not the food's: the person confirmed it here, or the food's became a guess, or a stated one, later."""
-    was, food_id, table, per, of = amount_of(row)
+    of = was, food_id, table, *_ = amount_of(row)
     held, found = getattr(row, was), s.get(table, getattr(row, food_id))
     fields = ("kcal", *rules.MACROS)
-    each = {f: found and getattr(found, f"{f}_{per}") for f in fields}
-
-    def for_it(field: str, much: float) -> float | None:
-        if field == "kcal":
-            return each[field] * much / of
-        return times(each[field], much / of)
-
-    def same(field: str) -> bool:
-        stored, worked = getattr(row, field), for_it(field, held)
-        return stored == worked if None in (stored, worked) else rules.bounded(field, worked)[0] == stored
 
     def alike(field: str) -> bool:
         mark = "estimated" if field == "kcal" else "macros_estimated"
         return bool(getattr(row, mark)) == bool(getattr(found, mark, False))
-    by_food = each["kcal"] is not None and same("kcal")
-    stays = [f for f in rules.MACROS if by_food and not same(f)]
-    values = {f: for_it(f, amount) if by_food and alike(f) else times(getattr(row, f), amount / held) for f in fields if f not in stays}
+    by_food = by_its_food(s, row)
+    stays = [f for f in rules.MACROS if by_food and not _as_its_food(row, found, of, f)]
+    values = {f: _for_it(found, of, f, amount) if by_food and alike(f) else times(getattr(row, f), amount / held) for f in fields if f not in stays}
     out, errors = {}, []
     what = f"{formatting.show(amount, was)}{' servings' if was == 'servings' else ''} of {row.description}"
     for f, value in values.items():

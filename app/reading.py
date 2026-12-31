@@ -113,7 +113,7 @@ EDIT = {
     "day": Shape((*_ENTRY, "date", "state", "notes")),
     "event": Shape((*_ENTRY, "date", "word", "until", "notes")),
     "number": Shape((*_ENTRY, "date", "word", "value", "moment", "method", "notes")),
-    "taken": Shape((*_ENTRY, "date", "notes", "details"), ("form", "holds", "per")),
+    "taken": Shape((*_ENTRY, "date", "notes", "details"), ("count", "form", "holds", "per")),
     "thing": Shape((*_ENTRY, "details"), ("name", "same_as", "follow", "form", "holds", "per")),
     "context": Shape((*_ENTRY, "text", "about", "lasts", "note_kind", "unsaid", "date", "state", "subject", "exercise",
                       "body_region", "for_date", "until")),
