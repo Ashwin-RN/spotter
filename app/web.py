@@ -527,7 +527,7 @@ CLAUDE_CAN_LABELS = {"log_delete": "Read, log and delete", "log": "Read and log"
 
 # Settings (section L): each of its three forms posts to its own card's anchor, and every redirect that answers one
 # names that anchor itself, so the person lands on the card that says it was saved. The automatic zone save
-# (base.html's #auto-time-zone) is not one of them: it posts to /settings too, with `next` only when its page was
+# (the frame's #auto-time-zone) is not one of them: it posts to /settings too, with `next` only when its page was
 # drawn without an error, so the Time zone card's form carries a field of its own (ZONE_CARD_FIELD, its value the
 # card's id) and only a post that carries it lands on the card. (the mark's kind, its card's id)
 SETTINGS_CARDS = {"time_zone": "zone", "claude_can": "assistant", "units": "units",
@@ -748,7 +748,7 @@ GOAL_SAVED = {"goal": "Goal set.", "hit": "Goal marked as hit.", "dropped": "Goa
 TARGETS_CARD = "targets"  # the daily and weekly amounts' own place on Goals, where their form stands
 # The fragment every redirect that answers a form low on its page ends in, Goals' Set a goal, Foods' Save a food and
 # the day page's fold-outs:
-# the id base.html gives body. Without one, the address after the redirect keeps the post's own fragment
+# the id the frame gives body. Without one, the address after the redirect keeps the post's own fragment
 # (#set-goal, #save-food) and lands on the form, out of sight of the strip. The status posts (Hit, Drop, Reopen), a
 # saved food's edit page, Delete and Undo carry no fragment, so their redirects carry none.
 POST_LANDS = "#top"
@@ -2542,7 +2542,7 @@ async def settings_page(request: Request) -> Response:
             mark = UNCHANGED if result.get("changed") == [] else ("saved", "time_zone")
             if form.get(ZONE_CARD_FIELD) == SETTINGS_CARDS["time_zone"]:  # the Time zone card's own form
                 return redirect(settings_landing("time_zone", mark))
-            # The automatic save (base.html), as it always was: back to `next`, the page the person was on
+            # The automatic save (the frame's form), as it always was: back to `next`, the page the person was on
             # (decision 1), else Settings with no anchor. A page drawn with an error sends no `next`.
             back = local_path(form.get("next"))
             if back is not None and urlsplit(back).path != "/settings":

@@ -1,4 +1,4 @@
-/* Sign in, Your choices, the 3 policies and every message, on base.html's own class names. Read after pages.css. Nothing moves here. */
+/* Sign in, Your choices, the 3 policies and every message, on class names of their own. Read after pages.css. Nothing moves here. */
 .page { position: relative; isolation: isolate; padding: 96px var(--edge) clamp(56px, 10svh, 110px); }
 .page h1 { font-size: clamp(44px, min(6.4vw, 13svh), 112px); } .page .lede { margin-top: 16px; color: var(--ink-2); }
 .card { display: grid; gap: 20px; justify-items: start; } .card > *, .stack > * { max-width: 100%; }

@@ -1,20 +1,59 @@
-{# The frame of the 4 pages behind the tabs, Today, Progress, Goals and Settings (contract signed-in-look.md): base.html's
-   own markup, hooks and hidden forms, in the public pages' capitals and black, always dark. Its sheet and script are
-   static/site/signed-in.css and tabs.js. Everything works with scripts off. The site's foot is the last row, closed, and
-   holds the credit for cardio's calories.
+{# The frame of every signed-in page (contract signed-in-look.md): the 4 behind the tabs, Today, Progress, Goals and Settings, and
+   what hangs under them, in the public pages' capitals and black, always dark. Its sheet and script are static/site/signed-in.css
+   and tabs.js. Everything works with scripts off. The site's foot is the last row, closed, and holds the credit for cardio's calories.
    A page of the person's record says so, {% set of_record = true %} beside its look (web.record_look), and wears a look in their own
-   words. One that says nothing never does: Settings, what hangs under it, and a question that deletes. #}
-{% extends "base.html" %}
-{% set worn = look.page if of_record and look else none %}
-{% block scheme %}<meta name="color-scheme" content="{{ "light" if worn and worn.light else "dark" }}">
-  <meta name="theme-color" content="{{ worn.ground if worn else "#07080b" }}">{% endblock %}
-{% block sheet %}<link rel="preload" href="/static/site/fonts/bebas-neue.woff2" as="font" type="font/woff2" crossorigin>
+   words. One that says nothing never does: Settings, what hangs under it, and a question that deletes. -#}
+{% set worn = look.page if of_record and look else none -%}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="{{ "light" if worn and worn.light else "dark" }}">
+  <meta name="theme-color" content="{{ worn.ground if worn else "#07080b" }}">
+  <title>{% block title %}Spotter{% endblock %}</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/favicon.ico" sizes="32x32">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="preload" href="/static/site/fonts/bebas-neue.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ site_files["signed-in.css"] }}">{% if worn %}
   <link rel="stylesheet" href="/settings/look/own/{{ worn.name }}.css">{% elif look and look.colour %}
   <link rel="stylesheet" href="/settings/look/{{ look.colour[1:] }}.css">{% endif %}
   {% block scripts %}<script src="{{ site_files["page.js"] }}" defer></script>
-  <script src="{{ site_files["tabs.js"] }}" defer></script>{% endblock %}{% endblock %}
-{% block main_id %} id="main"{% if signed_in %}{% set at, lasts = today_is(request.state.user) %} data-today="{{ at }}" data-today-lasts="{{ lasts }}"{% endif %}{% endblock %}
-{% block skip %}<a class="skip" href="#main">Skip to the page</a>{% endblock %}
-{% block foot %}<div class="list foot"><details><summary><span>About Spotter</span></summary>{% include "_footer.html" %}{% if attribution %}<footer class="attribution">{{ attribution }}</footer>{% endif %}</details></div>{% endblock %}
-{% block credit %}{% endblock %}
+  <script src="{{ site_files["tabs.js"] }}" defer></script>{% endblock %}
+  {% block head %}{% endblock %}
+</head>
+<body{% if calm %} class="calm"{% endif %}{% if time_zone_missing %} data-time-zone="missing"{% endif %}{% if ahead %} data-ahead{% endif %} id="top"><a class="skip" href="#main">Skip to the page</a>
+  {% if signed_in %}
+  <header class="top">
+    {% block brand %}<a class="brand" href="/">Spotter</a>{% endblock %}
+    {% block tab_bar %}<nav class="tabs" aria-label="Main">
+      {% for tab, path, label in tabs %}
+      <a class="tab tab-{{ tab }}" href="{{ path }}"{% if tab == current_tab %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>{% endblock %}
+    <form class="sign-out" method="post" action="/sign-out">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="link">Sign out</button>
+    </form>
+  </header>
+  {% else %}
+  <header class="top-out">
+    <a class="brand" href="/">Spotter</a>
+    {% if web_ready %}<a class="plain-link" href="/sign-in">Sign in</a>{% endif %}
+  </header>
+  {% endif %}
+  <main class="{{ main_class }}" id="main"{% if signed_in %}{% set at, lasts = today_is(request.state.user) %} data-today="{{ at }}" data-today-lasts="{{ lasts }}"{% endif %}>{% block main %}{% endblock %}</main>
+  <div class="list foot"><details><summary><span>About Spotter</span></summary>{% include "_footer.html" %}{% if attribution %}<footer class="attribution">{{ attribution }}</footer>{% endif %}</details></div>
+  {% if time_zone_missing %}
+  <form id="auto-time-zone" method="post" action="/settings" hidden>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="time_zone" value="">
+    {% if next_path %}<input type="hidden" name="next" value="{{ next_path }}">{% endif %}
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+  <script src="/static/time-zone.js"></script>
+  {% endif %}
+</body>
+</html>
