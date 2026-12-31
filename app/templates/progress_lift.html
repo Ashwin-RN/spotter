@@ -1,142 +1,59 @@
-{% extends "base.html" %}
+{% extends "signed_in.html" %}
 {% block title %}{{ lift.exercise }} · Spotter{% endblock %}
 {% block main %}
-{% import "_parts.html" as parts %}
-{# A lift's page: the head with its link back to Progress, then three tiles that are not
-   controls, How it has moved across when get_progress gives the lift a moved entry, the Estimated max chart card
-   beside the Bests card, and the Sessions card across. Every figure is
-   get_progress' own, or lifts.history's reps_only for a lift never done above 0 kg, through the filters. Every
-   day is worded against get_progress' today. A lift with no estimated max says why, in the Lifts card's words:
-   reps_only holding the lift means it needs added weight, else a weighted set of 1 to 10 reps. No set's weight
-   reads 0 kg; a change that shows as 0 does, as the summary says it. A lift of a hold, a carry, a band or help
-   (record, lifts.records) has no estimated max: its tiles say its record and that set, and it has no chart and no
-   Sessions card, which read the estimated max; How it has moved still draws when the lift has a moved entry. #}
-<div class="page-head">
-  <h1>{{ lift.exercise }}</h1>
-  <nav class="day-nav" aria-label="Back">
-    <a class="back" href="/progress">Progress</a>
-  </nav>
-</div>
-
-{% if lift.sessions and record %}
-<div class="tiles">
-  {{ parts.tile("max", record_tile[0], record_tile[1], record_tile[2]) }}
-  {{ parts.tile("best", "Best set: ", record_words(lift.exercise, record, units), "best set", record.date|day(today)) }}
-  {{ parts.tile("sessions", "Sessions: ", lift.sessions|show("count"), "session" if lift.sessions == 1 else "sessions", "last trained " ~ lift.last_trained|day(today)) }}
-</div>
-{% elif lift.sessions %}
-{% set best, estimated = lift.best_set, lift.current_estimated_max_kg is not none %}{% set weight = unit_word("weight", units) %}
-{% set reason = "Needs added weight" if bare else "Needs a weighted set of 1 to 10 reps" %}
-<div class="tiles">
-  {% if estimated %}
-  {{ parts.tile("max", "Estimated max now: ", lift.current_estimated_max_kg|show("estimated_max", unit=False), weight ~ ", estimated max now") }}
-  {% else %}
-  {{ parts.tile("max", "Estimated max now: ", reason, empty=true) }}
-  {% endif %}
-  {% if best %}
-  {{ parts.tile("best", "Best set: ", best.weight_kg|show("weight_kg", unit=False), weight ~ " × " ~ best.reps|show("reps") ~ ", best set", best.date|day(today)) }}
-  {% elif bare %}
-  {{ parts.tile("best", "Best set: ", bare.reps|show("reps"), "reps, best set", bare.date|day(today)) }}
-  {% else %}
-  {{ parts.tile("best", "Best set: ", "No weighted set of 1 to 10 reps yet", empty=true) }}
-  {% endif %}
-  {{ parts.tile("sessions", "Sessions: ", lift.sessions|show("count"), "session" if lift.sessions == 1 else "sessions", "last trained " ~ lift.last_trained|day(today)) }}
-</div>
-
-{% endif %}
-{% if lift.sessions and lift.moved %}
-{# The How it has moved card (contract plateau-read.md, P2): one block per moved entry, in get_progress' order, each
-   named by its measure (moved_blocks): the session holding the best with the sessions since, now, 12 weeks ago and
-   a year ago each with the change to now, and the sessions of the last 12 weeks against the 12 before. Then the
-   same 12 weeks' body weight and calories. A null figure draws no line. Every figure is get_progress' own, through
-   moved_value, moved_change and signed_change; no word judges them. #}
-<section class="card moved-card" aria-labelledby="moved-title">
-  <h2 id="moved-title">How it has moved</h2>
-  {% for m in lift.moved %}
-  {% set heading, basis = moved_blocks[m.measure] %}
-  <div class="moved">
-    <h3>{{ heading }}</h3>
-    <p class="small">{{ basis }}</p>
-    <ul class="entries">
-      <li class="entry-line"><span>{{ moved_best_words[m.measure] }} {{ moved_value(m.best.value, m.measure, false) }} on <a href="/day/{{ m.best.date }}">{{ m.best.date|day(today) }}</a>, {{ m.best.sessions_since|show("count") }} {{ "session" if m.best.sessions_since == 1 else "sessions" }} since</span></li>
-      {% if m.now is not none %}
-      <li class="entry-line"><span>Now: {{ moved_value(m.now, m.measure) }}</span></li>
-      {% endif %}
-      {% for label, then, change, pct in (("12 weeks ago", m.twelve_weeks_ago, m.change_12_weeks, m.change_12_weeks_pct),
-                                          ("A year ago", m.a_year_ago, m.change_1_year, m.change_1_year_pct)) %}
-      {% if then is not none %}
-      <li class="entry-line"><span>{{ label }}: {{ moved_value(then, m.measure) }}{% if change is not none %}, {{ moved_change(change, pct, m.measure) }} since{% endif %}</span></li>
-      {% endif %}
-      {% endfor %}
-      <li class="entry-line"><span>Sessions: {{ m.sessions_last_12_weeks|show("count") }} in the last 12 weeks{% if m.sessions_12_weeks_before is not none %}, {{ m.sessions_12_weeks_before|show("count") }} in the 12 before{% endif %}</span></li>
-    </ul>
-  </div>
-  {% endfor %}
-  {% set same = lift.same_weeks %}
-  {% if same and (weighed or same.kcal_average is not none) %}
-  <div class="moved">
-    <h3>The same 12 weeks</h3>
-    <ul class="entries">
-      {% if weighed %}
-      <li class="entry-line"><span>Body weight: {{ weighed.now|show("weigh_in") }} now{% if weighed.then %}, {{ signed_change(same.bodyweight_change_kg, "weigh_in") }} since {{ weighed.then[0]|day(today) }}{% endif %}</span></li>
-      {% endif %}
-      {% if same.kcal_average is not none %}
-      <li class="entry-line"><span>Eaten: {{ same.kcal_average|show("kcal") }} a day on {{ same.kcal_days_logged|show("count") }} {{ "day" if same.kcal_days_logged == 1 else "days" }} logged{% if food_without %}, without {{ food_without }}{% endif %}</span></li>
-      {% endif %}
-    </ul>
-  </div>
-  {% endif %}
-</section>
-
-{% endif %}
-{% if lift.sessions and not record %}
-{# The chart card: the lift chart, with the estimated max now as its figure. No session of 1 to 10 reps with
-   added weight: no chart, and the card says why. With a chart point at any time, the time frame control last
-   (chart_frames, contract time-frames.md); a frame with no session keeps the figure and says so in the chart's
-   place. #}
-{{ parts.chart_card("max", "max-title", "Estimated max", "Worked out from your sets, not a tested max",
-                    chart if chart else none,
-                    lift.current_estimated_max_kg|show("estimated_max", unit=False) if (chart or (chart_frames and chart_frames.empty)) and estimated else none, weight,
-                    "The chart starts from a set with added weight." if bare
-                    else "The chart starts from a weighted set of 1 to 10 reps.", chart_frames) }}
-
-{% endif %}
-{% if lift.sessions %}
-{# The Bests card: each new best, newest first, in the service's words (lifts.BEST_LABELS), the day a link. A
-   pair that prints the same shows widened, together. A best with no previous shows its value only. A lift of a
-   hold, a carry, a band or help says each best in best_words (lifts.best_phrase): where it stands, and help as
-   help that went down. #}
-<section class="card bests-card{% if not lift.bests %} is-empty{% endif %}" aria-labelledby="bests-title">
-  <h2 id="bests-title">Bests</h2>
-  {% if lift.bests %}
-  <ul class="bests">
-    {% for b in lift.bests|reverse %}
-    {% set q, wide = best_quantities.get(b.kind, "weight_kg"), best_widened(b) %}
-    <li><span><a href="/day/{{ b.date }}">{{ b.date|day(today) }}</a>: {% if best_words %}{{ best_words[loop.revindex0] }}{% else %}{{ best_labels.get(b.kind, b.kind) }} {{ b.value|show(q, wide) }}{% if b.previous is not none %}, up from {{ b.previous|show(q, wide) }}{% endif %}{% endif %}</span></li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="empty-line">No new bests beyond the first session yet.</p>
-  {% endif %}
-</section>
-
-{% endif %}
-{% if lift.sessions and not record %}
-{# The Sessions card: each session with an estimated max, newest first, the day a link. #}
-<section class="card{% if not sessions %} is-empty{% endif %}" aria-labelledby="sessions-title">
-  <h2 id="sessions-title">Sessions</h2>
-  {% if sessions %}
-  <ul class="entries">
-    {% for p in sessions %}
-    <li class="entry-line"><span><a href="/day/{{ p.date }}">{{ p.date|day(today) }}</a>: estimated max {{ p.estimated_max_kg|show("estimated_max") }}</span></li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="empty-line">No session has an estimated max yet.</p>
-  {% endif %}
-</section>
-{% endif %}
+{% import "_parts.html" as parts %}{% import "_rows.html" as rows %}{% import "_works.html" as muscles %}
+{# A lift's page: 1 figure with the line that led to it and the rows it is read by, then what the lift works, then each day with a new
+   best. Every figure is get_progress' own, through the filters, and every day is worded against its today. A lift of a hold, a carry,
+   a band or help (record) goes by its record and has no line; one never done above 0 kg (bare) goes by its most reps. No set's weight
+   reads 0 kg. #}
+{% macro done_on(day) %}<dt>Done on</dt> <dd><a href="/day/{{ day }}">{{ day|day(today) }}</a></dd>{% endmacro %}
+{% macro how_many(n) %}{{ n|show("count") if n else "No sessions" }}{% endmacro %}
+{% macro best_day(d) %}<li><a class="go best-day" href="/day/{{ d.date }}"><span>{{ d.date|day(today) }}</span> <b class="won">{{ d.figure }}</b>{% if d.more %} <small>{{ d.more }}</small>{% endif %}</a></li>
+{% endmacro %}
+{{ rows.title(lift.exercise, "Progress", "/progress") }}
+<div class="board{% if lift.sessions %} line-beside{% endif %}">
 {% if not lift.sessions %}
-<div class="card is-empty"><p class="empty-line">No sets of {{ lift.exercise }} logged yet. Tell your assistant what you lifted and it shows here.</p></div>
+<section class="panel whole" aria-labelledby="sets-title"><h2 id="sets-title">Sets</h2><p class="note">No sets of {{ lift.exercise }} logged yet. Tell your AI what you lifted and it shows here.</p></section>
+<section class="panel whole" aria-labelledby="works-title">{{ rows.head("Muscles", id="works-title") }}{{ muscles.works(works) }}</section>
+{% else %}
+{% set best, estimated, drawn = lift.best_set, lift.current_estimated_max_kg is not none, line and line.svg %}
+{% set change = lift.moved[0].change_12_weeks if estimated and lift.moved else none %}
+<section class="panel of-lifts" aria-labelledby="max-title"><div{% if drawn %} data-read{% endif %}>
+  <div class="hrow"><h2 id="max-title" data-read-name>{{ top[0] if record else "Most reps" if bare and not estimated else "Estimated max" }}</h2> {% if estimated %}<span class="note" data-read-note>{{ gone(change) if change is not none else "From your sets" }}</span>{% endif %}</div>
+  <p class="big" data-read-figure>{% if record %}{{ top[1] }}{% elif estimated %}{{ lift.current_estimated_max_kg|show("estimated_max") }}{% elif bare %}{{ moved_value(bare.reps, "reps") }}{% else %}Not known{% endif %}</p>
+  {% if drawn %}{{ line.svg }}{{ rows.ends(line.from, line.to) }}
+  {% elif line %}<p class="note">{{ line.alone }}</p>
+  {% elif chart_frames %}<p class="note">{{ chart_frames.empty }}</p>
+  {% elif not record %}<p class="note">The line starts from {{ "a set with added weight" if bare else "a weighted set of 1 to 10 reps" }}.</p>{% endif %}
+  {% if chart_frames and sessions|length > 1 %}{{ parts.frame_links(chart_frames.links) }}{% endif %}
+</div>
+<div class="list">
+  {% if record %}{% call rows.row("Best set", record_words(lift.exercise, record, units)) %}<dl class="facts">{{ done_on(record.date) }}</dl>{% endcall %}
+  {% elif best %}{% call rows.row("Heaviest set", best.weight_kg|show("weight_kg") ~ "\u00a0×\u00a0" ~ best.reps|show("reps")) %}<dl class="facts">{{ done_on(best.date) }}</dl>{% endcall %}{% endif %}
+  {% for m in lift.moved %}
+  {% call rows.row(moved_best_words[m.measure], moved_value(m.best.value, m.measure)) %}<dl class="facts">{{ done_on(m.best.date) }} {{ rows.fact("Sessions since", how_many(m.best.sessions_since)) }}{% if m.now is not none %} {{ rows.fact("Best of the last 28 days", moved_value(m.now, m.measure)) }}{% endif %}</dl>{% endcall %}
+  {% for label, then, since, pct in (("12 weeks ago", m.twelve_weeks_ago, m.change_12_weeks, m.change_12_weeks_pct), ("A year ago", m.a_year_ago, m.change_1_year, m.change_1_year_pct)) if then is not none %}
+  {% call rows.row(label, moved_value(then, m.measure)) %}{% if since is not none %}<dl class="facts">{{ rows.fact("Since then", moved_change(since, pct, m.measure)) }}</dl>{% endif %}<p class="note">The best of the 28 days up to then.</p>{% endcall %}
+  {% endfor %}{% endfor %}
+  {# Body weight and food over the same 12 weeks as the change they stand beside. #}
+  {% set same = lift.same_weeks %}
+  {% if same and weighed %}{% call rows.row("Your body weight", weighed.now|show("weigh_in")) %}{% if weighed.then %}<dl class="facts">{{ rows.fact("Since " ~ weighed.then[0]|day(today), signed_change(same.bodyweight_change_kg, "weigh_in")) }}</dl>{% else %}<p class="note">No weigh-in near 12 weeks ago to set it beside.</p>{% endif %}{% endcall %}{% endif %}
+  {% if same and same.kcal_average is not none %}{% call rows.row("Eaten a day, 12 weeks", same.kcal_average|show("kcal")) %}<dl class="facts">{{ rows.fact("Days logged", same.kcal_days_logged|show("count")) }}{% if food_without %} {{ rows.fact("Left out", food_without) }}{% endif %}</dl>{% endcall %}{% endif %}
+  {% if drawn and line.marked %}{% call rows.row("Marked on the line", line.marked|length|show("count")) %}<ul>{% for one in line.marked %}<li>{{ one }}</li>{% endfor %}</ul>{% if line.drawn %}<p class="note">The {{ line.drawn|show("count") }} longest are drawn.</p>{% endif %}{% endcall %}{% endif %}
+  {% call rows.row("Sessions", lift.sessions|show("count")) %}
+    <dl class="facts"><dt>Last trained</dt> <dd><a href="/day/{{ lift.last_trained }}">{{ lift.last_trained|day(today) }}</a></dd></dl>
+    {% for m in lift.moved %}{% if lift.moved|length > 1 %}<h3>{{ moved_best_words[m.measure] }}</h3>{% endif %}
+    <dl class="facts">{{ rows.fact("In the last 12 weeks", how_many(m.sessions_last_12_weeks)) }}{% if m.sessions_12_weeks_before is not none %} {{ rows.fact("In the 12 before", how_many(m.sessions_12_weeks_before)) }}{% endif %}</dl>{% endfor %}
+    {% if sessions %}<h3>Estimated max, session by session</h3>
+    <ul class="by-day">{% for p in sessions %}<li><a href="/day/{{ p.date }}">{{ p.date|day(today) }}</a> <span>{{ p.estimated_max_kg|show("estimated_max") }}</span></li>{% endfor %}</ul>{% endif %}
+  {% endcall %}
+</div></section>
+<section class="panel" aria-labelledby="works-title">{{ rows.head("Muscles", id="works-title") }}{{ muscles.works(works) }}</section>
+<section class="panel" aria-labelledby="bests-title">{{ rows.head("New bests", new_bests.name if new_bests else none, "bests-title") }}
+  {% if new_bests %}<ul class="best-days">{% for d in new_bests.days[:5] %}{{ best_day(d) }}{% endfor %}</ul>
+  {% if new_bests.days[5:] %}<div class="list">{% call rows.row("Older bests", new_bests.days[5:]|length|show("count")) %}<ul class="best-days">{% for d in new_bests.days[5:] %}{{ best_day(d) }}{% endfor %}</ul>{% endcall %}</div>{% endif %}
+  {% else %}<p class="note">The first session is the one to beat.</p>{% endif %}
+</section>
 {% endif %}
+</div>
 {% endblock %}

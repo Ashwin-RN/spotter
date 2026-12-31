@@ -429,6 +429,13 @@ def works_said(name: str) -> dict:
             "estimate": "Estimated by your AI." if held.estimated else None}
 
 
+def works_of(user_id: int, name: str) -> dict:
+    """works_said for this person, whose own lifts are read first: for a page that shows 1 lift."""
+    with db.new_session() as s:
+        own(s, user_id)
+        return works_said(name)
+
+
 def works_words(name: str) -> str:
     """works_said in 1 line, for a person and an assistant to read."""
     said = works_said(name)

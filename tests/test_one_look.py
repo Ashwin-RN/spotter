@@ -19,11 +19,12 @@ from tests.test_web import client, only_user, seam, web_client  # noqa: F401 - f
 TEMPLATES = Path(web.HERE) / "templates"
 STILL_OLD = {"athlete_weight_confirm.html", "edit.html", "food_edit.html", "foods.html",
              "import_file.html", "owner_accounts.html",
-             "owner_calls.html", "owner_feedback.html", "progress_lift.html", "routines.html", "view.html"}
+             "owner_calls.html", "owner_feedback.html", "routines.html", "view.html"}
 # The pages that are not behind a tab and stand on the new frame, each at an address that draws it.
 MOVED = {"erase_notes.html": "/settings/context?erase=1", "stop_health.html": "/settings/stop-health",
          "delete_account.html": "/settings/delete", "delete_entry.html": "/entries/lift_session/{lift_session}/delete",
-         "memory_notes.html": "/settings/context", "own_exercises.html": "/settings/exercises", "athlete_climbing.html": "/settings/climbing"}
+         "memory_notes.html": "/settings/context", "own_exercises.html": "/settings/exercises", "athlete_climbing.html": "/settings/climbing",
+         "progress_lift.html": "/progress/back-squat"}
 # The page of a suspended person alone, whatever they open: test_delete_and_suspended_look.py holds it to the same.
 SHUT = {"suspended.html"}
 # A file with more names than there is room for: test_settings_pages_look.py holds it to the same.

@@ -1090,7 +1090,7 @@ FRAMES = {
     "day.html": ("today", None, "today"),
     "edit.html": (None, "form-page", "today"),
     "progress.html": ("progress", None, "progress"),
-    "progress_lift.html": ("lift-page", None, "progress"),
+    "progress_lift.html": (None, None, "progress"),
     "goals.html": ("goals-page", None, "goals"),
     "foods.html": ("foods-page", None, "settings"),
     "food_edit.html": (None, "form-page", "settings"),
@@ -5009,44 +5009,30 @@ async def progress_lift_page(request: Request) -> Response:
                     "empty": None if chart or span["words"] is None else f"No sessions in {span['words']}."} \
         if lift["estimated_max_over_time"] else None
     going_on = await _db(spells.happened, user.id, today) if chart else ()
-    return page(request, "progress_lift.html", lift=lift, chart=charts.chart_svg(chart, today=today, units=units, spells=going_on),
-                chart_frames=chart_frames, food_without=result.get("food_without"), weighed=result.get("weighed"),
-                today=today, bare=bare, sessions=list(reversed(lift["estimated_max_over_time"])),
-                record=record, record_tile=record_tile(lift["exercise"], record, units) if record else None,
-                best_words=(result.get("best_words") or {}).get(lift["exercise"]),
-                record_words=record_words, best_widened=lambda best: best_widened(best, units),
-                best_labels=lifts.BEST_LABELS, best_quantities=lifts.BEST_QUANTITIES, moved_blocks=MOVED_BLOCKS,
-                moved_best_words=MOVED_BEST_WORDS,
-                moved_value=lambda value, measure, word=True: moved_value(value, measure, units, word=word),
+    from app.services import exercises_own
+    return page(request, "progress_lift.html", lift=lift, today=today, bare=bare, record=record, weighed=result.get("weighed"),
+                line=signed_in_web.lift_line(chart, today, units, going_on, span["words"]), chart_frames=chart_frames,
+                works=await _db(exercises_own.works_of, user.id, name), new_bests=signed_in_web.best_days(lift["bests"], units),
+                sessions=list(reversed(lift["estimated_max_over_time"])), food_without=result.get("food_without"),
+                top=signed_in_web.record(lift["exercise"], record, units) if record else None, gone=partial(signed_in_web.gone, units=units),
+                record_words=record_words, moved_best_words=MOVED_BEST_WORDS,
+                moved_value=lambda value, measure: moved_value(value, measure, units),
                 moved_change=lambda change, pct, measure: moved_change(change, pct, measure, units),
                 signed_change=lambda value, quantity: signed_change(value, quantity, units))
 
 
-# The How it has moved card on a lift's page (contract plateau-read.md, P2), by moved's measure: its heading and the
-# line under it. Each heading names its measure apart from the record tile beside it: the reps and the hold count
-# only sets with no added weight, while a tile's record can be a weighted set. Words only: every figure is
-# get_progress' own, through moved_value and moved_change.
-MOVED_BLOCKS = {
-    "estimated_max_kg": ("Estimated max", "From sets of 1 to 10 reps with added weight. Now, 12 weeks ago and a "
-                                          "year ago are each the best of 28 days."),
-    "reps": ("Most reps with no added weight", "From sets with no added weight. Now, 12 weeks ago and a year ago "
-                                               "are each the most of 28 days."),
-    "time_s": ("Longest hold with no added weight", "From holds with no added weight. Now, 12 weeks ago and a year "
-                                                    "ago are each the longest of 28 days."),
-}
-# moved's measure -> the quantity its figures are shown at, and the words before its best, progress.MEASURES' own:
-# "Best estimated max", "Most reps", "Longest hold".
+# moved's measure -> the quantity its figures are shown at, and the name of its best on a lift's page. The reps and the hold say
+# that they count only sets with no added weight, since the record at the top of the page can be a weighted set.
 MOVED_QUANTITIES = {measure: quantity for measure, _, quantity, _ in progress_data.MEASURES}
-MOVED_BEST_WORDS = {measure: words for measure, _, _, words in progress_data.MEASURES}
+MOVED_BEST_WORDS = {measure: words.rstrip(":") for measure, words in progress_data.SUMMARY_BEST_WORDS.items()}
 
 
-def moved_value(value, measure: str, units=None, *, word: bool = True) -> str:
+def moved_value(value, measure: str, units=None) -> str:
     """One of moved's figures for a lift's page, in the person's units, a no-break space before its unit: '116.7 kg',
-    '6 reps', '90 s'. reps take their word, as the summary's do, except after "Most reps" (word=False): "Most reps
-    6"."""
+    '6 reps', '90 s'."""
     quantity = MOVED_QUANTITIES[measure]
     text = formatting.show(value, quantity, page=True, units=units)
-    if quantity == "reps" and word:
+    if quantity == "reps":
         text += NBSP + ("rep" if text == "1" else "reps")
     return text
 
@@ -5071,25 +5057,6 @@ def moved_change(change, pct, measure: str, units=None) -> str:
 def record_words(lift: str, record: dict, units=None) -> str:
     """A record's set in words for a page, a no-break space before each unit (lifts.record_words)."""
     return lifts.record_words(lift, record, units, page=True)
-
-
-def record_tile(lift: str, record: dict, units=None) -> tuple[str, str, str | None]:
-    """A lift page's first tile for a lift of another kind than standard: (its name for a screen reader, the number,
-    the words after it). "Longest hold: ", "90", "s, longest hold". A pair's weight says each, as the Best set tile
-    does; no help on an assisted lift is said as such."""
-    kind, weight = record["kind"], formatting.unit_word("weight", units)
-    if kind == "band":
-        return "Most reps: ", formatting.show(record["reps"], "reps"), "reps, most reps"
-    if kind == "hold":
-        return "Longest hold: ", formatting.show(record["time_s"], "seconds", unit=False), "s, longest hold"
-    if kind == "help" and record["weight_kg"] == 0:
-        return "Least help: ", "No help", None
-    number = formatting.show(abs(record["weight_kg"]), "weight_kg", unit=False, units=units)
-    if kind == "help":
-        return "Least help: ", number, f"{weight}, least help"
-    row = exercise_list.BY_NAME.get(lift)
-    each = " each" if row is not None and row.load_type == "per_hand" else ""
-    return "Heaviest load: ", number, f"{weight}{each}, heaviest load"
 
 
 def best_widened(best: dict, units=None) -> bool:

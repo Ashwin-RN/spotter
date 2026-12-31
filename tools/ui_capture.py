@@ -178,6 +178,10 @@ SWITCHED_PAGES = (
     ("full-exercises", "full", "/settings/exercises", 200),
     ("new-exercises", "new", "/settings/exercises", 200),
     ("full-own-lift", "full", "/progress/zorbo-sled-drive", 200),
+    # A lift's page in its other shapes: muscles an assistant worked out, a hold, a lift with nothing logged.
+    ("full-estimated-lift", "full", "/progress/zorbo-fly", 200),
+    ("record-hold", "record", "/progress/plank", 200),
+    ("new-lift", "new", "/progress/bench-press", 200),
     # The page of a link (Stage 10), on the record account. {past}, {goal} and {own} are switched_record's.
     ("view-body", "record", "/view?show=body", 200),
     ("view-body-year", "record", "/view?show=body&over=1y", 200),

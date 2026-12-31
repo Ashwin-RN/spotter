@@ -2,6 +2,7 @@
 chart's measures in, markup out. Nothing is read, counted or compared here.
 
   over(spells, first, last, today)    the marks of a chart's dates: at most MOST, the longest first, and how many more
+  each(marks)                         each of them in words, one by one, for a page that says them in a row of its own
   under(marks, plot, top, bottom)     the shapes, for a drawing to put in before its data
   heads(marks, plot, width, size)     each mark's word over the plot, with a thin line down to it, and the room they take
   strip_heads(marks, plot, wide)      the same as a drawing of its own, for the row of strips
@@ -63,13 +64,15 @@ class Plot(NamedTuple):
     across: float  # the whole drawing's width
 
 
-def over(spells: Iterable, first: date, last: date, today: date) -> Marks:
-    """The marks of a chart from first to last. Longest is by the days the chart shows, then the later one."""
+def over(spells: Iterable, first: date, last: date, today: date, most: int | None = MOST) -> Marks:
+    """The marks of a chart from first to last. Longest is by the days the chart shows, then the later one. most: None for every
+    one of them, for a list that a person opens."""
     held = [Mark(str(s.said), s.first, max(s.first, today) if s.last is None else s.last, s.last is not None)
             for s in spells]
     held = [m for m in held if m.first <= last and m.last >= first]
     held.sort(key=lambda m: (min(m.last, last) - max(m.first, first), m.first), reverse=True)
-    return Marks(tuple(held[:MOST]), len(held[MOST:]), first, last, today)
+    shown = tuple(held[:most])
+    return Marks(shown, len(held) - len(shown), first, last, today)
 
 
 # ---------------------------------------------------------------- the shapes
@@ -201,9 +204,14 @@ def _when(mark: Mark, today: date) -> str:
     return f"from {formatting.days(mark.first, mark.first, today)}{until}, no last day said"
 
 
+def each(marks: Marks) -> list[str]:
+    """Every mark by its own whole word and its own dates, the cut ones too."""
+    return [f"{mark.said}: {charts.together(_when(mark, marks.today))}" for mark in marks.shown]
+
+
 def words(marks: Marks) -> Markup:
-    """Every mark by its own whole word and its own dates, the cut ones too, and how many are not drawn."""
-    said = [f"{mark.said}: {charts.together(_when(mark, marks.today))}" for mark in marks.shown]
+    """each, and how many are not drawn, as a list."""
+    said = each(marks)
     said += [f"{formatting.show(marks.more, 'count')} more"] if marks.more else []
     lines = "".join(f"<li>{escape(s)}</li>" for s in said)
     return Markup(f'<ul class="mark-says">{lines}</ul>') if said else Markup("")

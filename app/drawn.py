@@ -132,14 +132,15 @@ def _lines(runs: list[list[tuple[float, float]]]) -> list[str]:
 
 def water(points: Iterable[tuple], name: str, title: str, desc: str, words, *, today: date, height: int = 104, small=None, breaks=(),
           levels: Sequence[tuple[float, str]] = (), plan: Sequence[tuple] = (), until: date | None = None,
-          target: str = "", spells: Iterable = (), dots: Sequence[str] = (), notes: Sequence[str] = (), names: Sequence[str] = ()) -> Markup:
+          target: str = "", spells: Iterable = (), dots: Sequence[str] = (), notes: Sequence[str] = (), names: Sequence[str] = (),
+          listed: bool = True) -> Markup:
     """points: (day, figure) in order, the figures in the unit they are shown in. name: the drawing's own, for its ids.
     words(figure) says one. small: the least change that matters, so a wobble is never drawn as a wave. levels: (figure,
     its words), each a dashed line across. plan: a goal's two ends, drawn dashed, with target's words at its last.
     until: the last day of the drawing, where that is after the last point's. spells: what was going on, as marks.over
     takes them. dots: each point in words, where each is drawn: on the line, or by themselves where they are too few for one.
     notes: what a finger reads beside each figure, "" for nothing. names: what each point is of, where that is no day.
-    Nothing with no point."""
+    listed: whether what was going on is said under the drawing; the page says it elsewhere where not. Nothing with no point."""
     held = [(charts._on(_day(day), today), float(figure), _day(day)) for day, figure in points]
     if not held:
         return Markup("")
@@ -175,7 +176,7 @@ def water(points: Iterable[tuple], name: str, title: str, desc: str, words, *, t
     read = [[round(x(d) * across, 2), round(y(v), 1), names[n], words(v), *filter(None, notes[n:n + 1])]
             for n, (d, v, _) in enumerate(held)]
     return Markup(f'<div class="trail" data-points="{escape(json.dumps(read, ensure_ascii=False, separators=(",", ":")))}">'
-                  + _svg(title, desc, f'class="water" height="{height}"', *out) + "</div>") + marks.words(then)
+                  + _svg(title, desc, f'class="water" height="{height}"', *out) + "</div>") + (marks.words(then) if listed else "")
 
 
 # ---------------------------------------------------------------- 7 days, a lift, and the way to a goal
