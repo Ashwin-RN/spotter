@@ -238,6 +238,16 @@ ROUTINE_LIFTS = ("Each item, in the order done: lifts, holds, carries and cardio
                  "in all.")
 
 
+class HeldIn(BaseModel):
+    """How much of one thing a food or something taken holds. The service checks each value and says what is wrong with it."""
+    model_config = INPUT
+
+    name: Any = Field(default=None, description="What it holds, such as a vitamin or a mineral.")
+    amount: Any = Field(default=None, description="The figure alone, as the person or the label gives it. null: not known.")
+    unit: Any = Field(default=None, description="The figure's unit, as it is written.")
+    from_: Any = Field(default=None, alias="from", description="said, label, web, estimate or none.")
+
+
 class FoodEntryIn(BaseModel):
     """One food entry. There is no tag field: Spotter works out who supplied the number."""
 
@@ -287,6 +297,13 @@ class FoodEntryIn(BaseModel):
     usda_fdc_id: Whole | None = Field(
         default=None, description="A USDA food's fdc_id from find_food. Send grams with it, and no kcal.")
     grams: Number | None = Field(default=None, description="How many grams of the USDA food, 1 to 5,000.")
+    holds: list[HeldIn] | None = Field(
+        default=None, description="What else it holds, such as iron, for the whole portion. Not its calories, protein, carbs or fat.")
+    per: Number | None = Field(
+        default=None, description="How many servings or grams of a saved or USDA food the amounts of holds are for. Leave out for the "
+                                  "whole portion.")
+    id: Whole | None = Field(
+        default=None, description="Of a food logged before, with holds alone: they are added to it, and nothing is logged again.")
 
 
 # save_food's items: a saved meal's foods (contract macros-and-asking.md, decision 8). Each is a saved food, a USDA
@@ -1295,6 +1312,20 @@ class FoodLinks(BaseModel):
     foods: str = Field(description="The saved foods page.")
 
 
+class NewThing(BaseModel):
+    """A name the person had not used."""
+    model_config = TOP
+
+    id: int = Field(description="Its id, for edit_entry with kind thing.")
+    revision: int = Field(description="Its revision.")
+    name: str = Field(description="Its name.")
+    sort: str = Field(description="own: what is taken or done. substance: what a food or a pill holds.")
+    unit: str | None = Field(description="The unit its amounts are kept in, or the person's word for one.")
+
+
+NEW_THINGS = "Each name the person had not used before this call."
+
+
 class LogFoodResult(BaseModel):
     model_config = TOP
 
@@ -1309,6 +1340,9 @@ class LogFoodResult(BaseModel):
     links: FoodLinks = Field(description="Pages to offer the person. Put links last in a reply.")
     note: str | None = Field(
         default=None, description="Present when an entry is your estimate, or on a duplicate: what to tell the person.")
+    changed: list[str] | None = Field(
+        default=None, description="Present when a food that was there was sent by its id: what was added to it. None was logged.")
+    new: list[NewThing] | None = Field(default=None, description=NEW_THINGS)
 
 
 class MealItemOut(BaseModel):
@@ -1327,6 +1361,15 @@ class MealItemOut(BaseModel):
     grams: float | None = Field(default=None, description="Grams of that USDA food, or null.")
 
 
+class HeldOut(BaseModel):
+    """How much of one thing a serving holds."""
+    name: str = Field(description="What it holds, by the person's name for it.")
+    amount: float | None = Field(description="How much, or null when nobody knows.")
+    unit: str = Field(description="The amount's unit.")
+    from_: str = Field(alias="from", description="said, label, web, estimate or none.")
+    as_said: str | None = Field(default=None, description="The figure as it was given. Absent when not known.")
+
+
 class SavedFood(BaseModel):
     id: int = Field(description="The saved food's id. Log it as saved_food_id, with servings: a meal too.")
     name: str = Field(description="The food's name.")
@@ -1342,6 +1385,7 @@ class SavedFood(BaseModel):
         default=None, description="True when its calories, or a part of a meal's, are an estimate: each entry logged from it "
                                   "is one too. Absent when not.")
     macros_estimated: bool | None = Field(default=None, description="The same of its protein, carbs and fat.")
+    holds: list[HeldOut] | None = Field(default=None, description="What else a serving holds. Absent when nothing is kept.")
 
 
 class SavedFoodLinks(BaseModel):
@@ -1357,6 +1401,8 @@ class SaveFoodResult(BaseModel):
     food: SavedFood = Field(description="The saved food as it is now.")
     summary: str = Field(description="What was saved, in one line, ready to quote.")
     links: SavedFoodLinks = Field(description="Pages to offer the person. Put links last in a reply.")
+    note: str | None = Field(default=None, description="What of holds was left out or stays, and what is new.")
+    new: list[NewThing] | None = Field(default=None, description=NEW_THINGS)
 
 
 class SavedFoodHit(SavedFood):
@@ -2847,7 +2893,33 @@ class ClimbCommand(BaseModel):
     key: Key = None
 
 
-STEP_ARGUMENTS = {**SHAPE_ARGUMENTS, "climb": ClimbCommand}  # and for each of log_shape.STEP_DETAILS
+class TakenCommand(BaseModel):
+    """log's arguments for kind taken."""
+    model_config = _arguments_of("log")
+
+    name: Any = Field(default=None, description="What they took or did, by their own name for it.")
+    count: Any = Field(default=None, description="How many.")
+    form: Any = Field(default=None, description="Their word for one of it.")
+    holds: list[HeldIn] | None = Field(default=None, description="What it holds.")
+    per: Any = Field(default=None, description="How many the amounts of holds are for.")
+    date: str | None = Field(default=None, description="The day. Leave out for today.")
+    notes: str | None = Field(default=None, description="What else they said of it.")
+    allow_repeat: StrictBool = Field(default=False, description="true for a second one the same as the last.")
+    key: Key = None
+
+
+class ThingCommand(BaseModel):
+    """log's arguments for kind thing. allow_repeat is taken and means nothing: a name is one thing."""
+    model_config = _arguments_of("log")
+
+    name: Any = Field(default=None, description="What to track, by the person's own name for it.")
+    follow: Any = Field(default=None, description="true, false, or taken: from what they take alone.")
+    unit: Any = Field(default=None, description="What its amounts are kept in, for one that is new.")
+    allow_repeat: StrictBool = Field(default=False, description="Means nothing here.")
+    key: Key = None
+
+
+STEP_ARGUMENTS = {**SHAPE_ARGUMENTS, "climb": ClimbCommand, "taken": TakenCommand, "thing": ThingCommand}  # and for each of log_shape.STEP_DETAILS
 
 
 class DayFactOut(BaseModel):
@@ -2957,6 +3029,29 @@ class LogClimbResult(LogEventResult):
     kind: str = Field(description="What was logged: climb.")
     entry: ClimbLogged = Field(description="The entry as saved.")
     new_words: str | None = Field(default=None, description="Present when it has a name or a style new to the record.")
+
+
+class TakenLogged(BaseModel):
+    """One time something was taken or done."""
+    model_config = ConfigDict(extra="allow")
+
+    id: int = Field(description="Its id, for edit_entry, delete_entry and restore_entry with kind taken.")
+    date: str = Field(description="The day, YYYY-MM-DD, on the person's own calendar.")
+    name: str = Field(description="What it was, by the person's name for it.")
+    count: float = Field(description="How many.")
+    form: str | None = Field(description="The person's word for one of it, or null when none was said.")
+    revision: int = Field(description=REVISION_DESCRIPTION)
+    notes: str | None = Field(default=None, description="What else they said of it, when there is any.")
+
+
+class LogTakenResult(LogEventResult):
+    kind: str = Field(description="What was written: taken, or thing when only what one of it holds was sent.")
+    id: int = Field(description="The id of that entry, or of the thing.")
+    entry: TakenLogged | None = Field(default=None, description="The entry as saved. Absent when none was logged.")
+    revision: int | None = Field(default=None, description="With kind thing: its revision.")
+    changed: list[str] | None = Field(default=None, description="With kind thing: what of it was written.")
+    note: str | None = Field(default=None, description="What is not known, what was left out, what is new, or what a repeat did.")
+    new: list[NewThing] | None = Field(default=None, description=NEW_THINGS)
 
 
 @functools.cache
@@ -3500,6 +3595,10 @@ class ItemResult(BaseModel):
     summary: str = Field(description="What this item did, ready to quote.")
 
 
+class LoggedItemResult(ItemResult):
+    new: list[NewThing] | None = Field(default=None, description=NEW_THINGS)
+
+
 class NoteItemResult(BaseModel):
     """A note's row in the answer to write_log with items: what it is and does, or with sharing off or notes off its saved and
     message alone (services/memory.py)."""
@@ -3543,7 +3642,7 @@ class ItemsResult(BaseModel):
 class LoggedItemsResult(ItemsResult):
     """write_log's answer to items, which may hold notes."""
 
-    results: list[ItemResult | NoteItemResult] = Field(description="With items: one row an item, in the order sent.")
+    results: list[LoggedItemResult | NoteItemResult] = Field(description="With items: one row an item, in the order sent.")
 
 
 class HeldSets(BaseModel):  # built by services/slips.py

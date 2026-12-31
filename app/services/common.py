@@ -145,6 +145,8 @@ KIND_LABELS = {
     "day": ("kind of day", "the id that logging it returned, or one from read_log"),
     "event": ("logged event", "the id that logging it returned, or one from read_log"),
     "number": ("logged number", "the id that logging it returned, or one from read_log"),
+    "taken": ("something you took or did", "the id that logging it returned"),
+    "thing": ("something you track", "the id that an answer to write_log gave"),
     "saved_food": ("saved food", "the id that save_food returned, or one from find_food"),
     "routine": ("routine", "the id that save_routine returned, or one from get_routines"),
     "program": ("program", "the id that save_program returned, or one from get_routines"),
@@ -1132,7 +1134,7 @@ def new_set(row) -> LiftSet:
 
 # ---------------------------------------------------------------- an entry's note
 
-NOTED = ("lift_session", "cardio_entry", "bodyweight", "measurement", "food_entry", "climb", "day", "event", "number")
+NOTED = ("lift_session", "cardio_entry", "bodyweight", "measurement", "food_entry", "climb", "day", "event", "number", "taken")
 NOTE_LEFT_OUT = " The note sent with it was not added: add it with edit_entry."
 
 

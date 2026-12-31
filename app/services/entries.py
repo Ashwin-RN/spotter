@@ -136,7 +136,7 @@ from datetime import timedelta, timezone
 from typing import NamedTuple
 
 from sqlalchemy import Index, or_, select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import object_session, selectinload
 
 from app import db, details, fitness_store, formatting, lifting, links, metrics, reading, rules, shapes, users
 from app.fitness_store import (
@@ -148,8 +148,8 @@ from app.measure_store import Event
 from app.models import CLAUDE_CAN, IMPORTED, Exercise, User
 from app.rules import error, quote
 from app.services import (
-    body, cardio, context_activity, day_facts, food, goals, happened, labels, lifts, measure, measurements, programs, routines, slips,
-    targets, things, usda, weight,
+    amounts, body, cardio, context_activity, day_facts, food, goals, happened, holding, labels, lifts, measure, measurements, programs,
+    routines, slips, taken, targets, things, tracked, usda, weight,
 )
 from app.services.common import (
     KIND_LABELS, changed_by, check_by, check_data, check_write_limit, dedupe_key, entry_changed, exercises, first_version, keep_version,
@@ -158,6 +158,7 @@ from app.services.common import (
 )
 from app.services.goals import goal_dict
 from app.services.lifts import session_dict
+from app.thing_store import Tally, Thing, amounts_of, replace as replace_amounts, said as amount_said
 from app.weight_store import Weight
 
 # What an edit may change, per kind. Every other field is refused.
@@ -165,13 +166,13 @@ EDITABLE = {
     "lift_session": ("date", "notes", "sets", "set_details", "details"),
     "bodyweight": ("date", "kg"),
     "measurement": ("date", "value"),
-    "food_entry": ("date", "meal", "description", "kcal", "protein_g", "carbs_g", "fat_g", "portion", "servings", "grams"),
+    "food_entry": ("date", "meal", "description", "kcal", "protein_g", "carbs_g", "fat_g", "portion", "servings", "grams", "holds"),
     "cardio_entry": ("date", "exercise", "minutes", "distance_km", "incline_pct", "speed_kmh", "avg_hr",
                      "machine_kcal", "notes", "details"),
 }
 # Two more, with their fields. A refusal of a kind does not name them.
 OWN_EDIT = {"climb": context_activity.CLIMB_FIELDS, day_facts.KIND: day_facts.CAN_CHANGE,
-            **{shape: row.fields for shape, row in happened.CHANGES.items()}}
+            **{shape: row.fields for shape, row in happened.CHANGES.items()}, taken.KIND: taken.CAN_CHANGE}
 
 
 def editable(kind: str) -> tuple:
@@ -240,7 +241,12 @@ def entry_kinds() -> dict[str, type]:
 def _deletable() -> dict[str, type]:
     """What delete_entry and restore_entry take, in the order a refusal names them."""
     return {**entry_kinds(), "saved_food": SavedFood, "routine": Routine, "program": Program, "climb": Climb,
-            day_facts.KIND: day_facts.Said, **happened.MODELS}
+            day_facts.KIND: day_facts.Said, **happened.MODELS, taken.KIND: Tally, tracked.KIND: Thing}
+
+
+# The kinds that are no entry of a day: their own module looks at an edit, changes one, undoes that and deletes one, and says what an
+# answer tells. The opening of each call, its checks and its preview are every kind's.
+OWN_WAY = {tracked.KIND: tracked}
 
 
 def _readable() -> dict[str, type]:
@@ -264,16 +270,20 @@ def entry_dict(row) -> dict:
         return day_facts.view(row)
     if isinstance(row, happened.ROWS):
         return happened.view(row)
+    if isinstance(row, Tally):
+        return taken.view(row)
+    if isinstance(row, Thing):
+        return tracked.view(row)
     if isinstance(row, LiftSession):
         return session_dict(row)
     if isinstance(row, Goal):
         return goal_dict(row)
     if isinstance(row, FoodEntry):
-        return {**food.entry_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
+        return {**food.entry_dict(row), **holding.of_each(object_session(row), [row])[row.id], "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
     if isinstance(row, CardioEntry):
         return cardio.cardio_dict(row)
     if isinstance(row, SavedFood):
-        return {**food.food_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
+        return {**food.food_dict(row), **holding.of_each(object_session(row), [row])[row.id], "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
     if isinstance(row, Routine):
         return {**routines.routine_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
     if isinstance(row, Program):
@@ -288,6 +298,8 @@ def _links(row) -> dict:
         return {"foods": links.page("foods")}
     if isinstance(row, (Routine, Program)):
         return {"routines": links.page("routines")}
+    if isinstance(row, Thing):
+        return {"today": links.page("today")}
     return {"day": links.page("day", date=row.date)}
 
 
@@ -377,6 +389,9 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
             return refused
         if model is Event and (conflict := measure.removable(s, row)):
             return conflict
+        own_way = _model(OWN_WAY, kind)
+        if own_way and (used := own_way.kept_from(row)):
+            return used
         fresh = by == "claude" and _just_logged(row)
         changers = changed_by(s, row) if fresh else set()
         fresh = fresh and changers <= {"claude"}  # one the person has changed since is their own hand's
@@ -396,10 +411,11 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
                                       "entry": entry_dict(row), "confirm": code,
                                       "note": MISMATCH_NOTE if confirm is not None else CHANGED_NOTE if fresh else PREVIEW_NOTE},
                                      row, user)
-        remove(s, row, by)
+        own_way.delete(row, by) if own_way else remove(s, row, by)
         stands = _stands_again(s, row, by) if undo else False
         out = {"kind": kind, "id": row.id, "deleted": True, "entry": entry_dict(row),
-               "note": (DROPPED_NOTE if _said_of_themselves(model) else DELETED_NOTE) + (STANDS_NOTE if stands else "")}
+               "note": own_way.gone(row) if own_way else
+               (DROPPED_NOTE if _said_of_themselves(model) else DELETED_NOTE) + (STANDS_NOTE if stands else "")}
         return _with_summary({**out, "dry_run": False} if by == "claude" else out, row, user)
 
 
@@ -409,14 +425,20 @@ def _just_logged(row) -> bool:
 
 
 def _only_estimated_since(s, row) -> bool:
-    """Whether all that an assistant changed since a food was logged is its own estimate of a macro nobody gave (food.py's note
-    asks for it): what the person said stands as it was, so the food is still "that". A figure that was there and moved, a
-    note, a portion or another day is a change."""
-    if not isinstance(row, FoodEntry) or not row.macros_estimated:
+    """Whether all that an assistant changed since a food was logged is its own estimate of a macro nobody gave, or of something else
+    it holds (food.py's note asks for both): what the person said stands as it was, so the food is still "that". A figure that was
+    there and moved, a note, a portion or another day is a change."""
+    if not isinstance(row, FoodEntry):
         return False
     was, now = first_version(s, row), version_of(row)
     moved = {name for name in now if name not in ("revision", "updated_at", "dedupe_key") and now[name] != was.get(name)}
-    return moved <= {*rules.MACROS, "macros_estimated"} and all(was.get(name) is None for name in moved)
+    if moved and not row.macros_estimated:
+        return False
+    held = [amount_said(one) for one in amounts_of(s, [row])[row.id]]
+    known = [one for one in was.get("amounts", []) if one["value"] is not None]
+    return (moved <= {*rules.MACROS, "macros_estimated"} and all(was.get(name) is None for name in moved)
+            and all(one in held for one in known)
+            and all(one in known or one["value"] is None or one["source"] in amounts.ESTIMATED for one in held))
 
 
 def _stands_again(s, row, by) -> bool:
@@ -541,6 +563,10 @@ def entry_words(row, today, units=None) -> str | None:
         return f"{formatting.day(row.date, today)}: {day_facts.sentence(row)}"
     if isinstance(row, happened.ROWS):
         return happened.sentence(row, today)
+    if isinstance(row, Tally):
+        return taken.sentence(row, today)
+    if isinstance(row, Thing):
+        return tracked.sentence(row)
     return None
 
 
@@ -569,7 +595,7 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
         if refused:
             return refused
         if truthy(undo_edit):
-            return _undo_edit(s, user, row, by)
+            return _undo_edit(s, user, kind, row, by)
         if row.deleted_at is None:
             return error("not_deleted", "This entry is not deleted, so there is nothing to restore.",
                          ROUTINE_LIVE if kind in ("routine", "program") else
@@ -584,6 +610,9 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
             taken = DAY_TAKEN[kind](s, row, row.date, "then restore this one again")
             if taken:
                 return taken
+        no_way_in = things.no_way_in(s, row)
+        if no_way_in:
+            return no_way_in
         replaced = []
         for columns in _live_unique(model):
             replaced += list(s.scalars(select(model).where(
@@ -604,6 +633,8 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
         if replaced:
             out["note"] = ("Restored. It took the place of the live entry for the same day, which is now deleted: "
                            "restore_entry with that id swaps them back.")
+        elif kind in OWN_WAY:
+            out["note"] = OWN_WAY[kind].back(row)
         return out
 
 
@@ -636,13 +667,15 @@ def _row_for(s, user: User, by, model, kind: str, entry_id, revision=None, drawn
     return (None, stale) if stale else (row, None)
 
 
-def _undo_edit(s, user: User, row, by) -> dict:
+def _undo_edit(s, user: User, kind: str, row, by) -> dict:
     """restore_entry with undo_edit, under the lock and after the opening: a live entry goes back to its
     newest kept version, and what it held is kept as a version in turn (why undo). See the module notes."""
     err = check_by(by)
     if err:
         return err
-    user_id, model, kind = user.id, type(row), fitness_store.kind_of(row)
+    if kind in OWN_WAY:
+        return OWN_WAY[kind].undo(s, row, by)
+    user_id, model = user.id, type(row)
     version = newest_version(s, row)
     editor = EDITORS.get(kind, "edit_entry")
     if version is None:
@@ -727,7 +760,7 @@ def _label(kind: str) -> str:
 
 def _shown(field: str, value, row, today, units) -> str:
     """One stored value in an edit summary, through the formatter. A number is said with its unit, in the
-    person's setting; a date is the page form (D13); a food's words are quoted. Never called on an empty value: the summary says "cleared" or "set to"."""
+    person's setting; a date is the page form (D13); a food's words and those for one of a thing are quoted. Never called on an empty value: the summary says "cleared" or "set to"."""
     if isinstance(row, happened.ROWS):
         return happened.shown_field(field, value, row, today)
     if field == "date":
@@ -736,9 +769,11 @@ def _shown(field: str, value, row, today, units) -> str:
         return measurements.shown(row.kind, value)
     if field == "state":
         return shapes.shown(row.name, value)
+    if field == "count":
+        return formatting.amount(value, None)
     if isinstance(value, bool):
         return "yes" if value else "no"
-    if field in ("description", "portion"):
+    if field in ("description", "portion", "form"):
         return f"'{quote(value)}'"
     if _quantity(field) and isinstance(value, (int, float)):
         return formatting.show(value, _quantity(field), units=units)
@@ -787,7 +822,12 @@ class Edit:
     worked_out: set = made(default_factory=set)  # the changed fields nobody sent
     gone: list = made(default_factory=list)  # the sets taken out that had details (details.Set)
     note: str | None = None
+    stated: set = made(default_factory=set)  # the numbers of a food that stay for a new amount, as note says
     ends: str | None = None  # a sentence after the summary
+    moves: dict = made(default_factory=dict)  # what a new amount of the entry makes of the amounts it holds (amounts.moved)
+    plan: amounts.Plan | None = None  # what is written of the amounts it holds
+    held_note: str | None = None  # what the note says of the amounts, for an answer of several
+    brought: list = made(default_factory=list)  # the things nobody had before it (holding.news)
 
     def miles(self) -> bool:
         return any(sent(self.sent.get(f)) for f in ("distance_mi", "speed_mph"))
@@ -911,8 +951,16 @@ def _confirmed(e: Edit) -> set:
     return kcal | (_all_macros(row, new) if row.macros_estimated is True else set())
 
 
-def _names(fields) -> str:
-    return " and ".join(["kcal"] * ("kcal" in fields) + [food.MACRO_NAMES[m] for m in rules.MACROS if m in fields])
+def _names(fields, held=()) -> str:
+    """The numbers of a food in words. held: the names of what else it holds."""
+    return " and ".join([*["kcal"] * ("kcal" in fields), *(food.MACRO_NAMES[m] for m in rules.MACROS if m in fields),
+                         *(quote(name) for name in held)])
+
+
+def _stated(fields, held=()) -> str:
+    """That these stay for another amount, as the person stated them."""
+    names = _names(fields, held)
+    return STATED_NOTE.format(what=names if fields else holding.start(names))
 
 
 def _amount(e: Edit) -> dict | None:
@@ -928,14 +976,18 @@ def _amount(e: Edit) -> dict | None:
                                       f"{of[0]}.", f"Send {of[0]} with the new amount, and Spotter works the numbers out.")
     guesses = {f for f in ("kcal",) if row.estimated} | {
         m for m in rules.MACROS if row.macros_estimated and getattr(row, m) is not None}
-    if guesses - numbers:
-        lacks = _names(guesses - numbers)
+    held = [(one, thing) for one, thing in holding.held(e.s, row) if one.value is not None]
+    sent_too = amounts.answered(e.s, row, e.new.get("holds", []))
+    guessed = {thing.name: thing.id in sent_too for one, thing in held if one.source in amounts.ESTIMATED}
+    if guesses - numbers or not all(guessed.values()):
+        lacks = _names(guesses - numbers, [name for name, came in guessed.items() if not came])
         return error("invalid_field", f"The portion was sent with no new {lacks}: what is stored is an estimate for the old one.",
-                     f"Send portion with a new estimate of {_names(guesses)} for it, and estimated true. Say that it is an "
+                     f"Send portion with a new estimate of {_names(guesses, guessed)} for it, and estimated true. Say that it is an "
                      "estimate.")
     stated = {f for f in ("kcal", *rules.MACROS) if getattr(row, f) is not None} - guesses - numbers
     if stated and not of:
-        e.note = STATED_NOTE.format(what=_names(stated))
+        e.note, e.stated = _stated(stated), stated
+    e.moves = {one.id: None for one, thing in held if thing.name not in guessed}
     return None
 
 
@@ -962,6 +1014,8 @@ def _new_amount(e: Edit, of: tuple | None, sent_as: list[str], numbers: set) -> 
     if amount == getattr(row, field):
         return None
     values, stays, errors = food.reworked(e.s, row, amount)
+    e.moves, err = amounts.moved(e.s, row, getattr(row, field), amount, not food.by_its_food(e.s, row))
+    errors += [err] if err else []
     if errors:
         return rules.combine(errors)
     if row.portion is not None and "portion" not in e.new:  # the words for the amount before are not true of this one
@@ -970,7 +1024,7 @@ def _new_amount(e: Edit, of: tuple | None, sent_as: list[str], numbers: set) -> 
     e.new |= values
     e.worked_out = set(values)
     if stays:
-        e.note = STATED_NOTE.format(what=_names(stays))
+        e.note, e.stated = _stated(stays), set(stays)
     return None
 
 
@@ -1029,13 +1083,48 @@ def _day_said(e: Edit) -> None:
     e.ends = day_facts._clash_of(e.s, e.user.id, e.row, e.today)
 
 
+def _planned(e: Edit) -> dict | None:
+    """What was sent of the amounts, as the entry will hold them. No check that refuses comes after it but a day's, and that is
+    before anything is set: the things it names are made here."""
+    if "holds" not in e.new and not e.moves:
+        return None
+    told, had = e.new.get("holds", []), holding.before(e.s, e.user.id)
+    count, err = food.measured(e.row, told, e.new) if isinstance(e.row, FoodEntry) else (e.new.get("count"), None)
+    e.plan, err = (None, err) if err else amounts.planned(e.s, e.row, told, count=count, moves=e.moves)
+    if err:
+        return err
+    e.old.setdefault("holds", _held(e.row, "holds"))
+    e.new["holds"] = holding.after(e.s, e.row, e.plan) if e.plan.new else e.old["holds"]
+    news, e.brought = holding.news(e.s, e.user.id, had)
+    stated = list(dict.fromkeys(holding.read_as(e.s, e.s.get(Thing, one.thing_id)).name for one in e.plan.stated))
+    if stated:
+        e.note = None
+    e.held_note = holding.said(_stated(e.stated, stated) if stated else "", holding.stays(e.s, e.plan.wrote.kept),
+                               holding.left_out(e.row, told, e.plan.wrote.elsewhere), news).get("note")
+    e.note = holding.said(e.note, e.held_note).get("note")
+    return None
+
+
+def _of_food(e: Edit) -> dict | None:
+    return _amount(e) or _planned(e)
+
+
+def _of_taken(e: Edit) -> dict | None:
+    """What it holds goes by the count."""
+    if e.new.get("count", e.row.value) != e.row.value:
+        e.moves, err = amounts.moved(e.s, e.row, e.row.value, e.new["count"], True)
+        if err:
+            return err
+    return _planned(e)
+
+
 # Every table an entry is edited in. The key a food is logged under is its whole set's (of_set): an edit that leaves what
 # the food is, such as its notes or portion, leaves the key too, so the same set sent again is still found.
 EDITS = {
     LiftSession: Own("sessions", _session_key, check=_sets_wait, settle=_went, note=SESSION_NOTE),
     CardioEntry: Own("cardio sessions", _cardio_key, check=_speed, settle=_estimated),
-    FoodEntry: Own("meals", _food_key, of_set=_food_key, beside=(("estimated", ("kcal", *rules.MACROS)),),
-                   works=_amount, confirms=_confirmed, says=_food_said, settle=_marks),
+    FoodEntry: Own("meals", _food_key, of_set=_food_key, beside=(("estimated", ("kcal", *rules.MACROS)), ("per", "holds")),
+                   works=_of_food, confirms=_confirmed, says=_food_said, settle=_marks),
     Weight: Own("weigh-ins", lambda row: body.weigh_in_key(row.date, row.kg), check=weight.waits, settle=weight.note_sent),
     Event: Own("measurements", lambda row: measure.key(row.date, row.kind, row.value, row.mode, row.occurred_at),
                beside=(("unit", "value"),), once=measure.once, fits=measure.fits, settle=measure.note_sent, tells=measure.told),
@@ -1044,6 +1133,7 @@ EDITS = {
                          once=lambda row: (day_facts.Said.name == row.name, day_facts.Said.on_date == row.date)),
     **{happened.MODELS[shape]: Own(happened.NOUNS[shape], happened.key, beside=row.beside, check=row.check, settle=row.settle,
                                    checks=row.checks) for shape, row in happened.CHANGES.items()},
+    Tally: Own("entries", taken.key_of, beside=(("per", "holds"),), works=_of_taken),
 }
 
 
@@ -1133,6 +1223,11 @@ def _still_fits(e: Edit, kind: str) -> dict | None:
                           for one in err.get("errors", [err])]) if err else None
 
 
+def _holds(e: Edit, value) -> tuple:
+    told, errors = amounts.sent(value, e.sent.get("per"))
+    return (None, rules.combine(errors)) if errors else (told, None)
+
+
 def _state(e: Edit, value) -> tuple:
     state, err = day_facts._state(shapes.named(e.row.name), value)
     return (state.word if state else None), err
@@ -1158,6 +1253,9 @@ CHECKS = {
     "portion": lambda e, value: rules.portion(value),  # as a log reads it: no portion clears it (logic-audit.md, R6)
     **{name: lambda e, value, check=check: check(value) for name, check in context_activity.CLIMB_CHECKS.items()},
     "state": _state,
+    "form": lambda e, value: things.line(value, "form") if sent(value) else (None, None),
+    "holds": _holds,
+    "count": lambda e, value: amounts.number(value, "count"),
 }
 
 
@@ -1172,10 +1270,12 @@ def _held(row, field: str):
         return lifts.set_rows(row)
     if field == "details":
         return details.load(row.details)
+    if field == "holds":
+        return holding.of(object_session(row), row)
     return int(row.kcal) if field == "kcal" else getattr(row, COLUMN.get(field, field))
 
 
-COLUMN = {"state": "word"}  # the fields whose column has another name
+COLUMN = {"state": "word", "form": "word", "count": "value"}  # the fields whose column has another name
 
 
 def _note(kind):
@@ -1197,7 +1297,7 @@ def _not_editable(kind) -> dict | None:
                      "Use save_routine with the same name and the whole routine.")
     if kind == "program":
         return error("unknown_kind", "A program is not edited here.", "Use save_program with the whole program.")
-    if _model(_deletable(), kind) not in EDITS:
+    if _model(_deletable(), kind) not in EDITS and _model(OWN_WAY, kind) is None:
         return error("unknown_kind", f"'{quote(kind)}' is not a kind of entry that can be edited.",
                      f"Use one of: {', '.join(EDITABLE)}.")
     return None
@@ -1309,11 +1409,14 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
     if refused is not None:
         return refused
     changes, err = check_data(changes)
-    err = err or check_by(by) or _misread(kind, changes)
+    own_way = _model(OWN_WAY, kind)
+    err = err or check_by(by) or (own_way.misread(changes) if own_way else _misread(kind, changes))
     if err:
         return err
     with db.session_scope() as s:
         user, row, refused = _opened(s, user_id, by, _deletable()[kind], kind, entry_id, changes.get("revision"), drawn_at)
+        if own_way and not refused:
+            return own_way.edit(s, user, row, changes, by)
         return refused or _edit(s, user, kind, row, changes, by, approved)
 
 
@@ -1424,7 +1527,8 @@ def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False)
             return refused
         parts, was = own.says(e), own.of_set(row)
         new = labels.new_words(s, user.id, _all_said(e, e.new), _all_said(e, e.old))
-        keep_version(s, row, by)  # every check has passed and something changes: the row as it stands is kept
+        # Every check has passed and something changes: the row as it stands is kept.
+        keep_version(s, row, by, of_amounts="holds" in e.changed)
         _set(e, times)
         own.settle(e)
         s.flush()
@@ -1433,12 +1537,14 @@ def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False)
         if row.logged_by != IMPORTED and (was is None or own.of_set(row) != was):
             row.dedupe_key = own.key(row)
         s.flush()
-        out["after"] = entry_dict(row)
+        out["after"] = entry_dict(row) | ({"new": e.brought} if e.brought else {})
         summary = " ".join(filter(None, (f"{_label(kind)} changed: {'. '.join(parts)}.", e.ends, new)))
         out |= {"new_words": new} if new else {}
     out |= {"summary": summary, "links": {"day": links.page("day", date=row.date)}, **own.tells(s, row)}
     if note := e.note or own.note:
         out["note"] = note
+    if e.held_note:
+        out["held_note"] = e.held_note
     return with_units_note(out, user, e.pounds(), e.miles())
 
 
@@ -1463,6 +1569,8 @@ def _set(e: Edit, times: dict) -> None:
                 x.details = details.dump(set_said(now))
         elif field == "details":
             row.details = details.dump(e.new[field])
+        elif field == "holds":
+            replace_amounts(e.s, row, e.plan.gone, e.plan.new)
         elif field == "exercise":
             row.exercise_id, row.exercise = e.new["exercise"].id, e.new["exercise"]
         else:
@@ -1490,6 +1598,8 @@ def _said(e: Edit, field: str) -> str:
         return _said_now("details", old, new, units)
     if field == "notes":
         return "notes changed"
+    if field == "holds":
+        return holding.moved(old, new)
     if field == "exercise":
         return f"{FIELD_WORDS[field]} from {old.name} to {new.name}"
     shown = lambda v: _shown(field, v, e.row, e.today, units)  # noqa: E731

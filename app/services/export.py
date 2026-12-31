@@ -404,7 +404,7 @@ AMOUNT_COLUMNS = ("date", "of", "thing", "value", "unit", "source", "said_value"
 THINGS_FILE = """  things.csv          what you take or follow: its name, the other names you use for it, its unit,
                       its sort, whether you follow it, and the thing it was joined to. sort is own
                       for what you take or do, and substance for what a food or a pill holds.
-                      followed is no, taken for what you take alone, or all for food too
+                      followed is no, taken for only what you take, or all for food too
 """
 TAKEN_FILE = """  taken.csv           each time you took or did one: the day, what it was, how many, its form in
                       your own word, such as scoop, and your note

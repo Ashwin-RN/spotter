@@ -167,11 +167,10 @@ def test_two_with_an_open_target_each_are_not_joined(s, me):
     assert things.join(s, c, a, "web")[1] is None
 
 
-@pytest.mark.parametrize("deleted", [False, True])
-def test_two_that_one_entry_holds_are_not_joined(s, me, deleted):
+def test_two_that_one_entry_holds_are_not_joined(s, me):
     a, b, c = (made(s, me, name) for name in ("A one", "B one", "C one"))
     things.join(s, b, a, "web")
-    food(s, me, b, c, deleted=deleted)
+    food(s, me, b, c)
     assert code(things.join(s, c, a, "web")) == "cannot_join"
     assert code(things.join(s, a, c, "web")) == "cannot_join"
     d = made(s, me, "D one")

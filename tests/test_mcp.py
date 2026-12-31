@@ -741,10 +741,10 @@ def test_the_arguments_are_typed_parameters(http):
     assert list(schemas["log_food"]["properties"]) == ["entries", "date", "allow_repeat", "key"]
     assert list(schemas["log_food"]["$defs"]["FoodEntryIn"]["properties"]) == [
         "description", "meal", "kcal", "estimated", "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated",
-        "saved_food_id", "servings", "usda_fdc_id", "grams"]  # macros-and-asking.md: the five after estimated
+        "saved_food_id", "servings", "usda_fdc_id", "grams", "holds", "per", "id"]  # macros-and-asking.md: the five after estimated
     assert list(schemas["save_food"]["properties"]) == ["name", "serving_label", "kcal_per_serving", "estimated", "grams_per_serving",
                                                         "protein_g_per_serving", "carbs_g_per_serving",
-                                                        "fat_g_per_serving", "macros_estimated", "items", "key"]
+                                                        "fat_g_per_serving", "macros_estimated", "items", "holds", "key"]
     assert schemas["save_food"]["required"] == ["name"]  # serving_label and kcal_per_serving: a relaxation only
     assert list(schemas["log_cardio"]["properties"]) == [
         "exercise", "minutes", "date", "distance_km", "distance_mi", "incline_pct", "speed_kmh", "speed_mph", "avg_hr",
@@ -776,7 +776,8 @@ MET_ELSEWHERE = {
                  "unread_constraints", "earlier_targets"},
     # first_log comes with an account's first entry alone: test_calls_first_log.py
     "log_lifts": {"held", "next_step", *OFFERED_ONCE}, "log_bodyweight": OFFERED_ONCE, "log_cardio": OFFERED_ONCE,
-    "log_measurement": {"first_log", *OFFERED_ONCE}, "log_food": {"first_log", *OFFERED_ONCE},
+    "log_measurement": {"first_log", *OFFERED_ONCE}, "log_food": {"first_log", "changed", "new", *OFFERED_ONCE},  # test_food_holds.py
+    "save_food": {"note", "new"},  # test_saved_food_holds.py
 }
 
 
@@ -2634,7 +2635,7 @@ REPLY_PARAGRAPH = (
 PLAN_LINE_SENTENCE = ("Where a goal carries plan_line, say it as written, and do not also quote latest, "
                       "should_be_today or ahead_by.")
 # The estimate sentence, with the one exception the food rule makes (stage 6 step 3).
-ESTIMATE_SENTENCE = "Quote Spotter's numbers; never estimate your own, except a food's kcal, as the food rule says."
+ESTIMATE_SENTENCE = "Quote Spotter's numbers; never estimate your own, except what a food or a pill holds, marked as an estimate."
 
 
 def test_the_instructions_carry_the_reply_paragraph():

@@ -503,7 +503,7 @@ def test_the_read_me_of_the_download_says_what_the_three_files_hold(make_user):
     for words in (
             "things.csv what you take or follow: its name, the other names you use for it, its unit, its sort, whether you follow it, "
             "and the thing it was joined to. sort is own for what you take or do, and substance for what a food or a pill holds. "
-            "followed is no, taken for what you take alone, or all for food too taken.csv",
+            "followed is no, taken for only what you take, or all for food too taken.csv",
             "taken.csv each time you took or did one: the day, what it was, how many, its form in your own word, such as scoop, and "
             "your note amounts.csv",
             "goal, routine or the program held before each edit or undo, an exercise or a name of your own, something you take or "
@@ -560,4 +560,4 @@ def test_the_import_page_says_of_each_file_that_it_is_not_brought_in(page, make_
     files = export.export_data(user_id)["files"]
     for name in THINGS_FILES:
         said = page.read(zipped({name: files[name], "bodyweight.csv": files["bodyweight.csv"]}), name="export.zip")["said"]
-        assert "Not imported: what you take and what it holds." in said, (name, said)
+        assert "Not imported: what you take or do, and what it and your food hold." in said, (name, said)

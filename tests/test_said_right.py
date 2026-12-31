@@ -59,7 +59,7 @@ def test_an_average_in_grams_has_1_decimal(uid, today):
     for n, grams in enumerate((100.3, 101.5, 104.8)):
         eat(uid, today - timedelta(days=n), protein_g=grams)
     out = ok(services.get_data(uid, {"area": "food", "totals": {"protein_g": ["avg"]}}))
-    assert out["totals"]["values"] == [102.2]
+    assert out["totals"]["values"] == [102.2, 102.2]
     assert compare.quantity("protein", True) == "grams_avg" and compare.quantity("protein") == "grams"
     assert formatting.show(102.18, "grams_avg") == "102.2 g" and formatting.show(102, "grams_avg") == "102 g"
 

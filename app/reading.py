@@ -106,13 +106,15 @@ EDIT = {
     "bodyweight": Shape((*_ENTRY, "date", "kg", "lb", "weight", "notes")),
     "measurement": Shape((*_ENTRY, "date", "value", "notes")),
     "food": Shape((*_ENTRY, "date", "meal", "description", "kcal", "estimated", "protein_g", "carbs_g", "fat_g",
-                   "portion", "grams", "servings", "notes")),
+                   "portion", "grams", "servings", "notes", "details"), ("holds", "per")),
     "cardio": Shape((*_ENTRY, "date", "exercise", "minutes", "distance_km", "distance_mi", "distance", "incline_pct",
                      "speed_kmh", "speed_mph", "avg_hr", "machine_kcal", "notes", "details"), level=log_shape.level_of("cardio")),
     "climb": Shape((*_ENTRY, "date", "scale", "grade", "attempts", "completed", "notes", "details"), level=log_shape.level_of("climb")),
     "day": Shape((*_ENTRY, "date", "state", "notes")),
     "event": Shape((*_ENTRY, "date", "word", "until", "notes")),
     "number": Shape((*_ENTRY, "date", "word", "value", "moment", "method", "notes")),
+    "taken": Shape((*_ENTRY, "date", "notes", "details"), ("count", "form", "holds", "per")),
+    "thing": Shape((*_ENTRY, "details"), ("name", "same_as", "follow", "form", "holds", "per")),
     "context": Shape((*_ENTRY, "text", "about", "lasts", "note_kind", "unsaid", "date", "state", "subject", "exercise",
                       "body_region", "for_date", "until")),
 }
@@ -158,6 +160,8 @@ NAMES = {
     "day": _EVERY,
     "event": _EVERY,
     "number": _EVERY,
+    "taken": _EVERY,
+    "thing": _EVERY[1:],
     "context": (("kind", "note_kind"), ("exercise", "movement"), ("text", "notes", "note"), ("date", "effective_on"),
                 ("entry_id", "id")),
     "figures": (("over", "period", "time", "timeframe", "time_frame", "time_range", "date_range", "range", "since", "last"),),
@@ -273,6 +277,7 @@ LISTS = {
 # A test's unit by its one name, where it is one of UNIT_WORDS. Any other goes on as it was sent (services/happened.py).
 LISTS["number"] |= {"moment": _list(shapes.MOMENTS), "unit": {
     said: unit for what in _ALONE for said, unit in _UNIT_OF[what].items() if unit != "st_lb"}}
+LISTS["thing"] = {"unit": {key(said): "g" for said in UNIT_WORDS["grams"]["g"]}}
 # Every field that is no closed list. kind at the top is read by its own words, above.
 NO_LIST = frozenset((
     "date", "notes", "allow_repeat", "key", "parts", "entry_id", "revision", "sets", "new_session", "session_id", "own",
@@ -281,7 +286,8 @@ NO_LIST = frozenset((
     "machine_kcal", "occurred_at", "end", "set_details", "details", "kg", "lb", "proposal", "entries", "value",
     "description", "kcal", "estimated",
     "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams",
-    "text", "about", "unsaid", "body_region", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed", "word", "method"))
+    "text", "about", "unsaid", "body_region", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed", "word", "method",
+    "id", "name", "count", "form", "holds", "per", "follow", "same_as"))
 
 
 def word(kind: str, field: str, value) -> str | None:
@@ -893,6 +899,11 @@ def of_its_item(problem: dict) -> dict:
             "field": problem["field"].removeprefix(f"{place}.")}
 
 
+def edited(kind) -> Shape | None:
+    """What an edit of a kind takes, by log's word for it or by the one of its entries. None: no kind of an edit."""
+    return EDIT.get(_EDITED.get(kind))
+
+
 def details_of(kind) -> tuple | None:
     """The fields of details that log takes for a kind as sent, or None when it names none."""
     found = _kind_of("log", kind)[1]
@@ -900,12 +911,13 @@ def details_of(kind) -> tuple | None:
 
 
 def named_otherwise(function: str, call: dict, name) -> bool:
-    """Whether a name is another name of a field the call's kind takes, so a null under it can mean that field."""
+    """Whether a name is another name of a field the call's kind takes, or one an edit takes in details, so a null under it can mean
+    that field."""
     kind = _kind_of(function, call.get("kind"))[1] if function in ("log", "edit_entry") else None
     if kind is None:
         return False
     read = _Call(function, kind, {})
-    if key(name) in read.names or read.said_at("top", name) is not None:
+    if function == "edit_entry" and name in EDIT[kind].details or key(name) in read.names or read.said_at("top", name) is not None:
         return True
     return _NUMBER_NAMES.get(key(name), (None,))[0] in {what for what, _ in read.measured}
 
@@ -953,7 +965,8 @@ def without_nulls(function: str, sent: dict, clears, holders=()) -> dict:
     of a field that a null clears (clears(kind) names them), under any name of it. It stays, once, and only while the
     kind has such a field and nothing else in the call gives the same thing a value. holders: the fields that hold a
     list or an object, which may come as JSON text. In an edit a null under the name of something said of a set, in its
-    list, or of the whole, in details, says that it is cleared, and stays. sent is never changed."""
+    list, or of the whole, in details, says that it is cleared, and stays, and so does a kind's own field there that one
+    clears. sent is never changed."""
     def one(call):
         said = sent.get("kind") if _blank(call.get("kind")) else call["kind"]  # an item's may be said once beside them
         thing, fields = _things(function, said)
@@ -963,8 +976,9 @@ def without_nulls(function: str, sent: dict, clears, holders=()) -> dict:
         for name in sorted((n for n, value in call.items() if value is None), key=lambda n: n not in (fields or ())):
             if thing(name) in clearing - given:
                 kept.setdefault(thing(name), name)
-        level = EDIT[kind].level if (kind := _kind_of(function, said)[1] if function == "edit_entry" else None) else None
-        whole = frozenset(_by_level(level))
+        kind = _kind_of(function, said)[1] if function == "edit_entry" else None
+        own = EDIT[kind] if kind else Shape(())
+        whole = frozenset(_by_level(own.level)) | {key(name) for name in set(own.details) & set(clears(said))}
         of_a_set = SAID_OF_A_SET if kind == "lifts" else frozenset()
         return {name: value if value is None else _held(name, value, holders, whole if name == "details" else of_a_set)
                 for name, value in call.items()

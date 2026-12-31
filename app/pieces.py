@@ -168,10 +168,6 @@ NOT_KEPT: dict[str, str] = {
     "heart-rate-variability": "Spotter keeps no heart rate variability.",
     "blood-pressure": "Spotter keeps no blood pressure.", "body-fat": "Spotter keeps no body fat figure.",
     "muscle-mass": "Spotter keeps no muscle mass figure.",
-    "fibre": "Spotter keeps kcal, protein, carbs and fat of food, and no fibre.",
-    "sugar": "Spotter keeps kcal, protein, carbs and fat of food, and no sugar.",
-    "salt": "Spotter keeps kcal, protein, carbs and fat of food, and no salt.",
-    "alcohol": "Spotter keeps no alcohol figure.", "caffeine": "Spotter keeps no caffeine figure.",
     "blood-sugar": "Spotter keeps no blood sugar.", "heart-rate-zones": "Spotter keeps no heart rate zones.",
     "cycling-power": "Spotter keeps no power figure for a ride.", "cadence": "Spotter keeps no cadence.",
     "menstrual-cycle": "Spotter keeps no menstrual cycle.",
@@ -179,8 +175,7 @@ NOT_KEPT: dict[str, str] = {
 }
 NOT_KEPT_ALSO = {"hrv": "heart-rate-variability",
                  "body fat percentage": "body-fat", "bodyfat": "body-fat", "bp": "blood-pressure",
-                 "fiber": "fibre",
-                 "sodium": "salt", "glucose": "blood-sugar", "heart rate zone": "heart-rate-zones", "watts": "cycling-power",
+                 "glucose": "blood-sugar", "heart rate zone": "heart-rate-zones", "watts": "cycling-power",
                  "menstruation": "menstrual-cycle", "period": "menstrual-cycle", "progress photos": "photos"}
 
 # What people ask for in words that name nothing here, each with what to do about it: the function that has it, the name to

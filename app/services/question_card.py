@@ -7,7 +7,8 @@ one set of figures. Nothing is worked out here but how a line is cut and how hig
 - What the person never wants brought up is not drawn either, unless they asked for it by name (by_name.py).
 - A thing carries its own goal. The goals beside a thing asked for by its name are those of it and of what it leans on
   (page_reads.with_own_goals), so a question on body weight does not draw a lift's. The words the assistant has keep every goal.
-- A line needs cards.POINTS points. With fewer it is its latest figure in words, as a thing with one entry is.
+- A line needs places.POINTS points. With fewer, what adds up over a day is the card of its days that read_log has (read_cards.by_days), and
+  anything else, as a thing with one entry, its latest figure in words.
 - A graph is never less high than a few times the least change that matters (plots._line), so a small wobble stays small.
 
 of(user_id, out, question, show, then, wanted, began)
@@ -32,7 +33,8 @@ What the answer draws is read first into its things (_part), and the parts of th
                        note: how it went, "Up 2.9 kg since 22 Dec." (Shown.went), "" for none. best: its last session is a new best.
                        sets: whether it is the one lift asked for, whose last sessions stand on the card. of: what the figures are, when the
                        name does not say it, such as an estimated max. latest: [words, day] of the figure that stands large where that is
-                       no point of the line, else None. A thing with no line has it and no points. drawn: its line (places.line), or None
+                       no point of the line, else None. A thing with no line has it and no points. drawn: its line (places.line), or None.
+                       by_days: of what adds up over a day, so that its days are counted too
         body    muscles {name: [its words, its shade]}, the answer's first one first, shades [[shade, words]]: 0 for none, then 1 to 3
         bars    rows   [{name, number, words}]
         list    rows   [text], the latest first
@@ -48,7 +50,7 @@ from types import SimpleNamespace
 
 from app import around, calllog, db, formatting, pieces, plots, users
 from app.models import User
-from app.services import bears_on, by_name, cards, common, compare, glance, goals, looks, memory, page_reads, places, subjects
+from app.services import bears_on, by_name, cards, common, compare, glance, goals, looks, memory, page_reads, places, read_cards, subjects
 
 log_ = logging.getLogger("spotter.cards")
 
@@ -97,7 +99,8 @@ def of(user_id: int, out: dict, question: str | None = None, show=None, then=Non
         title = things[0]["name"] if subjects.quiet(held.title, unsaid) else held.title
         lead, sent = subjects.without(held.lead, unsaid), {"look": sent} if (sent := look.sent()) else {}
         again = _again(ask, lambda show: by_name.with_passes(show, user_id, notes, asked_for))
-        parts = _placed(ask, held, things, lead, units, unsaid, bool(again["show"]), eat)
+        days = lambda names: read_cards.by_days(user_id, names, held.first, held.last, held.today, ask.timed)  # noqa: E731
+        parts = _placed(ask, held, things, lead, units, unsaid, bool(again["show"]), eat, days)
         return {"card": cards.worded({"parts": parts, "lines": [], **({"title": title} if len(parts) > 1 else {}), "view": view, "ask": again, **sent})} if parts else cards.NOTHING
     except Exception as error:  # noqa: BLE001 - no answer fails for its card
         log_.error("A question's card could not be worked out: %s.", calllog.crash_text(error))
@@ -254,7 +257,7 @@ def _lines(reads: list, held, unsaid, sets, units) -> list[dict]:
             one = {"show": name, "name": f"{own.said}, {row['label']}" if row["label"] else own.said,
                    "note": subjects.without(". ".join(filter(None, note)), unsaid), "best": bool(first and went and went.best), "sets": own_sets,
                    "of": "a day on average" if adds and spans and not total else (own.figure or "").replace("_", " "),
-                   "latest": weight and weight["latest"], "points": _points(points, when), "drawn": None}
+                   "latest": weight and weight["latest"], "points": _points(points, when), "drawn": None, "by_days": adds and not total}
             out.append(one)
             logged = [point for point in points if _stands(point[1], total)]
             if len(logged) < places.POINTS:
@@ -280,20 +283,24 @@ def _lines(reads: list, held, unsaid, sets, units) -> list[dict]:
 
 # ------------------------------------------------ the parts of the card (docs/contracts/card-says.md)
 
-def _placed(ask, held, parts: list[dict], lead: str, units, unsaid, moves: bool, eat: dict | None) -> list[dict]:
-    """The parts of a card, one for each thing. moves: whether another period changes what the card says. eat: how much to eat, where it was named."""
+def _placed(ask, held, parts: list[dict], lead: str, units, unsaid, moves: bool, eat: dict | None,
+            by_days: Callable[[list[str]], dict]) -> list[dict]:
+    """The parts of a card, one for each thing. moves: whether another period changes what the card says. eat: how much to eat, where it was named.
+    by_days: read_cards' of the days of this answer, asked once for all that is counted by them."""
     asked = {want.name for want in ask.wants if not want.out}
     lines: dict[str, list[dict]] = {}
     for one in (one for part in parts for one in part.get("lines", ())):
         lines.setdefault(one["show"], []).append(one)
     if asked and asked <= {*OVERALL} and ("trends" in asked or len(held.open_goals) > 1):
         return _overall("trends" if "trends" in asked else "goals", held, lines, lead, units, unsaid)
+    counted = [name for name, some in lines.items() if some[0].get("by_days")]
+    days = by_days(counted) if counted else {}
     out: dict[str, dict | None] = {}
     for part in parts:
         if part["kind"] == "line":
             for one in part["lines"]:
                 if one["show"] not in out:
-                    out[one["show"]] = _thing(one["show"], lines[one["show"]], held, units, unsaid, moves)
+                    out[one["show"]] = _thing(one["show"], lines[one["show"]], held, units, unsaid, moves, *days.get(one["show"], (None, "")))
         elif part["show"] not in out and part["show"] not in lines and not (eat and part["show"] == f"food~{pieces.TO_EAT}"):
             goal = _goals_of(part["show"], held, unsaid) if part["kind"] == "words" else []
             out[part["show"]] = _aim(part, goal, held, units) if goal else _drawing(part, lead if part is parts[0] else "")
@@ -342,8 +349,9 @@ def _sessions(name: str, held, units, unsaid) -> list[dict]:
     return out
 
 
-def _thing(name: str, lines: list[dict], held, units, unsaid, moves: bool) -> dict | None:
-    """A thing by itself: its latest figure, what it is held against, its line, and where its goals stand."""
+def _thing(name: str, lines: list[dict], held, units, unsaid, moves: bool, by_days: dict | None, met: str) -> dict | None:
+    """A thing by itself: its latest figure, what it is held against, its line, and where its goals stand. With no line, by_days, its part by
+    its days, where it has one. met: on how many of them its target was met, "" for none."""
     first, now, level = lines[0], held.now.get(name), held.level.get(name)
     drawn = [one["drawn"] for one in lines if one["drawn"]]
     picture = {"kind": "line", "lines": drawn} if drawn else None
@@ -353,6 +361,9 @@ def _thing(name: str, lines: list[dict], held, units, unsaid, moves: bool) -> di
         return places.part(name, first["name"], {"words": f"Level at {level.figure} since {_day(level.since, held.today)}"},
                            [{"kind": "changed", "words": said} for said in changed],
                            [{"kind": "sure", "words": around.NOT_WHY.removesuffix(".")}, {"kind": "ask", "words": "What do you think changed then?"}], picture, of)
+    stands = _next(name, _goals_of(name, held, unsaid), held, units, _measures(name, first["of"]))
+    if by_days and not picture:
+        return by_days | {"next": [*by_days["next"], *stands][:places.NEXT]}
     if picture and moves and name in held.periods:
         picture["periods"] = held.periods[name]
     words, day = (now.figure["words"], now.day) if now else first["latest"] or next(
@@ -366,9 +377,9 @@ def _thing(name: str, lines: list[dict], held, units, unsaid, moves: bool) -> di
     compared = [{"kind": "before" if text.startswith("Best: ") else "since", "words": text.removesuffix(".")} for text in said if text]
     if now and now.before and not compared:
         compared.append({"kind": "before", "words": now.before})
+    compared += [{"kind": "target", "words": met}] if met else []
     compared += _sessions(name, held, units, unsaid) if first["sets"] else []
-    return places.part(name, first["name"].partition(", ")[0] if len(lines) > 1 else first["name"], answer, compared,
-                       _next(name, _goals_of(name, held, unsaid), held, units, _measures(name, first["of"])), picture,
+    return places.part(name, first["name"].partition(", ")[0] if len(lines) > 1 else first["name"], answer, compared, stands, picture,
                        _upper(", ".join(filter(None, note))), first["best"])
 
 

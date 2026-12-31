@@ -1,0 +1,141 @@
+"""What a person took or did, as write_log takes it (kind taken): a pill, a scoop, a sauna. Nothing here names one. The thing is what
+they called it (things.py), what it holds is amounts.py's, and one time of it is a Tally.
+
+log       one time a thing was taken: how many, in what form, and what it holds where that was said. A name nobody has is kept at once.
+          With no count, what the thing holds is kept and no time is logged, and only where a figure came: a name alone may be a pill
+          the person took, so it is refused and never lost.
+view      a time as every answer gives it. sentence: the same in words, with what it holds.
+key       what makes two times the same, by its parts. key_of: of a time that is there. A figure that is another one makes them 2.
+What it holds, in the words of an answer, is holding.py's.
+
+A figure sent with a count is of that time alone where the thing has one, and the thing's from then on where it had none. No answer
+says whether an amount is much or little."""
+from datetime import date
+
+from sqlalchemy.orm import object_session
+
+from app import db, formatting, links, rules, users
+from app.models import User
+from app.services import amounts, common, holding, things
+from app.services.amounts import Told
+from app.thing_store import NAME, Tally, Thing
+
+KIND = "taken"
+CAN_CHANGE = ("date", "count", "form", "notes", "holds")
+
+# ---------------------------------------------------------------- in words
+
+def much(count: float, form: str | None) -> str:
+    """'2 × scoop', and '2 ×' where no word for one was said."""
+    return " ".join(filter(None, (f"{formatting.amount(count, None)} ×", form)))
+
+
+def _called(s, row) -> Thing:
+    """What was taken, as it is read now."""
+    return holding.read_as(s, s.get(Thing, row.thing_id))
+
+
+def sentence(row, today: date) -> str:
+    """'Magnesium, 2 × pill, Thu 31 Dec: 200 mg of magnesium (100 mg for 1).'"""
+    s = object_session(row)
+    holds = holding.in_words(s, row)
+    return (f"{rules.quote(_called(s, row).name)}, {much(row.value, row.word and rules.quote(row.word))}, "
+            f"{formatting.day(row.date, today)}{f': {holds}' if holds else ''}.")
+
+
+def view(row, *, holds: bool = True) -> dict:
+    s = object_session(row)
+    return {"id": row.id, "date": row.date.isoformat(), "name": _called(s, row).name, "count": holding.plain(row.value), "form": row.word,
+            **({"holds": holding.of(s, row)} if holds else {}), **({"notes": row.notes} if row.notes else {}),
+            "logged_by": row.logged_by, "zone": row.zone, "revision": row.revision,
+            **{at: value.isoformat() if (value := getattr(row, at)) else None for at in ("created_at", "updated_at", "deleted_at")}}
+
+
+def key(on: date, thing_id: int, count: float, form: str | None) -> str:
+    return common.dedupe_key(on, KIND, thing_id, count, rules.words_key(form or ""))
+
+
+def key_of(row) -> str:
+    return key(row.date, row.thing_id, row.value, row.word)
+
+
+# ---------------------------------------------------------------- logging one
+
+def log(user_id: int, data: dict | None, by: str) -> dict:
+    """Returns {kind, id, duplicate, entry, summary, links[, note]}, or for what a thing holds alone {kind thing, id, revision, changed,
+    duplicate, summary, links[, note]}, or {error, message, fix}. data: name, count, form, holds (a list of {name, amount, unit,
+    from}) and per, with date, notes and allow_repeat."""
+    return holding.whole_write(user_id, data, by, _log)
+
+
+def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
+    today = users.today_for(user)
+    name, no_name = things.line(data.get("name"), "name")
+    told, wrong = amounts.sent(data.get("holds"), data.get("per"))
+    on, no_day = rules.entry_date(data.get("date"), today)
+    notes, long = common.entry_notes(data)
+    form, no_form = things.line(data["form"], "form") if common.sent(data.get("form")) else (None, None)
+    count, no_count = amounts.number(data["count"], "count") if common.sent(data.get("count")) else (None, None)
+    errors = [err for err in (no_name, no_count, no_form, *wrong, no_day, long) if err]
+    if errors:
+        return None, rules.combine(errors)
+    before = holding.before(s, user.id)
+    thing = things.find(s, user.id, name, things.OWN)
+    known = any(one.value is not None and not amounts.of_a_food(one.name) for one in told)
+    if count is None and (thing is None or not known):
+        return None, rules.error("missing_field", f"No count was sent for {rules.quote(name)}.",
+                                 f"{things.WROTE_NOTHING} Send count if they said how many they took. Otherwise ask.", field="count")
+    if count is None:
+        return _kept(s, thing, told, before, by, today)
+    out = {"kind": KIND, "links": {"day": links.page("day", date=on)}}
+    if thing is not None and not common.truthy(data.get("allow_repeat")):
+        again = key(on, things.named(s, user.id, name, things.OWN).id, count, things.one_unit(form) if form else thing.unit)
+        was = next((one for one in common.logged_under(s, Tally, user.id, on, again) if key_of(one) == again and not amounts.beside(s, one, told).others), None)
+        if was is not None:
+            left_out = common.note_left_out([(again, notes)], [(again, was.notes)])
+            return {**out, "id": was.id, "duplicate": True, "entry": view(was, holds=False),
+                    "summary": f"Already logged: {sentence(was, today)}{left_out}",
+                    **holding.said(common.duplicate_note("entry"),
+                                   holding.unsaved(amounts.beside(s, was, told).lacks) or holding.asks(s, was, thing, False))}, None
+    thing, err = (thing, None) if thing is not None else things.make(s, user.id, name, things.OWN, form)
+    if not err and form:
+        thing, err = things.word_for_one(s, thing, form, by)
+    if err:
+        return None, err
+    new = thing.id not in before
+    learned, err = amounts.first(s, thing, told) if new else amounts.holds(s, thing, told, by)
+    if err:
+        return None, err
+    now, named = db.utcnow(), things.named(s, user.id, name, things.OWN)
+    row = Tally(user_id=user.id, thing_id=named.id, name=NAME, value=count, word=thing.unit, date=on, notes=notes, logged_by=by,
+                zone=user.time_zone, revision=1, created_at=now, updated_at=now, dedupe_key=key(on, named.id, count, thing.unit))
+    s.add(row)
+    s.flush()
+    wrote, err = amounts.first(s, row, told)
+    if err:
+        return None, err
+    things.follow_named(s, thing, holding.held(s, thing), by)
+    news, made = holding.news(s, user.id, before)
+    return {**out, "id": row.id, "duplicate": False, "entry": view(row, holds=False), "summary": f"Logged {sentence(row, today)}",
+            **holding.said(holding.asks(s, row, thing, new), "" if new else holding.filled(learned[1]),
+                           holding.left_out(row, told, wrote.elsewhere), news), **({"new": made} if made else {})}, None
+
+
+def _kept(s, thing: Thing, told: list[Told], before: dict[int, bool], by: str, today: date) -> tuple[dict | None, dict | None]:
+    """What 1 of a thing holds, said with no time of it."""
+    out, err = amounts.holds(s, thing, told, by)
+    if err:
+        return None, err
+    wrote, filled = out
+    there = amounts.there_already(s, thing, told, wrote.kept, "thing", thing.name)
+    if there:
+        return None, there
+    things.follow_named(s, thing, holding.held(s, thing), by)
+    news, made = holding.news(s, thing.user_id, before)
+    of = f"{holding.one_of(thing)} of {rules.quote(thing.name)}" if thing.unit else holding.one_of(thing)
+    return {"kind": "thing", "id": thing.id, "revision": thing.revision, "changed": ["holds"], "duplicate": False,
+            "summary": " ".join(filter(None, (f"Nothing more was logged. Kept: what {of} holds.", holding.filled(filled),
+                                              f"It holds {holding.in_words(s, thing)}."))),
+            "links": {"day": links.page("day", date=today)},
+            **holding.said(holding.asks(s, thing, thing, False), holding.left_out(thing, told, wrote.elsewhere), news),
+            **({"new": made} if made else {})}, None

@@ -42,6 +42,7 @@ ID_CALLS = [
     *[("delete_entry", "entry_id", kind, {"kind": kind}) for kind in ENTRY_KINDS],
     *[("restore_entry", "entry_id", kind, {"kind": kind}) for kind in ENTRY_KINDS],
     ("log", "saved_food_id", "saved_food", {}),  # inside a food entry, in log's details: see food_call below
+    ("log", "id", "food_entry", {}),  # the same, of a food that is there: what more it holds
     ("save_food", "saved_food_id", "saved_food", {}),  # inside a meal's item (macros-and-asking.md): see meal_call
 ]
 # Two more, whose answer to an id that is not the person's is not not_found: each has a test of its own below.
@@ -132,7 +133,8 @@ def test_every_function_that_takes_an_id_is_in_the_table(http):
 
 def food_call(argument: str, theirs_id: int) -> dict:
     """log carries the id inside a food entry, in details."""
-    return {"kind": "food", "details": {"entries": [{"description": "A's roti", argument: theirs_id, "servings": 1}]}}
+    beside = {"holds": [{"name": "Zorbium", "amount": 4, "unit": "mg"}]} if argument == "id" else {"description": "A's roti", "servings": 1}
+    return {"kind": "food", "details": {"entries": [{argument: theirs_id, **beside}]}}
 
 
 def meal_call(argument: str, theirs_id: int) -> dict:

@@ -38,13 +38,15 @@ import re
 from typing import Callable
 
 from sqlalchemy import func, select
+from sqlalchemy.orm import object_session
 
 from app import db, details, fitness_store, formatting, lifting, log_shape, reading, rules, shapes, users
 from app.fitness_store import ActivitySet as Set
 from app.models import User
-from app.services import body, cardio, common, context_activity, day_facts, entries, food, happened, lifts, measure, measurements, memory, slips, targets
+from app.services import body, cardio, common, context_activity, day_facts, entries, food, happened, holding, lifts, measure, measurements, memory, slips, taken, targets, things
 from app.services import trends
 from app.services import usda, weight
+from app.thing_store import Tally, Thing
 
 ITEMS_MAX = common.COUNTED["log"]["items"]  # items in one call
 USDA_MAX = 30  # different USDA foods in one call: one food log's own limit, which usda.ACCOUNT_BUDGET is sized for
@@ -55,7 +57,7 @@ WEIGH_IN = weight.KIND
 NOTE = "context"
 # The entries edit_entry and restore_entry change, by their table word: what an item of theirs may name.
 KINDS = tuple(dict.fromkeys((*entries.EDITABLE, *entries.OWN_EDIT)))
-LABELS = {kind: common.KIND_LABELS[kind][0].capitalize() for kind in KINDS}
+LABELS = {kind: words[0].capitalize() for kind, words in common.KIND_LABELS.items()}
 ALONE = "Send it in a call of its own, without items."
 AGAIN = "Nothing was written: send every item again, the right ones too."
 _IN_IT = re.compile(r"(?:details\.)?(?:parts|entries)\[\d+\](?:\.|: )")  # where in an item a field is: said in the note, not to a person
@@ -69,8 +71,8 @@ BESIDE_TOTAL = ("Leave out an amount that the day's total holds already. One tha
 
 @dataclasses.dataclass
 class Done:
-    """An item that ran: its place in the list as sent, its table word, its step's own answer, and for a lifts item
-    the sets it added, as lifts.sets_text reads them."""
+    """An item that ran: its place in the list as sent, the table word of what it wrote, its step's own answer, and for a lifts
+    item the sets it added, as lifts.sets_text reads them."""
     item: int
     kind: str
     out: dict
@@ -171,7 +173,7 @@ def _lacks(i: int, kind: str, item: dict, refused: dict) -> dict:
     missing = " ".join(dict.fromkeys(_IN_IT.sub("", p["message"]) for p in refused.get("errors", [refused])))
     of = rules.quote(named) if isinstance(named, str) else common.KIND_LABELS[kind][0]
     of = of[:1].upper() + of[1:]
-    fix = refused["fix"].replace(f" {rules.NOT_LOGGED}", "")
+    fix = refused["fix"].replace(f" {rules.NOT_LOGGED}", "").replace(f"{things.WROTE_NOTHING} ", "")
     return {"item": i, "kind": kind, "waiting": True, "summary": _or(f"{of}: {missing}", f"{of}: something is missing."),
             "note": _or(f"{fix} {LATER}", LATER, NOTE_BYTES)}
 
@@ -395,7 +397,7 @@ def _passes(s, user_id: int, function: str, items: list, step, unread: dict) -> 
                 wrote = True
                 added = s.scalars(select(Set).where(Set.user_id == user_id, Set.id > newest).order_by(
                     Set.id)).all() if logs_sets else ()
-                done.append(Done(i, kinds[i], out, [_set(x) for x in added]))
+                done.append(Done(i, out["kind"] if "changed" in out else kinds[i], out, [_set(x) for x in added]))
         if not wrote:
             break
         left = again
@@ -423,7 +425,7 @@ def _stored(s, user_id: int, wanted) -> dict:
     ids: dict[str, set] = {}
     for kind, entry in wanted:
         ids.setdefault(kind, set()).add(entry)
-    models = entries._deletable()
+    models = {**entries._deletable(), Thing.public_kind: Thing}
     return {(kind, row.id): row for kind, some in ids.items() for row in s.scalars(select(models[kind]).where(
         models[kind].user_id == user_id, models[kind].id.in_(some)))}
 
@@ -581,6 +583,12 @@ def _row(d: Done, held: list, today, units) -> dict:
                           "edit_entry.", NOTE_BYTES)
     if d.kind == food.KIND and d.wrote and "day" in d.out and (asked := food.asked(held, d.out["day"])):
         row["note"] = _or(asked, "", NOTE_BYTES)
+    if "held_note" in d.out:  # whole, as taken's
+        row["note"] = " ".join(filter(None, (row.get("note"), d.out["held_note"])))
+    if d.kind in (taken.KIND, Thing.public_kind) and "note" in d.out:  # whole, as what to do about a new name is its end
+        row["note"] = d.out["note"]
+    if "new" in d.out:
+        row["new"] = d.out["new"]
     return row
 
 
@@ -596,7 +604,8 @@ def _said(d: Done, held: list, today, units) -> str:
         if d.again:
             return d.out["summary"]
         return _workout(d.sets, held[0], today, units)
-    text = _foods(held, today) if d.kind == food.KIND else _entry(held[0], today, units)
+    text = " ".join(filter(None, (_foods(held, today), holding.of_foods(object_session(held[0]), held)))) if d.kind == food.KIND else _entry(
+        held[0], today, units)
     replaced = d.out.get("replaced")
     if replaced and d.kind == day_facts.KIND:
         text += f" It was {replaced['shown']} before, id {replaced['id']}."
@@ -622,6 +631,8 @@ def _entry(e, today, units) -> str:
         return f"{on}: {shapes.shown(e.name, e.word)}."
     if isinstance(e, happened.ROWS):
         return happened.sentence(e, today)
+    if isinstance(e, Tally):
+        return taken.sentence(e, today)
     if isinstance(e, fitness_store.ActivityClimb):
         return common.said_after(context_activity.climb_words(common.row_dict(e), today), details.load(e.details), units)
     if isinstance(e, fitness_store.ActivityCardio):
@@ -703,8 +714,8 @@ def _summary(s, user, done: list[Done], rows: dict, waiting: int, held: dict | N
     logged = [d for d in done if not d.edited and not d.restored]
     fresh = {(d.kind, entry) for d in logged if d.wrote for entry in d.ids}
     changed, restored = [d for d in done if d.edited and d.wrote], [d for d in done if d.restored and d.wrote]
-    days = {rows[key].date for key in [*fresh, *((d.kind, d.ids[0]) for d in [*changed, *restored])]}
-    when = f" for {formatting.day(next(iter(days)), today)}" if len(days) == 1 else f" over {_n(len(days), 'day')}"
+    days = {row.date for key in [*fresh, *((d.kind, d.ids[0]) for d in [*changed, *restored])] if hasattr(row := rows[key], "date")}
+    when = "" if not days else f" for {formatting.day(next(iter(days)), today)}" if len(days) == 1 else f" over {_n(len(days), 'day')}"
     undone = [d for d in restored if d.out.get("undone")]
     did = [f"{_n(n, noun, many)} {verb}" for n, noun, many, verb in (
         (len(fresh), "entry", "entries", "written"), (len(changed), "entry", "entries", "changed"),

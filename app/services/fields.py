@@ -35,6 +35,7 @@ INTERNAL_COLUMNS names each area table's columns no field reads, and OTHER_TABLE
 why: a test holds the two and the fields' columns to app/models.py.
 """
 
+import dataclasses
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -53,10 +54,12 @@ from app.fitness_store import (
     FoodLog as FoodEntry, FoodSaved as SavedFood, PlanGoal as Goal,
 )
 from app.models import FOOD_SOURCES, MEALS, Exercise, UsdaFood, User
-from app.services import body, days, happened
+from app.services import amounts, body, days, happened, holding, taken, things, tracked
 from app.services.common import own
 from app.services.goals import DAILY_AMOUNTS, KINDS as GOALS, KINDS_NOW
+from app.thing_store import Amount, Tally, Thing, link
 from app.weight_store import Weight
+from migrations.things_v1 import HOLDERS, SORTS, SOURCES
 
 Row = dict
 
@@ -67,7 +70,8 @@ FIELD_COLUMNS = ("field", "meaning", "unit", "from", "totals", "filter", "group"
 PERIOD_CELLS = ("days", "days_logged")
 TIME_GROUPS = ("day", "week", "month")
 # what_is_logged's summary counts these.
-SUMMARY_AREAS = ("lift_sessions", "cardio", "climbs", "weigh_ins", "measurements", "food", "days_said", "events", "numbers")
+SUMMARY_AREAS = ("lift_sessions", "cardio", "climbs", "weigh_ins", "measurements", "food", "days_said", "events", "numbers",
+                 "taken")
 WINDOW = 28  # the days of a range left out, and what_is_logged's windows
 TOTALS = ("sum", "avg", "max", "min", "count", "per_day", "share")
 T = ("sum", "avg", "max", "min", "per_day", "share")  # every total beside count
@@ -135,6 +139,8 @@ class Field:
     named: Callable[[Session, User], list[tuple[Row, int]]] | None = None
     missing: str = ""         # of what a person may leave unsaid (shapes.DETAILS, a climb's tries): how it is said that nobody gave it
     miles: tuple[str, float] | None = None   # for who reads miles: the unit's word, and how many of unit it holds
+    owed: bool = False        # every row has one to give: a row with none is one nobody knows, and a total says how many
+    guessed: Callable[[Row], float] | None = None   # how much of a row's value is an estimate, of a field that can hold one
     warm_ups: Callable[[Row], int] | None = None   # how many warm-ups of a row are not in the value
 
     def __post_init__(self):
@@ -162,6 +168,8 @@ class Area:
     entries_are_days: bool = False     # what_is_logged counts its days with any entry as its entries
     # The days out of the totals that go by whole days (Field.by_day), and those of nothing eaten: days.food's answer.
     counts: Callable[[Session, int, date, date, date], days.Counted] = lambda *_: days.Counted()
+    # (the days logged, counts) of the one thing a query is of, where each thing here has days of its own. None: it is of several.
+    of_one: Callable[[Session, User, Query], tuple[set[date], days.Counted] | None] = lambda *_: None
     shape: str | None = None   # the shape (shapes.py) its rows are of, where its table keeps several
     of_training: bool = False  # its entries are done in workouts: a day of training said with no details may have held one
     to_come: bool = False      # an entry dated after today is one to come, and is not today's
@@ -173,6 +181,8 @@ class Area:
     # The statement that counts those of its entries a time of day is kept for. None: a row of it is of no moment, as a set has
     # its workout's, and what is said of a day is of all of it.
     timed: "Callable[[User, date], Select] | None" = None
+    # What a total here cannot tell from its rows alone, in words, of (the session, the user, the query, the rows it is of).
+    unsaid: Callable[[Session, User, Query, Sequence[Row]], str | None] = lambda *_: None
 
 
 # ---------------------------------------------------------------- names and units
@@ -663,7 +673,7 @@ def _days(s: Session, user: User, start, end) -> list[Row]:
         return []
     out = {first + timedelta(days=n): {"date": first + timedelta(days=n), "id": None, "lift_sessions": 0,
                                        "lift_sets": 0, "volume_kg": 0, "cardio_entries": 0, "cardio_minutes": 0,
-                                       "food_entries": 0, "kcal": None, "weigh_in": None, "measurements": 0,
+                                       "food_entries": 0, "kcal": None, "kcal_guessed": 0, "weigh_in": None, "measurements": 0,
                                        "warm_ups": 0}
            for n in range((last - first).days + 1)}
     for nothing in food_days(s, user.id, first, last, today).nothing:
@@ -682,10 +692,12 @@ def _days(s: Session, user: User, start, end) -> list[Row]:
         if (d := day(row)) is not None:
             d["cardio_entries"] += 1
             d["cardio_minutes"] += row["minutes"]
-    for on, kcal in s.execute(select(FoodEntry.date, FoodEntry.kcal).where(*_live(FoodEntry, user, start, end, today))):
+    for on, kcal, guessed in s.execute(select(FoodEntry.date, FoodEntry.kcal, FoodEntry.estimated).where(
+            *_live(FoodEntry, user, start, end, today))):
         if (d := day({"date": on})) is not None:
             d["food_entries"] += 1
             d["kcal"] = (d["kcal"] or 0) + int(kcal)
+            d["kcal_guessed"] += int(kcal) if guessed else 0
     for on, kg in body.by_day([(row["date"], row["kg"]) for row in load_weigh_ins(s, user, start, end)], today):
         if (d := day({"date": on})) is not None:
             d["weigh_in"] = kg
@@ -984,6 +996,11 @@ def value_guard(total: str, query: Query) -> dict | None:
 
 def _at(key: str) -> Callable[[Row], object]:
     return lambda row: row.get(key)
+
+
+def _guessed(field_name: str, mark: str) -> Callable[[Row], float]:
+    """Field.guessed of a figure whose row says in one place whether it is an estimate."""
+    return lambda row: row[field_name] if row[mark] else 0
 
 
 def _one(row: Row) -> int:
@@ -1349,7 +1366,7 @@ CARDIO = Area(
         Field("machine_kcal", "The machine's or watch's calories, when given.", "kcal", "kcal", True, T, False, False,
               ("activity_cardio.machine_kcal",), _at("machine_kcal")),
         Field("estimated_kcal", "Spotter's estimate: MET x 3.5 x body weight / 200 x minutes.", "kcal", "kcal", True, T,
-              False, False, ("activity_cardio.estimated_kcal",), _at("estimated_kcal")),
+              False, False, ("activity_cardio.estimated_kcal",), _at("estimated_kcal"), owed=True),
         Field("estimate_weight_kg", "The body weight the estimate used.", "bodyweight_derived", "weight", True, (),
               False, False,
               ("activity_cardio.estimate_weight_kg",), _at("estimate_weight_kg")),
@@ -1445,7 +1462,7 @@ FOOD = Area(
               ("food_saved.name", "usda_food.description"), _food_name, key=_food_key,
               shown=_food_shown),
         Field("kcal", "Calories, whole.", "kcal", "kcal", True, T, False, False, ("food_log.kcal",),
-              lambda row: int(row["kcal"]), by_day=("per_day",)),
+              lambda row: int(row["kcal"]), by_day=("per_day",), owed=True, guessed=_guessed("kcal", "estimated")),
         Field("source", "Who gave the number: you_said, saved_food, usda or claude_estimate.", None, None, True, (),
               True, False,
               ("food_log.source",), _at("source"), match=one_of("source", "source", FOOD_SOURCES)),
@@ -1461,11 +1478,14 @@ FOOD = Area(
               ("food_log.usda_fdc_id",), _at("usda_fdc_id")),
         # macros-and-asking.md decision 17: a macro's totals are Spotter's sums over the entries that hold it.
         Field("protein_g", "Protein in grams, or null: not logged, never 0 g. Its totals skip the nulls.", "grams", "g",
-              True, T, False, False, ("food_log.protein_g",), _at("protein_g"), by_day=("per_day",), total_quantity=GRAMS_AVG),
+              True, T, False, False, ("food_log.protein_g",), _at("protein_g"), by_day=("per_day",), total_quantity=GRAMS_AVG,
+              owed=True, guessed=_guessed("protein_g", "macros_estimated")),
         Field("carbs_g", "Carbs in grams, or null: not logged, never 0 g. Its totals skip the nulls.", "grams", "g",
-              True, T, False, False, ("food_log.carbs_g",), _at("carbs_g"), by_day=("per_day",), total_quantity=GRAMS_AVG),
+              True, T, False, False, ("food_log.carbs_g",), _at("carbs_g"), by_day=("per_day",), total_quantity=GRAMS_AVG,
+              owed=True, guessed=_guessed("carbs_g", "macros_estimated")),
         Field("fat_g", "Fat in grams, or null: not logged, never 0 g. Its totals skip the nulls.", "grams", "g", True,
-              T, False, False, ("food_log.fat_g",), _at("fat_g"), by_day=("per_day",), total_quantity=GRAMS_AVG),
+              T, False, False, ("food_log.fat_g",), _at("fat_g"), by_day=("per_day",), total_quantity=GRAMS_AVG,
+              owed=True, guessed=_guessed("fat_g", "macros_estimated")),
         Field("macros_estimated", "true when the grams are an estimate, null with none.", None, None, True, (), True,
               False, ("food_log.macros_estimated",), _at("macros_estimated"),
               match=true_or_false("macros_estimated")),
@@ -1494,12 +1514,12 @@ SAVED_FOODS = Area(
               ("food_saved.grams_per_serving",), _at("grams_per_serving")),
         Field("protein_g_per_serving", "Protein in grams in one serving, or null.", "grams", "g", True,
               ("avg", "max", "min"), False, False,
-              ("food_saved.protein_g_per_serving",), _at("protein_g_per_serving"), total_quantity=GRAMS_AVG),
+              ("food_saved.protein_g_per_serving",), _at("protein_g_per_serving"), total_quantity=GRAMS_AVG, owed=True),
         Field("carbs_g_per_serving", "Carbs in grams in one serving, or null.", "grams", "g", True,
               ("avg", "max", "min"), False, False,
-              ("food_saved.carbs_g_per_serving",), _at("carbs_g_per_serving"), total_quantity=GRAMS_AVG),
+              ("food_saved.carbs_g_per_serving",), _at("carbs_g_per_serving"), total_quantity=GRAMS_AVG, owed=True),
         Field("fat_g_per_serving", "Fat in grams in one serving, or null.", "grams", "g", True, ("avg", "max", "min"),
-              False, False, ("food_saved.fat_g_per_serving",), _at("fat_g_per_serving"), total_quantity=GRAMS_AVG),
+              False, False, ("food_saved.fat_g_per_serving",), _at("fat_g_per_serving"), total_quantity=GRAMS_AVG, owed=True),
         Field("macros_estimated", "true when the grams of protein, carbs and fat are an estimate.", None, None, True, (),
               True, False, ("food_saved.macros_estimated",), _at("macros_estimated"),
               match=true_or_false("macros_estimated")),
@@ -1528,7 +1548,8 @@ DAYS = Area(
         Field("food_entries", "Food entries that day.", "count", None, False, ("sum", "avg", "max"), False, False, (),
               _at("food_entries"), total_quantity=AVG, by_day=("avg",)),
         Field("kcal", "Calories that day, 0 when nothing was eaten, or null with no food.", "kcal", "kcal", False,
-              ("sum", "avg", "max", "min"), False, False, (), _at("kcal"), by_day=("avg", "min")),
+              ("sum", "avg", "max", "min"), False, False, (), _at("kcal"), by_day=("avg", "min"), owed=True,
+              guessed=_at("kcal_guessed")),
         Field("weight_kg", "The day's weigh-in, the later of two, or null.", "weigh_in", "weight", False, ("avg", "max", "min"), False,
               False, (), _at("weigh_in")),
         Field("measurements", "Measurements that day.", "count", None, False, ("sum",), False, False, (),
@@ -1636,8 +1657,218 @@ def _happened() -> tuple[Area, Area]:
         alike=alike_numbers, called=lambda row: row["word"] or pieces.called(row["about"]))  # a test by its own name
 
 
+# ---------------------------------------------------------------- what a person takes and tracks (app/thing_store.py)
+
+THINGS_MOST = 20  # the names one filter refuses at most
+
+
+def _by_names(s: Session, user: User, sort: str) -> dict[int, dict]:
+    """{each thing of a sort: what a row of it is called, and every name a filter finds it by}, as it is read now."""
+    into, names = things.roots(s, user.id), things.names_of(s, user.id)
+    every_one = {thing.id: thing for thing in s.scalars(select(Thing).where(Thing.user_id == user.id))}
+    return {at: {"thing": every_one[root].name, "unit": every_one[root].unit, "live": every_one[at].deleted_at is None,
+                 "names": frozenset(map(rules.words_key, names[root])),
+                 "in_food": every_one[root].followed == things.IN_FOOD_TOO} for at, root in into.items() if every_one[root].sort == sort}
+
+
+# The word calls and answers have for a kind, where its versions are kept under another.
+_CALLED = {Tally.public_kind: taken.KIND}
+
+
+def load_amounts(s: Session, user: User, start, end) -> Sequence[Row]:
+    today = users.today_for(user)
+
+    def read():
+        of = {held["thing"]: held for held in _by_names(s, user, things.SUBSTANCE).values() if held["live"]}
+        return [{**row, "called": _CALLED.get(row["kind"], row["kind"]), "names": of[row["thing"]]["names"],
+                 "in_food": of[row["thing"]]["in_food"], "as_said": None if row["said_value"] is None else holding.sent(
+                     row["said_value"], row["said_unit"], row["said_per"], of_food=row["kind"] == FoodEntry.public_kind)}
+                for row in amounts.load(s, user, start, end, today)]
+    return kept(s, user, today, ("amounts of", start, end), read)
+
+
+def alike_amounts(s: Session, user: User, today: date) -> list[Alike]:
+    of, out = _by_names(s, user, things.SUBSTANCE), []
+    for model in amounts.ENTRIES:
+        for one in _sorts(s, select(model.date.label("on"), model.id, Amount.thing_id, Amount.source, _there(Amount.value).label(
+                "value")).join(Amount, and_(Amount.user_id == model.user_id, getattr(Amount, link(model)) == model.id)).where(
+                    *_live(model, user)), today, kind=model.public_kind, name="", as_said=None):
+            if of[one.row["thing_id"]]["live"]:
+                one.row.update(of[one.row["thing_id"]], called=_CALLED.get(model.public_kind, model.public_kind),
+                               as_said=one.row["value"])
+                out.append(one)
+    return out
+
+
+def load_taken(s: Session, user: User, start, end, today: date | None = None) -> Sequence[Row]:
+    """An entry of a deleted thing is there: it is kept, and what it holds counts."""
+    today = today or users.today_for(user)
+
+    def read():
+        of = _by_names(s, user, things.OWN)
+        return [{"date": on, "id": at, "how_many": count, "form": form, "notes": notes or None, **of[thing_id]}
+                for at, on, thing_id, count, form, notes in s.execute(select(
+                    Tally.id, Tally.date, Tally.thing_id, Tally.value, Tally.word, Tally.notes).where(
+                        *_live(Tally, user, start, end, today)).order_by(Tally.id))]
+    return kept(s, user, today, ("taken", start, end), read)
+
+
+def alike_taken(s: Session, user: User, today: date) -> list[Alike]:
+    of = _by_names(s, user, things.OWN)
+    found = _sorts(s, select(Tally.date.label("on"), Tally.id, Tally.thing_id, Tally.word.label("form"), _there(func.nullif(
+        Tally.notes, "")).label("notes")).where(*_live(Tally, user)), today, how_many=1)
+    for one in found:
+        one.row.update(of[one.row["thing_id"]])
+    return found
+
+
+def _uses(user: User, start, end, today: date):
+    """(on, thing_id) of each entry of a thing: a time it was taken, or an entry that holds it."""
+    held = (select(model.date, Amount.thing_id).join(Amount, and_(
+        Amount.user_id == model.user_id, getattr(Amount, link(model)) == model.id)).where(*_live(model, user, start, end, today))
+        for model in amounts.ENTRIES)
+    return union_all(select(Tally.date.label("on"), Tally.thing_id.label("thing_id")).where(
+        *_live(Tally, user, start, end, today)), *held).subquery().c
+
+
+def load_things(s: Session, user: User, start, end) -> Sequence[Row]:
+    """Every live thing whatever the range, one that was joined to another among that one's names. times_logged counts its entries in
+    the range, and date is the day it was made, in the person's zone."""
+    today, zone = users.today_for(user), users.zone_for(user.time_zone)
+
+    def read():
+        into, names, times = things.roots(s, user.id), things.names_of(s, user.id), {}
+        used = _uses(user, start, end, today)
+        for at, count in s.execute(select(used.thing_id, func.count()).group_by(used.thing_id)):
+            times[into[at]] = times.get(into[at], 0) + count
+        live = [thing for thing in s.scalars(select(Thing).where(Thing.user_id == user.id, Thing.deleted_at.is_(None)).order_by(
+            Thing.id)) if into[thing.id] == thing.id]
+        holds = holding.each_in_words(s, [thing for thing in live if thing.sort == things.OWN])
+        return [{"date": thing.created_at.astimezone(zone).date(), "id": thing.id, "name": thing.name, "sort": thing.sort,
+                 "names": frozenset(map(rules.words_key, names[thing.id])),
+                 "other_names": ", ".join(name for name in names[thing.id] if name != thing.name) or None,
+                 "unit": thing.unit, "followed": str(tracked.shown(thing)).lower(), "holds": holds.get(thing.id) or None,
+                 "times_logged": times.get(thing.id, 0)} for thing in live]
+    return kept(s, user, today, ("things", start, end), read)
+
+
+def thing_days(s: Session, user: User, start, end) -> set[date]:
+    """The days in range with an entry of a thing."""
+    today = users.today_for(user)
+    return {metrics.on_or_before(on, today) for on in s.scalars(select(_uses(user, start, end, today).on).distinct())}
+
+
+def _one_thing(name: str, why: str, total: str, query: Query, alone: tuple[str, ...] = ("share",)) -> dict | None:
+    """A field's guard: its totals need one thing, or a row for each. alone: those that a row for each does not mend, as a share across
+    things is a part of nothing, and days_logged speaks for one."""
+    if total == "count" or len(query.filters.get("name", ())) == 1 or "name" in query.groups and total not in alone:
+        return None
+    return rules.error("invalid_field", f"{name} is of more than one thing, so its {f'{total} needs one of them' if total in alone else why}.",
+                       "Filter on one name, as area things has it" + ("." if total in alone else ", or send group_by name."))
+
+
+def days_of_one(s: Session, user: User, query: Query) -> tuple[set[date], days.Counted] | None:
+    """Area.of_one of what is held: amounts.by_day says which days count. From food too, where the person tracks it there or the query
+    asks for food by its kind."""
+    of = {held["thing"]: (at, held) for at, held in _by_names(s, user, things.SUBSTANCE).items() if held["live"]}
+    asked = [of[name] for name in query.filters.get("name", ()) if name in of]
+    if len(asked) != 1:
+        return None
+    [(at, held)], food = asked, FoodEntry.public_kind
+    from_food = food in query.filters["kind"] if "kind" in query.filters else held["in_food"]
+    out = amounts.by_day(s, user, s.get(Thing, at), query.start, query.end, query.today, food=from_food)
+    return set(out.sums), dataclasses.replace(out.counted, of=lambda row: from_food or row["kind"] != food)
+
+
+def no_line(s: Session, user: User, query: Query, rows: Sequence[Row]) -> str | None:
+    """How many foods of the range say nothing of what these rows are of, where the person tracks it in food."""
+    if "kind" in query.filters and FoodEntry.public_kind not in query.filters["kind"]:
+        return None
+    eaten = amounts.foods(s, user, query.start, query.end, query.today)
+    asked = {row["thing"] for row in rows if row["in_food"]}
+    unsaid = [(name, total.unsaid) for name, total in amounts.totals(
+        load_amounts(s, user, query.start, query.end), eaten).items() if name in asked and total.unsaid]
+    says = [f"{formatting.show(n, 'count')} of {formatting.show(eaten, 'count')} {'food has' if eaten == 1 else 'foods have'} no line for "
+            f"{rules.quote(name)}" for name, n in unsaid[:holding.SAID_EACH]]
+    more = len(unsaid) - len(says)
+    return f"{', '.join(says)}{f', and it is so of {more} more' if more > 0 else ''}." if says else None
+
+
+_THING_NAMED = {"match": _each("filters.name", lambda name: (rules.words_key(name), None), THINGS_MOST),
+                "narrow": lambda held, rows: frozenset(name for row in rows for name in (row.get("thing") or row["name"],)
+                                                       if held & row["names"])}
+
+
+def _things() -> tuple[Area, Area, Area]:
+    def text(name: str, meaning: str, *columns: str, key: str = "", **more) -> Field:
+        return Field(name, meaning, None, None, True, (), bool(more.get("match")), bool(more.get("match")), columns, _at(key or name), **more)
+    entry_kinds = (FoodEntry.public_kind, taken.KIND)
+    forms = {"match": _each("filters.form", lambda form: (rules.words_key(form), None), THINGS_MOST),
+             "narrow": lambda held, rows: frozenset(r["form"] for r in rows if r["form"] and rules.words_key(r["form"]) in held)}
+    return Area(
+        "amounts", "How much of one thing one entry holds, such as a mineral in a food or a pill. A food's kcal, protein, carbs and "
+                   "fat are in food.", ("amount", "amounts"), "amounts", ("amount", "food_log", "day_fact"), load_amounts, (
+            Field("date", "The entry's day.", None, None, True, (), False, False, (), _at("date")),
+            Field("id", "The entry's id, for edit_entry with the kind beside it.", None, None, True, (), False, False, (), _at("id")),
+            text("kind", f"What holds it: {' or '.join(entry_kinds)}.", key="called", match=one_of("kind", "kind", entry_kinds)),
+            text("in", "The food, or what was taken, in the person's words.", key="name"),
+            text("name", "What it is an amount of. A filter takes any name the person has for it.", "thing.name", "thing_name.name",
+                 key="thing", **_THING_NAMED),
+            Field("value", "How much of it the whole entry holds, in unit, or null: not known, never 0. Its totals need one name, or "
+                           "group_by name. avg is an entry's. per_day is a day's, of one name, over the days where every amount "
+                           "is known.", "amount", None, True, T, False, False, ("amount.value",), _at("value"),
+                  guard=partial(_one_thing, "value", "totals mix units", alone=("share", "per_day")), by_day=("per_day",),
+                  grows=lambda row: row["kind"] == FoodEntry.public_kind, owed=True,
+                  guessed=lambda row: row["value"] if row["source"] in amounts.ESTIMATED else 0),
+            text("unit", "The unit of value.", "thing.unit"),
+            text("source", "Where the figure is from: said, label, web or estimate. none: not known.", "amount.source",
+                 match=one_of("source", "source", SOURCES)),
+            Field("estimated", "true when value is an estimate: from the web, or the assistant's own. null: not known.", None, None,
+                  False, (), True, False, (), lambda row: None if row["value"] is None else row["source"] in amounts.ESTIMATED,
+                  match=true_or_false("estimated")),
+            text("as_said", "The figure as it was sent, and how many it was for.", "amount.said_value", "amount.said_unit",
+                 "amount.said_per"),
+            Field("amounts", "One for each: count it.", "count", None, False, (), False, False, (), _one)),
+        order=("-date", "kind", "-id"), alike=alike_amounts, unsaid=no_line, of_one=days_of_one,
+        counts=lambda *asked: days.Counted(left=food_days(*asked).left)), Area(
+        "taken", "One time the person took or did something, such as a pill or a sauna. What it holds is in amounts.",
+        ("time taken", "times taken"), "times", ("day_fact",), load_taken, (
+            Field("date", "The day.", None, None, True, (), False, False, ("day_fact.on_date",), _at("date")),
+            Field("id", "The entry's id, for edit_entry with kind taken.", None, None, True, (), False, False, ("day_fact.id",),
+                  _at("id")),
+            text("name", "What it was. A filter takes any name the person has for it.", "day_fact.thing_id", key="thing", **_THING_NAMED),
+            Field("how_many", "How many, such as 2 pills. Its totals need one name, or group_by name. Its per_day divides by the days "
+                              "with it.", "amount", None, True, T, False, False, ("day_fact.value",), _at("how_many"),
+                  per_day_by="rows", guard=partial(_one_thing, "how_many", "totals mix them"), by_day=("per_day",)),
+            text("form", "The person's word for one, such as scoop, or null.", "day_fact.word", **forms),
+            text("notes", "The person's note, or null.", "day_fact.notes"),
+            Field("times", "One for each: count it.", "count", None, False, (), False, False, (), _one)),
+        shape=shapes.TALLY, counts=days.growing, alike=alike_taken, called=_at("thing")), Area(
+        "things", "One thing the person takes, does or tracks. The range counts its use.", ("thing", "things"), "things",
+        ("thing", "thing_name"), load_things, (
+            Field("id", "The thing's id, for edit_entry with kind thing.", None, None, True, (), False, False, ("thing.id",), _at("id")),
+            text("name", "Its name. A filter takes any name the person has for it.", "thing.name", **_THING_NAMED),
+            text("other_names", "The other names it goes by, or null.", "thing_name.name"),
+            text("sort", f"{SORTS[0]}: what a food or a pill holds. {SORTS[1]}: what is taken or done.", "thing.sort",
+                 match=one_of("sort", "sort", SORTS)),
+            text("unit", "What it is kept in, such as mg, or the person's word for one of it. null: none.", "thing.unit"),
+            text("followed", "Whether the person tracks it. true: yes, from food too where a food can hold it. "
+                             f"{tracked.TAKEN_ALONE}: from what they take alone. false: no.", "thing.followed",
+                 match=_followed),
+            text("holds", "What one of it holds, or null."),
+            Field("times_logged", "Its entries in the range, or those that hold it.", "count", None, False, ("sum", "max"), False, False,
+                  (), _at("times_logged"), total_quantity=AVG),
+            Field("things", "One for each: count it.", "count", None, False, (), False, False, (), _one)),
+        groups=(), ranged=False, logged_days=thing_days, order=("-times_logged", "name"))
+
+
+def _followed(value):
+    """A filter's word for it, or true and false as they are."""
+    return one_of("followed", "word for it", tracked.FOLLOW)(str(value).lower() if isinstance(value, bool) else value)
+
+
 AREAS: dict[str, Area] = {a.name: a for a in (LIFT_SETS, LIFT_SESSIONS, CARDIO, CLIMBS, WEIGH_INS, MEASUREMENTS, FOOD,
-                                               SAVED_FOODS, DAYS, _days_said(), *_happened())}
+                                               SAVED_FOODS, DAYS, _days_said(), *_happened(), *_things())}
 
 
 _ENTRY = ("user_id", "dedupe_key", "logged_by", "created_at", "updated_at", "deleted_at")
@@ -1653,10 +1884,12 @@ INTERNAL_COLUMNS: dict[str, tuple[str, ...]] = {
     "activity_climb": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes"),
     "food_log": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes"),
     "activity_set": ("id", "user_id"),
-    # What a person says (0036): an entry's own, its shape, which is its area, place, which nothing writes,
-    # and which thing was taken (0044), which a row of no area has.
-    "day_fact": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes", "shape", "place",
-                 "thing_id"),
+    # What a person says (0036): an entry's own, its shape, which is its area, and place, which nothing writes.
+    "day_fact": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "shape", "place"),
+    # What a person takes or follows (0044). A joined one is a name of the one it is read as, and what holds an amount is its entry.
+    "thing": ("user_id", "same_as", "revision", "created_at", "updated_at", "deleted_at"),
+    "thing_name": ("id", "user_id", "thing_id", "sort", "name_key", "created_at"),
+    "amount": ("id", "user_id", "thing_id", *HOLDERS.values(), "created_at"),
     # A saved meal's items: find_food and the Foods page show them (macros-and-asking.md).
     "food_saved": ("user_id", "name_key", "created_at", "updated_at", "deleted_at", "items", "revision"),
     # A person's own exercise (Stage 9, 0031): whose it is, what its sets record, the shared one it is a kind of, its
@@ -1714,9 +1947,4 @@ OTHER_TABLES: dict[str, str] = {
     # What a person wants of Spotter (0039).
     "person_want": "whoami gives the answers as wants, and update_settings sets them.",
     "person_look": "How the person's cards and pages look, in their own words; the export carries it.",  # 0045
-    # What a person takes, and what a food or a thing holds (0044): app/services/amounts.py reads them. No area does yet, as
-    # what_is_logged names every area to everybody.
-    "thing": "What a person takes or follows; the export carries it.",
-    "thing_name": "The names a thing goes by; the export carries them.",
-    "amount": "How much of a thing a food or a thing holds; the export carries it.",
 }

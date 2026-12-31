@@ -55,9 +55,15 @@ LOG_FUNCTIONS = tuple(KIND_FUNCTIONS.values())
 # shape's fields, so one more kind of a shape changes nothing here.
 SHAPE_DETAILS = {"day": ("about", "state"), "event": ("about", "word", "until"),
                  "number": ("about", "word", "value", "unit", "moment", "method")}
-# And a climb, by its own name. None of these has a function of the five: each has a step of its own (mcp_server.STEPS).
-STEP_DETAILS = {**SHAPE_DETAILS, "climb": ("scale", "grade", "attempts", "completed")}
-STEP_WORDS = {**{kind: kind for kind in STEP_DETAILS}, "climbs": "climb", "climbing": "climb", "bouldering": "climb"}
+# And a climb, and what a person took or did, each by its own name. None of these has a function of the five: each has a step of its
+# own (mcp_server.STEPS).
+STEP_DETAILS = {**SHAPE_DETAILS, "climb": ("scale", "grade", "attempts", "completed"),
+                "taken": ("name", "count", "form", "holds", "per"), "thing": ("name", "follow", "unit")}
+# What a kind says of a field in details that is none of its own, in place of the ones it takes: where that goes. (message, fix)
+STEP_ELSEWHERE = {"thing": ("thing takes no amount: it only starts or stops tracking one.",
+                            "Nothing was saved. To log one they had: kind taken, details: {name: sauna, count: 1}.")}
+STEP_WORDS = {**{kind: kind for kind in STEP_DETAILS}, "climbs": "climb", "climbing": "climb", "bouldering": "climb",
+              "supplement": "taken", "supplements": "taken"}
 FOLDED_KINDS = (*KINDS, *STEP_DETAILS)
 
 # The word each kind's entries carry in Spotter's own answers and in edit_entry, delete_entry and restore_entry
@@ -510,13 +516,16 @@ def _route_shape(shape: str, arguments: dict, problems: list) -> Routed:
     entry_said, details = _apart(level_of(shape), details, takes)
     entry_said, wrong = _checked(level_of(shape), entry_said, "details")
     problems += wrong
-    for key in details:
-        if key not in takes:
-            top = key in TOP_FIELDS
-            at = f"details.{key_shown(key)}"
-            problems.append(_error("invalid_field", f"{at}: {key} goes at the top of write_log, beside kind." if top else
-                                   f"'{at}' is not a field {shape} takes in details.",
-                                   f"Send {key} at the top of write_log, not in details." if top else fix, at))
+    others = [key for key in details if key not in takes]
+    if shape in STEP_ELSEWHERE and others:
+        problems.append(_error("invalid_field", *STEP_ELSEWHERE[shape], f"details.{key_shown(others[0])}"))
+        others = []
+    for key in others:
+        top = key in TOP_FIELDS
+        at = f"details.{key_shown(key)}"
+        problems.append(_error("invalid_field", f"{at}: {key} goes at the top of write_log, beside kind." if top else
+                               f"'{at}' is not a field {shape} takes in details.",
+                               f"Send {key} at the top of write_log, not in details." if top else fix, at))
     if problems:
         return Routed(shape, None, None, rules.combine(problems), shape)
     top = {k: arguments[k] for k in TOP_FIELDS if arguments.get(k) is not None}

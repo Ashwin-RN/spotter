@@ -19,7 +19,7 @@ import pytest
 
 from app import exercises, fitness_store, log_shape, mcp_schemas, reading, rules
 from app import shapes as day_shapes
-from app.services import body, common, day_facts, entries, happened, imports, memory, subjects
+from app.services import body, common, day_facts, entries, happened, imports, memory, subjects, taken, tracked
 from app.services import fields as data_fields
 from app.services.context_activity import CLIMB_FIELDS
 from migrations import memory_v1
@@ -468,7 +468,7 @@ def test_every_published_field_of_every_kind_is_in_the_tables(site):
     client, token, _, _ = site
     parts = set(mcp_schemas.NumberedPartIn.model_fields)
     shapes = reading.LOG
-    assert set(shapes) == {*log_shape.KINDS, "climb", "day", "event", "number", "context"}
+    assert set(shapes) == {*log_shape.KINDS, "climb", "day", "event", "number", "taken", "thing", "context"}
     for kind in log_shape.PART_MAP:
         takes = set(log_shape.PART_TAKES[kind]) | {n for n in reading.BARE if n in shapes[kind].row}
         assert set(shapes[kind].row) == takes | ({"set_number"} if kind == "lifts" else set())
@@ -495,10 +495,16 @@ def test_every_published_field_of_every_kind_is_in_the_tables(site):
             fields = set(day_facts.CAN_CHANGE)
         elif kind in happened.KINDS:
             fields = set(happened.CHANGES[kind].fields)
+        elif kind == taken.KIND:
+            fields = set(taken.CAN_CHANGE) - set(shape.details) | {"details"}
+        elif kind == tracked.KIND:
+            fields = {"details"}
+            assert set(shape.details) == {*tracked.CAN_CHANGE, *tracked.BESIDE}
         else:
             table = log_shape.TABLE_WORDS[kind]
             fields = {*entries.EDITABLE[table], "notes", *(o for _, o in entries.IN_OTHER_UNITS.get(table, ()))}
             fields |= {"estimated"} if kind == "food" else set()  # 2026-12-28: whose number it is
+            fields = fields - set(shape.details) | ({"details"} if shape.details else set())  # what a food holds
         assert set(shape.top) - set(reading.BARE) == fields | asked, kind
     assert set(edit["lifts"].row) - set(reading.BARE) == {*mcp_schemas.SetIn.model_fields, "set_number"}
 
@@ -528,7 +534,7 @@ def test_the_lists_hold_every_word_the_services_take():
             ("day", "state"): [state.word for kind in day_shapes.of("day") for state in kind.states],
             ("event", "about"): [kind.name for kind in day_shapes.of("event")],
             ("number", "about"): [kind.name for kind in day_shapes.of("number")], ("number", "moment"): day_shapes.MOMENTS,
-            ("number", "unit"): ("kg", "lb", "st", "s", "min", "h", "m", "km", "mi")}
+            ("number", "unit"): ("kg", "lb", "st", "s", "min", "h", "m", "km", "mi"), ("thing", "unit"): ("g",)}
     assert {(k, f) for k, fields in reading.LISTS.items() for f in fields} == set(held)
     for (kind, field), words in held.items():
         assert set(reading.LISTS[kind][field].values()) == set(words)

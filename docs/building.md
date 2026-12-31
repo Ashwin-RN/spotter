@@ -95,7 +95,7 @@ For every page, every result an assistant relays, the README and the docs:
 
 - No em dashes and no AI-isms. Plain words, short lines.
 - Numbers as numbers. No needless decimals. Comments go in their own column.
-- Spotter's numbers are quoted, never estimated, except a food's kcal marked as an estimate.
+- Spotter's numbers are quoted, never estimated, except what a food or a pill holds, marked as an estimate.
 
 ## Code rules, in full
 

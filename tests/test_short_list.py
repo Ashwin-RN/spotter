@@ -49,6 +49,9 @@ NOW_SENT_AS = {
 
 # What was told in other words, or is told no more, each with the words that stand for it now.
 REWORDED = {
+    # what an assistant may estimate: all that a food or a pill holds, 31 December 2026
+    "Quote Spotter's numbers; never estimate your own, except a food's kcal, as the food rule says.":
+        "Quote Spotter's numbers; never estimate your own, except what a food or a pill holds, marked as an estimate.",
     # a number to reach is never told as gone over, 30 December 2026
     "The goal minus g, with g as 0 while null; below 0 when over.": "The target minus g, with g as 0 while null; below 0 past it.",
     # a number to hold each day is a target, and a goal is what a person is on the way to, 30 December 2026

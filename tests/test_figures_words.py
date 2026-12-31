@@ -123,7 +123,7 @@ WORDS = {  # what is sent: the link it reads as, or what the refusal says to do
     "rest day": "food by workouts",
     "running pace": "send it by name", "recently": "the time in over",
     "mood": "show=mood", "recovery": "Spotter keeps no recovery score.", "vo2 max": "Spotter keeps no vo2 max.",
-    "energy": "show=energy", "fibre": "less=fibre", "sodium": "less=salt", "body fat": "less=body-fat", "HRV": "less=heart-rate-variability",
+    "energy": "show=energy", "body fat": "less=body-fat", "HRV": "less=heart-rate-variability",
     "sleep quality": "show=sleep-quality", "rpe": "comes from read_log", "blood sugar": "less=blood-sugar", "photos": "less=photos",
     "heart rate": "show=resting-heart-rate", "calories": "show=food", "lift_session": "show=workouts", "weigh-ins": "show=weight",
     "by sleep": "such as bench by sleep", "progress by sleep": "in place of progress, such as bench by sleep",  # real, both

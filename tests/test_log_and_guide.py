@@ -291,7 +291,7 @@ MISFIT_REFUSALS = [
     [  # 24: log_food
         ('invalid_field', "Entry 1: 'calories' is not a field of a food entry.",
          'Use: description, meal, kcal, estimated, portion, protein_g, carbs_g, fat_g, macros_estimated, '
-         'saved_food_id, servings, usda_fdc_id, grams, notes. source is decided by the server. For the calories, '
+         'saved_food_id, servings, usda_fdc_id, grams, holds, per, notes. source is decided by the server. For the calories, '
          'send kcal.'),  # notes: a food keeps its own (docs/rebirth.md, Stage 10, notes)
     ],
     [  # 25: log_food
@@ -599,7 +599,7 @@ def test_an_unknown_word_is_refused_with_the_closest(word, closest):
     answer = routed.refusal
     assert answer["error"] == "invalid_field" and answer["field"] == "kind"
     assert answer["message"] == f"'{word}' is not a kind Spotter logs."
-    assert answer["fix"] == ("Use lifts, bodyweight, measurement, food, cardio, day, event, number or climb. guide with topic "
+    assert answer["fix"] == ("Use lifts, bodyweight, measurement, food, cardio, day, event, number, climb, taken or thing. guide with topic "
                              f"write_log lists every kind. The closest: {closest}.")
 
 
@@ -1240,7 +1240,7 @@ SCHEMA_REFUSALS = [
     ({"kind": "food", "details": {"entries": [{"description": "Dal", "calories": 180}]}},
      "details.entries[0]: 'calories' is not a field of a food entry.",
      "Use: description, meal, kcal, estimated, portion, protein_g, carbs_g, fat_g, macros_estimated, saved_food_id, "
-     "servings, usda_fdc_id, grams, notes. source is decided by the server. " + mcp_schemas.NEAR_MISSES["entry"]["calories"]),
+     "servings, usda_fdc_id, grams, holds, per, notes. source is decided by the server. " + mcp_schemas.NEAR_MISSES["entry"]["calories"]),
     ({"kind": "lifts", "parts": [{**SET, "weight_kg": True}]}, "parts[0]: weight_kg must be a number, not true.",
      "Give weight_kg on parts[0] as a number."),
 ]

@@ -102,7 +102,9 @@ from app import calllog, db, fitness_store, formatting, links, metrics, rules, u
 from migrations import guess_v1
 from app.fitness_store import ActivityCardio as CardioEntry, FoodLog as FoodEntry, FoodSaved as SavedFood
 from app.models import IMPORTED, UsdaFood, User
-from app.services import common, targets, usda, weight
+from app.services import amounts, common, holding, targets, usda, weight
+from app.services.amounts import Told
+from app.thing_store import replace as replace_amounts
 from app.services.targets import settings as targets_now  # by a name of its own: targets is what a day's functions are handed
 from app.services.common import (
     check_by, check_data, check_read_limit, check_write_limit, dedupe_key, duplicate_note, entry_changed, entry_id,
@@ -114,7 +116,8 @@ ENTRIES = (1, 30)
 NUMBER_AND_ID = "the app supplies the number for a saved or USDA food"
 SOURCES_SHOWN = {"you_said": "you said", "saved_food": "saved food", "usda": "USDA", "claude_estimate": "estimate"}
 ENTRY_FIELDS = ("description", "meal", "kcal", "estimated", "portion", "protein_g", "carbs_g", "fat_g",
-                "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams")
+                "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams", "holds", "per")
+ADDS = ("id", "holds", "per")  # what is sent of a food that is there: more of what it holds
 MACRO_NAMES = {"protein_g": "protein", "carbs_g": "carbs", "fat_g": "fat"}  # a macro's column, and its key in macros
 TARGET_OF = {thing: targets.OF[thing].column for thing in ("food", *MACRO_NAMES.values())}
 SIDE_OF = {thing: targets.OF[thing].side for thing in TARGET_OF}  # what each is by itself
@@ -126,7 +129,7 @@ ATWATER = "atwater"  # the call log's key for the ratios of the macros' kcal to 
 ATWATER_KCAL = {"protein_g": 4, "carbs_g": 4, "fat_g": 9}  # kcal a gram
 MARKS = guess_v1.MARKS  # which numbers are an estimate, of an entry and of a saved food alike: its kcal, its macros
 SAVE_FIELDS = ("name", "serving_label", "kcal_per_serving", "estimated", "grams_per_serving", *PER_SERVING,
-               "macros_estimated", "items")
+               "macros_estimated", "items", "holds")
 # What a meal's item takes: a saved food, a USDA food, or its own number and macros, stated or estimated.
 ITEM_FIELDS = ("description", "kcal", "estimated", "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated",
                "saved_food_id", "servings", "usda_fdc_id", "grams")
@@ -330,6 +333,8 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
             errors.append(rules.error("invalid_field", f"{where}: {amount} goes only with {food_id}.",
                                       f"Send {amount} with {food} id, or leave it out and send kcal for the amount "
                                       "eaten."))
+    told, wrong = amounts.sent(raw.get("holds"), raw.get("per"))
+    errors += [{**err, "message": f"{where}: {err['message']}"} for err in wrong]
     if errors:
         return None, errors
 
@@ -381,6 +386,8 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
     out["portion"] = portion
     if notes:  # no key without text: an import compares a row with what it read in before by these values
         out["notes"] = notes
+    if told:  # the same
+        out["holds"] = told
     return out, []
 
 
@@ -421,31 +428,52 @@ def amount_of(row) -> tuple | None:
     return next((of for of in AMOUNTS if getattr(row, of[1]) is not None and getattr(row, of[0])), None)
 
 
+def measured(row, told: list[Told], new: dict | None = None) -> tuple[float, dict | None]:
+    """(how many servings or grams of a food were eaten, for a figure that is per some of them, None), or an error where such a
+    figure came and nobody knows. new: what an edit makes of the food."""
+    of = amount_of(row)
+    if of is not None:
+        return (new or {}).get(of[0], getattr(row, of[0])), None
+    return 1, rules.error(
+        "invalid_field", f"per was sent, and how many servings or grams of {rules.quote(row.description)} there were is not known.",
+        f"{holding.things.WROTE_NOTHING} Send each amount for the whole portion, with no per.", field="per") if any(
+            one.per is not None for one in told) else None
+
+
+def _for_it(found, of: tuple, field: str, much: float) -> float | None:
+    """What this much of a food comes to. of: its row of AMOUNTS."""
+    each = found and getattr(found, f"{field}_{of[3]}")
+    return times(each, much / of[4]) if field != "kcal" or each is None else each * much / of[4]
+
+
+def _as_its_food(row, found, of: tuple, field: str) -> bool:
+    """Whether a number of an entry is what its food comes to for the amount it has."""
+    stored, worked = getattr(row, field), _for_it(found, of, field, getattr(row, of[0]))
+    return stored == worked if None in (stored, worked) else rules.bounded(field, worked)[0] == stored
+
+
+def by_its_food(s, row) -> bool:
+    """Whether the food an entry is of is still the one it was logged from, by its kcal."""
+    of = amount_of(row)
+    found = s.get(of[2], getattr(row, of[1]))
+    return found is not None and _as_its_food(row, found, of, "kcal")
+
+
 def reworked(s, row, amount: float) -> tuple[dict, list[str], list[dict]]:
     """(an entry's kcal and macros for another amount of the same food, the macros that stay since the person stated them,
     errors). No network: from the food as it is held here, as a log works them out. Where that is not the food the entry was
     logged from, as it was changed or is gone since, from the entry's own numbers, by how much the amount moved. So is a number
     whose mark is not the food's: the person confirmed it here, or the food's became a guess, or a stated one, later."""
-    was, food_id, table, per, of = amount_of(row)
+    of = was, food_id, table, *_ = amount_of(row)
     held, found = getattr(row, was), s.get(table, getattr(row, food_id))
     fields = ("kcal", *rules.MACROS)
-    each = {f: found and getattr(found, f"{f}_{per}") for f in fields}
-
-    def for_it(field: str, much: float) -> float | None:
-        if field == "kcal":
-            return each[field] * much / of
-        return times(each[field], much / of)
-
-    def same(field: str) -> bool:
-        stored, worked = getattr(row, field), for_it(field, held)
-        return stored == worked if None in (stored, worked) else rules.bounded(field, worked)[0] == stored
 
     def alike(field: str) -> bool:
         mark = "estimated" if field == "kcal" else "macros_estimated"
         return bool(getattr(row, mark)) == bool(getattr(found, mark, False))
-    by_food = each["kcal"] is not None and same("kcal")
-    stays = [f for f in rules.MACROS if by_food and not same(f)]
-    values = {f: for_it(f, amount) if by_food and alike(f) else times(getattr(row, f), amount / held) for f in fields if f not in stays}
+    by_food = by_its_food(s, row)
+    stays = [f for f in rules.MACROS if by_food and not _as_its_food(row, found, of, f)]
+    values = {f: _for_it(found, of, f, amount) if by_food and alike(f) else times(getattr(row, f), amount / held) for f in fields if f not in stays}
     out, errors = {}, []
     what = f"{formatting.show(amount, was)}{' servings' if was == 'servings' else ''} of {row.description}"
     for f, value in values.items():
@@ -474,13 +502,13 @@ def whose(entry, words: dict = SOURCES_SHOWN) -> list[str]:
     return list(dict.fromkeys([words.get(get("source"), get("source")), *guess]))
 
 
-def _summary(on, today, rows: list[FoodEntry], day: dict) -> str:
+def _summary(on, today, rows: list[FoodEntry], day: dict, holds: str) -> str:
     """'Tue 10 Nov. Lunch: Roti, 240 kcal, saved food. Day total 2,430 kcal, 980 kcal of it estimated.
     430 kcal over the 2,000 kcal target.' One sentence an entry, its tag in its own slot."""
     kcal = lambda n: formatting.show(n, "kcal")  # noqa: E731
     return f"{formatting.day(on, today)}." + "".join(
         f" {e.meal.capitalize()}: {e.description}, {kcal(e.kcal)}, {', '.join(whose(e))}." for e in rows
-    ) + day_text(day)
+    ) + (f" {holds}" if holds else "") + day_text(day)
 
 
 def _side(aims, thing: str) -> dict:
@@ -572,13 +600,16 @@ class Foods(dict):
 def unlooked(user_id: int, data: dict, by: str, foods: dict | None = None) -> dict | None:
     """The refusal of a food log by every check that needs no lookup and no lock, or None (D9). With foods, looked up
     since: by those of the foods themselves too."""
+    if _adds(data):
+        return None  # its checks are of a food that is there, under the lock
     return _refused_unlooked(user_id, data, _usda_ids(data.get("entries"))[:ENTRIES[1]], lambda s, user, resolved:
                              _entries(s, user, data, resolved if foods is None else foods, by)[2], by)
 
 
 def log_food(user_id: int, data: dict | None, by: str, foods: dict | None = None) -> dict:
     """Log one or more food entries. Returns {kind: "food_entry", ids, duplicate, entries, day, summary,
-    links {day, foods}[, note]} or {error, message, fix}. See the module notes.
+    links {day, foods}[, note][, new][, held_note]} or {error, message, fix}. See the module notes. held_note: what the note says of
+    what the foods hold, for an answer of several. A food sent by the id of one that is there is not logged (_added).
 
     foods: the USDA foods the entries name, looked up already (items.looked_up). Nothing is fetched then, and the
     checks that come before a lookup are left to the ones under the lock: the way in for a caller that holds the
@@ -587,6 +618,8 @@ def log_food(user_id: int, data: dict | None, by: str, foods: dict | None = None
     err = err or check_by(by)
     if err:
         return err
+    if _adds(data):
+        return holding.whole_write(user_id, data, by, _added)
     if foods is not None:
         return _log_food_locked(user_id, data, by, foods, getattr(foods, "again", True))
     # USDA first, outside any transaction: a lookup is a network call and may write the cache,
@@ -651,6 +684,8 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
         if not truthy(data.get("allow_repeat")):
             rows = _first_set(s, user.id, on, key, checked)
         duplicate = rows is not None
+        had = holding.before(s, user.id)
+        sent = [e.get("holds", []) for e in checked]
         if not duplicate:
             rows = [FoodEntry(user_id=user.id, date=on, meal=e["meal"], description=e["description"], kcal=e["kcal"],
                               source=e["source"], estimated=e["estimated"], saved_food_id=e["saved_food_id"],
@@ -658,25 +693,102 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
                               protein_g=e["protein_g"], carbs_g=e["carbs_g"], fat_g=e["fat_g"],
                               macros_estimated=e["macros_estimated"], portion=e["portion"],
                               notes=e.get("notes", ""), logged_by=by, dedupe_key=key) for e in checked]
-            s.add_all(rows)
-            s.flush()
+            elsewhere, err = amounts.whole_or_none(s, _logged, rows, sent)
+            if err:
+                return err
         day = day_numbers(user, *_day_rows(s, user.id, on), targets.held(s, user, today).on(on))
         out = {"kind": KIND, "ids": [r.id for r in rows], "duplicate": duplicate,
                "entries": [entry_dict(r) for r in rows], "day": day,
-               "summary": ("Already logged: " if duplicate else "") + _summary(on, today, rows, day),
+               "summary": ("Already logged: " if duplicate else "") + _summary(on, today, rows, day, holding.of_foods(s, rows)),
                "links": {"day": links.page("day", date=on), "foods": links.page("foods")}}
         guesses = sum(1 for r in rows if r.estimated)
         if duplicate:
             out["summary"] += common.note_left_out([(entry_tuple(e), e.get("notes", "")) for e in checked],
                                                    [(entry_tuple(r), r.notes) for r in rows])
             out["note"] = duplicate_note("meal")
-        elif asking := asked(rows, day):
+            held_note = holding.unsaved_of(s, [(row, told, measured(row, told)[0]) for row, e in _paired(rows, checked)
+                                               for told in [e.get("holds", [])]])
+            return out | _notes(out, held_note)
+        news, made = holding.news(s, user.id, had)
+        held_note = holding.said(holding.not_known(s, rows), *elsewhere, news).get("note", "")
+        out |= {"new": made} if made else {}
+        if asking := asked(rows, day):
             out["note"] = asking
         elif guesses:
             out["note"] = (f"{formatting.show(guesses, 'count')} {'entry is' if guesses == 1 else 'entries are'} Claude's "
                            f"{'estimate' if guesses == 1 else 'estimates'}: the person can confirm or correct "
                            f"{'it' if guesses == 1 else 'them'}, and the day total says how much of it is estimated.")
-        return out
+        return out | _notes(out, held_note)
+
+
+def _notes(out: dict, held_note: str) -> dict:
+    """The note of an answer with what it says of what the foods hold, and that alone beside it."""
+    return {**holding.said(out.get("note", ""), held_note), "held_note": held_note} if held_note else {}
+
+
+def _paired(rows: list[FoodEntry], checked: list[dict]) -> list[tuple[FoodEntry, dict]]:
+    """Each food of a set that was there already, with the one sent that it is."""
+    left = list(checked)
+    return [(row, left.pop(next(n for n, e in enumerate(left) if entry_tuple(e) == entry_tuple(row)))) for row in rows]
+
+
+def _logged(s, rows: list[FoodEntry], sent: list[list[Told]]) -> tuple[list[str] | None, dict | None]:
+    """New foods written with what each holds: what is said of the amounts that are numbers of a food itself."""
+    s.add_all(rows)
+    s.flush()
+    elsewhere = []
+    for n, (row, told) in enumerate(zip(rows, sent, strict=True), 1):
+        count, err = measured(row, told)
+        wrote, err = (None, err) if err else amounts.first(s, row, told, count=count) if told or row.saved_food_id else (None, None)
+        if err:
+            return None, {**err, "message": f"Entry {n}: {err['message']}"}
+        elsewhere += [holding.left_out(row, told, wrote.elsewhere)] if wrote else []
+    return elsewhere, None
+
+
+def _adds(data: dict) -> bool:
+    """Whether a call is of a food that is there, by its id, and logs none."""
+    raw = data.get("entries")
+    return isinstance(raw, list) and any(isinstance(one, dict) and common.sent(one.get("id")) for one in raw)
+
+
+def _added(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
+    """What a food that is there holds beside what is known, added and nothing written over. The answer of a log with changed in it."""
+    raw, today = data["entries"], users.today_for(user)
+    if len(raw) != 1:
+        return None, rules.error("invalid_field", "id was sent among several foods.", f"{holding.things.WROTE_NOTHING} id is that of a food "
+                                 "logged before. Send it with holds alone, 1 food an item.", field="id")
+    one = raw[0]
+    more = [*(k for k in one if k not in ADDS and common.sent(one[k])), *(k for k in ("date", "notes") if common.sent(data.get(k)))]
+    told, errors = amounts.sent(one.get("holds"), one.get("per"))
+    if more:
+        errors = [rules.error("invalid_field", f"{rules.quote(more[0])} was sent with id, which is that of a food logged before.",
+                              f"{holding.things.WROTE_NOTHING} Send id with holds alone. edit_entry changes anything else of that food. A new "
+                              "food takes no id, and a saved food goes by saved_food_id.", field="id")]
+    elif not told and not errors:
+        errors = [rules.error("missing_field", "id was sent with no holds.", f"{holding.things.WROTE_NOTHING} Send holds: name, amount, unit "
+                              "and from for each thing the food holds.", field="holds")]
+    if errors:
+        return None, rules.combine(errors)
+    row = owned(s, FoodEntry, user.id, one["id"])
+    if row is None:
+        return None, not_found(KIND)
+    count, err = measured(row, told)
+    if err:
+        return None, err
+    had = holding.before(s, user.id)
+    wrote, err = amounts.add(s, row, told, by, count=count)
+    err = err or amounts.there_already(s, row, told, wrote.kept, "food", row.description)
+    if err:
+        return None, err
+    news, made = holding.news(s, user.id, had)
+    held = holding.in_words(s, row)
+    day = day_numbers(user, *_day_rows(s, user.id, row.date), targets.held(s, user, today).on(row.date))
+    return {"kind": KIND, "ids": [row.id], "duplicate": False, "changed": ["holds"] if wrote.written else [], "entries": [entry_dict(row)],
+            "day": day, "summary": f"Nothing more was logged. {holding.start(row.description)} (id {row.id}) holds {held or 'nothing with a figure'}.",
+            "links": {"day": links.page("day", date=row.date), "foods": links.page("foods")},
+            **_notes({}, holding.said(holding.not_known(s, [row]), holding.left_out(row, told, wrote.elsewhere), news).get("note", "")),
+            **({"new": made} if made else {})}, None
 
 
 def asked(rows: list[FoodEntry], day: dict) -> str:
@@ -830,7 +942,6 @@ def _save_food_locked(user_id: int, data: dict, by: str, drawn_at, meal: bool, r
         created = food is None
         if created:
             food = SavedFood(user_id=user.id, name_key=name_key)
-            s.add(food)
         else:
             stale = entry_changed(food, drawn_at)
             if stale:
@@ -842,26 +953,52 @@ def _save_food_locked(user_id: int, data: dict, by: str, drawn_at, meal: bool, r
             return meal_name_taken(food.name)  # a plain save would drop the meal's foods
         if not meal and was_deleted:  # one brought back plain starts from what is sent, never a meal's sums
             values.update({field: None for field in (*PER_SERVING, "grams_per_serving") if field not in values})
-        differs = created or any(getattr(food, field) != value for field, value in values.items())
-        if differs and not created:
-            keep_version(s, food, by)  # the food as it stands, before it changes
-        elif was_deleted:
-            common.turn(food)  # brought back as it was: no version kept, still a change of the food
-        if differs or was_deleted:  # a save that changes nothing writes nothing, and updated_at stays
-            for field, value in values.items():
-                setattr(food, field, value)
-            food.deleted_at = None
-            s.flush()
+        told, had = values.pop("holds", []), holding.before(s, user.id)
+        wrote, err = amounts.whole_or_none(s, _kept, food, values, told, by, created)
+        if err:
+            return err
+        news, made = holding.news(s, user.id, had)
+        held = holding.in_words(s, food)
         grams = f", {formatting.show(food.grams_per_serving, 'grams')} a serving" if food.grams_per_serving else ""
         verb = "Saved" if created else ("Brought back and updated" if was_deleted else "Updated")
         items = meal_items(food)
         foods = f", from {formatting.show(len(items), 'count')} foods" if items else ""
-        return {"kind": "saved_food", "id": food.id, "created": created, "food": food_dict(food),
+        return {"kind": "saved_food", "id": food.id, "created": created, "food": {**food_dict(food), **holding.of_each(s, [food])[food.id]},
                 "summary": (f"{verb} {food.name}: {food.serving_label} is "
                             f"{formatting.show(food.kcal_per_serving, 'kcal_per_serving')}"
                             f"{', an estimate' if food.estimated else ''}{grams}{foods}."
-                            + serving_macros_text(food)),
-                "links": {"foods": links.page("foods")}}
+                            + serving_macros_text(food) + (f" A serving holds {held}." if held else "")),
+                "links": {"foods": links.page("foods")},
+                **holding.said(holding.stays(s, wrote.kept), holding.left_out(food, told, wrote.elsewhere), news),
+                **({"new": made} if made else {})}
+
+
+def _kept(s, food: SavedFood, values: dict, told: list[Told], by: str, created: bool) -> tuple[amounts.Wrote | None, dict | None]:
+    """A saved food written, with what a serving of it holds. One that was deleted holds what is sent and nothing else."""
+    def put():
+        for field, value in values.items():
+            setattr(food, field, value)
+        food.deleted_at = None
+    if created:
+        put()
+        s.add(food)
+        s.flush()
+        return amounts.first(s, food, told)
+    was_deleted = food.deleted_at is not None
+    plan, err = amounts.planned(s, food, told, anew=was_deleted)
+    if err:
+        return None, err
+    holds = bool(plan.gone or plan.new)
+    differs = holds or any(getattr(food, field) != value for field, value in values.items())
+    if differs:
+        keep_version(s, food, by, of_amounts=holds)  # the food as it stands, before it changes
+    elif was_deleted:
+        common.turn(food)  # brought back as it was: no version kept, still a change of the food
+    if differs or was_deleted:  # a save that changes nothing writes nothing, and updated_at stays
+        put()
+        s.flush()
+        replace_amounts(s, food, plan.gone, plan.new)
+    return plan.wrote, None
 
 
 def _marks(food: SavedFood, values: dict, data: dict) -> dict:
@@ -916,6 +1053,8 @@ def _save_values(s, user: User, data: dict, resolved: dict, meal: bool, add_up: 
         if data.get("grams_per_serving") not in (None, ""):
             values["grams_per_serving"], err = rules.bounded("grams_per_serving", data["grams_per_serving"])
             errors += [err] if err else []
+    values["holds"], wrong = amounts.sent(data.get("holds"))
+    errors += wrong
     unknown = [k for k in data if k not in SAVE_FIELDS]
     errors += [rules.error("invalid_field", f"'{rules.quote(k)}' is not a field of a saved food.",
                            f"Use: {', '.join(SAVE_FIELDS)}.") for k in unknown]
@@ -1025,7 +1164,8 @@ def find_food(user_id: int, query, limit=8) -> dict:
                                                               SavedFood.deleted_at.is_(None)))
                  if needle in f.name_key]
         foods.sort(key=lambda f: (-used.get(f.id, (0, None))[0], f.name_key))
-        saved = [{**food_dict(f), "times_logged": used.get(f.id, (0, None))[0],
+        holds = holding.of_each(s, foods[:count])
+        saved = [{**food_dict(f), **holds[f.id], "times_logged": used.get(f.id, (0, None))[0],
                   "last_logged": used[f.id][1].isoformat() if f.id in used else None} for f in foods[:count]]
 
         groups: dict[str, dict] = {}
