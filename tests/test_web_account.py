@@ -1081,7 +1081,8 @@ def test_delete_needs_the_csrf_token_and_a_post(signed, provider_delete, monkeyp
 # ---------------------------------------------------------------- Settings, rebuilt (pass B16)
 
 SETTINGS_PANELS = [("Your assistant", "assistant-title", ["panel"]),  # what it may do, how it answers, its questions
-                   ("Your record", "record-title", ["panel"]), ("Import and export", "data-title", ["panel", "whole"]),
+                   ("Your record", "record-title", ["panel"]), ("Your look", "look-title", ["panel", "whole"]),  # own-look.md
+                   ("Import and export", "data-title", ["panel", "whole"]),
                    ("Units and time", "units-title", ["panel", "third"]),
                    ("What you agreed to", "choices-title", ["panel", "third"]),
                    ("Your account", "account-title", ["panel", "third"])]
@@ -1111,7 +1112,7 @@ def shown(node: Node) -> str:
 
 
 def test_settings_in_the_contracts_order(signed):
-    """The head, who is signed in, then the board: the six panels in the contract's order, each a section named by its own one
+    """The head, who is signed in, then the board: the seven panels in the contract's order, each a section named by its own one
     h2, and the rows of each. No code word, no function's name, no required and no autofocus anywhere on the page."""
     page = signed.get("/settings").text
     head, who, board = signed_in.main(page).elements()
@@ -1124,6 +1125,7 @@ def test_settings_in_the_contracts_order(signed):
         "Your assistant": ["Allowed to", "Confirm a delete", *(web.answer_row(q)[0] for q in web.QUESTIONS), "Ask me questions"],
         "Your record": ["Daily targets", "Private notes", "Saved foods", "Saved routines", "Your exercises",
                         "Log a climb"],
+        "Your look": ["Colour", "On a meal", *(name for _, name, _ in web.LOOK_ROWS)],
         "Import and export": ["Import a file", "Export my data"],
         "Units and time": [*(label for _, label, _ in web.UNIT_CHOICES), "Time zone"],
         "What you agreed to": ["Terms", "Your health data", "Sending to your assistant"],
@@ -1241,6 +1243,7 @@ def test_each_form_posts_to_its_cards_anchor_and_each_redirect_names_it(signed):
                        "/settings/delete-confirm#assistant",  # 2026-12-15, delete by link: a second form in the card
                        *["/settings#answers"] * 3,  # first-time-set-up.md, piece 5: a form for each question
                        "/settings#questions",  # figures-phase-1.md, 1n
+                       *["/settings#look"] * 6,  # own-look.md: a form for each choice
                        "/settings/export", *["/settings#units"] * 2, "/settings#zone",  # a form for each unit
                        "/settings/stop-assistant#choices",  # consent-and-policy.md
                        "/sign-out", "/settings"]
@@ -1556,6 +1559,7 @@ SWITCH_EVERYTHING = {"whoami", "list_exercises", "get_progress", "get_log", "fin
                      "import_entries",  # the five log functions are no longer registered (log-and-guide.md, L6)
                      "edit_entry", "restore_entry", "save_food", "set_goal", "update_settings",
                      "send_feedback",  # feedback.md decision 3
+                     "set_look",  # own-look.md: how the cards look, no entry
                      "save_routine", "get_routines",  # routines.md decisions 5 and 7
                      "save_program",  # routines-and-programs.md R11
                      "what_is_logged", "get_data",  # data-on-request.md: two reads
