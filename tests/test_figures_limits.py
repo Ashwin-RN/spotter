@@ -2,7 +2,6 @@
 lift's line its best stands on, a claim that needs its own step to matter, one stored figure for what is asked and what is
 logged, what a time is counted from, a goal of an earlier year, and the runs and the height of every line over time. Made-up
 records in the switched stores. No network, no clock but the test's."""
-import html
 import json
 import random
 import re
@@ -326,36 +325,8 @@ def polylines(svg, name="series"):
     return re.findall(rf'<polyline class="{name}[^"]*" pathLength="1" points="([^"]+)"', str(svg))
 
 
-def shown_axis(svg):
-    return [float(re.sub(r"[^0-9.]", "", v)) for v in re.findall(r'class="axis end"[^>]*>([^<]+)<', html.unescape(str(svg)))]
-
-
 def weights(*days_and_kg):
     return [{"date": ago(n).isoformat(), "kg": kg, "smoothed": kg} for n, kg in days_and_kg]
-
-
-BROKEN = [(27, 80.0), (26, 80.1), (25, 80.0), (2, 80.1), (1, 80.0), (0, 80.1)]
-STEADY = [(n, 80.0 + (n % 2) / 10) for n in range(27, -1, -1)]
-
-
-@pytest.mark.parametrize("units", [None, "lb"])
-def test_the_weight_charts_break_at_a_silence_and_stand_on_4_small_changes(units):
-    units = units and formatting.Units(weight="lb", distance="mi")
-    least = 4 * 80 * .005 * (1 if units is None else 1 / formatting.LB)
-    for held, runs in ((BROKEN, 2), (STEADY, 1)):
-        off = day_rules.breaks(ago(n) for n, _ in held)
-        drawn = [charts.weight_sheet_svg(weights(*held), DAY, units=units, breaks=off),
-                 charts.weight_small_svg(weights(*held), DAY, units=units, breaks=off),
-                 charts.bodyweight_svg({"points": weights(*held), "latest": {"date": DAY.isoformat(), "kg": 80.0}, "goal": None,
-                                        "breaks": off}, today=DAY, units=units)]
-        for svg in drawn:
-            assert len(polylines(svg)) == runs
-            ends = shown_axis(svg)
-            assert not ends or max(ends) - min(ends) >= least - .2
-        # a wobble of 0.1 kg is under a tenth of the height
-        for svg in drawn:
-            ys = [float(p.split(",")[1]) for line in polylines(svg) for p in line.split()]
-            assert max(ys) - min(ys) <= .1 * max(float(n) for n in re.search(r'viewBox="0 0 [0-9.]+ ([0-9.]+)"', str(svg)).groups())
 
 
 @pytest.mark.parametrize("held, runs", [

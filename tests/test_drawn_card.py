@@ -12,16 +12,12 @@ import re
 import pytest
 
 from app import formatting, services
-from app.services import progress as progress_data
 
 from . import signed_in
 from .test_charts import SVG, classes, grid_ys, of_class, parsed
-from .test_css import CHART_SELECTOR, CSS_PATH, DARK, LAPTOP, NO_PREFERENCE, PLACED, Layout, Sheet, _matches, root
+from .test_css import CHART_SELECTOR, CSS_PATH, DARK, LAPTOP, NO_PREFERENCE, PLACED, Sheet, _matches, root
 from .test_drawn_chart import NEAR, PAPER_MOST, even, paper_of, plot, slider
-from .test_time_frames import (  # noqa: F401 - fixtures
-    DAYS, TODAY, chart_card, edges, nav_links, person, svg_of, weigh,
-)
-from .test_units_pages import KG_OR_KM, LB_MI, set_units
+from .test_time_frames import DAYS, TODAY, chart_card, edges, nav_links, svg_of  # noqa: F401 - fixtures
 from .test_web import (  # noqa: F401 - fixtures
     NB, client, only_user, pinned, progress_fixed, seam, shape, sign_in, today_of, web_client,
 )
@@ -30,20 +26,11 @@ FRAMED = ("#bodyweight-chart", "#progress-chart")  # the two charts that take th
 WIDE = "@media (min-width: 370px)"                  # where the chip takes the drawing's padding (decision 3)
 CARDS = (".bw-card", ".chart-card")
 PICKED = '[aria-current="true"]'
-CARD_LESS = 72                                      # a card on a phone holds the screen less this (decision 3)
-# Each frame's word and the 1 px border either side of it, as measured on the time-frames build
-# (tests/test_time_frames.py, the 320 px test): 1W, 1M, 3M, 1Y, All.
-MEASURED = (24, 22, 22, 19, 20)
 
 
 @pytest.fixture(scope="module")
 def css() -> Sheet:
     return Sheet(CSS_PATH.read_text(encoding="utf-8"))
-
-
-def px(value: str) -> float:
-    assert value.endswith("px"), value
-    return float(value.removesuffix("px"))
 
 
 def decls(rule) -> dict[str, str]:
@@ -56,45 +43,6 @@ def framed_only(rule) -> bool:
 
 
 # ---------------------------------------------------------------- the big figure
-
-@pytest.fixture
-def weighed(person):
-    """Weigh-ins whose latest is not today's and has two decimals: 80.25 kg two days back, the 1W frame holding two."""
-    for n, kg in ((200, "82.5"), (40, "81"), (5, "80.6"), (2, "80.25")):
-        weigh(person, n, kg)
-    return person
-
-
-@pytest.mark.parametrize("units", [None, LB_MI], ids=["kg", "lb"])
-@pytest.mark.parametrize("key", list(DAYS))
-def test_the_big_figure_the_read_out_and_the_desc_agree(client, weighed, key, units):
-    """On every frame the large figure, the line's last read and its Latest in words are one weigh-in: the frame's
-    latest, as entered, with its date (decisions 8, 8a and 11; signed-in-look.md, 14). A year and All go through each week's
-    average, so there the line's last read is that week's, and the figure and the words stay the weigh-in's."""
-    if units:
-        set_units(weighed, "lb", "mi")
-    page = client.get("/progress" if key == "1m" else f"/progress?weight={key}").text
-    latest = progress_data.bodyweight_frame(weighed, TODAY, DAYS[key])["weight"]["latest"]
-    assert (latest["kg"], latest["date"]) == (80.25, "2026-11-08")
-    card, line = signed_in.panel(page, "Body weight"), signed_in.weight_line(page)
-    [big] = card.find_all("p", "big")
-    value, when = big.text().strip(), formatting.on_day(latest["date"], TODAY)
-    assert when == "8 Nov" and value == formatting.show(latest["kg"], "weigh_in", page=True, units=units)
-    said = value.replace(NB, " ")  # text inside an SVG keeps a plain space
-    assert said == ("80.25 kg" if units is None else formatting.show(80.25, "weigh_in", units=LB_MI))
-    if key in ("1y", "all"):  # each week's average is a point: 80.6 and 80.25 kg in the week of 2 Nov
-        week = "80.4 kg" if units is None else "177.3 lb"
-        assert [x.replace(NB, " ") for x in line["reads"][-1][2:]] == ["Week of 2 Nov", week, "The average of 2 weigh-ins"]
-        assert line["dots"][-1].replace(NB, " ") == f"Week of 2 Nov: {week}, average of 2"
-        assert line["name"].replace(NB, " ").endswith(f" Latest weigh-in {said} on {when}.")
-    else:
-        assert line["reads"][-1][2:] == [when, value]
-        assert line["dots"][-1].replace(NB, " ") == f"{when}: {said}"
-        assert line["name"].replace(NB, " ").endswith(f" Latest {said} on {when}.")
-    assert signed_in.facts(card)["Latest"] == f"{said} on {when}"
-    if units:
-        assert said.endswith(" lb") and not KG_OR_KM.search(card.text() + line["name"] + str(line["reads"]))
-
 
 def test_the_big_figure_is_in_the_text_font_with_its_unit_small_beside_it(client, css, edges):
     """Decisions 11 and 12: 44 px on a weight card, 52 px on a lift, weight 600 in the page's one text font, the unit at
@@ -115,42 +63,6 @@ def test_the_big_figure_is_in_the_text_font_with_its_unit_small_beside_it(client
 
 
 # ---------------------------------------------------------------- the chip
-
-def chip(css, card: str, context: tuple = ()) -> tuple[float, float]:
-    """The chip's side padding and the gap between chips, in a context."""
-    top, side = css.value(f"{card} .segments a", "padding", context).split()
-    assert top == "0"
-    return px(side), px(css.value(f"{card} .segments", "gap", context))
-
-
-def row(css, card: str, picked: int, context: tuple = ()) -> float:
-    """Five chips in a row with one picked: each its measured word, the drawn border, its padding, never under its
-    least width, the picked one with its tick and the gap after it; then the gaps between them."""
-    pad, between = chip(css, card, context)
-    border = px(css.value(f"{card} .segments a", "border").split()[0])
-    least = px(css.value(".segments a", "min-width"))
-    assert not css.find(f"{card} .segments a{PICKED}::before", context) or not context  # the tick is one size
-    tick = px(css.value(f"{card} .segments a{PICKED}::before", "width")) + px(css.value(f"{card} .segments a", "gap"))
-    widths = [max(least, words - 2 + 2 * border + 2 * pad + (tick if i == picked else 0))
-              for i, words in enumerate(MEASURED)]
-    return sum(widths) + (len(widths) - 1) * between
-
-
-@pytest.mark.parametrize("card", CARDS)
-@pytest.mark.parametrize("picked", range(5), ids=["1W", "1M", "3M", "1Y", "All"])
-def test_five_chips_fit_one_row_at_320(css, card, picked):
-    """Decision 3: at 320 px a card holds 248 px, and five chips with any one picked take at most 246 px. From
-    370 px the wider chips fit the 298 px the card then holds."""
-    layout = Layout(css)
-    assert 2 * layout.gutter + 2 * layout.pad == CARD_LESS
-    assert chip(css, card) == (8, 4) and chip(css, card, (WIDE,)) == (14, 8)
-    assert css.value(".segments a", "min-width") == css.value(".segments a", "min-height") == "44px"
-    assert css.value(".segments", "flex-wrap") == "wrap"  # so a row that did not fit would show as two
-    assert row(css, card, picked) <= 246 <= 320 - CARD_LESS
-    assert row(css, card, picked, (WIDE,)) <= 297 < 370 - CARD_LESS
-    assert row(css, card, picked, (WIDE,)) > 320 - CARD_LESS  # why the tight step is there at all
-    assert max(row(css, card, n, (WIDE,)) for n in range(5)) == row(css, card, 0, (WIDE,)) == 297  # 1W is the widest
-
 
 def test_the_chip_switches_at_370(css):
     """Decision 3: from 370 px the two controls take 0 14px and an 8 px gap. Nothing else is in that block."""

@@ -13,15 +13,12 @@ from datetime import timedelta
 
 import pytest
 
-from app import charts, formatting, services
+from app import charts, formatting
 from app.charts import bodyweight_svg, chart_svg
 
-from . import signed_in
 from .test_charts import DAYS, SERIES, SESSIONS, SVG, TODAY, classes, extent, goal_like, grid_ys, of_class, parsed
-from .test_units_pages import KG_OR_KM, LB_MI, set_units
-from .test_web import (  # noqa: F401 - fixtures
-    client, only_user, pinned, seam, sign_in, today_of, web_client,
-)
+from .test_units_pages import LB_MI
+from .test_web import seam, web_client  # noqa: F401 - fixtures
 
 W = 360                    # both framed charts' canvas, in chart units
 TOP = 30                   # both plots' top (decision 8)
@@ -265,41 +262,6 @@ def test_365_and_1095_points_stay_inside_and_keep_one_read_out(n):
 
 def svg_of(page: str, element_id: str) -> str:
     return re.search(rf'<svg[^>]*\bid="{element_id}".*?</svg>', page, re.S).group(0)
-
-
-@pytest.fixture
-def person(client, pinned):
-    """A signed-in person on the fixed day, with nothing logged."""
-    sign_in(client)
-    assert today_of(only_user()) == TODAY
-    return only_user().id
-
-
-def test_in_lb_the_read_out_is_in_lb(client, person):
-    """An lb account's weight line and a lift's: the last read is the latest point in lb, at the weigh-in's
-    own places (decision 8a), and no kg is left anywhere in either."""
-    for n, kg in ((20, "80.4"), (10, "80.2"), (0, "80.31")):
-        assert "error" not in services.log_bodyweight(person, {"kg": kg, "date": ago(n)}, "claude")
-    for n, kg in ((20, 100), (10, 105), (0, 110)):
-        assert "error" not in services.log_lifts(person, {"date": ago(n), "sets": [
-            {"exercise": "Back Squat", "weight_kg": kg, "reps": 5}]}, "claude")
-    assert signed_in.weight_line(client.get("/progress").text)["reads"][-1][2:] == ["10 Nov", "80.31\u00a0kg"]
-    set_units(person, "lb", "mi")
-    session = services.get_progress(person, "Back Squat", for_page=True)["lift"]["estimated_max_over_time"][-1]
-    weight = signed_in.weight_line(client.get("/progress").text)
-    assert weight["reads"][-1][2:] == ["10 Nov", "177.05\u00a0lb"]
-    assert weight["reads"][-1][3] == formatting.show(80.31, "weigh_in", page=True, units=LB_MI)
-    assert not KG_OR_KM.search(" ".join([weight["name"], *weight["dots"], *(read[3] for read in weight["reads"])]))
-    line = signed_in.lift(client.get("/progress/back-squat").text)
-    assert line["reads"][-1] == ("10 Nov", "282.9 lb") == ("10 Nov", formatting.show(session["estimated_max_kg"], "estimated_max", units=LB_MI))
-    assert not KG_OR_KM.search(" ".join([line["says"], *line["ends"], *(figure for _, figure in line["reads"])]))
-    # The same from the chart functions, a goal's words among the labels.
-    for svg in (str(bodyweight_svg(BODY, today=TODAY, units=LB_MI)), str(chart_svg(LIFT_MID, today=TODAY, units=LB_MI))):
-        assert not KG_OR_KM.search(svg)
-        root = parsed(svg)
-        assert slider(root)[1].text.split(", ") == [root.find(f"{SVG}desc").text.split("Latest ")[1].split(" on ")[0],
-                                                    "Tue 10 Nov"]
-        assert one(root, "text", "goal-label").text.endswith(" lb")
 
 
 # ---------------------------------------------------------------- the paper

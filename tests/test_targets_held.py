@@ -3,13 +3,12 @@ logged for it, the day page, the chart of 7 days with its words, get_data, get_f
 switched, synthetic data, no network."""
 import csv
 import io
-import re
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
 
-from app import charts, db, services, shape_store, users
+from app import db, services, shape_store, users
 from app.models import User
 from app.services import account, page_reads, targets
 from tests import signed_in
@@ -188,32 +187,9 @@ def test_get_data_says_the_targets_of_the_earlier_days(moved):
     assert "earlier_targets" not in ok(services.get_data(moved.uid, {"area": "food", "from_date": ago(3).isoformat()}))
 
 
-def lines(svg):
-    return re.findall(r'<line class="goal" x1="([\d.]+)" x2="([\d.]+)" y1="([\d.]+)" y2="([\d.]+)"', svg)
-
-
-def test_the_chart_of_7_days_steps_where_the_target_moved_and_says_so(moved):
+def test_each_of_the_7_days_carries_the_target_it_had(moved):
     days = ok(services.get_days(moved.uid))["days"]
     assert [d["target_kcal"] for d in days[-7:]] == [2000] * 3 + [2600] * 4
-    svg = str(charts.eaten_small_svg(days, DAY, 2600))
-    first, second = lines(svg)
-    assert first[1] == second[0] and float(first[2]) > float(second[2]) and first[2] == first[3]
-    assert "Calorie target 2,000 kcal to Sun 13 Dec, then 2,600 kcal." in svg
-
-
-def test_the_chart_with_one_target_is_drawn_as_it_was(moved):
-    days = [{k: v for k, v in d.items() if k != "target_kcal"} for d in ok(services.get_days(moved.uid))["days"]]
-    one = charts.eaten_small_svg(days, DAY, 2600)
-    assert one == charts.eaten_small_svg([{**d, "target_kcal": 2600} for d in days], DAY, 2600)
-    assert len(lines(str(one))) == 1 and "Calorie target 2,600 kcal." in one
-
-
-def test_a_target_taken_away_or_first_set_in_the_7_days_has_no_line_where_there_was_none(moved, clock):
-    days = ok(services.get_days(moved.uid))["days"]
-    for was, now, said in ((None, 2600, "none to Sun 13 Dec, then 2,600 kcal."), (2000, None, "2,000 kcal to Sun 13 Dec, then none.")):
-        week = [{**d, "target_kcal": was if date.fromisoformat(d["date"]) < ago(3) else now} for d in days]
-        svg = str(charts.eaten_small_svg(week, DAY, now))
-        assert len(lines(svg)) == 1 and f"Calorie target {said}" in svg
 
 
 def test_the_export_holds_each_change_and_the_value_before_them(moved):

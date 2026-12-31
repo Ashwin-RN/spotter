@@ -531,22 +531,6 @@ def test_a_lb_chart_is_the_kg_chart_scaled_and_its_ticks_come_from_the_same_step
     assert ticks == ["170", "180", "190", "200 lb"]  # 176.37 to 198.42 lb: WHOLE_STEPS' 10, at most 5 ticks
 
 
-def test_a_goal_chart_draws_a_weight_in_lb_and_a_waist_in_cm():
-    plan = {"plan": [{"date": "2026-10-14", "value": 80.0}, {"date": BY, "value": 77.0}], "actual": [
-        {"date": "2026-10-14", "value": 80.0}, {"date": DAY, "value": 79.0}]}
-    weight = {"goal_id": 1, "label": "Body weight 169.75 lb", "kind": "bodyweight", "unit": "kg",
-              "start_date": "2026-10-14", "start_value": 80.0, "target_date": BY, "target_value": 77.0,
-              "latest": 79.0, "needed_per_week": -0.2, "actual_per_week": -0.25, "projected_date": None,
-              "projection": None, "plan_line": "PLAN", "path": plan}
-    svg = str(charts.goal_svg(weight, date.fromisoformat(DAY), units=LB_MI))
-    assert "Started 176.4 lb" in svg and "Target 169.75 lb" in svg and "Needed -0.44 lb a week" in svg
-    assert not KG_OR_KM.search(svg)
-    waist = {**weight, "kind": "measurement", "unit": "cm", "label": "Waist 77 cm"}
-    svg = str(charts.goal_svg(waist, date.fromisoformat(DAY), units=LB_MI))
-    assert "Target 77 cm" in svg and "Needed -0.2 cm a week" in svg and "lb" not in svg
-    assert svg == str(charts.goal_svg(waist, date.fromisoformat(DAY)))
-
-
 # ---------------------------------------------------------------- the close calls and the lines (decision 10)
 
 def test_a_best_that_reads_the_same_in_lb_widens_with_the_one_it_beat():

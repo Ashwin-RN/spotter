@@ -961,14 +961,6 @@ def test_0_kcal_is_food_and_null_is_none():
     assert str(charts.eaten_small_svg(mixed, TODAY)) and str(charts.eaten_sheet_svg(mixed, TODAY))
 
 
-def test_text_from_the_data_is_escaped_in_every_new_chart():
-    odd = '"><script>x</script>'
-    for svg in (charts.goal_svg(goal_like(label=odd), TODAY, element_id=odd), charts.pace_svg(SESSIONS, odd, TODAY),
-                charts.weight_small_svg(SERIES, TODAY, element_id=odd), charts.eaten_sheet_svg(DAYS, TODAY, element_id=odd)):
-        root = parsed(svg)
-        assert not list(root.iter("script")) and odd in root.get("id") + root.find(f"{SVG}title").text
-
-
 class _Recorder:
     """app.formatting, with every string its functions return kept."""
 

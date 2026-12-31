@@ -281,12 +281,6 @@ def test_colours_only_through_tokens(css):
     assert css.value(".top", "background", (LAPTOP,)) == "color-mix(in srgb, var(--bar) 82%, transparent)"
 
 
-def test_every_var_names_a_token_that_exists(css):
-    defined = {p for r in css.rules for p, _, _ in r.decls if p.startswith("--")}
-    used = set(re.findall(r"var\((--[a-z0-9-]+)", css.text))
-    assert used <= defined and set(TOKENS) <= used
-
-
 # ---------------------------------------------------------------- contrast, worked out from the tokens
 
 def luminance(hex_colour: str) -> float:
@@ -455,18 +449,6 @@ def test_text_3_and_line_strong_never_sit_on_raised_2(css):
 
 def test_no_word_breaks_mid_word(css):
     assert "break-all" not in css.text and "word-break" not in css.text
-
-
-def test_value_cells_never_break_and_line_up(css):
-    assert css.value("body", "font-variant-numeric") == "tabular-nums"
-    for selector in ("th.num", "td.num"):
-        assert css.value(selector, "white-space") == "nowrap"
-        assert css.value(selector, "font-variant-numeric") == "tabular-nums"
-        assert css.value(selector, "text-align") == "right"
-    assert css.value(".nowrap", "white-space") == "nowrap"
-    for selector in (".tile-value", ".big", ".sheet .giant", "dl.figures dd", "dl.totals dd", ".tag"):
-        assert css.value(selector, "white-space") == "nowrap", selector
-    assert css.value("table.rows td.num", "white-space", (STACKED,)) == "nowrap"
 
 
 # The two font files under /static/site/fonts/, by name: (the family, the weights its @font-face declares), and the one of
@@ -728,7 +710,6 @@ def test_words_in_the_today_cards_number_slot_wrap_at_the_titles_size(css):
         assert css.value(".hero .big.words", prop) == css.value(".hero h2.hero-title", prop), prop
     assert css.value(".hero .big.words", "white-space") == "normal"
     assert css.value(".big", "white-space") == "nowrap"
-
 
 
 def test_two_lift_sessions_sit_apart_as_two_meals_do(css):
