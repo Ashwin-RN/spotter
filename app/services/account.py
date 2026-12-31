@@ -142,7 +142,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select, update
 
-from app import fitness_store, import_store, measure_store, memory_store, shape_store, thing_store
+from app import fitness_store, import_store, look_store, measure_store, memory_store, shape_store, thing_store
 from app import weight_store as store
 from app.fitness_store import ActivityCardio, ActivitySession, ActivitySet, FoodLog, FoodSaved
 from app import calllog, db, exercises as exercise_list, formatting, links, reading, rules, users, web_auth
@@ -870,8 +870,8 @@ IMPORTS = (import_store.Item, import_store.Stage, import_store.Rows, import_stor
 OWN_EXERCISES = (ExerciseAlias, Exercise)
 # What the person said of a day, the targets they had and what Spotter asked them (0036), and what they want of Spotter
 # (0039): losing weight says something of a person's health. With the last gone, they were never asked. The kept versions
-# of the first are fitness_store.Revision's, erased with FITNESS.
-FACTS = (shape_store.DayFact, shape_store.TargetChange, shape_store.QuestionAsked, PersonWant)
+# of the first are fitness_store.Revision's, erased with FITNESS. Their own look (0045) goes as the other choices of a look do.
+FACTS = (shape_store.DayFact, shape_store.TargetChange, shape_store.QuestionAsked, PersonWant, look_store.PersonLook)
 # What the person takes and what a food or a thing holds (0044): the amounts and the names before what they point at, the things
 # after the entries and the targets that point at one.
 HELD = (thing_store.Amount, thing_store.ThingName)
@@ -883,10 +883,10 @@ SCRUBBED = (store.Receipt,)
 # What a delete counts, on its page and in its answer: the entries and what is kept of them.
 ADDED = (store.Weight, store.PriorWeight, store.Proposal, store.Receipt, measure_store.Event, measure_store.PriorEvent,
          *HELD, *FITNESS, shape_store.DayFact, thing_store.Thing, *MEMORY)
-# Not in ADDED: IMPORTS, TargetChange, QuestionAsked, PersonWant and QuestionChoice, which hold no entry and go with the
+# Not in ADDED: IMPORTS, TargetChange, QuestionAsked, PersonWant, PersonLook and QuestionChoice, which hold no entry and go with the
 # account by their keys. QuestionChoice is in no list of purge's: a setting, which it keeps.
-# Rows that are no health data by themselves: a key, the choice to keep notes.
-NOT_HEALTH = (WriteKey, memory_store.MemoryChoice)
+# Rows that are no health data by themselves: a key, the choice to keep notes, a look.
+NOT_HEALTH = (WriteKey, memory_store.MemoryChoice, look_store.PersonLook)
 # And a table that is so in part: the rows of it that are health data. A person's look (app/services/looks.py) is none.
 HEALTH_ROWS = {PersonWant: PersonWant.name.in_(wants.ASKED)}
 # The targets purge clears (decision 13). The other settings stay: units, time zone, the add-back switch, the switch for

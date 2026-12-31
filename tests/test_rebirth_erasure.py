@@ -43,7 +43,7 @@ LATER = ("measurement_event", "measurement_revision", "activity_session", "activ
          "person_order",
          # 0044's three (what a person takes and what holds it): tests/test_isolation_live.py gives two people a row in each, and
          # the stop, the erase and the delete of one leave the other's.
-         "thing", "thing_name", "amount")
+         "thing", "thing_name", "amount", "person_look")
 
 
 def fill(uid: int, kg: float = 80) -> None:

@@ -21,6 +21,7 @@ from typing import NamedTuple
 from app import look as quick
 from app import rules
 
+RULES = 1  # the number of these rules. It goes up when a look that passed may no longer pass
 LONGEST = 16_000  # characters of a whole look
 PICTURES, DRAWINGS = 3, 3  # at most
 LONG, SHAPES, DEEP = 4_000, 400, 12  # characters of a picture, its shapes, and how far they stand inside each other

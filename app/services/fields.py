@@ -1713,6 +1713,7 @@ OTHER_TABLES: dict[str, str] = {
     "question_choice": "whoami gives it as suggest_questions, and update_settings sets it.",
     # What a person wants of Spotter (0039).
     "person_want": "whoami gives the answers as wants, and update_settings sets them.",
+    "person_look": "How the person's cards and pages look, in their own words; the export carries it.",  # 0045
     # What a person takes, and what a food or a thing holds (0044): app/services/amounts.py reads them. No area does yet, as
     # what_is_logged names every area to everybody.
     "thing": "What a person takes or follows; the export carries it.",

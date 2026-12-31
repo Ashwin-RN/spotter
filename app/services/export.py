@@ -87,7 +87,8 @@ the entry's id, with original_time as it was said, each there always.
 What a person says of a day and the targets they had (migration 0036): day_facts.csv, deleted ones included, and
 target_changes.csv, always, and questions_asked.csv only when Spotter asked them something. A day's prior versions are in
 fitness_revisions.csv. account.csv's last column is suggest_questions. What they want of Spotter (migration 0039) is in
-your_answers.csv, in the words of app/wants.py, only when they were asked.
+your_answers.csv, in the words of app/wants.py, only when they were asked. A look in their own words (migration 0045) is in own_look.csv,
+as it was sent, with the one before it and the example last shown, only when they have one.
 
 What a person takes or follows (migration 0044): things.csv, taken.csv, each time one was taken, and amounts.csv, how much of a
 thing each food, saved food, thing and time held, all three only when the person has a thing. Things by name, never an id. A time
@@ -120,7 +121,7 @@ from app import details, fitness_store, import_store, measure_store, memory_stor
 from app import weight_store as store
 from app import db, formatting, lifting, users
 from app.models import Exercise, ExerciseAlias, Feedback, User
-from app.services import goals, looks, targets, wants as kept_wants
+from app.services import goals, looks, own_looks, targets, wants as kept_wants
 from app.services.common import VERSION_DAYS, no_account, version_sets
 from app.thing_store import Amount, Tally, Thing, ThingName
 from app.want_store import PersonWant
@@ -422,11 +423,17 @@ ANSWERS_COLUMNS = ("question", "answer", "date")
 ANSWERS_FILE = """  your_answers.csv    what you want of Spotter: each question you were asked, your answer (blank when
                       you skipped it) and the day you gave it
 """
+# A look in the person's own words (migration 0045), only when they have one.
+OWN_LOOK_FILE_NAME = "own_look.csv"
+OWN_LOOK_COLUMNS = ("which", "look")
+OWN_LOOK_FILE = """  own_look.csv        the look your assistant made for you: the one you have now, the one before it, and
+                      the example last shown, each as it was sent. {} is Spotter's own look
+"""
 # README.txt's words for the files after README's own, in their order: a file's are there when the archive holds it.
 FILE_WORDS = {OWN_FILE_NAME: OWN_FILE, BATCHES_FILE_NAME: BATCHES_FILE, MAPPINGS_FILE_NAME: MAPPINGS_FILE,
               UNWRITTEN_FILE_NAME: UNWRITTEN_FILE, "day_facts.csv": SAID_WORDS, THINGS_FILE_NAME: THINGS_FILE,
               TAKEN_FILE_NAME: TAKEN_FILE, AMOUNTS_FILE_NAME: AMOUNTS_FILE, ASKED_FILE_NAME: ASKED_FILE,
-              ANSWERS_FILE_NAME: ANSWERS_FILE, MANIFEST_NAME: MANIFEST_FILE}
+              ANSWERS_FILE_NAME: ANSWERS_FILE, OWN_LOOK_FILE_NAME: OWN_LOOK_FILE, MANIFEST_NAME: MANIFEST_FILE}
 # context.json, when the person ticked Include my private notes.
 NOTES_FILE = """  context.json        your private notes, here because you ticked Include my private notes: choices
                       holds keep, share and their revision; notes each note, deleted ones included,
@@ -720,6 +727,8 @@ def _files(s, user: User, names: dict, climbs, words: dict):
         yield (ASKED_FILE_NAME, *_table(s, asked, {"name": "question"}, user.id, names))
     if answers := list(s.scalars(select(PersonWant).where(PersonWant.user_id == user.id).order_by(PersonWant.id))):
         yield ANSWERS_FILE_NAME, list(ANSWERS_COLUMNS), _answer_rows(s, user, answers)
+    if kept := own_looks.kept(s, user.id):
+        yield OWN_LOOK_FILE_NAME, list(OWN_LOOK_COLUMNS), map(list, kept)
     if climbs:
         c = fitness_store.climbs.c
         yield _with_details(s, CLIMBS_FILE_NAME, fitness_store.ActivityClimb, user.id, words, list(CLIMB_COLUMNS),

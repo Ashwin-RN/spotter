@@ -13,7 +13,9 @@ set_look(user_id, data, by) -> dict
     data: the choices to change (Look.asked), keep, and standard: true for every choice back to today's look.
     Returns {summary, look, changed, seen, links[, dry_run]}, or {error, message, fix}. look: every choice as it then stands. seen: those
     this call spoke of that an example can show. dry_run: true without keep, when nothing is written and the answer is of an example.
-    What needs no example is kept at once, with no keep: standard, and cards by itself.
+    What needs no example is kept at once, with no keep: standard, back, and cards by itself.
+    A look in the person's own words goes by itself: own, with new or without, back, or keep alone for the example last shown. Its answer
+    has 2 more: own, that look, and stays (app/services/own_looks.py). standard takes it off too.
 told(out) -> Look          the look that set_look's answer speaks of, for the example.
 drawn_anew(out) -> bool    whether that answer is of anything that can be seen in an example."""
 import logging
@@ -24,7 +26,7 @@ from sqlalchemy import delete, select
 from app import calllog, db, links, look, rules, users
 from app.look import COUNTED, FIELDS, KEPT_AS, STANDARD, Look, figure_of
 from app.models import User
-from app.services import lifts, memory, places, targets, wants
+from app.services import lifts, memory, own_looks, places, targets, wants
 from app.services.common import check_by, check_data, check_write_limit, error, lock_user, no_account
 from app.want_store import PersonWant
 
@@ -106,13 +108,19 @@ def set_look(user_id: int, data: dict | None, by: str) -> dict:
     if err := err or check_by(by):
         return err
     asked = {**data}  # the caller keeps its own
-    at_once = asked.get("standard") is True or asked.keys() == {"cards"}
-    flags = {"keep": asked.pop("keep", at_once), "standard": asked.pop("standard", False)}
+    at_once = asked.get("standard") is True or asked.get("back") is True or asked.keys() == {"cards"}
+    flags = {"keep": asked.pop("keep", at_once), **{name: asked.pop(name, False) for name in ("standard", "back", "new")}}
     if wrong := [name for name, value in flags.items() if not isinstance(value, bool)]:
         return error("invalid_field", f"{wrong[0]} is true or false.", "Send true, or leave it out.")
-    if flags["standard"] and asked:
+    if flags["standard"] and (asked or flags["back"] or flags["new"]):
         return error("invalid_field", "standard puts every choice back, so it goes alone.", "Send standard: true by itself, then the new choices.")
-    if not asked and not flags["standard"]:
+    if flags["back"] and (asked or flags["new"]):
+        return error("invalid_field", "back puts on the look before this one, so it goes alone.", "Send back: true by itself, then the new choices.")
+    if "own" in asked and len(asked) > 1:
+        return error("invalid_field", "own is a whole look, so it goes with no other choice.", "Send own by itself, then the other choices.")
+    if flags["new"] and "own" not in asked:
+        return error("invalid_field", "new is of a look in own.", "Send new: true with own, or leave it out.")
+    if not asked and not (flags["standard"] or flags["back"] or flags["keep"]):
         return error("nothing_to_change", "No choice was given.", f"Give one of: {', '.join(look.TAKES)}, or standard: true.")
     keep = flags["keep"]
     with db.session_scope() as s:
@@ -122,17 +130,25 @@ def set_look(user_id: int, data: dict | None, by: str) -> dict:
         if limited := check_write_limit(s, user.id):
             return limited
         now = of(s, user.id)
+        if "own" in asked or flags["back"] or not asked and not flags["standard"]:
+            out = own_looks.shown_or_kept(s, user.id, asked | flags, keep)
+            return out if "error" in out else {**out, "look": _shown(now), "seen": [], **_ending(keep)}
         values, errors = (now.back(), []) if flags["standard"] else now.asked(asked)
         if errors:
             return rules.combine(errors)
         if keep:
             _keep(s, user.id, *(({"hide": None, **values}, None) if flags["standard"] else (values, now.follows)))
+        own = ["own"] if flags["standard"] and own_looks.off(s, user.id, keep) else []
         then = now.with_(values)
         of_this = [field for field in FIELDS if flags["standard"] or field in values or field in asked or field == "hide" and "show" in asked]
         leads = next((word for word in then.order if figure_of(word) not in memory.unsaid(s, user.id, users.today_for(user))), None)
-        said = [_state(then, bool(values), keep, of_this), _words(then, leads), *_notes(targets.settings(user), then, leads, of_this)]
-        return {"summary": " ".join(said), "look": _shown(then), "changed": [*values], "seen": [field for field in of_this if field != "cards"],
-                **({} if keep else {"dry_run": True}), "links": {"settings": links.page("settings")}}
+        said = [_state(then, bool(values or own), keep, of_this), _words(then, leads), *_notes(targets.settings(user), then, leads, of_this)]
+        return {"summary": " ".join(said), "look": _shown(then), "changed": [*values, *own], "seen": [field for field in of_this if field != "cards"],
+                **_ending(keep)}
+
+
+def _ending(keep: bool) -> dict:
+    return {**({} if keep else {"dry_run": True}), "links": {"settings": links.page("settings")}}
 
 
 def _shown(held: Look) -> dict:
