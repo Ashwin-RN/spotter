@@ -147,6 +147,7 @@ KIND_LABELS = {
     "number": ("logged number", "the id that logging it returned, or one from read_log"),
     "taken": ("something you took or did", "the id that logging it returned"),
     "thing": ("something you track", "the id that an answer to write_log gave"),
+    "exercise": ("exercise", "an id from an earlier result"),
     "saved_food": ("saved food", "the id that save_food returned, or one from find_food"),
     "routine": ("routine", "the id that save_routine returned, or one from get_routines"),
     "program": ("program", "the id that save_program returned, or one from get_routines"),

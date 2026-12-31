@@ -6,12 +6,12 @@ import re
 from collections.abc import Mapping
 from datetime import date
 
-from app import charts, drawn, formatting
+from app import chance, charts, drawn, formatting, marks
 from app.look import STANDARD, Look
 from app.services import glance
 from app.services import goals as goal_rules, targets
 from app.services.food import least, reached
-from app.services.lifts import whole_sets
+from app.services.lifts import BEST_LABELS, LISTED, best_said, whole_sets
 
 # A day's training, by what it holds, drawn as a block: a lift day whole, any other training half. A climb or a workout said
 # with no details is drawn as cardio is, and named for what it holds.
@@ -329,3 +329,85 @@ def amounts(held: Mapping[str, float], aims: targets.Aims) -> list[tuple[str, st
     rows = [(value, target, aims.other(thing), "kcal" if thing == "food" else target.word.removesuffix(f" {targets.WORD}"))
             for thing, value in held.items() if (target := aims.every[thing]).days == 1]
     return [(" ".join(filter(None, (target.show(value, unit=target.quantity != word.lower(), page=True), other))), word) for value, target, other, word in rows]
+
+
+# ---------------------------------------------------------------- a lift's page
+
+# A lift of another kind than standard goes by its record: its kind, and what that kind's best is of (lifts.BEST_LABELS).
+RECORD_OF = {"help": "least_help", "band": "reps", "hold": "time", "carry": "carry"}
+
+
+def capital(words: str) -> str:
+    return words[:1].upper() + words[1:]
+
+
+def record(lift: str, held: Mapping, units=None) -> tuple[str, str]:
+    """(What a record is of, its figure) for the top of a lift's page: ("Longest hold", "90 s"). held: lifts.records' best set. A
+    pair's weight says each."""
+    kind, weight = held["kind"], held["weight_kg"]
+    if kind == "band":
+        said = f"{show(held['reps'], 'reps')}\u00a0{formatting.counted(show(held['reps'], 'reps'), 'reps')}"
+    elif kind == "hold":
+        said = show(held["time_s"], "seconds")
+    elif kind == "help" and not weight:
+        said = "No help"
+    else:
+        said = show(abs(weight or 0), "weight_kg", units)
+        said += " each" if lift in LISTED and LISTED[lift].load_type == "per_hand" else ""
+    return capital(BEST_LABELS[RECORD_OF[kind]]), said
+
+
+def gone(change: float, units=None) -> str:
+    """How far an estimated max went in 12 weeks: "Up 5.8 kg in 12 weeks"."""
+    if formatting.is_zero(change, "estimated_max", units=units):
+        return "The same as 12 weeks ago"
+    return f"{'Down' if change < 0 else 'Up'} {show(abs(change), 'estimated_max', units)} in 12 weeks"
+
+
+def lift_line(chart: Mapping | None, today: date, units=None, going_on=(), within: str | None = None) -> dict | None:
+    """progress.lift_chart drawn: {svg, from and to (the figure and the day at its 2 ends), marked (every stretch laid over it, in
+    words), drawn (how many of them, where it is not all)}. A line takes 2 days: with 1, {alone: why there is none}. within: the time
+    asked for, in words, None for all of it. None with no session in it."""
+    if not chart:
+        return None
+    held = [(p["date"], formatting.convert(float(p["value"]), "estimated_max", units), show(p["value"], "estimated_max", units))
+            for p in chart["points"]]
+    first, last = (date.fromisoformat(day) for day in (held[0][0], held[-1][0]))
+    if first == last:
+        many = len(held) > 1
+        return {"alone": f"{show(len(held), 'count')} session{'s' if many else ''} {f'in {within}' if within else 'so far'}, {'all ' if many else ''}on "
+                         f"{formatting.day(first, today)}. The line starts with the second{' day' if many else ''}."}
+    goal = chart["goal"]
+    level = [(formatting.convert(float(goal["target_kg"]), "estimated_max", units),
+              f"Goal {show(goal['target_kg'], 'weight_kg', units)}")] if goal else []
+    said = {figure: words for _, figure, words in held}
+    ends = [f"{words} on {formatting.on_day(day, today)}" for day, _, words in (held[0], held[-1])]
+    desc = f"From {ends[0]} to {ends[1]}. {show(len(held), 'count')} sessions.{f' {level[0][1]}.' if level else ''}"
+    marked = marks.over(going_on, first, min(last, today), today, most=None).shown
+    return {"svg": drawn.water([(day, figure) for day, figure, _ in held], "lift-line", f"{chart['lift']}, estimated max",
+                               desc.replace("\u00a0", " "), said.__getitem__, today=today, height=140,
+                               small=chance.small("lift", sum(said) / len(said)), breaks=chart["breaks"], levels=level,
+                               spells=going_on, dots=[words for *_, words in held], listed=False),
+            "from": ends[0], "to": ends[1],
+            "marked": marks.each(marks.Marks(marked, (), first, last, today)),
+            "drawn": marks.MOST if len(marked) > marks.MOST else None}
+
+
+def best_days(bests: list[Mapping], units=None) -> dict | None:
+    """Each day with a new best, newest first: {name, days: [{date, figure, more}]}. A day stands by its best of the first kind this
+    lift has (BEST_LABELS' order), which name says for all of them; more is the rest of that day's, each by its own name. None with
+    no best."""
+    if not bests:
+        return None
+    order = list(BEST_LABELS)
+    lead = min((b["kind"] for b in bests), key=order.index)
+    held: dict = {}
+    for best in reversed(bests):  # newest first, so of 2 of a kind on 1 day the later leads
+        held.setdefault(best["date"], []).append(best)
+    days = []
+    for day, new in sorted(held.items(), reverse=True):
+        new.sort(key=lambda b: order.index(b["kind"]))
+        (name, figure, _), *rest = (best_said(b, units, page=True) for b in new)
+        more = ([] if new[0]["kind"] == lead else [capital(name)]) + [f"{capital(also)} {said}" for also, said, _ in rest]
+        days.append({"date": day, "figure": capital(figure), "more": ". ".join(more)})
+    return {"name": capital(BEST_LABELS[lead]), "days": days}

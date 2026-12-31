@@ -131,7 +131,7 @@ and `get_data` in 3 areas: `taken`, `amounts` and `things`. The rules are in `ap
 - **Adding never writes over a figure. Changing does,** and keeps the version before, with every amount the entry held.
 - **A join changes how a thing is read,** and fills what had no figure. Undone, the 2 are read apart again, and what was filled keeps its figure.
   An undo is refused where what it would bring back can no longer stand, such as 2 names that 1 entry now holds both of.
-- `plan_goal.thing_id` names the thing of the person's own that a target is on, such as a mineral or a sauna. The 3 columns of `exercise` on muscles have their place. Nothing writes them yet.
+- `plan_goal.thing_id` names the thing of the person's own that a target is on, such as a mineral or a sauna. The 3 columns of `exercise` on muscles are what a lift of the person's own works, and whether they said so or their assistant estimated it: `works`, `app/rules.py`.
 
 ## What never bends
 

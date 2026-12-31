@@ -405,17 +405,46 @@ def _muscles(value, field: str) -> tuple[list[str], list[dict]]:
     return list(dict.fromkeys(_MUSCLE_OF[rules.name_key(one)] for one in sent)), []
 
 
-def works_words(name: str) -> str:
-    """What a lift works, by rules.works, for a person and an assistant to read."""
+def _in_a_row(muscles: list[str], counts) -> list[tuple]:
+    """'A', 'A and B', 'A, B and C', in pieces: each muscle with what a set counts for it, the words between them with None."""
+    said = []
+    for at, muscle in enumerate(muscles):
+        between = "" if not at else " and " if at == len(muscles) - 1 else ", "
+        said += [(between, None), (muscle, counts)] if between else [(muscle, counts)]
+    return said
+
+
+def works_said(name: str) -> dict:
+    """What a lift works, by rules.works, in pieces, so a page can mark each muscle: {parts: [(words, what a set counts for the muscle
+    they name, 1 for a main one, or None for the words between)], estimate: the sentence that it is one, or None}."""
     held = rules.works(name)
     if held.of is not None:
-        return f"Works what {held.of} works."
+        return {"parts": [(f"Works what {held.of} works.", None)], "estimate": None}
     if not held.muscles:
-        return "Muscles not known."
+        return {"parts": [("Muscles not known.", None)], "estimate": None}
     main = [muscle for muscle, counts in held.muscles.items() if counts == 1]
     also = [muscle for muscle in held.muscles if muscle not in main]
-    helping = f", and {_joined(also)} at half" if also else ""
-    return f"Works {_joined(main)}{helping}.{' Estimated by your AI.' if held.estimated else ''}"
+    helping = [(", and ", None), *_in_a_row(also, 0.5), (" at half", None)] if also else []
+    return {"parts": [("Works ", None), *_in_a_row(main, 1), *helping, (".", None)],
+            "estimate": "Estimated by your AI." if held.estimated else None}
+
+
+def works_of(user_id: int, name: str) -> dict:
+    """works_said for this person, whose own lifts are read first: for a page that shows 1 lift."""
+    with db.new_session() as s:
+        own(s, user_id)
+        return works_said(name)
+
+
+def works_words(name: str) -> str:
+    """works_said in 1 line, for a person and an assistant to read."""
+    said = works_said(name)
+    return " ".join(filter(None, ("".join(words for words, _ in said["parts"]), said["estimate"])))
+
+
+def no_main() -> dict:
+    return rules.error("missing_field", "main is missing: the muscles it works most.", f"{things.WROTE_NOTHING} Send main with 1 or more.",
+                       field="main")
 
 
 def set_muscles(user_id: int, exercise, main, also=None, given: str = rules.ESTIMATE, by: str = "claude", *,
@@ -435,8 +464,7 @@ def give_muscles(s, row: Exercise, main, also, given: str, by: str, *, over: boo
                            f"{things.WROTE_NOTHING} Leave main and also out.", field="main")
     (most, errors), (helping, wrong) = _muscles(main, "main"), _muscles(also, "also")
     if not (most or errors) and (helping or wrong or not over):
-        errors = [rules.error("missing_field", "main is missing: the muscles it works most.",
-                              f"{things.WROTE_NOTHING} Send main with 1 or more.", field="main")]
+        errors = [no_main()]
     errors = errors + wrong
     if given not in (rules.SAID, rules.ESTIMATE):
         errors.append(rules.error("invalid_field", f"from '{rules.quote(given)}' is not said or estimate.",
@@ -447,6 +475,9 @@ def give_muscles(s, row: Exercise, main, also, given: str, by: str, *, over: boo
     helping = [muscle for muscle in helping if muscle not in most]
     values = (json.dumps(most), json.dumps(helping) if helping else None, given) if most else (None, None, None)
     mine = own(s, row.user_id)
+    if most and given == rules.ESTIMATE and (of := rules.linked_lift(row.name)) in exercise_list.MUSCLES:  # it comes first (rules.works)
+        return rules.error("already_known", f"What {row.name} works is known: it is a kind of {of}.",
+                           f"{things.WROTE_NOTHING} An estimate would not count. Send from: said if the person told you.", field="from")
     if values != tuple(getattr(row, column) for column in MUSCLES):
         if row.muscle_source is not None and not over:
             return rules.error("already_known", f"{row.name} (id {row.id}) has its muscles already. {works_words(row.name)}",
@@ -987,9 +1018,9 @@ def own_lift_names(user_id: int) -> list[str]:
 
 
 def listing(user_id: int) -> dict:
-    """See the module notes. {exercises: [{id, name, kind, records, linked_to, hidden, works, aliases}], names: [{words,
-    exercise}], mergeable: [{name, id, shared}], shared: {lift: [names], cardio: [names]}}. works: works_words of a lift, None
-    for an activity, which has no muscles."""
+    """See the module notes. {exercises: [{id, name, kind, records, linked_to, hidden, works, works_said, aliases}], names: [{words,
+    exercise}], mergeable: [{name, id, shared}], shared: {lift: [names], cardio: [names]}}. works: works_words of a lift, and
+    works_said: the same in parts, for the page. None for an activity, which has no muscles."""
     with db.new_session() as s:
         mine = own(s, user_id)
         rows = list(s.scalars(select(Exercise).where(Exercise.user_id == user_id).order_by(Exercise.id)))
@@ -997,6 +1028,7 @@ def listing(user_id: int) -> dict:
                   for kind in KINDS}
     words = sorted(mine.words.items(), key=lambda item: item[0].casefold())
     items = [{**_item(e, mine), "works": works_words(e.name) if e.kind == "lift" else None,
+              "works_said": works_said(e.name) if e.kind == "lift" else None,
               "aliases": [w for w, name in words if name == e.name]} for e in rows]
     names = [{"words": w, "exercise": name} for w, name in words]
     return {"exercises": items, "names": names, "mergeable": mergeable(user_id)["exercises"], "shared": shared}

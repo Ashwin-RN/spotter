@@ -149,7 +149,7 @@ MEASURES = (("estimated_max_kg", "points", "estimated_max", "Best estimated max"
 _MOVED_FIGURES = ("now", "twelve_weeks_ago", "change_12_weeks", "a_year_ago", "change_1_year")
 # The one-lift summary's words before each measure's best. The reps and the hold name their basis: the summary's
 # record sentence beside them can be a weighted set's ("Plank: longest hold 120 s. Best set 120 s at 10 kg ..."). A
-# lift's page keeps MEASURES' words (web.MOVED_BEST_WORDS): its heading already says "with no added weight".
+# lift's page names them the same (web.MOVED_BEST_WORDS).
 SUMMARY_BEST_WORDS = {"estimated_max_kg": "Best estimated max", "reps": "Most reps with no added weight:",
                       "time_s": "Longest hold with no added weight:"}
 
@@ -485,7 +485,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
                    "links": {"progress_lift": links.lift_page(only)}}
             if not for_page:
                 return _with_note(_bounded(out), note)
-            return _with_note({**_for_page(out, history, records, units), "weighed": weighed,
+            return _with_note({**_for_page(out, history, records), "weighed": weighed,
                                **({"food_without": without} if without else {})}, note)
 
         if several is not None:
@@ -503,7 +503,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
                "summary": note or "\n".join(_lift_words(r["exercise"], history, today, units, whole=False,
                                                          records=records) for r in rows),
                "links": {"progress": links.page("progress")}}
-        return _with_note(_for_page(out, history, records, units) if for_page else _bounded(out), note)
+        return _with_note(_for_page(out, history, records) if for_page else _bounded(out), note)
 
 
 def drawn_points(s, user_id: int, today: date) -> dict[str, list[float]]:
@@ -520,21 +520,20 @@ def _retired(s, user_id: int) -> list[Exercise]:
                           .order_by(Exercise.id)))
 
 
-def _for_page(out: dict, history: dict, records: dict, units=None) -> dict:
+def _for_page(out: dict, history: dict, records: dict) -> dict:
     """The result with the page's extras (get_progress' for_page): best_sets and reps_only, and when any lift of
-    another kind than standard is logged, records and best_words: {lift: each of its bests in words for a page, in
-    the order of its bests}, naming where each stands (lifts.best_phrase), with a no-break space before each unit and no
-    lift name: a result's best text has both the other way. One lift has breaks, when there is one: the last day before each
-    in all the days it was done (day_rules.breaks), for its chart."""
+    another kind than standard is logged, records. One lift's bests also carry where each stands (lifts.BEST_PLACES), for
+    lifts.best_said, and it has breaks, when there is one: the last day before each in all the days it was done
+    (day_rules.breaks), for its line."""
     out = {**out, "best_sets": history["best_set"], "reps_only": history["reps_only"]}
     if out.get("lift"):
         broken = [day.isoformat() for day in day_rules.breaks(
             on for on, _, _ in history.sets.get(out["lift"]["exercise"], ()))]
-        out["lift"] = {**out["lift"], **({"breaks": broken} if broken else {})}
+        bests = [{**row, **{k: held[k] for k in lifts.BEST_PLACES if k in held}}
+                 for row, held in zip(out["lift"]["bests"], history["bests"].get(out["lift"]["exercise"], []), strict=True)]
+        out["lift"] = {**out["lift"], "bests": bests, **({"breaks": broken} if broken else {})}
     if records:
         out["records"] = records
-        out["best_words"] = {lift: [lifts.best_phrase(b, units, page=True) for b in history["bests"].get(lift, [])]
-                             for lift in records}
     return out
 
 

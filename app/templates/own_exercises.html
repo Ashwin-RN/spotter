@@ -1,132 +1,114 @@
-{% extends "base.html" %}
+{# Your exercises (Stage 9, package PX-B; context_web.own_exercises_page): the person's own exercises, a row each, with what a lift works under
+   its name (_works.html, only shown: a person changes it by telling their assistant) and the rest inside; then a closed form for each
+   change, which names the exercise by its id; then their own names for exercises, each with the one it stands for and Take off. Every word
+   is the page's own; no figure is shown. tried: what a refused form was for, so its row is open again. #}
+{% extends "signed_in.html" %}
+{% import "_parts.html" as parts %}
+{% import "_rows.html" as rows %}
+{% import "_works.html" as muscles %}
 {% block title %}Your exercises · Spotter{% endblock %}
 {% block main %}
-{% import "_parts.html" as parts %}
-{# Your exercises (Stage 9, package PX-B; context_web.own_exercises_page): the person's own exercises and their own
-   names for exercises. The page head, the line a change leaves (or the refusal, in the
-   person's words), then three cards in markup order: Your own exercises (a row table, which stacks below 720 px:
-   the name, linked to the lift's page where it has one, with what a lift works under it (exercises_own.works_words, only
-   shown: a person changes it by telling their assistant), then its kind, what a set of it records and what it is a kind
-   of), Change one (rename, link, hide or show, each a small form that names the exercise by its id), Make one, and
-   Your names (each name of theirs with the exercise it stands for, and Take off). Every word is the page's own; no
-   figure is shown. No own exercise: a dashed card says how one is made. #}
-<div class="page-head">
-  <h1>Your exercises</h1>
-  <p class="lede">Exercises Spotter's list does not have, kept as your own. Each keeps its own bests. A link says which Spotter exercise it is a kind of, for how well your program covers it, never for its bests.</p>
-  <p><a href="/settings">Back to Settings</a></p>
-</div>
-
-{% if saved %}{{ parts.saved_line(saved) }}{% endif %}
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-{% for w in waiting or [] %}
-<section class="card own-waiting" aria-label="An import waiting for room">
-  <p>An import is waiting for room: it would add {{ w.adds }} of your own {{ "exercise" if w.adds == 1 else "exercises" }}, and you have room for {{ w.room }} more. <a href="/settings/import?batch={{ w.batch }}">Back to that import</a></p>
-</section>
-{% endfor %}
-
 {% set items = listing.exercises %}
 {% set record_words = {"reps": "Weight and reps", "time": "A time, as a hold", "distance and time": "A distance and a time, as a carry"} %}
-{% if items %}
-<section class="card own-list" aria-labelledby="own-title">
-  <h2 id="own-title">Your own exercises</h2>
-  <div class="table-wrap">
-    <table class="rows" aria-labelledby="own-title">
-      <thead><tr><th scope="col">Exercise</th><th scope="col">Kind</th><th scope="col">Each one records</th><th scope="col">A kind of</th></tr></thead>
-      <tbody>
-        {% for e in items %}
-        <tr><td class="lead">{% if e.page %}<a href="{{ e.page }}">{{ e.name }}</a>{% else %}{{ e.name }}{% endif %}{% if e.hidden %} <span class="tag">Hidden</span>{% endif %}{% if e.aliases %}<span class="small own-aliases">Your names for it: {{ e.aliases|join(", ") }}</span>{% endif %}{% if e.works %}<span class="small own-aliases">{{ e.works }}</span>{% endif %}</td><td data-label="Kind">{{ "Lift" if e.kind == "lift" else "Cardio" }}</td><td data-label="Each one records">{{ record_words[e.records] if e.kind == "lift" else "Minutes and distance" }}</td><td data-label="A kind of">{{ e.linked_to or "Nothing on Spotter's list" }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+{# Spotter's own list to pick one from. #}
+{% macro on_the_list(id, label, shared, hint=none) %}<div class="field">
+  <label for="{{ id }}">{{ label }}</label>
+  <select id="{{ id }}" name="linked_to"{% if hint %} aria-describedby="{{ id }}-hint"{% endif %}>
+    <option value="">Nothing on Spotter's list</option>
+    <optgroup label="Lifts">{% for n in shared.lift %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</optgroup>
+    <optgroup label="Cardio">{% for n in shared.cardio %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</optgroup>
+  </select>{% if hint %}<p class="hint" id="{{ id }}-hint">{{ hint }}</p>{% endif %}</div>{% endmacro %}
+{{ rows.title("Your exercises", "Settings", "/settings") }}
+{% if saved %}{{ parts.saved_line(saved) }}{% endif %}
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+{% for w in waiting or [] %}
+<p class="notice">An import is waiting for room: it would add {{ w.adds }} of your own {{ "exercise" if w.adds == 1 else "exercises" }}, and you have room for {{ w.room }} more. <a class="day-link" href="/settings/import?batch={{ w.batch }}">Back to that import</a></p>
+{% endfor %}
+<div class="board">
+<section class="panel whole of-lifts" aria-labelledby="own-title">{{ rows.head("Your own", "Not on Spotter's list" if items else none, "own-title") }}
+  {% if items %}
+  <div class="list in-columns">
+    {% for e in items %}
+    <details><summary><span>{{ e.name }}{% if e.hidden %} <small>Hidden</small>{% endif %}</span>{% if e.works_said %} {{ muscles.works(e.works_said) }}{% endif %}</summary><div class="inside">
+      <dl class="facts">
+        {{ rows.fact("Kind", "Lift" if e.kind == "lift" else "Cardio") }}
+        {{ rows.fact("Each one records", record_words[e.records] if e.kind == "lift" else "Minutes and distance") }}
+        {{ rows.fact("A kind of", e.linked_to or "Nothing on Spotter's list") }}
+        {% if e.aliases %}{{ rows.fact("Your names for it", e.aliases|join(", ")) }}{% endif %}
+      </dl>
+      {% if e.page %}{{ rows.go("Open its page", e.page) }}{% endif %}
+    </div></details>
+    {% endfor %}
   </div>
   {% for m in listing.mergeable %}
-  <p class="small">Spotter's list now has {{ m.shared }}, the same name as your {{ m.name }}. Ask your assistant to merge them if they are one exercise.</p>
+  <p class="note">Spotter's list now has {{ m.shared }}, the same name as your {{ m.name }}. Ask your assistant to merge them if they are one exercise.</p>
   {% endfor %}
+  {% else %}
+  <p class="note">None yet. Make one here, keep a name as your own when you import a file, or tell your AI to keep a lift Spotter does not know as your own.</p>
+  {% endif %}
 </section>
 
-<section class="card own-change" aria-labelledby="change-title">
-  <h2 id="change-title">Change one</h2>
-  <form method="post" action="/settings/exercises" class="own-form">
+<section class="panel" aria-labelledby="change-title"><h2 id="change-title">Change them</h2>
+  <div class="list">
+  {% call rows.row("Make one", open=tried == "make") %}
+  <form method="post" action="/settings/exercises">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="field-row">
-      {{ parts.field("rename-exercise", "exercise", "Exercise", choices=own_choices, value=items[0].id) }}
-      {{ parts.field("rename-name", "name", "New name", maxlength=64) }}
-    </div>
+    {{ parts.field("make-name", "name", "Name", maxlength=64) }}
+    {{ parts.field("make-kind", "kind", "Kind", choices=[("lift", "Lift"), ("cardio", "Cardio")], value="lift") }}
+    {{ parts.field("make-records", "records", "Each set records", choices=record_words|dictsort|list, value="reps", hint="For a lift. Cardio records minutes and distance.") }}
+    {{ on_the_list("make-link", "A kind of, optional", listing.shared) }}
+    <div class="form-actions"><button class="primary" name="action" value="make">Make it</button></div>
+    <p class="note">A name Spotter's list already has is not made: that exercise is used instead.</p>
+    <input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
+  {% endcall %}
+  {% if items %}
+  {% call rows.row("Rename one", open=tried == "rename") %}
+  <form method="post" action="/settings/exercises">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {{ parts.field("rename-exercise", "exercise", "Exercise", choices=own_choices, value=items[0].id) }}
+    {{ parts.field("rename-name", "name", "New name", maxlength=64) }}
     <div class="form-actions"><button class="secondary" name="action" value="rename">Rename</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
-  <form method="post" action="/settings/exercises" class="own-form">
+  {% endcall %}
+  {% call rows.row("Say what one is a kind of", open=tried == "link") %}
+  <form method="post" action="/settings/exercises">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="field-row">
-      {{ parts.field("link-exercise", "exercise", "Exercise", choices=own_choices, value=items[0].id) }}
-      <div class="field">
-        <label for="link-to">A kind of</label>
-        <select id="link-to" name="linked_to" aria-describedby="link-hint">
-          <option value="">Nothing on Spotter's list</option>
-          <optgroup label="Lifts">{% for n in listing.shared.lift %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</optgroup>
-          <optgroup label="Cardio">{% for n in listing.shared.cardio %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</optgroup>
-        </select>
-        <p class="hint" id="link-hint">A lift links to a lift, cardio to cardio.</p>
-      </div>
-    </div>
+    {{ parts.field("link-exercise", "exercise", "Exercise", choices=own_choices, value=items[0].id) }}
+    {{ on_the_list("link-to", "A kind of", listing.shared, "A lift links to a lift, cardio to cardio.") }}
     <div class="form-actions"><button class="secondary" name="action" value="link">Save the link</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
-  <form method="post" action="/settings/exercises" class="own-form">
+  {% endcall %}
+  {% call rows.row("Hide or show one", open=tried in ("hide", "show")) %}
+  <form method="post" action="/settings/exercises">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {{ parts.field("hide-exercise", "exercise", "Exercise", choices=own_choices, value=items[0].id, hint="Hidden, it is no longer read from what you say, and its entries stay. One with nothing logged is deleted instead.") }}
-    <div class="form-actions"><button class="secondary" name="action" value="hide">Hide</button><button class="secondary" name="action" value="show">Show again</button></div>
+    <div class="form-actions"><button class="secondary" name="action" value="hide">Hide</button> <button class="secondary" name="action" value="show">Show again</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
-</section>
-{% else %}
-<div class="card is-empty">
-  <p class="empty-line">No exercises of your own yet. Make one below, keep a name as your own when you import a file, or tell your assistant to keep a lift Spotter does not know as your own.</p>
-</div>
-{% endif %}
-
-<section class="card own-make" aria-labelledby="make-title">
-  <h2 id="make-title">Make one</h2>
-  <form method="post" action="/settings/exercises" class="own-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {{ parts.field("make-name", "name", "Name", maxlength=64) }}
-    <div class="field-row">
-      {{ parts.field("make-kind", "kind", "Kind", choices=[("lift", "Lift"), ("cardio", "Cardio")], value="lift") }}
-      {{ parts.field("make-records", "records", "Each set records", choices=record_words|dictsort|list, value="reps", hint="For a lift. Cardio records minutes and distance.") }}
-    </div>
-    <div class="field">
-      <label for="make-link">A kind of, optional</label>
-      <select id="make-link" name="linked_to">
-        <option value="">Nothing on Spotter's list</option>
-        <optgroup label="Lifts">{% for n in listing.shared.lift %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</optgroup>
-        <optgroup label="Cardio">{% for n in listing.shared.cardio %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</optgroup>
-      </select>
-    </div>
-    <div class="form-actions"><button class="primary" name="action" value="make">Make it</button></div>
-    <p class="small">A name Spotter's list already has is not made: that exercise is used instead.</p>
-    <input type="hidden" name="key" value="{{ form_key() }}">
-  </form>
+  {% endcall %}
+  {% endif %}
+  </div>
 </section>
 
 {% if listing.names %}
-<section class="card own-names" aria-labelledby="names-title">
-  <h2 id="names-title">Your names</h2>
-  <p class="small">The words you use for an exercise. Spotter reads them as that exercise, in chat and in a file you import.</p>
-  <div class="table-wrap">
-    <table class="rows" aria-labelledby="names-title">
-      <thead><tr><th scope="col">Your words</th><th scope="col">Read as</th><th scope="col"><span class="sr">Take off</span></th></tr></thead>
-      <tbody>
-        {% for n in listing.names %}
-        <tr><td class="lead">{{ n.words }}</td><td data-label="Read as">{{ n.exercise }}</td><td><form method="post" action="/settings/exercises" class="inline">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <input type="hidden" name="words" value="{{ n.words }}">
-          <button class="link" name="action" value="unname">Take off</button>
-          <input type="hidden" name="key" value="{{ form_key() }}">
-        </form></td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+<section class="panel" aria-labelledby="names-title"><h2 id="names-title">Your names</h2>
+  <p class="note">The words you use for an exercise. Spotter reads them as that exercise, in chat and in a file you import.</p>
+  <div class="list">
+    {% for n in listing.names %}
+    {% call rows.row(n.words, words=n.exercise) %}
+    <form method="post" action="/settings/exercises">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="words" value="{{ n.words }}">
+      <button class="secondary" name="action" value="unname">Take off</button>
+      <input type="hidden" name="key" value="{{ form_key() }}">
+    </form>
+    {% endcall %}
+    {% endfor %}
   </div>
 </section>
 {% endif %}
+</div>
 {% endblock %}

@@ -600,7 +600,7 @@ def test_an_unknown_word_is_refused_with_the_closest(word, closest):
     answer = routed.refusal
     assert answer["error"] == "invalid_field" and answer["field"] == "kind"
     assert answer["message"] == f"'{word}' is not a kind Spotter logs."
-    assert answer["fix"] == ("Use lifts, bodyweight, measurement, food, cardio, day, event, number, climb, taken or thing. guide with topic "
+    assert answer["fix"] == ("Use lifts, bodyweight, measurement, food, cardio, day, event, number, climb, taken, thing or exercise. guide with topic "
                              f"write_log lists every kind. The closest: {closest}.")
 
 

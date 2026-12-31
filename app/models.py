@@ -208,6 +208,7 @@ class Exercise(Base):
     person's hide, records what a set of it records, linked_id the shared exercise it is a kind of."""
 
     __tablename__ = "exercise"
+    public_kind = "exercise"
     __table_args__ = (
         UniqueConstraint("id", "scope", name=UQ_SCOPE),
         *(Index(name, *cols, unique=True, sqlite_where=text(where), postgresql_where=text(where))

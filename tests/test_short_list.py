@@ -67,6 +67,8 @@ REWORDED = {
     "that one goes to history.": "a new note takes the place of no other.",
     "another value that day replaces it, which is kept, not erased.": "another that day is refused, and edit_entry changes the first.",
     "a new one takes the place of the old, and the answer says what it was.": "another is refused, and edit_entry corrects the first.",
+    # what a lift of their own works is undone too, 31 December 2026
+    "With undo_edit, goal, routine or program too:": "With undo_edit, goal, routine, program or exercise too:",
     # what an assistant may estimate: all that a food or a pill holds, 31 December 2026
     "Quote Spotter's numbers; never estimate your own, except a food's kcal, as the food rule says.":
         "Quote Spotter's numbers; never estimate your own, except what a food or a pill holds, marked as an estimate.",

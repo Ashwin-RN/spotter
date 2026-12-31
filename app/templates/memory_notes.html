@@ -1,34 +1,43 @@
-{% extends "base.html" %}
+{# Private notes (context_web.notes_page): the person's notes, a row each, with a new one under them; the two choices; the rule to save
+   in the assistant; what ended or was replaced; what was deleted; then Erase all my notes, which leads to a page that asks once more
+   (erase_notes.html). The notes are there with keep off, and nothing of them can be changed then. Every form posts to
+   /settings/context with its action and the revision it was drawn with; a stale one changes nothing. The words are context_web's.
+   What an entry's note is, beside the two choices, and the rule are there with keep on or off. tried: what a refused form was for, "add" or a
+   note's id, so its row is open again. #}
+{% extends "signed_in.html" %}
+{% import "_parts.html" as parts %}
+{% import "_rows.html" as rows %}
+{% import "site/parts.html" as site %}
 {% block title %}Private notes · Spotter{% endblock %}
 {% block main %}
-{% import "_parts.html" as parts %}
-{# One note in its card: what it says, every field it has, then its buttons. One form, posting to the notes page
-   (context_web.notes_page) with the note's id, the revision it was drawn with and the hidden key. A live or ended
-   note's fields can be corrected (a replaced one's too); a live one can be ended (resolved; an aim done or
-   cancelled) or deleted; an ended one reopened (a replaced one stays history) or deleted; a deleted one restored.
-   A note with no kind ends as resolved, as a fact does. keep: with it off the note is shown and has no form. #}
-{% macro note_card(n, part, csrf_token, today, ends, kinds, lasting, keep) %}<li class="card">
+{# One note: what it says, with its kind under it and what became of it, then every field it has and its buttons, in one form with the
+   note's id, the revision it was drawn with and the hidden key. A live or ended note's fields can be corrected (a replaced one's too);
+   a live one can be ended (resolved; an aim done or cancelled) or deleted; an ended one reopened (a replaced one stays history) or
+   deleted; a deleted one restored. A note with no kind ends as resolved, as a fact does. keep: with it off the form has no button. #}
+{% macro note_row(n, part, csrf_token, today, ends, kinds, lasting, keep, tried) %}
+{% set said %}{{ n.text }} <small>{{ (n.kind or "No kind")|capitalize }}{% if n.state != "active" %}, {{ n.state }}{% endif %}</small>{% endset %}
+{% call rows.row(said, open=tried == n.id) %}
   <form method="post" action="/settings/context" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="id" value="{{ n.id }}">
     <input type="hidden" name="revision" value="{{ n.revision }}">
-    <p><strong>{{ n.text }}</strong></p>
-    <dl class="facts-list">
-      <dt>Kind</dt><dd>{{ n.kind or "No kind" }}</dd>
-      <dt>About</dt><dd>{{ n.about|join(", ") or "None" }}</dd>
-      <dt>Since</dt><dd>{{ n.effective_on|day(today) }}</dd>
-      <dt>For the day</dt><dd>{{ n.for_date|day(today) if n.for_date else "None" }}</dd>
-      <dt>Lasts</dt><dd>{{ dict(lasting).get(n.lasts, "Until its last day") }}</dd>
-      <dt>Last day</dt><dd>{{ n.until|day(today) if n.until else "None" }}</dd>
-      <dt>State</dt><dd>{{ n.state }}</dd>
-      <dt>Ended on</dt><dd>{{ n.ended_on|day(today) if n.ended_on else "None" }}</dd>
-      <dt>Replaced by</dt><dd>{{ ("note " ~ n.superseded_by) if n.superseded_by else "None" }}</dd>
-      <dt>Revision</dt><dd>{{ n.revision }}</dd>
-      <dt>Saved through</dt><dd>{{ "your assistant" if n.source == "chat" else "this page" }}</dd>
+    <dl class="facts">
+      <dt>Kind</dt> <dd>{{ n.kind or "No kind" }}</dd>
+      <dt>About</dt> <dd>{{ n.about|join(", ") or "None" }}</dd>
+      <dt>Since</dt> <dd>{{ n.effective_on|day(today) }}</dd>
+      <dt>For the day</dt> <dd>{{ n.for_date|day(today) if n.for_date else "None" }}</dd>
+      <dt>Lasts</dt> <dd>{{ dict(lasting).get(n.lasts, "Until its last day") }}</dd>
+      <dt>Last day</dt> <dd>{{ n.until|day(today) if n.until else "None" }}</dd>
+      <dt>State</dt> <dd>{{ n.state }}</dd>
+      <dt>Ended on</dt> <dd>{{ n.ended_on|day(today) if n.ended_on else "None" }}</dd>
+      <dt>Replaced by</dt> <dd>{{ ("note " ~ n.superseded_by) if n.superseded_by else "None" }}</dd>
+      <dt>Revision</dt> <dd>{{ n.revision }}</dd>
+      <dt>Saved through</dt> <dd>{{ "your assistant" if n.source == "chat" else "this page" }}</dd>
     </dl>
     {% if keep and part != "deleted" %}
     {% set at = "note-" ~ n.id %}
     {% set says_day = n.lasts not in dict(lasting) %}
+    {% call parts.foldout(at, "Edit", open=tried == n.id) %}
     {{ parts.field(at ~ "-text", "text", "Note", value=n.text, rows=3, maxlength=1024) }}
     {{ parts.field(at ~ "-kind", "kind", "Kind", choices=kinds, empty="No kind", value=n.kind) }}
     {{ parts.field(at ~ "-about", "about", "About", value=n.about|join(", "), required=true, hint="Names with commas between them.") }}
@@ -36,40 +45,37 @@
     {{ parts.field(at ~ "-until", "until", "Its last day, if it has one", value=n.lasts if says_day else "", type="date") }}
     {{ parts.field(at ~ "-date", "date", "True since", value=n.effective_on, type="date") }}
     {{ parts.field(at ~ "-for", "for_date", "For the day, for an aim", value=n.for_date or "", type="date") }}
+    <div class="form-actions"><button class="primary" name="action" value="edit">Save changes</button></div>
+    {% endcall %}
     {% endif %}
     {% if keep %}
     <div class="form-actions">
-      {% if part != "deleted" %}<button class="primary" name="action" value="edit">Save changes</button>
-      {% endif %}{% if part == "active" %}
+      {% if part == "active" %}
       {% for state, fits in ends.items() if (n.kind or "fact") in fits %}
       <button class="secondary" name="action" value="{{ state }}" formnovalidate>{{ state|capitalize }}</button>
       {% endfor %}
       {% elif part == "history" and n.state not in ("superseded", "active") %}
       <button class="secondary" name="action" value="reopen">Reopen</button>
       {% endif %}{% if part == "deleted" %}<button class="secondary" name="action" value="restore">Restore</button>
-      {% else %}<button class="link" name="action" value="delete" formnovalidate>Delete</button>
+      {% else %}<button class="danger" name="action" value="delete" formnovalidate>Delete</button>
       {% endif %}
     </div>
     {% endif %}
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
-</li>{% endmacro %}
-{# Private notes: the page head, the two choices, then with keep on a new note,
-   the person's notes (active first), their history and the deleted ones, each part apart, and the Markdown download,
-   then Erase all my notes, which leads to a page that asks once more (erase_notes.html). The notes are there with keep off.
-   Every form posts to /settings/context with its action and the revision it was drawn with; a stale one changes
-   nothing. The words are context_web's. What an entry's note is, beside the two choices, and the rule to save in the
-   assistant are there with keep on or off. #}
-<div class="page-head">
-  <h1>Private notes</h1>
-  <p><a href="/settings">Back to Settings</a></p>
-</div>
-{% if error %}<div class="error"><p class="error" role="alert">{{ error }}</p></div>{% endif %}
+{% endcall %}{% endmacro %}
+{{ rows.title("Private notes", "Settings", "/settings") }}
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
 {% if saved %}{{ parts.saved_line(saved) }}{% endif %}
 {% if deleted %}{{ parts.saved_line(deleted) }}{% endif %}
-<section class="card" aria-labelledby="choices-title">
+<div class="board">
+{% for part, title, empty in (("active", "Your notes", "No notes yet."),
+                               ("history", "History", "Nothing ended or replaced yet."),
+                               ("deleted", "Deleted", "Nothing deleted.")) %}
+{% if part == "history" %}
+<section class="panel" aria-labelledby="choices-title">
   <h2 id="choices-title">Keep and share</h2>
-  <p class="muted">A note is something you want your assistant's advice to fit, such as "trains at home" or
+  <p class="note">A note is something you want your assistant's advice to fit, such as "trains at home" or
     "left shoulder sore". Until you change them here, both follow the boxes you ticked when you joined.</p>
   <form method="post" action="/settings/context" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -82,65 +88,60 @@
         assistant about yourself. You see every one here. Tell your assistant to drop one and it goes at
         once, and it can be brought back.</span>
     </label>
-    <p class="muted" id="keep-warning">{{ keep_warning }}</p>
+    <p class="note" id="keep-warning">{{ keep_warning }}</p>
     <label class="choice">
       <input type="checkbox" name="share" value="yes"{% if choices.share %} checked{% endif %}>
       <span><strong>Share them with my assistant<br></strong> Your assistant can get any of your notes with an
         answer, older ones too. Off, it can still save a note, and reads none.</span>
     </label>
-    <p class="muted">Notes on an entry are part of the entry. Your assistant sees them with it, whatever
+    <p class="note">Notes on an entry are part of the entry. Your assistant sees them with it, whatever
       you choose here.</p>
     <div class="form-actions"><button class="primary">Save choices</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
 </section>
-<section class="card" aria-labelledby="rule-title">
+<section class="panel" aria-labelledby="rule-title">
   <h2 id="rule-title">A rule for your assistant</h2>
-  <p class="muted">Save this in your AI app's own instructions.</p>
-  {% include "_rule.html" %}
-  <p><a class="plain-link" href="/setup#forgets">More help with setting up</a></p>
-</section>
-{% if choices.keep %}
-<section class="card" aria-labelledby="add-title">
-  <h2 id="add-title">Add a note</h2>
-  <form method="post" action="/settings/context" class="stack">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="action" value="add">
-    {{ parts.field("new-text", "text", "Note", rows=3, maxlength=1024,
-                   hint="In your own words, up to 1,024 characters.") }}
-    {{ parts.field("new-kind", "kind", "Kind", choices=kinds, empty="No kind") }}
-    {{ parts.field("new-about", "about", "About", required=true,
-                   hint="Names with commas between them, such as shoulder, bench or Dubai.") }}
-    {{ parts.field("new-lasts", "lasts", "Lasts", choices=lasting) }}
-    {{ parts.field("new-until", "until", "Its last day, if it has one", type="date") }}
-    {{ parts.field("new-date", "date", "True since", type="date", hint="Empty for today.") }}
-    {{ parts.field("new-for", "for_date", "For the day, for an aim", type="date") }}
-    <div class="form-actions"><button class="primary">Save note</button></div>
-    <input type="hidden" name="key" value="{{ form_key() }}">
-  </form>
+  <p class="note">Save this in your AI app's own instructions.</p>
+  {{ site.copy("paste-rule", paste_rule, "the rule") }}
+  <div class="list">{{ rows.go("More help with setting up", "/setup#forgets") }}</div>
 </section>
 {% endif %}
-{% for part, title, empty in (("active", "Your notes", "No notes yet."),
-                               ("history", "History", "Nothing ended or replaced yet."),
-                               ("deleted", "Deleted", "Nothing deleted.")) %}
-<section id="{{ "notes" if part == "active" else part }}" aria-labelledby="{{ part }}-title">
+<section class="panel" id="{{ "notes" if part == "active" else part }}" aria-labelledby="{{ part }}-title">
   <h2 id="{{ part }}-title">{{ title }}</h2>
-  {% if part == "active" %}
-  <p><a class="action" href="/settings/context?view=markdown">Download as Markdown</a></p>
-  {% endif %}
-  {% if notes[part] %}
-  <ul class="goals">
-    {% for n in notes[part] %}{{ note_card(n, part, csrf_token, today, ends, kinds, lasting, choices.keep) }}
+  {% if not notes[part] %}<p class="note">{{ empty }}</p>{% endif %}
+  {% if notes[part] or part == "active" %}
+  <div class="list noted">
+    {% for n in notes[part] %}{{ note_row(n, part, csrf_token, today, ends, kinds, lasting, choices.keep, tried) }}
     {% endfor %}
-  </ul>
-  {% else %}<p class="muted">{{ empty }}</p>{% endif %}
+    {% if part == "active" and choices.keep %}{% call rows.row("Add a note", open=tried == "add") %}
+    <form method="post" action="/settings/context" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="action" value="add">
+      {{ parts.field("new-text", "text", "Note", rows=3, maxlength=1024,
+                     hint="In your own words, up to 1,024 characters.") }}
+      {{ parts.field("new-kind", "kind", "Kind", choices=kinds, empty="No kind") }}
+      {{ parts.field("new-about", "about", "About", required=true,
+                     hint="Names with commas between them, such as shoulder, bench or Dubai.") }}
+      {{ parts.field("new-lasts", "lasts", "Lasts", choices=lasting) }}
+      {{ parts.field("new-until", "until", "Its last day, if it has one", type="date") }}
+      {{ parts.field("new-date", "date", "True since", type="date", hint="Empty for today.") }}
+      {{ parts.field("new-for", "for_date", "For the day, for an aim", type="date") }}
+      <div class="form-actions"><button class="primary">Save note</button></div>
+      <input type="hidden" name="key" value="{{ form_key() }}">
+    </form>
+    {% endcall %}{% endif %}
+    {% if part == "active" %}<a class="action" href="/settings/context?view=markdown">Download as Markdown</a>{% endif %}
+  </div>
+  {% endif %}
 </section>
 {% endfor %}
 {% if notes.active or notes.history or notes.deleted %}
-<section class="card" aria-labelledby="erase-title">
+<section class="panel" aria-labelledby="erase-title">
   <h2 id="erase-title">Erase all my notes</h2>
-  <p class="muted">Every note and its history, the deleted ones too. The next page asks once more.</p>
-  <p><a class="action" href="/settings/context?erase=1">Erase all my notes</a></p>
+  <p class="note">Every note and its history, the deleted ones too. The next page asks once more.</p>
+  <div class="list">{{ rows.go("Erase all my notes", "/settings/context?erase=1", danger=true) }}</div>
 </section>
 {% endif %}
+</div>
 {% endblock %}

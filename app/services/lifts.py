@@ -150,37 +150,46 @@ def best_text(p: dict, units=None) -> str:
 BEST_PLACES = ("weight_kg", "previous_weight_kg", "distance_m", "previous_distance_m")
 
 
-def best_phrase(p: dict, units=None, page: bool = False) -> str:
-    """A best in words, after its lift: 'estimated max 81.7 kg, up from 70 kg'. The pair widens together (D5),
-    judged in the shown unit. Give it the unrounded best: a figure rounded at a kg step can read 0.1 lb off in lb.
-    The other kinds (exercise-list.md, "Bests") name where the best stands, so it never reads against the record
-    beside it: 'longest hold 45 s at 10 kg, up from 30 s', 'longest hold 90 s at 10 kg, up from 60 s at 0 kg' when
-    the earlier set was at another weight, 'heaviest load 36 kg over 40 m, up from 32 kg', 'most reps 20, up from
-    15', 'most reps 8 with 20 kg help, up from 6', and help, a minus weight, as help that went down: 'least help
-    20 kg, down from 30 kg', 'no help, down from 10 kg'. A distance is in metres on every account. page: a no-break
-    space before each unit."""
-    kind, wide = p["kind"], _widened(p, units)
+def best_said(p: dict, units=None, page: bool = False) -> tuple[str, str, str | None]:
+    """A best in words, in pieces: (its name, its figure, the figure it beat or None), as ('estimated max', '81.7 kg', '70 kg').
+    The pair widens together (D5), judged in the shown unit. Give it the unrounded best: a figure rounded at a kg step can read
+    0.1 lb off in lb. The other kinds (exercise-list.md, "Bests") name where the best stands, so it never reads against the record
+    beside it: '45 s at 10 kg', and '60 s at 0 kg' for an earlier hold at another weight, '36 kg over 40 m', '8 with 20 kg help',
+    and help, a minus weight, as help: '20 kg', 'no help'. A distance is in metres on every account. page: a no-break space
+    before each unit."""
+    kind, beat = p["kind"], p["previous"]
+    wide = beat is not None and _widened(p, units)
 
     def show(value, quantity=None, widened=wide) -> str:
         return formatting.show(value, quantity or _quantity(p), page=page, widened=widened, units=units)
 
     if kind == "least_help":
-        if p["value"] == 0:
-            return f"no help, down from {show(abs(p['previous']))}"
-        return f"least help {show(abs(p['value']))}, down from {show(abs(p['previous']))}"
-    value, previous = show(p["value"]), show(p["previous"])
+        return BEST_LABELS[kind], show(abs(p["value"])) if p["value"] else "no help", None if beat is None else show(abs(beat))
+    value, previous = show(p["value"]), None if beat is None else show(beat)
     if kind == "time":
         here, there = p.get("weight_kg"), p.get("previous_weight_kg")
         value += f" at {show(here, 'weight_kg', False)}" if here else ""
-        previous += f" at {show(there, 'weight_kg', False)}" if there is not None and there != here else ""
+        if previous is not None and there is not None and there != here:
+            previous += f" at {show(there, 'weight_kg', False)}"
     elif kind == "carry":
         here, there = p.get("distance_m"), p.get("previous_distance_m")
         value += f" over {show(here, 'metres', False)}" if here is not None else ""
-        previous += f" over {show(there, 'metres', False)}" if there is not None and there != here else ""
+        if previous is not None and there is not None and there != here:
+            previous += f" over {show(there, 'metres', False)}"
     elif kind == "reps" and p.get("weight_kg") is not None:  # on an assisted lift: the help it was done with
         helped = p["weight_kg"]
         value += " with no help" if helped == 0 else f" with {show(abs(helped), 'weight_kg', False)} help"
-    return f"{BEST_LABELS.get(kind, kind)} {value}, up from {previous}"
+    return BEST_LABELS.get(kind, kind), value, previous
+
+
+def best_phrase(p: dict, units=None, page: bool = False) -> str:
+    """A best in words, after its lift (best_said): 'estimated max 81.7 kg, up from 70 kg', 'longest hold 90 s at 10 kg, up from
+    60 s at 0 kg', 'most reps 8 with 20 kg help, up from 6', and help that went down: 'least help 20 kg, down from 30 kg', 'no
+    help, down from 10 kg'."""
+    name, value, previous = best_said(p, units, page)
+    if p["kind"] == "least_help":
+        return f"{f'{name} {value}' if p['value'] else value}, down from {previous}"
+    return f"{name} {value}, up from {previous}"
 
 
 def first_text(lift: str, lift_sets: list[tuple], units=None) -> str:

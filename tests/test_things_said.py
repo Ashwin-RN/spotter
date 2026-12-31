@@ -77,6 +77,15 @@ def test_a_thing_takes_no_amount_and_says_where_it_goes(send):
     assert every(Thing, send.uid) == []
 
 
+def test_a_change_of_a_thing_with_an_old_revision_changes_nothing(send, edit, thing):
+    first = ok(start(send, follow=True, unit="mg"))
+    ok(edit("Zorbium", follow=False))
+    for out in (send("edit_entry", kind="thing", entry_id=first["id"], revision=first["revision"], details={"name": "Vexine"}),
+                send("restore_entry", kind="thing", entry_id=first["id"], revision=first["revision"], undo_edit=True)):
+        assert out["error"] == "stale_revision" and out["entry"]["revision"] == thing("Zorbium").revision
+    assert thing("Zorbium").followed == "no"
+
+
 # ---------------------------------------------------------------- what a pill is named for
 
 def test_a_pill_named_for_what_it_holds_has_that_tracked_from_what_they_take_alone(send, take, thing):

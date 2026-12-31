@@ -115,6 +115,7 @@ EDIT = {
     "number": Shape((*_ENTRY, "date", "word", "value", "moment", "method", "notes")),
     "taken": Shape((*_ENTRY, "date", "notes", "details"), ("count", "form", "holds", "per")),
     "thing": Shape((*_ENTRY, "details"), ("name", "same_as", "follow", "form", "holds", "per")),
+    "exercise": Shape((*_ENTRY, "details"), ("main", "also", "from")),
     "context": Shape((*_ENTRY, "text", "about", "lasts", "note_kind", "unsaid", "date", "state", "subject", "exercise",
                       "body_region", "for_date", "until")),
 }
@@ -162,6 +163,7 @@ NAMES = {
     "number": _EVERY,
     "taken": _EVERY,
     "thing": _EVERY[1:],
+    "exercise": _EVERY[1:],
     "context": (("kind", "note_kind"), ("exercise", "movement"), ("text", "notes", "note"), ("date", "effective_on"),
                 ("entry_id", "id")),
     "figures": (("over", "period", "time", "timeframe", "time_frame", "time_range", "date_range", "range", "since", "last"),),
@@ -287,7 +289,7 @@ NO_LIST = frozenset((
     "description", "kcal", "estimated",
     "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams",
     "text", "about", "unsaid", "body_region", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed", "word", "method",
-    "id", "name", "count", "form", "holds", "per", "follow", "same_as", "like", "times"))
+    "id", "name", "count", "form", "holds", "per", "follow", "same_as", "like", "times", "main", "also", "from"))
 
 
 def word(kind: str, field: str, value) -> str | None:

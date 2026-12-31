@@ -148,7 +148,7 @@ from app.measure_store import Event
 from app.models import CLAUDE_CAN, IMPORTED, Exercise, User
 from app.rules import error, quote
 from app.services import (
-    amounts, body, cardio, context_activity, day_facts, food, goals, happened, holding, labels, lifts, measure, measurements, programs,
+    amounts, body, cardio, context_activity, day_facts, food, goals, happened, holding, labels, lifts, measure, measurements, own_works, programs,
     routines, slips, taken, targets, things, tracked, usda, weight,
 )
 from app.services.common import (
@@ -245,11 +245,12 @@ def _deletable() -> dict[str, type]:
 
 # The kinds that are no entry of a day: their own module looks at an edit, changes one, undoes that and deletes one, and says what an
 # answer tells. The opening of each call, its checks and its preview are every kind's.
-OWN_WAY = {tracked.KIND: tracked}
+OWN_WAY = {tracked.KIND: tracked, own_works.KIND: own_works}
+UNDONE_ALONE = {"goal": Goal, own_works.KIND: own_works.MODEL}  # a change of one is undone, and never more: none is deleted here
 
 
 def _readable() -> dict[str, type]:
-    return {**_deletable(), "goal": Goal}
+    return {**_deletable(), **UNDONE_ALONE}
 
 
 def _model(kinds: dict[str, type], kind):
@@ -273,6 +274,8 @@ def entry_dict(row) -> dict:
         return taken.view(row)
     if isinstance(row, Thing):
         return tracked.view(row)
+    if isinstance(row, own_works.MODEL):
+        return own_works.view(row)
     if isinstance(row, LiftSession):
         return session_dict(row)
     if isinstance(row, Goal):
@@ -552,6 +555,8 @@ def entry_words(row, today, units=None) -> str | None:
         return taken.sentence(row, today)
     if isinstance(row, Thing):
         return tracked.sentence(row)
+    if isinstance(row, own_works.MODEL):
+        return own_works.sentence(row)
     return None
 
 
@@ -570,7 +575,7 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
         return note.restore(user_id, entry_id, by or "web", undo_edit, revision)
     kind = table_word(kind)
     kinds = _deletable()
-    if kind == "goal" and truthy(undo_edit):  # a goal's change is undone, never more
+    if _model(UNDONE_ALONE, kind) and truthy(undo_edit):
         kinds = _readable()
     model = _model(kinds, kind)
     if model is None:
@@ -1360,7 +1365,8 @@ def _as_it_stands(user_id: int, function: str, kind, entry_id, undo: bool, may_d
         refused = _not_editable(kind)
         if refused is not None:
             return refused
-    elif kind == "goal" and undo:  # a goal's change is undone, never more
+        kinds = _readable()
+    elif _model(UNDONE_ALONE, kind) and undo:
         kinds = _readable()
     model = _model(kinds, kind)
     if model is None:
@@ -1401,7 +1407,7 @@ def edit_entry(user_id: int, kind: str, entry_id, changes: dict | None, by: str,
     if err:
         return err
     with db.session_scope() as s:
-        user, row, refused = _opened(s, user_id, by, _deletable()[kind], kind, entry_id, changes.get("revision"), drawn_at)
+        user, row, refused = _opened(s, user_id, by, _readable()[kind], kind, entry_id, changes.get("revision"), drawn_at)
         if own_way and not refused:
             return own_way.edit(s, user, row, changes, by)
         return refused or _edit(s, user, kind, row, changes, by, approved)

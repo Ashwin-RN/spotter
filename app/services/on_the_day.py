@@ -24,7 +24,7 @@ def of(user_id: int, on: date) -> dict:
 
 
 def _with_amounts(s, rows: list) -> list[tuple]:
-    held = holding._held(s, rows)
+    held = holding.of_rows(s, rows)
     return [(row, held[row.id]) for row in rows]
 
 
@@ -32,15 +32,11 @@ def _row(row: Tally, name: str, each: list[tuple[Amount, Thing]]) -> dict:
     """facts: the amounts one by one, only where the line does no more than count them."""
     return {"id": row.id, "name": name, "much": taken.much(row.value, None), "line": _line(each), "notes": row.notes,
             "facts": [{"name": holding.start(thing.name), "says": _figure(one, thing) or "Not known", "estimated": _a_guess(one)}
-                      for one, thing in each] if _many(each) else []}
-
-
-def _many(each: list) -> bool:
-    return len(each) > holding.SAID_EACH
+                      for one, thing in each] if holding.counted(each) else []}
 
 
 def _line(each: list[tuple[Amount, Thing]]) -> str:
-    return f"{formatting.show(len(each), 'count')} things in it" if _many(each) else ". ".join(_words(one, thing) for one, thing in each)
+    return holding.counted(each) or ". ".join(_words(one, thing) for one, thing in each)
 
 
 def _words(one: Amount, thing: Thing) -> str:

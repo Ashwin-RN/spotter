@@ -885,7 +885,7 @@ def test_the_kind_and_id_words_and_delete_entry_s_first_sentence_are_the_contrac
     assert restoring["properties"]["kind"]["description"] == (
         "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio. With undo_edit, "
         "saved_food too. Or routine or program, to bring back a deleted one. Or climb. Or day or event or number. Or taken or thing. With undo_edit, goal, "
-        "routine or program too: it undoes the last change. A goal's id comes from set_goal or get_figures, with "
+        "routine, program or exercise too: it undoes the last change. A goal's id comes from set_goal or get_figures, with "
         "show goals. Leave out with items.")
     assert deleting["properties"]["entry_id"]["description"] == entry_id + " Or send about."  # notebook.md, E1
     assert restoring["properties"]["entry_id"]["description"] == entry_id + " Leave out with items."

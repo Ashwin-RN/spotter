@@ -1,0 +1,3 @@
+{# What a lift works (exercises_own.works_said): the sentence as every answer has it, with a block before each muscle, whole for a main one
+   and half as tall for one that helps. Where an estimate comes from stands under it, in words. #}
+{% macro works(said) %}<span class="works">{% for words, counts in said.parts %}{% if counts %}<span><i{% if counts < 1 %} class="half"{% endif %}></i>{{ words }}</span>{% else %}{{ words }}{% endif %}{% endfor %}{% if said.estimate %} <small>{{ said.estimate }}</small>{% endif %}</span>{% endmacro %}
