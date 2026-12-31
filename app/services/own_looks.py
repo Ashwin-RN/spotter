@@ -9,12 +9,16 @@ off(s, user_id, keep) -> bool
     Whether a look of their own is on, and with keep it comes off: Spotter's own look is theirs again, and theirs is the one before.
 worn(s, user_id) -> dict | None
     What a card is handed for the look now, and None where they have none. It is checked at each reading, since the rules may be newer than
-    it is: LOST for one that no longer passes, so the card is Spotter's own and says so. The kept look stays as it is.
+    it is. One that no longer passes is LOST, so the card is Spotter's own and says so, and once that was said (was_told) it is {}: Spotter's
+    own, and quiet. The kept look stays as it is.
+was_told(user_id)
+    Keeps that a card has said it. It has a door of its own, since a read keeps nothing. Settings goes on saying it.
 now(s, user_id, example=False) -> dict | None
     The same look by its choices, for a page of their record: None where they have none, and {} for one that no longer passes. example: the
     one last shown, for the page behind an example's link.
-fits(s, user_id) -> bool | None
-    For Settings, which never wears one: whether the look they have passes the rules as they are now. None where they have none.
+how(s, user_id) -> "on" | "lost" | "off" | None
+    For Settings, which never wears one: how it is with the look they have. lost: it no longer passes. off: every look of this kind is
+    switched off. None where they have none.
 page_of(s, user_id, name) -> Page | None
     What a page of theirs wears, by the name in its sheet's address: of the look now or of the example, and nobody else's.
 kept(s, user_id) -> list[tuple[str, str]]
@@ -22,12 +26,15 @@ kept(s, user_id) -> list[tuple[str, str]]
 
 A look goes over the look they have, part by part (JSON Merge Patch, RFC 7396): what is sent takes its place, what is not sent stays,
 and the word standard gives a part back to Spotter. Whatever is put on is checked first, the example and the look before too, since
-the rules may be newer than they are. The look now need not even be readable to be left."""
+the rules may be newer than they are. The look now need not even be readable to be left.
+
+config.own_looks is the 1 switch for every look here. Off, each person has none, whatever is kept, and none is put on. One can still be
+taken off, and the download still has them all."""
 import json
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from app import db, own_look, own_look_card, own_look_page
+from app import config, db, own_look, own_look_card, own_look_page
 from app.look_store import PersonLook
 from app.rules import combine, error
 
@@ -50,6 +57,9 @@ def shown_or_kept(s, user_id: int, asked: dict, keep: bool) -> dict:
         return error("nothing_to_change", "No example of a look was shown to keep.", "Make a choice, or send standard: true.")
     else:
         sent = _read(row.shown)
+    if sent and not config.get_settings().own_looks:
+        return error("nothing_to_change", "Looks in a person's own words are switched off for now. The one they have is kept.",
+                     "Say so. The quick choices still work: colour, chart and size.")
     if faults := own_look.checked(sent)[1]:
         return combine(faults)
     changed = sent != _read(row.look or SPOTTERS)
@@ -75,22 +85,32 @@ def off(s, user_id: int, keep: bool) -> bool:
 
 
 def worn(s, user_id: int) -> dict | None:
-    row = _row(s, user_id)
+    row = _on(s, user_id)
     if row is None or row.look is None:
         return None
     look, faults = own_look.checked(_read(row.look))
-    return LOST if faults else own_look_card.card(look)
+    if faults:
+        return {} if row.rules is None else LOST
+    return own_look_card.card(look)
+
+
+def was_told(user_id: int) -> None:
+    with db.session_scope() as s:
+        s.execute(update(PersonLook).where(PersonLook.user_id == user_id).values(rules=None))  # the look they have passes none
 
 
 def now(s, user_id: int, example: bool = False) -> dict | None:
-    row = _row(s, user_id)
+    row = _on(s, user_id)
     text = row and (row.shown if example else row.look)
     return None if text is None else own_look.checked(_read(text))[0]
 
 
-def fits(s, user_id: int) -> bool | None:
+def how(s, user_id: int) -> str | None:
+    row = _row(s, user_id)
+    if row is None or row.look is None:
+        return None
     look = now(s, user_id)
-    return None if look is None else bool(look)
+    return "off" if look is None else "on" if look else "lost"
 
 
 def page_of(s, user_id: int, name: str) -> own_look_page.Page | None:
@@ -105,6 +125,11 @@ def kept(s, user_id: int) -> list[tuple[str, str]]:
 
 def _row(s, user_id: int) -> PersonLook | None:
     return s.scalar(select(PersonLook).where(PersonLook.user_id == user_id))
+
+
+def _on(s, user_id: int) -> PersonLook | None:
+    """The row of a person who can wear a look."""
+    return _row(s, user_id) if config.get_settings().own_looks else None
 
 
 def _read(text: str | None):

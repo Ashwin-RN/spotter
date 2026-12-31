@@ -112,6 +112,16 @@ def test_a_lift_has_a_line_for_its_name_in_wider_letters(site):
         assert rows == [[1, True]] * 2, name
 
 
+@pytest.mark.parametrize("wide", [320, 360, 375, 430, 768, 1280])
+def test_a_bar_of_today_has_room_in_wider_letters(site, wide):
+    """What is eaten against a target is read from the bar. Letters that are wider than Spotter's own took its room."""
+    for name in (None, "paper", "eight-bit"):
+        if name:
+            ok(looks.set_look(site.person, {"own": LOOKS[name], "new": True, "keep": True}, "claude"))
+        widths = site("/today", wide).evaluate("document.fonts.ready.then(() => [...document.querySelectorAll('.bars .bar')].map(bar => bar.getBoundingClientRect().width))")
+        assert widths and min(widths) >= 100, (name, widths)
+
+
 def test_words_made_larger_in_the_browser_are_larger_in_a_look_too(site):
     ok(looks.set_look(site.person, {"own": LOOKS["paper"], "keep": True}, "claude"))
     tab = site("/today", 1280)
