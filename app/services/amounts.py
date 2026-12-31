@@ -3,7 +3,7 @@ names one, but for what a food keeps in columns of its own (KEPT).
 
 first     the amounts a new entry comes with.
 add       an amount where there is none, or none known. One that has a figure stays as it is, an estimate too, and is handed back.
-change    an amount written over.
+change    an amount written over. One sent with no figure leaves a figure as it is, unless it was said that none is known.
 load      each amount of the live entries of some days, food and what was taken alike. The one read of them.
 totals    what they come to, a thing.
 
@@ -83,12 +83,14 @@ def _known(told: Told, unit: str, count: float) -> tuple[dict | None, dict | Non
 
 
 def _worked_out(s, user_id: int, told: Told, count: float) -> tuple[tuple[Thing, dict] | None, dict | None]:
-    """The thing an amount is of, made where the person has none of that name, and the columns of the amount."""
+    """The thing an amount is of, made where the person has none of that name, and the columns of the amount. One with no value is
+    not known, whatever its source was said to be."""
     at = rules.quote(told.name)
-    if told.source not in SOURCES:
+    source = NONE if told.value is None else told.source
+    if source not in SOURCES:
         return None, rules.error("invalid_field", f"{at}: source '{rules.quote(told.source)}' is not one of {', '.join(SOURCES)}.",
                                  f"Send source: {', '.join(SOURCES)}. {things.WROTE_NOTHING}")
-    if (told.source == NONE) != (told.value is None):
+    if source == NONE and told.value is not None:
         return None, rules.error("invalid_field", f"{at}: source is {NONE} exactly when no value is known.",
                                  f"Send a value with where it is from, or source {NONE} alone. {things.WROTE_NOTHING}")
     thing = things.named(s, user_id, told.name, things.SUBSTANCE)
@@ -97,11 +99,12 @@ def _worked_out(s, user_id: int, told: Told, count: float) -> tuple[tuple[Thing,
         if err:
             return None, err
     figure, err = ({}, None) if told.value is None else _known(told, thing.unit, count)
-    return (None, err) if err else ((thing, {**dict.fromkeys(SAID), "thing_id": thing.id, "source": told.source, **figure}), None)
+    return (None, err) if err else ((thing, {**dict.fromkeys(SAID), "thing_id": thing.id, "source": source, **figure}), None)
 
 
 def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: bool) -> tuple[Wrote | None, dict | None]:
-    """The one writer. by: who, for an entry that was there before, and None for a new one. over: whether a figure is replaced."""
+    """The one writer. by: who, for an entry that was there before, and None for a new one. over: whether a figure is replaced, by
+    another or by word that none is known. No figure alone never replaces one: it may be only a field nobody filled in."""
     kept, elsewhere, sent, new = [], [], [], {}
     if isinstance(row, Thing) and row.sort != things.OWN:
         return None, rules.error("cannot_hold", f"{rules.quote(row.name)} is held by others and holds nothing itself.",
@@ -116,13 +119,13 @@ def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: boo
         found, err = _worked_out(s, row.user_id, one, count)
         if err:
             return None, err
-        sent.append(found)
+        sent.append((*found, over and (one.value is not None or one.source == NONE)))
     roots = things.roots(s, row.user_id)
-    for thing, columns in sent:
+    for thing, columns, replaces in sent:
         if roots[thing.id] in new:
             return None, rules.error("sent_twice", f"{rules.quote(thing.name)} was sent twice.",
                                      f"Send it once. {things.WROTE_NOTHING}")
-        new[roots[thing.id]] = (thing, columns)
+        new[roots[thing.id]] = (thing, columns, replaces)
     held: dict[int, list[Amount]] = {}
     for amount in amounts_of(s, [row])[row.id]:
         held.setdefault(roots[amount.thing_id], []).append(amount)
@@ -132,7 +135,7 @@ def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: boo
     for root in [*new]:
         there = held.get(root, [])
         known = [amount for amount in there if amount.value is not None]
-        if known and not over:
+        if known and not new[root][2]:
             kept += known
             del new[root]
         elif [said(amount) for amount in there] == [new[root][1]]:
@@ -140,8 +143,8 @@ def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: boo
     if new:
         if by is not None:
             common.keep_version(s, row, by, of_amounts=True)
-        replace(s, row, [amount for root in new for amount in held.get(root, [])], [columns for _, columns in new.values()])
-    return Wrote([thing for thing, _ in new.values()], kept, elsewhere), None
+        replace(s, row, [amount for root in new for amount in held.get(root, [])], [columns for _, columns, _ in new.values()])
+    return Wrote([thing for thing, *_ in new.values()], kept, elsewhere), None
 
 
 def _whole(s, *of_one) -> tuple[Wrote | None, dict | None]:

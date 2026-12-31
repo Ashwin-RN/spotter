@@ -148,7 +148,7 @@ def test_what_a_food_keeps_in_columns_of_its_own_is_left_out_and_named(s, me):
 
 @pytest.mark.parametrize("told, code", [
     (Told("Quell", "guess", 1, "mg"), "invalid_field"), (Told("Quell", "none", 1, "mg"), "invalid_field"),
-    (Told("Quell", "label", None, "mg"), "invalid_field"), (Told("Quell", "label", -1, "mg"), "out_of_range"),
+    (Told("Quell", "label", -1, "mg"), "out_of_range"),
     (Told("Quell", "label", "lots", "mg"), "out_of_range"), (Told("Quell", "label", float("nan"), "mg"), "out_of_range"),
     (Told("Quell", "label", 1_000_000_000_000_001, "mg"), "out_of_range"), (Told("Quell", "label", 1, "mg", 0), "out_of_range"),
     (Told("Quell", "label", 900_000_000_000_000, "mg", 1), "out_of_range"),  # 2 of it is more than is kept
@@ -161,6 +161,16 @@ def test_one_amount_that_is_refused_refuses_the_whole_write(s, me, told, code):
     assert out is None and err["error"] == code and err["message"] and err["fix"]
     assert s.scalars(select(Thing)).all() == s.scalars(select(Amount)).all() == s.scalars(select(Revision)).all() == []
     assert row.revision == 1
+
+
+@pytest.mark.parametrize("mark", ["said", "label", "web", "estimate", "none", "guess", None])
+@pytest.mark.parametrize("holder", [food, taken, saved, pill])
+def test_an_amount_with_no_figure_is_not_known_whatever_mark_it_has(s, me, holder, mark):
+    row = holder(s, me)
+    wrote(amounts.first(s, row, [Told("Quell", mark, unit="mg"), ZORB]))
+    assert held(s, row) == {"Quell": (None, "none"), "Zorbium": (10, "label")}
+    assert wrote(amounts.add(s, row, [Told("Zorbium", mark)], "web")).written == []  # it writes over no figure
+    assert held(s, row)["Zorbium"] == (10, "label")
 
 
 def test_there_is_a_most_of_amounts_on_one_entry(s, me):
@@ -191,6 +201,30 @@ def test_changing_writes_over_and_moves_the_entry_on_once(s, me):
     assert held(s, row) == {"Quell": (3, "web"), "Zorbium": (12, "label"), "Flarn": (1, "said")} and row.revision == 2
     wrote(amounts.change(s, row, [Told("Zorbium", "none")], "web"))
     assert held(s, row)["Zorbium"] == (None, "none") and row.revision == 3
+
+
+@pytest.mark.parametrize("mark", ["said", "label", "web", "estimate", None])
+@pytest.mark.parametrize("holder", [food, taken, saved, pill])
+def test_no_figure_never_writes_over_a_figure(s, me, holder, mark):
+    row = holder(s, me)
+    wrote(amounts.first(s, row, [ZORB, Told("Quell", "label", 5, "mg")]))
+    at = row.revision
+    out = wrote(amounts.change(s, row, [Told("Zorbium", mark, unit="mg")], "web"))
+    assert held(s, row)["Zorbium"] == (10, "label") and row.revision == at
+    assert [a.value for a in out.kept] == [10] and out.written == []  # handed back, for the answer to say so
+    told = [Told("Zorbium", mark), Told("Quell", "said", 7, "mg"), Told("Flarn", mark, unit="mg")]
+    out = wrote(amounts.change(s, row, told, "web"))  # the rest is written, an empty place filled, all in one revision
+    assert held(s, row) == {"Zorbium": (10, "label"), "Quell": (7, "said"), "Flarn": (None, "none")} and row.revision == at + 1
+    assert wrote(amounts.change(s, row, [Told("Flarn", mark)], "web")) == ([], [], []) and row.revision == at + 1
+
+
+@pytest.mark.parametrize("holder", [food, taken, saved, pill])
+def test_a_figure_said_to_be_not_known_goes_in_a_change_and_stays_in_an_addition(s, me, holder):
+    row = holder(s, me)
+    wrote(amounts.first(s, row, [ZORB]))
+    assert [a.value for a in wrote(amounts.add(s, row, [Told("Zorbium", "none")], "web")).kept] == [10]
+    assert [t.name for t in wrote(amounts.change(s, row, [Told("Zorbium", "none")], "web")).written] == ["Zorbium"]
+    assert held(s, row) == {"Zorbium": (None, "none")}
 
 
 def test_a_joined_thing_is_one_with_the_other_when_it_is_written(s, me):
