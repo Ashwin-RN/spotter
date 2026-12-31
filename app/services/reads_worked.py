@@ -217,8 +217,23 @@ WALK = exercises.ACTIVITY_WORDS["walk"]  # the movement of a way, for who logs n
 
 
 @dataclass(frozen=True)
+class Own:
+    """The calorie target the person set. side: "at most" or "at least", as they or their goal have it. answers: whether it is what to eat,
+    in place of the figure of the sums. there: the day it gets them to their goal, where it answers and that day can be said."""
+    kcal: float
+    side: str
+    answers: bool
+    there: date | None
+
+    @property
+    def words(self) -> str:
+        return f"{self.side} {formatting.show(self.kcal, 'kcal')}"
+
+
+@dataclass(frozen=True)
 class ToEat:
-    """found: the answer of the sums. goal: the goal of body weight it is of, or None. pace: target_offer's, of that goal.
+    """found: the answer of the sums, whose figure is own's where that answers. goal: the goal of body weight it is of, or None. pace:
+    target_offer's, of that goal. own: their calorie target, or None.
     movement: the activity whose minutes a way adds to. workouts, minutes: a week, over the days that steady is of. lately: the
     same 2 of the last 7 days. gap: with nothing known, what is missing."""
     found: worked.Calories
@@ -229,6 +244,35 @@ class ToEat:
     minutes: float
     lately: tuple[float, float]
     gap: str | None
+    own: Own | None
+
+    @property
+    def by_own(self) -> bool:
+        return self.own is not None and self.own.answers
+
+
+def _own(m, found: worked.Calories, goal: dict | None, pace: target_offer.Pace, now: float) -> Own | None:
+    """Their calorie target is the answer inside the 2 limits every figure has, a day's least and a week's most of body weight, while it
+    moves them towards the goal they have, and is in time for it as near as their scale can tell. A goal with no date that can be met, for
+    which pace has its own day or none, has no time to miss. With what they burn not known, nothing says that it does not get there.
+    now: their body weight."""
+    kcal = m.held.aim("food", m.today)
+    if kcal is None:
+        return None
+    answers, there = kcal >= worked.LOWEST, None
+    if found.steady is not None:
+        a_week = (kcal - found.steady) * 7 / metrics.KCAL_PER_KG
+        answers &= formatting.rounded(abs(a_week), "weigh_in") <= formatting.rounded(now / worked.FASTEST, "weigh_in")
+        if goal:
+            to_go = goal["target_value"] - now
+            dated = pace.kg is not None and pace.there is None
+            missing = (found.need - kcal) * (1 if to_go > 0 else -1) if dated else 0
+            answers &= a_week * to_go > 0 and missing <= (found.swings or 0)
+            if answers:
+                last = date.fromisoformat(goal["target_date"]) if dated else rules.goal_latest(m.today)
+                weeks = to_go / a_week
+                there = m.today + timedelta(weeks=weeks) if weeks <= (last - m.today).days / 7 else None
+    return Own(kcal, "at least" if m.held.least("food", m.today) else "at most", answers, there)
 
 
 def _movement(m, first: date) -> tuple[str, float, float]:
@@ -259,9 +303,12 @@ def to_eat(m) -> ToEat | None:
     def done(thing: str, first: date) -> float:
         return 0.0 if thing in m.unsaid else float(sum(m.figures(thing, first, m.today).values()))
     weeks = metrics.MAINTENANCE_DAYS / 7
-    return ToEat(worked.to_goal(steady.figure, steady.eaten, body.series(weighed, m.today), m.today, now, wanted, pace.kg, met, easy),
-                 goal, pace, movement, done("workouts", steady.first) / weeks, done("cardio", steady.first) / weeks,
-                 (done("workouts", week), done("cardio", week)), steady.gap)
+    found = worked.to_goal(steady.figure, steady.eaten, body.series(weighed, m.today), m.today, now, wanted, pace.kg, met, easy)
+    own = _own(m, found, goal, pace, now or metrics.bodyweight_now(weighed, m.today) or 0)
+    if own and own.answers:
+        found = replace(found, kcal=own.kcal, ways=())  # what goes with any figure goes with this one, and it is the way
+    return ToEat(found, goal, pace, movement, done("workouts", steady.first) / weeks, done("cardio", steady.first) / weeks,
+                 (done("workouts", week), done("cardio", week)), steady.gap, own)
 
 
 def _kcal(value: float) -> str:
@@ -285,9 +332,26 @@ def _missing(found: worked.Calories) -> str:
     return " and ".join(_count(one.missing, TO_LOG[one.what]) for one in found.short)
 
 
+def _around(day: date, m) -> str:
+    return f"around {formatting.days(day, day, m.today)}"
+
+
 def _to_eat_first(m, held: ToEat) -> list[str]:
-    """The answer of the case, the figure first, or what is missing."""
+    """The answer of the case, the figure first, or what is missing. Their own target stands first where it is the answer, and after it where
+    it is not."""
     found, limits = held.found, f"{formatting.show(worked.LOWEST, 'kcal')} a day"
+    needs = None if found.need is None else (
+        f"About {_kcal(found.need)} a day {held.pace.says}." if found.need >= worked.LOWEST else
+        f"The pace of your goal needs less than {limits}, and Spotter gives no figure that low.")
+    if held.by_own:
+        return [f"Eat by your own target, {held.own.words} a day.", needs or held.gap,
+                f"At your target you get there {_around(held.own.there, m)}." if held.own.there else None,
+                *(_worked_out(m, held, needs, limits) if found.case == worked.UNDER_LOWEST else ())]
+    return [*_worked_out(m, held, needs, limits), f"Your target is {held.own.words} a day." if held.own else None]
+
+
+def _worked_out(m, held: ToEat, needs: str | None, limits: str) -> list[str]:
+    found = held.found
     kcal = found.kcal and _kcal(found.kcal)
     if found.case == worked.NOT_KNOWN:
         return ["How much to eat is not known yet.", held.gap]
@@ -297,8 +361,6 @@ def _to_eat_first(m, held: ToEat) -> list[str]:
                 "A gain needs a day on the goal that is not too soon." if held.goal else "To change it, set a goal for your body weight."]
     if found.case == worked.UNDER_LOWEST:
         return [f"You log about {_kcal(found.eats)} a day, and Spotter gives no figure under {limits}. Is all of your food logged?"]
-    needs = (f"About {_kcal(found.need)} a day {held.pace.says}." if found.need >= worked.LOWEST else
-             f"The pace of your goal needs less than {limits}, and Spotter gives no figure that low.")
     if found.case == worked.TOO_LITTLE:
         return [needs, f"The way there is not worked out yet: it takes {_missing(found)}."]
     if found.case == worked.NO_CHANGE:
@@ -307,7 +369,7 @@ def _to_eat_first(m, held: ToEat) -> list[str]:
                 if found.chance else
                 f"What is between them is under {formatting.show(worked.FOOD_STEP, 'kcal')} a day, too little to act on."]
     if found.case == worked.AT_LIMITS:
-        there = (f"As you eat now you get there around {formatting.days(found.ways[0].day, found.ways[0].day, m.today)}." if found.ways else
+        there = (f"As you eat now you get there {_around(found.ways[0].day, m)}." if found.ways else
                  "As you eat now you do not get there. What is safe for you is for a doctor to say.")
         return [f"Stay at about {kcal} a day for now.", needs, f"Spotter has no way to that which it can count on, inside {limits} and "
                                                                f"{worked.MOST_MINUTES} minutes of cardio a week.", there]
@@ -333,8 +395,8 @@ def to_eat_says(m, held: ToEat) -> list[str]:
 
 
 def to_eat_part(m, held: ToEat) -> dict:
-    """The same as the part of a card (app/services/places.py): the figure, what they eat, burn and train, and all the ways, since
-    the card is drawn before anybody has picked one."""
+    """The same as the part of a card (app/services/places.py): the figure, their own target, what they eat, burn and train, and the ways,
+    since the card is drawn before anybody has picked one: as many as leave room to offer another target, where theirs does not get there."""
     found, case = held.found, held.found.case
 
     def number(kcal: float) -> str:
@@ -347,8 +409,13 @@ def to_eat_part(m, held: ToEat) -> dict:
                     ("training", f"{' and '.join(done)} a week {'is' if done[0].startswith('1 ') and len(done) == 1 else 'are'} in it") if done else None]
     low = found.steady is not None and (found.need if found.need is not None else found.steady) < worked.LOWEST
     logged = "Is all of your food logged?"
+    again = ("keep", f"Keep to it. Look again in {worked.LOOK_AGAIN} weeks")
+    if held.own:
+        compared.insert(0, ("target", "Your target" if held.by_own else f"Your target is {held.own.words}"))
     if case == worked.NOT_KNOWN:
         next_ = [("log", places.short(held.gap))]
+    elif held.by_own and case != worked.UNDER_LOWEST:
+        next_ = [("keep", f"Keep to it: {_around(held.own.there, m)}") if held.own.there else again]
     elif case == worked.HOLDS:
         next_ = [("ask", f"Less than this holds your weight. {logged}") if low else
                  ("goal", f"This holds your weight. {'A gain needs a later day' if held.goal else 'Set a goal to change it'}")]
@@ -358,12 +425,16 @@ def to_eat_part(m, held: ToEat) -> dict:
         note.insert(0, "Your goal needs less than this" if low else "What your goal needs")
         next_ = [("log", f"The way there takes {_missing(found)}")]
     elif case == worked.NO_CHANGE:
-        next_ = [("keep", f"Keep to it. Look again in {worked.LOOK_AGAIN} weeks")]
+        next_ = [again]
     else:
-        next_ = [("way", f"Keep to it: around {formatting.days(way.day, way.day, m.today)}" if way.way == worked.AS_NOW else way_words(m, held, way), {
+        next_ = [("way", f"Keep to it: {_around(way.day, m)}" if way.way == worked.AS_NOW else way_words(m, held, way), {
             "way": way.way, "kcal": way.kcal, "minutes": way.minutes, "day": way.day.isoformat(),
             **({"late": way.late.isoformat()} if way.late else {})}) for way in found.ways] or [("ask", "What is safe for you is for a doctor to say")]
-    answer = {"words": "Not known yet"} if found.kcal is None else places.done(found.kcal, "kcal", _kcal(found.kcal))
+    gets_there = found.need is not None or not held.goal and found.kcal is not None  # with no goal, there is where they are
+    if held.own and not held.by_own and gets_there and found.kcal >= worked.DOCTORS:  # target_offer has none under that either
+        next_ = [*next_[:places.NEXT - 1], ("ask", f"Set your target to {_kcal(found.kcal)}?")]
+    answer = {"words": "Not known yet"} if found.kcal is None else places.done(
+        found.kcal, "kcal", formatting.show(found.kcal, "kcal") if held.by_own else _kcal(found.kcal))
     return places.part("calories", "How much to eat", answer, [{"kind": kind, "words": words} for kind, words in filter(None, compared)],
                        [{"kind": kind, "words": places.cut(words, places.WORDS), **dict(*more)} for kind, words, *more in next_],
                        note=" ".join(f"{one.removesuffix('.')}." for one in note))
