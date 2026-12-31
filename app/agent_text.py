@@ -451,7 +451,7 @@ DESCRIPTIONS = {
         "Deletes one of the person's entries, saved foods, routines, their program or a note. " + CHANGE_LINE + " "
         "A note or an event is dropped by the first call, by its id and revision, or by about, what it is about, "
         "in place of entry_id: when more than one fits, none is dropped and each is listed. One an assistant logged in the last "
-        "hour, of any day, goes at once too, and what it had replaced stands again. If it was changed since, the answer says how to "
+        "hour, of any day, goes at once too. If it was changed since, the answer says how to "
         "undo that alone. Anything else is previewed "
         "first. With no confirm, nothing is deleted: the answer is a preview, with dry_run true and the entry as it "
         "stands. By default it carries links.delete, a Spotter page where the person deletes the entry, and a "
@@ -1032,7 +1032,7 @@ def _said_topic(sent) -> dict | None:
 NO_PARTS = "None: leave parts out."
 SHAPE_HOW = {"day": (
     f"Records what the person says of a day itself. {DAY_KINDS} {DAY_RULE} A day has one answer of "
-    "each kind: a new one takes the place of the old, and the answer says what it was. A workout or a food with its "
+    "each kind: another is refused, and edit_entry corrects the first. A workout or a food with its "
     "details is logged as itself, not here. When the day's record says otherwise, both are kept, and the answer says "
     "which one counts."),
     "event": "Up to 1 year ahead. Once it is over, edit its until.",

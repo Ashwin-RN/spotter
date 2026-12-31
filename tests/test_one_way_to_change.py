@@ -437,8 +437,7 @@ def test_the_order_of_two_wrong_fields_changes_nothing(uid):
     assert said[0] == said[1] and len(said[0]["errors"]) == 2
 
 
-def test_an_assistant_s_edit_takes_no_unit(send):
-    """rebirth.md: "`edit_entry` takes no unit for a body size". So no assistant can send such a call."""
+def test_an_assistant_s_edit_takes_no_unit_but_the_kind_s_own_and_inches(send):
     entry = KINDS["waist"][1](send.uid)
     out = send("edit_entry", kind="measurement", entry_id=entry, revision=1, date=NEXT, unit="stones")
     assert out["error"] == "invalid_field" and "unit" in out["message"]

@@ -242,6 +242,8 @@ are as before, byte for byte.
 | The final clean-up: take out the old path once the new one is proven, merge functions that do one job twice, drop steps that do nothing, count the code | after the live move |
 | Real assistant hosts; an audit of stages 1 to 9 | after 11 |
 
+Note, 2026-12-31: `edit_entry` takes `unit` in for a body size, so one said in inches is corrected in inches.
+
 Tests owed with them: isolation for the stage 3 to 5 tables as deep as weight's;
 a held and then confirmed mixed import on switched measurements; page pictures.
 

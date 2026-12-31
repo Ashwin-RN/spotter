@@ -492,7 +492,7 @@ STEP_GAINS = {
     "log_lifts": {"session_id": None, "no_load": True},
     "log_bodyweight": {"intent": None, "mode": "reading", "action": None, "proposal": None, "occurred_at": None,
                        "notes": None},
-    "log_measurement": {"mode": None, "unit": None, "occurred_at": None, "notes": None},
+    "log_measurement": {"mode": None, "unit": None, "occurred_at": None, "notes": None, "take_place": False},
     "log_food": {"notes": None, "foods": {}},
     "log_cardio": {"occurred_at": None, "plain": True}}
 

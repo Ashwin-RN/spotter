@@ -2,8 +2,8 @@
 logged, and rest, a missed workout or one with no details. app/shapes.py lists the kinds and their words, and nothing
 here names one.
 
-log_day   one answer for a day and a kind. The same answer again is a repeat and writes nothing. Another takes its place:
-          the old one is set aside, is under replaced, and restore_entry swaps the two back.
+log_day   one answer for a day and a kind. The same answer again is a repeat and writes nothing. Another is refused, with
+          the one there: edit_entry corrects it.
 edit      the date, the state or the notes of one, with its revision. Undo, delete and restore are entries.py's, as for
           every entry whose versions are in fitness_revision.
 said      {kind: {day: state}} of the live rows between two days: the one seam for whatever works figures out by kind of
@@ -174,7 +174,7 @@ def _held(s, user_id: int, name: str, on, apart=None):
 
 def log_day(user_id: int, data: dict | None, by: str) -> dict:
     """Returns {kind, id, duplicate, entry, replaced, summary, links[, note]} or {error, message, fix}. data: about, state,
-    date and notes."""
+    date and notes. replaced is always null: a log takes no place."""
     data, err = common.check_data(data)
     err = err or common.check_by(by)
     if err:
@@ -205,31 +205,26 @@ def _record(s, user: User, data: dict, by: str) -> dict:
     errors = [err for err in (wrong, late, long) if err]
     if errors:
         return rules.combine(errors)
-    _answers(s, user.id, kind.name)
     row = _held(s, user.id, kind.name, on)
-    duplicate, prior = row is not None and row.word == state.word, None
+    duplicate = row is not None and row.word == state.word
+    if row is not None and not duplicate:
+        return common.already_there(row.id, view(row), f"{on.isoformat()} is already marked: "
+                                    f"{shapes.shown(row.name, row.word)} (id {row.id}).")
+    _answers(s, user.id, kind.name)
     if not duplicate:
-        prior, now = row, db.utcnow()
-        if prior is not None:  # one answer a day and kind: the old one is set aside, and can be restored
-            common.turn(prior)
-            prior.deleted_at = now
-            s.flush()
+        now = db.utcnow()
         row = Said(user_id=user.id, name=kind.name, on_date=on, word=state.word, notes=notes, logged_by=by,
                    dedupe_key=_key(on, kind.name, state.word), zone=user.time_zone, created_at=now, updated_at=now)
         s.add(row)
         s.flush()
     clash = _clash_of(s, user.id, row, today)
     when = formatting.day(on, today)
-    summary = (f"Already logged: {when}: {state.shown}." if duplicate else f"{when}: {state.shown}."
-               + (f" It was {shapes.shown(prior.name, prior.word)} before." if prior is not None else ""))
+    summary = f"Already logged: {when}: {state.shown}." if duplicate else f"{when}: {state.shown}."
     left_out = common.note_left_out([(row.dedupe_key, notes)], [(row.dedupe_key, row.notes)]) if duplicate else ""
     out = {"kind": KIND, "id": row.id, "duplicate": duplicate, "entry": view(row),
-           "replaced": None if prior is None else view(prior),
+           "replaced": None,
            "summary": " ".join(filter(None, (summary, clash))) + left_out, "links": {"day": links.page("day", date=on)}}
-    note = ("The day already had that answer, so nothing was written." if duplicate else
-            "One answer a day for each kind. restore_entry with the id under replaced swaps the two back."
-            if prior is not None else None)
-    return {**out, "note": note} if note else out
+    return {**out, "note": "The day already had that answer, so nothing was written."} if duplicate else out
 
 
 # ---------------------------------------------------------------- changing one

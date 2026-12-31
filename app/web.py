@@ -514,13 +514,12 @@ FIELDS_OF = {**EDIT_FIELDS, "saved_food": FOOD_FIELDS}
 # The switch's words, the person's only (section L, Settings): its label, then what each of the two settings lets the
 # person's assistant do, in one line each, which does not repeat the label drawn right above it. The default comes
 # first (models.CLAUDE_CAN): its line says in short what mcp_server.NEEDS lets it call, and the other's says what it takes
-# away, deleting, and what a second log still replaces, a kind of measurement with one value a day (measure.py), a log
-# the switch does not stop: tests/test_web_account.py holds the two side by side. The stored values never change. No
+# away, deleting: tests/test_web_account.py holds the two side by side. The stored values never change. No
 # text a connected model reads comes from these tables.
 CLAUDE_CAN_LINES = {
     "log_delete": "Your assistant can add, change and delete what is in your record, and change settings such as your "
                   "time zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back.",
-    "log": "Everything above except deleting. A new waist or sleep figure still replaces that day's earlier one.",
+    "log": "Everything above except deleting.",
 }
 CLAUDE_CAN_LABELS = {"log_delete": "Read, log and delete", "log": "Read and log"}
 

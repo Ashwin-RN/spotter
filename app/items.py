@@ -9,10 +9,9 @@ write      the call from its look-ups to its kept answer. A USDA food is looked 
 run        under the lock, inside weight.atomic: the write limit asked once, then each item by the caller's own step, in
            a savepoint of its own, and the answer built from what stands when all are written.
 
-Why run judges the end and not each step. A service answers for its own moment: a later item can take the place of what
-an earlier one wrote, while both say they were written. So every entry an item wrote is looked at again at the end, and
-one that is no longer live refuses the call. And an item refused at its turn may pass once another has moved out of its
-way, whichever was sent first, so the refused ones are tried again for as long as a pass writes anything.
+Why run judges the end and not each step. A service answers for its own moment: an item refused at its turn may pass once
+another has moved out of its way, whichever was sent first, so the refused ones are tried again for as long as a pass
+writes anything. No item takes the place of what another wrote: a log and a restore of several are refused there.
 
 Weigh-ins run first: a cardio session's calories read the body weight. One far from the recent average is a question,
 not a fault: it goes back to its savepoint, the rest is written, and all that wait make one question for the person
@@ -352,7 +351,7 @@ def run(s, user, function: str, items: list, step: Callable[..., dict], foods: d
         if (done or waiting or asked) and _left_out(function, items, [*refused.items()]):
             lacking, refused = [_lacks(i, _kind(function, items[i]), items[i], refused[i]) for i in sorted(refused)], {}
         notes, done = [d for d in done if d.kind == NOTE], [d for d in done if d.kind != NOTE]
-        problems = _named(function, items, done, refused) + _displaced(s, user.id, done)
+        problems = _named(function, items, done, refused)
         if function == "log":
             problems += _beside_a_total(s, user, done)
         if problems:
@@ -415,8 +414,10 @@ def _named(function: str, items: list, done: list[Done], refused: dict) -> list[
         if other in (None, i):
             problems.append(_problem(i, out))
         else:
-            fix = {"fix": ONE_PLACE} if entry in wrote else {}
-            problems.append(_problem(i, out, f" That entry is of items[{other}].", **fix))
+            said, fix = f" That entry is of items[{other}].", {"fix": ONE_PLACE} if entry in wrote else {}
+            if function == "log" and entry in wrote and out["error"] == "day_taken":  # made by this call and taken back: no id of it
+                out, said = rules.error("day_taken", f"items[{other}] is for the same day: a day holds one.", ONE_PLACE), ""
+            problems.append(_problem(i, out, said, **fix))
     return problems
 
 
@@ -428,23 +429,6 @@ def _stored(s, user_id: int, wanted) -> dict:
     models = {**entries._deletable(), Thing.public_kind: Thing}
     return {(kind, row.id): row for kind, some in ids.items() for row in s.scalars(select(models[kind]).where(
         models[kind].user_id == user_id, models[kind].id.in_(some)))}
-
-
-def _displaced(s, user_id: int, done: list[Done]) -> list[dict]:
-    """A problem for each item whose entry is no longer live now that all have run, naming the item that took its
-    place."""
-    rows = _stored(s, user_id, ((d.kind, entry) for d in done for entry in d.ids))
-    problems = []
-    for d in done:
-        gone = [entry for entry in d.ids if (row := rows.get((d.kind, entry))) is None or row.deleted_at is not None]
-        if not gone:
-            continue
-        by = next((o.item for o in done if o.item != d.item and o.kind == d.kind and set(gone) & set(_replaced(o))),
-                  None)
-        other = "another item" if by is None else f"items[{by}]"
-        problems.append(_problem(d.item, rules.error(
-            "day_taken", f"{other} takes the place of what this one writes: a day holds one.", ONE_PLACE)))
-    return problems
 
 
 def _beside_a_total(s, user, done: list[Done]) -> list[dict]:
@@ -471,12 +455,6 @@ def _beside_a_total(s, user, done: list[Done]) -> list[dict]:
                     if total else rules.error(
                     "day_taken", f"{said}. Whether that holds this amount too is not said.", BESIDE_TOTAL)))
     return problems
-
-
-def _replaced(d: Done) -> list[int]:
-    """The entries this item's write set aside."""
-    out = d.out.get("replaced")
-    return [e["id"] for e in (out if isinstance(out, list) else [out] if out else [])]
 
 
 def _as_they_stand(user_id: int, function: str, items: list, problems: list[dict]) -> list[dict]:
@@ -606,11 +584,6 @@ def _said(d: Done, held: list, today, units) -> str:
         return _workout(d.sets, held[0], today, units)
     text = " ".join(filter(None, (_foods(held, today), holding.of_foods(object_session(held[0]), held)))) if d.kind == food.KIND else _entry(
         held[0], today, units)
-    replaced = d.out.get("replaced")
-    if replaced and d.kind == day_facts.KIND:
-        text += f" It was {replaced['shown']} before, id {replaced['id']}."
-    elif replaced:
-        text += f" It took the place of {measurements.shown(replaced['kind'], replaced['value'])}, id {replaced['id']}."
     if d.again:
         left_out = common.left_out(d.out["summary"])
         text = f"Already logged: {text}{left_out}"

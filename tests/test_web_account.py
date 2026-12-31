@@ -1570,7 +1570,7 @@ SWITCH_ALLOWS = {
                    "zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back."),
     # 2026-12-28, the owner asked for far fewer words: the whole record and the settings, with no list of each.
     "log": (SWITCH_EVERYTHING,
-            "Everything above except deleting. A new waist or sleep figure still replaces that day's earlier one."),
+            "Everything above except deleting."),
 }
 
 

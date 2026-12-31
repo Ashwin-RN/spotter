@@ -49,6 +49,9 @@ NOW_SENT_AS = {
 
 # What was told in other words, or is told no more, each with the words that stand for it now.
 REWORDED = {
+    # a log only adds: another value of a day is refused, 31 December 2026
+    "another value that day replaces it, which is kept, not erased.": "another that day is refused, and edit_entry changes the first.",
+    "a new one takes the place of the old, and the answer says what it was.": "another is refused, and edit_entry corrects the first.",
     # what an assistant may estimate: all that a food or a pill holds, 31 December 2026
     "Quote Spotter's numbers; never estimate your own, except a food's kcal, as the food rule says.":
         "Quote Spotter's numbers; never estimate your own, except what a food or a pill holds, marked as an estimate.",

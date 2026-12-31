@@ -367,8 +367,9 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   the questions off or on again on Settings, or says so and Claude sends `update_settings` with
   `suggest_questions`: they are on until then. Off, none is offered or kept, and what the person says of a
   day is still kept. A yes also brings back a question left without an answer 2 times.
-- **Replacements.** A second value of a measurement kind kept once a day replaces the first. The first
-  is kept, not erased, and `restore_entry` brings it back. Water
+- **One value a day.** A second value of a measurement kind kept once a day is refused, with the first one shown,
+  and `edit_entry` changes that one. On the day page a second value replaces the first, which is kept, and
+  `restore_entry` brings it back. Water
   and steps keep each event: a total sets the day's figure, an amount adds to it.
 - **Revisions.** Every entry, saved food, goal, routine, the program and every note carries a revision,
   and each change moves it on. `edit_entry`, `delete_entry` and `restore_entry` take the revision the
@@ -400,8 +401,7 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
   is, the answer says what the person's notes are about, or that notes were not looked at. By
   `entry_id` and revision one is deleted at once too. `restore_entry` brings it back.
 - **Undoing a log.** What an assistant logged in the last hour, whatever its day, `delete_entry` deletes at the first
-  call, on either setting for where a delete is confirmed: one call for each entry the message logged. If it had taken
-  the place of an earlier one of its day, such as a second waist, the earlier one stands again. An entry the assistant
+  call, on either setting for where a delete is confirmed: one call for each entry the message logged. An entry the assistant
   has changed since is not deleted at once: the answer says that `restore_entry` with `undo_edit` takes back only the last
   change, such as sets added to a workout, and gives a `confirm` for all of it. One that the person changed on the web
   since goes as any other delete does.

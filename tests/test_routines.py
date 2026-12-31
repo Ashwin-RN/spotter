@@ -1103,7 +1103,7 @@ def test_settings_links_to_the_page_and_says_what_each_setting_lets_the_assistan
     assert [signed_in.text(one) for one in switch.find_all("label")] == [
         "Read, log and delete Your assistant can add, change and delete what is in your record, and change settings such as your "
         "time zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back.",
-        "Read and log Everything above except deleting. A new waist or sleep figure still replaces that day's earlier one."]
+        "Read and log Everything above except deleting."]
     assert links.page("routines").endswith("/routines") and ("/routines", web.routines_page, ["GET"]) in web.PAGES
 
 

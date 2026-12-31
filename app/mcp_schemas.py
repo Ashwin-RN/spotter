@@ -96,8 +96,6 @@ def whole_in(lo: int, hi: int):
 NEAR_CUTOFF = 0.75
 _BODY_UNIT = "value is in the kind's own unit: cm for waist, hips, chest, arm and thigh."
 _BODY_SIZE = _BODY_UNIT + " Send unit in for a number said in inches."
-_BODY_SIZE_EDIT = _BODY_UNIT + (" For a number said in inches, send write_log for that day with details.unit in: it takes the "
-                                "place of the value there.")
 _SET_WEIGHT = "Send the weight in weight_kg or weight_lb, in the unit the person said."
 _BODY_WEIGHT = "Send the body weight in kg or lb, in the unit the person said."
 _CARDIO = {
@@ -115,7 +113,7 @@ NEAR_MISSES = {
     "entry": {**dict.fromkeys(("serving", "serving_count", "qty", "quantity", "amount"), _SERVINGS),
               **dict.fromkeys(("calories", "cal", "kcals"), _FOOD_KCAL)},
     "log_cardio": {**dict.fromkeys(("calories", "cal", "kcal"), _MACHINE_KCAL), **_CARDIO},
-    "edit_entry": {"unit": _BODY_SIZE_EDIT, "units": _BODY_SIZE_EDIT,
+    "edit_entry": {"units": _BODY_SIZE,
                    **dict.fromkeys(("calories", "cal"), "For a food entry's calories, send kcal. For a cardio entry's "
                                                         "machine number, send machine_kcal."),
                    **_CARDIO, **dict.fromkeys(("weight", "weight_kg", "weight_lb", "lbs"), _BODY_WEIGHT)},
@@ -378,7 +376,7 @@ LOG_MEASUREMENT_DESCRIPTION = (
     "Records one measurement: waist, hips, chest, arm or thigh in cm (or in, with unit in), steps, sleep_hours, "
     "resting_hr in bpm, or water_ml. Water and steps keep each event of the day: send mode increment for a drink, "
     "total for an amount stated for the day or ordinary steps. With no mode the value is a total. Other kinds keep "
-    "one value a day: another value that day replaces it, which is kept, not erased. The same value again within "
+    "one value a day: another that day is refused, and edit_entry changes the first. The same value again within "
     "10 minutes is a duplicate: nothing is written."
 )
 MEASUREMENT_KIND_DESCRIPTION = "waist, hips, chest, arm, thigh, steps, sleep_hours, resting_hr or water_ml."

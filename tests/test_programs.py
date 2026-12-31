@@ -703,7 +703,7 @@ def test_the_settings_lines_cover_programs_with_the_whole_record():
     lines = web.CLAUDE_CAN_LINES
     assert lines["log_delete"] == ("Your assistant can add, change and delete what is in your record, and change settings such as "
                                    "your time zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back.")
-    assert lines["log"] == "Everything above except deleting. A new waist or sleep figure still replaces that day's earlier one."
+    assert lines["log"] == "Everything above except deleting."
     assert (Program, "Programs") in web.DELETE_COUNTS
 
 

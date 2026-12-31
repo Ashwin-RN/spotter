@@ -495,8 +495,8 @@ def _every_result(client: TestClient, token: str, held: list[type]) -> dict[str,
     first = keep("log", {"kind": "measurement", "details": {"kind": "waist", "value": 84}}, into="log_measurement")
     keep("log", {"kind": "measurement", "details": {"kind": "waist", "value": 84}},
          into="log_measurement")  # duplicate: note
-    second = keep("log", {"kind": "measurement", "details": {"kind": "Waist", "value": 83.5}},
-                  into="log_measurement")  # replaces: replaced and note
+    services.delete_entry(who["account_id"], "measurement", first["id"], "web")  # a log takes no place: the first goes
+    second = keep("log", {"kind": "measurement", "details": {"kind": "Waist", "value": 83.5}}, into="log_measurement")
     keep("get_log")
     log = keep("get_log", {"days": 14})
     session_id = next(s["id"] for day in log["days"] for s in day["sessions"])
@@ -831,7 +831,7 @@ def unmodelled(value: Any, model, path: str) -> set[str]:
 # only: log publishes no output schema (log-and-guide.md N6), so nothing here goes unpublished that a reader could look up.
 LOG_GAINS = {f"log_bodyweight.weigh_in.{f}" for f in ("revision", "zone", "occurred_at", "original_time",
                                                       "original_value", "original_unit")} | {
-    f"log_measurement.{entry}.{f}" for entry in ("measurement", "replaced") for f in ("zone", "original_time")}
+    f"log_measurement.measurement.{f}" for f in ("zone", "original_time")}
 
 
 def test_every_key_of_every_real_result_is_modelled_at_every_depth(http, zoneless):
@@ -1179,7 +1179,7 @@ OPTIONAL_ARGUMENTS = {
                         "distance_unit": "mi", "suggest_questions": False,
                         "towards": ["goal:3", "note:12"], "next_step": "no", "detail": "full", "missed": "briefly"},
     "get_log": {"date": "2026-01-02", "days": 7},
-    "edit_entry": {"revision": 3, "date": "2026-01-02", "notes": "Notes", "sets": squat(105), "kg": 80.5, "lb": 177.5, "value": 84.5,
+    "edit_entry": {"revision": 3, "date": "2026-01-02", "notes": "Notes", "sets": squat(105), "kg": 80.5, "lb": 177.5, "value": 84.5, "unit": "in",
                    "estimated": True,
                    "word": "flu", "moment": "after", "method": "seated",
                    "meal": "lunch", "description": "Dal", "kcal": 150.0, "exercise": "Treadmill Walk", "minutes": 30.0,
@@ -1265,7 +1265,8 @@ def spy_on_services(monkeypatch) -> dict[str, tuple]:
 
 # What log's step tells its kind's service besides: a set with no load is a refusal there to answer (Stage 9, fix job F),
 # a plain walk or run is said as one, and the USDA foods were looked up before the lock (Stage 10, fewer calls).
-STEP_TELLS = {"log_lifts": {"no_load": True}, "log_cardio": {"plain": True}, "log_food": {"foods": {}}}
+STEP_TELLS = {"log_lifts": {"no_load": True}, "log_cardio": {"plain": True}, "log_food": {"foods": {}},
+              "log_measurement": {"take_place": False}}
 
 
 def service_input(name: str, account: int, arguments: dict) -> tuple:
@@ -1389,7 +1390,7 @@ def test_every_argument_sent_through_log_reaches_the_kind_s_service_and_no_other
 
 # The fields an edit of each kind takes.
 EDITED = {
-    "lift_session": ["date", "notes", "sets"], "bodyweight": ["date", "kg", "lb"], "measurement": ["date", "value"],
+    "lift_session": ["date", "notes", "sets"], "bodyweight": ["date", "kg", "lb"], "measurement": ["date", "value", "unit"],
     "food_entry": ["date", "meal", "description", "kcal", "estimated", "protein_g", "carbs_g", "fat_g", "portion", "grams",
                    "servings"],
     "cardio_entry": ["date", "notes", "exercise", "minutes", "distance_km", "distance_mi", "incline_pct", "speed_kmh",

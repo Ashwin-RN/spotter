@@ -116,27 +116,35 @@ def test_a_day_to_come_and_parts_are_refused(send):
 
 # ---------------------------------------------------------------- one answer a day and kind
 
-def test_the_same_answer_again_writes_nothing_and_another_takes_its_place_and_says_what_it_was(send):
+def test_the_same_answer_again_writes_nothing_and_another_is_refused_and_the_first_stands(send):
     first = say(send, "rest", 1)
     again = say(send, "day off", 1)
     assert again["duplicate"] and again["id"] == first["id"] and "Already logged" in again["summary"] and len(rows()) == 1
-    other = say(send, "missed", 1)
-    assert other["replaced"]["id"] == first["id"] and "It was rest day before." in other["summary"]
-    assert [(r.word, r.deleted_at is None) for r in rows()] == [("rest", False), ("missed", True)]
+    other = send("log", kind="day", date=ago(1), details={"state": "missed"})
+    assert other["error"] == "day_taken" and other["entry_id"] == first["id"] and other["entry"]["state"] == "rest"
+    assert [(r.word, r.deleted_at is None) for r in rows()] == [("rest", True)]
     say(send, "all", 1)  # another kind of the same day stands beside it
-    assert [x["state"] for x in send.day(1)["kind_of_day"]] == ["all", "missed"]
+    assert [x["state"] for x in send.day(1)["kind_of_day"]] == ["all", "rest"]
+
+
+def say_after(send, first, state, n):
+    """Another answer for a day, once the first is deleted: a log takes no place."""
+    ok(services.delete_entry(send.uid, "day", first["id"], "web"))
+    return say(send, state, n)
 
 
 def test_restore_swaps_the_two_back(send):
-    first, other = say(send, "rest", 1), say(send, "missed", 1)
-    out = ok(send("restore_entry", kind="day", entry_id=first["id"], revision=other["replaced"]["revision"]))
+    first = say(send, "rest", 1)
+    other = say_after(send, first, "missed", 1)
+    out = ok(send("restore_entry", kind="day", entry_id=first["id"], revision=2))
     assert out["restored"] and [r["id"] for r in out["replaced"]] == [other["id"]]
     assert [x["state"] for x in send.day(1)["kind_of_day"]] == ["rest"]
 
 
 def test_an_answer_set_aside_moves_to_its_next_revision(send):
-    first, other = say(send, "rest", 1), say(send, "missed", 1)
-    assert [r.revision for r in rows()] == [2, 1] and other["replaced"]["revision"] == 2
+    first = say(send, "rest", 1)
+    say_after(send, first, "missed", 1)
+    assert [r.revision for r in rows()] == [2, 1]
     refused = send("restore_entry", kind="day", entry_id=first["id"], revision=1)
     assert refused["error"] == "stale_revision" and [r.deleted_at is None for r in rows()] == [False, True]
     out = ok(send("restore_entry", kind="day", entry_id=first["id"], revision=2))
@@ -294,7 +302,7 @@ def table(text: str) -> list[dict]:
 
 
 def test_the_export_holds_every_answer_the_deleted_ones_and_the_versions(send):
-    say(send, "rest", 1, notes="=sore"), say(send, "missed", 1)
+    say_after(send, say(send, "rest", 1, notes="=sore"), "missed", 1)
     ok(send("edit_entry", kind="day", entry_id=rows()[-1].id, revision=1, state="trained"))
     files = services.export_data(send.uid)["files"]
     held = table(files["day_facts.csv"])

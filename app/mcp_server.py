@@ -1603,10 +1603,11 @@ def log_bodyweight_step(account: int, *, kg: float | None = None, lb: float | No
 
 def log_measurement_step(account: int, *, kind: str, value: float, date: str | None = None,
                          allow_repeat: bool = False, key: str | None = None, mode=None, unit=None,
-                         occurred_at=None, notes=None) -> dict:
+                         occurred_at=None, notes=None, take_place: bool = True) -> dict:
+    """take_place: measure.record's."""
     data = _sent(kind=kind, value=value, date=date, allow_repeat=allow_repeat or None, mode=mode, unit=unit,
                  occurred_at=occurred_at, notes=notes)
-    return services.log_measurement(account, data, "claude")
+    return services.log_measurement(account, data, "claude", **({} if take_place else {"take_place": False}))
 
 
 def log_food_step(account: int, *, entries: list[FoodEntryIn], date: str | None = None, allow_repeat: bool = False,
@@ -1834,6 +1835,7 @@ def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None)
         arguments["foods"] = foods
     elif routed.kind == "measurement":  # the number as it was sent, which the event keeps beside its value (original_value)
         arguments["value"] = routed.arguments["value"]
+        arguments["take_place"] = False  # a log adds: a second value of a day is refused, and edit_entry corrects the first
     elif routed.kind == "bodyweight" and not any(arguments.get(f) for f in ("mode", "action", "proposal")):
         arguments["mode"] = "reading"  # each weigh-in is one of its own: none takes another's place
     step = LOG_STEPS[routed.function] if routed.function else STEPS[routed.kind]
@@ -2645,7 +2647,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="A weigh-in's new weight in kg, 20 to 400. Send kg or lb, never both.")] = None,
         lb: Annotated[Number | None, Field(
             description="A weigh-in's new weight in lb, 44.1 to 881.84, as said.")] = None,
-        value: Annotated[Number | None, Field(description="A measurement's or a number's new value, in its unit.")] = None,
+        value: Annotated[Number | None, Field(
+            description="A measurement's or a number's new value, in its unit.", json_schema_extra=shortly)] = None,
+        unit: Annotated[str | None, Field(
+            description="in, for a body size in inches.", json_schema_extra=shortly)] = None,
         word: Annotated[str | None, Field(description="An event's words, or a test's name.")] = not_sent(),
         moment: Annotated[str | None, Field(description="A number's: before, during or after.")] = not_sent(),
         method: Annotated[str | None, Field(description="How a test was done.")] = not_sent(),
