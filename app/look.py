@@ -7,6 +7,8 @@ Look       a person's choices, each the word it is kept by or the standard one. 
            own: what a look in the person's own words comes to on a card (app/own_look_card.py), where they have one and it is asked for
            (looks.worn). It wins over the colour, the chart and the size: those are how a card looks. What is left out, what leads and
            when a card comes say what is drawn, and hold.
+           page, first: what such a look comes to on a page of their record (app/own_look_page.py), and the areas it puts first on Today, on
+           a page alone (looks.on_pages).
 of(rows, follows)
            the look of what is kept, {field: answer}. A word that is no longer a choice reads as the standard one, and a thing they no
            longer follow is passed over.
@@ -41,6 +43,8 @@ class Look(NamedTuple):
     cards: str = "always"
     follows: Mapping[str, str] = FOOD
     own: dict | None = None
+    page: "own_look_page.Page | None" = None  # noqa: F821 - a page alone knows it
+    first: tuple[str, ...] = ()
 
     @property
     def standard(self) -> bool:

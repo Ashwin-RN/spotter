@@ -4,6 +4,9 @@ choice they made, by its field with KEPT_AS before it, and a row for each thing 
 of(s, user_id) -> Look     with what they follow in it. No row, or one with no answer, is the standard choice.
 worn(s, user_id) -> Look   the same as a card wears it: their look in their own words, where they have one, in place of the quick colour, chart
                            and size. Read by the cards of a log and of a plan. The question card has the quick look alone so far.
+on_pages(s, user_id, example, held) -> Look
+                           the same as a page of their record wears it. Settings, and what hangs under it, reads of: it never wears one in their
+                           own words.
 beside(s, user_id) -> (Wants, Look)
                            their answers to the set-up and their look, the rows of both in one read.
 off(user_id, card)         whether the person wants no card of a sort, log or question. It never raises: a card is then drawn.
@@ -26,7 +29,7 @@ from collections.abc import Mapping
 
 from sqlalchemy import delete, select
 
-from app import calllog, db, links, look, own_look, own_look_card, own_look_told, rules, users
+from app import calllog, db, links, look, own_look, own_look_card, own_look_page, own_look_told, rules, users
 from app.look import COUNTED, FIELDS, KEPT_AS, STANDARD, Look, figure_of
 from app.models import User
 from app.services import lifts, memory, own_looks, places, targets, wants
@@ -51,9 +54,24 @@ def worn(s, user_id: int) -> Look:
     return _in(own_looks.worn(s, user_id), of(s, user_id))
 
 
+def on_pages(s, user_id: int, example: bool = False, held: Look | None = None) -> Look:
+    """The look of a page of their record, where one in their own words wins too. example: the one last shown, else the look they have.
+    held: the quick one, where it was read already."""
+    held = held or of(s, user_id)
+    if example and (shown := own_looks.now(s, user_id, True)) is not None:
+        own = shown
+    elif (own := own_looks.now(s, user_id)) is None:
+        return held
+    return _over(held)._replace(page=own_look_page.page(own), first=tuple(own.get("order", ())), chart="dial" if own.get("forms", {}).get("food") == "dial" else STANDARD.chart)
+
+
 def _in(own: dict | None, held: Look) -> Look:
     """A quick look with one in their own words over it, which wins over the quick choices of its kind."""
-    return held if own is None else held._replace(own=own, **{field: getattr(STANDARD, field) for field in WON_OVER})
+    return held if own is None else _over(held)._replace(own=own)
+
+
+def _over(held: Look) -> Look:
+    return held._replace(**{field: getattr(STANDARD, field) for field in WON_OVER})
 
 
 def beside(s, user_id: int) -> tuple[wants.Wants, Look]:

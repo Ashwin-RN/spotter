@@ -30,9 +30,9 @@ import pytest
 from sqlalchemy import Engine, MetaData, event, select
 from starlette.routing import Mount
 
-from app import db, fitness_store, memory_store, pieces, services, shapes, thing_store, web, web_auth, weight_store
+from app import db, fitness_store, memory_store, own_look_page, pieces, services, shapes, thing_store, web, web_auth, weight_store
 from app.models import Base
-from app.services import amounts, common, exercises_own, import_file, import_history, import_parts, page_reads, things
+from app.services import amounts, common, exercises_own, import_file, import_history, import_parts, own_looks, page_reads, things
 from app.services.fields import AREAS
 from tests.conftest import TEST_DIR, claims, rpc, sign
 from tests.test_mcp import registered_tools
@@ -280,7 +280,8 @@ def fill(p: Person, owner, monkeypatch) -> None:
         s.flush()
         for row, told in ((pill, n(210)), (taken, n(211)), (s.get(fitness_store.FoodSaved, p.at("saved_food")), n(212))):
             assert amounts.first(s, row, [amounts.Told(f"{w}zorbium", "label", told, f"{w}drops")])[1] is None
-    drawn = {"art": {w: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><circle r="4"/></svg>'}, "drawings": [{"place": "corner", "art": w}]}
+    drawn = {"art": {w: f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><circle r="{"ABC".index(p.who) + 2}"/></svg>'},
+             "drawings": [{"place": "band", "art": w, "height": 40}]}  # a picture of each person's own, that a page wears
     assert services.set_look(p.id, {"own": drawn, "keep": True}, "claude")["own"] == drawn  # a look in their own words: no function gives it yet
     p.held["code_program"] = p.say("delete_entry", **p.entry("program"))["confirm"]
     p.held["cursor"] = p.say("get_data", area="weigh_ins", limit=1)["more"]
@@ -685,6 +686,13 @@ def batch(b: Person, name: str, **more) -> dict:
     return {"batch": str(b.held[name]), "version": b.held.get(f"version_{name}", ""), **more}
 
 
+def worn(b: Person) -> list[str]:
+    """The files of the look that B's pages wear: the sheet and its picture."""
+    with db.new_session() as s:
+        page = own_look_page.page(own_looks.now(s, b.id))
+    return [f"{page.name}.css", *(f"{name}.svg" for name in page.pictures)]
+
+
 OWN = tuple(web.EDIT_FIELDS)  # the kinds with a page of their own to edit
 ALL = (*KINDS[:-1], "climb")  # and all that the pages delete and bring back beside
 # {route: [what is sent to it]}: plain, then each page and form that takes something of B's
@@ -703,6 +711,7 @@ PAGES = {
     "GET /view": lambda b: [go(urlparse(b.held["view"]).path, query=dict(parse_qsl(urlparse(b.held["view"]).query)))] + [
         go("/view", query={"show": show}) for show in ("body", "food", "progress", "goals")],
     "GET /settings/look/{colour}.css": lambda b: [go("/settings/look/33aa55.css")],
+    "GET /settings/look/own/{file}": lambda b: [go(f"{own_look_page.AT}{name}") for name in worn(b)],
     "GET /progress/{lift}": lambda b: [go(f"/progress/{b.word}{name}") for name in ("press", "hidden")],
     "GET /foods/{food_id}/edit": lambda b: [go(f"/foods/{b.at('saved_food')}/edit"),
                                             go(f"/foods/{b.at('saved_food', 'gone')}/edit", "refused")],  # it is deleted

@@ -10,6 +10,11 @@ off(s, user_id, keep) -> bool
 worn(s, user_id) -> dict | None
     What a card is handed for the look now, and None where they have none. It is checked at each reading, since the rules may be newer than
     it is: LOST for one that no longer passes, so the card is Spotter's own and says so. The kept look stays as it is.
+now(s, user_id, example=False) -> dict | None
+    The same look by its choices, for a page of their record: None where they have none, and {} for one that no longer passes. example: the
+    one last shown, for the page behind an example's link.
+page_of(s, user_id, name) -> Page | None
+    What a page of theirs wears, by the name in its sheet's address: of the look now or of the example, and nobody else's.
 kept(s, user_id) -> list[tuple[str, str]]
     Every look of the row, as (which, the look as it was sent), for the download.
 
@@ -20,7 +25,7 @@ import json
 
 from sqlalchemy import select
 
-from app import db, own_look, own_look_card
+from app import db, own_look, own_look_card, own_look_page
 from app.look_store import PersonLook
 from app.rules import combine, error
 
@@ -73,6 +78,17 @@ def worn(s, user_id: int) -> dict | None:
         return None
     look, faults = own_look.checked(_read(row.look))
     return LOST if faults else own_look_card.card(look)
+
+
+def now(s, user_id: int, example: bool = False) -> dict | None:
+    row = _row(s, user_id)
+    text = row and (row.shown if example else row.look)
+    return None if text is None else own_look.checked(_read(text))[0]
+
+
+def page_of(s, user_id: int, name: str) -> own_look_page.Page | None:
+    pages = [own_look_page.page(look) for example in (False, True) if (look := now(s, user_id, example))]
+    return next((page for page in pages if page and name in (page.name, *page.pictures)), None)
 
 
 def kept(s, user_id: int) -> list[tuple[str, str]]:

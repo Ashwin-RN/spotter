@@ -190,7 +190,7 @@ from sqlalchemy import func, select, true
 
 from app import calllog, charts, csrf, db, details as said_details, drawn, exercises as exercise_list, formatting, links, mcp_server, rules, services, signed_in_web, site
 from app import (
-    agent_text, day_rules, finish, fitness_store, grades, look, measure_store, metrics, pieces, shapes, short_list, users, web_auth,
+    agent_text, day_rules, finish, fitness_store, grades, look, own_look_page, measure_store, metrics, pieces, shapes, short_list, users, web_auth,
     weight_store,
 )
 from app.services import weight as weight_service
@@ -203,7 +203,7 @@ from app.services import export as export_service
 from app.services import feedback as feedback_service, food as food_service
 from app.services import goals as goal_rules, owner as owner_service, programs, trends as trend_rules, usda
 from app.services import import_parts, spells, targets as amounts_kept
-from app.services import looks, memory, wants as kept_wants
+from app.services import looks, memory, own_looks, wants as kept_wants
 from app.services.routines import page_read as routine_page_read
 from app.wants import QUESTIONS, Question
 
@@ -797,6 +797,7 @@ MCP_HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
 # /static only: an hour in the browser's cache, so the page cross-fade finds the stylesheet there. The
 # stylesheet's address carries its version, so a deploy is never hidden behind a cached copy.
 STATIC_CACHE = "public, max-age=3600"
+LOOK_CACHE = "private, max-age=3600"  # what a page wears of a person's own look: in their own browser alone, for the same hour
 # A file asked for under its own version: its bytes never change at that address, so it is kept a year and never asked for again.
 VERSIONED_CACHE = "public, max-age=31536000, immutable"
 
@@ -1209,7 +1210,7 @@ def redirect(address: str) -> Response:
 # nothing says a thing was saved (section L, The calm page).
 UNCHANGED = ("saved", "unchanged")
 # The marks /today passes on to the day address.
-DAY_MARKS = ("saved", "deleted", "restored")
+DAY_MARKS = ("look", "saved", "deleted", "restored")
 
 
 def marked(address: str, mark: str, value: str) -> str:
@@ -2643,12 +2644,20 @@ async def answers_post(request: Request, user: User, form) -> Response:
 
 
 def own_look(user_id: int) -> look.Look:
+    """The quick choices, for Settings and what hangs under it."""
     with db.new_session() as s:
         return looks.of(s, user_id)
 
 
+def record_look(user_id: int, example: bool = False) -> look.Look:
+    """What a page of the person's record wears: a page whose template says of_record. example: the look last shown to them, which is
+    not kept by it."""
+    with db.new_session() as s:
+        return looks.on_pages(s, user_id, example)
+
+
 def wants_and_look(user_id: int) -> tuple[kept_wants.Wants, look.Look]:
-    """A person's answers and their look in one read, for a page that draws both."""
+    """A person's answers and their quick look in one read, for Settings, which draws both."""
     with db.new_session() as s:
         return looks.beside(s, user_id)
 
@@ -2686,6 +2695,25 @@ async def look_post(request: Request, user: User, form) -> Response:
     if failed(result):
         return await settings_view(request, user, look_refused=str(form.get("of_look") or ""), status_code=400)
     return redirect(settings_landing("look", ("saved", "look") if result["changed"] else UNCHANGED))
+
+
+async def own_look_file(request: Request) -> Response:
+    """What the page's own person wears on it (app/own_look_page.py): the sheet, or a picture of it, each by a name made of what is in it.
+    No other person's is given, and no cache but their own browser's keeps one."""
+    name, _, kind = request.path_params["file"].partition(".")
+    user = await current_user(request)
+    held = user and await _db(own_look_page_of, user.id, name)
+    if not held or kind != ("css" if name == held.name else "svg"):
+        return Response(status_code=404)
+    kept = {"Cache-Control": LOOK_CACHE}
+    if kind == "css":
+        return Response(held.sheet, media_type="text/css", headers=kept)
+    return Response(held.pictures[name], media_type="image/svg+xml", headers=kept)
+
+
+def own_look_page_of(user_id: int, name: str):
+    with db.new_session() as s:
+        return own_looks.page_of(s, user_id, name)
 
 
 async def look_sheet(request: Request) -> Response:
@@ -3330,12 +3358,13 @@ def measurement_quantity(kind: str) -> str:
     return MEASUREMENT_QUANTITIES[rules.MEASUREMENTS[kind][0]]
 
 
-def today_state(user_id: int) -> tuple[bool, int, look.Look]:
+def today_state(user_id: int, example: bool = False) -> tuple[bool, int, look.Look]:
     """What today's page asks of the account: whether it holds nothing yet, how many questions of app/wants.py the person
-    was never asked, and their look, which the one read of their answers gives too."""
+    was never asked, and their look as record_look gives it, its quick choices out of the one read of their answers."""
     state = services.account_empty(user_id)
-    asked, held = wants_and_look(user_id)
-    return not failed(state) and state["empty"], len(asked.unasked), held
+    with db.new_session() as s:
+        asked, held = looks.beside(s, user_id)
+        return not failed(state) and state["empty"], len(asked.unasked), looks.on_pages(s, user_id, example, held)
 
 
 def todays_log(user_id: int) -> tuple[dict, page_glance.Standing | None]:
@@ -3389,13 +3418,14 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     cardio = day.get("cardio") or []
     food = day.get("food")
     # The first 2 are for today's page alone, so no other day reads them. Their look is for every day: today it comes with them.
-    new_account, unasked, held = await _db(today_state, user.id) if on == today else (False, 0, await _db(own_look, user.id))
+    example = request.query_params.get("look") == "example"  # the link of an example opens the page in it, and keeps nothing
+    new_account, unasked, held = await _db(today_state, user.id, example) if on == today else (False, 0, await _db(record_look, user.id, example))
     asked_href, asked_words = asked_on(choices_of(request))
     said = {(row["about"], row["state"]) for row in day.get("kind_of_day") or ()}  # of the day, by the person
     # The glance block, on today's page only: "now" figures, which would mislead on a past day.
     glance = await glance_of(user.id, users.units_for(user)) if on == today else None
     weighed = await _db(_trend, user.id, today) if glance else {"bodyweight": None}  # as Progress reads it, without its goal
-    return page(request, "day.html", status_code=status_code, look=held, day=day, on=on, today=today, import_note=import_note,
+    return page(request, "day.html", status_code=status_code, look=held, panels=signed_in_web.panels(held), day=day, on=on, today=today, import_note=import_note,
                 on_it=await _db(on_the_day.of, user.id, on),  # what was taken or done, and what the foods hold
                 said_label=lambda about: getattr(shapes.named(about), "label", about),  # what was said of the day
                 glance=glance, eaten=signed_in_web.eaten(food, held),
@@ -5976,6 +6006,9 @@ async def view_page(request: Request) -> Response:
 # The page of the record and its form, as PAGES' rows: apart, because robots.txt lists /view last (closed_paths).
 VIEW_PAGES = [(links.VIEW_PATH, view_page, ["GET"]), ("/day/{date}/sets", answer_sets, ["POST"])]
 
+# What a page of the record wears: no page, so on no list of them.
+LOOK_FILES = [(own_look_page.AT + "{file}", own_look_file, ["GET"])]
+
 
 # Every signed-in page: (path, endpoint, methods). Each one redirects a signed-out visitor to sign-in.
 PAGES = [
@@ -6144,6 +6177,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
         stack.append(Middleware(SessionCookie, **session_cookie(settings)))
         loads = PageLoads()  # this app's page-load count: one app a process, so one count
         early = PageLoads()  # and its count of the tabs loaded ahead
+        dress = PageLoads()  # and its count of the sheets and pictures of a look: a page never loses them to its own load
         exports = ExportGate()  # and its export count, the same way
         table = [*public,
                  ("/sign-in", sign_in, ["GET"]),
@@ -6165,6 +6199,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
                                            if endpoint is export_page else gated(endpoint), loads,
                                            early if endpoint in TAB_ENDPOINTS else None), methods, endpoint)
                        for path, endpoint, methods in pages]
+        built_pages += [(path, page_limited(gated(endpoint), dress), methods, endpoint) for path, endpoint, methods in LOOK_FILES]
         table += [(*row, row[1].needs) for row in built_pages]
         # The owner's routes are out of the re-check (D6): they lock the account acted on, not the owner's. D31: the
         # owner check first, before the mark and the consent gates.
@@ -6181,7 +6216,7 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
                  ("/auth/callback", off, ["GET"]),
                  ("/consent", off, ["GET", "POST"]),
                  ("/sign-out", off, ["POST"])]
-        table += [(path, off, methods) for path, _, methods in pages]
+        table += [(path, off, methods) for path, _, methods in [*pages, *LOOK_FILES]]
         table += [(path, off, methods) for path, _, methods in OWNER_PAGES]
         table += [(path, off, ["GET"]) for path, _ in CARD_ADDRESSES]
         table += [(path, off, ["GET"]) for path in PLACEHOLDERS.values()]

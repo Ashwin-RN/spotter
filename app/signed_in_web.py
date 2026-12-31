@@ -71,6 +71,14 @@ def eaten(food: Mapping | None, look: Look = STANDARD) -> dict | None:
             "meals": held, "so_far": any(m.get("entries_without") and m.get("g") is not None for m in macros)}
 
 
+PANELS = ("food", "taken", "lifts", "cardio", "body")  # of a day, as they stand. taken is of no area
+
+
+def panels(look: Look) -> tuple[str, ...]:
+    """A day's panels, the areas that a look names first. It is the order of the page itself, so it is read out in it too."""
+    return tuple(dict.fromkeys((*look.first, *PANELS)))
+
+
 def calories(food: Mapping, held: list, label: str) -> dict:
     """The day's calories as a row like a macro's."""
     left = food.get("remaining_kcal")

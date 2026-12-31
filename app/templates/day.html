@@ -1,10 +1,12 @@
 {% extends "signed_in.html" %}
+{% set of_record = true %}
 {% block title %}{% if on == today %}Today{% else %}{{ on|day(today) }}{% endif %} · Spotter{% endblock %}
 {% block main %}
 {% import "_parts.html" as parts %}{% import "_rows.html" as rows %}
 {# A day, and today's (contract signed-in-look.md). Every figure is a service's, through the filters. What was never logged is
    not drawn: More names it, and holds the 4 forms. Today alone has the last 7 days in its head, the weight line and the
-   goals' line: they are of now, and would mislead on another day. #}
+   goals' line: they are of now, and would mislead on another day. Each area is written first and put on the page after, in the
+   order of panels (signed_in_web.panels), which a person's own look may choose. #}
 {% macro said_of(details=none) %}{% if details %}<p class="entry-note">{{ details_words(details) }}</p>{% endif %}{% endmacro %}
 {% macro acts(kind, one, confirm=false) %}{{ parts.entry_actions(kind, one.id, csrf_token, confirm=confirm, revision=one.revision|default(none)) }}{% endmacro %}
 {% macro way_out(kind, id) %}<span class="entry-actions"><a class="action" href="/entries/{{ kind }}/{{ id }}/delete">Delete</a></span>{% endmacro %}
@@ -43,6 +45,7 @@
 {# The questions a person is asked once, on today's page until each is answered or skipped. #}
 {% if unasked and not new_account %}<p class="note asked"><a class="day-link" href="{{ asked_href }}">{{ asked_words }}: {{ unasked|show("count") }} question{{ "" if unasked == 1 else "s" }}</a></p>{% endif %}
 <div class="board">
+{% set food_panel %}
 {% if not new_account %}
 {% set aim_link %}{% if on_today %}<p class="note"><a class="day-link" href="/goals#targets">Set a calorie target</a></p>{% endif %}{% endset %}
 {% set net = food.net_kcal if food else none %}
@@ -77,7 +80,9 @@
 {% endif %}
 </section>
 {% endif %}
+{% endset %}
 
+{% set taken_panel %}
 {% if on_it.taken %}
 <section class="panel" aria-labelledby="taken-title">{{ rows.head("Taken or done", id="taken-title") }}
 <div class="list took">
@@ -88,7 +93,9 @@
   {% endfor %}
 </div></section>
 {% endif %}
+{% endset %}
 
+{% set lifts_panel %}
 {% if day.sessions or no_details %}
 <section class="panel of-lifts" aria-labelledby="lifts-title">{{ rows.head("Lifts", (peaks|show("count")) ~ (" new best" if peaks == 1 else " new bests") if peaks else none, "lifts-title", true) }}
   {% if not day.sessions %}<p class="note">You trained. No sets are logged.</p>{% endif %}
@@ -129,6 +136,9 @@
 </ul></section>
 {% endif %}
 
+{% endset %}
+
+{% set cardio_panel %}
 {% if cardio %}
 <section class="panel of-cardio" aria-labelledby="cardio-title">{{ rows.head("Cardio", id="cardio-title") }}
 <div class="list">
@@ -146,6 +156,7 @@
   {% endfor %}
 </div></section>
 {% endif %}
+{% endset %}
 
 {# Body weight, today only: 28 days, edge to edge. A finger along it reads a day (tabs.js). #}
 {% set bw = glance.trends.bodyweight if glance else none %}
@@ -154,6 +165,7 @@
     {% if readings|length > 1 %}<p class="note">You weighed in {{ readings|length|show("count") }} times.</p>{% endif %}
     {% for reading in readings %}<div class="one-of">{% if readings|length > 1 %}<p>{{ reading.kg|show("weigh_in") }}</p>{% endif %}{{ parts.entry_note(reading.notes) }}{{ acts("bodyweight", reading) }}</div>{% endfor %}
   {% endcall %}{% endmacro %}
+{% set body_panel %}
 {% if bw %}
 <section class="panel of-body" aria-labelledby="weight-title"><div data-read>
   <div class="hrow"><h2 id="weight-title" data-read-name>Body weight</h2> {% if weight_line and weight_line.moved %}<span class="note" data-read-note>{{ weight_line.moved }}</span>{% endif %}</div>
@@ -198,6 +210,8 @@
 </div>{% endif %}
 </section>
 {% endif %}
+{% endset %}
+{% for name in panels %}{{ {"food": food_panel, "taken": taken_panel, "lifts": lifts_panel, "cardio": cardio_panel, "body": body_panel}[name] }}{% endfor %}
 
 <section class="panel" aria-labelledby="more-title"><h2 class="sr" id="more-title">{{ "Goals and more" if standing else "More" }}</h2><div class="list on">
   {% if standing %}{{ rows.go("Goals", "/goals", standing.said) }}{% endif %}
