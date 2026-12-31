@@ -381,7 +381,7 @@ def test_six_weeks_and_two_years_are_exact():
 
 def test_the_typed_words_of_what_spotter_works_out_hold_to_the_code():
     today = date(2026, 11, 10)
-    assert "never estimate your own, except a food's kcal" in agent_text.INSTRUCTIONS
+    assert "never estimate your own, except what a food or a pill holds" in agent_text.INSTRUCTIONS
     # A new best, by that estimate or by weight.
     assert [p["kind"] for p in M.prs([(100, 5)], [(110, 5)])] == ["estimated_max", "weight"]
     assert [p["kind"] for p in M.prs([(100, 5)], [(100, 6)])] == ["estimated_max"]

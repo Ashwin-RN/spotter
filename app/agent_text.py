@@ -121,7 +121,7 @@ INSTRUCTIONS = (
     "To correct one already logged, read it with read_log, then send edit_entry. "
     "Name a lift or activity in the person's own words, such as squat or walk: Spotter picks it. "
     "A number with no unit goes in weight or distance. "
-    "Quote Spotter's numbers; never estimate your own, except a food's kcal, as the food rule says. "
+    "Quote Spotter's numbers; never estimate your own, except what a food or a pill holds, marked as an estimate. "
     "If a call returns an error, read its fix and retry. "
     "duplicate: true means nothing was written: say so, and send allow_repeat: true only when the person "
     "confirms it was a separate entry. "

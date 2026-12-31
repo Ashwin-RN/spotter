@@ -2634,7 +2634,7 @@ REPLY_PARAGRAPH = (
 PLAN_LINE_SENTENCE = ("Where a goal carries plan_line, say it as written, and do not also quote latest, "
                       "should_be_today or ahead_by.")
 # The estimate sentence, with the one exception the food rule makes (stage 6 step 3).
-ESTIMATE_SENTENCE = "Quote Spotter's numbers; never estimate your own, except a food's kcal, as the food rule says."
+ESTIMATE_SENTENCE = "Quote Spotter's numbers; never estimate your own, except what a food or a pill holds, marked as an estimate."
 
 
 def test_the_instructions_carry_the_reply_paragraph():
