@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app import db
 from app.fitness_store import PlanGoal
 from app.models import User
-from app.services import amounts, set_goal, targets, things
+from app.services import amounts, export_data, set_goal, targets, things
 from app.thing_store import Thing
 from tests.test_rebirth_activity_surfaces import page_of
 from tests.test_rebirth_memory import DAY, raw, site, switched  # noqa: F401 - fixtures
@@ -413,3 +413,24 @@ def test_training_is_no_thing_to_have_a_target_on(send, name, sent):
     out = goal(send, name, low=sent)
     assert out["message"] == f"amount_of '{name}' is not an amount Spotter keeps." and out["fix"].startswith("Use one of: food, protein")
     assert stands(send) == {} and of(send, name) is None
+
+
+# ---------------------------------------------------------------- what an assistant is told, and what the person takes with them
+
+def test_the_page_says_how_and_the_way_it_says_is_taken(send):
+    page = send("guide", topic="set_goal")
+    assert ('A vitamin, a mineral, fibre, alcohol or anything else they count: amount_of its name, with low for at least or high for at most, '
+            'as "400 mg" or "14 units a week".') in json.dumps(page, ensure_ascii=False).replace('\\"', '"')
+    goal(send, "Zorbium", low="400 mg"), goal(send, "Yorb", high="14 units a week")
+    assert stands(send) == {"Zorbium": "400 mg of Zorbium a day or more", "Yorb": "14 units of Yorb a week or less"}
+
+
+def test_the_export_names_the_thing_a_target_is_of_and_dates_what_counted(send):
+    from tests.test_export import table
+    goal(send, "Zorbium", low="400 mg")
+    entry = of(send)
+    send("edit_entry", kind="thing", entry_id=entry.id, revision=entry.revision, details={"follow": "taken"})
+    files = export_data(send.uid)["files"]
+    [row] = table(files["goals.csv"])
+    assert (row["thing"], row["kind"], row["target_value"], row["direction"]) == ("Zorbium", "amount", "400", "up")
+    assert [(change["field"], change["old"], change["new"]) for change in table(files["plan_changes.csv"])] == [("counts", "all", "taken")]
