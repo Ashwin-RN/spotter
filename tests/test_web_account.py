@@ -118,7 +118,7 @@ def test_no_row_carries_a_tag_beyond_its_own_even_with_a_stray_mark(signed, monk
                 marks.append(row)
         return result
 
-    drawn = lambda: re.sub(r'(name="key" value=")[^"]+', r"\1", signed.get(f"/day/{today}").text)  # noqa: E731
+    drawn = lambda: re.sub(r'(name="key" value="|data-today-lasts=")[^"]+', r"\1", signed.get(f"/day/{today}").text)  # noqa: E731
     plain_page = drawn()
     monkeypatch.setattr(services, "get_log", marked)
     page = drawn()
