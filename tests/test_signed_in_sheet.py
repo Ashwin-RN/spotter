@@ -25,6 +25,15 @@ def test_the_sheet_is_read_whole():
     assert CSS.blocks == CSS.text.count("{") and len(CSS.rules) > 250 and {*SURFACES, *AREAS, "--ink", "--ink-2", "--danger"} <= set(TOKENS)
 
 
+def test_every_var_names_a_token_that_exists():
+    named = {p for r in CSS.rules for p, _, _ in r.decls if p.startswith("--")}
+    assert set(TOKEN.findall(CSS.text)) <= named
+
+
+def test_figures_line_up():
+    assert CSS.value("body", "font-variant-numeric") == "tabular-nums"
+
+
 def test_every_colour_of_words_can_be_read_on_everything_words_stand_on():
     """A rule that gives its words the page's own black paints what is under them itself: that pair is held instead."""
     seen = set()
@@ -60,6 +69,17 @@ def px(value: str) -> float:
     ".field textarea", ".choice", ".segments a", ".week a", ".day-nav a", ".copy button", ".site-foot a", ".first"])
 def test_what_a_person_taps_is_44_px_high_or_more(selector):
     assert px(CSS.value(selector, "min-height")) >= 44
+
+
+def test_5_times_stand_in_1_row_at_320_px():
+    """5 columns, as wide as each other. A name is 3 letters at most, and no letter is wider than its size."""
+    assert CSS.value(".segments", "grid-template-columns") == "repeat(5, 1fr)"
+    _, board = CSS.value(".board", "padding").split()[:2]
+    assert CSS.value(".panel", "padding").split()[1] == "var(--pad)"
+    held = 320 - 2 * px(board) - 2 * px(CSS.value(":root", "--pad"))
+    each = (held - 4 * px(CSS.value(".segments", "gap"))) / 5
+    assert each == pytest.approx(52.8) and px(CSS.value(".segments a", "font-size")) * 3 <= each
+    assert [len(frame["label"]) for frame in web.TIME_FRAMES] == [2, 2, 2, 2, 3]
 
 
 def test_what_has_the_focus_has_a_ring_and_only_the_page_itself_goes_without():
