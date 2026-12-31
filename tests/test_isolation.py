@@ -15,7 +15,9 @@ from sqlalchemy import select
 
 from app import db, services, users, weight_store
 from app.models import Base, user_tables
+from app.services import taken, tracked
 from app.services.context_activity import record_climb
+from app.thing_store import Amount, Tally, Thing, ThingName, link
 from tests.live import (
     ENTRIES, Bodyweight, CardioEntry, Climb, FoodEntry, Goal, LiftSession, LiftSet, Measurement, Program, Routine,
     SavedFood, brought_in,
@@ -42,6 +44,9 @@ CASES = {
     # The program likewise, through save_program, one a person (routines-and-programs.md): tests/test_programs.py
     # holds that A's save never reaches B's.
     "program": (Program, ("read", "delete", "restore")),
+    # What a person takes or tracks, and a time they took it, with the names and the amounts of each (0044).
+    "thing": (Thing, ("read", "edit", "delete", "restore")),
+    "taken": (Tally, ("read", "edit", "delete", "restore")),
 }
 
 # Tables with a user_id that CASES does not drive, or that other tests hold more deeply than it does (the kinds' own
@@ -87,10 +92,8 @@ EXEMPT = {
                    "tests/test_wants.py test_nobody_reads_the_answers_of_another.",
     "person_order": "The order a person gives their goals and notes, read by the person's id alone, in the export: no "
                     "function takes its id. tests/test_isolation_live.py test_a_person_never_meets_what_is_anothers.",
-    # The three of 0044: no function takes an id of one yet, and the database refuses a link to another person's row.
-    "thing": "What a person takes or follows, found by the person's id and its name: tests/test_things.py "
-             "test_the_things_of_another_person_are_never_found_nor_counted and tests/test_isolation_live.py "
-             "test_a_person_never_meets_what_is_anothers.",
+    # Two of 0044: no function takes an id of one, and the database refuses a link to another person's row. CASES holds them with the
+    # thing or the entry they are of.
     "thing_name": "A name of a thing, found by the person's id alone: tests/test_things_schema.py "
                   "test_a_name_is_one_thing_s_for_a_person_and_a_sort.",
     "amount": "How much of a thing an entry holds, reached only through the person's own entry or thing: "
@@ -179,13 +182,19 @@ OWNED_THROUGH = {}  # every table of a person's has a user_id of its own; one th
 
 
 def snapshot(model, row_id) -> dict:
-    """Every column of the row, read fresh from the database; for a session, its sets too."""
+    """Every column of the row, read fresh from the database; for a session, its sets too, and for a thing or a time it was taken,
+    its amounts and its names."""
     with db.new_session() as s:
         row = s.get(model, row_id)
         out = {c.name: getattr(row, c.key) for c in model.__table__.columns}
         if model is LiftSession:
             out["sets"] = [{c.name: getattr(x, c.key) for c in LiftSet.__table__.columns}
                            for x in s.scalars(select(LiftSet).where(LiftSet.session_id == row_id).order_by(LiftSet.id))]
+        for part, of in ((Amount, getattr(Amount, link(model)) if model in (Thing, Tally) else None),
+                         (ThingName, ThingName.thing_id if model is Thing else None)):
+            if of is not None:
+                out[part.__tablename__] = [{c.name: getattr(x, c.key) for c in part.__table__.columns}
+                                           for x in s.scalars(select(part).where(of == row_id).order_by(part.id))]
         return out
 
 
@@ -214,6 +223,9 @@ def world(make_user):
         {"weekday": "monday", "routine": "B's push day"}]}]}, "web")["id"]
     ids["climb"] = record_climb(b.id, on=today, scale="V", grade="V4", attempts=3, completed=True, key="b-climb-01",
                                 approved=True)["id"]
+    ids["taken"] = taken.log(b.id, {"name": "B's pill", "count": 1, "holds": [
+        {"name": "Zorbium", "amount": 100, "unit": "mg", "from": "label"}]}, "claude")["id"]
+    ids["thing"] = tracked.start(b.id, {"name": "Quellium", "unit": "mg"}, "claude")["id"]
     return a, b, ids
 
 
@@ -238,6 +250,8 @@ EDITS = {
     "food_entry": {"kcal": 10, "description": "A was here", "meal": "snack"},
     "cardio_entry": {"exercise": "Hiking", "minutes": 5, "distance_km": 1, "machine_kcal": 1},
     "climb": {"attempts": 9},
+    "thing": {"name": "A was here", "follow": False},
+    "taken": {"notes": "A was here", "holds": [{"name": "Zorbium", "amount": 5, "unit": "mg", "from": "said"}]},
 }
 
 
@@ -474,7 +488,8 @@ def test_delete_account_empties_every_table_for_the_person_and_leaves_the_other(
     assert {table: n for table, n in r["rows"].items() if n} == {
         "user": 1, "activity_session": 1, "activity_set": 2, "activity_cardio": 1, "activity_climb": 1,
         "weight_reading": 1, "weight_revision": 1, "fitness_receipt": 1, "measurement_event": 1, "plan_goal": 1,
-        "plan_routine": 1, "plan_program": 1, "food_saved": 1, "food_log": 1}
+        "plan_routine": 1, "plan_program": 1, "food_saved": 1, "food_log": 1,
+        "thing": 3, "thing_name": 3, "amount": 2, "day_fact": 1, "fitness_revision": 1}
     calllog.finish(row_id, 12, True, None, 40)                     # its own row is still there to finish
     with db.new_session() as s:
         assert s.get(User, b.id) is None and s.get(User, a.id) is not None

@@ -1,0 +1,143 @@
+"""The card after something was taken or done (app/services/cards.py): how many of it, or what it holds, and what is not known of that. Each
+card is held to its shape (tests/card_shape.py). Every name and figure is made up. Through the MCP endpoint, no network; the clock is
+frozen and moved a minute a call."""
+import json
+
+import pytest
+
+from tests.test_cards import ago, chat, food  # noqa: F401 - chat is a fixture
+from tests.test_looks import pick
+from tests.test_places import part, sent, words
+from tests.test_rebirth_memory import site, switched  # noqa: F401 - fixtures
+from tests.test_web import client, seam, web_client  # noqa: F401 - fixtures
+
+FILL_IN = "The product's name or label would fill it in"
+
+
+def one(name, amount, unit="mg", source="label"):
+    return {"name": name, "amount": amount, "unit": unit, "from": "none" if amount is None else source}
+
+
+def taken(name="Zorbium", count=1, form="pill", holds=(), n=0, **more):
+    return {"kind": "taken", "date": ago(n), **more, "details": {
+        "name": name, "count": count, **({"form": form} if form else {}), **({"holds": [*holds]} if holds else {})}}
+
+
+def places_of(card):
+    return card["name"], card["answer"]["words"], card.get("note"), card["answer"].get("note"), words(card["compared"]), words(card["next"])
+
+
+def lines(card):
+    return [(line["mark"], line["name"], line["figure"]["words"], line["figure"].get("note"), line.get("words")) for line in card["lines"]]
+
+
+# ================================================================ by itself
+
+def test_a_pill_with_no_known_amount_says_so_on_its_card(chat):
+    card = part(chat, **taken(count=2, holds=[one("Zorbium", None)]))
+    assert places_of(card) == ("Zorbium", "2 × pill", "Zorbium amount not known", None, [], [FILL_IN])
+    assert [each["kind"] for each in card["next"]] == ["find"] and "picture" not in card
+    assert card["id"].startswith("thing:") and card["answer"]["estimated"] == card["answer"]["without"] == 0  # how many they took is known
+
+
+def test_an_estimate_is_said_under_the_amount(chat):
+    card = part(chat, **taken(holds=[one("Zorbium", 150, source="estimate")]))
+    assert places_of(card) == ("Zorbium", "150 mg zorbium", "1 × Zorbium pill", "Estimated", [], [])
+    assert (card["answer"]["value"], card["answer"]["unit"], card["answer"]["estimated"]) == (150, "mg", 150)
+
+
+def test_an_amount_off_a_label_is_for_all_they_took_and_is_no_estimate(chat):
+    assert places_of(part(chat, **taken(count=2, holds=[one("Zorbium", 100)]))) == ("Zorbium", "200 mg zorbium", "2 × Zorbium pill", None, [], [])
+
+
+def test_a_multivitamin_is_1_line(chat):
+    card = part(chat, **taken("Zorbvit", form="tablet", holds=[one(f"Quell {n}", n + 1) for n in range(23)]))
+    assert places_of(card) == ("Zorbvit", "1 × tablet", None, None, [], [])
+    assert set(card) == {"id", "name", "answer", "compared", "next"}
+
+
+@pytest.mark.parametrize("sent_, said", [(0.05, "0.05 mg"), (0.004, "0.004 mg"), (0.996, "1 mg"), (13.65, "13.7 mg"), (2361.2, "2,361 mg")])
+def test_a_small_amount_is_said_with_its_own_digits_on_a_card(chat, sent_, said):
+    assert part(chat, **taken(holds=[one("Zorbium", sent_)]))["answer"]["words"] == f"{said} zorbium"
+    assert f"{said} of Zorbium" in chat.said["summary"]
+
+
+def test_what_a_pill_is_named_for_leads_and_what_else_it_holds_does_not(chat):
+    held = [one("Quell", 3), one("Zorbium", 100)]
+    assert part(chat, **taken("Zorbium glycinate", holds=held))["answer"]["words"] == "100 mg zorbium"
+    assert part(chat, **taken("Red tablet", form="tablet", holds=held))["answer"]["words"] == "1 × tablet"  # it is named for neither
+    assert part(chat, **taken("Quell and Zorbium", holds=held))["answer"]["words"] == "1 × pill"  # and for both
+
+
+def test_the_1_thing_it_holds_leads_whatever_it_is_called(chat):
+    assert places_of(part(chat, **taken("Slow Red", form="tablet", holds=[one("Zorbium", 64)])))[:3] == ("Slow Red", "64 mg zorbium", "1 × Slow Red tablet")
+    assert places_of(part(chat, **taken("Blue", holds=[one("Zorbium", None)])))[:3] == ("Blue", "1 × pill", "Zorbium amount not known")
+
+
+def test_a_word_for_one_is_said_once_and_is_the_name_where_there_is_none(chat):
+    known, unknown = [one("Zorbium", 5, "g")], [one("Quell", None)]
+    assert part(chat, **taken("Zorbium scoop", form="scoop", holds=known))["note"] == "1 × Zorbium scoop"
+    assert part(chat, **taken("Zorbium drink", form=None, holds=known))["note"] == "1 × Zorbium drink"
+    assert part(chat, **taken("Quell drink", 2, form=None, holds=unknown))["answer"]["words"] == "2 × Quell drink"
+
+
+def test_something_done_that_holds_nothing_is_how_many(chat):
+    assert places_of(part(chat, **taken("Sauna", 1.5, form="session"))) == ("Sauna", "1.5 × session", None, None, [], [])
+
+
+def test_the_same_pill_twice_in_1_message_is_1_card_with_both(chat):
+    one_, two = taken(holds=[one("Zorbium", 100)]), taken(count=2)
+    card = part(chat, items=[one_, two])
+    assert places_of(card)[1:3] == ("300 mg zorbium", "3 × Zorbium pill")
+
+
+def test_a_pill_of_an_earlier_day_has_its_day(chat):
+    assert part(chat, **taken(n=2))["name"].startswith("Zorbium, ")
+
+
+# ================================================================ beside something else, and what is no new log
+
+def test_beside_a_meal_a_pill_is_a_line_and_the_meal_leads(chat):
+    card = sent(chat, items=[taken(holds=[one("Zorbium", 150, source="estimate")]), food(("Rice", 300, {}))])
+    assert [each["id"] for each in card["parts"]] == ["food"]
+    assert lines(card) == [("new", "Zorbium", "150 mg zorbium", "Estimated", "1 × Zorbium pill")]
+
+
+def test_2_pills_of_1_message_are_a_card_and_a_line(chat):
+    card = sent(chat, items=[taken(holds=[one("Zorbium", 100)]), taken("Quell", 2, holds=[one("Quell", None)])])
+    assert [each["name"] for each in card["parts"]] == ["Zorbium"]
+    assert lines(card) == [("new", "Quell", "2 × pill", None, "Quell amount not known")]
+
+
+def test_a_pill_sent_again_was_there_already(chat):
+    chat.send(**taken(holds=[one("Zorbium", 100)]))
+    card = part(chat, **taken(holds=[one("Zorbium", 100)]))
+    assert places_of(card)[:3] == ("Already logged: Zorbium", "100 mg zorbium", "1 × Zorbium pill")
+
+
+def test_a_correction_says_what_it_is_now_and_what_it_was(chat):
+    chat.send(**taken(holds=[one("Zorbium", 100)]))
+    entry = chat.said["entry"]
+    card = part(chat, "edit_entry", kind="taken", entry_id=entry["id"], revision=entry["revision"], details={"count": 3})
+    assert (card["name"], card["answer"]["words"]) == ("Zorbium, corrected", "300 mg zorbium")
+    assert "from 1 to 3" in json.dumps(card)
+
+
+def test_one_that_is_deleted_draws_nothing_and_one_put_back_is_a_card(chat):
+    chat.send(**taken(holds=[one("Zorbium", 100)]))
+    entry = chat.said["entry"]
+    assert chat.send("delete_entry", kind="taken", entry_id=entry["id"], revision=entry["revision"]) == {"nothing": True}
+    card = part(chat, "restore_entry", kind="taken", entry_id=entry["id"], revision=chat.said["revision"])
+    assert places_of(card)[:3] == ("Put back: Zorbium", "100 mg zorbium", "1 × Zorbium pill")
+
+
+def test_what_1_of_it_holds_with_no_time_of_it_draws_nothing(chat):
+    chat.send(**taken(holds=[one("Zorbium", None)]))
+    label = {"kind": "taken", "details": {"name": "Zorbium", "holds": [one("Zorbium", 100)]}}
+    assert chat.send(**label) == {"nothing": True} and "Nothing more was logged" in chat.said["summary"]
+    assert chat.send(kind="thing", details={"name": "Quell", "unit": "mg"}) == {"nothing": True} and "tracked" in chat.said["summary"]
+
+
+def test_a_person_who_wants_no_card_after_a_log_has_none_after_a_pill(chat):
+    pick(chat.uid, cards="questions")
+    assert chat.send(**taken()) == {"nothing": True}

@@ -5,16 +5,18 @@ log       one time a thing was taken: how many, in what form, and what it holds 
           With no count, what the thing holds is kept and no time is logged, and only where a figure came: a name alone may be a pill
           the person took, so it is refused and never lost.
 view      a time as every answer gives it. sentence: the same in words, with what it holds.
+come_to   some times of one thing as a card says them: how many, and the amount that stands for them.
 key       what makes two times the same, by its parts. key_of: of a time that is there. A figure that is another one makes them 2.
 What it holds, in the words of an answer, is holding.py's.
 
 A figure sent with a count is of that time alone where the thing has one, and the thing's from then on where it had none. No answer
 says whether an amount is much or little."""
 from datetime import date
+from typing import NamedTuple
 
 from sqlalchemy.orm import object_session
 
-from app import db, formatting, links, rules, users
+from app import db, formatting, links, rules, users, whole
 from app.models import User
 from app.services import amounts, common, holding, things
 from app.services.amounts import Told
@@ -30,22 +32,48 @@ def much(count: float, form: str | None) -> str:
     return " ".join(filter(None, (f"{formatting.amount(count, None)} ×", form)))
 
 
-def _called(s, row) -> Thing:
+def called(s, row) -> Thing:
     """What was taken, as it is read now."""
     return holding.read_as(s, s.get(Thing, row.thing_id))
+
+
+class ComesTo(NamedTuple):
+    """thing: what was taken, as it is read now. one: the word for 1 of it. count: how many. of: what they hold that stands for them, the only
+    thing 1 of them holds or the only one it is named for, else None. held: how much of that."""
+    thing: Thing
+    one: str
+    count: float
+    of: Thing | None
+    held: whole.Sum
+
+    @property
+    def said(self) -> str:
+        """'2 × magnesium pill': the name, and the word for 1 where the name does not end with it."""
+        name = self.thing.name
+        return much(self.count, name if rules.words_key(name).endswith(rules.words_key(self.one)) else f"{name} {self.one}")
+
+
+def come_to(s, rows: list[Tally]) -> ComesTo:
+    """rows: of one thing and one word for 1 of it."""
+    thing, each = called(s, rows[0]), [pair for row in rows for pair in holding.held(s, row)]
+    of = list({one.id: one for _, one in each}.values())
+    of = of if len(of) == 1 else things.named_for(s, thing, of)
+    leads = of[0] if len(of) == 1 else None
+    return ComesTo(thing, rows[0].word or thing.name, whole.added((row.value, False) for row in rows).value, leads, whole.added(
+        (one.value, one.source in amounts.ESTIMATED) for one, of_ in each if of_ is leads))
 
 
 def sentence(row, today: date) -> str:
     """'Magnesium, 2 × pill, Thu 31 Dec: 200 mg of magnesium (100 mg for 1).'"""
     s = object_session(row)
     holds = holding.in_words(s, row)
-    return (f"{rules.quote(_called(s, row).name)}, {much(row.value, row.word and rules.quote(row.word))}, "
+    return (f"{rules.quote(called(s, row).name)}, {much(row.value, row.word and rules.quote(row.word))}, "
             f"{formatting.day(row.date, today)}{f': {holds}' if holds else ''}.")
 
 
 def view(row, *, holds: bool = True) -> dict:
     s = object_session(row)
-    return {"id": row.id, "date": row.date.isoformat(), "name": _called(s, row).name, "count": holding.plain(row.value), "form": row.word,
+    return {"id": row.id, "date": row.date.isoformat(), "name": called(s, row).name, "count": holding.plain(row.value), "form": row.word,
             **({"holds": holding.of(s, row)} if holds else {}), **({"notes": row.notes} if row.notes else {}),
             "logged_by": row.logged_by, "zone": row.zone, "revision": row.revision,
             **{at: value.isoformat() if (value := getattr(row, at)) else None for at in ("created_at", "updated_at", "deleted_at")}}

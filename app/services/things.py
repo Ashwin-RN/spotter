@@ -269,14 +269,21 @@ def _was_followed(s, thing: Thing) -> bool:
         Revision.user_id == thing.user_id, Revision.kind == Thing.public_kind, Revision.entry_id == thing.id)))
 
 
+def named_for(s, taken: Thing, held: Iterable[Thing]) -> list[Thing]:
+    """Of what a pill holds, that which it is named for. held: each as it is read now."""
+    ends, out = roots(s, taken.user_id), []
+    for thing in {thing.id: thing for thing in held}.values():
+        same = [each for each, root in ends.items() if root == thing.id]
+        if _named_for(taken.name, set(s.scalars(select(ThingName.name_key).where(ThingName.user_id == thing.user_id, ThingName.thing_id.in_(same))))):
+            out.append(thing)
+    return out
+
+
 def follow_named(s, taken: Thing, held: Iterable[tuple[Amount, Thing]], by: str) -> None:
     """Of what a pill holds, that which it is named for is followed from now on in what is taken. One that somebody stopped following
     stays so. held: what it holds, as holding.held gives it."""
-    ends = roots(s, taken.user_id)
-    for thing in {thing.id: thing for _, thing in held if thing.followed == NOT_FOLLOWED}.values():
-        same = [each for each, root in ends.items() if root == thing.id]
-        keys = set(s.scalars(select(ThingName.name_key).where(ThingName.user_id == thing.user_id, ThingName.thing_id.in_(same))))
-        if _named_for(taken.name, keys) and not _was_followed(s, thing):
+    for thing in named_for(s, taken, [thing for _, thing in held if thing.followed == NOT_FOLLOWED]):
+        if not _was_followed(s, thing):
             _changed(s, thing, by, followed=WHEN_TAKEN)
 
 
