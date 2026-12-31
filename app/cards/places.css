@@ -126,6 +126,7 @@
 .places .last-time { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: start; padding: 8px 0; border-top: 1px solid var(--row-colour); line-height: var(--high); }
 .places .last-time > b { color: var(--ink); }
 .places .last-time > .sets { flex-wrap: wrap; row-gap: 6px; }
+.places .last-times.load-up .sets { grid-column: 1 / -1; }
 
 /* a graph: 1 line in 1 colour with its latest point larger, or bars from 0. No words stand in it */
 .places .plotted { position: relative; }
@@ -152,7 +153,9 @@
 .places .told-point > b { margin-right: 4px; color: var(--ink); }
 .places .is-read > .told-point { display: block; }
 .places .line-name { color: var(--name-colour); }
-.places .mark-names { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: 6px; font-size: var(--label-size); line-height: 20px; color: var(--label-colour); text-align: center; white-space: nowrap; }
+.places .mark-names { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min-content, 1fr); margin-top: 6px; font-size: var(--label-size); line-height: 20px; color: var(--label-colour); text-align: center; white-space: nowrap; }
+.places .mark-names > span { padding: 0 1px; }
+.places .by-mark { display: none; margin-top: 8px; }
 .places .two-ends { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 8px; font-size: var(--label-size); line-height: 20px; color: var(--label-colour); }
 .places .goal-key { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: var(--label-size); line-height: 20px; color: var(--goal); }
 .places .goal-key::before { content: ""; flex: none; width: 26px; border-top: 2px dashed var(--goal); }

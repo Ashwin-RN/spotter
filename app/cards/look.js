@@ -1,9 +1,27 @@
-// Before either card's own script, and heard before it: the person's colours, and an answer that draws nothing (app/look.py). After
+// Before either card's own script, and heard before it: the person's look, and an answer that draws nothing (app/look.py). After
 // that, what both cards draw the same.
+/** What a card wears: values for the names in places.css, and Spotter's own rules for what has no name there (app/own_look_card.py). A look
+    in a person's own words comes in layers, [name, values, rules] each, and 1 picked colour is a layer of 2 values. */
+const wears = (() => {
+  const root = document.documentElement.style, beside = document.head.appendChild(document.createElement('style'));
+  let on = [], layers = [], hides = '';
+  /** The first so many layers, laid on in their order. A form that is drawn as its number alone stays so without them. */
+  function put(many = layers.length) {
+    for (const name of on) root.removeProperty(name);
+    const some = layers.slice(0, many), values = Object.assign({}, ...some.map(l => l[1]));
+    on = Object.keys(values);
+    for (const name of on) root.setProperty(name, values[name]);
+    beside.textContent = [hides, ...some.map(l => l[2])].join('\n').trim();
+  }
+  function hears(look) {
+    layers = look?.layers ?? [['colours', look?.names ?? {}, '']]; hides = look?.hides ?? '';
+    put();
+  }
+  return { hears, put };
+})();
 {
   const CLOSED = [1, 0], APART = 100; // the heights an empty card asks for, and the milliseconds between: an app may close at 1 and leave a gap at 0, or leave a line at 1 and close at 0
-  const own = result => result?._meta?.['spotter/card'], root = document.documentElement.style;
-  let worn = [];
+  const own = result => result?._meta?.['spotter/card'];
   addEventListener('message', e => {
     if (e.source !== parent || e.data?.jsonrpc !== '2.0') return;
     const { method, params, result } = e.data, sent = own(params) ?? own(result), card = sent?.card ?? sent; // an answer that draws nothing has no card, and says so in place of it
@@ -15,10 +33,7 @@
       // By a clock, not by a drawn frame: a page that is off the screen draws none.
       return CLOSED.forEach((height, i) => setTimeout(() => parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { height } }, '*'), i * APART));
     }
-    for (const name of worn) root.removeProperty(name);
-    const names = card.look?.names ?? {};
-    worn = Object.keys(names);
-    for (const name of worn) root.setProperty(name, names[name]);
+    wears.hears(card.look);
   });
 }
 // What both cards draw the same: a card by its places (docs/contracts/card-says.md), in places.css. It works out no number: a bare
@@ -113,7 +128,7 @@ const places = (() => {
   /** The parts of a bar, one after the other: [how long, what it is]. Up to the target what is left to it is empty, and past it the
       bar holds the whole day. Past a limit it is cut into stripes; past a number to reach it runs on. seen: what is past a limit is as long
       as its stripes need, and longer where its end is torn too, so that a bar just past it is a little longer than true. along: where a sum
-      then stands, so that all of what is past it is drawn longer by the same. */
+      then stands, so that all of what is past it is drawn longer by the same. share: how much of it is filled. */
   function cut(row, seen) {
     const { day, target, side } = row, open = row.torn || day.without > 0, sum = known(day), past = side === 'under' && sum > target.value, limit = past ? target.value : sum;
     const longer = past && seen ? Math.max(1, target.value * (open ? ROOM_TORN : ROOM_PAST) / (sum - limit)) : 1, along = v => v > limit ? limit + (v - limit) * longer : v;
@@ -123,7 +138,7 @@ const places = (() => {
       const from = ends[i - 1] ?? 0;
       return [end - from, [from >= before ? 'added' : 'earlier', from >= limit && 'beyond', from === before && from && 'starts', end === now && open && 'torn'].filter(Boolean).join(' ')];
     });
-    return { whole, parts: now < whole ? [...parts, [whole - now, 'empty']] : parts, at: target.value / whole, along };
+    return { whole, parts: now < whole ? [...parts, [whole - now, 'empty']] : parts, at: target.value / whole, along, share: now / whole };
   }
   const pieces = parts => parts.map(([long, name]) => {
     const i = make('i', name);
@@ -131,14 +146,17 @@ const places = (() => {
     return i;
   });
 
+  /** Where a bar's mark stands, and how much of the bar is filled, for a drawing that stands at the end of that (app/own_look_card.css). */
+  const marked = (way, at, share) => { way.style.setProperty('--goal-at', `${at * 100}%`); way.style.setProperty('--share', String(share)); };
+
   /** One thing over the day: its name, its figure against its target, and its bar. With no target, or a sum nobody knows, the words are all. */
   function counted(row, i, dial) {
     const { day, target, side } = row, drawn = target && day.value != null;
     if (drawn && dial && row.id === 'calories') return make('li', 'count round', ...round(row), ...small(day.note));
     const e = make('li', 'count', make('p', 'pair-up', make('span', '', row.name), drawn ? against(day, target, side) : make('b', '', day.words)));
     if (drawn) {
-      const { whole, parts, at, along } = cut(row, true), way = make('div', 'meter', ...pieces(parts)), box = make('div', i ? 'reach' : 'reach first', way);
-      way.style.setProperty('--goal-at', `${at * 100}%`);
+      const { whole, parts, at, along, share } = cut(row, true), way = make('div', 'meter', ...pieces(parts)), box = make('div', i ? 'reach' : 'reach first', way);
+      marked(way, at, share);
       way.classList.toggle('full', at < 1);
       e.append(box);
       const pick = make('i', 'touched');
@@ -351,7 +369,8 @@ const places = (() => {
       put('marks', at.dotted ? v.map(dot).join('') : ''); put('clear', dot(end)); put('latest', dot(end));
     }
     function size() {
-      if (!box.clientWidth || box.clientWidth === w) return;
+      if (!box.clientWidth) return;
+      if (box.clientWidth === w) return void (ends && under()); // the same width, and it can be other letters
       w = box.clientWidth; h = Math.round(between(96, w * .26, 150));
       svg.setAttribute('viewBox', `0 0 ${w} ${h}`); svg.setAttribute('height', h);
       at = plot(line, w, h);
@@ -361,8 +380,9 @@ const places = (() => {
       put('target-cut', reached.flatMap(([a, x]) => Array.from({ length: n }, (_, k) => `M${n1(x + first + k * (DASH + GAP))} ${n1(a.y)}h${DASH}`)).join(''));
       put('target-between', reached.map(([a, x]) => `M${n1(a.from)} ${n1(a.y)}H${n1(x - half)}M${n1(x + half)} ${n1(a.y)}H${n1(a.to)}`).join(''));
       put('under-target', at.aims.flatMap(a => a && !a.reached ? [`M${n1(a.from)} ${n1(a.y)}H${n1(a.to)}`] : []).join('')); put('target-line', at.aims.reduce(([d, last], a) => a && !a.reached ? [d + (last && last.y === a.y ? `H${n1(a.to)}` : `M${n1(a.from)} ${n1(a.y)}H${n1(a.to)}`), a] : [d, null], ['', null])[0]);
-      draw(); if (ends) stand(ends, at.marks[0].v[0], at.marks.at(-1).v[0]);
+      draw(); if (ends) under();
     }
+    const under = () => stand(ends, at.marks[0].v[0], at.marks.at(-1).v[0]);
     /** Its figure and its day stand over a point that is read. The large figure of the card is the latest one, and stays. */
     function read(i) {
       const p = points[i];
@@ -385,11 +405,14 @@ const places = (() => {
   }
 
   const key = (kind, words) => make('p', `goal-key ${kind}`, words);
+  /** The names of the marks under a graph. And the figure of each in words, for a look that draws a graph as its number alone (places.css). */
+  const byMark = (names, points) => [make('p', 'mark-names', ...names.map(n => make('span', '', n))),
+    make('ul', 'by-mark label', ...names.map((n, i) => make('li', 'pair-up', make('span', '', n), make('span', '', points[i][2]))))];
   /** A graph and what stands under it: its 2 ends in words, then what its marks are, what is missing, and what a dashed line is. */
   function graphed(one, label) {
     const { points, by, gaps = [], breaks, goal, plans = [], names } = one, known = points.filter(p => p[1] !== null), end = p => make('span', '', `${p[2]}, ${p[3]}`), told = breaks.slice(-2), more = breaks.length - told.length;
     const ends = names ? undefined : make('p', 'two-ends', end(known[0]), end(known.at(-1)));
-    return [graph(one, label, ends), ends ?? make('p', 'mark-names', ...names.map(n => make('span', '', n))), ...[by, ...gaps, ...told.map(b => b.words), more && `${more} more ${more > 1 ? 'breaks' : 'break'} before that`].filter(Boolean).flatMap(small),
+    return [graph(one, label, ends), ...(ends ? [ends] : byMark(names, points)), ...[by, ...gaps, ...told.map(b => b.words), more && `${more} more ${more > 1 ? 'breaks' : 'break'} before that`].filter(Boolean).flatMap(small),
       ...(goal ? [key('for-goal', `${goal.name ?? 'Goal'} ${goal.words}`)] : []), ...plans.map(p => key('for-way', upper(p.label)))];
   }
   const line = ({ lines }, _, { name }) => lines.flatMap(one => [...(lines.length > 1 && one.name ? [make('p', 'line-name', one.name)] : []), ...graphed(one, one.name ?? name)]);
@@ -398,8 +421,8 @@ const places = (() => {
 
   /** How much of the way to a goal is done: a bar that fills up to its mark, and stays empty where a person went the other way. */
   function path({ start, now, goal }) {
-    const way = make('div', 'meter', ...pieces([[goal === start ? 1 : between(0, (now - start) / (goal - start), 1), 'added'], [goal === start ? 0 : between(0, (goal - now) / (goal - start), 1), 'empty']].filter(([long]) => long)));
-    way.style.setProperty('--goal-at', '100%');
+    const done = goal === start ? 1 : between(0, (now - start) / (goal - start), 1), way = make('div', 'meter', ...pieces([[done, 'added'], [1 - done, 'empty']].filter(([long]) => long)));
+    marked(way, 1, done);
     return [make('div', 'reach first', way)];
   }
   /** Groups of a thing in the answer's order, each as long as it is of the largest. One with no figure has its words and no bar. */
@@ -479,7 +502,7 @@ const places = (() => {
       stands on 2 where that would be too small. The buttons at the foot stand beside the last words where those leave room. */
   function fit(root) {
     for (const one of root.querySelectorAll('.plotted')) one.size(); // called on a draw too: a frame that is off the screen is told of no change
-    for (const list of root.querySelectorAll('.places .lifts')) {
+    for (const list of root.querySelectorAll('.places :is(.lifts, .last-times)')) {
       const over = () => [...list.querySelectorAll('.sets')].some(s => s.scrollWidth > s.clientWidth + 1);
       list.classList.remove('load-up', 'goes-on');
       list.classList.toggle('load-up', over());

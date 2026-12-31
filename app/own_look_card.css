@@ -40,8 +40,9 @@
 /* food as a number */
 .places .count > .reach { display: none; }
 
-/* line as a number. Its signs go with it. A day's own figure in a week is told by a touch alone, so it goes too */
+/* line as a number. Its signs go with it. A day's own figure in a week, told by a touch on the graph, stands in words then */
 .places :is(.plotted, .mark-names), .places .goal-key::before { display: none; }
+.places .by-mark { display: grid; }
 .places .two-ends { justify-content: space-between; }
 .places .two-ends > span { transform: none !important; }
 
