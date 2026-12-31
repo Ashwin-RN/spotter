@@ -51,9 +51,12 @@ def held(s, row) -> list[tuple[Amount, Thing]]:
 
 def as_said(one: Amount) -> str:
     """The figure as it was sent, and how many it is for: '200 mg per 2'. With none said, a food's is for the whole of it."""
-    of_food = getattr(one, link(FoodLog)) is not None
-    return formatting.amount(one.said_value, one.said_unit) + (
-        ("" if of_food else " for 1") if one.said_per is None else f" per {formatting.amount(one.said_per, None)}")
+    return sent(one.said_value, one.said_unit, one.said_per, of_food=getattr(one, link(FoodLog)) is not None)
+
+
+def sent(value: float, unit: str, per: float | None, *, of_food: bool) -> str:
+    return formatting.amount(value, unit) + (
+        ("" if of_food else " for 1") if per is None else f" per {formatting.amount(per, None)}")
 
 
 def _amount(one: Amount, thing: Thing) -> str:
@@ -74,6 +77,12 @@ def in_words(s, row) -> str:
     if len(each) > SAID_EACH:
         return f"{formatting.show(len(each), 'count')} things in it"
     return _joined([_amount(one, thing) for one, thing in each if one.value is not None])
+
+
+def each_in_words(s, rows: list) -> dict[int, str]:
+    """{the id of each row: all it holds, one by one, those that are not known too}, for rows of one person and table."""
+    return {at: ", ".join(f"{rules.quote(thing.name)} not known" if one.value is None else _amount(one, thing) for one, thing in each)
+            for at, each in _held(s, rows).items()}
 
 
 def _as_sent(each: list[tuple[Amount, Thing]]) -> list[dict]:

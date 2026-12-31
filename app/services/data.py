@@ -1191,7 +1191,8 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
     logged = logged | counts.nothing
     table = [] if not kept and not counts.nothing else (
         _grouped(area, plan, kept, logged, counted, units, counts) if plan.groups else _plain(area, plan, kept))
-    says = [_warm_ups_out(used, kept, units), _told(area, query, used, rows)]
+    says = [_warm_ups_out(used, kept, units), _told(area, query, used, rows),
+            area.unsaid(s, user, query, kept) if any(total != COUNT for _, total in plan.totals) else None]
     if plan.order is not None:
         at, desc = plan.order
         table = _sorted(table, [(lambda row: row["sorts"][at], desc)])

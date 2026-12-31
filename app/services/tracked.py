@@ -37,12 +37,17 @@ def _followed(thing: Thing, value) -> tuple[str | None, dict | None]:
 
 # ---------------------------------------------------------------- in words
 
+def shown(thing: Thing) -> bool | str:
+    """Whether a thing is followed, as an answer says it (FOLLOW). What is taken or done is in no food."""
+    return True if thing.sort == things.OWN and thing.followed != things.NOT_FOLLOWED else _SHOWN[thing.followed]
+
+
 def view(thing: Thing) -> dict:
     s = object_session(thing)
     into = holding.read_as(s, thing)
     own = thing.sort == things.OWN
     return {"id": thing.id, "name": thing.name, "sort": thing.sort, "form" if own else "unit": thing.unit,
-            "follow": True if own and thing.followed != things.NOT_FOLLOWED else _SHOWN[thing.followed],
+            "follow": shown(thing),
             "same_as": None if into is thing else into.name, **({"holds": holding.of(s, thing)} if own else {}),
             "revision": thing.revision, "deleted_at": thing.deleted_at.isoformat() if thing.deleted_at else None}
 

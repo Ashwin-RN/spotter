@@ -175,7 +175,7 @@ def test_an_area_added_later_comes_in_by_itself(diary, monkeypatch):
 
 
 def test_an_area_is_left_out_only_when_it_keeps_no_day_of_its_own():
-    assert [area.name for area in data.AREAS.values() if index._tables(area) is None] == ["saved_foods", "days"]
+    assert [area.name for area in data.AREAS.values() if index._tables(area) is None] == ["saved_foods", "days", "amounts", "things"]
 
 
 # ---------------------------------------------------------------- what is not

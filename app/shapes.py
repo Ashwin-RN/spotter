@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 DAY, EVENT, NUMBER = "day", "event", "number"
 SHAPES = (DAY, EVENT, NUMBER)
-# One time a thing was taken (app/thing_store.py). The database takes it, and no call logs or reads one yet, so it is not in SHAPES.
+# One time a thing was taken (app/thing_store.py). It has calls and an area of its own (app/services/taken.py), so it is not in SHAPES.
 TALLY = "tally"
 
 

@@ -9,7 +9,7 @@ import pytest
 
 from app import db, pieces
 from app.models import User
-from app.services import compare, data, fields, happened, page_reads
+from app.services import compare, data, fields, happened, page_reads, taken
 from tests.test_day_people import say
 from tests.test_figures_compared import says
 from tests.test_figures_targets import sets  # noqa: F401 - a fixture
@@ -36,6 +36,9 @@ def logs_all(diary, size=1, back=range(1, 6)):
     say(diary.uid, "rest" if size == 1 else "missed", *back)
     for shape, said in (("event", {"about": "ill"}), ("number", {"about": "energy", "value": size})):
         assert "error" not in happened.log(diary.uid, shape, {**said, "date": ago(min(back)).isoformat()}, "claude")
+    holds = [{"name": "Zorbium", "amount": 100, "unit": "mg", "from": "label"}]
+    assert "error" not in taken.log(diary.uid, {"name": "Zorb pill", "count": size, "holds": holds, "date": ago(min(back)).isoformat()},
+                                    "claude")
 
 
 # ================================================================ a read kept for a call

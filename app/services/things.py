@@ -108,6 +108,15 @@ def roots(s, user_id: int) -> dict[int, int]:
     return {thing_id: _chain(links, thing_id)[-1] for thing_id in links}
 
 
+def names_of(s, user_id: int) -> dict[int, list[str]]:
+    """{each thing that is read as itself: every name that is read as it, in the order they came}."""
+    into, out = roots(s, user_id), {}
+    for thing_id, name in s.execute(select(ThingName.thing_id, ThingName.name).where(ThingName.user_id == user_id).order_by(
+            ThingName.id)):
+        out.setdefault(into[thing_id], []).append(name)
+    return out
+
+
 def twice(roots: dict[int, int], ids: Iterable[int]) -> tuple[int, int] | None:
     """The first two of these things that are read as one, or one sent twice, or None. roots: roots()."""
     seen: dict[int, int] = {}

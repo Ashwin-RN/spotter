@@ -111,6 +111,8 @@ _TABLE = {
     # A lift set's time and distance (contract exercise-list.md R14, R16): whole seconds, and metres up to 2 dp, on
     # every account.
     "seconds": ("1", "s", 0),
+    # How much of a thing a person named, whose unit is their own: its step goes by its size (_own_step), as amount writes it.
+    "amount": (None, None, 2),
     "metres": ("0.01", "m", 2),
 }
 # The shown rows in lb and in mi (decision 9): quantity -> (shown step, unit text, widened step). Pace's steps are
@@ -147,7 +149,7 @@ ONE_OF = MappingProxyType({"steps": "step", "seconds": "second", "reps": "rep", 
 
 # Read-only: show never reads it, so a caller must not be able to change it.
 STEP = MappingProxyType({q: (1 / 60 if q in _MINUTES else float(Decimal(step)))
-                         for q, (step, _, _) in _TABLE.items()})
+                         for q, (step, _, _) in _TABLE.items() if step})
 
 _SECOND = Decimal(60)
 _NBSP = "\u00a0"
@@ -204,8 +206,8 @@ def _units(number: Decimal, step: Decimal) -> int:
 def _shown(value, quantity: str, widened: bool, units=None) -> tuple[int, Decimal]:
     """(steps, step): the value rounded for display, in seconds for a quantity in minutes, in the shown unit."""
     with localcontext(_CTX):
-        step = Decimal(_row(quantity)[0])
         number = _decimal(value)
+        step = Decimal(_row(quantity)[0] or _own_step(number))
         row = _converted(quantity, units)
         if row is not None:
             number = _in_units(number, quantity)
