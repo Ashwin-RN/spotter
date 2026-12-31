@@ -7,6 +7,7 @@ add       an amount where there is none, or none known. One that has a figure st
 change    an amount written over. One sent with no figure leaves a figure as it is, unless it was said that none is known.
 holds     what 1 of a thing holds, said after it was first taken: add or change, and each earlier entry of it that has no figure takes
           one that came where none was known. A figure in place of another counts from then on, and no earlier entry moves.
+planned   what change would write, worked out and not written: for an edit of more than the amounts, whose one version is its own.
 load      each amount of the live entries of some days, food and what was taken alike. The one read of them.
 totals    what they come to, a thing.
 by_day    what one thing comes to each day, from what was taken alone or from food too, and which of those days no average counts.
@@ -60,12 +61,22 @@ class Told(NamedTuple):
     per: float | None = None
 
 
+HOLDS = ("name", "amount", "unit", "from")  # the fields of one amount in a call
+
+
 class Wrote(NamedTuple):
     """written: the things whose amount was written. kept: the amounts that had a figure and stay. elsewhere: the names that are
     columns of a food, and are not kept here."""
     written: list[Thing]
     kept: list[Amount]
     elsewhere: list[str]
+
+
+class Plan(NamedTuple):
+    """gone: the amounts that go off the row. new: what each that comes on says (SAID). wrote: the same as an answer needs it."""
+    gone: list[Amount]
+    new: list[dict]
+    wrote: Wrote
 
 
 # ---------------------------------------------------------------- writing
@@ -99,6 +110,9 @@ def sent(holds, per=None) -> tuple[list[Told], list[dict]]:
                                 f"{things.WROTE_NOTHING} Send holds as a list: name, amount, unit and from for each thing.")]
     told, errors = [], []
     for one in held:
+        unknown = [field for field in one if field not in HOLDS]
+        errors += [rules.error("invalid_field", f"'{rules.quote(unknown[0])}' is not a field of holds.",
+                               f"{things.WROTE_NOTHING} For each thing send {', '.join(HOLDS[:-1])} and {HOLDS[-1]}.")] if unknown else []
         name, err = things.line(one.get("name"), "name", "holds")
         errors += [err] if err else []
         value = one.get("amount") if common.sent(one.get("amount")) else None
@@ -184,9 +198,9 @@ def _worked_out(s, row, told: Told, count: float) -> tuple[tuple[Thing, dict] | 
     return (None, err) if err else ((thing, {**dict.fromkeys(SAID), "thing_id": thing.id, "source": source, **figure}), None)
 
 
-def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: bool) -> tuple[Wrote | None, dict | None]:
-    """The one writer. by: who, for an entry that was there before, and None for a new one. over: whether a figure is replaced, by
-    another or by word that none is known. No figure alone never replaces one: it may be only a field nobody filled in."""
+def _planned(s, row, told: Iterable[Told], count: float, over: bool) -> tuple[Plan | None, dict | None]:
+    """What a write would do, with each new thing made. over: whether a figure is replaced, by another or by word that none is known.
+    No figure alone never replaces one: it may be only a field nobody filled in."""
     kept, elsewhere, sent = [], [], []
     if isinstance(row, Thing) and row.sort != things.OWN:
         return None, rules.error("cannot_hold", f"{rules.quote(row.name)} is what a food or a pill holds, so it holds nothing itself.",
@@ -222,11 +236,20 @@ def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: boo
             del new[root]
         elif [said(amount) for amount in there] == [new[root][1]]:
             del new[root]  # it says so already
-    if new:
+    return Plan([amount for root in new for amount in held.get(root, [])], [columns for _, columns, _ in new.values()],
+                Wrote([thing for thing, *_ in new.values()], kept, elsewhere)), None
+
+
+def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: bool) -> tuple[Wrote | None, dict | None]:
+    """The one writer. by: who, for an entry that was there before, and None for a new one."""
+    plan, err = _planned(s, row, told, count, over)
+    if err:
+        return None, err
+    if plan.new:
         if by is not None:
             common.keep_version(s, row, by, of_amounts=True)
-        replace(s, row, [amount for root in new for amount in held.get(root, [])], [columns for _, columns, _ in new.values()])
-    return Wrote([thing for thing, *_ in new.values()], kept, elsewhere), None
+        replace(s, row, plan.gone, plan.new)
+    return plan.wrote, None
 
 
 def whole_or_none(s, write, *of_one) -> tuple:
@@ -248,6 +271,10 @@ def add(s, row, told: Iterable[Told], by: str, *, count: float = 1) -> tuple[Wro
 
 def change(s, row, told: Iterable[Told], by: str, *, count: float = 1) -> tuple[Wrote | None, dict | None]:
     return whole_or_none(s, _write, row, told, count, by, True)
+
+
+def planned(s, row, told: Iterable[Told], *, count: float = 1) -> tuple[Plan | None, dict | None]:
+    return whole_or_none(s, _planned, row, told, count, True)
 
 
 # ---------------------------------------------------------------- what is taken, from what the thing holds
@@ -304,9 +331,9 @@ def _fill(s, thing: Thing, found: list[Amount], by: str) -> tuple[int | None, di
     return filled, None
 
 
-def _holds(s, thing: Thing, told: Iterable[Told], by: str, over: bool) -> tuple[tuple[Wrote, int] | None, dict | None]:
+def _holds(s, thing: Thing, told: Iterable[Told], by: str, over: bool, versioned: bool) -> tuple[tuple[Wrote, int] | None, dict | None]:
     known = _known_of(things.roots(s, thing.user_id), amounts_of(s, [thing])[thing.id])
-    out, err = _write(s, thing, told, 1, by, over)
+    out, err = _write(s, thing, told, 1, None if versioned else by, over)
     if err:
         return None, err
     roots = things.roots(s, thing.user_id)  # with what the write made
@@ -315,12 +342,43 @@ def _holds(s, thing: Thing, told: Iterable[Told], by: str, over: bool) -> tuple[
     return (None, err) if err else ((out, filled), None)
 
 
-def holds(s, thing: Thing, told: Iterable[Told], by: str, *, over: bool = False) -> tuple[tuple[Wrote, int] | None, dict | None]:
-    """((what was written of the thing, how many earlier entries took a figure), None). over: as change, and else as add."""
-    return whole_or_none(s, _holds, thing, told, by, over)
+def holds(s, thing: Thing, told: Iterable[Told], by: str, *, over: bool = False,
+          versioned: bool = False) -> tuple[tuple[Wrote, int] | None, dict | None]:
+    """((what was written of the thing, how many earlier entries took a figure), None). over: as change, and else as add. versioned: the
+    thing's version is kept already, for an edit of more than what it holds."""
+    return whole_or_none(s, _holds, thing, told, by, over, versioned)
 
 
 # ---------------------------------------------------------------- reading
+
+class Entries(NamedTuple):
+    """count: the live entries of a thing. hold: whether any of them holds something."""
+    count: int
+    hold: bool
+
+
+def entries_of(s, thing: Thing) -> Entries:
+    """The live entries that hold a thing, or for what is taken its own: before any join."""
+    if thing.sort == things.OWN:
+        mine = select(Tally.id).where(Tally.user_id == thing.user_id, Tally.thing_id == thing.id, Tally.deleted_at.is_(None))
+        some = s.scalar(select(Amount.id).where(Amount.user_id == thing.user_id, getattr(Amount, link(Tally)).in_(mine)).limit(1))
+        return Entries(s.scalar(select(func.count()).select_from(mine.subquery())), some is not None)
+    count = sum(s.scalar(select(func.count()).select_from(Amount).join(model, and_(
+        model.user_id == Amount.user_id, model.id == getattr(Amount, link(model)))).where(
+        Amount.user_id == thing.user_id, Amount.thing_id == thing.id, model.deleted_at.is_(None))) for model in ENTRIES)
+    return Entries(count, count > 0)
+
+
+def with_figure(s, thing: Thing, of: Iterable[int]) -> int:
+    """How many live entries of something taken have a figure of their own for any of these things, by their ids."""
+    roots = things.roots(s, thing.user_id)
+    same, wanted = ([each for each, root in roots.items() if root in ends]
+                    for ends in ({roots[thing.id]}, {roots[each] for each in of}))
+    return s.scalar(select(func.count(Tally.id.distinct())).join(Amount, and_(
+        Amount.user_id == Tally.user_id, getattr(Amount, link(Tally)) == Tally.id)).where(
+        Tally.user_id == thing.user_id, Tally.deleted_at.is_(None), Tally.thing_id.in_(same), Amount.thing_id.in_(wanted),
+        Amount.value.is_not(None)))
+
 
 def _between(model, user_id: int, first_: date | None, last: date | None, today: date) -> tuple:
     """A person's live entries of some days, both ends taken. One dated after today is today's."""

@@ -8,7 +8,8 @@ follow    whether it is added up: no, from what is taken, or from food too.
 word_for_one   the person's word for one of what they take, such as scoop, from now on. What was logged before keeps its own.
 join      one thing is read as another from now on, and separate undoes it. It sets same_as and nothing else: no entry, amount or
           name is changed, so nothing is lost by either.
-delete    a thing out of use. Its names stay its own, so making one of that name brings it back.
+in_use    why a thing cannot be deleted. delete: it is out of use. Its names stay its own, so making one of that name brings it back.
+follow_named  what a pill is named for is followed from what is taken, unless the person stopped that once.
 twice     two of some things that are read as one: no entry, food or thing ever holds an amount of each. The writer, a join and an
           undo all keep to it.
 no_way_back   why an undo cannot put a version of a row back, asked before it writes. undo: the last change of a thing, undone.
@@ -16,19 +17,23 @@ in_unit   an amount in another unit of the three that turn into each other. Any 
 
 Each works in the caller's transaction, under the person's lock, on that person's rows alone. Each gives (the answer, None) or
 (None, an error of rules.error), and an error has written nothing."""
+import json
+import re
 from collections.abc import Iterable
 from decimal import Decimal
 
 from sqlalchemy import func, select
 
 from app import db, formatting, reading, rules, users
-from app.fitness_store import FoodLog, FoodSaved, PlanGoal
+from app.fitness_store import FoodLog, FoodSaved, PlanGoal, Revision
 from app.models import User
 from app.services import common
 from app.thing_store import Amount, Tally, Thing, ThingName
 from migrations.things_v1 import FOLLOWED, HOLDERS, SORTS, WORDS
 
 SUBSTANCE, OWN = SORTS
+NOT_FOLLOWED, WHEN_TAKEN, IN_FOOD_TOO = FOLLOWED
+TRACKED = "tracked"  # the one word for followed, in what is said
 THINGS_MOST = 500  # a person's things, deleted ones too, as own exercises count hidden ones
 NAMES_MOST = 1_000  # the names of all of them: as many as own exercises may have
 IN_MCG = {"mcg": 1, "mg": 1_000, "g": 1_000_000}  # the only units known, to turn one into another
@@ -193,16 +198,18 @@ def add_name(s, thing: Thing, name) -> tuple[Thing | None, dict | None]:
 
 # ---------------------------------------------------------------- changing one
 
-def _changed(s, thing: Thing, by: str, **columns) -> Thing:
-    """The one change of a thing that is there: its version kept, then the new values."""
-    common.keep_version(s, thing, by)
+def _changed(s, thing: Thing, by: str | None, **columns) -> Thing:
+    """The one change of a thing that is there: its version kept, then the new values. by None: the version is kept already, for a call
+    that changes more of it than this."""
+    if by is not None:
+        common.keep_version(s, thing, by)
     for column, value in columns.items():
         setattr(thing, column, value)
     s.flush()
     return thing
 
 
-def rename(s, thing: Thing, name, by: str) -> tuple[Thing | None, dict | None]:
+def rename(s, thing: Thing, name, by: str | None) -> tuple[Thing | None, dict | None]:
     """An entry names the thing by its id, so none is touched."""
     _, err = add_name(s, thing, name)
     if err:
@@ -211,14 +218,37 @@ def rename(s, thing: Thing, name, by: str) -> tuple[Thing | None, dict | None]:
     return (thing if kept == thing.name else _changed(s, thing, by, name=kept)), None
 
 
-def follow(s, thing: Thing, followed, by: str) -> tuple[Thing | None, dict | None]:
+def follow(s, thing: Thing, followed, by: str | None) -> tuple[Thing | None, dict | None]:
     err = _one_of(followed, "followed", FOLLOWED)
     if err:
         return None, err
     return (thing if followed == thing.followed else _changed(s, thing, by, followed=followed)), None
 
 
-def word_for_one(s, thing: Thing, word, by: str) -> tuple[Thing | None, dict | None]:
+def _named_for(name: str, keys: set[str]) -> bool:
+    """Whether some words of a name, in their order, are one of these names."""
+    words = [rules.words_key(word) for word in re.split(r"[\s/&,+()-]+", name) if word]
+    return any("".join(words[at:end]) in keys for at in range(len(words)) for end in range(at + 1, len(words) + 1))
+
+
+def _was_followed(s, thing: Thing) -> bool:
+    """Whether it was followed before a change that is kept: it is not now, so somebody stopped it."""
+    return any(json.loads(before)["followed"] != NOT_FOLLOWED for before in s.scalars(select(Revision.before).where(
+        Revision.user_id == thing.user_id, Revision.kind == Thing.public_kind, Revision.entry_id == thing.id)))
+
+
+def follow_named(s, taken: Thing, held: Iterable[tuple[Amount, Thing]], by: str) -> None:
+    """Of what a pill holds, that which it is named for is followed from now on in what is taken. One that somebody stopped following
+    stays so. held: what it holds, as holding.held gives it."""
+    ends = roots(s, taken.user_id)
+    for thing in {thing.id: thing for _, thing in held if thing.followed == NOT_FOLLOWED}.values():
+        same = [each for each, root in ends.items() if root == thing.id]
+        keys = set(s.scalars(select(ThingName.name_key).where(ThingName.user_id == thing.user_id, ThingName.thing_id.in_(same))))
+        if _named_for(taken.name, keys) and not _was_followed(s, thing):
+            _changed(s, thing, by, followed=WHEN_TAKEN)
+
+
+def word_for_one(s, thing: Thing, word, by: str | None) -> tuple[Thing | None, dict | None]:
     """The unit the amounts of a substance are kept in is no such word, and stays."""
     said, err = line(word, "unit")
     if err:
@@ -283,7 +313,7 @@ def _no_join(s, thing: Thing, into: Thing) -> dict | None:
     return None
 
 
-def join(s, thing: Thing, into: Thing, by: str) -> tuple[Thing | None, dict | None]:
+def join(s, thing: Thing, into: Thing, by: str | None) -> tuple[Thing | None, dict | None]:
     """thing, and all that was joined to it, is read as into from now on. Gives thing."""
     if thing.same_as == into.id:
         return thing, None
@@ -291,20 +321,31 @@ def join(s, thing: Thing, into: Thing, by: str) -> tuple[Thing | None, dict | No
     return (None, err) if err else (_changed(s, thing, by, same_as=into.id), None)
 
 
-def separate(s, thing: Thing, by: str) -> tuple[Thing, None]:
+def separate(s, thing: Thing, by: str | None) -> tuple[Thing, None]:
     """A join undone: thing is read as itself again, with what was joined to it."""
     return (thing if thing.same_as is None else _changed(s, thing, by, same_as=None)), None
 
 
-def delete(s, thing: Thing, by: str) -> tuple[Thing | None, dict | None]:
-    """A thing deleted. It is joined to nothing from then on, so nothing in use is ever read as a deleted one."""
-    in_use = (("it has an open target", "The target must end first.") if _with_target(s, thing.user_id, {thing.id}) else
+def in_use(s, thing: Thing) -> dict | None:
+    """Why a thing cannot be deleted, or None."""
+    used = (("it has an open target", "The target must end first.") if _with_target(s, thing.user_id, {thing.id}) else
               ("another is joined to it", "They must be separated first.") if s.scalar(select(Thing.id).where(
                   Thing.user_id == thing.user_id, Thing.same_as == thing.id).limit(1)) else None)
-    if in_use:
-        why, then = in_use
-        return None, rules.error("in_use", f"{rules.quote(thing.name)} cannot be deleted: {why}.", f"{WROTE_NOTHING} {then}")
-    return _changed(s, thing, by, same_as=None, deleted_at=db.utcnow()), None
+    return used and rules.error("in_use", f"{rules.quote(thing.name)} cannot be deleted: {used[0]}.", f"{WROTE_NOTHING} {used[1]}")
+
+
+def delete(s, thing: Thing, by: str) -> tuple[Thing | None, dict | None]:
+    """A thing deleted. It is joined to nothing from then on, so nothing in use is ever read as a deleted one. That is the only change
+    an undo could put back, so only then is a version kept."""
+    err = in_use(s, thing)
+    if err:
+        return None, err
+    if thing.same_as is not None:
+        return _changed(s, thing, by, same_as=None, deleted_at=db.utcnow()), None
+    common.move_on(s, thing, by, "delete")
+    thing.deleted_at = db.utcnow()
+    s.flush()
+    return thing, None
 
 
 # ---------------------------------------------------------------- undoing a change

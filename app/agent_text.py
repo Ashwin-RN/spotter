@@ -384,7 +384,8 @@ DESCRIPTIONS = {
     ),
     "set_goal": (
         "Keeps what the person wants. Send what they said, and Spotter files it. An amount each day or week, such as 10,000 "
-        "steps, 8 hours of sleep or 4 workouts: amount_of with target_value. Words with no number, such as get abs: text alone. "
+        "steps, 8 hours of sleep or 4 workouts: amount_of with target_value. To track or watch one with no number, such as my iron: "
+        "write_log, kind thing, its name. Words with no number, such as get abs: text alone. "
         "Else a goal to reach, by its kind: lift (an estimated one-rep max to reach), bodyweight, measurement (a "
         "body size or resting heart rate), cardio_best (a time for a distance in one activity), reps (in one set, at a "
         "weight), distance (in one session), climb (a grade) or times_weight (an estimated max over body weight). "
@@ -653,11 +654,11 @@ LOG_ITEMS_WORDS = (
     "none is written. Two of the same thing: send allow_repeat true in the second item, beside its kind. Two glasses of "
     "water are {\"kind\": \"water\", \"details\": {\"value\": 250, \"mode\": \"increment\"}} twice, the second with "
     "allow_repeat.")
-LOG_KIND_WORDS = (f"{LOG_KIND_DESCRIPTION} Or climb. Or taken: a pill, a powder, a sauna, by guide. Or day, what the person says of a day. {DAY_KINDS} Or event: illness, trip, race or cut. "
+LOG_KIND_WORDS = (f"{LOG_KIND_DESCRIPTION} Or climb. Or taken: a pill, a powder, a sauna, by guide. Or thing: to track one. Or day, what the person says of a day. {DAY_KINDS} Or event: illness, trip, race or cut. "
                   f"Or number: a score or grip test. guide has both.{WITH_ITEMS}")
 # Said first when a measurement of another name is refused (measure.record).
 NO_SUCH_KIND = "A score out of 10, or a test of their own, such as grip, is logged as number: guide with topic number says how."
-GUIDED = ("climb", "event", "number", "taken")  # the kinds whose fields guide alone gives, so log's schema grows by none of them
+GUIDED = ("climb", "event", "number", "taken", "thing")  # the kinds whose fields guide alone gives, so log's schema grows by none of them
 SHOWN_KINDS = tuple(kind for kind in FOLDED_KINDS if kind not in GUIDED)
 LOG_PARTS_WORDS = (
     "Lifts: one part a set, in order, 1 to 60, what was said of one set in that set's part alone, each with movement and "
@@ -1023,10 +1024,14 @@ SHAPE_HOW = {"day": (
     "number": "Never an estimate.",
     "climb": "One climb an item. Never fill in what they did not say: ask once, but never for the tries.",
     "taken": "What they took or did, 1 item for each time. A protein powder or anything else eaten for its calories is a food. What it "
-             "holds is sent once: Spotter puts it on each later one. With no count, holds alone is kept and nothing is logged. edit_entry takes form in details."}
+             "holds is sent once: Spotter puts it on each later one. With no count, holds alone is kept and nothing is logged. edit_entry takes form and holds in details.",
+    "thing": "To track or watch something with no number, such as their iron. unit is for one that is new. edit_entry, kind thing, takes in "
+             "details: name (a new one), same_as (the name or id of the one it is the same as, null to part them), follow, form, and "
+             "holds with per: what 1 of it holds from now on."}
 # What each records, in topic log.
 SHAPE_RECORDS = {"day": f"What the person says of a day itself. {DAY_KINDS}", "event": "What happened.", "number": "A score or a test.",
-                 "climb": "A climb, by its grade.", "taken": "A pill, a powder, a sauna: what they took or did, and what it holds."}
+                 "climb": "A climb, by its grade.", "taken": "A pill, a powder, a sauna: what they took or did, and what it holds.",
+                 "thing": "Something to track, such as iron, with no amount."}
 # The fields of details of those whose words are not their states (GUIDED), and which must be sent.
 SHAPE_WORDS = {
     "event": {"about": " ".join(f"{kind.name}: {kind.meaning}." for kind in shapes.of(shapes.EVENT)),
@@ -1047,8 +1052,11 @@ SHAPE_WORDS = {
             "unit": {"type": "string", "description": "As it is printed: mg, mcg, g or any other."},
             "from": {"type": "string", "enum": list(SOURCES), "description": "said: they gave it. label: read off the label. web: "
                      "looked up. estimate: your own. none: nobody knows."}}, "required": ["name", "unit"]}},
-              "per": {"type": "number", "description": "How many the label's amounts are for, such as 2. Leave out for 1."}}}
-SHAPE_NEEDS = {"day": ["state"], "event": ["about"], "number": ["about", "value"], "climb": ["scale", "grade", "completed"], "taken": ["name"]}
+              "per": {"type": "number", "description": "How many the label's amounts are for, such as 2. Leave out for 1."}},
+    "thing": {"name": "Their name for it.", "follow": {
+        "enum": [True, False, "taken"], "description": "true: from food and what they take. taken: from what they take alone. false: keep it, "
+                                                       "not tracked."}, "unit": "What its amounts are in, such as mg."}}
+SHAPE_NEEDS = {"day": ["state"], "event": ["about"], "number": ["about", "value"], "climb": ["scale", "grade", "completed"], "taken": ["name"], "thing": ["name"]}
 SHAPE_DAY = {"event": "The first day, YYYY-MM-DD."}
 SHAPE_TOPICS = f"Or one of {', '.join((*STEP_DETAILS, *SAID_TOPICS.values()))}."
 

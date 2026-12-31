@@ -2872,7 +2872,18 @@ class TakenCommand(BaseModel):
     key: Key = None
 
 
-STEP_ARGUMENTS = {**SHAPE_ARGUMENTS, "climb": ClimbCommand, "taken": TakenCommand}  # and for each of log_shape.STEP_DETAILS
+class ThingCommand(BaseModel):
+    """log's arguments for kind thing. allow_repeat is taken and means nothing: a name is one thing."""
+    model_config = _arguments_of("log")
+
+    name: Any = Field(default=None, description="What to track, by the person's own name for it.")
+    follow: Any = Field(default=None, description="true, false, or taken: from what they take alone.")
+    unit: Any = Field(default=None, description="What its amounts are kept in, for one that is new.")
+    allow_repeat: StrictBool = Field(default=False, description="Means nothing here.")
+    key: Key = None
+
+
+STEP_ARGUMENTS = {**SHAPE_ARGUMENTS, "climb": ClimbCommand, "taken": TakenCommand, "thing": ThingCommand}  # and for each of log_shape.STEP_DETAILS
 
 
 class DayFactOut(BaseModel):
@@ -2984,6 +2995,20 @@ class LogClimbResult(LogEventResult):
     new_words: str | None = Field(default=None, description="Present when it has a name or a style new to the record.")
 
 
+class NewThing(BaseModel):
+    """A name the person had not used."""
+    model_config = TOP
+
+    id: int = Field(description="Its id, for edit_entry with kind thing.")
+    revision: int = Field(description="Its revision.")
+    name: str = Field(description="Its name.")
+    sort: str = Field(description="own: what is taken or done. substance: what a food or a pill holds.")
+    unit: str | None = Field(description="The unit its amounts are kept in, or the person's word for one.")
+
+
+NEW_THINGS = "Each name the person had not used before this call."
+
+
 class TakenLogged(BaseModel):
     """One time something was taken or done."""
     model_config = ConfigDict(extra="allow")
@@ -3004,6 +3029,7 @@ class LogTakenResult(LogEventResult):
     revision: int | None = Field(default=None, description="With kind thing: its revision.")
     changed: list[str] | None = Field(default=None, description="With kind thing: what of it was written.")
     note: str | None = Field(default=None, description="What is not known, what was left out, what is new, or what a repeat did.")
+    new: list[NewThing] | None = Field(default=None, description=NEW_THINGS)
 
 
 @functools.cache
@@ -3547,6 +3573,10 @@ class ItemResult(BaseModel):
     summary: str = Field(description="What this item did, ready to quote.")
 
 
+class LoggedItemResult(ItemResult):
+    new: list[NewThing] | None = Field(default=None, description=NEW_THINGS)
+
+
 class NoteItemResult(BaseModel):
     """A note's row in the answer to write_log with items: what it is and does, or with sharing off or notes off its saved and
     message alone (services/memory.py)."""
@@ -3590,7 +3620,7 @@ class ItemsResult(BaseModel):
 class LoggedItemsResult(ItemsResult):
     """write_log's answer to items, which may hold notes."""
 
-    results: list[ItemResult | NoteItemResult] = Field(description="With items: one row an item, in the order sent.")
+    results: list[LoggedItemResult | NoteItemResult] = Field(description="With items: one row an item, in the order sent.")
 
 
 class HeldSets(BaseModel):  # built by services/slips.py

@@ -129,7 +129,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, bears_on, by_name, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, looks, meaning, memory, plan_cards, question_card, read_cards, routines, taken, weight
+from app.services import asks, bears_on, by_name, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, looks, meaning, memory, plan_cards, question_card, read_cards, routines, taken, tracked, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -263,7 +263,7 @@ DELETE_KIND_DESCRIPTION = KIND_DESCRIPTION + " Or saved_food, routine or program
 PLAN_RESTORE_KIND = (" With undo_edit, goal, routine or program too: it undoes the last change. A goal's id comes "
                      "from set_goal or get_figures, with show goals.")
 CLIMB_KIND = " Or climb."
-TAKEN_KINDS = " Or taken."
+TAKEN_KINDS = " Or taken or thing."
 GOAL_REVISION = "With goal_id: the goal's revision, as set_goal or get_figures, with show goals, last gave it."
 ROUTINE_REVISION = "When replacing a routine: its revision, as save_routine or get_routines last gave it."
 PROGRAM_REVISION = "When replacing the program: its revision, as save_program or get_routines last gave it."
@@ -1797,7 +1797,11 @@ def log_taken_step(account: int, *, holds=None, **sent) -> dict:
     return taken.log(account, _sent(**sent) | told, "claude")
 
 
-STEPS = {**SHAPE_STEPS, "climb": log_climb_step, "taken": log_taken_step}  # and for each of log_shape.STEP_DETAILS
+def log_thing_step(account: int, **sent) -> dict:
+    return tracked.start(account, _sent(**sent), "claude")
+
+
+STEPS = {**SHAPE_STEPS, "climb": log_climb_step, "taken": log_taken_step, "thing": log_thing_step}  # and for each of log_shape.STEP_DETAILS
 
 
 def says_more(routed: log_shape.Routed) -> bool:
@@ -1958,7 +1962,7 @@ EDIT_CLEARED = ("notes", "attempts", "distance_km", "distance_mi", "incline_pct"
 NOTE_CLEARED = ("exercise", "note_kind", "unsaid", "subject", "until", "body_region", "for_date")
 
 
-SHAPE_CLEARED = {"event": ("word", "until"), "number": ("moment", "method"), "taken": ("form",)}
+SHAPE_CLEARED = {"event": ("word", "until"), "number": ("moment", "method"), "taken": ("form",), "thing": ("same_as",)}
 
 
 def cleared_by_null(kind) -> tuple:
@@ -2310,7 +2314,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     log_results = {"lifts": with_next(with_held(RESULTS["log_lifts"], agent_text.HELD_WORDS), agent_text.NEXT_STEP_WORDS),
                    "cardio": RESULTS["log_cardio"]}
     log_results |= {kind: showing_notes(RESULTS[f"log_{kind}"], agent_text.ENTRY_NOTES_WORDS)
-                    for kind in ("bodyweight", "measurement", "food")} | {"climb": LogClimbResult, "taken": LogTakenResult}
+                    for kind in ("bodyweight", "measurement", "food")} | {"climb": LogClimbResult, "taken": LogTakenResult, "thing": LogTakenResult}
     log_results = {kind: with_worth_saying(with_ask_field(with_first_log(x, agent_text.FIRST_LOG_WORDS), agent_text.ASK_WORDS),
                                            agent_text.WORTH_SAYING_WORDS) for kind, x in log_results.items()}
     log_results |= {shape: with_first_log(x, agent_text.FIRST_LOG_WORDS) for shape, x in SHAPE_RESULTS.items()}

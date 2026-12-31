@@ -3584,11 +3584,14 @@ def written_strips(words: dict) -> dict:
     return {(mark, kind): f"{word} {mark}." for mark in ("saved", "restored") for kind, word in words.items()}
 
 
+# What a person tracks. It is no entry of a day, so its delete goes back to Today, with no Undo strip.
+THING = "thing"
+THING_WORDS = "Something you track"
 # The day page's strips after a write, by mark and value (section L, the strips table). A mark with no row
 # here shows no strip: saved=unchanged and saved=time_zone only make the page calm, and so does any value
 # the table does not name. deleted={kind}:{id} is the Undo strip, read by undo_target.
 DAY_STRIPS = {("saved", "confirmed"): "Estimate confirmed.", ("saved", "sets"): "Sets saved.",
-              ("deleted", "sets"): "Those sets are not saved.", **written_strips(PAGE_WORDS)}
+              ("deleted", "sets"): "Those sets are not saved.", ("deleted", THING): f"{THING_WORDS} deleted.", **written_strips(PAGE_WORDS)}
 
 
 def page_words() -> dict[str, str]:
@@ -4179,7 +4182,7 @@ async def delete_page(request: Request) -> Response:
     if kind == NOTE:  # a note's link page posts here too
         from app.context_web import delete_note
         return await delete_note(request, user, entry_id)
-    if kind not in PAGE_KINDS:
+    if kind not in PAGE_KINDS and kind != THING:
         return not_found_page(request)
     exits = await exits_of(request, user, kind, entry_id)
     result = await write(user, "delete_entry", services.delete_entry, user.id, kind, entry_id, "web", None, None,
@@ -4190,6 +4193,8 @@ async def delete_page(request: Request) -> Response:
         return too_many(request, result, exits.href)
     if failed(result):
         return not_found_page(request)
+    if kind == THING:
+        return exits.go(None, ("deleted", THING))
     return exits.go(result["entry"]["date"], ("deleted", entry_mark(kind, result)),
                     marked(CLIMBING_PAGE, "deleted", "1") if kind == CLIMB else None)
 
@@ -4663,17 +4668,18 @@ async def program_restore_page(request: Request) -> Response:
 
 # ---------------------------------------------------------------- the delete page (BACKLOG DELETE-LINK)
 
-# A climb's link page and its delete go back to the climbing page, which has no Undo strip, so its note names the assistant.
+# A climb's link page and its delete go back to the climbing page, which has no Undo strip, so its note names the assistant. So does
+# that of what a person tracks.
 CLIMB = "climb"
 CLIMBING_PAGE = "/settings/climbing"
-CLIMB_DELETE_NOTE = "Delete hides it. Your assistant can bring it back."
+NO_STRIP_NOTE = "Delete hides it. Your assistant can bring it back."
 # The page a delete through the assistant links to (links.delete_page): one entry, saved food, routine or program,
 # and a Delete button. Its form posts to that kind's own Delete, so the delete, its token, its key, its redirect and the
 # Undo strip after it are the ones the day page, Foods and Routines already have. Each kind by its table word: (its
 # name inside a line, where Keep it goes back to). The page only reads: a GET or HEAD never deletes.
 DELETE_PAGE_KINDS = {**{kind: (name, "day") for kind, name in KIND_NAMES.items()}, CLIMB: (KIND_NAMES[CLIMB], CLIMBING_PAGE),
                      SAVED_FOOD: (SAVED_FOOD_WORDS.lower(), "foods"), ROUTINE: (ROUTINE_WORDS.lower(), "routines"),
-                     PROGRAM: (PROGRAM_WORDS.lower(), "routines")}
+                     PROGRAM: (PROGRAM_WORDS.lower(), "routines"), THING: (THING_WORDS.lower(), "today")}
 DELETE_PAGE_NOTE = "Delete hides it. Undo on the next page brings it back."
 # A private note: its link page and its delete are the notes page's own
 # (context_web.note_delete_page and delete_note), and go back to it.
@@ -4734,9 +4740,9 @@ async def delete_entry_page(request: Request) -> Response:
     back_href = exits.href or (back if back == CLIMBING_PAGE else page_path(back) if back != "day"
                                else f"/day/{found['entry']['date']}")
     return page(request, "delete_entry.html", kind=kind, entry_id=found["id"], kind_name=name,
-                line=line, items=items, note=CLIMB_DELETE_NOTE if kind == CLIMB else DELETE_PAGE_NOTE,
+                line=line, items=items, note=NO_STRIP_NOTE if kind in (CLIMB, THING) else DELETE_PAGE_NOTE,
                 revision=found["entry"].get("revision"),
-                back=exits.back, back_href=back_href, current_tab="today" if back == "day" else "settings")
+                back=exits.back, back_href=back_href, current_tab="today" if back in ("day", "today") else "settings")
 
 
 # ---------------------------------------------------------------- the daily and weekly amounts, on Goals

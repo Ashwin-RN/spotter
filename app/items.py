@@ -584,6 +584,8 @@ def _row(d: Done, held: list, today, units) -> dict:
         row["note"] = _or(asked, "", NOTE_BYTES)
     if d.kind in (taken.KIND, Thing.public_kind) and "note" in d.out:  # whole, as what to do about a new name is its end
         row["note"] = d.out["note"]
+    if "new" in d.out:
+        row["new"] = d.out["new"]
     return row
 
 

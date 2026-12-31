@@ -113,7 +113,8 @@ EDIT = {
     "day": Shape((*_ENTRY, "date", "state", "notes")),
     "event": Shape((*_ENTRY, "date", "word", "until", "notes")),
     "number": Shape((*_ENTRY, "date", "word", "value", "moment", "method", "notes")),
-    "taken": Shape((*_ENTRY, "date", "notes", "details"), ("form",)),
+    "taken": Shape((*_ENTRY, "date", "notes", "details"), ("form", "holds", "per")),
+    "thing": Shape((*_ENTRY, "details"), ("name", "same_as", "follow", "form", "holds", "per")),
     "context": Shape((*_ENTRY, "text", "about", "lasts", "note_kind", "unsaid", "date", "state", "subject", "exercise",
                       "body_region", "for_date", "until")),
 }
@@ -160,6 +161,7 @@ NAMES = {
     "event": _EVERY,
     "number": _EVERY,
     "taken": _EVERY,
+    "thing": _EVERY[1:],
     "context": (("kind", "note_kind"), ("exercise", "movement"), ("text", "notes", "note"), ("date", "effective_on"),
                 ("entry_id", "id")),
     "figures": (("over", "period", "time", "timeframe", "time_frame", "time_range", "date_range", "range", "since", "last"),),
@@ -275,6 +277,7 @@ LISTS = {
 # A test's unit by its one name, where it is one of UNIT_WORDS. Any other goes on as it was sent (services/happened.py).
 LISTS["number"] |= {"moment": _list(shapes.MOMENTS), "unit": {
     said: unit for what in _ALONE for said, unit in _UNIT_OF[what].items() if unit != "st_lb"}}
+LISTS["thing"] = {"unit": {key(said): "g" for said in UNIT_WORDS["grams"]["g"]}}
 # Every field that is no closed list. kind at the top is read by its own words, above.
 NO_LIST = frozenset((
     "date", "notes", "allow_repeat", "key", "parts", "entry_id", "revision", "sets", "new_session", "session_id", "own",
@@ -284,7 +287,7 @@ NO_LIST = frozenset((
     "description", "kcal", "estimated",
     "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams",
     "text", "about", "unsaid", "body_region", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed", "word", "method",
-    "name", "count", "form", "holds", "per"))
+    "name", "count", "form", "holds", "per", "follow", "same_as"))
 
 
 def word(kind: str, field: str, value) -> str | None:
@@ -903,12 +906,13 @@ def details_of(kind) -> tuple | None:
 
 
 def named_otherwise(function: str, call: dict, name) -> bool:
-    """Whether a name is another name of a field the call's kind takes, so a null under it can mean that field."""
+    """Whether a name is another name of a field the call's kind takes, or one an edit takes in details, so a null under it can mean
+    that field."""
     kind = _kind_of(function, call.get("kind"))[1] if function in ("log", "edit_entry") else None
     if kind is None:
         return False
     read = _Call(function, kind, {})
-    if key(name) in read.names or read.said_at("top", name) is not None:
+    if function == "edit_entry" and name in EDIT[kind].details or key(name) in read.names or read.said_at("top", name) is not None:
         return True
     return _NUMBER_NAMES.get(key(name), (None,))[0] in {what for what, _ in read.measured}
 
@@ -969,7 +973,7 @@ def without_nulls(function: str, sent: dict, clears, holders=()) -> dict:
                 kept.setdefault(thing(name), name)
         kind = _kind_of(function, said)[1] if function == "edit_entry" else None
         own = EDIT[kind] if kind else Shape(())
-        whole = frozenset(_by_level(own.level)) | (set(own.details) & set(clears(said)))
+        whole = frozenset(_by_level(own.level)) | {key(name) for name in set(own.details) & set(clears(said))}
         of_a_set = SAID_OF_A_SET if kind == "lifts" else frozenset()
         return {name: value if value is None else _held(name, value, holders, whole if name == "details" else of_a_set)
                 for name, value in call.items()

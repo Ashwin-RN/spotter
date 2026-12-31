@@ -839,11 +839,11 @@ def test_restore_entry_publishes_undo_edit_and_no_allow_repeat_and_the_instructi
              if "kind" in t["inputSchema"]["properties"] and t["name"].endswith("_entry")}
     shared = "lift_session or lifts, bodyweight, measurement, food_entry or food, cardio_entry or cardio."
     # A climb and what was said of a day are entries like any other, and a goal's last change can be undone.
-    assert kinds == {"edit_entry": shared + " Or climb. Or day or event or number. Or taken. Leave out with items.",
-                     "delete_entry": shared + " Or saved_food, routine or program. Or climb. Or day or event or number. Or taken."
+    assert kinds == {"edit_entry": shared + " Or climb. Or day or event or number. Or taken or thing. Leave out with items.",
+                     "delete_entry": shared + " Or saved_food, routine or program. Or climb. Or day or event or number. Or taken or thing."
                                      " With about: context, or leave it out.",  # and C5c; the notebook, E1
                      "restore_entry": shared + " With undo_edit, saved_food too. Or routine or program, to bring back "
-                                               "a deleted one. Or climb. Or day or event or number. Or taken. With undo_edit, goal, routine or "
+                                               "a deleted one. Or climb. Or day or event or number. Or taken or thing. With undo_edit, goal, routine or "
                                                "program too: it undoes the last change. A goal's id comes from set_goal "
                                                "or get_figures, with show goals. Leave out with items."}
     assert tool["description"] == (
@@ -1637,7 +1637,7 @@ def test_every_kind_s_table_name_fits_the_version_s_kind_column():
     its first edit: SQLite does not hold a text column to its length."""
     width = EntryVersion.__table__.c.kind.type.length
     kinds = {*entries._deletable(), "goal"}  # a goal, a routine and the program keep their versions too
-    assert kinds == set(MODELS) | {"goal", "routine", "program", "climb", "day", "event", "number", "taken"}
+    assert kinds == set(MODELS) | {"goal", "routine", "program", "climb", "day", "event", "number", "taken", "thing"}
     assert width == 16 and all(len(kind) <= width for kind in kinds), kinds
 
 
