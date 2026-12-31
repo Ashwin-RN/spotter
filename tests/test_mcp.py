@@ -644,7 +644,7 @@ CONTEXT_FIELDS = {"context", "context_complete", "context_cursor", "context_filt
 GAINED = {
     "whoami": {"notes_note", "suggest_questions", "summary", "wants"}, "list_exercises": {"summary"}, "guide": {"summary"},
     "set_goal": {"revision", "summary"}, "get_progress": {"review", "climbing", "next_step", "wishes", *CONTEXT_FIELDS},
-    "get_log": {"before", "complete", "import_note", "standing", "next_step", "wishes"},
+    "get_log": {"before", "complete", "import_note", "standing", "next_step", "wishes", "tracked"},
     "edit_entry": {"revision", "day", "undo", "proposal", "expires_at", "results", "held"},
     "restore_entry": {"revision", "day", "undo", "proposal", "expires_at", "results"},
     "delete_entry": {"revision", "matches"}, "find_food": {"repeat"}, "save_food": {"revision"}, "save_routine": {"revision"},
