@@ -627,7 +627,6 @@ def test_a_failed_sign_in_is_not_calm(client, seam):
 # ---------------------------------------------------------------- the files the frame links
 
 FAVICONS = {"favicon.svg": "image/svg+xml", "favicon.ico": "image/", "apple-touch-icon.png": "image/png"}
-ICONS = sorted(p.name for p in (STATIC / "icons").iterdir())
 SVG_NS = "http://www.w3.org/2000/svg"
 
 
@@ -715,13 +714,6 @@ def test_the_favicons_are_clean():
     assert svg_clean((STATIC / "favicon.svg").read_text(encoding="utf-8")) == []
     assert (STATIC / "favicon.ico").read_bytes()[:4] == b"\x00\x00\x01\x00"  # an icon file's header
     assert (STATIC / "apple-touch-icon.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-
-
-@pytest.mark.parametrize("name", ICONS)
-def test_each_icon_is_clean_and_answers_200(client, name):
-    assert svg_clean((STATIC / "icons" / name).read_text(encoding="utf-8")) == []
-    r = client.get(f"/static/icons/{name}")
-    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
 
 
 def test_a_dirty_svg_is_caught():

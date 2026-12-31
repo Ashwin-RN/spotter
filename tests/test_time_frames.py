@@ -7,7 +7,6 @@ new. Each other frame draws the entries whose effective date falls in its days, 
 
 import json
 import re
-import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 
 import pytest
@@ -21,8 +20,6 @@ from app.services import progress as progress_data
 from evals.four_weeks import four_weeks
 
 from .signed_in import facts, lift, main, panel, panels, row, rows, text, weight_line
-from .test_charts import SVG, parsed
-from .test_css import CSS_PATH, Sheet
 from .test_head_writes import every_row
 from .test_pages_text import entered_notes, entered_text, names_of, page_findings, step_4_findings
 from .test_units_pages import KG_OR_KM, set_units, svg_text, visible
@@ -88,11 +85,6 @@ def edges(person):
     return person
 
 
-def svg_of(page: str, element_id: str) -> str | None:
-    found = re.search(rf'<svg[^>]*\bid="{element_id}".*?</svg>', page, re.S)
-    return found.group(0) if found else None
-
-
 def weight_panel(page: str):
     held = panel(page, "Body weight")
     assert held is not None, panels(page)
@@ -137,12 +129,6 @@ def undrawn(page: str) -> bool:
 
 def figure(value, quantity: str, units=None) -> str:
     return formatting.show(value, quantity, page=True, units=units).replace(NB, " ")
-
-
-def dots(page: str, element_id: str) -> list[str]:
-    """Each dot's title in a lift's chart, in drawn order: "Tue 10 Nov: 80 kg"."""
-    root = ET.fromstring(svg_of(page, element_id))
-    return [c.find(f"{SVG}title").text for c in root.iter(f"{SVG}circle")]
 
 
 def nav_links(node) -> list[tuple]:
@@ -621,17 +607,6 @@ def test_framed_pages_keep_the_page_rules(client, person):
 
 # ---------------------------------------------------------------- long frames stay inside the canvas
 
-def inside(root) -> None:
-    """Every dot and every line point inside the viewBox."""
-    _, _, width, height = (float(v) for v in root.get("viewBox").split())
-    for c in root.iter(f"{SVG}circle"):
-        assert 0 <= float(c.get("cx")) <= width and 0 <= float(c.get("cy")) <= height
-    for line in root.iter(f"{SVG}polyline"):
-        for xy in line.get("points").split():
-            x, y = (float(v) for v in xy.split(","))
-            assert 0 <= x <= width and 0 <= y <= height
-
-
 def weigh_daily(uid: int, days: int) -> None:
     """A weigh-in every day for days, ending today, written as rows: logging takes the last 2 years only."""
     with db.session_scope() as s:
@@ -698,44 +673,6 @@ def test_a_head_on_a_framed_page_answers_as_get_and_writes_nothing(client, edges
         r = client.head(path)
         assert r.status_code == want == 200 and r.content == b""
         assert every_row() == before
-
-
-def test_the_body_weight_cards_head_wraps_so_five_links_fit_a_phone():
-    """The head holds the title and the five links; at 320 px they do not fit on one line."""
-    css = Sheet(CSS_PATH.read_text(encoding="utf-8"))
-    assert css.value(".bw-card .card-head", "flex-wrap") == "wrap"
-    assert css.value(".card-head", "display") == "flex"
-
-
-def test_the_two_frame_controls_fit_one_row_at_320_px_and_goals_keep_theirs():
-    """At 320 px a card holds 248 px. Measured on the build before this rule, the links with 16 px side padding
-    were 56, 54, 54, 51 and 52 px wide (their words and border 24, 22, 22, 19 and 20), with an 8 px gap: 299 px, so
-    All wrapped. With 8 px padding each link is held at its 44 px minimum, and a 4 px gap: 236 px, one row.
-    The drawn chip (drawn-chart-card.md): its 1.5 px border is 1 px wider than those links' 1 px, and the picked one
-    carries a 9 px tick and a 4 px gap. With any one picked the row is at most 246 px at 320 px, one row; from a
-    370 px screen (298 px in the card) the drawing's 14 px padding and 8 px gap, at most 297 px."""
-    css = Sheet(CSS_PATH.read_text(encoding="utf-8"))
-    for card in (".bw-card", ".chart-card"):
-        assert css.value(f"{card} .segments", "gap") == "4px"
-        assert css.value(f"{card} .segments a", "padding") == "0 8px"
-        assert css.value(f"{card} .segments a", "justify-content") == "center"
-    assert css.value(".segments", "gap") == "8px" and css.value(".segments a", "padding") == "0 16px"
-    assert css.value(".segments a", "min-width") == css.value(".segments a", "min-height") == "44px"
-    widths = [max(44, words + 2 * 8) for words in (24, 22, 22, 19, 20)]
-    assert widths == [44] * 5 and sum(widths) + 4 * 4 <= 320 - 72
-    tick = '.bw-card .segments a[aria-current="true"]::before'
-    assert (css.value(tick, "width"), css.value(".bw-card .segments a", "gap")) == ("9px", "4px")
-    assert css.value(".bw-card .segments a", "border") == "1.5px solid var(--line-strong)"
-    wide = ("@media (min-width: 370px)",)
-    for card in (".bw-card", ".chart-card"):
-        assert css.value(f"{card} .segments", "gap", wide) == "8px"
-        assert css.value(f"{card} .segments a", "padding", wide) == "0 14px"
-    drawn = [words + 1 for words in (24, 22, 22, 19, 20)]
-    for picked in range(5):
-        tight = [max(44, w + 2 * 8 + (9 + 4 if i == picked else 0)) for i, w in enumerate(drawn)]
-        assert sum(tight) + 4 * 4 <= 320 - 72
-        roomy = [max(44, w + 2 * 14 + (9 + 4 if i == picked else 0)) for i, w in enumerate(drawn)]
-        assert sum(roomy) + 4 * 8 <= 370 - 72
 
 
 def test_frame_words_come_through_formatting():

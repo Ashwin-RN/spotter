@@ -1,14 +1,7 @@
 """Inline SVG charts for the web pages. Pure functions: a service's figures in, markup out, and a goal's quantity
 asked of the service that sets it (goals.goal_quantity).
 
-  chart_svg(chart)                    a lift's estimated max over time, its goal line and projection
-  bodyweight_svg(chart)               Progress: weigh-ins, the smoothed trend, the goal line
-  weight_small_svg(series, today)     Today's chart card: the smoothed weight over 4 weeks, no axis
-  weight_sheet_svg(series, today)     the Weight sheet: the same line, three labelled grid lines
-  eaten_small_svg(days, today)        Today's chart card: a bar a day for 7 days, the calorie target
-  eaten_sheet_svg(days, today)        the Calories sheet: seven bars, each with its kcal and weekday
   goal_svg(goal, today)               Goals: the plan line, the actual line, the projection, today
-  limit_svg(limit, today)             Goals: the actual line against one limit, or the band between two
   pace_svg(sessions, activity, today) an activity's page: a dot per session with its pace
 
 and, for the page a link opens, three that take what app/pieces.py's Reads hold (see "the page of a link" below):
@@ -19,10 +12,6 @@ and, for the page a link opens, three that take what app/pieces.py's Reads hold 
                                       of dots for each side, else a bar for each
   body_figure(groups, title)          the words and the shades of the body in _figure.html
 
-The two framed charts (chart_svg, bodyweight_svg) also draw graph paper under the plot and the slider at rest
-(contract drawn-chart-card.md): a thin line at the latest point and its read-out above the plot, the goal's
-words ending short of that line.
-
 Units (contract units.md R17). Each chart of a weight, a distance or a pace takes units, the person's (None is kg
 and km), and is drawn in the shown unit: every point, the goal line and the projection are placed by
 formatting.convert, the tick lists are the same (KG_STEPS serves lb), and every label is in that unit. A tick is
@@ -30,12 +19,12 @@ already a number in the shown unit, so its label is show(unit=False) with no uni
 show(stored, units=units), never a converted number. A goal of a weight takes its word from unit_word, never from
 its stored unit, which stays "kg".
 
-What was going on then (app/marks.py) is under the data of every framed chart and strip that is handed spells, with its
+What was going on then (app/marks.py) is under the data of every strip that is handed spells, with its
 words over the plot and after the drawing.
 
-The data comes from app.services: progress (lift_chart, bodyweight_chart), get_trends, get_days,
-goal_charts and get_cardio. Every chart is one <svg> with role="img", a <title> and a <desc> that state
-its figures, so it reads without the picture. Text from the data is escaped. Colours, strokes, text
+The data comes from app.services: goal_charts and get_cardio. Every chart is one <svg> with
+role="img", a <title> and a <desc> that state its figures,
+so it reads without the picture. Text from the data is escaped. Colours, strokes, text
 sizes and motion come from the stylesheet, through the class names: no style attribute, no script, no
 outside reference. Every series line carries pathLength="1", which the stylesheet draws in once on load.
 
@@ -48,7 +37,7 @@ What each is drawn from, such as the stretches of a line and the two ends of its
 chat asks too. A stretch of one day is a dot.
 
 Text never leaves the canvas. Each margin is worked out from the widest label it holds, at the text
-size the stylesheet sets on a phone (AXIS, SMALL_AXIS chart units), the largest a chart's text is
+size the stylesheet sets on a phone (AXIS chart units), the largest a chart's text is
 drawn at in its own units. A label is placed by its estimated width, and labels that would collide give
 way, the latest keeping its own.
 """
@@ -61,17 +50,15 @@ from fractions import Fraction
 
 from markupsafe import Markup, escape
 
-from app import around, chance, formatting, inside, marks, pieces
+from app import around, formatting, inside, marks, pieces
 from app.plots import (  # noqa: F401 - LEAST_CHANGES, _with_unit and body_figure are asked for here
     LEAST_CHANGES, _covers, _date, _figure, _first_up, _group, _line, _plain, _strip_rows, _usual, _with_unit, body_figure)
 from app.services import goals
 
 SVG_NS = "http://www.w3.org/2000/svg"
 
-# Text size in chart units: the stylesheet's svg.chart .axis and svg.chart.small .axis on a phone, the
-# largest any chart text is drawn at. tests/test_css.py holds the stylesheet to these.
+# Text size in chart units: the largest any chart text is drawn at.
 AXIS = 15
-SMALL_AXIS = 30
 # The room a label is given is what it takes in DM Sans, and at least this for a character of each kind, in ems, so none is
 # crowded. Text set at 600 and up is a little wider.
 EMS = {"digit": 0.6, "narrow": 0.4, "upper": 0.71, "lower": 0.58, "wide": 0.94}
@@ -92,7 +79,6 @@ GAP = 6   # between a label and what it labels, and between two labels
 # quantity's shown step; a time in whole seconds. Past the end of a list, the steps go on growing.
 KG_STEPS = (0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100)
 WHOLE_STEPS = (1, 2, 5, 10, 20, 50, 100)
-LIFT_STEPS = (1, 2, 2.5, 5, 10, 20, 25, 50, 100)
 SECOND_STEPS = tuple(s / 60 for s in (1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 1200))
 STEPS = {"bodyweight_derived": KG_STEPS, "estimated_max": KG_STEPS, "cm": KG_STEPS, "bpm": WHOLE_STEPS,
          "goal_time": SECOND_STEPS, "pace": SECOND_STEPS, "reps": WHOLE_STEPS, "km": KG_STEPS,
@@ -178,15 +164,6 @@ def _ticks(lo: float, hi: float, steps: tuple, most: int = MOST_TICKS) -> list[f
     return [lo, hi]
 
 
-def _three_ticks(lo: float, hi: float, steps: tuple) -> list[float]:
-    """Exactly three scale marks, evenly spaced, enclosing lo to hi: the finest step that reaches."""
-    for step in _steps(steps):
-        start = math.floor(min(lo, hi) / step + 1e-9) * step
-        if start + 2 * step >= max(lo, hi) - 1e-9:
-            return [round(start + n * step, 6) for n in range(3)]
-    return [lo, (lo + hi) / 2, hi]
-
-
 def _scale(lo: float, hi: float, top: float, bottom: float):
     """value -> y, with lo at the bottom and hi at the top."""
     span = (hi - lo) or 1.0
@@ -258,19 +235,8 @@ def _points(pairs) -> str:
     return " ".join(f"{_c(x)},{_c(y)}" for x, y in pairs)
 
 
-def _box_of(text: str, x: float, y: float, anchor: str = "start", bold: bool = True) -> tuple:
-    """A label's box (left, right, top, bottom) at AXIS size, as it is written: its left edge, or its right with
-    anchor "end"."""
-    w = text_width(text, AXIS, bold)
-    left = x - w if anchor == "end" else x
-    return left, left + w, y - 0.75 * AXIS, y + 0.25 * AXIS
-
-
 def _apart(a: tuple, b: tuple) -> bool:
     return a[1] <= b[0] or b[1] <= a[0] or a[3] <= b[2] or b[3] <= a[2]
-
-
-PAPER_MAX = 40  # a paper square is at most this tall, in chart units
 
 
 def _drawn(out: list[str], runs: list, cls: str = "series") -> None:
@@ -278,185 +244,12 @@ def _drawn(out: list[str], runs: list, cls: str = "series") -> None:
     out += [f'<polyline class="{cls}" pathLength="1" points="{_points(run)}" />' for run in runs if len(run) > 1]
 
 
-def _paper(out: list[str], ticks: list, y, left: float, right: float) -> None:
-    """Graph paper under the plot, drawn by the chart so it lines up: a row line on every key and evenly between
-    keys, columns of the nearest width that fills the plot exactly, so no square is cut at an edge."""
-    top, bottom = y(ticks[-1]), y(ticks[0])
-    gap = (bottom - top) / (len(ticks) - 1)
-    pitch = gap
-    while pitch > PAPER_MAX:  # the gap between keys, halved until a square fits
-        pitch /= 2
-    rows = round((bottom - top) / pitch)
-    cols = max(1, round((right - left) / pitch))
-    step = (right - left) / cols
-    d = [f"M{_c(left)} {_c(top + i * pitch)}H{_c(right)}" for i in range(rows + 1)]
-    d += [f"M{_c(left + j * step)} {_c(top)}V{_c(bottom)}" for j in range(cols + 1)]
-    out.append(f'<path class="paper" d="{"".join(d)}" />')
-
-
-def _framed(element_id: str, title: str, desc: str, size: tuple[int, int, int], ticks: list, labels: list[str], x, y,
-            left: float, right: float, then: "marks.Marks") -> list[str]:
-    """A framed drawing of a line over dates, opened: its paper, what was going on then, and the grid with its keys, all of
-    it under the data. size: its width, its height and the foot of its plot. then: marks.over's, which _shut says in words."""
-    width, height, bottom = size
-    plot = marks.Plot(x, left, right, width)
-    heads, high = marks.heads(then, plot, width, AXIS)
-    out = _svg_open(element_id, title, desc, width, height, over=high)
-    _paper(out, ticks, y, left, right)
-    out += [*heads, *marks.under(then, plot, 0, bottom)]
-    _grid(out, ticks, labels, y, left, right)
-    return out
-
-
-def _shut(out: list[str], then: "marks.Marks") -> Markup:
-    """A framed drawing closed, with what was going on then in words after it."""
-    return _close(out) + marks.words(then)
-
-
-READOUT_GAP = 8  # the goal's words end this far short of the slider's line
-
-
-def _readout(text: str, at_x: float, left: float, width: float, baseline: float) -> tuple:
-    """The slider's read-out at rest: its words centred over the latest point's x where they fit, held between the
-    plot's left edge (so it never meets the tick labels) and 8 units inside the canvas' right edge. Its box."""
-    w = text_width(text, AXIS, bold=True)
-    x0 = min(max(at_x - w / 2, left), width - 2 * ROOM - w)  # clear of the edge, halo included
-    return _box_of(text, x0, baseline)
-
-
-def _rest(out: list[str], text: str, at_x: float, box: tuple, bottom: float) -> None:
-    """The slider at rest: the read-out's words, and a thin line from under them down to the lowest key."""
-    out.append(f'<line class="scrub" x1="{_c(at_x)}" x2="{_c(at_x)}" y1="{_c(box[3] + 2)}" y2="{_c(bottom)}" />')
-    # Anchored where the words were held, so smaller text on a laptop stays by the line: centred on it, or with
-    # the box's edge that the clamp set.
-    mid = (box[0] + box[1]) / 2
-    if abs(mid - at_x) < 0.01:
-        cls, x = "readout mid", at_x
-    elif mid < at_x:
-        cls, x = "readout end", box[1]
-    else:
-        cls, x = "readout", box[0]
-    out.append(f'<text class="{cls}" x="{_c(x)}" y="{_c(box[3] - 0.25 * AXIS)}">{escape(text)}</text>')
-
-
-def _goal_words(out: list[str], words: str, y_line: float, above: float, at_x: float, left: float, right: float,
-                readout: tuple, then: "marks.Marks") -> None:
-    """The goal line's words, ending READOUT_GAP short of the slider's line at the latest point. Where they would
-    pass the plot's left edge, they start READOUT_GAP past the line instead, or, with no room there either, end at
-    the plot's right edge. Above the goal line, or under it where they would meet the read-out (a goal on the top
-    key). On a chart with marks they are on-mark: a paper edge, as the read-out's, stops a mark's line at them."""
-    w = text_width(words, AXIS, bold=True)
-    if at_x - READOUT_GAP - w >= left:
-        x, anchor = at_x - READOUT_GAP, "end"
-    elif at_x + READOUT_GAP + w <= right:
-        x, anchor = at_x + READOUT_GAP, "start"
-    else:
-        x, anchor = right, "end"
-    y = y_line - above
-    halo = 0.15 * AXIS  # the read-out's paper edge reaches this far past its words
-    held = (readout[0] - halo, readout[1] + halo, readout[2] - halo, readout[3] + halo)
-    if not _apart(_box_of(words, x, y, anchor), held):
-        y = y_line + 0.75 * AXIS + above
-    cls = "goal-label" + " end" * (anchor == "end") + " on-mark" * bool(then.shown)
-    out.append(f'<text class="{cls}" x="{_c(x)}" y="{_c(y)}">{escape(words)}</text>')
-
-
 def _goal_weight(value, units=None) -> str:
     """A goal's target weight, as entered, in the person's unit: "100 kg", "220.45 lb"."""
     return _figure(formatting.show(value, "weight_target", units=units), formatting.unit_word("weight", units))
 
 
-# ---------------------------------------------------------------- a lift: estimated max over time
-
-LIFT_W, LIFT_H = 360, 200
-LIFT_TOP, LIFT_BOTTOM = 30, 166
-
-
-def chart_svg(chart: dict | None, element_id: str = "progress-chart", today: date | None = None,
-              units=None, spells=()) -> Markup:
-    """Estimated max per session for one lift, a horizontal goal line at the target, and the
-    projection as a dotted line from the latest point to the projected value at the goal date. A lift
-    page's chart card. units: the person's; the chart is drawn in its weight unit. spells: services/spells.py's of the
-    person, what was going on then.
-
-    chart: {lift, points [{date, value}], latest {date, value}, breaks [date], goal {target_kg, target_date, status,
-    projected, projected_date, projected_range} | None}, or None (renders nothing). It draws a projection where the goal's
-    card does (_projection_end), and with none the desc names none. A projection far outside the data is held inside the plot instead of
-    stretching it; the desc keeps its figure.
-    """
-    if not chart or not chart.get("points"):
-        return Markup("")
-    def shown(v: float) -> float:  # a stored kg in the unit the chart is drawn in
-        return formatting.convert(v, "estimated_max", units)
-
-    raw = [(_date(p["date"]), float(p["value"])) for p in chart["points"]]
-    today = _date(today) if today else max(d for d, _ in raw)
-    pts = sorted(((_on(d, today), shown(v), d, v) for d, v in raw), key=lambda p: p[0])
-    goal = chart.get("goal") or None
-    stored_target = float(goal["target_kg"]) if goal and goal.get("target_kg") is not None else None
-    target = shown(stored_target) if stored_target is not None else None
-    goal_date = _date(goal["target_date"]) if goal and goal.get("target_date") else None
-    projected = shown(float(goal["projected"])) if goal and goal.get("projected") is not None else None
-
-    # A line only where the goal's own card draws one, and only with a day of it past the latest session.
-    drawn = projected is not None and goal_date is not None and goal_date > pts[-1][0] \
-        and _projection_end(goal, today, goal_date) is not None
-    first = pts[0][0]
-    last = max([pts[-1][0]] + ([goal_date] if drawn else []))
-    # The y-range comes from the sessions and the target; a wild projection is held inside it, not followed.
-    runs, (lo, hi) = _line(pts, chance.small("lift", _usual(pts)), () if target is None else (target,),
-                           chart.get("breaks") or ())
-    pad = (hi - lo) * 0.1
-    ticks = _ticks(max(0.0, lo - pad), hi + pad, LIFT_STEPS)
-    labels = _tick_labels(ticks, "estimated_max", formatting.unit_word("weight", units))
-    left, right = _margin(labels), LIFT_W - ROOM
-    if drawn:
-        projected = min(max(projected, ticks[0]), ticks[-1])
-    y = _scale(ticks[0], ticks[-1], LIFT_TOP, LIFT_BOTTOM)
-    x = _dates(first, last, left + 6, right - 6)
-
-    latest = chart["latest"]
-    n = len(pts)
-    span = (f"on {formatting.day(raw[0][0], today)}" if n == 1 else
-            f"from {formatting.day(raw[0][0], today)} to {formatting.day(raw[-1][0], today)}")
-    desc = (f"{_count(n, 'session', 'sessions')} {span}. "
-            f"Latest {formatting.show(latest['value'], 'estimated_max', units=units)} on "
-            f"{formatting.day(latest['date'], today)}.")
-    if goal:
-        desc += (f" Goal {_goal_weight(goal['target_kg'], units)} by {formatting.day(goal['target_date'], today)}: "
-                 f"{goal['status']}")
-        desc += f", projected {formatting.show(goal['projected'], 'estimated_max', units=units)}." if drawn else "."
-    then = marks.over(spells, first, last, today)
-    out = _framed(element_id, f"Estimated max over time: {chart['lift']}", desc, (LIFT_W, LIFT_H, LIFT_BOTTOM), ticks, labels,
-                  x, y, left, right, then)
-    axis_x = _dates(first, last, left, right)
-    _end_dates(out, (first, axis_x(first)), (last, axis_x(last)), LIFT_H - 8, LIFT_W, today)
-    # The slider at rest at the latest session, wherever it stands: with a dated goal the plot runs on past it.
-    at_x = x(pts[-1][0])
-    said = (f"{formatting.show(pts[-1][3], 'estimated_max', units=units)}, "
-            f"{formatting.day(pts[-1][2], today)}")
-    readout = _readout(said, at_x, left, LIFT_W, LIFT_TOP - 8)
-    if target is not None:
-        out.append(f'<line class="goal" x1="{_c(left)}" x2="{_c(right)}" y1="{_c(y(target))}" y2="{_c(y(target))}" />')
-        _goal_words(out, f"Goal {_goal_weight(stored_target, units)}", y(target), 6, at_x, left, right, readout, then)
-    _rest(out, said, at_x, readout, y(ticks[0]))
-    if drawn:
-        out.append(f'<line class="projection" x1="{_c(x(pts[-1][0]))}" y1="{_c(y(pts[-1][1]))}" '
-                   f'x2="{_c(x(goal_date))}" y2="{_c(y(projected))}" stroke-dasharray="1 6" />')
-    _drawn(out, [[(x(p[0]), y(p[1])) for p in run] for run in runs])
-    for i, (d, v, real, stored) in enumerate(pts):
-        kind, r = ("dot is-latest", 4) if i == n - 1 else ("dot", 3)
-        out.append(f'<circle class="{kind}" cx="{_c(x(d))}" cy="{_c(y(v))}" r="{r}"><title>'
-                   f'{formatting.day(real, today)}: {formatting.show(stored, "estimated_max", units=units)}'
-                   '</title></circle>')
-    return _shut(out, then)
-
-
 # ---------------------------------------------------------------- Progress: body weight
-
-BW_W, BW_H = 360, 214
-BW_TOP, BW_BOTTOM = 30, 172
-
 
 def weighed(chart: Mapping, today: date, units=None, on=formatting.day) -> tuple[str, list[str]]:
     """A body weight chart's weigh-ins in words (chart: progress.bodyweight_chart's): how many there are, from which day to which,
@@ -473,270 +266,6 @@ def weighed(chart: Mapping, today: date, units=None, on=formatting.day) -> tuple
             f"{on(latest['date'], today)}.")
     return said, [formatting.show(p["kg"], "bodyweight_derived" if weekly else "weigh_in", units=units)
                   + (f", average of {formatting.show(n, 'count')}" if n > 1 else "") for p, n in zip(points, held)]
-
-
-def bodyweight_svg(chart: dict | None, element_id: str = "bodyweight-chart", today: date | None = None,
-                   units=None, spells=()) -> Markup:
-    """A red dot per weigh-in, the latest larger, the smoothed trend as a line, labelled grid lines in whole kg (or whole lb),
-    the first and last date, and a horizontal goal line at the target. Progress' Body weight card.
-
-    chart: progress.bodyweight_chart: {points [{date, kg, smoothed[, weigh_ins]}], latest {date, kg}, breaks [date], goal
-    {target_kg, target_date} | None}, or None. Renders nothing under two weigh-ins. The line joins each point's
-    smoothed value; points without one are left out of the line, and a line needs two. A point with weigh_ins is the
-    average of that many, and is said as one: the count in the desc is of weigh-ins, never of days. spells: as chart_svg's.
-    """
-    if not chart or len(chart.get("points") or []) < (1 if chart.get("daily") else 2):
-        return Markup("")
-    def shown(v: float) -> float:  # a stored kg in the unit the chart is drawn in
-        return formatting.convert(v, "weigh_in", units)
-
-    raw = [(_date(p["date"]), float(p["kg"]), p.get("smoothed")) for p in chart["points"]]
-    today = _date(today) if today else max(d for d, _, _ in raw)
-    desc, figures = weighed(chart, today, units)
-    rows = sorted(((_on(d, today), kg, sm, d, words) for (d, kg, sm), words in zip(raw, figures)), key=lambda r: r[0])
-    pts = [(d, shown(kg), real, words) for d, kg, _, real, words in rows]
-    smooth = [(d, shown(float(sm)), float(sm)) for d, _, sm, _, _ in rows if sm is not None]
-    goal = chart.get("goal") or None
-    stored_target = float(goal["target_kg"]) if goal and goal.get("target_kg") is not None else None
-    target = shown(stored_target) if stored_target is not None else None
-    first, last = pts[0][0], pts[-1][0]
-    beside = [v for _, v, _, _ in pts] + ([target] if target is not None else [])
-    runs, ends = _line(smooth, chance.small("weight", _usual(pts)), beside, chart.get("breaks") or ())
-    ticks = _ticks(*ends, WHOLE_STEPS)
-    labels = _tick_labels(ticks, "bodyweight_derived", formatting.unit_word("weight", units))
-    left, right = _margin(labels), BW_W - ROOM
-    y = _scale(ticks[0], ticks[-1], BW_TOP, BW_BOTTOM)
-    x = _dates(first, last, left + 6, right - 6)
-
-    if len(smooth) > 1:
-        desc += (" The line is the smoothed trend, now "
-                 f"{formatting.show(smooth[-1][2], 'bodyweight_derived', units=units)}.")
-    if target is not None:
-        desc += f" Goal {_goal_weight(stored_target, units)}" + (
-            f" by {formatting.day(goal['target_date'], today)}." if goal.get("target_date") else ".")
-    then = marks.over(spells, first, last, today)
-    out = _framed(element_id, "Body weight over time", desc, (BW_W, BW_H, BW_BOTTOM), ticks, labels, x, y, left, right, then)
-    axis_x = _dates(first, last, left, right)
-    _end_dates(out, (first, axis_x(first)), (last, axis_x(last)), BW_H - 8, BW_W, today)
-    at_x = x(pts[-1][0])
-    said = f"{pts[-1][3]}, {formatting.day(pts[-1][2], today)}"
-    readout = _readout(said, at_x, left, BW_W, BW_TOP - 8)
-    if target is not None:
-        out.append(f'<line class="goal" x1="{_c(left)}" x2="{_c(right)}" y1="{_c(y(target))}" y2="{_c(y(target))}" />')
-        _goal_words(out, f"Goal {_goal_weight(stored_target, units)}", y(target), 7, at_x, left, right, readout, then)
-    _rest(out, said, at_x, readout, y(ticks[0]))
-    for i, (d, v, real, words) in enumerate(pts):
-        kind, r = ("dot weigh-in is-latest", 4) if i == len(pts) - 1 else ("dot weigh-in", 3)
-        out.append(f'<circle class="{kind}" cx="{_c(x(d))}" cy="{_c(y(v))}" r="{r}"><title>'
-                   f'{formatting.day(real, today)}: {words}'
-                   '</title></circle>')
-    _drawn(out, [[(x(p[0]), y(p[1])) for p in run] for run in runs], "series smoothed")
-    return _shut(out, then)
-
-
-# ---------------------------------------------------------------- Today: the smoothed weight, 4 weeks
-
-def _smoothed(series, today: date, units=None) -> list[tuple[date, float, date, float]]:
-    """(drawn date, smoothed in the shown unit, real date, smoothed as stored), in drawn order: a point after
-    today counts as today."""
-    rows = [(_on(_date(p["date"]), today), formatting.convert(float(p["smoothed"]), "bodyweight_derived", units),
-             _date(p["date"]), float(p["smoothed"]))
-            for p in series or [] if p.get("smoothed") is not None]
-    return sorted(rows, key=lambda r: r[0])
-
-
-def _weight_desc(line, today: date, units=None) -> str:
-    (_, _, d1, v1), (_, _, d2, v2) = line[0], line[-1]
-    return (f"Smoothed body weight over the last 4 weeks, from "
-            f"{formatting.show(v1, 'bodyweight_derived', units=units)} on {formatting.day(d1, today)} to "
-            f"{formatting.show(v2, 'bodyweight_derived', units=units)} on {formatting.day(d2, today)}.")
-
-
-def _weight_line(out: list[str], runs: list, x, y, base: float, r: float) -> None:
-    """Today's smoothed weight: each stretch with the area under it, down to base (decorative: the line carries the
-    figures), a dot for a stretch of one, and the end dot, of radius r."""
-    placed = [[(x(p[0]), y(p[1])) for p in run] for run in runs]
-    for run in placed:
-        if len(run) > 1:
-            under = " ".join(f"L{_c(at)},{_c(up)}" for at, up in run)
-            out.append(f'<path class="area" d="M{_c(run[0][0])},{_c(base)} {under} L{_c(run[-1][0])},{_c(base)} Z" />')
-        elif run is not placed[-1]:
-            out.append(f'<circle class="dot" cx="{_c(run[0][0])}" cy="{_c(run[0][1])}" r="{_c(r / 2)}" />')
-    _drawn(out, placed, "series smoothed")
-    end = placed[-1][-1]
-    out.append(f'<circle class="dot end-dot" cx="{_c(end[0])}" cy="{_c(end[1])}" r="{_c(r)}" />')
-
-
-SMALL_W, SMALL_WEIGHT_H = 320, 132
-
-
-def weight_small_svg(series: list | None, today: date, element_id: str = "chart-weight-4w", units=None,
-                     breaks=()) -> Markup:
-    """The Today chart card "Weight": the smoothed line over the last 28 days, the area under it and
-    the end dot. No axis.
-
-    series: get_trends bodyweight.series, [{date, kg, smoothed}], the weigh-ins of the last 28 days,
-    oldest first. Empty under two smoothed points: the page says "No weigh-ins in the last 28 days."
-    or "One weigh-in in the last 28 days. The chart starts from the second one.", or of several on one day,
-    "2 weigh-ins in the last 28 days, all on one day. The chart starts from the second day."
-    breaks: get_days' weight_breaks.
-    """
-    today = _date(today)
-    line = _smoothed(series, today, units)
-    if len(line) < 2:
-        return Markup("")
-    runs, ends = _line(line, chance.small("weight", _usual(line)), breaks=breaks)
-    y = _scale(*ends, 23, 101)
-    x = _dates(line[0][0], line[-1][0], 8, SMALL_W - 8)
-    out = _svg_open(element_id, "Weight, last 4 weeks", _weight_desc(line, today, units), SMALL_W, SMALL_WEIGHT_H,
-                    small=True)
-    _weight_line(out, runs, x, y, SMALL_WEIGHT_H - 4, 7)
-    return _close(out)
-
-
-SHEET_W, SHEET_WEIGHT_H = 360, 176
-SHEET_TOP, SHEET_BOTTOM = 16, 146
-
-
-def weight_sheet_svg(series: list | None, today: date, element_id: str = "chart-weight-sheet",
-                     units=None, breaks=()) -> Markup:
-    """The Weight sheet's "Smoothed weight": the same line and area, three labelled grid lines, the
-    first and last date. series, breaks and the empty case as weight_small_svg."""
-    today = _date(today)
-    line = _smoothed(series, today, units)
-    if len(line) < 2:
-        return Markup("")
-    runs, ends = _line(line, chance.small("weight", _usual(line)), breaks=breaks)
-    ticks = _three_ticks(*ends, KG_STEPS)
-    labels = _tick_labels(ticks, "bodyweight_derived", formatting.unit_word("weight", units))
-    left, right = _margin(labels), SHEET_W - ROOM
-    y = _scale(ticks[0], ticks[-1], SHEET_TOP, SHEET_BOTTOM)
-    x = _dates(line[0][0], line[-1][0], left, right - 4)
-    out = _svg_open(element_id, "Weight, last 4 weeks", _weight_desc(line, today, units), SHEET_W, SHEET_WEIGHT_H)
-    _grid(out, ticks, labels, y, left, right)
-    _end_dates(out, *((day, x(day)) for day in (line[0][0], line[-1][0])), SHEET_WEIGHT_H - 6, SHEET_W, today)
-    _weight_line(out, runs, x, y, SHEET_BOTTOM, 4)
-    return _close(out)
-
-
-# ---------------------------------------------------------------- Today: eaten a day, 7 days
-# A day has food when its kcal is not null (E2): 0 kcal is food. A bar is drawn only above 0.
-
-def _week(days: list | None) -> list[tuple[date, int | None]]:
-    """The last 7 of get_days' days, as (date, kcal or None), oldest first."""
-    return [(_date(d["date"]), d.get("kcal")) for d in (days or [])[-7:]]
-
-
-def _has_food(week) -> bool:
-    return any(kcal is not None for _, kcal in week)
-
-
-def _goal_spans(days: list | None, target: float | None) -> list[tuple[int, int, float | None]]:
-    """(first, last, the calorie target) of each stretch of the 7 days with one target, by their places. A day carries
-    its own target_kcal once the target changed (trends.get_days); one that does not has today's, target."""
-    had = [(day or {}).get("target_kcal", target) for day in (days or [])[-7:]]
-    spans: list = []
-    for n, kcal in enumerate([target] * (7 - len(had)) + had):
-        if spans and spans[-1][2] == kcal:
-            spans[-1] = (spans[-1][0], n, kcal)
-        else:
-            spans.append((n, n, kcal))
-    return spans
-
-
-def _eaten_desc(week: list[tuple[date, int | None]], today: date, target: float | None, spans=()) -> str:
-    said = ["Calories eaten each day, last 7 days."]
-    for d, kcal in week:
-        said.append(f"{formatting.day(d, today)}: " + (formatting.show(kcal, "kcal") if kcal is not None
-                                                        else "no food logged") + ".")
-    if len(spans) > 1:  # the target changed in these days: each stretch by its last day
-        was = [formatting.show(kcal, "kcal") if kcal else "none" for _, _, kcal in spans]
-        said.append("Calorie target " + ", then ".join(
-            [f"{text} to {formatting.day(week[last][0], today)}" for (_, last, _), text in zip(spans[:-1], was)]
-            + [was[-1]]) + ".")
-    elif target is not None:
-        said.append(f"Calorie target {formatting.show(target, 'kcal')}.")
-    return " ".join(said)
-
-
-def _bars(out: list[str], week, y, slot: float, bar_w: float, base: float, radius: float, today: date) -> list:
-    """One rect per day above 0 kcal, today's bright. Returns each day's (centre x, kcal or None)."""
-    centres = []
-    out.append('<g class="bars">')
-    for n, (d, kcal) in enumerate(week):
-        centre = slot * n + slot / 2
-        centres.append((centre, kcal))
-        if kcal is None or kcal <= 0:
-            continue  # no bar: no food, or food at 0 kcal
-        kind = "bar is-today" if d == today else "bar"
-        top = y(kcal)
-        out.append(f'<rect class="{kind}" x="{_c(centre - bar_w / 2)}" y="{_c(top)}" width="{_c(bar_w)}" '
-                   f'height="{_c(base - top)}" rx="{_c(radius)}" />')
-    out.append("</g>")
-    return centres
-
-
-SMALL_EATEN_H = 150
-
-
-def eaten_small_svg(days: list | None, today: date, target_kcal: float | None = None,
-                    element_id: str = "chart-calories-7d") -> Markup:
-    """The Today chart card "Eaten a day": one bar per day for 7 days, today's bright, a one-letter day
-    under each, and a dotted goal line at the calorie target when one is set, each day at the target it had. A day
-    with no food has no bar.
-
-    days: trends.get_days days, [{date, kcal | null, ...}] (28, oldest first): the last 7 are drawn.
-    target_kcal: get_trends calories.target_kcal. Empty when every one of the 7 days has kcal null: the
-    page says "No food logged in the last 7 days."
-    """
-    today = _date(today)
-    week = _week(days)
-    if not _has_food(week):
-        return Markup("")
-    spans = _goal_spans(days, target_kcal)
-    hi = max([kcal or 0 for _, kcal in week] + [kcal for _, _, kcal in spans if kcal]) or 1
-    base = 112
-    y = _scale(0, hi, 12, base)
-    out = _svg_open(element_id, "Calories, last 7 days", _eaten_desc(week, today, target_kcal, spans),
-                    SMALL_W, SMALL_EATEN_H, small=True)
-    centres = _bars(out, week, y, SMALL_W / 7, 28.3, base, 7, today)
-    for (centre, _), (d, _) in zip(centres, week):
-        kind = "axis mid is-today" if d == today else "axis mid"
-        out.append(f'<text class="{kind}" x="{_c(centre)}" y="{SMALL_EATEN_H - 9}">{formatting.weekday_letter(d)}</text>')
-    slot = SMALL_W / 7
-    for first, last, kcal in spans:
-        if kcal:
-            left, right = 4 if first == 0 else _c(slot * first), SMALL_W - 4 if last == 6 else _c(slot * (last + 1))
-            out.append(f'<line class="goal" x1="{left}" x2="{right}" y1="{_c(y(kcal))}" y2="{_c(y(kcal))}" />')
-    return _close(out)
-
-
-SHEET_EATEN_H = 196
-
-
-def eaten_sheet_svg(days: list | None, today: date, element_id: str = "chart-calories-sheet") -> Markup:
-    """The Calories sheet's "Each day": seven bars, each with its kcal above it and its weekday under
-    it. A day at 0 kcal has its figure and no bar. days and the empty case as eaten_small_svg."""
-    today = _date(today)
-    week = _week(days)
-    if not _has_food(week):
-        return Markup("")
-    hi = max(kcal or 0 for _, kcal in week) or 1
-    base = 168
-    y = _scale(0, hi, 32, base)
-    out = _svg_open(element_id, "Calories, last 7 days", _eaten_desc(week, today, None), SHEET_W, SHEET_EATEN_H)
-    centres = _bars(out, week, y, SHEET_W / 7, 28.8, base, 4, today)
-    for (centre, _), (d, _) in zip(centres, week):
-        kind = "axis mid is-today" if d == today else "axis mid"
-        out.append(f'<text class="{kind}" x="{_c(centre)}" y="{SHEET_EATEN_H - 6}">{formatting.weekday(d)}</text>')
-    # Each day's figure over its bar. Figures too wide to sit side by side give way, today's keeping its own.
-    figures = [(n, formatting.show(kcal, "kcal", unit=False), centre, kcal)
-               for n, (centre, kcal) in enumerate(centres) if kcal is not None]
-    boxes = [_box(text, centre, SHEET_W, bold=True) for _, text, centre, _ in figures]
-    for i in sorted(_give_way(boxes)):
-        _, text, _, kcal = figures[i]
-        _label(out, "axis value", text, boxes[i], y(kcal) - 8)
-    return _close(out)
 
 
 # ---------------------------------------------------------------- Goals: a goal's path
@@ -919,49 +448,6 @@ def goal_svg(goal: dict | None, today: date, element_id: str | None = None, unit
         out.append(f'<circle class="dot is-latest" cx="{_c(x(today))}" cy="{_c(y(shown(now)))}" r="4"><title>'
                    f'{formatting.day(today, today)}: {escape(formatting.show(now, quantity, units=units))}</title>'
                    '</circle>')
-    return _close(out)
-
-
-def limit_svg(limit: dict | None, today: date, element_id: str | None = None, units=None) -> Markup:
-    """What a goal with limits has been, for its card on Goals: the actual line with a dot per point and the now figure ringed
-    at today, against a line for its one limit, or a band between its two with a line at each end, each limit with its value.
-
-    limit: one of goals.goal_charts' limits, unrounded: {goal_id, label, kind, unit, latest, line, edges {low, high}, path
-    {first, actual [{date, value}], breaks [date]}}. Nothing is drawn with no entry, or for a kind whose figures are an order: it
-    has no edges. The ring is joined to the line only by an entry of today, so a silence is no line. The desc says the limit's own line as the service wrote it. units: the person's, as goal_svg takes them."""
-    if not limit or not limit.get("edges") or limit.get("latest") is None:
-        return Markup("")
-    quantity, today = goal_quantity(limit), _date(today)
-
-    def shown(v: float) -> float:
-        return formatting.convert(v, quantity, units)
-
-    now, first = float(limit["latest"]), min(_date(limit["path"]["first"]), today)
-    edges = sorted(((shown(v), _goal_target({**limit, "target_value": v}, units)) for v in limit["edges"].values()), reverse=True)
-    drawn = [(d, shown(v), v) for d, v in ((_on(_date(p["date"]), today), float(p["value"])) for p in limit["path"]["actual"])]
-    breaks = limit["path"].get("breaks") or ()
-    runs, ends = _line(drawn, shown(goals.small(limit["kind"], limit.get("measurement_kind"), next(iter(limit["edges"].values())))),
-                       [*(v for v, _ in edges), shown(now)], breaks)
-    ticks = _ticks(*ends, STEPS[quantity])
-    labels = _tick_labels(ticks, quantity, _goal_unit(limit, units))
-    left = _margin(labels)
-    right = GOAL_W - (GAP + max(text_width(words, bold=True) for _, words in edges) + ROOM)
-    y, x = _scale(ticks[0], ticks[-1], GOAL_TOP, GOAL_BOTTOM), _dates(first, today, left, right)
-    out = _svg_open(element_id or f"chart-limit-{limit.get('goal_id')}", limit["label"], limit["line"], GOAL_W, GOAL_H)
-    if len(edges) == 2:
-        out.append(f'<rect class="plot-band" x="{_c(left)}" y="{_c(y(edges[0][0]))}" width="{_c(right - left)}" '
-                   f'height="{_c(y(edges[1][0]) - y(edges[0][0]))}" />')
-    _grid(out, ticks, labels, y, left, right)
-    _end_dates(out, (first, x(first)), (today, x(today)), GOAL_H - 8, GOAL_W, today)
-    places = _spaced([(y(v), 1) for v, _ in edges], GOAL_H)
-    for (v, words), at in zip(edges, places):
-        out.append(f'<line class="goal" x1="{_c(left)}" x2="{_c(right)}" y1="{_c(y(v))}" y2="{_c(y(v))}" />')
-        out.append(f'<text class="goal-label" x="{_c(right + GAP)}" y="{_c(at + KEY_LINE / 2 + AXIS / 3)}">{escape(words)}</text>')
-    _drawn(out, [[(x(p[0]), y(p[1])) for p in run] for run in runs])
-    for d, at, v in [*(p for p in drawn if p[0] != today), (today, shown(now), now)]:
-        ring = d == today
-        out.append(f'<circle class="dot{" is-latest" if ring else ""}" cx="{_c(x(d))}" cy="{_c(y(at))}" r="{4 if ring else 2.2}">'
-                   f'<title>{formatting.day(d, today)}: {escape(formatting.show(v, quantity, units=units))}</title></circle>')
     return _close(out)
 
 
@@ -1582,5 +1068,3 @@ def bars_svg(groups, title: str = "Figures by group", small=None, read=None) -> 
         return Markup("")
     out, area = form(groups, title, small), area_class(read) if read else ""
     return Markup(f'<div class="{area.strip()}">{out}</div>') if out and area else out
-
-

@@ -282,24 +282,12 @@ def posted_names(field: str, form, units=None) -> tuple[str, ...]:
     return tuple(name for name in (field, other[0]) if name in form) or (form_field(field, units),)
 
 
-STYLESHEET = HERE / "static" / "style.css"
-
-
-def style_version(path: Path = STYLESHEET) -> str | None:
-    """The stylesheet's version: the start of the SHA-256 of its bytes. Read once, when the app starts,
-    and carried in the stylesheet link's query, so a deploy never serves an old copy from a cache.
-    None when the file cannot be read: the pages lose their look, nothing else stops."""
+def style_version(path: Path) -> str | None:
+    """A file's version: the start of the SHA-256 of its bytes, as its address carries it. None when it cannot be read."""
     try:
         return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
     except OSError:
-        log.warning("The stylesheet could not be read, so its link carries no version.")
         return None
-
-
-def style_href(path: Path = STYLESHEET) -> str:
-    """The stylesheet's address for every page head: with its version, or plain without one."""
-    version = style_version(path)
-    return "/static/style.css" if version is None else f"/static/style.css?v={version}"
 
 
 def form_key() -> str:
@@ -311,7 +299,6 @@ def form_key() -> str:
 def _environment() -> Environment:
     env = Environment(loader=FileSystemLoader(str(HERE / "templates")), autoescape=True)
     env.filters.update(FILTERS)
-    env.globals["style_href"] = style_href()
     env.globals["form_key"] = form_key
     # The public pages' own (templates/site).
     env.globals.update(site_files=site.FILES, site_pages=site.PAGES, site_menu=site.MENU)
@@ -5094,18 +5081,6 @@ def moved_change(change, pct, measure: str, units=None) -> str:
 def record_words(lift: str, record: dict, units=None) -> str:
     """A record's set in words for a page, a no-break space before each unit (lifts.record_words)."""
     return lifts.record_words(lift, record, units, page=True)
-
-
-def best_widened(best: dict, units=None) -> bool:
-    """Whether a best and the one it beat show widened, together: a pair that prints the same at the shown step
-    (D5), judged in the shown unit (decision 10), as lifts.best_text judges it. In kg only an estimated max can: a
-    heaviest weight is shown at its stored 2 dp. In lb a heaviest weight can too: 102.06 and 102.05 kg are both
-    225 lb."""
-    previous, kind = best.get("previous"), best.get("kind")
-    if previous is None or (kind != "estimated_max" and (units is None or units.weight != "lb")):
-        return False
-    quantity = lifts.BEST_QUANTITIES.get(kind, "weight_kg")  # most reps and a hold's seconds are whole: never widen
-    return formatting.show(best["value"], quantity, units=units) == formatting.show(previous, quantity, units=units)
 
 
 # ---------------------------------------------------------------- Goals

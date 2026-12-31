@@ -35,7 +35,7 @@ The whole list, with what each address takes, is `PAGES`, `OWNER_PAGES` and `rou
 
 **Today and any other day, Progress, Goals and Settings** are always dark, on the public pages' black, with one font for every letter, Bebas Neue: `app/templates/signed_in.html`, the rows in `_rows.html`, `app/static/site/signed-in.css` and `tabs.js`. `app/signed_in_web.py` puts the figures in the page's order and `app/drawn.py` draws them. A graph over days is 1 plain line, with nothing filled under it. A pressed tab gets a line over it at once, until its page is there. The Today tab leads straight to that day's own page (`/day/{date}`), and only goes by `/today` once the date has changed. Once a page is there, its script loads the other 3 tabs, one after another, and a tap on one that has come shows it at once. Such a copy lives a minute, in the page's memory alone. What was decided: [signed-in-look](contracts/signed-in-look.md).
 
-**Every other signed-in page:** `app/templates/base.html` and `app/static/style.css`: cream paper by day, charcoal by night, by the phone's own setting. Colours are named at the top of the stylesheet, and `tests/test_css.py` holds their contrast. The public pages share none of that sheet: see `docs/website.md`.
+**Every other signed-in page** stands in the same frame and loads the same sheet. `tests/test_signed_in_sheet.py` holds the contrast of its colours. The public pages have sheets of their own: see `docs/website.md`.
 
 ## The body
 

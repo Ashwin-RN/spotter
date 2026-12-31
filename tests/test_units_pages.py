@@ -15,7 +15,7 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import func, select
 
-from app import charts, db, fitness_store, formatting, rules, services, users, web, weight_store
+from app import db, fitness_store, formatting, rules, services, users, web, weight_store
 from app.models import User
 from tests.live import Bodyweight, CardioEntry, Goal
 from app.services import cardio, goals, lifts
@@ -493,44 +493,6 @@ def test_a_refused_units_post_keeps_the_units_and_says_the_cards_line(pinned):
     assert "stone" not in visible(r.text)
 
 
-# ---------------------------------------------------------------- the charts (R17)
-
-def test_each_chart_in_lb_and_mi_places_and_labels_its_figures_in_them():
-    today = date.fromisoformat(DAY)
-    lift = {"lift": "Bench Press", "points": [{"date": "2026-11-02", "value": 102.06},
-                                              {"date": "2026-11-09", "value": 104.33}],
-            "latest": {"date": "2026-11-09", "value": 104.33},
-            "goal": {"target_kg": 100, "target_date": BY, "status": "behind", "projected": None}}
-    weight = {"points": [{"date": "2026-11-09", "kg": 83.91, "smoothed": 84.0},
-                         {"date": "2026-11-10", "kg": 84.37, "smoothed": 84.1}],
-              "latest": {"date": "2026-11-10", "kg": 84.37}, "goal": {"target_kg": 79.38, "target_date": BY}}
-    paces = [{"date": "2026-11-07", "pace_min_per_km": 27 / 4.83}, {"date": "2026-10-31", "pace_min_per_km": 6.0}]
-    lift_svg = str(charts.chart_svg(lift, today=today, units=LB_MI))
-    assert "Latest 230 lb" in lift_svg and "Goal 220.45 lb" in lift_svg and " lb</text>" in lift_svg
-    weight_svg = str(charts.bodyweight_svg(weight, today=today, units=LB_MI))
-    assert "Latest 186 lb" in weight_svg and "Goal 175 lb" in weight_svg and ": 185 lb</title>" in weight_svg
-    pace = str(charts.pace_svg(paces, "Outdoor Run", today, units=LB_MI))
-    assert "Pace per mi: Outdoor Run" in pace and "9:00 per mi" in pace
-    for svg in (lift_svg, weight_svg, pace):
-        assert not KG_OR_KM.search(svg)
-    # The same charts with no units, and in kg and km, are the charts as they were: one drawing.
-    assert charts.chart_svg(lift, today=today) == charts.chart_svg(lift, today=today, units=formatting.KG_KM)
-    assert "Goal 100 kg" in str(charts.chart_svg(lift, today=today))
-    assert charts.pace_svg(paces, "Outdoor Run", today) == charts.pace_svg(paces, "Outdoor Run", today,
-                                                                           units=formatting.KG_KM)
-
-
-def test_a_lb_chart_is_the_kg_chart_scaled_and_its_ticks_come_from_the_same_steps():
-    """Every point is placed in lb by formatting.convert, never by a figure rounded first; the tick labels name lb on
-    the top tick only."""
-    weight = {"points": [{"date": "2026-11-01", "kg": 80.0, "smoothed": None},
-                         {"date": "2026-11-10", "kg": 90.0, "smoothed": None}],
-              "latest": {"date": "2026-11-10", "kg": 90.0}, "goal": None}
-    svg = str(charts.bodyweight_svg(weight, today=date.fromisoformat(DAY), units=LB_MI))
-    ticks = re.findall(r'<text class="axis end"[^>]*>([^<]*)</text>', svg)
-    assert ticks == ["170", "180", "190", "200 lb"]  # 176.37 to 198.42 lb: WHOLE_STEPS' 10, at most 5 ticks
-
-
 # ---------------------------------------------------------------- the close calls and the lines (decision 10)
 
 def test_a_best_that_reads_the_same_in_lb_widens_with_the_one_it_beat():
@@ -616,47 +578,6 @@ def test_the_lb_and_mi_refusal_renders_keep_the_page_rules(pinned):
         assert page_findings(address, r.text, entered, uid, route=route) == [], route
         assert step_4_findings(address, r.text, names, notes, route=route) == [], route
         assert not KG_OR_KM.search(visible(r.text).split("Units", 1)[0] if route == "/settings" else visible(r.text))
-
-
-def _ticks(svg: str) -> list[float]:
-    """A chart's grid labels as numbers in their own unit: m:ss as seconds, a figure with its comma dropped."""
-    out = []
-    for label in re.findall(r'<text class="axis end"[^>]*>([^<]*)</text>', svg):
-        figure = label.split()[0]
-        if ":" in figure:
-            minutes, seconds = figure.split(":")
-            out.append(int(minutes) * 60 + int(seconds))
-        else:
-            out.append(float(figure.replace(",", "")))
-    return out
-
-
-def test_each_chart_places_its_points_in_lb_and_mi_and_its_grid_spans_them():
-    """Every chart that draws a weight or a pace places it by formatting.convert: its grid spans the figures in lb
-    or per mi, never the kg or per km ones."""
-    today = date.fromisoformat(DAY)
-    lift = {"lift": "Bench Press", "points": [{"date": "2026-11-02", "value": 102.06},
-                                              {"date": "2026-11-09", "value": 104.33}],
-            "latest": {"date": "2026-11-09", "value": 104.33}, "goal": None}
-    ticks = _ticks(str(charts.chart_svg(lift, today=today, units=LB_MI)))
-    assert min(ticks) <= 225 and max(ticks) >= 230.01 and max(ticks) < 300  # 102.06 and 104.33 kg in lb
-    series = [{"date": "2026-11-09", "kg": 83.91, "smoothed": 84.0}, {"date": "2026-11-10", "kg": 84.37,
-                                                                     "smoothed": 84.1}]
-    ticks = _ticks(str(charts.weight_sheet_svg(series, today, units=LB_MI)))
-    assert len(ticks) == 3 and min(ticks) <= 185.19 and max(ticks) >= 185.41 and max(ticks) < 200
-    small = str(charts.weight_small_svg(series, today, units=LB_MI))
-    assert small != str(charts.weight_small_svg(series, today)) and "185.2 lb" in small
-    plan = {"plan": [{"date": "2026-10-14", "value": 80.0}, {"date": BY, "value": 77.0}],
-            "actual": [{"date": "2026-10-14", "value": 80.0}, {"date": DAY, "value": 79.0}]}
-    goal = {"goal_id": 1, "label": "Body weight 169.75 lb", "kind": "bodyweight", "unit": "kg",
-            "start_date": "2026-10-14", "start_value": 80.0, "target_date": BY, "target_value": 77.0, "latest": 79.0,
-            "needed_per_week": -0.2, "actual_per_week": None, "projected_date": None, "projection": None,
-            "plan_line": "PLAN", "path": plan}
-    ticks = _ticks(str(charts.goal_svg(goal, today, units=LB_MI)))
-    assert min(ticks) <= 169.76 and max(ticks) >= 176.37 and max(ticks) < 200  # 77 and 80 kg in lb
-    paces = [{"date": "2026-11-07", "pace_min_per_km": 27 / 4.83}, {"date": "2026-10-31", "pace_min_per_km": 6.0}]
-    ticks = _ticks(str(charts.pace_svg(paces, "Outdoor Run", today, units=LB_MI)))
-    assert min(ticks) <= 540 and max(ticks) >= 579  # 9:00 and 9:39 per mi: 5:35 and 6:00 per km
 
 
 # ---------------------------------------------------------------- a page says the summary's figure (the U2 review)

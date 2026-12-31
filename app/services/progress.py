@@ -639,7 +639,7 @@ def _cardio(s, user, activity, today, units=None) -> dict:
 
 def lift_chart(lift_history: dict, numbers: list[dict], lift: str | None = None, *, since: date | None = None,
                today: date | None = None) -> dict | None:
-    """Data for chart_svg: estimated max over time for one lift, its goal and projection. None with no points.
+    """Data for a lift's chart: estimated max over time for one lift, its goal and projection. None with no points.
     lift_history: lifts.history's points, and the breaks of each lift when they are known (get_progress' for_page): by all
     its days, never by the frame's.
 
@@ -694,7 +694,7 @@ def held_in(weigh_ins: list, today: date, since: date | None = None) -> dict:
 
 
 def bodyweight_chart(weigh_ins: list, goals: list[Goal], today: date, since: date | None = None) -> dict | None:
-    """Data for bodyweight_svg: the line of body weight (body.line) from since to today, or of every weigh-in without since, and
+    """Data for the weight's chart: the line of body weight (body.line) from since to today, or of every weigh-in without since, and
     the open bodyweight goal, the first of goals as given (bodyweight_view gives them by id). None with fewer than CHART_DAYS days
     to draw: held_in says why.
 

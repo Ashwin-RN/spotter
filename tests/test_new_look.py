@@ -9,7 +9,7 @@ import pytest
 from app import charts, web
 
 from .test_charts import EMS, WIDE_EMS
-from .test_css import FONTS, FONTS_DIR, NIGHT_TOKENS, OFL_FILES, TOKENS
+from .test_css import FONTS, FONTS_DIR, OFL_FILES
 from .test_page_rules import sweep
 from .test_pages_text import ERROR_PAGES, render_error_page
 from .test_web import CSP, client, seam, web_client  # noqa: F401 - fixtures
@@ -58,10 +58,6 @@ def theme_metas(markup: str) -> list[str]:
     head, found, _ = markup.partition("</head>")
     assert found, "no head"
     return _THEME_META.findall(head)
-
-
-def test_each_bar_colour_is_its_schemes_page_colour():
-    assert f'content="{TOKENS["--bg"]}"' in THEME[1] and f'content="{NIGHT_TOKENS["--bg"]}"' in THEME[2]
 
 
 def test_every_page_carries_the_day_and_night_metas_in_order(client, monkeypatch):
