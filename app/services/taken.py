@@ -5,16 +5,19 @@ log       one time a thing was taken: how many, in what form, and what it holds 
           With no count, what the thing holds is kept and no time is logged, and only where a figure came: a name alone may be a pill
           the person took, so it is refused and never lost.
 view      a time as every answer gives it. sentence: the same in words, with what it holds.
+come_to   some times of one thing as a card says them: how many, and the amount that stands for them.
+on_days   some times as a day's log has them. tracked: what the things they track come to on each day. over: the same over some days.
 key       what makes two times the same, by its parts. key_of: of a time that is there. A figure that is another one makes them 2.
 What it holds, in the words of an answer, is holding.py's.
 
 A figure sent with a count is of that time alone where the thing has one, and the thing's from then on where it had none. No answer
 says whether an amount is much or little."""
-from datetime import date
+from datetime import date, timedelta
+from typing import NamedTuple
 
 from sqlalchemy.orm import object_session
 
-from app import db, formatting, links, rules, users
+from app import day_rules, db, formatting, links, rules, users, whole
 from app.models import User
 from app.services import amounts, common, holding, things
 from app.services.amounts import Told
@@ -30,25 +33,103 @@ def much(count: float, form: str | None) -> str:
     return " ".join(filter(None, (f"{formatting.amount(count, None)} ×", form)))
 
 
-def _called(s, row) -> Thing:
+def called(s, row) -> Thing:
     """What was taken, as it is read now."""
     return holding.read_as(s, s.get(Thing, row.thing_id))
+
+
+def counted_in(s, row) -> tuple[Thing, str]:
+    """(what was taken, the word for 1 of it). A time said with no word has the one that the thing has now, as log gives it."""
+    thing = called(s, row)
+    return thing, row.word or thing.unit or thing.name
+
+
+class ComesTo(NamedTuple):
+    """thing: what was taken, as it is read now. one: the word for 1 of it. count: how many. of: what they hold that stands for them, the only
+    thing 1 of them holds or the only one it is named for, else None. held: how much of that."""
+    thing: Thing
+    one: str
+    count: float
+    of: Thing | None
+    held: whole.Sum
+
+    @property
+    def said(self) -> str:
+        """'2 × magnesium pill': the name, and the word for 1 where the name does not end with it."""
+        name = self.thing.name
+        return much(self.count, name if rules.words_key(name).endswith(rules.words_key(self.one)) else f"{name} {self.one}")
+
+
+def come_to(s, rows: list[Tally]) -> ComesTo:
+    """rows: of one thing and one word for 1 of it (counted_in)."""
+    (thing, one_), each = counted_in(s, rows[0]), [pair for row in rows for pair in holding.held(s, row)]
+    of = list({one.id: one for _, one in each}.values())
+    of = of if len(of) == 1 else things.named_for(s, thing, of)
+    leads = of[0] if len(of) == 1 else None
+    return ComesTo(thing, one_, whole.added((row.value, False) for row in rows).value, leads, whole.added(
+        (one.value, one.source in amounts.ESTIMATED) for one, of_ in each if of_ is leads))
+
+
+def _said(row, name: str, holds: str, on: str = "") -> str:
+    return f"{rules.quote(name)}, {much(row.value, row.word and rules.quote(row.word))}{on}{f': {holds}' if holds else ''}."
 
 
 def sentence(row, today: date) -> str:
     """'Magnesium, 2 × pill, Thu 31 Dec: 200 mg of magnesium (100 mg for 1).'"""
     s = object_session(row)
-    holds = holding.in_words(s, row)
-    return (f"{rules.quote(_called(s, row).name)}, {much(row.value, row.word and rules.quote(row.word))}, "
-            f"{formatting.day(row.date, today)}{f': {holds}' if holds else ''}.")
+    return _said(row, called(s, row).name, holding.in_words(s, row), f", {formatting.day(row.date, today)}")
 
 
 def view(row, *, holds: bool = True) -> dict:
     s = object_session(row)
-    return {"id": row.id, "date": row.date.isoformat(), "name": _called(s, row).name, "count": holding.plain(row.value), "form": row.word,
-            **({"holds": holding.of(s, row)} if holds else {}), **({"notes": row.notes} if row.notes else {}),
+    return _view(row, called(s, row).name, {"holds": holding.of(s, row)} if holds else {})
+
+
+def _view(row, name: str, holds: dict) -> dict:
+    return {"id": row.id, "date": row.date.isoformat(), "name": name, "count": holding.plain(row.value), "form": row.word,
+            **holds, **({"notes": row.notes} if row.notes else {}),
             "logged_by": row.logged_by, "zone": row.zone, "revision": row.revision,
             **{at: value.isoformat() if (value := getattr(row, at)) else None for at in ("created_at", "updated_at", "deleted_at")}}
+
+
+# ---------------------------------------------------------------- over some days
+
+def on_days(s, rows: list[Tally]) -> dict[int, tuple[dict, str]]:
+    """{the id of each time: (its view, with what it holds where it holds something, the same in words with no day)}, for one person."""
+    if not rows:
+        return {}
+    roots, holds, words = things.roots(s, rows[0].user_id), holding.of_each(s, rows), holding.words_of(s, rows)
+    names = {row.id: s.get(Thing, roots[row.thing_id]).name for row in rows}
+    return {row.id: (_view(row, names[row.id], holds[row.id]), _said(row, names[row.id], words[row.id])) for row in rows}
+
+
+def _in_words(thing: Thing, held: whole.Sum, colon: str = "", after: str = "") -> str:
+    """'Magnesium 210 mg (90 mg of it estimated)', by the words a card has in a list."""
+    figure = whole.listed(whole.figure(held, thing.unit, lambda v: formatting.amount(v, thing.unit)))
+    return whole.named(f"{rules.quote(thing.name)}{colon}", {**figure, "words": f"{figure['words']}{after}"})
+
+
+def tracked(held: list[tuple[Thing, amounts.ByDay]], today: date) -> dict[date, str]:
+    """{day: what the things they track come to on it, in words}, of the days that have any. held: as amounts.tracked gives it."""
+    by: dict[date, list[str]] = {}
+    for thing, days in held:
+        for day, total in days.sums.items():
+            by.setdefault(day, []).append(_in_words(thing, total.every))
+    return {day: f"{things.TRACKED.capitalize()}{' so far' if day == today else ''}: {', '.join(said)}." for day, said in by.items()}
+
+
+def over(held: list[tuple[Thing, amounts.ByDay]], first: date, last: date) -> list[str]:
+    """What each thing they track comes to a day over some days, and over how many. With too few whole ones for that, on how many it was
+    logged. One with no figure on any of them is left out."""
+    out, every = [], (last - first + timedelta(days=1)).days
+    for thing, days in held:
+        known = sum(total.held.value is not None for total in days.sums.values())
+        mean, guess, count = days.average()
+        if count >= day_rules.AVERAGE_DAYS:
+            out.append(f"{_in_words(thing, whole.Sum(mean, guess, 0, count), ':', ' a day')}, average of {count} full days.")
+        elif known:
+            out.append(f"{rules.quote(thing.name)}: {known}{'' if known == every else f' of {every}'} days logged.")
+    return out
 
 
 def key(on: date, thing_id: int, count: float, form: str | None) -> str:
@@ -103,7 +184,8 @@ def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
     if err:
         return None, err
     new = thing.id not in before
-    learned, err = amounts.first(s, thing, told) if new else amounts.holds(s, thing, told, by)
+    days = []
+    _, err = amounts.first(s, thing, told) if new else amounts.holds(s, thing, told, by, filled_on=days)
     if err:
         return None, err
     now, named = db.utcnow(), things.named(s, user.id, name, things.OWN)
@@ -117,16 +199,17 @@ def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
     things.follow_named(s, thing, holding.held(s, thing), by)
     news, made = holding.news(s, user.id, before)
     return {**out, "id": row.id, "duplicate": False, "entry": view(row, holds=False), "summary": f"Logged {sentence(row, today)}",
-            **holding.said(holding.asks(s, row, thing, new), "" if new else holding.filled(learned[1]),
+            **holding.said(holding.asks(s, row, thing, new), holding.filled(days, today),
                            holding.left_out(row, told, wrote.elsewhere), news), **({"new": made} if made else {})}, None
 
 
 def _kept(s, thing: Thing, told: list[Told], before: dict[int, bool], by: str, today: date) -> tuple[dict | None, dict | None]:
     """What 1 of a thing holds, said with no time of it."""
-    out, err = amounts.holds(s, thing, told, by)
+    days = []
+    out, err = amounts.holds(s, thing, told, by, filled_on=days)
     if err:
         return None, err
-    wrote, filled = out
+    wrote, _ = out
     there = amounts.there_already(s, thing, told, wrote.kept, "thing", thing.name)
     if there:
         return None, there
@@ -134,7 +217,7 @@ def _kept(s, thing: Thing, told: list[Told], before: dict[int, bool], by: str, t
     news, made = holding.news(s, thing.user_id, before)
     of = f"{holding.one_of(thing)} of {rules.quote(thing.name)}" if thing.unit else holding.one_of(thing)
     return {"kind": "thing", "id": thing.id, "revision": thing.revision, "changed": ["holds"], "duplicate": False,
-            "summary": " ".join(filter(None, (f"Nothing more was logged. Kept: what {of} holds.", holding.filled(filled),
+            "summary": " ".join(filter(None, (f"Nothing more was logged. Kept: what {of} holds.", holding.filled(days, today),
                                               f"It holds {holding.in_words(s, thing)}."))),
             "links": {"day": links.page("day", date=today)},
             **holding.said(holding.asks(s, thing, thing, False), holding.left_out(thing, told, wrote.elsewhere), news),

@@ -32,7 +32,7 @@ from typing import NamedTuple
 
 from app import day_rules, formatting, links, measure_store, pieces, plots, rules, users, whole
 from app.look import FOOD, STANDARD, Look
-from app.services import days, food, glance, goals, measure, measurements, subjects, targets
+from app.services import amounts, days, food, glance, goals, measure, measurements, subjects, targets, things
 
 NAME, WORDS = 64, 110  # the most letters of a name, and of any other words
 CUT = "…"  # the end of a name or of a person's words that were cut
@@ -63,12 +63,6 @@ def short(text: str, most: int = WORDS) -> str:
             break
         out = longer
     return out
-
-
-def named(name: str, figure: dict, sign: str = "") -> str:
-    """A name with its figure in a list, and in brackets what the figure would be read wrong without."""
-    beside = ", ".join(filter(None, (sign, figure.get("note", ""))))
-    return " ".join(filter(None, (name, figure.get("words"), beside and f"({beside})")))
 
 
 def listed(names: Sequence[str], most: int = WORDS) -> str:
@@ -256,10 +250,11 @@ def tracked(day: dict, eaten: list, look: Look, undrawn: frozenset[str]) -> dict
 
 
 def follows(s, user) -> dict[str, str]:
-    """See the module notes. What adds up over a day beside food is followed with a target for it, as followed has it."""
+    """See the module notes. What adds up over a day beside food is followed with a target for it, as followed has it, and what a food or
+    a pill holds where they track it."""
     goals = targets.now(s, user)
     held = {rules.link_name(kind): measurements.kind_word(kind) for kind in rules.MEASUREMENTS if kind in measure.ADDING}
-    return FOOD | {id_: name for id_, name in held.items() if id_ in goals}
+    return FOOD | {id_: name for id_, name in held.items() if id_ in goals} | {things.id_of(thing): _capital(thing.name) for thing in things.tracked(s, user.id)}
 
 
 def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str], read: bool = False, today: date | None = None) -> list[Followed]:
@@ -280,6 +275,11 @@ def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str], 
         was, now = adds_up(s, user, kind, [e for e in new if getattr(e, "kind", None) == kind])
         rows.append(_row(id_, measurements.kind_word(kind), rules.MEASUREMENTS[kind][0], lambda v, kind=kind: measurements.shown(kind, v),
                          was, now, goal, not goals.least(id_), over))
+    for thing in things.tracked(s, user.id):
+        was, now = amounts.added(s, user, thing, on, new, today)
+        if now.of and things.id_of(thing) not in undrawn:
+            rows.append(_row(things.id_of(thing), _capital(thing.name), thing.unit, lambda v, unit=thing.unit: formatting.amount(v, unit),
+                             was, now, None, False, over, part=amounts.in_food(thing) and said.get(on) == day_rules.PART))
     return _in_order(rows, look)
 
 
@@ -355,7 +355,8 @@ def _row(id_: str, name: str, unit: str, say: Callable[[float], str], was: whole
 
 
 def with_name(words: str, name: str, unit: str) -> str:
-    return words if unit == "kcal" else f"{words} {name.lower()}"
+    """A figure with what it is of. The first letter goes down, but in a word that has a capital or a number of its own: B12."""
+    return words if unit == "kcal" else f"{words} {name[:1].lower() + name[1:] if name.split(' ')[0][1:].islower() else name}"
 
 
 def _capital(text: str) -> str:

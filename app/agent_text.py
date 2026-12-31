@@ -770,7 +770,7 @@ COMMANDS = {"lifts": LiftsAnswered, "cardio": CardioCommand, "bodyweight": Weigh
 
 
 # The fields whose rows a model leaves to the service, so their types stand here, each field of holds with its model's words.
-_HELD = {"name": {"type": "string"}, "amount": {"type": "number"}, "unit": {"type": "string"},
+_HELD = {"name": {"type": "string"}, "amount": {"type": "number"}, "unit": {"type": "string"}, "one_is": {"type": "number"},
          "from": {"type": "string", "enum": list(SOURCES)}}
 ROW_TYPES = {"own": OWN_TYPES, "holds": [{"type": "array", "items": {"type": "object", "properties": {
     field.alias or name: {"description": field.description, **_HELD[field.alias or name]}
@@ -1065,6 +1065,7 @@ SHAPE_WORDS = {
             "name": {"type": "string", "description": "The nutrient, not the compound."},
             "amount": {"type": ["number", "null"], "description": "The figure as it is printed or said. null: the product is not known."},
             "unit": {"type": "string", "description": "As it is printed: mg, mcg, g or any other."},
+            "one_is": {"type": "number", "description": "Only when an answer asks for it."},
             "from": {"type": "string", "enum": list(SOURCES), "description": "said: they gave it. label: read off the label. web: "
                      "looked up. estimate: your own. none: nobody knows."}}, "required": ["name", "unit"]}},
               "per": {"type": "number", "description": "How many the label's amounts are for, such as 2. Leave out for 1."}},

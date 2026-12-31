@@ -9,8 +9,8 @@ A read of days draws what it has a figure for. 1 day is drawn by its things, and
 said as the card after a log says it (cards._Card). With nothing to draw, nothing is drawn.
 
 1 set of figures by day feeds the average, the count, the marks and the rows (_Thing), and 1 reader of the days feeds both cards (_Days).
-Which days count is days', each day's target targets', what a person follows and where it stands places', and whether a miss is told review's. No thing is named here: whatever adds
-up over a day, or has a target for one, is a _Thing, and any other entry goes by what pieces.PIECES says of its kind (_OVER) or by its own
+Which days count is days' and, for what a food or a pill holds, amounts', each day's target targets', what a person follows and where it stands places', and whether a miss is told review's. No thing is named here: whatever adds
+up over a day, or has a target for one, or is tracked in what they eat and take, is a _Thing, and any other entry goes by what pieces.PIECES says of its kind (_OVER) or by its own
 line."""
 import copy
 import logging
@@ -25,12 +25,13 @@ from app import calllog, day_rules, db, formatting, measure_store, metrics, piec
 from app.look import FOOD, STANDARD, figure_of
 from app.models import User
 from app.services import (
-    cards, common, compare, day_facts, days, entries, food, happened, looks, measure, measurements, places, review, targets, wants,
+    amounts, cards, common, compare, day_facts, days, entries, food, happened, looks, measure, measurements, places, review, taken, targets,
+    things, wants,
 )
 from app.services.bears_on import ENTRY_OF
 
 log_ = logging.getLogger("spotter.cards")
-LEAST = 4  # full days that an average needs (library/data.md)
+LEAST = day_rules.AVERAGE_DAYS
 READINGS = ("bodyweight", measure.KIND)  # of 1 day in the order they were taken, and not the one they were logged in (body.reading_order)
 
 
@@ -67,13 +68,16 @@ def by_days(user_id: int, names: Iterable[str], first: date, last: date, today: 
 
 class _Thing(NamedTuple):
     """One thing over the days that were read. sums: {day: what its entries come to}, of the days that have any, and 0 of a day of nothing
-    eaten. left: {day: why} of the days whose sum is not all of it. whole: {day: its figure} of the others. part: the days a person said to
+    eaten. left: {day: why} of the days whose sum is not all of it. whole: {day: its figure} of the others. says: a figure of a day, or of
+    an average of them, in words, and near: that figure as the words have it. part: the days a person said to
     be logged in part, today too, which is left out first for not being over. open: today, until the person said that it is over."""
     id: str
     name: str
     unit: str
     sums: Mapping[date, whole.Sum]
     left: Mapping[date, str]
+    says: Callable[[float, bool], str]
+    near: Callable[[float], float]
     part: frozenset[date] = frozenset()
     open: date | None = None
 
@@ -95,7 +99,7 @@ class _Thing(NamedTuple):
         return len(self.known) > 1
 
     def say(self, value: float, average: bool = False) -> str:
-        return formatting.show(value, compare.quantity(self.aim, average))
+        return self.says(value, average)
 
     def going(self, day: date) -> bool:
         """Whether its day can still grow, or have its first entry."""
@@ -121,13 +125,22 @@ class _Thing(NamedTuple):
             return None
         mean = lambda numbers: sum(Decimal(str(n)) for n in numbers) / len(full)  # noqa: E731
         held = whole.Sum(mean(full.values()), mean([self.sums[day].estimated for day in full]), 0, len(full))
-        figure, step = whole.figure(held, self.unit, lambda value: self.say(value, True)), min(.1, formatting.STEP[compare.quantity(self.aim, True)])
-        kept = {name: formatting.rounded(figure[name], "count", step=step) for name in ("value", "estimated")}  # by its words' step, or by 0.1
+        figure = whole.figure(held, self.unit, lambda value: self.say(value, True))
+        kept = {name: self.near(figure[name]) for name in ("value", "estimated")}
         return {**figure, **kept, "words": f"{figure['words']} a day"}
+
+
+def _shown(name: str) -> tuple[Callable[[float, bool], str], Callable[[float], float]]:
+    """_Thing's says and near, of a figure that Spotter has a quantity for: near by its words' step, or by 0.1."""
+    step = min(.1, formatting.STEP[compare.quantity(name, True)])
+    return (lambda value, average: formatting.show(value, compare.quantity(name, average)),
+            lambda value: formatting.rounded(value, "count", step=step))
 
 
 class _Days:
     """What adds up over a day, or can have a target for one, over some days, and the part of a card that is 1 such thing by its days."""
+
+    undrawn: frozenset[str] = frozenset()  # what a person leaves out, for a card that is not of 1 thing they asked for by name
 
     def __init__(self, s, user, look, first: date, last: date, today: date):
         self.s, self.user, self.look, self.first, self.last, self.today = s, user, look, first, last, today
@@ -145,7 +158,7 @@ class _Days:
         return out
 
     def _kinds_read(self) -> Iterable[str]:
-        return food.KIND, measure.KIND
+        return food.KIND, measure.KIND, taken.KIND
 
     def _rows(self, kind: str) -> list[tuple[date, object]]:
         """(the day it counts on, an entry) of a kind."""
@@ -196,9 +209,23 @@ class _Days:
                             growing if adds else days.Counted()))
         open_ = compare.still_open(self.s, self.user, {figure_of(id_) for id_, *_ in out}, today=self.today)
         return {id_: _Thing(id_, name, unit, dict(sorted(sums.items())), {**{
-            day: "" for day, held in sums.items() if held.without}, **{day: why for day, why in counted.left.items() if day in sums}},
+            day: "" for day, held in sums.items() if held.without}, **{day: why for day, why in counted.left.items() if day in sums}}, *_shown(figure_of(id_)),
                             part if counted is eaten else frozenset(), self.today if figure_of(id_) in open_ else None)
-            for id_, name, unit, sums, counted in out if sums}
+            for id_, name, unit, sums, counted in out if sums} | self._tracked(open_, part)
+
+    def _tracked(self, open_: frozenset[str], part: frozenset[date]) -> dict[str, _Thing]:
+        """The same of what a food or a pill holds. open_: what is eaten or drunk whose today goes on. part: the days of food logged in part."""
+        out = {}
+        for thing, held in amounts.tracked(self.s, self.user, self.first, self.last, self.today):
+            id_, in_food = things.id_of(thing), amounts.in_food(thing)
+            sums = dict.fromkeys(held.counted.nothing, whole.Sum(0, 0, 0, 1)) | {day: total.every for day, total in held.sums.items()}
+            if sums and id_ not in self.undrawn:
+                # that not every amount is known is said by the figure itself
+                left = {day: "" if why == amounts.NOT_ALL_KNOWN else why for day, why in held.counted.left.items() if day in sums}
+                out[id_] = _Thing(id_, cards._capital(thing.name), thing.unit, dict(sorted(sums.items())), left,
+                                  lambda value, _, unit=thing.unit: formatting.amount(value, unit), formatting.amount_number,
+                                  part if in_food else frozenset(), self.today if not in_food or "food" in open_ else None)
+        return out
 
     def _tells(self, missed: bool) -> bool:
         return review.tells(self.wants, missed)
@@ -296,7 +323,7 @@ class _Read(_Days):
 
     def _followed(self, day: date) -> list[dict]:
         """The rows of what the person follows, of 1 day, each with whether its day is whole."""
-        new = [*self._of(food.KIND, day), *self._of(measure.KIND, day)]
+        new = [*self._of(food.KIND, day), *self._of(measure.KIND, day), *self._of(taken.KIND, day)]
         return places.followed(self.s, self.user, day, new, self.look, self.undrawn, read=True, today=self.today)
 
     # ------------------------------------------------ 1 day
@@ -340,12 +367,12 @@ class _Read(_Days):
                     out.append({**line, "mark": cards.SAME, **({"name": line["name"].removesuffix(on)} if bars else {})})
         return out
 
-    @staticmethod
-    def _apart(kind: str, some: list) -> list[list]:
-        """The entries of a kind on 1 day, as many as make a line: a meal's foods are 1, and so is all that adds up."""
+    def _apart(self, kind: str, some: list) -> list[list]:
+        """The entries of a kind, as many as make a line: a meal's foods are 1, and so is all that adds up, and 1 thing taken or done."""
         by: dict = {}
         for e in some:
-            one = e.meal if kind == food.KIND else e.kind if kind == measure.KIND and e.kind in measure.ADDING else e.id
+            one = (e.meal if kind == food.KIND else e.kind if kind == measure.KIND and e.kind in measure.ADDING else
+                   taken.counted_in(self.s, e) if kind == taken.KIND else e.id)
             by.setdefault(one, []).append(e)
         return [by[meal] for meal in rules.MEALS if meal in by] if kind == food.KIND else [*by.values()]
 
@@ -378,8 +405,9 @@ class _Read(_Days):
             judged, met = self._met(thing)
             rests = "" if met and judged == len(thing.whole) else f"Average of {len(thing.whole)} full days"
             return self._line(thing.id, thing.name, average, ". ".join(filter(None, (rests, met))))
-        if thing.id not in map(rules.link_name, measure.ADDING) and thing.id not in places.COLUMN_OF or lead and {lead.id, thing.id} <= places.COLUMN_OF.keys():
-            return None  # read off by _kinds, or of the same food as the part, which has said its days
+        read_off = thing.id in {rules.link_name(kind) for kind in rules.MEASUREMENTS if kind not in measure.ADDING}
+        if read_off or not thing.known or lead and {lead.id, thing.id} <= places.COLUMN_OF.keys():
+            return None  # said by _kinds, or with no figure at all, or of the same food as the part, which has said its days
         return self._line(thing.id, thing.name, words=self._logged(thing))
 
     def _kinds(self, said: set[str]) -> list[dict]:
@@ -389,6 +417,10 @@ class _Read(_Days):
         for kind in sorted(self.entries, key=lambda kind: [*_OVER].index(over[kind].daily) if kind in over else len(_OVER)):
             some = [e for e in self._of(kind) if self.log._id_of(kind, [e]) not in said]
             if kind == food.KIND or not some:
+                continue
+            if kind == taken.KIND:
+                # one whose amount the card says by its days has been said
+                out += [self._took(held) for held in self._apart(kind, some) if self.log._leads(held) not in said]
                 continue
             if kind in over:
                 out.append(_OVER[over[kind].daily](self, over[kind], some))
@@ -404,6 +436,12 @@ class _Read(_Days):
                     single += [line | {"mark": cards.SAME} for e in held if not (kind == day_facts.KIND and e.name == days.FOOD and said & places.COLUMN_OF.keys())
                                for line in self.log._lines({"kind": kind, "ids": [e.id]}, [e])]
         return out + self.log._by_days(single)
+
+    def _took(self, some: list) -> dict:
+        """How many of 1 thing they took or did, and on which days."""
+        held = taken.come_to(self.s, some)
+        return self._line(things.id_of(held.thing), cards._capital(held.thing.name), places.done(held.count, held.one, taken.much(held.count, held.one)),
+                          self.log._days(sorted({metrics.on_or_before(e.date, self.today) for e in some})))
 
     def _done(self, thing: pieces.Piece, some: list) -> dict:
         """What was done, by how often and on which days. A day said to be trained with no details is a workout too (days.unsure)."""

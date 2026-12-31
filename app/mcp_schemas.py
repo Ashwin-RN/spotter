@@ -245,6 +245,7 @@ class HeldIn(BaseModel):
     name: Any = Field(default=None, description="What it holds, such as a vitamin or a mineral.")
     amount: Any = Field(default=None, description="The figure alone, as the person or the label gives it. null: not known.")
     unit: Any = Field(default=None, description="The figure's unit, as it is written.")
+    one_is: Any = Field(default=None, description="Only when an answer asks for it.")
     from_: Any = Field(default=None, alias="from", description="said, label, web, estimate or none.")
 
 
@@ -3124,9 +3125,11 @@ def with_day_facts(base: type[BaseModel], words: str, held: str) -> type[BaseMod
         list[EventHeld] | None, Field(default=None, description="What the person said happened, on each day of it. One with no "
                                                                 "last day is on its first and on today. Absent with none.")),
         numbers=(list[NumberOut] | None, Field(default=None, description="Their scores and tests of the day. Absent with none.")),
+        taken=(list[TakenLogged] | None, Field(default=None, description="What they took or did that day, such as a pill. Absent with none.")),
         held=(
         list[HeldSets] | None, Field(default=None, description=held)))
-    return create_model(f"Said{base.__name__}", __base__=base, days=(list[said], copy.copy(days)))
+    return create_model(f"Said{base.__name__}", __base__=base, days=(list[said], copy.copy(days)), tracked=(
+        list[str] | None, Field(default=None, description="What each thing they track comes to over these days, ready to quote.")))
 
 
 @functools.cache

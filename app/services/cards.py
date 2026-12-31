@@ -36,9 +36,10 @@ from app.look import STANDARD, Look, figure_of
 from app.models import Exercise, User
 from app.services import (
     body, cardio, common, context_activity, day_facts, entries, food, goals, happened, lifts, looks, measure, measurements, memory,
-    places, subjects, targets,
+    places, subjects, taken, targets, things,
 )
 from app.services.bears_on import ENTRY_OF
+from app.thing_store import Tally
 
 log_ = logging.getLogger("spotter.cards")
 
@@ -66,6 +67,7 @@ REFUSED = {"date_in_future": "{day} is still to come.", "date_too_old": "{day} i
            "database_unavailable": "Spotter could not be reached. Try again in a minute."}
 MENDED, SAYS_WHY = "One try did not go in", "Nothing from that try was saved."
 ASKS = "The chat asks about it first."
+FILL_IN = "The product's name or label would fill it in"  # what to do about an amount that nobody knows
 AGAIN = {"date_in_future": "Send it again with a day up to today", "date_too_old": "Send it again with a later day"}  # what to do about it
 CHANGES = 2  # of what a correction changed, how much a line says
 LONG = 140  # characters of a line's words. A longer text, such as a typed note, gives its first whole sentences
@@ -110,7 +112,7 @@ def example(user_id: int, function: str, out: dict, started_at: datetime) -> dic
 
 def kinds() -> dict[str, type]:
     """{kind: its model} of every entry a line is made of."""
-    return {**entries.entry_kinds(), "climb": fitness_store.ActivityClimb, day_facts.KIND: day_facts.Said, **happened.MODELS}
+    return {**entries.entry_kinds(), "climb": fitness_store.ActivityClimb, day_facts.KIND: day_facts.Said, **happened.MODELS, taken.KIND: Tally}
 
 
 def _line(mark: str, name: str, words: str = "", figure: str = "") -> dict:
@@ -347,7 +349,7 @@ class _Card:
     def _in_a_list(self, line: dict) -> str:
         told = self.told[line["of"]] if "of" in line else {}
         figure = whole.listed(told["figure"]) if "figure" in told else {"words": line.get("figure")}
-        return places.named(line["name"], figure, told.get("sign", ""))
+        return whole.named(line["name"], figure, told.get("sign", ""))
 
     @staticmethod
     def _keys(row: dict) -> list[tuple]:
@@ -565,6 +567,27 @@ class _Card:
         dates = happened.dates(e, self.today) if e.shape == happened.EVENT else self._day(e.on_date)
         return happened.said(e), f"{_capital(dates)}.", ""
 
+    def _of_taken(self, found: list) -> tuple[str, str, str]:
+        name, figure, says, _ = self._took(found, beside=True)
+        return name + self._on(found[0].date), f"{says}." if says else "", figure["words"]
+
+    def _took(self, found: list, beside: bool = False) -> tuple[str, dict, str, list[dict]]:
+        """(what was taken, its figure, what stands under that, what is next): the amount that stands for it, with how many they took. Or
+        how many they took, and that the amount is not known. beside: in a line, whose name stands right by the figure."""
+        held = taken.come_to(self.s, found)
+        name, many = _capital(held.thing.name), places.done(held.count, held.one, taken.much(held.count, held.one))
+        if held.of is None or things.id_of(held.of) in self.undrawn:
+            return name, many, "", []
+        if held.held.value is None:
+            return name, many, f"{_capital(held.of.name)} amount {whole.NOT_KNOWN}", [{"kind": "find", "words": FILL_IN}]
+        amount = whole.figure(held.held, held.of.unit, lambda v: formatting.amount(v, held.of.unit))
+        return name, self._of_what(held, amount, beside), many["words"] if beside else held.said, []
+
+    def _of_what(self, held: taken.ComesTo, amount: dict, beside: bool) -> dict:
+        """A figure of what stands for some times of 1 thing taken, with what it is of, unless the name beside it says that."""
+        said = beside and things.named_for(self.s, held.thing, [held.of])
+        return amount if said else {**amount, "words": places.with_name(amount["words"], held.of.name, held.of.unit)}
+
     # ------------------------------------------------ a line
 
     def _line_of(self, what: str, points: list[list], every: Iterable[date], small, goal: dict | None = None, quantity: str = "") -> dict | None:
@@ -728,8 +751,7 @@ class _Card:
             first = first or (made if part else None)
         return first or (None, set())
 
-    @staticmethod
-    def _id_of(kind: str, found: list) -> str:
+    def _id_of(self, kind: str, found: list) -> str:
         """The name get_figures has for what some entries of a kind are of."""
         if kind == measure.KIND:
             return rules.link_name(found[0].kind)
@@ -737,6 +759,8 @@ class _Card:
             return places.exercise(found[0].exercise)
         if kind == lifts.KIND and len({x.exercise_id for x in found[0].sets}) == 1:
             return places.exercise(found[0].sets[0].exercise)
+        if kind == taken.KIND:
+            return things.id_of(taken.called(self.s, found[0]))
         return {food.KIND: "food", lifts.KIND: "workout"}.get(kind) or ENTRY_OF.get(kind, kind)
 
     # what a line says, as figures
@@ -747,6 +771,8 @@ class _Card:
             return self._kcal(food.day_sums(found)["kcal"]) if "food" not in self.undrawn else None
         if kind == "bodyweight":
             return self._kg(found[0].kg)
+        if kind == taken.KIND:
+            return self._took(found, beside=True)[1]
         return self._measured_as(found[0].kind, self._comes_to(found)) if kind == measure.KIND else None
 
     @staticmethod
@@ -763,11 +789,13 @@ class _Card:
 
     def _tell(self, row: dict, found: list, quiet: bool) -> int:
         """Keeps what the line of one row says as figures, and gives its place: id, name, figure, day (the whole day of a thing that adds
-        up, where that is more), sign (what its figure would be read wrong without), was, changes [(what, what it was, what it is)] and
+        up, where that is more), large (what a line of something taken says by itself: its figure and words), sign (what its figure would be read wrong without), was, changes [(what, what it was, what it is)] and
         left. quiet: the figure is left out."""
         kind, e = row["kind"], found[0]
         told = {"id": self._id_of(kind, found), "figure": None if quiet else self._figure_of(kind, found),
                 "sign": None if quiet or getattr(e, "completed", True) else context_activity.done_words(common.row_dict(e))}
+        if kind == taken.KIND and not quiet:
+            told["large"] = self._took(found)[1:3]
         if self.did == "changed" and row.get("changed"):
             told["name"] = SAYS.get(kind, _Card._of_food)(self, found)[0]
             said = (told["figure"] or {}).get("words")
@@ -781,7 +809,7 @@ class _Card:
             told["left"] = self._left_of(row, e)
         elif self.did == "logged" and kind == lifts.KIND:
             told["best"] = self._told_best(found)
-        elif told["figure"] and self.did == "logged" and kind in (food.KIND, measure.KIND):
+        elif told["figure"] and self.did == "logged" and kind in (food.KIND, measure.KIND, taken.KIND):
             told["day"] = self._whole_day(kind, found, told["figure"])
         self.told.append({key: value for key, value in told.items() if value})
         return len(self.told) - 1
@@ -790,6 +818,9 @@ class _Card:
         """What the day of an entry comes to, for a thing that adds up over a day and has more in it than the entry."""
         if kind == food.KIND:
             day = self._kcal(food.day_sums(food._day_rows(self.s, self.user.id, found[0].date, self.today)[0])["kcal"])
+        elif kind == taken.KIND:
+            row = next((row for row in self._comes_of(found) if row["id"] == self._leads(found) and "before" in row), None)
+            return row and self._of_what(taken.come_to(self.s, found), row["day"], beside=True)
         elif found[0].kind in measure.ADDING:
             day = self._measured_as(found[0].kind, measure.day_of(self.s, self.user.id, found[0].kind, found[0].date)["value"])
         else:
@@ -821,6 +852,9 @@ class _Card:
     def _alone(self, line: dict) -> dict:
         """A line with nothing beside it, as a part."""
         told, held = self.told[line["of"]] if "of" in line else {}, self._beside(line)
+        if "large" in told:
+            figure, says = told["large"]
+            told, line = told | {"figure": figure}, line if "name" in told else line | {"words": says}
         texts = subjects.sentences(". ".join(filter(None, ("" if "figure" in told else line.get("figure"), line.get("words"))))) if (
             "name" not in told or not told.get("changes") and "was" not in told) else []
         texts = [text for text in texts if text]
@@ -993,8 +1027,29 @@ class _Card:
                            (), self._line_of(word, points, [d.date for d in days], chance.small(id_, days[-1].value)), "Your first one logged" if len(days) == 1 else ""), mine
 
 
+    def _taken_part(self, first, new: list) -> tuple[dict | None, list]:
+        """All of 1 thing that the message says they took, by the word they have for 1 of it."""
+        mine = [e for e in _of_kind(taken.KIND, new) if taken.counted_in(self.s, e) == taken.counted_in(self.s, first)]
+        name, figure, says, next_ = self._took(mine)
+        leads, rows = self._leads(mine), self._comes_of(mine)
+        before = next((row["before"] for row in rows if row["id"] == leads and "before" in row), None)
+        drawn = [row for row in rows if row["id"] != leads or "before" in row]  # else it says the answer again
+        return places.part(self._id_of(taken.KIND, mine), name + self._day_after(first.date), figure,
+                           [{"kind": "before", "words": f"{before['words']} before it"}] if before and before["value"] is not None else (),
+                           next_, places.bars(drawn) if self.look.size == STANDARD.size else None, note=says), mine
+
+    def _leads(self, found: list) -> str | None:
+        """What stands for some times of 1 thing taken, by its id."""
+        of = taken.come_to(self.s, found).of
+        return of and things.id_of(of)
+
+    def _comes_of(self, found: list) -> list[dict]:
+        """What the person tracks of what some times of 1 thing hold, by its day."""
+        return [one.row for one in places.followed(self.s, self.user, found[0].date, found, self.look, self.undrawn, today=self.today)]
+
+
 def _of_kind(kind: str, some: list) -> list:
-    return [e for e in some if isinstance(e, entries.entry_kinds()[kind])]
+    return [e for e in some if isinstance(e, kinds()[kind])]
 
 
 def _changed(what: str, was: str, now: str) -> str:
@@ -1010,10 +1065,10 @@ GRAPHS = {lifts.KIND, food.KIND, cardio.KIND, "bodyweight"}  # the kinds with a 
 # The kinds that can be the part of a card, and how each is made: the kinds with a graph, and a measurement.
 PARTS: dict[str, Callable[[_Card, object, list], tuple[dict | None, list]]] = {
     lifts.KIND: _Card._lifts_part, food.KIND: _Card._food_part, cardio.KIND: _Card._cardio_part, "bodyweight": _Card._weight_part,
-    measure.KIND: _Card._measure_part}
+    measure.KIND: _Card._measure_part, taken.KIND: _Card._taken_part}
 STANDS = {NEW: "Logged", SAME: "It was there already", NONE: "Not in the record"}  # a thing with no other word to say
 # How an entry of each kind is said in a line: (name, words, figure).
 SAYS: dict[str, Callable[[_Card, list], tuple[str, str, str]]] = {
     lifts.KIND: _Card._of_lifts, food.KIND: _Card._of_food, cardio.KIND: _Card._of_cardio, "bodyweight": _Card._of_weight,
-    "measurement": _Card._of_measurement, "climb": _Card._of_climb, day_facts.KIND: _Card._of_day,
+    "measurement": _Card._of_measurement, "climb": _Card._of_climb, day_facts.KIND: _Card._of_day, taken.KIND: _Card._of_taken,
     **dict.fromkeys(happened.MODELS, _Card._of_happened)}

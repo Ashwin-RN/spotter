@@ -765,7 +765,8 @@ SEVERAL = {"results", "undo"}  # items: test_calls_items.py
 OFFERED_ONCE = {"ask", "worth_saying"}  # test_asks.py, test_replies.py
 MET_ELSEWHERE = {
     "get_progress": {"climbing", "review", "next_step", *NOTES_ASKED},  # test_rebirth_folded.py, test_setup_next_step.py
-    "get_log": {"import_note", "next_step"},  # an import still being written: test_import_parts_readers.py; test_setup_next_step.py
+    # an import still being written: test_import_parts_readers.py; test_setup_next_step.py; test_a_day_of_what_was_taken.py
+    "get_log": {"import_note", "next_step", "tracked"},
     "get_trends": {"import_note", *NOTES_ASKED}, "get_goals": {"limits", *NOTES_ASKED},
     "set_goal": {"limit", "offer"},  # with limits, and a goal that is reached: test_goal_aims.py
     "edit_entry": {*BIG_CHANGE, *SEVERAL, "held"}, "restore_entry": {*BIG_CHANGE, *SEVERAL},  # held: test_asks.py

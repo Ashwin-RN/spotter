@@ -14,6 +14,8 @@ planned   what change would write, worked out and not written: for an edit of mo
 moved     what each figure of an entry says once there is more or less of the same, for an edit of how much there was.
 load      each amount of the live entries of some days, food and what was taken alike. The one read of them.
 totals    what they come to, a thing.
+added     what a day had of one thing before some of its entries, and what those add.
+tracked   by_day of each thing the person tracks.
 by_day    what one thing comes to each day, from what was taken alone or from food too, and which of those days no average counts.
 
 What holds an amount is a food eaten, one time a thing was taken, a saved food or a thing. Of the first two it is for the whole
@@ -22,6 +24,7 @@ entry, of the last two for 1 of it, and only the first two are ever added up. Tw
 The writers work in the caller's transaction, under the person's lock. Each gives (a Wrote, None) or (None, an error of
 rules.error), and an error has written nothing, a new thing included. add and change keep the entry as it stood and move it to its
 next revision once, however many they write, and not at all where they write none."""
+import dataclasses
 from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import Decimal
@@ -44,7 +47,7 @@ KNOWN_FROM = tuple(source for source in SOURCES if source != NONE)
 ESTIMATED = ("web", "estimate")  # the sources a sum counts as estimated
 # What each number of a call is, for whoever sends it again.
 ASKED = {"amount": " as a number alone, such as 200.", "per": ", how many the label's amount is for, such as 2.",
-         "count": ", how many they took, such as 2."}
+         "count": ", how many they took, such as 2.", "one_is": ", how many of the unit it is kept in 1 of this unit is, such as 28.35."}
 NOT_ALL_KNOWN = "not every amount known"  # why a day is in no average of a thing, beside the whys of day_rules
 # What is added up, a thing that happened on a day, and what each is called: its own words, or the thing that was taken.
 ENTRIES = {FoodLog: FoodLog.description, Tally: Tally.thing_id}
@@ -59,15 +62,17 @@ KEPT = {rules.words_key(said): column for column, words in _COLUMNS.items() for 
 
 class Told(NamedTuple):
     """One amount as it was said: a name, and the figure on the label or from wherever it came. per: how many the figure is for,
-    as in 200 mg per 2. None: for 1 of what is taken, and for the whole portion of a food."""
+    as in 200 mg per 2. None: for 1 of what is taken, and for the whole portion of a food. one_is: how many of the unit the thing is kept
+    in 1 of this unit is, read only where Spotter cannot turn the one into the other."""
     name: str
     source: str
     value: float | None = None
     unit: str | None = None
     per: float | None = None
+    one_is: float | None = None
 
 
-HOLDS = ("name", "amount", "unit", "from")  # the fields of one amount in a call
+HOLDS = ("name", "amount", "unit", "one_is", "from")  # the fields of one amount in a call
 
 
 class Wrote(NamedTuple):
@@ -108,7 +113,7 @@ def of_a_food(name) -> bool:
 
 
 def sent(holds, per=None) -> tuple[list[Told], list[dict]]:
-    """(the amounts of a call, its errors). holds: a list of {name, amount, unit, from}, as text of a list too. per: how many every
+    """(the amounts of a call, its errors). holds: a list of {name, amount, unit, one_is, from}, as text of a list too. per: how many every
     figure is for. A figure with no mark is an estimate, and one that is not there is not known, whatever its mark."""
     held = common.listed(holds)
     if held is None:
@@ -125,7 +130,8 @@ def sent(holds, per=None) -> tuple[list[Told], list[dict]]:
         errors += [err] if err else []
         value = one.get("amount") if common.sent(one.get("amount")) else None
         source = str(one["from"]).strip().casefold() if common.sent(one.get("from")) else "estimate"
-        told.append(Told(name or "", source, value, one.get("unit"), per if common.sent(per) else None))
+        told.append(Told(name or "", source, value, one.get("unit"), per if common.sent(per) else None,
+                         one.get("one_is") if common.sent(one.get("one_is")) else None))
     return told, errors
 
 
@@ -160,11 +166,17 @@ def _known(told: Told, unit: str, row, count: float | None) -> tuple[dict | None
         return None, err or wrong
     words, no_unit = things.amount_unit(told.unit, told.name)
     held, err = (None, no_unit) if no_unit else things.in_unit(figure, words, unit)
+    if err and not no_unit and told.one_is is not None:
+        one_is, err = number(told.one_is, "one_is", told.name, above=True)
+        if err:
+            return None, err
+        held = Decimal(str(figure)) * Decimal(str(one_is))
     if err:
         return None, err if no_unit else {
             **err, "message": f"{rules.quote(told.name)} is kept in {rules.quote(unit)}. {err['message']}",
-            "fix": f"{things.WROTE_NOTHING} If you know the conversion for {rules.quote(told.name)}, send the result in "
-                   f"{rules.quote(unit)}, from: estimate. Otherwise ask for the amount in {rules.quote(unit)}."}
+            "fix": f"{things.WROTE_NOTHING} Send the amount as it was given again, with one_is: how many {rules.quote(unit)} 1 "
+                   f"{rules.quote(words)} of {rules.quote(told.name)} is. Spotter works it out. If you do not know it, ask for the amount "
+                   f"in {rules.quote(unit)}."}
     if per is not None:
         held = held / Decimal(str(per)) * Decimal(str(count))
     value, err = number(float(held), "amount", told.name)
@@ -400,8 +412,8 @@ def figures_of_one(s, user_id: int, group: Thing | None = None) -> dict[int, dic
     return {at: {one.thing_id: one.value for one in held if one.value is not None} for at, held in of_one(s, user_id, group).items()}
 
 
-def _fill(s, thing_id: int, found: list[Amount], roots: dict[int, int], user_id: int, by: str) -> tuple[int | None, dict | None]:
-    """Each live entry under one name with no figure for one of these takes it. How many did."""
+def _fill(s, thing_id: int, found: list[Amount], roots: dict[int, int], user_id: int, by: str, filled_on: list[date]) -> tuple[int | None, dict | None]:
+    """Each live entry under one name with no figure for one of these takes it, and its day goes on filled_on. How many did."""
     filled = 0
     entries = s.scalars(select(Tally).where(Tally.user_id == user_id, Tally.deleted_at.is_(None), Tally.thing_id == thing_id)
                         .order_by(Tally.id)).all()
@@ -417,34 +429,38 @@ def _fill(s, thing_id: int, found: list[Amount], roots: dict[int, int], user_id:
                 changes.append((row, [one for one in held[row.id] if one.thing_id in lacks], new))
         common.keep_versions(s, [row for row, *_ in changes], by, of_amounts=True)
         replace_each(s, changes)
+        filled_on += [row.date for row, *_ in changes]
         filled += len(changes)
     return filled, None
 
 
-def fill(s, user_id: int, before: dict[int, dict[int, float]], by: str, group: Thing | None = None) -> tuple[int | None, dict | None]:
+def fill(s, user_id: int, before: dict[int, dict[int, float]], by: str, group: Thing | None = None,
+         filled_on: list[date] | None = None) -> tuple[int | None, dict | None]:
     """Whatever brought it, a label, a join or an undo: where 1 of a thing has a figure it had not, each earlier entry with none takes
-    it. before: figures_of_one, from the start of the change. How many entries did."""
-    roots, filled = things.roots(s, user_id), 0
+    it. before: figures_of_one, from the start of the change. How many entries did, and filled_on, when it is given, gets the day of each."""
+    roots, filled, filled_on = things.roots(s, user_id), 0, [] if filled_on is None else filled_on
     for thing_id, held in of_one(s, user_id, group).items():
         had = {roots[each] for each in before.get(thing_id, ())}
         found = [one for one in held if one.value is not None and roots[one.thing_id] not in had]
-        count, err = _fill(s, thing_id, found, roots, user_id, by) if found else (0, None)
+        count, err = _fill(s, thing_id, found, roots, user_id, by, filled_on) if found else (0, None)
         if err:
             return None, err
         filled += count
     return filled, None
 
 
-def _holds(s, thing: Thing, told: Iterable[Told], by: str, over: bool) -> tuple[tuple[Wrote, int] | None, dict | None]:
+def _holds(s, thing: Thing, told: Iterable[Told], by: str, over: bool, filled_on: list[date] | None) -> tuple[tuple[Wrote, int] | None, dict | None]:
     before = figures_of_one(s, thing.user_id, thing)
     out, err = _write(s, thing, told, 1, by, over)
-    filled, err = (None, err) if err else fill(s, thing.user_id, before, by, thing)
+    filled, err = (None, err) if err else fill(s, thing.user_id, before, by, thing, filled_on)
     return (None, err) if err else ((out, filled), None)
 
 
-def holds(s, thing: Thing, told: Iterable[Told], by: str, *, over: bool = False) -> tuple[tuple[Wrote, int] | None, dict | None]:
-    """((what was written of the thing, how many earlier entries took a figure), None). over: as change, and else as add."""
-    return whole_or_none(s, _holds, thing, told, by, over)
+def holds(s, thing: Thing, told: Iterable[Told], by: str, *, over: bool = False,
+          filled_on: list[date] | None = None) -> tuple[tuple[Wrote, int] | None, dict | None]:
+    """((what was written of the thing, how many earlier entries took a figure), None). over: as change, and else as add. filled_on: as fill
+    has it."""
+    return whole_or_none(s, _holds, thing, told, by, over, filled_on)
 
 
 def corrected(s, thing: Thing, told: Iterable[Told]) -> tuple[Wrote | None, dict | None]:
@@ -542,6 +558,11 @@ class Total(NamedTuple):
     held: whole.Sum
     unsaid: int
 
+    @property
+    def every(self) -> whole.Sum:
+        """The same with each food that says nothing of it as one more that is not known."""
+        return dataclasses.replace(self.held, without=self.held.without + self.unsaid, of=self.held.of + self.unsaid)
+
 
 def totals(rows: Iterable[Mapping], eaten: int) -> dict[str, Total]:
     """{each thing: what the rows of load come to}. eaten: how many foods there were on those days (foods)."""
@@ -568,16 +589,42 @@ class ByDay(NamedTuple):
         return (held.value or 0) / len(counts), held.estimated / len(counts), len(counts)
 
 
+def _asked(s, user, thing: Thing, first_: date, last: date, today: date, food: bool) -> tuple[str, list[Mapping]]:
+    """(the name a thing is read by, the rows of load that count for it). food: as by_day has it."""
+    name = s.get(Thing, things.roots(s, user.id)[thing.id]).name
+    return name, [row for row in load(s, user, first_, last, today)
+                  if row["thing"] == name and (food or row["kind"] != fitness_store.kind_of(FoodLog))]
+
+
+def tracked(s, user, first_: date, last: date, today: date) -> list[tuple[Thing, ByDay]]:
+    """Each thing the person tracks by its days, from food too where they said so."""
+    return [(thing, by_day(s, user, thing, first_, last, today, food=in_food(thing))) for thing in things.tracked(s, user.id)]
+
+
+def in_food(thing: Thing) -> bool:
+    return thing.followed == things.IN_FOOD_TOO
+
+
+def added(s, user, thing: Thing, on: date, new: list, today: date) -> tuple[whole.Sum, whole.Sum]:
+    """(what the day had of a tracked thing before some of its entries, what those add). Of none of them the second is of nothing."""
+    food, ids = in_food(thing), {(fitness_store.kind_of(type(e)), e.id) for e in new}
+    name, rows = _asked(s, user, thing, on, on, today, food)
+    ate = len({key for key in ids if key[0] == fitness_store.kind_of(FoodLog)}) if food else 0
+    mine = [row for row in rows if (row["kind"], row["id"]) in ids]
+    parts = ([row for row in rows if row not in mine], foods(s, user, on, on, today) - ate if food else 0), (mine, ate)
+    was, now = (totals(some, eaten).get(name, Total(whole.Sum(), eaten)).every for some, eaten in parts)
+    return was, now
+
+
 def by_day(s, user, thing: Thing, first_: date, last: date, today: date | None = None, *, food: bool) -> ByDay:
     """food: whether it is added up from food too. A day counts when each entry the thing is asked of has a figure for it: of what was
     taken those that hold it, of food every one. With food asked, the day's food has to be whole as well."""
     today = today or users.today_for(user)
-    name = s.get(Thing, things.roots(s, user.id)[thing.id]).name
+    name, asked = _asked(s, user, thing, first_, last, today, food)
     eaten = _foods_by_day(s, user, first_, last, today) if food else {}
     rows: dict[date, list[Mapping]] = {day: [] for day in eaten}
-    for row in load(s, user, first_, last, today):
-        if row["thing"] == name and (food or row["kind"] != fitness_store.kind_of(FoodLog)):
-            rows.setdefault(metrics.on_or_before(row["date"], today), []).append(row)
+    for row in asked:
+        rows.setdefault(metrics.on_or_before(row["date"], today), []).append(row)
     sums = {day: totals(rows[day], eaten.get(day, 0)).get(name, Total(whole.Sum(), eaten.get(day, 0))) for day in sorted(rows)}
     counted = days.food(s, user.id, first_, last, today) if food else days.growing(s, user.id, first_, last, today)
     left = {day: NOT_ALL_KNOWN for day, total in sums.items() if total.held.without or total.unsaid}

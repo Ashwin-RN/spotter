@@ -974,6 +974,16 @@ class _Rests:
         return [*(total_of(self._guess(f), total) for f, total in self.guesses),
                 *(n for f in self.owed for n in (sum(f.value(r) is None for r in rows), len(rows)))]
 
+    def beside(self, plan: Plan) -> dict[str, tuple]:
+        """{the column of a total: the columns of what it rests on, (estimated, without, of), None for each that is not there}."""
+        guessed, owed = {(f.name, total) for f, total in self.guesses}, {f.name for f in self.owed}
+        out = {}
+        for f, total in plan.totals:
+            name = column(f, plan.query.units)
+            out[f"{name}_{total}"] = (f"{name}_{total}_estimated" if (f.name, total) in guessed else None,
+                                      *((f"{name}_without", f"{name}_of") if f.name in owed and total != COUNT else (None, None)))
+        return out
+
     @staticmethod
     def _guess(f: Field) -> Field:
         return dataclasses.replace(f, value=lambda r: None if f.value(r) is None else f.guessed(r))
@@ -1172,14 +1182,14 @@ def get_data(user_id: int, data: dict, *, today: date | None = None, session=Non
     return _get(user_id, data, today, session)[0]
 
 
-def get_page(user_id: int, data: dict, *, today: date, session) -> tuple[dict, str | None, int, str | None]:
-    """(get_data's answer, how many rows there are in all, in words with the dates, how many of them it does not hold, and
-    what its note says of today and of days that are not known in full), for a reader that cannot send its cursor. (the
-    refusal, None, 0, None) for a call get_data refuses."""
+def get_page(user_id: int, data: dict, *, today: date, session) -> tuple[dict, str | None, int, dict[str, tuple], str | None]:
+    """(get_data's answer, how many rows there are in all, in words with the dates, how many of them it does not hold, which of its
+    columns say what a total rests on (_Rests.beside), and what its note says of today and of days that are not known in full), for a
+    reader that cannot send its cursor. (the refusal, None, 0, {}, None) for a call get_data refuses."""
     out, plan = _get(user_id, data, today, session)
     if plan is None:
-        return out, None, 0, None
-    return out, _counted(plan, plan.total), plan.total - len(out["rows"]), plan.of_today
+        return out, None, 0, {}, None
+    return out, _counted(plan, plan.total), plan.total - len(out["rows"]), plan.rests.beside(plan), plan.of_today
 
 
 def _get(user_id: int, data: dict, today: date | None, session) -> tuple[dict, Plan | None]:

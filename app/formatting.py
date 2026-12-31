@@ -378,6 +378,14 @@ def amount(value, unit: str | None, page: bool = False) -> str:
     return f"{said}{_NBSP if page else ' '}{unit}" if unit else said
 
 
+def amount_number(value) -> float:
+    """The number that amount says, by itself."""
+    with localcontext(_CTX):
+        number = _decimal(value)
+        step = _own_step(number)
+        return float(_units(number, step) * step)
+
+
 def field(value, quantity: str, *, units=None) -> str:
     """A form input's value: the number at the decimals the store keeps, trailing zeros dropped.
     No comma, no unit, no plus. A quantity in minutes stays decimal minutes. Parses again with

@@ -2620,7 +2620,7 @@ def _question(m: _Moment, n: int, sent: dict) -> Read:
     limit = asked.get("limit")
     asked = {"from_date": m.start.isoformat(), "to_date": m.last.isoformat(), **asked,
              "limit": min(limit, ROWS) if isinstance(limit, int) and not isinstance(limit, bool) else limit or ROWS}
-    out, counted, more, of_today = data.get_page(m.user.id, asked, today=m.today, session=m.s)
+    out, counted, more, beside, of_today = data.get_page(m.user.id, asked, today=m.today, session=m.s)
     if "error" in out:
         return _read(m, name, (out["message"], out["fix"]), state="failed", said="A question")
     by = asked.get("group_by") or []
@@ -2632,11 +2632,24 @@ def _question(m: _Moment, n: int, sent: dict) -> Read:
         return _read(m, name, says, said=said)
     at = [c["name"] if isinstance(c, dict) else str(c) for c in out["columns"]]
 
+    rests = {one for some in beside.values() for one in some if one}  # each is said with the total it is of, and is no figure of its own
+
     def words(row, skip=()):
-        return ", ".join(f"{column.replace('_', ' ')} {_cell(value)}" for i, (column, value) in enumerate(zip(at, row))
-                         if (value is not None or i < len(by)) and i not in skip)
+        held, out_, told = dict(zip(at, row)), [], set()
+        for i, (column, value) in enumerate(zip(at, row)):
+            if i in skip or column in rests:
+                continue
+            guess, without, of = beside.get(column, (None, None, None))
+            missing, every = held.get(without) or 0, held.get(of) or 0
+            if value is None and i >= len(by) and not (missing and missing == every):
+                continue
+            said = whole.listed(whole.figure(whole.Sum(value, held.get(guess) or 0, 0 if without in told else missing, every), "", _cell)) if (
+                column in beside) else {"words": _cell(value)}
+            told.add(without)  # once for all the totals of a field
+            out_.append(whole.named(column.replace("_", " "), said))
+        return ", ".join(out_)
     number = next((i for i in range(len(by), len(at)) if any(isinstance(r[i], (int, float)) for r in rows)
-                   and at[i] not in ("days", "days_logged")), None)
+                   and at[i] not in ("days", "days_logged", *rests)), None)
     if len(by) == 1 and number is not None:
         if by[0] in ("day", "week", "month"):
             dated = sorted(((_first_of(r[0]), r[number], pieces.NO_FIGURE if r[number] is None else words(r, (0,)))
