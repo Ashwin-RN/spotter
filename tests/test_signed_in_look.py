@@ -644,7 +644,7 @@ def test_lifts_drawn_together_share_one_scale():
     assert drawn.spark([80], widest, "a", "b", str) == "" and "NaN" not in drawn.spark([0, 0], 0, "a", "b", str)
 
 
-@pytest.mark.parametrize("sheet", ["style.css", "site/base.css", "site/home.css", "site/pages.css", "site/app-pages.css", "site/signed-in.css"])
+@pytest.mark.parametrize("sheet", ["site/base.css", "site/home.css", "site/pages.css", "site/app-pages.css", "site/signed-in.css"])
 def test_a_sheet_names_no_font_but_the_sites_two(sheet):
     text = (STATIC / sheet).read_text(encoding="utf-8")
     named = {name for value in re.findall(r"(?:font(?:-family)?|--font):([^;}]*)", text) for name in re.findall(r'"([^"]+)"', value)}

@@ -517,19 +517,16 @@ def test_a_session_dated_after_today_stands_at_today(user, monkeypatch):
 
 
 def test_the_reads_feed_the_charts(user):
-    """No note on either form when sessions are logged; the sessions and days draw lane B's charts."""
+    """No note on either form when sessions are logged; the sessions draw lane B's chart."""
     from app import charts
     runs(user)
     one, every = services.get_cardio(user.id, "Outdoor Run"), services.get_cardio(user.id)
     assert "note" not in one and "note" not in every
     assert services.get_cardio(user.id, "Elliptical")["note"] == "No Elliptical logged yet."
     today = users.today_for(user)
-    # Each chart function draws a non-empty svg from the real read. Lane B pins its own descriptions.
-    services.log_food(user.id, {"entries": [{"description": "dal", "kcal": 450}]}, "web")
-    days = services.get_days(user.id)["days"]
-    for svg in (charts.pace_svg(one["sessions"], one["exercise"], today), charts.eaten_small_svg(days, today, 2000),
-                charts.eaten_sheet_svg(days, today)):
-        assert str(svg).startswith("<svg") and str(svg).rstrip().endswith("</svg>") and len(str(svg)) > 100
+    # The chart function draws a non-empty svg from the real read. Lane B pins its own descriptions.
+    svg = str(charts.pace_svg(one["sessions"], one["exercise"], today))
+    assert svg.startswith("<svg") and svg.rstrip().endswith("</svg>") and len(svg) > 100
 
 
 # ---------------------------------------------------------------- the fix round: exact ties, rounding, old rows

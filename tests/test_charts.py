@@ -166,8 +166,6 @@ def test_the_lift_chart_follows_the_goal_lift_and_draws(make_user):
     assert chart["lift"] == "Back Squat" and "choices" not in chart
     assert chart["goal"]["target_kg"] == 100 and chart["goal"]["projected"] is not None
     assert lift_chart(history, numbers, "Bench Press")["goal"] is None
-    root = ET.fromstring(str(chart_svg(chart)))
-    assert "Goal 100 kg" in [t.text for t in root.iter(f"{SVG}text")] and "projection" not in lines(root)  # 4 days of entries
     assert lift_chart({"points": {}}, []) is None
 
 
@@ -189,9 +187,8 @@ def test_the_lift_page_draws_a_line_ahead_only_where_the_goals_card_does(make_us
         s.commit()
     history, _, _, [found], today = numbers_for(user)
     [card] = services.goal_charts(user.id)["goals"]
-    on_card, on_page = (lines(ET.fromstring(str(svg))) for svg in (
-        charts.goal_svg(card, today), chart_svg(lift_chart(history, [found]), today=today)))
-    assert ("projection" in on_card, "projection" in on_page) == (drawn, drawn), found["projected_note"]
+    on_card, on_page = lines(ET.fromstring(str(charts.goal_svg(card, today)))), lift_chart(history, [found])["goal"]["projected_range"]
+    assert ("projection" in on_card, on_page is not None) == (drawn, drawn), found["projected_note"]
     if what == "stalled":
         assert found["status"] == "behind" and abs(found["projection"]["projected"] - 116) < 5
 
@@ -205,10 +202,6 @@ def test_the_bodyweight_chart_for_a_weight_loss_goal(make_user):
     chart = bodyweight_chart(weighed, goals, today)
     assert len(chart["points"]) == 6 and "average" not in chart
     assert chart["goal"]["target_kg"] == 82 and chart["latest"]["kg"] == 85.5
-    svg = str(bodyweight_svg(chart))
-    root = ET.fromstring(svg)
-    assert root.get("id") == "bodyweight-chart" and root.find(f"{SVG}title").text == "Body weight over time"
-    assert "Goal 82 kg" in svg and len(list(root.iter(f"{SVG}circle"))) == 6
 
 
 def test_the_real_chart_data_is_the_weigh_ins_as_they_were_logged(make_user):
@@ -235,7 +228,6 @@ def test_no_bodyweight_chart_under_two_weigh_ins(make_user):
     services.log_bodyweight(user.id, {"kg": 80}, "claude")
     _, weighed, goals, _, today = numbers_for(user)
     assert bodyweight_chart(weighed, goals, today) is None
-    assert str(bodyweight_svg(None)) == ""
 
 
 def test_the_bodyweight_chart_takes_its_window(make_user):
@@ -249,7 +241,6 @@ def test_the_bodyweight_chart_takes_its_window(make_user):
     window = bodyweight_chart(weighed, goals, today, since=today - timedelta(days=27))
     assert window["points"] == every["points"][-4:]  # the same smoothed values: ewma over every weigh-in
     assert bodyweight_chart(weighed, goals, today, since=today - timedelta(days=1)) is None  # one in the window
-    parsed(bodyweight_svg(window, today=today))
 
 
 # ---------------------------------------------------------------- stage 6: the chart look, every chart
@@ -1186,21 +1177,11 @@ def test_the_lift_charts_from_get_progress(seeded):
     lift = read["lift"]
     chart = lift_chart(web._lift_points(lift), lift["goals"], lift["exercise"])
     today = date.fromisoformat(read["today"])
-    root = parsed(chart_svg(chart, today=today))
-    points, goal = lift["estimated_max_over_time"], chart["goal"]
-    desc = desc_of(root)
-    assert desc.startswith(
-        f"{formatting.show(len(points), 'count')} sessions from {formatting.day(points[0]['date'], today)} to "
-        f"{formatting.day(points[-1]['date'], today)}. Latest {formatting.show(chart['latest']['value'], 'estimated_max')} "
-        f"on {formatting.day(chart['latest']['date'], today)}. Goal "
-        f"{formatting.show(goal['target_kg'], 'goal_target')} kg by {formatting.day(goal['target_date'], today)}: "
-        f"{goal['status']}")
-    drawn = bool(lines(root).get("projection") is not None)
-    assert (f", projected {formatting.show(goal['projected'], 'estimated_max')}." in desc) == drawn
-    page_text_is_clean(root)
+    points = lift["estimated_max_over_time"]
+    assert [(p["date"], p["value"]) for p in chart["points"]] == [(p["date"], p["estimated_max_kg"]) for p in points]
+    assert chart["latest"] == chart["points"][-1] and chart["goal"]["target_kg"] == lift["goals"][0]["target_value"]
     pull = services.get_progress(seeded.id, "Pull-Up")["lift"]
     assert lift_chart(web._lift_points(pull), pull["goals"], pull["exercise"]) is None  # no added weight: no chart
-    assert str(chart_svg(None)) == ""
     with db.new_session() as s:
         assert lifts.history(s, seeded.id, today)["reps_only"]["Pull-Up"]["reps"] == 6
 
@@ -1209,12 +1190,9 @@ def test_every_chart_is_empty_on_an_empty_account(make_user, fixed_clock):
     from app import web
 
     user = make_user()
-    trends, days = services.get_trends(user.id), services.get_days(user.id)
-    today = date.fromisoformat(days["today"])
-    series = (trends.get("bodyweight") or {}).get("series")
-    assert str(charts.weight_small_svg(series, today)) == "" and str(charts.weight_sheet_svg(series, today)) == ""
-    assert str(charts.eaten_small_svg(days["days"], today)) == "" and str(charts.eaten_sheet_svg(days["days"], today)) == ""
-    assert web._trend(user.id)["bodyweight"] is None and str(bodyweight_svg(None)) == ""
+    today = date.fromisoformat(services.get_days(user.id)["today"])
+    assert not (services.get_trends(user.id).get("bodyweight") or {}).get("series")
+    assert web._trend(user.id)["bodyweight"] is None
     assert services.goal_charts(user.id)["goals"] == []
     run = services.get_cardio(user.id, "Outdoor Run")
     assert run["sessions"] == [] and str(charts.pace_svg(run["sessions"], run["exercise"], today)) == ""
@@ -1228,20 +1206,13 @@ def test_one_entry_of_each_kind_draws_what_one_point_can(one_of_each):
     user = one_of_each
     trends, days = services.get_trends(user.id), services.get_days(user.id)
     today = date.fromisoformat(days["today"])
-    series = trends["bodyweight"]["series"]
-    assert len(series) == 1  # one weigh-in: the page says the chart starts from the second
-    assert str(charts.weight_small_svg(series, today)) == "" and str(charts.weight_sheet_svg(series, today)) == ""
+    assert len(trends["bodyweight"]["series"]) == 1  # one weigh-in: the page says the chart starts from the second
     assert web._trend(user.id)["bodyweight"] is None
-    small, sheet = parsed(charts.eaten_small_svg(days["days"], today)), parsed(charts.eaten_sheet_svg(days["days"], today))
-    for root in (small, sheet):
-        assert len(list(root.iter(f"{SVG}rect"))) == 1 and "Tue 10 Nov: 450 kcal." in desc_of(root)
-        assert "Mon 9 Nov: no food logged." in desc_of(root)
+    assert [d["kcal"] for d in days["days"][-2:]] == [None, 450]
     run = services.get_cardio(user.id, "Outdoor Run")
     assert len(run["sessions"]) == 1 and str(charts.pace_svg(run["sessions"], run["exercise"], today)) == ""
     squat = services.get_progress(user.id, "Back Squat")["lift"]
-    root = parsed(chart_svg(lift_chart(web._lift_points(squat), squat["goals"], squat["exercise"]), today=today))
-    assert desc_of(root).startswith("1 session on Tue 10 Nov. Latest ")
-    assert [t for t in texts(root) if not t[0].isdigit()] == ["Tue 10 Nov"]
+    assert [p["date"] for p in lift_chart(web._lift_points(squat), squat["goals"], squat["exercise"])["points"]] == ["2026-11-10"]
     [goal] = services.goal_charts(user.id)["goals"]
     root = parsed(charts.goal_svg(goal, today))
     assert [classes(c) for c in root.iter(f"{SVG}circle")] == [["dot", "is-latest"]]

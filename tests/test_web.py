@@ -994,13 +994,13 @@ def test_no_page_renders_a_secret(web_client, seam):
 
 
 def test_https_pages_send_hsts(client):
-    for r in (client.get("/"), client.get("/settings"), client.get("/static/style.css")):
+    for r in (client.get("/"), client.get("/settings"), client.get("/static/site/signed-in.css")):
         assert r.headers["strict-transport-security"] == "max-age=31536000"
 
 
 def test_plain_http_pages_do_not_send_hsts(web_client):
     client = web_client(base_url="http://localhost:8000", mcp_resource_url="http://localhost:8000/mcp")
-    for r in (client.get("/"), client.get("/settings"), client.get("/static/style.css")):
+    for r in (client.get("/"), client.get("/settings"), client.get("/static/site/signed-in.css")):
         assert "strict-transport-security" not in r.headers
 
 
@@ -1017,14 +1017,14 @@ def test_pages_carry_security_headers_and_no_store(client):
 
 
 def test_the_stylesheet_is_served(client):
-    r = client.get("/static/style.css")
+    r = client.get("/static/site/signed-in.css")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/css")
     assert r.headers["x-content-type-options"] == "nosniff"
 
 
 def test_static_files_are_cached_for_an_hour_and_pages_never(client):
     """Stage 6, section H: /static gains one cache line; pages keep no-store; nothing else changes."""
-    static = [client.get(path) for path in ("/static/style.css", "/static/time-zone.js", "/static/icons/today.svg")]
+    static = [client.get(path) for path in ("/static/site/signed-in.css", "/static/time-zone.js", "/static/favicon.svg")]
     pages = [client.get("/"), client.get("/sign-in")]
     sign_in(client)
     pages += [client.get("/settings"), client.get("/today")]
@@ -1040,7 +1040,7 @@ def test_static_files_are_cached_for_an_hour_and_pages_never(client):
 
 def test_the_stylesheet_link_carries_the_files_content_version(client):
     sign_in(client)
-    looks = {"static/site/signed-in.css": ("/settings", "/progress", "/foods"), "static/style.css": ()}
+    looks = {"static/site/signed-in.css": ("/settings", "/progress", "/foods")}
     for sheet, paths in looks.items():  # a public page's own: test_site.py
         version = hashlib.sha256((web.HERE / sheet).read_bytes()).hexdigest()[:12]
         for path in paths:
@@ -1056,17 +1056,12 @@ def test_the_stylesheet_version_follows_its_bytes(tmp_path):
     two.write_bytes(b"a { color: var(--text-2); }\n")
     assert web.style_version(one) != web.style_version(two)
     assert web.style_version(one) == hashlib.sha256(one.read_bytes()).hexdigest()[:12]
-    assert re.fullmatch(r"[0-9a-f]{12}", web.style_version())
+    assert re.fullmatch(r"[0-9a-f]{12}", web.style_version(web.HERE / "static/site/signed-in.css"))
 
 
-def test_a_missing_stylesheet_stops_nothing(tmp_path, monkeypatch):
-    """Without the file the link goes plain, with no query, and the app still builds its pages."""
-    missing = tmp_path / "gone.css"
-    assert web.style_version(missing) is None and web.style_href(missing) == "/static/style.css"
-    assert web.style_href() == f"/static/style.css?v={web.style_version()}"
-    monkeypatch.setattr(web, "STYLESHEET", missing)
-    monkeypatch.setattr(web.style_href, "__defaults__", (missing,))
-    assert web._environment().globals["style_href"] == "/static/style.css"
+def test_a_missing_stylesheet_stops_nothing(tmp_path):
+    """Without the file there is no version."""
+    assert web.style_version(tmp_path / "gone.css") is None
 
 
 def test_names_from_the_provider_are_escaped(client, seam):
@@ -1952,7 +1947,6 @@ def test_a_best_and_the_one_it_beat_widen_together_only_when_they_print_the_same
     page = client.get("/progress/back-squat").text
     assert board().lift(page)["bests"] == ("Estimated max", [  # 80.04 beat 80.01, which prints the same at 1 dp
         ("Mon 9 Nov", "80.04 kg", "Heaviest weight 80.25 kg", "/day/2026-11-09"), ("Mon 2 Nov", "81.7 kg", "", "/day/2026-11-02")])
-    assert [web.best_widened(b) for b in bests] == [True, False, False]
 
 
 def test_an_unknown_lift_a_bad_date_and_an_unknown_kind_are_404_pages(client, stocked):
@@ -3239,7 +3233,7 @@ def test_mcp_well_known_and_static_answer_as_before_in_both_branches(provider, s
                 r = client.request(method, path)
                 assert (r.status_code, headers_of(r)) == (status, headers), (method, path)
                 assert r.text.startswith("" if method == "HEAD" else body), (method, path, r.text[:80])
-        assert client.get("/static/style.css").status_code == 200
+        assert client.get("/static/site/signed-in.css").status_code == 200
 
 
 @pytest.mark.parametrize("mcp", [True, False], ids=["mcp-on", "mcp-off"])

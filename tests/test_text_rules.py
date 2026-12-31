@@ -966,7 +966,7 @@ def test_t1_docs(path):
 
 def test_t1_sweeps_every_file_it_should():
     names = {tr.norm_path(p) for p in TEMPLATES + APP_SOURCES + DOCS}
-    for expected in ("app/templates/base.html", "app/templates/day.html", "app/web.py", "app/charts.py",
+    for expected in ("app/templates/signed_in.html", "app/templates/day.html", "app/web.py", "app/charts.py",
                      "app/mcp_server.py", "app/services/goals.py", "app/formatting.py", "README.md",
                      "docs/can-and-cant-switched.md"):
         assert expected in names

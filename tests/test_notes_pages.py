@@ -10,7 +10,7 @@ import pytest
 from app import agent_text, db, fitness_store, measure_store, rules, services, web, weight_store
 from app.services import memory
 from tests import signed_in
-from tests.test_css import CSS_PATH, Sheet
+from tests.test_signed_in_sheet import CSS
 from tests.test_notes_entries import climb, eat, edit, log_run, log_waist, log_water, log_weight
 from tests.test_pages_text import Node, claude_hits, parse
 from tests.test_rebirth_activity_surfaces import page_of
@@ -270,10 +270,8 @@ def test_the_day_shows_the_note_of_every_entry_that_has_one(site):
             assert signed_in.text(line).startswith({"first": "Added 500 ml", "with": "Added 250 ml"}[kind])
 
 
-def test_a_note_keeps_its_line_breaks_on_the_screen_and_the_entrys_buttons_at_the_top():
-    css = Sheet(CSS_PATH.read_text(encoding="utf-8"))
-    assert css.value("p.entry-note", "white-space") == "pre-line"
-    assert css.value(".entry-line.noted", "grid-template-rows") == "auto 1fr"
+def test_a_note_keeps_its_line_breaks_on_the_screen():
+    assert CSS.value(".entry-note", "white-space") == "pre-line"
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -347,9 +345,8 @@ def test_the_rule_its_line_and_the_word_on_entry_notes_show_whatever_is_chosen(s
 
 
 def test_a_click_on_the_rule_selects_it_whole_and_it_wraps():
-    css = Sheet(CSS_PATH.read_text(encoding="utf-8"))
-    assert css.value("code.link-box", "user-select") == css.value("code.link-box", "-webkit-user-select") == "all"
-    assert css.value("code.link-box.wraps", "white-space") == "pre-line"
+    assert CSS.value("#paste-rule", "user-select") == CSS.value("#paste-rule", "-webkit-user-select") == "all"
+    assert CSS.value("#paste-rule", "white-space") == "pre-line"
 
 
 def _heard(monkeypatch, name) -> list:

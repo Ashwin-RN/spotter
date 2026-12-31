@@ -9,7 +9,7 @@ import pytest
 
 from app import charts, inside
 
-CSS = (Path(__file__).parents[1] / "app" / "static" / "style.css").read_text(encoding="utf-8")
+CSS = (Path(__file__).parents[1] / "app" / "static" / "site" / "signed-in.css").read_text(encoding="utf-8")
 NS = "{http://www.w3.org/2000/svg}"
 
 
@@ -108,8 +108,9 @@ def test_a_set_with_no_number_has_no_mark_and_keeps_its_place():
 def test_it_has_the_stylesheets_classes_and_no_colour_style_or_script_of_its_own():
     root, svg = read(FIVE)
     assert root.get("class") == "chart" and root.get("role") == "img"
-    for name in {name for e in root.iter() for name in (e.get("class") or "").split()} - {"chart"}:
-        assert re.search(rf"^svg\.chart (?:\.\w+)?\.{name} ", CSS, re.M), name
+    for name in {name for e in root.iter() for name in (e.get("class") or "").split()} - {"chart", "mid"}:
+        assert re.search(rf"\.chart (?:\.\w+)?\.{name} ", CSS), name
+    assert re.search(r"\.chart text \{[^}]*text-anchor: middle", CSS)  # so every word stands in the middle, and mid needs no rule
     assert not re.search(r"style=|fill=|stroke=|#[0-9a-f]{3}|<script|href", svg)
     assert inside.LINE > charts.AXIS  # two lines of text stand apart
 

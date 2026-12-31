@@ -526,5 +526,5 @@ def test_the_pages_headers_are_unchanged(client):
     # The 4 pages behind the tabs load one another ahead, so they alone may ask Spotter's own address (his yes, 2026-12-28).
     ahead = {**expected, "content-security-policy": expected["content-security-policy"] + "; connect-src 'self'"}
     assert {name: pages[-1].headers.get(name) for name in expected} == ahead
-    static = client.get("/static/style.css")
+    static = client.get("/static/site/signed-in.css")
     assert static.headers["cache-control"] == web.STATIC_CACHE

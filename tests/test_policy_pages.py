@@ -277,7 +277,7 @@ def test_the_footer_contact_is_the_issues_page_with_no_address(web_client):
 
 
 def test_the_attribution_stays_a_second_footer_after_the_site_footer():
-    source = (web.HERE / "templates" / "base.html").read_text(encoding="utf-8")
+    source = (web.HERE / "templates" / "signed_in.html").read_text(encoding="utf-8")
     assert source.index('{% include "_footer.html" %}') < source.index('<footer class="attribution">')
     assert "{% if site_foot %}" not in source
 

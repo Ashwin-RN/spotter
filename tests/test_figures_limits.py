@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from app import chance, charts, day_rules, db, finish, formatting, pieces, times
+from app import chance, charts, day_rules, db, drawn, finish, formatting, pieces, times
 from app.services import data, exercises_own, goals, page_reads
 from tests.test_figures_past import clock, says  # noqa: F401 - clock is a fixture
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
@@ -366,14 +366,15 @@ def test_every_line_over_time_is_cut_by_one_rule(held, runs):
     points = [{"date": ago(n).isoformat(), "value": v} for n, v in held]
     paces = [{"date": p["date"], "pace_min_per_km": 5 + n % 2 / 60} for n, p in enumerate(points)][::-1]
     sheets, off = weights(*held), day_rules.breaks(ago(n) for n, _ in held)
-    drawn = [charts.chart_svg({"lift": "Bench Press", "points": points, "latest": points[-1], "goal": None, "breaks": off}, today=DAY),
-             charts.pace_svg(paces, "run", DAY, breaks=off),
-             charts.bodyweight_svg({"points": sheets, "latest": sheets[-1], "daily": True, "goal": None, "breaks": off}, today=DAY),
-             charts.weight_small_svg(sheets, DAY, breaks=off), charts.weight_sheet_svg(sheets, DAY, breaks=off)]
-    for svg in drawn:
-        assert len(polylines(svg)) == runs
-        alone = len([1 for line in polylines(svg) for _ in line.split()])
-        assert not svg or svg.count("<circle") >= len(held) - alone
+    svg = charts.pace_svg(paces, "run", DAY, breaks=off)
+    assert len(polylines(svg)) == runs
+    alone = len([1 for line in polylines(svg) for _ in line.split()])
+    assert not svg or svg.count("<circle") >= len(held) - alone
+    ends = {"first": sheets[0], "latest": sheets[-1], "by": "day", "weigh_ins": len(sheets), "goal": None}
+    for svg in (str(drawn.weight({"points": sheets, "breaks": off, **ends}, "w", today=DAY)),
+                str(drawn.water([(p["date"], p["value"]) for p in points], "g", "Bench Press", "", str, today=DAY, breaks=off, dots=["a"] * len(points)))):
+        assert len([d for d in re.findall(r'<path class="ln" d="([^"]+)"', svg) if "L" in d]) == runs
+        assert svg.count('class="weighed"') == len(held)
 
 
 def test_a_goals_chart_breaks_at_a_silence(diary, clock):

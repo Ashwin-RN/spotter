@@ -12,7 +12,7 @@ from time import perf_counter
 import pytest
 from sqlalchemy import func, select
 
-from app import charts, db, details, formatting, grades, links, mcp_schemas, pieces, services, web
+from app import charts, db, details, formatting, grades, links, mcp_schemas, pieces, services, signed_in_web, web
 from app.fitness_store import PlanChange, PlanGoal, Revision
 from app.models import User
 from app.services import entries, goals, lifts, page_reads
@@ -350,7 +350,7 @@ def test_every_limit_is_true_of_every_record(person, diary, clock, who):
         assert (g["latest"] is None) == (not SHAPES[who]) and g["since"] is None
         assert "None" not in g["line"] and g["line"].count("  ") == 0
     charted = services.goal_charts(person)["limits"]
-    assert [bool(charts.limit_svg(g, DAY)) for g in charted] == [bool(SHAPES[who]) and g["kind"] != "climb" for g in charted]
+    assert [bool(signed_in_web.limit(g, DAY, None, web.limit_words(g))["path"]) for g in charted] == [bool(SHAPES[who]) and g["kind"] != "climb" for g in charted]
 
 
 # ================================================================ a limit is suggested, and set only on a yes

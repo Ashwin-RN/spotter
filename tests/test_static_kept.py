@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from app import site, web
+from app import site
 from tests.test_web import client, seam, web_client  # noqa: F401 - fixtures
 
 YEAR = "public, max-age=31536000, immutable"
@@ -15,7 +15,7 @@ def kept(client, address: str) -> str:
     return answer.headers["cache-control"]
 
 
-@pytest.mark.parametrize("address", [*site.FILES.values(), web.style_href()])
+@pytest.mark.parametrize("address", [*site.FILES.values()])
 def test_each_sheet_and_script_is_kept_a_year_under_its_own_version(client, address):
     assert re.search(r"\?v=[0-9a-f]{12}$", address) and kept(client, address) == YEAR
 

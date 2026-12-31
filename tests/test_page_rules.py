@@ -2541,14 +2541,14 @@ def _inside_px(css) -> float:
 
 def test_the_food_pages_fit_320_and_375_px_with_the_worst_case_sample(client):
     """Each page is measured with the style sheet it loads."""
-    from .test_css import CSS_PATH, Sheet  # noqa: PLC0415
+    from .test_css import Sheet  # noqa: PLC0415
     from .test_pages_text import LONGEST, macros_account  # noqa: PLC0415
 
     sign_in(client)
     uid = only_user().id
     macros_account(uid)
     today = today_of(only_user()).isoformat()
-    older, board = (Sheet(path.read_text(encoding="utf-8")) for path in (CSS_PATH, STATIC / "site" / "signed-in.css"))
+    css = Sheet((STATIC / "site" / "signed-in.css").read_text(encoding="utf-8"))
     entry = services.get_log(uid, today, 1)["days"][0]["food"]["meals"]["lunch"][0]
     plain = next(f for f in services.list_saved_foods(uid)["foods"] if f["name"] == LONGEST["name"])
     day = f"/day/{today}?add=food"
@@ -2564,7 +2564,6 @@ def test_the_food_pages_fit_320_and_375_px_with_the_worst_case_sample(client):
     checked, long_on_the_day = 0, 0
     for width in PHONE_WIDTHS:
         for address, r in pages.items():
-            css = board if looks[address] else older
             phone, card = _at(css, width), width - _inside_px(css)  # a card's inside at this width
             [scope] = parse(r.text).find_all("main")
             for node in scope.iter():
