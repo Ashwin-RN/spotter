@@ -2,6 +2,8 @@
 choice they made, by its field with KEPT_AS before it, and a row for each thing they left out, by its id with LEFT_OUT before it.
 
 of(s, user_id) -> Look     with what they follow in it. No row, or one with no answer, is the standard choice.
+worn(s, user_id) -> Look   the same as a card wears it: their look in their own words, where they have one, in place of the quick colour, chart
+                           and size. Read by the cards of a log and of a plan. The question card has the quick look alone so far.
 beside(s, user_id) -> (Wants, Look)
                            their answers to the set-up and their look, the rows of both in one read.
 off(user_id, card)         whether the person wants no card of a sort, log or question. It never raises: a card is then drawn.
@@ -41,6 +43,11 @@ CARDS_ARE = {"always": "A card comes after a log and with a question.", "questio
 
 def of(s, user_id: int) -> Look:
     return look.of(_kept(_rows(s, user_id)), follows(s, user_id))
+
+
+def worn(s, user_id: int) -> Look:
+    held, own = of(s, user_id), own_looks.worn(s, user_id)
+    return held if own is None else held._replace(own=own, colour=STANDARD.colour, chart=STANDARD.chart, size=STANDARD.size)
 
 
 def beside(s, user_id: int) -> tuple[wants.Wants, Look]:

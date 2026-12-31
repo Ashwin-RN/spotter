@@ -8,9 +8,12 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select, update
 
-from app import db, own_look, services, web
+from app import db, own_look, own_look_card, services, web
 from app.look_store import PersonLook
-from app.services import account, export, looks
+from app.services import account, cards, export, looks, plan_cards
+from tests.test_cards import call, chat, food  # noqa: F401 - chat is a fixture
+from tests.test_rebirth_memory import site, switched  # noqa: F401 - fixtures
+from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
 LOOKS = json.loads((Path(__file__).parent / "fixtures" / "own_looks.json").read_text(encoding="utf-8"))
 PAPER, GAME = LOOKS["paper"], LOOKS["eight-bit"]
@@ -302,3 +305,63 @@ def test_the_delete_and_the_erase_take_every_look_and_leave_anothers(person, mak
 def test_a_look_is_no_health_data(person):
     ok(person, own=PAPER, keep=True)
     assert web.holds_health_data(person) is False
+
+
+# ---------------------------------------------------------------- worn by a card
+
+MEAL = food(("Rice", 700, {"protein_g": 30}))
+
+
+def on_card(look: dict) -> dict:
+    return own_look_card.card(own_look.checked(look)[0])
+
+
+def test_a_card_after_a_log_wears_the_kept_look_to_the_letter(chat):  # noqa: F811
+    """No example is worn, and no rule or value of a look is taken for words of the card."""
+    ok(chat.uid, own=PAPER)
+    assert "look" not in chat.send(**MEAL)["card"]
+    ok(chat.uid, keep=True)
+    ok(chat.uid, own=GAME, new=True)
+    rules = "".join(rules for _, _, rules in on_card(PAPER)["layers"])
+    assert chat.send(**MEAL)["card"]["look"] == on_card(PAPER) and "; " in rules  # what a card's words are cut at
+    ok(chat.uid, standard=True)
+    assert "look" not in chat.send(**MEAL)["card"]
+
+
+def test_a_plans_card_wears_it_too(chat):  # noqa: F811
+    ok(chat.uid, own=GAME, keep=True)
+    began = db.utcnow()
+    goal = call(chat.client, chat.token, "set_goal", kind="bodyweight", target_value=75, weight_unit="kg")
+    assert plan_cards.of(chat.uid, "set_goal", goal, began)["card"]["look"] == on_card(GAME)
+
+
+def test_a_look_of_their_own_wins_over_the_quick_colour_chart_and_size_and_the_rest_holds(chat):  # noqa: F811
+    quick = dict(colour="#2ec27e", chart="dial", size="short", hide=["protein"], lead="fat")
+    for name, value in quick.items():
+        ok(chat.uid, **{name: value}, keep=True)
+    ok(chat.uid, own=SMALL, keep=True)
+    with db.new_session() as s:
+        worn, held = looks.worn(s, chat.uid), looks.of(s, chat.uid)
+    assert worn.sent() == on_card(SMALL) and (worn.colour, worn.chart, worn.size) == (None, "bar", "full")
+    assert (worn.hide, worn.lead, worn.cards) == (held.hide, held.lead, held.cards) == (("protein",), "fat", "always")
+    assert (held.colour, held.chart, held.size) == ("#2ec27e", "dial", "short")  # they are kept, for when the look comes off
+    ok(chat.uid, own={"forms": {"food": "dial"}}, new=True, keep=True)
+    assert chat.send(**MEAL)["card"]["look"] == {"chart": "dial"}
+
+
+@pytest.mark.parametrize("text", ['{"colours": {"ink": "red"}}', "{", '{"sheet": 1}'])
+def test_a_kept_look_that_no_longer_passes_is_not_worn_and_stays_kept(chat, text):  # noqa: F811
+    ok(chat.uid, colour="#2ec27e", keep=True)
+    ok(chat.uid, own=PAPER, keep=True)
+    spoil(chat.uid, look=text)
+    assert chat.send(**MEAL)["card"]["look"] == {"lost": True} and row(chat.uid).look == text
+
+
+def test_a_card_wears_nobody_elses_look(chat, make_user):  # noqa: F811
+    ok(make_user().id, own=PAPER, keep=True)
+    assert "look" not in chat.send(**MEAL)["card"]
+
+
+def test_the_look_of_a_card_is_left_as_it_is_by_what_mends_its_words():
+    held = {"look": {"layers": [["colours", {}, "a: b; c: d."]]}, "parts": [{"note": "one; two."}]}
+    assert cards.worded(held) == {"look": held["look"], "parts": [{"note": "one. Two"}]}
