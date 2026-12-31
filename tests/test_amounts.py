@@ -95,8 +95,8 @@ def test_a_label_is_worked_out_for_what_was_taken_and_kept_as_it_was_said(s, me)
     out = wrote(amounts.first(s, row, [Told("Zorbium", "label", 200, "mg", 2), Told("Quell", "label", 0.1, "g", 3),
                                        Told("Flarn", "web", 5, "IU"), Told("Plim", "none", unit="mg")], count=3))
     assert [t.name for t in out.written] == ["Zorbium", "Quell", "Flarn", "Plim"] and out.kept == out.elsewhere == []
-    # 200 per 2, taken 3: 300. 0.1 g per 3, taken 3: 0.1. A figure of the whole is not multiplied.
-    assert held(s, row) == {"Zorbium": (300, "label"), "Quell": (0.1, "label"), "Flarn": (5, "web"), "Plim": (None, "none")}
+    # 200 per 2, taken 3: 300. 0.1 g per 3, taken 3: 0.1. 5 with no per is for 1: 15.
+    assert held(s, row) == {"Zorbium": (300, "label"), "Quell": (0.1, "label"), "Flarn": (15, "web"), "Plim": (None, "none")}
     first = amounts_of(s, [row])[row.id][0]
     assert (first.said_value, first.said_unit, first.said_per) == (200, "mg", 2)
     assert row.revision == 1 and s.scalars(select(Revision)).all() == []  # a new entry has nothing before it
@@ -466,7 +466,7 @@ def test_the_download_has_what_was_taken_and_what_held_it_by_name(make_user):
     held_ = [tuple(r.values()) for r in rows_of(files["amounts.csv"])]
     assert [row[:-1] for row in held_] == [
         ("2026-12-20", "Cake", "Vexaplimide", "", "drops", "none", "", "", ""),
-        ("2026-12-20", "Morning pill", "Vexa", "3", "drops", "web", "3", "drops", ""),
+        ("2026-12-20", "Morning pill", "Vexa", "6", "drops", "web", "3", "drops", ""),
         ("", "Oats", "Vexa", "3", "drops", "web", "3", "drops", ""), ("", "Morning pill", "Vexa", "3", "drops", "web", "3", "drops", ""),
         ("2026-12-20", "Stew", "Vexaplimide", "5", "drops", "label", "5", "drops", "")]
     assert [bool(row[-1]) for row in held_] == [True, False, False, False, False]

@@ -10,7 +10,24 @@ from app.services import amounts, common, entries, things
 from app.services.amounts import Told
 from app.services.things import OWN, SUBSTANCE
 from app.thing_store import Amount, Tally, Thing, ThingName, amounts_of
-from tests.test_amounts import TODAY, food, held, me, pill, s, taken, wrote  # noqa: F401 - fixtures among them
+from tests.test_amounts import TODAY, food, held, me, pill, s, saved, taken, wrote  # noqa: F401 - fixtures among them
+
+
+# ---------------------------------------------------------------- a figure is for 1, unless it says otherwise
+
+def test_2_of_100_mg_are_200_mg_with_no_per_sent(s, me):  # noqa: F811 - fixtures
+    row = taken(s, me, 2)
+    wrote(amounts.first(s, row, [Told("Zorbium", "label", 100, "mg"), Told("Quell", "label", 100, "mg", 4)]))
+    assert held(s, row) == {"Zorbium": (200, "label"), "Quell": (50, "label")}
+    wrote(amounts.change(s, row, [Told("Zorbium", "label", 30, "mg")], "web"))
+    assert held(s, row)["Zorbium"] == (60, "label")
+
+
+@pytest.mark.parametrize("holder", [food, saved, pill])
+def test_a_figure_of_a_food_is_of_the_whole_portion_and_of_a_thing_of_1(s, me, holder):  # noqa: F811 - fixtures
+    row = holder(s, me)
+    wrote(amounts.first(s, row, [Told("Zorbium", "label", 100, "mg")], count=2))
+    assert held(s, row) == {"Zorbium": (100, "label")}
 
 
 # ---------------------------------------------------------------- a food's own four numbers

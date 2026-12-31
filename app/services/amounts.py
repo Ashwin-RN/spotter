@@ -46,7 +46,7 @@ KEPT = frozenset(rules.words_key(said) for word in ("energy", *pieces.SIDES["cal
 
 class Told(NamedTuple):
     """One amount as it was said: a name, and the figure on the label or from wherever it came. per: how many the figure is for,
-    as in 200 mg per 2, and None for a figure of the whole."""
+    as in 200 mg per 2. None: for 1 of what is taken, and for the whole portion of a food."""
     name: str
     source: str
     value: float | None = None
@@ -74,10 +74,17 @@ def _figure(value, field: str, name: str, *, above: bool = False) -> tuple[float
     return held, None
 
 
-def _known(told: Told, unit: str, count: float) -> tuple[dict | None, dict | None]:
+def _times(row, told: Told, count: float) -> tuple[float | None, float]:
+    """(how many a figure is for, how many of those there were). Something taken has its own count, and a thing is always 1."""
+    count = row.value if isinstance(row, Tally) else 1 if isinstance(row, Thing) else count
+    return (1 if told.per is None and isinstance(row, (Tally, Thing)) else told.per), count
+
+
+def _known(told: Told, unit: str, row, count: float) -> tuple[dict | None, dict | None]:
     """The columns of a figure: its value in the thing's unit, and the figure as it was said."""
     figure, err = _figure(told.value, "value", told.name)
-    per, wrong = (None, None) if told.per is None else _figure(told.per, "per", told.name, above=True)
+    per, count = _times(row, told, count)
+    per, wrong = (None, None) if per is None else _figure(per, "per", told.name, above=True)
     if err or wrong:
         return None, err or wrong
     words, no_unit = things.line(told.unit, "unit")
@@ -87,10 +94,10 @@ def _known(told: Told, unit: str, count: float) -> tuple[dict | None, dict | Non
     if per is not None:
         held = held / Decimal(str(per)) * Decimal(str(count))
     value, err = _figure(float(held), "value", told.name)
-    return (None, err) if err else (dict(value=value, said_value=figure, said_unit=words, said_per=per), None)
+    return (None, err) if err else (dict(value=value, said_value=figure, said_unit=words, said_per=told.per), None)
 
 
-def _worked_out(s, user_id: int, told: Told, count: float) -> tuple[tuple[Thing, dict] | None, dict | None]:
+def _worked_out(s, row, told: Told, count: float) -> tuple[tuple[Thing, dict] | None, dict | None]:
     """The thing an amount is of, made where the person has none of that name, and the columns of the amount. One with no value is
     not known, whatever its source was said to be."""
     at = rules.quote(told.name)
@@ -101,12 +108,12 @@ def _worked_out(s, user_id: int, told: Told, count: float) -> tuple[tuple[Thing,
     if source == NONE and told.value is not None:
         return None, rules.error("invalid_field", f"{at}: source is {NONE} exactly when no value is known.",
                                  f"Send a value with where it is from, or source {NONE} alone. {things.WROTE_NOTHING}")
-    thing = things.named(s, user_id, told.name, things.SUBSTANCE)
+    thing = things.named(s, row.user_id, told.name, things.SUBSTANCE)
     if thing is None:
-        thing, err = things.make(s, user_id, told.name, things.SUBSTANCE, told.unit)
+        thing, err = things.make(s, row.user_id, told.name, things.SUBSTANCE, told.unit)
         if err:
             return None, err
-    figure, err = ({}, None) if told.value is None else _known(told, thing.unit, count)
+    figure, err = ({}, None) if told.value is None else _known(told, thing.unit, row, count)
     return (None, err) if err else ((thing, {**dict.fromkeys(SAID), "thing_id": thing.id, "source": source, **figure}), None)
 
 
@@ -124,7 +131,7 @@ def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: boo
         if rules.words_key(one.name) in KEPT:
             elsewhere.append(one.name)
             continue
-        found, err = _worked_out(s, row.user_id, one, count)
+        found, err = _worked_out(s, row, one, count)
         if err:
             return None, err
         sent.append((*found, over and (one.value is not None or one.source == NONE)))
