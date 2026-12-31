@@ -756,7 +756,7 @@ def test_the_arguments_are_typed_parameters(http):
 NOTES_ASKED = {"context", "context_complete", "context_cursor", "context_filters"}  # test_rebirth_context_on_request.py
 BIG_CHANGE = {"proposal", "expires_at"}  # a weigh-in that waits for a yes: test_calls_items.py, test_calls_runner.py
 SEVERAL = {"results", "undo"}  # items: test_calls_items.py
-OFFERED_ONCE = {"ask", "worth_saying"}  # test_asks.py, test_replies.py
+OFFERED_ONCE = {"ask", "worth_saying", "say_it"}  # test_asks.py, test_replies.py
 MET_ELSEWHERE = {
     "get_progress": {"climbing", "review", "next_step", *NOTES_ASKED},  # test_rebirth_folded.py, test_setup_next_step.py
     # an import still being written: test_import_parts_readers.py; test_setup_next_step.py; test_a_day_of_what_was_taken.py

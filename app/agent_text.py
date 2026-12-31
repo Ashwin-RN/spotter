@@ -617,6 +617,7 @@ ASK_WORDS = ("Present at most once a day: one question Spotter offers you to ask
              "answer. An offer, not a step.")
 TOWARDS_WORDS = ("What they work towards, the most important first: open goals as goal:3, aims as note:12, by id. Those named go "
                  "first and the rest keep their order, so one name puts it first. null skips setup's open questions.")
+SAY_IT = "Say worth_saying as written, and no other best or total."  # beside worth_saying, in an answer that has it
 WORTH_SAYING_WORDS = ("What this log means for the person, 1 or 2 sentences worked out from their record. Say them as they are "
                       "written, and no other best or total from the summary.")
 NEXT_STEP_WORDS = ("What comes next in training, read from the record, ready to quote. Present when the person asked for it to "
@@ -1105,6 +1106,29 @@ def _shape_answer(shape: str) -> dict:
                         "additionalProperties": False, "required": SHAPE_NEEDS[shape]},
             "top": {"date": SHAPE_DAY.get(shape, "The day, YYYY-MM-DD, or yesterday or a weekday. Leave out for today."),
                     "notes": "The person's own words about it."}}
+
+
+# What a detail that goes beside a kind's own fields is sent as, by how it is kept.
+SAID_AS = {shapes.AMOUNT: "number", shapes.FLAG: "boolean"}
+
+
+def every_kind(schema: dict) -> dict:
+    """log's inputs with every field of every kind in the parts and the details of an item, for the list an app reads, which shows
+    items alone, each with its kind. The fields come from the kinds' own pages, so a new kind, or a new field of one, needs no
+    line here."""
+    schema = copy.deepcopy(schema)
+    [listed] = [option for option in schema["properties"]["items"]["anyOf"] if option.get("type") == "array"]
+    schema["required"], listed["items"]["required"] = ["items"], ["kind"]
+    item = listed["items"]["properties"]
+    part = schema["$defs"][item["parts"]["items"]["$ref"].rsplit("/", 1)[-1]]["properties"]
+    kept = {row.name: row.kept for row in shapes.DETAILS}
+    for kind in (*FOLDED_KINDS, "context"):
+        page = guide_answer({"topic": kind}, {"topic": kind})
+        for held, fields in ((part, page.get("parts", {}).get("fields", {})), (item["details"]["properties"], page["details"]["properties"])):
+            for name, field in fields.items():
+                typed = isinstance(field, dict) and {"type", "anyOf", "$ref"} & set(field)
+                held.setdefault(name, field if typed else {"type": SAID_AS.get(kept.get(name), "string")})
+    return schema
 
 
 def guide_answer(sent, read) -> dict:

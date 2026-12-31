@@ -12,7 +12,7 @@ points(s, user, rows, today) -> [Point]
         cardio          the longest or the fastest so far, and what is left of the week's target
         a climb         the hardest done so far
     and for each of them an open goal of the same thing: what is left to it (_goals).
-beside(user_id, out) -> {worth_saying: [text]} or {}
+beside(user_id, out) -> {worth_saying: [text], say_it: how to say it} or {}
     The first MOST of them for an answer that is made somewhere else, one of each kind of entry before a second of any, in a
     read of its own, which never fails the answer. Nothing for a thing that was there already or that waits, and nothing
     of a figure the person never wants brought up.
@@ -445,4 +445,5 @@ def beside(user_id: int, out: dict) -> dict:
     except Exception as error:  # noqa: BLE001 - what was logged is logged, and its answer is whole without this
         log_.error("What a log means could not be read: %s.", type(error).__name__)
         return {}
-    return {WORTH_SAYING: told} if isinstance(told, list) and told else {}
+    from app import agent_text  # here: it reads the services
+    return {WORTH_SAYING: told, "say_it": agent_text.SAY_IT} if isinstance(told, list) and told else {}

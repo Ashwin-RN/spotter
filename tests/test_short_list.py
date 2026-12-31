@@ -554,19 +554,19 @@ def test_an_app_is_given_the_20_in_the_order_of_the_categories(site):
 
 def test_the_list_is_about_the_size_of_the_one_that_was_tried(given, full):
     assert size(given) <= TRIED + 500, size(given)
-    assert not any("outputSchema" in tool for tool in given)
+    assert all(tool["outputSchema"] == {"type": "object"} for tool in given)
     before = sum(len(json.dumps(tool.model_dump(mode="json", by_alias=True, exclude_none=True))) for tool in full.values())
     assert before > 20 * size(given)
 
 
-def test_a_line_shows_inputs_its_function_takes_and_says_where_the_others_are(given, full):
+def test_a_line_shows_every_input_its_function_takes(given, full):
     for tool in given:
         name, whole = tool["name"], full[short_list.registered(tool["name"])]
         takes, shows = whole.input_schema.get("properties", {}), dict(tool["inputSchema"].get("properties", {}))
         hidden = set(takes) - set(shows)
         if name not in FULL:
-            assert (hidden != set()) == ("Its page in guide gives the inputs." in tool["description"]), name
-            assert not hidden or shows.pop("details") == {"type": "object"}, name
+            assert "Its page in guide" not in tool["description"], name
+            assert not hidden or set(shows.pop("details")["properties"]) == hidden | ({"details"} & set(takes)), name
         assert set(shows) <= set(takes), name
         for shown, node in shows.items():
             types = {option.get("type", "object") for option in takes[shown].get("anyOf", [takes[shown]])} - {"null"}
@@ -715,7 +715,8 @@ def test_the_one_line_is_in_the_opening_text_in_get_figures_and_on_the_two_pages
     line = short_list.PAST_RULE
     assert "first find what happened the last times" in line and line.endswith("and answer in the same reply.")
     listed = {tool["name"]: tool["description"] for tool in given}
-    for text in (agent_text.INSTRUCTIONS, listed["get_figures"], *(page(name)["how"] for name in (
+    assert line not in listed["get_figures"]
+    for text in (agent_text.INSTRUCTIONS, *(page(name)["how"] for name in (
             "get_figures", "get_data", "what_is_logged"))):
         assert text.count(line) == 1
 

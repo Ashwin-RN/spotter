@@ -3680,9 +3680,11 @@ def with_ask_field(base: type[BaseModel], words: str) -> type[BaseModel]:
 
 @functools.cache
 def with_worth_saying(base: type[BaseModel], words: str) -> type[BaseModel]:
-    """A kind's own answer to log, or ItemsResult, with worth_saying: what the log means (services/meaning.py)."""
+    """A kind's own answer to log, or ItemsResult, with worth_saying, what the log means, and say_it, how to say it
+    (services/meaning.py)."""
     return create_model(f"Worth{base.__name__}", __base__=base,
-                        worth_saying=(list[str] | None, Field(default=None, description=words)))
+                        worth_saying=(list[str] | None, Field(default=None, description=words)),
+                        say_it=(str | None, Field(default=None, description="How to say worth_saying.")))
 
 
 @functools.cache

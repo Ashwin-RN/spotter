@@ -862,7 +862,9 @@ class SpotterServer(MCPServer):
             finally:
                 admission.free(key)
             tools = [tool.model_copy(update={"meta": None}) if tool.name in CARDS and CARDS[tool.name][2] in off else tool for tool in tools]
-        return short_list.listing(tools)
+        from app import agent_text  # here: it reads this module
+        return short_list.listing([tool.model_copy(update={"input_schema": agent_text.every_kind(tool.input_schema)})
+                                   if tool.name == "log" else tool for tool in tools])
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context=None):
         """The library's call, with the arguments as sent held for the wrapper (tried) while it runs. A call that
