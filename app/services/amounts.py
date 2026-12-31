@@ -12,7 +12,8 @@ fill      each earlier entry that has no figure takes one that came where none w
           place of another counts from then on, and no earlier entry moves.
 planned   what change would write, worked out and not written: for an edit of more than the amounts, whose one version is its own.
 moved     what each figure of an entry says once there is more or less of the same, for an edit of how much there was.
-load      each amount of the live entries of some days, food and what was taken alike. The one read of them.
+load      each amount of the live entries of some days, food and what was taken alike. The one read of them. A count said in the unit a
+          thing is kept in is an amount of it too: counted.
 totals    what they come to, a thing.
 added     what a day had of one thing before some of its entries, and what those add.
 tracked   by_day of each thing the person tracks.
@@ -41,11 +42,12 @@ from app import day_rules, fitness_store, formatting, metrics, pieces, rules, us
 from app.fitness_store import FoodLog, FoodSaved, PlanChange, PlanGoal
 from app.services import common, days, things
 from app.services.lifts import _joined
-from app.thing_store import SAID, Amount, Tally, Thing, amounts_of, link, replace, replace_each, said
+from app.thing_store import SAID, Amount, Tally, Thing, ThingName, amounts_of, link, replace, replace_each, said
 from migrations.things_v1 import MOST, SOURCES
 
 NONE = "none"  # the source of an amount nobody knows
 KNOWN_FROM = tuple(source for source in SOURCES if source != NONE)
+SAID_SO = "said"  # the source of one the person said
 ESTIMATED = ("web", "estimate")  # the sources a sum counts as estimated
 # What each number of a call is, for whoever sends it again.
 ASKED = {"amount": " as a number alone, such as 200.", "per": ", how many the label's amount is for, such as 2.",
@@ -523,6 +525,34 @@ def _same(s, user, thing: Thing, today: date) -> set[int]:
     return {each for each, root in _roots(s, user, today).items() if root == thing.id}
 
 
+def counted(s, user, first_: date | None, last: date | None, today: date, every: Mapping[int, Thing], roots: Mapping[int, int]) -> list[dict]:
+    """A count said in the unit a thing is kept in is an amount of that thing: load's rows of those, "10 min" of what is kept in min. A
+    count in any other unit says nothing of it, and neither does one of an entry that says itself what it holds of that thing.
+    every: the things by their ids. roots: things.roots."""
+    def one_word(unit) -> str:  # "session" and "sessions" are one, as in a repeat (taken.key)
+        return rules.words_key(things.one_unit(unit))
+
+    by_name = {sort: {} for sort in things.SORTS}
+    for thing_id, sort, key in s.execute(select(ThingName.thing_id, ThingName.sort, ThingName.name_key).where(ThingName.user_id == user.id)):
+        by_name[sort].setdefault(key, set()).add(roots[thing_id])
+    of: dict[int, set[int]] = {}  # each thing that is taken or done: what is kept by a name of it
+    for key, own in by_name[things.OWN].items():
+        for thing_id in own:
+            of.setdefault(thing_id, set()).update(each for each in by_name[things.SUBSTANCE].get(key, ()) if every[each].deleted_at is None)
+    asked = [thing_id for thing_id, root in roots.items() if of.get(root)]
+    if not asked:
+        return []
+    mine = (*_between(Tally, user.id, first_, last, today), Tally.thing_id.in_(asked))
+    held = {(entry, roots[thing_id]) for entry, thing_id in s.execute(select(Tally.id, Amount.thing_id).join(Amount, and_(
+        Amount.user_id == Tally.user_id, getattr(Amount, link(Tally)) == Tally.id)).where(*mine))}
+    return [{"date": on, "id": entry, "kind": Tally.public_kind, "name": every[roots[thing_id]].name, "thing": every[each].name,
+             "value": count, "unit": every[each].unit, "source": SAID_SO, "said_value": 1, "said_unit": word, "said_per": None, "at": entry}
+            for entry, on, thing_id, count, word in s.execute(select(Tally.id, Tally.date, Tally.thing_id, Tally.value, Tally.word).where(
+                *mine, Tally.word.is_not(None)).order_by(Tally.id))
+            for each in sorted(of[roots[thing_id]])
+            if one_word(word) == one_word(every[each].unit) and (entry, each) not in held]
+
+
 def load(s, user, first_: date | None, last: date | None, today: date | None = None) -> Iterable[Mapping]:
     """fields.Area's loader: a row for each amount of a live entry, by day, then as they were written. Not of a deleted thing."""
     today = today or users.today_for(user)
@@ -545,7 +575,8 @@ def load(s, user, first_: date | None, last: date | None, today: date | None = N
                                 "name": names.get(name, name), "thing": thing.name,
                                 "value": amount.value, "unit": thing.unit, "source": amount.source, "said_value": amount.said_value,
                                 "said_unit": amount.said_unit, "said_per": amount.said_per, "at": amount.id})
-        return sorted(out, key=lambda row: (row["date"], row["at"]))
+        out.sort(key=lambda row: row["at"])
+        return sorted(out + counted(s, user, first_, last, today, every, roots), key=lambda row: row["date"])
     return _kept(s, user, today, ("rows", first_, last), read)
 
 
