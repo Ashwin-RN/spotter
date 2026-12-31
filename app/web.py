@@ -5194,10 +5194,6 @@ GOAL_LEGEND = (
 # A limit's card: what its tag says, by kept, and the side it is past, in its own words. Never reached, and never behind.
 LIMIT_TAGS = {"kept": ("Kept", "tag-good"), "past": ("Not kept", "tag-behind"), "coming": ("On the way", "tag-nodata"),
               "not known": ("Not known", "tag-nodata")}
-LIMIT_LEGEND = (
-    (('<polyline class="series" ', '<circle class="dot is-latest" '), "key line", "Actual"),
-    (('<line class="goal" ',), "key line goal", "Limit"),
-)
 
 
 def limit_words(limit: dict, units=None) -> dict:
@@ -5206,12 +5202,6 @@ def limit_words(limit: dict, units=None) -> dict:
     tag, tag_class = LIMIT_TAGS[limit["stands"]]
     stands = limit["line"].removeprefix(limit["label"]).lstrip(":. ")
     return {"now": now_words(limit, units), "tag": tag, "tag_class": tag_class, "stands": f"{stands[:1].upper()}{stands[1:]}"}
-
-
-def limit_chart(limit: dict, today, units=None) -> dict:
-    """One limit's chart and its legend, as goal_chart gives a goal's."""
-    svg = charts.limit_svg(limit, today, units=units)
-    return {"svg": svg, "legend": [(key, words) for marks, key, words in LIMIT_LEGEND if any(m in str(svg) for m in marks)]}
 
 
 def goal_chart(goal: dict, today, units=None) -> dict:
@@ -5225,12 +5215,6 @@ def goal_chart(goal: dict, today, units=None) -> dict:
         if any(m in drawn for m in marks) and words not in (w for _, w in legend):
             legend.append((key, words))
     return {"svg": svg, "legend": legend if drawn else []}
-
-
-def goal_unit(goal: dict, units=None) -> str:
-    """The unit word after a goal's now figure: the person's weight unit for a lift or body weight goal (its stored
-    unit stays kg), else the goal's own (cm, bpm)."""
-    return goal_rules.unit_word(goal.get("unit"), units)
 
 
 def goal_from_form(form) -> dict:
