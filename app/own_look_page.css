@@ -14,10 +14,11 @@
 body { font-family: var(--letters); letter-spacing: 0; }
 :is(.tabs, .top, .skip) { font-family: "Bebas Neue", system-ui, sans-serif; letter-spacing: .025em; }
 
-/* letters with tails. Wider than Spotter's own too: the longest word stands whole, what is beside it gives way, and a lift has a line for its name */
+/* letters with tails. Wider than Spotter's own too: the longest word stands whole, what is beside it gives way, on a phone a lift has a line for its name, and in a narrow panel a bar has a line of its own */
 .panel .big { line-height: 1.1; }
 :is(.panel h2, summary > span:first-child) { min-width: min-content; }
 @media (max-width: 30em) { summary.lift > span:first-child { flex: 1 0 100%; } }
+@container (max-width: 26rem) { .bars { grid-template-columns: minmax(0, 1fr) auto; } .said { grid-column: 2; } .row > .bar { grid-row: 2; grid-column: 1 / -1; } }
 
 /* board */
 .board { position: relative; isolation: isolate; padding-bottom: 8px; border: var(--board-border, 0); border-radius: var(--board-corners, 0); }
