@@ -104,7 +104,7 @@ def _edges(said) -> dict:
 
 def _words(look: dict, style: dict, said) -> dict:
     out = {"--letters": FAMILIES.get(look.get("letters")), "--answer-shadow": _shadow(said("answer", "shadow")), "--name-size": _rem(said("name", "size")), "--answer-size": _rem(said("answer", "size")),
-           "--answer-room": f"{ROOM / (ANSWERS * (WIDE + style.get('answer', {}).get('spacing', 0))):.1f}cqi"}
+           "--answer-room": _much(round(ROOM / (ANSWERS * (WIDE + style.get("answer", {}).get("spacing", 0))), 1), "cqi")}
     for part in ("name", "answer", "note"):
         out |= {f"--{part}-{what}": WORDS[what][value] for what, value in style.get(part, {}).items() if what in WORDS}
         out |= {f"--{part}-spacing": _much(said(part, "spacing"), "em"), f"--{part}-colour": said(part, "colour")}
