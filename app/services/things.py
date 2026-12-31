@@ -36,7 +36,7 @@ IN_MCG = {"mcg": 1, "mg": 1_000, "g": 1_000_000}  # the only units known, to tur
 UNIT_WORDS = {"mcg": ("mcg", "mcgs", chr(0x3bc) + "g", "ug", "microgram", "micrograms"),
               "mg": ("mg", "mgs", "milligram", "milligrams"), "g": (*reading.UNIT_WORDS["grams"]["g"], "gm", "gms")}
 _UNIT_OF = {said: unit for unit, words in UNIT_WORDS.items() for said in words}
-WROTE_NOTHING, CHANGED_NOTHING = "Nothing was saved.", "Nothing was changed."
+WROTE_NOTHING = "Nothing was saved."
 
 
 def line(value, field: str, where: str = "") -> tuple[str | None, dict | None]:
@@ -228,7 +228,7 @@ def word_for_one(s, thing: Thing, word, by: str) -> tuple[Thing | None, dict | N
         return thing, None
     if thing.sort == SUBSTANCE:
         return None, rules.error("unit_kept", f"The amounts of {rules.quote(thing.name)} are kept in {rules.quote(thing.unit)}.",
-                                 f"Give each amount in {rules.quote(thing.unit)}. {CHANGED_NOTHING}")
+                                 f"Give each amount in {rules.quote(thing.unit)}. {WROTE_NOTHING}")
     return _changed(s, thing, by, unit=said), None
 
 
@@ -254,14 +254,14 @@ def _on_both(s, user_id: int, holder: tuple, both: str) -> tuple[str, str]:
     return f"{called} holds both {both}", "save_food" if model is FoodSaved else "edit_entry"
 
 
-def _apart(thing: Thing, into: Thing, why: str, fix: str = f"{WROTE_NOTHING} Keep them apart.") -> dict:
+def _apart(thing: Thing, into: Thing, why: str, fix: str = f"Keep them apart. {WROTE_NOTHING}") -> dict:
     return rules.error("cannot_join", f"{rules.quote(thing.name)} and {rules.quote(into.name)} cannot be joined: {why}.", fix)
 
 
 def _no_join(s, thing: Thing, into: Thing) -> dict | None:
     """Why thing cannot be read as into, or None."""
     if thing.deleted_at is not None or into.deleted_at is not None:
-        return _apart(thing, into, "one of them was deleted", f"Keep them apart. {CHANGED_NOTHING}")
+        return _apart(thing, into, "one of them was deleted")
     if thing.sort != into.sort:
         return _apart(thing, into, "one is what a food or a pill holds, and the other is what is taken or done")
     if thing.sort == SUBSTANCE and unit_key(thing.unit) != unit_key(into.unit):
@@ -333,7 +333,7 @@ def undo(s, thing: Thing, by: str) -> tuple[Thing | None, dict | None]:
     where join would make it."""
     version = common.newest_version(s, thing)
     if version is None:
-        return None, rules.error("nothing_to_undo", f"{rules.quote(thing.name)} has no earlier values kept.", CHANGED_NOTHING)
+        return None, rules.error("nothing_to_undo", f"{rules.quote(thing.name)} has no earlier values kept.", WROTE_NOTHING)
     if version.why == "undo":
         return thing, None
     values = common.read_version(Thing, version)
