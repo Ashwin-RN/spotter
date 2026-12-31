@@ -365,7 +365,7 @@ def test_a_review_names_what_else_is_logged_that_it_says_nothing_about(diary):  
 
 def test_every_area_of_entries_is_in_a_part_or_is_named():
     spoken = {area for part in review.PARTS.values() for area in part.areas}
-    assert spoken <= set(fields.SUMMARY_AREAS) and set(fields.SUMMARY_AREAS) - spoken == {"climbs", "measurements", "events", "numbers"}
+    assert spoken <= set(fields.SUMMARY_AREAS) and set(fields.SUMMARY_AREAS) - spoken == {"climbs", "measurements", "events", "numbers", "taken"}
 
 
 def test_what_else_is_logged_is_the_first_to_be_cut(full):
