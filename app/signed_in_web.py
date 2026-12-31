@@ -163,11 +163,14 @@ def weight(chart: Mapping | None, name: str, today: date, units=None, **more) ->
 
 
 def food_days(grid: Mapping, target, today: date) -> dict:
-    """The last 7 days as bars, each a link to its day. The last is today, which is not over."""
+    """The last 7 days as bars, each a link to its day. The last is today, which is not over. target: today's. A day carries its own
+    target_kcal once the target changed (trends.get_days), which is the one the day's own page judges it by."""
     week = grid["days"][-7:]
     eaten = [(d["kcal"], formatting.day(d["date"], today), "Nothing logged" if d["kcal"] is None else show(d["kcal"], "kcal")) for d in week]
-    bars, aim = drawn.days(eaten, target, *((f"Target {show(target, 'kcal', unit=False)}",
-                                             f"The dashed line is your target, {show(target, 'kcal')} a day.") if target else ()))
+    aims = [d.get("target_kcal", target) for d in week]
+    said = [f"{show(aim, 'kcal')} a day{'' if last == len(week) - 1 else f' to {eaten[last][1]}'}" for _, last, aim in drawn.stretches(aims)]
+    bars, aim = drawn.days(eaten, aims, f"Target {show(aims[-1], 'kcal', unit=False)}" if aims[-1] else "",
+                           f"The dashed line is your target, {', then '.join(said)}.")
     return {"aim": aim, "bars": [
         {"date": d["date"], "svg": svg, "letter": formatting.weekday(d["date"])[:3], "day": day, "kcal": kcal, "open": d["date"] == str(today)}
         for d, svg, (_, day, kcal) in zip(week, bars, eaten)]}
