@@ -9,6 +9,7 @@ holds     what 1 of a thing holds, said after it was first taken: add or change,
           one that came where none was known. A figure in place of another counts from then on, and no earlier entry moves.
 load      each amount of the live entries of some days, food and what was taken alike. The one read of them.
 totals    what they come to, a thing.
+by_day    what one thing comes to each day, from what was taken alone or from food too, and which of those days no average counts.
 
 What holds an amount is a food eaten, one time a thing was taken, a saved food or a thing. Of the first two it is for the whole
 entry, of the last two for 1 of it, and only the first two are ever added up. Two things that were joined are one here.
@@ -24,14 +25,15 @@ from typing import NamedTuple
 
 from sqlalchemy import and_, func, select
 
-from app import fitness_store, pieces, rules, users, whole
+from app import day_rules, fitness_store, metrics, pieces, rules, users, whole
 from app.fitness_store import FoodLog
-from app.services import common, things
+from app.services import common, days, things
 from app.thing_store import SAID, Amount, Tally, Thing, amounts_of, link, replace, replace_each, said
 from migrations.things_v1 import MOST, SOURCES
 
 NONE = "none"  # the source of an amount nobody knows
 ESTIMATED = ("web", "estimate")  # the sources a sum counts as estimated
+NOT_ALL_KNOWN = "not every amount known"  # why a day is in no average of a thing, beside the whys of day_rules
 # What is added up, a thing that happened on a day, and what each is called: its own words, or the thing that was taken.
 ENTRIES = {FoodLog: FoodLog.description, Tally: Tally.thing_id}
 AMOUNTS_MOST = 150  # on one entry or thing
@@ -280,11 +282,20 @@ def load(s, user, first_: date | None, last: date | None, today: date | None = N
     return _kept(s, user, today, ("rows", first_, last), read)
 
 
+def _foods_by_day(s, user, first_: date | None, last: date | None, today: date) -> Mapping[date, int]:
+    def read():
+        out: dict[date, int] = {}
+        for on, count in s.execute(select(FoodLog.date, func.count()).where(
+                *_between(FoodLog, user.id, first_, last, today)).group_by(FoodLog.date)):
+            day = metrics.on_or_before(on, today)
+            out[day] = out.get(day, 0) + count
+        return out
+    return _kept(s, user, today, ("foods", first_, last), read)
+
+
 def foods(s, user, first_: date | None, last: date | None, today: date | None = None) -> int:
     """How many foods were eaten on some days."""
-    today = today or users.today_for(user)
-    return _kept(s, user, today, ("foods", first_, last), lambda: s.scalar(
-        select(func.count()).select_from(FoodLog).where(*_between(FoodLog, user.id, first_, last, today))))
+    return sum(_foods_by_day(s, user, first_, last, today or users.today_for(user)).values())
 
 
 class Total(NamedTuple):
@@ -301,3 +312,37 @@ def totals(rows: Iterable[Mapping], eaten: int) -> dict[str, Total]:
     food = fitness_store.kind_of(FoodLog)
     return {thing: Total(whole.added((row["value"], row["source"] in ESTIMATED) for row in held),
                          eaten - len({row["id"] for row in held if row["kind"] == food})) for thing, held in by.items()}
+
+
+class ByDay(NamedTuple):
+    """sums: {day: Total} of the days that have an entry the thing is asked of, in order. counted: the days no average counts, and
+    why, and those of nothing eaten where food is asked."""
+    sums: Mapping[date, Total]
+    counted: days.Counted
+
+    def average(self) -> tuple[float | None, float, int]:
+        """(a day's average, how much of it is estimated, over how many days). With no day that counts it is None, never 0."""
+        counts, _ = self.counted.split(self.sums)
+        if not counts:
+            return None, 0, 0
+        held = whole.together(*(self.sums[day].held for day in counts if day in self.sums))
+        return (held.value or 0) / len(counts), held.estimated / len(counts), len(counts)
+
+
+def by_day(s, user, thing: Thing, first_: date, last: date, today: date | None = None, *, food: bool) -> ByDay:
+    """food: whether it is added up from food too. A day counts when each entry the thing is asked of has a figure for it: of what was
+    taken those that hold it, of food every one. With food asked, the day's food has to be whole as well."""
+    today = today or users.today_for(user)
+    name = s.get(Thing, things.roots(s, user.id)[thing.id]).name
+    eaten = _foods_by_day(s, user, first_, last, today) if food else {}
+    rows: dict[date, list[Mapping]] = {day: [] for day in eaten}
+    for row in load(s, user, first_, last, today):
+        if row["thing"] == name and (food or row["kind"] != fitness_store.kind_of(FoodLog)):
+            rows.setdefault(metrics.on_or_before(row["date"], today), []).append(row)
+    sums = {day: totals(rows[day], eaten.get(day, 0)).get(name, Total(whole.Sum(), eaten.get(day, 0))) for day in sorted(rows)}
+    counted = days.food(s, user.id, first_, last, today) if food else days.growing(s, user.id, first_, last, today)
+    left = {day: NOT_ALL_KNOWN for day, total in sums.items() if total.held.without or total.unsaid}
+    if food:
+        left |= {day: day_rules.NOT_OVER if day == today else day_rules.NONE_LOGGED
+                 for day in sums.keys() - eaten.keys() - counted.nothing}
+    return ByDay(sums, days.Counted(counted.nothing, dict(sorted({**left, **counted.left}.items()))))
