@@ -19,6 +19,8 @@ from dataclasses import dataclass
 
 DAY, EVENT, NUMBER = "day", "event", "number"
 SHAPES = (DAY, EVENT, NUMBER)
+# One time a thing was taken (app/thing_store.py). The database takes it, and no call logs or reads one yet, so it is not in SHAPES.
+TALLY = "tally"
 
 
 @dataclass(frozen=True)

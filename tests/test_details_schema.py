@@ -249,11 +249,12 @@ def test_the_models_and_the_migration_agree(tmp_path):
     assert set(details_v1.TABLES) == set(FIVE)
     for table in FIVE:
         column = Base.metadata.tables[table].c.details
-        assert column.nullable and list(Base.metadata.tables[table].c)[-1] is column
+        after = {"plan_goal": ["thing_id"]}.get(table, [])  # 0044 added one after it
+        assert column.nullable and [c.name for c in Base.metadata.tables[table].c][-1 - len(after):] == ["details", *after]
     for table in details_v1.HISTORIES:
         column = Base.metadata.tables[table].c.request_id
         assert column.nullable and column.type.length == 16
-    assert weight_store.REVISION == "0043"
+    assert weight_store.REVISION == "0044"
 
 
 def _look(engine) -> list[str]:

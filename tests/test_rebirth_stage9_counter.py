@@ -98,7 +98,7 @@ def test_an_exhausted_range_takes_no_id(person):
 
 
 def test_the_code_runs_at_the_last_migration_alone():
-    assert ScriptDirectory.from_config(alembic_config("sqlite://")).get_current_head() == "0043" == store.REVISION
+    assert ScriptDirectory.from_config(alembic_config("sqlite://")).get_current_head() == "0044" == store.REVISION
 
 
 def test_0033_names_one_sequence_per_kind_and_nothing_on_sqlite(switched):
@@ -107,7 +107,7 @@ def test_0033_names_one_sequence_per_kind_and_nothing_on_sqlite(switched):
         assert f'("{kind}", "{table}")' in source, kind
     assert "AS integer MINVALUE 1 MAXVALUE {LIMIT} NO CYCLE" in source and "ACCESS EXCLUSIVE" in source
     with db.new_session() as s:
-        assert s.scalar(text("SELECT version_num FROM alembic_version")) == "0043"
+        assert s.scalar(text("SELECT version_num FROM alembic_version")) == "0044"
 
 
 def test_one_flush_takes_each_kinds_ids_at_once_and_reads_the_zone_once(person):

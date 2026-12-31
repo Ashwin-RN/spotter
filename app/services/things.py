@@ -1,0 +1,322 @@
+"""What a person takes or follows, by the names they use for it (migration 0044). Nothing here names one: a thing is what the person,
+or their assistant, called it.
+
+named     the thing a name belongs to. find: the one it is read as, which is another where the two were joined.
+make      a new thing, or a deleted one of that name brought back as it was.
+add_name  one more name for a thing. rename: it goes by another one, and the old one stays its own.
+follow    whether it is added up: no, from what is taken, or from food too.
+word_for_one   the person's word for one of what they take, such as scoop, from now on. What was logged before keeps its own.
+join      one thing is read as another from now on, and separate undoes it. It sets same_as and nothing else: no entry, amount or
+          name is changed, so nothing is lost by either.
+delete    a thing out of use. Its names stay its own, so making one of that name brings it back.
+twice     two of some things that are read as one: no entry, food or thing ever holds an amount of each. The writer, a join and an
+          undo all keep to it.
+no_way_back   why an undo cannot put a version of a row back, asked before it writes. undo: the last change of a thing, undone.
+in_unit   an amount in another unit of the three that turn into each other. Any other pair is refused, never guessed.
+
+Each works in the caller's transaction, under the person's lock, on that person's rows alone. Each gives (the answer, None) or
+(None, an error of rules.error), and an error has written nothing."""
+from collections.abc import Iterable
+from decimal import Decimal
+
+from sqlalchemy import func, select
+
+from app import db, reading, rules
+from app.fitness_store import FoodLog, PlanGoal
+from app.services import common
+from app.thing_store import Amount, Tally, Thing, ThingName
+from migrations.things_v1 import FOLLOWED, HOLDERS, SORTS, WORDS
+
+SUBSTANCE, OWN = SORTS
+THINGS_MOST = 500  # a person's things, deleted ones too, as own exercises count hidden ones
+NAMES_MOST = 1_000  # the names of all of them: as many as own exercises may have
+IN_MCG = {"mcg": 1, "mg": 1_000, "g": 1_000_000}  # the only units known, to turn one into another
+# How each of them is written. Its two signs for micro, U+00B5 and U+03BC, are one in lower case.
+UNIT_WORDS = {"mcg": ("mcg", "mcgs", chr(0x3bc) + "g", "ug", "microgram", "micrograms"),
+              "mg": ("mg", "mgs", "milligram", "milligrams"), "g": (*reading.UNIT_WORDS["grams"]["g"], "gm", "gms")}
+_UNIT_OF = {said: unit for unit, words in UNIT_WORDS.items() for said in words}
+WROTE_NOTHING = "Nothing was changed."
+
+
+def line(value, field: str) -> tuple[str | None, dict | None]:
+    """Words as the person wrote them, on one line with their spaces folded."""
+    kept, err = rules.required_text(value, field, limit=WORDS)
+    return (None, err) if err else (" ".join(kept.split()), None)
+
+
+def _one_of(value, field: str, words: tuple) -> dict | None:
+    return None if value in words else rules.error(
+        "invalid_field", f"{field} '{rules.quote(value)}' is not one of {', '.join(words)}.", f"Send {field}: {', '.join(words)}.")
+
+
+# ---------------------------------------------------------------- units
+
+def one_unit(unit) -> str:
+    """The one reading of a unit, before it is kept or compared: a known one by its own word, however it was written, and any other
+    in the person's words, on one line. A point at the end is no part of it."""
+    said = " ".join(str(unit or "").split())
+    words = said.rstrip(" .") or said
+    return _UNIT_OF.get(words.casefold(), words)
+
+
+def unit_key(unit) -> str:
+    return one_unit(unit).casefold()
+
+
+def in_unit(value, unit, to) -> tuple[Decimal | None, dict | None]:
+    """value, said in unit, in the unit to. Worked out as it is written, so 0.1 g is 100 mg."""
+    held, said, wanted = Decimal(str(value)), unit_key(unit), unit_key(to)
+    if said == wanted:
+        return held, None
+    if said in IN_MCG and wanted in IN_MCG:
+        return held * IN_MCG[said] / IN_MCG[wanted], None
+    return None, rules.error("wrong_unit", f"Spotter cannot turn {rules.quote(unit)} into {rules.quote(to)}.",
+                             f"Give the amount in {rules.quote(to)}. {WROTE_NOTHING}")
+
+
+# ---------------------------------------------------------------- finding one
+
+def _links(s, user_id: int) -> dict[int, int | None]:
+    return dict(s.execute(select(Thing.id, Thing.same_as).where(Thing.user_id == user_id)).all())
+
+
+def _chain(links: dict, thing_id: int) -> list[int]:
+    """A thing, the one it was joined to, and so on to the one they are all read as. join lets no loop in."""
+    chain = [thing_id]
+    while (after := links[chain[-1]]) is not None:
+        chain.append(after)
+    return chain
+
+
+def roots(s, user_id: int) -> dict[int, int]:
+    """{each of a person's things: the one it is read as}, by their ids."""
+    links = _links(s, user_id)
+    return {thing_id: _chain(links, thing_id)[-1] for thing_id in links}
+
+
+def twice(roots: dict[int, int], ids: Iterable[int]) -> tuple[int, int] | None:
+    """The first two of these things that are read as one, or one sent twice, or None. roots: roots()."""
+    seen: dict[int, int] = {}
+    for thing_id in ids:
+        if roots[thing_id] in seen:
+            return seen[roots[thing_id]], thing_id
+        seen[roots[thing_id]] = thing_id
+    return None
+
+
+def named(s, user_id: int, name, sort: str, *, deleted: bool = False) -> Thing | None:
+    """The person's thing a name belongs to, before any join. deleted: one that was deleted too."""
+    query = select(Thing).join(ThingName, (ThingName.thing_id == Thing.id) & (ThingName.user_id == Thing.user_id)).where(
+        ThingName.user_id == user_id, ThingName.sort == sort, ThingName.name_key == rules.words_key(name))
+    return s.scalar(query if deleted else query.where(Thing.deleted_at.is_(None)))
+
+
+def find(s, user_id: int, name, sort: str) -> Thing | None:
+    """The person's thing a name is read as."""
+    thing = named(s, user_id, name, sort)
+    return None if thing is None else s.get(Thing, roots(s, user_id)[thing.id])
+
+
+# ---------------------------------------------------------------- making and naming one
+
+def _add_name(s, thing: Thing, name: str) -> None:
+    s.add(ThingName(user_id=thing.user_id, thing_id=thing.id, sort=thing.sort, name=name, name_key=rules.words_key(name),
+                    created_at=db.utcnow()))
+    s.flush()
+
+
+def _full(s, model, user_id: int, most: int, what: str) -> dict | None:
+    held = s.scalar(select(func.count()).select_from(model).where(model.user_id == user_id))
+    return None if held < most else rules.error("too_many_things", f"The person has {held} {what}, the most Spotter keeps.",
+                                                WROTE_NOTHING)
+
+
+def _taken(thing: Thing, name: str) -> dict:
+    was = ", which was deleted" if thing.deleted_at is not None else ""
+    return rules.error("name_taken", f"'{rules.quote(name)}' is a name of {rules.quote(thing.name)}{was}.",
+                       f"Use that one, or send another name. {WROTE_NOTHING}")
+
+
+def make(s, user_id: int, name, sort: str, unit=None, followed: str = "no") -> tuple[Thing | None, dict | None]:
+    """A new thing. unit: what an amount of a substance is kept in, or the person's own word for one of what they take. A deleted
+    thing of that name comes back as it was, with the unit its amounts are in."""
+    kept, no_name = line(name, "name")
+    said, no_unit = line(unit, "unit") if unit not in (None, "") or sort == SUBSTANCE else (None, None)
+    errors = [err for err in (no_name, _one_of(sort, "sort", SORTS), no_unit, _one_of(followed, "followed", FOLLOWED)) if err]
+    if errors:
+        return None, rules.combine(errors)
+    held = named(s, user_id, kept, sort, deleted=True)
+    if held is not None:
+        if held.deleted_at is None:
+            return None, _taken(held, kept)
+        held.deleted_at = None
+        common.turn(held)
+        s.flush()
+        return held, None
+    full = _full(s, Thing, user_id, THINGS_MOST, "things") or _full(s, ThingName, user_id, NAMES_MOST, "names of things")
+    if full:
+        return None, full
+    now = db.utcnow()
+    thing = Thing(user_id=user_id, sort=sort, name=kept, unit=said and one_unit(said), followed=followed, revision=1, created_at=now,
+                  updated_at=now)
+    s.add(thing)
+    s.flush()
+    _add_name(s, thing, kept)
+    return thing, None
+
+
+def add_name(s, thing: Thing, name) -> tuple[Thing | None, dict | None]:
+    """One more name for a thing. One it has is no change."""
+    kept, err = line(name, "name")
+    if err:
+        return None, err
+    held = named(s, thing.user_id, kept, thing.sort, deleted=True)
+    if held is not None:
+        return (thing, None) if held.id == thing.id else (None, _taken(held, kept))
+    full = _full(s, ThingName, thing.user_id, NAMES_MOST, "names of things")
+    if full:
+        return None, full
+    _add_name(s, thing, kept)
+    return thing, None
+
+
+# ---------------------------------------------------------------- changing one
+
+def _changed(s, thing: Thing, by: str, **columns) -> Thing:
+    """The one change of a thing that is there: its version kept, then the new values."""
+    common.keep_version(s, thing, by)
+    for column, value in columns.items():
+        setattr(thing, column, value)
+    s.flush()
+    return thing
+
+
+def rename(s, thing: Thing, name, by: str) -> tuple[Thing | None, dict | None]:
+    """An entry names the thing by its id, so none is touched."""
+    _, err = add_name(s, thing, name)
+    if err:
+        return None, err
+    kept, _ = line(name, "name")
+    return (thing if kept == thing.name else _changed(s, thing, by, name=kept)), None
+
+
+def follow(s, thing: Thing, followed, by: str) -> tuple[Thing | None, dict | None]:
+    err = _one_of(followed, "followed", FOLLOWED)
+    if err:
+        return None, err
+    return (thing if followed == thing.followed else _changed(s, thing, by, followed=followed)), None
+
+
+def word_for_one(s, thing: Thing, word, by: str) -> tuple[Thing | None, dict | None]:
+    """The unit the amounts of a substance are kept in is no such word, and stays."""
+    said, err = line(word, "unit")
+    if err:
+        return None, err
+    said = one_unit(said)
+    if said == thing.unit or thing.sort == SUBSTANCE and unit_key(said) == unit_key(thing.unit):
+        return thing, None
+    if thing.sort == SUBSTANCE:
+        return None, rules.error("unit_kept", f"The amounts of {rules.quote(thing.name)} are kept in {rules.quote(thing.unit)}.",
+                                 f"Give each amount in {rules.quote(thing.unit)}. {WROTE_NOTHING}")
+    return _changed(s, thing, by, unit=said), None
+
+
+# ---------------------------------------------------------------- joining two
+
+def _with_target(s, user_id: int, ids: set[int]) -> bool:
+    return s.scalar(select(PlanGoal.id).where(PlanGoal.user_id == user_id, PlanGoal.status == "open",
+                                              PlanGoal.thing_id.in_(ids)).limit(1)) is not None
+
+
+def _holders(s, user_id: int, ids: set[int]) -> set[tuple]:
+    """What holds an amount of any of these things: a deleted entry too, as it may come back."""
+    return {tuple(row) for row in s.execute(select(*(getattr(Amount, link) for link in HOLDERS.values())).where(
+        Amount.user_id == user_id, Amount.thing_id.in_(ids)))}
+
+
+def _apart(thing: Thing, into: Thing, why: str) -> dict:
+    return rules.error("cannot_join", f"{rules.quote(thing.name)} and {rules.quote(into.name)} cannot be joined: {why}.",
+                             f"Keep them apart. {WROTE_NOTHING}")
+
+
+def _no_join(s, thing: Thing, into: Thing) -> dict | None:
+    """Why thing cannot be read as into, or None."""
+    if thing.deleted_at is not None or into.deleted_at is not None:
+        return _apart(thing, into, "one of them was deleted")
+    if thing.sort != into.sort:
+        return _apart(thing, into, "one is what a food or a pill holds, and the other is what is taken or done")
+    if thing.sort == SUBSTANCE and unit_key(thing.unit) != unit_key(into.unit):
+        return _apart(thing, into, f"one is in {rules.quote(thing.unit)} and the other in {rules.quote(into.unit)}")
+    links = _links(s, thing.user_id)
+    chains = {each: _chain(links, each) for each in links}
+    if thing.id in chains[into.id]:
+        return _apart(thing, into, "the second is read as the first already")
+    moving = {each for each, chain in chains.items() if thing.id in chain}
+    staying = {each for each, chain in chains.items() if chain[-1] == chains[into.id][-1]} - moving
+    if _with_target(s, thing.user_id, moving) and _with_target(s, thing.user_id, staying):
+        return _apart(thing, into, "each has an open target")
+    if _holders(s, thing.user_id, moving) & _holders(s, thing.user_id, staying):
+        return _apart(thing, into, "one entry holds an amount of each")
+    return None
+
+
+def join(s, thing: Thing, into: Thing, by: str) -> tuple[Thing | None, dict | None]:
+    """thing, and all that was joined to it, is read as into from now on. Gives thing."""
+    if thing.same_as == into.id:
+        return thing, None
+    err = _no_join(s, thing, into)
+    return (None, err) if err else (_changed(s, thing, by, same_as=into.id), None)
+
+
+def separate(s, thing: Thing, by: str) -> tuple[Thing, None]:
+    """A join undone: thing is read as itself again, with what was joined to it."""
+    return (thing if thing.same_as is None else _changed(s, thing, by, same_as=None)), None
+
+
+def delete(s, thing: Thing, by: str) -> tuple[Thing | None, dict | None]:
+    """A thing deleted. It is joined to nothing from then on, so nothing in use is ever read as a deleted one."""
+    in_use = ("it has an open target" if _with_target(s, thing.user_id, {thing.id}) else
+              "another is joined to it" if s.scalar(select(Thing.id).where(
+                  Thing.user_id == thing.user_id, Thing.same_as == thing.id).limit(1)) else None)
+    if in_use:
+        return None, rules.error("in_use", f"{rules.quote(thing.name)} cannot be deleted: {in_use}.",
+                                 f"End that first. {WROTE_NOTHING}")
+    return _changed(s, thing, by, same_as=None, deleted_at=db.utcnow()), None
+
+
+# ---------------------------------------------------------------- undoing a change
+
+def _called(s, row) -> str:
+    """What holds amounts, in the person's words: a food by its description, a time a thing was taken by the thing."""
+    return s.get(Thing, row.thing_id).name if isinstance(row, Tally) else row.description if isinstance(row, FoodLog) else row.name
+
+
+def no_way_back(s, row, values: dict, editor: str = "edit_entry") -> dict | None:
+    """The refusal when a row cannot take a version's values (common.read_version) back, or None. Asked by every undo before it
+    writes, of what its values say of amounts and of a join: what stood then may be what the writer or a join refuses now. editor:
+    the function that changes such a row."""
+    two = twice(roots(s, row.user_id), [one["thing_id"] for one in values["amounts"]]) if values.get("amounts") else None
+    if two:
+        one, other = (rules.quote(s.get(Thing, thing_id).name) for thing_id in two)
+        return rules.error("held_twice", f"This undo would give {rules.quote(_called(s, row))} both {one} and {other}, which are one now.",
+                           f"Nothing was saved. Separate them first, or correct the amount with {editor}.")
+    if isinstance(row, Thing) and values["same_as"] not in (None, row.same_as):
+        return _no_join(s, row, s.get(Thing, values["same_as"]))
+    return None
+
+
+def undo(s, thing: Thing, by: str) -> tuple[Thing | None, dict | None]:
+    """The last change of a thing undone, one step and once, as entries._undo_edit does it for an entry. A join comes back only
+    where join would make it."""
+    version = common.newest_version(s, thing)
+    if version is None:
+        return None, rules.error("nothing_to_undo", f"{rules.quote(thing.name)} has no earlier values kept.", WROTE_NOTHING)
+    if version.why == "undo":
+        return thing, None
+    values = common.read_version(Thing, version)
+    err = no_way_back(s, thing, values)
+    if err:
+        return None, err
+    common.keep_version(s, thing, by, "undo")
+    common.put_back(s, thing, values)
+    return thing, None

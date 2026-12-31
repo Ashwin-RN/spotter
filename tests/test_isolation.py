@@ -87,6 +87,14 @@ EXEMPT = {
                    "tests/test_wants.py test_nobody_reads_the_answers_of_another.",
     "person_order": "The order a person gives their goals and notes, read by the person's id alone, in the export: no "
                     "function takes its id. tests/test_isolation_live.py test_a_person_never_meets_what_is_anothers.",
+    # The three of 0044: no function takes an id of one yet, and the database refuses a link to another person's row.
+    "thing": "What a person takes or follows, found by the person's id and its name: tests/test_things.py "
+             "test_the_things_of_another_person_are_never_found_nor_counted and tests/test_isolation_live.py "
+             "test_a_person_never_meets_what_is_anothers.",
+    "thing_name": "A name of a thing, found by the person's id alone: tests/test_things_schema.py "
+                  "test_a_name_is_one_thing_s_for_a_person_and_a_sort.",
+    "amount": "How much of a thing an entry holds, reached only through the person's own entry or thing: "
+              "tests/test_amounts.py test_one_person_s_amounts_are_never_read_or_written_for_another.",
     "question_asked": "What Spotter asked a person, read by the person's id alone, in the export: no function takes its "
                       "id. tests/test_day_facts.py test_a_question_asked_of_one_person_is_in_no_other_ones_export.",
     "question_choice": "Whether Spotter may suggest a person a question, read and written by the person's id alone: no "

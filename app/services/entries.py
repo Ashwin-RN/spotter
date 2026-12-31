@@ -149,7 +149,7 @@ from app.models import CLAUDE_CAN, IMPORTED, Exercise, User
 from app.rules import error, quote
 from app.services import (
     body, cardio, context_activity, day_facts, food, goals, happened, labels, lifts, measure, measurements, programs, routines, slips,
-    targets, usda, weight,
+    targets, things, usda, weight,
 )
 from app.services.common import (
     KIND_LABELS, changed_by, check_by, check_data, check_write_limit, dedupe_key, entry_changed, exercises, first_version, keep_version,
@@ -659,6 +659,9 @@ def _undo_edit(s, user: User, row, by) -> dict:
                            "then send the same call again")
         if no_room:
             return no_room
+    no_way_back = things.no_way_back(s, row, values, editor)
+    if no_way_back:
+        return no_way_back
     if kind == "goal" and row.kind != fitness_store.AMOUNT and values.get("status") == "open" and row.status != "open" \
             and goals._open_goals(s, user_id) >= goals.GOALS_OPEN:
         return goals.too_many_goals()  # an undo that reopens a goal counts against the cap, as a reopen does

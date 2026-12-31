@@ -1653,14 +1653,16 @@ INTERNAL_COLUMNS: dict[str, tuple[str, ...]] = {
     "activity_climb": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes"),
     "food_log": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes"),
     "activity_set": ("id", "user_id"),
-    # What a person says (0036): an entry's own, its shape, which is its area, and place, which nothing writes.
-    "day_fact": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes", "shape", "place"),
+    # What a person says (0036): an entry's own, its shape, which is its area, place, which nothing writes,
+    # and which thing was taken (0044), which a row of no area has.
+    "day_fact": (*_ENTRY, "revision", "zone", "occurred_at", "original_time", "notes", "shape", "place",
+                 "thing_id"),
     # A saved meal's items: find_food and the Foods page show them (macros-and-asking.md).
     "food_saved": ("user_id", "name_key", "created_at", "updated_at", "deleted_at", "items", "revision"),
     # A person's own exercise (Stage 9, 0031): whose it is, what its sets record, the shared one it is a kind of, its
     # revision and times. list_exercises and the person's own page read them, never get_data.
     "exercise": ("id", "key", "kind", "met", "compendium_code", "retired", "user_id", "scope", "records", "linked_id",
-                 "revision", "created_at", "updated_at"),
+                 "revision", "created_at", "updated_at", "primary_muscles", "secondary_muscles", "muscle_source"),
     "usda_food": ("fdc_id", "data_type", "kcal_per_100g", "fetched_at", "protein_g_per_100g", "carbs_g_per_100g",
                   "fat_g_per_100g", "macros_read"),
 }
@@ -1711,4 +1713,9 @@ OTHER_TABLES: dict[str, str] = {
     "question_choice": "whoami gives it as suggest_questions, and update_settings sets it.",
     # What a person wants of Spotter (0039).
     "person_want": "whoami gives the answers as wants, and update_settings sets them.",
+    # What a person takes, and what a food or a thing holds (0044): app/services/amounts.py reads them. No area does yet, as
+    # what_is_logged names every area to everybody.
+    "thing": "What a person takes or follows; the export carries it.",
+    "thing_name": "The names a thing goes by; the export carries them.",
+    "amount": "How much of a thing a food or a thing holds; the export carries it.",
 }

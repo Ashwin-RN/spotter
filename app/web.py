@@ -5561,6 +5561,7 @@ EXTRA_DELETE_LABELS = {
     "fitness_revision": "Activity, food and plan revisions", "plan_change": "Goal and program changes",
     "memory_note": "Saved notes", "memory_revision": "Note revisions", "memory_choice": "Memory choices",
     "person_order": "The order of your goals and notes",
+    "thing": "What you take and track", "thing_name": "Its names", "amount": "Amounts in food and in what you take",
 }
 
 

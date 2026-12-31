@@ -16,6 +16,9 @@ Numbers
   show(value, quantity, page=False, widened=False, *, unit=True, units=None) gives a str: the number and its unit
       unit=False gives the number alone, for a cell under a header that names the unit
   counted(number, unit, words) gives a str: the unit after a number as written, "step" after 1 and "steps" after 2
+  amount(value, unit, page=False) gives a str: how much of a thing a person takes or follows, in a unit that is the person's
+      own word. Rounded by its size, never by its unit or what it is of: whole from 100 up, 1 decimal from 1 up, and under
+      1 the first 2 digits that count
   clock(minutes, widened=False) gives a str: the one m:ss function, "75:00" past 59 minutes
   field(value, quantity, *, units=None) gives a str: a form input's value, at the stored decimals
   convert(value, quantity, units) gives a float: the stored value in the shown unit, unrounded (the charts)
@@ -352,6 +355,25 @@ def show(value, quantity: str, page: bool = False, widened: bool = False, *, uni
     if not unit or written is None:
         return number
     return number + ("" if quantity in _NO_SPACE else (_NBSP if page else " ")) + counted(number, written)
+
+
+def _own_step(number: Decimal) -> Decimal:
+    """The shown step of a number that has no quantity to give it one, by its size (amount)."""
+    size = abs(number)
+    if not size or size >= 100:
+        return Decimal(1)
+    return Decimal("0.1") if size >= 1 else Decimal(1).scaleb(size.adjusted() - 1)
+
+
+def amount(value, unit: str | None, page: bool = False) -> str:
+    """How much of a thing: "0.05 mg", "13.7 mcg", "2,361 IU". unit: as it is written, or None for the number alone. page=True
+    puts a no-break space before it."""
+    with localcontext(_CTX):
+        number = _decimal(value)
+        step = _own_step(number)
+        steps = _units(number, step)
+    said = _sign(steps, False) + _digits(steps, step, False)
+    return f"{said}{_NBSP if page else ' '}{unit}" if unit else said
 
 
 def field(value, quantity: str, *, units=None) -> str:

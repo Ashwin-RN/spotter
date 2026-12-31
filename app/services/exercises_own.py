@@ -63,7 +63,7 @@ from app.memory_store import MemoryNote
 from app.models import Exercise, ExerciseAlias
 from app.services import weight
 from app.services.common import (
-    add_version, check_by, check_write_limit, exercises, keep_version, lock_user, no_account, own,
+    add_version, check_by, check_write_limit, exercises, keep_version, lock_user, no_account, own, row_dict,
     turn,
 )
 from migrations.exercise_v2 import NAME_LENGTH, RECORDS, WORDS_LENGTH
@@ -106,8 +106,7 @@ def _item(e: Exercise, mine: rules.Own) -> dict:
 def _keep(s, row, kind: str, by: str, extra: dict | None = None) -> None:
     """The row as it stands kept as its newest version in fitness_revision (common.add_version, which drops the
     versions past the limit), and the row moved to its next revision: keep_version's way, for a row that is no entry."""
-    before = {c.name: getattr(row, c.key) for c in row.__table__.columns if c.name not in ("id", "user_id")}
-    before = {k: v.isoformat() if hasattr(v, "isoformat") else v for k, v in before.items()}
+    before = row_dict(row, ("id", "user_id"))
     if extra:
         before.update(extra)
     add_version(s, fitness_store.Revision, kind, row, before, by, "edit")

@@ -623,6 +623,13 @@
       test: function (h) { return all(h, ["id", "kind", "about", "date", "state", "revision"]); },
       reason: "What you said of a day, what happened and numbers of your own, not imported",
       said: "Not imported: what you said of a day, such as a rest day or a missed workout. Nor is what happened, such as an illness or a race, nor numbers of your own, such as energy or a grip test" },
+    // things.csv, taken.csv and amounts.csv (migration 0044): what the person takes, each time, and what holds how much of it.
+    { id: "spotter_things", app: "Spotter", source: "spotter", verified: true, kind: "none",
+      test: function (h) {
+        return all(h, ["name", "other_names", "unit", "followed", "joined_to"]) || all(h, ["date", "thing", "count", "note"]) ||
+          all(h, ["date", "of", "thing", "value", "source", "said_value"]);
+      },
+      reason: "What you take and what it holds, not imported", said: "Not imported: what you take and what it holds" },
     { id: "spotter_targets", app: "Spotter", source: "spotter", verified: true, kind: "none",
       test: function (h) { return all(h, ["id", "target", "value", "from_date"]); },
       reason: "The daily targets you had, not imported", said: "Not imported: the daily targets you had, with their dates" },

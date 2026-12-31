@@ -50,7 +50,7 @@ def _old_tables() -> dict:
 OLD_TABLES = _old_tables()
 OLD_CHECKS = {rule.name for t in OLD_TABLES.values() for rule in t.constraints if isinstance(rule, CheckConstraint)}
 HARDENING = "0012"  # the revision this file's migration tests run to
-HEAD = "0043"  # 2026-12-19, measurements (0024), activities (0025), food (0026), plans (0027) and notes (0028); 2026-12-20, Stage 9 (0029 to 0033); 0034, import parts (2026-12-21); 0035, notes (2026-12-22); 0040, the notebook (2026-12-27).
+HEAD = "0044"  # 2026-12-19, measurements (0024), activities (0025), food (0026), plans (0027) and notes (0028); 2026-12-20, Stage 9 (0029 to 0033); 0034, import parts (2026-12-21); 0035, notes (2026-12-22); 0040, the notebook (2026-12-27).
 # /ready checks this head.
 
 # ---------------------------------------------------------------- the rules of D12, as the contract lists them
@@ -182,18 +182,21 @@ CHECKS_IN_0037 = {"ck_activity_session_details", "ck_activity_set_details", "ck_
 CHECKS_IN_0040 = {"ck_memory_note_lasts", "ck_memory_note_until", "ck_person_order_kind", "ck_person_order_place"}
 CHECKS_GONE_IN_0040 = {"ck_memory_note_subject"}
 CHECKS_IN_0043 = {"ck_target_change_direction"}  # which way the person said a target goes
+CHECKS_IN_0044 = {"ck_thing_identity", "ck_thing_sort", "ck_thing_followed", "ck_thing_same_as", "ck_thing_name_sort", "ck_amount_holder",
+                  "ck_amount_itself", "ck_amount_source", "ck_amount_known", "ck_amount_value", "ck_amount_said_value",
+                  "ck_amount_said_per", "ck_plan_goal_thing", "ck_day_fact_thing", "ck_exercise_muscles"}  # what a person takes
 CHECKS_AT_HEAD = sorted(name for name in {*CHECKS, "ck_lift_set_time_s", "ck_lift_set_distance_m", "ck_lift_set_measure",
                          *CHECKS_IN_0015, *CHECKS_IN_0017, *CHECKS_IN_0018, *CHECKS_IN_0022, *CHECKS_IN_0023,
                          *CHECKS_IN_0024, *CHECKS_IN_0025, *CHECKS_IN_0026, *CHECKS_IN_0027,
                          *CHECKS_IN_0028, *CHECKS_IN_0029, *CHECKS_IN_0030, *CHECKS_IN_0031, *CHECKS_IN_0032, *CHECKS_IN_0034,
-                         *CHECKS_IN_0036, *CHECKS_IN_0037, *CHECKS_IN_0040, *CHECKS_IN_0043} - CHECKS_GONE_IN_0040
+                         *CHECKS_IN_0036, *CHECKS_IN_0037, *CHECKS_IN_0040, *CHECKS_IN_0043, *CHECKS_IN_0044} - CHECKS_GONE_IN_0040
                         if name not in OLD_CHECKS)  # 0038 drops theirs
 
 
 def test_the_lists_are_the_contract_s():
     assert len(NUMBER_RULES) == 24 and len(LIST_RULES) == 12 and len(CHECKS) == 39
     assert sorted({t for t, *_ in NUMBER_RULES} | {t for t, *_ in LIST_RULES}) == sorted(REBUILT)
-    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 142
+    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 157
 
 
 def _checks(connection) -> dict[str, set[str]]:
@@ -218,7 +221,7 @@ def test_every_rule_is_in_the_built_database():
         "fitness_revision", "food_saved", "food_log", "plan_goal", "plan_routine", "plan_program",
         "memory_note", "memory_choice", "exercise", "exercise_alias", "import_batch", "import_item", "import_stage",
         "import_mapping", "import_choice", "import_shape_seen", "import_shape", "import_undo",
-        "import_run", "import_rows", "import_part", "day_fact", "target_change", "person_order"}  # 0017's table holds a rule, 0018's two, 0023's writer one and
+        "import_run", "import_rows", "import_part", "day_fact", "target_change", "person_order", "thing", "thing_name", "amount"}  # 0017's table holds a rule, 0018's two, 0023's writer one and
     # its reading three, and each table of 0024 to 0028 but measurement_revision, plan_change and memory_revision
     for name in CHECKS_AT_HEAD:
         assert any(name.startswith(f"ck_{t}_") and name in checks[t] for t in checks), name
@@ -243,8 +246,8 @@ def test_no_rule_on_the_lists_meant_to_grow_nor_on_the_call_log():
                      "ck_food_entry_source", "ck_feedback_topic", "ck_exercise_kind", "ck_exercise_category"):
         assert left_out not in named
     assert "call_log" not in checks and "feedback" not in checks  # 0031's four rules on exercise hold a person's own
-    assert checks["exercise"] == CHECKS_IN_0031 - {"ck_exercise_alias_revision", "ck_exercise_alias_scope",
-                                                   "ck_exercise_alias_words"}  # rows, none the list's kind or category
+    assert checks["exercise"] == (CHECKS_IN_0031 - {"ck_exercise_alias_revision", "ck_exercise_alias_scope",
+                                                    "ck_exercise_alias_words"}) | {"ck_exercise_muscles"}  # rows, none the list's kind or category
 
 
 # ---------------------------------------------------------------- direct inserts against the rules

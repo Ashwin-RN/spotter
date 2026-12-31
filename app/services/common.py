@@ -100,12 +100,12 @@ from typing import NamedTuple
 from sqlalchemy import Date, case, delete, func, insert, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
-from app import db, details, fitness_store, formatting, measure_store, rules, short_list, users, weight_store
+from app import db, details, fitness_store, formatting, measure_store, rules, short_list, thing_store, users, weight_store
 from app.calllog import KEY_HOURS, REQUEST_ID, VERSION_DAYS
 from app.fitness_store import ActivitySession as LiftSession, ActivitySet as LiftSet
 from app.models import CALLERS, STATUSES, CallLog, Exercise, ExerciseAlias, User, WriteKey
 from app.rules import as_sent, error, keep, quote, span, to_float
-from migrations import guess_v1
+from migrations import guess_v1, things_v1
 from migrations.notes_v1 import TABLES as NOTED_LATER
 
 log = logging.getLogger("spotter.common")
@@ -1029,12 +1029,15 @@ def own(s: Session, user_id: int | None) -> rules.Own:
 HIDDEN_COLUMNS = ("user_id", "dedupe_key")
 
 
+MAY_BE_NONE = ("details", "thing_id", *things_v1.MUSCLES)
+
+
 def _nothing_said(row) -> dict:
     """{column: what it holds with nothing in it}, for the columns that a row's dict and a version have only when there is
-    something in them: the notes of a table that gained them with 0035, and of day_fact, the details 0037 added, and the
-    marks of an estimate 0041 gave a saved food."""
+    something in them: the notes of a table that gained them with 0035, and of day_fact, the details 0037 added, the
+    marks of an estimate 0041 gave a saved food, and the thing and the muscles 0044 added."""
     table = row.__table__
-    return {**({"notes": ""} if table.name in GAINED_NOTES else {}), **({"details": None} if "details" in table.c else {}),
+    return {**({"notes": ""} if table.name in GAINED_NOTES else {}), **{name: None for name in MAY_BE_NONE if name in table.c},
             **(dict.fromkeys(guess_v1.MARKS, False) if table.name == guess_v1.TABLE else {})}
 
 
@@ -1168,7 +1171,7 @@ ADDED_IN_0015 = {"food_entry": ("protein_g", "carbs_g", "fat_g", "macros_estimat
 def version_of(row) -> dict:
     """A row as a version holds it: every stored column but NOT_KEPT, the hidden ones too, and a lift session's
     sets as their items (SET_FIELDS, then the details of one that has any) in the order they were logged
-    (exercise-list.md R15). One shape for every kind."""
+    (exercise-list.md R15). One shape for every kind. The amounts of what holds some are put beside it by keep_versions."""
     out = row_dict(row, NOT_KEPT)
     if isinstance(row, LiftSession):
         out["sets"] = _sets(row)
@@ -1232,15 +1235,16 @@ def turn(row) -> None:
     row.updated_at = max(db.utcnow(), row.updated_at + timedelta(microseconds=1))
 
 
-def keep_version(s: Session, row, by: str, why: str = "edit") -> None:
+def keep_version(s: Session, row, by: str, why: str = "edit", *, of_amounts: bool = False) -> None:
     """keep_versions of one row."""
-    keep_versions(s, [row], by, why)
+    keep_versions(s, [row], by, why, of_amounts=of_amounts)
 
 
-def keep_versions(s: Session, rows: list, by: str, why: str = "edit") -> None:
+def keep_versions(s: Session, rows: list, by: str, why: str = "edit", *, of_amounts: bool = False) -> None:
     """Keep each row as it stands as its entry's newest version, in the write's own transaction, before the row changes
     (add_versions, which drops the versions past the limit), and move the row to its next revision. As many statements for
-    one row as for many of a kind, but for a store with a history of its own."""
+    one row as for many of a kind, but for a store with a history of its own. of_amounts: the change is of the amounts a row
+    holds, so its version says that it held none where it did (_amounts)."""
     shared: dict[str, list] = {}
     for row in rows:
         own = OWN_HISTORY.get(type(row))
@@ -1249,10 +1253,21 @@ def keep_versions(s: Session, rows: list, by: str, why: str = "edit") -> None:
         else:
             _add_own(s, own, row, by, why)
     for kind, some in shared.items():
-        add_versions(s, fitness_store.Revision, kind, [(row, version_of(row)) for row in some], by, why)
+        amounts = _amounts(s, some, of_amounts)
+        add_versions(s, fitness_store.Revision, kind, [(row, version_of(row) | amounts.get(row.id, {})) for row in some], by, why)
         for row in some:
             turn(row)
     s.flush()
+
+
+def _amounts(s: Session, rows: list, asked: bool) -> dict[int, dict]:
+    """{the id of each row: what its version says of the amounts it holds}. A row with none says nothing of them, as before there
+    were any (0044), but where they are what changes (asked): none is then what an undo goes back to. A version that says
+    nothing was followed by a change of something else, so putting it back leaves them as they are."""
+    if thing_store.link(rows[0]) is None:
+        return {}
+    return {at: {"amounts": [thing_store.said(one) for one in held]} for at, held in thing_store.amounts_of(s, rows).items()
+            if held or asked}
 
 
 def _add_own(s: Session, own, row, by: str | None, why: str) -> None:
@@ -1329,7 +1344,8 @@ def put_back(s: Session, row, values: dict) -> None:
     before time and distance, reads as six (version_sets). Never deleted_at: a version does not
     hold it. Nor the revision and its time, which keep_version moved on (turn). A 0015 column a version does not hold
     (ADDED_IN_0015: one kept before it) is put back as null, and what a version leaves out when it is empty as empty
-    (_nothing_said)."""
+    (_nothing_said). The amounts the row holds become the version's, and stay as they are where it says nothing of any
+    (_amounts)."""
     values = {**dict.fromkeys(ADDED_IN_0015.get(fitness_store.kind_of(row), ())), **_nothing_said(row), **values}
     for column in row.__table__.columns:
         if column.name in values and column.name not in ("updated_at", "revision"):
@@ -1340,6 +1356,8 @@ def put_back(s: Session, row, values: dict) -> None:
         s.flush()
         row.sets = [new_set(x) for x in kept]
     s.flush()
+    if "amounts" in values:
+        thing_store.replace(s, row, thing_store.amounts_of(s, [row])[row.id], values["amounts"])
     s.expire(row)  # what the row is joined to (its activity, its saved food, its sets) is read again
 
 
