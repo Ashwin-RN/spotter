@@ -488,6 +488,60 @@ def test_a_today_with_nothing_logged_is_an_empty_place_up_to_its_target_on_unbro
     assert left > wide * 6 / 7 and left + across < wide and top == pytest.approx(line, abs=.2) and top + tall == pytest.approx(ground - 1, abs=.2)
 
 
+# Of each bar of a graph, from the left: [its left, its right, the height of its 2 corners, its highest point, the lowest of its notches], and
+# the line over it: [how high it stands, the dashes that are cut into a bar, the stretches of it between the bars, those over the bars].
+DRAWN = """() => {
+  const all = c => [...document.querySelectorAll(c)].flatMap(p => (p.getAttribute('d') ?? '').split('M').filter(Boolean)), numbers = d => d.match(/-?[\\d.]+/g).map(Number);
+  const bars = all('.plotted .column').map(d => {
+    const foot = numbers(d.split('V')[0]), torn = d.includes('L'), tops = torn ? [...d.matchAll(/L(-?[\\d.]+) (-?[\\d.]+)/g)].map(m => [+m[1], +m[2]]) : [];
+    const corner = +d.match(/V(-?[\\d.]+)/)[1], ys = tops.map(t => t[1]);
+    return [foot[0], torn ? Math.max(...tops.map(t => t[0])) : +d.match(/H(-?[\\d.]+)/)[1], corner, Math.min(corner, ...ys), Math.max(corner, ...ys)]; }).sort((a, b) => a[0] - b[0]);
+  const flat = c => all(c).map(d => { const [x, y] = numbers(d), h = d.match(/([hH])(-?[\\d.]+)/); return [x, h[1] === 'h' ? x + +h[2] : +h[2], y]; });
+  return { bars, cut: flat('.target-cut'), between: flat('.target-between'), over: flat('.target-line'), wide: document.querySelector('.plotted').clientWidth }; }"""
+
+
+def against_100(numbers, side="reach", **more):
+    """A graph of bars, each with 100 for its target."""
+    high = max(104, *numbers)
+    return graph(list(enumerate(numbers, 1)), adds=True, **{"high": high, "targets": [[100, side]] * len(numbers), **more})
+
+
+@pytest.mark.parametrize("days", [7, 31])
+def test_a_bar_that_reached_its_number_runs_through_its_line_and_one_that_did_not_stops_short(deck, days):
+    """By 0, by a little and by a lot, and not by a little: each whole and torn. A torn one has all of its tear past the line."""
+    given = ([100, 101, 150, 99, 100, 101, 99] * 5)[:days]
+    held = deck([against_100(given, torn=[4, 5, 6])])[0].evaluate(DRAWN)
+    line = held["over"][0][2]
+    assert len(held["bars"]) == days
+    for n, (sum_, (_, _, corner, top, notch)) in enumerate(zip(given, held["bars"], strict=True)):
+        assert corner == top  # the 2 corners of a bar stand at its height, and a tear is cut down from it
+        assert (notch > top) is (n in (4, 5, 6))
+        assert notch <= line - 3 + .11 if sum_ >= 100 else top > line, (n, sum_)
+
+
+@pytest.mark.parametrize("days", [7, 14, 28, 31])
+@pytest.mark.parametrize("all_of_them", [False, True], ids=["some reached", "every day reached"])
+def test_the_line_goes_on_across_the_graph_whatever_was_reached(deck, days, all_of_them):
+    """Into a bar it is cut as dashes that fit whole, in its middle. A bar too thin for 1 stands before it. Between 2 such bars it is drawn."""
+    given = [110 if all_of_them or n % 3 else 60 for n in range(days)]
+    held = deck([against_100(given)])[0].evaluate(DRAWN)
+    place, reached = held["wide"] / days, [bar for bar, sum_ in zip(held["bars"], given, strict=True) if sum_ >= 100]
+    for left, right, *_ in reached:
+        mine = [(a, b) for a, b, _ in held["cut"] if left <= a <= right]
+        assert bool(mine) is (right - left >= 10) and all(b - a == pytest.approx(6, abs=.11) for a, b in mine)
+        if mine:
+            assert mine[0][0] - left == pytest.approx(right - mine[-1][1], abs=.25) and mine[0][0] - left >= 1.8
+    drawn = sorted([(a, b) for a, b, _ in [*held["between"], *held["over"]]] + [(left, right) for left, right, *_ in reached])
+    assert drawn[0][0] == pytest.approx(0, abs=.2) and max(b for _, b in drawn) == pytest.approx(held["wide"], abs=.2)
+    assert all(b[0] - a[1] < .3 for a, b in zip(drawn, drawn[1:]))  # with the bars that stand through it, it has no hole
+    assert len(held["between"]) == 2 * len(reached) and all(b - a <= place for a, b, _ in held["between"])
+
+
+def test_a_tear_has_1_notch_at_the_least_on_a_bar_of_a_few_px_with_its_corners_at_its_height(deck):
+    whole, torn = (deck([against_100([60] * 31, **more)])[0].evaluate(DRAWN)["bars"][3] for more in ({}, {"torn": [3]}))
+    assert torn[1] - torn[0] < 14 and torn[2] == torn[3] == whole[2] and torn[4] - torn[2] == pytest.approx(6, abs=.11)
+
+
 def test_bars_stand_from_0_and_the_latest_is_told_apart(deck):
     frame = deck([graph([(1, 100), (2, 50), (3, 0), (4, 75)], adds=True)])[0]
     high = [e["height"] for e in frame.evaluate("() => ['.column:not(.now)', '.column.now'].map(c => (r => ({ height: r.height }))(document.querySelector(c).getBBox()))")]

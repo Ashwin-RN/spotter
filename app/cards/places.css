@@ -142,6 +142,8 @@
 .places .plotted .cuts { stroke: var(--ground); stroke-width: 3; stroke-linecap: butt; }
 .places .plotted .to-do { fill: var(--track); stroke: var(--track-edge); stroke-width: var(--track-border); stroke-linecap: butt; }
 .places .plotted .under-target { stroke: var(--ground); stroke-width: 6; stroke-linecap: butt; }
+.places .plotted .target-cut { stroke: var(--ground); stroke-width: 2.5; stroke-linecap: butt; }
+.places .plotted .target-between { stroke: var(--goal); stroke-width: 2.5; stroke-linecap: butt; }
 .places .plotted .target-line { stroke: var(--goal); stroke-width: 2.5; stroke-dasharray: 6 5; stroke-linecap: butt; }
 .places .way { stroke: var(--goal); stroke-width: 3; stroke-dasharray: 0 7; }
 .places .plotted .upright { display: none; stroke: var(--ink); }

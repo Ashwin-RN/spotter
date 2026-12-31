@@ -281,12 +281,13 @@ const places = (() => {
       if (w > edge + 1) floor.push([edge, w]);
     }
     // Each bar has the target of its own days over it, as wide as its place, so that equal ones are 1 line. With none sent, the goal is every bar's.
-    const aims = adds ? points.map((_, i) => targets ? targets[i] : goal && [goal.number, 'reach']).map((aim, i) => aim && { number: aim[0], y: Y(aim[0]), side: aim[1], from: xs[i] - step / 2, to: xs[i] + step / 2 }) : [];
+    const aims = adds ? points.map((_, i) => targets ? targets[i] : goal && [goal.number, 'reach']).map((aim, i) => aim && { number: aim[0], y: Y(aim[0]), side: aim[1], reached: aim[1] === 'reach' && points[i][1] !== null && points[i][1] >= aim[0], from: xs[i] - step / 2, to: xs[i] + step / 2 }) : [];
     return { t, xs, base, wide, floor, aims, lifted, known, dotted: xs.at(-1) - xs[0] >= ROOM * (xs.length - 1), marks: known.map(i => ({ t: t[i], v: [xs[i], Y(points[i][1])] })),
       level: adds ? undefined : goal && Y(goal.number), ways: plans.map(p => p.points.map(q => [X(Date.parse(q[0]) / DAY), Y(q[1])])) };
   }
   const n1 = v => v.toFixed(1), through = at => at.map(([x, y], i) => `${i ? 'L' : 'M'}${n1(x)} ${n1(y)}`).join('');
-  const SEEN = 8, STRIPE = 10; // px: how far a bar that is over a limit stands past it at the least, so that its stripes are seen, and how far apart the cuts of a stripe stand
+  const SEEN = 8, THROUGH = 3, TEAR = 6, STRIPE = 10; // px: how far a bar stands past its limit at the least, so that its stripes are seen; how far past a number it reached, so that it runs through its line; how deep a tear is; and how far apart the cuts of a stripe stand
+  const DASH = 6, GAP = 5; // px: a target's line, over the bars and cut into them (places.css has the same)
   /** Cuts from corner to corner over a box, each kept inside it. */
   function stripes(left, top, right, bottom) {
     const out = [], apart = between(4, (right - left) * .55, STRIPE);
@@ -314,7 +315,7 @@ const places = (() => {
   function graph(line, label, ends) {
     const { points, adds, torn = [], going } = line, box = make('div', 'plotted'), svg = document.createElementNS(SVG, 'svg'), paths = {};
     svg.setAttribute('aria-hidden', 'true');
-    for (const name of ['floor', 'level', 'way', 'column', 'column now', 'cuts', 'to-do', 'under-target', 'target-line', 'run', 'marks', 'clear', 'latest', 'upright']) {
+    for (const name of ['floor', 'level', 'way', 'column', 'column now', 'cuts', 'to-do', 'under-target', 'target-line', 'target-between', 'target-cut', 'run', 'marks', 'clear', 'latest', 'upright']) {
       paths[name] = document.createElementNS(SVG, 'path');
       paths[name].setAttribute('class', name);
       svg.append(paths[name]);
@@ -328,9 +329,9 @@ const places = (() => {
       if (adds) {
         // A sum that is not whole ends torn, what is over a limit is cut to the ground, and what is left of a day that goes on is an outline.
         const open = new Set(torn), left = x => n1(x - at.wide / 2), right = x => n1(x + at.wide / 2);
-        const stood = v.map(([x, y], i) => { const aim = at.aims[at.known[i]]; return [x, aim?.side === 'under' && points[at.known[i]][1] > aim.number ? Math.min(y, aim.y - SEEN) : y]; });
-        const foot = y => Math.min(y + 6, at.base); // where a tear begins, and the cuts of what is over stop
-        const teeth = (x, y) => { const n = Math.max(at.wide < 14 ? 1 : 2, Math.round(at.wide / 9)); return `V${n1(foot(y))}` + Array.from({ length: n * 2 }, (_, k) => `L${n1(x - at.wide / 2 + at.wide * (k + 1) / n / 2)} ${n1(k % 2 ? foot(y) : y)}`).join(''); };
+        const stood = v.map(([x, y], i) => { const aim = at.aims[at.known[i]]; return [x, aim?.side === 'under' && points[at.known[i]][1] > aim.number ? Math.min(y, aim.y - SEEN) : aim?.reached ? Math.min(y, aim.y - THROUGH - (open.has(at.known[i]) ? TEAR : 0)) : y]; });
+        const foot = y => Math.min(y + TEAR, at.base); // where a tear begins, and the cuts of what is over stop
+        const teeth = (x, y) => { const n = Math.max(1, Math.round(at.wide / 9)); return `V${n1(y)}` + Array.from({ length: n * 2 }, (_, k) => `L${n1(x - at.wide / 2 + at.wide * (k + 1) / n / 2)} ${n1(k % 2 ? y : foot(y))}`).join(''); };
         const column = ([x, y], i) => at.base - y < .4 ? '' : `M${left(x)} ${at.base}${open.has(at.known[i]) ? teeth(x, y) : `V${n1(y)}H${right(x)}`}V${at.base}Z`;
         const past = ([x, y], i) => { const aim = at.aims[at.known[i]], top = open.has(at.known[i]) ? foot(y) + 2 : y; return aim?.side === 'under' && top < aim.y ? stripes(x - at.wide / 2, top, x + at.wide / 2, aim.y) : ''; };
         // Today is an open place until it is over, from what it holds so far up to its target. Gold is the latest day that counts: today while it goes on, else the last that is whole.
@@ -350,7 +351,11 @@ const places = (() => {
       svg.setAttribute('viewBox', `0 0 ${w} ${h}`); svg.setAttribute('height', h);
       at = plot(line, w, h);
       put('floor', at.floor.map(([a, b]) => `M${n1(a)} ${at.base + 1}H${n1(b)}`).join('')); put('level', at.level === undefined ? '' : `M0 ${n1(at.level)}H${w}`); put('way', at.ways.map(through).join(''));
-      const over = at.aims.flatMap(a => a ? [`M${n1(a.from)} ${n1(a.y)}H${n1(a.to)}`] : []).join(''); put('under-target', over); put('target-line', at.aims.reduce(([d, last], a) => a ? [d + (last && last.y === a.y ? `H${n1(a.to)}` : `M${n1(a.from)} ${n1(a.y)}H${n1(a.to)}`), a] : [d, null], ['', null])[0]);
+      // The line stands over a bar that is short of it. One that reached it runs through, with the dashes that fit whole cut into its middle: one too thin for any stands before the line, which is seen between the bars.
+      const half = at.wide / 2, n = Math.max(0, Math.floor((at.wide - 4 + GAP) / (DASH + GAP))), first = (n * DASH + (n - 1) * GAP) / -2, reached = at.aims.flatMap((a, i) => a?.reached ? [[a, at.xs[i]]] : []);
+      put('target-cut', reached.flatMap(([a, x]) => Array.from({ length: n }, (_, k) => `M${n1(x + first + k * (DASH + GAP))} ${n1(a.y)}h${DASH}`)).join(''));
+      put('target-between', reached.map(([a, x]) => `M${n1(a.from)} ${n1(a.y)}H${n1(x - half)}M${n1(x + half)} ${n1(a.y)}H${n1(a.to)}`).join(''));
+      put('under-target', at.aims.flatMap(a => a && !a.reached ? [`M${n1(a.from)} ${n1(a.y)}H${n1(a.to)}`] : []).join('')); put('target-line', at.aims.reduce(([d, last], a) => a && !a.reached ? [d + (last && last.y === a.y ? `H${n1(a.to)}` : `M${n1(a.from)} ${n1(a.y)}H${n1(a.to)}`), a] : [d, null], ['', null])[0]);
       draw(); if (ends) stand(ends, at.marks[0].v[0], at.marks.at(-1).v[0]);
     }
     /** Its figure and its day stand over a point that is read. The large figure of the card is the latest one, and stays. */
