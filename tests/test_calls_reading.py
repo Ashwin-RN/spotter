@@ -19,7 +19,7 @@ import pytest
 
 from app import exercises, fitness_store, log_shape, mcp_schemas, reading, rules
 from app import shapes as day_shapes
-from app.services import body, common, day_facts, entries, happened, imports, memory, subjects
+from app.services import body, common, day_facts, entries, happened, imports, memory, subjects, taken
 from app.services import fields as data_fields
 from app.services.context_activity import CLIMB_FIELDS
 from migrations import memory_v1
@@ -468,7 +468,7 @@ def test_every_published_field_of_every_kind_is_in_the_tables(site):
     client, token, _, _ = site
     parts = set(mcp_schemas.NumberedPartIn.model_fields)
     shapes = reading.LOG
-    assert set(shapes) == {*log_shape.KINDS, "climb", "day", "event", "number", "context"}
+    assert set(shapes) == {*log_shape.KINDS, "climb", "day", "event", "number", "taken", "context"}
     for kind in log_shape.PART_MAP:
         takes = set(log_shape.PART_TAKES[kind]) | {n for n in reading.BARE if n in shapes[kind].row}
         assert set(shapes[kind].row) == takes | ({"set_number"} if kind == "lifts" else set())
@@ -495,6 +495,8 @@ def test_every_published_field_of_every_kind_is_in_the_tables(site):
             fields = set(day_facts.CAN_CHANGE)
         elif kind in happened.KINDS:
             fields = set(happened.CHANGES[kind].fields)
+        elif kind == taken.KIND:
+            fields = set(taken.CAN_CHANGE) - set(shape.details) | {"details"}
         else:
             table = log_shape.TABLE_WORDS[kind]
             fields = {*entries.EDITABLE[table], "notes", *(o for _, o in entries.IN_OTHER_UNITS.get(table, ()))}

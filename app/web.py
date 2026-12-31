@@ -420,6 +420,7 @@ PAGE_KINDS = {
     "day": PageKind("Kind of day", view=False),
     "event": PageKind("Event", view=False),
     "number": PageKind("Number", view=False),
+    "taken": PageKind("Something you took or did", view=False),
 }
 PAGE_WORDS = {kind: row.words for kind, row in PAGE_KINDS.items()}  # the words each kind's strip starts with
 KIND_NAMES = {kind: words.lower() for kind, words in PAGE_WORDS.items()}

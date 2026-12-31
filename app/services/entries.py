@@ -149,7 +149,7 @@ from app.models import CLAUDE_CAN, IMPORTED, Exercise, User
 from app.rules import error, quote
 from app.services import (
     body, cardio, context_activity, day_facts, food, goals, happened, labels, lifts, measure, measurements, programs, routines, slips,
-    targets, things, usda, weight,
+    taken, targets, things, usda, weight,
 )
 from app.services.common import (
     KIND_LABELS, changed_by, check_by, check_data, check_write_limit, dedupe_key, entry_changed, exercises, first_version, keep_version,
@@ -158,6 +158,7 @@ from app.services.common import (
 )
 from app.services.goals import goal_dict
 from app.services.lifts import session_dict
+from app.thing_store import Tally
 from app.weight_store import Weight
 
 # What an edit may change, per kind. Every other field is refused.
@@ -171,7 +172,7 @@ EDITABLE = {
 }
 # Two more, with their fields. A refusal of a kind does not name them.
 OWN_EDIT = {"climb": context_activity.CLIMB_FIELDS, day_facts.KIND: day_facts.CAN_CHANGE,
-            **{shape: row.fields for shape, row in happened.CHANGES.items()}}
+            **{shape: row.fields for shape, row in happened.CHANGES.items()}, taken.KIND: taken.CAN_CHANGE}
 
 
 def editable(kind: str) -> tuple:
@@ -240,7 +241,7 @@ def entry_kinds() -> dict[str, type]:
 def _deletable() -> dict[str, type]:
     """What delete_entry and restore_entry take, in the order a refusal names them."""
     return {**entry_kinds(), "saved_food": SavedFood, "routine": Routine, "program": Program, "climb": Climb,
-            day_facts.KIND: day_facts.Said, **happened.MODELS}
+            day_facts.KIND: day_facts.Said, **happened.MODELS, taken.KIND: Tally}
 
 
 def _readable() -> dict[str, type]:
@@ -264,6 +265,8 @@ def entry_dict(row) -> dict:
         return day_facts.view(row)
     if isinstance(row, happened.ROWS):
         return happened.view(row)
+    if isinstance(row, Tally):
+        return taken.view(row)
     if isinstance(row, LiftSession):
         return session_dict(row)
     if isinstance(row, Goal):
@@ -541,6 +544,8 @@ def entry_words(row, today, units=None) -> str | None:
         return f"{formatting.day(row.date, today)}: {day_facts.sentence(row)}"
     if isinstance(row, happened.ROWS):
         return happened.sentence(row, today)
+    if isinstance(row, Tally):
+        return taken.sentence(row, today)
     return None
 
 
@@ -569,7 +574,7 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
         if refused:
             return refused
         if truthy(undo_edit):
-            return _undo_edit(s, user, row, by)
+            return _undo_edit(s, user, kind, row, by)
         if row.deleted_at is None:
             return error("not_deleted", "This entry is not deleted, so there is nothing to restore.",
                          ROUTINE_LIVE if kind in ("routine", "program") else
@@ -636,13 +641,13 @@ def _row_for(s, user: User, by, model, kind: str, entry_id, revision=None, drawn
     return (None, stale) if stale else (row, None)
 
 
-def _undo_edit(s, user: User, row, by) -> dict:
+def _undo_edit(s, user: User, kind: str, row, by) -> dict:
     """restore_entry with undo_edit, under the lock and after the opening: a live entry goes back to its
     newest kept version, and what it held is kept as a version in turn (why undo). See the module notes."""
     err = check_by(by)
     if err:
         return err
-    user_id, model, kind = user.id, type(row), fitness_store.kind_of(row)
+    user_id, model = user.id, type(row)
     version = newest_version(s, row)
     editor = EDITORS.get(kind, "edit_entry")
     if version is None:
@@ -727,7 +732,7 @@ def _label(kind: str) -> str:
 
 def _shown(field: str, value, row, today, units) -> str:
     """One stored value in an edit summary, through the formatter. A number is said with its unit, in the
-    person's setting; a date is the page form (D13); a food's words are quoted. Never called on an empty value: the summary says "cleared" or "set to"."""
+    person's setting; a date is the page form (D13); a food's words and those for one of a thing are quoted. Never called on an empty value: the summary says "cleared" or "set to"."""
     if isinstance(row, happened.ROWS):
         return happened.shown_field(field, value, row, today)
     if field == "date":
@@ -738,7 +743,7 @@ def _shown(field: str, value, row, today, units) -> str:
         return shapes.shown(row.name, value)
     if isinstance(value, bool):
         return "yes" if value else "no"
-    if field in ("description", "portion"):
+    if field in ("description", "portion", "form"):
         return f"'{quote(value)}'"
     if _quantity(field) and isinstance(value, (int, float)):
         return formatting.show(value, _quantity(field), units=units)
@@ -1044,6 +1049,7 @@ EDITS = {
                          once=lambda row: (day_facts.Said.name == row.name, day_facts.Said.on_date == row.date)),
     **{happened.MODELS[shape]: Own(happened.NOUNS[shape], happened.key, beside=row.beside, check=row.check, settle=row.settle,
                                    checks=row.checks) for shape, row in happened.CHANGES.items()},
+    Tally: Own("entries", taken.key_of),
 }
 
 
@@ -1158,6 +1164,7 @@ CHECKS = {
     "portion": lambda e, value: rules.portion(value),  # as a log reads it: no portion clears it (logic-audit.md, R6)
     **{name: lambda e, value, check=check: check(value) for name, check in context_activity.CLIMB_CHECKS.items()},
     "state": _state,
+    "form": lambda e, value: things.line(value, "form") if sent(value) else (None, None),
 }
 
 
@@ -1175,7 +1182,7 @@ def _held(row, field: str):
     return int(row.kcal) if field == "kcal" else getattr(row, COLUMN.get(field, field))
 
 
-COLUMN = {"state": "word"}  # the fields whose column has another name
+COLUMN = {"state": "word", "form": "word"}  # the fields whose column has another name
 
 
 def _note(kind):

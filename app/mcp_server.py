@@ -119,7 +119,7 @@ from app import cards as card_page
 from app.config import ROOT, Settings
 from app.mcp_schemas import (
     CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, GOAL_KINDS_TEXT, IMPORT_ROWS, KEY_DESCRIPTION, NEAR_CUTOFF, NEAR_MISSES,
-    PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SAID_ARGUMENTS, SHAPE_RESULTS, STEP_ARGUMENTS, LogClimbResult,
+    PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SAID_ARGUMENTS, SHAPE_RESULTS, STEP_ARGUMENTS, LogClimbResult, LogTakenResult,
     EditEntryResult, ExercisesResult, Figures, FoodEntryIn, Key, LogSetIn, LoggedItemsResult, LooseNoteSaveResult, MealItemIn,
     LimitIn, Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn, SetLookResult,
     UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, folded_import, folded_whoami, note_edit, note_entry,
@@ -129,7 +129,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, bears_on, by_name, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, looks, meaning, memory, plan_cards, question_card, read_cards, routines, weight
+from app.services import asks, bears_on, by_name, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, looks, meaning, memory, plan_cards, question_card, read_cards, routines, taken, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -263,6 +263,7 @@ DELETE_KIND_DESCRIPTION = KIND_DESCRIPTION + " Or saved_food, routine or program
 PLAN_RESTORE_KIND = (" With undo_edit, goal, routine or program too: it undoes the last change. A goal's id comes "
                      "from set_goal or get_figures, with show goals.")
 CLIMB_KIND = " Or climb."
+TAKEN_KINDS = " Or taken."
 GOAL_REVISION = "With goal_id: the goal's revision, as set_goal or get_figures, with show goals, last gave it."
 ROUTINE_REVISION = "When replacing a routine: its revision, as save_routine or get_routines last gave it."
 PROGRAM_REVISION = "When replacing the program: its revision, as save_program or get_routines last gave it."
@@ -1791,7 +1792,12 @@ def log_climb_step(account: int, **sent) -> dict:
     return context_activity.log_climb(account, _sent(**sent), "claude")
 
 
-STEPS = {**SHAPE_STEPS, "climb": log_climb_step}  # and for each of log_shape.STEP_DETAILS
+def log_taken_step(account: int, *, holds=None, **sent) -> dict:
+    told = {} if holds is None else {"holds": [one.model_dump(by_alias=True) for one in holds]}
+    return taken.log(account, _sent(**sent) | told, "claude")
+
+
+STEPS = {**SHAPE_STEPS, "climb": log_climb_step, "taken": log_taken_step}  # and for each of log_shape.STEP_DETAILS
 
 
 def says_more(routed: log_shape.Routed) -> bool:
@@ -1952,7 +1958,7 @@ EDIT_CLEARED = ("notes", "attempts", "distance_km", "distance_mi", "incline_pct"
 NOTE_CLEARED = ("exercise", "note_kind", "unsaid", "subject", "until", "body_region", "for_date")
 
 
-SHAPE_CLEARED = {"event": ("word", "until"), "number": ("moment", "method")}
+SHAPE_CLEARED = {"event": ("word", "until"), "number": ("moment", "method"), "taken": ("form",)}
 
 
 def cleared_by_null(kind) -> tuple:
@@ -1984,8 +1990,11 @@ NAMES_A_SET = ("exercise", "set_number")  # what a row of set_details says besid
 def edit_said(changes: dict, kind) -> tuple[dict, dict | None]:
     """(an edit's changes with what they say beside the numbers checked, None) or ({}, the refusal of every fault): of each
     set of sets and of each row of set_details, and of the whole entry in details, each as details.check gives it, under
-    the one name details, null in it for one that is cleared. None of it there, the changes are as they were."""
+    the one name details, null in it for one that is cleared. None of it there, the changes are as they were. A kind whose
+    own fields go in details has them beside the others: its service says which it takes."""
     out, problems = dict(changes), []
+    if (own := reading.EDIT.get(kind)) and own.details and isinstance(out.get("details"), dict):
+        out |= out.pop("details")
 
     def checked(level, said, where, entry=None):
         if level is None:  # its service says that this kind takes none
@@ -2301,7 +2310,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     log_results = {"lifts": with_next(with_held(RESULTS["log_lifts"], agent_text.HELD_WORDS), agent_text.NEXT_STEP_WORDS),
                    "cardio": RESULTS["log_cardio"]}
     log_results |= {kind: showing_notes(RESULTS[f"log_{kind}"], agent_text.ENTRY_NOTES_WORDS)
-                    for kind in ("bodyweight", "measurement", "food")} | {"climb": LogClimbResult}
+                    for kind in ("bodyweight", "measurement", "food")} | {"climb": LogClimbResult, "taken": LogTakenResult}
     log_results = {kind: with_worth_saying(with_ask_field(with_first_log(x, agent_text.FIRST_LOG_WORDS), agent_text.ASK_WORDS),
                                            agent_text.WORTH_SAYING_WORDS) for kind, x in log_results.items()}
     log_results |= {shape: with_first_log(x, agent_text.FIRST_LOG_WORDS) for shape, x in SHAPE_RESULTS.items()}
@@ -2317,7 +2326,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     import_row, import_result = folded_import(agent_text)
     part_model = part_said()
     revision_words = "Current revision of the entry, as its last answer gave it."
-    more_kinds = CLIMB_KIND + agent_text.SHAPE_KINDS  # after each function's own kind words
+    more_kinds = CLIMB_KIND + agent_text.SHAPE_KINDS + TAKEN_KINDS  # after each function's own kind words
     words = agent_text.descriptions()
     server = SpotterServer(
         name="Spotter",

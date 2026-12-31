@@ -55,9 +55,12 @@ LOG_FUNCTIONS = tuple(KIND_FUNCTIONS.values())
 # shape's fields, so one more kind of a shape changes nothing here.
 SHAPE_DETAILS = {"day": ("about", "state"), "event": ("about", "word", "until"),
                  "number": ("about", "word", "value", "unit", "moment", "method")}
-# And a climb, by its own name. None of these has a function of the five: each has a step of its own (mcp_server.STEPS).
-STEP_DETAILS = {**SHAPE_DETAILS, "climb": ("scale", "grade", "attempts", "completed")}
-STEP_WORDS = {**{kind: kind for kind in STEP_DETAILS}, "climbs": "climb", "climbing": "climb", "bouldering": "climb"}
+# And a climb, and what a person took or did, each by its own name. None of these has a function of the five: each has a step of its
+# own (mcp_server.STEPS).
+STEP_DETAILS = {**SHAPE_DETAILS, "climb": ("scale", "grade", "attempts", "completed"),
+                "taken": ("name", "count", "form", "holds", "per")}
+STEP_WORDS = {**{kind: kind for kind in STEP_DETAILS}, "climbs": "climb", "climbing": "climb", "bouldering": "climb",
+              "supplement": "taken", "supplements": "taken"}
 FOLDED_KINDS = (*KINDS, *STEP_DETAILS)
 
 # The word each kind's entries carry in Spotter's own answers and in edit_entry, delete_entry and restore_entry

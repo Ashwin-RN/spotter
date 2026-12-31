@@ -2847,7 +2847,32 @@ class ClimbCommand(BaseModel):
     key: Key = None
 
 
-STEP_ARGUMENTS = {**SHAPE_ARGUMENTS, "climb": ClimbCommand}  # and for each of log_shape.STEP_DETAILS
+class HeldIn(BaseModel):
+    """How much of one thing a food or something taken holds. The service checks each value and says what is wrong with it."""
+    model_config = INPUT
+
+    name: Any = Field(default=None, description="What it holds, such as a vitamin or a mineral.")
+    amount: Any = Field(default=None, description="The figure alone, as the person or the label gives it. null: not known.")
+    unit: Any = Field(default=None, description="The figure's unit, as it is written.")
+    from_: Any = Field(default=None, alias="from", description="said, label, web, estimate or none.")
+
+
+class TakenCommand(BaseModel):
+    """log's arguments for kind taken."""
+    model_config = _arguments_of("log")
+
+    name: Any = Field(default=None, description="What they took or did, by their own name for it.")
+    count: Any = Field(default=None, description="How many.")
+    form: Any = Field(default=None, description="Their word for one of it.")
+    holds: list[HeldIn] | None = Field(default=None, description="What it holds.")
+    per: Any = Field(default=None, description="How many the amounts of holds are for.")
+    date: str | None = Field(default=None, description="The day. Leave out for today.")
+    notes: str | None = Field(default=None, description="What else they said of it.")
+    allow_repeat: StrictBool = Field(default=False, description="true for a second one the same as the last.")
+    key: Key = None
+
+
+STEP_ARGUMENTS = {**SHAPE_ARGUMENTS, "climb": ClimbCommand, "taken": TakenCommand}  # and for each of log_shape.STEP_DETAILS
 
 
 class DayFactOut(BaseModel):
@@ -2957,6 +2982,28 @@ class LogClimbResult(LogEventResult):
     kind: str = Field(description="What was logged: climb.")
     entry: ClimbLogged = Field(description="The entry as saved.")
     new_words: str | None = Field(default=None, description="Present when it has a name or a style new to the record.")
+
+
+class TakenLogged(BaseModel):
+    """One time something was taken or done."""
+    model_config = ConfigDict(extra="allow")
+
+    id: int = Field(description="Its id, for edit_entry, delete_entry and restore_entry with kind taken.")
+    date: str = Field(description="The day, YYYY-MM-DD, on the person's own calendar.")
+    name: str = Field(description="What it was, by the person's name for it.")
+    count: float = Field(description="How many.")
+    form: str | None = Field(description="The person's word for one of it, or null when none was said.")
+    revision: int = Field(description=REVISION_DESCRIPTION)
+    notes: str | None = Field(default=None, description="What else they said of it, when there is any.")
+
+
+class LogTakenResult(LogEventResult):
+    kind: str = Field(description="What was written: taken, or thing when only what one of it holds was sent.")
+    id: int = Field(description="The id of that entry, or of the thing.")
+    entry: TakenLogged | None = Field(default=None, description="The entry as saved. Absent when none was logged.")
+    revision: int | None = Field(default=None, description="With kind thing: its revision.")
+    changed: list[str] | None = Field(default=None, description="With kind thing: what of it was written.")
+    note: str | None = Field(default=None, description="What is not known, what was left out, what is new, or what a repeat did.")
 
 
 @functools.cache

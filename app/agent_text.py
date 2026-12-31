@@ -36,6 +36,7 @@ from app.mcp_schemas import (
 from app.mcp_schemas import LOG_BODYWEIGHT_DESCRIPTION as BODYWEIGHT_HOW
 from app.mcp_server import DELETE_RULE, GOALS_MONTH_END, GOALS_RULE, MONTH_END_RULE, NOTE_FIELDS, REPLY_RULE
 from app.services import slips
+from migrations.things_v1 import SOURCES
 
 ROOT = Path(__file__).resolve().parent.parent
 CAN_AND_CANT = ROOT / "docs" / "can-and-cant-switched.md"
@@ -358,7 +359,8 @@ DESCRIPTIONS = {
     ),
     "log": (
         "Records what the person did or measured: one entry of a kind (lifts, bodyweight, measurement, food, "
-        "cardio, climb, day, event or number), or with items up to 20 entries of any of these kinds in one call. What is already logged is "
+        "cardio, climb, day, event or number), or with items up to 20 entries of any of these kinds in one call. Kind taken is a pill, a "
+        "powder or a sauna. What is already logged is "
         "corrected with edit_entry, by the id read_log gives. With kind context it records a "
         "note: what the person says of themselves that later advice should know, saved without being asked. It goes in "
         "items with the entries of the same message. "
@@ -651,11 +653,11 @@ LOG_ITEMS_WORDS = (
     "none is written. Two of the same thing: send allow_repeat true in the second item, beside its kind. Two glasses of "
     "water are {\"kind\": \"water\", \"details\": {\"value\": 250, \"mode\": \"increment\"}} twice, the second with "
     "allow_repeat.")
-LOG_KIND_WORDS = (f"{LOG_KIND_DESCRIPTION} Or climb. Or day, what the person says of a day. {DAY_KINDS} Or event: illness, trip, race or cut. "
+LOG_KIND_WORDS = (f"{LOG_KIND_DESCRIPTION} Or climb. Or taken: a pill, a powder, a sauna, by guide. Or day, what the person says of a day. {DAY_KINDS} Or event: illness, trip, race or cut. "
                   f"Or number: a score or grip test. guide has both.{WITH_ITEMS}")
 # Said first when a measurement of another name is refused (measure.record).
 NO_SUCH_KIND = "A score out of 10, or a test of their own, such as grip, is logged as number: guide with topic number says how."
-GUIDED = ("climb", "event", "number")  # the kinds whose fields guide alone gives, so log's schema grows by none of them
+GUIDED = ("climb", "event", "number", "taken")  # the kinds whose fields guide alone gives, so log's schema grows by none of them
 SHOWN_KINDS = tuple(kind for kind in FOLDED_KINDS if kind not in GUIDED)
 LOG_PARTS_WORDS = (
     "Lifts: one part a set, in order, 1 to 60, what was said of one set in that set's part alone, each with movement and "
@@ -1019,10 +1021,12 @@ SHAPE_HOW = {"day": (
     "which one counts."),
     "event": "Up to 1 year ahead. Once it is over, edit its until.",
     "number": "Never an estimate.",
-    "climb": "One climb an item. Never fill in what they did not say: ask once, but never for the tries."}
+    "climb": "One climb an item. Never fill in what they did not say: ask once, but never for the tries.",
+    "taken": "What they took or did, 1 item for each time. A protein powder or anything else eaten for its calories is a food. What it "
+             "holds is sent once: Spotter puts it on each later one. With no count, holds alone is kept and nothing is logged. edit_entry takes form in details."}
 # What each records, in topic log.
 SHAPE_RECORDS = {"day": f"What the person says of a day itself. {DAY_KINDS}", "event": "What happened.", "number": "A score or a test.",
-                 "climb": "A climb, by its grade."}
+                 "climb": "A climb, by its grade.", "taken": "A pill, a powder, a sauna: what they took or did, and what it holds."}
 # The fields of details of those whose words are not their states (GUIDED), and which must be sent.
 SHAPE_WORDS = {
     "event": {"about": " ".join(f"{kind.name}: {kind.meaning}." for kind in shapes.of(shapes.EVENT)),
@@ -1033,8 +1037,18 @@ SHAPE_WORDS = {
                "method": "How the test was done."},
     "climb": {"scale": "V, Font, YDS, French, UIAA or Ewbank.", "grade": "Such as V5.", "attempts": {
         "type": "integer", "description": "The tries, 1 to 1,000, if said. A flash is 1."}, "completed": {
-        "type": "boolean", "description": "true when they sent it, false when they did not."}}}
-SHAPE_NEEDS = {"day": ["state"], "event": ["about"], "number": ["about", "value"], "climb": ["scale", "grade", "completed"]}
+        "type": "boolean", "description": "true when they sent it, false when they did not."}},
+    "taken": {"name": "Their name for it.", "count": {"type": "number", "description": "How many, only if said."},
+              "form": "Their word for one, such as scoop. Once: Spotter keeps it.", "holds": {
+        "type": "array", "description": "What it holds, 1 row a thing. Not its calories, protein, carbs or fat: those are kept on food "
+                                        "alone.", "items": {"type": "object", "additionalProperties": False, "properties": {
+            "name": {"type": "string", "description": "The nutrient, not the compound."},
+            "amount": {"type": ["number", "null"], "description": "The figure as it is printed or said. null: the product is not known."},
+            "unit": {"type": "string", "description": "As it is printed: mg, mcg, g or any other."},
+            "from": {"type": "string", "enum": list(SOURCES), "description": "said: they gave it. label: read off the label. web: "
+                     "looked up. estimate: your own. none: nobody knows."}}, "required": ["name", "unit"]}},
+              "per": {"type": "number", "description": "How many the label's amounts are for, such as 2. Leave out for 1."}}}
+SHAPE_NEEDS = {"day": ["state"], "event": ["about"], "number": ["about", "value"], "climb": ["scale", "grade", "completed"], "taken": ["name"]}
 SHAPE_DAY = {"event": "The first day, YYYY-MM-DD."}
 SHAPE_TOPICS = f"Or one of {', '.join((*STEP_DETAILS, *SAID_TOPICS.values()))}."
 

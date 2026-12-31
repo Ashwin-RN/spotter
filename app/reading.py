@@ -113,6 +113,7 @@ EDIT = {
     "day": Shape((*_ENTRY, "date", "state", "notes")),
     "event": Shape((*_ENTRY, "date", "word", "until", "notes")),
     "number": Shape((*_ENTRY, "date", "word", "value", "moment", "method", "notes")),
+    "taken": Shape((*_ENTRY, "date", "notes", "details"), ("form",)),
     "context": Shape((*_ENTRY, "text", "about", "lasts", "note_kind", "unsaid", "date", "state", "subject", "exercise",
                       "body_region", "for_date", "until")),
 }
@@ -158,6 +159,7 @@ NAMES = {
     "day": _EVERY,
     "event": _EVERY,
     "number": _EVERY,
+    "taken": _EVERY,
     "context": (("kind", "note_kind"), ("exercise", "movement"), ("text", "notes", "note"), ("date", "effective_on"),
                 ("entry_id", "id")),
     "figures": (("over", "period", "time", "timeframe", "time_frame", "time_range", "date_range", "range", "since", "last"),),
@@ -281,7 +283,8 @@ NO_LIST = frozenset((
     "machine_kcal", "occurred_at", "end", "set_details", "details", "kg", "lb", "proposal", "entries", "value",
     "description", "kcal", "estimated",
     "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams",
-    "text", "about", "unsaid", "body_region", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed", "word", "method"))
+    "text", "about", "unsaid", "body_region", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed", "word", "method",
+    "name", "count", "form", "holds", "per"))
 
 
 def word(kind: str, field: str, value) -> str | None:
@@ -953,7 +956,8 @@ def without_nulls(function: str, sent: dict, clears, holders=()) -> dict:
     of a field that a null clears (clears(kind) names them), under any name of it. It stays, once, and only while the
     kind has such a field and nothing else in the call gives the same thing a value. holders: the fields that hold a
     list or an object, which may come as JSON text. In an edit a null under the name of something said of a set, in its
-    list, or of the whole, in details, says that it is cleared, and stays. sent is never changed."""
+    list, or of the whole, in details, says that it is cleared, and stays, and so does a kind's own field there that one
+    clears. sent is never changed."""
     def one(call):
         said = sent.get("kind") if _blank(call.get("kind")) else call["kind"]  # an item's may be said once beside them
         thing, fields = _things(function, said)
@@ -963,8 +967,9 @@ def without_nulls(function: str, sent: dict, clears, holders=()) -> dict:
         for name in sorted((n for n, value in call.items() if value is None), key=lambda n: n not in (fields or ())):
             if thing(name) in clearing - given:
                 kept.setdefault(thing(name), name)
-        level = EDIT[kind].level if (kind := _kind_of(function, said)[1] if function == "edit_entry" else None) else None
-        whole = frozenset(_by_level(level))
+        kind = _kind_of(function, said)[1] if function == "edit_entry" else None
+        own = EDIT[kind] if kind else Shape(())
+        whole = frozenset(_by_level(own.level)) | (set(own.details) & set(clears(said)))
         of_a_set = SAID_OF_A_SET if kind == "lifts" else frozenset()
         return {name: value if value is None else _held(name, value, holders, whole if name == "details" else of_a_set)
                 for name, value in call.items()

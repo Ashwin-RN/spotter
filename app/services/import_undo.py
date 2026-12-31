@@ -60,7 +60,7 @@ from datetime import timedelta
 from sqlalchemy import func, or_, and_, select
 from sqlalchemy.orm import selectinload
 
-from app import db, details, import_store, metrics, users
+from app import db, details, fitness_store, import_store, metrics, users
 from app.models import User
 from app.rules import error
 from app.services import common, entries, measure, weight
@@ -248,7 +248,7 @@ def _revert(s, user, members: list, by) -> tuple[list, list]:
         elif _filled(item):
             filled.append((item, row))
             continue
-        elif entries._undo_edit(s, user, row, by).get("undone") is not True:
+        elif entries._undo_edit(s, user, fitness_store.kind_of(row), row, by).get("undone") is not True:
             refused.append((item, row, "refused"))  # nothing was put back: left, and reported
             continue
         reverted.append((item, row, None))
