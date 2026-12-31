@@ -7,10 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import chance, charts, day_rules, db, pieces, services, times
+from app import chance, day_rules, db, pieces, services, times
 from app.services import compare, goals, page_reads, progress
 from tests import signed_in
-from tests.test_charts import goal_like
 from tests.test_figures_limits import polylines
 from tests.test_figures_past import clock  # noqa: F401 - fixture
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
@@ -187,12 +186,6 @@ def test_a_thing_stands_where_a_goal_of_it_would(diary, clock):
     assert {name for name in goals.KIND_OF if pieces.piece(name).ahead is None} == {"resting-heart-rate"}
 
 
-def test_the_goal_chart_draws_its_line_from_the_range_alone():
-    drawn = 'class="projection"'
-    assert drawn in str(charts.goal_svg(goal_like(), DAY - timedelta(days=30)))
-    assert drawn not in str(charts.goal_svg(goal_like(projected_range=None), DAY - timedelta(days=30)))
-
-
 # ================================================================ a line breaks where its record does
 
 def test_the_breaks_of_a_record_and_a_line_cut_at_them():
@@ -256,6 +249,4 @@ def test_a_goals_line_breaks_by_its_whole_record_and_not_from_its_start(diary, c
     [goal] = goals.goal_charts(diary.uid)["goals"]
     assert [p["date"] for p in goal["path"]["actual"]] == [ago(n).isoformat() for n in (27, 26, 0)]  # the 3 it draws join up
     assert goal["path"]["breaks"] == [ago(26).isoformat()]
-    [first] = polylines(charts.goal_svg(goal, DAY))
-    assert len(first.split()) == 2
     assert "breaks" not in str(goals.get_goals(diary.uid))

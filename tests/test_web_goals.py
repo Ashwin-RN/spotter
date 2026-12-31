@@ -2092,9 +2092,6 @@ PATH = {"plan": [{"date": "2026-11-01", "value": 80.0}, {"date": "2026-11-10", "
                  {"date": "2027-02-02", "value": 100.0}],
         "actual": [{"date": "2026-11-01", "value": 80.0}, {"date": "2026-11-05", "value": 83.0},
                    {"date": "2026-11-10", "value": 84.0}]}
-LEGEND = {"plan": (["key", "line", "plan"], "Plan line"), "line": (["key", "line"], "Actual"),
-          "dot": (["key", "dot-key"], "Actual"), "projection": (["key", "line", "projection"], "Projection"),
-          "today": (["key", "line", "today"], "Today")}
 
 
 def fact_rows(g: dict, today: str) -> list[tuple[str, str]]:
@@ -2291,12 +2288,6 @@ def test_the_plans_mark_is_named_where_it_stands_and_only_where_a_goal_draws_it(
                 and not n.inside("svg")]
     assert [n.classes for n in drawings] == [["way"], ["water"]] * 2
     assert all(n.attrs["role"] == "img" and all(signed_in.as_said(n, part) for part in ("title", "desc")) for n in drawings)
-
-
-def test_a_stand_in_read_with_no_plan_draws_no_chart_and_no_legend():
-    assert web.goal_chart(numbers(1), "2026-11-10") == {"svg": "", "legend": []}
-    assert web.goal_chart(numbers(1, path=PATH), "2026-11-10")["legend"] == [
-        (" ".join(LEGEND[k][0]), LEGEND[k][1]) for k in ("plan", "line", "projection", "today")]
 
 
 def test_the_chart_takes_the_pages_one_today(signed, monkeypatch):

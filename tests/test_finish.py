@@ -1,14 +1,13 @@
 """The day a goal is reached (figures-phase-1.md, 1g): app/finish.py on its own, then through get_goals, get_progress,
 the Goals page and its chart, which all say one working."""
 
-import html
 import math
 import random
 from datetime import date, timedelta
 
 import pytest
 
-from app import charts, db, finish, formatting, mcp_schemas, services, users, web
+from app import db, finish, formatting, mcp_schemas, services, users, web
 from tests.live import Goal
 
 from . import text_rules
@@ -329,8 +328,7 @@ def test_the_range_the_sentence_the_pace_and_the_status_come_from_one_working(us
         assert g["projected_note"] == f"Going by the last 14 weeks it is most likely reached between {said[0]} and {said[1]}."
         assert g["projection"]["projected_date"] == g["projected_date"] and g["projection"]["status"] == g["status"]
         assert g["actual_per_week"] == g["projection"]["slope_per_week"]
-        drawn = charts.goal_svg(c, today)
-        assert g["projected_note"] in html.unescape(drawn) and 'class="projection"' in drawn
+        assert c["projected_note"] == g["projected_note"] and c["projected_range"] == span
 
 
 def test_a_lifts_trend_stays_6_weeks_and_the_goals_pace_says_its_own_weeks(user):
@@ -441,8 +439,7 @@ def test_the_chart_draws_no_line_ahead_where_no_day_is_given(user):
         squat(user, n, kg)
     goal(user, kind="lift", exercise="Back Squat", target_value=100, target_date=day(user, 56))
     [g] = services.goal_charts(user.id)["goals"]
-    drawn = charts.goal_svg(g, users.today_for(user))
-    assert g["projected_range"] is None and 'class="projection"' not in drawn and g["projected_note"] in html.unescape(drawn)
+    assert g["projected_range"] is None and g["projected_note"]
 
 
 def test_the_chart_of_a_body_weight_reached_draws_no_line_ahead(user):
@@ -451,7 +448,6 @@ def test_the_chart_of_a_body_weight_reached_draws_no_line_ahead(user):
         weigh(user, n, 73 + n / 100)
     [g] = services.goal_charts(user.id)["goals"]
     assert g["status"] == "reached" and g["fit"] is not None and g["projected_range"] is None
-    assert 'class="projection"' not in charts.goal_svg(g, users.today_for(user))
 
 
 def test_the_new_fields_are_published_null_by_default_and_from_keeps_its_name():

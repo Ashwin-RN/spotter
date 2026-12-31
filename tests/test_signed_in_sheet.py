@@ -1,4 +1,4 @@
-"""app/static/site/signed-in.css, read as test_css.py reads the old sheet: contrast from its own colours, the size of what a person
+"""app/static/site/signed-in.css, read by sheet.py: contrast from its own colours, the size of what a person
 taps, the ring on what has the focus, no movement for a person who asked for none, no word broken and nothing hidden, and no class
 without a rule. The font and the smallest letter are test_one_font.py's."""
 
@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from app import web
-from tests.test_css import HEX, NO_PREFERENCE, Sheet, ratio
+from tests.sheet import HEX, NO_PREFERENCE, Sheet, ratio
 
 PATH = Path(web.HERE) / "static" / "site" / "signed-in.css"
 CSS = Sheet(PATH.read_text(encoding="utf-8").replace("}", ";}"))  # the sheet leaves out the last semicolon of a rule
@@ -23,6 +23,12 @@ TOKEN = re.compile(r"var\((--[a-z0-9-]+)")
 
 def test_the_sheet_is_read_whole():
     assert CSS.blocks == CSS.text.count("{") and len(CSS.rules) > 250 and {*SURFACES, *AREAS, "--ink", "--ink-2", "--danger"} <= set(TOKENS)
+
+
+@pytest.mark.parametrize("bad", ["a { color: red }", "a { color: red; ", "a { color: red; } }", "/* open", "b"])
+def test_the_parser_refuses_what_it_cannot_read(bad):
+    with pytest.raises(AssertionError):
+        Sheet(bad)
 
 
 def test_every_var_names_a_token_that_exists():

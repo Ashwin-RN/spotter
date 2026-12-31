@@ -1,7 +1,6 @@
 """app/charts.py, and the chart data app.services.progress builds for it."""
 
 import json
-import re
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 
@@ -9,7 +8,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app import charts, db, drawn, formatting, services, users
+from app import charts, db, drawn, services, users
 from tests.live import Goal
 from app.services import body, lifts
 from app.services.goals import goal_numbers, load_numbers
@@ -17,13 +16,8 @@ from app.services.progress import bodyweight_chart, lift_chart
 from evals.four_weeks import four_weeks
 
 from . import text_rules as tr
-from .test_css import CSS_PATH, Sheet
 
 SVG = "{http://www.w3.org/2000/svg}"
-
-
-def lines(root):
-    return {el.get("class"): el for el in root.iter(f"{SVG}line") if el.get("class") != "grid"}
 
 
 # ---------------------------------------------------------------- the data, from the services
@@ -81,8 +75,8 @@ def test_the_lift_page_draws_a_line_ahead_only_where_the_goals_card_does(make_us
         s.commit()
     history, _, _, [found], today = numbers_for(user)
     [card] = services.goal_charts(user.id)["goals"]
-    on_card, on_page = lines(ET.fromstring(str(charts.goal_svg(card, today)))), lift_chart(history, [found])["goal"]["projected_range"]
-    assert ("projection" in on_card, on_page is not None) == (drawn, drawn), found["projected_note"]
+    on_page = lift_chart(history, [found])["goal"]["projected_range"]
+    assert (card["projected_range"] is not None, on_page is not None) == (drawn, drawn), found["projected_note"]
     if what == "stalled":
         assert found["status"] == "behind" and abs(found["projection"]["projected"] - 116) < 5
 
@@ -141,53 +135,11 @@ def test_the_bodyweight_chart_takes_its_window(make_user):
 # Hand-made data in the shapes the reads return: get_trends bodyweight.series, trends.get_days days (E2),
 # goals.goal_charts goals (E1) and cardio.get_cardio sessions (E3).
 
-TODAY = date(2026, 11, 10)
-BANNED_TAGS = {"script", "style", "use", "image", "foreignObject", "a", "animate", "set", "animateTransform"}
-
-
-def parsed(markup) -> ET.Element:
-    """One well-formed SVG that obeys the security policy: role, a title and a desc first, no style
-    attribute, no script, no outside reference, no SMIL."""
-    text = str(markup)
-    root = ET.fromstring(text)
-    assert root.tag == f"{SVG}svg" and root.get("role") == "img" and "chart" in root.get("class").split()
-    title, desc = list(root)[:2]
-    assert title.tag == f"{SVG}title" and desc.tag == f"{SVG}desc" and title.text and desc.text
-    assert root.get("aria-labelledby") == f"{title.get('id')} {desc.get('id')}"
-    for el in root.iter():
-        assert el.tag.removeprefix(SVG) not in BANNED_TAGS, el.tag
-        for name, value in el.attrib.items():
-            assert name != "style" and "href" not in name and not name.startswith("on"), (el.tag, name)
-            assert "url(" not in value and "javascript:" not in value and "data:" not in value, (el.tag, value)
-    assert " " not in text  # text inside an SVG keeps a plain space
-    series = [line for line in root.iter(f"{SVG}polyline") if "series" in line.get("class").split()]
-    assert all(line.get("pathLength") == "1" for line in series)  # each draws in once on load
-    texts_inside_and_apart(root)
-    return root
-
-
-# Text size in chart units, read from the stylesheet: the phone sizes, the largest any chart text is
-# drawn at in its own units. A character's width in ems, near the system fonts' own (Segoe UI 0.56).
-_CSS = Sheet(CSS_PATH.read_text(encoding="utf-8"))
-AXIS_UNITS = float(_CSS.value("svg.chart .axis", "font-size").removesuffix("px"))
-SMALL_UNITS = float(_CSS.value("svg.chart.small .axis", "font-size").removesuffix("px"))
-LABEL_UNITS = float(_CSS.value("svg.chart .goal-label", "font-size").removesuffix("px"))
 # A character's width in ems, by kind: IBM Plex Sans 400 as measured 2026-12-02, the widest of each kind.
 EMS = {"digit": 0.6, "narrow": 0.4, "upper": 0.71, "lower": 0.58}
 # M, W, m and w are far wider than the rest: Plex Sans 400's own widths as measured 2026-12-02, so a label
 # holding them is caught if it leaves the canvas.
 WIDE_EMS = {"M": 0.82, "W": 0.9, "m": 0.88, "w": 0.77}
-# Plex 700 over 400 as measured: lower case 1.05, capitals 1.02, digits 1.0.
-BOLDER = 1.05
-
-
-def em(ch: str) -> float:
-    if ch in WIDE_EMS:
-        return WIDE_EMS[ch]
-    kind = ("digit" if ch.isdigit() else "narrow" if ch in " ,.:;'-" else
-            "upper" if ch.isupper() else "lower")
-    return EMS[kind]
-BOLD = {"value", "goal-label", "today-label", "is-today", "readout"}
 
 
 def test_the_width_estimate_is_on_the_wide_side_for_m_and_w():
@@ -195,435 +147,6 @@ def test_the_width_estimate_is_on_the_wide_side_for_m_and_w():
     "Wed 27 May" or a "65 bpm" tick is given the room it takes."""
     for ch, real in WIDE_EMS.items():
         assert charts.text_width(ch, 1) >= real, ch
-
-
-def extent(el, small: bool) -> tuple[float, float, float, float]:
-    """A text element's box (left, right, top, bottom), from its anchor, its text and its size."""
-    names = set(classes(el))
-    size = LABEL_UNITS if "goal-label" in names else (SMALL_UNITS if small else AXIS_UNITS)
-    bold = bool(names & BOLD) or small
-    w = sum(em(ch) for ch in el.text) * size * (BOLDER if bold else 1)
-    x, y = float(el.get("x")), float(el.get("y"))
-    left = x - w if "end" in names else (x - w / 2 if "mid" in names else x)
-    return left, left + w, y - 0.75 * size, y + 0.25 * size
-
-
-def texts_inside_and_apart(root) -> None:
-    """Every label lies inside the viewBox, and no two labels overlap."""
-    _, _, width, height = (float(v) for v in root.get("viewBox").split())
-    small = "small" in classes(root)
-    boxes = [(el.text, extent(el, small)) for el in root.iter(f"{SVG}text")]
-    for text, (l, r, t, b) in boxes:
-        assert 0 <= l and r <= width and 0 <= t and b <= height, (text, (l, r, t, b), (width, height))
-    for i, (one, a) in enumerate(boxes):
-        for two, b in boxes[i + 1:]:
-            apart = a[1] <= b[0] or b[1] <= a[0] or a[3] <= b[2] or b[3] <= a[2]
-            assert apart, (one, a, two, b)
-
-
-def classes(el) -> list[str]:
-    return (el.get("class") or "").split()
-
-
-def of_class(root, tag, name) -> list[ET.Element]:
-    return [el for el in root.iter(f"{SVG}{tag}") if name in classes(el)]
-
-
-def texts(root, name="axis") -> list[str]:
-    return [t.text for t in of_class(root, "text", name)]
-
-
-def page_text_is_clean(root) -> None:
-    """The title and desc are read on a page (T3): the page rules, sentence length among them."""
-    for el in (root.find(f"{SVG}title"), root.find(f"{SVG}desc")):
-        assert not tr.check(el.text, "page"), (el.text, tr.check(el.text, "page"))
-
-
-def grid_ys(root) -> list[float]:
-    return [float(el.get("y1")) for el in of_class(root, "line", "grid")]
-
-
-def inside_grid(root, ys) -> None:
-    grid = grid_ys(root)
-    assert grid and ys and all(min(grid) - 0.01 <= y <= max(grid) + 0.01 for y in ys), (grid, ys)
-
-
-def goal_like(**over) -> dict:
-    goal = {"goal_id": 7, "label": "Body weight 77 kg", "kind": "bodyweight", "unit": "kg",
-            "start_date": "2026-10-14", "start_value": 79.9, "target_date": "2027-01-05", "target_value": 77.0,
-            "latest": 79.0123, "needed_per_week": -0.2512, "actual_per_week": -0.29,
-            "projected_date": "2026-12-26", "projection": {"projected": 76.5, "latest": 79.0123},
-            "fit": {"today": 78.95, "per_day": -1.95 / 46},
-            "should_be_today": 78.9611, "ahead_by": -0.0512, "days_ahead": -2, "vs_plan": "behind",
-            "now_basis": "average_7d", "plan_line": "79.01 kg now against 78.96 kg on the plan line today: 0.05 kg behind.",
-            "path": {"plan": [{"date": "2026-10-14", "value": 79.9}, {"date": "2026-11-10", "value": 78.9611},
-                              {"date": "2027-01-05", "value": 77.0}],
-                     "actual": [{"date": "2026-10-14", "value": 79.9}, {"date": "2026-10-21", "value": 79.6},
-                                {"date": "2026-10-28", "value": 79.4}, {"date": "2026-11-04", "value": 79.2},
-                                {"date": "2026-11-10", "value": 79.0123}]}}
-    goal.update(over)
-    # The range and the sentence a service gives with these: a day and the last one, or a first day alone.
-    day = goal["projected_date"]
-    ahead = day or goal["projection"]
-    return {"projected_range": {"from": "2026-12-01", "to": day, "days_of_history": 42} if ahead else None,
-            "projected_note": f"At this pace it is reached on {formatting.day(day, TODAY)}." if day else None, **goal}
-
-
-def at(el, a, b) -> tuple[float, float]:
-    return float(el.get(a)), float(el.get(b))
-
-
-def test_the_goal_chart_draws_plan_actual_projection_today_and_target():
-    root = parsed(charts.goal_svg(goal_like(), TODAY))
-    assert root.get("id") == "chart-goal-7"
-    assert root.find(f"{SVG}title").text == "Body weight 77 kg by Tue 5 Jan 2027"
-    [plan] = of_class(root, "line", "plan")
-    [today] = of_class(root, "line", "today-line")
-    [projection] = of_class(root, "line", "projection")
-    [tick] = of_class(root, "line", "target-tick")
-    [series] = of_class(root, "polyline", "series")
-    assert len(series.get("points").split()) == 5
-    assert len([d for d in of_class(root, "circle", "dot") if "proj-end" not in classes(d)]) == 5
-    [latest] = of_class(root, "circle", "is-latest")
-    assert latest.find(f"{SVG}title").text == "Tue 10 Nov: 79 kg"
-    # The fit and the ring share today's date and have different values.
-    assert projection.get("x1") == today.get("x1") == latest.get("cx")
-    assert projection.get("y1") != latest.get("cy") and projection.get("y2") == tick.get("y1")
-    [end] = of_class(root, "circle", "proj-end")
-    assert at(end, "cx", "cy") == at(projection, "x2", "y2")
-    assert float(plan.get("x2")) == float(tick.get("x2")) > float(projection.get("x2"))  # reached before the date
-    assert "Today" in texts(root, "today-label")
-    assert texts(root, "goal-label") == ["77 kg"] and {"Wed 14 Oct", "Tue 5 Jan 2027"} <= set(texts(root))
-    inside_grid(root, [float(p.split(",")[1]) for p in series.get("points").split()] +
-                [float(plan.get("y1")), float(plan.get("y2")), float(projection.get("y2"))])
-    page_text_is_clean(root)
-
-
-def test_the_goal_charts_desc_says_the_goals_own_plan_line():
-    """Section D's close-call rules live in plan_line, built by the service: the desc says it as written,
-    after the start, and builds no comparison of its own."""
-    desc = parsed(charts.goal_svg(goal_like(), TODAY)).find(f"{SVG}desc").text
-    assert desc == ("Started 79.9 kg on Wed 14 Oct. 79.01 kg now against 78.96 kg on the plan line today: 0.05 kg behind. "
-                    "Target 77 kg by Tue 5 Jan 2027. Needed -0.25 kg a week. So far -0.29 kg a week. "
-                    "At this pace it is reached on Sat 26 Dec.")
-    for line in ("On the plan line today, at 79 kg.", "78 kg now, at the target.", "Any other form the service writes."):
-        desc = parsed(charts.goal_svg(goal_like(plan_line=line), TODAY)).find(f"{SVG}desc").text
-        assert desc.split(". ", 1)[1].startswith(line) and "plan line is at" not in desc
-    nothing = parsed(charts.goal_svg(goal_like(plan_line=None, latest=None, vs_plan=None), TODAY))
-    assert "Nothing logged yet." in desc_of(nothing) and " now" not in desc_of(nothing).lower().replace("nothing", "")
-
-
-def test_one_point_draws_the_plan_line_one_ringed_dot_and_the_today_line():
-    one = goal_like(label="Waist 84 cm", kind="measurement", unit="cm", measurement_kind="waist",
-                    start_date=TODAY.isoformat(), start_value=86.5, target_value=84.0, latest=86.5,
-                    target_date="2027-02-02", needed_per_week=-0.21, actual_per_week=None, projected_date=None,
-                    projection=None, should_be_today=86.5, ahead_by=0, days_ahead=0, vs_plan="on the line",
-                    plan_line="On the plan line today, at 86.5 cm.",
-                    path={"plan": [{"date": TODAY.isoformat(), "value": 86.5}, {"date": "2027-02-02", "value": 84.0}],
-                          "actual": [{"date": TODAY.isoformat(), "value": 86.5}]})
-    root = parsed(charts.goal_svg(one, TODAY))
-    assert not root.findall(f"{SVG}polyline") and not of_class(root, "line", "projection")
-    assert [classes(c) for c in root.iter(f"{SVG}circle")] == [["dot", "is-latest"]]
-    assert of_class(root, "line", "plan") and of_class(root, "line", "today-line")
-    assert texts(root, "goal-label") == ["84 cm"] and [t for t in texts(root) if t.endswith(" cm")]
-    page_text_is_clean(root)
-    nothing = {**one, "latest": None, "path": {**one["path"], "actual": []}, "vs_plan": None, "ahead_by": None,
-               "plan_line": None}
-    root = parsed(charts.goal_svg(nothing, TODAY))
-    assert not list(root.iter(f"{SVG}circle")) and "Nothing logged yet." in root.find(f"{SVG}desc").text
-    assert of_class(root, "line", "plan") and of_class(root, "line", "today-line")
-
-
-def test_a_projection_with_no_projected_date_ends_at_the_target_date():
-    goal = goal_like(projected_date=None, projection={"projected": 78.0}, fit={"today": 79.0, "per_day": -1 / 56})
-    root = parsed(charts.goal_svg(goal, TODAY))
-    [projection] = of_class(root, "line", "projection")
-    [tick] = of_class(root, "line", "target-tick")
-    assert projection.get("x2") == tick.get("x2")
-    assert float(projection.get("y2")) < float(tick.get("y1"))  # 78 kg sits above the 77 kg target
-    root = parsed(charts.goal_svg(goal_like(projected_date=None, projection=None), TODAY))
-    assert not of_class(root, "line", "projection") and not of_class(root, "circle", "proj-end")
-
-
-def test_a_projected_date_far_past_the_target_is_held_inside_the_chart():
-    goal = goal_like(projected_date="2028-06-01", status="behind", fit={"today": 79.5, "per_day": -0.003})
-    root = parsed(charts.goal_svg(goal, TODAY))
-    [projection] = of_class(root, "line", "projection")
-    [tick] = of_class(root, "line", "target-tick")
-    [grid] = of_class(root, "line", "grid")[:1]
-    assert float(tick.get("x2")) < float(projection.get("x2")) <= float(grid.get("x2"))
-    assert "Thu 1 Jun 2028" in root.find(f"{SVG}desc").text
-    inside_grid(root, [float(projection.get("y2"))])
-    (d1, v1), (d2, v2) = projection_values(root, goal)
-    assert d1 == 0 and d2 == pytest.approx(97, abs=0.01)  # 56 days to the target and 41 more to the cap
-    assert (v2 - v1) / (d2 - d1) == pytest.approx(goal["fit"]["per_day"], rel=0.01)
-
-
-def test_a_cardio_time_goal_reads_in_m_ss_and_seconds():
-    run = goal_like(label="Outdoor Run 5 km in 27:00", kind="cardio_best", unit="min", exercise="Outdoor Run",
-                    distance_km=5.0, start_date="2026-10-17", start_value=31.0, target_value=27.0, latest=29.5,
-                    needed_per_week=-0.31, actual_per_week=-0.5, projected_date="2026-12-12",
-                    projection={"projected": 26.4, "latest": 29.5}, should_be_today=29.81, vs_plan="ahead",
-                    plan_line="29:30 now against 29:49 on the plan line today: 19 seconds ahead.",
-                    path={"plan": [{"date": "2026-10-17", "value": 31.0}, {"date": "2027-01-05", "value": 27.0}],
-                          "actual": [{"date": "2026-10-17", "value": 31.0}, {"date": "2026-10-24", "value": 30.5},
-                                     {"date": "2026-10-31", "value": 30.0}, {"date": "2026-11-07", "value": 29.5}]})
-    root = parsed(charts.goal_svg(run, TODAY))
-    ticks = [t for t in texts(root) if ":" in t]
-    assert len(ticks) >= 2 and all(re.fullmatch(r"\d+:\d\d", t) for t in ticks)  # whole seconds, no unit
-    assert texts(root, "goal-label") == ["27:00"]
-    desc = root.find(f"{SVG}desc").text
-    assert "Needed -19 seconds a week." in desc and "So far -30 seconds a week." in desc
-    assert "29:30 now against 29:49 on the plan line today: 19 seconds ahead." in desc
-    page_text_is_clean(root)
-
-
-def test_the_goal_charts_now_is_its_latest_at_today_not_the_last_point():
-    """E1: path.actual has a point per date that has one, so it can end before today. The ring is the
-    goal's latest, at today; the actual line keeps its own last point."""
-    goal = goal_like(latest=78.8, plan_line="78.8 kg now against 79 kg on the plan line today: 0.2 kg ahead.",
-                     path={**goal_like()["path"], "actual": goal_like()["path"]["actual"][:-1]})
-    root = parsed(charts.goal_svg(goal, TODAY))
-    [ring] = of_class(root, "circle", "is-latest")
-    [today] = of_class(root, "line", "today-line")
-    [projection] = of_class(root, "line", "projection")
-    assert ring.get("cx") == today.get("x1") == projection.get("x1") and ring.get("cy") != projection.get("y1")
-    assert ring.find(f"{SVG}title").text == "Tue 10 Nov: 78.8 kg"
-    [series] = of_class(root, "polyline", "series")
-    last = series.get("points").split()[-1].split(",")
-    assert float(last[0]) < float(ring.get("cx")) and float(last[1]) != float(ring.get("cy"))
-    dots = [c for c in of_class(root, "circle", "dot") if not {"is-latest", "proj-end"} & set(classes(c))]
-    assert len(dots) == 4 and "78.8 kg now against" in root.find(f"{SVG}desc").text
-
-
-def test_the_goal_charts_first_date_is_the_start_and_its_last_the_target():
-    root = parsed(charts.goal_svg(goal_like(), TODAY))
-    bottom = [t.text for t in of_class(root, "text", "axis") if float(t.get("y")) == charts.GOAL_H - 8]
-    assert bottom == ["Wed 14 Oct", "Tue 5 Jan 2027"]
-    early = goal_like(start_date="2026-11-12", path={**goal_like()["path"],
-                                                     "plan": [{"date": "2026-11-12", "value": 79.9},
-                                                              {"date": "2027-01-05", "value": 77.0}],
-                                                     "actual": []}, latest=None, vs_plan=None)
-    root = parsed(charts.goal_svg(early, TODAY))  # today before the start: a time-zone move
-    bottom = [t.text for t in of_class(root, "text", "axis") if float(t.get("y")) == charts.GOAL_H - 8]
-    assert bottom == ["Thu 12 Nov", "Tue 5 Jan 2027"]
-
-
-def projection_values(root, goal, units=None):
-    """Read each end as days from today and its value, using the drawn plan's scale."""
-    [plan] = of_class(root, "line", "plan")
-    [today] = of_class(root, "line", "today-line")
-    [line] = of_class(root, "line", "projection")
-    dots = of_class(root, "circle", "proj-end")
-    assert [at(dot, "cx", "cy") for dot in dots] in ([], [at(line, "x2", "y2")])
-    plan_x1, plan_y1 = at(plan, "x1", "y1")
-    plan_x2, plan_y2 = at(plan, "x2", "y2")
-    plan_days = (date.fromisoformat(goal["target_date"]) - date.fromisoformat(goal["start_date"])).days
-    days_per_x = plan_days / (plan_x2 - plan_x1)
-    quantity = charts.goal_quantity(goal)
-    start = formatting.convert(goal["start_value"], quantity, units)
-    target = formatting.convert(goal["target_value"], quantity, units)
-    value_per_y = (target - start) / (plan_y2 - plan_y1)
-    ends = [((x - float(today.get("x1"))) * days_per_x, start + (y - plan_y1) * value_per_y)
-            for x, y in (at(line, "x1", "y1"), at(line, "x2", "y2"))]
-    given = goal["projected_date"] and (date.fromisoformat(goal["projected_date"]) - TODAY).days
-    assert bool(dots) == (given is not None and abs(ends[1][0] - given) < 0.5)  # a dot is the day the words give
-    return ends
-
-
-@pytest.mark.parametrize("kind, unit, units, start, target, latest, fitted, per_day", [
-    ("bodyweight", "kg", None, 80, 77, 79.1, 79.45, -0.041),
-    ("lift", "kg", formatting.Units("lb", "mi"), 80, 105, 89, 90.13, 0.25),
-    ("measurement", "cm", None, 92, 84, 89, 89.3, -0.07),
-    ("cardio_best", "min", None, 32, 26, 29.5, 30.13, -0.06),
-])
-def test_the_drawn_projection_keeps_the_fitted_slope(kind, unit, units, start, target, latest, fitted, per_day):
-    goal = goal_like(kind=kind, unit=unit, start_value=start, target_value=target, latest=latest,
-                     projected_date=None, projection={"projected": round(fitted + 56 * per_day, 2)},
-                     fit={"today": fitted, "per_day": per_day})
-    goal["path"] = {"plan": [{"date": goal["start_date"], "value": start},
-                             {"date": goal["target_date"], "value": target}], "actual": []}
-    root = parsed(charts.goal_svg(goal, TODAY, units=units))
-    (d1, v1), (d2, v2) = projection_values(root, goal, units)
-    quantity = charts.goal_quantity(goal)
-    assert (d1, d2) == pytest.approx((0, 56), abs=0.01)
-    assert (v2 - v1) / (d2 - d1) == pytest.approx(formatting.convert(per_day, quantity, units), rel=0.01)
-    assert v1 == pytest.approx(formatting.convert(fitted, quantity, units), abs=0.01)
-    [ring] = of_class(root, "circle", "is-latest")
-    [line] = of_class(root, "line", "projection")
-    assert ring.get("cx") == line.get("x1") and ring.get("cy") != line.get("y1")
-
-
-def test_the_dot_keeps_the_fitted_value_on_the_projected_day():
-    goal = goal_like(target_value=77.05, fit={"today": 78.95, "per_day": -0.04204})
-    goal["path"]["plan"][-1]["value"] = goal["target_value"]
-    root = parsed(charts.goal_svg(goal, TODAY))
-    _, (days, value) = projection_values(root, goal)
-    assert days == pytest.approx(46, abs=0.01)
-    assert value == pytest.approx(78.95 - 46 * 0.04204, abs=0.001)
-    assert value < goal["target_value"]
-
-
-@pytest.mark.parametrize("fitted, per_day, start_day, end_day, start_edge, end_edge", [
-    (80.5, -0.04, 12.5, 56, charts.GOAL_TOP, None),
-    (78, -0.05, 0, 20, None, charts.GOAL_BOTTOM),
-    (76, 0.1, 10, 40, charts.GOAL_BOTTOM, charts.GOAL_TOP),
-])
-def test_the_grid_cuts_the_projection_along_its_slope(fitted, per_day, start_day, end_day, start_edge, end_edge):
-    goal = goal_like(projected_date=None, projection={"projected": fitted + 56 * per_day},
-                     fit={"today": fitted, "per_day": per_day})
-    root = parsed(charts.goal_svg(goal, TODAY))
-    (d1, v1), (d2, v2) = projection_values(root, goal)
-    assert (d1, d2) == pytest.approx((start_day, end_day), abs=0.01)
-    assert (v2 - v1) / (d2 - d1) == pytest.approx(per_day, rel=0.01)
-    [line] = of_class(root, "line", "projection")
-    if start_edge is not None:
-        assert float(line.get("y1")) == start_edge
-    if end_edge is not None:
-        assert float(line.get("y2")) == end_edge
-    bare = parsed(charts.goal_svg({**goal, "projected_range": None}, TODAY))
-    assert texts(root, "end") == texts(bare, "end") and grid_ys(root) == grid_ys(bare)
-
-
-@pytest.mark.parametrize("over", [
-    {"projected_range": None},
-    {"target_date": "2026-11-09"},
-    {"projected_date": "2026-11-10"},
-    {"target_date": "2026-11-10", "projected_date": None},
-    {"fit": {"today": 81, "per_day": 0.01}},
-    {"fit": {"today": 81, "per_day": 0}},
-])
-def test_a_goal_with_no_visible_future_projection_draws_no_line_or_dot(over):
-    root = parsed(charts.goal_svg(goal_like(**over), TODAY))
-    assert not of_class(root, "line", "projection") and not of_class(root, "circle", "proj-end")
-
-
-def xs_of(root) -> list[float]:
-    out = []
-    for el in root.iter():
-        for name in ("x", "x1", "x2", "cx"):
-            if el.get(name) is not None:
-                out.append(float(el.get(name)))
-        if el.get("points"):
-            out += [float(p.split(",")[0]) for p in el.get("points").split()]
-    return out
-
-
-def test_a_projection_wholly_outside_the_grid_leaves_the_chart_as_it_is_with_no_fit():
-    """A far projected date whose line never enters the grid draws nothing, and the dates are not stretched for it:
-    every mark sits where it does with no fit at all."""
-    hidden = goal_like(projected_date="2028-06-01", fit={"today": 82.0, "per_day": -0.01})
-    root = parsed(charts.goal_svg(hidden, TODAY))
-    bare = parsed(charts.goal_svg({**hidden, "projected_range": None}, TODAY))
-    assert not of_class(root, "line", "projection") and not of_class(root, "circle", "proj-end")
-    assert xs_of(root) == xs_of(bare)
-
-
-@pytest.mark.parametrize("case", ["target passed", "target before start", "today before start", "wild projection",
-                                  "a target of 102.5 kg", "65 bpm", "a time goal"])
-def test_the_goal_charts_edge_cases_stay_inside_the_chart(case):
-    """Section E1's edge cases and the widest labels: every mark and every label's extent inside the
-    viewBox (parsed holds the labels), the grid enclosing every value."""
-    goal = {
-        "target passed": goal_like(target_date="2026-11-01", should_be_today=77.0, projected_date=None,
-                                   projection={"projected": 78.6}, days_ahead=None,
-                                   path={"plan": [{"date": "2026-10-14", "value": 79.9},
-                                                  {"date": "2026-11-01", "value": 77.0}],
-                                         "actual": goal_like()["path"]["actual"]}),
-        "target before start": goal_like(start_date="2026-11-12", target_date="2026-11-11", projected_date=None,
-                                         projection=None, days_ahead=None,
-                                         path={"plan": [{"date": "2026-11-12", "value": 79.9},
-                                                        {"date": "2026-11-11", "value": 77.0}], "actual": []}),
-        "today before start": goal_like(start_date="2026-11-11", projected_date=None, projection=None,
-                                        path={"plan": [{"date": "2026-11-11", "value": 79.9},
-                                                       {"date": "2027-01-05", "value": 77.0}],
-                                              "actual": [{"date": "2026-11-10", "value": 79.8}]}),
-        "wild projection": goal_like(projected_date=None, projection={"projected": 400.0},
-                                     fit={"today": 79.0, "per_day": (400 - 79) / 56}),
-        "a target of 102.5 kg": goal_like(label="Back Squat 102.5 kg", kind="lift", start_value=88.0,
-                                          target_value=102.5, latest=96.0, needed_per_week=1.2,
-                                          actual_per_week=1.5, projected_date="2026-12-20",
-                                          path={"plan": [{"date": "2026-10-14", "value": 88.0},
-                                                         {"date": "2027-01-05", "value": 102.5}],
-                                                "actual": [{"date": "2026-10-14", "value": 88.0},
-                                                           {"date": "2026-11-10", "value": 96.0}]}),
-        "65 bpm": goal_like(label="Resting heart rate 55 bpm", kind="measurement", unit="bpm", start_value=65.0,
-                            target_value=55.0, latest=63.0, needed_per_week=-1.0, actual_per_week=-0.5,
-                            projected_date=None, projection=None, vs_plan="ahead", should_be_today=64.0,
-                            path={"plan": [{"date": "2026-10-14", "value": 65.0},
-                                           {"date": "2027-01-05", "value": 55.0}],
-                                  "actual": [{"date": "2026-10-14", "value": 65.0},
-                                             {"date": "2026-11-10", "value": 63.0}]}),
-        "a time goal": goal_like(label="Outdoor Run 10 km in 55:00", kind="cardio_best", unit="min",
-                                 start_value=63.5, target_value=55.0, latest=60.25, needed_per_week=-0.6,
-                                 actual_per_week=-0.8, projected_date="2027-01-20", should_be_today=61.0,
-                                 projection={"projected": 54.0, "latest": 60.25}, vs_plan="ahead",
-                                 path={"plan": [{"date": "2026-10-14", "value": 63.5},
-                                                {"date": "2027-01-05", "value": 55.0}],
-                                       "actual": [{"date": "2026-10-14", "value": 63.5},
-                                                  {"date": "2026-11-10", "value": 60.25}]}),
-    }[case]
-    root = parsed(charts.goal_svg(goal, TODAY))
-    assert all(0 <= x <= charts.GOAL_W for x in xs_of(root)), case
-    ys = [float(c.get("cy")) for c in root.iter(f"{SVG}circle")]
-    ys += [float(el.get(k)) for el in of_class(root, "line", "plan") + of_class(root, "line", "projection")
-           for k in ("y1", "y2")]
-    inside_grid(root, ys + [float(of_class(root, "line", "target-tick")[0].get("y1"))])
-    assert not [t for t in texts(root) if t.startswith("400")]
-    assert len(grid_ys(root)) <= charts.MOST_TICKS
-    page_text_is_clean(root)
-
-
-def test_a_goal_chart_with_nothing_to_draw_is_empty():
-    assert str(charts.goal_svg(None, TODAY)) == ""
-    assert str(charts.goal_svg(goal_like(path={"plan": [], "actual": []}), TODAY)) == ""
-
-
-SESSIONS = [{"id": n, "date": (TODAY - timedelta(days=3 + 7 * n)).isoformat(), "minutes": 30.0,
-             "distance_km": 5.0, "pace": None, "pace_min_per_km": round(5.9 + 0.1 * n, 2), "notes": None}
-            for n in range(4)]  # newest first, as the read gives them
-SESSIONS.insert(1, {**SESSIONS[0], "id": 9, "distance_km": None, "pace_min_per_km": None})  # no distance
-
-
-def test_the_pace_chart_is_a_dot_per_session_with_its_pace():
-    root = parsed(charts.pace_svg(SESSIONS, "Outdoor <Run>", TODAY))
-    assert root.find(f"{SVG}title").text == "Pace per km: Outdoor <Run>"
-    dots = list(root.iter(f"{SVG}circle"))
-    assert len(dots) == 4 and classes(dots[-1]) == ["dot", "is-latest"]
-    xs = [float(d.get("cx")) for d in dots]
-    assert xs == sorted(xs) and float(dots[0].get("cy")) < float(dots[-1].get("cy"))  # oldest left, slowest high
-    assert texts(root, "value")[-1] == "5:54" and set(texts(root, "value")) <= {"6:12", "6:06", "6:00", "5:54"}
-    assert "Sat 7 Nov" in texts(root)  # the latest keeps its own; earlier ones give way where they collide
-    ticks = [t for t in texts(root) if t not in texts(root, "value") and ":" in t]
-    assert len(ticks) >= 2 and all(re.fullmatch(r"\d+:\d\d", t) for t in ticks)
-    inside_grid(root, [float(d.get("cy")) for d in dots])
-    desc = root.find(f"{SVG}desc").text
-    assert "Sat 7 Nov: 5:54." in desc and "Sat 17 Oct: 6:12." in desc and "Lower is faster." in desc
-    page_text_is_clean(root)
-
-
-@pytest.mark.parametrize("count", [2, 3, 9, 12, 20, 40])
-def test_crowded_pace_labels_give_way_and_the_latest_keeps_its_own(count):
-    """parsed holds every label inside the canvas and clear of the others, by its estimated width."""
-    many = [{**SESSIONS[0], "date": (TODAY - timedelta(days=n)).isoformat(), "pace_min_per_km": 12.5 - n / 100}
-            for n in range(count)]
-    root = parsed(charts.pace_svg(many, "Treadmill Walk", TODAY))
-    assert len(list(root.iter(f"{SVG}circle"))) == count
-    dates = [t.text for t in of_class(root, "text", "axis") if float(t.get("y")) == charts.PACE_H - 8]
-    assert dates[-1] == "Tue 10 Nov" and len(dates) >= 1
-    assert texts(root, "value")[-1] == formatting.show(12.5, "pace")
-
-
-def test_pace_dates_with_a_year_fit_or_give_way():
-    old = [{**SESSIONS[0], "date": f"2025-12-{d:02d}", "pace_min_per_km": 6.0 + d / 100} for d in range(31, 20, -1)]
-    root = parsed(charts.pace_svg(old, "Outdoor Run", TODAY))
-    dates = [t.text for t in of_class(root, "text", "axis") if float(t.get("y")) == charts.PACE_H - 8]
-    assert dates and dates[-1] == "Wed 31 Dec 2025" and len(dates) < 11
-
-
-def test_a_pace_chart_needs_two_sessions_with_a_distance():
-    assert str(charts.pace_svg(SESSIONS[:2], "Outdoor Run", TODAY)) == ""
-    assert str(charts.pace_svg([], "Outdoor Run", TODAY)) == "" and str(charts.pace_svg(None, "Outdoor Run", TODAY)) == ""
 
 
 # ---------------------------------------------------------------- every chart from the real reads
@@ -663,10 +186,6 @@ def one_of_each(make_user, fixed_clock):
                                                "target_date": "2027-01-05"}, "claude")):
         assert "error" not in result, result
     return user
-
-
-def desc_of(root) -> str:
-    return root.find(f"{SVG}desc").text
 
 
 def test_the_weight_of_get_trends_is_the_weigh_ins_as_they_were_logged(seeded):
@@ -724,47 +243,6 @@ def test_of_two_open_body_weight_goals_the_progress_chart_draws_the_one_set_firs
     assert progress.bodyweight_view(987654) == {"bodyweight": None}
 
 
-def test_each_goal_chart_from_goal_charts(seeded):
-    from app.services import goals as goal_reads
-
-    read = services.goal_charts(seeded.id)
-    today = date.fromisoformat(read["today"])
-    assert len(read["goals"]) == 3
-    for goal in read["goals"]:
-        quantity = goal_reads.goal_quantity(goal["kind"], goal["unit"])
-        assert charts.goal_quantity(goal) == quantity
-        root = parsed(charts.goal_svg({**goal, "line_ended": False}, today))  # an extra key changes nothing
-        assert str(charts.goal_svg(goal, today)) == str(charts.goal_svg({**goal, "line_ended": True}, today))
-        desc = desc_of(root)
-        figure = lambda v: formatting.show(v, quantity)  # noqa: E731
-        assert f"Started {figure(goal['start_value'])} on {formatting.day(goal['start_date'], today)}." in desc
-        assert goal["plan_line"] and desc.split(". ", 1)[1].startswith(goal["plan_line"] + " Target ")
-        assert f"by {formatting.day(goal['target_date'], today)}." in desc
-        rate = (lambda v: formatting.show(v, "time_pace")) if quantity == "goal_time" else \
-            (lambda v: f"{formatting.show(v, 'rate')} {goal['unit']} a week")
-        assert f"Needed {rate(goal['needed_per_week'])}." in desc and f"So far {rate(goal['actual_per_week'])}." in desc
-        assert desc.endswith(goal["projected_note"])
-        assert root.find(f"{SVG}title").text == f"{goal['label']} by {formatting.day(goal['target_date'], today)}"
-        [ring] = of_class(root, "circle", "is-latest")
-        assert ring.find(f"{SVG}title").text == f"{formatting.day(today, today)}: {figure(goal['latest'])}"
-        assert len(of_class(root, "line", "projection")) == (goal["projected_range"] is not None)
-        page_text_is_clean(root)
-
-
-def test_the_pace_chart_from_get_cardio(seeded):
-    read = services.get_cardio(seeded.id, "Outdoor Run")
-    today = date.fromisoformat(read["today"])
-    root = parsed(charts.pace_svg(read["sessions"], read["exercise"], today))
-    oldest_first = list(reversed(read["sessions"]))
-    assert desc_of(root) == " ".join(
-        ["Pace per km for each Outdoor Run session, oldest first."]
-        + [f"{formatting.day(s['date'], today)}: {formatting.show(s['pace_min_per_km'], 'pace')}." for s in oldest_first]
-        + ["Lower is faster."])
-    assert [formatting.show(s["pace_min_per_km"], "pace") for s in oldest_first] == [s["pace"] for s in oldest_first]
-    assert texts(root, "value")[-1] == read["bests"]["fastest_pace"]["pace"]  # the latest is the fastest
-    page_text_is_clean(root)
-
-
 def test_the_lift_charts_from_get_progress(seeded):
     from app import web
 
@@ -790,7 +268,7 @@ def test_every_chart_is_empty_on_an_empty_account(make_user, fixed_clock):
     assert web._trend(user.id)["bodyweight"] is None
     assert services.goal_charts(user.id)["goals"] == []
     run = services.get_cardio(user.id, "Outdoor Run")
-    assert run["sessions"] == [] and str(charts.pace_svg(run["sessions"], run["exercise"], today)) == ""
+    assert run["sessions"] == []
     squat = services.get_progress(user.id, "Back Squat")["lift"]
     assert lift_chart(web._lift_points(squat), squat["goals"], squat["exercise"]) is None
 
@@ -805,15 +283,11 @@ def test_one_entry_of_each_kind_draws_what_one_point_can(one_of_each):
     assert web._trend(user.id)["bodyweight"] is None
     assert [d["kcal"] for d in days["days"][-2:]] == [None, 450]
     run = services.get_cardio(user.id, "Outdoor Run")
-    assert len(run["sessions"]) == 1 and str(charts.pace_svg(run["sessions"], run["exercise"], today)) == ""
+    assert len(run["sessions"]) == 1
     squat = services.get_progress(user.id, "Back Squat")["lift"]
     assert [p["date"] for p in lift_chart(web._lift_points(squat), squat["goals"], squat["exercise"])["points"]] == ["2026-11-10"]
     [goal] = services.goal_charts(user.id)["goals"]
-    root = parsed(charts.goal_svg(goal, today))
-    assert [classes(c) for c in root.iter(f"{SVG}circle")] == [["dot", "is-latest"]]
-    assert not root.findall(f"{SVG}polyline") and of_class(root, "line", "plan")
-    assert goal["plan_line"] and goal["plan_line"] in desc_of(root)
-    page_text_is_clean(root)
+    assert goal["plan_line"] and len(goal["path"]["actual"]) == 1
 
 
 def test_a_goal_with_nothing_logged_says_so_from_the_real_read(make_user, fixed_clock):
@@ -825,8 +299,3 @@ def test_a_goal_with_nothing_logged_says_so_from_the_real_read(make_user, fixed_
                                                       "start_value": 90}, "claude")
     [goal] = services.goal_charts(user.id)["goals"]
     assert goal["plan_line"] is None and goal["latest"] is None
-    root = parsed(charts.goal_svg(goal, FIXED))
-    desc = desc_of(root)
-    assert desc.startswith(f"Started {formatting.show(90, 'cm')} on Tue 10 Nov. Nothing logged yet. Target 84 cm by ")
-    assert not of_class(root, "circle", "is-latest") and not of_class(root, "line", "projection")
-    page_text_is_clean(root)

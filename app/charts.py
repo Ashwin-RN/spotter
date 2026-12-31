@@ -1,51 +1,28 @@
 """Inline SVG charts for the web pages. Pure functions: a service's figures in, markup out, and a goal's quantity
 asked of the service that sets it (goals.goal_quantity).
 
-  goal_svg(goal, today)               Goals: the plan line, the actual line, the projection, today
-  pace_svg(sessions, activity, today) an activity's page: a dot per session with its pace
-
-and, for the page a link opens, three that take what app/pieces.py's Reads hold (see "the page of a link" below):
-
   strips_svg(strips, first, last)     one row of dates, a strip over it for each thing
   bars_svg(groups)                    a comparison, in the one of FORMS that its groups have the figures for: before, during and
                                       after on one line of days, 2 or 3 lines by week, a usual range with its days, a row
                                       of dots for each side, else a bar for each
   body_figure(groups, title)          the words and the shades of the body in _figure.html
 
-Units (contract units.md R17). Each chart of a weight, a distance or a pace takes units, the person's (None is kg
-and km), and is drawn in the shown unit: every point, the goal line and the projection are placed by
-formatting.convert, the tick lists are the same (KG_STEPS serves lb), and every label is in that unit. A tick is
-already a number in the shown unit, so its label is show(unit=False) with no units; every figure from the data is
-show(stored, units=units), never a converted number. A goal of a weight takes its word from unit_word, never from
-its stored unit, which stays "kg".
-
 What was going on then (app/marks.py) is under the data of every strip that is handed spells, with its
 words over the plot and after the drawing.
 
-The data comes from app.services: goal_charts and get_cardio. Every chart is one <svg> with
-role="img", a <title> and a <desc> that state its figures,
-so it reads without the picture. Text from the data is escaped. Colours, strokes, text
-sizes and motion come from the stylesheet, through the class names: no style attribute, no script, no
-outside reference. Every series line carries pathLength="1", which the stylesheet draws in once on load.
-
-Every number and date goes through app.formatting, with a plain space before a unit (text inside an
-SVG): show, with unit=False on an axis tick, and day. today is the person's own date, for the date
-form, and a point dated after it counts as today (section E1). A chart with too little to draw returns
-empty markup, and the page says why in its own words.
+They take what app/pieces.py's Reads hold, for the page a link opens. Text from the data is escaped. Colours, strokes and text
+sizes come from the stylesheet, through the class names: no style attribute, no script, no outside reference.
 
 What each is drawn from, such as the stretches of a line and the two ends of its height, is app/plots.py, which the card in a
 chat asks too. A stretch of one day is a dot.
 
-Text never leaves the canvas. Each margin is worked out from the widest label it holds, at the text
-size the stylesheet sets on a phone (AXIS chart units), the largest a chart's text is
-drawn at in its own units. A label is placed by its estimated width, and labels that would collide give
-way, the latest keeping its own.
+A label is placed by its estimated width, and labels that would collide give way, the latest keeping its own.
 """
 
 import math
 import re
 from collections.abc import Callable, Mapping
-from datetime import date, timedelta
+from datetime import date
 from fractions import Fraction
 
 from markupsafe import Markup, escape
@@ -72,19 +49,7 @@ OWN = {ch: hundredths / 100 for hundredths, held in {
 }.items() for ch in held}
 WIDE = frozenset("MWmw")
 BOLDER = 1.06
-ROOM = 4  # headroom beyond a label's estimated width
 GAP = 6   # between a label and what it labels, and between two labels
-
-# Scale steps a grid may use, in each quantity's stored unit, finest first. None finer than the
-# quantity's shown step; a time in whole seconds. Past the end of a list, the steps go on growing.
-KG_STEPS = (0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100)
-WHOLE_STEPS = (1, 2, 5, 10, 20, 50, 100)
-SECOND_STEPS = tuple(s / 60 for s in (1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 1200))
-STEPS = {"bodyweight_derived": KG_STEPS, "estimated_max": KG_STEPS, "cm": KG_STEPS, "bpm": WHOLE_STEPS,
-         "goal_time": SECOND_STEPS, "pace": SECOND_STEPS, "reps": WHOLE_STEPS, "km": KG_STEPS,
-         "goal_target": (0.01, 0.02, 0.05, *KG_STEPS)}
-MOST_TICKS = 5
-
 
 # ---------------------------------------------------------------- the parts every chart shares
 
@@ -139,31 +104,6 @@ def _close(out: list[str]) -> Markup:
     return Markup("\n".join(out))
 
 
-def _steps(steps: tuple):
-    """The steps in order, then on past the last: times 2, 5 and 10, and so on."""
-    yield from steps
-    base = steps[-1]
-    for _ in range(12):
-        for m in (2, 5, 10):
-            yield base * m
-        base *= 10
-
-
-def _ticks(lo: float, hi: float, steps: tuple, most: int = MOST_TICKS) -> list[float]:
-    """Evenly spaced scale marks, the outer two enclosing lo to hi: the finest step that needs at most
-    `most` marks. Never more than `most`."""
-    lo, hi = min(lo, hi), max(lo, hi)
-    for step in _steps(steps):
-        start = math.floor(lo / step + 1e-9) * step
-        end = math.ceil(hi / step - 1e-9) * step
-        if end - start < step / 2:
-            end = start + step
-        count = int(round((end - start) / step)) + 1
-        if count <= most:
-            return [round(start + n * step, 6) for n in range(count)]
-    return [lo, hi]
-
-
 def _scale(lo: float, hi: float, top: float, bottom: float):
     """value -> y, with lo at the bottom and hi at the top."""
     span = (hi - lo) or 1.0
@@ -184,64 +124,13 @@ def _dates(first: date, last: date, left: float, right: float):
     return x
 
 
-def _tick_labels(ticks: list[float], quantity: str, unit: str | None) -> list[str]:
-    """Each tick's label at the quantity's shown step. The unit is named once, on the top tick."""
-    labels = [formatting.show(v, quantity, unit=False) for v in ticks]
-    if unit:
-        labels[-1] = _figure(labels[-1], unit)
-    return labels
-
-
-def _margin(labels: list[str], size: float = AXIS) -> float:
-    """The room a column of end-anchored labels needs, with the gap to the plot."""
-    return max(text_width(t, size) for t in labels) + GAP + ROOM
-
-
-def _grid(out: list[str], ticks: list[float], labels: list[str], y, left: float, right: float) -> None:
-    """A grid line and its label at each tick, the labels end-anchored at the plot's left edge."""
-    for v, label in zip(ticks, labels):
-        out.append(f'<line class="grid" x1="{_c(left)}" x2="{_c(right)}" y1="{_c(y(v))}" y2="{_c(y(v))}" />')
-        out.append(f'<text class="axis end" x="{_c(left - GAP)}" y="{_c(y(v) + AXIS / 3)}">{escape(label)}</text>')
-
-
-def _box(text: str, centre: float, width: float, size: float = AXIS, bold: bool = False,
-         start: float = ROOM / 2) -> tuple[float, float]:
-    """A label's left and right edge, centred on `centre` where it fits, held inside start to width."""
-    w = text_width(text, size, bold)
-    left = min(max(centre - w / 2, start), width - w - ROOM / 2)
-    return left, left + w
-
-
 def _label(out: list[str], cls: str, text: str, box: tuple[float, float], y: float) -> None:
     """A label written start-anchored at its box's left edge."""
     out.append(f'<text class="{cls}" x="{_c(box[0])}" y="{_c(y)}">{escape(text)}</text>')
 
 
-def _end_dates(out: list[str], first: tuple[date, float], last: tuple[date, float], y_text: float,
-               width: float, today: date) -> None:
-    """The first date under the plot's left end and the last under its right end, each inside the
-    canvas. When they would meet, or are one date, only the last is written."""
-    first_text, last_text = formatting.day(first[0], today), formatting.day(last[0], today)
-    w_first, w_last = text_width(first_text), text_width(last_text)
-    left_box = (max(first[1], ROOM / 2), max(first[1], ROOM / 2) + w_first)
-    right_edge = min(max(last[1], w_last + ROOM / 2), width - ROOM / 2)
-    right_box = (right_edge - w_last, right_edge)
-    if first[0] != last[0] and left_box[1] + GAP <= right_box[0]:
-        _label(out, "axis", first_text, left_box, y_text)
-    _label(out, "axis", last_text, right_box, y_text)
-
-
-def _points(pairs) -> str:
-    return " ".join(f"{_c(x)},{_c(y)}" for x, y in pairs)
-
-
 def _apart(a: tuple, b: tuple) -> bool:
     return a[1] <= b[0] or b[1] <= a[0] or a[3] <= b[2] or b[3] <= a[2]
-
-
-def _drawn(out: list[str], runs: list, cls: str = "series") -> None:
-    """A line of its own for each stretch, from the places of its points: a stretch of one has its dot alone."""
-    out += [f'<polyline class="{cls}" pathLength="1" points="{_points(run)}" />' for run in runs if len(run) > 1]
 
 
 def _goal_weight(value, units=None) -> str:
@@ -270,10 +159,6 @@ def weighed(chart: Mapping, today: date, units=None, on=formatting.day) -> tuple
 
 # ---------------------------------------------------------------- Goals: a goal's path
 
-GOAL_W, GOAL_H = 360, 204
-GOAL_TOP, GOAL_BOTTOM = 36, 168
-
-
 def goal_quantity(goal: dict) -> str:
     """The quantity a goal's figures are shown at (section C): the service's own, goals.goal_quantity of the goal's
     kind and unit. One the service does not know raises, as get_goals does."""
@@ -283,13 +168,6 @@ def goal_quantity(goal: dict) -> str:
 def _weighed(goal: dict) -> bool:
     """A goal of a weight: a lift or body weight goal, shown in the person's weight unit (its stored unit is kg)."""
     return goal.get("kind") in goals.ROUNDED
-
-
-def _goal_unit(goal: dict, units=None) -> str | None:
-    """The unit a goal's figure carries after it, or None for a time (m:ss carries no unit)."""
-    if goal_quantity(goal) == "goal_time":
-        return None
-    return goals.unit_word(goal.get("unit"), units)
 
 
 def _goal_figure(value, goal: dict, units=None) -> str:
@@ -306,214 +184,6 @@ def _goal_target(goal: dict, units=None) -> str:
         return _goal_figure(goal["target_value"], goal, units)
     number = formatting.show(goal["target_value"], "goal_target")
     return f"{number} {formatting.counted(number, goal.get('unit'))}"
-
-
-def _goal_rate(value, goal: dict, units=None) -> str:
-    """A pace a week: "-0.25 kg a week", or a time's "-19 seconds a week". A weight in the person's unit."""
-    if goal_quantity(goal) == "goal_time":
-        return formatting.show(value, "time_pace")
-    if _weighed(goal):
-        weight = formatting.unit_word("weight", units)
-        return f"{_figure(formatting.show(value, 'weight_rate', units=units), weight)} a week"
-    return f"{goals.rate(value, goal.get('unit'), units)} a week"
-
-
-def _goal_desc(goal: dict, today: date, units=None) -> str:
-    """The start, then the goal's own plan_line as the service wrote it (it carries the close-call
-    rules of section D: on the line, widened figures, an ended line), then the target, the paces and when it
-    may be reached, the goal's projected_note as written. With no plan_line there is nothing logged, and no now figure
-    is given."""
-    said = [f"Started {_goal_figure(goal['start_value'], goal, units)} on "
-            f"{formatting.day(goal['start_date'], today)}."
-            if goal.get("start_value") is not None else f"Started {formatting.day(goal['start_date'], today)}."]
-    said.append(goal["plan_line"] if goal.get("plan_line") else "Nothing logged yet.")
-    said.append(f"Target {_goal_target(goal, units)} by {formatting.day(goal['target_date'], today)}.")
-    if goal.get("needed_per_week") is not None:
-        said.append(f"Needed {_goal_rate(goal['needed_per_week'], goal, units)}.")
-    if goal.get("actual_per_week") is not None:
-        said.append(f"So far {_goal_rate(goal['actual_per_week'], goal, units)}.")
-    if goal.get("projected_note"):
-        said.append(goal["projected_note"])
-    return " ".join(said)
-
-
-def _projection_end(goal: dict, today: date, target_date: date) -> date | None:
-    """The future end date before the cap and grid cuts, if there is a line to draw: the middle of the goal's range of
-    days, or its own date where that range has no last day. With no range, once reached or when no day can be given, there
-    is no line."""
-    if not goal.get("projected_range") or target_date < today:
-        return None
-    end = _date(goal["projected_date"]) if goal.get("projected_date") else target_date
-    return end if end > today else None
-
-
-def _projection_clip(start: float, end: float, lo: float, hi: float) -> tuple[float, float] | None:
-    """The fractions of the segment at which it enters and leaves the grid."""
-    change = end - start
-    if change == 0:
-        return (0.0, 1.0) if lo <= start <= hi else None
-    enter, leave = sorted(((lo - start) / change, (hi - start) / change))
-    enter, leave = max(0.0, enter), min(1.0, leave)
-    return (enter, leave) if enter < leave else None
-
-
-def goal_svg(goal: dict | None, today: date, element_id: str | None = None, units=None) -> Markup:
-    """A goal's path, for its card on Goals: the dashed plan line from start to
-    target, the actual line with a dot per point, the now figure ringed at today, the dotted projection
-    along the fit from today, the today line with "Today", a target tick with its
-    value, labelled grid lines, the start and target dates. One point: the plan line, one ringed dot,
-    the today line. No projection without one, and a dot at its end only for the day the goal's words give.
-
-    goal: one of goals.goal_charts' goals, unrounded: {goal_id, label, kind, unit, start_date,
-    start_value, target_date, target_value, latest, needed_per_week, actual_per_week, projected_date, projected_range,
-    projected_note, fit {today, per_day} | None, plan_line,
-    path {plan [{date, value}], actual [{date, value}], breaks [date]}}.
-    "Now" is the goal's latest, at today: path.actual has a point per date that has one, so it can end
-    before today. The desc says the goal's plan_line as written; its own figures go through show,
-    never widened. A projected date far past the target date is held at half the plan's length beyond
-    it, and the grid edges cut the line along its slope. The desc keeps the real figures. units: the person's; a
-    weight goal is drawn in its weight unit, a measurement or a time as stored.
-    """
-    if not goal or not (goal.get("path") or {}).get("plan"):
-        return Markup("")
-    quantity, today = goal_quantity(goal), _date(today)
-
-    def shown(v: float) -> float:  # a stored value in the unit the chart is drawn in
-        return formatting.convert(v, quantity, units)
-
-    plan = [(_date(p["date"]), shown(float(p["value"]))) for p in goal["path"]["plan"]]  # a line, not logged points
-    actual = sorted(((_on(_date(p["date"]), today), float(p["value"]), _date(p["date"]))
-                     for p in goal["path"].get("actual") or []), key=lambda p: p[0])
-    now = float(goal["latest"]) if goal.get("latest") is not None else None
-    start, target_date = _on(_date(goal["start_date"]), today), _date(goal["target_date"])
-    known = [start, today, target_date] + [d for d, _ in plan] + [d for d, _, _ in actual]
-    first = min(known)
-    end = _projection_end(goal, today, target_date)
-    if end is not None:
-        cap = max(target_date + timedelta(days=(target_date - first).days // 2), today + timedelta(days=1))
-        end = min(end, cap)
-    target = shown(float(goal["target_value"]))
-    # The actual line: a point per date. A point at today takes the now figure, so the line meets the ring.
-    drawn = [(d, shown(now if d == today and now is not None else v), v, real) for d, v, real in actual]
-    beside = [v for _, v in plan] + [target] + ([shown(now)] if now is not None else [])
-    runs, ends = _line(drawn, shown(goals.small(goal["kind"], goal.get("measurement_kind"), float(goal["target_value"]))), beside,
-                       goal["path"].get("breaks") or ())
-    ticks = _ticks(*ends, STEPS[quantity])
-    clip = None
-    if end is not None:  # the fit from today to the end day, cut where it leaves the grid
-        start_value = shown(goal["fit"]["today"])
-        end_value = shown(goal["fit"]["today"] + goal["fit"]["per_day"] * (end - today).days)
-        clip = _projection_clip(start_value, end_value, ticks[0], ticks[-1])
-    if clip is not None:  # only a line that is drawn reaches the dates: a hidden one never stretches them
-        known.append(end)
-    last = max(known)
-    labels = _tick_labels(ticks, quantity, _goal_unit(goal, units))
-    target_text = _goal_target(goal, units)
-    left = _margin(labels)
-    right = GOAL_W - (10 + GAP + text_width(target_text) + ROOM)  # room for the target tick and its label
-    y = _scale(ticks[0], ticks[-1], GOAL_TOP, GOAL_BOTTOM)
-    x = _dates(first, last, left, right)
-    target_y = y(target)
-    title = f"{goal.get('label') or 'Goal'} by {formatting.day(target_date, today)}"
-    out = _svg_open(element_id or f"chart-goal-{goal.get('goal_id')}", title, _goal_desc(goal, today, units),
-                    GOAL_W, GOAL_H)
-    _grid(out, ticks, labels, y, left, right)
-    _end_dates(out, (_date(goal["start_date"]), x(start)), (target_date, x(target_date)), GOAL_H - 8, GOAL_W, today)
-    if len(plan) > 1:
-        out.append(f'<line class="plan" x1="{_c(x(plan[0][0]))}" y1="{_c(y(plan[0][1]))}" '
-                   f'x2="{_c(x(plan[-1][0]))}" y2="{_c(y(plan[-1][1]))}" />')
-    out.append(f'<line class="today-line" x1="{_c(x(today))}" x2="{_c(x(today))}" y1="24" y2="{GOAL_BOTTOM + 10}" />')
-    _label(out, "axis today-label", "Today", _box("Today", x(today), GOAL_W, bold=True), 16)
-    tick_x = x(target_date)
-    out.append(f'<line class="target-tick" x1="{_c(max(tick_x - 10, left))}" x2="{_c(max(tick_x, left + 10))}" '
-               f'y1="{_c(target_y)}" y2="{_c(target_y)}" />')
-    out.append(f'<text class="goal-label" x="{_c(max(tick_x, left + 10) + GAP)}" y="{_c(target_y + AXIS / 3)}">'
-               f'{escape(target_text)}</text>')
-    if clip is not None:
-        start_x, width = x(today), x(end) - x(today)
-        change = end_value - start_value
-        (x1, y1), (x2, y2) = [(_c(start_x + width * share), _c(y(start_value + change * share)))
-                               for share in clip]
-        out.append(f'<line class="projection" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" />')
-        if goal.get("projected_date") and end == _date(goal["projected_date"]):  # a dot is a day the words give
-            out.append(f'<circle class="dot proj-end" cx="{x2}" cy="{y2}" r="3.5" />')
-    _drawn(out, [[(x(p[0]), y(p[1])) for p in run] for run in runs])
-    for d, at, v, real in drawn:
-        if d == today and now is not None:
-            continue  # the ring below stands for it
-        out.append(f'<circle class="dot" cx="{_c(x(d))}" cy="{_c(y(at))}" r="2.2"><title>'
-                   f'{formatting.day(real, today)}: {escape(formatting.show(v, quantity, units=units))}'
-                   '</title></circle>')
-    if now is not None:
-        out.append(f'<circle class="dot is-latest" cx="{_c(x(today))}" cy="{_c(y(shown(now)))}" r="4"><title>'
-                   f'{formatting.day(today, today)}: {escape(formatting.show(now, quantity, units=units))}</title>'
-                   '</circle>')
-    return _close(out)
-
-
-# ---------------------------------------------------------------- an activity: pace
-
-PACE_W, PACE_H = 360, 196
-PACE_TOP, PACE_BOTTOM = 46, 154
-
-
-def _give_way(boxes: list[tuple[float, float]]) -> set[int]:
-    """Which labels are written: the latest always, then each earlier one whose box ends at least GAP
-    before the last box kept."""
-    kept, at = set(), None
-    for n in range(len(boxes) - 1, -1, -1):
-        if at is None or boxes[n][1] + GAP <= at:
-            kept.add(n)
-            at = boxes[n][0]
-    return kept
-
-
-def pace_svg(sessions: list | None, activity: str, today: date, element_id: str = "chart-pace",
-             units=None, breaks=()) -> Markup:
-    """An activity's Pace card: a dot per session with its pace above it, joined by a line, the latest
-    ringed, grid lines in m:ss, a date under each dot. Lower on the chart is faster. Sessions sit evenly
-    spaced, oldest at the left. A label is placed by its width and held inside the canvas; where labels
-    would collide, the latest keeps its own and earlier ones give way. The desc states every session's
-    pace.
-
-    sessions: cardio.get_cardio(activity) sessions, [{date, pace_min_per_km | null, ...}], newest first.
-    Empty under 2 sessions with a distance: the card says why. units: the person's; in miles, a pace per mi. breaks: as
-    _line takes them.
-    """
-    today = _date(today)
-    paced = [(_date(s["date"]), float(s["pace_min_per_km"])) for s in reversed(sessions or [])
-             if s.get("pace_min_per_km") is not None]
-    if len(paced) < 2:
-        return Markup("")
-    per = formatting.unit_word("distance", units)
-    drawn = [formatting.convert(v, "pace", units) for _, v in paced]  # each pace in the shown unit
-    runs, ends = _line([(d, v, n) for n, ((d, _), v) in enumerate(zip(paced, drawn))], breaks=breaks)
-    ticks = _ticks(*ends, SECOND_STEPS, most=4)
-    labels = _tick_labels(ticks, "pace", None)
-    left, right = _margin(labels), PACE_W - ROOM
-    y = _scale(ticks[0], ticks[-1], PACE_TOP, PACE_BOTTOM)
-    slot = (right - left) / len(paced)
-    xs = [left + slot * (n + 0.5) for n in range(len(paced))]
-    said = [f"Pace per {per} for each {activity} session, oldest first."]
-    said += [f"{formatting.day(d, today)}: {formatting.show(v, 'pace', units=units)}." for d, v in paced]
-    said.append("Lower is faster.")
-    out = _svg_open(element_id, f"Pace per {per}: {activity}", " ".join(said), PACE_W, PACE_H)
-    _grid(out, ticks, labels, y, left, right)
-    days = [formatting.day(d, today) for d, _ in paced]
-    paces = [formatting.show(v, "pace", units=units) for _, v in paced]
-    day_boxes = [_box(t, x, PACE_W) for t, x in zip(days, xs)]
-    pace_boxes = [_box(t, x, PACE_W, bold=True, start=left) for t, x in zip(paces, xs)]
-    for n in sorted(_give_way(day_boxes)):
-        _label(out, "axis", days[n], day_boxes[n], PACE_H - 8)
-    _drawn(out, [[(xs[n], y(v)) for _, v, n in run] for run in runs])
-    shown = _give_way(pace_boxes)
-    for n, v in enumerate(drawn):
-        kind, r = ("dot is-latest", 4.5) if n == len(paced) - 1 else ("dot", 3.5)
-        out.append(f'<circle class="{kind}" cx="{_c(xs[n])}" cy="{_c(y(v))}" r="{r}"><title>'
-                   f'{days[n]}: {paces[n]} per {per}</title></circle>')
-        if n in shown:
-            _label(out, "axis value", paces[n], pace_boxes[n], y(v) - 10)
-    return _close(out)
 
 
 # ---------------------------------------------------------------- the page of a link: strips, bars and the body

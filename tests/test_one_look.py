@@ -14,7 +14,7 @@ from app import db, formatting, services, web
 from app.fitness_store import ActivitySession
 from tests import test_page_rules as rules
 from tests.live import FoodEntry, SavedFood
-from tests.test_css import Sheet
+from tests.sheet import Sheet
 from tests.test_owner_accounts import fixed, owner_client  # noqa: F401 - fixtures
 from tests.test_owner_pages import add_call, add_note
 from tests.test_pages_text import LONGEST, macros_account, parse

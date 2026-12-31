@@ -1,6 +1,6 @@
 """The new look, slice 1 (docs/contracts/new-look-slice-1.md, section 7): the font files served from /static with
 the page policy, the head's day and night metas on every page, and the chart width table at least as wide as Plex
-Sans draws. The stylesheet's own checks are in tests/test_css.py."""
+Sans draws. The stylesheet's own checks are in tests/test_signed_in_sheet.py."""
 
 import re
 
@@ -9,7 +9,7 @@ import pytest
 from app import charts, web
 
 from .test_charts import EMS, WIDE_EMS
-from .test_css import FONTS, FONTS_DIR, OFL_FILES
+from .sheet import FONTS, FONTS_DIR, OFL_FILES
 from .test_page_rules import sweep
 from .test_pages_text import ERROR_PAGES, render_error_page
 from .test_web import CSP, client, seam, web_client  # noqa: F401 - fixtures

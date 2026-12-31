@@ -2435,7 +2435,7 @@ def test_the_closing_check_finds_what_it_names():
 
 # ---------------------------------------------------------------- the food pages at 320 and 375 px (macros P4)
 # Contract macros-and-asking.md, P4's exit check, with no browser: the worst-case sample (test_pages_text's macros
-# account) rendered, and the stylesheet read as tests/test_css.py reads it. A word too long for the narrowest card
+# account) rendered, and the stylesheet read as tests/sheet.py reads it. A word too long for the narrowest card
 # must sit in an element a rule lets break (overflow-wrap: anywhere); a figure a rule keeps on one line must fit.
 # CHAR_EM bounds a digit's and a lower case letter's width, in em. Plex Sans as measured 2026-12-02: digits 0.6, lower
 # case at most 0.58, capitals up to 0.71.
@@ -2533,7 +2533,7 @@ def _inside_px(css) -> float:
 
 def test_the_food_pages_fit_320_and_375_px_with_the_worst_case_sample(client):
     """Each page is measured with the style sheet it loads."""
-    from .test_css import Sheet  # noqa: PLC0415
+    from .sheet import Sheet  # noqa: PLC0415
     from .test_pages_text import LONGEST, macros_account  # noqa: PLC0415
 
     sign_in(client)

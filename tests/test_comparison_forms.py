@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from app import charts, pieces, view_web
-from tests.test_css import over, ratio
+from tests.sheet import over, ratio
 from tests.test_signed_in_sheet import AREAS, CSS, TOKENS
 from tests.test_pieces_areas import ago, diary, switched  # noqa: F401 - fixtures
 from tests.test_reads_around import daily, reads

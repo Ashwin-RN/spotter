@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from app import chance, charts, day_rules, db, drawn, finish, formatting, pieces, times
+from app import chance, day_rules, db, drawn, finish, formatting, pieces, times
 from app.services import data, exercises_own, goals, page_reads
 from tests.test_figures_past import clock, says  # noqa: F401 - clock is a fixture
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
@@ -335,12 +335,7 @@ def weights(*days_and_kg):
 def test_every_line_over_time_is_cut_by_one_rule(held, runs):
     """1 entry, 2, a break of 5 months, 10 years, and 10 years with days that stand alone, which keep a mark of their own."""
     points = [{"date": ago(n).isoformat(), "value": v} for n, v in held]
-    paces = [{"date": p["date"], "pace_min_per_km": 5 + n % 2 / 60} for n, p in enumerate(points)][::-1]
     sheets, off = weights(*held), day_rules.breaks(ago(n) for n, _ in held)
-    svg = charts.pace_svg(paces, "run", DAY, breaks=off)
-    assert len(polylines(svg)) == runs
-    alone = len([1 for line in polylines(svg) for _ in line.split()])
-    assert not svg or svg.count("<circle") >= len(held) - alone
     ends = {"first": sheets[0], "latest": sheets[-1], "by": "day", "weigh_ins": len(sheets), "goal": None}
     for svg in (str(drawn.weight({"points": sheets, "breaks": off, **ends}, "w", today=DAY)),
                 str(drawn.water([(p["date"], p["value"]) for p in points], "g", "Bench Press", "", str, today=DAY, breaks=off, dots=["a"] * len(points)))):
@@ -357,7 +352,7 @@ def test_a_goals_chart_breaks_at_a_silence(diary, clock):
     ok(goals.set_goal(diary.uid, {"kind": "bodyweight", "target_value": 78, "target_date": "2027-03-31"}, "web"))
     clock(DAY)
     [goal] = goals.goal_charts(diary.uid)["goals"]
-    assert len(polylines(charts.goal_svg(goal, DAY))) == 2
+    assert goal["path"]["breaks"] == [ago(102).isoformat()]  # the last day before it
 
 
 @pytest.mark.parametrize("target_date", ["2027-03-31", "2027-12-31"])
@@ -375,4 +370,3 @@ def test_the_goal_chart_draws_a_day_only_where_the_words_give_one(diary, clock, 
     for goal in goals.goal_charts(diary.uid)["goals"]:
         given = bool(goal["projected_range"] and goal["projected_range"]["to"])
         assert (goal["projected_date"] is not None) == given
-        assert given or "proj-end" not in str(charts.goal_svg(goal, DAY)), goal["projected_note"]

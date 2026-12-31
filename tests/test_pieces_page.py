@@ -14,7 +14,7 @@ from app import charts, db, exercises, links, pieces, rules, services, view_web,
 from app.models import Exercise, User
 from app.services import areas, page_reads, usda
 from tests import test_page_rules as page_rules
-from tests.test_css import Sheet
+from tests.sheet import Sheet
 from tests.test_notes_entries import eat, log_run, log_waist, log_weight
 from tests.test_pieces_areas import Diary, ago
 from tests.test_pieces_reads import ASKS, ask, full

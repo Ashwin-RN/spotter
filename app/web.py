@@ -5156,17 +5156,6 @@ def status_means(goal: dict) -> str | None:
     return STATUS_MEANS.get(status)
 
 
-# The goal path chart's legend (section L, Goals): each item with the key the stylesheet draws for it, named only
-# when the chart draws its mark. Actual is a line with two points or more, a ringed dot alone with one.
-GOAL_LEGEND = (
-    (('<line class="plan" ',), "key line plan", "Plan line"),
-    (('<polyline class="series" ',), "key line", "Actual"),
-    (('<circle class="dot is-latest" ', '<circle class="dot" '), "key dot-key", "Actual"),
-    (('<line class="projection" ',), "key line projection", "Projection"),
-    (('<line class="today-line" ',), "key line today", "Today"),
-)
-
-
 # A limit's card: what its tag says, by kept, and the side it is past, in its own words. Never reached, and never behind.
 LIMIT_TAGS = {"kept": ("Kept", "tag-good"), "past": ("Not kept", "tag-behind"), "coming": ("On the way", "tag-nodata"),
               "not known": ("Not known", "tag-nodata")}
@@ -5178,19 +5167,6 @@ def limit_words(limit: dict, units=None) -> dict:
     tag, tag_class = LIMIT_TAGS[limit["stands"]]
     stands = limit["line"].removeprefix(limit["label"]).lstrip(":. ")
     return {"now": now_words(limit, units), "tag": tag, "tag_class": tag_class, "stands": f"{stands[:1].upper()}{stands[1:]}"}
-
-
-def goal_chart(goal: dict, today, units=None) -> dict:
-    """One open goal's path chart and its legend. The chart is charts.goal_svg of goal_charts' own goal, unrounded,
-    drawn on the page's one today, in the person's units. Its desc says plan_line word for word and never widens its
-    own figures (charts.py). The legend names what the drawing holds, read from the drawing itself: the page decides
-    nothing the chart does. No plan (a stand-in read): no chart, no legend."""
-    svg = charts.goal_svg(goal, today, units=units)
-    drawn, legend = str(svg), []
-    for marks, key, words in GOAL_LEGEND:
-        if any(m in drawn for m in marks) and words not in (w for _, w in legend):
-            legend.append((key, words))
-    return {"svg": svg, "legend": legend if drawn else []}
 
 
 def goal_from_form(form) -> dict:

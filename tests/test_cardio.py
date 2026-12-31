@@ -517,16 +517,11 @@ def test_a_session_dated_after_today_stands_at_today(user, monkeypatch):
 
 
 def test_the_reads_feed_the_charts(user):
-    """No note on either form when sessions are logged; the sessions draw lane B's chart."""
-    from app import charts
+    """No note on either form when sessions are logged."""
     runs(user)
     one, every = services.get_cardio(user.id, "Outdoor Run"), services.get_cardio(user.id)
     assert "note" not in one and "note" not in every
     assert services.get_cardio(user.id, "Elliptical")["note"] == "No Elliptical logged yet."
-    today = users.today_for(user)
-    # The chart function draws a non-empty svg from the real read. Lane B pins its own descriptions.
-    svg = str(charts.pace_svg(one["sessions"], one["exercise"], today))
-    assert svg.startswith("<svg") and svg.rstrip().endswith("</svg>") and len(svg) > 100
 
 
 # ---------------------------------------------------------------- the fix round: exact ties, rounding, old rows

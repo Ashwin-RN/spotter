@@ -10,7 +10,7 @@ import pytest
 
 from app import web
 from app.services import exercises_own as own_ex, memory
-from tests.test_css import Sheet
+from tests.sheet import Sheet
 from tests.test_notes_entries import climb
 from tests.test_one_look import TEMPLATES
 from tests.test_rebirth_memory import choose, ok, save, site, switched  # noqa: F401 - fixtures
