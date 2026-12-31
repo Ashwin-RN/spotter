@@ -15,19 +15,22 @@ from app.fitness_store import ActivitySession
 from tests import test_page_rules as rules
 from tests.live import FoodEntry, SavedFood
 from tests.test_css import Sheet
+from tests.test_owner_accounts import fixed, owner_client  # noqa: F401 - fixtures
+from tests.test_owner_pages import add_call, add_note
 from tests.test_pages_text import LONGEST, macros_account, parse
 from tests.test_signed_in_look import full, main_of, pages  # noqa: F401 - full is a fixture
 from tests.test_web import client, only_user, post, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
 
 TEMPLATES = Path(web.HERE) / "templates"
 STILL_OLD = {"athlete_climbing.html", "delete_entry.html", "import_cap.html", "import_file.html", "memory_notes.html",
-             "own_exercises.html", "owner_accounts.html", "owner_calls.html", "owner_feedback.html", "progress_lift.html",
-             "suspended.html", "view.html"}
+             "own_exercises.html", "progress_lift.html", "suspended.html", "view.html"}
 # The pages that are not behind a tab and stand on the new frame, each at an address that draws it.
 MOVED = {"erase_notes.html": "/settings/context?erase=1", "stop_health.html": "/settings/stop-health",
          "delete_account.html": "/settings/delete", "athlete_weight_confirm.html": "/settings/weigh-in-confirm",
          "edit.html": "/entries/lift_session/{lift_session}/edit", "food_edit.html": "/foods/{saved_food}/edit",
          "foods.html": "/foods", "routines.html": "/routines"}
+# The owner's 3, which answer nobody else.
+OWNERS = {"owner_accounts.html": "/owner/accounts", "owner_calls.html": "/owner/calls", "owner_feedback.html": "/owner/feedback"}
 
 
 # Pages this person has nothing on: each has a test of its own below, with something on it.
@@ -53,7 +56,7 @@ def test_only_the_pages_not_moved_yet_stand_on_the_old_frame():
 
 
 def test_every_page_on_the_new_frame_is_held_here():
-    assert standing_on("signed_in.html") == {"day.html", "progress.html", "goals.html", "settings.html"} | set(MOVED)
+    assert standing_on("signed_in.html") == {"day.html", "progress.html", "goals.html", "settings.html"} | set(MOVED) | set(OWNERS)
 
 
 def test_a_page_on_the_new_frame_loads_its_own_sheet_once_and_never_the_old_one(full):
@@ -151,6 +154,25 @@ def test_a_routine_is_an_open_panel_with_a_row_an_item_and_its_delete_beside_its
     assert top.find_all("h2")[0].text() == "Push day" and [b.text() for b in top.find_all("button")] == ["Delete"]
     assert [td.text() for td in panel.find_all("td", "lead")] == ["Bench Press", "Overhead Press"] and not panel.find_all("details")
     assert {td.attrs.get("data-label") for td in panel.find_all("td")} == {None, "Plan", "Last time"}  # said before each on a phone
+
+
+def test_the_owners_3_pages_load_the_new_sheet_name_each_panel_and_keep_first(owner_client):
+    uid = only_user().id
+    note = add_note(uid, doing="Reading my bench")
+    add_call(uid)
+    for path in [*OWNERS.values(), f"/owner/calls?account={uid}", f"/owner/feedback?confirm={note}"]:
+        r = owner_client.get(path)
+        assert r.status_code == 200 and "/static/style.css" not in r.text and "style=" not in r.text, path
+        assert re.findall(r'<link rel="stylesheet" href="([^"?]+)', r.text) == ["/static/site/signed-in.css"], path
+        main = main_of(r.text)
+        assert len(main.find_all("h1")) == 1 and main.find_all("section", "panel"), path
+        for panel in main.find_all("section", "panel"):
+            assert [h.attrs.get("id") for h in panel.find_all("h2")][:1] == [panel.attrs.get("aria-labelledby", "none")], path
+        [links] = [n for n in main.find_all("nav") if n.attrs.get("aria-label") == "Owner pages"]
+        assert [a.attrs["href"] for a in links.find_all("a")] == list(OWNERS.values()), path
+    [actions] = main.find_all("div", "form-actions")  # the last: a note about to go
+    assert [(a.tag, a.classes, a.text()) for a in actions.elements()] == [
+        ("a", ["secondary"], "Keep it"), ("button", ["danger"], "Delete for good")]
 
 
 # A question that takes things away: its address, what keeps them, what takes them.

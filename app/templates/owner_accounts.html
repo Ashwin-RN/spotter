@@ -1,9 +1,10 @@
-{% extends "base.html" %}
+{% extends "signed_in.html" %}
+{% import "_rows.html" as rows %}
 {% block title %}Accounts · Spotter{% endblock %}
 {% block main %}
 {% import "_parts.html" as parts %}
 {# The owner's accounts (contract owner-accounts.md): the page head with the totals, the one line after a suspend or
-   lift (web.OWNER_DONE, by the redirect's mark), then two cards, each one row table (table.rows), which stacks below
+   lift (web.OWNER_DONE, by the redirect's mark), then two panels, each one row table (table.rows), which stacks below
    720 px and scrolls sideways in its own box on a laptop. The accounts table is table.rows.many-cols: from 720 px its
    short cells keep to one line and the status and form cells (td.wrap-cell) wrap at a set width. Every figure is services.owner_accounts' own field through
    the count filter, an account with nothing logged at 0. The dates are the owner's own (day_utc, in the owner's
@@ -16,22 +17,23 @@
    account alone (D30), and its form carries one, so the post comes back to that view; each form carries drawn, its
    account's newest suspend or lift record (D29). The record holds a close and a note deleted too (D35): a close has no
    owner on it, and its By says "The close command". #}
-<div class="page-head">
-  <h1>Accounts</h1>
+{{ rows.title("Accounts") }}
+<div class="who">
   <p class="lede">{{ total|show("count") }} account{{ "" if total == 1 else "s" }}, {{ seen|show("count") }} seen in the last {{ seen_days|show("count") }} days.</p>
   {% if one is not none %}<p class="small">{% if accounts %}Account {{ one }} alone is below.{% else %}No account has the number {{ one }}.{% endif %} <a href="/owner/accounts">See the newest accounts</a></p>
   {% elif accounts|length < total %}<p class="small">The newest {{ accounts|length|show("count") }} are below. To see an older one, add ?account= and its number to this page's address.</p>{% endif %}
   <p class="lede">Entries leave out deleted ones. Calls cover the last {{ call_days|show("count") }} days and feedback the last {{ feedback_days|show("count") }}: Spotter keeps them that long.</p>
+  <nav class="segments" aria-label="Owner pages">{% for label, href in owner_links %}<a href="{{ href }}"{% if href == owner_here %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 </div>
-<nav class="segments" aria-label="Owner pages">{% for label, href in owner_links %}<a href="{{ href }}"{% if href == owner_here %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 
 {% if done and done_ok %}
 {{ parts.saved_line(done) }}
 {% elif done %}
-<div class="error"><p>{{ done }}</p></div>
+<p class="notice error">{{ done }}</p>
 {% endif %}
 
-<section class="card" aria-labelledby="accounts-title">
+<div class="board owner">
+<section class="panel whole" aria-labelledby="accounts-title">
   <h2 id="accounts-title">{% if one is not none %}Account {{ one }}{% elif accounts|length < total %}The newest accounts{% else %}Every account{% endif %}</h2>
   <div class="table-wrap">
     <table class="rows many-cols" aria-labelledby="accounts-title">
@@ -61,7 +63,7 @@
   </div>
 </section>
 
-<section class="card" aria-labelledby="record-title">
+<section class="panel whole" aria-labelledby="record-title">
   <h2 id="record-title">Record</h2>
   {% if record %}
   <div class="table-wrap">
@@ -76,12 +78,12 @@
   </div>
   <p class="small">The last {{ record|length|show("count") }} actions, newest first.</p>
   {% else %}
-  <p class="empty-line">No action recorded yet.</p>
+  <p class="note">No action recorded yet.</p>
   {% endif %}
 </section>{% if shapes is not none %}
 {# Stage 9, P5: the shapes of files the import page did not recognise, kept readable once shape_accounts accounts
    brought the same one (import_shapes.listing). Names and fields only: never a value. #}
-<section class="card" aria-labelledby="shapes-title">
+<section class="panel whole" aria-labelledby="shapes-title">
   <h2 id="shapes-title">Files the import page did not recognise</h2>
   {% if shapes %}
   <div class="table-wrap">
@@ -95,8 +97,9 @@
     </table>
   </div>
   {% else %}
-  <p class="empty-line">None yet.</p>
+  <p class="note">None yet.</p>
   {% endif %}
   <p class="small">Each is a set of column names that {{ shape_accounts }} accounts or more brought in a file the page did not know, with the mapping last confirmed for it. Fewer accounts than that: only a hash and counts are kept, never a name.</p>
 </section>{% endif %}
+</div>
 {% endblock %}

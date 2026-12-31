@@ -1,13 +1,14 @@
-{% extends "base.html" %}
+{% extends "signed_in.html" %}
+{% import "_rows.html" as rows %}
 {% block title %}Feedback · Spotter{% endblock %}
 {% block main %}
 {% import "_parts.html" as parts %}
 {# The owner's feedback (contract owner-pages.md): services.owner_feedback, the newest notes or one account's
-   (?account=ID). One card a note: when it was sent and whose, the topic, the note and its parts as plain paragraphs,
+   (?account=ID). One panel a note: when it was sent and whose, the topic, the note and its parts as plain paragraphs,
    each a person's own words and escaped as every value is, and the calls around it in a details fold, as the calls
    page draws calls. Delete is a link to the confirm step (?confirm=ID), which draws that note alone with the confirm
-   words, the one form that posts to /owner/feedback/delete (the form token and the note's id, no key: no write
-   through a service, no trace, C4) and a Keep it link. After it, the one line of web.FEEDBACK_DONE. #}
+   words, Keep it, and the one form that posts to /owner/feedback/delete (the form token and the note's id, no key: no write
+   through a service, no trace, C4). After it, the one line of web.FEEDBACK_DONE. #}
 {% macro calls_table(calls) %}<div class="table-wrap">
     <table class="rows many-cols" aria-label="Calls">
       <thead><tr><th scope="col">When</th><th scope="col">Function</th><th scope="col">Caller</th><th scope="col">Outcome</th><th scope="col">Error</th><th scope="col">Step</th><th scope="col">Line</th><th scope="col">Sent</th><th scope="col">Notes</th><th scope="col" class="num">ms</th><th scope="col" class="num">Size</th><th scope="col">Request</th></tr></thead>
@@ -31,33 +32,35 @@
     {{ calls_table(n.around) }}
     {% if n.around_cut %}<p class="small">More calls than shown</p>{% endif %}
   </details>{% endif %}{% endmacro %}
-<div class="page-head">
-  <h1>Feedback</h1>
+{{ rows.title("Feedback") }}
+<div class="who">
   <p class="lede">{{ total|show("count") }} note{{ "" if total == 1 else "s" }}</p>
+  <nav class="segments" aria-label="Owner pages">{% for label, href in owner_links %}<a href="{{ href }}"{% if href == owner_here %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 </div>
-<nav class="segments" aria-label="Owner pages">{% for label, href in owner_links %}<a href="{{ href }}"{% if href == owner_here %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 
 {% if done %}
 {{ parts.saved_line(done) }}
 {% endif %}
 
 {% set back = "/owner/feedback" ~ ("?account=" ~ account_id if account_id else "") %}
+<div class="board owner">
 {% if confirm %}
-<section class="card" aria-labelledby="note-{{ confirm.id }}">
+<section class="panel whole" aria-labelledby="note-{{ confirm.id }}">
   {{ note_body(confirm) }}
   <p>Delete this note for good? This cannot be undone.</p>
   <form method="post" action="/owner/feedback/delete">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="ids" value="{{ confirm.id }}">
-    <div class="form-actions"><button class="danger">Delete for good</button><a href="{{ back }}">Keep it</a></div>
+    <div class="form-actions"><a class="secondary" href="{{ back }}">Keep it</a> <button class="danger">Delete for good</button></div>
   </form>
 </section>
 {% else %}
 {% for n in notes %}
-<section class="card" aria-labelledby="note-{{ n.id }}">
+<section class="panel whole" aria-labelledby="note-{{ n.id }}">
   {{ note_body(n) }}
-  <p><a href="/owner/feedback?{% if account_id %}account={{ account_id }}&amp;{% endif %}confirm={{ n.id }}">Delete</a></p>
+  <p><a class="action" href="/owner/feedback?{% if account_id %}account={{ account_id }}&amp;{% endif %}confirm={{ n.id }}">Delete</a></p>
 </section>
 {% endfor %}
 {% endif %}
+</div>
 {% endblock %}

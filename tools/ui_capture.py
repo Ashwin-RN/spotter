@@ -251,6 +251,8 @@ SWITCHED_PAGES = (
     ("full-weigh", "full", "/settings/weigh-in-confirm", 200),
     ("new-foods", "new", "/foods", 200),
     ("new-routines", "new", "/routines", 200),
+    ("owner-calls", "owner", "/owner/calls", 200),
+    ("owner-feedback", "owner", "/owner/feedback", 200),
 )
 # A picked file goes into this input; the page is captured once this part shows.
 PICKS = ("#import-pick", "#import-map:not([hidden])")

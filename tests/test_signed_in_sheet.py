@@ -88,9 +88,9 @@ HOOKS = {"page", "out", "sign-out", "top", "tabs", "tag-estimate"}
 
 
 def test_every_class_of_a_page_not_behind_a_tab_has_a_rule():
-    from tests.test_one_look import MOVED  # noqa: PLC0415
+    from tests.test_one_look import MOVED, OWNERS  # noqa: PLC0415
     ruled = set(re.findall(r"\.([a-zA-Z][\w-]*)", " ".join(r.selector for r in CSS.rules)))
-    for name in MOVED:
+    for name in [*MOVED, *OWNERS]:
         text = re.sub(r"{{.*?}}|{%.*?%}", "@", (Path(web.HERE) / "templates" / name).read_text(encoding="utf-8"), flags=re.S)
         said = {c for value in re.findall(r'class="([^"]*)"', text) for c in value.replace("@", " @ ").split() if c != "@" and c[-1] != "-"}
         assert said <= ruled | HOOKS, (name, sorted(said - ruled - HOOKS))
