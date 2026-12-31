@@ -6,6 +6,8 @@ asks        what is asked for: how much of something a thing holds, where nobody
 stays       that a figure stays where none came with an edit. left_out: the amounts that are a food's own numbers.
 before      what the person has, before a write. news: what that write made or brought back, and what to do about a new name.
 whole_write the one opening of a log of a kind of its own: the lock, the write limit, the account's say, and all of it or none."""
+from datetime import date
+
 from sqlalchemy import select
 
 from app import db, formatting, rules
@@ -235,16 +237,21 @@ def earlier(s, thing: Thing, before: dict[int, dict[int, float]]) -> str:
     return f"{formatting.show(count, 'count')} logged before now {'keeps' if count == 1 else 'keep'} the amount from then." if count else ""
 
 
-def filled(count: int) -> str:
-    return f"{formatting.show(count, 'count')} logged before now {'has' if count == 1 else 'have'} it too." if count else ""
+def filled(days: list[date], today: date) -> str:
+    """That entries logged before took what came, and on which days, for the person to hear, or ''. days: the day of each."""
+    if not days:
+        return ""
+    each = [formatting.day(day, today) for day in sorted(set(days))]
+    on = _joined(each) if len(each) <= SAID_EACH else f"{each[0]} to {each[-1]}"
+    return f"{formatting.show(len(days), 'count')} logged before, on {on}, now {'has' if len(days) == 1 else 'have'} it too. Tell them."
 
 
-def filled_from(s, thing: Thing, count: int) -> str:
+def filled_from(s, thing: Thing, days: list[date], today: date) -> str:
     """The same, with what 1 of the thing holds, for an answer that does not say it."""
     roots = things.roots(s, thing.user_id)
     holds = _in_words([(one, s.get(Thing, roots[one.thing_id])) for one in things.standing(
-        roots, amounts.of_one(s, thing.user_id, thing)[thing.id])]) if count else ""
-    return f"{start(one_of(read_as(s, thing)))} holds {holds}. {filled(count)}" if count else ""
+        roots, amounts.of_one(s, thing.user_id, thing)[thing.id])]) if days else ""
+    return f"{start(one_of(read_as(s, thing)))} holds {holds}. {filled(days, today)}" if days else ""
 
 
 # ---------------------------------------------------------------- the things

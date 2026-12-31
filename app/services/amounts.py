@@ -403,8 +403,8 @@ def figures_of_one(s, user_id: int, group: Thing | None = None) -> dict[int, dic
     return {at: {one.thing_id: one.value for one in held if one.value is not None} for at, held in of_one(s, user_id, group).items()}
 
 
-def _fill(s, thing_id: int, found: list[Amount], roots: dict[int, int], user_id: int, by: str) -> tuple[int | None, dict | None]:
-    """Each live entry under one name with no figure for one of these takes it. How many did."""
+def _fill(s, thing_id: int, found: list[Amount], roots: dict[int, int], user_id: int, by: str, filled_on: list[date]) -> tuple[int | None, dict | None]:
+    """Each live entry under one name with no figure for one of these takes it, and its day goes on filled_on. How many did."""
     filled = 0
     entries = s.scalars(select(Tally).where(Tally.user_id == user_id, Tally.deleted_at.is_(None), Tally.thing_id == thing_id)
                         .order_by(Tally.id)).all()
@@ -420,34 +420,38 @@ def _fill(s, thing_id: int, found: list[Amount], roots: dict[int, int], user_id:
                 changes.append((row, [one for one in held[row.id] if one.thing_id in lacks], new))
         common.keep_versions(s, [row for row, *_ in changes], by, of_amounts=True)
         replace_each(s, changes)
+        filled_on += [row.date for row, *_ in changes]
         filled += len(changes)
     return filled, None
 
 
-def fill(s, user_id: int, before: dict[int, dict[int, float]], by: str, group: Thing | None = None) -> tuple[int | None, dict | None]:
+def fill(s, user_id: int, before: dict[int, dict[int, float]], by: str, group: Thing | None = None,
+         filled_on: list[date] | None = None) -> tuple[int | None, dict | None]:
     """Whatever brought it, a label, a join or an undo: where 1 of a thing has a figure it had not, each earlier entry with none takes
-    it. before: figures_of_one, from the start of the change. How many entries did."""
-    roots, filled = things.roots(s, user_id), 0
+    it. before: figures_of_one, from the start of the change. How many entries did, and filled_on, when it is given, gets the day of each."""
+    roots, filled, filled_on = things.roots(s, user_id), 0, [] if filled_on is None else filled_on
     for thing_id, held in of_one(s, user_id, group).items():
         had = {roots[each] for each in before.get(thing_id, ())}
         found = [one for one in held if one.value is not None and roots[one.thing_id] not in had]
-        count, err = _fill(s, thing_id, found, roots, user_id, by) if found else (0, None)
+        count, err = _fill(s, thing_id, found, roots, user_id, by, filled_on) if found else (0, None)
         if err:
             return None, err
         filled += count
     return filled, None
 
 
-def _holds(s, thing: Thing, told: Iterable[Told], by: str, over: bool) -> tuple[tuple[Wrote, int] | None, dict | None]:
+def _holds(s, thing: Thing, told: Iterable[Told], by: str, over: bool, filled_on: list[date] | None) -> tuple[tuple[Wrote, int] | None, dict | None]:
     before = figures_of_one(s, thing.user_id, thing)
     out, err = _write(s, thing, told, 1, by, over)
-    filled, err = (None, err) if err else fill(s, thing.user_id, before, by, thing)
+    filled, err = (None, err) if err else fill(s, thing.user_id, before, by, thing, filled_on)
     return (None, err) if err else ((out, filled), None)
 
 
-def holds(s, thing: Thing, told: Iterable[Told], by: str, *, over: bool = False) -> tuple[tuple[Wrote, int] | None, dict | None]:
-    """((what was written of the thing, how many earlier entries took a figure), None). over: as change, and else as add."""
-    return whole_or_none(s, _holds, thing, told, by, over)
+def holds(s, thing: Thing, told: Iterable[Told], by: str, *, over: bool = False,
+          filled_on: list[date] | None = None) -> tuple[tuple[Wrote, int] | None, dict | None]:
+    """((what was written of the thing, how many earlier entries took a figure), None). over: as change, and else as add. filled_on: as fill
+    has it."""
+    return whole_or_none(s, _holds, thing, told, by, over, filled_on)
 
 
 def corrected(s, thing: Thing, told: Iterable[Told]) -> tuple[Wrote | None, dict | None]:

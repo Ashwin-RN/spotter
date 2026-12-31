@@ -10,6 +10,8 @@ with_figures  a name get_figures could not read that is of a tracked thing says 
 
 entries.py hands a kind of its OWN_WAY here, as a thing is no entry of a day: view, sentence, misread, edit, undo, kept_from (why it
 cannot be deleted), delete, and what is said once it is gone and once it is back."""
+from datetime import date
+
 from sqlalchemy import select
 from sqlalchemy.orm import object_session
 
@@ -220,8 +222,9 @@ def _edit(s, user: User, thing: Thing, changes: dict, by: str) -> tuple[dict | N
     errors += wrong
     if errors:
         return None, rules.combine(errors)
+    days, today = [], users.today_for(user)
     wrote, err = amounts.corrected(s, thing, told) if told else (None, None)
-    filled, err = (None, err) if err else amounts.fill(s, user.id, figures, by)
+    _, err = (None, err) if err else amounts.fill(s, user.id, figures, by, filled_on=days)
     if err:
         return None, err
     things.follow_named(s, thing, holding.held(s, thing), by)
@@ -233,19 +236,19 @@ def _edit(s, user: User, thing: Thing, changes: dict, by: str) -> tuple[dict | N
                        f"{label}: nothing changed. Every value given is already stored.",
             "links": _links(user), **holding.said(
                 holding.stays(s, wrote.kept) if wrote else "", holding.earlier(s, thing, figures),
-                holding.filled(filled) if wrote else holding.filled_from(s, thing, filled),
+                holding.filled(days, today) if wrote else holding.filled_from(s, thing, days, today),
                 holding.left_out(thing, told, wrote.elsewhere) if wrote else "", news)}, None
 
 
-def _undone(s, thing: Thing, figures: dict, by: str) -> tuple[int | None, dict | None]:
+def _undone(s, thing: Thing, figures: dict, by: str, days: list[date]) -> tuple[int | None, dict | None]:
     _, err = things.undo(s, thing, by)
-    return (None, err) if err else amounts.fill(s, thing.user_id, figures, by)
+    return (None, err) if err else amounts.fill(s, thing.user_id, figures, by, filled_on=days)
 
 
 def undo(s, thing: Thing, by: str) -> dict:
     """restore_entry's answer with undo_edit, for a thing."""
-    was, figures = view(thing), amounts.figures_of_one(s, thing.user_id)
-    filled, err = amounts.whole_or_none(s, _undone, thing, figures, by)
+    was, figures, days = view(thing), amounts.figures_of_one(s, thing.user_id), []
+    _, err = amounts.whole_or_none(s, _undone, thing, figures, by, days)
     if err:
         return err
     now, label = view(thing), common.KIND_LABELS[KIND][0].capitalize()
@@ -254,7 +257,7 @@ def undo(s, thing: Thing, by: str) -> dict:
         return {**out, "undone": False, "duplicate": True, "summary": f"{label}: the last edit was already undone, so nothing changed.",
                 "note": "There is nothing more to undo. To change it, use edit_entry."}
     return {**out, "undone": True, "duplicate": False, "before": was, "summary": f"{label}: the edit was undone.",
-            **holding.said(holding.earlier(s, thing, figures), holding.filled_from(s, thing, filled))}
+            **holding.said(holding.earlier(s, thing, figures), holding.filled_from(s, thing, days, users.today_for(s.get(User, thing.user_id))))}
 
 
 # ---------------------------------------------------------------- deleting one

@@ -178,7 +178,8 @@ def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
     if err:
         return None, err
     new = thing.id not in before
-    learned, err = amounts.first(s, thing, told) if new else amounts.holds(s, thing, told, by)
+    days = []
+    _, err = amounts.first(s, thing, told) if new else amounts.holds(s, thing, told, by, filled_on=days)
     if err:
         return None, err
     now, named = db.utcnow(), things.named(s, user.id, name, things.OWN)
@@ -192,16 +193,17 @@ def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
     things.follow_named(s, thing, holding.held(s, thing), by)
     news, made = holding.news(s, user.id, before)
     return {**out, "id": row.id, "duplicate": False, "entry": view(row, holds=False), "summary": f"Logged {sentence(row, today)}",
-            **holding.said(holding.asks(s, row, thing, new), "" if new else holding.filled(learned[1]),
+            **holding.said(holding.asks(s, row, thing, new), holding.filled(days, today),
                            holding.left_out(row, told, wrote.elsewhere), news), **({"new": made} if made else {})}, None
 
 
 def _kept(s, thing: Thing, told: list[Told], before: dict[int, bool], by: str, today: date) -> tuple[dict | None, dict | None]:
     """What 1 of a thing holds, said with no time of it."""
-    out, err = amounts.holds(s, thing, told, by)
+    days = []
+    out, err = amounts.holds(s, thing, told, by, filled_on=days)
     if err:
         return None, err
-    wrote, filled = out
+    wrote, _ = out
     there = amounts.there_already(s, thing, told, wrote.kept, "thing", thing.name)
     if there:
         return None, there
@@ -209,7 +211,7 @@ def _kept(s, thing: Thing, told: list[Told], before: dict[int, bool], by: str, t
     news, made = holding.news(s, thing.user_id, before)
     of = f"{holding.one_of(thing)} of {rules.quote(thing.name)}" if thing.unit else holding.one_of(thing)
     return {"kind": "thing", "id": thing.id, "revision": thing.revision, "changed": ["holds"], "duplicate": False,
-            "summary": " ".join(filter(None, (f"Nothing more was logged. Kept: what {of} holds.", holding.filled(filled),
+            "summary": " ".join(filter(None, (f"Nothing more was logged. Kept: what {of} holds.", holding.filled(days, today),
                                               f"It holds {holding.in_words(s, thing)}."))),
             "links": {"day": links.page("day", date=today)},
             **holding.said(holding.asks(s, thing, thing, False), holding.left_out(thing, told, wrote.elsewhere), news),

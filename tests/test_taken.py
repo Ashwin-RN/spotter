@@ -6,7 +6,7 @@ import re
 import pytest
 from sqlalchemy import func, select
 
-from app import db, thing_store
+from app import db, formatting, thing_store
 from app.models import User
 from app.services import cards, entries
 from app.thing_store import Amount, Tally, Thing
@@ -82,8 +82,9 @@ def test_2_pills_are_kept_with_what_is_not_known(send, take):
 
 def test_what_a_pill_holds_can_be_sent_with_no_second_log(send, take):
     first, second = ok(take("Zorb pill", 2, form="pill", holds=UNKNOWN)), ok(take("Zorb pill", 1))
-    out = ok(take("Zorb pill", holds=holds(100, source="estimate")))
-    assert out["summary"] == ("Nothing more was logged. Kept: what 1 × pill of Zorb pill holds. 2 logged before now have it too. "
+    out, on = ok(take("Zorb pill", holds=holds(100, source="estimate"))), every(Tally, send.uid)[0].date
+    assert out["summary"] == ("Nothing more was logged. Kept: what 1 × pill of Zorb pill holds. 2 logged before, on "
+                              f"{formatting.day(on, on)}, now have it too. Tell them. "
                               "It holds 100 mg of Zorbium, estimated.")
     assert "note" not in out and out["kind"] == "thing"
     assert len(every(Tally, send.uid)) == 2
@@ -102,7 +103,8 @@ def test_a_figure_sent_with_a_count_is_learned_where_none_was_known_and_else_is_
     first = ok(take("Zorb pill", 2, holds=UNKNOWN))
     second = ok(take("Zorb pill", 2, holds=holds(200), per=2, more={"date": "yesterday"}))
     assert total(send.uid, second["id"]) == [(200, "label", 200, "mg", 2)] and total(send.uid, first["id"])[0][0] == 200
-    assert "1 logged before now has it too." in second["note"]
+    on = every(Tally, send.uid)[0].date
+    assert f"1 logged before, on {formatting.day(on, on)}, now has it too. Tell them." in second["note"]
     other = ok(take("Zorb pill", 2, holds=holds(400, source="said")))  # of 1, so both of them hold it
     assert total(send.uid, other["id"]) == [(800, "said", 400, "mg", None)]
     assert other["summary"].endswith(": 800 mg of Zorbium (400 mg for 1).")
