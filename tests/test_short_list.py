@@ -49,7 +49,14 @@ NOW_SENT_AS = {
 
 # What was told in other words, or is told no more, each with the words that stand for it now.
 REWORDED = {
-    # a log only adds: another value of a day is refused, 31 December 2026
+    # a log only adds: another value of a day is refused, and a new note takes the place of no other, 31 December 2026
+    "When something in the person's life changed, save a new note with supersedes instead.":
+        "When something in the person's life changed, save a new note and end the old one here.",
+    "If something in the person's life changed, save a new note with supersedes, the old note's id:":
+        "If something in the person's life changed, save the new note and end the old one so:",
+    "the old one goes to history.": "a new note takes the place of no other.",
+    "The id of the person's note this one replaces:": "a new note takes the place of no other.",
+    "that one goes to history.": "a new note takes the place of no other.",
     "another value that day replaces it, which is kept, not erased.": "another that day is refused, and edit_entry changes the first.",
     "a new one takes the place of the old, and the answer says what it was.": "another is refused, and edit_entry corrects the first.",
     # what an assistant may estimate: all that a food or a pill holds, 31 December 2026

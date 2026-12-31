@@ -593,6 +593,8 @@ def _sent(sent: dict, problems) -> tuple[dict, list[dict]]:
             data[name] = sent[name]
     data = {k: v for k, v in data.items() if k not in ("about", "lasts", *STILL_READ) or not (_blank(v) or v == [])}
     from app import agent_text
+    if data.pop("supersedes", None) is not None:  # a log only adds; never looked up, so no stored id answers here
+        problems.append(rules.error("invalid_field", *agent_text.NOTE_ADDS, field="supersedes"))
     if not any(name in data for name in ("about", *OF_BEFORE)):
         problems.append(rules.error("missing_field", *agent_text.NOTE_ABOUT, field="about"))
     if not any(name in data for name in ("lasts", "until", "for_date")):
@@ -600,15 +602,12 @@ def _sent(sent: dict, problems) -> tuple[dict, list[dict]]:
     return data, problems
 
 
-def _to_save(s, user, data, by: str, private: bool, problems) -> tuple[dict, dict, MemoryNote | None, dict | None]:
+def _to_save(s, user, data, by: str, problems) -> tuple[dict, dict, MemoryNote | None, dict | None]:
     """(the note's fields, what is stored of them, the note it replaces, the refusal): every check of a new note, and no
     write."""
     data, err = common.check_data(data)
     errors = list(problems) + ([err] if err else [])
     values = _values(data, users.today_for(user), errors)
-    if private and data.get("supersedes") is not None:  # never looked up: no stored id answers here
-        errors.append(rules.error("invalid_field", "supersedes needs notes shared with Claude.",
-                                  "Leave supersedes out: the person ends the old note on Settings.", field="supersedes"))
     refused, old = rules.combine(errors) or zone_problem(user, by), None
     if refused is None and data.get("supersedes") is not None:
         old = _owned(s, user.id, data["supersedes"])
@@ -626,7 +625,7 @@ def save(user_id: int, data, by: str = "claude", problems=()) -> dict:
         if user is None or refused is not None:
             return refused
         private = by == "claude" and not choices(s, user_id)["share"]
-        data, values, old, refused = _to_save(s, user, data, by, private, problems)
+        data, values, old, refused = _to_save(s, user, data, by, problems)
         if refused is not None:
             return refused
         today = users.today_for(user)
@@ -670,7 +669,7 @@ def refused_beside(user_id: int, item: dict, problems=()) -> dict | None:
             return None
         common.own(s, user_id)
         data, problems = _sent(item, problems)
-        return _to_save(s, user, data, "claude", not found["share"], problems)[-1]
+        return _to_save(s, user, data, "claude", problems)[-1]
 
 
 NOTES_OFF = "Not kept: notes are off for this account. The person can turn them on, on Private notes under Settings."

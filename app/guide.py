@@ -128,8 +128,8 @@ CONTEXT_HOW = (
     "them by filters.about, any name a note is about, and finds one past its last day too, as query and dates do. "
     "The answer to a save names what they said before about the same thing: end one that is over with edit_entry, state "
     "resolved, or for an aim cancelled or done. If a note was wrong, change it with edit_entry, with its revision. If "
-    "something in the person's life changed, save a new note with supersedes, the old note's id: the old one goes to "
-    "history. When they take one back or call it off, delete_entry with about, what it is about, drops it in one call, and "
+    "something in the person's life changed, save the new note and end the old one so: a new note takes the place of "
+    "no other. When they take one back or call it off, delete_entry with about, what it is about, drops it in one call, and "
     "restore_entry brings it back. "
     + WHERE_LINE
 )
@@ -143,10 +143,9 @@ CONTEXT_FIELDS = {
             "make to see if it helps), or fact. Leave out when unsure.",
     "unsaid": "With kind limit alone: the figures they never want brought up, by name, such as calories or weight. Spotter then "
               "leaves them out of what it puts beside an answer, and gives them when they are asked for by name.",
-    "supersedes": "The id of the person's note this one replaces: that one goes to history.",
 }
 CONTEXT_TYPES = {"about": {"type": "array", "items": {"type": "string"}},
-                 "unsaid": {"type": "array", "items": {"type": "string"}}, "supersedes": {"type": "integer"}}  # the rest are text
+                 "unsaid": {"type": "array", "items": {"type": "string"}}}  # the rest are text
 CONTEXT_TOP = {"date": "The day the note became true, YYYY-MM-DD. Leave out for today.",
                "allow_repeat": "true saves it even when the same note was saved in the last 10 minutes.",
                "key": "A new key for each new note. Sent again with the same note, nothing is saved twice."}

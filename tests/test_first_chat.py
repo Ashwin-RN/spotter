@@ -173,12 +173,15 @@ def test_the_names_sent_go_first_and_the_rest_keep_their_order(chat):
     assert ok(ask("update_settings", towards=None))["changed"] == [] and order(uid) == [d, c, b, a]  # a skip takes nothing back
 
 
-def test_a_note_that_replaces_another_takes_its_place(chat):
+def test_a_new_note_takes_no_place_until_it_is_given_one(chat):
     ask, uid = chat
     kids, surf = kept(ask, KIDS, SURF)
     ok(ask("update_settings", towards=[f"note:{surf}", f"note:{kids}"]))
-    new, = kept(ask, {**SURF, "details": {**SURF["details"], "text": "Ride a green wave", "supersedes": surf}})
-    assert order(uid) == [f"note:{new}", f"note:{kids}"]
+    new, = kept(ask, {**SURF, "details": {**SURF["details"], "text": "Ride a green wave"}})
+    ok(ask("edit_entry", kind="context", entry_id=surf, revision=1, state="done"))
+    assert f"note:{new}" not in order(uid)
+    ok(ask("update_settings", towards=[f"note:{new}", f"note:{kids}"]))
+    assert order(uid)[:2] == [f"note:{new}", f"note:{kids}"]
 
 
 def test_one_that_is_closed_keeps_its_place_for_when_it_is_opened_again(chat):

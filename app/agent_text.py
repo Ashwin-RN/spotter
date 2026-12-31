@@ -88,6 +88,8 @@ NOTE_ABOUT = ("A note says what it is about.", "Send details.about: a list of na
 NOTE_LASTS = ("A note says how long it holds.",
               "Send details.lasts, one of three: 'until changed' (an aim, a rule, a habit), 'passing' (a sore knee, a cold: "
               "gone in 2 weeks), or its last day as YYYY-MM-DD.")
+NOTE_ADDS = ("A new note takes the place of no other.",
+             "Leave supersedes out and save the new note. The old one is ended by edit_entry, or by the person on Settings.")
 # What the answer to a saved note says, in this order: what it does and until when, what to tell the person, what they said
 # before about the same thing (memory._will and memory._said_before).
 _GOES = "about {about}. It goes along with answers about that{until}."
@@ -436,7 +438,7 @@ DESCRIPTIONS = {
         "food send grams or servings alone, and Spotter works them out. For an estimate, send portion with a new estimate and "
         "estimated true. A cardio estimate is worked out again when the activity or the minutes change. Several weigh-ins "
         "can share a day, and water and steps keep each event: change one by its own id. A wrong note is edited here. When "
-        "something in the person's life changed, save a new note with supersedes instead. restore_entry with "
+        "something in the person's life changed, save a new note and end the old one here. restore_entry with "
         "undo_edit undoes the last edit. undo in the answer to items holds what restore_entry takes to put them all "
         "back."
     ),

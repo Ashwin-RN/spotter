@@ -61,6 +61,7 @@ old models and, with migration 0038, the 16 old tables. The last commit that has
   choices off and moves their revision on; it never deletes the row, so a Settings form from before stays stale.
 - An edit corrects a note: its text, kind, subject, lift, part of the body, date, an intention's day, until or
   state. A note that changed is a new note that replaces the old one.
+  Note, 2026-12-31: a new note from an assistant replaces no other. The old one is ended with `edit_entry`.
 
 ## The switched surface (Stage 8)
 
