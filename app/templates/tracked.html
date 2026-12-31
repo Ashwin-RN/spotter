@@ -1,0 +1,18 @@
+{# What a person tracks, a row each: its name with what is said of it at the left, its figure and its last 7 days at the right
+   (app/tracked_web.py). It only shows, so there is no form and no button. #}
+{% extends "signed_in.html" %}
+{% block title %}What you track · Spotter{% endblock %}
+{% block main %}
+{% import "_rows.html" as rows_of %}
+<header class="head plain"><h1 id="tracked-title">What you track</h1></header>
+<div class="board"><section class="panel whole tracked" aria-labelledby="tracked-title">
+{% if rows %}<ul>{% for row in rows %}
+  <li><h2>{{ row.name }}</h2> <p class="now"><span>{{ row.when }}</span> <b>{{ row.figure }}</b></p>
+    <div class="seven">{{ row.strip }}<span aria-hidden="true">Today</span></div>
+    <p class="note">{% for words in row.notes %}<span>{{ words }}</span> {% endfor %}</p></li>
+{% endfor %}</ul>
+{% else %}<p class="note">Nothing yet. Tell your AI what you want to track.</p>{% endif %}
+{% if kept %}<div class="list">{% call rows_of.row("Kept, not shown", words=kept|length|show("count")) %}<p class="note">{{ kept|join(", ") }}</p>{% endcall %}</div>{% endif %}
+{% if rows %}<p class="note last">To change any of this, tell your AI.</p>{% endif %}
+</section></div>
+{% endblock %}

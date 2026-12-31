@@ -130,6 +130,7 @@ def delete_page(kind: str, entry_id: int) -> str:
 
 
 NOTES_PATH = "/settings/context"
+TRACKED_PATH = "/tracked"  # what a person tracks (app/tracked_web.py): not one of NAMES, as nothing hands it out yet
 
 
 def notes_page() -> str:
