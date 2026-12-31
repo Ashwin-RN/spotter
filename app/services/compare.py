@@ -12,6 +12,8 @@ amounts(s, user, name, first, last, *, today, spans=()) -> ({day: Decimal}, {day
     The same for an average, and the days left out of it, each with its figure. What adds up through a day (GROWS) counts
     the days day_rules.food_days gives, food by days.food, and leaves today out until it is over. For anything else, daily's
     own and none.
+told_of(s, user, names, on, *, today) -> {name: word}
+    What the person said of a day for each of names, by the kind each is of: of most kinds nothing ever is said.
 still_open(s, user, names, *, today) -> {name}
     Those of names that today can still have something of: each is open until the person said that today is over for its kind.
 growing(s, user, *, today) -> {name}
@@ -246,13 +248,16 @@ def _trained(s, user, first: date | None, last: date, today: date) -> Mapping[da
     return _once(s, user, today, ("trained",), first, last, lambda a, b: days.trained(s, user.id, a, b, today), _days_within)
 
 
-def still_open(s, user, names: Iterable[str], *, today: date) -> frozenset[str]:
-    said = days.said(s, user.id, today, today, today)
+def told_of(s, user, names: Iterable[str], on: date, *, today: date) -> dict[str, str]:
+    said = days.said(s, user.id, on, on, today)
+    of = {name: source[0].name for name in names if (source := _source(pieces.piece(name.partition(":")[0])))}
+    return {name: said[kind][on] for name, kind in of.items() if on in said.get(kind, {})}
 
-    def told(name: str) -> Mapping[date, str]:  # what was said of the days of its own kind: of most kinds nothing ever is
-        source = _source(pieces.piece(name.partition(":")[0]))
-        return said.get(source[0].name, {}) if source else {}
-    return frozenset(name for name in names if day_rules.not_over(today, told(name)))
+
+def still_open(s, user, names: Iterable[str], *, today: date) -> frozenset[str]:
+    names = frozenset(names)
+    told = told_of(s, user, names, today, today=today)
+    return frozenset(name for name in names if day_rules.not_over(today, {today: told[name]} if name in told else {}))
 
 
 def growing(s, user, *, today: date) -> frozenset[str]:

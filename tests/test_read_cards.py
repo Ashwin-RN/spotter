@@ -529,8 +529,45 @@ def test_today_with_part_of_its_food_logged_says_so(chat):
     assert "note" not in part(chat)
     said_of(chat, 0, "part")
     one = part(chat)
-    assert (one["name"], one["note"]) == ("Today", "Only part logged") and "torn" not in one["picture"]["rows"][0]
+    assert (one["name"], one["note"]) == ("Today", "Only part logged") and one["picture"]["rows"][0]["torn"] is True
     assert part(chat, days=7)["compared"][0]["now"]["note"] == "Only part logged"
+
+
+@pytest.mark.parametrize("more, said", [(700, "About 1,100 kcal left"), (2000, "About 200 kcal over")], ids=["under its limit", "over it"])
+def test_a_day_logged_in_part_is_said_the_same_after_a_log_and_on_a_read(chat, more, said):
+    """What the person said of a day goes with the day, and not with the card. Water, of which nothing was said, is as it was."""
+    before(chat, calorie_target_kcal=2300, protein_target_g=130, things=[("water", 2000)])
+    eat(chat, 0, 500, 32, "breakfast")
+    said_of(chat, 0, "part")
+    chat.send(items=[food(("Rice and fish", more, {"protein_g": 20, "macros_estimated": False}), meal="lunch"), water(500)])
+    ok(chat.said)
+    logged, one = chat.card["card"]["parts"][0], part(chat)
+    assert words(logged["next"])[0] == f"{said} today" and (one["answer"]["words"], one["note"]) == (said, "Only part logged")
+    torn = lambda card: {row["id"]: row.get("torn", False) for row in card["picture"]["rows"]}  # noqa: E731
+    assert torn(logged) == torn(one) == {"calories": True, "protein": True, "water": False}
+    left = lambda card: {row["id"]: row["left"]["words"] for row in card["picture"]["rows"]}  # noqa: E731
+    assert left(logged) == left(one) == {"calories": f"about {1800 - more if more < 1800 else 200:,} kcal", "protein": "about 78 g", "water": "1,500 ml"}
+
+
+def test_a_number_that_was_reached_on_a_day_logged_in_part_is_reached(chat):
+    before(chat, protein_target_g=30)
+    ok(looks.set_look(chat.uid, {"keep": True, "lead": "protein"}, "claude"))
+    eat(chat, 0, 500, 32)
+    said_of(chat, 0, "part")
+    one = part(chat)
+    assert one["answer"]["words"] == "Protein target reached" and one["picture"]["rows"][0]["torn"] is True
+
+
+@pytest.mark.parametrize("state, torn", [("part", [6]), ("all", None), (None, None)], ids=["in part", "all of it", "nothing said"])
+def test_a_week_tears_a_today_logged_in_part_and_counts_it(chat, state, torn):
+    before(chat, calorie_target_kcal=2300)
+    for n in range(7):
+        eat(chat, n, 2000 if n else 500)
+    if state:
+        said_of(chat, 0, state)
+    for held in (graph(part(chat, days=7)), drawn_of(chat, "calories", "1w")):
+        assert held["points"][-1][1] == 500 and held.get("torn") == torn and held.get("gaps") == (["1 day may not be complete"] if torn else None)
+        assert held.get("going", False) is (state != "all")
 
 
 def test_a_day_of_nothing_eaten_says_so_beside_the_bar_of_something_else(chat):

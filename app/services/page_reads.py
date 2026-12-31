@@ -450,10 +450,11 @@ class _Moment:
 
     def not_whole(self, name: str) -> dict[date, Decimal | None]:
         """The period's days that have an entry and no figure of a thing: its food may not be whole, or a workout has no details. With what
-        was logged of the day, where that is a sum."""
+        was logged of the day, where that is a sum. Today is one only where the person said that not all of it is logged."""
         if pieces.done(pieces.piece(name.partition(":")[0])):
             return dict.fromkeys(compare.unsure(name, self.trained, self.s, self.user, today=self.today))
-        return {day: value for day, value in self._amount(name)[1].items() if day != self.today}
+        part = compare.told_of(self.s, self.user, (name,), self.today, today=self.today).get(name) == day_rules.PART
+        return {day: value for day, value in self._amount(name)[1].items() if day != self.today or part}
 
     def partly(self, name: str) -> int:
         """How many of the period's days that leaves out since their food may not be whole."""

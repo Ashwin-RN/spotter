@@ -6,7 +6,8 @@ followed(s, user, on, new, look, undrawn[, read, today])
     entries just logged. row: what was there before them, what they add, the day, and where its target stands. next: the same target in
     words, what is left of it or how a day that is over closed, None with no target. A thing that nothing in new counts for is not
     there, and neither is what the person leaves out. read: the entries of a day that was read, none of them just logged: with all of
-    today's food said, today is over for it. today: that of the whole card
+    today's food said, today is over for it. today: that of the whole card. A day said to be logged in part is so on every card: its rows
+    are torn, and what is left of it, or over, is about
 follows(s, user)
     {id: name} of everything a person follows over a day, food first: what a look can put first or leave out
 tracked(day, eaten, look, undrawn)
@@ -263,11 +264,12 @@ def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str], 
     """See the module notes."""
     today = today or users.today_for(user)
     goals, over = targets.held(s, user, today).on(on), THAT_DAY if on < today else ""
-    all_eaten = THAT_DAY if over else "today" if read and not day_rules.not_over(today, days.said(s, user.id, on, on, today).get(days.FOOD, {})) else ""
+    said = days.said(s, user.id, on, on, today).get(days.FOOD, {})
+    all_eaten = THAT_DAY if over else "today" if read and not day_rules.not_over(today, said) else ""
     eaten, moved = food._day_rows(s, user.id, on, today)
     mine = {e.id for e in new if isinstance(e, food.FoodEntry)}
     rows = of_food([e for e in eaten if e.id not in mine], [e for e in eaten if e.id in mine],
-                   food.day_numbers(user, eaten, moved, goals), look, undrawn, all_eaten, read)
+                   food.day_numbers(user, eaten, moved, goals), look, undrawn, all_eaten, read, said.get(on) == day_rules.PART)
     for kind in dict.fromkeys(e.kind for e in new if isinstance(e, measure_store.Event) and e.kind in measure.ADDING):
         id_ = rules.link_name(kind)
         goal = goals.get(targets.OF[id_].column) if id_ in targets.OF else None
@@ -289,9 +291,10 @@ def adds_up(s, user, kind: str, new: list) -> tuple[whole.Sum, whole.Sum]:
             whole.Sum(whole.added([(now, False), (-was, False)]).value, 0, 0, len(held) - len(before)))
 
 
-def of_food(before: list, mine: list, day: dict, look: Look, undrawn: frozenset[str], over: str, read: bool = False) -> list[Followed]:
+def of_food(before: list, mine: list, day: dict, look: Look, undrawn: frozenset[str], over: str, read: bool = False,
+            part: bool = False) -> list[Followed]:
     """What is followed of a day's food: before and mine are its foods, those that were there and those just logged. day: food.day_numbers' of
-    them all. over: as _row has it. read: whether they were read, so that none of them is the meal just logged."""
+    them all. over: as _row has it. read: whether they were read, so that none of them is the meal just logged. part: as _row has it."""
     if not mine:
         return []
     was, now = food.day_sums(before), food.day_sums(mine)
@@ -302,7 +305,7 @@ def of_food(before: list, mine: list, day: dict, look: Look, undrawn: frozenset[
         made = [{"name": meal, "figure": whole.figure(food.day_sums(rows)[column], unit, said), "new": new,
                  "rows": [[cut(e.description), cut(much(e), WORDS), said(value(e))] for e in rows]} for meal, new, rows in meals]
         out.append(_row(WORD_OF[column], name, unit, said, was[column] if before else whole.Sum(), now[column], goal, less, over,
-                        made if len(before) + len(mine) > 1 else ()))
+                        made if len(before) + len(mine) > 1 else (), part))
     return _in_order(out, look)
 
 
@@ -320,12 +323,12 @@ def _in_order(rows: list[Followed], look: Look) -> list[Followed]:
 
 
 def _row(id_: str, name: str, unit: str, say: Callable[[float], str], was: whole.Sum, now: whole.Sum, goal, less: bool, over: str,
-         entries: Sequence[dict] = ()) -> Followed:
+         entries: Sequence[dict] = (), part: bool = False) -> Followed:
     """One thing over a day. A sum with nothing before it has no before. over: "" while the day goes on. One that is over has nothing left of
-    it, and over is then how its words name it."""
+    it, and over is then how its words name it. part: whether the person said that not all of it is logged."""
     day = whole.together(was, now)
     row = {"id": id_, "name": name, **({"before": whole.figure(was, unit, say)} if was.of else {}), "this": whole.figure(now, unit, say),
-           "day": whole.figure(day, unit, say), **({"entries": list(entries)} if entries else {})}
+           "day": whole.figure(day, unit, say), **({"entries": list(entries)} if entries else {}), **({"torn": True} if part else {})}
     if goal is None:
         return Followed(row, None)
     row |= {"target": done(goal, unit, say(goal)), "side": "under" if less else "reach"}
@@ -335,7 +338,7 @@ def _row(id_: str, name: str, unit: str, say: Callable[[float], str], was: whole
     row["stands"] = ("over" if past else "reached" if over else "left") if less else "reached" if there else "left"
     apart = 0 if there and not less else rules.keep(abs(goal - day.value), 1)
     left = done(apart, unit, say(apart))
-    left = left if day.whole or not apart else whole.about(left)
+    left = left if day.whole and not part or not apart else whole.about(left)
     if not over:
         row["left"] = left
     said = left["words"] if id_ == "calories" else f"{left['words']} {name.lower()}"  # kcal says what it is of

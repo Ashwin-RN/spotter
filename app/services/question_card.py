@@ -270,7 +270,7 @@ def _lines(reads: list, held, unsaid, sets, units) -> list[dict]:
                     _points(marks, when), row["small"], [{"after": gap["after"], "words": gap["says"].removesuffix(".")} for gap in stops],
                     None if row["label"] else _aimed(name, own, held, units, unsaid), row["label"] and one["name"], adds, weight and weight["by"],
                     [{"label": label, "points": _points(plan, functools.partial(_day, today=held.today))} for label, plan in zip(row["keys"], row["plans"])],
-                    each, places.empty({marks[place][0]: entry for place, entry in bare.items()}, each if size == 1 else "bar", going))
+                    each, places.empty({marks[place][0]: entry for place, entry in (bare | dict.fromkeys(torn, True)).items()}, each if size == 1 else "bar", going))
                 if drawn and by_day and held.targets:
                     drawn = places.signs(drawn, held.targets, name, torn, going is not None)
                 one["drawn"] = drawn
@@ -498,11 +498,12 @@ def _every_mark(points: list, breaks: list[dict], spans: dict, total: bool, not_
 
 def _so_far(marks: list, part, bare: dict[int, bool], name: str) -> tuple[list, list[int]]:
     """(the marks, with what was logged of a day that is not whole, the places of those). bare: as _every_mark has it: a day inside a break
-    stays in it, whose words say it."""
-    torn = [n for n in bare if part.get(marks[n][0]) is not None]
+    stays in it, whose words say it. Today has its figure so far already."""
+    torn = [n for n, (day, number, _) in enumerate(marks) if part.get(day) is not None and (number is not None or n in bare)]
     for n in torn:
-        day = marks[n][0]
-        marks[n] = (day, float(part[day]), formatting.show(part[day], compare.quantity(name)))
+        day, number, _ = marks[n]
+        if number is None:
+            marks[n] = (day, float(part[day]), formatting.show(part[day], compare.quantity(name)))
     return marks, torn
 
 

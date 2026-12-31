@@ -85,8 +85,8 @@ class _Thing(NamedTuple):
         return self.left.get(day) == day_rules.NOT_OVER or day == self.open and day not in self.sums
 
     def torn(self, day: date) -> bool:
-        """Whether its day is over and not all of it is known."""
-        return day in self.left and not self.going(day)
+        """Whether what is there of its day is not all of it: today too, where the person said so."""
+        return day in self.part or day in self.left and not self.going(day)
 
     def why(self, day: date) -> str:
         """Why its day is not whole, "" where its own figure says it, or where that is only that the day goes on."""
@@ -213,7 +213,7 @@ class _Read:
             return self._to_come(name) if day == self.today and not self.entries else None, self.log._by_days(self._each(day, set()))
         row, over, lead = first.row, "left" not in first.row, things[first.row["id"]]
         missed = row.get("stands") == "over" or over and row.get("stands") == "left"
-        stands = first.next["words"] if first.next and not lead.torn(day) and self._tells(missed) else ""
+        stands = first.next["words"] if first.next and (lead.going(day) or not lead.torn(day)) and self._tells(missed) else ""
         picture = places.bars([one.row | ({"torn": True} if things[one.row["id"]].torn(day) else {}) for one in rows]) if self.look.size == STANDARD.size else None
         return places.part("day", name, row["day"] if over or not stands else {"words": stands.removesuffix(" today")},
                            [{"kind": "target", "words": stands}] if stands and over else (), (), picture,
