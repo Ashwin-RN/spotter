@@ -31,9 +31,10 @@ ESTIMATED = ("web", "estimate")  # the sources a sum counts as estimated
 # What is added up, a thing that happened on a day, and what each is called: its own words, or the thing that was taken.
 ENTRIES = {FoodLog: FoodLog.description, Tally: Tally.thing_id}
 AMOUNTS_MOST = 150  # on one entry or thing
-# What a food keeps in columns of its own, by the words people use.
-KEPT = frozenset(map(rules.words_key, (*pieces.SIDES["calories"], *rules.MACROS, *(
-    word for name in pieces.SEVERAL["macros"] for word in (name, *pieces.ALSO.get(name, ()))))))
+# What a food keeps in columns of its own, by the words people use and by those of a label: energy, and the total of each. Here and
+# not in pieces, where energy may be how somebody feels.
+KEPT = frozenset(rules.words_key(said) for word in ("energy", *pieces.SIDES["calories"], *rules.MACROS, *(
+    word for name in pieces.SEVERAL["macros"] for word in (name, *pieces.ALSO.get(name, ())))) for said in (word, f"total {word}"))
 
 
 class Told(NamedTuple):
