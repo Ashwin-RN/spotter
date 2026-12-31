@@ -1,4 +1,4 @@
-"""A unit stands right after its number, in its form for that number, and the × stands before a thing: "6 min", "1 session", "1 × tablet"
+"""A unit stands right after its number, as the person said it, and after 1 with its plural s off. The × stands before a thing: "6 min", "1 session", "1 × tablet"
 (formatting.of_so_many, amounts.a_unit). Every name is made up. No network; in-process clients only."""
 import pytest
 
@@ -20,11 +20,12 @@ def aim(chat, name, low) -> None:
 
 
 @pytest.mark.parametrize("value, unit, said", [
-    (1, "sessions", "1 session"), (1, "session", "1 session"), (2, "session", "2 sessions"), (1.5, "session", "1.5 sessions"), (1, "tablets", "1 tablet"),
-    (1, "glasses", "1 glass"), (1, "glass", "1 glass"), (1, "boxes", "1 box"), (1, "doses", "1 dose"), (0.5, "tablet", "0.5 tablets"),
+    (1, "sessions", "1 session"), (1, "session", "1 session"), (2, "session", "2 session"), (2, "sessions", "2 sessions"), (1.5, "session", "1.5 session"), (1, "tablets", "1 tablet"),
+    (1, "glasses", "1 glass"), (1, "glass", "1 glass"), (1, "boxes", "1 box"), (1, "doses", "1 dose"), (0.5, "tablet", "0.5 tablet"),
     (6, "min", "6 min"), (1, "min", "1 min"), (2, "h", "2 h"), (400, "mg", "400 mg"), (400, "IU", "400 IU"), (400, "iu", "400 iu"), (5, "cfu", "5 cfu"), (10, "kcal", "10 kcal"), (150, "bpm", "150 bpm"),
-    (5, "CFU", "5 CFU"), (1, "berries", "1 berries"), (2, "half", "2 half"), (3, "big scoops", "3 big scoops"), (1, None, "1")])
-def test_a_unit_has_its_form_for_the_number_and_is_never_guessed(value, unit, said):
+    (5, "CFU", "5 CFU"), (1, "berries", "1 berries"), (2, "half", "2 half"), (3, "big scoops", "3 big scoops"), (1, None, "1"),
+    (2, "katori", "2 katori"), (2, "goli", "2 goli"), (1, "drops", "1 drop"), (1, "bus", "1 bus"), (1, "series", "1 series"), (1, "कटोरी", "1 कटोरी")])
+def test_a_unit_is_said_as_they_said_it_and_after_1_with_its_plural_s_off(value, unit, said):
     assert formatting.amount(value, unit) == said
 
 
