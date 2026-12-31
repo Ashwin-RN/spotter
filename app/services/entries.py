@@ -610,6 +610,9 @@ def restore_entry(user_id: int, kind: str, entry_id, by: str | None = None, undo
             taken = DAY_TAKEN[kind](s, row, row.date, "then restore this one again")
             if taken:
                 return taken
+        no_way_in = things.no_way_in(s, row)
+        if no_way_in:
+            return no_way_in
         replaced = []
         for columns in _live_unique(model):
             replaced += list(s.scalars(select(model).where(

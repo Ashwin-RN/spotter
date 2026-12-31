@@ -10,8 +10,9 @@ join      one thing is read as another from now on, and separate undoes it. It s
           name is changed, so nothing is lost by either.
 in_use    why a thing cannot be deleted. delete: it is out of use. Its names stay its own, so making one of that name brings it back.
 follow_named  what a pill is named for is followed from what is taken, unless the person stopped that once.
-twice     two of some things that are read as one: no entry, food or thing ever holds an amount of each. The writer, a join and an
-          undo all keep to it.
+twice     two of some things that are read as one: nothing that is not deleted ever has a figure for each. The writer, a join, an undo
+          and what comes back all keep to it. standing: which amount counts, where one is a figure and others are not known.
+no_way_in     why something deleted cannot come back, asked before it does.
 no_way_back   why an undo cannot put a version of a row back, asked before it writes. undo: the last change of a thing, undone.
 in_unit   an amount in another unit of the three that turn into each other. Any other pair is refused, never guessed.
 
@@ -28,10 +29,11 @@ from app import db, formatting, reading, rules, users
 from app.fitness_store import FoodLog, FoodSaved, PlanGoal, Revision
 from app.models import User
 from app.services import common
-from app.thing_store import Amount, Tally, Thing, ThingName
+from app.thing_store import Amount, Tally, Thing, ThingName, amounts_of, link
 from migrations.things_v1 import FOLLOWED, HOLDERS, SORTS, WORDS
 
 SUBSTANCE, OWN = SORTS
+HOLD = (FoodLog, FoodSaved, Tally, Thing)  # what holds an amount, in the order a refused join names them
 NOT_FOLLOWED, WHEN_TAKEN, IN_FOOD_TOO = FOLLOWED
 TRACKED = "tracked"  # the one word for followed, in what is said
 THINGS_MOST = 500  # a person's things, deleted ones too, as own exercises count hidden ones
@@ -127,6 +129,17 @@ def twice(roots: dict[int, int], ids: Iterable[int]) -> tuple[int, int] | None:
     return None
 
 
+def standing(roots: dict[int, int], held: Iterable[Amount]) -> list[Amount]:
+    """Of these amounts, the one that counts for each thing on each row, where several names are read as one: the figure, which a
+    name whose amount is not known gives way to. The others stay on the row, for when the names are separated."""
+    out: dict[tuple, Amount] = {}
+    for one in held:
+        at = (roots[one.thing_id], *(getattr(one, on) for on in HOLDERS.values()))
+        if at not in out or out[at].value is None and one.value is not None:
+            out[at] = one
+    return list(out.values())
+
+
 def named(s, user_id: int, name, sort: str, *, deleted: bool = False) -> Thing | None:
     """The person's thing a name belongs to, before any join. deleted: one that was deleted too."""
     query = select(Thing).join(ThingName, (ThingName.thing_id == Thing.id) & (ThingName.user_id == Thing.user_id)).where(
@@ -174,6 +187,9 @@ def make(s, user_id: int, name, sort: str, unit=None, followed: str = "no") -> t
     if held is not None:
         if held.deleted_at is None:
             return None, _taken(held, kept)
+        err = no_way_in(s, held)
+        if err:
+            return None, err
         held.deleted_at = None
         common.turn(held)
         s.flush()
@@ -279,18 +295,22 @@ def _with_target(s, user_id: int, ids: set[int]) -> bool:
 
 
 def _holders(s, user_id: int, ids: set[int]) -> set[tuple]:
-    """What holds an amount of any of these things: a deleted entry too, as it may come back."""
-    return {tuple(row) for row in s.execute(select(*(getattr(Amount, link) for link in HOLDERS.values())).where(
-        Amount.user_id == user_id, Amount.thing_id.in_(ids)))}
+    """What has a figure for any of these things, (its place in HOLD, its id), and is not deleted."""
+    return {(at, row_id) for at, model in enumerate(HOLD) for row_id in s.scalars(select(model.id).join(
+        Amount, (Amount.user_id == model.user_id) & (getattr(Amount, link(model)) == model.id)).where(
+        model.user_id == user_id, model.deleted_at.is_(None), Amount.thing_id.in_(ids), Amount.value.is_not(None)))}
 
 
-def _on_both(s, user_id: int, holder: tuple, both: str) -> tuple[str, str]:
-    """(that an entry, a saved food or a thing holds both of two, which function puts it right). holder: as _holders gives it."""
-    model, at = next((model, at) for model, at in zip((FoodLog, FoodSaved, Tally, Thing), holder) if at is not None)
-    row = s.scalar(select(model).where(model.user_id == user_id, model.id == at))
-    called = (f"an entry on {formatting.on_day(row.date, users.today_for(s.get(User, user_id)))}" if model in (FoodLog, Tally) else
-              rules.quote(row.name))
-    return f"{called} holds both {both}", "save_food" if model is FoodSaved else "edit_entry"
+def _on_both(s, user_id: int, holders: set[tuple], thing: str, into: str) -> tuple[str, str]:
+    """(what has a figure for both of two, how it is put right), by the first of these (_holders) and how many more there are."""
+    (at, row_id), more = min(holders), len(holders) - 1
+    row = s.scalar(select(HOLD[at]).where(HOLD[at].user_id == user_id, HOLD[at].id == row_id))
+    on = "" if isinstance(row, (FoodSaved, Thing)) else f" on {formatting.on_day(row.date, users.today_for(s.get(User, user_id)))}"
+    others, hold, then = (f" and {formatting.show(more, 'count')} more", "hold", ", then the others") if more else ("", "holds", "")
+    editor = "save_food" if isinstance(row, FoodSaved) else "edit_entry"
+    return (f"{rules.quote(_called(s, row))}{on} (id {row_id}){others} {hold} an amount of both",
+            f"{WROTE_NOTHING} Correct it with {editor} first{then}: send the amount that counts as {into}, and {thing} with from: none. "
+            f"If they are parts of 1 total, send the total as {into}.")
 
 
 def _apart(thing: Thing, into: Thing, why: str, fix: str = f"Keep them apart. {WROTE_NOTHING}") -> dict:
@@ -316,9 +336,7 @@ def _no_join(s, thing: Thing, into: Thing) -> dict | None:
         return _apart(thing, into, "both have an open target", f"{WROTE_NOTHING} Ask which target to end first.")
     both = _holders(s, thing.user_id, moving) & _holders(s, thing.user_id, staying)
     if both:
-        why, editor = _on_both(s, thing.user_id, min(both, key=lambda at: [(one is None, one or 0) for one in at]),
-                               f"{rules.quote(thing.name)} and {rules.quote(into.name)}")
-        return _apart(thing, into, why, f"{WROTE_NOTHING} Correct it with {editor} first.")
+        return _apart(thing, into, *_on_both(s, thing.user_id, both, rules.quote(thing.name), rules.quote(into.name)))
     return None
 
 
@@ -364,13 +382,26 @@ def _called(s, row) -> str:
     return s.get(Thing, row.thing_id).name if isinstance(row, Tally) else row.description if isinstance(row, FoodLog) else row.name
 
 
+def _both_figures(s, row, held: Iterable[tuple[int, float | None]]) -> tuple[str, str] | None:
+    """The names of 2 things read as one that a row would have a figure for each of, or None. held: (a thing's id, its figure)."""
+    two = twice(roots(s, row.user_id), [thing_id for thing_id, value in held if value is not None])
+    return two and tuple(rules.quote(s.get(Thing, thing_id).name) for thing_id in two)
+
+
+def no_way_in(s, row) -> dict | None:
+    """The refusal when a deleted row cannot come back, as what it has 2 figures of was joined since, or None."""
+    two = _both_figures(s, row, [(one.thing_id, one.value) for one in amounts_of(s, [row])[row.id]]) if link(row) else None
+    return two and rules.error("held_twice", f"{rules.quote(_called(s, row))} cannot come back: it holds both {two[0]} and {two[1]}, "
+                                             "which are joined now.", f"{WROTE_NOTHING} Separate them first, then send this again.")
+
+
 def no_way_back(s, row, values: dict, editor: str = "edit_entry") -> dict | None:
     """The refusal when a row cannot take a version's values (common.read_version) back, or None. Asked by every undo before it
     writes, of what its values say of amounts and of a join: what stood then may be what the writer or a join refuses now. editor:
     the function that changes such a row."""
-    two = twice(roots(s, row.user_id), [one["thing_id"] for one in values["amounts"]]) if values.get("amounts") else None
+    two = _both_figures(s, row, [(one["thing_id"], one["value"]) for one in values.get("amounts") or ()])
     if two:
-        one, other = (rules.quote(s.get(Thing, thing_id).name) for thing_id in two)
+        one, other = two
         return rules.error("held_twice", f"This undo would give {rules.quote(_called(s, row))} both {one} and {other}, which are "
                                          f"joined now.", f"{WROTE_NOTHING} Separate them first, or correct the amount with {editor}.")
     if isinstance(row, Thing) and values["same_as"] not in (None, row.same_as):

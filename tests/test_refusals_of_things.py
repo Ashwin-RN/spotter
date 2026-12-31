@@ -13,6 +13,8 @@ from tests.test_amounts import TODAY, food, me, pill, s, saved, taken, wrote  # 
 
 MOST = "1,000,000,000,000,000"
 ZORB = Told("Zorbium", "label", 10, "mg")
+PUT_RIGHT = ("Nothing was saved. Correct it with {} first: send the amount that counts as Zorbium, and Zorb with from: none. If they are "
+             "parts of 1 total, send the total as Zorbium.")
 
 
 def named(s, user, name: str, unit: str = "mg", sort: str = SUBSTANCE):
@@ -135,14 +137,11 @@ REFUSALS = {
     "join: two targets": (joining(before=lambda s, me, *both: [target(s, one) for one in both]), APART + "both have an open target.",
                           "Nothing was saved. Ask which target to end first."),
     "join: on a food": (joining(before=both_on(lambda s, me: food(s, me, on=TODAY - timedelta(days=6)))),
-                        APART + "an entry on 14 Dec holds both Zorb and Zorbium.",
-                        "Nothing was saved. Correct it with edit_entry first."),
-    "join: on one taken": (joining(before=both_on(taken)), APART + "an entry on 20 Dec holds both Zorb and Zorbium.",
-                           "Nothing was saved. Correct it with edit_entry first."),
-    "join: on a pill": (joining(before=both_on(pill)), APART + "Morning pill holds both Zorb and Zorbium.",
-                        "Nothing was saved. Correct it with edit_entry first."),
-    "join: on a saved food": (joining(before=both_on(saved)), APART + "Oats holds both Zorb and Zorbium.",
-                              "Nothing was saved. Correct it with save_food first."),
+                        APART + "Stew on 14 Dec (id 1) holds an amount of both.", PUT_RIGHT.format("edit_entry")),
+    "join: on one taken": (joining(before=both_on(taken)), APART + "Morning pill on 20 Dec (id 1) holds an amount of both.",
+                           PUT_RIGHT.format("edit_entry")),
+    "join: on a pill": (joining(before=both_on(pill)), APART + "Morning pill (id 3) holds an amount of both.", PUT_RIGHT.format("edit_entry")),
+    "join: on a saved food": (joining(before=both_on(saved)), APART + "Oats (id 1) holds an amount of both.", PUT_RIGHT.format("save_food")),
     "join: one deleted": (joining(before=lambda s, me, one, other: things.delete(s, other, "web")), APART + "one of them was deleted.",
                           "Keep them apart. Nothing was saved."),
     "delete: a target": (deleting(lambda s, thing, _: target(s, thing)), "Zorbium cannot be deleted: it has an open target.",

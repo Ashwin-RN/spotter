@@ -40,7 +40,7 @@ def one_of(thing: Thing) -> str:
 def _held(s, rows: list) -> dict[int, list[tuple[Amount, Thing]]]:
     """{the id of each row: each amount of it, with what that is of as it is read now}, for rows of one person and table."""
     roots = things.roots(s, rows[0].user_id) if rows else {}
-    return {at: [(one, s.get(Thing, roots[one.thing_id])) for one in some] for at, some in amounts_of(s, rows).items()}
+    return {at: [(one, s.get(Thing, roots[one.thing_id])) for one in things.standing(roots, some)] for at, some in amounts_of(s, rows).items()}
 
 
 def held(s, row) -> list[tuple[Amount, Thing]]:
@@ -102,8 +102,9 @@ def of_each(s, rows: list) -> dict[int, dict]:
 def after(s, row, plan: amounts.Plan) -> list[dict]:
     """The same once a plan is written."""
     goes, roots = {one.id for one in plan.gone}, things.roots(s, row.user_id)
-    return _as_sent([*(pair for pair in held(s, row) if pair[0].id not in goes),
-                   *((Amount(**one), s.get(Thing, roots[one["thing_id"]])) for one in plan.new)])
+    stays = [*(one for one in amounts_of(s, [row])[row.id] if one.id not in goes),
+             *(Amount(**one, **{link(row): row.id}) for one in plan.new)]
+    return _as_sent([(one, s.get(Thing, roots[one.thing_id])) for one in things.standing(roots, stays)])
 
 
 def moved(old: list[dict], now: list[dict]) -> str:

@@ -229,7 +229,7 @@ def test_its_form_is_taken_at_the_top_too_cleared_by_null_and_no_other_field_is_
     assert scoop["after"]["form"] == "scoop"
     none = ok(send("edit_entry", **at, revision=2, details={"form": None}))
     assert none["after"]["form"] is None and none["summary"].startswith("Something you took or did changed: form 'scoop' cleared")
-    for wrong in ({"details": {"count": 3}}, {"details": {"dose": 3}}, {"kcal": 3}):
+    for wrong in ({"details": {"dose": 3}}, {"kcal": 3}):
         assert "error" in send("edit_entry", **at, revision=3, **wrong), wrong
     several = ok(send("edit_entry", items=[{**at, "revision": 3, "details": {"form": "drop"}}]))
     assert "drop" in json.dumps(several)

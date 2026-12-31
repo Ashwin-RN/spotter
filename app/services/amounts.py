@@ -259,15 +259,18 @@ def _planned(s, row, told: Iterable[Told], count: float | None, over: bool, anew
         return None, rules.error("too_many_amounts", f"One entry holds {AMOUNTS_MOST} amounts at most.",
                                  f"{things.WROTE_NOTHING} Send fewer.")
     for root in [*new]:
-        there = held.get(root, [])
+        there, (_, columns, replaces) = held.get(root, []), new[root]
         known = [amount for amount in there if amount.value is not None]
-        if known and not new[root][2]:
+        if known and not replaces and not anew:
             kept += known
             del new[root]
-        elif [said(amount) for amount in there] == [new[root][1]]:
+        elif [said(amount) for amount in known] == [columns] or there and not known and columns["value"] is None:
             del new[root]  # it says so already
     kept = [amount for amount in kept if amount.id not in moves]
-    return Plan([*leaves, *moving, *(amount for root in new for amount in held.get(root, []))],
+    # What is written takes the place of the figure that stands and of its own name's: another name joined to it stays not known.
+    gives_way = [amount for root, (thing, *_) in new.items() for amount in held.get(root, [])
+                 if anew or amount.value is not None or amount.thing_id == thing.id]
+    return Plan([*leaves, *moving, *gives_way],
                 [*(moves[amount.id] for amount in moving), *(columns for _, columns, _ in new.values())],
                 Wrote([thing for thing, *_ in new.values()], kept, elsewhere), [amount for amount in still if moves[amount.id] is None]), None
 
@@ -351,7 +354,8 @@ def moved(s, row, was: float, now: float, every: bool) -> tuple[dict[int, dict |
     it holds is worked out from that again. An estimate, or with every each other one, goes by how much the count moved. Any other was
     said of what there was, so it stays."""
     made_of, roots, out = _made_of(s, row), things.roots(s, row.user_id), {}
-    one_holds = {} if made_of is None else {roots[one.thing_id]: one.value for one in amounts_of(s, [made_of[0]])[made_of[0].id]}
+    one_holds = {} if made_of is None else {
+        roots[one.thing_id]: one.value for one in things.standing(roots, amounts_of(s, [made_of[0]])[made_of[0].id])}
     for amount in (amount for amount in amounts_of(s, [row])[row.id] if amount.value is not None):
         one = one_holds.get(roots[amount.thing_id])
         again = one is not None and isclose(one * was, amount.value)
@@ -382,12 +386,12 @@ def _fill(s, thing: Thing, found: list[Amount], by: str) -> tuple[int | None, di
         held, changes = amounts_of(s, rows), []
         for row in rows:
             known = _known_of(roots, held[row.id])
-            lacks = {roots[one.thing_id]: one for one in found if roots[one.thing_id] not in known}
+            lacks = {one.thing_id: one for one in found if roots[one.thing_id] not in known}
             new, err = _all_copied(s, lacks.values(), row.value)
             if err:
                 return None, err
             if new:
-                changes.append((row, [one for one in held[row.id] if roots[one.thing_id] in lacks], new))
+                changes.append((row, [one for one in held[row.id] if one.thing_id in lacks], new))
         common.keep_versions(s, [row for row, *_ in changes], by, of_amounts=True)
         replace_each(s, changes)
         filled += len(changes)
@@ -463,11 +467,14 @@ def load(s, user, first_: date | None, last: date | None, today: date | None = N
         roots, out = things.roots(s, user.id), []
         names = {thing_id: every[root].name for thing_id, root in roots.items()}
         for model, called in ENTRIES.items():
-            for amount, on, entry, name in s.execute(
-                    select(Amount, model.date, model.id, called).join(model, and_(
-                        model.user_id == Amount.user_id, model.id == getattr(Amount, link(model)))).where(
-                        Amount.user_id == user.id, *_between(model, user.id, first_, last, today))):
-                if every[amount.thing_id].deleted_at is None:
+            found = [row for row in s.execute(
+                select(Amount, model.date, model.id, called).join(model, and_(
+                    model.user_id == Amount.user_id, model.id == getattr(Amount, link(model)))).where(
+                    Amount.user_id == user.id, *_between(model, user.id, first_, last, today)).order_by(Amount.id))
+                if every[row[0].thing_id].deleted_at is None]
+            counts = {amount.id for amount in things.standing(roots, [amount for amount, *_ in found])}
+            for amount, on, entry, name in found:
+                if amount.id in counts:
                     thing = every[roots[amount.thing_id]]
                     out.append({"date": on, "id": entry, "kind": fitness_store.kind_of(model),
                                 "name": names.get(name, name), "thing": thing.name,
