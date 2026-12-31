@@ -34,9 +34,10 @@ def much(count: float, form: str | None) -> str:
 
 
 def many(s, thing: Thing, count: float, word: str | None, name: str | None = None) -> str:
-    """How many of a thing: "6 min" and "1 session" where the word for 1 is a unit (amounts.a_unit), else "2 × pill". name: what stands after
+    """How many of a thing: "6 min" and "1 session" where the word for 1 is a unit (amounts.unit_of), else "2 × pill". name: what stands after
     the × in place of the word."""
-    return formatting.amount(count, word) if word and amounts.a_unit(s, thing, word) else much(count, word if name is None else name)
+    unit = word and amounts.unit_of(s, thing, word)
+    return formatting.amount(count, unit) if unit else much(count, word if name is None else name)
 
 
 def called(s, row) -> Thing:

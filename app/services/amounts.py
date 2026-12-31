@@ -544,27 +544,42 @@ def _same(s, user, thing: Thing, today: date) -> set[int]:
     return {each for each, root in _roots(s, user, today).items() if root == thing.id}
 
 
-def a_unit(s, thing: Thing, word: str) -> bool:
-    """Whether the word for 1 of what they take or do is a unit: one that Spotter measures with, or that they keep an amount of that name in."""
-    kept = things.find(s, thing.user_id, thing.name, things.SUBSTANCE)
-    return things.one_unit(word) in things.MEASURED or kept is not None and things.same_word(word, kept.unit)
+def _come_to(count, word, unit) -> float | None:
+    """What a count in a word is in the unit a thing is kept in, or None where it says nothing of it."""
+    turned, _ = (count, None) if things.same_word(word, unit) else things.in_unit(count, word, unit)
+    return None if turned is None else float(turned)
+
+
+def _kept_by_name(s, user_id: int, roots: Mapping[int, int]) -> dict[int, set[int]]:
+    """{each thing that is taken or done: what is kept by a name of it}, by the ids of what they are read as."""
+    by_name = {sort: {} for sort in things.SORTS}
+    for thing_id, sort, key in s.execute(select(ThingName.thing_id, ThingName.sort, ThingName.name_key).where(ThingName.user_id == user_id)):
+        by_name[sort].setdefault(key, set()).add(roots[thing_id])
+    of: dict[int, set[int]] = {}
+    for key, own in by_name[things.OWN].items():
+        for thing_id in own:
+            of.setdefault(thing_id, set()).update(by_name[things.SUBSTANCE].get(key, ()))
+    return of
+
+
+def counted_as(s, thing: Thing, word: str) -> Thing | None:
+    """What a count of a thing they take or do is an amount of, as counted has it, or None."""
+    kept = (s.get(Thing, id_) for id_ in sorted(_kept_by_name(s, thing.user_id, things.roots(s, thing.user_id)).get(thing.id, ())))
+    return next((one for one in kept if one.deleted_at is None and _come_to(1, word, one.unit) is not None), None)
+
+
+def unit_of(s, thing: Thing, word: str) -> str | None:
+    """The unit a count of a thing is said in: the one it is kept in where the word is that same unit, so that it is said 1 way wherever it
+    stands. Else the word, where Spotter measures with it. None where the word is no unit, but a thing."""
+    kept = counted_as(s, thing, word)
+    return kept.unit if kept is not None and things.same_word(word, kept.unit) else word if things.one_unit(word) in things.MEASURED else None
 
 
 def counted(s, user, first_: date | None, last: date | None, today: date, every: Mapping[int, Thing], roots: Mapping[int, int]) -> list[dict]:
     """A count said in the unit a thing is kept in, or in one that turns into it, is an amount of that thing: load's rows of those, "10 min"
     and "half an hour" of what is kept in min. A count in any other unit says nothing of it, and neither does one of an entry that says itself what it holds of that thing.
     every: the things by their ids. A row of one that was deleted is here too: whoever adds up leaves it out. roots: things.roots."""
-    def come_to(count, word, unit) -> float | None:
-        turned, _ = (count, None) if things.same_word(word, unit) else things.in_unit(count, word, unit)
-        return None if turned is None else float(turned)
-
-    by_name = {sort: {} for sort in things.SORTS}
-    for thing_id, sort, key in s.execute(select(ThingName.thing_id, ThingName.sort, ThingName.name_key).where(ThingName.user_id == user.id)):
-        by_name[sort].setdefault(key, set()).add(roots[thing_id])
-    of: dict[int, set[int]] = {}  # each thing that is taken or done: what is kept by a name of it
-    for key, own in by_name[things.OWN].items():
-        for thing_id in own:
-            of.setdefault(thing_id, set()).update(by_name[things.SUBSTANCE].get(key, ()))
+    of = _kept_by_name(s, user.id, roots)
     asked = [thing_id for thing_id, root in roots.items() if of.get(root)]
     if not asked:
         return []
@@ -576,7 +591,7 @@ def counted(s, user, first_: date | None, last: date | None, today: date, every:
             for entry, on, thing_id, count, word in s.execute(select(Tally.id, Tally.date, Tally.thing_id, Tally.value, Tally.word).where(
                 *mine, Tally.word.is_not(None)).order_by(Tally.id))
             for each in sorted(of[roots[thing_id]])
-            if (entry, each) not in held and (figure := come_to(count, word, every[each].unit)) is not None]
+            if (entry, each) not in held and (figure := _come_to(count, word, every[each].unit)) is not None]
 
 
 def load(s, user, first_: date | None, last: date | None, today: date | None = None) -> Iterable[Mapping]:

@@ -8,7 +8,7 @@ from app.services import amounts, delete_entry, edit_entry, set_goal, things, tr
 from tests.signed_in import text
 from tests.test_a_pill_on_a_card import one, row_of, taken
 from tests.test_cards import ago, chat  # noqa: F401 - chat is a fixture
-from tests.test_places import sent
+from tests.test_places import part, sent
 from tests.test_rebirth_activity_surfaces import page_of
 from tests.test_rebirth_memory import DAY, ok, site, switched  # noqa: F401 - fixtures
 from tests.test_signed_in_look import main_of
@@ -42,6 +42,15 @@ def test_two_on_a_day_add_up_and_a_day_before_is_its_own(chat):
     for count, n in ((10, 0), (5, 0), (7, 2)):
         chat.send(**taken("Zorbing", count, "min", n=n))
     assert figures(rows(chat.uid)["Zorbing"]) == [None, None, None, None, 7, None, 15]
+
+
+def test_the_card_of_a_count_says_its_amount_once(chat):
+    """The day's sum is no row where it is only the answer again. With one before it, or with a target for the day, it is more."""
+    aim(chat, low="3 sessions a week")
+    assert not (part(chat, **taken("Zorbing", 1, "session")).get("picture") or {}).get("rows")
+    assert [row["day"]["words"] for row in part(chat, **taken("Zorbing", 2, "session"))["picture"]["rows"]] == ["3 sessions"]
+    aim(chat, "Quell", low="10 min a day")
+    assert row_of({"parts": [part(chat, **taken("Quell", 6, "min"))]})[0][:3] == ("Quell", "6 min", "10 min")
 
 
 def test_the_week_adds_it(chat):
