@@ -25,6 +25,10 @@ get_log(user_id, date=None, days=1, climbs=False)
     lifts.sets_text words them, then the weigh-in, then each cardio entry as cardio.summary words it; empty when
     the day has none. A new best's text is in the person's units too, from the unrounded best.
 
+    What was taken or done stands under taken, on a day that has any, and in its summary, with what the things the person
+    tracks come to that day (taken.tracked). An answer of several days says under tracked what each comes to a day and over
+    how many days (taken.over), and has no such key with none.
+
     Each entry carries its revision, which a change of it names.
 
     What was said of a set, a workout, a cardio entry or a climb beside its numbers is in its details, a dict by the names of
@@ -45,7 +49,7 @@ get_log(user_id, date=None, days=1, climbs=False)
     While an import is still being written for a day the answer covers (import_history.span_note), it carries
     import_note, agent_text.IMPORT_SPAN_NOTE's words; otherwise there is no such key.
 
-    Returns {from, to, days [{date, sessions, weigh_in, measurements, food, cardio, summary}], totals {sessions,
+    Returns {from, to, days [{date, sessions, weigh_in, measurements, food, cardio, summary[, taken]}][, tracked], totals {sessions,
     weigh_ins, measurements, food_entries, cardio_entries}, summary, links {day: <to>,
     progress}[, import_note]} or {error, message, fix}. A read: no lock, no write limit.
 """
@@ -65,9 +69,12 @@ from app.fitness_store import (
     ActivityCardio as CardioEntry, ActivityClimb as Climb, ActivitySession, FoodLog as FoodEntry,
 )
 from app.models import MEALS, MEASUREMENT_KINDS, User
-from app.services import body, cardio, day_facts, food, goals, happened, lifts, slips, targets, trends, weight
+from app.services import (
+    amounts, body, cardio, day_facts, food, goals, happened, lifts, slips, taken, targets, trends, weight,
+)
 from app.services import days as days_, wants as wants_kept
 from app.services.common import no_account, row_dict, said_after, with_details
+from app.thing_store import Tally
 from app.weight_store import Weight
 
 DAYS = (1, 14)
@@ -198,12 +205,18 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                 Climb.user_id == user.id, Climb.deleted_at.is_(None), Climb.date >= start,
                 *(Climb.date <= d for d in until)).order_by(Climb.id)) if shown(c.date)]
 
+        took = [t for t in s.scalars(select(Tally).where(
+            Tally.user_id == user.id, Tally.deleted_at.is_(None), Tally.date >= start,
+            *(Tally.date <= d for d in until)).order_by(Tally.id)) if shown(t.date)]
+        took_as, counted = taken.on_days(s, took), amounts.tracked(s, user, start, end, today)
+        tracked = taken.tracked(counted, today)
+
         said = [(row, clash) for row, clash in day_facts.of_days(s, user.id, start, end, today) if shown(row.date)]
         own = happened.on_days(s, user.id, start, None if later_too else end, today, one_today=one_today)
         held = targets.held(s, user, today)  # each day is judged by the targets it had
         waits = [(metrics.on_or_before(day, today) if one_today else day, row) for day, row in slips.held(s, user) if shown(day)]
         dates = [end - timedelta(days=n) for n in range(count)]
-        later = sorted({on(e) for e in (*sessions, *weigh_ins, *measured, *eaten, *moved, *climbed, *(r for r, _ in said))
+        later = sorted({on(e) for e in (*sessions, *weigh_ins, *measured, *eaten, *moved, *climbed, *took, *(r for r, _ in said))
                         if on(e) > end} | {day for day, _ in waits if day > end}
                        | {day for some in own.values() for day in some if day > end}, reverse=True)
         out_days = []
@@ -216,6 +229,7 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                             if f.meal == meal] for meal in MEALS}
             day_sessions = [t for t in sessions if on(t) == day]
             day_climbs = [with_details(row_dict(c), c.details) for c in climbed if on(c) == day]
+            day_took = [took_as[t.id] for t in took if on(t) == day]
             day_waits = [row for of, row in waits if of == day]
             day_said = [(row, clash) for row, clash in said if on(row) == day]
             words = {row.name: row.word for row in days_.in_turn(row for row, _ in day_said)}
@@ -232,6 +246,7 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                 "food": {"meals": meals, **eaten_that_day},
                 "cardio": [cardio.cardio_dict(c) for c in cardio_rows],
                 **({"climbs": day_climbs} if day_climbs else {}),
+                **({"taken": [view for view, _ in day_took]} if day_took else {}),
                 **({"kind_of_day": [day_facts.shown_of(*pair) for pair in day_said]} if day_said else {}),
                 **{noun: [happened.shown_of(row, today) for row in some] for shape, noun in happened.NOUNS.items()
                    if (some := own[shape].get(day))},
@@ -239,6 +254,7 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                 "summary": " ".join(filter(None, (
                     _day_summary(day_sessions, weighed[-1] if weighed else None, cardio_rows, today, units, len(day_climbs)),
                     food.total_text(eaten_that_day) if food_rows else "",
+                    *(words for _, words in day_took), tracked.get(day, ""),
                     *(day_facts.sentence(*pair) for pair in day_said),
                     *(f"{happened.said(row)}{', ' + happened.dates(row, today) if shape == happened.EVENT else ''}."
                       for shape in happened.KINDS for row in own[shape].get(day, ())),
@@ -250,10 +266,13 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
                    f"{_plural(totals['weigh_ins'], 'weigh-in')}, {_plural(totals['measurements'], 'measurement')}, "
                    f"{_plural(totals['food_entries'], 'food entry', 'food entries')}, "
                    f"{_plural(totals['cardio_entries'], 'cardio session')}"
-                   + (f", {_plural(len(climbed), 'climb')}." if climbed else "."))
+                   + (f", {_plural(len(climbed), 'climb')}" if climbed else "")
+                   + (f", {_plural(len(took), 'thing')} taken or done." if took else "."))
         out = {"from": start.isoformat(), "to": end.isoformat(), "days": out_days, "totals": totals,
                "summary": summary,
                "links": {"day": links.page("day", date=end), "progress": links.page("progress")}}
+        if count > 1 and (over := taken.over(counted, start, end)):
+            out["tracked"] = over
         from app.services import import_history  # here, not above: at load time it would import imports, a writer
         note = import_history.span_note(s, user.id, today, start, None if later_too else end)
         if note:

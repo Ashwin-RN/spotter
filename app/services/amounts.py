@@ -14,6 +14,8 @@ planned   what change would write, worked out and not written: for an edit of mo
 moved     what each figure of an entry says once there is more or less of the same, for an edit of how much there was.
 load      each amount of the live entries of some days, food and what was taken alike. The one read of them.
 totals    what they come to, a thing.
+added     what a day had of one thing before some of its entries, and what those add.
+tracked   by_day of each thing the person tracks.
 by_day    what one thing comes to each day, from what was taken alone or from food too, and which of those days no average counts.
 
 What holds an amount is a food eaten, one time a thing was taken, a saved food or a thing. Of the first two it is for the whole
@@ -22,6 +24,7 @@ entry, of the last two for 1 of it, and only the first two are ever added up. Tw
 The writers work in the caller's transaction, under the person's lock. Each gives (a Wrote, None) or (None, an error of
 rules.error), and an error has written nothing, a new thing included. add and change keep the entry as it stood and move it to its
 next revision once, however many they write, and not at all where they write none."""
+import dataclasses
 from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import Decimal
@@ -542,6 +545,11 @@ class Total(NamedTuple):
     held: whole.Sum
     unsaid: int
 
+    @property
+    def every(self) -> whole.Sum:
+        """The same with each food that says nothing of it as one more that is not known."""
+        return dataclasses.replace(self.held, without=self.held.without + self.unsaid, of=self.held.of + self.unsaid)
+
 
 def totals(rows: Iterable[Mapping], eaten: int) -> dict[str, Total]:
     """{each thing: what the rows of load come to}. eaten: how many foods there were on those days (foods)."""
@@ -568,16 +576,42 @@ class ByDay(NamedTuple):
         return (held.value or 0) / len(counts), held.estimated / len(counts), len(counts)
 
 
+def _asked(s, user, thing: Thing, first_: date, last: date, today: date, food: bool) -> tuple[str, list[Mapping]]:
+    """(the name a thing is read by, the rows of load that count for it). food: as by_day has it."""
+    name = s.get(Thing, things.roots(s, user.id)[thing.id]).name
+    return name, [row for row in load(s, user, first_, last, today)
+                  if row["thing"] == name and (food or row["kind"] != fitness_store.kind_of(FoodLog))]
+
+
+def tracked(s, user, first_: date, last: date, today: date) -> list[tuple[Thing, ByDay]]:
+    """Each thing the person tracks by its days, from food too where they said so."""
+    return [(thing, by_day(s, user, thing, first_, last, today, food=in_food(thing))) for thing in things.tracked(s, user.id)]
+
+
+def in_food(thing: Thing) -> bool:
+    return thing.followed == things.IN_FOOD_TOO
+
+
+def added(s, user, thing: Thing, on: date, new: list, today: date) -> tuple[whole.Sum, whole.Sum]:
+    """(what the day had of a tracked thing before some of its entries, what those add). Of none of them the second is of nothing."""
+    food, ids = in_food(thing), {(fitness_store.kind_of(type(e)), e.id) for e in new}
+    name, rows = _asked(s, user, thing, on, on, today, food)
+    ate = len({key for key in ids if key[0] == fitness_store.kind_of(FoodLog)}) if food else 0
+    mine = [row for row in rows if (row["kind"], row["id"]) in ids]
+    parts = ([row for row in rows if row not in mine], foods(s, user, on, on, today) - ate if food else 0), (mine, ate)
+    was, now = (totals(some, eaten).get(name, Total(whole.Sum(), eaten)).every for some, eaten in parts)
+    return was, now
+
+
 def by_day(s, user, thing: Thing, first_: date, last: date, today: date | None = None, *, food: bool) -> ByDay:
     """food: whether it is added up from food too. A day counts when each entry the thing is asked of has a figure for it: of what was
     taken those that hold it, of food every one. With food asked, the day's food has to be whole as well."""
     today = today or users.today_for(user)
-    name = s.get(Thing, things.roots(s, user.id)[thing.id]).name
+    name, asked = _asked(s, user, thing, first_, last, today, food)
     eaten = _foods_by_day(s, user, first_, last, today) if food else {}
     rows: dict[date, list[Mapping]] = {day: [] for day in eaten}
-    for row in load(s, user, first_, last, today):
-        if row["thing"] == name and (food or row["kind"] != fitness_store.kind_of(FoodLog)):
-            rows.setdefault(metrics.on_or_before(row["date"], today), []).append(row)
+    for row in asked:
+        rows.setdefault(metrics.on_or_before(row["date"], today), []).append(row)
     sums = {day: totals(rows[day], eaten.get(day, 0)).get(name, Total(whole.Sum(), eaten.get(day, 0))) for day in sorted(rows)}
     counted = days.food(s, user.id, first_, last, today) if food else days.growing(s, user.id, first_, last, today)
     left = {day: NOT_ALL_KNOWN for day, total in sums.items() if total.held.without or total.unsaid}

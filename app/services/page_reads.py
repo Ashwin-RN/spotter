@@ -2646,7 +2646,7 @@ def _question(m: _Moment, n: int, sent: dict) -> Read:
             said = whole.listed(whole.figure(whole.Sum(value, held.get(guess) or 0, 0 if without in told else missing, every), "", _cell)) if (
                 column in beside) else {"words": _cell(value)}
             told.add(without)  # once for all the totals of a field
-            out_.append(places.named(column.replace("_", " "), said))
+            out_.append(whole.named(column.replace("_", " "), said))
         return ", ".join(out_)
     number = next((i for i in range(len(by), len(at)) if any(isinstance(r[i], (int, float)) for r in rows)
                    and at[i] not in ("days", "days_logged", *rests)), None)

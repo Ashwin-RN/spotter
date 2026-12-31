@@ -11,6 +11,7 @@ BREAK_DAYS = 21  # a gap is a break when it is longer than this
 BREAK_TIMES = 3  # and longer than this many times the person's usual gap for the same thing
 HOLE_DAYS = 7    # a hole in a line is no shorter than this
 HOLE_TIMES = 2   # and the figures on its two sides are this many times the usual gap apart, or more
+AVERAGE_DAYS = 4  # whole days that an average needs (library/data.md)
 WHOLE_DAYS = 4   # in a Monday to Sunday week with this many days said to be whole, only those days count
 
 ALL, PART, NOTHING = "all", "part", "nothing"  # what a person says of a day's food

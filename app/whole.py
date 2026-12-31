@@ -7,6 +7,7 @@ note(held, say) gives the words of a sum that is not whole, or None. They are ma
 figure(held, unit, say) gives a figure as a card has it. say: the words of a number, from app.formatting
 about(figure) gives the same figure, said as one that is not sure
 listed(figure) gives the words of a figure in a list of names, and the note that stands in brackets after them
+named(name, figure, sign) gives a name with those words after it
 """
 
 from collections.abc import Callable, Iterable
@@ -81,3 +82,9 @@ def listed(figure: dict) -> dict:
     guess = _all_a_guess(figure["value"], figure["estimated"])
     said = _missing(figure["without"], figure["of"]) if guess else figure.get("note")
     return {"words": (about(figure) if guess else figure)["words"], **({"note": said} if said else {})}
+
+
+def named(name: str, figure: dict, sign: str = "") -> str:
+    """A name with its figure in a list, and in brackets what the figure would be read wrong without."""
+    beside = ", ".join(filter(None, (sign, figure.get("note", ""))))
+    return " ".join(filter(None, (name, figure.get("words"), beside and f"({beside})")))

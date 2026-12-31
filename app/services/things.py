@@ -8,7 +8,7 @@ follow    whether it is added up: no, from what is taken, or from food too.
 word_for_one   the person's word for one of what they take, such as scoop, from now on. What was logged before keeps its own.
 join      one thing is read as another from now on, and separate undoes it. It sets same_as and nothing else here. What a join tells
           of earlier entries is amounts.fill's, and they keep it once the two are separate.
-joined_to   a thing and all that was joined to it.
+joined_to   a thing and all that was joined to it. tracked: what is added up.
 in_use    why a thing cannot be deleted. delete: it is out of use. Its names stay its own, so making one of that name brings it back.
 follow_named  what a pill is named for is followed from what is taken, unless the person stopped that once.
 twice     two of some things that are read as one: nothing that is not deleted ever has a figure for each. The writer, a join, an undo
@@ -124,6 +124,17 @@ def names_of(s, user_id: int) -> dict[int, list[str]]:
             ThingName.id)):
         out.setdefault(into[thing_id], []).append(name)
     return out
+
+
+def tracked(s, user_id: int) -> list[Thing]:
+    """What a food or a pill holds that a person tracks, each as it is read now, in the order they came."""
+    return [*s.scalars(select(Thing).where(Thing.user_id == user_id, Thing.sort == SUBSTANCE, Thing.followed != NOT_FOLLOWED,
+                                           Thing.same_as.is_(None), Thing.deleted_at.is_(None)).order_by(Thing.id))]
+
+
+def id_of(thing: Thing) -> str:
+    """What a card, a look and a figure have for it."""
+    return f"{Thing.public_kind}:{thing.id}"
 
 
 def twice(roots: dict[int, int], ids: Iterable[int]) -> tuple[int, int] | None:

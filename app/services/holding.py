@@ -71,6 +71,11 @@ def figures(s, row) -> dict[int, float]:
     return {thing.id: one.value for one, thing in held(s, row) if one.value is not None}
 
 
+def words_of(s, rows: list) -> dict[int, str]:
+    """{the id of each row: in_words of it}, for rows of one person and table."""
+    return {at: _in_words(each) for at, each in _held(s, rows).items()}
+
+
 def in_words(s, row) -> str:
     """The amounts of a row that have a figure, in words; '' for none. Many are counted, known or not."""
     return _in_words(held(s, row))

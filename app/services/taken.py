@@ -6,17 +6,18 @@ log       one time a thing was taken: how many, in what form, and what it holds 
           the person took, so it is refused and never lost.
 view      a time as every answer gives it. sentence: the same in words, with what it holds.
 come_to   some times of one thing as a card says them: how many, and the amount that stands for them.
+on_days   some times as a day's log has them. tracked: what the things they track come to on each day. over: the same over some days.
 key       what makes two times the same, by its parts. key_of: of a time that is there. A figure that is another one makes them 2.
 What it holds, in the words of an answer, is holding.py's.
 
 A figure sent with a count is of that time alone where the thing has one, and the thing's from then on where it had none. No answer
 says whether an amount is much or little."""
-from datetime import date
+from datetime import date, timedelta
 from typing import NamedTuple
 
 from sqlalchemy.orm import object_session
 
-from app import db, formatting, links, rules, users, whole
+from app import day_rules, db, formatting, links, rules, users, whole
 from app.models import User
 from app.services import amounts, common, holding, things
 from app.services.amounts import Told
@@ -63,20 +64,66 @@ def come_to(s, rows: list[Tally]) -> ComesTo:
         (one.value, one.source in amounts.ESTIMATED) for one, of_ in each if of_ is leads))
 
 
+def _said(row, name: str, holds: str, on: str = "") -> str:
+    return f"{rules.quote(name)}, {much(row.value, row.word and rules.quote(row.word))}{on}{f': {holds}' if holds else ''}."
+
+
 def sentence(row, today: date) -> str:
     """'Magnesium, 2 × pill, Thu 31 Dec: 200 mg of magnesium (100 mg for 1).'"""
     s = object_session(row)
-    holds = holding.in_words(s, row)
-    return (f"{rules.quote(called(s, row).name)}, {much(row.value, row.word and rules.quote(row.word))}, "
-            f"{formatting.day(row.date, today)}{f': {holds}' if holds else ''}.")
+    return _said(row, called(s, row).name, holding.in_words(s, row), f", {formatting.day(row.date, today)}")
 
 
 def view(row, *, holds: bool = True) -> dict:
     s = object_session(row)
-    return {"id": row.id, "date": row.date.isoformat(), "name": called(s, row).name, "count": holding.plain(row.value), "form": row.word,
-            **({"holds": holding.of(s, row)} if holds else {}), **({"notes": row.notes} if row.notes else {}),
+    return _view(row, called(s, row).name, {"holds": holding.of(s, row)} if holds else {})
+
+
+def _view(row, name: str, holds: dict) -> dict:
+    return {"id": row.id, "date": row.date.isoformat(), "name": name, "count": holding.plain(row.value), "form": row.word,
+            **holds, **({"notes": row.notes} if row.notes else {}),
             "logged_by": row.logged_by, "zone": row.zone, "revision": row.revision,
             **{at: value.isoformat() if (value := getattr(row, at)) else None for at in ("created_at", "updated_at", "deleted_at")}}
+
+
+# ---------------------------------------------------------------- over some days
+
+def on_days(s, rows: list[Tally]) -> dict[int, tuple[dict, str]]:
+    """{the id of each time: (its view, with what it holds where it holds something, the same in words with no day)}, for one person."""
+    if not rows:
+        return {}
+    roots, holds, words = things.roots(s, rows[0].user_id), holding.of_each(s, rows), holding.words_of(s, rows)
+    names = {row.id: s.get(Thing, roots[row.thing_id]).name for row in rows}
+    return {row.id: (_view(row, names[row.id], holds[row.id]), _said(row, names[row.id], words[row.id])) for row in rows}
+
+
+def _in_words(thing: Thing, held: whole.Sum, colon: str = "", after: str = "") -> str:
+    """'Magnesium 210 mg (90 mg of it estimated)', by the words a card has in a list."""
+    figure = whole.listed(whole.figure(held, thing.unit, lambda v: formatting.amount(v, thing.unit)))
+    return whole.named(f"{rules.quote(thing.name)}{colon}", {**figure, "words": f"{figure['words']}{after}"})
+
+
+def tracked(held: list[tuple[Thing, amounts.ByDay]], today: date) -> dict[date, str]:
+    """{day: what the things they track come to on it, in words}, of the days that have any. held: as amounts.tracked gives it."""
+    by: dict[date, list[str]] = {}
+    for thing, days in held:
+        for day, total in days.sums.items():
+            by.setdefault(day, []).append(_in_words(thing, total.every))
+    return {day: f"{things.TRACKED.capitalize()}{' so far' if day == today else ''}: {', '.join(said)}." for day, said in by.items()}
+
+
+def over(held: list[tuple[Thing, amounts.ByDay]], first: date, last: date) -> list[str]:
+    """What each thing they track comes to a day over some days, and over how many. With too few whole ones for that, on how many it was
+    logged. One with no figure on any of them is left out."""
+    out, every = [], (last - first + timedelta(days=1)).days
+    for thing, days in held:
+        known = sum(total.held.value is not None for total in days.sums.values())
+        mean, guess, count = days.average()
+        if count >= day_rules.AVERAGE_DAYS:
+            out.append(f"{_in_words(thing, whole.Sum(mean, guess, 0, count), ':', ' a day')}, average of {count} full days.")
+        elif known:
+            out.append(f"{rules.quote(thing.name)}: {known}{'' if known == every else f' of {every}'} days logged.")
+    return out
 
 
 def key(on: date, thing_id: int, count: float, form: str | None) -> str:

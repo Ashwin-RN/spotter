@@ -100,7 +100,7 @@ def test_a_pill_of_an_earlier_day_has_its_day(chat):
 def test_beside_a_meal_a_pill_is_a_line_and_the_meal_leads(chat):
     card = sent(chat, items=[taken(holds=[one("Zorbium", 150, source="estimate")]), food(("Rice", 300, {}))])
     assert [each["id"] for each in card["parts"]] == ["food"]
-    assert lines(card) == [("new", "Zorbium", "150 mg zorbium", "Estimated", "1 × Zorbium pill")]
+    assert lines(card) == [("new", "Zorbium", "150 mg", "Estimated", "1 × pill")]
 
 
 def test_2_pills_of_1_message_are_a_card_and_a_line(chat):
