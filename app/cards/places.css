@@ -218,6 +218,13 @@
 .places .beside > * + * { margin-top: 9px; }
 .places .thing + .beside { margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--row-colour); }
 
+/* a card in a person's own look while it is looked at (wears.fit in look.js): nothing moves, and for a moment only a look's drawings are hit */
+.places.at-rest, .places.at-rest *, .places.at-rest *::before, .places.at-rest *::after { animation: none !important; transition: none !important; }
+.places.drawings-alone * { pointer-events: none !important; }
+.places.drawings-alone :is(.panel, .meter)::before, .places.drawings-alone .panel::after { pointer-events: auto !important; }
+/* the line that says the whole look went. Nothing of a look is on by then */
+.places .under-it { margin-top: 6px; padding: 10px 18px; border-radius: 12px; background: var(--ground); font-size: 16px; line-height: 20px; color: var(--ink); }
+
 @media (prefers-reduced-motion: no-preference) {
   .places .plotted:not(.glides) > svg { animation: places-draw var(--movement-pace) cubic-bezier(.4, 0, .2, 1) backwards; }
 }

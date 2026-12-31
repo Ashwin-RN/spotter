@@ -1,10 +1,11 @@
 // Before either card's own script, and heard before it: the person's look, and an answer that draws nothing (app/look.py). After
 // that, what both cards draw the same.
 /** What a card wears: values for the names in places.css, and Spotter's own rules for what has no name there (app/own_look_card.py). A look
-    in a person's own words comes in layers, [name, values, rules] each, and 1 picked colour is a layer of 2 values. */
+    in a person's own words comes in layers, [name, values, rules] each, and 1 picked colour is a layer of 2 values. asks: the names of the
+    layers of a look that is to be looked at once it is drawn (wears.fit), and undefined where the server already knows it no longer passes. */
 const wears = (() => {
   const root = document.documentElement.style, beside = document.head.appendChild(document.createElement('style'));
-  let on = [], layers = [], hides = '';
+  let on = [], layers = [], hides = '', asks = [];
   /** The first so many layers, laid on in their order. A form that is drawn as its number alone stays so without them. */
   function put(many = layers.length) {
     for (const name of on) root.removeProperty(name);
@@ -14,10 +15,11 @@ const wears = (() => {
     beside.textContent = [hides, ...some.map(l => l[2])].join('\n').trim();
   }
   function hears(look) {
-    layers = look?.layers ?? [['colours', look?.names ?? {}, '']]; hides = look?.hides ?? '';
+    layers = (look?.layers ?? [['colours', look?.names ?? {}, '']]).filter(([, values, rules]) => rules || Object.keys(values).length); hides = look?.hides ?? '';
+    asks = look?.lost ? undefined : look?.layers ? layers.map(l => l[0]) : [];
     put();
   }
-  return { hears, put };
+  return { hears, put, asks: () => asks };
 })();
 {
   const CLOSED = [1, 0], APART = 100; // the heights an empty card asks for, and the milliseconds between: an app may close at 1 and leave a gap at 0, or leave a line at 1 and close at 0
@@ -530,4 +532,133 @@ const places = (() => {
     }
   }
   return { brief, card, fit, kept, part };
+})();
+
+// A look in a person's own words, looked at as it was drawn: each word and each graph is still read, and the card is about as tall as it was.
+/** wears.fit(stage): what places.fit does, and for a card in a look of that kind the look at it too. A look answers only for what it
+    broke, never for what is so on Spotter's own card in the same forms. What it broke gives way in 1 order, the last layer first: the
+    drawings, the sizes, the letters, and then the whole look, with a line under the card that says so. A check that breaks is a look that is
+    not worn. Gives { left, why }, the layers it took off and what was wrong, and nothing for a card with no such look. */
+wears.fit = (() => {
+  const TALLER = 1.5, USUAL = 400; // a card is at most this many times as tall as Spotter's own, and up to so many px it is never too tall
+  const LEAST = 13, SEEN = 4.5, SEEN_LARGE = 3, ROOM = .15; // px of a word, how far it stands out from what is behind it, and the part of its size that no drawing comes nearer than
+  const LOST = "Your look could not be drawn here. This is Spotter's own look.";
+  const DRAWINGS = '.panel, .meter', ON_A_TOUCH = '.told-over, .told-point'; // whose ::before and ::after a drawing is, and the words that a touch brings
+  const rested = new WeakSet(); // the cards that have come to rest once
+
+  const bright = c => c.slice(0, 3).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+  const apart = (a, b) => { const [low, high] = [bright(a) + .05, bright(b) + .05].sort((x, y) => x - y); return high / low; };
+  const colours = text => [...text.matchAll(/rgba?\(([^)]+)\)/g)].map(m => m[1].split(/[\s,/]+/).filter(Boolean).map(Number));
+  const solid = c => c && (c.length < 4 || c[3] >= .99);
+  const over = (c, ground) => solid(c) ? c : c.slice(0, 3).map((v, i) => v * c[3] + ground[i] * (1 - c[3]));
+
+  function wordsOf(card) {
+    const out = [], walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) if (n.data.trim() && !n.parentElement.closest(ON_A_TOUCH) && n.parentElement.checkVisibility()) out.push(n);
+    return out;
+  }
+  const graphsOf = card => [...card.querySelectorAll('.meter, .round svg, .plotted > svg, .body')].filter(e => e.checkVisibility());
+
+  /** What is hit at each place. drawings: only a look's own drawing can be. The card is moved for the moment, so that each place is inside the
+      frame whatever height the app has given it by now. No frame of that is drawn. */
+  function hits(stage, spots, drawings) {
+    const card = stage.querySelector('.places'), out = [], step = Math.max(1, innerHeight) / 2;
+    let up = 0;
+    card.classList.toggle('drawings-alone', drawings);
+    for (const i of spots.map((_, i) => i).sort((a, b) => spots[a][1] - spots[b][1])) {
+      const [x, y] = spots[i], need = Math.max(0, Math.floor(y / step) * step - step / 2);
+      if (need !== up) stage.style.transform = (up = need) ? `translateY(${-up}px)` : '';
+      out[i] = document.elementFromPoint(x, y - up);
+    }
+    stage.style.transform = ''; card.classList.remove('drawings-alone');
+    return out;
+  }
+  const DOWN = [.2, .5, .8], spread = r => [.08, .5, .92].flatMap(a => DOWN.map(b => [r.left + r.width * a, r.top + r.height * b]));
+  const round = (l, room) => [l.left - room, l.left + 1, l.left + l.width / 2, l.right - 1, l.right + room].flatMap(x => DOWN.map(b => [x, l.top + l.height * b]));
+
+  /** What is wrong with 1 word by itself, or its lines where nothing is. */
+  function readable(node) {
+    const e = node.parentElement, box = e.closest('.panel')?.getBoundingClientRect(), range = document.createRange(), style = getComputedStyle(e), px = parseFloat(style.fontSize);
+    range.selectNodeContents(node);
+    const lines = [...range.getClientRects()].filter(r => r.width >= 1 && r.height >= 1);
+    if (!box || !lines.length) return 'is not drawn';
+    if (lines.some(l => l.left < box.left - 1 || l.right > box.right + 1 || l.top < box.top - 2 || l.bottom > box.bottom + 2)) return 'runs off the card';
+    if (!(px >= LEAST)) return `is ${px} px, too small to read`;
+    const [ink] = colours(style.webkitTextFillColor), behind = [];
+    let ground, faded = !solid(ink), added = false;
+    for (let a = e; a && !a.matches('.places'); a = a.parentElement) {
+      const s = getComputedStyle(a), [back] = colours(s.backgroundColor);
+      faded ||= s.opacity < .5 || s.visibility !== 'visible';
+      added ||= s.direction !== 'ltr' || ['::before', '::after'].some(x => !['none', 'normal', '""'].includes(getComputedStyle(a, x).content));
+      if (ground) continue;
+      if (s.backgroundImage.includes('url(')) return 'stands on a picture';
+      behind.push(...colours(s.backgroundImage).filter(c => c[3] !== 0));
+      if (solid(back)) ground = back;
+    }
+    if (added) return 'has something added or is turned round';
+    if (faded || !ground) return 'is faded or hidden';
+    const needs = px >= 24 || (px >= 18.66 && style.fontWeight >= 700) ? SEEN_LARGE : SEEN, is = Math.min(...[ground, ...behind.map(c => over(c, ground))].map(c => apart(ink, c)));
+    return is >= needs - .01 ? lines : `stands ${is.toFixed(1)} apart from what is behind it, and needs ${needs}`;
+  }
+
+  /** Everything that is wrong with what stands on the card. words and graphs: those of the card in Spotter's own look. */
+  function faults(stage, words, graphs) {
+    const out = new Set(), read = [], page = document.documentElement, card = stage.querySelector('.places');
+    for (const node of words) {
+      const text = node.data.trim(), said = `"${text.length > 24 ? `${text.slice(0, 24)}...` : text}"`, found = readable(node), room = parseFloat(getComputedStyle(node.parentElement).fontSize) * ROOM;
+      if (typeof found === 'string') out.add(`${said} ${found}`);
+      else read.push({ e: node.parentElement, said, lines: found, near: found.map(l => round(l, room)) });
+    }
+    // Round a card's corners stands the chat's own ground: the page behind the card is see-through, and light or dark as the app says (theme.js).
+    if ([page, document.body, stage, card].some(e => { const s = getComputedStyle(e); return s.backgroundImage !== 'none' || colours(s.backgroundColor)[0]?.[3] !== 0; })) out.add('the page behind the card is painted');
+    if (page.style.colorScheme && getComputedStyle(page).colorScheme !== page.style.colorScheme) out.add('the page is not light or dark as the chat app is');
+
+    const all = read.flatMap(t => t.lines.map(r => [t.said, r.left, r.top + r.height * .22, r.right, r.bottom - r.height * .22]));
+    all.forEach((a, i) => { for (const b of all.slice(i + 1)) if (Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 1 && Math.min(a[4], b[4]) - Math.max(a[2], b[2]) > 1) out.add(`${a[0]} and ${b[0]} stand on each other`); });
+    for (const e of graphs) { const r = e.getBoundingClientRect(); if (!e.checkVisibility() || r.width < 40 || r.height < (e.matches('.meter') ? 8 : 40)) out.add('a graph is not drawn'); }
+
+    const signs = [...card.querySelectorAll('.beyond, .torn')].map(e => e.getBoundingClientRect()).filter(r => r.width >= 1); // they mean the same in every look
+    const asked = [...read.flatMap(t => t.near.map(spots => ({ spots, most: 0, wrong: `${t.said} shares its place with the look's own drawing` }))),
+      ...graphs.map(e => ({ spots: spread(e.getBoundingClientRect()), most: 3, wrong: "a graph is covered by the look's own drawing" })), ...signs.map(r => ({ spots: spread(r), most: 0, wrong: "the look's own drawing stands on a sign" }))];
+    const drawn = hits(stage, asked.flatMap(x => x.spots), true);
+    for (const x of asked) if (drawn.splice(0, x.spots.length).filter(e => e?.matches(DRAWINGS)).length > x.most) out.add(x.wrong);
+    const ends = read.map(t => t.lines.flatMap(l => [l.left + 2, l.left + l.width / 2, l.right - 2].map(x => [x, l.top + l.height / 2]))), front = hits(stage, ends.flat(), false);
+    read.forEach((t, i) => { if (front.splice(0, ends[i].length).some(f => f !== t.e && !t.e.contains(f))) out.add(`${t.said} is covered or cut`); });
+    return [...out];
+  }
+
+  function lay(stage, card, names) {
+    const height = () => card.getBoundingClientRect().height, on = n => { wears.put(n); places.fit(stage); };
+    on(0);
+    const least = height(), words = wordsOf(card), graphs = graphsOf(card), before = new Set(faults(stage, words, graphs)), why = new Set();
+    let n = names.length;
+    for (; n; n--) {
+      on(n);
+      const now = height(), wrong = faults(stage, words, graphs).filter(x => !before.has(x));
+      if (now > least * TALLER + .5 && now > USUAL) wrong.push(`the card is ${(now / least).toFixed(2)} times as tall as in Spotter's own look, and may be ${TALLER}`);
+      if (!wrong.length) break;
+      wrong.forEach(x => why.add(x));
+    }
+    if (!n) on(0);
+    return { left: names.slice(n), why: [...why] };
+  }
+
+  /** Nothing moves while a card is fitted, measured or looked at. It moves once, as it comes, and not again when a phone is turned. */
+  return stage => {
+    const card = stage.querySelector('.places'), names = wears.asks();
+    if (!card) return;
+    card.querySelector('.under-it')?.remove();
+    if (names && !names.length) return void places.fit(stage);
+    let out = { left: [], why: [] };
+    card.classList.add('at-rest');
+    try { if (names) out = lay(stage, card, names); else places.fit(stage); } catch {
+      stage.style.transform = '';
+      wears.put(0); places.fit(stage);
+      out = { left: names, why: ['the check of it broke'] };
+    }
+    if (!names || out.left.length === names.length) card.append(Object.assign(document.createElement('p'), { className: 'under-it', textContent: LOST }));
+    if (!rested.has(card)) card.classList.remove('at-rest');
+    rested.add(card);
+    return out;
+  };
 })();

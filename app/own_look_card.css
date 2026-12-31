@@ -22,8 +22,9 @@
 /* pattern of grid */
 .places .panel { background-image: repeating-linear-gradient(180deg, transparent 0 calc(var(--pattern-gap) - 1px), var(--pattern-colour) calc(var(--pattern-gap) - 1px) var(--pattern-gap)), repeating-linear-gradient(90deg, transparent 0 calc(var(--pattern-gap) - 1px), var(--pattern-colour) calc(var(--pattern-gap) - 1px) var(--pattern-gap)); }
 
-/* letters with tails. Spotter's own are all capitals and end on their line. Any other kind has tails, as in "kg", so the large figure gets room */
+/* letters with tails. Spotter's own are all capitals and end on their line. Any other kind has tails, as in "kg", so the large figure gets room. They are wider too, so the names of days stand further apart */
 .places [data-place="answer"]:not(.wraps) { line-height: 1.16; }
+.places .mark-names > span { padding: 0 2px; }
 
 /* compared of another size */
 .places [data-place="compared"] { line-height: 1.25; }
