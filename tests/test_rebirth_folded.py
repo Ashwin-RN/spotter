@@ -10,6 +10,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from tests.conftest import told
 from app import db
 from app import services
 from app.services import common, context_activity, context_queries, log as log_service, memory, progress
@@ -305,7 +306,7 @@ def test_plateau_matrix_both_on_attaches_no_note_unasked(site):
     for i in range(4):
         ok(save(uid, f"Training note {i}.", kind="fact", subject="training"))
     asked = call(client, token, "get_progress", exercise="Bench Press", plan=True, context=True)
-    assert asked["context"] == memory.relevant(uid, exercise="Bench Press")["relevant"]
+    assert asked["context"] == told(memory.relevant(uid, exercise="Bench Press")["relevant"])
     assert len(asked["context"]) == 5 and asked["context"][0]["text"] == SHOULDER
     folded = raw(client, token, "get_progress", exercise="Bench Press", plan=True)
     assert SHOULDER not in folded and "Training note" not in folded and "context" not in json.loads(folded)

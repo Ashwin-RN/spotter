@@ -23,6 +23,7 @@ from alembic import command
 from alembic.script import ScriptDirectory
 from sqlalchemy import event, inspect, select, update
 
+from tests.conftest import told
 from app import agent_text, db, links, mcp_schemas, mcp_server, rules, services, web
 from app.calllog import KNOWN_NAMES, entry_kind
 from app.db import make_engine
@@ -661,7 +662,7 @@ def test_a_delete_through_mcp_takes_two_calls_and_a_restore_brings_it_back(write
     assert table() == before
     assert (first["kind"], first["id"], first["deleted"], first["dry_run"], first["note"]) == (
         "routine", made["id"], False, True, PREVIEW_NOTE)
-    assert first["entry"] == {**made["routine"], "deleted_at": None}
+    assert first["entry"] == {**told(made["routine"]), "deleted_at": None}
     second = ok(http, token, "delete_entry", change_of(made["id"], confirm=first["confirm"]))
     assert (second["deleted"], second["dry_run"]) == (True, False) and table()[0]["deleted_at"] is not None
     assert read(account)["routines"] == []
@@ -822,7 +823,7 @@ def test_the_published_words_arguments_results_and_annotations_are_the_contract_
     saved = out["$defs"]["RevisedSavedRoutine"]["properties"]
     assert {k: v["description"] for k, v in saved.items()} == {
         "id": ID_WORDS, "name": NAME_IN, "lifts": LIFTS_IN,
-        "saved_on": "The person's date when the routine was last saved.", "updated_at": "When it last changed, UTC.",
+        "saved_on": "The person's date when the routine was last saved.",
         "revision": REVISION_OUT}
     lift_out = out["$defs"]["SavedRoutineLift"]["properties"]
     # routines-and-programs.md decision 2: sets and reps optional from deploy 1, so only these two stay required
@@ -1682,7 +1683,7 @@ def test_a_delete_preview_the_delete_and_a_restore_answer_with_the_routine_as_st
     stored = services.get_entry(account, "routine", made["id"])["entry"]
     assert stored["lifts"] == ODD
     preview = ok(http, token, "delete_entry", change_of(made["id"]))
-    assert preview["entry"] == stored and preview["summary"] == f"Legs day: {ODD_WORDS}."
+    assert preview["entry"] == told(stored) and preview["summary"] == f"Legs day: {ODD_WORDS}."
     done = ok(http, token, "delete_entry", change_of(made["id"], confirm=preview["confirm"]))
     assert done["deleted"] is True and done["entry"]["lifts"] == ODD
     back = ok(http, token, "restore_entry", change_of(made["id"]))

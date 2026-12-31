@@ -47,8 +47,16 @@ NOW_SENT_AS = {
     ("update_settings", "focus"): ("towards", ["the most important first", "open goals as goal:3", "aims as note:12", "null skips"]),
 }
 
+GONE = {  # what no answer carries any more, so no page tells of it
+    "The app the person signed in through.", "The scopes the sign-in carries.", "Who signed the sign-in.",
+    "When this sign-in expires, in seconds since 1970 (UTC).", "Spotter's id for this account.",
+    "The Settings page shows the same number.", "The sign-in provider's id for the person.",
+    "The Settings page shows the same.", "The sign-in this call came with.", "When it was set, UTC.",
+    "When it last changed, UTC.", "When it was saved, in UTC.", "When it last changed, in UTC.", "When it was logged, UTC."}
 # What was told in other words, or is told no more, each with the words that stand for it now.
 REWORDED = {
+    "the account id, the sign-in id, email, name, time zone, today's date for the person, their targets, their units, what "
+    "Claude may do, and the sign-in itself.": "their units, and what Claude may do.",
     # a log only adds: another value of a day is refused, and a new note takes the place of no other, 31 December 2026
     "When something in the person's life changed, save a new note with supersedes instead.":
         "When something in the person's life changed, save a new note and end the old one here.",
@@ -597,7 +605,7 @@ def test_every_input_told_before_is_on_its_functions_page_with_its_limits(page):
 def test_every_sentence_told_before_is_in_the_list_or_on_a_page(told):
     now = said("\n".join(told.values()))
     lost = [(where, sentence) for where, sentences in BEFORE["told"].items() for sentence in sentences
-            if said(sentence) not in now and sentence not in REWORDED]
+            if said(sentence) not in now and sentence not in REWORDED and sentence not in GONE]
     assert not lost, lost
     everything = "\n".join(told.values())
     assert [sentence for sentence, stands in REWORDED.items() if stands not in everything] == []

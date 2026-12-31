@@ -350,8 +350,8 @@ IMPORT_UNKNOWN_WORDS = {
 
 DESCRIPTIONS = {
     "whoami": (
-        "Says whose Spotter account this is: the account id, the sign-in id, email, name, time zone, today's date "
-        "for the person, their targets, their units, what Claude may do, and the sign-in itself. Send each number in "
+        "Says whose Spotter account this is: email, name, time zone, today's date "
+        "for the person, their targets, their units, and what Claude may do. Send each number in "
         "the field of the unit the person said, and say weights and distances as Spotter's summaries give them."
     ),
     "list_exercises": (

@@ -1,6 +1,6 @@
 """One answer shape (Stage 8, package B): the fields every answer carries where it has them, on the surface with every
-store switched only (mcp_server.build_server sets Wrapper.shaped). Additive: nothing is removed or renamed, so a
-client holding an older list still reads every field it knew.
+store switched only (mcp_server.build_server sets Wrapper.shaped). Nothing is renamed, and nothing is removed but the
+names of INNER.
 
 A write's answer gains, where it has an entry: id, when it names one entry by ids alone (a food log of one entry);
 revision, the same number as the entry's own revision in the answer (after, entry, session, weigh_in, measurement,
@@ -11,7 +11,8 @@ Outside it, gaining nothing on any path: every refusal (error or errors), the fi
 (memory.saved_privately, which weight.atomic knows a kept private save by, byte for byte) and memory.not_allowed (a
 refusal). Every new summary is Spotter's fixed words: no note text, no id, no count of notes.
 
-One thing is done to every answer, a refusal too: a body weight is given at a weigh-in's step (weighed)."""
+2 things are done to every answer, a refusal too (weighed): a body weight is given at a weigh-in's step, and what is
+Spotter's own, INNER, is left out wherever it stands."""
 
 from app.services import body, memory
 
@@ -65,6 +66,8 @@ def exempt(answer) -> bool:
             or answer == memory.saved_privately())
 
 
+# Spotter's own ids and times, which no assistant is given: the row of an account, its sign-in, when a row was written or changed.
+INNER = frozenset({"sign_in", "account_id", "user_id", "created_at", "updated_at"})
 WEIGHTS = ("kg", "mean_kg")  # the fields a weigh-in's kg, or a day's mean of them, is given in
 
 
@@ -72,11 +75,13 @@ def weighed(answer):
     """The answer with each body weight at a weigh-in's step, 0.01 kg (body.sent_kg), wherever it stands: an entry, the
     entry as it was, a day's mean, the entry a refusal shows. The store keeps a pound's exact kg (150.3 lb is
     68.17493321100001), and an assistant quotes a number as it is given. Every other kg Spotter keeps is at 2 decimals
-    already, so it stays as it is. An answer with nothing to round is handed back itself, not a copy: atomic knows a
-    private save by its exact bytes."""
+    already, so it stays as it is. The names of INNER are left out at every depth. An answer with nothing to round or to
+    leave out is handed back itself, not a copy: atomic knows a private save by its exact bytes."""
     if isinstance(answer, dict):
-        out = {k: body.sent_kg(v) if k in WEIGHTS and type(v) is float else weighed(v) for k, v in answer.items()}
-        return answer if all(out[k] is v or type(v) is float and out[k] == v for k, v in answer.items()) else out
+        kept = {k: v for k, v in answer.items() if k not in INNER}
+        out = {k: body.sent_kg(v) if k in WEIGHTS and type(v) is float else weighed(v) for k, v in kept.items()}
+        same = len(kept) == len(answer) and all(out[k] is v or type(v) is float and out[k] == v for k, v in kept.items())
+        return answer if same else out
     if isinstance(answer, list):
         out = [weighed(v) for v in answer]
         return answer if all(new is old for new, old in zip(out, answer)) else out

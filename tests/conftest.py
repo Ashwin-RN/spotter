@@ -363,6 +363,20 @@ def lock_sql(user_id: int = 1) -> str:
     return " ".join(str(lock_statement(engine.dialect.name, user_id).compile(dialect=engine.dialect)).split())
 
 
+def told(value: Any) -> Any:
+    """A service's own answer as an assistant is given it: without the names that never leave the server."""
+    if isinstance(value, dict):
+        return {k: told(v) for k, v in value.items() if k not in ("sign_in", "account_id", "user_id", "created_at", "updated_at")}
+    return [told(one) for one in value] if isinstance(value, list) else value
+
+
+def account_id_of(token: str) -> int:
+    """The row of the person a token names, once a call has made it. No answer carries it."""
+    subject = jwt.decode(token, options={"verify_signature": False})["sub"]
+    with db.new_session() as s:
+        return s.scalar(select(User.id).where(User.subject == subject))
+
+
 def whoami(client: TestClient, token: str) -> dict[str, Any]:
     r = rpc(client, "tools/call", {"name": "whoami", "arguments": {}}, token=token)
     assert r.status_code == 200, r.text

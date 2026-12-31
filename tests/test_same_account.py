@@ -29,7 +29,6 @@ def test_web_first_then_mcp_is_one_account(web_client, seam: FakeSeam):
 
     who = ok(client, sign(claims(sub=WEB_SUBJECT)), "whoami")
     assert user_count() == 1
-    assert (who["user_id"], who["account_id"]) == (web_subject, web_account)
     assert (who["email"], who["name"]) == ("asha@example.com", "Asha Web")  # what the web sign-in stored
     assert only_user().id == web_account
 
@@ -45,7 +44,7 @@ def test_mcp_first_is_refused_and_the_web_makes_the_one_account(web_client, seam
     assert user_count() == 1
     who = ok(client, sign(claims(sub=WEB_SUBJECT)), "whoami")
     assert user_count() == 1
-    assert settings_ids(client) == (who["user_id"], who["account_id"])
+    assert settings_ids(client) == (only_user().subject, only_user().id)
     assert (only_user().email, only_user().name) == ("asha@example.com", "Asha Web")  # the web filled them in
 
 
@@ -56,4 +55,4 @@ def test_a_different_subject_is_a_different_account(web_client, seam: FakeSeam, 
     assert user_count() == 2
     who = ok(client, sign(claims(sub="user_01SOMEONE_ELSE"), seed=False), "whoami")
     assert user_count() == 2
-    assert settings_ids(client)[1] != who["account_id"]
+    assert (who["email"], who["name"]) != ("asha@example.com", "Asha Web")

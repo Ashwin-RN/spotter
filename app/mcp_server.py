@@ -1145,8 +1145,7 @@ class Wrapper:
             account_id, function, key, sent, None, lookup_only=True, gate=memory.gate_for(function, read)))
 
     async def call(self, function: str, model: type[BaseModel], work: Callable[..., dict],
-                   add: Callable[[dict, AccessToken], dict] | None = None, *, refusal: bool = False,
-                   after: Callable[[int, dict], dict] | None = None) -> CallToolResult:
+                   *, refusal: bool = False, after: Callable[[int, dict], dict] | None = None) -> CallToolResult:
         """Run `work(account_id)` in a worker thread and return its dict as the call's result. The app's Admission is
         held in the context for the services (common.ADMISSION) while it runs; the slot and the call context
         (common.CALL) the call takes are given back here however it ends. The answer is in the one answer shape
@@ -1167,7 +1166,7 @@ class Wrapper:
             slot.append(key)
         held = common.ADMISSION.set(self.admission)
         try:
-            return await self._call(function, model, work, add, called, refusal, after)
+            return await self._call(function, model, work, called, refusal, after)
         finally:
             for token in called:
                 common.CALL.reset(token)
@@ -1176,8 +1175,7 @@ class Wrapper:
             common.ADMISSION.reset(held)
 
     async def _call(self, function: str, model: type[BaseModel], work: Callable[..., dict],
-                    add: Callable[[dict, AccessToken], dict] | None, called: list, refusal: bool,
-                    after: Callable[[int, dict], dict] | None = None) -> CallToolResult:
+                    called: list, refusal: bool, after: Callable[[int, dict], dict] | None = None) -> CallToolResult:
         started_at = db.utcnow()
         start = time.monotonic()
         authority = None
@@ -1277,8 +1275,6 @@ class Wrapper:
                 repeat = isinstance(result, weight.Kept)
             else:
                 result = refused or await anyio.to_thread.run_sync(work, account_id)
-            if add is not None and "error" not in result:
-                result = add(result, token)
             if after is not None and "error" not in result:
                 result = await anyio.to_thread.run_sync(after, account_id, result)
             if "error" in result:
@@ -1520,13 +1516,6 @@ async def _start_row(function: str, started_at, account_id: int, tried: str) -> 
     except Exception as exc:  # noqa: BLE001 - a lost log row never costs the person their answer
         log.warning("MCP %s: the call log could not be written: %s", function, type(exc).__name__)
         return None
-
-
-def _sign_in(result: dict, token: AccessToken) -> dict:
-    """whoami's result plus the sign-in block, from the verified token."""
-    claims = token.claims or {}
-    return {**result, "sign_in": {"client_id": token.client_id, "scopes": token.scopes,
-                                  "issuer": _claim(claims, "iss") or "", "expires_at": token.expires_at or 0}}
 
 
 def _sent(**values) -> dict:
@@ -2371,8 +2360,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         annotations=READ_ONLY,
     )
     async def whoami() -> Annotated[CallToolResult, shaped(whoami_result, False)]:
-        return await wrapper.call("whoami", whoami_result, lambda account: bears_on.whoami(account, services.whoami(account)),
-                                  add=_sign_in)
+        return await wrapper.call("whoami", whoami_result, lambda account: bears_on.whoami(account, services.whoami(account)))
 
     @server.tool(
         name="list_exercises",

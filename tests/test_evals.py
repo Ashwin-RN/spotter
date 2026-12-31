@@ -2431,7 +2431,7 @@ def test_the_recorder_keeps_every_call_s_answer_as_result_and_a_data_read_s_as_a
                         json={"jsonrpc": "2.0", "id": i, "method": "tools/call",
                               "params": {"name": name, "arguments": arguments}})
     calls = recorder.calls(token)
-    assert calls[0]["result"]["account_id"] and "answer" not in calls[0]
+    assert calls[0]["result"]["email"] and "answer" not in calls[0]
     assert calls[1]["is_error"] is True and calls[1]["error"] == "unknown_exercise"
     assert [e["error"] for e in calls[1]["result"]["errors"]] == ["unknown_exercise"] and "answer" not in calls[1]
     assert calls[2]["is_error"] is False and calls[2]["result"]["session"]["sets"][0]["exercise"] == "Bench Press"

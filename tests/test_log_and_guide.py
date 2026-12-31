@@ -31,6 +31,7 @@ import sys
 import pytest
 from sqlalchemy import select
 
+from tests.conftest import account_id_of
 from app import agent_text, db, guide, log_shape, mcp_schemas, mcp_server, models, rules, services, short_list, web
 from app.auth import JwksTokenVerifier, UserinfoClient
 from app.config import ROOT
@@ -1581,7 +1582,8 @@ def person(n: int) -> str:
 
 
 def account_of(client, token: str) -> int:
-    return whoami(client, token)["account_id"]
+    whoami(client, token)
+    return account_id_of(token)
 
 
 def answer_of(client, token: str, name: str, arguments: dict) -> dict:

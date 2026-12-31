@@ -967,18 +967,9 @@ class PersonUnits(BaseModel):
     distance: str = Field(description="km or mi.")
 
 
-class SignIn(BaseModel):
-    client_id: str = Field(description="The app the person signed in through.")
-    scopes: list[str] = Field(description="The scopes the sign-in carries.")
-    issuer: str = Field(description="Who signed the sign-in.")
-    expires_at: int = Field(description="When this sign-in expires, in seconds since 1970 (UTC).")
-
-
 class WhoamiResult(BaseModel):
     model_config = TOP
 
-    account_id: int = Field(description="Spotter's id for this account. The Settings page shows the same number.")
-    user_id: str = Field(description="The sign-in provider's id for the person. The Settings page shows the same.")
     email: str | None = Field(description="Their email address, or null when the provider has not said.")
     name: str | None = Field(description="Their name, or null when the provider has not said.")
     time_zone: str | None = Field(description="Their time zone (an IANA name such as Asia/Kolkata), or null.")
@@ -996,7 +987,6 @@ class WhoamiResult(BaseModel):
         description="What the person allows Claude to do. log_delete (the default): everything, delete_entry too. "
                     "log: everything except delete_entry. Only the person can change it; Claude cannot.")
     links: WhoamiLinks = Field(description="Pages to offer the person. Put links last in a reply.")
-    sign_in: SignIn = Field(description="The sign-in this call came with.")
     time_zone_note: str | None = Field(
         default=None,
         description="Present only when no time zone is set: today is then the UTC date. Set it with "
@@ -1072,8 +1062,6 @@ class Session(BaseModel):
     date: str = Field(description="The day it happened, YYYY-MM-DD, on the person's own calendar.")
     notes: str = Field(description="The session's notes; empty when none.")
     logged_by: str = Field(description="Who logged it: claude, web or import.")
-    created_at: str = Field(description="When it was logged, UTC.")
-    updated_at: str = Field(description="When it last changed, UTC.")
     deleted_at: str | None = Field(description="When it was deleted, UTC, or null.")
     sets: list[SetOut] = Field(description="Every set, in the order logged.")
 
@@ -1125,8 +1113,6 @@ class WeighIn(BaseModel):
     date: str = Field(description="The day, YYYY-MM-DD, on the person's own calendar.")
     kg: float = Field(description="Body weight in kg.")
     logged_by: str = Field(description="Who logged it: claude, web or import.")
-    created_at: str = Field(description="When it was logged, UTC.")
-    updated_at: str = Field(description="When it last changed, UTC.")
     deleted_at: str | None = Field(description="When it was deleted or replaced, UTC, or null.")
 
 
@@ -1200,8 +1186,6 @@ class Goal(BaseModel):
     target_date: str | None = Field(description="The date to reach it by, YYYY-MM-DD. Null: none.")
     status: str = Field(description="open, hit or dropped.")
     text: str = Field(description="The goal in the person's words; empty when none.")
-    created_at: str = Field(description="When it was set, UTC.")
-    updated_at: str = Field(description="When it last changed, UTC.")
     closed_at: str | None = Field(description="When it was marked hit or dropped, UTC, or null.")
 
 
@@ -1678,8 +1662,6 @@ class MeasurementOut(BaseModel):
     value: float = Field(description="The value, in unit.")
     unit: str = Field(description="cm, steps, h, bpm or ml: fixed by the kind.")
     logged_by: str = Field(description="Who logged it: claude, web or import.")
-    created_at: str = Field(description="When it was logged, UTC.")
-    updated_at: str = Field(description="When it last changed, UTC.")
     deleted_at: str | None = Field(description="When it was deleted or replaced, UTC, or null.")
 
 
@@ -2178,7 +2160,6 @@ class SavedRoutine(BaseModel):
     name: str = Field(description=ROUTINE_NAME)
     lifts: list[SavedRoutineLift] = Field(description=ROUTINE_LIFTS)
     saved_on: str = Field(description=ROUTINE_SAVED_ON)
-    updated_at: str = Field(description="When it last changed, UTC.")
 
 
 class SaveRoutineResult(BaseModel):
@@ -2280,7 +2261,6 @@ class SavedProgram(BaseModel):
     start_on: str = Field(description="The day week 1 starts, YYYY-MM-DD.")
     blocks: list[ProgramBlock] = Field(description="The weeks in order, as saved.")
     weeks: int = Field(description="How many weeks the program runs in all.")
-    updated_at: str = Field(description="When it last changed, UTC.")
 
 
 class SaveProgramResult(BaseModel):
@@ -3191,8 +3171,6 @@ class LooseNote(BaseModel):
     state: str = Field(description="active, resolved, done, cancelled, or superseded when a newer note replaced it.")
     ended_on: str | None = Field(description="The day it ended, YYYY-MM-DD.")
     superseded_by: int | None = Field(description="The id of the newer note, if one replaced it.")
-    created_at: str = Field(description="When it was saved, in UTC.")
-    updated_at: str = Field(description="When it last changed, in UTC.")
 
 
 # log with kind context: with sharing on, the note saved; with keep on and sharing off, one fixed acknowledgement and

@@ -20,6 +20,7 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import func, select, text as sql, update
 
+from tests.conftest import account_id_of
 from app import db, formatting, mcp_server, rules, services, users, web
 from app.log_shape import DETAIL_FIELDS, KIND_FUNCTIONS
 from app.mcp_schemas import LOG_ARGUMENTS
@@ -76,7 +77,8 @@ def owner_person(make_client, make_user):
     call needs: a weigh-in to edit, a deleted one to restore, a session, a saved food, a goal, a routine and a note."""
     client = make_client(owner_user_id=OWNER)
     token = sign_for(OWNER)
-    account = tool_call(client, token, "whoami", {})["structuredContent"]["account_id"]
+    tool_call(client, token, "whoami", {})
+    account = account_id_of(token)
     assert "error" not in services.update_settings(account, {"time_zone": "UTC"}, "web")
     set_switch(account, "log_delete")
     with db.session_scope() as s:
@@ -713,7 +715,8 @@ def person(make_client):
     """(client, token, user) of the owner: the owner's three functions are checked here too."""
     client = make_client(owner_user_id=OWNER)
     token = sign_for(OWNER)
-    account = tool_call(client, token, "whoami", {})["structuredContent"]["account_id"]
+    tool_call(client, token, "whoami", {})
+    account = account_id_of(token)
     assert "error" not in services.update_settings(account, {"time_zone": "UTC"}, "web")
     set_switch(account, "log_delete")
     with db.session_scope() as s:

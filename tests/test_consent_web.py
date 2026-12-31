@@ -511,7 +511,7 @@ def test_sign_out_leaves_the_assistant_working(client):
     sign_in(client)
     token = sign(claims(sub=SUBJECT))
     client.post("/sign-out", data={"csrf_token": session_of(client)["csrf"]})
-    assert ok(client, token, "whoami")["user_id"] == SUBJECT
+    assert ok(client, token, "whoami")["claude_can"] == "log_delete"
 
 
 # ---------------------------------------------------------------- the take-backs

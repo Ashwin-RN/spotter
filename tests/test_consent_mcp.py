@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import func, select, update
 
+from tests.conftest import account_id_of
 from app import calllog, db, links, mcp_server, web_auth
 from app.models import CallLog, ConsentEvent, User
 from app.services import account, consent
@@ -197,8 +198,7 @@ def test_a_yes_on_an_older_version_is_refused(make_client, make_user, monkeypatc
     client = make_client()
     user = make_user(subject=SUBJECT)
     assert consent.can_share(user.id) is True  # it starts agreed at today's version
-    whoami = ok(client, token_for(), "whoami")
-    assert whoami["account_id"] == user.id
+    ok(client, token_for(), "whoami")
     monkeypatch.setattr(consent, "ASK_AGAIN_BEFORE", consent.POLICY_DATE + timedelta(days=1))  # the pages changed
     assert consent.can_share(user.id) is False
     walk(client, token_for())
@@ -212,7 +212,7 @@ def test_the_normal_whoami_once_the_three_yeses_are_given(make_client, make_lega
     refused(client, token, "whoami")
     assert consent.agree(user.id, consent.BOXES)["changed"] == list(consent.BOXES)
     who = ok(client, token, "whoami")
-    assert who["account_id"] == user.id and who["user_id"] == SUBJECT
+    assert who["email"] == "asha@example.com"
     # An agreed account keeps the refresh and the userinfo lookup.
     after = row_of(SUBJECT)
     assert provider.count("/oauth2/userinfo") == 1
@@ -240,7 +240,8 @@ def test_an_old_token_after_a_delete_finds_no_account_and_makes_none(make_client
     client = make_client()
     user = make_user(subject=SUBJECT)
     token = token_for()
-    assert ok(client, token, "whoami")["account_id"] == user.id  # it starts as a working account
+    ok(client, token, "whoami")
+    assert account_id_of(token) == user.id  # it starts as a working account
     assert account.delete_account(user.id)["deleted"] is True
     assert users() == []
     walk(client, token)

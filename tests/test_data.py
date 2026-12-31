@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import Column, Integer, MetaData, Table, event, select
 from sqlalchemy.exc import IntegrityError
 
+from tests.conftest import account_id_of
 from app import calllog, db, exercises, mcp_schemas, mcp_server, rules, services
 from app.mcp_schemas import RESULTS
 from app.models import Base, CallLog, Exercise, UsdaFood
@@ -1130,7 +1131,8 @@ def test_a_null_input_is_taken_as_left_out(http):
 
 def test_both_count_toward_the_read_limit_and_tried_names_no_value(http):
     token = sign()
-    account = ok(http, token, "whoami")["account_id"]
+    ok(http, token, "whoami")
+    account = account_id_of(token)
     assert {"what_is_logged", "get_data"} <= set(mcp_server.READ_FUNCTIONS)
     ok(http, token, "get_data", {"area": "food", "filters": {"meal": "lunch"}, "group_by": ["meal"],
                                  "totals": {"kcal": ["sum"]}})
@@ -1146,7 +1148,8 @@ def test_both_count_toward_the_read_limit_and_tried_names_no_value(http):
 
 def test_the_answers_through_mcp_are_the_services_own(http):
     token = sign()
-    account = ok(http, token, "whoami")["account_id"]
+    ok(http, token, "whoami")
+    account = account_id_of(token)
     full(account)
     assert ok(http, token, "what_is_logged") == services.what_is_logged(account)
     for area in data_service.AREAS:
