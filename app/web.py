@@ -577,6 +577,7 @@ LOOK_ROWS = (
     ("cards", "When a card comes", {"always": ("Always", "After you log, and when an answer has something to draw."),
                                     "questions": ("With an answer", "No card comes after you log."), "never": ("Never", "Your AI answers in words alone.")}))
 LOOK_BACK = "standard-look"  # what the button that puts every choice back asks
+LOOK_OFF = "own-look-off"  # and the one that takes off a look in their own words alone
 LOOK_ERROR = "Your look was not saved. Choose from what is shown, then save again."
 LOOK_EMPTY = "Leave at least 1 on the card."
 # What the cards say for a refusal, in the page's own words, by the refusal's code (update_settings and
@@ -2659,10 +2660,10 @@ def record_look(user_id: int, example: bool = False) -> look.Look:
         return looks.on_pages(s, user_id, example)
 
 
-def wants_and_look(user_id: int) -> tuple[kept_wants.Wants, look.Look]:
-    """A person's answers and their quick look in one read, for Settings, which draws both."""
+def wants_and_look(user_id: int) -> tuple[kept_wants.Wants, look.Look, bool | None]:
+    """A person's answers, their quick look, and how it is with one in their own words (own_looks.fits), in one trip for Settings."""
     with db.new_session() as s:
-        return looks.beside(s, user_id)
+        return *looks.beside(s, user_id), own_looks.fits(s, user_id)
 
 
 def look_rows(held: look.Look, refused: str | None = None) -> list[dict]:
@@ -2679,6 +2680,8 @@ def look_sent(form, follows) -> dict:
     asked = str(form.get("of_look") or "")
     if asked == LOOK_BACK:
         return {"standard": True}
+    if asked == LOOK_OFF:
+        return {"own": {}, "new": True, "keep": True}
     if asked == "hide":
         shown = [str(word) for word in form.getlist("shown")]
         out = {"show": shown, "hide": [word for word in follows if word not in shown]}
@@ -2784,7 +2787,7 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                    or delete_confirm_error or questions_error or answers_refused is not None or look_refused is not None)
     # The erase is offered while box 2 is given, and after it while anything it erases is still there.
     health_held = given["health"] is not None or await _db(holds_health_data, user.id)
-    in_use, (asked, held) = users.units_for(user), await _db(wants_and_look, user.id)
+    in_use, (asked, held, own_fits) = users.units_for(user), await _db(wants_and_look, user.id)
     saved = request.query_params.get("saved")
     saved_card = SETTINGS_CARDS[saved] if saved in SETTINGS_SAVED and not refused else None
     return page(request, "settings.html", status_code=status_code, user=user, cards=SETTINGS_CARDS,
@@ -2802,6 +2805,7 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 questions_on=await _db(suggests_questions, user.id),
                 questions_error=questions_error,
                 look=held, look_rows=look_rows(held, look_refused), look_refused=look_refused, look_back=LOOK_BACK,
+                look_off=LOOK_OFF, own_fits=own_fits, won_over=looks.WON_OVER if own_fits is not None else (),
                 look_error=None if look_refused is None else LOOK_EMPTY if look_refused == "hide" else LOOK_ERROR,
                 look_lifted=held.colour is not None and look.lifted(held.colour),
                 asked_rows=question_rows(asked, answers_refused),

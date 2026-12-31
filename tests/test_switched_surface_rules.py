@@ -423,7 +423,7 @@ def form_pages(client, token) -> dict:
     entry = ok(call(client, token, "log", kind="bodyweight", details={"kg": 80, "mode": "reading"}))["id"]
     ok(call(client, token, "log", kind="lifts", parts=[{"movement": "Bench Press", "weight_kg": 60, "reps": 5}]))
     food = ok(call(client, token, "save_food", name="Roti", serving_label="1 roti", kcal_per_serving=120))["id"]
-    fill = {"date": DAY.isoformat(), "kind": "bodyweight", "entry_id": entry, "food_id": food, "lift": "Bench Press"}
+    fill = {"date": DAY.isoformat(), "kind": "bodyweight", "entry_id": entry, "food_id": food, "lift": "Bench Press", "file": "a-sheet-or-a-picture-is-no-page.css"}
     out = {}
     for route in client.app.routes:
         if "GET" not in (getattr(route, "methods", None) or ()) or getattr(route.endpoint, "needs", None) is None:

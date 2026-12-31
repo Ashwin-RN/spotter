@@ -10,7 +10,7 @@ from jinja2 import ChoiceLoader, DictLoader
 from app import db, own_look_page, services, web
 from app.look_store import PersonLook
 from app.services import looks
-from tests.test_look_pages import GREEN, pick, site  # noqa: F401 - site is a fixture
+from tests.test_look_pages import GREEN, pick, send, site  # noqa: F401 - site is a fixture
 from tests.test_rebirth_memory import ok, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -218,3 +218,62 @@ def test_food_as_a_dial_is_drawn_as_one(full):
     assert 'class="dial"' not in page(client)
     wear(person, {"forms": {"food": "dial"}})
     assert 'class="dial"' in page(client)
+
+
+# ================================================================ Settings, the way back
+
+def rows_of(client):
+    """{a row of Your look: what it is set to}"""
+    panel = re.search(r'aria-labelledby="look-title">.*?</section>', client.get("/settings").text, re.DOTALL)[0]
+    return {name: re.sub(r"<[^>]+>", "", words) for name, words in re.findall(r"<summary><span>([^<]+)</span>\s*<em>(.*?)</em>", panel, re.DOTALL)}
+
+
+WON = {"Colour", "The day so far", "After you log"}
+
+
+def test_settings_says_nothing_of_a_look_they_do_not_have(site):  # noqa: F811
+    client, _ = site
+    rows = rows_of(client)
+    assert WON < {*rows} and "Your own look" not in {*rows, *rows.values()} and "own-look-off" not in client.get("/settings").text
+
+
+def test_a_look_on_has_a_row_and_the_rows_it_wins_over_say_so(site):  # noqa: F811
+    client, person = site
+    pick(person, colour=GREEN, cards="questions")
+    before = rows_of(client)
+    wear(person, PAPER)
+    rows = rows_of(client)
+    assert next(iter(rows.items())) == ("Your own look", "On")
+    assert rows == {"Your own look": "On", **before, **dict.fromkeys(WON, "Your own look")}
+    assert client.get("/settings").text.count("Your own look decides this.") == 3
+
+
+def test_taking_it_off_leaves_every_quick_choice_and_1_step_back(site):  # noqa: F811
+    client, person = site
+    pick(person, colour=GREEN)
+    before = rows_of(client)
+    wear(person, PAPER)
+    assert "saved=look" in send(client, "own-look-off").headers["location"]
+    assert rows_of(client) == before and OURS.findall(page(client)) == ["/settings/look/2ec27e.css"]
+    ok(looks.set_look(person, {"back": True}, "claude"))
+    assert sheet_of(client).endswith(own_look_page.page(PAPER).name + ".css")
+
+
+def test_the_standard_look_takes_off_both(site):  # noqa: F811
+    client, person = site
+    wear(person, PAPER)
+    send(client, "standard-look")
+    assert OURS.findall(page(client)) == [] and "Your own look" not in rows_of(client) and 'value="standard-look"' not in client.get("/settings").text
+
+
+@pytest.mark.parametrize("broken", ["{not a look", '{"letters": "wingdings"}', '["a list"]', "null"])
+@pytest.mark.parametrize("asks", ["own-look-off", "standard-look"])
+def test_a_look_that_cannot_be_drawn_still_has_both_ways_back(site, broken, asks):  # noqa: F811
+    client, person = site
+    wear(person, PAPER)
+    with db.new_session() as s:
+        s.execute(PersonLook.__table__.update().values(look=broken))
+        s.commit()
+    assert rows_of(client)["Your own look"] == "Cannot be drawn"
+    assert "saved=look" in send(client, asks).headers["location"]
+    assert "Your own look" not in rows_of(client) and OURS.findall(page(client)) == []

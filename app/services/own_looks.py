@@ -13,6 +13,8 @@ worn(s, user_id) -> dict | None
 now(s, user_id, example=False) -> dict | None
     The same look by its choices, for a page of their record: None where they have none, and {} for one that no longer passes. example: the
     one last shown, for the page behind an example's link.
+fits(s, user_id) -> bool | None
+    For Settings, which never wears one: whether the look they have passes the rules as they are now. None where they have none.
 page_of(s, user_id, name) -> Page | None
     What a page of theirs wears, by the name in its sheet's address: of the look now or of the example, and nobody else's.
 kept(s, user_id) -> list[tuple[str, str]]
@@ -84,6 +86,11 @@ def now(s, user_id: int, example: bool = False) -> dict | None:
     row = _row(s, user_id)
     text = row and (row.shown if example else row.look)
     return None if text is None else own_look.checked(_read(text))[0]
+
+
+def fits(s, user_id: int) -> bool | None:
+    look = now(s, user_id)
+    return None if look is None else bool(look)
 
 
 def page_of(s, user_id: int, name: str) -> own_look_page.Page | None:
