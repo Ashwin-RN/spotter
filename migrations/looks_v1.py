@@ -15,4 +15,5 @@ def tables(metadata, instant):
         sa.Column("shown", sa.Text),  # the example last shown, not kept. null: none
         sa.Column("rules", sa.Integer),  # the number of the rules that look, the look now, passed. null: it is Spotter's own
         sa.Column("at", instant, nullable=False),  # when the row was last written
+        sa.CheckConstraint("rules BETWEEN 1 AND 1000", name="rules"),  # as attempts: a number of Spotter's own, from 1 up by 1
         sa.Index("uq_person_look_user_id", "user_id", unique=True)),)

@@ -68,6 +68,17 @@ def test_0045_does_not_go_down_over_a_look(base, held):
     assert "101820" not in str(stopped.value) and _dump(engine) == kept
 
 
+def test_the_number_of_the_rules_is_from_1_to_1000_or_none(base):
+    config, engine = base
+    command.upgrade(config, UP)
+    for wrong in (-1, 0, 1001):
+        with pytest.raises(IntegrityError, match="CHECK"):
+            put(engine, look=LOOK, rules=wrong)
+    put(engine, look=LOOK, rules=1000)
+    put(engine, user_id=2, look=LOOK, rules=None)
+    assert 1 <= own_look.RULES <= 1000
+
+
 def test_a_person_has_1_row_and_nobody_has_one_with_no_account(base):
     config, engine = base
     command.upgrade(config, UP)
