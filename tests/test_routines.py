@@ -691,7 +691,7 @@ def test_with_deleting_off_a_routine_s_delete_is_not_allowed_and_nothing_is_dele
     made = save(account)
     set_switch(account, "log")
     refused = failed(http, token, "delete_entry", {"kind": "routine", "entry_id": made["id"]})
-    assert refused["error"] == "not_allowed" and refused["message"] == "This account lets Claude read and log, not delete."
+    assert refused["error"] == "not_allowed" and refused["message"] == "This account lets the assistant read and log, not delete."
     assert table()[0]["deleted_at"] is None
     assert ok(http, token, "save_routine", {"name": "Pull day", "lifts": [lift("Barbell Row")]})["created"] is True
 

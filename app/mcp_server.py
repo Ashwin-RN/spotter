@@ -229,9 +229,9 @@ CARD_PAGES = (
      card_page.ANSWER_ADDRESS, card_page.ANSWER_OLDER, card_page.ANSWER_PAGE))
 
 
-NOT_ALLOWED_MESSAGES = {"log": "This account lets Claude read and log, not delete."}
+NOT_ALLOWED_MESSAGES = {"log": "This account lets the assistant read and log, not delete."}
 # The one text in Spotter that sends a person to a page: only they can change what Claude may do.
-NOT_ALLOWED_FIX = "The person can change what Claude may do on the Settings page."
+NOT_ALLOWED_FIX = "The person can change what the assistant may do on the Settings page."
 # A suspended account's answer to every call (owner-accounts.md, decision 14): its own code, so the owner can find these
 # calls, and a fix that says there is nothing to retry, since the instructions say nothing of it. The owner's reason is
 # never in it (decision 18).

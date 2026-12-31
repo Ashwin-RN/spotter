@@ -1105,7 +1105,7 @@ def test_can_and_cant_states_the_limit_the_delete_consent_and_that_an_edit_keeps
     text = " ".join(CAN_AND_CANT.read_text(encoding="utf-8").split())
     assert f"at most {services.WRITE_LIMIT} writes in any {services.WRITE_WINDOW_MINUTES} minutes" in text
     assert "a refused one too" in text  # refused writes count against the limit
-    assert "Claude can delete unless the person has turned deleting off in Settings" in text  # switch: was "only when"
+    assert "The assistant can delete unless the person has turned deleting off in Settings" in text  # switch: was "only when"
     assert "An edit keeps the values from before it: `restore_entry` with `undo_edit` brings them back." in text
 
 
@@ -1765,7 +1765,7 @@ def test_the_switch_gates_every_function_as_the_contract_says(http, monkeypatch,
         else:
             assert name not in received, (level, name)  # refused before the service
             assert error == {"error": "not_allowed", "message": mcp_server.NOT_ALLOWED_MESSAGES[level],
-                             "fix": "The person can change what Claude may do on the Settings page.",
+                             "fix": "The person can change what the assistant may do on the Settings page.",
                              "links": {"settings": links.page("settings")}}, (level, name)
 
 
@@ -1789,7 +1789,7 @@ def test_delete_is_refused_at_log_and_the_entry_stays(http):
     logged = ok(http, token, "log", {"kind": "bodyweight", "details": {"kg": 80}})
     set_switch(one_user().id, "log")  # switch decision 2: a new account starts at log_delete
     error = failed(http, token, "delete_entry", {"kind": "bodyweight", "entry_id": logged["id"]})
-    assert error["error"] == "not_allowed" and error["message"] == "This account lets Claude read and log, not delete."
+    assert error["error"] == "not_allowed" and error["message"] == "This account lets the assistant read and log, not delete."
     with db.session_scope() as session:
         assert session.get(Bodyweight, logged["id"]).deleted_at is None
     set_switch(one_user().id, "log_delete")
@@ -1990,7 +1990,7 @@ def test_can_and_cant_states_the_macros_the_portion_the_meal_and_the_photo_line(
     text = " ".join(CAN_AND_CANT.read_text(encoding="utf-8").split())
     assert PHOTO_LINE in text
     for words in ("`protein_g`, `carbs_g` and `fat_g`", "never 0 g", "`macros_estimated`",
-                  "left out, they count as Claude's estimate", "An estimate needs `portion`",
+                  "left out, they count as the assistant's estimate", "An estimate needs `portion`",
                   "the fix says to ask the person once", "`save_food` with `items` saves a meal of 2 to 30 foods",
                   "never an estimate", "logged by its id with servings, as one saved food", "`protein_target_g`",
                   "`carbs_target_g`", "`fat_target_g`", "set with `update_settings`", "`entries_without`"):
@@ -2599,7 +2599,7 @@ def test_no_entry_a_new_chat_lists_names_one_of_the_five(http):
 MEAL_SENTENCE = "Send the meal the person named for a food; with none named, leave it out. Never ask which meal."
 MEAL_FIELD = ('breakfast, lunch, dinner or snack. Send the meal the person named for this food, such as lunch for '
               '"had a salad at lunch". With none named, leave it out: Spotter picks it from their clock.')
-MEAL_DOC = ("**The meal.** Claude passes the meal the person named for a food, and never asks. Otherwise Spotter "
+MEAL_DOC = ("**The meal.** The assistant passes the meal the person named for a food, and never asks. Otherwise Spotter "
             "picks it from the person's own clock: 04:00 to 11:00 breakfast, 11:00 to 16:00 lunch, 16:00 to 22:00 "
             "dinner, otherwise snack (22:00 to 04:00, so half past midnight is a snack, not breakfast).")
 
@@ -2695,7 +2695,7 @@ def test_can_and_cant_states_the_goal_kinds_the_trends_and_the_settings_clicks()
                   "food logged on at least 14 of the last 21 days", "7,700 kcal a kg",
                   "it never sets the calorie target", "When a goal may be reached",
                   "a day further off than twice the history",
-                  "the person's own clicks on Settings", "No function does either", "Claude never offers to do them",
+                  "the person's own clicks on Settings", "No function does either", "The assistant never offers to do them",
                   "finds no account", "no account is made from it",
                   "`too_many_reads`", "`get_trends`", "`get_goals`"):
         assert words in text, words
@@ -2704,24 +2704,24 @@ def test_can_and_cant_states_the_goal_kinds_the_trends_and_the_settings_clicks()
     # The function table: one row each, in order, and none for an older name; then the claude_can table's setting log.
     assert [r for r in rows if r in {*FUNCTIONS, *LISTED}] == [*LISTED, "log"]
     # switch decision 1: two settings, the default first, and no row for read
-    settings = lines[lines.index("`whoami` reports `claude_can`, the person's setting for what Claude may do:"):]
+    settings = lines[lines.index("`whoami` reports `claude_can`, the person's setting for what the assistant may do:"):]
     assert [line for line in settings if re.match(r"\| `(read|log|log_delete)`", line)] == [
         "| `log_delete` (the default) | Everything, `delete_entry` too. |", "| `log` | Everything except `delete_entry`. |"]
 
 
 def test_can_and_cant_lists_every_function_once_in_order_and_counts_none(http):
-    """The first table under "What Claude may do" has one row a function, in the published order, and the sentence
+    """The first table under "What the assistant may do" has one row a function, in the published order, and the sentence
     above it holds no number (tidy.md item 4). It stops at that table: the claude_can table after it has rows of the
     same shape."""
     lines = CAN_AND_CANT.read_text(encoding="utf-8").splitlines()
-    section = lines[lines.index("## What Claude may do") + 1:]
+    section = lines[lines.index("## What the assistant may do") + 1:]
     start = next(i for i, line in enumerate(section) if line.startswith("|"))
     table = list(itertools.takewhile(lambda line: line.startswith("|"), section[start:]))
     rows = [re.match(r"\| `([a-z_]+)` \| ", line).group(1) for line in table[2:]]
     offered = [t["name"] for t in tool_list(http, sign())]
     assert rows == LISTED and set(rows) == set(offered) and len(rows) == len(offered)
     sentence = " ".join(line for line in section[:start] if line.strip())
-    assert sentence == ("Claude may call these functions, and nothing else. In the list it reads at the start, `write_log`, "
+    assert sentence == ("The assistant may call these functions, and nothing else. In the list it reads at the start, `write_log`, "
                         "`read_log`, `get_figures` and `guide` stand in full, and each of the others is a line, with its "
                         "page in `guide`:"), sentence
     assert not re.search(rf"\b{NUMBER}\b", sentence, re.IGNORECASE), sentence
@@ -3163,7 +3163,7 @@ def test_can_and_cant_states_the_import_as_built():
                   f"| Rows a call | {imports.ROWS[0]} to {imports.ROWS[1]} |",
                   "| Sets and food entries a call | 1,000 at most, together |",
                   "| Imported rows in any 24 hours | 50,000 written, deleted ones counted,", "166 days",
-                  "They can be wrong. \"Squat (Barbell)\" is read as Back Squat.", "Claude cannot undo an import as a whole. The person can,",
+                  "They can be wrong. \"Squat (Barbell)\" is read as Back Squat.", "The assistant cannot undo an import as a whole. The person can,",
                   "remembered by its own content and date", "it comes back on its first day",
                   "If they edit it, delete it, and the same file is sent again, it comes back too",
                   "a later export holds fewer entries for that first day",
@@ -3174,12 +3174,12 @@ def test_can_and_cant_states_the_import_as_built():
                   "food alone needs none", "A unit sent that no row needs is taken.",
                   "A row the rules refuse fails alone, and the other rows go in.",
                   "refused whole before Spotter reads it: nothing is written. It still counts toward the write limit.",
-                  "What Claude reads does not mark an imported food entry as imported",
+                  "What the assistant reads does not mark an imported food entry as imported",
                   "The export does: `food_entries.csv` says `import`.",
                   # Fix round 2 on 9052e73: what the long rule said, kept here beside the function's description.
                   "The server instructions carry only the guards", "Rows go oldest first, with one day's rows of a "
                   "kind in the same call", "none is left out for its age.",
-                  "Claude asks the person once per name which listed name it is, whether to keep it as their own "
+                  "the assistant asks the person once per name which listed name it is, whether to keep it as their own "
                   "exercise, or whether to leave it out.",
                   "It never leaves a lift out without saying so.", "From a phone's health store, one value a day",
                   "such as Breakfast from the old app",
@@ -3193,10 +3193,10 @@ def test_can_and_cant_states_the_import_as_built():
                   "A timestamp with its own offset, such as +05:30, keeps its own date, and so does a plain date: "
                   "neither moves.",
                   "They also run out first for lifting sent with one item a set and more than 5 sets a session.",
-                  "Claude asks the person once which meal such totals go under. Logging food never asks which meal.",
-                  "never estimated for an import. A food entry with no calories is left out, and Claude tells the "
+                  "the assistant asks the person once which meal such totals go under. Logging food never asks which meal.",
+                  "never estimated for an import. A food entry with no calories is left out, and the assistant tells the "
                   "person how many.",
-                  "When the export does not say which unit it uses, Claude asks the person. One call names one unit "
+                  "When the export does not say which unit it uses, the assistant asks the person. One call names one unit "
                   "for each quantity: rows in another unit go in a separate call."):
         assert words in text, words
     assert (imports.ITEMS_MAX, imports.IMPORT_LIMIT, imports.IMPORT_HOURS) == (1_000, 50_000, 24)

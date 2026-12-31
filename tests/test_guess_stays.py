@@ -56,7 +56,7 @@ def test_a_meal_with_a_guess_in_it_is_one_and_so_is_each_entry_logged_from_it(ui
     [entry] = out["entries"]
     assert (entry["kcal"], entry["source"], *marks(entry)) == (1200, "saved_food", True, True)
     assert "Usual lunch, 1,200 kcal, saved food, estimate. Day total 1,200 kcal, 1,200 kcal of it estimated." in out["summary"]
-    assert out["note"].startswith("1 entry is Claude's estimate")
+    assert out["note"].startswith("1 entry is the assistant's estimate")
     assert day(uid)["food"]["estimated_kcal"] == 1200
 
 

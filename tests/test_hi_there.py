@@ -83,7 +83,7 @@ SECTION = """## A new person
 - The answer to the first entry ever logged carries `first_log`, once: it offers to set Spotter up, or a
   first goal when every question was already asked, and says that past history can be brought in from another app.
 - While nothing is logged, `whoami` carries `new_account_note`: no live entry, no saved food and no open goal.
-- Claude then gives the person `links.hi_there` once, last in the reply.
+- The assistant then gives the person `links.hi_there` once, last in the reply.
 - The link is a short read: what to say on a first day, how to fix a mistake and how to bring history over. It has
   nothing to fill in.
 - The note goes after the first entry, saved food or open goal. It comes back if the account is emptied again.
@@ -93,20 +93,20 @@ SETTING_UP = """## Setting up
 
 - It takes one line to any AI that has Spotter: "Set up Spotter with me, and use it for my diet and exercise in
   all our chats."
-- Claude asks 3 open questions in one message: what they work towards, what to always keep in mind, and what
+- The assistant asks 3 open questions in one message: what they work towards, what to always keep in mind, and what
   their usual week looks like. A number and a date is kept as a goal, any other thing they work towards as a
   note of kind aim, what to keep in mind as a limit, their week as a fact.
 - `update_settings` takes `towards`: their goals and aims as `goal:3` or `note:12`, the most important first.
   Those named go first, and the rest keep their order after them, so one name puts it first at any time. One
   that is not theirs, is closed or is no aim is refused by name, and nothing is written. With notes off or
   private it takes goals alone.
-- Then Claude says what was kept, and asks the picks, which decide what Spotter adds and never what the person
+- Then the assistant says what was kept, and asks the picks, which decide what Spotter adds and never what the person
   asks for: whether a next step in training is suggested (`next_step`), how detailed answers are (`detail`),
   and how a missed target comes up (`missed`).
 - While one was never asked, or no time zone is set, `whoami` carries `setup`: `missing`, `how`, the open
   questions in `first`, and each pick with its choices in `questions`. Each can be skipped, and a skip is not
   asked again, by any AI. A skip takes back no order they gave.
-- Claude asks when the person greets Spotter or asks to set it up, and offers it once with the first entry.
+- The assistant asks when the person greets Spotter or asks to set it up, and offers it once with the first entry.
 - Never asked: an injury, a medicine, age or sex. Today's weight only for a weight goal.
 - `update_settings` saves the answers, null for a skip, and changes one at any time. `whoami` reads the picks
   back as `wants`. The call that settles the last one carries `offer`, a first goal, while no goal is open.
@@ -967,7 +967,7 @@ def test_the_new_texts_are_the_contracts_and_none_says_page_or_form(http):
     schema = tool["outputSchema"]
     doc = read_resource(http, token, "spotter://can-and-cant")["text"]
     section = doc[doc.index("## A new person"):doc.index("## Setting up")].rstrip() + "\n"
-    setting_up = doc[doc.index("## Setting up"):doc.index("## What Claude may do")].rstrip() + "\n"
+    setting_up = doc[doc.index("## Setting up"):doc.index("## What the assistant may do")].rstrip() + "\n"
     who = whoami(http, token)
     texts = {"note": who["new_account_note"], "how": who["setup"]["how"],
              "link": schema["$defs"]["NotesLinks"]["properties"]["hi_there"]["description"],
@@ -992,8 +992,8 @@ def test_the_new_texts_are_the_contracts_and_none_says_page_or_form(http):
     assert NOTE_SENTENCE not in tool["description"] and SENTENCE not in tool["description"]
     assert SETUP_OFFER == agent_text.FIRST_LOG_QUESTIONS and SETUP_OFFER not in texts["note"]  # first_log makes the offer
     assert doc.index("## What \"today\" means") < doc.index("## A new person") < doc.index("## Setting up") \
-        < doc.index("## What Claude may do")
-    assert re.search(r"\n\n## Setting up\n\n", doc) and "\n\n## What Claude may do" in doc
+        < doc.index("## What the assistant may do")
+    assert re.search(r"\n\n## Setting up\n\n", doc) and "\n\n## What the assistant may do" in doc
     cannot = doc[doc.index("## What it cannot tell you"):doc.index("## Duplicates")]
     assert cannot.split("\n\n")[1].startswith(CANNOT_LINE + "\n") and "sleep" not in cannot and tr.check(CANNOT_LINE, tr.DOC) == []
     assert "hi_there" in schema["$defs"]["NotesLinks"]["required"]
