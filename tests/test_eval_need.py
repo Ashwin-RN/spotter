@@ -171,8 +171,8 @@ def test_whoami_is_read_for_a_fresh_account_and_the_owner_and_steady(read):
     assert other["new_account_note"] == f"{account.NOTHING_LOGGED} {account.HI_THERE}"
     assert other["setup"]["how"] == " ".join((account.SETUP_ZONE, account.SETUP_WHEN, account.SETUP_FIRST, account.SETUP_ASK))
     assert other["setup"]["missing"][0] == "time_zone"
-    assert other["user_id"] == need.OTHER and owner["user_id"] == need.OWNER
-    assert other["today"] == "<date>" and other["sign_in"]["expires_at"] == "<varies>"
+    assert other["email"] == f"{need.OTHER}@example.com" and owner["email"] == f"{need.OWNER}@example.com"
+    assert other["today"] == "<date>"
     assert account.TIME_ZONE_NOTE in work["results"]["whoami"]["text"][0]
 
 

@@ -210,7 +210,7 @@ def dump(tree: Path, out: Path) -> None:
         if address == f"{ISSUER}/oauth2/userinfo":
             token = (headers or {}).get("Authorization", "").removeprefix("Bearer ")
             subject = jwt.decode(token, options={"verify_signature": False})["sub"]
-            return {"sub": subject, "email": "need@example.com", "name": "Need"}
+            return {"sub": subject, "email": f"{subject}@example.com", "name": "Need"}
         raise OSError(f"the surface dump fetched an address outside the fake provider: {address}")
 
     def rpc(client, method: str, subject: str, params: dict | None = None) -> dict:
