@@ -1474,7 +1474,8 @@ def test_the_export_has_a_file_of_the_versions_with_the_values_as_json_and_no_hi
     assert values[2]["name"] == "roti" and values[2]["kcal_per_serving"] == 250
     assert json.loads(versions()[0].before)["dedupe_key"] == was["dedupe_key"]  # kept in the row, left out of the file
     readme = " ".join(exported["files"]["README.txt"].split())
-    assert ("held before each edit or undo, and an exercise or a name of your own: kind and entry_id name it, "
+    assert ("held before each edit or undo, an exercise or a name of your own, something you take or follow, "
+            "and a time you took it: kind and entry_id name it, "
             "by says who changed it (web or claude), why is edit or undo, and before holds the values as JSON: "
             "an exercise and an activity by name, a saved food by its id in saved_foods.csv. The newest "
             "10 are kept for each, for 90 days") in readme
