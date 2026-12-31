@@ -281,7 +281,8 @@ def test_nothing_is_drawn_outside_and_every_picture_has_its_words(groups):
     assert not re.search(r" style=|<script", ET.tostring(root, "unicode"))
 
 
-def test_the_stylesheet_has_the_height_the_drawing_has(css):
+def test_the_stylesheet_has_the_height_the_drawing_has():
+    css = Sheet((CSS_PATH.parent / "site" / "signed-in.css").read_text(encoding="utf-8"))  # the link's page loads this one
     assert css.value(".strip-line.plot", "height") == f"{H}px"
 
 
