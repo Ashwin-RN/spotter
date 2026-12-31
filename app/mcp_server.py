@@ -3097,8 +3097,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await _resource(functools.partial(agent_text.CAN_AND_CANT.read_text, encoding="utf-8"))
 
     def card_pages(name: str, title: str, what: str, today: str, older: str, page: str) -> None:
-        """One card's page, at today's address and at any older build's, so the cards of an old chat still draw after a release."""
-        says = dict(title=title, description=what, mime_type=APP_MIME_TYPE, meta={"ui": {"prefersBorder": False}})
+        """One card's page, at today's address and at any older build's, so the cards of an old chat still draw after a release.
+        Its home is the site, and it asks no outside address for anything."""
+        says = dict(title=title, description=what, mime_type=APP_MIME_TYPE, meta={"ui": {
+            "prefersBorder": False, "domain": settings.site_origin, "csp": {"connectDomains": [], "resourceDomains": []}}})
 
         @server.resource(today, name=name, **says)
         async def drawn_now() -> str:

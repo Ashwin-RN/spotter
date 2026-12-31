@@ -6257,9 +6257,10 @@ def sitemap_text(origin: str) -> str:
 
 
 def listing_routes(settings: Settings) -> list[Route]:
-    """/robots.txt always, and /sitemap.xml when there is a site address (without one, the fallback's 404). Both are
-    built once from settings.site_origin, never from the request's host. The page header, no session, no database,
-    no page limit, in every arm of main.create_app. Not in routes(): its rows are pinned (test_hi_there.py)."""
+    """/robots.txt always, /sitemap.xml when there is a site address, and OpenAI's token as it was set, when it was (without
+    one, the fallback's 404). The first two are built once from settings.site_origin, never from the request's host. The page
+    header, no session, no database, no page limit, in every arm of main.create_app. Not in routes(): its rows are pinned
+    (test_hi_there.py)."""
     origin = settings.site_origin
     header = [Middleware(SecurityHeaders, headers=headers_for(settings))]
     robots = robots_text(origin)
@@ -6275,4 +6276,9 @@ def listing_routes(settings: Settings) -> list[Route]:
             return Response(sitemap, media_type="application/xml")
 
         built.append(Route("/sitemap.xml", sitemap_page, methods=["GET"], middleware=header))
+    if settings.openai_challenge is not None:
+        async def challenge_page(request: Request) -> Response:
+            return Response(settings.openai_challenge, media_type="text/plain")  # no secret: the page is there to show it
+
+        built.append(Route("/.well-known/openai-apps-challenge", challenge_page, methods=["GET"], middleware=header))
     return built

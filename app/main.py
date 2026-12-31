@@ -19,7 +19,7 @@ page limit, and neither writes a call-log row. Each app holds its /ready answer 
 check runs at a time (security-edge.md, decision 3), so a flood of /ready costs one database check a hold.
 
 The session cookie is attached only to the web routes, so /mcp and /.well-known/ never read or set it.
-/robots.txt and /sitemap.xml (web.listing_routes) come after the web routes in both arms, with no session either.
+/robots.txt, /sitemap.xml and OpenAI's token (web.listing_routes) come after the web routes in both arms, with no session either.
 Last of all, web.fallback at "/": /mcp, /.well-known and anything under them go to the MCP app as before,
 and every other path no route answered gets the designed 404 page with the page header.
 
@@ -660,7 +660,7 @@ def create_app(settings: Settings, fetch: FetchJson = fetch_json) -> Starlette:
         routes=[
             *up,
             *web.routes(settings, admission),
-            *web.listing_routes(settings),  # /robots.txt and /sitemap.xml
+            *web.listing_routes(settings),  # /robots.txt, /sitemap.xml and OpenAI's token
             # Last: the MCP app answers /mcp and the protected-resource metadata under /.well-known/; every
             # other path no route answered gets the 404 page.
             Mount("/", app=web.fallback(settings, mcp_app)),
