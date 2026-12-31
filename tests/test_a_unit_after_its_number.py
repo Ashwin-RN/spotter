@@ -1,8 +1,8 @@
 """A unit stands right after its number, as the person said it, and after 1 with its plural s off. The × stands before a thing: "6 min", "1 session", "1 × tablet"
-(formatting.of_so_many, amounts.a_unit). Every name is made up. No network; in-process clients only."""
+(formatting.of_so_many, amounts.unit_of). Every name is made up. No network; in-process clients only."""
 import pytest
 
-from app import formatting
+from app import db, formatting
 from app.services import set_goal, things
 from tests.signed_in import text
 from tests.test_a_pill_on_a_card import one, row_of, taken
@@ -45,6 +45,25 @@ def test_a_thing_tracked_in_sessions_says_1_session(chat):
     aim(chat, "Zorbing", "3 sessions a week")
     assert part(chat, **taken("Zorbing", 1, "session"))["answer"]["words"] == "1 session"
     assert "This week 1 session" in text(main_of(page_of(chat.client, "/tracked"))) and "1 sessions" not in page_of(chat.client, "/tracked")
+
+
+def test_the_same_unit_is_said_1_way_wherever_it_stands(chat):
+    """The AI sends the word for 1, and they keep the thing in the word they said."""
+    for name, low, said in (("Zorbing", "3 sessions a week", "2 sessions"), ("Quellium", "3 katori a day", "2 katori")):
+        aim(chat, name, low)
+        card = sent(chat, **taken(name, 2, low.split()[1].removesuffix("s")))
+        assert card["parts"][0]["answer"]["words"] == said and f"Logged {name}, {said}," in str(chat.said)
+        assert rows(chat.uid)[name].now["words"] == said
+        assert f"{said} {name}" in text(main_of(page_of(chat.client, f"/day/{ago(0)}"))).replace("\u00a0", " ")
+
+
+def test_another_name_of_the_thing_is_said_in_its_unit_too(chat):
+    aim(chat, "Zorbing", "3 sessions a week")
+    chat.send(**taken("Zorbing", 1, "session"))
+    with db.session_scope() as s:
+        own, kept = (things.find(s, chat.uid, "Zorbing", sort) for sort in (things.OWN, things.SUBSTANCE))
+        assert things.add_name(s, own, "Rolling")[1] is None and kept.name == "Zorbing"
+    assert part(chat, **taken("Rolling", 2, "session"))["answer"]["words"] == "2 sessions"
 
 
 def test_a_tablet_is_a_unit_where_it_is_tracked_in_tablets_alone(chat):
