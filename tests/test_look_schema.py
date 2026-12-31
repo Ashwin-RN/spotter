@@ -123,6 +123,7 @@ def test_on_postgres_1_table_is_added_and_nothing_else_is_touched():
         "BEGIN",
         "CREATE TABLE person_look ( id SERIAL NOT NULL, user_id INTEGER NOT NULL, look TEXT, before TEXT, shown TEXT, rules INTEGER, "
         "at TIMESTAMP WITH TIME ZONE NOT NULL, CONSTRAINT pk_person_look PRIMARY KEY (id), "
+        "CONSTRAINT ck_person_look_rules CHECK (rules BETWEEN 1 AND 1000), "
         'CONSTRAINT fk_person_look_user_id_user FOREIGN KEY(user_id) REFERENCES "user" (id) ON DELETE CASCADE )',
         "CREATE UNIQUE INDEX uq_person_look_user_id ON person_look (user_id)",
         "UPDATE alembic_version SET version_num='0045' WHERE alembic_version.version_num = '0044'", "COMMIT"]

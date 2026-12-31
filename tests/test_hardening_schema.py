@@ -185,18 +185,19 @@ CHECKS_IN_0043 = {"ck_target_change_direction"}  # which way the person said a t
 CHECKS_IN_0044 = {"ck_thing_identity", "ck_thing_sort", "ck_thing_followed", "ck_thing_same_as", "ck_thing_name_sort", "ck_amount_holder",
                   "ck_amount_itself", "ck_amount_source", "ck_amount_known", "ck_amount_value", "ck_amount_said_value",
                   "ck_amount_said_per", "ck_plan_goal_thing", "ck_day_fact_thing", "ck_exercise_muscles"}  # what a person takes
+CHECKS_IN_0045 = {"ck_person_look_rules"}  # the number of the rules a look passed
 CHECKS_AT_HEAD = sorted(name for name in {*CHECKS, "ck_lift_set_time_s", "ck_lift_set_distance_m", "ck_lift_set_measure",
                          *CHECKS_IN_0015, *CHECKS_IN_0017, *CHECKS_IN_0018, *CHECKS_IN_0022, *CHECKS_IN_0023,
                          *CHECKS_IN_0024, *CHECKS_IN_0025, *CHECKS_IN_0026, *CHECKS_IN_0027,
                          *CHECKS_IN_0028, *CHECKS_IN_0029, *CHECKS_IN_0030, *CHECKS_IN_0031, *CHECKS_IN_0032, *CHECKS_IN_0034,
-                         *CHECKS_IN_0036, *CHECKS_IN_0037, *CHECKS_IN_0040, *CHECKS_IN_0043, *CHECKS_IN_0044} - CHECKS_GONE_IN_0040
+                         *CHECKS_IN_0036, *CHECKS_IN_0037, *CHECKS_IN_0040, *CHECKS_IN_0043, *CHECKS_IN_0044, *CHECKS_IN_0045} - CHECKS_GONE_IN_0040
                         if name not in OLD_CHECKS)  # 0038 drops theirs
 
 
 def test_the_lists_are_the_contract_s():
     assert len(NUMBER_RULES) == 24 and len(LIST_RULES) == 12 and len(CHECKS) == 39
     assert sorted({t for t, *_ in NUMBER_RULES} | {t for t, *_ in LIST_RULES}) == sorted(REBUILT)
-    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 157
+    assert len(NUMBER_RULES_AT_HEAD) == 26 and len(CHECKS_AT_HEAD) == 158
 
 
 def _checks(connection) -> dict[str, set[str]]:
@@ -221,7 +222,7 @@ def test_every_rule_is_in_the_built_database():
         "fitness_revision", "food_saved", "food_log", "plan_goal", "plan_routine", "plan_program",
         "memory_note", "memory_choice", "exercise", "exercise_alias", "import_batch", "import_item", "import_stage",
         "import_mapping", "import_choice", "import_shape_seen", "import_shape", "import_undo",
-        "import_run", "import_rows", "import_part", "day_fact", "target_change", "person_order", "thing", "thing_name", "amount"}  # 0017's table holds a rule, 0018's two, 0023's writer one and
+        "import_run", "import_rows", "import_part", "day_fact", "target_change", "person_order", "person_look", "thing", "thing_name", "amount"}  # 0017's table holds a rule, 0018's two, 0023's writer one and
     # its reading three, and each table of 0024 to 0028 but measurement_revision, plan_change and memory_revision
     for name in CHECKS_AT_HEAD:
         assert any(name.startswith(f"ck_{t}_") and name in checks[t] for t in checks), name
