@@ -7,18 +7,22 @@ add_name  one more name for a thing.
 join      one thing is read as another from now on, and separate undoes it. It sets same_as and nothing else: no entry, amount or
           name is changed, so nothing is lost by either.
 delete    a thing out of use. Its names stay its own, so making one of that name brings it back.
+twice     two of some things that are read as one: no entry, food or thing ever holds an amount of each. The writer, a join and an
+          undo all keep to it.
+no_way_back   why an undo cannot put a version of a row back, asked before it writes. undo: the last change of a thing, undone.
 in_unit   an amount in another unit of the three that turn into each other. Any other pair is refused, never guessed.
 
 Each works in the caller's transaction, under the person's lock, on that person's rows alone. Each gives (the answer, None) or
 (None, an error of rules.error), and an error has written nothing."""
+from collections.abc import Iterable
 from decimal import Decimal
 
 from sqlalchemy import func, select
 
 from app import db, reading, rules
-from app.fitness_store import PlanGoal
+from app.fitness_store import FoodLog, PlanGoal
 from app.services import common
-from app.thing_store import Amount, Thing, ThingName
+from app.thing_store import Amount, Tally, Thing, ThingName
 from migrations.things_v1 import FOLLOWED, HOLDERS, SORTS, WORDS
 
 SUBSTANCE, OWN = SORTS
@@ -86,6 +90,16 @@ def roots(s, user_id: int) -> dict[int, int]:
     """{each of a person's things: the one it is read as}, by their ids."""
     links = _links(s, user_id)
     return {thing_id: _chain(links, thing_id)[-1] for thing_id in links}
+
+
+def twice(roots: dict[int, int], ids: Iterable[int]) -> tuple[int, int] | None:
+    """The first two of these things that are read as one, or one sent twice, or None. roots: roots()."""
+    seen: dict[int, int] = {}
+    for thing_id in ids:
+        if roots[thing_id] in seen:
+            return seen[roots[thing_id]], thing_id
+        seen[roots[thing_id]] = thing_id
+    return None
 
 
 def named(s, user_id: int, name, sort: str, *, deleted: bool = False) -> Thing | None:
@@ -177,15 +191,15 @@ def _holders(s, user_id: int, ids: set[int]) -> set[tuple]:
         Amount.user_id == user_id, Amount.thing_id.in_(ids)))}
 
 
-def _apart(thing: Thing, into: Thing, why: str) -> tuple[None, dict]:
-    return None, rules.error("cannot_join", f"{rules.quote(thing.name)} and {rules.quote(into.name)} cannot be joined: {why}.",
+def _apart(thing: Thing, into: Thing, why: str) -> dict:
+    return rules.error("cannot_join", f"{rules.quote(thing.name)} and {rules.quote(into.name)} cannot be joined: {why}.",
                              f"Keep them apart. {WROTE_NOTHING}")
 
 
-def join(s, thing: Thing, into: Thing, by: str) -> tuple[Thing | None, dict | None]:
-    """thing, and all that was joined to it, is read as into from now on. Gives thing."""
-    if thing.same_as == into.id:
-        return thing, None
+def _no_join(s, thing: Thing, into: Thing) -> dict | None:
+    """Why thing cannot be read as into, or None."""
+    if thing.deleted_at is not None or into.deleted_at is not None:
+        return _apart(thing, into, "one of them was deleted")
     if thing.sort != into.sort:
         return _apart(thing, into, "one is what a food or a pill holds, and the other is what is taken or done")
     if thing.sort == SUBSTANCE and unit_key(thing.unit) != unit_key(into.unit):
@@ -200,7 +214,15 @@ def join(s, thing: Thing, into: Thing, by: str) -> tuple[Thing | None, dict | No
         return _apart(thing, into, "each has an open target")
     if _holders(s, thing.user_id, moving) & _holders(s, thing.user_id, staying):
         return _apart(thing, into, "one entry holds an amount of each")
-    return _joined_to(s, thing, into.id, by), None
+    return None
+
+
+def join(s, thing: Thing, into: Thing, by: str) -> tuple[Thing | None, dict | None]:
+    """thing, and all that was joined to it, is read as into from now on. Gives thing."""
+    if thing.same_as == into.id:
+        return thing, None
+    err = _no_join(s, thing, into)
+    return (None, err) if err else (_joined_to(s, thing, into.id, by), None)
 
 
 def separate(s, thing: Thing, by: str) -> tuple[Thing, None]:
@@ -226,4 +248,42 @@ def delete(s, thing: Thing, by: str) -> tuple[Thing | None, dict | None]:
     _joined_to(s, thing, None, by)
     thing.deleted_at = db.utcnow()
     s.flush()
+    return thing, None
+
+
+# ---------------------------------------------------------------- undoing a change
+
+def _called(s, row) -> str:
+    """What holds amounts, in the person's words: a food by its description, a time a thing was taken by the thing."""
+    return s.get(Thing, row.thing_id).name if isinstance(row, Tally) else row.description if isinstance(row, FoodLog) else row.name
+
+
+def no_way_back(s, row, values: dict, editor: str = "edit_entry") -> dict | None:
+    """The refusal when a row cannot take a version's values (common.read_version) back, or None. Asked by every undo before it
+    writes, of what its values say of amounts and of a join: what stood then may be what the writer or a join refuses now. editor:
+    the function that changes such a row."""
+    two = twice(roots(s, row.user_id), [one["thing_id"] for one in values["amounts"]]) if values.get("amounts") else None
+    if two:
+        one, other = (rules.quote(s.get(Thing, thing_id).name) for thing_id in two)
+        return rules.error("held_twice", f"This undo would give {rules.quote(_called(s, row))} both {one} and {other}, which are one now.",
+                           f"Nothing was saved. Separate them first, or correct the amount with {editor}.")
+    if isinstance(row, Thing) and values["same_as"] not in (None, row.same_as):
+        return _no_join(s, row, s.get(Thing, values["same_as"]))
+    return None
+
+
+def undo(s, thing: Thing, by: str) -> tuple[Thing | None, dict | None]:
+    """The last change of a thing undone, one step and once, as entries._undo_edit does it for an entry. A join comes back only
+    where join would make it."""
+    version = common.newest_version(s, thing)
+    if version is None:
+        return None, rules.error("nothing_to_undo", f"{rules.quote(thing.name)} has no earlier values kept.", WROTE_NOTHING)
+    if version.why == "undo":
+        return thing, None
+    values = common.read_version(Thing, version)
+    err = no_way_back(s, thing, values)
+    if err:
+        return None, err
+    common.keep_version(s, thing, by, "undo")
+    common.put_back(s, thing, values)
     return thing, None

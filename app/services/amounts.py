@@ -105,7 +105,7 @@ def _worked_out(s, user_id: int, told: Told, count: float) -> tuple[tuple[Thing,
 def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: bool) -> tuple[Wrote | None, dict | None]:
     """The one writer. by: who, for an entry that was there before, and None for a new one. over: whether a figure is replaced, by
     another or by word that none is known. No figure alone never replaces one: it may be only a field nobody filled in."""
-    kept, elsewhere, sent, new = [], [], [], {}
+    kept, elsewhere, sent = [], [], []
     if isinstance(row, Thing) and row.sort != things.OWN:
         return None, rules.error("cannot_hold", f"{rules.quote(row.name)} is held by others and holds nothing itself.",
                                  f"Give what was taken or eaten. {things.WROTE_NOTHING}")
@@ -121,11 +121,11 @@ def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: boo
             return None, err
         sent.append((*found, over and (one.value is not None or one.source == NONE)))
     roots = things.roots(s, row.user_id)
-    for thing, columns, replaces in sent:
-        if roots[thing.id] in new:
-            return None, rules.error("sent_twice", f"{rules.quote(thing.name)} was sent twice.",
-                                     f"Send it once. {things.WROTE_NOTHING}")
-        new[roots[thing.id]] = (thing, columns, replaces)
+    two = things.twice(roots, [thing.id for thing, *_ in sent])
+    if two:
+        return None, rules.error("sent_twice", f"{rules.quote(s.get(Thing, two[1]).name)} was sent twice.",
+                                 f"Send it once. {things.WROTE_NOTHING}")
+    new = {roots[thing.id]: (thing, columns, replaces) for thing, columns, replaces in sent}
     held: dict[int, list[Amount]] = {}
     for amount in amounts_of(s, [row])[row.id]:
         held.setdefault(roots[amount.thing_id], []).append(amount)
