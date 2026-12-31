@@ -753,6 +753,9 @@ Each answer holds after a change of time zone too.
 - **The same food again.** `find_food` with `repeat` true and the saved food's name says whether the
   person logged it in the last 366 days, the serving it was logged on, and the question to ask. With the
   `food_id` the person confirms and `servings`, it gives the kcal at that serving.
+- **The same as an earlier food.** `write_log` takes `like`, that entry's id, and `times`, how much of it, such as 0.5 for
+  half. Spotter copies its numbers, what it holds and what is an estimate, as they stood that day, and works out the part. No
+  number is sent with it but what it holds. `find_food` and `get_data`, area `food`, find the entry by words in its name.
 
 ## Notes on an entry
 

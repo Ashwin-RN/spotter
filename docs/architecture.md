@@ -85,6 +85,7 @@ A short page each: what is running, how it works step by step, why, and how to a
 |---|---|---|
 | read the log, or the write's own answer | an entry's id and revision | edit, delete, restore |
 | `find_food` | a food's id | write it in the log, or save it as part of a meal |
+| `find_food`, or `get_data` with a word of its name | an earlier entry's id | write it again with `like`, and `times` for more or less of it |
 | `get_figures`, goals | a goal's id and revision | `set_goal`, to change it |
 | `get_routines` | a workout's or a program's revision | `save_routine`, `save_program` |
 | `save_routine` | a saved name | `save_program` puts it on a day |
@@ -122,7 +123,8 @@ and `get_data` in 3 areas: `taken`, `amounts` and `things`. The rules are in `ap
 - **No list of vitamins, units or forms.** A name nobody has used works from the first write to the sum. Only mg, mcg and g turn into each other. For any other 2 units Spotter asks
   the assistant what 1 of the new unit is, does the sum itself, and keeps the figure as it was printed.
 - **One reader.** `amounts.load` gives the rows of some days and `amounts.totals` what they come to: the total, how much of it is estimated, and how many entries have no figure. An empty sum is empty, never 0.
-- **What 1 holds is copied, times how many.** A time something was taken gets it from the thing, and a food from its saved food. An amount said
+- **What 1 holds is copied, times how many.** A time something was taken gets it from the thing, and a food from its saved food, or from the
+  earlier entry it is `like`. An amount said
   with that entry stands in its place, for that entry alone. A later change of what 1 holds counts from then on, and moves no earlier entry.
 - **An earlier entry is filled only where it has no figure,** when what 1 holds becomes known by a label, a join or an undo (`amounts.fill`).
   Each one keeps the version before, and the answer names the days.

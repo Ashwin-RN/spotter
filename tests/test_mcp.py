@@ -741,7 +741,7 @@ def test_the_arguments_are_typed_parameters(http):
     assert list(schemas["log_food"]["properties"]) == ["entries", "date", "allow_repeat", "key"]
     assert list(schemas["log_food"]["$defs"]["FoodEntryIn"]["properties"]) == [
         "description", "meal", "kcal", "estimated", "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated",
-        "saved_food_id", "servings", "usda_fdc_id", "grams", "holds", "per", "id"]  # macros-and-asking.md: the five after estimated
+        "saved_food_id", "servings", "usda_fdc_id", "grams", "holds", "per", "id", "like", "times"]  # macros-and-asking.md: the five after estimated
     assert list(schemas["save_food"]["properties"]) == ["name", "serving_label", "kcal_per_serving", "estimated", "grams_per_serving",
                                                         "protein_g_per_serving", "carbs_g_per_serving",
                                                         "fat_g_per_serving", "macros_estimated", "items", "holds", "key"]
