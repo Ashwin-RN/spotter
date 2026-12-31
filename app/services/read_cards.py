@@ -441,7 +441,7 @@ class _Read(_Days):
     def _took(self, some: list) -> dict:
         """How many of 1 thing they took or did, and on which days."""
         held = taken.come_to(self.s, some)
-        return self._line(things.id_of(held.thing), cards._capital(held.thing.name), places.done(held.count, held.one, taken.much(held.count, held.one)),
+        return self._line(things.id_of(held.thing), cards._capital(held.thing.name), places.done(held.count, held.one, held.many),
                           self.log._days(sorted({metrics.on_or_before(e.date, self.today) for e in some})))
 
     def _done(self, thing: pieces.Piece, some: list) -> dict:

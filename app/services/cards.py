@@ -575,7 +575,7 @@ class _Card:
         """(what was taken, its figure, what stands under that, what is next): the amount that stands for it, with how many they took. Or
         how many they took, and that the amount is not known. beside: in a line, whose name stands right by the figure."""
         held = taken.come_to(self.s, found)
-        name, many = _capital(held.thing.name), places.done(held.count, held.one, taken.much(held.count, held.one))
+        name, many = _capital(held.thing.name), places.done(held.count, held.one, held.many)
         if held.of is None or things.id_of(held.of) in self.undrawn:
             return name, many, "", []
         if held.held.value is None:

@@ -117,3 +117,24 @@ def test_at_most_0_draws_what_there_is_as_past_it():
     svg = str(drawn.strip([(5, 0, True, False), (6, 2, True, False)], "a", "b", aim=0, limit=True))
     assert svg.count('class="past"') == 1 and "to-go" not in svg
     assert "past" in str(drawn.strip([], "a", "b", week=(3, 0, False), limit=True)) and "past" not in str(drawn.strip([], "a", "b", week=(0, 0, False)))
+
+
+def row_on_progress(chat) -> tuple[str, str]:
+    """(what the row says, where it leads): the last link of Progress' own part."""
+    links_ = main_of(page_of(chat.client, "/progress")).find_all("a")
+    return text(links_[-1]), links_[-1].attrs["href"]
+
+
+@pytest.mark.parametrize("things_", [0, 1, 3])
+def test_the_number_on_progress_is_the_number_of_rows(chat, things_):
+    for n in range(things_):
+        track(chat, f"Zorbium {'abc'[n]}")
+    track(chat, "Quell", follow=False)  # kept, and not a row
+    assert row_on_progress(chat) == (f"What you track {things_ or ''}".strip(), "/tracked") and len(names(chat)) == things_
+
+
+def test_the_row_is_the_last_on_a_progress_with_graphs_too(chat):
+    chat.send(**weigh(80))
+    chat.send(**food(("Stew", 300, {"protein_g": 20})))
+    assert "Body weight" in page_of(chat.client, "/progress")
+    assert row_on_progress(chat) == (f"What you track {len(names(chat))}", "/tracked") and len(names(chat)) == 3
