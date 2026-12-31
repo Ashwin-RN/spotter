@@ -220,10 +220,9 @@ def test_foods_reads_list_saved_foods_and_shows_live_ones(signed, monkeypatch):
     sent = recorder(monkeypatch, "list_saved_foods", FOODS)
     page = signed.get("/foods").text
     assert sent == [(only_user().id,)]
-    dal = re.search(r'<tr>\s*<td class="lead">Dal bowl</td>(.*?)</tr>', page, re.S)
-    assert dal and re.findall(r'<td(?: class="num")? data-label="([^"]+)">(.*?)</td>', dal.group(1), re.S)[:3] == [
-        ("Serving", "1 bowl"), ("kcal", "180"), ("Times logged", "7")]
-    assert '<td class="lead">Roti</td>' in page and "Gone stew" not in page
+    dal, roti = signed_in.foods_figures(page)
+    assert dal == {"name": "Dal bowl", "kcal": "180", "lines": [("One serving is", "1 bowl"), ("Times logged", "7")]}
+    assert roti["name"] == "Roti" and "Gone stew" not in page
     # The list is a stand-in and the database holds none of its foods, so the stamp the edit page reads first is a
     # stand-in too: with no stamp found a GET is the 404, and never a form with no stamp (edit-history.md).
     recorder(monkeypatch, "get_entry", {"updated_at": "2026-11-10T08:00:00+00:00"})
@@ -232,11 +231,7 @@ def test_foods_reads_list_saved_foods_and_shows_live_ones(signed, monkeypatch):
 
 # ---------------------------------------------------------------- Foods, rebuilt (pass B15)
 
-LEDE = ("Foods you save are logged by name and amount: Spotter works out the kcal. Saving one by talking to your "
-        "assistant works too.")
-EMPTY_FOODS = ("No saved foods yet. Tell your assistant a food you eat often and its number, and ask it to save the "
-               "food.")
-COLUMNS = ["Food", "Serving", "kcal", "Times logged", "Grams (g)", "Edit", "Delete"]
+EMPTY_FOODS = "None yet. Tell your AI a food you eat often and its number, and ask it to save it."
 FOLD_FIELDS = ["name", "serving_label", "kcal_per_serving", "grams_per_serving"]
 EDIT_FIELDS = FOLD_FIELDS[1:]
 FIGURES = {"foods": [
@@ -248,14 +243,6 @@ FIGURES = {"foods": [
     {"id": 23, "name": "Gone stew", "serving_label": "1 bowl", "kcal_per_serving": 300, "grams_per_serving": 10,
      "times_logged": 2, "last_logged": "2026-10-01", "deleted_at": "2026-11-01T00:00:00+00:00"},
 ], "summary": ""}
-
-
-def foods_table(page: str) -> tuple[list[str], list[list[str]]]:
-    """The Saved foods card's one table: its headers, then each row's cells, each as a person reads it."""
-    [card] = parse(page).find_all("section", "saved-foods")
-    [table] = tables(card)
-    assert table.node.parent.is_("div", "table-wrap") and table.node.attrs.get("aria-labelledby") == "saved-foods-title"
-    return table.headers, [[cell.text() for cell in row] for row in table.rows]
 
 
 def main_parts(page: str) -> list[tuple[str, list[str]]]:
@@ -311,46 +298,53 @@ def real_save_food(monkeypatch):
 
 
 def test_foods_in_the_contracts_order(signed):
-    """Page head with its h1 and grey line, one strip, Saved foods, Save a food."""
+    """The way back, the h1, one strip, then the Saved foods panel: its name, the foods, Save a food."""
     services.save_food(only_user().id, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120}, "claude")
     page = signed.get("/foods?saved=saved_food").text
-    assert main_parts(page) == [("div", ["page-head"]), ("p", ["ok"]),
-                                ("section", ["card", "saved-foods"]), ("div", ["card", "save-food"])]
-    [head] = parse(page).find_all("div", "page-head")
-    assert [(n.tag, n.classes, n.text()) for n in head.elements()] == [("h1", [], "Foods"), ("p", ["lede"], LEDE)]
-    assert '<main class="page foods-page">' in page and "<title>Foods · Spotter</title>" in page
+    assert main_parts(page) == [("nav", ["day-nav", "up"]), ("header", ["head", "plain"]), ("p", ["ok"]), ("div", ["board", "one"])]
+    [head] = parse(page).find_all("header", "head")
+    assert [(n.tag, n.classes, n.text()) for n in head.elements()] == [("h1", [], "Foods")]
+    assert '<a class="back" href="/settings">Settings</a>' in page
+    [panel] = [n for n in parse(page).iter() if n.is_(cls="panel")]
+    assert (panel.classes, panel.attrs["aria-labelledby"]) == (["panel", "of-food"], "saved-foods-title")
+    assert [(n.tag, n.classes) for n in panel.elements()] == [("div", ["hrow"]), ("div", ["list"]), ("div", ["inside"])]
+    assert [n.text() for n in panel.elements()[0].elements()] == ["Saved foods", "kcal a serving"]
+    assert [d.attrs["id"] for d in panel.elements()[2].elements()] == ["save-food"]
+    assert '<main class="page" id="main"' in page and "<title>Foods · Spotter</title>" in page
 
 
 def test_the_saved_foods_columns_and_their_order_with_and_without_grams(signed, monkeypatch):
-    recorder(monkeypatch, "list_saved_foods", FIGURES)
-    headers, cells = foods_table(signed.get("/foods").text)
-    assert headers == COLUMNS and len(cells) == 2  # the deleted food is not shown
+    terms = lambda page: [[term for term, _ in f["lines"]] for f in signed_in.saved_foods(page)]  # noqa: E731
+    macros = {"protein_g_per_serving": 12.5, "carbs_g_per_serving": 60, "fat_g_per_serving": 0}
+    whole = {**FIGURES, "foods": [{**f, **(macros if f["id"] == 21 else dict.fromkeys(macros))} for f in FIGURES["foods"]]}
+    recorder(monkeypatch, "list_saved_foods", whole)
+    assert terms(signed.get("/foods").text) == [  # the deleted food is not shown
+        ["One serving is", "Grams", "Protein", "Carbs", "Fat", "Times logged"], ["One serving is", "Times logged"]]
     no_grams = {**FIGURES, "foods": [{**f, "grams_per_serving": None} for f in FIGURES["foods"]]}
     recorder(monkeypatch, "list_saved_foods", no_grams)
     page = signed.get("/foods").text
-    headers, cells = foods_table(page)
-    assert headers == [c for c in COLUMNS if c != "Grams (g)"] and {len(row) for row in cells} == {6}
-    assert "Grams" not in page.split('id="saved-foods-title"')[1].split("</section>")[0]
+    assert terms(page) == [["One serving is", "Times logged"]] * 2
+    listed = page.split('id="saved-foods-title"')[1].split('<details class="add"')[0]
+    assert "Grams" not in listed and "Roti" not in listed and "Black coffee" in listed
 
 
 def test_each_cell_is_its_reads_own_field_through_its_filter(signed, monkeypatch):
-    """Cell by cell, against list_saved_foods: the name, the serving as written, kcal_per_serving,
-    times_logged (count) and grams through show, a food with no grams an empty cell: no dash, no 0."""
+    """Line by line, against list_saved_foods: the name, kcal_per_serving, the serving as written, grams through show and
+    times_logged (count), a food with no grams no line of them: no dash, no 0."""
     recorder(monkeypatch, "list_saved_foods", FIGURES)
     page = signed.get("/foods").text
-    _, cells = foods_table(page)
     live = [f for f in FIGURES["foods"] if f["deleted_at"] is None]
-    want = [[f["name"], f["serving_label"],
-             show(f["kcal_per_serving"], "kcal_per_serving", page=True, unit=False),
-             show(f["times_logged"], "count", page=True),
-             "" if f["grams_per_serving"] is None else show(f["grams_per_serving"], "grams", page=True, unit=False),
-             "Edit", "Delete"] for f in live]
-    assert cells == want
-    assert want[0][2:5] == ["412", "1,234", "1,250.75"] and want[1][2:5] == ["0", "0", ""]
-    assert '<td class="lead">Black coffee</td>' in page and '<td class="lead">Ghee rice</td>' in page  # no tag
-    row = re.search(r'<tr><td class="lead">Black coffee</td>.*?</tr>', page, re.S).group(0)
-    assert '<td class="num" data-label="Grams (g)"></td>' in row and "–" not in row and \
-        "-" not in re.sub(r'<[^>]+>', "", row)
+    want = [{"name": f["name"], "kcal": show(f["kcal_per_serving"], "kcal_per_serving", page=True, unit=False),
+             "lines": [("One serving is", f["serving_label"])]
+             + ([("Grams", show(f["grams_per_serving"], "grams", page=True))] if f["grams_per_serving"] is not None else [])
+             + [("Times logged", show(f["times_logged"], "count", page=True) if f["times_logged"] else "Not yet")]} for f in live]
+    assert signed_in.foods_figures(page) == want
+    assert want == [{"name": "Ghee rice", "kcal": "412", "lines": [("One serving is", "1 plate"), ("Grams", "1,250.75\u00a0g"),
+                                                                    ("Times logged", "1,234")]},
+                    {"name": "Black coffee", "kcal": "0", "lines": [("One serving is", "1 cup"), ("Times logged", "Not yet")]}]
+    assert [f["tags"] for f in signed_in.saved_foods(page)] == [[], []]  # no tag
+    row = re.search(r'<details><summary><span>Black coffee</span>.*?</details>', page, re.S).group(0)
+    assert "Grams" not in row and "–" not in row and "-" not in re.sub(r'<[^>]+>', "", row)
     assert '<a class="action" href="/foods/22/edit">Edit</a>' in row
     assert re.search(r'<form method="post" action="/foods/22/delete" class="inline">\s*<input type="hidden" '
                      r'name="csrf_token" value="[^"]+">\s*<button class="link">Delete</button>\s*'
@@ -359,11 +353,11 @@ def test_each_cell_is_its_reads_own_field_through_its_filter(signed, monkeypatch
 
 def test_no_saved_foods_is_a_dashed_card_and_the_fold_out_open(signed):
     page = signed.get("/foods").text
-    assert main_parts(page) == [("div", ["page-head"]), ("div", ["card", "saved-foods", "is-empty"]),
-                                ("div", ["card", "save-food"])]
-    assert f'<div class="card saved-foods is-empty">\n  <p class="empty-line">{EMPTY_FOODS}</p>\n</div>' in \
-        page.replace("\r\n", "\n")
-    assert "<table" not in page and "open" in save_fold(page).attrs
+    assert main_parts(page) == [("nav", ["day-nav", "up"]), ("header", ["head", "plain"]), ("div", ["board", "one"])]
+    [panel] = [n for n in parse(page).iter() if n.is_(cls="panel")]
+    assert [(n.tag, n.classes) for n in panel.elements()] == [("div", ["hrow"]), ("p", ["note"]), ("div", ["inside"])]
+    assert panel.elements()[1].text() == EMPTY_FOODS and "kcal a serving" not in panel.text()
+    assert signed_in.saved_foods(page) == [] and "open" in save_fold(page).attrs
 
 
 def test_the_fold_out_is_closed_with_saved_foods_and_open_after_a_refusal(signed, real_save_food):
@@ -423,11 +417,11 @@ def test_a_save_a_delete_and_an_undo_land_on_their_strips(signed):
     r = post_as_drawn(signed, f"/foods/{food.id}/delete")
     assert r.headers["location"] == SITE + f"/foods?deleted=saved_food:{food.id}:2"  # its revision after the delete
     page = signed.get(r.headers["location"]).text
-    assert strips(page) == ["Saved food deleted."] and "<table" not in page  # the only food is gone
+    assert strips(page) == ["Saved food deleted."] and signed_in.saved_foods(page) == []  # the only food is gone
     r = post_as_drawn(signed, f"/foods/{food.id}/restore")
     assert r.headers["location"] == SITE + "/foods?restored=saved_food"
     page = signed.get(r.headers["location"]).text
-    assert strips(page) == ["Saved food restored."] and foods_table(page)[1][0][0] == "Idli"
+    assert strips(page) == ["Saved food restored."] and [f["name"] for f in signed_in.saved_foods(page)] == ["Idli"]
     assert calls(uid) == [("save_food", True, None), ("delete_entry", True, None), ("restore_entry", True, None)]
 
 
@@ -601,12 +595,12 @@ def test_the_edit_page_head_card_and_fields(signed):
     food = services.save_food(uid, {"name": "Ghee rice", "serving_label": "1 plate", "kcal_per_serving": 412.25,
                                     "grams_per_serving": 250}, "claude")
     page = signed.get(f"/foods/{food['id']}/edit").text
-    assert "<title>Edit Ghee rice · Spotter</title>" in page and '<main class="page form-page">' in page
-    assert main_parts(page) == [("div", ["page-head"]), ("div", ["card"])]
-    [head] = parse(page).find_all("div", "page-head")
-    assert [(n.tag, n.text()) for n in head.elements()] == [("h1", "Edit Ghee rice"), ("nav", "Foods")]
+    assert "<title>Edit Ghee rice · Spotter</title>" in page and '<main class="page" id="main"' in page
+    assert main_parts(page) == [("nav", ["day-nav", "up"]), ("header", ["head", "plain"]), ("div", ["board", "one"])]
+    [head] = parse(page).find_all("header", "head")
+    assert [(n.tag, n.text()) for n in head.elements()] == [("h1", "Edit Ghee rice")]
     assert '<a class="back" href="/foods">Foods</a>' in page
-    [card] = parse(page).find_all("div", "card")
+    [card] = [n for n in parse(page).iter() if n.is_(cls="panel")]
     [form] = card.find_all("form")
     assert (form.attrs["method"], form.attrs["action"]) == ("post", f"/foods/{food['id']}/edit")
     fields = [(f.find_all("label")[0].text(), f.find_all("input")[0].attrs) for f in form.find_all("div", "field")]
@@ -668,33 +662,29 @@ def test_another_persons_food_is_a_404_on_every_address_and_nothing_of_it_shows(
 
 # ---------------------------------------------------------------- Foods, the fix round (the batch after B15)
 
-# The Saved foods table as the contract's row table (line 1172): each cell's tag, classes and data-label, by column.
-ROW_CELLS = {"Food": ("td", ["lead"], None), "Serving": ("td", [], "Serving"), "kcal": ("td", ["num"], "kcal"),
-             "Times logged": ("td", ["num"], "Times logged"), "Grams (g)": ("td", ["num"], "Grams (g)"),
-             "Edit": ("td", [], None), "Delete": ("td", [], None)}
-
-
-def test_the_saved_foods_table_is_the_contracts_row_table(signed, monkeypatch):
-    """rev_b15 section 5 and the fourth look: table.rows in its div.table-wrap, which stacks below 720 px. The Food
-    cell is td.lead, each figure a td.num with its column's header as its data-label (shown above it when stacked),
-    the Serving cell its label too. Edit and Delete each in a cell of their own, no label. With grams and without."""
+def test_each_saved_food_is_a_row_that_opens_on_its_own_lines(signed, monkeypatch):
+    """A row that opens on a tap, with no script: the food's name and its kcal are what a closed row says. Inside, 1 list of
+    facts, each line its term then its figure, so no figure stands without its name, at any width. Edit then Delete come
+    last, each naming what it does. With grams and without."""
     for grams in (True, False):
         data = FIGURES if grams else {**FIGURES, "foods": [{**f, "grams_per_serving": None} for f in FIGURES["foods"]]}
         recorder(monkeypatch, "list_saved_foods", data)
         page = signed.get("/foods").text
-        [card] = parse(page).find_all("section", "saved-foods")
-        [table] = tables(card)
-        assert table.node.classes == ["rows"] and table.node.parent.is_("div", "table-wrap")
-        heads = [r for r in table.node.find_all("tr") if r.find_all("th")][0].elements()
-        assert [(h.text(), h.classes) for h in heads] == [
-            (c, ["num"] if ROW_CELLS[c][1] == ["num"] else []) for c in COLUMNS if grams or c != "Grams (g)"]
-        assert [h.find_all("span", "sr")[0].text() for h in heads[-2:]] == ["Edit", "Delete"]
-        for row in table.rows:
-            assert [(c.tag, c.classes, c.attrs.get("data-label")) for c in row] == \
-                [ROW_CELLS[h] for h in table.headers], row
-            edit, delete = row[-2:]
-            assert [(n.tag, n.classes) for n in edit.elements()] == [("a", ["action"])]
-            assert [(n.tag, n.classes) for n in delete.elements()] == [("form", ["inline"])]
+        [card] = parse(page).find_all("section", "of-food")
+        [listed] = card.find_all("div", "list")
+        assert not card.find_all("table") and len(listed.elements()) == len(signed_in.saved_foods(page)) == 2
+        for row in listed.elements():
+            summary, inside = row.elements()
+            assert (row.tag, row.attrs, summary.tag, inside.classes) == ("details", {}, "summary", ["inside"])  # closed
+            assert [n.tag for n in summary.elements()] == ["span", "b"]
+            facts, does = inside.elements()
+            assert facts.is_("dl", "facts") and does.is_("span", "entry-actions")
+            has_grams = grams and "Ghee rice" in summary.text()
+            assert [n.text() for n in facts.find_all("dt")] == ["One serving is"] + ["Grams"] * has_grams + ["Times logged"]
+            assert [n.tag for n in facts.elements()] == ["dt", "dd"] * len(facts.find_all("dt"))
+            edit, delete = does.elements()
+            assert (edit.tag, edit.classes, edit.text()) == ("a", ["action"], "Edit")
+            assert (delete.tag, delete.classes) == ("form", ["inline"])
             assert [(n.tag, n.classes, n.text()) for n in delete.find_all("button")] == [("button", ["link"], "Delete")]
 
 
@@ -855,9 +845,10 @@ def test_markup_typed_into_a_food_comes_back_as_typed_escaped_once(signed):
     page, edit = signed.get("/foods").text, signed.get(f"/foods/{food}/edit").text
     refused = post_as_drawn(signed, f"/foods/{food}/edit", serving_label="<s>2</s> &", kcal_per_serving="lots")
     assert refused.status_code == 400
-    assert foods_table(page)[1][0][:2] == [name, serving]
+    [shown] = signed_in.saved_foods(page)
+    assert (shown["name"], shown["lines"][0], shown["tags"]) == (name, ("One serving is", serving), [])
     once = str(escape(name))  # as the page's autoescape writes it
-    assert f'<td class="lead">{once}</td>' in page
+    assert f"<summary><span>{once}</span>" in page
     assert f"<h1>Edit {once}</h1>" in edit and f"<title>Edit {once} · Spotter</title>" in edit
     assert control(edit, "serving_label").attrs["value"] == serving
     assert control(refused.text, "serving_label").attrs["value"] == "<s>2</s> &"
@@ -1668,22 +1659,24 @@ def test_a_get_of_a_cards_post_address_goes_to_its_card(signed, address, card):
 # ---------------------------------------------------------------- Delete my account, rebuilt (pass B16)
 
 def test_the_delete_page_in_the_contracts_order_with_none_logged(signed):
-    """The head, then one card: the bold line, the counts by the one table's names in its order, each 0 on its own
-    line, the two lines, and the two controls."""
+    """The title, then one panel: its heading, the counts by the one table's names in its order, each 0 on its own
+    line, the two lines, and the two controls, Keep first."""
     page = signed.get("/settings/delete").text
-    assert '<main class="page notice-page">' in page
+    assert '<main class="page" id="main"' in page
     [main] = parse(page).find_all("main")
-    head, card = main.elements()
-    assert head.is_("div", "page-head") and [h.text() for h in head.find_all("h1")] == ["Delete my account"]
-    assert card.tag == "div" and card.classes == ["card"] and not card.find_all("h2")
+    head, held = main.elements()
+    assert head.is_("header", "head") and [h.text() for h in head.find_all("h1")] == ["Delete my account"]
+    assert held.is_("div", "board")
+    [card] = held.elements()
+    assert (card.tag, card.classes, card.attrs["aria-labelledby"]) == ("section", ["panel"], "delete-title")
     assert [(e.tag, shown(e)) for e in card.elements()] == [
-        ("p", "This cannot be undone. Everything below is deleted, deleted entries included."),
+        ("h2", "This cannot be undone."), ("p", "Everything below is deleted, deleted entries included."),
         ("ul", " ".join(f"{label}0" for _, label in web.DELETE_COUNTS)),
         ("p", "Your settings go too, and so does your sign-in: signing in again starts a new, empty account."),
         ("p", "To keep a copy, use Export my data on Settings first."),
-        ("form", "Delete my account Keep my account"),
+        ("form", "Keep my account Delete my account"),
         ("form", "Sign out")]
-    assert card.find_all("strong")[0].text() == "This cannot be undone."
+    assert [(h.attrs.get("id"), h.text()) for h in card.find_all("h2")] == [("delete-title", "This cannot be undone.")]
     lines = re.findall(r'<li class="entry-line"><span>([^<]+)</span><strong>(\d+)</strong></li>', page)
     assert lines == [(label, "0") for _, label in web.DELETE_COUNTS]
     assert [label for _, label in web.DELETE_COUNTS] == ["Lift sessions", "Weigh-ins", "Measurements", "Food entries",
@@ -1693,7 +1686,7 @@ def test_the_delete_page_in_the_contracts_order_with_none_logged(signed):
     assert leave.attrs == {"class": "sign-out", "method": "post", "action": "/sign-out"}
     assert form.attrs == {"method": "post", "action": "/settings/delete"}
     assert [(b.classes, b.text()) for b in form.find_all("button")] == [(["danger"], "Delete my account")]
-    assert [(a.attrs, a.text()) for a in form.find_all("a")] == [({"class": "action", "href": "/settings"},
+    assert [(a.attrs, a.text()) for a in form.find_all("a")] == [({"class": "secondary", "href": "/settings"},
                                                                   "Keep my account")]
     assert " required" not in page and "autofocus" not in page
 

@@ -919,10 +919,10 @@ def test_a_save_and_a_read_through_mcp_pass_their_models_and_the_trace_writes_li
     for kind in ("lift_session", "bodyweight", "measurement", "food_entry", "cardio_entry", "saved_food",
                  "routine", "program", "goal"):  # C5c: the program
         assert entry_kind(kind) == kind
-    marked = failed(http, token, "save_routine", {"name": "Pull day", "lifts": [{**lift(), "colour": "red"}]})
+    marked = failed(http, token, "save_routine", {"name": "Pull day", "lifts": [{**lift(), "flavour": "red"}]})
     # A field the model does not name is refused before the service, in R5's words (inputs.md D1 and D6: was
     # dropped), and counted, never named, in tried.
-    assert marked["message"] == "Lift 1: 'colour' is not a field of a lift."
+    assert marked["message"] == "Lift 1: 'flavour' is not a field of a lift."
     assert rows()[-1].tried == "lifts[1]{exercise,reps,sets} name other[1]" and rows()[-1].outcome == "refused"
 
 
@@ -1016,7 +1016,7 @@ def test_signed_in_the_page_shows_each_routine_with_the_weights_get_routines_giv
     assert [x["weight_kg"] for x in read(me)["routines"][0]["lifts"]] == [62.5, 40.0, None]
     assert ('<thead><tr><th scope="col">Item</th><th scope="col">Plan</th><th scope="col">Last time</th></tr>'
             '</thead>') in page
-    assert ('<p class="small saved-foods">Each weight is the one your assistant would log today: your latest '
+    assert ('<p class="note asked">Each weight is the one your assistant would log today: your latest '
             "session's, or the routine's own when it was saved on a later day.</p>") in page.replace("&#39;", "'")
     services.delete_entry(me, "lift_session", latest["id"])
     earlier = routine_rows(client.get("/routines").text)[0]  # the routine's own 60 wins over a session before it

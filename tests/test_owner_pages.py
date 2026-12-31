@@ -69,7 +69,7 @@ def headers(table: str) -> list[str]:
 
 
 def cards(page: str) -> list[str]:
-    return re.findall(r'<section class="card".*?</section>', main_of(page), re.S)
+    return re.findall(r'<section class="panel whole".*?</section>', main_of(page), re.S)
 
 
 # ---------------------------------------------------------------- who gets in
@@ -318,9 +318,10 @@ def test_the_confirm_step_draws_that_note_alone_with_the_words_the_form_and_keep
     assert f'<input type="hidden" name="ids" value="{note}">' in form
     assert form.count('name="csrf_token"') == 1 and 'name="key"' not in form
     assert re.findall(r'name="([^"]+)"', form) == ["csrf_token", "ids"]
-    assert ">Delete for good</button>" in form and '<a href="/owner/feedback">Keep it</a>' in form
+    assert ">Delete for good</button>" in form and '<a class="secondary" href="/owner/feedback">Keep it</a>' in form
+    assert form.index("Keep it") < form.index("Delete for good")
     kept = owner_client.get(f"/owner/feedback?account={bea}&confirm={note}").text
-    assert '<a href="/owner/feedback?account=' + str(bea) + '">Keep it</a>' in kept
+    assert '<a class="secondary" href="/owner/feedback?account=' + str(bea) + '">Keep it</a>' in kept
     assert len(cards(owner_client.get("/owner/feedback?confirm=987654").text)) == 2  # no such note: the list
     assert count(Feedback) == 2 and other
 

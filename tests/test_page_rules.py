@@ -53,16 +53,16 @@ FRAME = {
     "/": (None, {"landing"}),
     "/hi": (None, {"privacy-page"}),
     "/day/{date}": ("today", {"today"}),
-    "/entries/{kind}/{entry_id}/edit": ("today", {"form-page"}),
+    "/entries/{kind}/{entry_id}/edit": ("today", set()),
     "/progress": ("progress", {"progress"}),
     "/progress/{lift}": ("progress", {"lift-page"}),
     "/goals": ("goals", {"goals-page"}),
-    "/foods": ("settings", {"foods-page"}),
-    "/foods/{food_id}/edit": ("settings", {"form-page"}),
-    "/routines": ("settings", {"foods-page"}),  # contract routines.md, R15: the frame class of Foods
+    "/foods": ("settings", set()),
+    "/foods/{food_id}/edit": ("settings", set()),
+    "/routines": ("settings", set()),
     "/settings": ("settings", {"settings-page"}),
-    "/settings/delete": ("settings", {"notice-page"}),
-    "/settings/stop-health": ("settings", {"notice-page"}),  # consent-and-policy.md, K4: as Delete my account
+    "/settings/delete": ("settings", set()),
+    "/settings/stop-health": ("settings", set()),  # consent-and-policy.md, K4: as Delete my account
     "/entries/{kind}/{entry_id}/delete": ("today", {"notice-page"}),  # 2026-12-15, delete by link: an entry's
 }
 # The delete page of a saved food, a routine or the program sits under Settings, as Foods and Routines do.
@@ -366,7 +366,7 @@ def foldout_findings(s: Seen) -> list[str]:
     for details in s.dom.find_all("details", "add"):
         error = _has_error(details)
         allowed = error or (details.attrs.get("id") in {f"add-{a}" for a in add}) or \
-            (s.route == "/foods" and not s.dom.find_all("table"))
+            (s.route == "/foods" and not [d for p in s.dom.find_all("section", "of-food") for d in p.find_all("div", "list")])
         if "open" in details.attrs and not allowed:
             out.append(f"the fold-out {details.attrs.get('id') or details.text()[:30]!r} is open")
         if error and "open" not in details.attrs:
@@ -904,7 +904,7 @@ def test_an_open_fold_out_is_allowed_by_its_mark_and_on_foods_with_none_saved():
     assert foldout_findings(seen(food, address="/day/2026-11-11"))
     save = '<details class="add" id="save-food" open><summary>Save a food</summary></details>'
     assert foldout_findings(seen(save, address="/foods")) == []
-    assert foldout_findings(seen(save + '<div class="table-wrap"><table></table></div>', address="/foods"))
+    assert foldout_findings(seen('<section class="panel of-food"><div class="list"></div></section>' + save, address="/foods"))
 
 
 def _request(method: str = "GET", query: str = ""):
@@ -2147,13 +2147,20 @@ def _own_foods(user_id: int) -> None:
 
 FOOD_STATES = {"no saved foods": ACCOUNTS["empty"], "four weeks": ACCOUNTS["four weeks"], "edge": ACCOUNTS["edge"],
                "own, with and without grams": _own_foods}
-FOOD_CARDS = [("section", ["card", "saved-foods"]), ("div", ["card", "save-food"])]
-NO_FOOD_CARDS = [("div", ["card", "saved-foods", "is-empty"]), ("div", ["card", "save-food"])]
+# The 1 panel of Foods, and what stands in it in order: its name, the foods or the line for none, then Save a food.
+FOOD_PANEL = [("section", ["panel", "of-food"])]
+FOOD_PARTS = [("div", ["hrow"]), ("div", ["list"]), ("div", ["inside"])]
+NO_FOOD_PARTS = [("div", ["hrow"]), ("p", ["note"]), ("div", ["inside"])]
 
 
-def food_cards(s: Seen) -> list[tuple[str, list[str]]]:
+def panels_of(s: Seen) -> list[tuple[str, list[str]]]:
     [main] = s.dom.find_all("main")
-    return [(card.tag, card.classes) for card in main.elements() if card.is_(cls="card")]
+    return [(panel.tag, panel.classes) for panel in main.iter() if panel.is_(cls="panel")]
+
+
+def food_parts(s: Seen) -> list[tuple[str, list[str]]]:
+    [panel] = s.dom.find_all("section", "of-food")
+    return [(part.tag, part.classes) for part in panel.elements()]
 
 
 def foods_renders(client, monkeypatch, uid: int, today: str) -> list[Seen]:
@@ -2217,9 +2224,10 @@ def test_foods_and_the_edit_page_in_each_state_keep_every_rule_a_built_route_kee
         findings += step_4_findings(s.address, s.markup, names, notes, route=s.posted_to or None)
     assert not findings, "\n".join(findings)
     first = seen[0]
-    assert first.address == "/foods" and food_cards(first) == (FOOD_CARDS if had_foods else NO_FOOD_CARDS)
+    assert first.address == "/foods" and panels_of(first) == FOOD_PANEL
+    assert food_parts(first) == (FOOD_PARTS if had_foods else NO_FOOD_PARTS)
     edits = [s for s in seen if s.route == "/foods/{food_id}/edit"]
-    assert all(food_cards(s) == [("div", ["card"])] for s in edits) and (bool(edits) == had_foods)
+    assert all(panels_of(s) == [("section", ["panel"])] for s in edits) and (bool(edits) == had_foods)
     assert len(seen) == (15 + len(_ids(SavedFood, uid)) if had_foods else 12)
 
 
@@ -2256,7 +2264,7 @@ AMOUNTS_ON = {"/settings/targets": "/goals"}  # signed-in-look.md: the daily and
 def settings_card_shapes(s: Seen) -> list[tuple]:
     [main] = s.dom.find_all("main")
     return [(card.tag, card.classes, card.attrs.get("id"), card.attrs.get("aria-labelledby"))
-            for card in main.elements() if card.is_(cls="card")]
+            for card in main.iter() if card.is_(cls="panel")]
 
 
 def settings_renders(client, monkeypatch, uid: int, today: str) -> list[Seen]:
@@ -2338,7 +2346,7 @@ def test_settings_and_delete_my_account_in_each_state_keep_every_rule_a_built_ro
                 findings.append(f"{s.address}: the panels are {panels}")
             if " required" in s.markup or "autofocus" in s.markup:
                 findings.append(f"{s.address}: a required or autofocus attribute")
-        elif s.route == "/settings/delete" and settings_card_shapes(s) != [("div", ["card"], None, None)]:
+        elif s.route == "/settings/delete" and settings_card_shapes(s) != [("section", ["panel"], None, "delete-title")]:
             findings.append(f"{s.address}: the cards are {settings_card_shapes(s)}")
     assert not findings, "\n".join(findings)
     errors = [s for s in seen if s.posted_to]
@@ -2535,8 +2543,7 @@ def _inside_px(css) -> float:
 
 
 def test_the_food_pages_fit_320_and_375_px_with_the_worst_case_sample(client):
-    """Each page is measured with the style sheet it loads: a day, Settings and Goals with the 4 pages' own, Foods and the
-    edit pages with the older one."""
+    """Each page is measured with the style sheet it loads."""
     from .test_css import CSS_PATH, Sheet  # noqa: PLC0415
     from .test_pages_text import LONGEST, macros_account  # noqa: PLC0415
 
@@ -2554,9 +2561,9 @@ def test_the_food_pages_fit_320_and_375_px_with_the_worst_case_sample(client):
     # The sample reaches every limit it was built to: the longest portion and description on the day, the meal's 30
     # foods on Foods, each macro at its cap.
     assert LONGEST["portion"] in pages[day].text and LONGEST["description"] in pages[day].text
-    assert pages["/foods"].text.count('<li>' + LONGEST["description"][:-2]) == web.rules.MEAL_ITEMS[1]
+    assert pages["/foods"].text.count('<li><span>' + LONGEST["description"][:-2]) == web.rules.MEAL_ITEMS[1]
     looks = {address: site_frame.board(Seen(address, r.text, True, today=today)) for address, r in pages.items()}
-    assert [address for address, new in looks.items() if new] == [day, "/settings", "/goals"]
+    assert [address for address, new in looks.items() if new] == list(pages)
     checked, long_on_the_day = 0, 0
     for width in PHONE_WIDTHS:
         for address, r in pages.items():

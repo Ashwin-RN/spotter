@@ -17,6 +17,7 @@ KINDS = {"/": HOME, "/setup": WORDS, "/hi": WORDS, "/faq": WORDS, "/why": WORDS,
 SHEETS = {HOME: ["base.css", "home.css"], WORDS: ["base.css", "pages.css"],
           FORMS: ["base.css", "pages.css", "app-pages.css"], BOARD: ["signed-in.css"]}
 SCRIPTS = {HOME: ["story.js", "page.js"], WORDS: ["page.js"], FORMS: [], BOARD: ["page.js", "tabs.js"]}
+NO_SCRIPT = ("/settings/delete",)  # it takes an account away, so nothing runs on it but the line for a missing time zone
 TIME_ZONE = "/static/time-zone.js"
 METAS = [("viewport", "width=device-width, initial-scale=1, viewport-fit=cover"), ("referrer", "no-referrer"),
          ("color-scheme", "dark"), ("theme-color", "#07080b")]
@@ -106,7 +107,7 @@ def script_findings(s) -> list[str]:
             return out + ["no time-zone.js for a person with no time zone"]
         addresses.pop()
     names, wrong = _files(addresses)
-    want = SCRIPTS[kind_of(s)]
+    want = [] if s.address.split("?")[0] in NO_SCRIPT else SCRIPTS[kind_of(s)]
     return out + wrong + ([] if names == want else [f"the scripts are {names}, not {want}"])
 
 

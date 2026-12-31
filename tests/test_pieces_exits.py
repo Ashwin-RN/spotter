@@ -355,7 +355,7 @@ def test_a_far_off_weigh_in_said_yes_to(site, back):
     entry_id, page = far_off(client, uid, back)
     sent = form_of(page.text, ASKS)
     assert sent.get("back") == back
-    assert ways(page.text) == [(back, "Back") if back else ("/settings", "Back to Settings")]
+    assert ways(page.text) == [(back, "Back") if back else ("/settings", "Settings")]
     r = post(client, ASKS, **sent, action="confirm")
     where, marks, at = landed(r)
     assert (where, at) == ((SITE + BACK, place("bodyweight", entry_id)) if back else (f"{SITE}/day/{DAY}", ""))
@@ -384,7 +384,7 @@ def test_a_far_off_weigh_in_that_cannot_be_saved_still_has_the_way_back(site, mo
             assert ways(r.text) == [(BACK, "Back"), (BACK, "Go back to the page")]
             assert "No weigh-in is waiting" not in r.text
         else:
-            assert ways(r.text) == [("/settings", "Back to Settings")] and "No weigh-in is waiting" in r.text
+            assert ways(r.text) == [("/settings", "Settings")] and "No weigh-in is waiting" in r.text
         no_more_writes(monkeypatch)  # and the second time: too many writes
 
 

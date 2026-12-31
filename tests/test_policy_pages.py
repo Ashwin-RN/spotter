@@ -483,7 +483,7 @@ def test_the_stop_health_page_says_what_goes_and_what_stays(filled):
     first, then = line.split(" Then ", 1)  # the export's line, its button, then the erase's line
     words = plain_words(main_of(filled.get("/settings/stop-health").text))
     assert words == (f"Stop keeping my health data {first} Export my data Then {then} "
-                     "Erase my health log Keep my health data")
+                     "Keep my health data Erase my health log")
     assert "It erases every entry, goal, target, saved food and routine" in then
 
 

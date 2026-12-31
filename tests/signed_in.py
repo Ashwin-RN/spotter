@@ -15,6 +15,7 @@ name and a row by its own, so a test holds the figure and the words and not the 
 import json
 from pathlib import Path
 
+from app import formatting
 from tests.test_pages_text import Node, parse
 
 WRITTEN = "".join((Path(__file__).parents[1] / "app" / "templates" / f"{page}.html").read_text(encoding="utf-8")
@@ -135,6 +136,44 @@ def foods(page) -> list[dict]:
             out.append({"meal": meal.attrs["data-name"], "name": text(name), "kcal": text(kcal),
                         "small": text(one.find_all("small")[0]), "note": notes[0] if notes else None, "row": one})
     return out
+
+
+def saved_foods(page) -> list[dict]:
+    """Foods' rows as they stand, in order, no-break spaces kept: the name, whether it says estimate, the kcal at its right, a
+    meal's foods, every line under it as (term, words) in order, and what it can do as (words, where it goes). A row that
+    holds anything else goes red."""
+    [held], out = main(page).find_all("section", "of-food"), []
+    for one in [row for box in held.find_all("div", "list") for row in box.elements()]:
+        head, inside = one.elements()
+        name, kcal = head.elements()
+        meal, facts, does = inside.elements() if len(inside.elements()) == 3 else [None, *inside.elements()]
+        assert (one.tag, head.tag, name.tag, kcal.tag, facts.tag, does.classes) == ("details", "summary", "span", "b", "dl", ["entry-actions"])
+        lines = [(term.text(), said.text()) for term, said in zip(facts.find_all("dt"), facts.find_all("dd"), strict=True)]
+        assert [e.tag for e in facts.elements()] == ["dt", "dd"] * len(lines)
+        out.append({"name": "".join(c for c in name.children if isinstance(c, str)).strip(), "tags": [t.text() for t in name.elements()],
+                    "kcal": kcal.text(), "foods": [li.text() for li in meal.find_all("li")] if meal else None, "lines": lines,
+                    "does": [(a.text(), a.attrs["href"]) if a.tag == "a" else (a.find_all("button")[0].text(), a.attrs["action"])
+                             for a in does.elements()]})
+    return out
+
+
+GRAMS = {"grams_per_serving": "Grams", "protein_g_per_serving": "Protein", "carbs_g_per_serving": "Carbs", "fat_g_per_serving": "Fat"}
+
+
+def foods_held(foods: list[dict]) -> list[dict]:
+    """What saved_foods must read, from the foods list_saved_foods gives: every live one in its order. What a food does not hold
+    has no line, so none is never shown as 0. A true 0 is said."""
+    show = lambda value, quantity, **more: formatting.show(value, quantity, page=True, **more)  # noqa: E731
+    return [{"name": f["name"], "kcal": show(f["kcal_per_serving"], "kcal_per_serving", unit=False),
+             "lines": [("One serving is", f["serving_label"]),
+                       *((term, show(f[field], "grams")) for field, term in GRAMS.items() if f.get(field) is not None),
+                       ("Times logged", show(f["times_logged"], "count") if f["times_logged"] else "Not yet")]}
+            for f in foods if f.get("deleted_at") is None]
+
+
+def foods_figures(page) -> list[dict]:
+    """saved_foods, down to what foods_held gives."""
+    return [{key: f[key] for key in ("name", "kcal", "lines")} for f in saved_foods(page)]
 
 
 def weight_line(page) -> dict:

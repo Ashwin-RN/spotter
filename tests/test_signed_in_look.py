@@ -182,12 +182,6 @@ def test_the_4_pages_are_dark_in_the_sites_type_and_load_nothing_else(full):
         assert page.count("<script") == 2 and "style=" not in page and "/static/style.css" not in page, path
 
 
-def test_every_other_signed_in_page_keeps_the_frame_it_had(full):
-    for path in ("/foods", "/routines", "/progress/back-squat", "/settings/delete"):
-        page = full.get(path).text
-        assert "/static/style.css" in page and "/static/site/" not in page and 'id="main"' not in page, path
-
-
 def test_every_drawing_has_a_name_and_a_description(full):
     for path in pages():
         for svg in parse(full.get(path).text).find_all("svg"):

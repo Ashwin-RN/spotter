@@ -25,7 +25,7 @@ from .test_web import client, location, only_user, seam, sign_in, web_client  # 
 from .test_web import post as send
 
 NB = " "  # formatting's no-break space between a number and its unit
-CARD = re.compile(r'<section class="card saved-foods program" aria-labelledby="program-(\d+)-title">(.*?)</section>',
+CARD = re.compile(r'<section class="panel" aria-labelledby="program-(\d+)-title">(.*?)</section>',
                   re.S)
 
 
@@ -116,7 +116,8 @@ def test_running_the_card_says_its_week_this_week_s_days_today_marked_and_the_ne
     assert '<thead><tr><th scope="col">Day</th><th scope="col">Routine</th></tr></thead>' in page
     assert '<td class="lead">Fri 20 Nov <span class="tag">Today</span></td>' in page and page.count("aria-current=") \
         == page.count('aria-current="date"') + page.count('aria-current="page"')
-    assert page.index('class="card saved-foods program"') < page.index('class="card saved-foods routine"')
+    named = re.findall(r'<section class="panel" aria-labelledby="(program|routine)-\d+-title">', page)
+    assert named == ["program"] + ["routine"] * 3  # the program first, once, then every routine
 
 
 def test_a_rest_day_is_marked_today_and_says_rest_day(client, me, clock):

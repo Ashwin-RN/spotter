@@ -1040,7 +1040,7 @@ def test_static_files_are_cached_for_an_hour_and_pages_never(client):
 
 def test_the_stylesheet_link_carries_the_files_content_version(client):
     sign_in(client)
-    looks = {"static/site/signed-in.css": ("/settings", "/progress"), "static/style.css": ("/foods",)}
+    looks = {"static/site/signed-in.css": ("/settings", "/progress", "/foods"), "static/style.css": ()}
     for sheet, paths in looks.items():  # a public page's own: test_site.py
         version = hashlib.sha256((web.HERE / sheet).read_bytes()).hexdigest()[:12]
         for path in paths:
@@ -2725,15 +2725,15 @@ def test_delete_then_undo_food_and_cardio(client, fed, which):
 def test_foods_with_none_saved(client):
     sign_in(client)
     page = client.get("/foods").text
-    assert "No saved foods yet." in page and 'action="/foods#save-food"' in page
+    assert "None yet. Tell your AI a food you eat often and its number, and ask it to save it." in page
+    assert 'action="/foods#save-food"' in page
 
 
 def test_foods_lists_name_serving_kcal_and_times_logged(client, fed):
     page = client.get("/foods").text
-    row = re.search(r'<tr>\s*<td class="lead">Roti</td>(.*?)</tr>', page, re.S).group(1)
-    assert re.findall(r'<td(?: class="num")? data-label="([^"]+)">(.*?)</td>', row, re.S)[:3] == [
-        ("Serving", "1 roti"), ("kcal", "120"), ("Times logged", "1")]
-    assert f'href="/foods/{fed["roti"]}/edit"' in row and f'action="/foods/{fed["roti"]}/delete"' in row
+    [roti] = [f for f in board().saved_foods(page) if f["name"] == "Roti"]
+    assert roti["kcal"] == "120" and roti["lines"] == [("One serving is", "1 roti"), ("Times logged", "1")]
+    assert roti["does"] == [("Edit", f"/foods/{fed['roti']}/edit"), ("Delete", f"/foods/{fed['roti']}/delete")]
 
 
 def test_adding_a_food_from_the_page(client):
@@ -2771,11 +2771,11 @@ def test_deleting_a_food_then_undo(client, fed):
     r = post_as_drawn(client, f"/foods/{fed['roti']}/delete")
     assert r.status_code == 303 and r.headers["location"] == SITE + f"/foods?deleted=saved_food:{fed['roti']}:2"
     page = client.get(r.headers["location"]).text
-    assert "Saved food deleted." in page and '<td class="lead">Roti</td>' not in page
+    assert "Saved food deleted." in page and "Roti" not in [f["name"] for f in board().saved_foods(page)]
     undo = re.search(rf'action="/foods/{fed["roti"]}/restore" class="inline">(.*?)</form>', page, re.S).group(1)
     back = client.post(f"/foods/{fed['roti']}/restore", data=hidden_fields(undo))
     assert back.status_code == 303 and back.headers["location"] == SITE + "/foods?restored=saved_food"
-    assert '<td class="lead">Roti</td>' in client.get("/foods").text
+    assert "Roti" in [f["name"] for f in board().saved_foods(client.get("/foods").text)]
     assert post_as_drawn(client, f"/foods/{fed['roti']}/restore").status_code == 409
 
 
@@ -2902,9 +2902,8 @@ def test_times_logged_counts_live_entries_only(client, fed):
     uid = only_user().id
     second = services.log_food(uid, {"entries": [{"description": "Roti", "saved_food_id": fed["roti"], "servings": 3,
                                                   "meal": "dinner"}]}, "claude")
-    times = lambda: re.findall(r'<td class="num" data-label="Times logged">(.*?)</td>',  # noqa: E731
-                               re.search(r'<tr>\s*<td class="lead">Roti</td>(.*?)</tr>', client.get("/foods").text,
-                                         re.S).group(1), re.S)[0]
+    times = lambda: next(dict(f["lines"])["Times logged"] for f in board().saved_foods(client.get("/foods").text)  # noqa: E731
+                         if f["name"] == "Roti")
     assert times() == "2"
     services.delete_entry(uid, "food_entry", second["ids"][0])
     assert times() == "1"
@@ -4875,12 +4874,14 @@ def edit_form(page: str):
 
 
 def edit_card(page: str):
-    """The edit page's one plain card: the div.card directly inside main."""
+    """The edit page's one panel that holds the form. A lift session has 1 more, its Sets, and no other page has a second."""
     from .test_pages_text import parse  # noqa: PLC0415
 
     [main] = parse(page).find_all("main")
-    [card] = [c for c in main.elements() if c.is_("div", "card")]
-    return card
+    panels = [n for n in main.iter() if n.is_(cls="panel")]
+    want = ["entry-title"] + (["sets-title"] if 'action="/entries/lift_session/' in page else [])
+    assert [(p.tag, p.classes, p.attrs.get("aria-labelledby")) for p in panels] == [("section", ["panel"], name) for name in want]
+    return panels[0]
 
 
 def controls_of(page: str) -> list[dict]:
@@ -4946,19 +4947,20 @@ def test_each_edit_page_has_its_head_one_card_its_fields_and_save_and_cancel(cli
     words = web.PAGE_WORDS[kind].lower()
     assert title_of(page) == f"Edit {words} · Spotter"
     [main] = parse(page).find_all("main")
-    assert main.classes == ["page", "form-page"]
-    # The head: the h1 in sentence case, then the link back to the day, named as the day page is.
-    head = main.elements()[0]
-    assert head.is_("div", "page-head")
-    h1, nav = head.elements()
+    assert main.classes == ["page"]
+    # The way back to the day, named as the day page is, then the h1 in sentence case, then the board.
+    nav, head, held = main.elements()
+    assert (head.tag, head.classes, held.tag, held.classes) == ("header", ["head", "plain"], "div", ["board", "one"])
+    [h1] = head.elements()
     assert h1.tag == "h1" and h1.text() == f"Edit {words}" and h1.elements() == []
     assert nav.is_("nav", "day-nav") and nav.attrs["aria-label"] == "Back"
     [back] = nav.elements()
     assert back.is_("a", "back") and back.attrs["href"] == f"/day/{today}" and back.text() == "Today"
-    # One plain card holding the form, then the Sets card on a lift session only.
-    cards = main.elements()[1:]
-    assert cards[0].is_("div", "card") and "aria-labelledby" not in cards[0].attrs
-    assert [c.tag for c in cards] == (["div", "section"] if kind == "lift_session" else ["div"])
+    # One panel holding the form, named by its own heading, then the Sets panel on a lift session only.
+    cards = held.elements()
+    assert [(c.tag, c.classes, c.attrs.get("aria-labelledby")) for c in cards] == [
+        ("section", ["panel"], name) for name in ["entry-title"] + ["sets-title"] * (kind == "lift_session")]
+    assert (cards[0].elements()[0].tag, cards[0].elements()[0].attrs) == ("h2", {"class": "sr", "id": "entry-title"})
     [form] = [n for n in main.find_all("form") if "stack" in n.classes]
     assert form.parent is cards[0]
     assert form.classes == ["stack"] and form.attrs["method"] == "post"
@@ -5018,12 +5020,12 @@ def test_the_back_link_and_cancel_keep_the_stored_day_when_a_date_was_typed_wron
                                                ("you_said", "tag-you_said", "you said")])
 def test_the_food_edit_card_opens_with_its_source_tag_and_the_you_said_line(client, every_kind, which, tag, words):
     card = edit_card(edit_of(client, "food_entry", every_kind[which]))
-    first = card.elements()[0]
-    assert first.is_("p", "small")
+    name, first, form = card.elements()
+    assert name.is_("h2", "sr") and first.is_("p", "small")
     assert first.text() == f"This number is {words}. If you change the kcal, it becomes a number you said."
     [shown] = first.elements()
     assert shown.tag == "span" and shown.classes == ["tag", tag] and shown.text() == words
-    assert card.elements()[1].tag == "form"
+    assert form.tag == "form"
 
 
 def test_no_other_edit_page_carries_a_source_tag(client, every_kind):
@@ -5070,7 +5072,8 @@ def sets_card_of(page: str):
     from .test_pages_text import parse, tables  # noqa: PLC0415
 
     dom = parse(page)
-    [card] = dom.find_all("section", "card")
+    form, card = [n for n in dom.iter() if n.is_(cls="panel")]  # exactly 2: the form's, then the sets'
+    assert form.attrs["aria-labelledby"] == "entry-title" and (card.tag, card.classes) == ("section", ["panel"])
     return dom, card, tables(card)
 
 
@@ -8215,40 +8218,36 @@ def saved_meal(uid: int) -> tuple[dict, dict]:
     return roti, meal
 
 
-def foods_row(page: str, name: str) -> str:
-    return re.search(rf'<tr>\s*<td class="lead">{re.escape(name)}(.*?)</tr>', page, re.S).group(1)
-
-
-def test_foods_shows_each_macro_a_serving_in_its_column_and_a_blank_for_none(client):
+def test_foods_shows_each_macro_a_serving_on_its_line_and_no_line_for_none(client):
     sign_in(client)
     uid = only_user().id
     services.save_food(uid, {"name": "Tea", "serving_label": "1 cup", "kcal_per_serving": 40}, "claude")
     services.save_food(uid, {"name": "Egg", "serving_label": "1 egg", "kcal_per_serving": 78,
                              "protein_g_per_serving": 6.3, "fat_g_per_serving": 0}, "claude")
     page = client.get("/foods").text
-    heads = re.findall(r'<th scope="col"(?: class="num")?>([^<]*)</th>', page)
-    assert heads == ["Food", "Serving", "kcal", "Times logged", "Protein (g)", "Fat (g)"]  # no carbs on any food
-    cells = lambda name: re.findall(r'<td class="num" data-label="([^"]+)">([^<]*)</td>', foods_row(page, name))  # noqa
-    assert cells("Egg")[2:] == [("Protein (g)", "6.3"), ("Fat (g)", "0")]  # a real 0 shows as 0
-    assert cells("Tea")[2:] == [("Protein (g)", ""), ("Fat (g)", "")]  # none: blank, never 0
+    foods = {f["name"]: (f["kcal"], f["lines"]) for f in board().saved_foods(page)}
+    assert foods == {
+        "Egg": ("78", [("One serving is", "1 egg"), ("Protein", "6.3\u00a0g"), ("Fat", "0\u00a0g"),  # a real 0 shows as 0 g
+                       ("Times logged", "Not yet")]),
+        "Tea": ("40", [("One serving is", "1 cup"), ("Times logged", "Not yet")])}  # none: no line at all, never 0
 
 
 def test_foods_with_no_macro_on_any_food_draws_no_macro_column(client, fed):
     page = client.get("/foods").text
-    assert "Protein (g)" not in page and "Carbs (g)" not in page and "Fat (g)" not in page
+    foods = board().saved_foods(page)
+    assert foods and not {"Protein", "Carbs", "Fat"} & {term for f in foods for term, _ in f["lines"]}
 
 
 def test_a_saved_meal_lists_its_foods_and_offers_no_edit(client):
     sign_in(client)
     roti, meal = saved_meal(only_user().id)
     page = client.get("/foods").text
-    row = foods_row(page, "Usual lunch")
-    foods = re.search(r'<ul class="meal-foods" aria-label="Foods in Usual lunch">(.*?)</ul>', row).group(1)
-    assert [html.unescape(f) for f in re.findall(r"<li>([^<]*)</li>", foods)] == [
-        "Roti, 240 kcal, 2 servings", "Dal, 180 kcal"]
-    assert re.findall(r'<td class="num" data-label="([^"]+)">([^<]*)</td>', row) == [
-        ("kcal", "420"), ("Times logged", "0"), ("Protein (g)", "15"), ("Carbs (g)", "56"), ("Fat (g)", "7")]
-    assert f'href="/foods/{meal["id"]}/edit"' not in page and f'action="/foods/{meal["id"]}/delete"' in row
+    [row] = [f for f in board().saved_foods(page) if f["name"] == "Usual lunch"]
+    assert row["foods"] == ["Roti, 240\u00a0kcal, 2\u00a0servings", "Dal, 180\u00a0kcal"]
+    assert '<ul aria-label="Foods in Usual lunch">' in page
+    assert row["kcal"] == "420" and row["lines"][1:] == [("Protein", "15\u00a0g"), ("Carbs", "56\u00a0g"), ("Fat", "7\u00a0g"),
+                                                         ("Times logged", "Not yet")]
+    assert f'href="/foods/{meal["id"]}/edit"' not in page and row["does"] == [("Delete", f"/foods/{meal['id']}/delete")]
     assert f'href="/foods/{roti["id"]}/edit"' in page  # a plain food keeps its Edit
 
 

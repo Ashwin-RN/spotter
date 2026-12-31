@@ -10,8 +10,8 @@ surface: a "title" piece as a title, every other piece as a page. Text the perso
 descriptions, the sign-in id, the email, the zone name) is masked first: it is theirs, not the page's.
 
 Two cases need care.
-- The empty-figure rule includes a bare "0". A true count of zero is a real figure, so "0" passes only in
-  a cell named in TRUE_ZEROS, and only as many times as the account's own data holds that zero.
+- The empty-figure rule includes a bare "0", and no page has a place where one may stand. A true 0 is said with its name or its
+  unit, and held beside the read: Progress and today's page by zero_findings, Foods row by row by foods_findings.
 - A zone name such as "America/New_York" on Settings is the person's own setting, not a code word: it is
   masked with the entered text.
 
@@ -206,35 +206,22 @@ def zero_findings(address: str, markup: str, user_id: int) -> list[str]:
             for place, seen in zeros_drawn(markup).items() if seen > held[place]]
 
 
-def foods_zeros(user_id: int, address: str, tag: str, column: str | None = None) -> int:
-    """The true zeros Foods' Saved foods table shows, read from list_saved_foods: a live food's kcal (kcal_per_serving)
-    and its Times logged (times_logged), each a td, counted where they show as "0". Grams are 1 or more, never 0.
-    column: the one column's, "kcal" or "Times logged"; None, both."""
-    if tag != "td":
-        return 0
-    zero = lambda value, quantity: formatting.show(value, quantity, unit=False) == "0"  # noqa: E731
-    live = [f for f in services.list_saved_foods(user_id)["foods"] if f.get("deleted_at") is None]
-    held = {"kcal": sum(zero(f["kcal_per_serving"], "kcal_per_serving") for f in live),
-            "Times logged": sum(zero(f["times_logged"], "count") for f in live),
-            # macros-and-asking.md: a macro a serving of 0 g is a true zero; one not logged is a blank cell, never 0.
-            **{label: sum(f[field] is not None and zero(f[field], "grams") for f in live)
-               for field, label in MACRO_ZERO_COLUMNS.items()}}
-    return sum(held.values()) if column is None else held[column]
+def foods_findings(address: str, markup: str, user_id: int) -> list[str]:
+    """Foods beside list_saved_foods, row by row: each food the page draws is one the read holds, word for word, its kcal and
+    every line under it in order, and no more often than the read holds it. So a figure invented, moved to another line or
+    another food, or shown for what a food does not hold, fails, a 0 as any other. Fewer rows than the read holds is no
+    invented figure: a page drawn before a food was saved."""
+    held = Counter(map(repr, signed_in.foods_held(services.list_saved_foods(user_id)["foods"])))
+    try:
+        drawn = Counter(map(repr, signed_in.foods_figures(markup)))
+    except (AssertionError, ValueError) as odd:  # a row that is not a row: more, less or other than a food's own parts
+        return [f"{address}: a saved food's row cannot be read: {odd!r}"]
+    return [f"{address}: the saved food {row} is not as list_saved_foods has it" for row in (drawn - held).elements()]
 
 
-# Where a bare "0" is a true count the page reads from the data, and how many the account holds there: by
-# route, the piece's tag and, on a route with places (ZERO_PLACES), the place it sits in, a function of the
-# account and the address.
-TRUE_ZEROS = {
-    # Foods' Saved foods table, held cell by cell since pass B15: a zero only in a cell of its own column (kcal, Times
-    # logged), counted from list_saved_foods column by column.
-    ("/foods", "td", "saved-foods", "kcal"): lambda user_id, address: foods_zeros(user_id, address, "td", "kcal"),
-    ("/foods", "td", "saved-foods", "Times logged"): lambda user_id, address: foods_zeros(user_id, address, "td",
-                                                                                         "Times logged"),
-    **{("/foods", "td", "saved-foods", label): (lambda user_id, address, label=label: foods_zeros(user_id, address,
-                                                                                                 "td", label))
-       for label in ("Protein (g)", "Carbs (g)", "Fat (g)")},
-}
+# Where a bare "0" is a true count the page reads from the data, and how many the account holds there: by route and the
+# piece's tag. None today: every page says a true 0 with its name or its unit.
+TRUE_ZEROS: dict = {}
 
 
 def _block(markup: str, opening: str, tag: str) -> tuple[int, int] | None:
@@ -294,36 +281,10 @@ def _zero_cells(markup: str, opening: str, named) -> dict[int, list[str]] | None
     return out
 
 
-# The Saved foods columns whose cells may hold a true zero, by their headers.
-FOODS_ZERO_COLUMNS = ("kcal", "Times logged")
-# The macro columns a true 0 g a serving may sit in (macros-and-asking.md): (the food's field, the column's label).
-MACRO_ZERO_COLUMNS = {"protein_g_per_serving": "Protein (g)", "carbs_g_per_serving": "Carbs (g)",
-                      "fat_g_per_serving": "Fat (g)"}
-SAVED_FOODS_CARD = '<section class="card saved-foods"'
-
-
-def foods_cells(markup: str) -> dict[int, list[str]] | None:
-    """Foods' Saved foods card's places for a true zero: a cell whose data-label is kcal or Times logged (the row
-    table's own name for its column, shown above it when the table stacks) and which sits under that same header by
-    its place in the row, where it holds a bare 0. A cell whose label and place disagree holds none. Its Food,
-    Serving and Grams cells, its actions and its closing line hold none."""
-    span = _block(markup, SAVED_FOODS_CARD, "section")
-    card = markup[span[0]:span[1]] if span else ""
-    headers = [tr.squash(re.sub(r"<[^>]+>", "", h)) for h in re.findall(r"<th\b[^>]*>(.*?)</th>", card, re.S)]
-
-    def named(row):
-        yield from ((cell, cell[1]["data-label"]) for n, cell in enumerate(row)
-                    if cell[1].get("data-label") in (*FOODS_ZERO_COLUMNS, *MACRO_ZERO_COLUMNS.values())
-                    and n < len(headers)
-                    and headers[n] == cell[1]["data-label"])
-    return _zero_cells(markup, SAVED_FOODS_CARD, named)
-
-
-# Where a route's bare 0 may sit as a true zero, by place, each place with its own allowance: Foods' in its Saved foods card,
-# cell by cell by column (foods_cells). Today and Progress say each 0 with its name or its unit, so a bare 0 there has no
-# place and is an empty figure: their true zeros are held by zeros_held and zeros_drawn. A zero lost in one place, row or
-# column never pays for a stray one in another.
-ZERO_PLACES = {"/day/{date}": {}, "/progress": {}, "/foods": {"saved-foods": foods_cells}}
+# Where a route's bare 0 may sit as a true zero, by place, each place with its own allowance. Today, Progress and Foods say each
+# 0 with its name or its unit, so a bare 0 there has no place and is an empty figure: their true zeros are held by zeros_held
+# and zeros_drawn, and Foods' by foods_findings.
+ZERO_PLACES: dict = {"/day/{date}": {}, "/progress": {}, "/foods": {}}
 
 
 def _holds_line(span, line: int) -> bool:
@@ -668,6 +629,8 @@ def page_findings(path: str, markup: str, entered: list[str], user_id: int | Non
         if seen > held:
             where = f" in its {', '.join(key[2:])}" if len(key) > 2 else ""
             out.append(f"{path}: {seen} bare 0 in <{key[1]}>{where}, but the data holds {held} true zeros")
+    if (route or route_of(path)) == "/foods" and user_id is not None and "<main" in markup:  # a whole page, not a piece of one
+        out += foods_findings(path, markup, user_id)
     for line in confirmations(markup):
         if len(re.findall(r"[A-Za-z]+", line)) < 2 and not skipped(path, CONFIRMATION, line):
             out.append(f"{path}: the confirmation {line!r} does not name its subject")
@@ -1212,12 +1175,14 @@ def test_a_bare_zero_passes_only_as_a_true_count(client):
     _ok(services.save_food(user_id, {"name": "Black coffee", "serving_label": "1 cup", "kcal_per_serving": 5},
                            "web"))
     page = client.get("/foods").text
-    assert '<td class="num" data-label="Times logged">0</td>' in page  # never logged: a true count
+    times, kcal = "<dt>Times logged</dt> <dd>Not yet</dd>", "<b>5</b></summary>"
+    assert page.count(times) == page.count(kcal) == 1  # never logged is said in words
     assert page_findings("/foods", page, entered_text(user_id), user_id) == []
-    # The same 0 where the data holds no zero is an invented figure.
-    invented = page.replace('<td class="num" data-label="kcal">5</td>', '<td class="num" data-label="kcal">0</td>')
-    assert invented != page
-    assert any("true zeros" in f for f in page_findings("/foods", invented, entered_text(user_id), user_id))
+    # A 0 where the data holds no zero is an invented figure, and a food never logged has no bare 0.
+    invented = page_findings("/foods", page.replace(kcal, "<b>0</b></summary>"), entered_text(user_id), user_id)
+    assert any("not as list_saved_foods has it" in f for f in invented)
+    bare = page_findings("/foods", page.replace(times, "<dt>Times logged</dt> <dd>0</dd>"), entered_text(user_id), user_id)
+    assert any("empty_figure" in f for f in bare) and any("not as list_saved_foods has it" in f for f in bare)
     # And a bare 0 anywhere else is an empty figure.
     assert any("empty_figure" in f for f in page_findings("/progress", "<dl><dd>0</dd></dl>", [], user_id))
 
@@ -1828,70 +1793,60 @@ def test_every_zero_on_today_and_progress_is_a_true_one(client, account):
         assert zero_findings(address, page, user_id) == [] and zeros_drawn(page) == zeros_held(user_id, address), address
 
 
-def test_foods_holds_each_true_zero_to_its_own_column(client):
-    """Foods' bare 0s (pass B15): a live food's kcal and its Times logged, counted from list_saved_foods column by
-    column, pass only in a cell of their own column in the Saved foods card. Before, the allowance was the page's:
-    ("/foods", "td") counted kcal and times logged together, anywhere on the page. A 0 moved into Serving, Grams or the
-    Food cell fails, and so does one moved from one column to the other, though the page's count is the same. A 0
-    outside the card fails, and a second row of a zero food is more than the read holds."""
+def test_foods_holds_each_true_zero_to_its_own_line(client):
+    """Foods says a true 0 in 2 ways, a kcal of 0 at a food's right and a macro of 0 g under it, and each is held beside
+    list_saved_foods row by row (foods_findings). A 0 moved into another line, another food or the name fails, and so does one
+    outside the rows, a second row of the same food, and a line for what a food does not hold."""
     sign_in(client)
     user_id = only_user().id
-    _ok(services.save_food(user_id, {"name": "Black coffee", "serving_label": "1 cup", "kcal_per_serving": 0}, "web"))
+    _ok(services.save_food(user_id, {"name": "Black coffee", "serving_label": "1 cup", "kcal_per_serving": 0,
+                                     "protein_g_per_serving": 0.3, "fat_g_per_serving": 0}, "web"))
     roti = _ok(services.save_food(user_id, {"name": "Roti", "serving_label": "1 roti", "kcal_per_serving": 120,
                                             "grams_per_serving": 40}, "web"))
     _ok(services.log_food(user_id, {"entries": [{"saved_food_id": roti["id"], "servings": 1}]}, "claude"))
     page = client.get("/foods").text
     assert page_findings("/foods", page, [], user_id) == []
-    assert [foods_zeros(user_id, "/foods", "td", c) for c in FOODS_ZERO_COLUMNS] == [1, 1]
-    assert foods_zeros(user_id, "/foods", "p") == 0
-    assert sorted(n for names in foods_cells(page).values() for n in names) == ["Times logged", "kcal"]
+    nb = "\u00a0"
+    assert signed_in.foods_figures(page) == [
+        {"name": "Black coffee", "kcal": "0", "lines": [("One serving is", "1 cup"), ("Protein", f"0.3{nb}g"), ("Fat", f"0{nb}g"),
+                                                        ("Times logged", "Not yet")]},
+        {"name": "Roti", "kcal": "120", "lines": [("One serving is", "1 roti"), ("Grams", f"40{nb}g"), ("Times logged", "1")]}]
 
-    def once(markup: str, old: str, new: str) -> str:
-        assert markup.count(old) == 1, old
-        return markup.replace(old, new)
+    def once(markup: str, *changes: tuple[str, str]) -> str:
+        for old, new in changes:
+            assert markup.count(old) == 1, old
+            markup = markup.replace(old, new)
+        return markup
 
-    lead, serving = '<td class="lead">', '<td data-label="Serving">'
-    kcal, times, grams = ('<td class="num" data-label="kcal">', '<td class="num" data-label="Times logged">',
-                          '<td class="num" data-label="Grams (g)">')
-    coffee = f"{lead}Black coffee</td>{serving}1 cup</td>{kcal}0</td>{times}0</td>{grams}</td>"
-    roti_row = f"{lead}Roti</td>{serving}1 roti</td>{kcal}120</td>{times}1</td>{grams}40</td>"
-    assert page.count(coffee) == page.count(roti_row) == 1
+    fact = lambda term, said: f"<dt>{term}</dt> <dd>{said}</dd>"  # noqa: E731
+    coffee, bread = "<span>Black coffee</span> <b>0</b>", "<span>Roti</span> <b>120</b>"
+    cup, times, fat, grams = fact("One serving is", "1 cup"), fact("Times logged", "1"), fact("Fat", f"0{nb}g"), fact("Grams", f"40{nb}g")
+    row = re.search(r"<details><summary><span>Black coffee</span>.*?</details>", page, re.S).group(0)
+    held, bare = "not as list_saved_foods has it", "empty_figure"
+    five = (coffee, "<span>Black coffee</span> <b>5</b>")
     cases = {  # name: (the page, the words its finding must hold)
-        "into Grams": (once(page, coffee, coffee.replace(f"{kcal}0</td>{times}0</td>{grams}</td>",
-                                                         f"{kcal}5</td>{times}0</td>{grams}0</td>")), "empty_figure"),
-        "into Serving": (once(page, coffee, coffee.replace(f"{serving}1 cup</td>{kcal}0</td>",
-                                                           f"{serving}0</td>{kcal}5</td>")), "empty_figure"),
-        "into the Food cell": (once(page, coffee, coffee.replace(f"{lead}Black coffee</td>{serving}1 cup</td>{kcal}0</td>",
-                                                                 f"{lead}0</td>{serving}1 cup</td>{kcal}5</td>")),
-                               "empty_figure"),
-        "from kcal to Times logged": (once(once(page, coffee, coffee.replace(f"{kcal}0</td>", f"{kcal}5</td>")),
-                                           roti_row, roti_row.replace(f"{times}1</td>", f"{times}0</td>")),
-                                      "in its saved-foods, Times logged, but the data holds 1 true zeros"),
-        "outside the card": (page.replace('<p class="lede">', '<p>0</p><p class="lede">'), "empty_figure"),
-        "a second row": (once(page, coffee, coffee + "</tr><tr>" + coffee), "true zeros"),
-        # Read by its label as well as its place (the batch after B15): a kcal 0 whose label names another column,
-        # and a cell labelled kcal where the Serving column sits, hold none. By place alone both passed.
-        "its label another column's": (once(page, coffee, coffee.replace(f"{kcal}0</td>",
-                                                                         '<td class="num" data-label="Serving">0</td>')),
-                                       "empty_figure"),
-        "its label not its place": (once(page, coffee, coffee.replace(f"{serving}1 cup</td>{kcal}0</td>",
-                                                                      f"{kcal}0</td>{serving}1 cup</td>")),
-                                    "empty_figure"),
+        "into Grams": (once(page, five, (cup, cup + fact("Grams", "0"))), bare),
+        "into Serving": (once(page, five, (cup, fact("One serving is", "0"))), bare),
+        "into the name": (once(page, (coffee, "<span>0</span> <b>5</b>")), held),
+        "from kcal to Times logged": (once(page, five, (times, fact("Times logged", "0"))), bare),
+        "to another food": (once(page, five, (bread, "<span>Roti</span> <b>0</b>")), held),
+        "outside the panel": (once(page, ('<div class="board one">', '<p>0</p><div class="board one">')), bare),
+        "a second row": (once(page, (row, row + row)), held),
+        "its line another's": (once(page, (fat, fact("Carbs", f"0{nb}g"))), held),
+        "2 lines swapped": (once(page, (grams + times, times + grams)), held),
+        "a macro of 0 g where the food holds more": (once(page, (f"0.3{nb}g", f"0{nb}g")), held),
+        "a macro the food does not hold": (once(page, (grams, grams + fact("Fat", f"0{nb}g"))), held),
+        "0 for a food never logged": (once(page, (fact("Times logged", "Not yet"), fact("Times logged", "0"))), bare),
+        "Not yet on a logged food": (once(page, (times, fact("Times logged", "Not yet"))), held),
+        "a row with something more in it": (once(page, (row, row.replace("</dl>", "</dl><p>0</p>"))), "cannot be read"),
     }
-    missed = {name: page_findings("/foods", markup, [], user_id) for name, (markup, said) in cases.items()
+    missed = {name for name, (markup, said) in cases.items()
               if not any(said in f for f in page_findings("/foods", markup, [], user_id))}
     assert not missed, missed
-    # A card that never closes holds no place: its two zeros fail.
-    close = page.index("</section>", page.index(SAVED_FOODS_CARD)) + len("</section>")
-    unclosed = page[:close - len("</section>")] + page[close:]
-    assert foods_cells(unclosed) is None
-    assert sum("empty_figure" in f for f in page_findings("/foods", unclosed, [], user_id)) == 2
-    # A kcal that shows as 0 but is not 0 (rev_b15 M1, ruled in): counted as a true zero where it shows as "0", the
-    # rule Today's glance and Progress hold. A 0.4 kcal food never logged shows two 0s, and the page passes.
+    # A kcal that shows as 0 but is not 0 (rev_b15 M1, ruled in) is said as it shows: a 0.4 kcal food shows 0, and the page passes.
     _ok(services.save_food(user_id, {"name": "Sugar pinch", "serving_label": "1 pinch", "kcal_per_serving": 0.4}, "web"))
     page = client.get("/foods").text
-    assert f"{lead}Sugar pinch</td>{serving}1 pinch</td>{kcal}0</td>{times}0</td>" in page
+    assert "<span>Sugar pinch</span> <b>0</b>" in page
     live = [f for f in services.list_saved_foods(user_id)["foods"] if f["deleted_at"] is None]
     assert sum(f["kcal_per_serving"] == 0 for f in live) == 1  # what equals 0
-    assert [foods_zeros(user_id, "/foods", "td", c) for c in FOODS_ZERO_COLUMNS] == [2, 2]  # what shows as 0
     assert page_findings("/foods", page, [], user_id) == []
