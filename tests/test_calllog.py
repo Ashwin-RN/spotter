@@ -205,6 +205,8 @@ MARKED_CALLS = [
     ("import_entries", {"rows": [{"kind": MARKER, "date": MARKER, "notes": MARKER, "measurement_kind": MARKER,
                                   "exercise": MARKER}], "weight_unit": MARKER, "distance_unit": MARKER,
                         "length_unit": MARKER}),
+    # Every word of a look: refused, the marker is no colour.
+    ("set_look", {field: MARKER for field in ("colour", "hide", "show", "lead", "chart", "size", "cards")}),
     # Every text of a note, and a topic that is no topic: refused (feedback.md decision 15).
     ("send_feedback", {"text": MARKER, "doing": MARKER, "expected": MARKER, "happened": MARKER, "topic": MARKER}),
     # A routine's name and a lift's exercise: refused, the marker is no lift on the list (routines.md).
@@ -217,7 +219,7 @@ MARKED_CALLS = [
     # get_data's text arguments (data-on-request.md): refused, the marker is no area.
     ("get_data", {"area": MARKER, "from_date": MARKER, "to_date": MARKER, "order": MARKER, "cursor": MARKER}),
 ]
-REFUSED = 31  # the marked calls the services refuse. 33 before 2026-12-28: an activity Spotter does not know is kept as the
+REFUSED = 32  # the marked calls the services refuse. 31 before set_look; 33 before 2026-12-28: an activity Spotter does not know is kept as the
 # person's own, so set_goal's cardio_best and get_progress of that name are answered. Was 17, before save_routine; 18 before get_data; 19 before log;
 # 22 before save_program; 23 before the words of the stores the site uses,
 # and 30 before the last three of them. The five's seven calls, through log
