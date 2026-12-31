@@ -129,7 +129,7 @@ from app.mcp_schemas import (
 )
 from app.models import CLAUDE_CAN, STATUSES, User
 from app.services import account as account_service, log as log_service, page_reads, progress, review
-from app.services import asks, bears_on, by_name, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, looks, meaning, memory, plan_cards, question_card, read_cards, routines, taken, tracked, weight
+from app.services import asks, bears_on, by_name, cards, common, consent, context_activity, context_queries, day_facts, due, exercises_own, food, goals, happened, imports, labels, lifts, looks, meaning, memory, own_works, plan_cards, question_card, read_cards, routines, taken, tracked, weight
 from app.services.common import check_reads
 
 log = logging.getLogger("spotter.mcp")
@@ -260,10 +260,11 @@ RESTORE_KIND_DESCRIPTION = (KIND_DESCRIPTION + " With undo_edit, saved_food too.
 DELETE_KIND_DESCRIPTION = KIND_DESCRIPTION + " Or saved_food, routine or program."
 # restore_entry's kind takes a goal's undo (Stage 6), and the three plan writes and the delete and restore of a routine
 # or the program take a revision.
-PLAN_RESTORE_KIND = (" With undo_edit, goal, routine or program too: it undoes the last change. A goal's id comes "
+PLAN_RESTORE_KIND = (" With undo_edit, goal, routine, program or exercise too: it undoes the last change. A goal's id comes "
                      "from set_goal or get_figures, with show goals.")
 CLIMB_KIND = " Or climb."
 TAKEN_KINDS = " Or taken or thing."
+WORKS_KIND = " Or exercise."  # edit_entry's alone: no call deletes one, and restore_entry takes its undo
 GOAL_REVISION = "With goal_id: the goal's revision, as set_goal or get_figures, with show goals, last gave it."
 ROUTINE_REVISION = "When replacing a routine: its revision, as save_routine or get_routines last gave it."
 PROGRAM_REVISION = "When replacing the program: its revision, as save_program or get_routines last gave it."
@@ -1741,7 +1742,11 @@ def log_work(routed: log_shape.Routed, account: int, foods: dict | None = None) 
 
     def work():
         out = alone(log_entry_work(routed, account))
-        said = out.pop("said", [])
+        said, new = out.pop("said", []), out.pop("new_lifts", [])
+        if new:  # asked once, in the answer of the log that made it
+            with db.session_scope() as s:
+                ask = own_works.asked(s, account, new)
+            out |= {"note": ask} if ask else {}
         return {**out, "summary": " ".join([*said, out["summary"]])} if said and isinstance(out.get("summary"), str) else out
     # The names and the log are one transaction under the account lock: a log refused for any reason (a second
     # unknown lift, a future date) leaves none of the names it asked to keep made, as an import's own does. One that
@@ -1752,7 +1757,7 @@ def log_work(routed: log_shape.Routed, account: int, foods: dict | None = None) 
 
 def log_entry_work(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
     """An entry logged, the names in its details.own made first: the kind's own answer, and
-    said, the sentence of each name made. It undoes nothing by itself: a single call runs it in all_or_none (log_work),
+    said, the sentence of each name made, and new_lifts, the lifts among them. It undoes nothing by itself: a single call runs it in all_or_none (log_work),
     and one of several in its savepoint (items.run)."""
     if routed.refusal is not None:
         return routed.refusal
@@ -1763,7 +1768,8 @@ def log_entry_work(routed: log_shape.Routed, account: int, foods: dict | None = 
     if "error" in kept:
         return kept
     out = _log_offering(dataclasses.replace(routed, arguments=arguments), account, foods)
-    return out if "error" in out or "errors" in out else {**out, "said": kept["said"]}
+    return out if "error" in out or "errors" in out else {
+        **out, "said": kept["said"], "new_lifts": [one["name"] for one in kept.get("made", ()) if one["kind"] == "lift"]}
 
 
 def _log_offering(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
@@ -1801,7 +1807,11 @@ def log_thing_step(account: int, **sent) -> dict:
     return tracked.start(account, _sent(**sent), "claude")
 
 
-STEPS = {**SHAPE_STEPS, "climb": log_climb_step, "taken": log_taken_step, "thing": log_thing_step}  # and for each of log_shape.STEP_DETAILS
+def log_exercise_step(account: int, *, from_=None, **sent) -> dict:
+    return own_works.start(account, _sent(**sent, **{"from": from_}), "claude")
+
+
+STEPS = {**SHAPE_STEPS, "climb": log_climb_step, "taken": log_taken_step, "thing": log_thing_step, "exercise": log_exercise_step}  # and for each of log_shape.STEP_DETAILS
 
 
 def says_more(routed: log_shape.Routed) -> bool:
@@ -1962,7 +1972,8 @@ EDIT_CLEARED = ("notes", "attempts", "distance_km", "distance_mi", "incline_pct"
 NOTE_CLEARED = ("exercise", "note_kind", "unsaid", "subject", "until", "body_region", "for_date")
 
 
-SHAPE_CLEARED = {"event": ("word", "until"), "number": ("moment", "method"), "taken": ("form",), "thing": ("same_as",)}
+SHAPE_CLEARED = {"event": ("word", "until"), "number": ("moment", "method"), "taken": ("form",), "thing": ("same_as",),
+                 "exercise": ("main", "also")}
 
 
 def cleared_by_null(kind) -> tuple:
@@ -2314,7 +2325,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     log_results = {"lifts": with_next(with_held(RESULTS["log_lifts"], agent_text.HELD_WORDS), agent_text.NEXT_STEP_WORDS),
                    "cardio": RESULTS["log_cardio"]}
     log_results |= {kind: showing_notes(RESULTS[f"log_{kind}"], agent_text.ENTRY_NOTES_WORDS)
-                    for kind in ("bodyweight", "measurement", "food")} | {"climb": LogClimbResult, "taken": LogTakenResult, "thing": LogTakenResult}
+                    for kind in ("bodyweight", "measurement", "food")} | {"climb": LogClimbResult, "taken": LogTakenResult, "thing": LogTakenResult,
+                                                                               "exercise": LogTakenResult}
     log_results = {kind: with_worth_saying(with_ask_field(with_first_log(x, agent_text.FIRST_LOG_WORDS), agent_text.ASK_WORDS),
                                            agent_text.WORTH_SAYING_WORDS) for kind, x in log_results.items()}
     log_results |= {shape: with_first_log(x, agent_text.FIRST_LOG_WORDS) for shape, x in SHAPE_RESULTS.items()}
@@ -2627,7 +2639,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     )
     async def edit_entry(
         kind: Annotated[str | None, Field(
-            description=KIND_DESCRIPTION + more_kinds + agent_text.WITH_ITEMS)] = None,
+            description=KIND_DESCRIPTION + more_kinds + WORKS_KIND + agent_text.WITH_ITEMS)] = None,
         entry_id: Annotated[Whole | None, Field(description=ENTRY_ID_DESCRIPTION + agent_text.WITH_ITEMS)] = None,
         items: Annotated[ItemList, Field(description=agent_text.EDIT_ITEMS_WORDS)] = None,
         weight: Annotated[Said, Field(description=agent_text.EDIT_WEIGHT_WORDS)] = None,

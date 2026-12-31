@@ -18,7 +18,7 @@ from app.models import User
 from app.services import amounts, common, holding, things
 from app.thing_store import Thing, ThingName
 
-KIND = Thing.public_kind
+KIND, MODEL = Thing.public_kind, Thing
 CAN_CHANGE = ("name", "same_as", "follow", "form", "holds")
 BESIDE = {"per": "holds"}  # what is sent with a field and is none itself
 # Whether a thing is followed, as a call says it, and as an answer does: from food too, or from what is taken alone.

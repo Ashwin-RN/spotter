@@ -22,7 +22,7 @@ import copy
 from pathlib import Path
 
 from app import details as said_details, guide as guides
-from app import reading, rules, shapes, short_list
+from app import exercises, reading, rules, shapes, short_list
 from app.guide import CONTEXT_HOW  # noqa: F401 - guide's words of topic context
 from app.log_shape import (
     END, FOLDED_KINDS, KIND_FUNCTIONS, STEP_DETAILS, LOG_KIND_DESCRIPTION, NOTES_KINDS, OWN_TYPES, PART_MAP, SET, TABLE_WORDS, TOP_FIELDS,
@@ -654,11 +654,11 @@ LOG_ITEMS_WORDS = (
     "none is written. Two of the same thing: send allow_repeat true in the second item, beside its kind. Two glasses of "
     "water are {\"kind\": \"water\", \"details\": {\"value\": 250, \"mode\": \"increment\"}} twice, the second with "
     "allow_repeat.")
-LOG_KIND_WORDS = (f"{LOG_KIND_DESCRIPTION} Or climb. Or taken: a pill, a powder, a sauna, by guide. Or thing: to track one. Or day, what the person says of a day. {DAY_KINDS} Or event: illness, trip, race or cut. "
+LOG_KIND_WORDS = (f"{LOG_KIND_DESCRIPTION} Or climb. Or taken: a pill, a powder, a sauna, by guide. Or thing: to track one. Or exercise: the muscles of a new lift, when the answer asks. Or day, what the person says of a day. {DAY_KINDS} Or event: illness, trip, race or cut. "
                   f"Or number: a score or grip test. guide has both.{WITH_ITEMS}")
 # Said first when a measurement of another name is refused (measure.record).
 NO_SUCH_KIND = "A score out of 10, or a test of their own, such as grip, is logged as number: guide with topic number says how."
-GUIDED = ("climb", "event", "number", "taken", "thing")  # the kinds whose fields guide alone gives, so log's schema grows by none of them
+GUIDED = ("climb", "event", "number", "taken", "thing", "exercise")  # the kinds whose fields guide alone gives, so log's schema grows by none of them
 SHOWN_KINDS = tuple(kind for kind in FOLDED_KINDS if kind not in GUIDED)
 LOG_PARTS_WORDS = (
     "Lifts: one part a set, in order, 1 to 60, what was said of one set in that set's part alone, each with movement and "
@@ -1039,11 +1039,14 @@ SHAPE_HOW = {"day": (
              "holds is sent once: Spotter puts it on each later one. With no count, holds alone is kept and nothing is logged. edit_entry takes count, form and holds in details.",
     "thing": "To track or watch something with no number, such as their iron. unit is for one that is new. edit_entry, kind thing, takes in "
              "details: name (a new one), same_as (the name or id of the one it is the same as, null to part them), follow, form, and "
-             "holds with per: what 1 of it holds from now on."}
+             "holds with per: what 1 of it holds from now on.",
+    "exercise": "The muscles a lift of their own works, when an answer asks for them. A lift of Spotter's list has its own. edit_entry, "
+                "kind exercise, takes main, also and from in details, as they are now to be."}
 # What each records, in topic log.
 SHAPE_RECORDS = {"day": f"What the person says of a day itself. {DAY_KINDS}", "event": "What happened.", "number": "A score or a test.",
                  "climb": "A climb, by its grade.", "taken": "A pill, a powder, a sauna: what they took or did, and what it holds.",
-                 "thing": "Something to track, such as iron, with no amount."}
+                 "thing": "Something to track, such as iron, with no amount.",
+                 "exercise": "Which muscles a lift of their own works."}
 # The fields of details of those whose words are not their states (GUIDED), and which must be sent.
 SHAPE_WORDS = {
     "event": {"about": " ".join(f"{kind.name}: {kind.meaning}." for kind in shapes.of(shapes.EVENT)),
@@ -1067,8 +1070,13 @@ SHAPE_WORDS = {
               "per": {"type": "number", "description": "How many the label's amounts are for, such as 2. Leave out for 1."}},
     "thing": {"name": "Their name for it.", "follow": {
         "enum": [True, False, "taken"], "description": "true: from food and what they take. taken: from what they take alone. false: keep it, "
-                                                       "not tracked."}, "unit": "What its amounts are in, such as mg."}}
-SHAPE_NEEDS = {"day": ["state"], "event": ["about"], "number": ["about", "value"], "climb": ["scale", "grade", "completed"], "taken": ["name"], "thing": ["name"]}
+                                                       "not tracked."}, "unit": "What its amounts are in, such as mg."},
+    "exercise": {"name": "The lift, as it was logged.", **{field: {
+        "type": "array", "description": words, "items": {"type": "string", "enum": list(exercises.MUSCLE_NAMES)}} for field, words in (
+            ("main", "The muscles it works most."), ("also", "The muscles that help."))},
+                 "from": {"type": "string", "enum": [rules.SAID, rules.ESTIMATE],
+                          "description": "said: the person told you. Left out: your estimate."}}}
+SHAPE_NEEDS = {"day": ["state"], "event": ["about"], "number": ["about", "value"], "climb": ["scale", "grade", "completed"], "taken": ["name"], "thing": ["name"], "exercise": ["name", "main"]}
 SHAPE_DAY = {"event": "The first day, YYYY-MM-DD."}
 SHAPE_TOPICS = f"Or one of {', '.join((*STEP_DETAILS, *SAID_TOPICS.values()))}."
 

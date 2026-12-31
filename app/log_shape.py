@@ -58,10 +58,13 @@ SHAPE_DETAILS = {"day": ("about", "state"), "event": ("about", "word", "until"),
 # And a climb, and what a person took or did, each by its own name. None of these has a function of the five: each has a step of its
 # own (mcp_server.STEPS).
 STEP_DETAILS = {**SHAPE_DETAILS, "climb": ("scale", "grade", "attempts", "completed"),
-                "taken": ("name", "count", "form", "holds", "per"), "thing": ("name", "follow", "unit")}
+                "taken": ("name", "count", "form", "holds", "per"), "thing": ("name", "follow", "unit"),
+                "exercise": ("name", "main", "also", "from")}
 # What a kind says of a field in details that is none of its own, in place of the ones it takes: where that goes. (message, fix)
 STEP_ELSEWHERE = {"thing": ("thing takes no amount: it only starts or stops tracking one.",
-                            "Nothing was saved. To log one they had: kind taken, details: {name: sauna, count: 1}.")}
+                            "Nothing was saved. To log one they had: kind taken, details: {name: sauna, count: 1}."),
+                  "exercise": ("exercise takes only which muscles a lift of theirs works.",
+                               "Nothing was saved. To log what they did: kind lifts or cardio, with parts.")}
 STEP_WORDS = {**{kind: kind for kind in STEP_DETAILS}, "climbs": "climb", "climbing": "climb", "bouldering": "climb",
               "supplement": "taken", "supplements": "taken"}
 FOLDED_KINDS = (*KINDS, *STEP_DETAILS)
@@ -692,9 +695,10 @@ def _name_pattern(names) -> re.Pattern:
 
 _PATTERNS = {kind: (_name_pattern(sent_names(kind)), sent_names(kind)) for kind in KINDS}
 # Every other field of a kind's details is a plain word too, such as unit, mode and state: it is the field where a
-# sentence starts with it or asks for it.
+# sentence starts with it or asks for it. Not of a kind whose refusals are worded whole, for a write and a change alike.
+WORDED_WHOLE = ("exercise",)
 _DETAILS = {kind: re.compile(r"(?:^|(?<=\. )|(?<=Give )|(?<=Send )|(?<=Use ))"
-                             rf"(?:{'|'.join(folded_details(kind))})(?![\w.'])") for kind in FOLDED_KINDS}
+                             rf"(?:{'|'.join(folded_details(kind))})(?![\w.'])") for kind in FOLDED_KINDS if kind not in WORDED_WHOLE}
 
 
 def said(text: str, kind: str) -> str:
@@ -708,7 +712,7 @@ def said(text: str, kind: str) -> str:
     if kind in _PATTERNS:
         pattern, names = _PATTERNS[kind]
         text = pattern.sub(lambda m: names[m[0]], text)
-    return _DETAILS[kind].sub(lambda m: f"details.{m[0]}", text)
+    return text if kind in WORDED_WHOLE else _DETAILS[kind].sub(lambda m: f"details.{m[0]}", text)
 
 
 def _limits(kind: str, column: str) -> tuple[Decimal, Decimal]:

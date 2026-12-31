@@ -133,13 +133,14 @@ def kind_of(row_or_model):
 
 
 def _stale_word(row) -> str | None:
-    """What a stale caller is told has changed; None for a note, which has words of its own. Read at the call: the stores
-    import each other, so another store's model is not there yet while this module loads."""
+    """What a stale caller is told has changed; None for a note, which has words of its own. Every other row
+    that is changed by its revision is held to it, whichever kind comes next. Read at the call: the stores import each other, so
+    another store's model is not there yet while this module loads."""
     if isinstance(row, weight_store.Weight):
         return "reading"
     if isinstance(row, measure_store.Event):
         return "measurement"
-    return "entry" if isinstance(row, SWITCHED) else None
+    return None if isinstance(row, MemoryNote) else "entry"
 
 
 def stale(row, revision):

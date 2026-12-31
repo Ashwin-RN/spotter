@@ -49,6 +49,8 @@ NOW_SENT_AS = {
 
 # What was told in other words, or is told no more, each with the words that stand for it now.
 REWORDED = {
+    # what a lift of their own works is undone too, 31 December 2026
+    "With undo_edit, goal, routine or program too:": "With undo_edit, goal, routine, program or exercise too:",
     # what an assistant may estimate: all that a food or a pill holds, 31 December 2026
     "Quote Spotter's numbers; never estimate your own, except a food's kcal, as the food rule says.":
         "Quote Spotter's numbers; never estimate your own, except what a food or a pill holds, marked as an estimate.",

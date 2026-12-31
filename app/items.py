@@ -43,7 +43,7 @@ from sqlalchemy.orm import object_session
 from app import db, details, fitness_store, formatting, lifting, log_shape, reading, rules, shapes, users
 from app.fitness_store import ActivitySet as Set
 from app.models import User
-from app.services import body, cardio, common, context_activity, day_facts, entries, food, happened, holding, lifts, measure, measurements, memory, slips, taken, targets, things
+from app.services import body, cardio, common, context_activity, day_facts, entries, food, happened, holding, lifts, measure, measurements, memory, own_works, slips, taken, targets, things
 from app.services import trends
 from app.services import usda, weight
 from app.thing_store import Tally, Thing
@@ -425,7 +425,7 @@ def _stored(s, user_id: int, wanted) -> dict:
     ids: dict[str, set] = {}
     for kind, entry in wanted:
         ids.setdefault(kind, set()).add(entry)
-    models = {**entries._deletable(), Thing.public_kind: Thing}
+    models = {**entries._deletable(), **{kind: way.MODEL for kind, way in entries.OWN_WAY.items()}}
     return {(kind, row.id): row for kind, some in ids.items() for row in s.scalars(select(models[kind]).where(
         models[kind].user_id == user_id, models[kind].id.in_(some)))}
 
@@ -436,7 +436,7 @@ def _displaced(s, user_id: int, done: list[Done]) -> list[dict]:
     rows = _stored(s, user_id, ((d.kind, entry) for d in done for entry in d.ids))
     problems = []
     for d in done:
-        gone = [entry for entry in d.ids if (row := rows.get((d.kind, entry))) is None or row.deleted_at is not None]
+        gone = [entry for entry in d.ids if (row := rows.get((d.kind, entry))) is None or getattr(row, "deleted_at", None) is not None]
         if not gone:
             continue
         by = next((o.item for o in done if o.item != d.item and o.kind == d.kind and set(gone) & set(_replaced(o))),
@@ -587,6 +587,8 @@ def _row(d: Done, held: list, today, units) -> dict:
         row["note"] = " ".join(filter(None, (row.get("note"), d.out["held_note"])))
     if d.kind in (taken.KIND, Thing.public_kind) and "note" in d.out:  # whole, as what to do about a new name is its end
         row["note"] = d.out["note"]
+    if ask := own_works.asked(object_session(held[0]), held[0].user_id, d.out["new_lifts"]) if d.out.get("new_lifts") else "":
+        row["note"] = " ".join(filter(None, (row.get("note"), ask)))  # whole, as its end is how to send it
     if "new" in d.out:
         row["new"] = d.out["new"]
     return row

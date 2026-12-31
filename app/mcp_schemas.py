@@ -1093,6 +1093,9 @@ class NewBest(BaseModel):
     text: str = Field(description="The new best in words, ready to quote.")
 
 
+NOT_KNOWN = "What is not known, what was left out, what is new, or what a repeat did."
+
+
 class LiftLinks(BaseModel):
     day: str = Field(description="The page for the session's day.")
     progress: dict[str, str] = Field(description="The progress page of each lift in the session, by lift name.")
@@ -1116,6 +1119,7 @@ class LogLiftsResult(BaseModel):
     hand_check: str | None = Field(
         default=None, description="Present when a dumbbell, kettlebell or two-cable weight may be both hands' total: "
                                   "ask the person once, as it says. The weight was logged as sent.")
+    note: str | None = Field(default=None, description=NOT_KNOWN)
     units_note: str | None = Field(default=None, description=UNITS_NOTE)
 
 
@@ -2919,7 +2923,19 @@ class ThingCommand(BaseModel):
     key: Key = None
 
 
-STEP_ARGUMENTS = {**SHAPE_ARGUMENTS, "climb": ClimbCommand, "taken": TakenCommand, "thing": ThingCommand}  # and for each of log_shape.STEP_DETAILS
+class ExerciseCommand(BaseModel):
+    """log's arguments for kind exercise. allow_repeat is taken and means nothing: a lift works what it works."""
+    model_config = _arguments_of("log")
+
+    name: Any = Field(default=None, description="The lift, as it was logged.")
+    main: Any = Field(default=None, description="The muscles it works most.")
+    also: Any = Field(default=None, description="The muscles that help.")
+    from_: Any = Field(default=None, alias="from", description="said or estimate.")
+    allow_repeat: StrictBool = Field(default=False, description="Means nothing here.")
+    key: Key = None
+
+
+STEP_ARGUMENTS = {**SHAPE_ARGUMENTS, "climb": ClimbCommand, "taken": TakenCommand, "thing": ThingCommand, "exercise": ExerciseCommand}  # and for each of log_shape.STEP_DETAILS
 
 
 class DayFactOut(BaseModel):
@@ -3050,7 +3066,7 @@ class LogTakenResult(LogEventResult):
     entry: TakenLogged | None = Field(default=None, description="The entry as saved. Absent when none was logged.")
     revision: int | None = Field(default=None, description="With kind thing: its revision.")
     changed: list[str] | None = Field(default=None, description="With kind thing: what of it was written.")
-    note: str | None = Field(default=None, description="What is not known, what was left out, what is new, or what a repeat did.")
+    note: str | None = Field(default=None, description=NOT_KNOWN)
     new: list[NewThing] | None = Field(default=None, description=NEW_THINGS)
 
 
