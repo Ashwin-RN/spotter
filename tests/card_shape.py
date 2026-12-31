@@ -112,7 +112,7 @@ def faults(card, today=date(2026, 12, 30)):
                 in_breaks = [i for i in none if any(b["after"] < i and all(one["points"][k][1] is None for k in range(b["after"] + 1, i + 1)) for b in one["breaks"])]
                 if one["adds"] and none and len(apart) > 1 and not apart <= {28, 29, 30, 31}: out.append(f"{at}: a day of the bars has no mark: {sorted(apart)} days apart")
                 if one["adds"] and "names" not in one and (none[:1] == [0] or none[-1:] == [len(every) - 1]): out.append(f"{at}: an empty mark at an end")
-                if sum(int(words.split()[0]) for words in one.get("gaps", [])) != (len(none) - len(in_breaks) + len(one.get("torn", [])) if one["adds"] else 0): out.append(f"{at}: the gaps do not add up")
+                if (len(none) - len(in_breaks) + len(one.get("torn", [])) if one["adds"] else 0) - sum(int(words.split()[0]) for words in one.get("gaps", [])) not in ((0, 1) if one.get("going") and none[-1:] == [len(every) - 1] else (0,)): out.append(f"{at}: the gaps do not add up")
                 if one.get("each") not in EACH or one.get("by") and one["each"] == "day": out.append(f"{at}: what each mark is of")
                 if any(set(b) != {"after", "words"} or not 0 <= b["after"] < len(one["points"]) for b in one["breaks"]): out.append(f"{at}: breaks")
                 if any(not one["low"] <= n <= one["high"] for n in [p[1] for p in held] + ([one["goal"]["number"]] if "goal" in one else [])): out.append(f"{at}: outside low and high")

@@ -12,6 +12,8 @@ amounts(s, user, name, first, last, *, today, spans=()) -> ({day: Decimal}, {day
     The same for an average, and the days left out of it, each with its figure. What adds up through a day (GROWS) counts
     the days day_rules.food_days gives, food by days.food, and leaves today out until it is over. For anything else, daily's
     own and none.
+still_open(s, user, names, *, today) -> {name}
+    Those of names that today can still have something of: each is open until the person said that today is over for its kind.
 growing(s, user, *, today) -> {name}
     The things whose figure of today can still grow, so that it is said to be so far.
 days_of(s, user, name, first, last, *, today) -> {day}
@@ -244,8 +246,17 @@ def _trained(s, user, first: date | None, last: date, today: date) -> Mapping[da
     return _once(s, user, today, ("trained",), first, last, lambda a, b: days.trained(s, user.id, a, b, today), _days_within)
 
 
+def still_open(s, user, names: Iterable[str], *, today: date) -> frozenset[str]:
+    said = days.said(s, user.id, today, today, today)
+
+    def told(name: str) -> Mapping[date, str]:  # what was said of the days of its own kind: of most kinds nothing ever is
+        source = _source(pieces.piece(name.partition(":")[0]))
+        return said.get(source[0].name, {}) if source else {}
+    return frozenset(name for name in names if day_rules.not_over(today, told(name)))
+
+
 def growing(s, user, *, today: date) -> frozenset[str]:
-    return GROWS if day_rules.not_over(today, _told(s, user, days.FOOD, today, today, today)) else GROWS.difference(FOODS)
+    return still_open(s, user, GROWS, today=today)
 
 
 def amounts(s, user, name: str, first: date | None, last: date, *, today: date,

@@ -3016,7 +3016,8 @@ class Shown:
     link name of a thing with a line: how far that goes from its first figure to its last, "Up 14.2 kg since 9 Oct"}. For a card alone, by
     the link name of a thing: now, its latest figure. periods, {list, chosen} of the periods worth a button (_periods). level, of one
     that stands still. each, what 1 mark of its line is of, (day, week or month, how many of them). not_whole, for what adds up: the days
-    with an entry and no figure (_Moment.not_whole). growing: the things whose sum of today can still grow. And limits, goals.open_limits', and open_goals, [(the link name of what one is about, or None, its name, its
+    with an entry and no figure (_Moment.not_whole). growing: the things whose sum of today can still grow, and open, those that today can still have
+    something of (compare.still_open). And limits, goals.open_limits', and open_goals, [(the link name of what one is about, or None, its name, its
     numbers)], the nearest to being reached first."""
     title: str
     lead: str
@@ -3041,6 +3042,7 @@ class Shown:
     not_whole: Mapping[str, Mapping[date, Decimal | None]] = field(default_factory=dict)
     targets: "targets.Held | None" = None
     growing: frozenset[str] = frozenset()
+    open: frozenset[str] = frozenset()
     open_goals: tuple[tuple[str | None, str, dict], ...] = ()
     limits: tuple[dict, ...] = ()
 
@@ -3267,6 +3269,7 @@ def _for_a_card(m: _Moment, drawings: list[pieces.Drawing]) -> dict:
             "level": m.level, "each": m.each,
             "not_whole": {name: m.tried("not whole", partial(m.not_whole, name), {}) for name in m.each if pieces.piece(name.partition(":")[0]).daily == "amount"},
             "targets": m.tried("targets", lambda: m.held, None), "growing": m.tried("growing", lambda: m._growing, frozenset()),
+            "open": m.tried("open", lambda: compare.still_open(m.s, m.user, m.each, today=m.today), frozenset()),
             "open_goals": tuple((of, m.said(of) if of else g["label"], g) for of, g in goals_),
             "limits": tuple(m.known("limits", ()))}
 

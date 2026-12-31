@@ -265,7 +265,7 @@ const places = (() => {
   const scale = (a, b, p, q) => v => b === a ? (p + q) / 2 : p + (v - a) / (b - a) * (q - p);
   const near = (all, to) => all.reduce((a, v, i) => Math.abs(v - to) <= Math.abs(all[a] - to) ? i : a, 0);
   /** Where each mark of a line stands, in a graph of w by h. marks: [{t, v: [across, down]}], the known ones, in days. */
-  function plot({ points, low, high, adds, breaks, goal, targets, plans = [] }, w, h) {
+  function plot({ points, low, high, adds, going, breaks, goal, targets, plans = [] }, w, h) {
     // Days stand as far apart as they were. What fell on one day shares the width of that day, the last of it on the day itself.
     const days = points.map(p => Date.parse(p[0]) / DAY), t = days.map((d, i) => d - (days.lastIndexOf(d) - i) / days.filter(x => x === d).length);
     const ends = [...t, ...plans.flatMap(p => p.points.map(q => Date.parse(q[0]) / DAY))], from = Math.min(...ends), to = Math.max(...ends);
@@ -275,9 +275,9 @@ const places = (() => {
     const known = points.flatMap((p, i) => p[1] === null ? [] : [i]), cuts = new Set(breaks.map(b => b.after));
     // The days before which the pen is lifted, since nobody knows what was between: after a break, and after a mark with no figure.
     const lifted = new Set(known.filter((i, k) => k && (known[k - 1] !== i - 1 || cuts.has(i - 1))).map(i => t[i])), floor = [];
-    if (adds) { // the ground line breaks at an empty mark, and never by how far apart 2 days are
+    if (adds) { // the ground line breaks at an empty mark that is over, and never by how far apart 2 days are
       let edge = 0;
-      points.forEach((p, i) => { if (p[1] !== null) return; if (xs[i] - step / 2 > edge + 1) floor.push([edge, xs[i] - step / 2]); edge = xs[i] + step / 2; });
+      points.forEach((p, i) => { if (p[1] !== null || going && i === points.length - 1) return; if (xs[i] - step / 2 > edge + 1) floor.push([edge, xs[i] - step / 2]); edge = xs[i] + step / 2; });
       if (w > edge + 1) floor.push([edge, w]);
     }
     // Each bar has the target of its own days over it, as wide as its place, so that equal ones are 1 line. With none sent, the goal is every bar's.
@@ -333,8 +333,10 @@ const places = (() => {
         const teeth = (x, y) => { const n = Math.max(at.wide < 14 ? 1 : 2, Math.round(at.wide / 9)); return `V${n1(foot(y))}` + Array.from({ length: n * 2 }, (_, k) => `L${n1(x - at.wide / 2 + at.wide * (k + 1) / n / 2)} ${n1(k % 2 ? foot(y) : y)}`).join(''); };
         const column = ([x, y], i) => at.base - y < .4 ? '' : `M${left(x)} ${at.base}${open.has(at.known[i]) ? teeth(x, y) : `V${n1(y)}H${right(x)}`}V${at.base}Z`;
         const past = ([x, y], i) => { const aim = at.aims[at.known[i]], top = open.has(at.known[i]) ? foot(y) + 2 : y; return aim?.side === 'under' && top < aim.y ? stripes(x - at.wide / 2, top, x + at.wide / 2, aim.y) : ''; };
-        const [x, y] = stood.at(-1), aim = at.aims[at.known.at(-1)];
-        put('column', stood.slice(0, -1).map(column).join('')); put('column now', column(stood.at(-1), v.length - 1)); put('cuts', stood.map(past).join('')); paths.cuts.style.strokeWidth = `${n1(between(1.6, at.wide * .22, 4))}px`;
+        // Today is an open place until it is over, from what it holds so far up to its target. Gold is the latest day that counts: today while it goes on, else the last that is whole.
+        const today = points.length - 1, held = at.known.at(-1) === today, x = at.xs[today], y = held ? stood.at(-1)[1] : at.base, aim = at.aims[today];
+        const whole = at.known.findLastIndex(i => !open.has(i)), latest = going && held || whole < 0 ? v.length - 1 : whole;
+        put('column', stood.map((p, i) => i === latest ? '' : column(p, i)).join('')); put('column now', column(stood[latest], latest)); put('cuts', stood.map(past).join('')); paths.cuts.style.strokeWidth = `${n1(between(1.6, at.wide * .22, 4))}px`;
         put('to-do', going && aim && y > aim.y ? `M${left(x + .75)} ${n1(y)}V${n1(aim.y)}H${right(x - .75)}V${n1(y)}` : '');
         return;
       }

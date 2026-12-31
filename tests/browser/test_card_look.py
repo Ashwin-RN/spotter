@@ -457,6 +457,37 @@ def test_the_ground_line_breaks_at_an_empty_day_and_not_at_a_day_that_was_not_ha
     assert [[pytest.approx(x, abs=1) for x in g] for g in ([0, wide / 4], [wide / 2, wide])] == gaps and len(whole) == 1
 
 
+def week(kcal, **more):
+    """A week of bars that ends today, with the weekday under each."""
+    return graph(list(enumerate(kcal, 1)), adds=True, names=["Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Today"], **more)
+
+
+@pytest.mark.parametrize("kcal, more, latest", [
+    ((20, 21, 19, 22, 20, 21, 9), {"going": True}, 6), ((20, 21, 19, 22, 20, 9, 21), {"torn": [5]}, 6), ((20, 21, 19, 22, 20, 21, 9), {"torn": [6]}, 5),
+    ((20, 21, 19, 22, 20, 9, None), {"torn": [5], "going": True}, 4), ((20, 21, 19, None, 20, 21, None), {"going": True}, 5), ((9, 8, 9, 7, 9, 8, 9), {"torn": [*range(7)]}, 6),
+    ((20, 21, 19, 22, 20, 21, 9), {"torn": [6], "going": True}, 6)],
+    ids=["today so far", "today is over", "the last in part", "today empty after a day in part", "today empty", "no day whole", "today in part"])
+def test_gold_is_the_latest_day_that_counts_and_every_other_bar_is_as_the_days_before(deck, kcal, more, latest):
+    frame = deck([week(kcal, **more)])[0]
+    wide = frame.evaluate("document.querySelector('.plotted').clientWidth") / 7
+    box = frame.evaluate("(b => [b.x, b.width])(document.querySelector('.column.now').getBBox())")
+    assert int((box[0] + box[1] / 2) // wide) == latest and frame.evaluate(COLUMNS) == [sum(n is not None for n in kcal) - 1, 1]
+
+
+def test_a_today_with_nothing_logged_is_an_empty_place_up_to_its_target_on_unbroken_ground(deck):
+    """A day that was missed breaks the ground, and has no outline. Today breaks nothing until it is over."""
+    days, aimed = (20, 21, 19, None, 20, 21, None), {"targets": [[23, "under"]] * 7, "high": 24}
+    aim, no_aim, over = deck([week(days, going=True, **aimed), week(days, going=True), week(days, **aimed)])
+    floor = "() => document.querySelector('.floor').getAttribute('d').split('M').slice(1).map(x => x.split(/[ H]/).map(Number)).map(([a, , b]) => [a, b])"
+    wide = aim.evaluate("document.querySelector('.plotted').clientWidth")
+    for frame, end in ((aim, wide), (no_aim, wide), (over, wide * 6 / 7)):
+        assert [[pytest.approx(x, abs=1) for x in run] for run in ([0, wide * 3 / 7], [wide * 4 / 7, end])] == frame.evaluate(floor)
+    assert [frame.get_attribute(".to-do", "d") or "" for frame in (no_aim, over)] == ["", ""]
+    left, top, across, tall = aim.evaluate("(b => [b.x, b.y, b.width, b.height])(document.querySelector('.to-do').getBBox())")
+    ground, line = (aim.evaluate(f"Number(document.querySelector('{of}').getAttribute('d').split(/[ H]/)[1])") for of in (".floor", ".target-line"))
+    assert left > wide * 6 / 7 and left + across < wide and top == pytest.approx(line, abs=.2) and top + tall == pytest.approx(ground - 1, abs=.2)
+
+
 def test_bars_stand_from_0_and_the_latest_is_told_apart(deck):
     frame = deck([graph([(1, 100), (2, 50), (3, 0), (4, 75)], adds=True)])[0]
     high = [e["height"] for e in frame.evaluate("() => ['.column:not(.now)', '.column.now'].map(c => (r => ({ height: r.height }))(document.querySelector(c).getBBox()))")]

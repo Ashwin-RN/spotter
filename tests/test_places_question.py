@@ -379,7 +379,7 @@ def test_a_mark_of_a_week_of_food_is_a_day_on_average_and_says_which_days(chat):
     for n in range(80, 0, -1):
         chat.send(**food(("Rice", 1800, {}), n=n))
     by_day, by_week = (of_one(chat, "calories", over=over)[1] for over in ("4w", "12w"))
-    assert "note" not in by_day and the_line(by_day)["each"] == "day" and " to " not in the_line(by_day)["points"][-1][3]
+    assert by_day["note"] == "16 Dec" and the_line(by_day)["each"] == "day" and " to " not in the_line(by_day)["points"][-1][3]
     assert by_week["note"] == "A day on average, 11 to 17 Dec" and by_week["answer"]["words"] == "1,800 kcal"
     assert the_line(by_week)["each"] == "week" and the_line(by_week)["points"][-1][3] == "11 to 17 Dec" and len(the_line(by_week)["points"]) < 14
 

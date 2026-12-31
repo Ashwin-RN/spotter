@@ -22,7 +22,7 @@ cut(text), short(text), listed(names)
 
 Every number is worked out by the service that has it (food.day_sums, food.day_numbers, measure.day_of), app/whole.py says how much of
 one is known, and every word of one is app.formatting's."""
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from itertools import groupby
 from typing import NamedTuple
@@ -159,10 +159,10 @@ SIDE_WORDS = {"under": "at most", "reach": "at least"}
 def signs(one: dict, held, thing: str, torn: Sequence[int] = (), going: bool = False) -> dict:
     """A line of what adds up by the day, with what each day had for a target, and the weekday under each mark of a week. held: targets.held's. thing:
     by its name in targets.OF. torn: the places of the marks that are not all of their day. going: whether the last mark is of today, and can
-    still grow: it is drawn on its bar, so an empty one has no sign of it."""
+    still grow or have its first entry."""
     marks = [date.fromisoformat(point[0]) for point in one["points"]]
     names = ["Today" if day == held.today else formatting.weekday(day) for day in marks] if len(marks) <= NAMED else []
-    one = {**one, **({"torn": list(torn)} if torn else {}), **({"going": True} if going and one["points"][-1][1] is not None else {}), **({"names": names} if names else {})}
+    one = {**one, **({"torn": list(torn)} if torn else {}), **({"going": True} if going else {}), **({"names": names} if names else {})}
     aims = [(held.aim(thing, day), "reach" if held.least(thing, day) else "under") for day in marks] if (
         thing in targets.OF and targets.OF[thing].days == 1 and "goal" not in one) else []
     if not any(aim is not None for aim, _ in aims):
@@ -191,11 +191,11 @@ def every_day(held: dict[date, tuple], first: date, last: date) -> list[tuple]:
     return [held.get(day, (day, None, pieces.NO_FIGURE)) for day in (first + timedelta(days=n) for n in range((last - first).days + 1))]
 
 
-def empty(marks: Iterable[bool], each: str) -> list[str]:
-    """The words for the marks of a line that have no figure: how many have nothing logged, and how many have an entry that may not be
-    all of it. marks: for each of them, whether it has an entry. each: what 1 mark is of."""
-    marks = list(marks)
-    held, none = sum(marks), len(marks) - sum(marks)
+def empty(marks: Mapping[date, bool], each: str, going: date | None = None) -> list[str]:
+    """The words for the marks of a line that have no whole figure: how many have nothing logged, and how many have an entry that may not be
+    all of it. marks: {the day of each: whether it has an entry}. each: what 1 mark is of. going: today while it is not over, which
+    with nothing logged is no day missed, and is not counted."""
+    held, none = sum(marks.values()), sum(not entry for day, entry in marks.items() if day != going)
     return [*([f"{none} {each} has nothing logged" if none == 1 else f"{none} {each}s have nothing logged"] if none else ()),
             *([f"{held} {each}{'' if held == 1 else 's'} may not be complete"] if held else ())]
 

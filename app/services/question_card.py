@@ -263,14 +263,16 @@ def _lines(reads: list, held, unsaid, sets, units) -> list[dict]:
                 each, size = held.each.get(pieces.read_name(own), ("day", 1))
                 part = held.not_whole.get(pieces.read_name(own), {})
                 marks, stops, bare = _every_mark(points, breaks, spans, total, part, held) if adds else (points, breaks, {})
-                marks, torn = _so_far(marks, part, bare, name) if adds and not (total or spans) else (marks, ())
+                by_day = adds and not (total or spans)
+                marks, torn = _so_far(marks, part, bare, name) if by_day else (marks, ())
+                going = held.today if by_day and held.targets and marks[-1][0] == held.today and name in (held.open if marks[-1][1] is None else held.growing) else None
                 drawn = places.line(
                     _points(marks, when), row["small"], [{"after": gap["after"], "words": gap["says"].removesuffix(".")} for gap in stops],
                     None if row["label"] else _aimed(name, own, held, units, unsaid), row["label"] and one["name"], adds, weight and weight["by"],
                     [{"label": label, "points": _points(plan, functools.partial(_day, today=held.today))} for label, plan in zip(row["keys"], row["plans"])],
-                    each, places.empty(bare.values(), each if size == 1 else "bar"))
-                if drawn and adds and not (total or spans) and held.targets:
-                    drawn = places.signs(drawn, held.targets, name, torn, marks[-1][0] == held.today and name in held.growing)
+                    each, places.empty({marks[place][0]: entry for place, entry in bare.items()}, each if size == 1 else "bar", going))
+                if drawn and by_day and held.targets:
+                    drawn = places.signs(drawn, held.targets, name, torn, going is not None)
                 one["drawn"] = drawn
             first, own_sets = False, False  # said once, under the first
     return out
@@ -359,7 +361,7 @@ def _thing(name: str, lines: list[dict], held, units, unsaid, moves: bool) -> di
         return None
     answer = now.figure if now else {"words": words}
     note = [of, "a new best" if first["best"] else "",
-            now.on if now else "", day if not picture and not (now and now.on) else ""]
+            now.on if now and now.on else day if not picture or any(one["adds"] for one in drawn) else ""]  # a line ends on its day, and bars may not
     said = subjects.sentences(first["note"])
     compared = [{"kind": "before" if text.startswith("Best: ") else "since", "words": text.removesuffix(".")} for text in said if text]
     if now and now.before and not compared:

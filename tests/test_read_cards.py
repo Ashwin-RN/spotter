@@ -280,7 +280,7 @@ def test_nothing_eaten_is_0_and_counts_and_is_not_nothing_logged(chat):
     said_of(chat, 6, "nothing")
     one = part(chat, days=7)
     assert one["answer"]["value"] == pytest.approx(1666.7) and words(one["compared"])[0] == "Average of 6 full days"
-    assert graph(one)["points"][0][1] == 0 and graph(one)["gaps"] == ["1 day has nothing logged"]
+    assert graph(one)["points"][0][1] == 0 and "gaps" not in graph(one)
 
 
 def test_an_entry_with_no_known_figure_is_not_an_empty_day_and_the_card_is_about_what_is_known(chat):
@@ -625,7 +625,61 @@ def test_a_week_of_figures_keeps_its_7_places(chat):
         eat(chat, n, 2000)
     held = drawn_of(chat, "calories", "1w")
     assert held["names"] == ["Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Today"] and [point[1] for point in held["points"]] == [None, *[2000] * 5, None]
-    assert "going" not in held  # the outline of a day that goes on stands on its bar, and today has none
+    assert held["going"] is True and held["gaps"] == ["1 day has nothing logged"]  # today is open until it is over, and is not counted
+
+
+THINGS = {"calories": lambda chat, n: eat(chat, n, 2000), "steps": lambda chat, n: chat.send(**tape("steps", 7000), date=ago(n)),
+          "water": lambda chat, n: chat.send(**water(1500), date=ago(n)), "sleep": lambda chat, n: chat.send(**tape("sleep_hours", 7.5), date=ago(n))}
+
+
+@pytest.mark.parametrize("aimed", [True, False], ids=["with a target", "with none"])
+@pytest.mark.parametrize("thing", THINGS)
+def test_today_with_nothing_logged_is_open_and_not_counted_as_missed(chat, thing, aimed):
+    if aimed:
+        before(chat, calorie_target_kcal=2300, things=[("steps", 8000), ("water", 2000), ("sleep", 8)])
+    for n in (6, 5, 4, 2, 1):
+        THINGS[thing](chat, n)
+        ok(chat.said)
+    held_by_a_read = [graph(part(chat, days=7))] if thing == "calories" or aimed and thing != "sleep" else []  # else that card is words alone
+    for held in (*held_by_a_read, drawn_of(chat, thing, "1w")):
+        assert held["points"][-1][:2] == [ago(0), None] and held["going"] is True and held["gaps"] == ["1 day has nothing logged"]
+        assert held["names"][-1] == "Today" and ("targets" in held) is aimed
+
+
+@pytest.mark.parametrize("thing, open_", [("calories", False), ("water", True)])
+def test_today_is_over_for_what_the_person_said_it_of_and_for_nothing_else(chat, thing, open_):
+    """All of its food is logged, and none is: today is then a day with nothing logged like any other. Water goes on."""
+    before(chat, calorie_target_kcal=2300, things=[("water", 2000)])
+    for n in range(1, 7):
+        THINGS[thing](chat, n)
+    said_of(chat, 0, "all")
+    for held in (graph(part(chat, days=7)), drawn_of(chat, thing, "1w")):
+        assert held["points"][-1][1] is None and ("going" in held, "gaps" in held) == (open_, not open_)
+
+
+def test_an_entry_of_today_with_no_known_figure_is_still_said(chat):
+    before(chat, protein_target_g=130)
+    ok(looks.set_look(chat.uid, {"keep": True, "lead": "protein"}, "claude"))
+    for n in range(1, 7):
+        eat(chat, n, 2000, 120)
+    eat(chat, 0, 500)
+    held = graph(part(chat, days=7))
+    assert held["points"][-1][1] is None and held["going"] is True and held["gaps"] == ["1 day may not be complete"]
+
+
+def test_the_large_figure_of_bars_says_its_day(chat):
+    """The last day that is whole, or today while it goes on. Bars of weeks say which days, and a line has its last day at its end."""
+    before(chat, calorie_target_kcal=2300)
+    note = lambda thing, over: question_card.of(  # noqa: E731
+        chat.uid, ok(call(chat.client, chat.token, "get_figures", show=[thing], over=over)), None, [thing], None)["card"]["parts"][0].get("note")
+    for n in range(2, 9):
+        eat(chat, n, 2000)
+        chat.send(**weigh(80 + n / 10, n=n))
+    eat(chat, 1, 900)
+    said_of(chat, 1, "part")
+    assert [note("calories", over) for over in ("1w", "4w")] == ["15 Dec"] * 2 and note("weight", "4w") is None
+    eat(chat, 0, 500)
+    assert note("calories", "1w") == "Today so far"
 
 
 def test_a_line_goes_on_to_a_day_logged_in_part_at_its_end(chat):
