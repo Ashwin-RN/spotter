@@ -40,7 +40,7 @@ from typing import NamedTuple
 from sqlalchemy import select
 from sqlalchemy.orm import object_session
 
-from app import db, details, formatting, metrics, rules, users
+from app import db, details, formatting, metrics, rules, users, whole
 from app.fitness_store import AMOUNT, PlanChange, PlanGoal, kind_of, note_changes, plan_facts
 from app.models import User
 from app.services import common, things
@@ -507,6 +507,60 @@ class Held:
     def _then(self, name: str, day: date):
         later = self._later.get(name)
         return self.now.get(name) if later is None else _plain(_at(later, day, self._first.get(name)))
+
+
+# ---------------------------------------------------------------- what a thing of their own came to
+
+class Stretch(NamedTuple):
+    """A day, or the days of a week, of a target of their own. held: what is known of them, and how many entries have no figure. known:
+    whether all of them is, so that a target can be judged by it. over: whether nothing more can come."""
+    first: date
+    last: date
+    held: whole.Sum
+    known: bool
+    over: bool
+
+
+def figures(s, user: User, target: Target, first: date, last: date, today: date):
+    """amounts.ByDay of a thing of their own: by its unit, or how many of it."""
+    from app.services import amounts as held  # here, not above: it reads the days through what reads the targets
+    read = held.count_by_day if target.quantity is None else held.of_days
+    return read(s, user, s.get(Thing, target.thing), first, last, today)
+
+
+def stretches(s, user: User, target: Target, first: date, last: date, today: date) -> list[Stretch]:
+    """From first to last, each as long as the target is for. A week is known where each of its days is: one with an entry by its
+    figures, and where food counts each day, as a day with no food logged is not known. A week with no entry at all never is."""
+    from app.services import amounts as held
+    by, out, start = figures(s, user, target, first, last, today), [], first
+    in_food = held.in_food_on(s, user, s.get(Thing, target.thing), today) if target.quantity is not None else lambda day: False
+    while start <= last:
+        end = start + timedelta(days=target.days - 1)
+        on = [start + timedelta(days=n) for n in range(target.days) if start + timedelta(days=n) <= min(last, today)]
+        some = [by.sums[day].every if day in by.sums else whole.Sum(0, 0, 0, 1) for day in on if day in by.sums or day in by.counted.nothing]
+        total = whole.together(*some)
+        known = total.value is not None and not total.without and all(
+            day not in by.counted.left if day in by.sums else day in by.counted.nothing or not in_food(day) for day in on if day != today)
+        out.append(Stretch(start, end, total, known, end < today or end == today and today in on and today not in by.counted.left))
+        start = end + timedelta(days=1)
+    return out
+
+
+def so_far(target: Target, held: whole.Sum) -> str:
+    """"260 mg so far (60 mg of it estimated, 1 of 3 not known)"."""
+    note = whole.note(held, target.show)
+    return f"{target.show(held.value)} so far{f' ({note})' if note else ''}"
+
+
+def apart(target: Target, one: float, other: float) -> float:
+    """How far one figure is over another, by the two as they are said."""
+    seen = target.seen(None)
+    return whole.together(whole.Sum(seen(one)), whole.Sum(-seen(other))).value
+
+
+def about(held: whole.Sum, apart: str) -> str:
+    """What is left of a target, or how far it is, where some of what was logged has no figure."""
+    return f"about {apart}" if held.without else apart
 
 
 def _line(changed_on: Mapping[str, Mapping[date | None, tuple]], today: date, part: int) -> tuple[dict, dict]:

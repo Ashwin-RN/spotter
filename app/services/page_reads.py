@@ -76,6 +76,7 @@ from app.services import (areas, body, common, compare, context_activity, data, 
 from app.services.context_queries import _snapshot
 from app.services.days import Counted
 from app.services.glance import by_day
+from app.thing_store import Thing
 
 MAX_BYTES = 30_000
 KEEP_FREE = 1_500    # of them, for the note, the link and a line on what did not fit
@@ -561,6 +562,8 @@ class _Moment:
 
     def shown(self, name: str, value, average: bool = False) -> str:
         """A figure of a thing, not a lift, with its unit or its noun."""
+        if name.startswith(f"{Thing.public_kind}:"):  # of their own
+            return self.held.every[name].show(value)
         thing = pieces.NUMBERS.get(name, name).partition(":")[0]
         text = self.number(value, compare.quantity(name, average))
         return _noun(text, counts(thing)) if compare.counted(name) else text  # workouts, sets, climbs
@@ -1084,9 +1087,33 @@ def _met_words(m: _Moment, name: str, *span: date, when: str = "") -> tuple[str,
     since a count of those that are met already would be too good, and is said for what it is (_so_far_words), by itself too.
     One of fewer days is in none, and is said beside a count. With no target nothing is. span: the first and last of other
     days, and when: those in words."""
-    target = targets.OF.get(name)
+    target = m.held.every.get(name)
     if target is None:
         return ()
+    whole, short, still = _own_spans(m, target, *span) if target.thing else _spans_of(m, name, target, *span)
+    met, judged, without = m.held.met(name, whole, target.seen(m.units))  # as printed: the count agrees with the figures
+    if not judged or not review.tells(m.wants, met < judged):
+        return tuple(still)
+    on, spans, each = SPAN_WORDS[target.days]
+    held = [("none" if value is None else f"{m.shown(name, value)} {side}{each}") + (
+        f" from {m.on(since)}" if since else ", start not known") for value, since, side in m.held.of(name, whole)]
+    others = len(held) - TARGETS_NAMED
+    return (f"{target.word} met {on} {formatting.show(met, 'count')} of {_count(judged, spans)}{when}"
+            + (f", with no target {on} the other {formatting.show(without, 'count')}" if without else "")
+            + f": {', then '.join(held[-TARGETS_NAMED:])}" + (f", after {_count(others, 'others')}." if others > 0 else "."),
+            *short, *still)
+
+
+def _own_spans(m: _Moment, target: targets.Target, *span: date) -> tuple[dict, list[str], list[str]]:
+    """_spans_of of a thing of their own. A day or a week with something of it not known is in no count (targets.stretches)."""
+    held = targets.stretches(m.s, m.user, target, *(span or (m.start, m.last)), m.today)
+    return ({one.last: one.held.value for one in held if one.known and one.over}, [],
+            [words for one in held if not one.over and one.held.value is not None and m.today <= one.last
+             for words in _so_far_words(m, target.column, one.first, one.last, one.held.value, one.held)])
+
+
+def _spans_of(m: _Moment, name: str, target: targets.Target, *span: date) -> tuple[dict, list[str], list[str]]:
+    """({the last of the days of each target: what they came to}, what is said of fewer days, what is said of those not over)."""
     first, last = span or (m.begins(m.figures(name)), m.last)
     so_far = m.open_figure(name, first, last)
     figures = {**m.figures(name, first, last), **({} if so_far is None else {m.today: so_far})}
@@ -1107,32 +1134,26 @@ def _met_words(m: _Moment, name: str, *span: date, when: str = "") -> tuple[str,
             still += _so_far_words(m, name, a, b, total)
         else:
             whole[b] = total
-    met, judged, without = m.held.met(name, whole, compare.as_seen(name, m.units))  # as printed: the count agrees with the figures
-    if not judged or not review.tells(m.wants, met < judged):
-        return tuple(still)
-    on, spans, each = SPAN_WORDS[target.days]
-    held = [("none" if value is None else f"{m.shown(name, value)} {side}{each}") + (
-        f" from {m.on(since)}" if since else ", start not known") for value, since, side in m.held.of(name, whole)]
-    others = len(held) - TARGETS_NAMED
-    return (f"{target.word} met {on} {formatting.show(met, 'count')} of {_count(judged, spans)}{when}"
-            + (f", with no target {on} the other {formatting.show(without, 'count')}" if without else "")
-            + f": {', then '.join(held[-TARGETS_NAMED:])}" + (f", after {_count(others, 'others')}." if others > 0 else "."),
-            *short, *still)
+    return whole, short, still
 
 
-def _so_far_words(m: _Moment, name: str, first: date, last: date, total: Fraction) -> list[str]:
+def _so_far_words(m: _Moment, name: str, first: date, last: date, total: Fraction, own: whole.Sum | None = None) -> list[str]:
     """A day or a week of a target that is not over, for what it is: "11 to 17 Dec is not over yet: 2 workouts so far, 1 short of
     the target." More can come to it, so what is said for good is a target of so much or more that is met, and one of so much
     or less that is passed. None with no target, and none short of it for a person who wants that only when they ask."""
-    target = targets.OF[name]
-    aim, quantity = m.held.aim(name, last), compare.quantity(name)
+    target = m.held.every[name]
+    aim = m.held.aim(name, last)
     if aim is None:
         return []
-    met, *_ = m.held.met(name, {last: total}, compare.as_seen(name, m.units))
+    met, *_ = m.held.met(name, {last: total}, target.seen(m.units))
     if not review.tells(m.wants, not met):
         return []
-    away = m.number(abs(m.apart(aim, total, quantity)), quantity)
-    return [f"{formatting.days(first, last, m.today)} is not over yet: {m.shown(name, total)} so far, "
+    if own:
+        so_far, away = targets.so_far(target, own), targets.about(own, target.show(abs(targets.apart(target, aim, total))))
+    else:
+        quantity = compare.quantity(name)
+        so_far, away = f"{m.shown(name, total)} so far", m.number(abs(m.apart(aim, total, quantity)), quantity)
+    return [f"{formatting.days(first, last, m.today)} is not over yet: {so_far}, "
             f"{TARGET_SO_FAR[m.held.side(name, last), met].format(away)}."]
 
 
@@ -2822,12 +2843,12 @@ def _amount_lines(m: _Moment) -> list[str]:
     """Each amount kept to, a day or a week (targets.every), under a heading of their own, with how the last 7 days went or the week so
     far. They are no goals: none has a date, a share done or a pace."""
     out = []
-    for name, target in m.held.every.items():
-        aim = m.held.aim(name, m.last)
+    for name, target in m.held.on(m.last).every.items():
+        aim = m.held.aim(name, m.last, target.days)
         if aim is None or m.left_out(name):
             continue
         first = metrics.week_start(m.last) if target.days == 7 else m.last - timedelta(days=trends.WEEK_DAYS - 1)
-        told = () if target.thing else _met_words(m, name, first, m.last, when="" if target.days == 7 else " in the last 7 days")
+        told = () if target.days != m.held.every[name].days else _met_words(m, name, first, m.last, when="" if target.days == 7 else " in the last 7 days")
         out.append(" ".join((f"{target.said(aim, m.held.side(name, m.last))}.", *told)))
     return ["Daily and weekly amounts:", *out] if out else []
 

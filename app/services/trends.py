@@ -556,6 +556,8 @@ def read(user_id: int, *, exact: bool = False, today: date | None = None, sessio
         kept = targets.every(s, user)
         by_day |= {name: compare.amounts(s, user, name, start, today, today=today)[0] for name in targets.now(s, user)
                    if kept[name].measured}
+        by_day |= {name: {one.last: Decimal(str(one.held.value)) for one in targets.stretches(s, user, target._replace(days=1), start, today, today)
+                          if one.known and one.over} for name, target in kept.items() if target.thing}
         return Whole(out, said, by_day)
 
 

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app import db
 from app.fitness_store import PlanGoal
 from app.models import User
-from app.services import set_goal, targets, things
+from app.services import amounts, set_goal, targets, things
 from app.thing_store import Thing
 from tests.test_rebirth_activity_surfaces import page_of
 from tests.test_rebirth_memory import DAY, raw, site, switched  # noqa: F401 - fixtures
@@ -255,3 +255,134 @@ def test_a_row_named_by_its_id_is_changed_alone(send):
     assert send("set_goal", goal_id=out["id"], low="500 mg")["amount"]["value"] == 500
     assert send("set_goal", goal_id=out["id"], amount_of="water", low="500 mg")["error"] == "cannot_change_kind"
     assert send("set_goal", goal_id=out["id"], amount_of="yorb", low="500 mg")["error"] == "cannot_change_kind"
+
+
+# ---------------------------------------------------------------- how it stands
+
+def take(send, name="Zorb pill", mg=None, *, ago=0, count=1, source="label", holds="Zorbium") -> dict:
+    """Something taken. mg: of Zorbium in 1 of it, "unknown" where nobody can say, None for a thing that holds nothing."""
+    held = {} if mg is None else {"holds": [{"name": holds, **({"amount": mg, "unit": "mg", "from": source} if mg != "unknown" else {"amount": None, "unit": "mg"})}]}
+    out = send("write_log", kind="taken", details={"name": name, "count": count, **held}, date=(DAY - timedelta(days=ago)).isoformat(), allow_repeat=True)
+    assert "error" not in out, out
+    return out
+
+
+def eat(send, mg=None, *, ago=0) -> None:
+    held = {"holds": [{"name": "Zorbium", "amount": mg, "unit": "mg", "from": "label"}]} if mg is not None else {}
+    out = send("write_log", kind="food", details={"entries": [{"description": "stew", "kcal": 300, **held}]}, date=(DAY - timedelta(days=ago)).isoformat(), allow_repeat=True)
+    assert "error" not in out, out
+
+
+def from_pills(send, name="Zorbium", unit="mg") -> None:
+    out = send("write_log", kind="thing", details={"name": name, "unit": unit, "follow": "taken"})
+    assert "error" not in out, out
+
+
+def today(send, says: str) -> str:
+    """The sentence of today's log that starts with a target."""
+    return next((line for line in json.dumps(send("read_log"), ensure_ascii=False).replace("\\n", '"').split('"') if says in line), "")
+
+
+def figures(send) -> str:
+    return json.dumps(send("get_figures", show="goals"), ensure_ascii=False)
+
+
+def test_what_is_not_known_is_never_a_0(send):
+    from_pills(send)
+    goal(send, low="400 mg")
+    says = "400 mg of Zorbium a day or more"
+    assert f"{says}: nothing logged yet today." in today(send, says)
+    take(send, "Quell", "unknown")
+    assert f"{says}: not known today, as nothing logged today says how much." in today(send, says)
+    take(send, mg=60, source="estimate"), take(send, "Zorb drop", 200)
+    assert f"{says}: 260 mg so far (60 mg of it estimated, 1 of 3 not known), about 140 mg to go." in today(send, says)
+    assert ": 0 mg so far" not in figures(send)
+    take(send, "Zorb drop", 200)
+    assert f"{says}: 460 mg so far (60 mg of it estimated, 1 of 4 not known), met." in today(send, says)
+
+
+def test_a_limit_is_not_said_to_be_kept_while_something_is_not_known(send):
+    from_pills(send)
+    goal(send, high="100 mg")
+    started(send, 9)
+    take(send, mg=50, ago=3), take(send, mg=50, ago=2), take(send, "Quell", "unknown", ago=2), take(send, mg=150, ago=1)
+    assert "target met on 1 of 2 days in the last 7 days" in figures(send)
+    take(send, mg=50), take(send, "Quell", "unknown")
+    assert "50 mg so far (1 of 2 not known), about 50 mg left." in today(send, "100 mg of Zorbium a day or less")
+    take(send, mg=70)
+    assert "120 mg so far (1 of 3 not known), 20 mg over." in today(send, "100 mg of Zorbium a day or less")
+
+
+def test_a_week_adds_up_its_days(send):
+    goal(send, "Sauna", low="3 a week")  # refused: nobody has logged one
+    take(send, "Sauna", ago=2), take(send, "Sauna", ago=1, count=1)
+    goal(send, "Sauna", low="3 a week")
+    says = "3 × Sauna a week or more"
+    assert f"{says}: 2 so far, 1 to go." in today(send, says)
+    take(send, "Sauna")
+    assert f"{says}: 3 so far, met." in today(send, says)
+
+
+def test_a_week_with_nothing_logged_is_not_known(send):
+    from_pills(send)
+    goal(send, high="100 mg a week")
+    started(send, 30)
+    assert "nothing logged yet this week." in today(send, "100 mg of Zorbium a week or less")
+    with db.new_session() as s:
+        user = s.get(User, send.uid)
+        name = things.id_of(of(send))
+        held = targets.stretches(s, user, targets.every(s, user)[name], DAY - timedelta(days=DAY.weekday() + 14), DAY, DAY)
+    assert [(one.known, one.held.value) for one in held] == [(False, None)] * 3
+
+
+def test_a_week_that_food_counts_in_is_known_when_each_of_its_days_is(send):
+    goal(send, high="100 mg a week")
+    started(send, 30)
+    monday = DAY.weekday() + 7
+    for ago in range(monday, monday - 7, -1):
+        eat(send, 10, ago=ago), eat(send, 1, ago=ago), eat(send, 1, ago=ago)
+
+    def last_week():
+        with db.new_session() as s:
+            user = s.get(User, send.uid)
+            one, _ = targets.stretches(s, user, targets.every(s, user)[things.id_of(of(send))], DAY - timedelta(days=monday), DAY, DAY)
+            return one.known, one.held.value, one.over
+    assert last_week() == (True, 84, True)
+    eat(send, ago=monday)  # a food that says nothing of it
+    assert last_week() == (False, 84, True)
+
+
+def test_what_counts_later_changes_no_day_before(send):
+    goal(send, low="100 mg")  # food and pills
+    started(send, 9)
+    for ago in (3, 2, 1):
+        eat(send, 60, ago=ago), take(send, mg=50, ago=ago)
+    eat(send, 60), take(send, mg=50)
+    assert "110 mg so far, met." in today(send, "100 mg of Zorbium a day or more")
+    was = figures(send)
+    entry = of(send)
+    assert "error" not in send("edit_entry", kind="thing", entry_id=entry.id, revision=entry.revision, details={"follow": "taken"})
+    assert "50 mg so far, 50 mg to go." in today(send, "100 mg of Zorbium a day or more")
+    with db.new_session() as s:
+        held = amounts.of_days(s, s.get(User, send.uid), of(send), DAY - timedelta(days=3), DAY, DAY)
+    assert [total.every.value for total in held.sums.values()] == [110, 110, 110, 50]
+    assert ("target met on" in was) == ("target met on" in figures(send))
+
+
+def test_the_words_and_the_list_give_the_same_figure(send):
+    from_pills(send)
+    goal(send, low="400 mg")
+    for mg in (33.3, 33.3, 33.3):
+        take(send, mg=mg)
+    assert "99.9 mg so far, 300 mg to go." in today(send, "400 mg of Zorbium a day or more")
+    assert "99.9 mg so far, 300 mg short of the target." in figures(send)
+    assert "99.9 mg" in json.dumps(send("read_log")["days"], ensure_ascii=False)
+
+
+def test_the_review_names_one_that_is_missed(send):
+    from_pills(send)
+    goal(send, low="400 mg")
+    started(send, 20)
+    for ago in range(1, 6):
+        take(send, mg=100, ago=ago)
+    assert "Zorbium in the last 7 days, 100 mg a day over 5 logged days, against 400 mg." in send("get_trends")["summary"]

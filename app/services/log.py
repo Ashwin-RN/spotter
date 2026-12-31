@@ -320,7 +320,12 @@ def _amounts(s, user: User, today: calendar_day, wants: wants_kept.Wants, unsaid
     aims = targets.held(s, user, today).on(today)
     for name, aim in targets.now(s, user).items():
         target = aims.every[name]
-        if not target.measured or name in unsaid:
+        if name in unsaid:
+            continue
+        if target.thing:
+            out += _own_amount(s, user, today, wants, target, aim, aims.side(name))
+            continue
+        if not target.measured:
             continue
         done = compare.daily(s, user, name, today, today, today=today).get(today)
         if done is None:
@@ -332,6 +337,23 @@ def _amounts(s, user: User, today: calendar_day, wants: wants_kept.Wants, unsaid
             left = ("met" if met else f"{apart} to go") if aims.least(name) else f"{apart} {'left' if met else 'over'}"
             out.append(f"{targets.said(name, aim, aims.side(name))}: {formatting.show(done, target.quantity)} so far, {left}.")
     return out
+
+
+def _own_amount(s, user: User, today: calendar_day, wants: wants_kept.Wants, target: targets.Target, aim: float, side: str) -> list[str]:
+    """A target of a thing of their own today, or in this week so far."""
+    from app.services import review
+    first, when = (metrics.week_start(today), "this week") if target.days == 7 else (today, "today")
+    held = targets.stretches(s, user, target, first, today, today)[0].held
+    says = target.said(aim, side)
+    if held.value is None:
+        return [f"{says}: not known {when}, as nothing logged {when} says how much." if held.of else f"{says}: nothing logged yet {when}."]
+    met = targets.meets(side, held.value, aim, target.seen(None))
+    if not review.tells(wants, not met):
+        return []
+    apart = target.show(abs(targets.apart(target, held.value, aim)))
+    left = ("met" if met else targets.about(held, f"{apart} to go")) if side == "or more" else (
+        targets.about(held, f"{apart} left") if met else f"{apart} over")
+    return [f"{says}: {targets.so_far(target, held)}, {left}."]
 
 
 def standing(s, user: User, today: calendar_day, wants: wants_kept.Wants) -> dict:

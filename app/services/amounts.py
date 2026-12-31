@@ -17,6 +17,8 @@ totals    what they come to, a thing.
 added     what a day had of one thing before some of its entries, and what those add.
 tracked   by_day of each thing the person tracks.
 by_day    what one thing comes to each day, from what was taken alone or from food too, and which of those days no average counts.
+of_days   the same of a thing that is tracked, each day by what counted on it: food, or not, could change under a target.
+count_by_day  how many of a thing were taken or done each day.
 
 What holds an amount is a food eaten, one time a thing was taken, a saved food or a thing. Of the first two it is for the whole
 entry, of the last two for 1 of it, and only the first two are ever added up. Two things that were joined are one here.
@@ -25,8 +27,8 @@ The writers work in the caller's transaction, under the person's lock. Each give
 rules.error), and an error has written nothing, a new thing included. add and change keep the entry as it stood and move it to its
 next revision once, however many they write, and not at all where they write none."""
 import dataclasses
-from collections.abc import Iterable, Mapping
-from datetime import date
+from collections.abc import Callable, Iterable, Mapping
+from datetime import date, timedelta
 from decimal import Decimal
 from itertools import batched
 from math import isclose
@@ -36,7 +38,7 @@ from typing import NamedTuple
 from sqlalchemy import and_, func, select
 
 from app import day_rules, fitness_store, formatting, metrics, pieces, rules, users, whole
-from app.fitness_store import FoodLog, FoodSaved
+from app.fitness_store import FoodLog, FoodSaved, PlanChange, PlanGoal
 from app.services import common, days, things
 from app.services.lifts import _joined
 from app.thing_store import SAID, Amount, Tally, Thing, amounts_of, link, replace, replace_each, said
@@ -598,16 +600,60 @@ def _asked(s, user, thing: Thing, first_: date, last: date, today: date, food: b
 
 def tracked(s, user, first_: date, last: date, today: date) -> list[tuple[Thing, ByDay]]:
     """Each thing the person tracks by its days, from food too where they said so."""
-    return [(thing, by_day(s, user, thing, first_, last, today, food=in_food(thing))) for thing in things.tracked(s, user.id)]
+    return [(thing, of_days(s, user, thing, first_, last, today)) for thing in things.tracked(s, user.id)]
 
 
 def in_food(thing: Thing) -> bool:
     return thing.followed == things.IN_FOOD_TOO
 
 
+def _counted_from(s, user, thing: Thing, today: date) -> list[tuple[date, bool]]:
+    """(a day, whether food counts for a thing from then on), in order, of the changes that are dated (things.COUNTS). The first is
+    what counted before any of them."""
+    def read():
+        return s.execute(select(PlanGoal.thing_id, PlanChange.on_date, PlanChange.old).join(PlanGoal, and_(
+            PlanGoal.user_id == PlanChange.user_id, PlanGoal.id == PlanChange.entry_id)).where(
+            PlanChange.user_id == user.id, PlanChange.kind == PlanGoal.public_kind, PlanChange.field == things.COUNTS).order_by(PlanChange.id.desc())).all()
+    changes = _kept(s, user, today, (things.COUNTS,), read)
+    mine = {*things.joined_to(s, thing)} if changes else ()
+    food, latest, since = in_food(thing), date.max, {}
+    for thing_id, day, was in changes:
+        if thing_id in mine:
+            latest = min(latest, metrics.on_or_before(day, today))
+            since.setdefault(latest, food)  # of two on one day, the later
+            food = was == things.IN_FOOD_TOO
+    return [(date.min, food), *sorted(since.items())]
+
+
+def in_food_on(s, user, thing: Thing, today: date) -> Callable[[date], bool]:
+    """Whether food counts for a thing on a day."""
+    since = _counted_from(s, user, thing, today)
+    return lambda day: next(food for start, food in reversed(since) if start <= day)
+
+
+def of_days(s, user, thing: Thing, first_: date, last: date, today: date) -> ByDay:
+    since = _counted_from(s, user, thing, today)
+    ends = [*(start - timedelta(days=1) for start, _ in since[1:]), last]
+    parts = [by_day(s, user, thing, max(start, first_), min(end, last), today, food=food)
+             for (start, food), end in zip(since, ends) if max(start, first_) <= min(end, last)]
+    if len(parts) == 1:
+        return parts[0]
+    return ByDay({day: total for part in parts for day, total in part.sums.items()}, days.Counted(
+        frozenset().union(*(part.counted.nothing for part in parts)), {day: why for part in parts for day, why in part.counted.left.items()}))
+
+
+def count_by_day(s, user, thing: Thing, first_: date, last: date, today: date) -> ByDay:
+    """How many of a thing were taken or done, by every name read as it."""
+    held: dict[date, list] = {}
+    for on, count in s.execute(select(Tally.date, Tally.value).where(
+            *_between(Tally, user.id, first_, last, today), Tally.thing_id.in_(things.joined_to(s, thing))).order_by(Tally.id)):
+        held.setdefault(metrics.on_or_before(on, today), []).append((count, False))
+    return ByDay({day: Total(whole.added(some), 0) for day, some in sorted(held.items())}, days.growing(s, user.id, first_, last, today))
+
+
 def added(s, user, thing: Thing, on: date, new: list, today: date) -> tuple[whole.Sum, whole.Sum]:
     """(what the day had of a tracked thing before some of its entries, what those add). Of none of them the second is of nothing."""
-    food, ids = in_food(thing), {(fitness_store.kind_of(type(e)), e.id) for e in new}
+    food, ids = in_food_on(s, user, thing, today)(on), {(fitness_store.kind_of(type(e)), e.id) for e in new}
     name, rows = _asked(s, user, thing, on, on, today, food)
     ate = len({key for key in ids if key[0] == fitness_store.kind_of(FoodLog)}) if food else 0
     mine = [row for row in rows if (row["kind"], row["id"]) in ids]

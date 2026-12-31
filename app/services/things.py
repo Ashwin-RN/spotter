@@ -28,7 +28,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 
 from app import db, formatting, reading, rules, users
-from app.fitness_store import FoodLog, FoodSaved, PlanGoal, Revision
+from app.fitness_store import FoodLog, FoodSaved, PlanChange, PlanGoal, Revision
 from app.models import User
 from app.services import common
 from app.thing_store import Amount, Tally, Thing, ThingName, amounts_of, link
@@ -247,10 +247,27 @@ def _changed(s, thing: Thing, by: str | None, **columns) -> Thing:
     that changes more of it than this."""
     if by is not None:
         common.keep_version(s, thing, by)
+    was = thing.followed
     for column, value in columns.items():
         setattr(thing, column, value)
     s.flush()
+    _counts_from_today(s, thing, was)
     return thing
+
+
+COUNTS = "counts"  # the field of a dated change of a target that says what counts for it
+
+
+def _counts_from_today(s, thing: Thing, was: str) -> None:
+    """What counts for an open target of a thing changed, food or not: dated, so that no day before is judged by it (amounts.in_food_on)."""
+    if thing.followed == was:
+        return
+    today = users.today_for(s.get(User, thing.user_id))
+    for goal_id in s.scalars(select(PlanGoal.id).where(PlanGoal.user_id == thing.user_id, PlanGoal.status == "open",
+                                                       PlanGoal.thing_id.in_(joined_to(s, thing)))).all():
+        s.add(PlanChange(user_id=thing.user_id, kind=PlanGoal.public_kind, entry_id=goal_id, on_date=today, field=COUNTS, old=was,
+                         new=thing.followed, created_at=db.utcnow()))
+    s.flush()
 
 
 def rename(s, thing: Thing, name, by: str | None) -> tuple[Thing | None, dict | None]:
@@ -478,5 +495,7 @@ def undo(s, thing: Thing, by: str) -> tuple[Thing | None, dict | None]:
     if err:
         return None, err
     common.keep_version(s, thing, by, "undo")
+    was = thing.followed
     common.put_back(s, thing, values)
+    _counts_from_today(s, thing, was)
     return thing, None

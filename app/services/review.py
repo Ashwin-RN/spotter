@@ -223,12 +223,13 @@ PAST = "past a limit"
 class Miss(NamedTuple):
     """about: the goal's id, or the target's name in targets.every. off: OFF or PAST. name: it and where it stands, among others
     in one sentence.
-    line: it, by itself. left: what is left to do, "" where nothing is said of that."""
+    line: it, by itself. left: what is left to do, "" where nothing is said of that. own: the name of a thing of their own it is of."""
     about: int | str
     off: str
     name: str
     line: str
     left: str = ""
+    own: str = ""
 
 
 def is_missed(goal: Mapping) -> bool:
@@ -253,7 +254,10 @@ def _last_week(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal
     aim = _aim_through(held, name, first, last)
     if aim is None:
         return None
-    units, quantity, target, by_day = users.units_for(user), compare.quantity(name), held.every[name], by_days[name]
+    target = held.every[name]
+    if target.thing:
+        return _own_last_week(s, user, today, held, name, target, first, last)
+    units, quantity, by_day = users.units_for(user), compare.quantity(name), by_days[name]
     trained = days.trained(s, user.id, first, today, today)
     told = days.said(s, user.id, first, today, today).get(days.TRAINING, {})
     unsure = compare.unsure(name, trained, s, user, today=today)
@@ -270,6 +274,19 @@ def _last_week(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal
     ahead = f"{number(left)} to go by Sunday" if held.least(name) else f"{number(-left)} over"
     return Miss(name, OFF[held.side(name)], f"{name} last week, {logged}", f"{name.capitalize()} last week: {logged}.",
                 f"This week: {number(now, False)} so far, {ahead}." if is_known else "")
+
+
+def _own_last_week(s, user, today: date, held: targets.Held, name: str, target: targets.Target, first: date, last: date) -> Miss | None:
+    """_last_week's, of a thing of their own: what is known of a week is targets.stretches'."""
+    then, now = targets.stretches(s, user, target, first, today, today)
+    if not then.known or any(one.held.value is not None and held.met(name, {on: one.held.value}, target.seen(None))[0]
+                             for on, one in ((last, then), (today, now))):
+        return None
+    side, aim, logged = held.side(name), held.aim(name), f"{target.show(then.held.value, False)} of {target.show(held.aim(name))} logged"
+    left = "" if now.held.value is None else target.show(abs(targets.apart(target, aim, now.held.value)))
+    ahead = targets.about(now.held, f"{left} to go by Sunday") if side == "or more" else f"{left} over"
+    return Miss(name, OFF[side], f"{target.noun} last week, {logged}", f"{target.noun[:1].upper()}{target.noun[1:]} last week: {logged}.",
+                f"This week: {targets.so_far(target, now.held)}, {ahead}." if left else "", target.noun)
 
 
 def _exercise_kcal(s, user, first: date, today: date) -> dict[date, int]:
@@ -308,16 +325,18 @@ def _last_days(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal
     counted = {day: n for day, n in by_days[name].items() if day >= first}
     if len(counted) < day_rules.WHOLE_DAYS:
         return None
-    units, quantity, side = users.units_for(user), compare.quantity(name, True), held.side(name)
+    units, target, side = users.units_for(user), held.every[name], held.side(name)
     added = _allows(s, user, today, by_days, name, trends.WEEK_DAYS)
     average, allowed = sum(map(Fraction, counted.values()), Fraction(0)) / len(counted), Fraction(aim) + added
-    if _meets(name, side, average, allowed, units):
+    if targets.meets(side, average, allowed, target.seen(units, True)):
         return None
-    number = lambda n: formatting.show(float(n), quantity, units=units)  # noqa: E731
+    number = (lambda n: target.show(float(n))) if target.thing else (  # noqa: E731
+        lambda n: formatting.show(float(n), compare.quantity(name, True), units=units))
     figures = (f"{number(average)} a day over {formatting.show(len(counted), 'count')} logged days, "
                f"against {number(allowed)}" + (" with exercise added back" if added else ""))
-    return Miss(name, OFF[side], f"{name} in the last 7 days, {figures}",
-                f"{name.capitalize()} in the last 7 days: {figures}.")
+    called = target.called
+    return Miss(name, OFF[side], f"{called} in the last 7 days, {figures}",
+                f"{called[:1].upper()}{called[1:]} in the last 7 days: {figures}.", own=target.noun)
 
 
 BY_DAYS = {7: _last_week, 1: _last_days}  # how a target is judged, by how many days it is for
@@ -376,9 +395,9 @@ def _missed_lines(misses: list[Miss], way: Way) -> list[Line]:
 def _left_lines(misses: list[Miss], emptied: Iterable[str]) -> list[Line]:
     """That something is left out of a review for a person who wants it only when they ask, by its kind and with no figure of
     it: an empty target with nothing said reads as none set. emptied: the targets whose fields are empty for that."""
-    names = [name for name in targets.OF if name in {*emptied, *(miss.about for miss in misses)}]
+    names = [*(name for name in targets.OF if name in {*emptied, *(miss.about for miss in misses)}), *(miss.own for miss in misses if miss.own)]
     said = [f"{'a target' if len(names) == 1 else 'targets'} for {lifts._joined(names)}"] if names else []
-    said += filter(None, [_others(sum(miss.about not in targets.OF for miss in misses), "goal", "goals")])
+    said += filter(None, [_others(sum(miss.about not in targets.OF and not miss.own for miss in misses), "goal", "goals")])
     return [Line(f"Left out until asked: {_and(said)}.", MISSED)] if said else []
 
 
