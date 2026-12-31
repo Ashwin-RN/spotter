@@ -8,7 +8,7 @@
    With scripts off, only the paste form works, and the server reads the pasted text. With a batch: its preview,
    its held days side by side (review), or its status. #}
 {{ rows.title("Import", "Settings", "/settings") }}
-{% if error %}<div class="notice"><p class="error" role="alert">{{ error }}</p></div>{% endif %}
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
 <div class="board one import">
 
 {% if view %}
