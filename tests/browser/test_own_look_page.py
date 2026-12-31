@@ -2,18 +2,20 @@
 these tests are what holds it: no word past the edge, cut, on another or too faint, in the 3 looks, in the others that AIs wrote and in 200 by
 chance. Synthetic data and looks; no network."""
 import random
+from datetime import timedelta
 
 import pytest
 
-from app import own_look_page, services
+from app import db, own_look_page, services
 from app.services import looks, taken
 from evals.four_weeks import four_weeks
 from tests.browser.test_own_look import LOOKS, by_chance
 from tests.test_own_look import DOT
 from tests.test_rebirth_memory import ok
+from tests.test_spells import happened
 from tools.ui_capture import CHECKS_JS
 
-PAGES = ("/today",)
+PAGES = ("/today", "/progress", "/progress?weight=all", "/goals")
 WHOLE = """() => {
   const seen = e => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !e.closest('.sr, .skip'), words = [], out = [];
   const clip = e => { for (let a = e; a; a = a.parentElement) if (a.matches('.panel, .head, .foot')) return a.getBoundingClientRect(); return document.documentElement.getBoundingClientRect(); };
@@ -37,6 +39,8 @@ def full_day(user_id):
         + [{"exercise": "Deadlift", "weight_kg": 140, "reps": 5}]}, "web"))
     for name, count in (("Zorb pill", 12.5), ("Yorb powder", 2)):
         ok(taken.log(user_id, {"name": name, "count": count, "holds": [{"name": "Zorbium", "amount": 1000, "unit": "mg", "from": "label"}]}, "web"))
+    today = db.utcnow().date()
+    happened(user_id, "Goa", "trip", today - timedelta(days=9), today - timedelta(days=6))
 
 
 @pytest.fixture
@@ -115,6 +119,24 @@ def test_words_made_larger_in_the_browser_are_larger_in_a_look_too(site):
     before = size()
     tab.evaluate("document.documentElement.style.fontSize = '20px'")
     assert all(now > was for now, was in zip(size(), before, strict=True))
+
+
+def test_a_choice_of_numbers_draws_no_graph_and_loses_no_figure(site):
+    """Each day a bar stood for is a row that opens it, with the figure the bar gave when it was pressed."""
+    shown = """() => { const seen = e => e.checkVisibility(), all = q => [...document.querySelectorAll(q)];
+        return { graphs: all('.trail, .spark, .days7 svg, .of-food .bar').filter(seen).length, dots: /each dot/i.test(document.querySelector('main').innerText),
+                 days: all('.days7 a').map(a => ['::before', '::after'].map(at => getComputedStyle(a, at).content).join(' ')), said: all('.days7 a').map(a => `"${a.dataset.day}" "${a.dataset.kcal}"`),
+                 aim: getComputedStyle(document.querySelector('.days7'), '::before').content, lifts: all('.drawn-rows b').filter(seen).length }; }"""
+    ok(services.log_bodyweight(site.person, {"kg": 79.4, "mode": "reading"}, "web"))  # a day with 2 of them has words about its dot
+    was = {address: (tab := site(address), tab.evaluate(OPEN), tab.evaluate(shown))[2] for address in ("/progress", "/progress?weight=all")}
+    ok(looks.set_look(site.person, {"own": {"forms": {"food": "number", "line": "number"}}, "keep": True}, "claude"))
+    for address, before in was.items():
+        tab = site(address)
+        tab.evaluate(OPEN)
+        now = tab.evaluate(shown)
+        assert before["graphs"] > 10 and before["dots"] and (now["graphs"], now["dots"]) == (0, False), address
+        assert len(now["days"]) == 7 and now["days"] == now["said"] and now["aim"].replace("\u00a0", " ") == '"Target 1,800 kcal"'
+        assert now["lifts"] == before["lifts"] > 5 and faults_of(tab) == []
 
 
 def test_the_tabs_go_the_usual_way_to_a_page_in_another_sheet(site):

@@ -85,7 +85,7 @@ summary.lift:has(.best) b { position: relative; } summary.lift:has(.best) b::bef
 .weighed { fill: var(--hue); } .weighed.read { fill: var(--ink); }
 .sun, .dot { fill: var(--mine); stroke: var(--panel); stroke-width: 3; paint-order: stroke; } .dot { fill: var(--goal); } .sun.read { fill: var(--ink); } line.goal { stroke: var(--goal); stroke-width: 2; stroke-dasharray: 6 4; } .goal-words { fill: var(--goal); font-size: 16px; } .end.goal-words { text-anchor: end; } .mid.goal-words { text-anchor: middle; }
 .ends { max-width: none; display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; } .inside .trail { margin: 4px 0 0; } .inside .water { overflow: visible; } .inside .ends { padding: 6px 0 8px; }
-.mark-bands { opacity: .3; } .mark-bands rect { fill: var(--ink); } .mark-line, .mark-edge { stroke: var(--ink-2); stroke-width: 1; vector-effect: non-scaling-stroke; } .mark-says { padding: 8px 0 0; font-size: 1rem; line-height: 1.3; color: var(--ink-2); }
+.mark-bands { opacity: .12; } .mark-bands rect { fill: var(--ink); } .mark-line, .mark-edge { stroke: var(--ink-2); stroke-width: 1; vector-effect: non-scaling-stroke; } .mark-says { padding: 8px 0 0; font-size: 1rem; line-height: 1.3; color: var(--ink-2); }
 .segments { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; } .segments a { min-height: 44px; display: grid; place-items: center; border-radius: 8px; color: var(--ink-2); font-size: 1rem; text-decoration: none; } .segments [aria-current] { background: var(--press); color: var(--ink); } .segments.kinds { display: flex; flex-wrap: wrap; margin: 8px 0; } .kinds a { padding: 0 12px; }
 
 .group { padding: 18px 0 6px; font-size: 1rem; color: var(--ink-2); }

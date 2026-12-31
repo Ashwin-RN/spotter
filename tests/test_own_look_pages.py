@@ -157,6 +157,24 @@ def test_settings_never_wears_a_look_in_their_own_words(site):  # noqa: F811
     assert own_look_page.AT not in text and OURS.findall(text) == ["/settings/look/2ec27e.css"] and '<meta name="color-scheme" content="dark">' in text
 
 
+@pytest.mark.parametrize("address", ["/progress", "/goals"])
+def test_progress_and_goals_wear_it_over_the_quick_colour(site, address):  # noqa: F811
+    client, person = site
+    pick(person, colour=GREEN)
+    assert OURS.findall(page(client, address)) == ["/settings/look/2ec27e.css"]
+    wear(person, PAPER)
+    text = page(client, address)
+    assert OURS.findall(text) == [own_look_page.AT + own_look_page.page(PAPER).name + ".css"] and '<meta name="color-scheme" content="light">' in text
+
+
+def test_a_goal_that_comes_back_refused_is_still_in_the_look(site):  # noqa: F811
+    client, person = site
+    wear(person, PAPER)
+    csrf = re.search(r'name="csrf_token" value="([^"]+)"', page(client, "/goals"))[1]
+    answer = client.post("/goals", data={"csrf_token": csrf, "kind": "bodyweight", "target_value": "heavy"})
+    assert 400 <= answer.status_code < 500 and OURS.findall(answer.text) == [own_look_page.AT + own_look_page.page(PAPER).name + ".css"]
+
+
 def test_a_page_that_does_not_say_it_is_of_the_record_wears_none(site, monkeypatch):  # noqa: F811
     """The rule is the page's own word, so it is true of a page nobody has made yet: here Today's own, with the word left out."""
     client, person = site
