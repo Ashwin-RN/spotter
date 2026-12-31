@@ -37,14 +37,14 @@ def one_of(thing: Thing) -> str:
     return f"1 × {rules.quote(thing.unit or thing.name)}"
 
 
-def _held(s, rows: list) -> dict[int, list[tuple[Amount, Thing]]]:
+def of_rows(s, rows: list) -> dict[int, list[tuple[Amount, Thing]]]:
     """{the id of each row: each amount of it, with what that is of as it is read now}, for rows of one person and table."""
     roots = things.roots(s, rows[0].user_id) if rows else {}
     return {at: [(one, s.get(Thing, roots[one.thing_id])) for one in things.standing(roots, some)] for at, some in amounts_of(s, rows).items()}
 
 
 def held(s, row) -> list[tuple[Amount, Thing]]:
-    return _held(s, [row])[row.id]
+    return of_rows(s, [row])[row.id]
 
 
 # ---------------------------------------------------------------- the amounts
@@ -76,16 +76,19 @@ def in_words(s, row) -> str:
     return _in_words(held(s, row))
 
 
+def counted(each: list) -> str:
+    """'5 things in it', where they are too many to name one by one, else ''."""
+    return f"{formatting.show(len(each), 'count')} things in it" if len(each) > SAID_EACH else ""
+
+
 def _in_words(each: list[tuple[Amount, Thing]]) -> str:
-    if len(each) > SAID_EACH:
-        return f"{formatting.show(len(each), 'count')} things in it"
-    return _joined([_amount(one, thing) for one, thing in each if one.value is not None])
+    return counted(each) or _joined([_amount(one, thing) for one, thing in each if one.value is not None])
 
 
 def each_in_words(s, rows: list) -> dict[int, str]:
     """{the id of each row: all it holds, one by one, those that are not known too}, for rows of one person and table."""
     return {at: ", ".join(f"{rules.quote(thing.name)} not known" if one.value is None else _amount(one, thing) for one, thing in each)
-            for at, each in _held(s, rows).items()}
+            for at, each in of_rows(s, rows).items()}
 
 
 def _as_sent(each: list[tuple[Amount, Thing]]) -> list[dict]:
@@ -99,7 +102,7 @@ def of(s, row) -> list[dict]:
 
 def of_each(s, rows: list) -> dict[int, dict]:
     """{the id of each row: {holds: what it holds}, or nothing where it holds none}, to stand beside the rest of the row."""
-    return {at: {"holds": _as_sent(each)} if each else {} for at, each in _held(s, rows).items()}
+    return {at: {"holds": _as_sent(each)} if each else {} for at, each in of_rows(s, rows).items()}
 
 
 def after(s, row, plan: amounts.Plan) -> list[dict]:
