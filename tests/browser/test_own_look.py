@@ -292,13 +292,16 @@ STANDS = """() => [...document.querySelectorAll('.places *')].filter(e => e.chec
 
 
 @pytest.mark.parametrize("way", MOVES)
-def test_a_card_that_moves_is_measured_at_rest(deck, way):  # noqa: F811
-    """Each card alone in its frame, with movement on: it loses nothing, and it ends as the one that never moved."""
+def test_a_card_that_moves_is_measured_at_rest(deck, way, monkeypatch):  # noqa: F811
+    """Each card alone in its frame, with movement on: it loses nothing, and it ends as the one that never moved. The page itself counts
+    each start of a movement, so a slow computer that looks after the end still hears of it."""
+    counts = "<head><script>window.moved = 0; addEventListener('animationstart', () => { window.moved++; }, true);</script>"
+    monkeypatch.setitem(test_card_look.PAGES, "log", test_card_look.PAGES["log"].replace("<head>", counts, 1))
     deck.tab.set_viewport_size({"width": 1440, "height": 16000})  # a frame that is off the screen stands still until it is seen
     still = [frame.evaluate(STANDS) for frame in deck(worn(ALL.values(), MOVES[way]))]
     deck.tab.emulate_media(reduced_motion="no-preference")
     frames = deck(worn(ALL.values(), MOVES[way]))
-    assert sum(frame.evaluate(MOVING) for frame in frames) > 20  # else it says nothing
+    assert sum(frame.evaluate("window.moved") for frame in frames) > 20  # else it says nothing
     deck.tab.wait_for_timeout(1500)
     assert [frame.evaluate(MOVING) for frame in frames] == [0] * len(frames)
     assert {name for name, frame, was in zip(ALL, frames, still, strict=True) if frame.evaluate(STANDS) != was} == set()
