@@ -295,7 +295,7 @@ def test_a_yes_refused_because_spotter_changed_says_so_on_the_page(site):
     ok(services.log_bodyweight(uid, {"kg": 81, "date": "2026-12-14"}, "claude"))
     r = post(client, action="confirm", batch=str(batch), version=version)
     landed = client.get(r.headers["location"]).text if r.status_code == 303 else r.text
-    assert 'class="error" role="alert"' in landed, (
+    assert 'class="notice error" role="alert"' in landed, (
         f"the yes answered {r.status_code} to {r.headers.get('location')}, and that page says nothing changed")
 
 

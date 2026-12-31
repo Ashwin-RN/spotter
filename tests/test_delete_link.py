@@ -26,7 +26,7 @@ from app.services import common, entries
 from app.services.account import NEVER_SETTABLE
 
 from . import signed_in
-from .conftest import TEST_DIR, alembic_config
+from .conftest import TEST_DIR, alembic_config, told
 from .live import revision_of
 from .test_idempotency import writer  # noqa: F401 - a fixture
 from .test_mcp import failed, ok, set_switch
@@ -167,7 +167,7 @@ def test_in_link_mode_the_first_call_is_a_preview_with_the_page_and_no_code(writ
     assert "confirm" not in first
     assert first["links"] == {"delete": links.delete_page(kind, entry_id)}
     assert path_of(first["links"]["delete"]) == f"/entries/{kind}/{entry_id}/delete"
-    assert first["entry"] == services.get_entry(account, kind, entry_id)["entry"]
+    assert first["entry"] == told(services.get_entry(account, kind, entry_id)["entry"])  # as an assistant is given it
     assert first["revision"] == 1  # a preview is no change
     DeleteEntryResult.model_validate({k: v for k, v in first.items() if k != "revision"})
 

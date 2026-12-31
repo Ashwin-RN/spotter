@@ -15,6 +15,7 @@ from app.fitness_store import PlanGoal
 from app.models import User
 from app.services import goals, lifts
 from tests import signed_in
+from tests.conftest import told
 from tests.test_figures_past import clock  # noqa: F401 - fixture
 from tests.test_pieces_areas import Diary, ago, diary  # noqa: F401 - fixtures
 from tests.test_rebirth_memory import DAY, ok, person, site, switched  # noqa: F401 - fixtures
@@ -481,7 +482,7 @@ def test_the_published_shapes_hold_every_field_a_goal_gives(person, diary):
     full(diary)
     for kind, sent in NEW.items():
         out = ok(ask(person, kind=kind, **sent))
-        assert set(out["goal"]) <= set(mcp_schemas.RevisedGoal.model_fields), kind
+        assert set(told(out["goal"])) <= set(mcp_schemas.RevisedGoal.model_fields), kind  # as an assistant is given it
         assert set(out["progress"]) <= set(mcp_schemas.RevisedGoalNumbers.model_fields), kind
         mcp_schemas.RevisedSetGoalResult.model_validate(out)
         assert kind in mcp_schemas.GOAL_KINDS_TEXT
