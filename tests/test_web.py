@@ -6742,16 +6742,18 @@ def test_the_panel_reads_the_persons_own_date_not_the_utc_date(client, monkeypat
 
 
 def test_progress_runs_head_weight_food_lifts_days_then_cardio(client, pinned):
-    """The page's name first, then the panels in their order: body weight, food, lifts, the 28 days and cardio."""
+    """The page's name first, then the panels in their order: body weight, food, lifts, the 28 days and cardio, and under them the way to
+    what they track."""
     s = reader()
     sign_in(client)
     progress_state("the fixed day")
     page = client.get("/progress").text
-    head, board = s.main(page).elements()
+    head, board, way = s.main(page).elements()
     assert (shape(head), s.text(head)) == (("header", "head", "plain"), "Progress")
     assert [h.tag for h in head.elements()] == ["h1"] and shape(board) == ("div", "board")
     assert s.panels(page) == ["Body weight", "Eaten a day", "Lifts", "Last 28 days", "Cardio in 28 days"]
     assert [shape(p)[:2] for p in board.elements()] == [("section", "panel")] * 5
+    assert shape(way)[0] == "nav" and s.text(way).startswith("What you track")
 
 
 def test_progress_reads_the_glance_and_gives_its_date_to_the_chart(client, pinned, monkeypatch):
