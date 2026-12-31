@@ -4,7 +4,7 @@ shape shapes.TALLY, whose value is how many, whose word is the form as it was sa
 for a thing touches no entry.
 
 app/services/things.py reads and writes the first two, app/services/amounts.py the third. Their ids are the database's own."""
-from sqlalchemy import delete, select
+from sqlalchemy import delete, insert, select
 
 from app import db, shape_store, shapes
 from app.models import Base, UtcDateTime
@@ -58,8 +58,19 @@ def said(amount: Amount) -> dict:
 
 
 def replace(s, row, gone: list[Amount], new: list[dict]) -> None:
-    """The one place an amount is written or taken off a row. new: what each says (SAID)."""
-    s.execute(delete(Amount).where(Amount.user_id == row.user_id, Amount.id.in_([amount.id for amount in gone])))
+    """replace_each of one row."""
+    replace_each(s, [(row, gone, new)])
+
+
+def replace_each(s, changes: list[tuple]) -> None:
+    """The one place an amount is written or taken off a row, for rows of one person. changes: (row, the amounts that go, what each
+    new one says (SAID))."""
+    if not changes:
+        return
+    s.execute(delete(Amount).where(Amount.user_id == changes[0][0].user_id,
+                                   Amount.id.in_([amount.id for _, gone, _ in changes for amount in gone])))
     now = db.utcnow()
-    s.add_all(Amount(user_id=row.user_id, created_at=now, **{link(row): row.id}, **one) for one in new)
     s.flush()
+    rows = [{"user_id": row.user_id, "created_at": now, link(row): row.id, **one} for row, _, new in changes for one in new]
+    if rows:
+        s.execute(insert(amounts), rows)

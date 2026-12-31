@@ -1,9 +1,12 @@
 """How much of a thing a food or a thing that is taken holds (migration 0044): the one writer and the one reader. Nothing here
 names one, but for what a food keeps in columns of its own (KEPT).
 
-first     the amounts a new entry comes with.
+first     the amounts a new entry comes with. One of something taken has what the thing holds, times the count, and an amount sent with
+          it stands in place of that one, for that entry alone.
 add       an amount where there is none, or none known. One that has a figure stays as it is, an estimate too, and is handed back.
 change    an amount written over. One sent with no figure leaves a figure as it is, unless it was said that none is known.
+holds     what 1 of a thing holds, said after it was first taken: add or change, and each earlier entry of it that has no figure takes
+          one that came where none was known. A figure in place of another counts from then on, and no earlier entry moves.
 load      each amount of the live entries of some days, food and what was taken alike. The one read of them.
 totals    what they come to, a thing.
 
@@ -16,6 +19,7 @@ next revision once, however many they write, and not at all where they write non
 from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import Decimal
+from itertools import batched
 from typing import NamedTuple
 
 from sqlalchemy import and_, func, select
@@ -23,7 +27,7 @@ from sqlalchemy import and_, func, select
 from app import fitness_store, pieces, rules, users, whole
 from app.fitness_store import FoodLog
 from app.services import common, things
-from app.thing_store import SAID, Amount, Tally, Thing, amounts_of, link, replace, said
+from app.thing_store import SAID, Amount, Tally, Thing, amounts_of, link, replace, replace_each, said
 from migrations.things_v1 import MOST, SOURCES
 
 NONE = "none"  # the source of an amount nobody knows
@@ -31,6 +35,7 @@ ESTIMATED = ("web", "estimate")  # the sources a sum counts as estimated
 # What is added up, a thing that happened on a day, and what each is called: its own words, or the thing that was taken.
 ENTRIES = {FoodLog: FoodLog.description, Tally: Tally.thing_id}
 AMOUNTS_MOST = 150  # on one entry or thing
+ROWS_AT_ONCE = 1_000  # entries that one statement reads or fills
 # What a food keeps in columns of its own, by the words people use and by those of a label: energy, and the total of each. Here and
 # not in pieces, where energy may be how somebody feels.
 KEPT = frozenset(rules.words_key(said) for word in ("energy", *pieces.SIDES["calories"], *rules.MACROS, *(
@@ -148,25 +153,95 @@ def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: boo
     return Wrote([thing for thing, *_ in new.values()], kept, elsewhere), None
 
 
-def _whole(s, *of_one) -> tuple[Wrote | None, dict | None]:
+def _whole(s, write, *of_one) -> tuple:
     """All of a write or none of it."""
     point = s.begin_nested()
-    out = _write(s, *of_one)
+    out = write(s, *of_one)
     point.commit() if out[1] is None else point.rollback()
     return out
 
 
 def first(s, row, told: Iterable[Told], *, count: float = 1) -> tuple[Wrote | None, dict | None]:
     """The amounts a new entry or thing comes with. count: how many of what a label's figure is per were eaten or taken."""
-    return _whole(s, row, told, count, None, False)
+    return _whole(s, _first, row, told, count)
 
 
 def add(s, row, told: Iterable[Told], by: str, *, count: float = 1) -> tuple[Wrote | None, dict | None]:
-    return _whole(s, row, told, count, by, False)
+    return _whole(s, _write, row, told, count, by, False)
 
 
 def change(s, row, told: Iterable[Told], by: str, *, count: float = 1) -> tuple[Wrote | None, dict | None]:
-    return _whole(s, row, told, count, by, True)
+    return _whole(s, _write, row, told, count, by, True)
+
+
+# ---------------------------------------------------------------- what is taken, from what the thing holds
+
+def _copied(s, one: Amount, count: float) -> tuple[dict | None, dict | None]:
+    """What an entry of count says, by the amount 1 of the thing holds. Its mark and the figure as it was said stay."""
+    if one.value is None:
+        return said(one), None
+    value, err = _figure(float(Decimal(str(one.value)) * Decimal(str(count))), "value", s.get(Thing, one.thing_id).name)
+    return (None, err) if err else ({**said(one), "value": value}, None)
+
+
+def _all_copied(s, held: Iterable[Amount], count: float) -> tuple[list[dict] | None, dict | None]:
+    out = [_copied(s, one, count) for one in held]
+    err = next((err for _, err in out if err), None)
+    return (None, err) if err else ([columns for columns, _ in out], None)
+
+
+def _first(s, row, told: Iterable[Told], count: float) -> tuple[Wrote | None, dict | None]:
+    copies = isinstance(row, Tally)
+    if copies:
+        thing = s.get(Thing, things.roots(s, row.user_id)[row.thing_id])
+        new, err = _all_copied(s, amounts_of(s, [thing])[thing.id], row.value)
+        if err:
+            return None, err
+        replace(s, row, [], new)
+    return _write(s, row, told, count, None, copies)
+
+
+def _known_of(roots: dict[int, int], held: Iterable[Amount]) -> set[int]:
+    """What these amounts have a figure for."""
+    return {roots[one.thing_id] for one in held if one.value is not None}
+
+
+def _fill(s, thing: Thing, found: list[Amount], by: str) -> tuple[int | None, dict | None]:
+    """Each live entry of a thing with no figure for one of these takes it. How many did."""
+    roots, filled = things.roots(s, thing.user_id), 0
+    same = [each for each, root in roots.items() if root == roots[thing.id]]
+    entries = s.scalars(select(Tally).where(Tally.user_id == thing.user_id, Tally.deleted_at.is_(None), Tally.thing_id.in_(same))
+                        .order_by(Tally.id)).all() if found else []
+    for rows in batched(entries, ROWS_AT_ONCE):
+        held, changes = amounts_of(s, rows), []
+        for row in rows:
+            known = _known_of(roots, held[row.id])
+            lacks = {roots[one.thing_id]: one for one in found if roots[one.thing_id] not in known}
+            new, err = _all_copied(s, lacks.values(), row.value)
+            if err:
+                return None, err
+            if new:
+                changes.append((row, [one for one in held[row.id] if roots[one.thing_id] in lacks], new))
+        common.keep_versions(s, [row for row, *_ in changes], by, of_amounts=True)
+        replace_each(s, changes)
+        filled += len(changes)
+    return filled, None
+
+
+def _holds(s, thing: Thing, told: Iterable[Told], by: str, over: bool) -> tuple[tuple[Wrote, int] | None, dict | None]:
+    known = _known_of(things.roots(s, thing.user_id), amounts_of(s, [thing])[thing.id])
+    out, err = _write(s, thing, told, 1, by, over)
+    if err:
+        return None, err
+    roots = things.roots(s, thing.user_id)  # with what the write made
+    filled, err = _fill(s, thing, [one for one in amounts_of(s, [thing])[thing.id]
+                                   if one.value is not None and roots[one.thing_id] not in known], by)
+    return (None, err) if err else ((out, filled), None)
+
+
+def holds(s, thing: Thing, told: Iterable[Told], by: str, *, over: bool = False) -> tuple[tuple[Wrote, int] | None, dict | None]:
+    """((what was written of the thing, how many earlier entries took a figure), None). over: as change, and else as add."""
+    return _whole(s, _holds, thing, told, by, over)
 
 
 # ---------------------------------------------------------------- reading
