@@ -30,7 +30,7 @@ from app.log_shape import (
 )
 from app.mcp_schemas import (
     CARDIO_RULE, FOOD_ITEM_NOTES_DESCRIPTION, FOOD_NAME_RULE, FOOD_RULE, LOG_ARGUMENTS,
-    STEP_ARGUMENTS, CardioCommand, LiftsAnswered, LogFoodIn, MeasureCommand, WeightCommand, unit_named,
+    STEP_ARGUMENTS, CardioCommand, HeldIn, LiftsAnswered, LogFoodIn, MeasureCommand, WeightCommand, unit_named,
     with_entry_notes,
 )
 from app.mcp_schemas import LOG_BODYWEIGHT_DESCRIPTION as BODYWEIGHT_HOW
@@ -766,10 +766,12 @@ COMMANDS = {"lifts": LiftsAnswered, "cardio": CardioCommand, "bodyweight": Weigh
             "food": with_entry_notes(LogFoodIn), **STEP_ARGUMENTS}
 
 
-# The fields whose rows a model leaves to the service, so their types stand here.
+# The fields whose rows a model leaves to the service, so their types stand here, each field of holds with its model's words.
+_HELD = {"name": {"type": "string"}, "amount": {"type": "number"}, "unit": {"type": "string"},
+         "from": {"type": "string", "enum": list(SOURCES)}}
 ROW_TYPES = {"own": OWN_TYPES, "holds": [{"type": "array", "items": {"type": "object", "properties": {
-    "name": {"type": "string"}, "amount": {"type": "number"}, "unit": {"type": "string"},
-    "from": {"type": "string", "enum": list(SOURCES)}}}}]}
+    field.alias or name: {"description": field.description, **_HELD[field.alias or name]}
+    for name, field in HeldIn.model_fields.items()}}}]}
 
 
 def _types(model, field: str) -> list[dict]:
