@@ -3515,6 +3515,22 @@ def cardio_pace(entry: dict, units=None) -> str | None:
     return metrics.pace(entry["distance_km"] / formatting.MI, entry["minutes"])
 
 
+SIZE_WORDS = ("small", "medium", "large")
+UNIT_WORDS = {"g", "kg", "mg", "ml", "l", "oz", "lb", "tbsp", "tsp", "pc", "pcs"}
+IRREGULAR = {"child", "person", "man", "woman", "foot", "tooth", "mouse", "goose", "leaf", "loaf", "knife", "half",
+             "fish", "sheep", "deer"}
+
+
+def _plural(word: str) -> str | None:
+    """The word with a plain -s, or None when -s would be wrong or a guess (units, -o, -y, -s and the like)."""
+    w = word.casefold()
+    if not w.isalpha() or len(w) < 2 or w in UNIT_WORDS or w in IRREGULAR or w in SIZE_WORDS:
+        return None
+    if w.endswith(("s", "x", "z", "ch", "sh", "y", "o", "f", "fe")):
+        return None
+    return word + "s"
+
+
 def serving_text(servings, label, page: bool = False) -> str:
     """How much of a saved food was eaten, in the serving's own words (decision 14). Only "1 <word>" and
     "1 <size> <word>" are put in the plural, and only where a plain -s is right: 2 of "1 roti" is
@@ -3528,7 +3544,7 @@ def serving_text(servings, label, page: bool = False) -> str:
     if float(servings) == 1:  # one serving is the label itself, whatever its shape
         return text
     found = re.fullmatch(r"1 (?:(small|medium|large) )?([^\s]+)", text, re.I)
-    plural = formatting.plural(found.group(2)) if found else None
+    plural = _plural(found.group(2)) if found else None
     if plural is None:
         return f"{amount} × {text}"
     size = f"{found.group(1)} " if found.group(1) else ""
