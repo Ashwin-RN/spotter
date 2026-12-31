@@ -40,6 +40,7 @@ from sqlalchemy import and_, func, select
 
 from app import day_rules, fitness_store, formatting, metrics, pieces, rules, users, whole
 from app.fitness_store import FoodLog, FoodSaved, PlanChange, PlanGoal
+from app.models import User
 from app.services import common, days, things
 from app.services.lifts import _joined
 from app.thing_store import SAID, Amount, Tally, Thing, ThingName, amounts_of, link, replace, replace_each, said
@@ -495,7 +496,7 @@ class Entries(NamedTuple):
 
 
 def entries_of(s, thing: Thing) -> Entries:
-    """The live entries that hold a thing, or for what is taken its own: before any join."""
+    """The live entries that hold a thing, a count that is an amount of it among them (counted), or for what is taken its own: before any join."""
     if thing.sort == things.OWN:
         mine = select(Tally.id).where(Tally.user_id == thing.user_id, Tally.thing_id == thing.id, Tally.deleted_at.is_(None))
         some = s.scalar(select(Amount.id).where(Amount.user_id == thing.user_id, getattr(Amount, link(Tally)).in_(mine)).limit(1))
@@ -503,6 +504,10 @@ def entries_of(s, thing: Thing) -> Entries:
     count = sum(s.scalar(select(func.count()).select_from(Amount).join(model, and_(
         model.user_id == Amount.user_id, model.id == getattr(Amount, link(model)))).where(
         Amount.user_id == thing.user_id, Amount.thing_id == thing.id, model.deleted_at.is_(None))) for model in ENTRIES)
+    every = {each.id: each for each in s.scalars(select(Thing).where(Thing.user_id == thing.user_id))}
+    user = s.get(User, thing.user_id)
+    said = counted(s, user, None, None, users.today_for(user), every, {each: each for each in every})
+    count += sum(row["thing"] == thing.name for row in said)
     return Entries(count, count > 0)
 
 
@@ -542,7 +547,7 @@ def _same(s, user, thing: Thing, today: date) -> set[int]:
 def counted(s, user, first_: date | None, last: date | None, today: date, every: Mapping[int, Thing], roots: Mapping[int, int]) -> list[dict]:
     """A count said in the unit a thing is kept in, or in one that turns into it, is an amount of that thing: load's rows of those, "10 min"
     and "half an hour" of what is kept in min. A count in any other unit says nothing of it, and neither does one of an entry that says itself what it holds of that thing.
-    every: the things by their ids. roots: things.roots."""
+    every: the things by their ids. A row of one that was deleted is here too: whoever adds up leaves it out. roots: things.roots."""
     def one_word(unit) -> str:  # "session" and "sessions" are one, as in a repeat (taken.key)
         return rules.words_key(things.one_unit(unit))
 
@@ -556,7 +561,7 @@ def counted(s, user, first_: date | None, last: date | None, today: date, every:
     of: dict[int, set[int]] = {}  # each thing that is taken or done: what is kept by a name of it
     for key, own in by_name[things.OWN].items():
         for thing_id in own:
-            of.setdefault(thing_id, set()).update(each for each in by_name[things.SUBSTANCE].get(key, ()) if every[each].deleted_at is None)
+            of.setdefault(thing_id, set()).update(by_name[things.SUBSTANCE].get(key, ()))
     asked = [thing_id for thing_id, root in roots.items() if of.get(root)]
     if not asked:
         return []
@@ -594,7 +599,9 @@ def load(s, user, first_: date | None, last: date | None, today: date | None = N
                                 "value": amount.value, "unit": thing.unit, "source": amount.source, "said_value": amount.said_value,
                                 "said_unit": amount.said_unit, "said_per": amount.said_per, "at": amount.id})
         out.sort(key=lambda row: row["at"])
-        return sorted(out + counted(s, user, first_, last, today, every, roots), key=lambda row: row["date"])
+        gone = {thing.name for thing in every.values() if thing.sort == things.SUBSTANCE and thing.deleted_at is not None}
+        said = [row for row in counted(s, user, first_, last, today, every, roots) if row["thing"] not in gone]
+        return sorted(out + said, key=lambda row: row["date"])
     return _kept(s, user, today, ("rows", first_, last), read)
 
 

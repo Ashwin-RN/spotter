@@ -1724,7 +1724,8 @@ def _alike_counts(s: Session, user: User, today: date) -> list[Alike]:
     every, by = {thing.id: thing for thing in s.scalars(select(Thing).where(Thing.user_id == user.id))}, {}
     of = {held["thing"]: held for held in _by_names(s, user, things.SUBSTANCE).values() if held["live"]}
     for row in amounts.counted(s, user, None, None, today, every, things.roots(s, user.id)):
-        by.setdefault(row["thing"], []).append(row)
+        if row["thing"] in of:
+            by.setdefault(row["thing"], []).append(row)
     newer, older = today - timedelta(days=WINDOW), today - timedelta(days=2 * WINDOW)
     return [Alike({**max(rows, key=lambda row: (row["date"], row["id"])), **of[name], "called": taken.KIND, "as_said": 1}, len(rows),
                   min(row["date"] for row in rows), max(row["date"] for row in rows), sum(row["date"] > newer for row in rows),
@@ -1772,8 +1773,12 @@ def load_things(s: Session, user: User, start, end) -> Sequence[Row]:
         used = _uses(user, start, end, today)
         for at, count in s.execute(select(used.thing_id, func.count()).group_by(used.thing_id)):
             times[into[at]] = times.get(into[at], 0) + count
-        live = [thing for thing in s.scalars(select(Thing).where(Thing.user_id == user.id, Thing.deleted_at.is_(None)).order_by(
-            Thing.id)) if into[thing.id] == thing.id]
+        every = {thing.id: thing for thing in s.scalars(select(Thing).where(Thing.user_id == user.id).order_by(Thing.id))}
+        live = [thing for thing in every.values() if thing.deleted_at is None and into[thing.id] == thing.id]
+        substances = {thing.name: thing.id for thing in live if thing.sort == things.SUBSTANCE}
+        for row in amounts.counted(s, user, start, end, today, every, into):
+            if (at := substances.get(row["thing"])) is not None:
+                times[at] = times.get(at, 0) + 1
         holds = holding.each_in_words(s, [thing for thing in live if thing.sort == things.OWN])
         return [{"date": thing.created_at.astimezone(zone).date(), "id": thing.id, "name": thing.name, "sort": thing.sort,
                  "names": frozenset(map(rules.words_key, names[thing.id])),
