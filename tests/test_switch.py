@@ -23,6 +23,7 @@ from sqlalchemy import event, select, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 
+from tests.conftest import account_id_of, told
 from app import agent_text, calllog, db, links, mcp_server, services, web
 from app.config import ROOT
 from app.db import make_engine
@@ -176,7 +177,7 @@ def test_the_first_call_deletes_nothing_the_second_with_its_code_deletes_and_a_r
     assert (first["kind"], first["id"], first["deleted"], first["dry_run"], first["note"]) == (
         kind, entry_id, False, True, PREVIEW_NOTE)
     assert re.fullmatch(r"[0-9a-f]{12}", first["confirm"]) and first["entry"]["deleted_at"] is None
-    assert first["entry"] == services.get_entry(account, kind, entry_id)["entry"]  # the entry as it stands
+    assert first["entry"] == told(services.get_entry(account, kind, entry_id)["entry"])  # the entry as it stands
     second = preview(http, token, kind, entry_id, confirm=first["confirm"])
     assert list(second) == ["kind", "id", "deleted", "entry", "note", "dry_run", *ends(kind)] and "confirm" not in second
     assert (first["revision"], second["revision"]) == (1, 2)  # a preview is no change, a delete is one
@@ -364,7 +365,8 @@ def test_the_two_rows_read_preview_then_written_and_say_what_each_tried(writer):
 def test_a_marker_sent_as_confirm_reaches_no_call_log_column_and_no_log_line(make_client, logs):
     client = make_client(auth_debug=True)
     token = sign()
-    account = ok(client, token, "whoami")["account_id"]
+    ok(client, token, "whoami")
+    account = account_id_of(token)
     assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     entry_id = make(account, "bodyweight")
     again = preview(client, token, "bodyweight", entry_id, confirm=MARKER)

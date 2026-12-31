@@ -17,6 +17,7 @@ from alembic import command
 from sqlalchemy import inspect, select
 from sqlalchemy import text as sql_text
 
+from tests.conftest import account_id_of
 from app import calllog, config, db, mcp_server, services, web, web_auth
 from app.db import make_engine
 from app.models import Base, CallLog, OwnerAction, User, user_tables
@@ -181,7 +182,8 @@ def person(make_client, make_user):
     client = make_client(owner_user_id=OWNER)
     owner_row = make_user(subject=OWNER)
     token = sign_for(PERSON)
-    account = tool_call(client, token, "whoami", {})["structuredContent"]["account_id"]
+    tool_call(client, token, "whoami", {})
+    account = account_id_of(token)
     assert "error" not in services.update_settings(account, {"time_zone": "UTC"}, "web")
     set_switch(account, "log_delete")
     with db.session_scope() as s:
@@ -266,7 +268,7 @@ def test_a_brand_new_subject_is_refused_and_after_its_yes_passes_the_gate(make_c
         assert s.scalar(select(User).where(User.subject == "user_01BRANDNEW")) is None  # no row made
     make_user(subject="user_01BRANDNEW")  # the account and its three yeses, as the choices page makes them
     result = tool_call(client, token, "whoami", {})
-    assert result["isError"] is False and result["structuredContent"]["account_id"] >= 1
+    assert result["isError"] is False
     with db.session_scope() as s:
         assert s.scalar(select(User.status).where(User.subject == "user_01BRANDNEW")) == "active"
 

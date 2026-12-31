@@ -47,8 +47,26 @@ NOW_SENT_AS = {
     ("update_settings", "focus"): ("towards", ["the most important first", "open goals as goal:3", "aims as note:12", "null skips"]),
 }
 
+GONE = {  # what no answer carries any more, so no page tells of it
+    "The app the person signed in through.", "The scopes the sign-in carries.", "Who signed the sign-in.",
+    "When this sign-in expires, in seconds since 1970 (UTC).", "Spotter's id for this account.",
+    "The Settings page shows the same number.", "The sign-in provider's id for the person.",
+    "The Settings page shows the same.", "The sign-in this call came with.", "When it was set, UTC.",
+    "When it last changed, UTC.", "When it was saved, in UTC.", "When it last changed, in UTC.", "When it was logged, UTC."}
 # What was told in other words, or is told no more, each with the words that stand for it now.
 REWORDED = {
+    "the account id, the sign-in id, email, name, time zone, today's date for the person, their targets, their units, what "
+    "Claude may do, and the sign-in itself.": "their units, and what Claude may do.",
+    # a log only adds: another value of a day is refused, and a new note takes the place of no other, 31 December 2026
+    "When something in the person's life changed, save a new note with supersedes instead.":
+        "When something in the person's life changed, save a new note and end the old one here.",
+    "If something in the person's life changed, save a new note with supersedes, the old note's id:":
+        "If something in the person's life changed, save the new note and end the old one so:",
+    "the old one goes to history.": "a new note takes the place of no other.",
+    "The id of the person's note this one replaces:": "a new note takes the place of no other.",
+    "that one goes to history.": "a new note takes the place of no other.",
+    "another value that day replaces it, which is kept, not erased.": "another that day is refused, and edit_entry changes the first.",
+    "a new one takes the place of the old, and the answer says what it was.": "another is refused, and edit_entry corrects the first.",
     # what an assistant may estimate: all that a food or a pill holds, 31 December 2026
     "Quote Spotter's numbers; never estimate your own, except a food's kcal, as the food rule says.":
         "Quote Spotter's numbers; never estimate your own, except what a food or a pill holds, marked as an estimate.",
@@ -536,19 +554,19 @@ def test_an_app_is_given_the_20_in_the_order_of_the_categories(site):
 
 def test_the_list_is_about_the_size_of_the_one_that_was_tried(given, full):
     assert size(given) <= TRIED + 500, size(given)
-    assert not any("outputSchema" in tool for tool in given)
+    assert all(tool["outputSchema"] == {"type": "object"} for tool in given)
     before = sum(len(json.dumps(tool.model_dump(mode="json", by_alias=True, exclude_none=True))) for tool in full.values())
     assert before > 20 * size(given)
 
 
-def test_a_line_shows_inputs_its_function_takes_and_says_where_the_others_are(given, full):
+def test_a_line_shows_every_input_its_function_takes(given, full):
     for tool in given:
         name, whole = tool["name"], full[short_list.registered(tool["name"])]
         takes, shows = whole.input_schema.get("properties", {}), dict(tool["inputSchema"].get("properties", {}))
         hidden = set(takes) - set(shows)
         if name not in FULL:
-            assert (hidden != set()) == ("Its page in guide gives the inputs." in tool["description"]), name
-            assert not hidden or shows.pop("details") == {"type": "object"}, name
+            assert "Its page in guide" not in tool["description"], name
+            assert not hidden or set(shows.pop("details")["properties"]) == hidden | ({"details"} & set(takes)), name
         assert set(shows) <= set(takes), name
         for shown, node in shows.items():
             types = {option.get("type", "object") for option in takes[shown].get("anyOf", [takes[shown]])} - {"null"}
@@ -587,7 +605,7 @@ def test_every_input_told_before_is_on_its_functions_page_with_its_limits(page):
 def test_every_sentence_told_before_is_in_the_list_or_on_a_page(told):
     now = said("\n".join(told.values()))
     lost = [(where, sentence) for where, sentences in BEFORE["told"].items() for sentence in sentences
-            if said(sentence) not in now and sentence not in REWORDED]
+            if said(sentence) not in now and sentence not in REWORDED and sentence not in GONE]
     assert not lost, lost
     everything = "\n".join(told.values())
     assert [sentence for sentence, stands in REWORDED.items() if stands not in everything] == []
@@ -697,7 +715,8 @@ def test_the_one_line_is_in_the_opening_text_in_get_figures_and_on_the_two_pages
     line = short_list.PAST_RULE
     assert "first find what happened the last times" in line and line.endswith("and answer in the same reply.")
     listed = {tool["name"]: tool["description"] for tool in given}
-    for text in (agent_text.INSTRUCTIONS, listed["get_figures"], *(page(name)["how"] for name in (
+    assert line not in listed["get_figures"]
+    for text in (agent_text.INSTRUCTIONS, *(page(name)["how"] for name in (
             "get_figures", "get_data", "what_is_logged"))):
         assert text.count(line) == 1
 

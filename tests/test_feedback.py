@@ -25,6 +25,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import event, inspect, select, update
 from sqlalchemy.exc import OperationalError
 
+from tests.conftest import account_id_of
 from app import agent_text, calllog, db, mcp_server, models, services, web
 from app.db import make_engine
 from app.log_shape import LOG_FUNCTIONS
@@ -231,7 +232,8 @@ def test_deleting_the_account_deletes_its_notes_and_no_one_else_s(make_user):
 @pytest.mark.parametrize("level", ["log", "log_delete"])
 def test_a_note_sent_at_log_or_log_delete_is_saved_and_its_row_reads_written_by_claude(http, level):
     token = sign()
-    account = ok(http, token, "whoami")["account_id"]
+    ok(http, token, "whoami")
+    account = account_id_of(token)
     set_switch(account, level)
     r, result = tools_call(http, token, "send_feedback", {"text": "The chart is confusing.", "topic": "pages"})
     [note] = notes()
@@ -245,7 +247,8 @@ def test_a_note_sent_at_log_or_log_delete_is_saved_and_its_row_reads_written_by_
 
 def test_a_note_counts_toward_the_write_limit_and_at_the_limit_nothing_is_saved(http):
     token = sign()
-    account = ok(http, token, "whoami")["account_id"]
+    ok(http, token, "whoami")
+    account = account_id_of(token)
     with db.session_scope() as s:
         s.add_all(CallLog(user_id=account, function="log_lifts", started_at=db.utcnow(), ms=1, ok=True, result_bytes=1)
                   for _ in range(common.WRITE_LIMIT))
@@ -265,7 +268,7 @@ def test_send_feedback_is_published_after_the_nineteen_with_its_words_and_a_key(
     assert [t["name"] for t in tool_list(http, sign())] == OFFERED  # last in the list (first-time-set-up.md, 2026-12-27)
     tool = tools["send_feedback"]
     assert (tool["title"], tool["description"]) == ("Send feedback", described(CAP))
-    assert tool["annotations"] == {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
+    assert tool["annotations"] == {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False,
                                    "openWorldHint": False, "title": "Send feedback"}
     schema = tool["inputSchema"]
     assert list(schema["properties"]) == ["text", "doing", "expected", "happened", "topic", "key"]

@@ -209,10 +209,11 @@ def test_the_other_branches_validate_through_mcp(site):
     duplicate and a repeat, inches and a time, and a delete confirmed on a page."""
     client, token, uid = site
     old = call(client, token, "log", kind="waist", details={"value": 84})
+    refused = call(client, token, "log", kind="waist", details={"value": 83.5})
+    assert refused["error"] == "day_taken" and refused["entry_id"] == old["id"] and refused["revision"] == 1
+    services.delete_entry(uid, "measurement", old["id"], "web")
     new = call(client, token, "log", kind="waist", details={"value": 83.5})
-    assert new["replaced"]["id"] == old["id"] and new["replaced"]["mode"] == "total" and new["note"]
-    back = call(client, token, "restore_entry", kind="measurement", entry_id=old["id"],
-                revision=new["replaced"]["revision"])
+    back = call(client, token, "restore_entry", kind="measurement", entry_id=old["id"], revision=2)
     assert back["restored"] and [r["id"] for r in back["replaced"]] == [new["id"]]
     assert back["day"] == {"date": DAY, "value": 84, "events": 1}
     first = call(client, token, "log", kind="water", details={"value": 250, "mode": "increment"})

@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from sqlalchemy import event as on_event
 
-from app import around, db, memory_store, shape_store, shapes
+from app import around, db, memory_store, services, shape_store, shapes
 from app.models import User
 from app.services import day_facts, programs, routines, spells, targets
 from tests.test_pieces_areas import Diary, ago, diary, switched  # noqa: F401 - fixtures
@@ -225,10 +225,9 @@ def test_the_time_off_that_goes_on_now_has_no_last_day(diary):
 
 def test_a_day_said_to_be_trained_is_training_and_a_day_said_to_be_rest_is_not(diary):
     trained(diary, [*range(1, 20, 2), *range(33, 60, 2)])
-    for n in range(21, 32):
-        ok(day_facts.log_day(diary.uid, {"state": "rest", "date": ago(n).isoformat()}, "claude"))
+    said = {n: ok(day_facts.log_day(diary.uid, {"state": "rest", "date": ago(n).isoformat()}, "claude")) for n in range(21, 32)}
     assert off(diary.uid) == [(timedelta(32), timedelta(20))]
-    ok(day_facts.log_day(diary.uid, {"state": "trained", "date": ago(26).isoformat()}, "claude"))
+    ok(services.edit_entry(diary.uid, "day", said[26]["id"], {"state": "trained", "revision": 1}, "claude"))
     assert off(diary.uid) == []
 
 

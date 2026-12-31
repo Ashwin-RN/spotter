@@ -76,17 +76,14 @@ def test_one_the_person_changed_since_goes_by_the_page(chat):
     assert out["deleted"] is False and out["links"]["delete"]
 
 
-def test_the_earlier_one_of_a_day_stands_again(chat):
-    """A second waist or answer of a day took the place of the first: undone, the first is there, not nothing."""
+def test_the_earlier_one_of_a_day_stands(chat):
+    """A second waist or answer of a day is refused, and the first is there as it was."""
     for first, second, read in (
             ({"kind": "waist", "value": 84}, {"kind": "waist", "value": 86}, "measurement"),
             ({"state": "rest"}, {"state": "trained"}, "day")):
         [had] = logged(chat, {"kind": read, "details": first})
-        now = ok(chat("log", kind=read, details=second))
-        assert now["replaced"]["id"] == had["id"], read
-        row = {"kind": read, "id": now["id"], "revision": 1}
-        out = ok(undone(chat, row))
-        assert out["deleted"] is True and "stands again" in out["note"], read
+        now = chat("log", kind=read, details=second)
+        assert now["error"] == "day_taken" and now["entry_id"] == had["id"], read
         assert services.get_entry(chat.uid, read, had["id"])["entry"]["id"] == had["id"], read
 
 

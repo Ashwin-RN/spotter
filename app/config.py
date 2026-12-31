@@ -81,6 +81,7 @@ class Settings:
     operator_name: str | None = None  # who runs Spotter, on the policy pages; unset: the pages answer 503
     operator_city: str | None = None
     operator_state: str | None = None
+    openai_challenge: str | None = None  # the token that proves to OpenAI that this site is the maker's; unset: no such page
     # Stage 8: allowlisted labels on a call's row (guide=, ctx=asked, q=, cursor=). Off until their wording
     # and retention are reviewed: SPOTTER_DIAGNOSTICS=1 turns them on.
     diagnostic_labels: bool = False
@@ -251,6 +252,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         operator_name=_text(env, "OPERATOR_NAME"),
         operator_city=_text(env, "OPERATOR_CITY"),
         operator_state=_text(env, "OPERATOR_STATE"),
+        openai_challenge=_text(env, "OPENAI_CHALLENGE"),
         diagnostic_labels=(env.get("SPOTTER_DIAGNOSTICS") or "").strip() == "1",
         import_runner=(env.get("IMPORT_RUNNER") or "").strip() != "0",
         cards=(env.get("CARDS") or "").strip() != "0",

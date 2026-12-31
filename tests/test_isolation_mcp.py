@@ -11,6 +11,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from tests.conftest import account_id_of
 from app import db, services
 from app.log_shape import LOG_FUNCTIONS
 from app.mcp_schemas import LOG_ARGUMENTS, SHAPE_ARGUMENTS, CardioCommand, LiftsAnswered
@@ -55,7 +56,8 @@ def token(subject: str) -> str:
 
 
 def allow_everything(http, subject: str) -> int:
-    account = ok(http, token(subject), "whoami")["account_id"]
+    ok(http, token(subject), "whoami")
+    account = account_id_of(token(subject))
     with db.session_scope() as session:
         session.get(User, account).claude_can = "log_delete"
     return account
@@ -147,7 +149,7 @@ def meal_call(argument: str, theirs_id: int) -> dict:
 def test_a_sees_none_of_bs_data(http, bob):
     t = token(A)
     who = ok(http, t, "whoami")
-    assert who["user_id"] == A and B not in str(who)
+    assert who["name"] == A and B not in str(who)
     summary = ok(http, t, "get_progress")
     assert summary["lifts"] == [] and summary["goals"] == [] and summary["note"]
     lift = ok(http, t, "get_progress", {"exercise": "Back Squat"})["lift"]

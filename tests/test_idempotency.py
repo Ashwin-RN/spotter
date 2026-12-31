@@ -24,6 +24,7 @@ from alembic.migration import MigrationContext
 from sqlalchemy import event, inspect, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
+from tests.conftest import account_id_of
 from app import agent_text, calllog, db, log_shape, mcp_server, rules, services, short_list, web, web_auth
 from app.db import make_engine
 from app.mcp_schemas import SetGoalResult
@@ -180,7 +181,8 @@ CALLS = {
 def writer(http):
     """(client, token, account id) of a person with a time zone, whose assistant may delete."""
     token = sign()
-    account = ok(http, token, "whoami")["account_id"]
+    ok(http, token, "whoami")
+    account = account_id_of(token)
     assert "error" not in services.update_settings(account, {"time_zone": "UTC"}, "web")
     set_switch(account, "log_delete")
     return http, token, account
@@ -840,7 +842,8 @@ CHANGED = {
 @pytest.mark.parametrize("name", WRITES)
 def test_the_key_never_reaches_a_service(http, monkeypatch, name):
     token = sign()
-    account = ok(http, token, "whoami")["account_id"]
+    ok(http, token, "whoami")
+    account = account_id_of(token)
     set_switch(account, "log_delete")
     received = spy_on_services(monkeypatch)
     every = {**EVERY_LOGGED, **CHANGED}.get(name) or {**REQUIRED.get(name, {}), **OPTIONAL_ARGUMENTS[name]}
@@ -865,7 +868,8 @@ def test_the_key_s_value_reaches_no_call_log_column_and_no_log_line(make_client,
     """The marker as the key of every write function: tests/test_calllog.py's marker table leaves the key to this."""
     client = make_client(auth_debug=True)
     token = sign()
-    account = ok(client, token, "whoami")["account_id"]
+    ok(client, token, "whoami")
+    account = account_id_of(token)
     services.update_settings(account, {"time_zone": "UTC"}, "web")
     set_switch(account, "log_delete")
     for name in WRITES:
@@ -949,7 +953,8 @@ def test_with_no_key_a_write_keeps_no_receipt(writer, statements, monkeypatch, n
     assert statements and not [s for s in statements if s.startswith(keeps) or "write_key" in s]
     assert keys() == [] and "key" not in rows()[-1].tried.split()
     other = sign(claims(sub="user_01OTHER"))
-    keyed = {**CALLS[name](ok(http, other, "whoami")["account_id"]), "key": K}
+    ok(http, other, "whoami")
+    keyed = {**CALLS[name](account_id_of(other)), "key": K}
     statements.clear()
     assert call(http, other, sent_as(name), keyed)["isError"] is False
     assert [s for s in statements if s.startswith(keeps)]  # with a key it does, so the check above can fail
@@ -1027,9 +1032,10 @@ def test_deleting_the_account_deletes_its_keys_and_no_one_else_s(http):
     asha, ben = sign(claims(sub="user_01ASHA")), sign(claims(sub="user_01BEN"))
     ok(http, asha, "log", {**weigh_in(60), "key": K})
     ok(http, ben, "log", {**WEIGH_IN, "key": K})
-    hers = ok(http, asha, "whoami")["account_id"]
+    ok(http, asha, "whoami")
+    hers = account_id_of(asha)
     assert services.delete_account(hers)["deleted"] is True
-    assert [k.user_id for k in keys()] == [ok(http, ben, "whoami")["account_id"]]
+    assert [k.user_id for k in keys()] == [account_id_of(ben)]
 
 
 # ---------------------------------------------------------------- decision 12: the guard for a new goal

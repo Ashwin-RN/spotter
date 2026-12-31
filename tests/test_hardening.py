@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import selectinload
 from starlette.testclient import TestClient
 
+from tests.conftest import account_id_of
 from app import calllog, db, formatting, links, mcp_server, metrics, rules, services, users, web
 from app.models import MEALS, MEASUREMENT_KINDS, CallLog, Feedback, User
 from tests.live import (
@@ -290,7 +291,8 @@ def histories(user_id: int, today: date) -> tuple[dict, dict]:
 def deleter(http, fixed):
     """(client, token, account, a weigh-in's id) of a person whose assistant may delete."""
     token = sign()
-    account = ok(http, token, "whoami")["account_id"]
+    ok(http, token, "whoami")
+    account = account_id_of(token)
     assert "error" not in services.update_settings(account, {"time_zone": "UTC"}, "web")
     assert "error" not in services.set_delete_in_chat(account, "chat")  # 2026-12-15, delete by link: chat mode
     entry = services.log_bodyweight(account, {"kg": 80}, "claude")["id"]

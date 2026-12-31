@@ -13,7 +13,7 @@ Written 28 December 2026, from the code. If you change how a log is read, kept, 
 - The same entry sent twice within 10 minutes is written once, and the answer says so. Sets are written every time, because 3 equal sets are 3 sets.
 - The answer says what was logged, then 1 or 2 things worth saying, such as a new best or what is left of today's calories. With nothing worth saying, it says nothing more.
 - At most one question a day goes with it, and nothing waits for the answer.
-- "Undo that" takes back what an assistant logged in the last hour, in the chat. What it had replaced stands again.
+- "Undo that" takes back what an assistant logged in the last hour, in the chat.
 
 ## How it works
 

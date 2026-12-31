@@ -32,6 +32,8 @@ Package 1 is this file. What a read hands over with a question is a later packag
 | `date` | The day it became true. Today when left out | no |
 | `supersedes` | The id of the note it takes the place of | no |
 
+Note, 2026-12-31: `supersedes` is refused. The new note is saved, and the old one ended with `edit_entry`.
+
 **`about`.** A name Spotter knows (a lift or a family of lifts, a part of the body, kit, a figure such as sleep or food, a sort of activity such as run) is stored as that thing. **Any other name is stored as the person's own word,** folded for case and spaces. It is counted, listed and searched like the rest, and the answer never calls it unknown.
 
 **One function says whether two lists of names meet.** Everything that finds a note uses it: a read, the older notes a save names, a drop, and later the read with a question. A lift meets its family and the parts it works; a part meets the lifts that work it, as today; a figure and a sort meet themselves; an own word meets the same word, a last "s" apart.

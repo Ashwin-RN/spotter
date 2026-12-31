@@ -360,7 +360,7 @@ def test_a_refused_food_stops_the_look_up(ask, foods_of_usda):
 
 def test_two_items_for_one_place_are_refused_and_two_moves_that_make_room_are_not(ask):
     out = ask("log", tape(84), tape(85))
-    assert refused_items(out) == [0] and "a day holds one" in out["message"], out
+    assert refused_items(out) == [1] and "a day holds one" in out["message"], out
     ids = [ok(ask("log", tape(84 + n, back=n)))["results"][0]["id"] for n in (2, 1)]
     moves = [change("measurement", ids[1], date="2026-12-15"), change("measurement", ids[0], date="2026-12-17")]
     ok(ask("edit_entry", *moves))

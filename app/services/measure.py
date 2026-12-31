@@ -1,8 +1,9 @@
 """Measurement commands: body measurements, sleep, resting heart rate, water and steps.
 
 record   one event. mode: total (the default, and what a call with no mode means) or increment (water and steps
-         only). A kind outside ADDING keeps one live value a day: another value that day replaces it, and the old one
-         is named under replaced and can be restored. Water and steps keep every event: the day's value is
+         only). A kind outside ADDING keeps one live value a day. take_place true, a form's: another value that day
+         replaces it, and the old one is named under replaced and can be restored. False, an assistant's log: another is
+         refused, with the one there. Water and steps keep every event: the day's value is
          measure_store.fold over them. unit "in" is taken for the lengths and kept as sent beside the value in cm.
 judged   a day as it will stand after a change, by what goes and what comes of it: the one place that says whether a
          day may hold it. An edit (fits), a delete (removable), a restore, the undo of an edit and of an import, and an
@@ -79,7 +80,7 @@ def key(on, kind, value, mode, instant=None):
 
 
 def _same_day(s, user_id, kind, on):
-    """The live events dated this day: what a log of a kind with one value a day takes the place of."""
+    """The live events dated this day: what a log of a kind with one value a day meets."""
     return measure_store.live(s, user_id, kinds=(kind,), start=on, end=on)
 
 
@@ -197,7 +198,7 @@ def day_of(s, user_id, kind, on):
     return {"date": metrics.on_or_before(on, today).isoformat(), "value": measure_store.fold(found), "events": len(found)}
 
 
-def record(s, user, data, by):
+def record(s, user, data, by, take_place=True):
     if not weight._allowed(s, user, by):
         return weight._refused()
     if not isinstance(users.zone_for(user.time_zone), ZoneInfo):
@@ -248,6 +249,9 @@ def record(s, user, data, by):
             error = _fault(kind, existing, existing, [row], [row], "")
             if error:
                 return error
+        elif existing and not take_place:
+            return common.already_there(existing[0].id, common.row_dict(existing[0]), f"{on.isoformat()} already has a "
+                                        f"{measurements.kind_word(kind).lower()} measurement (id {existing[0].id}).")
         else:
             for prior in existing:  # one live value a day: the old one is set aside, and can be restored
                 common.move_on(s, prior, by, "replace")

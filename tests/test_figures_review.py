@@ -7,9 +7,9 @@ from datetime import timedelta
 
 import pytest
 
-from app import db, pieces
+from app import db, pieces, services
 from app.models import User
-from app.services import compare, data, fields, happened, looks, page_reads, taken
+from app.services import compare, data, day_facts, fields, happened, looks, page_reads, taken
 from tests.test_day_people import say
 from tests.test_figures_compared import says
 from tests.test_figures_targets import sets  # noqa: F401 - a fixture
@@ -348,11 +348,11 @@ def test_a_clash_today_is_a_clash_and_not_a_day_that_is_not_over(diary, pair):
         diary.measure(ago(n), "steps", 8000 + n), diary.measure(ago(n), "water_ml", 2000 + n)
     diary.save()
     assert sides(diary.uid, *pair.split(" by ")) == (0, True)
-    say(diary.uid, "nothing", 0, about="food")
+    said = day_facts.log_day(diary.uid, {"about": "food", "state": "nothing", "date": DAY.isoformat()}, "claude")
     assert sides(diary.uid, *pair.split(" by ")) == (1, False)
     [told] = says(diary.uid, pair, over="4w")
     assert any("1 day of food that may not be whole." in x for x in told) and not any("not over yet" in x for x in told)
-    say(diary.uid, "all", 0, about="food")  # its food is whole then, and its steps and water are not
+    services.edit_entry(diary.uid, "day", said["id"], {"state": "all", "revision": 1}, "claude")  # its food is whole then, and its steps and water are not
     assert sides(diary.uid, *pair.split(" by ")) == (0, True)
 
 

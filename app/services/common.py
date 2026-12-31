@@ -1466,3 +1466,10 @@ def in_range(value, field: str, lo: float, hi: float, fix: str, low_open: bool =
     if not inside:
         return None, error("invalid_field", f"{field} {as_sent(value)} is outside {span(lo, hi, quantity)}.", fix)
     return keep(number, places), None
+
+
+def already_there(entry_id: int, entry: dict, message: str) -> dict:
+    """The refusal of a log for a day that holds one of its kind already, with the one there as it stands: a log adds and
+    never takes a place, and what corrects an entry is edit_entry."""
+    return {**rules.error("day_taken", message, "If this corrects it, send edit_entry with that id and the revision shown. "
+                          "Nothing was written.", entry_id=entry_id), "entry": entry, "revision": entry["revision"]}

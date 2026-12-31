@@ -464,7 +464,8 @@ def _order_kept(s, user):
 def _keep_order(s, user, order) -> None:
     wants.keep(s, user.id, {wants.TOWARDS: order and wants.SAID})
     wants.put(s, user.id, order or ())
-    asks.told(s, user.id, bool(order))
+    if order:
+        asks.said(s, user.id, wants.TOWARDS)
 
 
 SETTABLE = {row.name: row for row in (

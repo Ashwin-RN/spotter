@@ -9,6 +9,7 @@ day). What an assistant logged goes at the first call for 1 hour from when it wa
 - **Changed by the assistant since it was logged,** such as a workout that sets were added to: the first call deletes nothing. It says
   that `restore_entry` with `undo_edit` takes back only the last change, and gives a `confirm` for all of it, on either setting.
 - **A log that took the place of the day's earlier one,** such as a second waist: the earlier one stands again.
+  Note, 2026-12-31: a log takes the place of nothing any more, so an undo brings nothing back. It takes back the log alone.
 - `restore_entry` puts back what was undone. The switch, the write limit and the revision hold as they did.
 
 Tests: `tests/test_undo_that.py`.

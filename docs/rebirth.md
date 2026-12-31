@@ -61,6 +61,7 @@ old models and, with migration 0038, the 16 old tables. The last commit that has
   choices off and moves their revision on; it never deletes the row, so a Settings form from before stays stale.
 - An edit corrects a note: its text, kind, subject, lift, part of the body, date, an intention's day, until or
   state. A note that changed is a new note that replaces the old one.
+  Note, 2026-12-31: a new note from an assistant replaces no other. The old one is ended with `edit_entry`.
 
 ## The switched surface (Stage 8)
 
@@ -241,6 +242,8 @@ are as before, byte for byte.
 | Pages: no pictures taken of the stage 3 to 5 changes; no length display setting; cards | 10 |
 | The final clean-up: take out the old path once the new one is proven, merge functions that do one job twice, drop steps that do nothing, count the code | after the live move |
 | Real assistant hosts; an audit of stages 1 to 9 | after 11 |
+
+Note, 2026-12-31: `edit_entry` takes `unit` in for a body size, so one said in inches is corrected in inches.
 
 Tests owed with them: isolation for the stage 3 to 5 tables as deep as weight's;
 a held and then confirmed mixed import on switched measurements; page pictures.

@@ -52,11 +52,11 @@ def shown_pair(kind: str, old: float, new: float) -> tuple[str, str]:
     return pair(old, new, rules.UNIT_QUANTITIES[unit], unit=unit != kind)
 
 
-def log_measurement(user_id: int, data: dict | None, by: str) -> dict:
+def log_measurement(user_id: int, data: dict | None, by: str, take_place: bool = True) -> dict:
     """Record one measurement.
 
     Returns {kind: "measurement", id, duplicate, measurement, replaced, recent [{date, value}] (this
-    kind, newest first, up to 10), day, summary, links {day}[, note]} or {error, message, fix}.
+    kind, newest first, up to 10), day, summary, links {day}[, note]} or {error, message, fix}. take_place: measure.record's.
     """
     from app.services import measure  # here: it reads this module
     data, err = check_data(data)
@@ -67,4 +67,4 @@ def log_measurement(user_id: int, data: dict | None, by: str) -> dict:
         user = lock_user(s, user_id)
         if user is None:
             return no_account()
-        return check_write_limit(s, user.id) or measure.record(s, user, data, by)
+        return check_write_limit(s, user.id) or measure.record(s, user, data, by, take_place)

@@ -2,7 +2,7 @@
 (KINDS). And what a person may say of a set, a workout, a cardio entry or a climb beside its numbers (DETAILS).
 
 A kind is a Kind row of KINDS, and its shape says how it is kept and read:
-  day      one answer a person, day and kind, such as rest or missed. A new one takes the place of the old.
+  day      one answer a person, day and kind, such as rest or missed. Another is refused, and an edit corrects the first.
   event    something with a first day and perhaps a last, such as an illness. Several can stand on a day.
   number   a score, or a test with its unit, such as a stretch reached in cm. Several can stand on a day.
 Every reader takes the kinds, their words and their sentences from here: log, edit_entry, guide, get_data, get_figures,

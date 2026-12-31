@@ -121,6 +121,8 @@ The owner's word. In place of "a skip is never asked again" (A, 2) and of piece 
 - It is one of the questions of `services/asks.py`, so it shares the one question a day with the others.
 - A pass is one the assistant told of: before it asks, it sends `update_settings` with `towards` null. An offer nobody told of
   is made once more in place of itself, and then counts. So an assistant that never tells can ask 4 times at most.
+  Note, 2026-12-31: no longer so. Nothing is sent before the person has answered, and one offered and not answered is a pass.
+  So it is asked twice at most, whichever assistant asks.
 - The set-up itself is as it was: a skip there is not asked again by `whoami`.
 
 Tests: `tests/test_replies_later.py`.

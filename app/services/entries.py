@@ -43,8 +43,8 @@ revision_asked(user_id, function, kind, entry_id[, undo_edit, may_delete])
   too, on their word in the chat, with no page and no code (contract notebook, E): it holds no figure, and restore_entry
   brings it back. By its id with its revision, or by what it is about (drop_about).
 - What an assistant logged in the last hour (JUST_LOGGED, by when it was written, not its day) goes at its first call too, on either
-  setting, so "undo that" is answered in the chat: any entry of the log that stands as it was logged. What it had set aside as it
-  was written stands again (_stands_again). One the assistant has changed since is a preview with a code, whose note leads to
+  setting, so "undo that" is answered in the chat: any entry of the log that stands as it was logged. One
+  the assistant has changed since is a preview with a code, whose note leads to
   undo_edit, but for its own estimate of a macro nobody gave, which changed nothing the person said (_only_estimated_since); one the person has changed since is their own, and goes as an older one does.
 - One live entry per day: a measurement of a kind with one value a day, and each kind of thing said of a day.
   Restoring one soft-deletes the live one in its place, and the result names it under "replaced", so the swap
@@ -210,7 +210,6 @@ LINK_NOTE = ("Nothing was deleted. Show the person this entry and give them link
 DROPPED_NOTE = ("Dropped: it is hidden and goes along with no answer. Say so in a few words, and that they can have it back: "
                 "restore_entry with the same kind and id brings it back.")
 DELETED_NOTE = "Deleted. restore_entry with the same kind and id brings it back."
-STANDS_NOTE = " What it had taken the place of stands again."
 # What an assistant has just logged goes at the first call, on either setting (contract switch, its note of 2026-12-28).
 JUST_LOGGED = timedelta(hours=1)
 CHANGED_NOTE = ("Nothing was deleted: this entry was changed since it was logged. To take back only the last change, such as sets "
@@ -412,10 +411,9 @@ def delete_entry(user_id: int, kind: str, entry_id, by: str | None = None, confi
                                       "note": MISMATCH_NOTE if confirm is not None else CHANGED_NOTE if fresh else PREVIEW_NOTE},
                                      row, user)
         own_way.delete(row, by) if own_way else remove(s, row, by)
-        stands = _stands_again(s, row, by) if undo else False
         out = {"kind": kind, "id": row.id, "deleted": True, "entry": entry_dict(row),
                "note": own_way.gone(row) if own_way else
-               (DROPPED_NOTE if _said_of_themselves(model) else DELETED_NOTE) + (STANDS_NOTE if stands else "")}
+               DROPPED_NOTE if _said_of_themselves(model) else DELETED_NOTE}
         return _with_summary({**out, "dry_run": False} if by == "claude" else out, row, user)
 
 
@@ -439,19 +437,6 @@ def _only_estimated_since(s, row) -> bool:
     return (moved <= {*rules.MACROS, "macros_estimated"} and all(was.get(name) is None for name in moved)
             and all(one in held for one in known)
             and all(one in known or one["value"] is None or one["source"] in amounts.ESTIMATED for one in held))
-
-
-def _stands_again(s, row, by) -> bool:
-    """What a log set aside as it was written comes back when that log is undone: a day's first waist, say. The one was set
-    aside at the moment the other was made. Whether there was any."""
-    model, once = type(row), EDITS[type(row)].once(row)
-    aside = list(s.scalars(select(model).where(model.user_id == row.user_id, model.id != row.id, model.deleted_at == row.created_at,
-                                               *once))) if once else []
-    for other in aside:
-        move_on(s, other, by, "restore")
-        other.deleted_at = None
-    s.flush()
-    return bool(aside)
 
 
 def _said_of_themselves(model) -> bool:

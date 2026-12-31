@@ -5,9 +5,11 @@ shows. The app reads the list in that order. A function is registered once, with
 everything here is made from that registration: the types of the inputs a line shows, and its whole page. So no word of a
 page is written twice, and a new function needs one line here.
 
-Four are open: they stand in the words written here, or in full with None. Every other one is a line. Where a function takes
-an input its line does not show, the line says that guide has its page, and takes the rest in details. sent() opens details
-again before anything reads the call, so a call is checked against the full inputs whichever way it came.
+Four are open: they stand in the words written here, or in full with None. Every other one is a line, and stands on its own: it
+shows each input its function takes, by name and type, at the top or in details. sent() opens details again before anything
+reads the call, so a call is checked against the full inputs whichever way it came. A line says what a function does and what
+goes in, never how to behave, and an input holds no closed list of words: those stand in the words and on the function's page,
+so one more changes no input.
 
 OLD_NAMES is the other table: a name that has left the list, and the function to use now. An app that connected before keeps
 the list it had, so each still answers. Where same is true it was only named again: one function, registered, counted, limited
@@ -22,12 +24,12 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Listed:
     """One function in the list. says: its words, or None for its full ones. shows: the inputs it shows, a name each, or
-    {name: its words}; None for every one, in full. whole: inputs written out here in place of shows. open: it is read in
-    full at the start, so nothing is added to it."""
+    {name: its words}; None for every one, in full. deep: what it shows is shown with every field inside it. open: it is
+    read in full at the start, so nothing is added to it."""
     name: str
     says: str | None = None
     shows: tuple | dict | None = ()
-    whole: dict | None = None
+    deep: bool = False
     open: bool = False
 
 
@@ -48,18 +50,17 @@ WRITE_LOG = (
     "\"Dropped to\", no rest, rest-pause: next part, same_set true\n"
     "cardio: parts: [{movement, minutes, distance_km or distance_mi}], details: {avg_hr}\n"
     "bodyweight: details: {kg or lb}\n"
-    "food: details: {entries: [{description, portion (a must: 3 eggs; ask if unsaid), meal, kcal, estimated, protein_g, "
-    "carbs_g, fat_g}]}, or from find_food: {usda_fdc_id, grams} or {saved_food_id, servings}. A number that does not fit "
-    "their word for it, such as a splash of oil, 100 ml: log the rest, and ask which they meant\n"
+    "food: details: {entries: [{description, portion (needed: 3 eggs), meal, kcal, estimated, protein_g, "
+    "carbs_g, fat_g}]}, or from find_food: {usda_fdc_id, grams} or {saved_food_id, servings}. A food whose number does not "
+    "fit their word for it, such as a splash of oil, 100 ml, goes in once they say which\n"
     "measurement: details: {kind, value}, such as waist, sleep_hours, steps\n"
-    "climb: details: {scale, grade, attempts, completed}; attempts only if they say how many, never asked for. "
-    "Ask once for any other left out\n"
+    "climb: details: {scale, grade, completed, attempts (optional: only if they say how many)}\n"
     "taken: a pill, powder or supplement: details: {name (theirs), count (\"my Centrum\" is 1), form (their word, once), holds: [{name (the nutrient, not "
     "the compound), amount, unit, from}], per (how many the label's amount is for)}. from: said, label, web or estimate. amount null "
     "when the product is not known: the answer says what is missing\n"
     "thing: details: {name, follow: true, unit (if new)}: they ask to track or watch a nutrient, with no number to keep to\n"
     "context: details: {text, kind, about, lasts, unsaid}: what they say of themselves that would change a later answer: a limit, "
-    "aim, illness, trip, preference, something they try. Save it unasked, and say so. "
+    "aim, illness, trip, preference, something they try. "
     "Never a joke, a mood, somebody else's business or your guess. text: their sentence. kind: limit (cannot, or do "
     "not want), aim, trying (a change to see if it helps) or fact. about: any "
     "word of theirs, such as knee, run, food or wedding. lasts: \"until changed\" (an aim, a rule, a "
@@ -67,24 +68,18 @@ WRITE_LOG = (
     "unsaid, on a limit: figures never to bring up, such as calories. No note: what only sets up their question now; "
     "a number or grade to reach, even some day: use set_goal\n"
     "day: details: {state: rest, missed or trained}; off sick or away is rest, why in notes\n"
-    "date only if not today; notes: what they say of it all. For anything else (a hold, an event), "
-    "read guide first: lifts, food, event, or write_log for all.\n"
-    "Say worth_saying as written and the summary's line on a week's first workout: no other best or total. With neither, "
-    "one short line.")
-_TEXT, _OBJECT = {"type": "string"}, {"type": "object"}
-WRITE_LOG_INPUTS = {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {
-    "type": "object", "required": ["kind"], "properties": {
-        "kind": _TEXT, "parts": {"type": "array", "items": _OBJECT}, "details": _OBJECT, "date": _TEXT, "notes": _TEXT,
-        "allow_repeat": {"type": "boolean"}}}}}}
-# For advice, a forecast or a why: in the opening text, on get_figures and on the pages of the two other reads of the past.
+    "event: details: {about, word, until}\n"
+    "number: details: {about, value, unit, word}: a score or a test\n"
+    "date only if not today; notes: what they say of it all. guide has a page of each kind.")
+# For advice, a forecast or a why: in the opening text, on the page of get_figures and on those of the two other reads of the past.
 PAST_RULE = (
     "For advice, a forecast or a why, first find what happened the last times this person did it or something near it, build "
     "the answer on that, and answer in the same reply.")
 FIGURES = (
     "The one read for advice, a plan, a why, or how they are doing. Send question: the answer holds the figures, worked out, in "
     "sentences to quote, and beside them what bears on it: their limits, goals and notes, how it was before, what they usually "
-    "eat and do. Of two notes that differ, the later is how it is now. One link draws the figures. No other call comes first. "
-    "How a day or a week went is read_log. " + PAST_RULE)
+    "eat and do. Of two notes that differ, the later is how it is now. One link draws the figures. Needs no earlier call. "
+    "How a day or a week went is read_log.")
 QUESTION = "What they said, word for word."
 ABOUT = "What it is about, as a note's about: names, such as knee, squat, food, or a word of theirs, such as wedding."
 THEN = (
@@ -100,7 +95,7 @@ OVER = "4w, 12w, 1y, all, this month, last week or June 2026. Left out: the last
 
 LIST = {
     "Write it down": (
-        Listed("write_log", WRITE_LOG, whole=WRITE_LOG_INPUTS, open=True),),
+        Listed("write_log", WRITE_LOG, ("items",), deep=True, open=True),),
     "Read it back": (
         Listed("read_log", shows=None, open=True),
         Listed("get_data", "Exact rows, rankings, averages and counts over any dates, for what the others do not answer.",
@@ -134,12 +129,9 @@ LIST = {
         Listed("set_look", "Changes how their cards look, or stops them. A look they describe, such as like my paper notebook, goes in own.",
                {"own": "", "keep": "", "back": "", "new": ""}),
         Listed("guide", "The page of any one function or kind of entry, by its name as topic: its inputs, rules and units. "
-                        "Read a function's page before its first use, when its description says so. With no topic: the index "
-                        "of every page.", ("topic",), open=True),
-        Listed("send_feedback", "Sends a note to Spotter's maker. When the person is unhappy with Spotter, offer it once, and send it "
-                                "only on their yes.", ("text",))),
+                        "With no topic: the index of every page.", ("topic",), open=True),
+        Listed("send_feedback", "Sends a note to Spotter's maker, for a person who wants to tell them something.", ("text",))),
 }
-HAS_PAGE = " Its page in guide gives the inputs."
 REST = "details"  # where a line takes the inputs it does not show
 OF_THE_CALL = ("items", "key")  # inputs of a whole call, never of what one entry's own details say
 
@@ -176,6 +168,13 @@ def _options(node: dict) -> list[dict]:
     return [option for option in node.get("anyOf", [node]) if option.get("type") != "null"]
 
 
+def _follow(node: dict, defs: dict) -> dict:
+    """A schema node with its $ref followed, the words beside the $ref kept."""
+    if "$ref" not in node:
+        return node
+    return {**defs.get(node["$ref"].rsplit("/", 1)[-1], {}), **{k: v for k, v in node.items() if k != "$ref"}}
+
+
 def _brief(node: dict, words: str = "") -> dict:
     """An input as the list shows it: its type, a list with what it is a list of, an object with the parts it names, and no more."""
     kind = _options(node)[0]
@@ -187,6 +186,28 @@ def _brief(node: dict, words: str = "") -> dict:
     return {**shown, "description": words} if words else shown
 
 
+_NAMED = {bool: "boolean", int: "integer", float: "number", str: "string"}
+
+
+def _typed(node: dict, defs: dict, deep: bool) -> dict:
+    """An input by its type alone, or by each of the types it may have, {} for any. deep: with every field it holds, by name and
+    type, and which of them are needed."""
+    kinds = [_follow(option, defs) for option in _options(_follow(node, defs))]
+    if len(kinds) > 1:
+        return {"anyOf": [_typed(kind, defs, deep) for kind in kinds]}
+    [kind] = kinds
+    if len(held := {_NAMED[type(one)] for one in kind.get("enum", ()) if one is not None}) > 1:  # words of more than one type
+        return {"anyOf": [{"type": one} for one in sorted(held)]}
+    named = kind.get("type", "object" if "properties" in kind else None)
+    out = {"type": named if isinstance(named, str) else next(one for one in named if one != "null")} if named else {}
+    if named == "array":
+        out["items"] = _typed(kind.get("items", {}), defs, deep)
+    if deep and kind.get("properties"):
+        out["properties"] = {name: _typed(field, defs, deep) for name, field in kind["properties"].items()}
+        out |= {"required": kind["required"]} if kind.get("required") else {}
+    return out
+
+
 def rest_of(row: Listed, schema: dict) -> bool:
     """Whether a function takes more than its line shows, which then goes in details."""
     return not row.open and bool(set(schema.get("properties", {})) - set(row.shows))
@@ -195,15 +216,15 @@ def rest_of(row: Listed, schema: dict) -> bool:
 def shown(row: Listed, words: str, schema: dict) -> tuple[str, dict]:
     """(the words, the inputs) of a function in the list, from its full ones."""
     says = words if row.says is None else row.says
-    if row.whole is not None:
-        return says, row.whole
     if row.shows is None:
         return says, schema
     held = row.shows if isinstance(row.shows, dict) else dict.fromkeys(row.shows, "")
-    inputs = {"type": "object", "properties": {name: _brief(schema["properties"][name], about) for name, about in held.items()}}
+    takes, defs = schema.get("properties", {}), schema.get("$defs", {})
+    inputs = {"type": "object", "properties": {name: _typed(takes[name], defs, True) if row.deep else _brief(takes[name], about)
+                                               for name, about in held.items()}}
     if rest_of(row, schema):
-        says += HAS_PAGE
-        inputs["properties"][REST] = _OBJECT
+        inputs["properties"][REST] = {"type": "object", "properties": {
+            name: _typed(field, defs, False) for name, field in takes.items() if name not in held}}
     needed = [name for name in held if name in schema.get("required", ())]
     return says, {**inputs, "required": needed} if needed else inputs
 
@@ -215,7 +236,7 @@ def listing(tools) -> list:
     for name, row in ROWS.items():
         tool = full[registered(name)]
         says, inputs = shown(row, tool.description, tool.input_schema)
-        out.append(tool.model_copy(update={"name": name, "description": says, "input_schema": inputs, "output_schema": None}))
+        out.append(tool.model_copy(update={"name": name, "description": says, "input_schema": inputs, "output_schema": {"type": "object"}}))
     return out
 
 
@@ -237,6 +258,8 @@ def sent(function: str, schema: dict, arguments: dict) -> tuple[dict, list[str]]
             return arguments, []
     if not isinstance(held, dict):
         return arguments, []
+    if REST in takes and isinstance(held.get(REST), dict):  # the list shows a function's own details inside these
+        held = {**held[REST], **{name: value for name, value in held.items() if name != REST}}
     own, beside = REST in takes, {name: value for name, value in arguments.items() if name != REST}
     out, stays, twice = dict(beside), {}, []
     for name, value in held.items():
@@ -254,7 +277,7 @@ def sent(function: str, schema: dict, arguments: dict) -> tuple[dict, list[str]]
 def shows_only_items(name: str) -> bool:
     """Whether the list shows a function, by the name a call gave it, with items and nothing beside them."""
     row = ROWS.get(name)
-    return row is not None and row.whole is not None and set(row.whole["properties"]) == {"items"}
+    return row is not None and tuple(row.shows or ()) == ("items",)
 
 
 # What a refusal says of a call: that what was sent is not what the function takes. Its page then says what it takes.
@@ -281,13 +304,6 @@ ANSWER = " answer"  # after a function's name as topic: what each field of its a
 _TOPICS = {key(name): registered(name) for name in (*NAMES, *OLD_NAMES)}
 _TYPES = {"string": "text", "integer": "whole number", "number": "number", "boolean": "true or false", "array": "list",
           "object": "object"}
-
-
-def _follow(node: dict, defs: dict) -> dict:
-    """A schema node with its $ref followed, the words beside the $ref kept."""
-    if "$ref" not in node:
-        return node
-    return {**defs.get(node["$ref"].rsplit("/", 1)[-1], {}), **{k: v for k, v in node.items() if k != "$ref"}}
 
 
 def _limits(node: dict) -> list[str]:

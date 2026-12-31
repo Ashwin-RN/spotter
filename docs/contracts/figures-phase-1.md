@@ -22,6 +22,7 @@ Approved by the owner on 24 December 2026, with the plan's numbered list. The li
   - `food`: `all`, `part`, `nothing` ("I ate nothing").
   - `training`: `rest`, `missed`, `trained` ("I trained, no details").
 - `log(kind="day", date?, notes?, details={about, state})`; several in `items`. One answer for a day and a subject: a second replaces the first, and the reply says what it was. `edit_entry`, `delete_entry` and `restore_entry` take it.
+  Note, 2026-12-31: a second answer for a day and a subject is refused, with the first one shown. `edit_entry` changes it.
 - A workout logged that day wins over `rest` and `missed`. The entry is kept as said, and the answer names the two.
 - `all` with no food logged is kept; its calories are not known, not 0. `nothing` with food logged is kept and not counted as whole.
 - Read back in `get_log` (a new key inside a day, only on a day that has one), `get_data` (an area of its own), `get_figures` and `/view`, the day page, the export.

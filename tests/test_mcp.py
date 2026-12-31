@@ -19,6 +19,7 @@ from mcp.server.mcpserver import MCPServer
 from sqlalchemy import func, select
 from starlette.testclient import TestClient
 
+from tests.conftest import account_id_of, told
 from app import agent_text, config, db, guide, links, log_shape, mcp_schemas, mcp_server, services, weight_store
 from app.config import Settings
 from app.log_shape import LOG_FUNCTIONS
@@ -103,13 +104,12 @@ def test_a_token_without_openid_gets_403_pointing_at_the_metadata(http, scope):
 
 
 def test_a_token_with_the_four_scopes_gets_through(http):
-    who = whoami(http, sign(claims(scope="email offline_access openid profile")))
-    assert who["sign_in"]["scopes"] == ["email", "offline_access", "openid", "profile"]
+    assert whoami(http, sign(claims(scope="email offline_access openid profile")))["email"] == "asha@example.com"
 
 
 def test_only_openid_is_required(http):
     assert REQUIRED_SCOPES == ["openid"]
-    assert whoami(http, sign(claims(scope="openid")))["sign_in"]["scopes"] == ["openid"]
+    assert whoami(http, sign(claims(scope="openid")))["email"] == "asha@example.com"
 
 
 def test_forged_host_headers_do_not_change_the_resource(http):
@@ -149,15 +149,8 @@ def test_bad_tokens_get_401(http, token):
 def test_whoami_names_the_person_from_the_token(http, provider):
     payload = claims(email="asha@example.com", name="Asha Test")
     who = whoami(http, sign(payload))
-    row = one_user()
-    assert (who["user_id"], who["account_id"]) == ("user_01TEST", row.id)
+    assert one_user().subject == "user_01TEST"
     assert (who["email"], who["name"]) == ("asha@example.com", "Asha Test")
-    assert who["sign_in"] == {
-        "client_id": "client_01TEST",
-        "scopes": ["openid", "profile", "email"],
-        "issuer": ISSUER,
-        "expires_at": payload["exp"],
-    }
     assert provider.count("/oauth2/userinfo") == 0  # the token said it all
 
 
@@ -173,7 +166,7 @@ def test_whoami_asks_userinfo_when_the_token_does_not_say(http, provider):
 def test_whoami_gives_nulls_when_userinfo_fails(http, provider):
     provider.userinfo = OSError("down")
     who = whoami(http, sign())
-    assert who["email"] is None and who["name"] is None and who["user_id"] == "user_01TEST"
+    assert who["email"] is None and who["name"] is None
 
 
 def test_whoami_never_sends_the_token_to_another_host(http, provider):
@@ -246,7 +239,7 @@ def test_calls_are_stateless_and_answered_in_json(http):
     assert "mcp-session-id" not in init.headers
     assert init.json()["result"]["serverInfo"]["name"] == "Spotter"
     # A call with no initialize and no session id stands alone.
-    assert whoami(http, token)["user_id"] == "user_01TEST"
+    assert whoami(http, token)["email"] == "asha@example.com"
 
 
 # icon-addresses.md: the server's icons and website, on the configured site's origin, the PNG first.
@@ -327,12 +320,12 @@ LISTED = ["write_log", "read_log", "get_data", "what_is_logged", "get_figures", 
 NAMED_AGAIN = {"write_log": "log", "read_log": "get_log"}  # {the name in the list: the name it is registered under}
 READ_HINTS = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 WRITE_HINTS = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}
-SETTING_HINTS = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
+SETTING_HINTS = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False}
 # Was {"update_settings", "save_food", "import_entries"}: the import is a write, as the log functions are.
 # idempotent: the same call twice ends in the same state
 SETTINGS = {"update_settings", "save_food", "save_routine", "save_program"}
 DELETE_HINTS = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False}
-DELETES = {"delete_entry"}
+DELETES = {"delete_entry", "edit_entry", "restore_entry", "set_goal", "send_feedback"}
 
 
 def wire_fields(model) -> set[str]:
@@ -495,8 +488,8 @@ def _every_result(client: TestClient, token: str, held: list[type]) -> dict[str,
     first = keep("log", {"kind": "measurement", "details": {"kind": "waist", "value": 84}}, into="log_measurement")
     keep("log", {"kind": "measurement", "details": {"kind": "waist", "value": 84}},
          into="log_measurement")  # duplicate: note
-    second = keep("log", {"kind": "measurement", "details": {"kind": "Waist", "value": 83.5}},
-                  into="log_measurement")  # replaces: replaced and note
+    services.delete_entry(account_id_of(token), "measurement", first["id"], "web")  # a log takes no place: the first goes
+    second = keep("log", {"kind": "measurement", "details": {"kind": "Waist", "value": 83.5}}, into="log_measurement")
     keep("get_log")
     log = keep("get_log", {"days": 14})
     session_id = next(s["id"] for day in log["days"] for s in day["sessions"])
@@ -505,8 +498,8 @@ def _every_result(client: TestClient, token: str, held: list[type]) -> dict[str,
     undo = {"kind": "measurement", "entry_id": second["id"], "undo_edit": True}
     keep("restore_entry", as_it_is(**undo))  # the edit undone: undone, before, summary
     keep("restore_entry", as_it_is(**undo))  # the same undo again: duplicate, and its note
-    set_switch(who["account_id"], "log_delete")
-    assert "error" not in services.set_delete_in_chat(who["account_id"], "chat")  # 2026-12-15, delete by link
+    set_switch(account_id_of(token), "log_delete")
+    assert "error" not in services.set_delete_in_chat(account_id_of(token), "chat")  # 2026-12-15, delete by link
     preview = keep("delete_entry", as_it_is("measurement", second["id"]))  # switch: a preview first
     keep("delete_entry", as_it_is("measurement", second["id"], confirm=preview["confirm"]))
     keep("restore_entry", as_it_is("measurement", second["id"]))  # nothing in its place
@@ -537,7 +530,8 @@ def _every_result(client: TestClient, token: str, held: list[type]) -> dict[str,
     # A second person with four weeks of everything (evals/four_weeks.py): every read, full.
     from evals.four_weeks import four_weeks
     full_token = sign(claims(sub="user_01FULL", email="full@example.com", name="Full"))
-    full_account = whoami(client, full_token)["account_id"]
+    whoami(client, full_token)
+    full_account = account_id_of(full_token)
     added = four_weeks(full_account)
     assert "error" not in added, added
     for name in ("get_log", "get_progress", "get_trends", "get_goals"):
@@ -762,7 +756,7 @@ def test_the_arguments_are_typed_parameters(http):
 NOTES_ASKED = {"context", "context_complete", "context_cursor", "context_filters"}  # test_rebirth_context_on_request.py
 BIG_CHANGE = {"proposal", "expires_at"}  # a weigh-in that waits for a yes: test_calls_items.py, test_calls_runner.py
 SEVERAL = {"results", "undo"}  # items: test_calls_items.py
-OFFERED_ONCE = {"ask", "worth_saying"}  # test_asks.py, test_replies.py
+OFFERED_ONCE = {"ask", "worth_saying", "say_it"}  # test_asks.py, test_replies.py
 MET_ELSEWHERE = {
     "get_progress": {"climbing", "review", "next_step", *NOTES_ASKED},  # test_rebirth_folded.py, test_setup_next_step.py
     # an import still being written: test_import_parts_readers.py; test_setup_next_step.py; test_a_day_of_what_was_taken.py
@@ -831,7 +825,7 @@ def unmodelled(value: Any, model, path: str) -> set[str]:
 # only: log publishes no output schema (log-and-guide.md N6), so nothing here goes unpublished that a reader could look up.
 LOG_GAINS = {f"log_bodyweight.weigh_in.{f}" for f in ("revision", "zone", "occurred_at", "original_time",
                                                       "original_value", "original_unit")} | {
-    f"log_measurement.{entry}.{f}" for entry in ("measurement", "replaced") for f in ("zone", "original_time")}
+    f"log_measurement.measurement.{f}" for f in ("zone", "original_time")}
 
 
 def test_every_key_of_every_real_result_is_modelled_at_every_depth(http, zoneless):
@@ -859,8 +853,8 @@ def test_results_are_the_services_own_dicts(http):
     assert ok(http, token, "get_progress", {"exercise": "back squat"}) == {
         **services.get_progress(account, "back squat"), "links": drawn("lift:back-squat")}
     who, own = ok(http, token, "whoami"), services.whoami(account)
-    assert {k: v for k, v in who.items() if k != "sign_in"} == {
-        **own, "summary": f"Today for the person is {own['today']}."}
+    assert who == {
+        **told(own), "summary": f"Today for the person is {own['today']}."}
 
 
 def drawn(show: str) -> dict:
@@ -915,10 +909,10 @@ def test_a_wrong_typed_argument_is_a_tool_error_naming_the_field(http, name, arg
     assert sessions_logged() == 0
 
 
-def test_whoami_user_id_is_the_tokens_sub_and_account_id_is_the_row(http):
+def test_whoami_gives_no_id_of_the_account_or_of_the_sign_in(http):
     who = whoami(http, sign(claims(sub="user_01OTHER")))
     row = one_user()
-    assert who["user_id"] == "user_01OTHER" == row.subject and who["account_id"] == row.id
+    assert row.subject == "user_01OTHER" and not {"user_id", "account_id", "sign_in"} & set(who)
     assert who["claude_can"] == "log_delete"  # switch decision 2: was log
 
 
@@ -926,7 +920,7 @@ def test_whoami_notes_the_time_zone_until_one_is_set(http, zoneless):
     token = sign()
     first = whoami(http, token)
     assert first["time_zone"] is None and "time zone" in first["time_zone_note"]
-    services.update_settings(first["account_id"], {"time_zone": "Europe/London"}, "web")
+    services.update_settings(account_id_of(token), {"time_zone": "Europe/London"}, "web")
     after = whoami(http, token)
     assert after["time_zone"] == "Europe/London" and "time_zone_note" not in after
 
@@ -1179,7 +1173,7 @@ OPTIONAL_ARGUMENTS = {
                         "distance_unit": "mi", "suggest_questions": False,
                         "towards": ["goal:3", "note:12"], "next_step": "no", "detail": "full", "missed": "briefly"},
     "get_log": {"date": "2026-01-02", "days": 7},
-    "edit_entry": {"revision": 3, "date": "2026-01-02", "notes": "Notes", "sets": squat(105), "kg": 80.5, "lb": 177.5, "value": 84.5,
+    "edit_entry": {"revision": 3, "date": "2026-01-02", "notes": "Notes", "sets": squat(105), "kg": 80.5, "lb": 177.5, "value": 84.5, "unit": "in",
                    "estimated": True,
                    "word": "flu", "moment": "after", "method": "seated",
                    "meal": "lunch", "description": "Dal", "kcal": 150.0, "exercise": "Treadmill Walk", "minutes": 30.0,
@@ -1265,7 +1259,8 @@ def spy_on_services(monkeypatch) -> dict[str, tuple]:
 
 # What log's step tells its kind's service besides: a set with no load is a refusal there to answer (Stage 9, fix job F),
 # a plain walk or run is said as one, and the USDA foods were looked up before the lock (Stage 10, fewer calls).
-STEP_TELLS = {"log_lifts": {"no_load": True}, "log_cardio": {"plain": True}, "log_food": {"foods": {}}}
+STEP_TELLS = {"log_lifts": {"no_load": True}, "log_cardio": {"plain": True}, "log_food": {"foods": {}},
+              "log_measurement": {"take_place": False}}
 
 
 def service_input(name: str, account: int, arguments: dict) -> tuple:
@@ -1389,7 +1384,7 @@ def test_every_argument_sent_through_log_reaches_the_kind_s_service_and_no_other
 
 # The fields an edit of each kind takes.
 EDITED = {
-    "lift_session": ["date", "notes", "sets"], "bodyweight": ["date", "kg", "lb"], "measurement": ["date", "value"],
+    "lift_session": ["date", "notes", "sets"], "bodyweight": ["date", "kg", "lb"], "measurement": ["date", "value", "unit"],
     "food_entry": ["date", "meal", "description", "kcal", "estimated", "protein_g", "carbs_g", "fat_g", "portion", "grams",
                    "servings"],
     "cardio_entry": ["date", "notes", "exercise", "minutes", "distance_km", "distance_mi", "incline_pct", "speed_kmh",
@@ -1813,9 +1808,11 @@ def test_an_unknown_switch_value_counts_as_log():  # switch decision 4: was read
     assert mcp_server.not_allowed("whoami", "everything") is None
 
 
-def test_delete_carries_the_destructive_hint_and_no_other_function_does(http):
+def test_every_function_that_can_write_over_delete_or_send_says_so_and_no_other_does(http):
     hints = {t["name"]: t["annotations"]["destructiveHint"] for t in tool_list(http, sign())}
-    assert {name for name, destructive in hints.items() if destructive} == {"delete_entry"}
+    assert {name for name, destructive in hints.items() if destructive} == {
+        "delete_entry", "edit_entry", "restore_entry", "set_goal", "save_routine", "save_program", "save_food",
+        "update_settings", "set_look", "send_feedback"}
 
 
 def test_whoami_explains_the_two_switch_values(http):  # switch decisions 1 and 17: was three
@@ -2421,8 +2418,8 @@ PLANNED_IDS = [*[f"set_goal {n['goal_id']} {n['kind']} {n['vs_plan']}" for n in 
 @pytest.mark.parametrize("name, result", PLANNED_RESULTS, ids=PLANNED_IDS)
 def test_the_plan_line_fields_are_modelled_at_every_depth_nulls_and_all(name, result):
     model = RESULTS[name]
-    assert unmodelled(result, model, name) == set()
-    parsed = model.model_validate(result).model_dump(by_alias=True)
+    assert unmodelled(told(result), model, name) == set()
+    parsed = model.model_validate(told(result)).model_dump(by_alias=True)
     goals = {"set_goal": lambda r: [r["progress"]], "get_goals": lambda r: r["goals"],
              "get_progress": lambda r: r.get("goals") or [r["lift"]["goal"], *r["lift"]["goals"]]}[name]
     sent, kept = goals(result), goals(parsed)
@@ -2539,7 +2536,7 @@ def test_set_goal_of_every_kind_answers_through_the_wrapper(http, monkeypatch, g
     arguments = {"kind": goal["kind"], "target_value": goal["target_value"], "target_date": goal["target_date"],
                  **{k: goal[k] for k in ("exercise", "measurement_kind", "distance_km") if goal[k] is not None}}
     # the one answer shape: the entry's revision beside its id, and a summary (docs/rebirth.md, Stage 8)
-    assert ok(http, sign(), "set_goal", arguments) == {**answer, "revision": 3, "summary": "Goal saved."}
+    assert ok(http, sign(), "set_goal", arguments) == {**told(answer), "revision": 3, "summary": "Goal saved."}
     assert received == [arguments]  # every argument sent, and nothing left out sent as null
 
 
@@ -2746,7 +2743,8 @@ def test_too_many_reads_reaches_claude_as_an_error_with_the_wait(http, monkeypat
 
 def test_the_real_read_limit_reaches_claude(http):
     token = sign()
-    account = whoami(http, token)["account_id"]
+    whoami(http, token)
+    account = account_id_of(token)
     now = db.utcnow()
     with db.session_scope() as session:
         session.add_all(CallLog(function="find_food", started_at=now, ms=1, ok=True, error_code=None,

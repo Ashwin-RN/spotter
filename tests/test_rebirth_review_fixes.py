@@ -322,8 +322,9 @@ def test_the_context_guide_and_get_data_say_when_to_read_save_edit_and_supersede
     client, token, uid, _ = site
     how = call(client, token, "guide", topic="context")["how"]
     for words in ("Before advice about training, food or the body", "without being asked",
-                  "never a joke, a mood, somebody else's business, or your own guess", "edit_entry", "supersedes"):
+                  "never a joke, a mood, somebody else's business, or your own guess", "edit_entry", "end the old one"):
         assert words in how, words
+    assert "supersedes" not in how
     assert "until changed" in call(client, token, "guide", topic="context")["details"]["properties"]["lasts"]["description"]
     data = listed(client, token)["get_data"]["description"]
     assert "Before advice about training, food or the body" in data

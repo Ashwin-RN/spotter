@@ -606,12 +606,12 @@ def test_items_leave_the_rows_the_same_calls_one_by_one_leave(person, make_user)
 def test_two_values_for_one_place_are_refused_and_both_items_named(person):
     before = everything()
     out = log(person, tape(84), lift(), tape(85))
-    assert refused_items(out) == [0] and "items[2]" in out["message"] and out["error"] == "day_taken"
+    assert refused_items(out) == [2] and "items[0]" in out["message"] and out["error"] == "day_taken"
     assert everything() == before
-    # An entry the call did not write is replaced, as a single log replaces it, and is named
+    # An entry the call did not write stands too, and is named
     held = waist(person, 83)
-    out = ok(log(person, tape(84), lift()))
-    assert out["results"][0]["summary"] == f"Waist 84 cm on Thu 17 Dec. It took the place of 83 cm, id {held}."
+    out = log(person, tape(84), lift())
+    assert refused_items(out) == [0] and out["error"] == "day_taken" and out["errors"][0]["entry_id"] == held
 
 
 def test_two_deleted_waists_of_one_day_are_not_both_restored(person):

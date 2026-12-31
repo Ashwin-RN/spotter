@@ -293,7 +293,7 @@ def test_each_step(make_client, monkeypatch, usda_reply):
     tools_call(http, token, "log", {"kind": "lifts", "parts": squat_parts(100), "date": "soon"})
     usda_reply(socket.timeout("timed out"))
     tools_call(http, token, "log", {"kind": "food", "details": {"entries": [{"usda_fdc_id": 173944, "grams": 100}]}})
-    monkeypatch.setattr(services, "log_measurement", lambda *a: {"error": "too_many_writes", "message": "m",
+    monkeypatch.setattr(services, "log_measurement", lambda *a, **k: {"error": "too_many_writes", "message": "m",
                                                                  "fix": "f", "wait_minutes": 1})
     tools_call(http, token, "log", {"kind": "measurement", "details": {"kind": "waist", "value": 84}})
     monkeypatch.setattr(log_service, "get_log_page", lambda *a, **k: (_ for _ in ()).throw(

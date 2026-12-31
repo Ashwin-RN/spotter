@@ -181,13 +181,13 @@ SCOPES = ["openid", "profile", "email", "offline_access"]
 REQUIRED_SCOPES = ["openid"]
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
-# Nothing is hard-deleted: a replaced weigh-in is kept and can be restored. So no write is destructive.
+# A write says destructive when any of its ways can write over, end, delete or send, whether or not it can be undone: a chat
+# app may then ask the person first. WRITE is for a function whose every way only adds.
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 # Setting the same value twice changes nothing the second time.
-SETTING = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
-# A delete is undone by restore_entry, but it still needs the person's go-ahead: the first call deletes nothing, and
-# only the second, on an account that confirms in the chat, deletes. Every call carries this hint.
-DELETE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
+SETTING = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False)
+# Changes, ends, deletes or sends one thing.
+CHANGE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
 
 # What each function needs the person's permission switch (claude_can) to be at least, in order. The switch has two
 # settings, log and log_delete (models.CLAUDE_CAN): read is a need only, of the functions the read limit counts.
@@ -862,7 +862,9 @@ class SpotterServer(MCPServer):
             finally:
                 admission.free(key)
             tools = [tool.model_copy(update={"meta": None}) if tool.name in CARDS and CARDS[tool.name][2] in off else tool for tool in tools]
-        return short_list.listing(tools)
+        from app import agent_text  # here: it reads this module
+        return short_list.listing([tool.model_copy(update={"input_schema": agent_text.every_kind(tool.input_schema)})
+                                   if tool.name == "log" else tool for tool in tools])
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context=None):
         """The library's call, with the arguments as sent held for the wrapper (tried) while it runs. A call that
@@ -1145,8 +1147,7 @@ class Wrapper:
             account_id, function, key, sent, None, lookup_only=True, gate=memory.gate_for(function, read)))
 
     async def call(self, function: str, model: type[BaseModel], work: Callable[..., dict],
-                   add: Callable[[dict, AccessToken], dict] | None = None, *, refusal: bool = False,
-                   after: Callable[[int, dict], dict] | None = None) -> CallToolResult:
+                   *, refusal: bool = False, after: Callable[[int, dict], dict] | None = None) -> CallToolResult:
         """Run `work(account_id)` in a worker thread and return its dict as the call's result. The app's Admission is
         held in the context for the services (common.ADMISSION) while it runs; the slot and the call context
         (common.CALL) the call takes are given back here however it ends. The answer is in the one answer shape
@@ -1167,7 +1168,7 @@ class Wrapper:
             slot.append(key)
         held = common.ADMISSION.set(self.admission)
         try:
-            return await self._call(function, model, work, add, called, refusal, after)
+            return await self._call(function, model, work, called, refusal, after)
         finally:
             for token in called:
                 common.CALL.reset(token)
@@ -1176,8 +1177,7 @@ class Wrapper:
             common.ADMISSION.reset(held)
 
     async def _call(self, function: str, model: type[BaseModel], work: Callable[..., dict],
-                    add: Callable[[dict, AccessToken], dict] | None, called: list, refusal: bool,
-                    after: Callable[[int, dict], dict] | None = None) -> CallToolResult:
+                    called: list, refusal: bool, after: Callable[[int, dict], dict] | None = None) -> CallToolResult:
         started_at = db.utcnow()
         start = time.monotonic()
         authority = None
@@ -1277,8 +1277,6 @@ class Wrapper:
                 repeat = isinstance(result, weight.Kept)
             else:
                 result = refused or await anyio.to_thread.run_sync(work, account_id)
-            if add is not None and "error" not in result:
-                result = add(result, token)
             if after is not None and "error" not in result:
                 result = await anyio.to_thread.run_sync(after, account_id, result)
             if "error" in result:
@@ -1522,13 +1520,6 @@ async def _start_row(function: str, started_at, account_id: int, tried: str) -> 
         return None
 
 
-def _sign_in(result: dict, token: AccessToken) -> dict:
-    """whoami's result plus the sign-in block, from the verified token."""
-    claims = token.claims or {}
-    return {**result, "sign_in": {"client_id": token.client_id, "scopes": token.scopes,
-                                  "issuer": _claim(claims, "iss") or "", "expires_at": token.expires_at or 0}}
-
-
 def _sent(**values) -> dict:
     """The arguments the caller sent, as the service's data dict. Left out: None, so service defaults apply."""
     return {k: v for k, v in values.items() if v is not None and v is not NOT_SENT}
@@ -1603,10 +1594,11 @@ def log_bodyweight_step(account: int, *, kg: float | None = None, lb: float | No
 
 def log_measurement_step(account: int, *, kind: str, value: float, date: str | None = None,
                          allow_repeat: bool = False, key: str | None = None, mode=None, unit=None,
-                         occurred_at=None, notes=None) -> dict:
+                         occurred_at=None, notes=None, take_place: bool = True) -> dict:
+    """take_place: measure.record's."""
     data = _sent(kind=kind, value=value, date=date, allow_repeat=allow_repeat or None, mode=mode, unit=unit,
                  occurred_at=occurred_at, notes=notes)
-    return services.log_measurement(account, data, "claude")
+    return services.log_measurement(account, data, "claude", **({} if take_place else {"take_place": False}))
 
 
 def log_food_step(account: int, *, entries: list[FoodEntryIn], date: str | None = None, allow_repeat: bool = False,
@@ -1834,6 +1826,7 @@ def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None)
         arguments["foods"] = foods
     elif routed.kind == "measurement":  # the number as it was sent, which the event keeps beside its value (original_value)
         arguments["value"] = routed.arguments["value"]
+        arguments["take_place"] = False  # a log adds: a second value of a day is refused, and edit_entry corrects the first
     elif routed.kind == "bodyweight" and not any(arguments.get(f) for f in ("mode", "action", "proposal")):
         arguments["mode"] = "reading"  # each weigh-in is one of its own: none takes another's place
     step = LOG_STEPS[routed.function] if routed.function else STEPS[routed.kind]
@@ -2369,8 +2362,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         annotations=READ_ONLY,
     )
     async def whoami() -> Annotated[CallToolResult, shaped(whoami_result, False)]:
-        return await wrapper.call("whoami", whoami_result, lambda account: bears_on.whoami(account, services.whoami(account)),
-                                  add=_sign_in)
+        return await wrapper.call("whoami", whoami_result, lambda account: bears_on.whoami(account, services.whoami(account)))
 
     @server.tool(
         name="list_exercises",
@@ -2448,7 +2440,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         name="set_goal",
         title="Set or change a goal",
         description=words["set_goal"],
-        annotations=WRITE,
+        annotations=CHANGE,
         meta=card("set_goal"),
     )
     async def set_goal(
@@ -2624,7 +2616,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         name="edit_entry",
         title="Edit an entry",
         description=words["edit_entry"],
-        annotations=WRITE,
+        annotations=CHANGE,
         meta=card("edit_entry"),
     )
     async def edit_entry(
@@ -2645,7 +2637,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="A weigh-in's new weight in kg, 20 to 400. Send kg or lb, never both.")] = None,
         lb: Annotated[Number | None, Field(
             description="A weigh-in's new weight in lb, 44.1 to 881.84, as said.")] = None,
-        value: Annotated[Number | None, Field(description="A measurement's or a number's new value, in its unit.")] = None,
+        value: Annotated[Number | None, Field(
+            description="A measurement's or a number's new value, in its unit.", json_schema_extra=shortly)] = None,
+        unit: Annotated[str | None, Field(
+            description="in, for a body size in inches.", json_schema_extra=shortly)] = None,
         word: Annotated[str | None, Field(description="An event's words, or a test's name.")] = not_sent(),
         moment: Annotated[str | None, Field(description="A number's: before, during or after.")] = not_sent(),
         method: Annotated[str | None, Field(description="How a test was done.")] = not_sent(),
@@ -2715,7 +2710,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         name="restore_entry",
         title="Restore an entry",
         description=words["restore_entry"],
-        annotations=WRITE,
+        annotations=CHANGE,
     )
     async def restore_entry(
         kind: Annotated[str | None, Field(
@@ -2739,7 +2734,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         name="delete_entry",
         title="Delete an entry",
         description=words["delete_entry"],
-        annotations=DELETE,
+        annotations=CHANGE,
     )
     async def delete_entry(
         kind: Annotated[str | None, Field(
@@ -2935,7 +2930,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         name="send_feedback",
         title="Send feedback",
         description=words["send_feedback"],
-        annotations=WRITE,
+        annotations=CHANGE,
     )
     async def send_feedback(
         text: Annotated[str, Field(
@@ -3097,8 +3092,10 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await _resource(functools.partial(agent_text.CAN_AND_CANT.read_text, encoding="utf-8"))
 
     def card_pages(name: str, title: str, what: str, today: str, older: str, page: str) -> None:
-        """One card's page, at today's address and at any older build's, so the cards of an old chat still draw after a release."""
-        says = dict(title=title, description=what, mime_type=APP_MIME_TYPE, meta={"ui": {"prefersBorder": False}})
+        """One card's page, at today's address and at any older build's, so the cards of an old chat still draw after a release.
+        Its home is the site, and it asks no outside address for anything."""
+        says = dict(title=title, description=what, mime_type=APP_MIME_TYPE, meta={"ui": {
+            "prefersBorder": False, "domain": settings.site_origin, "csp": {"connectDomains": [], "resourceDomains": []}}})
 
         @server.resource(today, name=name, **says)
         async def drawn_now() -> str:

@@ -17,6 +17,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import event, func, select
 
+from tests.conftest import account_id_of
 from app import agent_text, db, links, mcp_schemas, mcp_server, metrics, models, rules, services, site_apps, wants, web
 from app import web_auth
 from app.mcp_schemas import SetIn
@@ -804,14 +805,17 @@ def test_a_result_with_setup_fails_the_old_schema_on_setup_alone_and_one_with_no
     # summary every read has (answer_shape.py). With entries there is the index too (figures-phase-2.md, 2k), and with an
     # answer to a question there are wants (first-time-set-up.md, piece 2).
     later = ("units", "suggest_questions", "notes_note", "summary")
+    # The ids and the sign-in no longer leave the server.
+    gone = {"account_id": 1, "user_id": "user_01TEST",
+            "sign_in": {"client_id": "a", "scopes": [], "issuer": "b", "expires_at": 1}}
     assert sorted((e["type"], e["loc"]) for e in refused.value.errors()) == sorted(
-        ("extra_forbidden", (field,)) for field in (*later, "setup"))
-    OldWhoami.model_validate({k: v for k, v in empty.items() if k not in (*later, "setup")})
-    settle(empty["account_id"], "time_zone", *ASKED)
-    make_one("goal", empty["account_id"])
+        [("extra_forbidden", (field,)) for field in (*later, "setup")] + [("missing", (field,)) for field in gone])
+    OldWhoami.model_validate({**gone, **{k: v for k, v in empty.items() if k not in (*later, "setup")}})
+    settle(account_id_of(token), "time_zone", *ASKED)
+    make_one("goal", account_id_of(token))
     done = whoami(http, token)
     assert "setup" not in done and "new_account_note" not in done
-    OldWhoami.model_validate({k: v for k, v in done.items() if k not in (*later, "index", "wants")})
+    OldWhoami.model_validate({**gone, **{k: v for k, v in done.items() if k not in (*later, "index", "wants")}})
 
 
 def test_whoami_s_targets_carry_the_three_daily_goals_set_and_cleared(http):
@@ -822,7 +826,7 @@ def test_whoami_s_targets_carry_the_three_daily_goals_set_and_cleared(http):
     assert first["targets"] == {"calorie_target_kcal": None, "protein_target_g": None, "carbs_target_g": None,
                                 "fat_target_g": None, "target_sessions_per_week": None,
                                 "target_cardio_minutes_per_week": None}
-    services.update_settings(first["account_id"], {"protein_target_g": 150, "fat_target_g": 70}, "claude")
+    services.update_settings(account_id_of(token), {"protein_target_g": 150, "fat_target_g": 70}, "claude")
     after = whoami(http, token)
     assert (after["targets"]["protein_target_g"], after["targets"]["carbs_target_g"],
             after["targets"]["fat_target_g"]) == (150, None, 70)
@@ -851,7 +855,7 @@ def test_a_fresh_account_is_asked_the_time_zone_and_every_question_in_order(make
     assert missing(services.whoami(make_user(time_zone="Asia/Kolkata").id)) == ASKED
     who = whoami(http, unzoned(make_user))  # through MCP: the published schema judges it
     PublishedWhoami.model_validate(who)
-    assert missing(who) == ["time_zone", *ASKED] and list(who)[-3:] == ["setup", "summary", "sign_in"]
+    assert missing(who) == ["time_zone", *ASKED] and list(who)[-3:] == ["new_account_note", "setup", "summary"]
 
 
 @pytest.mark.parametrize("name", ["time_zone", "towards", "next_step", "detail", "missed"])
@@ -863,7 +867,8 @@ def test_each_one_settled_alone_leaves_only_the_others(make_user, name):
 
 def test_settled_one_after_another_only_the_missing_ones_are_left_and_a_skip_never_brings_one_back(http, make_user):
     token = unzoned(make_user)
-    user_id = whoami(http, token)["account_id"]
+    whoami(http, token)
+    user_id = account_id_of(token)
     every = ["time_zone", *ASKED]
     for n, name in enumerate(every):
         settle(user_id, name)

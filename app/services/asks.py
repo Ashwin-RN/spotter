@@ -26,10 +26,7 @@ What becomes of it
     workout logged since for the day asked about answers it too. More food does not: they may never have been asked.
     One not answered by the time that question would next be asked is a skip. After SKIPS in a row it is not asked again,
     until the person says such a thing unasked.
-    Spotter does not see the chat, so an assistant that kept a question to itself looks like a person who passed over it. For
-    towards, which is asked so seldom, the two are told apart (Question.told): only an assistant that says it asks makes a skip
-    (told). One nobody told of is offered once more, in place of itself, and only then counts as one. So the person is never asked
-    more than twice by an assistant that tells, and never more than 4 times by one that does not.
+    Spotter does not see the chat, so an assistant that kept a question to itself looks like a person who passed over it.
 
 The switch (contract 1n), question_choice: on until the person turns it off, on Settings or by update_settings, which
 calls it suggest_questions. choice reads it and choose writes it, for every reader and writer there is
@@ -76,14 +73,13 @@ class Question:
     finds(s, user, now): the days it would be about now, in a row, or None. many: the question of more than one day. logged: whether that day holds something of this part of the
     record, so no answer the record denies is offered. Where it holds nothing, something logged for it since answers.
     offers(s, user, today): for one that is about no day, its question and how to use it, in place of asks and the states.
-    again: days before it may be asked again. told: whether an assistant says when it asks it, which makes a skip."""
+    again: days before it may be asked again."""
     name: str
     asks: str = ""
     finds: Callable | None = None
     logged: bool = True
     offers: Callable | None = None
     again: int = 1
-    told: bool = False
     many: str = ""
 
 
@@ -139,7 +135,7 @@ QUESTIONS = (Question(TRAINING, "Was {days} rest, or missed?", _training, logged
              Question(FOOD, "Is that everything you ate today?", _food, logged=True),
              *(Question(part, offers=partial(target_offer.question, part=part), again=TARGET_AGAIN)
                for part in (target_offer.CALORIES, target_offer.PROTEIN)),
-             Question(follow_up.NAME, offers=follow_up.question, again=TOWARDS_AGAIN, told=True))
+             Question(follow_up.NAME, offers=follow_up.question, again=TOWARDS_AGAIN))
 
 
 def choice(s, user_id: int) -> tuple[bool, datetime | None]:
@@ -171,7 +167,7 @@ def _last(s, user_id: int, name: str) -> list:
 def _answered(s, user_id: int, question: Question, row, today: date) -> bool:
     """Whether the record has answered it since: a workout on the last day it was about, or logged since for one of those
     before it."""
-    if question.logged or question.told:
+    if question.logged:
         return False
     return bool(day_facts.holds(s, user_id, question.name, {row.about_date}, today)) or any(s.scalar(
         select(model.id).where(model.user_id == user_id, model.deleted_at.is_(None), model.created_at >= row.created_at,
@@ -202,10 +198,7 @@ def offer(s, user) -> dict | None:
         if found is None:
             continue
         about = now.date() if question.offers else found[-1]
-        if question.told and rows and rows[0].answered is None and rows[0].about_date == rows[0].asked_on:
-            about = rows[0].about_date  # the day it was first offered, which tells the second time from the first
-            s.delete(rows[0])
-        elif rows and rows[0].answered is None:
+        if rows and rows[0].answered is None:
             rows[0].answered = _answered(s, user.id, question, rows[0], now.date())
             if len(rows) == SKIPS and all(row.answered is False for row in rows):
                 continue
@@ -221,12 +214,6 @@ def asked(s, user, name: str, about: date | None = None) -> None:
     today = users.now_for(user).date()
     s.add(Asked(user_id=user.id, name=name, about_date=about or today, asked_on=today, created_at=db.utcnow()))
     s.flush()
-
-
-def told(s, user_id: int, answered: bool) -> None:
-    """An assistant says that what they work towards was put to them: answered, or not, which is a skip until they answer."""
-    for row in _last(s, user_id, follow_up.NAME)[:1]:
-        row.answered = answered or bool(row.answered)
 
 
 def _shown(question: Question, gap: list[date]) -> dict:

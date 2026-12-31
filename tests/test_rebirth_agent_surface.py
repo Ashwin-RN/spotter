@@ -207,7 +207,7 @@ def test_the_context_guide_places_a_sentence_and_draws_the_line_on_notes(site):
     for words in ("a goal, with set_goal", "set_goal too, with amount_of", "set_goal, with their words as text", "a setting, with update_settings",
                   "an entry, with write_log", "a note, with write_log, kind context, without being asked",
                   "Unless they ask for it, never a joke, a mood, somebody else's business, or your own guess.",
-                  "change it with edit_entry", "save a new note with supersedes",
+                  "change it with edit_entry", "save the new note and end the old one so",
                   "delete_entry with about, what it is about, drops it in one call"):
         assert words in how, words
 

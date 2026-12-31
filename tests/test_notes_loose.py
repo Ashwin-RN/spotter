@@ -459,10 +459,10 @@ def test_a_word_spotter_does_not_know_is_the_persons_own_and_a_kind_it_does_not_
     assert out["error"] == "invalid_field" and len(out["errors"]) == 1 and stored_notes(talk.uid) == 1
 
 
-def test_a_replacement_says_it_too_and_the_old_note_stands_until_it_does(talk):
+def test_a_new_note_takes_the_place_of_no_other_and_the_old_note_stands(talk):
     old = ok(log_note(talk, subject="food"))
-    refused = log_note(talk, supersedes=old["id"])
-    assert (refused["error"], refused["field"]) == ("missing_field", "about")
+    refused = log_note(talk, subject="food", supersedes=old["id"])
+    assert (refused["error"], refused["field"]) == ("invalid_field", "supersedes") and "edit_entry" in refused["fix"]
     with db.new_session() as s:
         assert s.scalar(select(memory_store.MemoryNote.state).where(
             memory_store.MemoryNote.id == old["id"])) == "active"

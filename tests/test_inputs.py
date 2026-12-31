@@ -20,6 +20,7 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import func, select, text as sql, update
 
+from tests.conftest import account_id_of
 from app import db, formatting, mcp_server, rules, services, users, web
 from app.log_shape import DETAIL_FIELDS, KIND_FUNCTIONS
 from app.mcp_schemas import LOG_ARGUMENTS
@@ -76,7 +77,8 @@ def owner_person(make_client, make_user):
     call needs: a weigh-in to edit, a deleted one to restore, a session, a saved food, a goal, a routine and a note."""
     client = make_client(owner_user_id=OWNER)
     token = sign_for(OWNER)
-    account = tool_call(client, token, "whoami", {})["structuredContent"]["account_id"]
+    tool_call(client, token, "whoami", {})
+    account = account_id_of(token)
     assert "error" not in services.update_settings(account, {"time_zone": "UTC"}, "web")
     set_switch(account, "log_delete")
     with db.session_scope() as s:
@@ -713,7 +715,8 @@ def person(make_client):
     """(client, token, user) of the owner: the owner's three functions are checked here too."""
     client = make_client(owner_user_id=OWNER)
     token = sign_for(OWNER)
-    account = tool_call(client, token, "whoami", {})["structuredContent"]["account_id"]
+    tool_call(client, token, "whoami", {})
+    account = account_id_of(token)
     assert "error" not in services.update_settings(account, {"time_zone": "UTC"}, "web")
     set_switch(account, "log_delete")
     with db.session_scope() as s:
@@ -744,8 +747,6 @@ def fields_taken(person, function: str) -> str:
 
 BODY_SIZE = "value is in the kind's own unit: cm for waist, hips, chest, arm and thigh."
 BODY_SIZE_LOG = f"{BODY_SIZE} Send unit in for a number said in inches."
-BODY_SIZE_EDIT = (f"{BODY_SIZE} For a number said in inches, send write_log for that day with details.unit in: it takes "
-                  "the place of the value there.")
 SERVINGS = "For a saved food, send servings. For a USDA food, send grams."
 FOOD_KCAL = "For the calories, send kcal."
 MACHINE = "For the calories the machine or watch showed, send machine_kcal."
@@ -759,8 +760,7 @@ LENGTH = "Spotter keeps body sizes in cm: there is no length unit to set."
 # The contract's near-miss table, a row a key: (where, keys, the sentence). A key that says one thing is read as that
 # field in its place: test_a_name_that_says_one_thing_is_read_as_its_field, below.
 NEAR_TABLE = [
-    (("log_measurement",), ("units",), BODY_SIZE_LOG),
-    (("edit_entry",), ("unit", "units"), BODY_SIZE_EDIT),
+    (("log_measurement", "edit_entry"), ("units",), BODY_SIZE_LOG),
     (("entry",), ("serving", "serving_count", "qty", "quantity", "amount"), SERVINGS),
     (("entry",), ("cal",), FOOD_KCAL),
     (("log_cardio",), ("calories", "cal", "kcal"), MACHINE),

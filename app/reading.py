@@ -104,7 +104,7 @@ EDIT = {
                    ("exercise", "set_number", "weight_kg", "weight_lb", "reps", "time_s", "distance_m", "weight"), "sets",
                    level=log_shape.level_of("lifts"), of_row=log_shape.SET),
     "bodyweight": Shape((*_ENTRY, "date", "kg", "lb", "weight", "notes")),
-    "measurement": Shape((*_ENTRY, "date", "value", "notes")),
+    "measurement": Shape((*_ENTRY, "date", "value", "unit", "notes")),
     "food": Shape((*_ENTRY, "date", "meal", "description", "kcal", "estimated", "protein_g", "carbs_g", "fat_g",
                    "portion", "grams", "servings", "notes", "details"), ("holds", "per")),
     "cardio": Shape((*_ENTRY, "date", "exercise", "minutes", "distance_km", "distance_mi", "distance", "incline_pct",

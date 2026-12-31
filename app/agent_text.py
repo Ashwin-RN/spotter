@@ -88,6 +88,8 @@ NOTE_ABOUT = ("A note says what it is about.", "Send details.about: a list of na
 NOTE_LASTS = ("A note says how long it holds.",
               "Send details.lasts, one of three: 'until changed' (an aim, a rule, a habit), 'passing' (a sore knee, a cold: "
               "gone in 2 weeks), or its last day as YYYY-MM-DD.")
+NOTE_ADDS = ("A new note takes the place of no other.",
+             "Leave supersedes out and save the new note. The old one is ended by edit_entry, or by the person on Settings.")
 # What the answer to a saved note says, in this order: what it does and until when, what to tell the person, what they said
 # before about the same thing (memory._will and memory._said_before).
 _GOES = "about {about}. It goes along with answers about that{until}."
@@ -348,8 +350,8 @@ IMPORT_UNKNOWN_WORDS = {
 
 DESCRIPTIONS = {
     "whoami": (
-        "Says whose Spotter account this is: the account id, the sign-in id, email, name, time zone, today's date "
-        "for the person, their targets, their units, what Claude may do, and the sign-in itself. Send each number in "
+        "Says whose Spotter account this is: email, name, time zone, today's date "
+        "for the person, their targets, their units, and what Claude may do. Send each number in "
         "the field of the unit the person said, and say weights and distances as Spotter's summaries give them."
     ),
     "list_exercises": (
@@ -436,7 +438,7 @@ DESCRIPTIONS = {
         "food send grams or servings alone, and Spotter works them out. For an estimate, send portion with a new estimate and "
         "estimated true. A cardio estimate is worked out again when the activity or the minutes change. Several weigh-ins "
         "can share a day, and water and steps keep each event: change one by its own id. A wrong note is edited here. When "
-        "something in the person's life changed, save a new note with supersedes instead. restore_entry with "
+        "something in the person's life changed, save a new note and end the old one here. restore_entry with "
         "undo_edit undoes the last edit. undo in the answer to items holds what restore_entry takes to put them all "
         "back."
     ),
@@ -451,7 +453,7 @@ DESCRIPTIONS = {
         "Deletes one of the person's entries, saved foods, routines, their program or a note. " + CHANGE_LINE + " "
         "A note or an event is dropped by the first call, by its id and revision, or by about, what it is about, "
         "in place of entry_id: when more than one fits, none is dropped and each is listed. One an assistant logged in the last "
-        "hour, of any day, goes at once too, and what it had replaced stands again. If it was changed since, the answer says how to "
+        "hour, of any day, goes at once too. If it was changed since, the answer says how to "
         "undo that alone. Anything else is previewed "
         "first. With no confirm, nothing is deleted: the answer is a preview, with dry_run true and the entry as it "
         "stands. By default it carries links.delete, a Spotter page where the person deletes the entry, and a "
@@ -615,6 +617,7 @@ ASK_WORDS = ("Present at most once a day: one question Spotter offers you to ask
              "answer. An offer, not a step.")
 TOWARDS_WORDS = ("What they work towards, the most important first: open goals as goal:3, aims as note:12, by id. Those named go "
                  "first and the rest keep their order, so one name puts it first. null skips setup's open questions.")
+SAY_IT = "Say worth_saying as written, and no other best or total."  # beside worth_saying, in an answer that has it
 WORTH_SAYING_WORDS = ("What this log means for the person, 1 or 2 sentences worked out from their record. Say them as they are "
                       "written, and no other best or total from the summary.")
 NEXT_STEP_WORDS = ("What comes next in training, read from the record, ready to quote. Present when the person asked for it to "
@@ -1034,7 +1037,7 @@ def _said_topic(sent) -> dict | None:
 NO_PARTS = "None: leave parts out."
 SHAPE_HOW = {"day": (
     f"Records what the person says of a day itself. {DAY_KINDS} {DAY_RULE} A day has one answer of "
-    "each kind: a new one takes the place of the old, and the answer says what it was. A workout or a food with its "
+    "each kind: another is refused, and edit_entry corrects the first. A workout or a food with its "
     "details is logged as itself, not here. When the day's record says otherwise, both are kept, and the answer says "
     "which one counts."),
     "event": "Up to 1 year ahead. Once it is over, edit its until.",
@@ -1105,6 +1108,29 @@ def _shape_answer(shape: str) -> dict:
                         "additionalProperties": False, "required": SHAPE_NEEDS[shape]},
             "top": {"date": SHAPE_DAY.get(shape, "The day, YYYY-MM-DD, or yesterday or a weekday. Leave out for today."),
                     "notes": "The person's own words about it."}}
+
+
+# What a detail that goes beside a kind's own fields is sent as, by how it is kept.
+SAID_AS = {shapes.AMOUNT: "number", shapes.FLAG: "boolean"}
+
+
+def every_kind(schema: dict) -> dict:
+    """log's inputs with every field of every kind in the parts and the details of an item, for the list an app reads, which shows
+    items alone, each with its kind. The fields come from the kinds' own pages, so a new kind, or a new field of one, needs no
+    line here."""
+    schema = copy.deepcopy(schema)
+    [listed] = [option for option in schema["properties"]["items"]["anyOf"] if option.get("type") == "array"]
+    schema["required"], listed["items"]["required"] = ["items"], ["kind"]
+    item = listed["items"]["properties"]
+    part = schema["$defs"][item["parts"]["items"]["$ref"].rsplit("/", 1)[-1]]["properties"]
+    kept = {row.name: row.kept for row in shapes.DETAILS}
+    for kind in (*FOLDED_KINDS, "context"):
+        page = guide_answer({"topic": kind}, {"topic": kind})
+        for held, fields in ((part, page.get("parts", {}).get("fields", {})), (item["details"]["properties"], page["details"]["properties"])):
+            for name, field in fields.items():
+                typed = isinstance(field, dict) and {"type", "anyOf", "$ref"} & set(field)
+                held.setdefault(name, field if typed else {"type": SAID_AS.get(kept.get(name), "string")})
+    return schema
 
 
 def guide_answer(sent, read) -> dict:
