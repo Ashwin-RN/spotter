@@ -828,6 +828,12 @@ def as_meant(tool, read: dict) -> dict:
     return meant if misfit(tool, meant) is None else out
 
 
+def as_shown(name: str, schema: dict) -> dict:
+    """A function's inputs as the list an app reads is made from them: log's with every field of every kind, the others' as they are."""
+    from app import agent_text  # here: it reads this module
+    return agent_text.every_kind(schema) if name == "log" else schema
+
+
 class SpotterServer(MCPServer):
     """MCPServer whose metadata advertises SCOPES while tokens need only REQUIRED_SCOPES.
 
@@ -863,9 +869,7 @@ class SpotterServer(MCPServer):
             finally:
                 admission.free(key)
             tools = [tool.model_copy(update={"meta": None}) if tool.name in CARDS and CARDS[tool.name][2] in off else tool for tool in tools]
-        from app import agent_text  # here: it reads this module
-        return short_list.listing([tool.model_copy(update={"input_schema": agent_text.every_kind(tool.input_schema)})
-                                   if tool.name == "log" else tool for tool in tools])
+        return short_list.listing([tool.model_copy(update={"input_schema": as_shown(tool.name, tool.input_schema)}) for tool in tools])
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context=None):
         """The library's call, with the arguments as sent held for the wrapper (tried) while it runs. A call that
@@ -1827,7 +1831,7 @@ def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None)
         model = SAID_ARGUMENTS[routed.function]
     found = misfit_model(model, routed.arguments)
     if found is not None:
-        refused = schema_refusal(routed.function, model.model_json_schema(), routed.arguments, *found)
+        refused = schema_refusal(routed.function or routed.kind, model.model_json_schema(), routed.arguments, *found)
         return log_shape.said_as_sent(refused, routed.kind, routed.converted)
     arguments = dict(read_arguments(model, routed.arguments))
     if routed.kind == "lifts":
@@ -3175,13 +3179,14 @@ def names_in(schema: dict, inside: bool = True) -> set[str]:
 
 
 def published_names() -> tuple[frozenset[str], frozenset[str]]:
-    """Every name the functions publish, read from their own schemas (names_in), and those of them that are not only inside
-    an argument, for the call log (calllog.known_names). The addresses are no site's: nothing is asked of them."""
+    """Every name the functions publish, read from their schemas as the list an app reads shows them (as_shown, names_in), and
+    those in their own schemas that are not only inside an argument, for the call log (calllog.known_names). The addresses are
+    no site's: nothing is asked of them."""
     settings = Settings(authkit_domain="https://names.invalid", mcp_resource_url="https://names.invalid/mcp")
     server = build_server(settings, JwksTokenVerifier(settings), UserinfoClient(settings))
-    schemas = [tool.parameters for tool in server._tool_manager.list_tools()]
-    every, outer = (frozenset().union(*(names_in(schema, inside) for schema in schemas)) for inside in (True, False))
-    return every, outer
+    schemas = {tool.name: tool.parameters for tool in server._tool_manager.list_tools()}
+    return (frozenset().union(*(names_in(as_shown(name, schema)) for name, schema in schemas.items())),
+            frozenset().union(*(names_in(schema, inside=False) for schema in schemas.values())))
 
 
 async def _resource(read: Callable[[], str]) -> str:
