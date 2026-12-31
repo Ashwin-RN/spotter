@@ -4795,7 +4795,8 @@ def _aims(user_id: int) -> amounts_kept.Aims:
     """Today's targets, each with its side."""
     with db.session_scope() as session:
         user = session.get(User, user_id)
-        return amounts_kept.held(session, user, users.today_for(user)).on(users.today_for(user))
+        today = users.today_for(user)
+        return amounts_kept.held(session, user, today).on(today)
 
 
 def _wishes(user_id: int, today: date) -> list[str]:

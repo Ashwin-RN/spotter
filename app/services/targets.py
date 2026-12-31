@@ -322,10 +322,13 @@ def amounts(s, user: User, rows: Iterable[PlanGoal] | None = None) -> dict[str, 
     """{amounts: {what each is of: what it is, in words}} for an answer, {} with none set. rows as now's. Two of one name, a pill and
     what a pill holds, stand together."""
     kept, out = now(s, user, rows), {}
-    on = held(s, user, users.today_for(user)).on(users.today_for(user)) if kept else Aims()
+    if not kept:
+        return {}
+    today = users.today_for(user)
+    on = held(s, user, today).on(today)
     for name, value in kept.items():
         out.setdefault(on.every[name].called, []).append(on.every[name].said(value, on.side(name)))
-    return {"amounts": {called: ", and ".join(each) for called, each in out.items()}} if out else {}
+    return {"amounts": {called: ", and ".join(each) for called, each in out.items()}}
 
 
 def _now(user, kept: _Kept) -> dict[str, float | None]:
