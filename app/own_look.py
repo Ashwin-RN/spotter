@@ -4,7 +4,7 @@ each one. Pure. app/look.py has the quick choices, such as 1 colour.
 NAMES       all that can be chosen, 1 list. The check reads it, and so does whatever tells an assistant what there is. A name is only ever added.
 CRITERIA    what a look is held to, by the name that a fault gives.
 checked(look) -> (kept, faults)
-            kept: the choices, each a number in its range, a word of its list or a colour. Empty when there is a fault.
+            kept: the choices, each a number in its range, a word of its list, a colour, or a picture written anew. Empty when there is a fault.
             faults: all of them at once, each an error as rules.error makes it, with 3 fields beside: field, the part. sent. allowed.
             A fix that names a value reads "Set <part> to <value>.". All fixes of one answer, put in together, pass.
 
@@ -13,6 +13,7 @@ import copy
 import json
 import math
 import re
+import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator
 from functools import lru_cache
 from typing import NamedTuple
@@ -21,6 +22,8 @@ from app import look as quick
 from app import rules
 
 LONGEST = 16_000  # characters of a whole look
+PICTURES, DRAWINGS = 3, 3  # at most
+LONG, SHAPES, DEEP = 4_000, 400, 12  # characters of a picture, its shapes, and how far they stand inside each other
 AREAS = ("food", "lifts", "body", "cardio")
 STANDARD = {"ground": "#07080b", "panel": "#12151d", "ink": "#f3f5f9", "soft": "#b4b9c6", "mine": "#ffc738", "before": "#3270d5", "track": "#23293a",
             "goal": "#f1e8d2"}  # Spotter's own, a colour a job, for each that a look leaves out
@@ -36,7 +39,9 @@ DANGER = ("#ff8b9d", "#8f1027")  # Spotter's own colour of an error, whichever o
 CRITERIA = {
     "structure": "Only the parts and names in the list, each in its kind. No style sheet and no script.",
     "values": "Each value in its range or its list. A colour is #rrggbb.",
-    "limits": "16,000 characters at most.",
+    "limits": f"16,000 characters, {PICTURES} pictures of 4,000 characters and {SHAPES} shapes, {DRAWINGS} drawings.",
+    "pictures": "Plain still SVG shapes: no words, links, scripts, styles or dashes.",
+    "places": "A drawing names a picture of the look, 1 drawing a place, and a band or a margin, not both.",
     "words_seen": f"Words stand {TEXT} apart from all they can stand on, the large answer {LARGE}.",
     "graph_apart": f"mine stands {NEW} from before. track is quieter than all that fills a graph, and looks different. So does the frame of a bar.",
     "signs_seen": f"What is drawn stands {SIGN} from ground and panel, so the stripes of over a limit are seen. An error's colour is seen too.",
@@ -61,6 +66,7 @@ def _fault(criterion: str, part: str, sent, allowed: str, fix: str) -> dict:
 class Number(NamedTuple):
     least: float
     most: float
+    places: int = 3  # decimals that are kept
 
     @property
     def allowed(self) -> str:
@@ -73,7 +79,7 @@ class Number(NamedTuple):
         return min(max(value, self.least), self.most) if _is_number(value) and value == value else None  # what is no number at all is unlike itself
 
     def kept(self, value) -> float:
-        return round(float(value), 3)
+        return round(float(value), self.places)
 
 
 class Choice(NamedTuple):
@@ -129,13 +135,70 @@ class Order(NamedTuple):
         return [*value]
 
 
-class Group(NamedTuple):
-    parts: dict
-    must: tuple = ()  # what it is nothing without
+class Called(NamedTuple):
+    """A picture of the look, by its name."""
+    allowed: str = "a name of 1 to 16 small letters and digits, a letter first"
+
+    def holds(self, value) -> bool:
+        return isinstance(value, str) and bool(re.fullmatch("[a-z][a-z0-9]{0,15}", value))
+
+    def near(self, value) -> None:
+        return None
+
+    def kept(self, value) -> str:
+        return value
 
 
 def _is_number(value) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+# ---------------------------------------------------------------- the kinds that hold others, and read what is in them
+
+class Group(NamedTuple):
+    parts: dict
+    must: tuple = ()  # what it is nothing without
+
+    def read(self, value, part: str, faults: list) -> dict | None:
+        if not isinstance(value, dict):
+            return faults.append(_fault("structure", part, value, f"an object with some of: {', '.join(self.parts)}", "Give its choices by their names."))
+        if strange := ", ".join(rules.quote(name) for name in value if name not in self.parts):
+            faults.append(_fault("structure", part, strange, f"only: {', '.join(self.parts)}",
+                                 "Leave out what is not in the list. A look takes no style sheet and no script."))
+        if missing := ", ".join(name for name in self.must if name not in value):
+            faults.append(_fault("structure", part, f"no {missing}", f"all of: {', '.join(self.must)}", f"Add {missing}, or leave {part} out."))
+        return {name: _read(self.parts[name], one, name if part == "own" else f"{part}.{name}", faults) for name, one in value.items() if name in self.parts}
+
+
+class Pictures(NamedTuple):
+    most: int
+
+    def read(self, value, part: str, faults: list) -> dict | None:
+        if not isinstance(value, dict):
+            return faults.append(_fault("structure", part, value, "an object with each picture by its name", "Give each picture a name."))
+        if len(value) > self.most:
+            return faults.append(_fault("limits", part, f"{len(value)} pictures", f"{self.most} at most", "Leave some out."))
+        return {_read(Called(), name, f"{part}.{rules.quote(name)}", faults): _picture(svg, f"{part}.{rules.quote(name)}", faults) for name, svg in value.items()}
+
+
+class Drawings(NamedTuple):
+    """A list of drawings, each a group by the place it stands in. In a fault each goes by its place."""
+    places: dict
+    most: int
+
+    def read(self, value, part: str, faults: list) -> list | None:
+        if not isinstance(value, list):
+            return faults.append(_fault("structure", part, value, "a list of drawings", "Give the drawings as a list."))
+        if len(value) > self.most:
+            return faults.append(_fault("limits", part, f"{len(value)} drawings", f"{self.most} at most", "Leave some out."))
+        out = []
+        for one in value:
+            place = one.get("place") if isinstance(one, dict) else None
+            if Choice(tuple(self.places)).holds(place):
+                out.append(self.places[place].read(one, f"{part}.{place}", faults))
+            else:
+                faults.append(_fault("places", part, place or one, f"place is one of: {', '.join(self.places)}", "Put the drawing in one of them, or leave it out."))
+        return out
 
 
 # ---------------------------------------------------------------- what can be chosen
@@ -167,6 +230,14 @@ NAMES = Group({
         "bar": Group({"corners": Number(0, 17), "border": _edge(0, 4), "height": Number(14, 34), "outline": Number(1, 3)}),
         "line": Group({"width": Number(2, 7), "dots": YES, "point": Number(10, 26)}),
         "row": Group({"colour": PICKED})}),
+    "art": Pictures(PICTURES),
+    # A place that Spotter keeps free for it: words give way to a drawing, and are never drawn over. band: across the top. margin: a line down the side.
+    # corner: beside a name. runner: on the day's first bar, where the day stands. beats: seconds a turn.
+    "drawings": Drawings({
+        "band": Group({"place": Choice(("band",)), "art": Called(), "height": Number(40, 120)}, must=("place", "art", "height")),
+        "margin": Group({"place": Choice(("margin",)), "colour": PICKED}, must=("place", "colour")),
+        "corner": Group({"place": Choice(("corner",)), "art": Called(), "beats": Number(.5, 5)}, must=("place", "art")),
+        "runner": Group({"place": Choice(("runner",)), "art": Called(), "frames": Number(1, 4, 0), "beats": Number(.5, 5)}, must=("place", "art"))}, DRAWINGS),
     "movement": Group({"answer": Choice(("still", "slide", "pop")), "picture": Choice(("still", "draw", "rise")), "pace": Choice(tuple(PACE))}),
 })
 
@@ -175,19 +246,13 @@ NAMES = Group({
 
 def _read(kind, value, part: str, faults: list):
     """What a part of a look says, by the list. What the list does not have is a fault."""
-    if not isinstance(kind, Group):
-        if kind.holds(value):
-            return kind.kept(value)
-        near = kind.near(value)
-        fix = f"Leave {part} out, or send what is allowed." if near is None else f"Set {part} to {near}."
-        return faults.append(_fault("values", part, value, kind.allowed, fix))
-    if not isinstance(value, dict):
-        return faults.append(_fault("structure", part, value, f"an object with some of: {', '.join(kind.parts)}", "Give its choices by their names."))
-    if strange := ", ".join(rules.quote(name) for name in value if name not in kind.parts):
-        faults.append(_fault("structure", part, strange, f"only: {', '.join(kind.parts)}", "Leave out what is not in the list. A look takes no style sheet and no script."))
-    if missing := ", ".join(name for name in kind.must if name not in value):
-        faults.append(_fault("structure", part, f"no {missing}", f"all of: {', '.join(kind.must)}", f"Add {missing}, or leave {part} out."))
-    return {name: _read(kind.parts[name], one, name if part == "own" else f"{part}.{name}", faults) for name, one in value.items() if name in kind.parts}
+    if hasattr(kind, "read"):
+        return kind.read(value, part, faults)
+    if kind.holds(value):
+        return kind.kept(value)
+    near = kind.near(value)
+    fix = f"Leave {part} out, or send what is allowed." if near is None else f"Set {part} to {near}."
+    return faults.append(_fault("values", part, value, kind.allowed, fix))
 
 
 def _fits(look) -> bool:
@@ -195,6 +260,97 @@ def _fits(look) -> bool:
         return len(json.dumps(look, ensure_ascii=False)) <= LONGEST
     except (TypeError, ValueError, RecursionError):  # nothing that came as JSON, a number too long to write, or boxes in boxes without end
         return False
+
+
+# ---------------------------------------------------------------- the pictures
+
+N = r"-?(?:[0-9]{1,4}(?:\.[0-9]{1,6})?|\.[0-9]{1,6})(?![0-9])"
+STEP = re.compile(rf"([MmLlHhVvCcSsQqTtAaZz]|{N})|[ ,]+")
+SHAPE = ("svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "defs", "linearGradient", "radialGradient", "stop")
+SVG = "{http://www.w3.org/2000/svg}"
+
+
+def _like(pattern: str, holds: Callable[[str], bool] = lambda value: True) -> Callable[[str], str | None]:
+    """How an attribute is read: its value, or nothing when it may not say that."""
+    whole = re.compile(pattern)
+    return lambda value: value if whole.fullmatch(value) and holds(value) else None
+
+
+def _path(value: str) -> str | None:
+    """A path, step by step in 1 pass, so that no picture keeps the check busy. What is written is what was read."""
+    out, at = [], 0
+    while at < len(value):
+        step = STEP.match(value, at)
+        if not step:
+            return None
+        out.append(step[1] or " ")
+        at = step.end()
+    return "".join(out)
+
+
+SAYS = {
+    **dict.fromkeys(("x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "width", "height", "opacity", "fill-opacity", "stroke-opacity", "stop-opacity", "offset"),
+                    _like(f"{N}%?")),
+    **dict.fromkeys(("fill", "stroke", "stop-color"), _like(r"#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3}|none|url\(#[a-z][a-z0-9]{0,15}\)")),
+    "stroke-width": _like(N, lambda value: 0 <= float(value) <= 20), "stroke-linecap": _like("round|butt|square"), "stroke-linejoin": _like("round|miter|bevel"),
+    "fill-rule": _like("evenodd|nonzero"), "shape-rendering": _like("crispEdges"),
+} | dict(
+    d=_path, points=_like(rf"{N}(?:[ ,]+{N})*"), id=_like("[a-z][a-z0-9]{0,15}"), transform=_like(rf"(?:(?:translate|scale|rotate)\({N}(?:[ ,]+{N}){{0,2}}\) ?)+"),
+    viewBox=_like(rf"{N}(?:[ ,]+{N}){{3}}", lambda value: all(1 <= float(side) <= 1000 for side in re.split("[ ,]+", value)[2:])),
+    gradientUnits=_like("userSpaceOnUse|objectBoundingBox"), preserveAspectRatio=_like("none|xM(?:in|id|ax)YM(?:in|id|ax)(?: (?:meet|slice))?"),
+)  # each attribute a shape may have, and how it is read
+
+
+class Refused(Exception):
+    """What of a picture cannot be: what was sent, what is allowed, and the fix."""
+
+
+def _shape(node, deep: int = 0) -> str:
+    """A shape and all in it, written anew: only what is listed is ever written."""
+    tag = node.tag.removeprefix(SVG)
+    if tag not in SHAPE or node.tag == tag or (tag == "svg") != (deep == 0):
+        raise Refused(f"<{tag}>", f"1 svg, and in it only: {', '.join(SHAPE[1:])}", "Leave it out, or draw it with those shapes.")
+    if deep > DEEP:
+        raise Refused(f"shapes more than {DEEP} deep in each other", f"{DEEP} deep at most", "Take them out of each other.")
+    if words := (node.text or "").strip() or (node.tail or "").strip():
+        raise Refused(words, "no words and no numbers", "Take the words out.")
+    said = {name: SAYS[name](value) if name in SAYS else None for name, value in node.attrib.items()}
+    if wrong := next((name for name, value in said.items() if value is None), None):
+        raise Refused(f"{wrong}={node.attrib[wrong]}", f"numbers under 10,000, #rrggbb, a stroke of 20 at most, a viewBox of 1 to 1000, and only: {', '.join(SAYS)}",
+                      "Write it so, or leave it out.")
+    says = "".join(f' {name}="{value}"' for name, value in (({"xmlns": SVG[1:-1]} if deep == 0 else {}) | said).items())
+    inside = "".join([_shape(child, deep + 1) for child in node])
+    return f"<{tag}{says}>{inside}</{tag}>" if inside else f"<{tag}{says}/>"
+
+
+def _picture(svg, part: str, faults: list) -> str | None:
+    try:
+        if not isinstance(svg, str) or re.search("<[^a-z/]|&", svg):
+            raise Refused(svg, "1 plain SVG as text, with no comment, no declaration and no &", "Draw it with shapes alone.")
+        if len(svg) > LONG:
+            raise Refused(f"{len(svg)} characters", "4,000 characters at most", "Draw it simpler.")
+        try:
+            root = ET.fromstring(svg)
+        except (ET.ParseError, ValueError):  # half a letter is no parse error
+            raise Refused(svg, "1 whole <svg> with xmlns http://www.w3.org/2000/svg and a viewBox, each value in quotes", "Close every shape and quote.") from None
+        if "viewBox" not in root.attrib or sum(1 for _ in root.iter()) > SHAPES:
+            raise Refused(svg, f"an <svg> with a viewBox, {SHAPES} shapes at most", "Give it a viewBox, and draw it simpler.")
+        return _shape(root)
+    except Refused as no:
+        return faults.append(_fault("pictures", part, *no.args))
+
+
+def _placed(look: dict) -> list[dict]:
+    """The faults between the drawings of a look: their places, and the pictures they name."""
+    drawings, art, faults = look.get("drawings") or [], look.get("art") or {}, []
+    for one in drawings:
+        if one.get("art") and one["art"] not in art:
+            faults.append(_fault("places", f"drawings.{one['place']}.art", one["art"], f"a picture of the look's art: {', '.join(filter(None, art)) or 'it holds none'}",
+                                 "Name one of them, or add the picture to art."))
+    places = [one["place"] for one in drawings]
+    if len({*places}) < len(places) or {"band", "margin"} <= {*places}:
+        faults.append(_fault("places", "drawings", ", ".join(places), "1 drawing a place, and a band or a margin, not both", "Leave 1 of them out."))
+    return faults
 
 
 # ---------------------------------------------------------------- what is held between 2 choices
@@ -324,5 +480,6 @@ def checked(look) -> tuple[dict, list[dict]]:
         return {}, [_fault("limits", "own", "too large", "1 object of 16,000 characters at most", "Leave out what the look does not need.")]
     faults: list[dict] = []
     kept = _read(NAMES, look, "own", faults)
+    faults += _placed(kept or {})
     faults = faults or _between(kept)
     return ({}, faults) if faults else (kept, [])
