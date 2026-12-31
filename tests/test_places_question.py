@@ -250,7 +250,7 @@ def test_what_changed_when_a_lift_stopped_leaves_out_what_is_not_to_be_brought_u
 def test_a_log_of_it_says_that_it_went_in_and_no_figure_in_any_place(held, figure, entry, corrected, told_):  # noqa: F811
     never(held, figure)
     lift = held.lifts("Overhead Press", 40)
-    for function, sent in (("log", entry), ("log", entry), ("edit_entry", None), ("log", {"items": [lift, {**entry, "allow_repeat": True}]})):
+    for function, sent in (("log", entry), ("log", entry), ("edit_entry", None), ("log", {"items": [lift, {**entry, "date": ago(60), "allow_repeat": True}]})):
         if sent is None:
             sent = {"kind": entry["kind"], "entry_id": new, "revision": 1, "details": corrected}
         card = placed(held.send(function, **sent))
