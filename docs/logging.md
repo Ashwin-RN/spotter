@@ -9,7 +9,7 @@ Written 28 December 2026, from the code. If you change how a log is read, kept, 
 - One wrong entry refuses the whole call. An entry that only lacks something, such as a walk with no minutes, waits, and the rest is written.
 - Two things wait for the person's yes: a set over 1.5 times their heaviest of that lift in the last 365 days, and a weigh-in more than 3% from the average of the last 7 days.
 - Sets logged on one day go into that day's workout. "Dropped to 60 for 6" is a part of the set before it, so it is 1 set.
-- An estimate of a food needs its portion. A food with no figure for a macro the person has a daily goal of: the assistant is asked for its estimate.
+- An estimate of a food needs its portion. A food with no figure for a macro the person has a daily target of: the assistant is asked for its estimate.
 - The same entry sent twice within 10 minutes is written once, and the answer says so. Sets are written every time, because 3 equal sets are 3 sets.
 - The answer says what was logged, then 1 or 2 things worth saying, such as a new best or what is left of today's calories. With nothing worth saying, it says nothing more.
 - At most one question a day goes with it, and nothing waits for the answer.

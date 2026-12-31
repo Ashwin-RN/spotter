@@ -45,7 +45,7 @@ A lift's line is its estimated max over 12 weeks, a weigh-in's is the weigh-ins 
 |---|---|
 | The figures go beside the answer | Inside it: every log would cost the assistant more to read |
 | Corrections have a card, and say what is left of today when they moved it | A card for a delete: on most accounts a delete only gives a link, so "Deleted" would be untrue |
-| The card shows what the person tracks. Protein, carbs and fat need a goal, or a food whose grams are the person's own | Showing them to everybody: an assistant is told to send its own estimate of all 3 |
+| The card shows what the person tracks. Protein, carbs and fat need a target, or a food whose grams are the person's own | Showing them to everybody: an assistant is told to send its own estimate of all 3 |
 | The latest day leads, and other days are lines | A graph for every day: 3 days of squats drew the same line 3 times |
 | A line has the answer's own words. When one reads badly, the service that says it is put right. A correction is the one that has words of its own, from the version the edit kept, since the answer names fields for an assistant (28 December 2026) | A second wording for the card, which could come to differ from the chat |
 | A refusal always has a card | None at all: the app opens the card's frame for the function, before there is an answer |

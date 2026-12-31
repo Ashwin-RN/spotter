@@ -283,11 +283,11 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 - **The day's totals** show how much of the day's calories are estimates, and the target and what
   remains when a target is set. `net_kcal`, food minus cardio calories, appears only when the person
   has turned adding cardio calories back on; otherwise it is null.
-- **The day's macros** appear when an entry of the day holds one or a daily goal is set: each macro's
-  grams, its goal and what is left, and `entries_without`, the entries with none of it. While
+- **The day's macros** appear when an entry of the day holds one or a daily target is set: each macro's
+  grams, its target and what is left, and `entries_without`, the entries with none of it. While
   `entries_without` is above 0, the grams are so far. When a food has no figure for a macro with a
-  daily goal, the answer's `note` asks the assistant for its own estimate, sent with `edit_entry`.
-- **Daily goals** for protein, carbs and fat are settings, `protein_target_g`, `carbs_target_g` and
+  daily target, the answer's `note` asks the assistant for its own estimate, sent with `edit_entry`.
+- **Daily targets** for protein, carbs and fat are settings, `protein_target_g`, `carbs_target_g` and
   `fat_target_g`, set with `update_settings`, and null clears one. `set_goal` sets the same ones, by `amount_of`.
 
 ## Cardio: the calorie estimate
