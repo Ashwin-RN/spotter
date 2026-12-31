@@ -115,7 +115,7 @@ def test_the_number_has_its_unit_and_its_days_in_it(send, sent, says):
 def test_a_number_with_no_unit_starts_nothing(send):
     out = goal(send, "zorb", low=50)
     assert (out["field"], out["message"]) == ("amount_of", "'zorb' is not an amount Spotter keeps yet, and '50' has no unit.")
-    assert out["fix"] == 'Nothing was started. Ask them which unit, then send it with the number, such as "400 mg".'
+    assert out["fix"] == 'Nothing was started. Ask them which unit, then send it with the number, such as "400 mg", or "3 times a week" for something they do.'
     assert of(send, "zorb") is None and stands(send) == {}
 
 
@@ -420,7 +420,7 @@ def test_training_is_no_thing_to_have_a_target_on(send, name, sent):
 def test_the_page_says_how_and_the_way_it_says_is_taken(send):
     page = send("guide", topic="set_goal")
     assert ('A vitamin, a mineral, fibre, alcohol or anything else they count: amount_of its name, with low for at least or high for at most, '
-            'as "400 mg" or "14 units a week".') in json.dumps(page, ensure_ascii=False).replace('\\"', '"')
+            'as "400 mg", "14 units a week" or "3 times a week".') in json.dumps(page, ensure_ascii=False).replace('\\"', '"')
     goal(send, "Zorbium", low="400 mg"), goal(send, "Yorb", high="14 units a week")
     assert stands(send) == {"Zorbium": "400 mg of Zorbium a day or more", "Yorb": "14 units of Yorb a week or less"}
 

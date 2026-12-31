@@ -172,7 +172,8 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
         asked = asked._replace(number=row.target_value, side=targets.WAYS[row.direction], days=held.days)  # as it was
     if thing is None and not asked.unit:
         return no(f"'{rules.quote(name)}' is not an amount Spotter keeps yet, and '{rules.quote(asked.raw)}' has no unit.",
-                  'Nothing was started. Ask them which unit, then send it with the number, such as "400 mg".')
+                  'Nothing was started. Ask them which unit, then send it with the number, such as "400 mg", '
+                  'or "3 times a week" for something they do.')
     side = asked.side or (stands.side(stood.column) if stood else None)
     if side is None:
         return no(f"At least or at most {rules.quote(asked.raw)}?", f"{things.WROTE_NOTHING} Send low for at least, high for at most.", field="low")

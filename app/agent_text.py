@@ -387,7 +387,7 @@ DESCRIPTIONS = {
     "set_goal": (
         "Keeps what the person wants. Send what they said, and Spotter files it. An amount each day or week, such as 10,000 "
         "steps, 8 hours of sleep or 4 workouts: amount_of with target_value. A vitamin, a mineral, fibre, alcohol or anything "
-        "else they count: amount_of its name, with low for at least or high for at most, as \"400 mg\" or \"14 units a week\". To track or watch one with no number, such as my iron: "
+        "else they count: amount_of its name, with low for at least or high for at most, as \"400 mg\", \"14 units a week\" or \"3 times a week\". To track or watch one with no number, such as my iron: "
         "write_log, kind thing, its name. Words with no number, such as get abs: text alone. "
         "Else a goal to reach, by its kind: lift (an estimated one-rep max to reach), bodyweight, measurement (a "
         "body size or resting heart rate), cardio_best (a time for a distance in one activity), reps (in one set, at a "
