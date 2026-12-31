@@ -553,6 +553,7 @@ def _every_result(client: TestClient, token: str, held: list[type]) -> dict[str,
     assert trends["note"] and trends["bodyweight"]["rate_per_week"] is None
     keep("send_feedback", {"text": "The chart is confusing.", "topic": "pages"})  # saved (feedback.md decision 2)
     keep("send_feedback", {"text": "The chart is confusing.", "topic": "pages"})  # the same note again: duplicate
+    keep("set_look", {"own": {"letters": "serif"}})  # an example of a look in their own words: nothing is kept (own-look.md)
     keep("get_routines")  # none saved: the note (routines.md)
     push = {"name": "Push day", "lifts": [{"exercise": "Bench Press", "sets": 3, "reps": 8, "weight_kg": 60},
                                           {"exercise": "Dip", "sets": 3, "reps": 10}]}
