@@ -702,7 +702,7 @@ def _counted_from(s, user, thing: Thing, today: date) -> list[tuple[date, bool]]
             latest = min(latest, metrics.on_or_before(day, today))
             since.setdefault(latest, food)  # of two on one day, the later
             food = was == things.IN_FOOD_TOO
-    held = _kept(s, user, today, ("food from",), lambda: things.food_from(s, user.id)).get(_roots(s, user, today)[thing.id], date.max)
+    held = _kept(s, user, today, ("food from",), lambda: things.food_from(s, user.id, today)).get(_roots(s, user, today)[thing.id], date.max)
     said, out = {date.min: food} | since, []
     said.setdefault(held, said[max(day for day in said if day <= held)])
     for day, food in sorted(said.items()):

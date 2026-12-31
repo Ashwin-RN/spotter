@@ -66,7 +66,8 @@ def _how(thing: Thing) -> str:
     if thing.sort == things.OWN and thing.followed != things.NOT_FOLLOWED:
         return things.TRACKED
     s = object_session(thing)
-    if thing.followed == things.IN_FOOD_TOO and holding.read_as(s, thing).id not in things.food_from(s, thing.user_id):
+    if thing.followed == things.IN_FOOD_TOO and holding.read_as(s, thing).id not in things.food_from(
+            s, thing.user_id, users.today_for(s.get(User, thing.user_id))):
         return f"{things.TRACKED} by what they log of it"
     return _HOW[thing.followed]
 

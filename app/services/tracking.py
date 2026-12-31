@@ -70,7 +70,7 @@ class _Read:
     def __init__(self, s, user: User, today: date, unsaid: frozenset[str]):
         self.s, self.user, self.today, self.unsaid = s, user, today, unsaid
         self.first, self.aims = today - timedelta(days=DAYS - 1), targets.held(s, user, today)
-        self.in_food = things.food_from(s, user.id)
+        self.in_food = things.food_from(s, user.id, today)
         self.things = s.scalars(select(Thing).where(Thing.user_id == user.id, Thing.same_as.is_(None), Thing.deleted_at.is_(None))
                                 .order_by(Thing.id)).all()
         # The days whose food they said is not all logged.

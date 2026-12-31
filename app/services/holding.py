@@ -188,9 +188,9 @@ def _food(row: FoodLog) -> str:
     return f"{rules.quote(row.description)} (id {row.id})"
 
 
-def not_known(s, foods: list[FoodLog]) -> str:
+def not_known(s, foods: list[FoodLog], today: date) -> str:
     """What to do about what the person tracks in their food where these foods have no figure for it, or ''. Spotter makes none up."""
-    roots, held = things.roots(s, foods[0].user_id), things.food_from(s, foods[0].user_id)
+    roots, held = things.roots(s, foods[0].user_id), things.food_from(s, foods[0].user_id, today)
     tracked = [thing for thing in _live(s, foods[0].user_id)
                if thing.followed == things.IN_FOOD_TOO and thing.id in held and roots[thing.id] == thing.id]
     lacks: dict[tuple, list[str]] = {}

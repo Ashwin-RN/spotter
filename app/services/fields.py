@@ -1680,10 +1680,10 @@ def _happened() -> tuple[Area, Area]:
 THINGS_MOST = 20  # the names one filter refuses at most
 
 
-def _by_names(s: Session, user: User, sort: str) -> dict[int, dict]:
+def _by_names(s: Session, user: User, sort: str, today: date) -> dict[int, dict]:
     """{each thing of a sort: what a row of it is called, every name a filter finds it by, and the day from which it is asked of food, or
     None}, as it is read now."""
-    into, names, held = things.roots(s, user.id), things.names_of(s, user.id), things.food_from(s, user.id)
+    into, names, held = things.roots(s, user.id), things.names_of(s, user.id), things.food_from(s, user.id, today)
     every_one = {thing.id: thing for thing in s.scalars(select(Thing).where(Thing.user_id == user.id))}
     return {at: {"thing": every_one[root].name, "unit": every_one[root].unit, "live": every_one[at].deleted_at is None,
                  "names": frozenset(map(rules.words_key, names[root])),
@@ -1698,7 +1698,7 @@ def load_amounts(s: Session, user: User, start, end) -> Sequence[Row]:
     today = users.today_for(user)
 
     def read():
-        of = {held["thing"]: held for held in _by_names(s, user, things.SUBSTANCE).values() if held["live"]}
+        of = {held["thing"]: held for held in _by_names(s, user, things.SUBSTANCE, today).values() if held["live"]}
         return [{**row, "called": _CALLED.get(row["kind"], row["kind"]), "names": of[row["thing"]]["names"],
                  "in_food": of[row["thing"]]["in_food"], "as_said": None if row["said_value"] is None else holding.sent(
                      row["said_value"], row["said_unit"], row["said_per"], of_food=row["kind"] == FoodEntry.public_kind)}
@@ -1707,7 +1707,7 @@ def load_amounts(s: Session, user: User, start, end) -> Sequence[Row]:
 
 
 def alike_amounts(s: Session, user: User, today: date) -> list[Alike]:
-    of, out = _by_names(s, user, things.SUBSTANCE), []
+    of, out = _by_names(s, user, things.SUBSTANCE, today), []
     for model in amounts.ENTRIES:
         for one in _sorts(s, select(model.date.label("on"), model.id, Amount.thing_id, Amount.source, _there(Amount.value).label(
                 "value")).join(Amount, and_(Amount.user_id == model.user_id, getattr(Amount, link(model)) == model.id)).where(
@@ -1722,7 +1722,7 @@ def alike_amounts(s: Session, user: User, today: date) -> list[Alike]:
 def _alike_counts(s: Session, user: User, today: date) -> list[Alike]:
     """The same of the counts that are amounts (amounts.counted), one for each thing."""
     every, by = {thing.id: thing for thing in s.scalars(select(Thing).where(Thing.user_id == user.id))}, {}
-    of = {held["thing"]: held for held in _by_names(s, user, things.SUBSTANCE).values() if held["live"]}
+    of = {held["thing"]: held for held in _by_names(s, user, things.SUBSTANCE, today).values() if held["live"]}
     for row in amounts.counted(s, user, None, None, today, every, things.roots(s, user.id)):
         if row["thing"] in of:
             by.setdefault(row["thing"], []).append(row)
@@ -1737,7 +1737,7 @@ def load_taken(s: Session, user: User, start, end, today: date | None = None) ->
     today = today or users.today_for(user)
 
     def read():
-        of = _by_names(s, user, things.OWN)
+        of = _by_names(s, user, things.OWN, today)
         return [{"date": on, "id": at, "how_many": count, "form": form, "notes": notes or None, **of[thing_id]}
                 for at, on, thing_id, count, form, notes in s.execute(select(
                     Tally.id, Tally.date, Tally.thing_id, Tally.value, Tally.word, Tally.notes).where(
@@ -1746,7 +1746,7 @@ def load_taken(s: Session, user: User, start, end, today: date | None = None) ->
 
 
 def alike_taken(s: Session, user: User, today: date) -> list[Alike]:
-    of = _by_names(s, user, things.OWN)
+    of = _by_names(s, user, things.OWN, today)
     found = _sorts(s, select(Tally.date.label("on"), Tally.id, Tally.thing_id, Tally.word.label("form"), _there(func.nullif(
         Tally.notes, "")).label("notes")).where(*_live(Tally, user)), today, how_many=1)
     for one in found:
@@ -1806,7 +1806,7 @@ def _one_thing(name: str, why: str, total: str, query: Query, alone: tuple[str, 
 def days_of_one(s: Session, user: User, query: Query) -> tuple[set[date], days.Counted] | None:
     """Area.of_one of what is held: amounts.by_day says which days count. From food too, where the person tracks it there or the query
     asks for food by its kind."""
-    of = {held["thing"]: (at, held) for at, held in _by_names(s, user, things.SUBSTANCE).items() if held["live"]}
+    of = {held["thing"]: (at, held) for at, held in _by_names(s, user, things.SUBSTANCE, query.today).items() if held["live"]}
     asked = [of[name] for name in query.filters.get("name", ()) if name in of]
     if len(asked) != 1:
         return None
