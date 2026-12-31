@@ -4,10 +4,12 @@ in-process clients only."""
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import select
 
 from app import db
 from app.models import User
 from app.services import amounts, edit_entry, set_goal, things
+from app.thing_store import Tally
 from tests.signed_in import text
 from tests.test_a_pill_on_a_card import one, taken
 from tests.test_cards import ago, chat, food  # noqa: F401 - chat is a fixture
@@ -97,6 +99,16 @@ def test_an_amount_nobody_knows_is_no_sign_that_a_food_can_hold_it(chat):
     assert "error" not in chat.said, chat.said
     eat(chat)
     assert "Yorbine" not in str(chat.said) and rows(chat.uid)["Yorbine"].counts == ""
+
+
+def test_a_sign_dated_after_today_counts_from_today(chat):
+    """A person who flies west can have an entry of tomorrow. It shows today that a food can hold the thing."""
+    aim(chat, "Yorbine", low="400 IU")
+    chat.send(**taken("Yorb pill", 1, holds=[one("Yorbine", 200, "IU")]))
+    with db.session_scope() as s:
+        s.scalars(select(Tally).where(Tally.user_id == chat.uid)).one().date = DAY + timedelta(days=1)
+    eat(chat)
+    assert "Yorbine is not known for Roti" in str(chat.said) and rows(chat.uid)["Yorbine"].days[-1].torn
 
 
 def test_pills_only_still_wins(chat):
