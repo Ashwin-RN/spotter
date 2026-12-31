@@ -1,0 +1,92 @@
+/* What a look in a person's own words can put on a card, beside the names of cards/places.css: app/own_look_card.py hands a card the parts its look
+   asks for, each by the name in the comment over it, and gives the values for the names a part reads. No look writes a rule. A part never fades,
+   uncovers or hides a word, and never gives a sign another shape. */
+
+/* room for a shadow. It falls inside the card's frame */
+.places { padding: 0 var(--shade-right) var(--shade-under) 0; }
+.places .panel + .panel { margin-top: calc(6px + var(--shade-under)); }
+
+/* bar with an edge. The edge stands outside it, so the bar stays whole */
+.places :is(.meter, .as-long) { box-sizing: content-box; }
+.places .as-long { max-width: calc(100% - 2 * var(--bar-edge)); }
+
+/* sets with an edge. Outside too */
+.places .done { box-sizing: content-box; }
+
+/* pattern of lines */
+.places .panel { background-image: repeating-linear-gradient(180deg, transparent 0 calc(var(--pattern-gap) - 1px), var(--pattern-colour) calc(var(--pattern-gap) - 1px) var(--pattern-gap)); }
+
+/* pattern of dots */
+.places .panel { background-image: radial-gradient(var(--pattern-colour) 1px, transparent 1.5px); background-size: var(--pattern-gap) var(--pattern-gap); }
+
+/* pattern of grid */
+.places .panel { background-image: repeating-linear-gradient(180deg, transparent 0 calc(var(--pattern-gap) - 1px), var(--pattern-colour) calc(var(--pattern-gap) - 1px) var(--pattern-gap)), repeating-linear-gradient(90deg, transparent 0 calc(var(--pattern-gap) - 1px), var(--pattern-colour) calc(var(--pattern-gap) - 1px) var(--pattern-gap)); }
+
+/* letters with tails. Spotter's own are all capitals and end on their line. Any other kind has tails, as in "kg", so the large figure gets room. They are wider too, so the names of days stand further apart */
+.places [data-place="answer"]:not(.wraps) { line-height: 1.16; }
+.places .mark-names > span { padding: 0 2px; }
+
+/* compared of another size */
+.places [data-place="compared"] { line-height: 1.25; }
+
+/* note */
+.places .aside { font-weight: var(--note-bold, inherit); font-style: var(--note-italic, inherit); text-transform: var(--note-capitals, inherit); letter-spacing: var(--note-spacing, inherit); line-height: 1.3; }
+
+/* label */
+.places :is(.label, .last, .two-ends, .mark-names, .goal-key, .sets small, .periods > button, [data-place="next"]) { font-weight: var(--label-bold, inherit); font-style: var(--label-italic, inherit); text-transform: var(--label-capitals, inherit); letter-spacing: var(--label-spacing, inherit); line-height: 1.3; }
+
+/* line with no dots */
+.places .marks { display: none; }
+
+/* food as a number */
+.places .count > .reach { display: none; }
+
+/* line as a number. Its signs go with it. A day's own figure in a week, told by a touch on the graph, stands in words then */
+.places :is(.plotted, .mark-names), .places .goal-key::before { display: none; }
+.places .by-mark { display: grid; }
+.places .two-ends { justify-content: space-between; }
+.places .two-ends > span { transform: none !important; }
+
+/* a drawing. Each stands in a place kept free for it, ::before and ::after of a card and ::before of a bar */
+.places .panel { position: relative; isolation: isolate; }
+
+/* band */
+.places .panel:first-child::before { content: ""; display: block; height: var(--band-height); margin: -16px calc(-1 * var(--card-side)) 14px; border-radius: var(--band-corners) var(--band-corners) 0 0; background: var(--band-art) center / cover no-repeat; }
+
+/* margin */
+.places .panel::before { content: ""; position: absolute; z-index: -1; left: 14px; top: 0; bottom: 0; width: 2px; background: var(--margin-colour); }
+.places .panel { padding-left: 32px; }
+
+/* corner */
+.places .panel:has([data-place="name"], .heading):not(:has(.take-off))::after { content: ""; position: absolute; right: 14px; top: 20px; width: 18px; height: 18px; background: var(--corner-art) center / contain no-repeat; }
+.places .panel :is([data-place="name"], .heading) { padding-right: 28px; }
+
+/* corner that blinks */
+@media (prefers-reduced-motion: no-preference) { .places .panel::after { animation: own-blink var(--corner-beats) steps(2) var(--corner-turns); } }
+@keyframes own-blink { to { opacity: .35; } }
+
+/* runner. Never on a day that is over or not whole, where the stripes and the torn end stand. --share: how much of the bar is filled */
+.places .first > .meter:not(.full):not(:has(.torn))::before { content: ""; position: absolute; z-index: 1; left: min(calc(var(--share) * 100% + 3px), calc(100% - 26px)); top: calc(50% - 8px); width: 16px; height: 16px; background: var(--runner-art) 0 0 / calc(16px * var(--runner-frames)) 16px no-repeat; }
+
+/* runner that runs */
+@media (prefers-reduced-motion: no-preference) { .places .first > .meter:not(.full):not(:has(.torn))::before { animation: own-run var(--runner-beats) steps(var(--runner-frames)) var(--runner-turns); } }
+@keyframes own-run { to { background-position: calc(-16px * var(--runner-frames)) 0; } }
+
+/* answer: slide */
+@media (prefers-reduced-motion: no-preference) { .places [data-place="answer"] { animation: own-slide var(--movement-pace) ease-out backwards; } }
+@keyframes own-slide { from { transform: translateY(8px); } }
+
+/* answer: pop */
+@media (prefers-reduced-motion: no-preference) { .places [data-place="answer"] { transform-origin: 0 100%; animation: own-pop var(--movement-pace) ease-out backwards; } }
+@keyframes own-pop { from { transform: scale(.9); } }
+
+/* picture: still */
+.places :is(.plotted:not(.glides) > svg, .meter) { animation: none; }
+
+/* picture: draw */
+@media (prefers-reduced-motion: no-preference) { .places :is(.plotted:not(.glides) > svg, .meter) { animation: own-draw var(--movement-pace) ease-out backwards; } }
+@keyframes own-draw { from { clip-path: inset(-20px 100% -20px -20px); } to { clip-path: inset(-20px); } }
+
+/* picture: rise */
+@media (prefers-reduced-motion: no-preference) { .places :is(.plotted:not(.glides) > svg, .meter) { animation: own-rise var(--movement-pace) ease-out backwards; } }
+@keyframes own-rise { from { clip-path: inset(100% -20px -20px -20px); } to { clip-path: inset(-20px); } }

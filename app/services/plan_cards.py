@@ -31,7 +31,7 @@ def of(user_id: int, function: str, out: dict, started_at: datetime | None) -> d
             user = s.get(User, user_id)
             if user is None:
                 return None
-            look, today = looks.of(s, user_id), users.today_for(user, started_at)
+            look, today = looks.worn(s, user_id), users.today_for(user, started_at)
             if not look.draws("log"):
                 return cards.NOTHING
             common.own(s, user_id)

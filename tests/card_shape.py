@@ -114,6 +114,13 @@ def faults(card, today=date(2026, 12, 30)):
                 if one["adds"] and "names" not in one and (none[:1] == [0] or none[-1:] == [len(every) - 1]): out.append(f"{at}: an empty mark at an end")
                 if (len(none) - len(in_breaks) + len(one.get("torn", [])) if one["adds"] else 0) - sum(int(words.split()[0]) for words in one.get("gaps", [])) not in ((0, 1) if one.get("going") and none[-1:] == [len(every) - 1] else (0,)): out.append(f"{at}: the gaps do not add up")
                 if one.get("each") not in EACH or one.get("by") and one["each"] == "day": out.append(f"{at}: what each mark is of")
+                signs, marks = {"targets", "torn", "going", "names"} & set(one), len(every)
+                if signs and one.get("each") != "day": out.append(f"{at}: the signs of a day on a line by the {one.get('each')}")
+                if signs and marks > 1 and apart != {1}: out.append(f"{at}: the signs of a day on marks {sorted(apart)} days apart")
+                if "targets" in one and (len(one["targets"]) != marks or any(aim is not None and (len(aim) != 2 or aim[1] not in ("reach", "under")) for aim in one["targets"])): out.append(f"{at}: a target for each mark")
+                if "torn" in one and (not one["torn"] or one["torn"] != sorted(set(one["torn"])) or any(not 0 <= i < marks or one["points"][i][1] is None for i in one["torn"])): out.append(f"{at}: torn marks")
+                if "going" in one and (one["going"] is not True or every[-1] != today): out.append(f"{at}: a mark that goes on, and it is not today's")
+                if "names" in one and (marks > 7 or one["names"] != [day.strftime("%a") for day in every[:-1]] + ["Today" if every[-1] == today else every[-1].strftime("%a")]): out.append(f"{at}: the names of the marks")
                 if any(set(b) != {"after", "words"} or not 0 <= b["after"] < len(one["points"]) for b in one["breaks"]): out.append(f"{at}: breaks")
                 if any(not one["low"] <= n <= one["high"] for n in [p[1] for p in held] + ([one["goal"]["number"]] if "goal" in one else [])): out.append(f"{at}: outside low and high")
                 for plan in one.get("plans", []):

@@ -4,6 +4,9 @@ is, and the colours that 1 colour makes. Pure: app/services/looks.py reads and k
 Look       a person's choices, each the word it is kept by or the standard one. STANDARD: nobody's choice, today's look.
            asked(data) -> (values, errors): what a call changes, by field, as it is kept, None for the standard choice.
            sent(): what a card is handed beside its figures, {} for the standard look.
+           own: what a look in the person's own words comes to on a card (app/own_look_card.py), where they have one and it is asked for
+           (looks.worn). It wins over the colour, the chart and the size: those are how a card looks. What is left out, what leads and
+           when a card comes say what is drawn, and hold.
 of(rows, follows)
            the look of what is kept, {field: answer}. A word that is no longer a choice reads as the standard one, and a thing they no
            longer follow is passed over.
@@ -37,6 +40,7 @@ class Look(NamedTuple):
     size: str = "full"
     cards: str = "always"
     follows: Mapping[str, str] = FOOD
+    own: dict | None = None
 
     @property
     def standard(self) -> bool:
@@ -66,6 +70,8 @@ class Look(NamedTuple):
         return card in DRAWS[self.cards]
 
     def sent(self) -> dict:
+        if self.own is not None:
+            return self.own
         return {**({"names": names(self.colour)} if self.colour else {}), **({"chart": self.chart} if self.chart != STANDARD.chart else {})}
 
     def asked(self, data: Mapping) -> tuple[dict[str, str | None], list[dict]]:

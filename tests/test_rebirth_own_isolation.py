@@ -157,6 +157,7 @@ def mcp_cases(w: World) -> dict:
         "save_program": [{"name": "A plan", "start_on": "2026-12-21", "blocks": [{"routine": "B Day"}]}],
         "get_routines": [{}],
         "what_is_logged": [{}],
+        "set_look": [{"lead": "protein"}, {"lead": B_LIFT}, {"hide": [B_WORDS]}],
         "get_data": [{"area": "lift_sets", "filters": {"exercise": B_LIFT}},
                      {"area": "lift_sets", "filters": {"exercise": B_WORDS}},
                      {"area": "lift_sets", "filters": {"family": B_LIFT}},

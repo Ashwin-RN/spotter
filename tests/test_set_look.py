@@ -45,8 +45,8 @@ def test_a_choice_that_is_none_is_refused_in_words(send):
     assert "dial" in out["fix"] and "bar" in out["fix"] and card == {"nothing": True}
 
 
-@pytest.mark.parametrize("cards, left", [("always", {"write_log", "edit_entry", "get_figures", "set_look"}),
-                                         ("questions", {"get_figures", "set_look"}), ("never", {"set_look"})])
+@pytest.mark.parametrize("cards, left", [("always", {"write_log", "edit_entry", "get_figures", "set_look", "read_log", "set_goal", "save_routine"}),
+                                         ("questions", {"get_figures", "read_log", "set_look"}), ("never", {"set_look"})])
 def test_a_person_who_wants_no_card_of_a_sort_is_given_the_list_without_it(send, cards, left):
     said(send, cards=cards)
     assert with_a_card(send) == left

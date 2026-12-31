@@ -83,7 +83,7 @@ def of(user_id: int, function: str, out: dict, started_at: datetime) -> dict | N
             user = s.get(User, user_id)
             if user is None:
                 return None
-            look = looks.of(s, user_id)
+            look = looks.worn(s, user_id)
             card = _Card(s, user, function, out, started_at, look).drawn() if look.draws("log") else None
             return {"card": worded(card)} if card else NOTHING
     except Exception as error:  # noqa: BLE001 - the entry is saved: no answer fails for its card
@@ -114,9 +114,9 @@ def _line(mark: str, name: str, words: str = "", figure: str = "") -> dict:
 
 
 def worded(card):
-    """The words of a card as they stand on it: by stops, and with no full stop at the end of a line, which has its own."""
+    """The words of a card as they stand on it: by stops, and with no full stop at the end of a line, which has its own. Its look is no words."""
     if isinstance(card, dict):
-        return {key: worded(value) for key, value in card.items()}
+        return {key: value if key == "look" else worded(value) for key, value in card.items()}
     if isinstance(card, list | tuple):
         return [worded(value) for value in card]
     return re.sub(r"(?<!\.)\.$", "", stops(card)) if isinstance(card, str) else card

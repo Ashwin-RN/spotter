@@ -221,7 +221,7 @@ def test_the_tie_test_every_table_and_every_column_is_read_or_named():
 
 def test_every_area_has_its_count_field_and_every_field_its_totals_among_the_seven():
     assert list(AREAS) == ["lift_sets", "lift_sessions", "cardio", "climbs", "weigh_ins", "measurements", "food", "saved_foods",
-                           "days", "days_said", "events", "numbers", "amounts", "taken", "things"]
+                           "days", "days_said", "events", "numbers", "amounts", "taken", "things", "looks"]
     for area in AREAS.values():
         names = [f.name for f in area.fields]
         assert area.count_field in names and len(set(names)) == len(names), area.name
@@ -507,7 +507,7 @@ def test_deleted_entries_are_left_out_of_every_row_total_count_filled_and_entrie
     counts = {a["area"]: a["entries"] for a in logged["areas"]}
     assert counts == {"lift_sets": 1, "lift_sessions": 1, "cardio": 0, "climbs": 0, "weigh_ins": 1, "measurements": 0, "food": 1,
                       "saved_foods": 1, "days": 1, "days_said": 0, "events": 0, "numbers": 0, "amounts": 0, "taken": 0,
-                      "things": 0}
+                      "things": 0, "looks": 0}
     assert field_row(area_of(logged, "food"), "kcal")[-1] == 1
     assert area_of(logged, "lift_sets")["names"] == {"exercise": ["Bench Press"], "family": ["Bench Press"],
                                                      "category": ["push"], "region": ["upper"],
@@ -569,7 +569,7 @@ def test_the_exercises_filter_keeps_whole_sessions(person):
 ERRORS = [
     ({"area": "lifts"}, ("invalid_field", "area 'lifts' is not an area Spotter reads.",
                          "Use one of: lift_sets, lift_sessions, cardio, climbs, weigh_ins, measurements, food, saved_foods, "
-                         "days, days_said, events, numbers, amounts, taken, things. The nearest is lift_sets.")),
+                         "days, days_said, events, numbers, amounts, taken, things, looks. The nearest is lift_sets.")),
     ({"area": "   "}, ("missing_field", "area is missing.", "Give area, as what_is_logged names it.")),
     ({"area": "lift_sets", "fields": []}, ("invalid_field", "fields holds no fields.",
                                            "Name at least one field, or leave fields out for every field.")),
@@ -1207,7 +1207,7 @@ def test_the_statements_do_not_grow_with_the_rows(make_user):
         whole = {"from_date": FLOOR}
         counts[n] = {area: statements_of(lambda: data(uid, area=area, **whole)) for area in data_service.AREAS}
         counts[n] |= {f"{area} by week": statements_of(lambda: data(uid, area=area, group_by=["week"], **whole))
-                      for area in data_service.AREAS if area not in ("saved_foods", "things")}
+                      for area in data_service.AREAS if area not in ("saved_foods", "things", "looks")}
         counts[n]["what_is_logged"] = statements_of(lambda: services.what_is_logged(uid))
     # Only the reads that carry the lift goal grow, and by at most one statement a 500 sessions on each of
     # lifts.history's two selectinload levels: never one a row.
@@ -1233,7 +1233,7 @@ def test_every_text_passes_its_surface(person, make_user):
     texts = [services.what_is_logged(person)["summary"], services.what_is_logged(make_user().id)["summary"],
              data_service.SIZE_NOTE, data_service.EMPTY_NOTE]
     for area in data_service.AREAS:
-        for q in ({}, {"group_by": ["week"]} if area not in ("saved_foods", "things") else {}, {"limit": 1},
+        for q in ({}, {"group_by": ["week"]} if area not in ("saved_foods", "things", "looks") else {}, {"limit": 1},
                   {"from_date": ago(200).isoformat(), "to_date": ago(150).isoformat()}):
             answer = data(person, area=area, **q)
             texts += [answer["summary"], answer.get("note") or "", answer.get("range_note") or ""]

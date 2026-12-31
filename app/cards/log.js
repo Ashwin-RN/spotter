@@ -9,7 +9,7 @@ const root = document.getElementById('root');
 
 const waiting = new Map();
 let count = 0;
-// The card cannot know the app's address, and says nothing private: that it is there, and how tall it is.
+// The card cannot know the app's address. It says that it is there, how tall it is, and what of a person's own look had no room on it.
 const post = message => parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
 const notify = (method, params = {}) => post({ method, params });
 const request = (method, params) => new Promise((ok, no) => { waiting.set(++count, { ok, no }); post({ id: count, method, params }); });
@@ -57,11 +57,19 @@ let tall = 0, broad = 0;
 /** Fits the card to its width and asks for its height. Called on a draw too: a frame that is off the screen is told of no change. */
 function size() {
   const { width } = root.getBoundingClientRect();
-  if (width !== broad) { broad = width; places.fit(root); }
+  if (width !== broad) { broad = width; tell(wears.fit(root)); }
   const height = Math.ceil(root.getBoundingClientRect().height);
   if (height && height !== tall) notify('ui/notifications/size-changed', { height: tall = height });
+}
+
+let hears = false, told = '';
+/** Tells the assistant what went of the person's own look, so that it can mend the look: it sees no card. */
+function tell({ left, why } = { left: [] }) {
+  const words = left.length ? `The person's own look was not drawn whole on this card. Left off: ${left.join(', ')}. Why: ${why.slice(0, 4).join('. ')}.` : '';
+  if (hears && words && words !== told) request('ui/update-model-context', { content: [{ type: 'text', text: words }] }).catch(() => {});
+  told = words;
 }
 new ResizeObserver(size).observe(root);
 addEventListener('message', hear);
 request('ui/initialize', { appInfo: { name: 'Spotter', version: '1' }, appCapabilities: { availableDisplayModes: ['inline'] }, protocolVersion: '2026-01-26' })
-  .then(() => notify('ui/notifications/initialized'), () => {});
+  .then(app => { hears = !!app?.hostCapabilities?.updateModelContext; notify('ui/notifications/initialized'); }, () => {});

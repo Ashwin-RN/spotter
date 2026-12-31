@@ -53,8 +53,9 @@ from app.fitness_store import (
     ActivityCardio as CardioEntry, ActivityClimb as Climb, ActivitySession as LiftSession, ActivitySet as LiftSet,
     FoodLog as FoodEntry, FoodSaved as SavedFood, PlanGoal as Goal,
 )
+from app.look_store import PersonLook
 from app.models import FOOD_SOURCES, MEALS, Exercise, UsdaFood, User
-from app.services import amounts, body, days, happened, holding, taken, things, tracked
+from app.services import amounts, body, days, happened, holding, own_looks, taken, things, tracked
 from app.services.common import own
 from app.services.goals import DAILY_AMOUNTS, KINDS as GOALS, KINDS_NOW
 from app.thing_store import Amount, Tally, Thing, link
@@ -1867,8 +1868,32 @@ def _followed(value):
     return one_of("followed", "word for it", tracked.FOLLOW)(str(value).lower() if isinstance(value, bool) else value)
 
 
+# ---------------------------------------------------------------- a look in a person's own words (app/own_look.py)
+
+def load_looks(s: Session, user: User, start, end) -> Sequence[Row]:
+    """Every look they have, whatever the range, as it was sent: one that Spotter can no longer wear or read too."""
+    today, zone = users.today_for(user), users.zone_for(user.time_zone)
+
+    def read():
+        at = s.scalar(select(PersonLook.at).where(PersonLook.user_id == user.id))
+        return [{"date": at.astimezone(zone).date(), "which": which, "look": text} for which, text in own_looks.kept(s, user.id)]
+    return kept(s, user, today, ("looks",), read)
+
+
+LOOKS = Area(
+    "looks", "A look of cards and pages in the person's own words, as it was sent.", ("look", "looks"), "looks", ("person_look",),
+    load_looks, (
+        Field("date", "The day they were last changed or shown.", None, None, True, (), False, False, ("person_look.at",), _at("date")),
+        Field("which", "now: the one that is on. before: the one before it. example: the one last shown.", None, None, False, (), True,
+              True, (), _at("which"), match=one_of("which", "look", tuple(own_looks.WHICH.values()))),
+        Field("look", "What set_look takes as own, as JSON. {} is Spotter's own look.", None, None, True, (), False, False,
+              tuple(f"person_look.{column_}" for column_ in own_looks.WHICH), _at("look")),
+        Field("looks", "One for each: count it.", "count", None, False, (), False, False, (), _one)),
+    groups=(), ranged=False, order=())  # as own_looks gives them: now, before, example
+
+
 AREAS: dict[str, Area] = {a.name: a for a in (LIFT_SETS, LIFT_SESSIONS, CARDIO, CLIMBS, WEIGH_INS, MEASUREMENTS, FOOD,
-                                               SAVED_FOODS, DAYS, _days_said(), *_happened(), *_things())}
+                                               SAVED_FOODS, DAYS, _days_said(), *_happened(), *_things(), LOOKS)}
 
 
 _ENTRY = ("user_id", "dedupe_key", "logged_by", "created_at", "updated_at", "deleted_at")
@@ -1890,6 +1915,7 @@ INTERNAL_COLUMNS: dict[str, tuple[str, ...]] = {
     "thing": ("user_id", "same_as", "revision", "created_at", "updated_at", "deleted_at"),
     "thing_name": ("id", "user_id", "thing_id", "sort", "name_key", "created_at"),
     "amount": ("id", "user_id", "thing_id", *HOLDERS.values(), "created_at"),
+    "person_look": ("id", "user_id", "rules"),  # 0045
     # A saved meal's items: find_food and the Foods page show them (macros-and-asking.md).
     "food_saved": ("user_id", "name_key", "created_at", "updated_at", "deleted_at", "items", "revision"),
     # A person's own exercise (Stage 9, 0031): whose it is, what its sets record, the shared one it is a kind of, its

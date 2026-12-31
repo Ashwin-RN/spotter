@@ -346,6 +346,8 @@ def _row(id_: str, name: str, unit: str, say: Callable[[float], str], was: whole
     said = with_name(left["words"], name, unit)
     if there and not less:
         return Followed(row, {"kind": "stands", "words": f"{name} {targets.WORD} reached"})
+    if not apart:  # nothing under it, nothing over it and nothing left
+        return Followed(row, {"kind": "stands" if over else "left", "words": _capital(f"{with_name('', name, unit)} on the {targets.WORD} {over or 'today'}".strip())})
     if past:
         return Followed(row, {"kind": "over", "words": _capital(f"{said} over {f'the {targets.WORD} {over}' if over == THAT_DAY else 'today'}")})
     return Followed(row, {"kind": "stands", "words": _capital(f"{said} under the {targets.WORD} {over}")} if over else

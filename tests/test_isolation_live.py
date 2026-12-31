@@ -280,6 +280,8 @@ def fill(p: Person, owner, monkeypatch) -> None:
         s.flush()
         for row, told in ((pill, n(210)), (taken, n(211)), (s.get(fitness_store.FoodSaved, p.at("saved_food")), n(212))):
             assert amounts.first(s, row, [amounts.Told(f"{w}zorbium", "label", told, f"{w}drops")])[1] is None
+    drawn = {"art": {w: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><circle r="4"/></svg>'}, "drawings": [{"place": "corner", "art": w}]}
+    assert services.set_look(p.id, {"own": drawn, "keep": True}, "claude")["own"] == drawn  # a look in their own words: no function gives it yet
     p.held["code_program"] = p.say("delete_entry", **p.entry("program"))["confirm"]
     p.held["cursor"] = p.say("get_data", area="weigh_ins", limit=1)["more"]
     p.held["view"] = p.say("get_figures", show=[f"{w}press"], over="all")["links"]["view"]
@@ -656,6 +658,7 @@ CALLS = {
     "save_program": lambda b: [{"name": f"{b.word}program", "revision": b.revision("program"), "blocks": [
         {"weeks": 3, "days": [{"weekday": "friday", "routine": f"{b.word}routinelive"}]}]}],
     "get_routines": lambda b: [{}],
+    "set_look": lambda b: [{"lead": "protein", "keep": True}],
     "what_is_logged": lambda b: [{}],
     "get_data": lambda b: [{"area": area} for area in AREAS]
         + [{"area": "weigh_ins", "limit": 1, "cursor": b.held["cursor"]},
@@ -667,7 +670,7 @@ CALLS = {
 }
 CALLS |= {"write_log": CALLS["log"], "read_log": CALLS["get_log"]}  # their names in the list; the older ones still answer
 WRITES = "log write_log set_goal update_settings edit_entry restore_entry delete_entry save_food import_entries send_feedback " \
-         "save_routine save_program".split()
+         "save_routine save_program set_look".split()
 
 
 def go(path: str, own: str | None = None, *, query: dict | None = None, **form) -> tuple:

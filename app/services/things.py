@@ -6,8 +6,9 @@ make      a new thing, or a deleted one of that name brought back as it was.
 add_name  one more name for a thing. rename: it goes by another one, and the old one stays its own.
 follow    whether it is added up: no, from what is taken, or from food too.
 word_for_one   the person's word for one of what they take, such as scoop, from now on. What was logged before keeps its own.
-join      one thing is read as another from now on, and separate undoes it. It sets same_as and nothing else: no entry, amount or
-          name is changed, so nothing is lost by either.
+join      one thing is read as another from now on, and separate undoes it. It sets same_as and nothing else here. What a join tells
+          of earlier entries is amounts.fill's, and they keep it once the two are separate.
+joined_to   a thing and all that was joined to it.
 in_use    why a thing cannot be deleted. delete: it is out of use. Its names stay its own, so making one of that name brings it back.
 follow_named  what a pill is named for is followed from what is taken, unless the person stopped that once.
 twice     two of some things that are read as one: nothing that is not deleted ever has a figure for each. The writer, a join, an undo
@@ -108,6 +109,12 @@ def roots(s, user_id: int) -> dict[int, int]:
     """{each of a person's things: the one it is read as}, by their ids."""
     links = _links(s, user_id)
     return {thing_id: _chain(links, thing_id)[-1] for thing_id in links}
+
+
+def joined_to(s, thing: Thing) -> list[int]:
+    """A thing and each that was joined to it, straight or through another, by their ids: before any join of its own."""
+    links = _links(s, thing.user_id)
+    return [each for each in links if thing.id in _chain(links, each)]
 
 
 def names_of(s, user_id: int) -> dict[int, list[str]]:

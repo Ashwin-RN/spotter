@@ -196,7 +196,7 @@ def test_every_table_the_person_owns_has_a_file():
         "day_fact", "target_change", "question_asked",  # export.SAID_FILES and questions_asked.csv (0036)
         "person_want",  # your_answers.csv, there when a question was asked (0039)
         "question_choice",  # account.csv's suggest_questions, there while it is off
-        "thing", "thing_name", "amount"}  # things.csv, taken.csv and amounts.csv, there when the person has a thing (0044)
+        "thing", "thing_name", "amount", "person_look"}  # things.csv, taken.csv and amounts.csv, there when the person has a thing (0044)
     # The call log holds no content. A write's key is Spotter's own plumbing, kept 24 hours (idempotency.md). The
     # record of the person's choices is not in the zip either: the Privacy text says so (consent-and-policy.md).
     # Receipts and unconfirmed proposals are private operational state. Assert their exclusion.

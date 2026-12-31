@@ -312,7 +312,7 @@ def test_a_day_that_is_not_whole_is_not_held_against_its_target_in_a_row_or_a_ba
     eat(chat, 2, 900)
     said_of(chat, 2, "part")
     eat(chat, 0, 500)
-    rows = {row["name"]: row for row in part(chat, days=7)["compared"]}
+    rows = {row["name"]: row for row in part(chat, days=7)["compared"] if "now" in row}
     assert rows["16 Dec"]["stands"] == "reached" and not {"target", "stands"} & {*rows["15 Dec"], *rows["17 Dec"]}
     assert rows["15 Dec"]["now"]["note"] == "Only part logged" and rows["17 Dec"]["now"]["words"] == "500 kcal so far"
 
@@ -829,3 +829,51 @@ def test_the_card_of_every_answer_has_the_day_its_call_began_on(ask, switched, m
     sent("get_figures", show=["calories", "weight", "goals"], over="1w")
     assert seen.keys() == mcp_server.CARDS.keys() and all("card" in one for one, _ in seen.values())
     assert [name for name, (one, other) in seen.items() if one != other] == []
+
+
+# ================================================================ how often the target was met, however few the days
+
+def test_on_how_many_days_the_target_was_met_is_said_with_too_few_for_an_average_too(chat):
+    before(chat, calorie_target_kcal=2200)
+    for n, kcal in ((3, 2131), (2, 2244), (1, 2657), (0, 1200)):
+        eat(chat, n, kcal)
+    one = part(chat, days=4)
+    assert (one["name"], one["answer"]["words"]) == ("Calories, 14 to 17 Dec", "4 days logged")
+    assert one["compared"][0] == {"kind": "target", "words": "Target met on 1 of 3 days"}
+    assert [(row["name"], row["now"]["words"]) for row in one["compared"][1:]] == [
+        ("14 Dec", "2,131 kcal"), ("15 Dec", "2,244 kcal"), ("16 Dec", "2,657 kcal"), ("17 Dec", "1,200 kcal so far")]
+    assert words(one["next"]) == ["An average needs 4 full days, 3 so far"]
+
+
+def test_1_day_of_several_is_its_own_row_and_no_count(chat):
+    before(chat, calorie_target_kcal=2200)
+    eat(chat, 1, 2000)
+    one = part(chat, days=7)
+    assert one["answer"]["words"] == "1 of 7 days logged" and [row["name"] for row in one["compared"]] == ["16 Dec"]
+
+
+def test_days_with_no_target_and_a_miss_that_is_not_to_be_told_have_no_count(chat):
+    for n in (2, 1):
+        eat(chat, n, 2720)
+    assert "target" not in [row.get("kind") for row in part(chat, days=7)["compared"]]
+    before(chat, calorie_target_kcal=2200)
+    not_told(chat)
+    assert "target" not in [row.get("kind") for row in part(chat, days=7)["compared"]]
+
+
+# ================================================================ a day that lands on its target
+
+@pytest.mark.parametrize("thing, side, value, eaten, off, says", [
+    ("calories", "or less", 2300, (2300, 41), 1, "On the target that day"), ("fat", "or less", 70, (900, 41), 1, "Fat on the target that day"),
+    ("calories", "or less", 2300, (2300, 41), 0, "On the target"), ("protein", "or more", 130, (900, 130), 1, "Protein target reached")],
+    ids=["a past day", "a thing its unit does not name", "today", "a target to reach"])
+def test_a_day_on_its_target_is_said_to_be_on_it_and_never_as_0(chat, thing, side, value, eaten, off, says):
+    ok(looks.set_look(chat.uid, {"keep": True, "lead": thing}, "claude"))
+    chat.clock[0] -= timedelta(days=30)
+    with db.session_scope() as s:
+        targets.put(s, s.get(User, chat.uid), look.figure_of(thing), value, "web", side)
+    chat.clock[0] += timedelta(days=30)
+    eat(chat, off, *eaten, fat_g=70)
+    card = read(chat, date=ago(off))
+    assert says in texts(card["parts"][0])
+    assert not [said for said in texts(card) if said.startswith("0 ") and {"left", "under", "over"} & {*said.split()}]
