@@ -9,7 +9,7 @@
    from (web.Exits), where the back link, Cancel and Save then go. #}
 {{ rows.title("Edit " ~ kind_name, day_words, day_href) }}
 <div class="board one">
-<section class="panel"><h2 class="sr">What it holds</h2>
+<section class="panel" aria-labelledby="entry-title"><h2 class="sr" id="entry-title">What it holds</h2>
   {% if kind == "food_entry" %}
   <p class="small">This number is {% for words in whose(entry) %}<span class="tag tag-{{ entry.source if loop.first else "estimate" }}">{{ words }}</span>{{ " " if not loop.last }}{% endfor %}. If you change the kcal, it becomes a number you said.</p>
   {% if entry.source == "usda" %}{{ parts.usda_line() }}{% endif %}

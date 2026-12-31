@@ -6,7 +6,7 @@
 {% block main %}
 {{ rows.title("Delete my account") }}
 <div class="board one">
-<section class="panel"><h2>This cannot be undone.</h2>
+<section class="panel" aria-labelledby="delete-title"><h2 id="delete-title">This cannot be undone.</h2>
   <p class="note">Everything below is deleted, deleted entries included.</p>
   <ul>
     {% for label, count in counts %}

@@ -10,7 +10,7 @@
    hidden updated_at is the food's, as this page drew it: a form older than the food's last change is refused. #}
 {{ rows.title("Edit " ~ food.name, "Foods", "/foods") }}
 <div class="board one">
-<section class="panel"><h2 class="sr">What it holds</h2>
+<section class="panel" aria-labelledby="food-title"><h2 class="sr" id="food-title">What it holds</h2>
   <p class="small">What you logged before keeps its kcal: a change here applies from now on.</p>
   {% if food.estimated %}<p class="small">This number is <span class="tag tag-estimate">estimate</span>. If you change the kcal, it becomes a number you said.</p>
   {% endif %}  <form class="stack" method="post" action="/foods/{{ food.id }}/edit">

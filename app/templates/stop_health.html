@@ -7,12 +7,12 @@
 {% block main %}
 {{ rows.title("Stop keeping my health data") }}
 <div class="board one">
-<section class="panel"><p>Download your data first: Export my data.</p>
+<section class="panel" aria-labelledby="stop-title"><p>Download your data first: Export my data.</p>
   <form method="post" action="/settings/export">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="form-actions"><button class="secondary">Export my data</button></div>
   </form>
-  <h2>Then erase your health log?</h2>
+  <h2 id="stop-title">Then erase your health log?</h2>
   <p>This cannot be undone. It erases every entry, goal, target, saved food and routine,
     your program, what you want of Spotter, your edit history and your feedback. Logging stops, on these pages and through your assistant, until
     you agree again. Your sign-in, time zone, units and the record of your choices stay.</p>

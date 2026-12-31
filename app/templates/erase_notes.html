@@ -6,7 +6,7 @@
 {% block main %}
 {{ rows.title("Erase all your notes?") }}
 <div class="board one">
-<section class="panel"><h2>Every note goes for good, with its history and the deleted ones.</h2>
+<section class="panel" aria-labelledby="erase-title"><h2 id="erase-title">Every note goes for good, with its history and the deleted ones.</h2>
   <p class="note">Nothing brings them back. What you logged stays.</p>
   <form method="post" action="/settings/context">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
