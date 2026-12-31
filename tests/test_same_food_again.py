@@ -81,6 +81,12 @@ def test_a_figure_said_of_the_whole_is_said_of_what_there_was(send, eat):  # noq
     assert held(ok(eat({"like": was, "times": 0.5}))["ids"][0]) == [(4, "label", 8, "mg", 2)]
 
 
+def test_a_copy_is_of_the_same_meal_unless_one_is_sent(eat):
+    for n, meal in enumerate(("breakfast", "lunch", "dinner", "snack")):  # whatever the hour is now
+        was = ok(eat({**PORRIDGE, "kcal": 300 + n, "meal": meal}, date=TUESDAY))["ids"][0]
+        assert ok(eat({"like": was}))["entries"][0]["meal"] == meal
+
+
 def test_what_one_holds_that_differs_is_said_beside_it(eat, porridge):
     now = ok(eat({"like": porridge, "holds": holds(9)}))["entries"][0]
     assert now["kcal"] == 320 and held(now["id"]) == [(9, "label", 9, "mg", None)]

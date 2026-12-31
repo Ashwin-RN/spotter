@@ -289,7 +289,7 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
                           f"Use: {', '.join(entry_fields())}. source is decided by the server.")
               for k in raw if k not in entry_fields()]
     if not errors and any(common.sent(raw.get(k)) for k in ("like", "times")):
-        return _like(s, user_id, raw, where, default_meal)
+        return _like(s, user_id, raw, where)
     present = lambda k: raw.get(k) not in (None, "")  # noqa: E731
     out = {"saved_food_id": None, "servings": None, "usda_fdc_id": None, "grams": None, "estimated": False,
            **dict.fromkeys(rules.MACROS), "macros_estimated": None}
@@ -397,9 +397,9 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
     return out, []
 
 
-def _like(s, user_id: int, raw: dict, where: str, default_meal: str) -> tuple[dict | None, list[dict]]:
+def _like(s, user_id: int, raw: dict, where: str) -> tuple[dict | None, list[dict]]:
     """An entry that is some of a food logged before: every number and mark is that entry's own, by how much of it there is now, and
-    not those of a saved food as it is now. like in the answer: that entry, and how much of it."""
+    not those of a saved food as it is now. Its meal too, unless one is sent. like in the answer: that entry, and how much of it."""
     def refused(field: str, why: str, fix: str) -> tuple[None, list[dict]]:
         return None, [rules.error("invalid_field", f"{where}: {why}", f"{holding.things.WROTE_NOTHING} {fix}", field=field)]
 
@@ -428,7 +428,7 @@ def _like(s, user_id: int, raw: dict, where: str, default_meal: str) -> tuple[di
             return None, [err]
         much = now / getattr(was, size)
     out = {k: getattr(was, k) for k in ("saved_food_id", "usda_fdc_id", "estimated", "source", "macros_estimated", "description",
-                                        "portion", "kcal", *rules.MACROS, "servings", "grams")} | {"meal": default_meal, "like": (was, much)}
+                                        "meal", "portion", "kcal", *rules.MACROS, "servings", "grams")} | {"like": (was, much)}
     if much != 1:
         what = f"{formatting.show(much, 'servings')} × {was.description}"
         for field in ("kcal", *rules.MACROS):
