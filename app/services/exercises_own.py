@@ -11,6 +11,12 @@ shared lift by a guess: its bests, records, progress and goals are its own.
         shared exercise of the same kind it is a kind of, for its category, muscles and region in coverage only.
     rename(user_id, exercise, name, by="claude")
     link(user_id, exercise, linked_to, by="claude")      linked_to None takes the link off
+    set_muscles(user_id, exercise, main, also=None, given="estimate", by="claude", *, over=False)
+        The muscles an own lift works most and those that help, of Spotter's 17 (rules.works says when they count). given:
+        said, by the person, or estimate, worked out by their assistant. Without over, what is there is never written over.
+        With over and no main, nothing is known of it again. give_muscles is the same for a row that is held already.
+    undo_muscles(s, row, by)                             the last change taken back, when it was to the muscles
+    works_words(name)                                    what a lift works, as a sentence
     hide(user_id, exercise, by="claude")
         Deleted when nothing points at it (no set, cardio entry, goal, routine, note or kept version of one); else
         hidden: never matched again, its entries still read.
@@ -45,8 +51,8 @@ Package PX-B adds the ways in that make one on the person's say:
         A read: the person's own lifts by name, hidden ones too, for their pages' addresses.
     listing(user_id)
         A read for the person's own page: their own exercises (hidden ones too) with what each records, its link,
-        whether it is hidden and their names for it, their other names, the merges to offer and Spotter's names a
-        link or a name may point at.
+        whether it is hidden, what it works (a lift) and their names for it, their other names, the merges to offer and
+        Spotter's names a link or a name may point at.
 
 exercise and into: an id, or a name as written (an own exercise by its exact name; into by the person's list).
 Each write locks the account first (common.lock_user), checks the write limit, then the person's consent to change
@@ -61,13 +67,15 @@ from sqlalchemy import and_, delete, func, or_, select
 from app import db, exercises as exercise_list, fitness_store, formatting, import_store, pieces, rules
 from app.memory_store import MemoryNote
 from app.models import Exercise, ExerciseAlias
-from app.services import weight
+from app.services import things, weight
 from app.services.common import (
-    add_version, check_by, check_write_limit, exercises, keep_version, lock_user, no_account, own, row_dict,
+    add_version, check_by, check_write_limit, exercises, keep_version, lock_user, newest_version, no_account, own, row_dict,
     turn,
 )
+from app.services.lifts import _joined
 from migrations.exercise_v2 import NAME_LENGTH, RECORDS, WORDS_LENGTH
 from migrations.notebook_v1 import names, written
+from migrations.things_v1 import MUSCLES
 
 log = logging.getLogger(__name__)
 
@@ -103,13 +111,13 @@ def _item(e: Exercise, mine: rules.Own) -> dict:
             "linked_to": row.linked if row is not None else None, "hidden": bool(e.retired), "revision": e.revision}
 
 
-def _keep(s, row, kind: str, by: str, extra: dict | None = None) -> None:
+def _keep(s, row, kind: str, by: str, extra: dict | None = None, why: str = "edit") -> None:
     """The row as it stands kept as its newest version in fitness_revision (common.add_version, which drops the
     versions past the limit), and the row moved to its next revision: keep_version's way, for a row that is no entry."""
     before = row_dict(row, ("id", "user_id"))
     if extra:
         before.update(extra)
-    add_version(s, fitness_store.Revision, kind, row, before, by, "edit")
+    add_version(s, fitness_store.Revision, kind, row, before, by, why)
     turn(row)
     s.flush()
 
@@ -379,6 +387,98 @@ def link(user_id: int, exercise, linked_to, by: str = "claude") -> dict:
             else f"{row.name} is linked to no Spotter exercise now."
         return {"exercise": _item(row, mine), "summary": said}
     return _write(user_id, by, work)
+
+
+# ---------------------------------------------------------------- what a lift works
+
+_MUSCLE_OF = {rules.name_key(muscle): muscle for muscle in exercise_list.MUSCLE_NAMES}
+
+
+def _muscles(value, field: str) -> tuple[list[str], list[dict]]:
+    """(the muscles sent, one or a list, each once and by its name on Spotter's list; an error for each that is not on it)."""
+    sent = value if isinstance(value, list) else [] if value in (None, "") else [value]
+    odd = [one for one in sent if rules.name_key(one) not in _MUSCLE_OF]
+    if odd:
+        return [], [rules.error("invalid_field", f"'{rules.quote(one)}' is not a muscle Spotter counts.",
+                                f"{things.WROTE_NOTHING} Use one of: {', '.join(exercise_list.MUSCLE_NAMES)}.", field=field)
+                    for one in odd]
+    return list(dict.fromkeys(_MUSCLE_OF[rules.name_key(one)] for one in sent)), []
+
+
+def works_words(name: str) -> str:
+    """What a lift works, by rules.works, for a person and an assistant to read."""
+    held = rules.works(name)
+    if held.of is not None:
+        return f"Works what {held.of} works."
+    if not held.muscles:
+        return "Muscles not known."
+    main = [muscle for muscle, counts in held.muscles.items() if counts == 1]
+    also = [muscle for muscle in held.muscles if muscle not in main]
+    helping = f", and {_joined(also)} at half" if also else ""
+    return f"Works {_joined(main)}{helping}.{' Estimated by your AI.' if held.estimated else ''}"
+
+
+def set_muscles(user_id: int, exercise, main, also=None, given: str = rules.ESTIMATE, by: str = "claude", *,
+                over: bool = False) -> dict:
+    """See the module notes."""
+    def work(s, user):
+        row = _owned(s, user.id, exercise)
+        return _not_own(exercise) if row is None else give_muscles(s, row, main, also, given, by, over=over)
+    return _write(user_id, by, work)
+
+
+def give_muscles(s, row: Exercise, main, also, given: str, by: str, *, over: bool) -> dict:
+    """set_muscles of an own exercise that is held already, in the caller's transaction and under the person's lock. A muscle sent
+    as main and as helping is main."""
+    if row.kind != "lift":
+        return rules.error("invalid_field", f"{row.name} is an activity: Spotter keeps no muscles of one.",
+                           f"{things.WROTE_NOTHING} Leave main and also out.", field="main")
+    (most, errors), (helping, wrong) = _muscles(main, "main"), _muscles(also, "also")
+    if not (most or errors) and (helping or wrong or not over):
+        errors = [rules.error("missing_field", "main is missing: the muscles it works most.",
+                              f"{things.WROTE_NOTHING} Send main with 1 or more.", field="main")]
+    errors = errors + wrong
+    if given not in (rules.SAID, rules.ESTIMATE):
+        errors.append(rules.error("invalid_field", f"from '{rules.quote(given)}' is not said or estimate.",
+                                  f"{things.WROTE_NOTHING} Send from: said when the person told you, estimate when you worked "
+                                  "it out.", field="from"))
+    if errors:
+        return rules.combine(errors)
+    helping = [muscle for muscle in helping if muscle not in most]
+    values = (json.dumps(most), json.dumps(helping) if helping else None, given) if most else (None, None, None)
+    mine = own(s, row.user_id)
+    if values != tuple(getattr(row, column) for column in MUSCLES):
+        if row.muscle_source is not None and not over:
+            return rules.error("already_known", f"{row.name} (id {row.id}) has its muscles already. {works_words(row.name)}",
+                               f"{things.WROTE_NOTHING} To change them: edit_entry, kind exercise, entry_id {row.id}, revision "
+                               f"{row.revision}, details with main, also and from.")
+        mine = _take_muscles(s, row, values, by)
+    return {"exercise": _item(row, mine), "summary": f"{row.name}: {works_words(row.name)}"}
+
+
+def _take_muscles(s, row: Exercise, values, by: str, why: str = "edit") -> rules.Own:
+    """The one place that writes the muscles of an own lift: its version kept first. The person's list, read afresh."""
+    _keep(s, row, REVISION_KIND, by, why=why)
+    for column, value in zip(MUSCLES, values):
+        setattr(row, column, value)
+    s.flush()
+    return own(s, row.user_id)
+
+
+def undo_muscles(s, row: Exercise, by: str) -> tuple[Exercise | None, dict | None]:
+    """The last change of an own lift taken back, one step and once, as things.undo does it for a thing, in the caller's
+    transaction and under the person's lock. Only a change of its muscles: its name, its link and whether it is hidden are changed
+    on the person's page."""
+    version = newest_version(s, row, REVISION_KIND)
+    if version is not None and version.why == "undo":
+        return row, None
+    held = json.loads(version.before) if version is not None else {}
+    values = [held.get(column) for column in MUSCLES]  # a version says nothing of a column that was empty (common.row_dict)
+    if version is None or values == [getattr(row, column) for column in MUSCLES]:
+        return None, rules.error("nothing_to_undo", f"The last change of {row.name} was not to its muscles.",
+                                 "Nothing was changed. Send edit_entry with main and also as they are to be.")
+    _take_muscles(s, row, values, by, "undo")
+    return row, None
 
 
 def _routines(s, user_id: int) -> list:
@@ -887,14 +987,16 @@ def own_lift_names(user_id: int) -> list[str]:
 
 
 def listing(user_id: int) -> dict:
-    """See the module notes. {exercises: [{id, name, kind, records, linked_to, hidden, aliases}], names: [{words,
-    exercise}], mergeable: [{name, id, shared}], shared: {lift: [names], cardio: [names]}}."""
+    """See the module notes. {exercises: [{id, name, kind, records, linked_to, hidden, works, aliases}], names: [{words,
+    exercise}], mergeable: [{name, id, shared}], shared: {lift: [names], cardio: [names]}}. works: works_words of a lift, None
+    for an activity, which has no muscles."""
     with db.new_session() as s:
         mine = own(s, user_id)
         rows = list(s.scalars(select(Exercise).where(Exercise.user_id == user_id).order_by(Exercise.id)))
         shared = {kind: sorted((e.name for e in _shared_rows(s, kind, retired=False)), key=str.casefold)
                   for kind in KINDS}
     words = sorted(mine.words.items(), key=lambda item: item[0].casefold())
-    items = [{**_item(e, mine), "aliases": [w for w, name in words if name == e.name]} for e in rows]
+    items = [{**_item(e, mine), "works": works_words(e.name) if e.kind == "lift" else None,
+              "aliases": [w for w, name in words if name == e.name]} for e in rows]
     names = [{"words": w, "exercise": name} for w, name in words]
     return {"exercises": items, "names": names, "mergeable": mergeable(user_id)["exercises"], "shared": shared}

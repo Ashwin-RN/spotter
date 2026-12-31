@@ -1007,6 +1007,13 @@ def exercises(s: Session, kind: str | None = None, user_id: int | None = None) -
     return [e for e in rows if e.user_id is not None or e.name not in taken]
 
 
+def worked(row: Exercise) -> tuple[dict[str, float], str | None]:
+    """What was given of the muscles a person's own exercise works, and who gave it (rules.OwnExercise): a main muscle counts 1 a
+    set and a helping one 0.5, as on Spotter's list."""
+    main, also = (json.loads(names or "[]") for names in (row.primary_muscles, row.secondary_muscles))
+    return {**dict.fromkeys(main, 1.0), **dict.fromkeys(also, 0.5)}, row.muscle_source
+
+
 def own(s: Session, user_id: int | None) -> rules.Own:
     """The person's own exercises, hidden ones too, and their own names for exercises, set as rules.OWN for the
     matcher and returned. rules.NO_ONE with no account."""
@@ -1021,7 +1028,7 @@ def own(s: Session, user_id: int | None) -> rules.Own:
                         .where(ExerciseAlias.user_id == user_id).order_by(ExerciseAlias.id)).all()
     mine = rules.Own(user_id=user_id,
                      rows={e.name: rules.OwnExercise(e.id, e.name, e.kind, e.records, linked.get(e.linked_id),
-                                                     bool(e.retired)) for e in rows},
+                                                     bool(e.retired), *worked(e)) for e in rows},
                      aliases={key: name for key, _, name in aliases},
                      words={words: name for _, words, name in aliases})
     rules.OWN.set(mine)
@@ -1294,9 +1301,10 @@ def move_on(s: Session, row, by: str | None, why: str) -> None:
         turn(row)
 
 
-def newest_version(s: Session, row):
+def newest_version(s: Session, row, kind: str | None = None):
     """The entry's newest version by an edit or an undo (why, before), no older than VERSION_DAYS, or None: an older one
-    is never put back. A delete and a restore since change none of what an edit changed, so they are passed over."""
+    is never put back. A delete and a restore since change none of what an edit changed, so they are passed over. kind: what
+    the versions of a row that is no entry are kept under, as add_version was given it."""
     since = db.utcnow() - timedelta(days=VERSION_DAYS)
     own = OWN_HISTORY.get(type(row))
     if own is not None:
@@ -1304,7 +1312,7 @@ def newest_version(s: Session, row):
             own.c.user_id == row.user_id, own.c.entry_id == row.id, own.c.action.in_(UNDOABLE),
             own.c.at >= since).order_by(own.c.revision.desc()).limit(1)).first()
     kept = fitness_store.Revision
-    return s.scalar(select(kept).where(*_versions(kept, fitness_store.kind_of(row), row), kept.why.in_(UNDOABLE),
+    return s.scalar(select(kept).where(*_versions(kept, kind or fitness_store.kind_of(row), row), kept.why.in_(UNDOABLE),
                                        kept.created_at >= since)
                     .order_by(kept.id.desc()).limit(1))
 
