@@ -13,6 +13,8 @@ export type Talk = {
   /** The figures of these things once more. Nothing where they did not come. */
   ask(show: string[], over: string | null): Promise<{ card: Card; said: string } | undefined>;
   tell(names: string[], said?: string): void;
+  /** What of the person's own look had no room on the card. */
+  wore(worn?: Worn): void;
   height(px: number): void;
   /** What the app allows now: asking again, the whole page, how high a card may be, and the way to the other room. */
   now(): { asks: boolean; full: boolean; most?: number; other?: () => void };
@@ -56,15 +58,24 @@ export function Placed({ first, talk }: { first: Card; talk: Talk }) {
   // 1 row of periods, under the first graph that has them. It is 1 element, so a button keeps its place under the hand that tapped it.
   const [row] = useState(() => Object.assign(document.createElement('div'), { className: 'periods', role: 'group', ariaLabel: 'How far back' })), timed = can ? shown.findIndex((p, i) => i <= lead && p.picture?.periods) : -1;
 
+  /** Lays the card out for its width, in the person's look, and looks at what came of it. Once for what is drawn and how wide it is: a card
+      that is looked at again stands still (app/cards/look.js), so one that is only told more of the app around it goes on moving. */
+  const broad = useRef(0), wear = useCallback(() => {
+    if (!(broad.current = whole.current?.clientWidth ?? 0)) return;
+    whole.current!.classList.add('is-measured');
+    talk.wore(wears.fit(whole.current!.parentElement!));
+    whole.current!.classList.remove('is-measured');
+  }, [talk]);
   /** The height: what the card is, never what the chat has no room for. Past that the picture gives way to its figure. */
   const fit = useCallback(() => {
     if (!whole.current?.clientWidth) return;
-    places.fit(whole.current);
+    if (whole.current.clientWidth !== broad.current) wear();
     if (full) return;
     const height = Math.ceil(whole.current.getBoundingClientRect().height);
     if (most && height > most && gives) return setRoomy(false);
     talk.height(height);
-  }, [full, most, gives, talk]);
+  }, [full, most, gives, talk, wear]);
+  useLayoutEffect(wear, [wear, card, off, open, others, sorry, roomy, full]);
   useLayoutEffect(fit); // before a frame is drawn, and a chat may draw none while the card is out of sight
   useLayoutEffect(() => { const seen = new ResizeObserver(fit); seen.observe(whole.current!); return () => seen.disconnect(); }, [fit]);
   useLayoutEffect(() => { document.documentElement.dataset.room = full ? 'full' : 'chat'; }, [full]);

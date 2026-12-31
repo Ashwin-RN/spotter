@@ -1,4 +1,12 @@
 // What both cards draw the same (app/cards/look.js), which stands in the page before this card's own script.
+/** What went of a look in the person's own words, once it was looked at as it was drawn. Nothing for a card with no such look. */
+type Worn = { left: string[]; why: string[] };
+declare const wears: {
+  /** What places.fit does, and the look at the card: what it broke is off when this returns. */
+  fit(root: Element): Worn | undefined;
+  /** What the assistant is told of it. "" where nothing went. */
+  words(worn?: Worn): string;
+};
 /** A mark on a graph: the moment it stands for, and its numbers. The first number is how far across it is. */
 type Mark = { t: number; v: number[] };
 type Thing = { id: string; name: string; note?: string; best?: true; picture?: { kind: string; periods?: { list: [id: string, words: string][]; chosen: string | null } };

@@ -348,8 +348,10 @@ const places = (() => {
     const here = make('p', 'told-point'), put = (name, d) => paths[name].setAttribute('d', d), last = points.findLastIndex(p => p[1] !== null);
     box.append(svg, here);
     let at, w = 0, h = 0;
-    /** marks: where they stand now, which is on their way while a graph glides to other figures. */
-    function draw(marks = at.marks) {
+    /** marks: where they stand now, which is on their way while a graph glides to other figures. A graph that is out of sight, as where a look
+        draws it as its number alone, was never laid out and has none. */
+    function draw(marks = at?.marks) {
+      if (!at) return;
       const v = marks.map(m => m.v), end = v.at(-1);
       if (adds) {
         // A sum that is not whole ends torn, what is over a limit is cut to the ground, and what is left of a day that goes on is an outline.
@@ -538,7 +540,9 @@ const places = (() => {
 /** wears.fit(stage): what places.fit does, and for a card in a look of that kind the look at it too. A look answers only for what it
     broke, never for what is so on Spotter's own card in the same forms. What it broke gives way in 1 order, the last layer first: the
     drawings, the sizes, the letters, and then the whole look, with a line under the card that says so. A check that breaks is a look that is
-    not worn. Gives { left, why }, the layers it took off and what was wrong, and nothing for a card with no such look. */
+    not worn. Gives { left, why }, the layers it took off and what was wrong, and nothing for a card with no such look.
+    wears.words(that): what the assistant is told of it, so that it can mend the look: it sees no card. */
+wears.words = ({ left, why } = { left: [] }) => left.length ? `The person's own look was not drawn whole on this card. Left off: ${left.join(', ')}. Why: ${why.slice(0, 4).join('. ')}.` : '';
 wears.fit = (() => {
   const TALLER = 1.5, USUAL = 400; // a card is at most this many times as tall as Spotter's own, and up to so many px it is never too tall
   const LEAST = 13, SEEN = 4.5, SEEN_LARGE = 3, ROOM = .15; // px of a word, how far it stands out from what is behind it, and the part of its size that no drawing comes nearer than
@@ -557,6 +561,8 @@ wears.fit = (() => {
     for (let n; (n = walk.nextNode());) if (n.data.trim() && !n.parentElement.closest(ON_A_TOUCH) && n.parentElement.checkVisibility()) out.push(n);
     return out;
   }
+  /** Some words are there twice, in full and cut short, and the room there is decides which is drawn: in a look it may be the other one. */
+  const asDrawn = node => { const e = node.parentElement; return e.matches('.in-full, .cut-short') && !e.checkVisibility() ? e.parentElement.querySelector(e.matches('.in-full') ? '.cut-short' : '.in-full').firstChild : node; };
   const graphsOf = card => [...card.querySelectorAll('.meter, .round svg, .plotted > svg, .body')].filter(e => e.checkVisibility());
 
   /** What is hit at each place. drawings: only a look's own drawing can be. The card is moved for the moment, so that each place is inside the
@@ -604,7 +610,7 @@ wears.fit = (() => {
   /** Everything that is wrong with what stands on the card. words and graphs: those of the card in Spotter's own look. */
   function faults(stage, words, graphs) {
     const out = new Set(), read = [], page = document.documentElement, card = stage.querySelector('.places');
-    for (const node of words) {
+    for (const node of words.map(asDrawn)) {
       const text = node.data.trim(), said = `"${text.length > 24 ? `${text.slice(0, 24)}...` : text}"`, found = readable(node), room = parseFloat(getComputedStyle(node.parentElement).fontSize) * ROOM;
       if (typeof found === 'string') out.add(`${said} ${found}`);
       else read.push({ e: node.parentElement, said, lines: found, near: found.map(l => round(l, room)) });
