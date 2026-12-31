@@ -12,6 +12,8 @@ FRAME = (640, 620)
 def test_every_muscle_is_on_a_side_and_no_side_has_a_name_that_is_none_of_the_17():
     assert {name for view in plots.BODY for name in view["muscles"]} == set(exercises.MUSCLE_NAMES)
     assert [view["name"] for view in plots.BODY] == ["Front", "Back"]
+    names = json.loads(cards.BODY.read_text(encoding="utf-8"))["names"]  # the order of the arrows on the card
+    assert sorted(names) == sorted(exercises.MUSCLE_NAMES)
 
 
 def test_half_of_each_shape_is_written_and_its_mirror_stays_in_the_frame_and_off_the_other_side():

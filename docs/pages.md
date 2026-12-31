@@ -39,15 +39,15 @@ The whole list, with what each address takes, is `PAGES`, `OWNER_PAGES` and `rou
 
 ## The body
 
-The body of muscles is 1 drawing in 1 file, `app/body.json`. `/view` draws from it, and both card pages carry it as data (`app/cards/__init__.py`). The question card still draws from its own copy, `tools/question_card/src/body.js`, until it reads the file.
+The body of muscles is 1 drawing in 1 file, `app/body.json`. `/view` draws from it, and both card pages carry it as data (`app/cards/__init__.py`). The question card draws from it (`tools/question_card/src/body.ts`), so a changed body needs no build of the card.
 
-The file is a list of views, now the front and the back. Each has its `name`, the word printed under it, `at`, where its middle stands across the frame, `outline`, `head`, `middle` (the line down the head), `lines` (bone, fingers and toes), and `muscles`: a path for each muscle seen from that side.
+The file has `names`, the order in which the card's arrows go through the muscles, and `views`, now the front and the back. Each view has its `name`, the word printed under it, `at`, where its middle stands across the frame, `outline`, `head`, `middle` (the line down the head), `lines` (bone, fingers and toes), and `muscles`: a path for each muscle seen from that side.
 
 What a change of it must keep:
 
 - **Half a shape is written, from the middle out.** The other half is its mirror, so a body whose sides differ cannot be drawn.
 - **The frame is 640 wide and 620 tall.** Another body is drawn to fit it.
-- **A muscle has one of Spotter's 17 names** (`MUSCLE_NAMES`, `app/exercises.py`), and each of the 17 is on a view. A muscle with a new name is first a change of that list.
+- **A muscle has one of Spotter's 17 names** (`MUSCLE_NAMES`, `app/exercises.py`), and each of the 17 is in `names` and on a view. A muscle with a new name is first a change of that list.
 
 The shapes are in the file. The colours, the words, the shades and how a muscle is picked are not.
 

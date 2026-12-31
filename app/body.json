@@ -1,4 +1,23 @@
 {
+ "names": [
+  "chest",
+  "shoulders",
+  "biceps",
+  "triceps",
+  "forearms",
+  "abdominals",
+  "quadriceps",
+  "adductors",
+  "abductors",
+  "glutes",
+  "hamstrings",
+  "calves",
+  "lower back",
+  "lats",
+  "middle back",
+  "traps",
+  "neck"
+ ],
  "views": [
   {
    "name": "Front",
