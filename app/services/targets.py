@@ -1,5 +1,10 @@
 """The amounts a person keeps to, a day or a week: food, protein, carbs, fat, workouts, cardio, steps, sleep and water, each a row
-of OF. What each is now, what it was on a past day, and the one way to set one (contracts figures-phase-1, 1b, and one-way-in).
+of OF, and any thing of their own that adds up, such as a mineral or a drink. What each is now, what it was on a past day, and the one
+way to set one (contracts figures-phase-1, 1b, and one-way-in).
+
+every(s, user)             {its name: a Target} of all there is one of: the 9, and each of a thing of their own. Held.every and Aims.every
+                           are the same. Whoever has a name from now or held asks there, and never asks which of the two it is. One of
+                           their own goes by the thing's id (things.id_of), so a thing they call water is never taken for the water of OF
 
 held(s, user, today) -> Held   what every one was: held.on(day) gives {target: value or None} for one day, and
                            held.earlier(first, last) the stretches of days that had others than those of now.
@@ -32,27 +37,65 @@ from itertools import groupby
 from typing import NamedTuple
 
 from sqlalchemy import select
+from sqlalchemy.orm import object_session
 
 from app import db, details, formatting, metrics, rules, users
 from app.fitness_store import AMOUNT, PlanChange, PlanGoal, kind_of, note_changes, plan_facts
 from app.models import User
-from app.services import common
+from app.services import common, things
 from app.shape_store import TargetChange
+from app.thing_store import Thing
 from migrations.shapes_v1 import TARGETS  # account.TARGETS, as the table's own rule names them
 
 
 class Target(NamedTuple):
     """column: its name in an answer, and for the six where it is kept. word: its name. side: a figure on it or on this side of it
     meets it, while they say no other and no goal turns it. turns: the kind of goal that does: while one that goes up is open, more
-    is what is wanted. days: how many days it is for. unit: how it is said (rules.UNIT_QUANTITIES, formatting). measured: the kind of
-    measurement a day's figure of it is."""
+    is what is wanted. days: how many days it is for. quantity: how it is said (rules.UNIT_QUANTITIES, formatting). measured: the kind of
+    measurement a day's figure of it is.
+
+    Of a thing of their own, thing is its id and noun its name. quantity is then the unit it is kept in, None where each one of it
+    counts 1, and it has no side by itself."""
     column: str
     word: str
-    side: str
+    side: str | None
     days: int
-    quantity: str
+    quantity: str | None
     measured: str | None = None
     turns: str | None = None
+    thing: int | None = None
+    noun: str = ""
+
+    @property
+    def called(self) -> str:
+        """Its name in set_goal's amount_of, and in an answer."""
+        return self.noun or THINGS[self.column]
+
+    def show(self, value: float, unit: bool = True, page: bool = False) -> str:
+        """A figure of it: "2,000 kcal", "400 mg", and "3" of what is counted. page: as formatting.show has it."""
+        return (formatting.show(value, self.quantity, page, unit=unit) if self.thing is None else
+                formatting.amount(value, self.quantity if unit else None, page))
+
+    def _of(self, value: float) -> str:
+        """What follows its figure, where the unit does not say what it is of."""
+        if self.thing is not None:
+            return f"of {self.noun}" if self.quantity else f"× {self.noun}"
+        return self.called if self.quantity == "count" and value != 1 else NAMED.get(self.called, "")
+
+    def said(self, value: float, side: str) -> str:
+        """"2,000 kcal a day or less", "4 workouts a week or more", "8 h of sleep a day or more", "400 mg of magnesium a day or more",
+        "3 × sauna a week or more"."""
+        return " ".join(filter(None, (self.show(value), self._of(value), "a week" if self.days == 7 else "a day", side)))
+
+    def left(self, value: float) -> str:
+        """"2,300 kcal left", "130 g protein left", "4,000 steps left"."""
+        word = NAMED.get(self.called, "") if self.thing is None else self._of(value)
+        return " ".join(filter(None, (self.show(value), word.removeprefix("of "), "left")))
+
+    def seen(self, units, average: bool = False) -> Callable[[float], float]:
+        """A figure as its reader sees it, for one and its target to be judged by as they are printed (meets)."""
+        from app.services import compare  # here, not above: compare reads the record through what reads the targets
+        return compare.as_seen(self.called, units, average) if self.thing is None else lambda value: formatting.amount_number(float(value))
 
 
 WORD = "target"  # what a person reads for a number to hold over a day or a week. A goal is what they are on the way to
@@ -79,45 +122,70 @@ class Aims(dict):
     up then."""
     words: Mapping[str, str] = {}
     up: Callable[[str], bool] = staticmethod(lambda kind: False)
+    every: Mapping[str, Target] = OF
 
     def side(self, thing: str) -> str:
         """Which side of a target meets it. The one place that says it: their own word, else the goal that turns it, else what the
         thing is by itself."""
-        return self.words.get(OF[thing].column) or self.unsaid(thing)
+        return self.words.get(self.every[thing].column) or self.unsaid(thing)
 
-    def unsaid(self, thing: str) -> str:
+    def unsaid(self, thing: str) -> str | None:
         """Its side for who said none."""
-        return "or more" if OF[thing].turns and self.up(OF[thing].turns) else OF[thing].side
+        target = self.every[thing]
+        return "or more" if target.turns and self.up(target.turns) else target.side
 
     def other(self, thing: str) -> str | None:
         """Its side where it is not what the thing is by itself: what an answer and a page have to say of it. None where it is."""
         side = self.side(thing)
-        return side if side != OF[thing].side else None
+        return side if side != self.every[thing].side else None
 
     def least(self, thing: str) -> bool:
         """Whether a target is one to reach, and not one to stay under."""
         return self.side(thing) == "or more"
 
 
-def as_aims(values: Mapping, up: Callable[[str], bool], words: Mapping[str, str]) -> Aims:
+def as_aims(values: Mapping, up: Callable[[str], bool], words: Mapping[str, str], every: Mapping[str, Target] = OF) -> Aims:
     out = Aims(values)
-    out.up, out.words = up, words
+    out.up, out.words, out.every = up, words, every
     return out
 
 
 def said(thing: str, value: float, side: str) -> str:
-    """"2,000 kcal a day or less", "4 workouts a week or more", "8 h of sleep a day or more"."""
-    target = OF[thing]
-    word = NAMED.get(thing, "")
-    if target.quantity == "count":
-        word = word if value == 1 else thing
-    per = "a week" if target.days == 7 else "a day"
-    return " ".join(filter(None, (formatting.show(value, target.quantity), word, per, side)))
+    return OF[thing].said(value, side)
 
 
-def left(thing: str, value: float) -> str:
-    """"2,300 kcal left", "130 g protein left", "4,000 steps left"."""
-    return " ".join(filter(None, (formatting.show(value, OF[thing].quantity), NAMED.get(thing, "").removeprefix("of "), "left")))
+# ---------------------------------------------------------------- which there are
+
+SPAN = "days"  # in the details of a row of their own thing: for how many days it is, where that is not 1
+
+
+def _of_thing(row: PlanGoal, thing: Thing) -> Target:
+    return Target(things.id_of(thing), f"{thing.name[:1].upper()}{thing.name[1:]} {WORD}", None, details.load(row.details).get(SPAN, 1),
+                  thing.unit if thing.sort == things.SUBSTANCE else None, thing=thing.id, noun=thing.name)
+
+
+class _Kept(NamedTuple):
+    """rows: {its name: its row} of the amounts that have one, those taken away too. every: the targets there are, by their names."""
+    rows: dict[str, PlanGoal]
+    every: Mapping[str, Target]
+
+
+def _kept(s, rows: Iterable[PlanGoal]) -> _Kept:
+    """rows: of one person. Of two that are read as one thing the open one holds, else the last."""
+    rows = sorted(rows, key=lambda row: (row.status == "open", row.id))
+    own = [row for row in rows if row.thing_id is not None]
+    roots = things.roots(s, own[0].user_id) if own else {}
+    known = {row.id: _of_thing(row, s.get(Thing, roots[row.thing_id])) for row in own}
+    named = {known[row.id].column if row.id in known else details.load(row.details)["of"]: row for row in rows}
+    return _Kept(named, {**OF, **{name: known[row.id] for name, row in named.items() if row.id in known}} if known else OF)
+
+
+def _all(s, user_id: int) -> _Kept:
+    return _kept(s, s.scalars(select(PlanGoal).where(PlanGoal.user_id == user_id, PlanGoal.kind == AMOUNT)))
+
+
+def every(s, user: User) -> Mapping[str, Target]:
+    return _all(s, user.id).every
 
 
 def turning(s, user: User, today: date, kind: str) -> dict[str, tuple[float, str, str]]:
@@ -150,23 +218,14 @@ def check(thing: str, value) -> tuple[float | int | None, dict | None]:
     return kept, err and {**err, **{part: err[part].replace(target.column, "target_value") for part in ("message", "fix")}}
 
 
-def _rows_of(s, user_id: int) -> dict[str, PlanGoal]:
-    """{thing: its row} of the amounts that have one, those taken away too."""
-    return _by_thing(s.scalars(select(PlanGoal).where(PlanGoal.user_id == user_id, PlanGoal.kind == AMOUNT).order_by(PlanGoal.id)))
-
-
-def _by_thing(rows: Iterable[PlanGoal]) -> dict[str, PlanGoal]:
-    return {thing_of(row): row for row in rows}
-
-
 def row(s, user_id: int, thing: str) -> PlanGoal | None:
     """The row an amount has, one taken away too. None for one that never was, and for the six the account holds."""
-    return _rows_of(s, user_id).get(thing)
+    return _all(s, user_id).rows.get(thing)
 
 
 def thing_of(row: PlanGoal) -> str:
-    """What an amount's row is of."""
-    return details.load(row.details)["of"]
+    """What an amount's row is of, by its name in every."""
+    return next(iter(_kept(object_session(row), [row]).rows))
 
 
 KEEP = object()  # the side they said stays as it is
@@ -184,7 +243,7 @@ def put(s, user: User, thing: str, value: float | None, by: str, word=KEEP) -> b
         setattr(user, target.column, value)
         s.flush()
         return True
-    row, today = _rows_of(s, user.id).get(thing), users.today_for(user)
+    row, today = _all(s, user.id).rows.get(thing), users.today_for(user)
     stands = row is not None and row.status == "open"
     if value is not None and word is KEEP and stands:
         way = row.direction
@@ -232,22 +291,28 @@ def cleared(user: User) -> list[str]:
 
 def now(s, user: User, rows: Iterable[PlanGoal] | None = None) -> dict[str, float]:
     """rows: the amounts' own rows, for a caller that has read the open ones already."""
-    every = _now(user, _rows_of(s, user.id) if rows is None else _by_thing(rows))
-    return {thing: held for thing, target in OF.items() if (held := every.get(target.column)) is not None}
+    return _set_now(user, _all(s, user.id) if rows is None else _kept(s, rows))
+
+
+def _set_now(user: User, kept: _Kept) -> dict[str, float]:
+    held = _now(user, kept)
+    return {name: value for name, target in kept.every.items() if (value := held.get(target.column)) is not None}
 
 
 def amounts(s, user: User, rows: Iterable[PlanGoal] | None = None) -> dict[str, dict[str, str]]:
-    """{amounts: {thing: what it is, in words}} for an answer, {} with none set. rows as now's."""
-    kept = now(s, user, rows)
+    """{amounts: {what each is of: what it is, in words}} for an answer, {} with none set. rows as now's. Two of one name, a pill and
+    what a pill holds, stand together."""
+    kept, out = now(s, user, rows), {}
     on = held(s, user, users.today_for(user)).on(users.today_for(user)) if kept else Aims()
-    held_now = {thing: said(thing, value, on.side(thing)) for thing, value in kept.items()}
-    return {"amounts": held_now} if held_now else {}
+    for name, value in kept.items():
+        out.setdefault(on.every[name].called, []).append(on.every[name].said(value, on.side(name)))
+    return {"amounts": {called: ", and ".join(each) for called, each in out.items()}} if out else {}
 
 
-def _now(user, rows: Mapping[str, PlanGoal]) -> dict[str, float | None]:
+def _now(user, kept: _Kept) -> dict[str, float | None]:
     """{target: its value or None}: the six of the account, and each of the others that was ever set."""
     return settings(user) | {
-        OF[thing].column: _plain(row.target_value) if row.status == "open" else None for thing, row in rows.items()}
+        kept.every[name].column: _plain(row.target_value) if row.status == "open" else None for name, row in kept.rows.items()}
 
 
 def _words(rows: Iterable[TargetChange]) -> dict[str, str]:
@@ -315,8 +380,9 @@ class Held:
     they said or None) from then on}}, None for the day of one that held before anything was written down."""
 
     def __init__(self, now: Mapping[str, float | None], changed_on: Mapping[str, Mapping[date | None, tuple]], today: date,
-                 up: Callable[[str], list[tuple[date, bool]]] = lambda kind: []):
+                 up: Callable[[str], list[tuple[date, bool]]] = lambda kind: [], every: Mapping[str, Target] = OF):
         self.now, self.today, self._up = dict(now), today, lru_cache(maxsize=None)(up)  # read when a side is first asked for
+        self.every = every
         (self._first, self._later), (self._first_word, self._words) = (_line(changed_on, today, part) for part in (0, 1))
 
     def on(self, day: date) -> dict:
@@ -324,8 +390,8 @@ class Held:
         words = {name: word for name in {*self._first_word, *self._words}
                  if (word := _at(self._words.get(name), day, self._first_word.get(name)))}
         if not self._later or day >= self.today:
-            return as_aims(self.now, self._went_up(day), words)
-        return as_aims({name: self._then(name, day) for name in self.now}, self._went_up(day), words)
+            return as_aims(self.now, self._went_up(day), words, self.every)
+        return as_aims({name: self._then(name, day) for name in self.now}, self._went_up(day), words, self.every)
 
     def _went_up(self, day: date) -> Callable[[str], bool]:
         def up(kind: str) -> bool:
@@ -342,13 +408,13 @@ class Held:
 
     def aim(self, thing: str, day: date | None = None) -> float | None:
         """What the target of a thing is, or was on a day. None for none."""
-        return (self.now if day is None else self.on(day)).get(OF[thing].column)
+        return (self.now if day is None else self.on(day)).get(self.every[thing].column)
 
     def earlier(self, first: date, last: date) -> list[tuple[date, date, dict]]:
         """(first day, last day, {target: its value then}) of each stretch of days in the range whose targets were not
         those of now, in order, each with the targets that differ and no other."""
         starts = sorted({first, *(day for changes in (*self._later.values(), *self._words.values(), *(
-            self._up(target.turns) for target in OF.values() if target.turns)) for day, _ in changes if first < day <= last)})
+            self._up(target.turns) for target in self.every.values() if target.turns)) for day, _ in changes if first < day <= last)})
         today = self.on(self.today)
         out = []
         for i, start in enumerate(starts):
@@ -357,7 +423,7 @@ class Held:
                 end = self.today - timedelta(days=1)
             then = self.on(start)
             other = {name: value for name, value in then.items() if value != self.now[name]}
-            if sides := {thing: then.side(thing) for thing, target in OF.items()
+            if sides := {thing: then.side(thing) for thing, target in self.every.items()
                          if then.get(target.column) is not None and then.side(thing) != today.side(thing)}:
                 other["sides"] = sides
             if not other or end < start:
@@ -367,6 +433,18 @@ class Held:
             else:
                 out.append((start, end, other))
         return out
+
+    def told(self, day: date, values: Mapping) -> dict:
+        """What earlier has of a day, for an answer. One of a thing of their own goes by its name and is in words, as amounts has it: an
+        answer has no other place that says what its number is of. None for one there was not."""
+        sides, on = values.get("sides", {}), self.on(day)
+        own = [name for name, target in self.every.items() if target.thing and (target.column in values or name in sides)]
+        if not own:
+            return dict(values)
+        out = {name: value for name, value in values.items() if name not in {"sides", *(self.every[name].column for name in own)}}
+        rest = {name: side for name, side in sides.items() if name not in own}
+        return out | ({"sides": rest} if rest else {}) | {"amounts": {self.every[name].called: (
+            None if (aim := on.get(self.every[name].column)) is None else self.every[name].said(aim, on.side(name))) for name in own}}
 
     def met(self, name: str, figures: Mapping[date, float], seen: Callable[[float], float] = float) -> tuple[int, int, int]:
         """(how many met the target, how many had one, how many had none) of these figures, each by the target of its day. A
@@ -384,13 +462,13 @@ class Held:
 
     def changes(self, name: str) -> list[tuple[float | None, date]]:
         """(the value, the day it was set) of each change of a target, in order. None for one that took it away."""
-        return [(_plain(value), day) for day, value in self._later.get(OF[name].column, ())]
+        return [(_plain(value), day) for day, value in self._later.get(self.every[name].column, ())]
 
     def _since(self, name: str, day: date) -> date | None:
         """The day a target became what it was on a day: the later of its value's and the last its side turned, by whatever turned it."""
-        column, before = OF[name].column, timedelta(days=1)
+        column, turns_with, before = self.every[name].column, self.every[name].turns, timedelta(days=1)
         value = max((on for on, _ in self._later.get(column, ()) if on <= day), default=None)
-        turns = {on for on, _ in (*self._words.get(column, ()), *(self._up(OF[name].turns) if OF[name].turns else ())) if on <= day}
+        turns = {on for on, _ in (*self._words.get(column, ()), *(self._up(turns_with) if turns_with else ())) if on <= day}
         turned = next((on for on in sorted(turns, reverse=True) if self.side(name, on) != self.side(name, on - before)), None)
         return max(filter(None, (value, turned if self.aim(name, day) is not None else None)), default=None)
 
@@ -427,11 +505,11 @@ def held(s, user: User, today: date) -> Held:
     dated: dict[str, dict] = {}
     for row in _rows(s, user.id):
         dated.setdefault(row.name, {})[row.from_date] = row.value, WAYS.get(row.direction)
-    rows, since = _rows_of(s, user.id), {}
+    kept, since = _all(s, user.id), {}
     for change in s.scalars(select(PlanChange).where(
-            PlanChange.user_id == user.id, PlanChange.kind == kind_of(PlanGoal), PlanChange.entry_id.in_([r.id for r in rows.values()]))
-            .order_by(PlanChange.id.desc())) if rows else ():
+            PlanChange.user_id == user.id, PlanChange.kind == kind_of(PlanGoal), PlanChange.entry_id.in_([r.id for r in kept.rows.values()]))
+            .order_by(PlanChange.id.desc())) if kept.rows else ():
         since.setdefault(change.entry_id, []).append(change)
-    dated |= {OF[thing].column: _dated(row, since.get(row.id, ())) for thing, row in rows.items()}
+    dated |= {kept.every[name].column: _dated(row, since.get(row.id, ())) for name, row in kept.rows.items()}
     from app.services import goals  # here, not above: goals keeps the amounts with this
-    return Held(_now(user, rows), dated, today, lambda kind: goals.turns(s, user, kind, today))
+    return Held(_now(user, kept), dated, today, lambda kind: goals.turns(s, user, kind, today), kept.every)

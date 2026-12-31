@@ -155,24 +155,24 @@ SIDE_WORDS = {"under": "at most", "reach": "at least"}
 
 def signs(one: dict, held, thing: str, torn: Sequence[int] = (), going: bool = False) -> dict:
     """A line of what adds up by the day, with what each day had for a target, and the weekday under each mark of a week. held: targets.held's. thing:
-    by its name in targets.OF. torn: the places of the marks that are not all of their day. going: whether the last mark is of today, and can
+    by its name in targets.every. torn: the places of the marks that are not all of their day. going: whether the last mark is of today, and can
     still grow or have its first entry."""
     marks = [date.fromisoformat(point[0]) for point in one["points"]]
     names = ["Today" if day == held.today else formatting.weekday(day) for day in marks] if len(marks) <= NAMED else []
     one = {**one, **({"torn": list(torn)} if torn else {}), **({"going": True} if going else {}), **({"names": names} if names else {})}
     aims = [(held.aim(thing, day), "reach" if held.least(thing, day) else "under") for day in marks] if (
-        thing in targets.OF and targets.OF[thing].days == 1 and "goal" not in one) else []
+        thing in held.every and held.every[thing].days == 1 and "goal" not in one) else []
     if not any(aim is not None for aim, _ in aims):
         return one
     most = max(aim for aim, _ in aims if aim is not None)
     return {**one, "high": max(one["high"], most * 1.04), "targets": [None if aim is None else [aim, side] for aim, side in aims],
-            "goal": _aimed_at(aims, marks, thing, held.today)}
+            "goal": _aimed_at(aims, marks, held.every[thing], held.today)}
 
 
-def _aimed_at(aims: list[tuple], marks: list[date], thing: str, today: date) -> dict:
+def _aimed_at(aims: list[tuple], marks: list[date], target: targets.Target, today: date) -> dict:
     """The last target some days had, in words, with the one before it, or the last day it held where it was taken away."""
     runs = [(aim, side, [day for _, day in some][-1]) for (aim, side), some in groupby(zip(aims, marks), key=lambda at: at[0]) if aim is not None]
-    say, on = lambda v: formatting.show(v, targets.OF[thing].quantity), lambda day: formatting.days(day, day, today)  # noqa: E731
+    say, on = target.show, lambda day: formatting.days(day, day, today)  # noqa: E731
     aim, side, until = runs[-1]
     words = f"{SIDE_WORDS[side]} {say(aim)} a day"
     if until != marks[-1]:
@@ -269,7 +269,7 @@ def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str], 
                    food.day_numbers(user, eaten, moved, goals), look, undrawn, all_eaten, read, said.get(on) == day_rules.PART)
     for kind in dict.fromkeys(e.kind for e in new if isinstance(e, measure_store.Event) and e.kind in measure.ADDING):
         id_ = rules.link_name(kind)
-        goal = goals.get(targets.OF[id_].column) if id_ in targets.OF else None
+        goal = goals.get(goals.every[id_].column) if id_ in goals.every else None
         if goal is None or id_ in undrawn:  # nobody follows it
             continue
         was, now = adds_up(s, user, kind, [e for e in new if getattr(e, "kind", None) == kind])

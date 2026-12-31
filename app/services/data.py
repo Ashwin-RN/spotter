@@ -155,10 +155,11 @@ def _compact(value) -> str:
 def _earlier(s, user: User, query: Query) -> tuple[dict, str | None]:
     """({earlier_targets: the days of the range with other targets than those of now}, a note when some are left out),
     each empty when there are none."""
-    held = targets_held.held(s, user, query.today).earlier(query.start, query.end)
+    kept = targets_held.held(s, user, query.today)
+    held = kept.earlier(query.start, query.end)
     if not held:
         return {}, None
-    rows = [{"from": a.isoformat(), "to": b.isoformat(), **values} for a, b, values in held[-EARLIER_MOST:]]
+    rows = [{"from": a.isoformat(), "to": b.isoformat(), **kept.told(a, values)} for a, b, values in held[-EARLIER_MOST:]]
     left = len(held) - len(rows)
     return {"earlier_targets": rows}, None if not left else (
         f"{_plural(left, 'earlier stretch', 'earlier stretches')} of days with other targets left out: ask for fewer days.")

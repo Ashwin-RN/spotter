@@ -83,7 +83,7 @@ class _Thing(NamedTuple):
 
     @property
     def aim(self) -> str:
-        """Its name in targets.OF, and wherever else a figure is asked for by name."""
+        """Its name in targets.every, and wherever else a figure is asked for by name."""
         return figure_of(self.id)
 
     @property
@@ -232,9 +232,10 @@ class _Days:
 
     def _met(self, thing: _Thing) -> tuple[int, str]:
         """(on how many of its whole days it had a target, on how many it was met in words, "" where that is not told)."""
-        if thing.aim not in targets.OF or targets.OF[thing.aim].days != 1:
+        target = self.targets.every.get(thing.aim)
+        if target is None or target.days != 1:
             return 0, ""
-        met, judged, _ = self.targets.met(thing.aim, thing.whole, compare.as_seen(thing.aim, users.units_for(self.user)))
+        met, judged, _ = self.targets.met(thing.aim, thing.whole, target.seen(users.units_for(self.user)))
         told = judged and self._tells(met < judged)
         return judged, f"{targets.WORD.capitalize()} met on {met} of {judged} {'day' if judged == 1 else 'days'}" if told else ""
 
@@ -257,7 +258,7 @@ class _Days:
         """One day of a thing where there are too few for a picture. Only a day that is whole stands against its target."""
         row, now, aim = {"id": day.isoformat(), "name": formatting.days(day, day, self.today)}, thing.figure(day), None
         if day not in thing.left:
-            aim = self.targets.aim(thing.aim, day) if thing.aim in targets.OF else None
+            aim = self.targets.aim(thing.aim, day) if thing.aim in self.targets.every else None
         elif why := thing.why(day):
             now["note"] = cards._capital(", ".join(filter(None, (now.get("note"), why))))
         if aim is None:
@@ -348,9 +349,9 @@ class _Read(_Days):
     def _to_come(self, name: str) -> dict | None:
         """Today with nothing in it yet: all that its targets leave, what the person put first the first."""
         first = figure_of(self.look.leads)
-        said = [{"kind": "target", "words": targets.left(thing, value)}
+        said = [{"kind": "target", "words": self.targets.every[thing].left(value)}
                 for thing, value in sorted(targets.now(self.s, self.user).items(), key=lambda one: one[0] != first)
-                if targets.OF[thing].days == 1 and thing not in self.undrawn]
+                if self.targets.every[thing].days == 1 and thing not in self.undrawn]
         return places.part("day", name, {"words": said[0]["words"]}, said[1:], note="" if self.quiet else "Nothing logged yet") if said else None
 
     def _each(self, day: date, bars: set[str]) -> list[dict]:

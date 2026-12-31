@@ -553,8 +553,9 @@ def read(user_id: int, *, exact: bool = False, today: date | None = None, sessio
                   "workouts": _by_day(today, trained, lambda t: 1) | dict.fromkeys(unsure, Decimal(1)),
                   "cardio": _by_day(today, moved, attrgetter("minutes"))}
         from app.services import compare  # here, not above: compare imports this module
+        kept = targets.every(s, user)
         by_day |= {name: compare.amounts(s, user, name, start, today, today=today)[0] for name in targets.now(s, user)
-                   if targets.OF[name].measured}
+                   if kept[name].measured}
         return Whole(out, said, by_day)
 
 

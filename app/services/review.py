@@ -221,7 +221,7 @@ PAST = "past a limit"
 
 
 class Miss(NamedTuple):
-    """about: the goal's id, or the target's name in targets.OF. off: OFF or PAST. name: it and where it stands, among others
+    """about: the goal's id, or the target's name in targets.every. off: OFF or PAST. name: it and where it stands, among others
     in one sentence.
     line: it, by itself. left: what is left to do, "" where nothing is said of that."""
     about: int | str
@@ -253,7 +253,7 @@ def _last_week(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal
     aim = _aim_through(held, name, first, last)
     if aim is None:
         return None
-    units, quantity, target, by_day = users.units_for(user), compare.quantity(name), targets.OF[name], by_days[name]
+    units, quantity, target, by_day = users.units_for(user), compare.quantity(name), held.every[name], by_days[name]
     trained = days.trained(s, user.id, first, today, today)
     told = days.said(s, user.id, first, today, today).get(days.TRAINING, {})
     unsure = compare.unsure(name, trained, s, user, today=today)
@@ -349,7 +349,7 @@ def missed(s, user, today: date, by_day: Mapping[str, Mapping[date, Decimal]], n
     a day."""
     units, held = users.units_for(user), targets.held(s, user, today)
     judged = (judge(s, user, today, by_day, held, name) for size, judge in BY_DAYS.items()
-              for name, target in targets.OF.items() if target.days == size)
+              for name, target in held.every.items() if target.days == size and name in by_day)
     return [*(_missed_goal(goal, today, units) for goal in (*numbers, *limits) if is_missed(goal)), *filter(None, judged)]
 
 

@@ -379,7 +379,7 @@ class _Moment:
 
     @property
     def missed(self) -> set[str]:
-        """The targets that a review calls missed, by their names in targets.OF."""
+        """The targets that a review calls missed, by their names in targets.every."""
         return self._once("missed", lambda: {miss.about for miss in review.missed(
             self.s, self.user, self.today, trends.read(self.user.id, today=self.today, session=self.s).by_day, (), ())})
 
@@ -2819,16 +2819,16 @@ def _ready(m: _Moment, want: Want, page: bool) -> list[Read]:
 
 
 def _amount_lines(m: _Moment) -> list[str]:
-    """Each amount kept to, a day or a week (targets.OF), under a heading of their own, with how the last 7 days went or the week so
+    """Each amount kept to, a day or a week (targets.every), under a heading of their own, with how the last 7 days went or the week so
     far. They are no goals: none has a date, a share done or a pace."""
     out = []
-    for name, target in targets.OF.items():
+    for name, target in m.held.every.items():
         aim = m.held.aim(name, m.last)
         if aim is None or m.left_out(name):
             continue
         first = metrics.week_start(m.last) if target.days == 7 else m.last - timedelta(days=trends.WEEK_DAYS - 1)
-        told = _met_words(m, name, first, m.last, when="" if target.days == 7 else " in the last 7 days")
-        out.append(" ".join((f"{targets.said(name, aim, m.held.side(name, m.last))}.", *told)))
+        told = () if target.thing else _met_words(m, name, first, m.last, when="" if target.days == 7 else " in the last 7 days")
+        out.append(" ".join((f"{target.said(aim, m.held.side(name, m.last))}.", *told)))
     return ["Daily and weekly amounts:", *out] if out else []
 
 

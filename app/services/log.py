@@ -319,7 +319,7 @@ def _amounts(s, user: User, today: calendar_day, wants: wants_kept.Wants, unsaid
     units, out = users.units_for(user), []
     aims = targets.held(s, user, today).on(today)
     for name, aim in targets.now(s, user).items():
-        target = targets.OF[name]
+        target = aims.every[name]
         if not target.measured or name in unsaid:
             continue
         done = compare.daily(s, user, name, today, today, today=today).get(today)

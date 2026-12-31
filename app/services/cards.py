@@ -278,7 +278,7 @@ class _Card:
         mine, before = [e for e in eaten if e.meal == "dinner"], [e for e in eaten if e.meal != "dinner"]
 
         def meal(goals: dict) -> dict:
-            aims = targets.as_aims(goals, kept.up, kept.words)
+            aims = targets.as_aims(goals, kept.up, kept.words, kept.every)
             return self._meal(self.today, mine, places.of_food(before, mine, food.day_numbers(self.user, eaten, [], aims), self.look, self.undrawn, ""))
         named = lambda *parts: [{**part, "name": f"Example: {part['name']}"} for part in parts]
         parts = named(meal({column: None if value is None else EXAMPLE_GOALS.get(column) for column, value in kept.items()}), self._example_lift())
