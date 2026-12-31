@@ -658,26 +658,28 @@ def tracked(s, user, first_: date, last: date, today: date) -> list[tuple[Thing,
     return [(thing, of_days(s, user, thing, first_, last, today)) for thing in things.tracked(s, user.id)]
 
 
-def in_food(thing: Thing) -> bool:
-    return thing.followed == things.IN_FOOD_TOO
-
-
 def _counted_from(s, user, thing: Thing, today: date) -> list[tuple[date, bool]]:
     """(a day, whether food counts for a thing from then on), in order, of the changes that are dated (things.COUNTS). The first is
-    what counted before any of them."""
+    what counted before any of them. A food is asked of no thing before the day that one can hold it (things.food_from)."""
     def read():
         return s.execute(select(PlanGoal.thing_id, PlanChange.on_date, PlanChange.old).join(PlanGoal, and_(
             PlanGoal.user_id == PlanChange.user_id, PlanGoal.id == PlanChange.entry_id)).where(
             PlanChange.user_id == user.id, PlanChange.kind == PlanGoal.public_kind, PlanChange.field == things.COUNTS).order_by(PlanChange.id.desc())).all()
     changes = _kept(s, user, today, (things.COUNTS,), read)
     mine = _same(s, user, thing, today) if changes else ()
-    food, latest, since = in_food(thing), date.max, {}
+    food, latest, since = thing.followed == things.IN_FOOD_TOO, date.max, {}
     for thing_id, day, was in changes:
         if thing_id in mine:
             latest = min(latest, metrics.on_or_before(day, today))
             since.setdefault(latest, food)  # of two on one day, the later
             food = was == things.IN_FOOD_TOO
-    return [(date.min, food), *sorted(since.items())]
+    held = _kept(s, user, today, ("food from",), lambda: things.food_from(s, user.id)).get(_roots(s, user, today)[thing.id], date.max)
+    said, out = {date.min: food} | since, []
+    said.setdefault(held, said[max(day for day in said if day <= held)])
+    for day, food in sorted(said.items()):
+        if not out or (food and day >= held) != out[-1][1]:
+            out.append((day, food and day >= held))
+    return [(day, food) for day, food in out if day < date.max]
 
 
 def in_food_on(s, user, thing: Thing, today: date) -> Callable[[date], bool]:
@@ -687,10 +689,15 @@ def in_food_on(s, user, thing: Thing, today: date) -> Callable[[date], bool]:
 
 
 def of_days(s, user, thing: Thing, first_: date, last: date, today: date) -> ByDay:
-    since = _counted_from(s, user, thing, today)
-    ends = [*(start - timedelta(days=1) for start, _ in since[1:]), last]
-    parts = [by_day(s, user, thing, max(start, first_), min(end, last), today, food=food)
-             for (start, food), end in zip(since, ends) if max(start, first_) <= min(end, last)]
+    return in_parts(s, user, thing, _counted_from(s, user, thing, today), first_, last, today)
+
+
+def in_parts(s, user, thing: Thing, since: list[tuple[date, bool]], first_: date | None, last: date | None, today: date) -> ByDay:
+    """by_day of days that food counts on for some and not for others. since: as _counted_from has it. first_, last: None is all there are."""
+    parts = [by_day(s, user, thing, begin, end, today, food=food) for (start, food), after in zip(since, [*(day for day, _ in since[1:]), None])
+             for begin, end in [(first_ if start <= (first_ or date.min) else start,
+                                 last if after is None or last and last < after else after - timedelta(days=1))]
+             if begin is None or end is None or begin <= end]
     if len(parts) == 1:
         return parts[0]
     return ByDay({day: total for part in parts for day, total in part.sums.items()}, days.Counted(

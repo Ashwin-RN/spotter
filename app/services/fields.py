@@ -1681,12 +1681,13 @@ THINGS_MOST = 20  # the names one filter refuses at most
 
 
 def _by_names(s: Session, user: User, sort: str) -> dict[int, dict]:
-    """{each thing of a sort: what a row of it is called, and every name a filter finds it by}, as it is read now."""
-    into, names = things.roots(s, user.id), things.names_of(s, user.id)
+    """{each thing of a sort: what a row of it is called, every name a filter finds it by, and the day from which it is asked of food, or
+    None}, as it is read now."""
+    into, names, held = things.roots(s, user.id), things.names_of(s, user.id), things.food_from(s, user.id)
     every_one = {thing.id: thing for thing in s.scalars(select(Thing).where(Thing.user_id == user.id))}
     return {at: {"thing": every_one[root].name, "unit": every_one[root].unit, "live": every_one[at].deleted_at is None,
                  "names": frozenset(map(rules.words_key, names[root])),
-                 "in_food": every_one[root].followed == things.IN_FOOD_TOO} for at, root in into.items() if every_one[root].sort == sort}
+                 "in_food": held.get(root) if every_one[root].followed == things.IN_FOOD_TOO else None} for at, root in into.items() if every_one[root].sort == sort}
 
 
 # The word calls and answers have for a kind, where its versions are kept under another.
@@ -1805,21 +1806,25 @@ def days_of_one(s: Session, user: User, query: Query) -> tuple[set[date], days.C
     if len(asked) != 1:
         return None
     [(at, held)], food = asked, FoodEntry.public_kind
-    from_food = food in query.filters["kind"] if "kind" in query.filters else held["in_food"]
-    out = amounts.by_day(s, user, s.get(Thing, at), query.start, query.end, query.today, food=from_food)
-    return set(out.sums), dataclasses.replace(out.counted, of=lambda row: from_food or row["kind"] != food)
+    from_day = (date.min if food in query.filters["kind"] else None) if "kind" in query.filters else held["in_food"]
+    since = [(date.min, from_day == date.min), *([] if from_day in (None, date.min) else [(from_day, True)])]
+    out = amounts.in_parts(s, user, s.get(Thing, at), since, query.start, query.end, query.today)
+    return set(out.sums), dataclasses.replace(out.counted, of=lambda row: from_day is not None or row["kind"] != food)
 
 
 def no_line(s: Session, user: User, query: Query, rows: Sequence[Row]) -> str | None:
-    """How many foods of the range say nothing of what these rows are of, where the person tracks it in food."""
+    """How many foods of the range say nothing of what these rows are of, where the person tracks it in food, from the day it is asked."""
     if "kind" in query.filters and FoodEntry.public_kind not in query.filters["kind"]:
         return None
-    eaten = amounts.foods(s, user, query.start, query.end, query.today)
-    asked = {row["thing"] for row in rows if row["in_food"]}
-    unsaid = [(name, total.unsaid) for name, total in amounts.totals(
-        load_amounts(s, user, query.start, query.end), eaten).items() if name in asked and total.unsaid]
+    asked, unsaid = {row["thing"] for row in rows if row["in_food"]}, []
+    every_one = [row for row in load_amounts(s, user, query.start, query.end) if row["thing"] in asked]
+    for name, day in {row["thing"]: row["in_food"] for row in every_one}.items():
+        eaten = amounts.foods(s, user, query.start if day <= (query.start or date.min) else day, query.end, query.today)
+        of = amounts.totals([row for row in every_one if row["thing"] == name and row["date"] >= day], eaten)
+        if name in of and of[name].unsaid:
+            unsaid.append((name, of[name].unsaid, eaten))
     says = [f"{formatting.show(n, 'count')} of {formatting.show(eaten, 'count')} {'food has' if eaten == 1 else 'foods have'} no line for "
-            f"{rules.quote(name)}" for name, n in unsaid[:holding.SAID_EACH]]
+            f"{rules.quote(name)}" for name, n, eaten in unsaid[:holding.SAID_EACH]]
     more = len(unsaid) - len(says)
     return f"{', '.join(says)}{f', and it is so of {more} more' if more > 0 else ''}." if says else None
 

@@ -10,6 +10,8 @@ word_for_one   the person's word for one of what they take, such as scoop, from 
 join      one thing is read as another from now on, and separate undoes it. It sets same_as and nothing else here. What a join tells
           of earlier entries is amounts.fill's, and they keep it once the two are separate.
 joined_to   a thing and all that was joined to it. tracked: what is added up.
+food_from   the day from which a food is asked about each thing: always for a weight, else from the first food or pill that says how much of it
+          it holds.
 in_use    why a thing cannot be deleted. delete: it is out of use. Its names stay its own, so making one of that name brings it back.
 follow_named  what a pill is named for is followed from what is taken, unless the person stopped that once.
 twice     two of some things that are read as one: nothing that is not deleted ever has a figure for each. The writer, a join, an undo
@@ -23,6 +25,7 @@ Each works in the caller's transaction, under the person's lock, on that person'
 import json
 import re
 from collections.abc import Iterable
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -283,6 +286,20 @@ def _held_to(s, thing: Thing) -> dict | None:
     """The refusal to stop following what an open target is of, or None."""
     return rules.error("in_use", f"{rules.quote(thing.name)} has an open target, so it is {TRACKED}.", f"{WROTE_NOTHING} The target must end first.") \
         if thing.same_as is None and _with_target(s, thing.user_id, {*joined_to(s, thing)}) else None
+
+
+def food_from(s, user_id: int) -> dict[int, date]:
+    """{each thing that a food can hold, by what the record shows: the day from which}, by the ids of what they are read as. One kept in a
+    weight, always. Any other from the first day that a food or a pill said how much of it it holds. "Not known" says no such thing."""
+    ends, today = roots(s, user_id), users.today_for(s.get(User, user_id))
+    out = {id_: date.min for id_, unit in s.execute(select(Thing.id, Thing.unit).where(
+        Thing.user_id == user_id, Thing.sort == SUBSTANCE)) if ends[id_] == id_ and unit_key(unit) in IN_MCG}
+    for model in (FoodLog, Tally):
+        for id_, day in s.execute(select(Amount.thing_id, func.min(model.date)).join(model, (model.user_id == Amount.user_id) & (
+                model.id == getattr(Amount, link(model)))).where(Amount.user_id == user_id, Amount.value.is_not(None), model.deleted_at.is_(None))
+                .group_by(Amount.thing_id)):
+            out[ends[id_]] = min(day, today, out.get(ends[id_], today))
+    return out
 
 
 def follow_aimed(s, user_id: int, by: str) -> None:

@@ -70,6 +70,7 @@ class _Read:
     def __init__(self, s, user: User, today: date, unsaid: frozenset[str]):
         self.s, self.user, self.today, self.unsaid = s, user, today, unsaid
         self.first, self.aims = today - timedelta(days=DAYS - 1), targets.held(s, user, today)
+        self.in_food = things.food_from(s, user.id)
         self.things = s.scalars(select(Thing).where(Thing.user_id == user.id, Thing.same_as.is_(None), Thing.deleted_at.is_(None))
                                 .order_by(Thing.id)).all()
         # The days whose food they said is not all logged.
@@ -105,7 +106,7 @@ class _Read:
             yield self._row(things.id_of(thing), thing.name, thing.unit or "", lambda v, unit=thing.unit: formatting.amount(v, unit),
                             dict.fromkeys(found.counted.nothing, NONE_EATEN) | {day: total.every for day, total in found.sums.items()},
                             part=lambda day, held_in=held_in, in_food=in_food: held_in and day in self.part and in_food(day),
-                            counts=COUNTS[thing.followed] if held_in else "")
+                            counts=COUNTS[thing.followed] if thing.id in self.in_food else "")
 
     def eaten(self) -> Iterable[Row]:
         columns = tuple(places.COLUMN_OF.items())
