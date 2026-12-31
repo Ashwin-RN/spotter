@@ -227,7 +227,8 @@ def one_of_each(ask) -> dict:
     made["climb"] = (climb["id"], 1)
     said = ok(ask("log", kind="day", date=EARLIER, details={"about": "training", "state": "missed"}))
     made["day"] = (said["id"], 1)
-    for kind, details in (("event", {"about": "ill", "word": "flu"}), ("number", {"about": "energy", "value": 7})):
+    for kind, details in (("event", {"about": "ill", "word": "flu"}), ("number", {"about": "energy", "value": 7}),
+                          ("taken", {"name": "Zorb pill", "count": 1})):
         made[kind] = (ok(ask("log", kind=kind, date=EARLIER, details=details))["id"], 1)
     return made
 
@@ -236,9 +237,9 @@ def one_of_each(ask) -> dict:
 def test_an_edit_with_a_blank_date_is_refused_for_every_kind(ask, blank):
     more = {"lifts": {"notes": "x"}, "cardio": {"minutes": 40}, "bodyweight": {"kg": 81}, "measurement": {"value": 85},
             "food": {"kcal": 250}, "climb": {"attempts": 3}, "day": {"state": "rest"}, "event": {"word": "a cold"},
-            "number": {"value": 6}}
+            "number": {"value": 6}, "taken": {"details": {"count": 2}}}
     made = one_of_each(ask)
-    assert set(made) == set(more) == {k for k in reading.EDIT if k != "context"}
+    assert set(made) == set(more) == {k for k in reading.EDIT if k not in ("context", "thing")}  # a thing is of no day
     before = json.dumps(day(ask, EARLIER), sort_keys=True)
     for kind, (entry, revision) in made.items():
         out = ask("edit_entry", kind=kind, entry_id=entry, revision=revision, date=blank, **more[kind])

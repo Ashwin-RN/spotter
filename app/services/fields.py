@@ -1135,6 +1135,19 @@ def _food_key(row: Row) -> tuple:
     return "text", " ".join(row["description"].split()).casefold()
 
 
+def _some_words(where: str, *called: str) -> dict:
+    """What makes a field a filter by words: a row passes with every word of one name sent in what it is called, all its names
+    together. called: the keys of those names."""
+    def match(value) -> tuple[frozenset | None, dict | None]:
+        names, err = _sent_names(where, value)
+        return (None, err) if err else (frozenset(tuple(name.casefold().split()) for name in names if name.split()), None)
+
+    def holds(held: frozenset, row: Row) -> bool:
+        name = " ".join(row[key] for key in called if row[key]).casefold()
+        return any(all(word in name for word in words) for words in held)
+    return {"match": match, "holds": holds}
+
+
 def _latest(rows: Sequence[Row]) -> Row:
     return max(rows, key=lambda r: (r["date"], r["id"]))
 
@@ -1462,10 +1475,10 @@ FOOD = Area(
               _at("meal"), match=_each("filters.meal", _meal, len(MEALS))),
         Field("description", "What was eaten, as written.", None, None, True, (), False, False,
               ("food_log.description",), _at("description")),
-        Field("food", "The saved or USDA food's name, else the description: what group_by food groups on.", None,
-              None, False, (), False, True,
+        Field("food", "The saved or USDA food's name, else the description: what group_by food groups on. As a filter, words that are in "
+              "it.", None, None, False, (), True, True,
               ("food_saved.name", "usda_food.description"), _food_name, key=_food_key,
-              shown=_food_shown),
+              shown=_food_shown, **_some_words("filters.food", "saved_name", "usda_name", "description")),
         Field("kcal", "Calories, whole.", "kcal", "kcal", True, T, False, False, ("food_log.kcal",),
               lambda row: int(row["kcal"]), by_day=("per_day",), owed=True, guessed=_guessed("kcal", "estimated")),
         Field("source", "Who gave the number: you_said, saved_food, usda or claude_estimate.", None, None, True, (),
@@ -1507,8 +1520,8 @@ SAVED_FOODS = Area(
         Field("id", "The saved food's id, to log it by.", None, None, True, (), False, False,
               ("food_saved.id",),
               _at("id")),
-        Field("name", "Its name.", None, None, True, (), False, False,
-              ("food_saved.name",), _at("name")),
+        Field("name", "Its name.", None, None, True, (), True, False,
+              ("food_saved.name",), _at("name"), **_some_words("filters.name", "name")),
         Field("serving_label", "What one serving is.", None, None, True, (), False, False,
               ("food_saved.serving_label",), _at("serving_label")),
         Field("kcal_per_serving", "Calories in one serving.", "kcal_per_serving", "kcal", True, ("avg", "max", "min"),

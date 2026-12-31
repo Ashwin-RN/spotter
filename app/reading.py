@@ -287,7 +287,7 @@ NO_LIST = frozenset((
     "description", "kcal", "estimated",
     "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams",
     "text", "about", "unsaid", "body_region", "for_date", "until", "supersedes", "scale", "grade", "attempts", "completed", "word", "method",
-    "id", "name", "count", "form", "holds", "per", "follow", "same_as"))
+    "id", "name", "count", "form", "holds", "per", "follow", "same_as", "like", "times"))
 
 
 def word(kind: str, field: str, value) -> str | None:

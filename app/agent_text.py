@@ -761,6 +761,8 @@ FOOD_WORDS = {
     "holds": "What else it holds, such as iron, for the whole portion: name, amount, unit and from.",
     "per": "How many servings or grams the amounts are for. Leave out for the whole portion.",
     "id": "Of a food logged before, with holds alone: they are added to it, and nothing is logged again.",
+    "like": "The id of a food logged before that this is the same as: its numbers are used. Send no kcal.",
+    "times": "How much of that food, 1 being as much as then, 0.5 half.",
 }
 
 

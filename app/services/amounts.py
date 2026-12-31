@@ -102,7 +102,7 @@ def number(value, field: str, name: str | None = None, *, above: bool = False) -
         most = formatting.show(MOST, "count")
         ends = f"from 0 to {most}" if not above else f"up to {most}" if held is not None and held > MOST else "above 0"
         at = "" if name is None else f"{rules.quote(name)}: "
-        return None, rules.error("out_of_range", f"{at}{field} '{rules.quote(value)}' is not a number {ends}.",
+        return None, rules.error("out_of_range", f"{at}{field} '{rules.as_sent(value)}' is not a number {ends}.",
                                  f"{things.WROTE_NOTHING} Send {field}{ASKED[field]}")
     return held, None
 
@@ -309,9 +309,11 @@ def whole_or_none(s, write, *of_one) -> tuple:
     return out
 
 
-def first(s, row, told: Iterable[Told], *, count: float | None = None) -> tuple[Wrote | None, dict | None]:
-    """The amounts a new entry or thing comes with. count: how many of what a label's figure is per were eaten or taken."""
-    return whole_or_none(s, _first, row, told, count)
+def first(s, row, told: Iterable[Told], *, count: float | None = None,
+          like: tuple[FoodLog, float] | None = None) -> tuple[Wrote | None, dict | None]:
+    """The amounts a new entry or thing comes with. count: how many of what a label's figure is per were eaten or taken. like: the
+    earlier food it is some of, and how much of it."""
+    return whole_or_none(s, _first, row, told, count, like)
 
 
 def add(s, row, told: Iterable[Told], by: str, *, count: float | None = None) -> tuple[Wrote | None, dict | None]:
@@ -352,13 +354,25 @@ def _made_of(s, row) -> tuple[list[Amount], float] | None:
     return None
 
 
-def _first(s, row, told: Iterable[Told], count: float | None) -> tuple[Wrote | None, dict | None]:
-    made_of = _made_of(s, row)
+def _of_the_whole(s, was: FoodLog, much: float, columns: dict) -> dict:
+    """What is copied from an earlier food, where its figure was said of all there was then: it is said of that many servings or
+    grams, or, of a food with neither, worked out for what there is now."""
+    if columns["value"] is None or columns["said_per"] is not None or much == 1:
+        return columns
+    there = was.servings or was.grams
+    return {**columns, **({"said_per": there} if there else {
+        "said_value": columns["value"], "said_unit": s.get(Thing, columns["thing_id"]).unit})}
+
+
+def _first(s, row, told: Iterable[Told], count: float | None, like: tuple[FoodLog, float] | None) -> tuple[Wrote | None, dict | None]:
+    made_of = (amounts_of(s, [like[0]])[like[0].id], like[1]) if like else _made_of(s, row)
     if made_of is not None:
         new, err = _all_copied(s, *made_of)
         if err:
             return None, err
-        if isinstance(row, FoodLog):  # on a food no per is the whole of it, and these figures are for 1 serving
+        if like:
+            new = [_of_the_whole(s, *like, columns) for columns in new]
+        elif isinstance(row, FoodLog):  # on a food no per is the whole of it, and these figures are for 1 serving
             new = [{**columns, "said_per": columns["said_per"] or 1} if columns["value"] is not None else columns for columns in new]
         replace(s, row, [], new)
     return _write(s, row, told, count, None, made_of is not None) if told else (Wrote([], [], []), None)

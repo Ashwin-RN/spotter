@@ -801,7 +801,7 @@ ITEM_CALLS = {  # an item's list: the call around it, the item, its place's word
     "entry": ("log", lambda item: {"kind": "food", "details": {"entries": [item]}},
               {"description": "Dal", "kcal": 180}, "details.entries[0]", "a food entry",
               "Use: description, meal, kcal, estimated, portion, protein_g, carbs_g, fat_g, macros_estimated, "
-              "saved_food_id, servings, usda_fdc_id, grams, holds, per, notes. source is decided by the server."),
+              "saved_food_id, servings, usda_fdc_id, grams, holds, per, like, times, notes. source is decided by the server."),
     # macros-and-asking.md, and a food's own note (docs/rebirth.md, Stage 10, notes)
 }
 @pytest.mark.parametrize("where, key, sentence", [

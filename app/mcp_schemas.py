@@ -305,6 +305,9 @@ class FoodEntryIn(BaseModel):
                                   "whole portion.")
     id: Whole | None = Field(
         default=None, description="Of a food logged before, with holds alone: they are added to it, and nothing is logged again.")
+    like: Whole | None = Field(
+        default=None, description="The id of a food logged before that this is the same as: its numbers are used. Send no kcal.")
+    times: Number | None = Field(default=None, description="How much of that food, 1 being as much as then, 0.5 half.")
 
 
 # save_food's items: a saved meal's foods (contract macros-and-asking.md, decision 8). Each is a saved food, a USDA
@@ -1412,6 +1415,7 @@ class SavedFoodHit(SavedFood):
 
 
 class RecentFood(BaseModel):
+    id: int = Field(description="The id of the last one logged.")
     description: str = Field(description="What the person logged before.")
     kcal: float = Field(description="Its calories then.")
     source: str = Field(description="you_said or claude_estimate: who supplied that number.")

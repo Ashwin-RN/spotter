@@ -116,7 +116,11 @@ ENTRIES = (1, 30)
 NUMBER_AND_ID = "the app supplies the number for a saved or USDA food"
 SOURCES_SHOWN = {"you_said": "you said", "saved_food": "saved food", "usda": "USDA", "claude_estimate": "estimate"}
 ENTRY_FIELDS = ("description", "meal", "kcal", "estimated", "portion", "protein_g", "carbs_g", "fat_g",
-                "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams", "holds", "per")
+                "macros_estimated", "saved_food_id", "servings", "usda_fdc_id", "grams", "holds", "per", "like", "times")
+# What a food that is some of an earlier one can be sent with: how much of it, and what is no number of its own.
+SIZES = ("times", "servings", "grams")
+LIKE_TAKES = ("like", *SIZES, "meal", "description", "portion", "notes", "holds", "per")
+MOST_TIMES = 100
 ADDS = ("id", "holds", "per")  # what is sent of a food that is there: more of what it holds
 MACRO_NAMES = {"protein_g": "protein", "carbs_g": "carbs", "fat_g": "fat"}  # a macro's column, and its key in macros
 TARGET_OF = {thing: targets.OF[thing].column for thing in ("food", *MACRO_NAMES.values())}
@@ -284,6 +288,8 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
     errors = [rules.error("invalid_field", f"{where}: '{rules.quote(k)}' is not a field of a food entry.",
                           f"Use: {', '.join(entry_fields())}. source is decided by the server.")
               for k in raw if k not in entry_fields()]
+    if not errors and any(common.sent(raw.get(k)) for k in ("like", "times")):
+        return _like(s, user_id, raw, where)
     present = lambda k: raw.get(k) not in (None, "")  # noqa: E731
     out = {"saved_food_id": None, "servings": None, "usda_fdc_id": None, "grams": None, "estimated": False,
            **dict.fromkeys(rules.MACROS), "macros_estimated": None}
@@ -389,6 +395,60 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
     if told:  # the same
         out["holds"] = told
     return out, []
+
+
+def _like(s, user_id: int, raw: dict, where: str) -> tuple[dict | None, list[dict]]:
+    """An entry that is some of a food logged before: every number and mark is that entry's own, by how much of it there is now, and
+    not those of a saved food as it is now. Its meal too, unless one is sent. like in the answer: that entry, and how much of it."""
+    def refused(field: str, why: str, fix: str) -> tuple[None, list[dict]]:
+        return None, [rules.error("invalid_field", f"{where}: {why}", f"{holding.things.WROTE_NOTHING} {fix}", field=field)]
+
+    sizes = [k for k in SIZES if common.sent(raw.get(k))]
+    if not common.sent(raw.get("like")):
+        return refused("times", "times was sent with no like.", "Send like, the id of the food it is some of.")
+    if more := [k for k in raw if k not in LIKE_TAKES and common.sent(raw[k])]:
+        return refused(more[0], f"{more[0]} was sent with like.", "like takes every number from the food logged before. If this one "
+                                "differs in more than how much, leave like out.")
+    if len(sizes) > 1:
+        return refused(sizes[1], f"{sizes[0]} and {sizes[1]} were both sent.", "Send one of them.")
+    was = owned(s, FoodEntry, user_id, raw["like"])
+    if was is None:
+        return None, [{**not_found(KIND), "message": f"{where}: {not_found(KIND)['message']}"}]
+    size, much, errors = sizes[0] if sizes else None, 1.0, []
+    if size == "times":
+        much = rules.to_float(raw["times"])
+        if much is None or not 0 < much <= MOST_TIMES:
+            return refused("times", f"times '{rules.as_sent(raw['times'])}' is not a number above 0 and up to {MOST_TIMES}.",
+                           "Send how much of it there was, such as 0.5.")
+    elif size:
+        if not getattr(was, size):
+            return refused(size, f"{rules.quote(was.description)} (id {was.id}) was not logged in {size}.", "Send times, such as 0.5 for half of it.")
+        now, err = rules.bounded(size, raw[size], where)
+        if err:
+            return None, [err]
+        much = now / getattr(was, size)
+    out = {k: getattr(was, k) for k in ("saved_food_id", "usda_fdc_id", "estimated", "source", "macros_estimated", "description",
+                                        "meal", "portion", "kcal", *rules.MACROS, "servings", "grams")} | {"like": (was, much)}
+    if much != 1:
+        what = f"{formatting.show(much, 'servings')} × {was.description}"
+        for field in ("kcal", *rules.MACROS):
+            if out[field] is not None:
+                out[field], err = _worked(times(out[field], much), where, what, "", field)
+                errors += [{**err, "fix": "Give less of it."}] if err else []
+        for field in ("servings", "grams"):
+            if out[field] is not None:
+                out[field], err = rules.bounded(field, out[field] * much, where)
+                errors += [err] if err else []
+        out["portion"] = was.portion and f"{formatting.show(much, 'servings')} × {was.portion}"
+    for field, read in (("meal", rules.match_meal), ("description", lambda value, at: rules.required_text(value, "description", at)),
+                        ("portion", rules.portion)):
+        value = raw[field] if common.sent(raw.get(field)) else out[field]
+        out[field], err = (None, None) if value is None else read(value, where)
+        errors += [err] if err else []
+    notes, err = common.entry_notes(raw)
+    told, wrong = amounts.sent(raw.get("holds"), raw.get("per"))
+    errors += [{**err, "message": f"{where}: {err['message']}"} for err in ([err] if err else []) + wrong]
+    return (None, errors) if errors else (out | ({"notes": notes} if notes else {}) | ({"holds": told} if told else {}), [])
 
 
 def _worked(value: float, where: str, what: str, fewer: str, field: str = "kcal") -> tuple[int | None, dict | None]:
@@ -693,7 +753,7 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
                               protein_g=e["protein_g"], carbs_g=e["carbs_g"], fat_g=e["fat_g"],
                               macros_estimated=e["macros_estimated"], portion=e["portion"],
                               notes=e.get("notes", ""), logged_by=by, dedupe_key=key) for e in checked]
-            elsewhere, err = amounts.whole_or_none(s, _logged, rows, sent)
+            elsewhere, err = amounts.whole_or_none(s, _logged, rows, sent, [e.get("like") for e in checked])
             if err:
                 return err
         day = day_numbers(user, *_day_rows(s, user.id, on), targets.held(s, user, today).on(on))
@@ -710,7 +770,9 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
                                                for told in [e.get("holds", [])]])
             return out | _notes(out, held_note)
         news, made = holding.news(s, user.id, had)
-        held_note = holding.said(holding.not_known(s, rows), *elsewhere, news).get("note", "")
+        whose_figures = [f"{rules.quote(row.description)} has the figures of {formatting.day(e['like'][0].date, today)} (id {e['like'][0].id})."
+                         for row, e in zip(rows, checked, strict=True) if "like" in e]
+        held_note = holding.said(*whose_figures, holding.not_known(s, rows), *elsewhere, news).get("note", "")
         out |= {"new": made} if made else {}
         if asking := asked(rows, day):
             out["note"] = asking
@@ -732,14 +794,16 @@ def _paired(rows: list[FoodEntry], checked: list[dict]) -> list[tuple[FoodEntry,
     return [(row, left.pop(next(n for n, e in enumerate(left) if entry_tuple(e) == entry_tuple(row)))) for row in rows]
 
 
-def _logged(s, rows: list[FoodEntry], sent: list[list[Told]]) -> tuple[list[str] | None, dict | None]:
-    """New foods written with what each holds: what is said of the amounts that are numbers of a food itself."""
+def _logged(s, rows: list[FoodEntry], sent: list[list[Told]], likes: list[tuple | None]) -> tuple[list[str] | None, dict | None]:
+    """New foods written with what each holds: what is said of the amounts that are numbers of a food itself. likes: the earlier food
+    each is some of, and how much of it."""
     s.add_all(rows)
     s.flush()
     elsewhere = []
-    for n, (row, told) in enumerate(zip(rows, sent, strict=True), 1):
+    for n, (row, told, like) in enumerate(zip(rows, sent, likes, strict=True), 1):
         count, err = measured(row, told)
-        wrote, err = (None, err) if err else amounts.first(s, row, told, count=count) if told or row.saved_food_id else (None, None)
+        wrote, err = (None, err) if err else (
+            amounts.first(s, row, told, count=count, like=like) if told or like or row.saved_food_id else (None, None))
         if err:
             return None, {**err, "message": f"Entry {n}: {err['message']}"}
         elsewhere += [holding.left_out(row, told, wrote.elsewhere)] if wrote else []
@@ -1177,12 +1241,12 @@ def find_food(user_id: int, query, limit=8) -> dict:
             if needle not in folded:
                 continue
             g = groups.setdefault(folded, {"times": 0})
-            g.update(description=e.description, kcal=int(e.kcal), source=e.source, last_logged=e.date.isoformat())
+            g.update(id=e.id, description=e.description, kcal=int(e.kcal), source=e.source, last_logged=e.date.isoformat())
             g["times"] += 1
         # Most frequent first; between equals, the one logged most recently.
         recent = sorted(sorted(groups.values(), key=lambda g: g["last_logged"], reverse=True),
                         key=lambda g: -g["times"])[:count]
-        recent = [{k: g[k] for k in ("description", "kcal", "source", "last_logged", "times")} for g in recent]
+        recent = [{k: g[k] for k in ("id", "description", "kcal", "source", "last_logged", "times")} for g in recent]
 
     found, err = usda.search(text)
     if err is None:
