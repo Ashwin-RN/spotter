@@ -1928,11 +1928,11 @@ def test_body_weight_with_no_weigh_in_points_to_today(client):
 def test_one_lifts_progress_shows_its_chart_bests_and_sessions(client, stocked):
     r = client.get("/progress/back-squat")
     assert r.status_code == 200
-    assert '<svg class="chart" id="progress-chart"' in r.text and "Estimated max over time: Back Squat" in r.text
-    best = [t for t in lift_tiles(r.text) if t[1] == ["tile", "tile-best"]]
-    assert [t[3:5] for t in best] == [("65", "kg × 5, best set")]
-    assert "estimated max" in r.text and ", up from 70\u00a0kg" in r.text and "(was" not in r.text
-    assert r.text.count("estimated max 70\u00a0kg") == 1 and "estimated max 75.8\u00a0kg" in r.text
+    held = board().lift(r.text)
+    assert held["name"] == "Estimated max" and held["says"].startswith("Back Squat, estimated max. ") and len(held["reads"]) == 2
+    assert dict(held["rows"])["Heaviest set"] == "65 kg × 5"
+    assert [figure for _, figure, _ in held["sessions"]] == ["75.8 kg", "70 kg"]
+    assert [figure for _, figure, *_ in held["bests"][1]] == ["75.8 kg"] and "(was" not in r.text
 
 
 def test_a_best_and_the_one_it_beat_widen_together_only_when_they_print_the_same(client, monkeypatch):
@@ -1950,10 +1950,8 @@ def test_a_best_and_the_one_it_beat_widen_together_only_when_they_print_the_same
             "bests": bests, "goals": []}
     monkeypatch.setattr(services, "get_progress", lambda *args, **kw: {"today": "2026-11-10", "lift": lift})
     page = client.get("/progress/back-squat").text
-    shown = re.search(r'<h2 id="bests-title">Bests</h2>(.*?)</section>', page, re.S).group(1)
-    assert "estimated max 80.04\u00a0kg, up from 80.01\u00a0kg" in shown
-    assert "heaviest weight 80.25\u00a0kg, up from 80.2\u00a0kg" in shown
-    assert "estimated max 81.7\u00a0kg, up from 80\u00a0kg" in shown
+    assert board().lift(page)["bests"] == ("Estimated max", [  # 80.04 beat 80.01, which prints the same at 1 dp
+        ("Mon 9 Nov", "80.04 kg", "Heaviest weight 80.25 kg", "/day/2026-11-09"), ("Mon 2 Nov", "81.7 kg", "", "/day/2026-11-02")])
     assert [web.best_widened(b) for b in bests] == [True, False, False]
 
 
@@ -7212,101 +7210,47 @@ def lift_main(page: str):
     return main
 
 
-def lift_tiles(page: str) -> list[tuple]:
-    """Each tile on a lift's page, in order: (tag, classes, hidden name, figure, label, note)."""
-    [grid] = lift_main(page).find_all("div", "tiles")
-    return [(t.tag, t.classes, slot(t, "sr"), slot(t, "tile-value"), slot(t, "tile-label"), slot(t, "tile-note"))
-            for t in grid.elements()]
-
-
-def lift_card(page: str, title: str):
-    """The card in a lift page's main named by an h2 with these words."""
-    [card] = [c for c in lift_main(page).elements() if c.is_(cls="card") and c.find_all("h2")
-              and c.find_all("h2")[0].text() == title]
-    return card
-
-
-def card_shape(node) -> tuple[str, ...]:
-    """An element's tag and classes, less is-empty: a card's place on the page, whatever its state."""
-    return tuple(c for c in shape(node) if c != "is-empty")
-
-
-def lift_lines(page: str, title: str) -> list[tuple[str, list[str]]]:
-    """Each line of a lift page's Bests or Sessions card: its words as a person reads them, and its links."""
-    return [(li.text(), [a.attrs["href"] for a in li.find_all("a")]) for li in lift_card(page, title).find_all("li")]
-
-
-# A lift's page in main, top to bottom (contract lines 1559 to 1568), with How it has moved after the tiles
-# (plateau-read.md, P2). A lift with no moved entry draws no such card (LIFT_PAGE_UNMOVED).
-MOVED_CARD = ("section", "card", "moved-card")
-LIFT_PAGE = [("div", "page-head"), ("div", "tiles"), MOVED_CARD, ("section", "card", "chart-card"),
-             ("section", "card", "bests-card"), ("section", "card")]
-LIFT_PAGE_UNMOVED = [c for c in LIFT_PAGE if c != MOVED_CARD]
-LIFT_EMPTY = "No sets of Back Squat logged yet. Tell your assistant what you lifted and it shows here."
-NO_BESTS = "No new bests beyond the first session yet."
-NO_SESSIONS = "No session has an estimated max yet."
+LIFT_PANELS = ["Estimated max", "Muscles", "New bests"]
+LIFT_EMPTY = "No sets of Back Squat logged yet. Tell your AI what you lifted and it shows here."
 
 
 def test_the_lift_page_on_the_fixed_day(client, progress_fixed):
-    """Back Squat on the fixed day: the head and its back link, three tiles that are not controls, the
-    Estimated max chart card, Bests newest first in the new best's own words, Sessions newest first. Every figure is
-    get_progress' own through its filter, every day worded against get_progress' today."""
+    """Back Squat on the fixed day: the way back and the name, the estimated max with its line, the rows, New bests newest first, every
+    session newest first in its row. Every figure is get_progress' own through its filter, every day worded against get_progress' today."""
     page = client.get("/progress/back-squat").text
-    main = lift_main(page)
-    assert [shape(c) for c in main.elements()] == LIFT_PAGE
-    head = main.elements()[0]
-    assert [shape(e) for e in head.elements()] == [("h1",), ("nav", "day-nav")]
-    assert head.elements()[0].text() == "Back Squat"
-    assert [(a.attrs, a.text()) for a in head.find_all("a")] == [({"class": "back", "href": "/progress"}, "Progress")]
-    assert head.elements()[1].attrs == {"class": "day-nav", "aria-label": "Back"}  # the back nav's name
-    assert lift_tiles(page) == [
-        ("div", ["tile", "tile-max"], "Estimated max now:", "107.9", "kg, estimated max now", None),
-        ("div", ["tile", "tile-best"], "Best set:", "92.5", "kg × 5, best set", "Fri 6 Nov"),
-        ("div", ["tile", "tile-sessions"], "Sessions:", "6", "sessions", "last trained Fri 6 Nov")]
-    assert not main.elements()[1].find_all("a") and not main.elements()[1].find_all("button")
-    chart = main.elements()[3]
-    assert chart.attrs == {"class": "card chart-card", "aria-labelledby": "max-title"}
-    assert [shape(e) for e in chart.elements()] == [("h2", "card-label", "tile-max"), ("p", "card-sub"),
-                                                    ("p", "figure"), ("nav", "segments"), ("svg", "chart")]
-    assert chart.elements()[0].attrs["id"] == "max-title" and chart.elements()[0].text() == "Estimated max"
-    assert chart.elements()[1].text() == "Worked out from your sets, not a tested max"  # the sub, as ruled
-    assert chart.elements()[2].text() == f"107.9{NB}kg" and chart.elements()[4].attrs["id"] == "progress-chart"
-    assert main.elements()[4].attrs == {"class": "card bests-card", "aria-labelledby": "bests-title"}
-    assert main.elements()[5].attrs == {"class": "card", "aria-labelledby": "sessions-title"}
-    bests, sessions = lift_lines(page, "Bests"), lift_lines(page, "Sessions")
-    # The Bests list is ul.bests, each line one span holding its words and link (a flex row keeps them as one);
-    # the Sessions list is ul.entries of li.entry-line.
-    [bests_ul] = lift_card(page, "Bests").find_all("ul")
-    assert bests_ul.classes == ["bests"] and all(li.classes == [] for li in bests_ul.elements())
-    assert all([shape(e) for e in li.elements()] == [("span",)] and li.elements()[0].find_all("a")
-               and li.text() == li.elements()[0].text() for li in bests_ul.elements())
-    [sessions_ul] = lift_card(page, "Sessions").find_all("ul")
-    assert sessions_ul.classes == ["entries"] and sessions_ul.elements()
-    assert all(li.classes == ["entry-line"] for li in sessions_ul.elements())
-    assert bests[:2] == [(f"Fri 6 Nov: heaviest weight 92.5{NB}kg, up from 90{NB}kg", ["/day/2026-11-06"]),
-                         (f"Fri 6 Nov: estimated max 107.9{NB}kg, up from 105{NB}kg", ["/day/2026-11-06"])]
-    assert sessions[0] == (f"Fri 6 Nov: estimated max 107.9{NB}kg", ["/day/2026-11-06"])
+    main, held = lift_main(page), board().lift(page)
+    assert [h.text() for h in main.find_all("h1")] == ["Back Squat"] and held["panels"] == LIFT_PANELS
+    [back] = main.find_all("nav", "up")
+    assert back.attrs["aria-label"] == "Back"  # the back nav's name
+    assert [(a.attrs, a.text()) for a in back.find_all("a")] == [({"class": "back", "href": "/progress"}, "Progress")]
+    assert (held["name"], held["figure"]) == ("Estimated max", "107.9 kg")
+    assert held["order"] == ["name", "figure", "line", "ends", "times", "rows"]
+    rows, top = dict(held["rows"]), main.find_all("section", "panel")[0]
+    assert (rows["Heaviest set"], rows["Sessions"]) == ("92.5 kg × 5", "6")
+    assert board().facts(board().row(top, "Heaviest set")) == {"Done on": "Fri 6 Nov"}
+    assert board().facts(board().row(top, "Sessions"))["Last trained"] == "Fri 6 Nov"
+    (stands_by, bests), sessions = held["bests"], held["sessions"]
+    assert stands_by == "Estimated max"
+    assert bests[0] == ("Fri 6 Nov", "107.9 kg", "Heaviest weight 92.5 kg", "/day/2026-11-06")
+    assert sessions[0] == ("Fri 6 Nov", "107.9 kg", "/day/2026-11-06")
     # Against the read: get_progress with the lift, and its today.
     read = services.get_progress(only_user().id, "Back Squat")
     lift, today = read["lift"], read["today"]
     assert today == "2026-11-10"
-    show = lambda v, q, wide=False: formatting.show(v, q, page=True, widened=wide)  # noqa: E731
+    show = lambda v, q, wide=False: formatting.show(v, q, widened=wide)  # noqa: E731
     best = lift["best_set"]
-    assert [t[3:] for t in lift_tiles(page)] == [
-        (formatting.show(lift["current_estimated_max_kg"], "estimated_max", unit=False), "kg, estimated max now", None),
-        (formatting.show(best["weight_kg"], "weight_kg", unit=False), f"kg × {formatting.show(best['reps'], 'reps')}, best set",
-         formatting.day(best["date"], today)),
-        (formatting.show(lift["sessions"], "count"), "sessions", "last trained " + formatting.day(lift["last_trained"], today))]
-    want = []
-    for b in reversed(lift["bests"]):
+    assert (held["figure"], rows["Heaviest set"], rows["Sessions"]) == (
+        show(lift["current_estimated_max_kg"], "estimated_max"), f"{show(best['weight_kg'], 'weight_kg')} × {show(best['reps'], 'reps')}",
+        show(lift["sessions"], "count"))
+    want = {}
+    for b in lift["bests"]:
         q = "estimated_max" if b["kind"] == "estimated_max" else "weight_kg"
-        wide = q == "estimated_max" and formatting.show(b["value"], q) == formatting.show(b["previous"], q)
-        want.append((f"{formatting.day(b['date'], today)}: {web.lifts.BEST_LABELS[b['kind']]} {show(b['value'], q, wide)}, "
-                     f"up from {show(b['previous'], q, wide)}", [f"/day/{b['date']}"]))
-    assert bests == want and len(bests) == 10
-    assert sessions == [(f"{formatting.day(p['date'], today)}: estimated max {show(p['estimated_max_kg'], 'estimated_max')}",
-                         [f"/day/{p['date']}"]) for p in reversed(lift["estimated_max_over_time"])]
-    assert "(" not in lift_card(page, "Bests").text() and "was" not in lift_card(page, "Bests").text()
+        wide = q == "estimated_max" and show(b["value"], q) == show(b["previous"], q)
+        want.setdefault(b["date"], {})[b["kind"]] = show(b["value"], q, wide)
+    assert len(lift["bests"]) == 10 and bests == [
+        (formatting.day(on, today), new["estimated_max"], f"Heaviest weight {new['weight']}", f"/day/{on}") for on, new in reversed(want.items())]
+    assert sessions == [(formatting.day(p["date"], today), show(p["estimated_max_kg"], "estimated_max"), f"/day/{p['date']}")
+                        for p in reversed(lift["estimated_max_over_time"])]
     assert not ZERO_KG.search(main.text()) and "Claude" not in main.text()
 
 
@@ -7335,97 +7279,66 @@ def lift_page_state(state: str) -> None:
         log(1, ("Pull-Up", 10, 15))
 
 
-# (state, the lift's address, its tiles as (classes, figure, label, note), the chart card's figure or its words,
-# the Bests lines or their words, the Sessions lines or their words)
+# (state, the lift's address, the top panel's name and figure, the line's 2 ends or why there is none, some of its rows, the day its row
+# of a best says, the new bests as (day, figure, the rest), every session as (day, estimated max))
 LIFT_STATES = [
-    ("weighted, with bests", "back-squat",
-     [(["tile", "tile-max"], "122.5", "kg, estimated max now", None),
-      (["tile", "tile-best"], "105", "kg × 5, best set", "Tue 10 Nov"),
-      (["tile", "tile-sessions"], "4", "sessions", "last trained Tue 10 Nov")],
-     f"122.5{NB}kg",
-     [f"Tue 10 Nov: heaviest weight 105{NB}kg, up from 100{NB}kg", f"Tue 10 Nov: estimated max 122.5{NB}kg, up from 116.7{NB}kg",
-      f"Tue 3 Nov: heaviest weight 100{NB}kg, up from 95{NB}kg", f"Tue 3 Nov: estimated max 116.7{NB}kg, up from 110.8{NB}kg",
-      f"Tue 27 Oct: heaviest weight 95{NB}kg, up from 90{NB}kg", f"Tue 27 Oct: estimated max 110.8{NB}kg, up from 105{NB}kg"],
-     [f"Tue 10 Nov: estimated max 122.5{NB}kg", f"Tue 3 Nov: estimated max 116.7{NB}kg",
-      f"Tue 27 Oct: estimated max 110.8{NB}kg", f"Tue 20 Oct: estimated max 105{NB}kg"]),
-    ("no added weight", "pull-up",
-     [(["tile", "tile-max", "is-empty"], "Needs added weight", None, None),
-      (["tile", "tile-best"], "10", "reps, best set", "Thu 5 Nov"),
-      (["tile", "tile-sessions"], "2", "sessions", "last trained Mon 9 Nov")],
-     "The chart starts from a set with added weight.", NO_BESTS, NO_SESSIONS),
-    ("no set of 1 to 10 reps", "bench-press",
-     [(["tile", "tile-max", "is-empty"], "Needs a weighted set of 1 to 10 reps", None, None),
-      (["tile", "tile-best", "is-empty"], "No weighted set of 1 to 10 reps yet", None, None),
-      (["tile", "tile-sessions"], "1", "session", "last trained Sun 8 Nov")],
-     "The chart starts from a weighted set of 1 to 10 reps.", NO_BESTS, NO_SESSIONS),
-    ("one session only", "deadlift",
-     [(["tile", "tile-max"], "118.1", "kg, estimated max now", None),
-      (["tile", "tile-best"], "101.25", "kg × 5, best set", "Tue 10 Nov"),
-      (["tile", "tile-sessions"], "1", "session", "last trained Tue 10 Nov")],
-     f"118.1{NB}kg", NO_BESTS, [f"Tue 10 Nov: estimated max 118.1{NB}kg"]),
-    ("no bests beyond the first", "back-squat",
-     [(["tile", "tile-max"], "116.7", "kg, estimated max now", None),
-      (["tile", "tile-best"], "100", "kg × 5, best set", "Tue 3 Nov"),
-      (["tile", "tile-sessions"], "2", "sessions", "last trained Tue 10 Nov")],
-     f"116.7{NB}kg", NO_BESTS, [f"Tue 10 Nov: estimated max 110.8{NB}kg", f"Tue 3 Nov: estimated max 116.7{NB}kg"]),
+    ("weighted, with bests", "back-squat", ("Estimated max", "122.5 kg"), ["105 kg on 20 Oct", "122.5 kg on 10 Nov"],
+     {"Heaviest set": "105 kg × 5", "Sessions": "4"}, "Tue 10 Nov",
+     [("Tue 10 Nov", "122.5 kg", "Heaviest weight 105 kg"), ("Tue 3 Nov", "116.7 kg", "Heaviest weight 100 kg"),
+      ("Tue 27 Oct", "110.8 kg", "Heaviest weight 95 kg")],
+     [("Tue 10 Nov", "122.5 kg"), ("Tue 3 Nov", "116.7 kg"), ("Tue 27 Oct", "110.8 kg"), ("Tue 20 Oct", "105 kg")]),
+    ("no added weight", "pull-up", ("Most reps", "10 reps"), "The line starts from a set with added weight.",
+     {"Most reps with no added weight": "10 reps", "Sessions": "2"}, "Thu 5 Nov", [], []),
+    ("no set of 1 to 10 reps", "bench-press", ("Estimated max", "Not known"), "The line starts from a weighted set of 1 to 10 reps.",
+     {"Sessions": "1"}, None, [], []),
+    ("one session only", "deadlift", ("Estimated max", "118.1 kg"), "1 session so far, on Tue 10 Nov. The line starts with the second.",
+     {"Heaviest set": "101.25 kg × 5", "Sessions": "1"}, "Tue 10 Nov", [], [("Tue 10 Nov", "118.1 kg")]),
+    ("no bests beyond the first", "back-squat", ("Estimated max", "116.7 kg"), ["116.7 kg on 3 Nov", "110.8 kg on 10 Nov"],
+     {"Heaviest set": "100 kg × 5", "Sessions": "2"}, "Tue 3 Nov", [], [("Tue 10 Nov", "110.8 kg"), ("Tue 3 Nov", "116.7 kg")]),
     # A set of 8 at 0 kg, then 15 at 10 kg: not reps_only (a set above 0 kg), and no weighted set of 1 to 10 reps.
-    (MIXED, "pull-up",
-     [(["tile", "tile-max", "is-empty"], "Needs a weighted set of 1 to 10 reps", None, None),
-      (["tile", "tile-best", "is-empty"], "No weighted set of 1 to 10 reps yet", None, None),
-      (["tile", "tile-sessions"], "2", "sessions", "last trained Mon 9 Nov")],
-     "The chart starts from a weighted set of 1 to 10 reps.", NO_BESTS, NO_SESSIONS),
+    (MIXED, "pull-up", ("Estimated max", "Not known"), "The line starts from a weighted set of 1 to 10 reps.",
+     {"Most reps with no added weight": "8 reps", "Sessions": "2"}, None, [], []),
 ]
 
 
-@pytest.mark.parametrize("state, slug, tiles, chart, bests, sessions", LIFT_STATES, ids=[s[0] for s in LIFT_STATES])
-def test_the_lift_page_in_each_state(client, pinned, state, slug, tiles, chart, bests, sessions):
-    """A weighted lift with bests; one never above 0 kg ("Needs added weight", its most reps with their day); a
-    weighted lift with no set of 1 to 10 reps; one session; no best beyond the first. The tiles are never controls,
-    a state with no figure is an empty tile with its words, the chart card and the two lists say what they hold or
-    why there is none. Never 0 kg."""
+@pytest.mark.parametrize("state, slug, top, line, rows, done, bests, sessions", LIFT_STATES, ids=[s[0] for s in LIFT_STATES])
+def test_the_lift_page_in_each_state(client, pinned, state, slug, top, line, rows, done, bests, sessions):
+    """A weighted lift with bests; one never above 0 kg (its most reps with their day); a weighted lift with no set of 1 to 10 reps; one
+    session; no best beyond the first. A state with no figure says "Not known", and the line, the new bests and the sessions say what
+    they hold or why there is none. Never 0 kg."""
     sign_in(client)
     lift_page_state(state)
     page = client.get(f"/progress/{slug}").text
-    main = lift_main(page)
-    assert [card_shape(c) for c in main.elements()] == (LIFT_PAGE_UNMOVED if state == "no set of 1 to 10 reps"
-                                                        else LIFT_PAGE)  # 15 reps of a bench: no measure to move
-    assert [t[1] for t in lift_tiles(page)] == [t[0] for t in tiles] and all(t[0] == "div" for t in lift_tiles(page))
-    assert [t[3:] for t in lift_tiles(page)] == [t[1:] for t in tiles]
-    card = lift_card(page, "Estimated max")
-    if chart.endswith("kg"):
-        assert "is-empty" not in card.classes and card.find_all("svg") and card.find_all("p", "figure")[0].text() == chart
+    main, held = lift_main(page), board().lift(page)
+    assert held["panels"] == [top[0], *LIFT_PANELS[1:]] and (held["name"], held["figure"]) == top
+    if isinstance(line, str):
+        assert held["notes"] == [line] and not main.find_all("svg") and not held["ends"]
     else:
-        assert card.classes == ["card", "chart-card", "is-empty"] and not card.find_all("svg")
-        assert [e.text() for e in card.find_all("p", "empty-line")] == [chart]
-    for title, want in (("Bests", bests), ("Sessions", sessions)):
-        shown = lift_card(page, title)
-        if isinstance(want, str):
-            assert "is-empty" in shown.classes and [e.text() for e in shown.find_all("p", "empty-line")] == [want]
-            assert not shown.find_all("li")
-        else:
-            assert "is-empty" not in shown.classes and [line for line, _ in lift_lines(page, title)] == want
-            assert all(len(links_) == 1 and links_[0].startswith("/day/") for _, links_ in lift_lines(page, title))
+        assert held["ends"] == line and main.find_all("svg", "water") and held["notes"] == []
+    assert rows.items() <= dict(held["rows"]).items()
+    if done:
+        named = next(name for name in rows if name != "Sessions")
+        assert board().facts(board().row(main.find_all("section", "panel")[0], named))["Done on"] == done
+    assert [b[:3] for b in held["bests"][1]] == bests and all(href.startswith("/day/") for *_, href in held["bests"][1])
+    assert ("The first session is the one to beat." in board().text(main)) == (not bests)
+    assert [s[:2] for s in held["sessions"]] == sessions and all(href.startswith("/day/") for *_, href in held["sessions"])
     assert not ZERO_KG.search(main.text()) and "No estimated max yet" not in page and "No best set yet" not in page
 
 
-def test_with_nothing_logged_the_lift_page_is_one_card_saying_what_to_do(client, pinned):
-    """No sets of the lift: the head, then one card with no title and the line saying "your assistant". An unknown lift
-    is still the 404 page."""
+def test_with_nothing_logged_the_lift_page_says_what_to_do_and_what_the_lift_works(client, pinned):
+    """No sets of the lift: the name, what to tell your AI, and what the lift works. An unknown lift is still the 404 page."""
     sign_in(client)
     page = client.get("/progress/back-squat").text
     main = lift_main(page)
-    assert [shape(c) for c in main.elements()] == [("div", "page-head"), ("div", "card", "is-empty")]
-    card = main.elements()[1]
-    assert card.attrs == {"class": "card is-empty"}
-    assert [(shape(e), e.text()) for e in card.elements()] == [(("p", "empty-line"), LIFT_EMPTY)]
+    assert board().panels(page) == ["Sets", "Muscles"] and [h.text() for h in main.find_all("h1")] == ["Back Squat"]
+    assert [p.text() for p in main.find_all("section", "panel")[0].find_all("p")] == [LIFT_EMPTY]
     assert "Claude" not in main.text()
     missing = client.get("/progress/not-a-lift")
-    assert missing.status_code == 404 and "There is nothing here." in missing.text and "lift-page" not in missing.text
+    assert missing.status_code == 404 and "There is nothing here." in missing.text and "New bests" not in missing.text
 
 
 def test_a_best_with_no_previous_shows_its_value_only(client, pinned, monkeypatch):
-    """metrics.prs always gives a previous, so the read is stood in for: a best with none shows its value alone, no
-    "up from", no brackets."""
+    """metrics.prs always gives a previous, so the read is stood in for: a best with none shows its value."""
     sign_in(client)
     lift_page_state("one session only")
     real = services.get_progress
@@ -7436,15 +7349,14 @@ def test_a_best_with_no_previous_shows_its_value_only(client, pinned, monkeypatc
                  {"date": "2026-11-10", "kind": "weight", "value": 101.25, "previous": None}]
         return {**out, "lift": {**out["lift"], "bests": bests}} if args else out
     monkeypatch.setattr(services, "get_progress", lone)
-    assert lift_lines(client.get("/progress/deadlift").text, "Bests") == [
-        (f"Tue 10 Nov: heaviest weight 101.25{NB}kg", ["/day/2026-11-10"]),
-        (f"Tue 10 Nov: estimated max 118.1{NB}kg", ["/day/2026-11-10"])]
+    assert board().lift(client.get("/progress/deadlift").text)["bests"] == (
+        "Estimated max", [("Tue 10 Nov", "118.1 kg", "Heaviest weight 101.25 kg", "/day/2026-11-10")])
 
 
 def test_the_lift_page_reads_reps_only_on_get_progress_date(client, monkeypatch):
     """One date for the page: get_progress' today. The clock moves a day once get_progress has answered, and the
     reps_only the page shows is get_progress' own, of its date, never the next day's: the history is worked out once
-    (hardening D6). The tile's day is worded against it."""
+    (hardening D6). The day of its best is worded against it."""
     from app.services import lifts as lift_service  # noqa: PLC0415
 
     clock = {"now": FIXED_NOW}
@@ -7465,13 +7377,14 @@ def test_the_lift_page_reads_reps_only_on_get_progress_date(client, monkeypatch)
     monkeypatch.setattr(lift_service, "history", history)
     page = client.get("/progress/pull-up").text
     assert named == [date(2026, 11, 10)]  # one history, get_progress' own (hardening D6)
-    assert [t[3:] for t in lift_tiles(page)][1] == ("10", "reps, best set", "Thu 5 Nov")
+    assert dict(board().lift(page)["rows"])["Most reps with no added weight"] == "10 reps"
+    assert board().facts(board().row(lift_main(page).find_all("section", "panel")[0], "Most reps with no added weight"))["Done on"] == "Thu 5 Nov"
     assert users.today_for(only_user()) == date(2026, 11, 11)  # the next day's read would have named the 11th
 
 
 def test_the_lift_pages_estimated_max_goes_through_its_own_filter(client, pinned, monkeypatch):
     """get_progress rounds each estimated max to 1 dp already, so the filter shows only on a read at 2 dp: stood in for,
-    107.92 shows "107.9" on the tile and the chart card, and each session's estimated max at 1 dp. weight_kg would keep
+    107.92 shows "107.9" at the top, and each session's estimated max at 1 dp. weight_kg would keep
     every decimal."""
     sign_in(client)
     lift_page_state("one session only")
@@ -7484,10 +7397,9 @@ def test_the_lift_pages_estimated_max_goes_through_its_own_filter(client, pinned
                                 "estimated_max_over_time": points}} if args else out
     monkeypatch.setattr(services, "get_progress", unrounded)
     page = client.get("/progress/deadlift").text
-    assert lift_tiles(page)[0][3:5] == ("107.9", "kg, estimated max now")
-    assert lift_card(page, "Estimated max").find_all("p", "figure")[0].text() == f"107.9{NB}kg"
-    assert [line for line, _ in lift_lines(page, "Sessions")] == [
-        f"Tue 10 Nov: estimated max 118.1{NB}kg", f"Tue 3 Nov: estimated max 80{NB}kg"]
+    held = board().lift(page)
+    assert held["figure"] == "107.9 kg" and held["reads"] == [("3 Nov", "80 kg"), ("10 Nov", "118.1 kg")]
+    assert [s[:2] for s in held["sessions"]] == [("Tue 10 Nov", "118.1 kg"), ("Tue 3 Nov", "80 kg")]
 
 
 # ---------------------------------------------------------------- the Progress batch
@@ -7811,22 +7723,21 @@ def test_the_large_figure_is_the_latest_weigh_in_and_not_the_lines_last_point(cl
 
 
 def test_the_lift_chart_is_drawn_on_get_progress_today(client, monkeypatch):
-    """rev_b10 R6: the chart takes get_progress' today. On Tue 5 Jan 2027, the last session is 8 days back, in the
-    year before: the chart drawn on get_progress' today names its days with their year ("Mon 28 Dec 2026"), and one
-    drawn without it (on its own last day) would not. The page's chart is the one drawn on get_progress' today."""
+    """rev_b10 R6: the chart takes get_progress' today. A line names a day's year once it is 12 months back (formatting.on_day). On Tue
+    5 Jan 2027, the last session is 373 days back: the chart drawn on get_progress' today says "28 Dec 2025", and one drawn on its own
+    last day would not. The page's chart is the one drawn on get_progress' today."""
     monkeypatch.setattr(db, "utcnow", lambda: datetime(2027, 1, 5, 12, 0, tzinfo=timezone.utc))
     sign_in(client)
-    for on, kg in (("2026-12-14", 90), ("2026-12-21", 95), ("2026-12-28", 100)):
+    for on, kg in (("2025-12-14", 90), ("2025-12-21", 95), ("2025-12-28", 100)):
         assert "error" not in services.log_lifts(only_user().id, {"date": on, "sets": [
             {"exercise": "Back Squat", "weight_kg": kg, "reps": 5}]}, "claude")
     read = services.get_progress(only_user().id, "Back Squat")
     assert read["today"] == "2027-01-05"
     chart = web.progress_data.lift_chart(web._lift_points(read["lift"]), read["lift"]["goals"], "Back Squat")
-    on_read, on_its_own = str(web.charts.chart_svg(chart, today=date(2027, 1, 5))), str(web.charts.chart_svg(chart))
-    assert "Mon 28 Dec 2026" in on_read and "2026" not in on_its_own  # so the test can tell them apart
+    on_read, on_its_own = (str(web.signed_in_web.lift_line(chart, on)["svg"]) for on in (date(2027, 1, 5), date(2025, 12, 28)))
+    assert "28 Dec 2025" in on_read and "2025" not in on_its_own  # so the test can tell them apart
     page = client.get("/progress/back-squat").text
-    svg = re.search(r'<svg class="chart" id="progress-chart".*?</svg>', page, re.S).group(0)
-    assert svg == on_read
+    assert on_read in page and board().lift(page)["ends"] == ["105 kg on 14 Dec 2025", "116.7 kg on 28 Dec 2025"]
 
 
 def test_the_lift_page_words_its_days_against_get_progress_today_across_a_year_end(client, monkeypatch):
@@ -7846,39 +7757,38 @@ def test_the_lift_page_words_its_days_against_get_progress_today_across_a_year_e
         return out
     monkeypatch.setattr(services, "get_progress", then_new_year)
     page = client.get("/progress/back-squat").text
-    assert [t[5] for t in lift_tiles(page)] == [None, "Thu 31 Dec", "last trained Thu 31 Dec"]
-    assert [line for line, _ in lift_lines(page, "Sessions")] == [
-        f"Thu 31 Dec: estimated max 116.7{NB}kg", f"Thu 24 Dec: estimated max 110.8{NB}kg"]
+    top = lift_main(page).find_all("section", "panel")[0]
+    assert board().facts(board().row(top, "Heaviest set"))["Done on"] == "Thu 31 Dec"
+    assert board().facts(board().row(top, "Sessions"))["Last trained"] == "Thu 31 Dec"
+    assert [s[:2] for s in board().lift(page)["sessions"]] == [("Thu 31 Dec", "116.7 kg"), ("Thu 24 Dec", "110.8 kg")]
     assert "2026" not in lift_main(page).text()
 
 
-def test_a_best_whose_previous_is_0_still_shows_up_from(client, pinned, monkeypatch):
-    """rev_b10 R9: a previous of 0 is a previous, not none: the line still says "up from". The read is stood in."""
+def test_a_best_that_beat_0_or_is_0_still_shows(client, pinned):
+    """rev_b10 R9: 0 is a figure, not none. A sled pushed empty, then with 40 kg: the 40 kg is a new best, on its day. A dip with 20 kg of
+    help, then with none: no help is a new best, on its day. And neither page says 0 kg."""
     sign_in(client)
-    lift_page_state("one session only")
-    real = services.get_progress
+    for name, was, now in (("Sled Push", {"weight_kg": 0, "time_s": 20, "distance_m": 20}, {"weight_kg": 40, "time_s": 20, "distance_m": 20}),
+                           ("Assisted Dip", {"weight_kg": -20, "reps": 8}, {"weight_kg": 0, "reps": 8})):
+        for on, one in (("2026-11-03", was), ("2026-11-10", now)):
+            assert "error" not in services.log_lifts(only_user().id, {"date": on, "sets": [
+                {"exercise": name, "exact": True, **one}]}, "claude")
+    sled, dip = (client.get(f"/progress/{slug}").text for slug in ("sled-push", "assisted-dip"))
+    assert board().lift(sled)["bests"] == ("Heaviest load", [("Tue 10 Nov", "40 kg over 20 m", "", "/day/2026-11-10")])
+    assert board().lift(dip)["bests"] == ("Least help", [("Tue 10 Nov", "No help", "", "/day/2026-11-10")])
+    assert not ZERO_KG.search(lift_main(sled).text()) and not ZERO_KG.search(lift_main(dip).text())
 
-    def from_zero(uid, *args, **kw):
-        out = real(uid, *args, **kw)
-        bests = [{"date": "2026-11-10", "kind": "weight", "value": 101.25, "previous": 0.0}]
-        return {**out, "lift": {**out["lift"], "bests": bests}} if args else out
-    monkeypatch.setattr(services, "get_progress", from_zero)
-    assert lift_lines(client.get("/progress/deadlift").text, "Bests") == [
-        (f"Tue 10 Nov: heaviest weight 101.25{NB}kg, up from 0{NB}kg", ["/day/2026-11-10"])]
 
-
-def test_the_zero_kg_check_sees_a_tiles_figure_and_unit_in_two_spans(client, pinned, monkeypatch):
-    """rev_b10's note: a tile reads its figure and its unit in two spans, which main.text() joins with a plain space.
-    ZERO_KG sees "0" and "kg" there too: an estimated max stood in at 0.04 kg reads "0" "kg" on the tile."""
+def test_the_zero_kg_check_sees_the_figure_at_the_top(client, pinned, monkeypatch):
+    """rev_b10's note: ZERO_KG has to see a 0 kg on the page as it is drawn, or it guards nothing: an estimated max stood in at 0.04 kg
+    reads 0 kg at the top. It sees the 2 with a plain space between them too."""
     sign_in(client)
     lift_page_state("one session only")
     real = services.get_progress
     monkeypatch.setattr(services, "get_progress", lambda uid, *args, **kw: (lambda out: {
         **out, "lift": {**out["lift"], "current_estimated_max_kg": 0.04}} if args else out)(real(uid, *args, **kw)))
     page = client.get("/progress/deadlift").text
-    main = lift_main(page)
-    assert lift_tiles(page)[0][3:5] == ("0", "kg, estimated max now")
-    assert ZERO_KG.search(main.text())
+    assert board().lift(page)["figure"] == "0 kg" and ZERO_KG.search(lift_main(page).text())
     assert ZERO_KG.search(f"0{NB}kg") and ZERO_KG.search("0 kg") and not ZERO_KG.search("100 kg")
 
 

@@ -10,6 +10,7 @@ name and a row by its own, so a test holds the figure and the words and not the 
   weight_line(page)       the weight drawing: its dots, whether a line joins them, what a finger reads, its name
   described(svg)          a drawing's name and description
   text(node)              its words as they stand on the page, spaces plain, without a drawing's own name and description
+  lift(page)              a lift's page: its figure and what stands beside and under it, its line, its rows, its new bests, its sessions
   goal(page, 1)           an open goal: its row, its way to the target, its facts, its path and its forms, no-break spaces kept
 """
 import json
@@ -123,6 +124,41 @@ def sends(form: Node) -> dict:
     [button] = form.find_all("button")
     return {"button": button.text(), "to": f"{form.attrs.get('method')} {form.attrs.get('action')}",
             **{i.attrs["name"]: i.attrs.get("value") for i in form.find_all("input") if i.attrs.get("type") == "hidden"}}
+
+
+LIFT_PARTS = {("h2", ""): "name", ("p", "big"): "figure", ("div", "trail"): "line", ("p", "ends"): "ends", ("p", "note"): "note",
+              ("nav", "segments"): "times", ("div", "list"): "rows"}
+
+
+def _order(top: Node) -> list[str]:
+    """The parts of a lift's top panel, from the top. What a row holds is the row's own."""
+    inside = [one for part in top.find_all("div", "list") for one in part.iter() if one is not part]
+    found = [next((name for (tag, cls), name in LIFT_PARTS.items() if one.tag == tag and (not cls or cls in one.classes)), None)
+             for one in top.iter() if not any(one is held for held in inside)]
+    return [name for name in found if name]
+
+
+def lift(page) -> dict:
+    """A lift's page. name, figure and beside: the top panel's; notes: the lines under the figure; ends: the 2 ends of the line; reads:
+    [(day, figure)] a finger reads, none with no line; order: the parts of the top panel, from the top; says: the drawing's name and description; rows:
+    [(name, figure)] of that panel, in order; bests: (what a day stands by, [(day, figure, the rest, where it leads)]), the older ones
+    too; sessions: [(day, estimated max, where it leads)]."""
+    held = dict(_panels(page))
+    top = _panels(page)[0][1]
+    big, trail = top.find_all("p", "big"), top.find_all("div", "trail")
+    new = held.get("New bests")
+    return {"panels": list(held), "name": text(top.find_all("h2")[0]), "figure": text(big[0]) if big else None,
+            "beside": next((text(n) for n in top.iter() if "data-read-note" in n.attrs or n.is_("span", "note")), None),
+            "notes": [text(p) for p in (top.elements()[0].elements() if big else top.elements()) if p.is_("p", "note") and "ends" not in p.classes],
+            "ends": [text(s) for p in top.find_all("p", "ends") for s in p.elements()],
+            "reads": [tuple(text(said) for said in read[2:]) for t in trail for read in json.loads(t.attrs["data-points"])],
+            "order": _order(top), "says": described(trail[0].find_all("svg")[0]) if trail else None,
+            "rows": [(name, said) for name, said, _ in _rows(top)],
+            "bests": (next((text(n) for n in new.find_all("span", "note")), None) if new else None,
+                      [(text(a.elements()[0]), text(a.find_all("b", "won")[0]), " ".join(map(text, a.find_all("small"))), a.attrs["href"])
+                       for a in (new.find_all("a", "best-day") if new else [])]),
+            "sessions": [(text(li.find_all("a")[0]), text(li.find_all("span")[0]), li.find_all("a")[0].attrs["href"])
+                         for ul in top.find_all("ul", "by-day") for li in ul.find_all("li")]}
 
 
 def foods(page) -> list[dict]:

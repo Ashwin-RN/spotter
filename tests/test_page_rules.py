@@ -55,7 +55,7 @@ FRAME = {
     "/day/{date}": ("today", {"today"}),
     "/entries/{kind}/{entry_id}/edit": ("today", set()),
     "/progress": ("progress", {"progress"}),
-    "/progress/{lift}": ("progress", {"lift-page"}),
+    "/progress/{lift}": ("progress", set()),
     "/goals": ("goals", {"goals-page"}),
     "/foods": ("settings", set()),
     "/foods/{food_id}/edit": ("settings", set()),
@@ -63,7 +63,7 @@ FRAME = {
     "/settings": ("settings", {"settings-page"}),
     "/settings/delete": ("settings", set()),
     "/settings/stop-health": ("settings", set()),  # consent-and-policy.md, K4: as Delete my account
-    "/entries/{kind}/{entry_id}/delete": ("today", {"notice-page"}),  # 2026-12-15, delete by link: an entry's
+    "/entries/{kind}/{entry_id}/delete": ("today", set()),  # 2026-12-15, delete by link: an entry's
 }
 # The delete page of a saved food, a routine or the program sits under Settings, as Foods and Routines do.
 SETTINGS_DELETES = ("saved_food", "routine", "program")
@@ -1827,28 +1827,26 @@ def test_progress_in_the_states_the_sweeps_never_reach_keeps_every_rule_it_holds
 
 # ---------------------------------------------------------------- a lift's page (pass B10)
 
-# The cards in a lift page's main, in markup order: (classes less is-empty, the id its aria-labelledby names, its
-# h2's words). How it has moved first (plateau-read.md, P2), but on a lift with no moved entry (LIFT_CARDS_UNMOVED).
-# With nothing logged, one card with no title.
-LIFT_CARDS = [(["card", "moved-card"], "moved-title", "How it has moved"),
-              (["card", "chart-card"], "max-title", "Estimated max"), (["card", "bests-card"], "bests-title", "Bests"),
-              (["card"], "sessions-title", "Sessions")]
-LIFT_CARDS_UNMOVED = LIFT_CARDS[1:]
-LIFT_NOTHING = [(["card"], None, None)]
+# The panels of a lift's page, in markup order: (its classes, the id its aria-labelledby names, its h2's words, None for the top one's,
+# which are what the lift goes by). With nothing logged, what to do and what the lift works.
+LIFT_PANELS = [(["panel", "of-lifts"], "max-title", None), (["panel"], "works-title", "Muscles"), (["panel"], "bests-title", "New bests")]
+LIFT_NOTHING = [(["panel", "whole"], "sets-title", "Sets"), (["panel", "whole"], "works-title", "Muscles")]
+LIFT_GOES_BY = {"Estimated max", "Most reps", "Longest hold", "Heaviest load", "Least help"}
 
 
-def lift_cards(s: Seen) -> list[tuple]:
-    """Each card in a lift page's main, in order, as LIFT_CARDS reads it."""
+def lift_panels(s: Seen) -> list[tuple]:
+    """Each panel of a lift's page, in order, as LIFT_PANELS reads it."""
     [main] = s.dom.find_all("main")
-    return [([c for c in card.classes if c != "is-empty"], card.attrs.get("aria-labelledby"),
-             next((h.text() for h in card.find_all("h2")), None)) for card in main.elements() if card.is_(cls="card")]
+    held = [(panel.classes, panel.attrs.get("aria-labelledby"), next((h.text() for h in panel.find_all("h2")), None))
+            for panel in main.find_all("section", "panel")]
+    return [(classes, named, None if named == "max-title" and words in LIFT_GOES_BY else words) for classes, named, words in held]
 
 
 @pytest.mark.parametrize("account", sorted(ACCOUNTS))
 def test_each_lift_page_keeps_the_card_rule_and_every_built_rule(client, account):
     """On each account, every lift page the sweeps render: the card rule (a titled card is a section named by its own
     h2, a card with no title a bare div, no card in a card, every h2 in a card) and no id repeats, with every rule a
-    route in BUILT keeps. The cards run Estimated max, Bests, Sessions, or one card with nothing logged."""
+    route in BUILT keeps. The panels run the figure, Muscles, New bests, or Sets and Muscles with nothing logged."""
     sign_in(client)
     ACCOUNTS[account](only_user().id)
     uid, today = only_user().id, today_of(only_user()).isoformat()
@@ -1859,9 +1857,9 @@ def test_each_lift_page_keeps_the_card_rule_and_every_built_rule(client, account
         assert r.status_code == 200, address
         s = Seen(address, r.text, True, today=today)
         findings += [f"{address}: {f}" for f in titled_card_findings(s)] + built_findings(s, uid)
-        cards = lift_cards(s)
-        assert cards in (LIFT_CARDS, LIFT_CARDS_UNMOVED, LIFT_NOTHING), (address, cards)
-        kinds.add(cards != LIFT_NOTHING)
+        held = lift_panels(s)
+        assert held in (LIFT_PANELS, LIFT_NOTHING), (address, held)
+        kinds.add(held != LIFT_NOTHING)
     assert kinds == ({False} if account in ("empty", "macros") else {True})  # neither logs a lift
     assert not findings, "\n".join(findings)
 
@@ -1887,8 +1885,7 @@ def test_the_lift_page_in_the_states_the_sweeps_never_reach_keeps_every_rule(cli
     findings += page_findings(address, r.text, entered_text(user.id), user.id)
     findings += step_4_findings(address, r.text, names_of(user.id), entered_notes(user.id))
     assert not findings, "\n".join(findings)
-    assert lift_cards(s) == (LIFT_NOTHING if state == "nothing logged" else LIFT_CARDS_UNMOVED
-                             if state == "no set of 1 to 10 reps" else LIFT_CARDS)
+    assert lift_panels(s) == (LIFT_NOTHING if state == "nothing logged" else LIFT_PANELS)
 
 
 # ---------------------------------------------------------------- Goals (passes B12, B13 and B14)

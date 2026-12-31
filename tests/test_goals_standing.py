@@ -6,7 +6,7 @@ import pytest
 
 from app import formatting, services, web
 from app.services import body, glance
-from tests.signed_in import main, panel, row, text, weight_line
+from tests.signed_in import facts, main, panel, row, text, weight_line
 from tests.test_signed_in_look import ok
 from tests.test_web import client, only_user, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
 
@@ -91,10 +91,10 @@ def test_two_weigh_ins_are_a_line_and_the_later_of_a_day_is_said_in_every_place(
 
 
 @pytest.mark.parametrize("ago, kg, said", [
-    ([90, 80, 0], [82, 81.3, 79.75], "79.75 kg now, -1.55 kg since "),  # the 80th day before is nearer to the 84th
-    ([98, 0], [82, 80], "80 kg now, -2 kg since "),
-    ([99, 60, 0], [82, 81, 80], "80 kg now"),                            # none within 2 weeks of that day
-    ([84], [82], "82 kg now"),                                           # the only one is the latest: no change from itself
+    ([90, 80, 0], [82, 81.3, 79.75], ("79.75 kg", "-1.55 kg")),  # the 80th day before is nearer to the 84th
+    ([98, 0], [82, 80], ("80 kg", "-2 kg")),
+    ([99, 60, 0], [82, 81, 80], ("80 kg", None)),                            # none within 2 weeks of that day
+    ([84], [82], ("82 kg", None)),                                           # the only one is the latest: no change from itself
 ], ids=["the nearest", "2 weeks off", "none near", "one alone"])
 def test_a_lifts_page_sets_the_latest_weigh_in_beside_the_one_nearest_12_weeks_ago(client, person, ago, kg, said):
     uid, today = person
@@ -103,12 +103,12 @@ def test_a_lifts_page_sets_the_latest_weigh_in_beside_the_one_nearest_12_weeks_a
                                     "sets": [{"exercise": "Back Squat", "weight_kg": 70, "reps": reps}]}, "claude"))
     for days, weight in zip(ago, kg, strict=True):
         ok(services.log_bodyweight(uid, {"kg": weight, "date": (today - timedelta(days=days)).isoformat()}, "claude"))
-    page = text(main(client.get("/progress/back-squat").text))
+    held = row(main(client.get("/progress/back-squat").text), "Your body weight")
     then = body.near([(today - timedelta(days=d), w) for d, w in zip(ago, kg, strict=True)], today, today - timedelta(days=84))
-    assert f"Body weight: {said}{formatting.day(then[0], today) if then else ''}" in page and "average now" not in page
-    assert (then is None) == ("since" not in said)
-    if then is None:
-        assert "kg now, " not in page
+    now, change = said
+    assert text(held.elements()[0]) == f"Your body weight {now}" and (then is None) == (change is None)
+    assert facts(held) == ({f"Since {formatting.day(then[0], today)}": change} if then else {})
+    assert ("No weigh-in near 12 weeks ago to set it beside." in text(held)) == (then is None)
 
 
 def test_as_many_goals_have_a_tick_as_the_line_counts(client, person):

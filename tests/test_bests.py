@@ -397,12 +397,13 @@ def test_the_progress_page_and_each_lift_page_say_the_record(client):
     assert squat.find_all("dd")[0].text() == f"100{NB}kg × 5" and signed_in.facts(squat)["Best set"] == "100 kg × 5"
     page = client.get("/progress/plank")
     assert page.status_code == 200
-    assert "Longest hold" in page.text and "s, longest hold" in page.text and "Estimated max" not in page.text
-    assert f"longest hold 90{NB}s, up from 60{NB}s" in page.text
-    assert f"longest hold 45{NB}s at 10{NB}kg, up from 30{NB}s" in page.text
+    held = signed_in.lift(page.text)
+    assert (held["name"], held["figure"]) == ("Longest hold", "90 s") and "Estimated max" not in page.text
+    assert [b[:3] for b in held["bests"][1]] == [("Wed 4 Nov", "45 s at 10 kg", ""), ("Mon 2 Nov", "90 s", "")]
     helped = client.get("/progress/assisted-pull-up")
-    assert f"least help 20{NB}kg, down from 30{NB}kg" in helped.text and "Least help" in helped.text
-    assert f"most reps 8 with 20{NB}kg help, up from 6" in helped.text
+    held = signed_in.lift(helped.text)
+    assert (held["name"], held["figure"]) == ("Least help", "20 kg")
+    assert [b[:3] for b in held["bests"][1]] == [("Tue 3 Nov", "8 with 20 kg help", "Most reps"), ("Mon 2 Nov", "20 kg", "")]
     squat = client.get("/progress/back-squat")
     assert "Estimated max" in squat.text and "Longest hold" not in squat.text
     lifts_panel = re.search(r'<section class="panel[^"]*" aria-labelledby="lifts-title">.*?</section>', progress.text,
@@ -417,11 +418,13 @@ def test_the_record_tiles_say_reps_each_and_no_help(client):
     assert "error" not in services.update_settings(person, {"time_zone": "UTC"}, "web")
     log(person, day(1), one("Band Pull-Apart", reps=20), one("Farmer's Carry", 32, time_s=45, distance_m=40),
         one("Assisted Dip", 0, 10))
-    tile = lambda path: re.sub(r"<[^>]+>", " ", re.search(  # noqa: E731
-        r'<div class="tile tile-max">(.*?)</div>', client.get(path).text, re.S).group(1)).split()
-    assert tile("/progress/band-pull-apart") == ["Most", "reps:", "20", "reps,", "most", "reps"]
-    assert tile("/progress/farmers-carry") == ["Heaviest", "load:", "32", "kg", "each,", "heaviest", "load"]
-    assert tile("/progress/assisted-dip") == ["Least", "help:", "No", "help"]
+
+    def top(path: str) -> tuple[str, str]:
+        held = signed_in.lift(client.get(path).text)
+        return held["name"], held["figure"]
+    assert top("/progress/band-pull-apart") == ("Most reps", "20 reps")
+    assert top("/progress/farmers-carry") == ("Heaviest load", "32 kg each")
+    assert top("/progress/assisted-dip") == ("Least help", "No help")
     assert services.get_progress(person, "Assisted Dip")["summary"].startswith("Assisted Dip: no help. Best set 10 reps")
 
 
@@ -587,7 +590,8 @@ def test_a_retired_lift_s_page_reads_its_history_and_get_progress_still_refuses_
         s.execute(update(Exercise).where(Exercise.name == "Pendulum Squat").values(retired=True))
     page = client.get("/progress/pendulum-squat")
     assert page.status_code == 200, page.text
-    assert "Pendulum Squat" in page.text and f"heaviest weight 90{NB}kg, up from 80{NB}kg" in page.text
+    [(_, _, rest, _)] = signed_in.lift(page.text)["bests"][1]
+    assert "Pendulum Squat" in page.text and rest == "Heaviest weight 90 kg"
     plain = services.get_progress(person, "Pendulum Squat")
     assert plain["error"] == "unknown_exercise"  # every matcher leaves a retired row out (R2)
     read = services.get_progress(person, "Pendulum Squat", for_page=True)
@@ -613,7 +617,8 @@ def test_a_lift_that_left_the_list_keeps_its_page_its_bests_and_its_data(client)
     assert "Old Press" not in exercises.BY_NAME
     page = client.get("/progress/old-press")
     assert page.status_code == 200, page.text
-    assert f"heaviest weight 45{NB}kg, up from 40{NB}kg" in page.text
+    [(_, _, rest, _)] = signed_in.lift(page.text)["bests"][1]
+    assert rest == "Heaviest weight 45 kg"
     assert "Old Press" in client.get("/progress").text
     assert services.get_progress(person, "Old Press")["error"] == "unknown_exercise"
     rows = table(data(person, area="lift_sets", fields=["exercise", "family", "region", "volume_kg"]))

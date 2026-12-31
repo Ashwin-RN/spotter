@@ -321,15 +321,14 @@ def test_the_message_is_one_line_that_asks_to_set_up_and_to_use_spotter_in_every
 def test_the_rule_is_one_block_whole_with_no_script_and_its_button_waits_for_one(client):
     sign_in(client)
     page = client.get("/settings/context").text
-    blocks = re.findall(r'<code class="link-box wraps" id="paste-rule">.*?</code>\s*<div class="copy">.*?</div>\s*<script[^>]*></script>',
-                        page, re.S)
-    assert len(blocks) == 1 and page.count("copy.js") == 1 and 'href="/setup#forgets"' in page
+    blocks = re.findall(r'<div class="copy"><code id="paste-rule">.*?</code><button[^>]*>Copy</button></div>', page, re.S)
+    assert len(blocks) == 1 and page.count("/static/site/page.js") == 1 and 'href="/setup#forgets"' in page
     assert html.unescape(re.search(r">([^<]+)</code>", blocks[0])[1]) == agent_text.PASTE_RULE
     [button] = parse(blocks[0]).find_all("button")
     assert "hidden" in button.attrs and button.attrs["type"] == "button"
     assert button.attrs["data-copy-for"] == "paste-rule"
-    assert f'id="{button.attrs["data-copy-said"]}" role="status"' in blocks[0]
-    assert client.get("/static/copy.js").status_code == 200
+    assert button.attrs["aria-label"] == "Copy the rule" and button.attrs["aria-live"] == "polite"
+    assert client.get("/static/site/page.js").status_code == 200
 
 
 def test_the_first_lines_of_the_hi_page_say_the_line_that_sets_the_ai_up(client):

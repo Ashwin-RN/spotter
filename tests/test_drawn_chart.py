@@ -276,7 +276,7 @@ def person(client, pinned):
 
 
 def test_in_lb_the_read_out_is_in_lb(client, person):
-    """An lb account's weight line and a lift's framed chart: the last read is the latest point in lb, at the weigh-in's
+    """An lb account's weight line and a lift's: the last read is the latest point in lb, at the weigh-in's
     own places (decision 8a), and no kg is left anywhere in either."""
     for n, kg in ((20, "80.4"), (10, "80.2"), (0, "80.31")):
         assert "error" not in services.log_bodyweight(person, {"kg": kg, "date": ago(n)}, "claude")
@@ -290,17 +290,9 @@ def test_in_lb_the_read_out_is_in_lb(client, person):
     assert weight["reads"][-1][2:] == ["10 Nov", "177.05\u00a0lb"]
     assert weight["reads"][-1][3] == formatting.show(80.31, "weigh_in", page=True, units=LB_MI)
     assert not KG_OR_KM.search(" ".join([weight["name"], *weight["dots"], *(read[3] for read in weight["reads"])]))
-    expected = {
-        "progress-chart": ("/progress/back-squat", "282.9 lb, Tue 10 Nov",
-                           f"{formatting.show(session['estimated_max_kg'], 'estimated_max', units=LB_MI)}, Tue 10 Nov"),
-    }
-    for element_id, (address, said, from_the_read) in expected.items():
-        svg = svg_of(client.get(address).text, element_id)
-        assert not KG_OR_KM.search(svg), KG_OR_KM.findall(svg)
-        root = parsed(svg)
-        line, words = slider(root)
-        assert words.text == said == from_the_read
-        assert line.get("x1") == latest_dot(root).get("cx")
+    line = signed_in.lift(client.get("/progress/back-squat").text)
+    assert line["reads"][-1] == ("10 Nov", "282.9 lb") == ("10 Nov", formatting.show(session["estimated_max_kg"], "estimated_max", units=LB_MI))
+    assert not KG_OR_KM.search(" ".join([line["says"], *line["ends"], *(figure for _, figure in line["reads"])]))
     # The same from the chart functions, a goal's words among the labels.
     for svg in (str(bodyweight_svg(BODY, today=TODAY, units=LB_MI)), str(chart_svg(LIFT_MID, today=TODAY, units=LB_MI))):
         assert not KG_OR_KM.search(svg)

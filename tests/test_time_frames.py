@@ -5,6 +5,7 @@ the page as it was before frames: the same reads, called the same way, the same 
 new. Each other frame draws the entries whose effective date falls in its days, ending today.
 """
 
+import json
 import re
 import xml.etree.ElementTree as ET
 from datetime import date, timedelta
@@ -19,7 +20,7 @@ from app.services import body, lifts
 from app.services import progress as progress_data
 from evals.four_weeks import four_weeks
 
-from .signed_in import facts, main, panel, panels, row, rows, text, weight_line
+from .signed_in import facts, lift, main, panel, panels, row, rows, text, weight_line
 from .test_charts import SVG, parsed
 from .test_css import CSS_PATH, Sheet
 from .test_head_writes import every_row
@@ -47,9 +48,8 @@ WEEKLY = {"all": WEEKS, "1y": {"10 Nov 2025": (1, 80.7, "80.7 kg", "177.9 lb"),
 FIRST = {"1w": "4 Nov", "1m": "14 Oct", "3m": "12 Aug", "1y": "11 Nov", "all": "10 Dec 2024"}
 WENT = {"1w": "0.1", "1m": "0.3", "3m": "0.5", "1y": "0.7", "all": "0.9"}  # kg from the first weigh-in of each to today's 80
 # EDGES' Back Squat sessions (100 kg x 5 today up 2.5 kg a step), each Epley estimated max as the page shows it.
-SQUAT_DOTS = ["Tue 10 Dec 2024: 142.9 kg", "Mon 10 Nov 2025: 140 kg", "Tue 11 Nov 2025: 137.1 kg",
-              "Tue 11 Aug: 134.2 kg", "Wed 12 Aug: 131.3 kg", "Tue 13 Oct: 128.3 kg", "Wed 14 Oct: 125.4 kg",
-              "Tue 3 Nov: 122.5 kg", "Wed 4 Nov: 119.6 kg", "Tue 10 Nov: 116.7 kg"]
+SQUAT_DOTS = ["10 Dec 2024: 142.9 kg", "10 Nov 2025: 140 kg", "11 Nov: 137.1 kg", "11 Aug: 134.2 kg", "12 Aug: 131.3 kg",
+              "13 Oct: 128.3 kg", "14 Oct: 125.4 kg", "3 Nov: 122.5 kg", "4 Nov: 119.6 kg", "10 Nov: 116.7 kg"]
 
 
 def ago(n: int) -> date:
@@ -172,6 +172,18 @@ def chart_card(page: str):
     return card
 
 
+def lift_dots(page: str) -> list[str]:
+    """Each session's dot on a lift's line, in drawn order: "10 Nov: 116.7 kg"."""
+    [trail] = main(page).find_all("div", "trail")
+    return [text(c.find_all("title")[0]) for c in trail.find_all("circle") if c.find_all("title")]
+
+
+def lift_top(page: str) -> dict:
+    """What a lift's page says over its rows, without its links, whose current one differs by frame."""
+    held = lift(page)
+    return {k: held[k] for k in ("name", "figure", "beside", "notes", "ends", "reads", "says")}
+
+
 def spied(monkeypatch) -> dict:
     """_trend and bodyweight_frame, their calls kept."""
     seen = {"trend": [], "frame": []}
@@ -216,7 +228,7 @@ def test_the_opening_progress_page_draws_the_last_28_days(client, edges, monkeyp
 
 
 def test_the_opening_lift_page_draws_the_chart_it_drew_before(client, edges, monkeypatch):
-    """No parameter, and All named: lift_chart over every session, called as before (no since), and the same svg."""
+    """No parameter, and All named: lift_chart over every session, called as before (no since), and the drawing made of it."""
     person = edges
     calls, real = [], progress_data.lift_chart
 
@@ -226,15 +238,15 @@ def test_the_opening_lift_page_draws_the_chart_it_drew_before(client, edges, mon
     monkeypatch.setattr(web.progress_data, "lift_chart", counted)
     page = client.get("/progress/back-squat").text
     assert calls == [{}]
-    lift = services.get_progress(person, "Back Squat", for_page=True)["lift"]
-    want = charts.chart_svg(real(web._lift_points(lift), lift["goals"], "Back Squat"), today=TODAY)
-    assert svg_of(page, "progress-chart") == str(want)
-    assert dots(page, "progress-chart") == SQUAT_DOTS
-    assert parsed(svg_of(page, "progress-chart")).find(f"{SVG}desc").text == \
-        "10 sessions from Tue 10 Dec 2024 to Tue 10 Nov. Latest 116.7 kg on Tue 10 Nov."
-    assert chart_card(page).elements()[2].text() == f"125.4{NB}kg"  # the best of the last 28 days
-    assert nav_links(chart_card(page)) == lift_links("back-squat", "all")
-    assert chart_card(client.get("/progress/back-squat?range=all").text).text() == chart_card(page).text()
+    read = services.get_progress(person, "Back Squat", for_page=True)["lift"]
+    want = web.signed_in_web.lift_line(real(web._lift_points(read), read["goals"], "Back Squat"), TODAY)
+    assert page.count(str(want["svg"])) == 1
+    assert lift_dots(page) == SQUAT_DOTS
+    held = lift(page)
+    assert held["says"] == ("Back Squat, estimated max. From 142.9 kg on 10 Dec 2024 to 116.7 kg on 10 Nov. 10 sessions.")
+    assert held["figure"] == "125.4 kg"  # the best of the last 28 days
+    assert nav_links(lift_main(page)) == lift_links("back-squat", "all")
+    assert lift_top(client.get("/progress/back-squat?range=all").text) == lift_top(page)
 
 
 # ---------------------------------------------------------------- each frame on Progress
@@ -342,8 +354,8 @@ def test_a_lift_value_the_page_does_not_know_is_all(client, edges, query):
     bare = client.get("/progress/back-squat").text
     r = client.get(f"/progress/back-squat?{query}")
     assert r.status_code == 200 and JUNK not in r.text
-    assert chart_card(r.text).text() == chart_card(bare).text()
-    assert nav_links(chart_card(r.text)) == lift_links("back-squat", "all")
+    assert lift_top(r.text) == lift_top(bare)
+    assert nav_links(lift_main(r.text)) == lift_links("back-squat", "all")
 
 
 # ---------------------------------------------------------------- empty frames, one weigh-in, none at all
@@ -489,40 +501,39 @@ def test_a_lb_account_sees_every_frame_in_lb(client, edges):
 @pytest.mark.parametrize("key", list(DAYS))
 def test_each_lift_frame_draws_the_sessions_of_its_days(client, edges, key):
     page = client.get("/progress/back-squat" if key == "all" else f"/progress/back-squat?range={key}").text
-    card = chart_card(page)
-    assert nav_links(card) == lift_links("back-squat", key)
-    assert [shape(e) for e in card.elements()][-3:] == [("p", "figure"), ("nav", "segments"), ("svg", "chart")]
-    lift = services.get_progress(edges, "Back Squat", for_page=True)["lift"]
-    by_date = {p["date"]: p["estimated_max_kg"] for p in lift["estimated_max_over_time"]}
-    assert dots(page, "progress-chart") == [
-        f"{formatting.day(ago(n), TODAY)}: {formatting.show(by_date[ago(n).isoformat()], 'estimated_max')}"
-        for n in reversed(EDGES) if in_frame(n, key)]
-    # The figure above the chart is the estimated max now on every frame.
-    assert card.elements()[2].text() == formatting.show(lift["current_estimated_max_kg"], "estimated_max", page=True)
-    parsed(svg_of(page, "progress-chart"))
+    held = lift(page)
+    assert nav_links(lift_main(page)) == lift_links("back-squat", key)
+    read = services.get_progress(edges, "Back Squat", for_page=True)["lift"]
+    by_date = {p["date"]: p["estimated_max_kg"] for p in read["estimated_max_over_time"]}
+    want = [(formatting.on_day(ago(n), TODAY), formatting.show(by_date[ago(n).isoformat()], "estimated_max"))
+            for n in reversed(EDGES) if in_frame(n, key)]
+    assert lift_dots(page) == [f"{on}: {figure}" for on, figure in want] and held["reads"] == want
+    # The parts keep their order, and the figure at the top is the estimated max now, on every frame.
+    if len(want) > 1:
+        assert held["order"] == ["name", "figure", "line", "ends", "times", "rows"]
+    assert held["figure"] == formatting.show(read["current_estimated_max_kg"], "estimated_max")
 
 
 def test_a_lift_frame_with_no_session_says_so_and_keeps_the_figure_and_the_control(client, person):
     squat(person, 40, 100)
     squat(person, 45, 102.5)
     page = client.get("/progress/back-squat?range=1m").text
-    card = chart_card(page)
-    assert card.classes == ["card", "chart-card"]  # not an empty card: the lift has a chart, this frame none
-    assert [shape(e) for e in card.elements()] == [("h2", "card-label", "tile-max"), ("p", "card-sub"),
-                                                   ("p", "figure"), ("nav", "segments"), ("p", "empty-line")]
-    assert card.elements()[4].text() == "No sessions in the last 28 days."
-    assert card.elements()[2].text() == chart_card(client.get("/progress/back-squat").text).elements()[2].text()
-    assert nav_links(card) == lift_links("back-squat", "1m")
-    assert svg_of(page, "progress-chart") is None and glued(card) == []
-    assert len(dots(client.get("/progress/back-squat?range=3m").text, "progress-chart")) == 2
+    held = lift(page)
+    assert held["notes"] == ["No sessions in the last 28 days."] and held["reads"] == [] and not main(page).find_all("svg")
+    assert held["order"] == ["name", "figure", "note", "times", "rows"]
+    assert held["figure"] == lift(client.get("/progress/back-squat").text)["figure"]
+    assert nav_links(lift_main(page)) == lift_links("back-squat", "1m") and glued(lift_main(page)) == []
+    assert len(lift_dots(client.get("/progress/back-squat?range=3m").text)) == 2
 
 
-def test_one_session_in_a_lift_frame_draws_its_one_dot(client, person):
+def test_one_session_in_a_lift_frame_says_its_day_and_draws_no_line(client, person):
     squat(person, 40, 100)
     squat(person, 2, 102.5)
     page = client.get("/progress/back-squat?range=1w").text
-    assert dots(page, "progress-chart") == [f"Sun 8 Nov: {formatting.show(lifts_epley(102.5, 5), 'estimated_max')}"]
-    assert "1 session on Sun 8 Nov." in svg_of(page, "progress-chart")
+    held = lift(page)
+    assert held["notes"] == ["1 session in the last 7 days, on Sun 8 Nov. The line starts with the second."]
+    assert not main(page).find_all("svg") and nav_links(lift_main(page)) == lift_links("back-squat", "1w")
+    assert ("Sun 8 Nov", formatting.show(lifts_epley(102.5, 5), "estimated_max")) in [s[:2] for s in held["sessions"]]
 
 
 def lifts_epley(kg: float, reps: int) -> float:
@@ -537,19 +548,24 @@ def test_a_lift_with_no_chart_point_draws_no_control_on_any_frame(client, person
     slug = links.slug("Pull-up")
     for key in DAYS:
         page = client.get(f"/progress/{slug}?range={key}").text
-        card = chart_card(page)
-        assert "is-empty" in card.classes and not card.find_all("nav"), key
-        assert card.elements()[-1].text() == "The chart starts from a set with added weight."
+        held = lift(page)
+        assert not lift_main(page).find_all("nav", "segments") and held["reads"] == [], key
+        assert held["notes"] == ["The line starts from a set with added weight."]
 
 
 def test_a_short_frame_leaves_the_projection_out_and_keeps_the_goal_line(client, person):
     """four_weeks' Back Squat goal is 120 kg by today + 84. Its own card gives no day yet and draws no line ahead, so the
-    lift page draws none on any frame. The goal line is drawn on every one."""
+    lift page draws none on any frame. The goal line is drawn on every one with a line to lay it over."""
     assert "error" not in four_weeks(person)
     for key in DAYS:
-        svg = svg_of(client.get(f"/progress/back-squat?range={key}").text, "progress-chart")
-        assert '<line class="goal"' in svg, key
-        assert '<line class="projection"' not in svg and ", projected " not in svg, key
+        page = client.get(f"/progress/back-squat?range={key}").text
+        if key == "1w":  # 1 session in these days: no line, so no goal's line across it
+            assert lift(page)["notes"] == ["1 session in the last 7 days, on Fri 6 Nov. The line starts with the second."]
+            assert not main(page).find_all("svg")
+            continue
+        [trail] = main(page).find_all("div", "trail")
+        assert [text(t) for t in trail.find_all("text", "goal-words")] == ["Goal 120 kg"], key
+        assert not trail.find_all("path", "plan") and "projected" not in lift(page)["says"], key
 
 
 @pytest.mark.parametrize("ahead, drawn", [(90, True), (91, True), (92, False)])
@@ -662,8 +678,15 @@ def squat_rows(uid: int, back: tuple) -> None:
 def test_a_lift_over_three_years_stays_inside_the_canvas_on_every_frame(client, person):
     squat_rows(person, (1090, 700, 300, 80, 20, 3, 0))
     for key in DAYS:
-        root = parsed(svg_of(client.get(f"/progress/back-squat?range={key}").text, "progress-chart"))
-        inside(root)
+        page = client.get(f"/progress/back-squat?range={key}").text
+        [trail] = main(page).find_all("div", "trail")
+        height = float(trail.find_all("svg")[0].attrs["height"])
+        stands = [(float(c.attrs["cx"].rstrip("%")), float(c.attrs["cy"])) for c in trail.find_all("circle")]
+        stands += [read[:2] for read in json.loads(trail.attrs["data-points"])]
+        assert stands and all(0 <= x <= 100 and 0 <= y <= height for x, y in stands), key
+        for path in trail.find_all("path", "ln"):
+            for x, y in re.findall(r"[ML]([\d.]+) ([\d.]+)", path.attrs["d"]):
+                assert 0 <= float(x) <= drawn.WIDE and 0 <= float(y) <= height, key
 
 
 # ---------------------------------------------------------------- HEAD

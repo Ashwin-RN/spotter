@@ -14,9 +14,9 @@ def make(uid, name, **said) -> int:
 
 def under(client, name) -> list[str]:
     """What stands under a name in the list of their own exercises."""
-    [cell] = [cell for cell in re.findall(r'<td class="lead">(.*?)</td>', page_of(client, "/settings/exercises"), re.S)
-              if re.match(rf"(<a [^>]*>)?{name}<|{name}$", cell)]
-    return re.findall(r'<span class="small own-aliases">(.*?)</span>', cell)
+    [row] = [row for row in re.findall(r"<summary>(.*?)</summary>", page_of(client, "/settings/exercises"), re.S)
+             if re.match(rf"<span>{name}(<| <small>)", row)]
+    return [re.sub(r"<[^>]+>", "", said) for said in re.findall(r'<span class="works">(.*)</span>', row, re.S)]
 
 
 def test_your_exercises_says_what_each_of_their_lifts_works(site):
