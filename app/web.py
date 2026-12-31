@@ -4950,7 +4950,7 @@ async def progress_page(request: Request) -> Response:
         cardio = await _db(services.get_cardio, user.id)
     activities = None if failed(cardio) or cardio["today"] != today.isoformat() else cardio["activities"]
     going_on = await _db(spells.happened, user.id, today)
-    return page(request, "progress.html", look=await _db(own_look, user.id), lifts=result["lifts"], best_sets=result.get("best_sets") or {},
+    return page(request, "progress.html", look=await _db(record_look, user.id), lifts=result["lifts"], best_sets=result.get("best_sets") or {},
                 reps_only=result.get("reps_only") or {}, records=result.get("records") or {},
                 record_words=record_words, no_estimate=lifts.NO_ESTIMATE,
                 glance=glance, points=points, spark=drawn.spark,
@@ -5393,7 +5393,7 @@ async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, 
     goals, limits, today = [*(charted.get("goals") or []), *(charted.get("undated") or [])], charted.get("limits") or [], date.fromisoformat(charted["today"])
     words = {g["goal_id"]: goal_words(g, units) for g in goals} | {n["goal_id"]: limit_words(n, units) for n in limits}
     trends, held, aims = await _db(services.get_trends, user.id), await _db(_amounts, user.id), await _db(_aims, user.id)
-    return page(request, "goals.html", status_code=status_code, look=await _db(own_look, user.id), notes=notes,
+    return page(request, "goals.html", status_code=status_code, look=await _db(record_look, user.id), notes=notes,
                 rows_of=[signed_in_web.goal(g, today, units, words[g["goal_id"]]) for g in goals]
                 + [signed_in_web.limit(n, today, units, words[n["goal_id"]]) for n in limits],
                 standing=page_glance.standing(goals, limits), wishes=await _db(_wishes, user.id, today), notes_page=links.NOTES_PATH, weight_unit=GOAL_WEIGHT_UNIT,

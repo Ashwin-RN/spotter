@@ -1,4 +1,5 @@
 {% extends "signed_in.html" %}
+{% set of_record = true %}
 {% block title %}Progress · Spotter{% endblock %}
 {% block main %}
 {% import "_parts.html" as parts %}{% import "_rows.html" as rows %}
@@ -44,7 +45,7 @@
   <div class="hrow"><h2 id="body-weight-title" data-read-name>Body weight</h2> {% if chart and chart.moved %}<span class="note" data-read-note>{{ chart.moved }}</span>{% endif %}</div>
   <p class="big" data-read-figure>{{ latest_weight }}</p>
   {% if not chart %}{{ parts.no_weight_chart(counted, framed.days if framed is not none else bw.series|length, time_frame.words, "note") }}{% endif %}
-{% if chart %}{{ chart.svg }}{{ rows.ends(chart.from, chart.to) }}{% if chart.weekly %}<p class="note">Each dot is the average of a week.</p>{% endif %}{% endif %}
+{% if chart %}{{ chart.svg }}{{ rows.ends(chart.from, chart.to) }}{% if chart.weekly %}<p class="note of-dots">Each dot is the average of a week.</p>{% endif %}{% endif %}
 {{ parts.frame_links(weight_frames) }}
 </div>
 <div class="list">
@@ -52,7 +53,7 @@
     <dl class="facts">
       {% if w %}{% for word, one in (("Latest", w.latest), ("Highest", w.high), ("Lowest", w.low)) %}{{ rows.fact(word, one.kg|show("weigh_in") ~ " on " ~ one.date|on_day(today)) }}{% endfor %}{% elif latest_weight %}{{ rows.fact("Latest" if counted else "Before these days", latest_weight) }}{% endif %}
     </dl>
-    {% if chart and chart.several and not chart.weekly %}<p class="note">Each dot is the last weigh-in of its day.</p>{% endif %}
+    {% if chart and chart.several and not chart.weekly %}<p class="note of-dots">Each dot is the last weigh-in of its day.</p>{% endif %}
   {% endcall %}
   {% if not (cal or only) %}{{ hold() }}{% endif %}
 </div></section>
@@ -63,7 +64,7 @@
 <section class="panel of-food" aria-labelledby="food-title" data-week><div class="hrow"><h2 id="food-title" data-read-name>Eaten a day</h2> <span class="note" data-read-note>{{ "7-day average" if cal and cal.avg_7d is not none else "Last 7 days" }}</span> <a class="day-link" data-day-link hidden href="/today">Open the day</a></div>
   <p class="big" data-read-figure>{% if cal and cal.avg_7d is not none %}{{ cal.avg_7d|show("kcal") }}{% else %}No average{% endif %}</p>
   {% if not cal or cal.avg_7d is none %}<p class="note">{{ only[7] or "No food logged in the last 7 days" }}.</p>{% endif %}
-  {% if food_days %}<div class="days7">{{ food_days.aim }}<ul>{% for d in food_days.bars %}<li><a href="/day/{{ d.date }}" data-day="{{ d.day }}" data-kcal="{{ d.kcal }}"{% if d.open %} class="open"{% endif %} aria-label="{{ d.day }}: {{ d.kcal }}">{{ d.svg }}<span aria-hidden="true">{{ d.letter }}</span></a></li>{% endfor %}</ul></div>{% endif %}
+  {% if food_days %}<div class="days7"{% if cal and cal.target_kcal %} data-aim="Target {{ cal.target_kcal|show("kcal") }}"{% endif %}>{{ food_days.aim }}<ul>{% for d in food_days.bars %}<li><a href="/day/{{ d.date }}" data-day="{{ d.day }}" data-kcal="{{ d.kcal }}"{% if d.open %} class="open"{% endif %} aria-label="{{ d.day }}: {{ d.kcal }}">{{ d.svg }}<span aria-hidden="true">{{ d.letter }}</span></a></li>{% endfor %}</ul></div>{% endif %}
 <div class="list">
   {% if cal %}
   {% call rows.row("4-week average", cal.avg_28d|show("kcal") if cal.avg_28d is not none else none, "No average") %}

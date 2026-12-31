@@ -118,10 +118,12 @@ def test_nothing_that_is_written_can_leave_its_place():
 
 
 def test_no_part_hides_a_figure_or_a_sign():
-    """What a part takes away is a graph that the look asked to have as its number, and the dots of a line."""
-    away = {name: re.findall(r"([^{}]+) \{[^}]*(?:display: none|visibility|opacity)", part) for name, part in own_look_page.PARTS.items()}
+    """What a part takes away is a graph that the look asked to have as its number, and the dots of a line. The week of food then says each
+    day and its figure in a row, which tests/browser/test_own_look_page.py reads."""
+    away = {name: re.findall(r"\s*([^{}]+) \{[^}]*(?:display: none|visibility|opacity)", part) for name, part in own_look_page.PARTS.items()}
     assert {name: said for name, said in away.items() if said} == {
-        "line with no dots": [".weighed"], "food as a number": [".of-food .dial svg, .of-food .bars .bar"], "line as a number": [".of-body .trail"]}
+        "line with no dots": [".weighed"], "food as a number": [".of-food .dial svg, .of-food .bars .bar", ".days7 :is(svg, a span)"],
+        "line as a number": [":is(.trail, .spark, .of-dots)"]}
 
 
 def test_the_tabs_and_the_head_of_a_page_are_read_in_any_letters():

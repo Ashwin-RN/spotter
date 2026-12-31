@@ -2,8 +2,9 @@
    on the parts its look asks for, each by the name in the comment over it, and gives the values for the names a part reads. No look writes a rule.
    A part never hides a figure or a word, and never gives a sign another shape. The board, what holds all the panels, is the page's card. */
 
-/* colours. The words on a filled set are the ones read better there, and an area writes its name in its colour only where that can be read */
+/* colours. The words on a filled set are the ones read better there, the words of a target have an edge where a bar or a line goes behind them, and an area writes its name in its colour only where that can be read */
 .blocks i { color: var(--on-lifts); }
+.goal-words { stroke: var(--panel); stroke-width: 4px; paint-order: stroke; }
 .of-food h2 { color: var(--food-name); }
 .of-lifts h2 { color: var(--lifts-name); }
 .of-cardio h2 { color: var(--cardio-name); }
@@ -43,7 +44,7 @@ body { font-family: var(--letters); letter-spacing: 0; }
 .panel .big { color: var(--answer-colour, inherit); text-shadow: var(--answer-shadow, none); font-weight: var(--answer-bold, inherit); font-style: var(--answer-italic, inherit); text-transform: var(--answer-capitals, inherit); }
 
 /* answer of another width. 11 letters of the kind fit the panel, 24 px is the least, and a longer one breaks to a second line */
-.panel > :has(.big) { container-type: inline-size; }
+.panel:has(> .big), .panel > :has(.big) { container-type: inline-size; }
 .panel .big { font-size: max(1.5rem, min(var(--answer-size, 3rem), var(--answer-room))); letter-spacing: var(--answer-spacing, .008em); overflow-wrap: break-word; }
 .eaten > :first-child { min-width: min-content; }
 
@@ -65,12 +66,18 @@ body { font-family: var(--letters); letter-spacing: 0; }
 /* line with no dots */
 .weighed { display: none; }
 
-/* food as a number */
+/* food as a number. The bars of the week are a row for each day, with the figure a bar says when it is pressed */
 .of-food .dial svg, .of-food .bars .bar { display: none; }
 .of-food .dial .left { position: static; }
+.days7 :is(svg, a span) { display: none; }
+.days7 ul { display: block; }
+.days7 a { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--rule); }
+.days7[data-aim]::before { content: attr(data-aim); display: block; padding-bottom: 8px; color: var(--ink-2); }
+.days7 a::before { content: attr(data-day); }
+.days7 a::after { content: attr(data-kcal); color: var(--ink); text-align: right; }
 
-/* line as a number */
-.of-body .trail { display: none; }
+/* line as a number. The words about its dots go with it */
+:is(.trail, .spark, .of-dots) { display: none; }
 
 /* band */
 .board::before { content: ""; flex: 0 0 100%; height: var(--band-height); background: var(--band-art) center / cover no-repeat; }
