@@ -3,13 +3,12 @@ days, 2 or 3 lines by week, the usual range with its days; and what was going on
 read from its markup, made of rows written by hand or of a made-up record. No network, no clock but the test's."""
 import re
 import xml.etree.ElementTree as ET
-from types import SimpleNamespace
 
 import pytest
 
 from app import charts, pieces, view_web
-from tests.test_css import CSS_PATH, NIGHT_TOKENS, TOKENS, Sheet, over, ratio
-from tests.test_drawn_chart import BODY, LIFT_MID
+from tests.test_css import over, ratio
+from tests.test_signed_in_sheet import AREAS, CSS, TOKENS
 from tests.test_pieces_areas import ago, diary, switched  # noqa: F401 - fixtures
 from tests.test_reads_around import daily, reads
 from tests.test_reads_worked import pulse, read as worked_read
@@ -21,8 +20,8 @@ W, H = charts.STRIP_W, charts.PLOT_H
 
 
 @pytest.fixture(scope="module")
-def css() -> Sheet:
-    return Sheet(CSS_PATH.read_text(encoding="utf-8"))
+def css():
+    return CSS
 
 
 def parsed(markup) -> ET.Element:
@@ -282,19 +281,19 @@ def test_nothing_is_drawn_outside_and_every_picture_has_its_words(groups):
 
 
 def test_the_stylesheet_has_the_height_the_drawing_has():
-    css = Sheet((CSS_PATH.parent / "site" / "signed-in.css").read_text(encoding="utf-8"))  # the link's page loads this one
-    assert css.value(".strip-line.plot", "height") == f"{H}px"
+    assert CSS.value(".strip-line.plot", "height") == f"{H}px"
 
 
-@pytest.mark.parametrize("tokens", [TOKENS, NIGHT_TOKENS], ids=["day", "night"])
-def test_every_mark_shows_on_what_it_is_drawn_on(css, tokens):
+@pytest.mark.parametrize("hue", ["--ink", *AREAS])
+def test_every_mark_shows_on_what_it_is_drawn_on(css, hue):
     def of(selector, what="stroke"):
-        return tokens[css.value(selector, what).removeprefix("var(").removesuffix(")")]
-    page = tokens["--bg"]
-    shade = over(tokens["--text-3"], float(css.value(".mark-bands", "opacity")), page)
+        name = css.value(selector, what).removeprefix("var(").removesuffix(")")
+        return TOKENS[hue if name == "--hue" else name]
+    page = TOKENS["--page"]
+    shade = over(of(".mark-bands rect", "fill"), float(css.value(".mark-bands", "opacity")), page)
     band = over(of(".plot-band", "fill"), float(css.value(".plot-band", "fill-opacity")), page)
     for under in (page, shade, band):
-        for kind in (".plot .plot-dot", ".plot .plot-ring", ".plot .plot-strong", ".plot .plot-level", ".plot .plot-spot"):
+        for kind in (".plot-dot", ".plot-ring", ".plot-strong", ".plot-level", ".plot-spot"):
             assert ratio(of(kind), under) >= 3, (kind, under)
     assert ratio(of(".line-2"), page) >= 3 and ratio(of(".strip-ends text", "fill"), page) >= 4.5
 
@@ -323,18 +322,3 @@ def test_a_page_with_no_line_reads_no_marks(diary, monkeypatch):
     diary.save()
     monkeypatch.setattr(view_web.spells, "of", lambda *args, **more: pytest.fail("read for nothing"))
     assert view_web.view(diary.uid, pieces.read_link("show=weight", DAY))["spells"] == []
-
-
-def test_the_goals_words_on_a_framed_chart_have_an_edge_that_stops_a_line_behind_them(css):
-    """A mark's line is under the words, and the edge round them is the card's own colour, as the read-out's is."""
-    spell = SimpleNamespace(said="Flu", first=charts._date("2026-11-05"), last=charts._date("2026-11-05"))
-    for draw, chart in ((charts.chart_svg, LIFT_MID), (charts.bodyweight_svg, BODY)):
-        markup = str(draw(chart, today=charts._date("2026-11-10"), spells=[spell]))
-        root = parsed(markup)
-        kinds = [el.get("class") or "" for el in root.iter()]
-        [words_] = [kind for kind in kinds if "goal-label" in kind]
-        assert "on-mark" in words_.split() and kinds.index("mark-line") < kinds.index(words_) and classed(root, "mark-says")
-        for what in ("stroke", "stroke-width", "paint-order"):
-            assert css.value(".on-mark", what) == css.value("svg.chart .readout", what), what
-        bare = str(draw(chart, today=charts._date("2026-11-10")))
-        assert "mark" not in bare and "goal-label" in bare  # and with none the words are as they were

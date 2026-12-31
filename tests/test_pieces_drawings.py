@@ -17,7 +17,8 @@ from app.pieces import Drawing, Read
 from app.services import fields
 
 from . import text_rules as tr
-from .test_css import CSS_PATH, LAPTOP, NIGHT_TOKENS, TOKENS, Sheet, _px, over, ratio
+from .test_css import _px, ratio
+from .test_signed_in_sheet import CSS, TOKENS, px
 
 SVG = "{http://www.w3.org/2000/svg}"
 FIRST, LAST = date(2026, 9, 30), date(2026, 12, 22)
@@ -26,8 +27,8 @@ HREFS = {area: f"/view?show=area:{area}" for area in exercises.AREAS}
 
 
 @pytest.fixture(scope="module")
-def css() -> Sheet:
-    return Sheet(CSS_PATH.read_text(encoding="utf-8"))
+def css():
+    return CSS
 
 
 @pytest.fixture(scope="module")
@@ -358,7 +359,7 @@ def test_the_figures_shapes_are_not_stops_for_the_keyboard_and_the_list_under_it
     rows = draw("areas", [("area-chest", "Chest", HREFS["chest"], ("96 sets.", "102 cm."))])
     [link] = rows.iter("a")
     assert link.get("href") == HREFS["chest"] and words_of(link) == "Chest" and words_of(rows) == "Chest 96 sets. 102 cm."
-    assert _px(css.value(".areas a", "min-height")) >= 44
+    assert _px(css.value(".view :is(h2, h3, .strip-says, .strip-name, .areas) a", "min-height")) >= 44
 
 
 # ================================================================ bars
@@ -517,50 +518,53 @@ def test_what_the_drawings_say_keeps_the_text_rules(draw):
 
 # ---------------------------------------------------------------- the stylesheet's part
 
-def test_nothing_is_wider_than_288_px_at_320(css):
+def test_nothing_is_wider_than_280_px_at_320(css):
     """A strip and a bar are drawn at the width they are given: the drawing's own columns hold its keys and its plot, and
     no width is set. The figure is held to its column, and its two halves fit it."""
     assert css.value(".strips", "grid-template-columns") == "max-content minmax(0, 1fr)"
     assert css.value(".strip-line", "width") == css.value(".bar-line", "width") == "100%"
     widest = strips(read(series=points([200_000, 100_000], unit=" steps")))
-    assert float(by_class(widest, "strip-keys")[0].get("width")) <= 288 - 160  # the plot keeps more than half
-    assert css.value(".body-figure", "width") == "100%" and _px(css.value(".body-figure", "max-width")) <= 336
-    for selector in (".strip-says", ".strip-name", ".bar-name", ".areas"):
-        assert css.value(selector, "overflow-wrap") == "anywhere", selector
+    assert float(by_class(widest, "strip-keys")[0].get("width")) <= 280 - 160  # the plot keeps more than half
+    assert css.value(".body-figure", "width") == "100%" and px(css.value(".body-figure", "max-width")) == 416
+    assert css.value(".view", "overflow-wrap") == "anywhere"  # the page a link opens, and all that stands on it
 
 
 def test_a_dot_at_the_end_of_a_narrow_strip_is_whole(css):
     """The dot's size is px on screen and the room at the end of a strip is a share of its width."""
     assert css.value(".strip-line", "overflow") == "visible"
-    column = 288 - charts.KEY_MAX - charts.GAP
-    over = float(css.value(".strip-line .strip-dot.is-latest", "stroke-width")) / 2 - charts.STRIP_IN / 1000 * column
-    assert over < 16  # and what passes the edge stays inside the page's own 16 px
+    column = 280 - charts.KEY_MAX - charts.GAP
+    over = float(css.value(".strip-dot.is-latest", "stroke-width")) / 2 - charts.STRIP_IN / 1000 * column
+    assert over < 20  # and what passes the edge stays inside the page's own 20 px
 
 
-@pytest.mark.parametrize("context", [(), (LAPTOP,)], ids=["phone", "laptop"])
-def test_the_drawings_text_shows_at_11_to_14_px(css, context):
-    fixed = (".strip-keys text", ".strip-dates", ".strip-name", ".strip-key", ".bar-figure span", ".shades")
-    assert all(11 <= _px(css.value(s, "font-size")) <= 14 for s in fixed)  # px on screen at any width: never scaled
-    units, cap = (_px(css.value(s, p, context)) for s, p in ((".body-figure text", "font-size"),
-                                                            (".body-figure", "max-width")))
-    for width in {cap} if context else {288.0, cap}:  # a laptop's one column is always wider than the cap
-        assert 11 <= units * width / FIGURE_W <= 14, (width, units)
+def mixed(one: str, share: float, other: str) -> str:
+    """color-mix(in oklab, one share, other), as a browser works it out (CSS Color 4, section 9.2, its 2 matrices)."""
+    def lab(colour):
+        r, g, b = (c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in (int(colour[n:n + 2], 16) / 255 for n in (1, 3, 5)))
+        long, mid, short = ((x * r + y * g + z * b) ** (1 / 3) for x, y, z in (
+            (.4122214708, .5363325363, .0514459929), (.2119034982, .6806995451, .1073969566), (.0883024619, .2817188376, .6299787005)))
+        return (.2104542553 * long + .793617785 * mid - .0040720468 * short, 1.9779984951 * long - 2.428592205 * mid + .4505937099 * short,
+                .0259040371 * long + .7827717662 * mid - .808675766 * short)
+    light, a, b = (share * x + (1 - share) * y for x, y in zip(lab(one), lab(other)))
+    long, mid, short = (light + .3963377774 * a + .2158037573 * b) ** 3, (light - .1055613458 * a - .0638541728 * b) ** 3, \
+        (light - .0894841775 * a - 1.291485548 * b) ** 3
+    out = (4.0767416621 * long - 3.3077115913 * mid + .2309699292 * short, -1.2684380046 * long + 2.6097574011 * mid - .3413193965 * short,
+           -.0041960863 * long - .7034186147 * mid + 1.707614701 * short)
+    return "#" + "".join(f"{round(255 * min(1, max(0, 12.92 * c if c <= .0031308 else 1.055 * c ** (1 / 2.4) - .055))):02x}" for c in out)
 
 
-def test_the_four_shades_are_todays_blue_and_can_be_told_apart_by_lightness_alone(css):
-    shades = [css.value(f".shade-{n}", "fill-opacity") for n in range(4)]
-    assert all(css.value(f".shade-{n}", "fill") == "var(--fill)" for n in range(4))
-    under = css.value(".body-figure .outline", "fill").removeprefix("var(").removesuffix(")")
-    for tokens in (TOKENS, NIGHT_TOKENS):
-        seen = [over(tokens["--fill"], float(a), tokens[under]) for a in shades]
-        steps = [ratio(a, b) for a, b in itertools.pairwise(seen)]
-        assert all(s >= 1.45 for s in steps), steps
-        assert ratio(seen[-1], tokens[under]) >= 3
+def test_the_four_shades_can_be_told_apart_by_lightness_alone(css):
+    assert [css.value(f".shade-{n}", "fill") for n in range(4)] == [
+        "var(--track)", "color-mix(in oklab, var(--lifts) 42%, var(--track))", "var(--lifts)", "var(--mine)"]
+    none, some, most = (TOKENS[name] for name in ("--track", "--lifts", "--mine"))
+    steps = [ratio(a, b) for a, b in itertools.pairwise([none, mixed(some, .42, none), some, most])]
+    assert all(s >= 1.45 for s in steps), steps
+    assert css.value(".body-figure :is(.outline, .detail)", "fill") == "var(--page)" and ratio(most, TOKENS["--page"]) >= 3
 
 
 def test_no_drawing_has_a_box_a_shade_or_a_shadow_of_its_own(css):
-    mine = re.compile(r"\.(strip|bar-|body-figure|shade|muscle|areas|figure-)")
+    mine = re.compile(r"\.(strip|bar-|body-figure|shade|muscle|figure-)(?!.*::after$)")  # a chevron after a link is no box
     for rule in css.rules:
-        if any(mine.search(s) and "." in s for s in rule.selectors) and "svg.chart" not in rule.selector:
+        if any(mine.search(s) and "." in s for s in rule.selectors):
             assert not [p for p, _, _ in rule.decls if p.startswith(("background", "border", "box-shadow", "outline"))], \
                 rule.selector

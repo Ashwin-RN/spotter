@@ -1,10 +1,12 @@
 """What the end review of the figures rebuild found in what is shown and said (contracts figures-phase-1, -2 and -3): each fault as
 the rule it broke."""
+import html
+import json
 import re
 
 import pytest
 
-from app import agent_text, charts, formatting, pieces, services, shapes
+from app import agent_text, formatting, pieces, services, shapes, signed_in_web
 from app.services import happened, page_reads
 from tests.test_end_review_worked_out import said
 from tests.test_pieces_areas import DAY, ago, diary, switched  # noqa: F401 - fixtures
@@ -70,12 +72,14 @@ def test_a_goal_to_keep_is_found_by_what_it_is_of_and_stands_with_it(diary):  # 
 @pytest.mark.parametrize("kind, sent, stored", [("lift", {"exercise": "Back Squat"}, 100.0), ("distance", {"exercise": "Outdoor Run"}, 10.0)])
 def test_the_least_change_of_a_goal_is_as_high_on_a_chart_in_lb_and_miles(kind, sent, stored):
     """A steady line covers the same part of the height whatever unit it is drawn in."""
-    limit = {"goal_id": 1, "label": "Steady", "kind": kind, "unit": "km" if kind == "distance" else "kg", "latest": stored,
+    limit = {"goal_id": 1, "label": "Steady", "kind": kind, "unit": "km" if kind == "distance" else "kg", "latest": stored, "kept": True, "widened": False,
+             "start_date": ago(28).isoformat(), "ends": {"low": "the limit"},
              "line": "Steady.", "edges": {"low": stored * .99}, "path": {"first": ago(28).isoformat(), "breaks": [], "actual": [
                  {"date": ago(n).isoformat(), "value": stored * (1 if n % 2 else .995)} for n in range(28, 0, -7)]}}
 
     def height(units) -> float:
-        dots = [float(y) for y in re.findall(r'class="dot" cx="[^"]+" cy="([^"]+)"', str(charts.limit_svg(limit, DAY, units=units)))]
+        drawing = str(signed_in_web.limit(limit, DAY, units, {"tag": "Kept", "stands": "Steady.", "now": None})["path"])
+        dots = [down for _, down, *_ in json.loads(html.unescape(re.search(r'data-points="([^"]+)"', drawing)[1]))]
         return max(dots) - min(dots)
     metric, imperial = height(None), height(formatting.Units("lb", "mi"))
     assert 0 < metric and imperial < 1.6 * metric

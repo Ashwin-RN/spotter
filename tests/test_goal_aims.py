@@ -661,13 +661,11 @@ def test_the_figures_of_the_chart_are_those_of_the_record(person, diary):
     assert held["path"] == {"first": ago(27).isoformat(), "breaks": [], "actual": [
         {"date": ago(10).isoformat(), "value": 80.0}, {"date": ago(2).isoformat(), "value": 76.0}]}
     assert held["edges"] == {"low": 75.0, "high": 79.0} and held["ends"] == {"low": "75 kg", "high": "79 kg"}
-    svg = str(charts.limit_svg(held, DAY))
-    band = re.search(r'<rect class="plot-band" x="[\d.]+" y="([\d.]+)" width="[\d.]+" height="([\d.]+)"', svg)
-    high, low = (Fraction(y) for y in re.findall(r'<line class="goal" [^>]*y1="([\d.]+)"', svg))
-    assert Fraction(band.group(1)) == high and abs(high + Fraction(band.group(2)) - low) < Fraction(1, 50)
-    assert re.findall(r'<text class="goal-label"[^>]*>([^<]+)<', svg) == ["79 kg", "75 kg"]
-    assert re.search(r'<polyline class="series"[^>]* points="([^"]+)"', svg).group(1).count(" ") == 1  # 2 days, and none to today
-    assert held["line"] in svg and charts.limit_svg({**held, "latest": None}, DAY) == ""
+    svg = str(signed_in_web.limit(held, DAY, None, web.limit_words(held))["path"])
+    low, high = (Fraction(y) for y in re.findall(r'<line class="goal" [^>]*y1="([\d.]+)"', svg))
+    assert high < low and re.findall(r'<text class="goal-words"[^>]*>([^<]+)<', svg) == ["75 kg", "79 kg"]
+    assert re.search(r'<path class="ln" d="([^"]+)"', svg).group(1).count("L") == 1  # 2 days, and none to today
+    assert web.limit_words(held)["stands"] in svg
 
 
 # ================================================================ an assistant's function
