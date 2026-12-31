@@ -2,7 +2,7 @@
 the record; body.py is the weigh-in service.
 
 areas(s, user, first, last, *, today, area=None)
-    {muscles, areas, no_muscle, warm_ups: how many sets were left out as such}. first None is everything there is.
+    {muscles, areas, no_muscle, done, warm_ups: how many sets were left out as such}. first None is everything there is.
     muscles    {name: sets} for each of the 17: get_data's own numbers, a set counting 1 for a primary muscle and 0.5 for
                a secondary one.
     areas      one row for each of exercises.AREAS in their order, or for the one asked for, a word of exercises.WIDER
@@ -15,6 +15,7 @@ areas(s, user, first, last, *, today, area=None)
         half   the lifts that count at half there, the same order: {name, sets}, sets as they were done.
     no_muscle  the lifts with no muscle listed, such as a person's own that is linked to none: {name, sets}. They are in
                no area, and are said so.
+    done       the names of the lifts whose sets are counted here, in the same order.
 readings(s, user_id, kind, first, last, *, today)
     One kind of measurement over the period: {kind, points: [(day, value)], before, change}. before: the last one earlier
     than the period, (day, value) or None. change: the latest less the first of the points, from the stored figures, None
@@ -97,7 +98,8 @@ def areas(s, user, first: date | None, last: date, *, today: date, area: str | N
     done, warm = _by_lift(held), sum(not row["share"] for row in held)
     history = lifts.once(s, user.id, today)
     out = {"muscles": {m: _total([(x, x["weights"][m]) for x in done if m in x["weights"]]) for m in exercises.MUSCLE_NAMES},
-           "areas": [], "warm_ups": warm, "no_muscle": [{"name": x["name"], "sets": x["sets"]} for x in done if not x["weights"]]}
+           "areas": [], "warm_ups": warm, "done": [x["name"] for x in done],
+           "no_muscle": [{"name": x["name"], "sets": x["sets"]} for x in done if not x["weights"]]}
     for name in exercises.AREAS if area is None else (area,):
         muscles = muscles_of(name)
         held = [(x, max(x["weights"][m] for m in x["weights"].keys() & muscles)) for x in done

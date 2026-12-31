@@ -962,16 +962,26 @@ class _Rests:
     each row has a figure, there is none."""
 
     def __init__(self, plan: Plan, kept: list):
-        self.guesses = [(f, total) for f, total in plan.totals if total in ADDED and f.guessed and any(
-            f.value(r) is not None and f.guessed(r) for r in kept)]
+        def placed(names) -> list[Field]:
+            return [f for f in (field_named(plan.area, name) for name in names) if f is not None and f.placed]
+        self.held_to, self.split = placed(plan.query.filters), placed(plan.query.groups)
+        self.guesses = [(f, total) for f, total in plan.totals if total in ADDED and any(
+            f.value(r) is not None and self._part(f, r) for r in kept)]
         self.owed = list({f.name: f for f, total in plan.totals if total != COUNT and f.owed and any(
             f.value(r) is None for r in kept)}.values())
         self.columns = [*(f"{column(f, plan.query.units)}_{total}_estimated" for f, total in self.guesses),
                         *(f"{column(f, plan.query.units)}_{end}" for f in self.owed for end in ("without", "of"))]
 
-    def cells(self, total_of: Callable[[Field, str], object], rows: list) -> list:
-        """total_of: the cell of a field's total over these rows."""
-        return [*(total_of(self._guess(f), total) for f, total in self.guesses),
+    def _part(self, f: Field, row, split: bool = True) -> float:
+        """How much of a row's value is an estimate: all of it where the row stands under a filter by one, or, with split, under a
+        group."""
+        if any(by.placed(row) for by in (*self.held_to, *(self.split if split else ()))):
+            return f.value(row)
+        return f.guessed(row) if f.guessed else 0
+
+    def cells(self, total_of: Callable[[Field, str], object], rows: list, split: bool = True) -> list:
+        """total_of: the cell of a field's total over these rows. split: whether they are those of a group."""
+        return [*(total_of(self._guess(f, split), total) for f, total in self.guesses),
                 *(n for f in self.owed for n in (sum(f.value(r) is None for r in rows), len(rows)))]
 
     def beside(self, plan: Plan) -> dict[str, tuple]:
@@ -984,9 +994,8 @@ class _Rests:
                                       *((f"{name}_without", f"{name}_of") if f.name in owed and total != COUNT else (None, None)))
         return out
 
-    @staticmethod
-    def _guess(f: Field) -> Field:
-        return dataclasses.replace(f, value=lambda r: None if f.value(r) is None else f.guessed(r))
+    def _guess(self, f: Field, split: bool) -> Field:
+        return dataclasses.replace(f, value=lambda r: None if f.value(r) is None else self._part(f, r, split))
 
 
 def _range_totals(area: Area, plan: Plan, kept: list, logged: set[date], units, counts: Counted) -> dict | None:
@@ -1004,7 +1013,7 @@ def _range_totals(area: Area, plan: Plan, kept: list, logged: set[date], units, 
         return None if refused else _total_cell(
             f, total, _raw(area, f, total, members, logged, False, plan.query.today, counts), kept, units)
     return {"columns": [*(f"{column(f, plan.query.units)}_{total}" for f, total in asked), *plan.rests.columns],
-            "values": [*(cell(f, total) for f, total in asked), *plan.rests.cells(cell, kept)]}
+            "values": [*(cell(f, total) for f, total in asked), *plan.rests.cells(cell, kept, split=False)]}
 
 
 def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Counted, units) -> tuple[str | None, set[date]]:

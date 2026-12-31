@@ -142,6 +142,7 @@ class Field:
     miles: tuple[str, float] | None = None   # for who reads miles: the unit's word, and how many of unit it holds
     owed: bool = False        # every row has one to give: a row with none is one nobody knows, and a total says how many
     guessed: Callable[[Row], float] | None = None   # how much of a row's value is an estimate, of a field that can hold one
+    placed: Callable[[Row], bool] | None = None   # whether a row stands under this field's value, as a group or a filter, by an estimate
     warm_ups: Callable[[Row], int] | None = None   # how many warm-ups of a row are not in the value
 
     def __post_init__(self):
@@ -924,11 +925,11 @@ def _lift_passes(name: str | None, filters: dict) -> bool:
     """A lift goal rides when its lift passes every lift filter sent: a muscle at either weight (R13)."""
     shared = rules.linked_lift(name)  # a person's own lift: the shared one it is a kind of, for coverage alone
     checks = {"exercise": lambda: name, "exercises": lambda: name, "category": lambda: LIFT_CATEGORY.get(shared),
-              "region": lambda: exercises.REGIONS.get(shared), "family": lambda: _family({"exercise": name})}
+              "region": lambda: rules.region(name), "family": lambda: _family({"exercise": name})}
     for key, value_of in checks.items():
         if key in filters and value_of() not in filters[key]:
             return False
-    return "muscle" not in filters or bool(set(exercises.MUSCLES.get(shared, {})) & filters["muscle"])
+    return "muscle" not in filters or bool(set(rules.works(name).muscles) & filters["muscle"])
 
 
 LIFT_GOALS, CARDIO_GOALS = (tuple(kind for kind, row in GOALS.items() if row.exercise == of) for of in ("lift", "cardio"))
@@ -1098,17 +1099,20 @@ def family_narrow(held: frozenset, rows: list[Row]) -> frozenset:
 
 
 def _primary(row: Row) -> str | None:
-    """The lift's primary muscle; a person's own lift's from the lift it is a kind of, None when it is linked to
-    none (rules.linked_lift)."""
-    return next((m for m, w in exercises.MUSCLES.get(rules.linked_lift(row["exercise"]), {}).items() if w == 1), None)
+    """The lift's primary muscle, None when nothing is known of what it works (rules.works)."""
+    return next(iter(rules.works(row["exercise"]).muscles), None)
 
 
 def _muscles(row: Row) -> list[tuple[str, float]]:
-    return list(exercises.MUSCLES.get(rules.linked_lift(row["exercise"]), {}).items())
+    return list(rules.works(row["exercise"]).muscles.items())
+
+
+def _works_estimated(row: Row) -> bool:
+    return rules.works(row["exercise"]).estimated
 
 
 def _region(row: Row) -> str | None:
-    return exercises.REGIONS.get(rules.linked_lift(row["exercise"]))
+    return rules.region(row["exercise"])
 
 
 def _lifts_in(row: Row) -> list[str]:
@@ -1282,12 +1286,12 @@ LIFT_SETS = Area(
               (), True, True, ("exercise.category",), _at("category"),
               match=one_of("category", "category", exercises.CATEGORIES)),
         Field("region", "The body region the lift trains: upper, lower, core or full_body.", None, None, False, (),
-              True, True, (), _region,
+              True, True, (), _region, placed=_works_estimated,
               match=one_of("region", "region", exercises.REGION_NAMES)),
         Field("muscle", "A muscle the lift works, as free-exercise-db names it, such as chest or triceps. As a column, "
                         "the lift's primary muscle. Grouped by, a set counts 1 for each primary muscle and 0.5 for "
                         "each secondary, in sets and volume.", None, None, False, (), True, True, (), _primary,
-              fan=_muscles, match=one_of("muscle", "muscle", exercises.MUSCLE_NAMES), default=False),
+              fan=_muscles, placed=_works_estimated, match=one_of("muscle", "muscle", exercises.MUSCLE_NAMES), default=False),
         Field("set_number", "The set's number within its lift in the session, from 1. A drop has its set's.", "count", None, True, (), False,
               False, ("activity_set.set_number",), _at("set_number")),
         Field("weight_kg", "The weight lifted: one hand's for a pair, a minus weight for help, 0 for bodyweight "

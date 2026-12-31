@@ -612,6 +612,7 @@ def near_failure(m, want: Want) -> list[Read]:
     if None in by_muscle:
         rest.append(f"In none of these: {_count(sum(by_muscle[None]), 'sets')} of lifts with no muscle listed.")
     rest.append("A set counts in full for a muscle it works most, and at half for the others.")
+    rest += page_reads._by_a_guess(m, (x.exercise for day, x in sets if day in spoken_for and lifting.share(x)))
     return _read(want, title, (f"{head}.", said), (*rest, warm), groups=groups)
 
 
