@@ -24,8 +24,15 @@ CORNERS = 16  # px, a card's own
 LASTS = 5  # seconds that a movement that repeats goes on for, and then it stands still
 PLACES, SMALL = ("name", "answer", "compared", "next"), ("note", "label")
 WORDS = {"bold": {True: "700", False: "400"}, "italic": {True: "italic", False: "normal"}, "capitals": {True: "uppercase", False: "none"}}
-_SHEET = Path(__file__).with_name("own_look_card.css").read_text(encoding="utf-8").split("\n\n")[1:]
-PARTS = {part[1]: part[2].strip() for part in (re.fullmatch(r"/\* ([^.]+?)(?:\. .+?)? \*/\n(.+)", said, re.S) for said in _SHEET)}
+
+
+def parts_of(sheet: Path) -> dict[str, str]:
+    """The rules of a sheet of Spotter's own for looks, by the name in the comment over each. The first comment is about the sheet."""
+    said = sheet.read_text(encoding="utf-8").split("\n\n")[1:]
+    return {part[1]: part[2].strip() for part in (re.fullmatch(r"/\* ([^.]+?)(?:\. .+?)? \*/\n(.+)", one, re.S) for one in said)}
+
+
+PARTS = parts_of(Path(__file__).with_name("own_look_card.css"))
 
 
 def card(look: dict) -> dict:

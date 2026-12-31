@@ -1,0 +1,81 @@
+/* What a look in a person's own words can put on a page of their record, beside the names of static/site/signed-in.css: app/own_look_page.py puts
+   on the parts its look asks for, each by the name in the comment over it, and gives the values for the names a part reads. No look writes a rule.
+   A part never hides a figure or a word, and never gives a sign another shape. The board, what holds all the panels, is the page's card. */
+
+/* colours. The words on a filled set are the ones read better there, and an area writes its name in its colour only where that can be read */
+.blocks i { color: var(--on-lifts); }
+.of-food h2 { color: var(--food-name); }
+.of-lifts h2 { color: var(--lifts-name); }
+.of-cardio h2 { color: var(--cardio-name); }
+.of-body h2 { color: var(--body-name); }
+
+/* letters. The tabs keep Spotter's own, so the 4 stand in 1 row on any phone */
+body { font-family: var(--letters); letter-spacing: 0; }
+:is(.tabs, .top, .skip) { font-family: "Bebas Neue", system-ui, sans-serif; letter-spacing: .025em; }
+
+/* letters with tails. Wider than Spotter's own too: the longest word stands whole, what is beside it gives way, and a lift has a line for its name */
+.panel .big { line-height: 1.1; }
+:is(.panel h2, summary > span:first-child) { min-width: min-content; }
+@media (max-width: 30em) { summary.lift > span:first-child { flex: 1 0 100%; } }
+
+/* board */
+.board { position: relative; isolation: isolate; padding-bottom: 8px; border: var(--board-border, 0); border-radius: var(--board-corners, 0); }
+
+/* pattern of lines */
+.board { background-image: repeating-linear-gradient(180deg, transparent 0 calc(var(--pattern-gap) - 1px), var(--pattern-colour) calc(var(--pattern-gap) - 1px) var(--pattern-gap)); }
+
+/* pattern of dots */
+.board { background-image: radial-gradient(var(--pattern-colour) 1px, transparent 1.5px); background-size: var(--pattern-gap) var(--pattern-gap); }
+
+/* pattern of grid */
+.board { background-image: repeating-linear-gradient(180deg, transparent 0 calc(var(--pattern-gap) - 1px), var(--pattern-colour) calc(var(--pattern-gap) - 1px) var(--pattern-gap)), repeating-linear-gradient(90deg, transparent 0 calc(var(--pattern-gap) - 1px), var(--pattern-colour) calc(var(--pattern-gap) - 1px) var(--pattern-gap)); }
+
+/* corners of a panel */
+.panel { border-radius: var(--panel-corners); }
+
+/* name */
+.panel h2 { font-size: var(--name-size, 1.5rem); font-weight: var(--name-bold, inherit); font-style: var(--name-italic, inherit); text-transform: var(--name-capitals, inherit); letter-spacing: var(--name-spacing, .008em); }
+
+/* colour of names */
+.panel h2 { color: var(--name-colour); }
+
+/* answer */
+.panel .big { color: var(--answer-colour, inherit); text-shadow: var(--answer-shadow, none); font-weight: var(--answer-bold, inherit); font-style: var(--answer-italic, inherit); text-transform: var(--answer-capitals, inherit); }
+
+/* answer of another width. 11 letters of the kind fit the panel, 24 px is the least, and a longer one breaks to a second line */
+.panel > :has(.big) { container-type: inline-size; }
+.panel .big { font-size: max(1.5rem, min(var(--answer-size, 3rem), var(--answer-room))); letter-spacing: var(--answer-spacing, .008em); overflow-wrap: break-word; }
+.eaten > :first-child { min-width: min-content; }
+
+/* note */
+.board .note { color: var(--note-colour, var(--ink-2)); font-weight: var(--note-bold, inherit); font-style: var(--note-italic, inherit); text-transform: var(--note-capitals, inherit); letter-spacing: var(--note-spacing, inherit); }
+
+/* corners of sets */
+.blocks > i { border-radius: var(--set-corners); }
+
+/* sets with an edge */
+.blocks > i:not(.warm) { box-sizing: content-box; border: var(--set-border); }
+
+/* corners of bars */
+:is(.bar, .way) rect { rx: var(--bar-corners); }
+
+/* width of lines */
+.ln:not(.thin) { stroke-width: var(--line-width); }
+
+/* line with no dots */
+.weighed { display: none; }
+
+/* food as a number */
+.of-food .dial svg, .of-food .bars .bar { display: none; }
+.of-food .dial .left { position: static; }
+
+/* line as a number */
+.of-body .trail { display: none; }
+
+/* band */
+.board::before { content: ""; flex: 0 0 100%; height: var(--band-height); background: var(--band-art) center / cover no-repeat; }
+
+/* margin */
+.panel { position: relative; isolation: isolate; }
+.panel::before { content: ""; position: absolute; z-index: -1; left: 8px; top: 0; bottom: 0; width: 2px; background: var(--margin-colour); }
+.board .panel { padding-left: 24px; }
