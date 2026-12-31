@@ -75,5 +75,5 @@ def test_every_class_of_the_page_and_its_drawings_has_a_rule():
 @pytest.mark.parametrize("line", ["--food", "--lifts", "--cardio", "--body", "--ink", "--mine", "--goal"])
 def test_every_line_is_seen_on_the_page_and_on_a_marked_stretch(line):
     band = over(TOKENS[CSS.value(".mark-bands rect", "fill").removeprefix("var(").rstrip(")")],
-                float(CSS.value(".strips .mark-bands", "opacity")), TOKENS["--page"])
+                float(CSS.value(".mark-bands", "opacity")), TOKENS["--page"])
     assert ratio(TOKENS[line], TOKENS["--page"]) >= 3 and ratio(TOKENS[line], band) >= 3
