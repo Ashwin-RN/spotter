@@ -282,9 +282,10 @@ Your Spotter log, one CSV file per kind of record. Some records Spotter holds ar
                       the program's revision
   fitness_revisions.csv
                       what a lift session, cardio session, climb, food entry, saved food, goal,
-                      routine or the program held before each edit or undo, and an exercise or a
-                      name of your own: kind and entry_id name it, by says who changed it (web or
-                      claude), why is edit or undo, and before holds the values as JSON: an exercise
+                      routine or the program held before each edit or undo, an exercise or a name
+                      of your own, something you take or follow, and a time you took it: kind and
+                      entry_id name it, by says who changed it (web or claude), why is edit or
+                      undo, and before holds the values as JSON: an exercise
                       and an activity by name, a saved food by its id in saved_foods.csv. The newest
                       10 are kept for each, for 90 days
   plan_changes.csv    each change of a goal's target_value, its limits (low, high), target_date or
@@ -396,13 +397,16 @@ SAID_WORDS = """  day_facts.csv       what you said of a day, by its kind. day: 
 SAID_ONLY = {"day_facts.csv": {"beside": ("thing_id",), "where": (shape_store.DayFact.shape != shapes.TALLY,)}}
 # What the person takes and what holds it (migration 0044), only when they have a thing.
 THINGS_FILE_NAME, TAKEN_FILE_NAME, AMOUNTS_FILE_NAME = "things.csv", "taken.csv", "amounts.csv"
-THING_COLUMNS = ("name", "other_names", "unit", "followed", "joined_to", "deleted_at")
-TAKEN_COLUMNS = ("date", "thing", "count", "note", "deleted_at")
+THING_COLUMNS = ("name", "other_names", "unit", "sort", "followed", "joined_to", "deleted_at")
+TAKEN_COLUMNS = ("date", "thing", "count", "form", "note", "deleted_at")
 AMOUNT_COLUMNS = ("date", "of", "thing", "value", "unit", "source", "said_value", "said_unit", "said_per", "deleted_at")
 THINGS_FILE = """  things.csv          what you take or follow: its name, the other names you use for it, its unit,
-                      whether you follow it, and the thing it was joined to
+                      its sort, whether you follow it, and the thing it was joined to. sort is own
+                      for what you take or do, and substance for what a food or a pill holds.
+                      followed is no, taken for what you take alone, or all for food too
 """
-TAKEN_FILE = """  taken.csv           each time you took or did one: the day, what it was, how many, and your note
+TAKEN_FILE = """  taken.csv           each time you took or did one: the day, what it was, how many, its form in
+                      your own word, such as scoop, and your note
 """
 AMOUNTS_FILE = """  amounts.csv         how much of a thing each food and each one you took held. source is said,
                       label, web, estimate or none. A blank value is not known, and is not 0
@@ -737,14 +741,14 @@ def _thing_rows(s, user_id: int, things: dict) -> Iterator[list]:
         if name != things[thing_id]:
             others.setdefault(thing_id, []).append(name)
     for (thing,) in _batched(s, select(Thing).where(Thing.user_id == user_id).order_by(Thing.id)):
-        yield [thing.name, _words(others.get(thing.id, [])), thing.unit, thing.followed, things.get(thing.same_as),
-               thing.deleted_at]
+        yield [thing.name, _words(others.get(thing.id, [])), thing.unit, thing.sort, thing.followed,
+               things.get(thing.same_as), thing.deleted_at]
 
 
 def _taken_rows(s, user_id: int, things: dict) -> Iterator[list]:
     """The rows of taken.csv: each time a thing was taken, in the order they were logged."""
     for (row,) in _batched(s, select(Tally).where(Tally.user_id == user_id).order_by(Tally.id)):
-        yield [row.on_date, things[row.thing_id], row.value, row.notes, row.deleted_at]
+        yield [row.on_date, things[row.thing_id], row.value, row.word, row.notes, row.deleted_at]
 
 
 def _amount_rows(s, user_id: int, things: dict) -> Iterator[list]:

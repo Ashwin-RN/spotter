@@ -462,7 +462,7 @@ def test_the_download_has_what_was_taken_and_what_held_it_by_name(make_user):
     assert [(r["name"], r["other_names"], r["unit"], r["followed"], r["joined_to"], r["deleted_at"]) for r in rows_of(files["things.csv"])] == [
         ("Morning pill", "", "pill", "no", "", ""), ("Vexaplimide", "", "drops", "no", "", ""),
         ("Vexa", '"Vex; two"', "drops", "no", "Vexaplimide", "")]
-    assert [tuple(r.values()) for r in rows_of(files["taken.csv"])] == [("2026-12-20", "Morning pill", "2", "with water", "")]
+    assert [tuple(r.values()) for r in rows_of(files["taken.csv"])] == [("2026-12-20", "Morning pill", "2", "", "with water", "")]
     held_ = [tuple(r.values()) for r in rows_of(files["amounts.csv"])]
     assert [row[:-1] for row in held_] == [
         ("2026-12-20", "Cake", "Vexaplimide", "", "drops", "none", "", "", ""),
@@ -476,6 +476,39 @@ def test_the_download_has_what_was_taken_and_what_held_it_by_name(make_user):
         {"thing": "Vexaplimide", "value": 100.0, "source": "label", "said_value": 200.0, "said_unit": "drops", "said_per": 100.0}]
     listed = {r["file"]: r["rows"] for r in rows_of(files["manifest.csv"])}
     assert [listed[name] for name in THINGS_FILES] == ["3", "1", "5"] and all(f"\n  {name} " in files["README.txt"] for name in THINGS_FILES)
+
+
+def test_the_download_tells_a_pill_from_what_it_holds_and_gives_the_form_as_it_was_said(make_user):
+    user_id = make_user().id
+    with db.session_scope() as s:
+        user = s.get(User, user_id)
+        for word in ("heaped scoop", None, ""):
+            taken(s, user, 2, name="Zorbium").word = word
+        wrote(amounts.first(s, pill(s, user, "Zorbium"), [ZORB]))
+        things.named(s, user_id, "Zorbium", SUBSTANCE).followed = "all"
+    files = export.export_data(user_id)["files"]
+    assert list(csv.reader(io.StringIO(files["things.csv"].lstrip("\ufeff")))) == [
+        ["name", "other_names", "unit", "sort", "followed", "joined_to", "deleted_at"],
+        ["Zorbium", "", "pill", "own", "no", "", ""], ["Zorbium", "", "mg", "substance", "all", "", ""]]
+    assert list(csv.reader(io.StringIO(files["taken.csv"].lstrip("\ufeff")))) == [
+        ["date", "thing", "count", "form", "note", "deleted_at"],
+        *(["2026-12-20", "Zorbium", "2", form, "", ""] for form in ("heaped scoop", "", ""))]
+
+
+def test_the_read_me_of_the_download_says_what_the_three_files_hold(make_user):
+    user_id = make_user().id
+    with db.session_scope() as s:
+        taken(s, s.get(User, user_id))
+    read_me = " ".join(export.export_data(user_id)["files"]["README.txt"].split())
+    for words in (
+            "things.csv what you take or follow: its name, the other names you use for it, its unit, its sort, whether you follow it, "
+            "and the thing it was joined to. sort is own for what you take or do, and substance for what a food or a pill holds. "
+            "followed is no, taken for what you take alone, or all for food too taken.csv",
+            "taken.csv each time you took or did one: the day, what it was, how many, its form in your own word, such as scoop, and "
+            "your note amounts.csv",
+            "goal, routine or the program held before each edit or undo, an exercise or a name of your own, something you take or "
+            "follow, and a time you took it: kind and entry_id name it, by says"):
+        assert words in read_me
 
 
 def test_a_person_with_no_thing_has_none_of_the_three_files(make_user):
