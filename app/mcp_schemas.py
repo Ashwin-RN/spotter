@@ -1361,6 +1361,15 @@ class MealItemOut(BaseModel):
     grams: float | None = Field(default=None, description="Grams of that USDA food, or null.")
 
 
+class HeldOut(BaseModel):
+    """How much of one thing a serving holds."""
+    name: str = Field(description="What it holds, by the person's name for it.")
+    amount: float | None = Field(description="How much, or null when nobody knows.")
+    unit: str = Field(description="The amount's unit.")
+    from_: str = Field(alias="from", description="said, label, web, estimate or none.")
+    as_said: str | None = Field(default=None, description="The figure as it was given. Absent when not known.")
+
+
 class SavedFood(BaseModel):
     id: int = Field(description="The saved food's id. Log it as saved_food_id, with servings: a meal too.")
     name: str = Field(description="The food's name.")
@@ -1376,6 +1385,7 @@ class SavedFood(BaseModel):
         default=None, description="True when its calories, or a part of a meal's, are an estimate: each entry logged from it "
                                   "is one too. Absent when not.")
     macros_estimated: bool | None = Field(default=None, description="The same of its protein, carbs and fat.")
+    holds: list[HeldOut] | None = Field(default=None, description="What else a serving holds. Absent when nothing is kept.")
 
 
 class SavedFoodLinks(BaseModel):
@@ -1391,6 +1401,8 @@ class SaveFoodResult(BaseModel):
     food: SavedFood = Field(description="The saved food as it is now.")
     summary: str = Field(description="What was saved, in one line, ready to quote.")
     links: SavedFoodLinks = Field(description="Pages to offer the person. Put links last in a reply.")
+    note: str | None = Field(default=None, description="What of holds was left out or stays, and what is new.")
+    new: list[NewThing] | None = Field(default=None, description=NEW_THINGS)
 
 
 class SavedFoodHit(SavedFood):

@@ -9,11 +9,11 @@ whole_write the one opening of a log of a kind of its own: the lock, the write l
 from sqlalchemy import select
 
 from app import db, formatting, rules
-from app.fitness_store import FoodLog
+from app.fitness_store import FoodLog, FoodSaved
 from app.services import amounts, common, things, weight
 from app.services.amounts import Told
 from app.services.lifts import _joined
-from app.thing_store import Amount, Thing, amounts_of
+from app.thing_store import Amount, Thing, amounts_of, link
 
 SAID_EACH = 4  # amounts named one by one in an answer: more are counted
 OTHERS_SHOWN = 40  # names a person has, beside a new one
@@ -37,24 +37,29 @@ def one_of(thing: Thing) -> str:
     return f"1 × {rules.quote(thing.unit or thing.name)}"
 
 
+def _held(s, rows: list) -> dict[int, list[tuple[Amount, Thing]]]:
+    """{the id of each row: each amount of it, with what that is of as it is read now}, for rows of one person and table."""
+    roots = things.roots(s, rows[0].user_id) if rows else {}
+    return {at: [(one, s.get(Thing, roots[one.thing_id])) for one in some] for at, some in amounts_of(s, rows).items()}
+
+
 def held(s, row) -> list[tuple[Amount, Thing]]:
-    """Each amount of a row, with what it is of, as that is read now."""
-    roots = things.roots(s, row.user_id)
-    return [(one, s.get(Thing, roots[one.thing_id])) for one in amounts_of(s, [row])[row.id]]
+    return _held(s, [row])[row.id]
 
 
 # ---------------------------------------------------------------- the amounts
 
 def as_said(one: Amount) -> str:
-    """The figure as it was sent, and how many it is for: '200 mg per 2'."""
+    """The figure as it was sent, and how many it is for: '200 mg per 2'. With none said, a food's is for the whole of it."""
+    of_food = getattr(one, link(FoodLog)) is not None
     return formatting.amount(one.said_value, one.said_unit) + (
-        " for 1" if one.said_per is None else f" per {formatting.amount(one.said_per, None)}")
+        ("" if of_food else " for 1") if one.said_per is None else f" per {formatting.amount(one.said_per, None)}")
 
 
 def _amount(one: Amount, thing: Thing) -> str:
     """'100 mg of magnesium', with the figure as it was sent where that is another, and whether it is an estimate."""
     figure = formatting.amount(one.value, thing.unit)
-    told = "" if as_said(one) in (f"{figure} for 1", f"{figure} per 1") else f" ({as_said(one)})"
+    told = "" if as_said(one) in (figure, f"{figure} for 1", f"{figure} per 1") else f" ({as_said(one)})"
     return f"{figure} of {rules.quote(thing.name)}{told}{', estimated' if one.source in amounts.ESTIMATED else ''}"
 
 
@@ -78,6 +83,11 @@ def _as_sent(each: list[tuple[Amount, Thing]]) -> list[dict]:
 
 def of(s, row) -> list[dict]:
     return _as_sent(held(s, row))
+
+
+def of_each(s, rows: list) -> dict[int, dict]:
+    """{the id of each row: {holds: what it holds}, or nothing where it holds none}, to stand beside the rest of the row."""
+    return {at: {"holds": _as_sent(each)} if each else {} for at, each in _held(s, rows).items()}
 
 
 def after(s, row, plan: amounts.Plan) -> list[dict]:
@@ -113,9 +123,10 @@ def stays(s, kept: list[Amount]) -> str:
     return f"{said}, since no amount came. If it is not known any more, send from: {amounts.NONE}."
 
 
-def _of_itself(row: FoodLog, told: list[Told], names: list[str]) -> str:
+def _of_itself(row, told: list[Told], names: list[str]) -> str:
     """The same of a food, whose own numbers have fields of their own. One the food has already as it was sent needs no word."""
-    fields = {one.name: amounts.KEPT[rules.words_key(one.name)] for one in told if one.name in names}
+    of_one = "_per_serving" if isinstance(row, FoodSaved) else ""
+    fields = {one.name: f"{amounts.KEPT[rules.words_key(one.name)]}{of_one}" for one in told if one.name in names}
     asked = {one.name: fields[one.name] for one in told if one.name in fields and (
         one.value is None or rules.to_float(one.value) != getattr(row, fields[one.name]))}
     each = _joined([rules.quote(name) for name in asked])
@@ -125,7 +136,7 @@ def _of_itself(row: FoodLog, told: list[Told], names: list[str]) -> str:
 
 def left_out(row, told: list[Told], names: list[str]) -> str:
     """The amounts that are a food's own numbers, each as it was sent, or ''. row: what they were sent for."""
-    if isinstance(row, FoodLog):
+    if isinstance(row, (FoodLog, FoodSaved)):
         return _of_itself(row, told, names)
     figures = []
     for one in (one for one in told if one.name in names):
@@ -183,9 +194,10 @@ def of_foods(s, foods: list[FoodLog]) -> str:
     return " ".join(f"{start(row.description)} holds {held}." for row, held in each)
 
 
-def unsaved_of(s, pairs: list[tuple[FoodLog, list[Told]]]) -> str:
-    """What a repeat of foods brought that they do not have, or ''. pairs: each food and what came with it."""
-    says = [f"{rules.quote(name)} for {_food(row)}" for row, told in pairs for names in [amounts.beside(s, row, told)] for name in (*names.others, *names.lacks)]
+def unsaved_of(s, sent: list[tuple[FoodLog, list[Told], float]]) -> str:
+    """What a repeat of foods brought that they do not have, or ''. sent: each food, what came with it, and how many of it (first)."""
+    says = [f"{rules.quote(name)} for {_food(row)}" for row, told, count in sent for names in [amounts.beside(s, row, told, count)]
+            for name in (*names.others, *names.lacks)]
     return (f"This was not saved: {_joined(says)}. To add it to a food that is there: kind food, details {{id, holds}}." if says else "")
 
 

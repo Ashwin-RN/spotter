@@ -279,12 +279,11 @@ def entry_dict(row) -> dict:
     if isinstance(row, Goal):
         return goal_dict(row)
     if isinstance(row, FoodEntry):
-        holds = holding.of(object_session(row), row)
-        return {**food.entry_dict(row), **({"holds": holds} if holds else {}), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
+        return {**food.entry_dict(row), **holding.of_each(object_session(row), [row])[row.id], "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
     if isinstance(row, CardioEntry):
         return cardio.cardio_dict(row)
     if isinstance(row, SavedFood):
-        return {**food.food_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
+        return {**food.food_dict(row), **holding.of_each(object_session(row), [row])[row.id], "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
     if isinstance(row, Routine):
         return {**routines.routine_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
     if isinstance(row, Program):

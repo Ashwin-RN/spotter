@@ -120,7 +120,7 @@ from app.config import ROOT, Settings
 from app.mcp_schemas import (
     CARDIO_RULE, FOOD_NAME_RULE, FOOD_RULE, GOAL_KINDS_TEXT, IMPORT_ROWS, KEY_DESCRIPTION, NEAR_CUTOFF, NEAR_MISSES,
     PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SAID_ARGUMENTS, SHAPE_RESULTS, STEP_ARGUMENTS, LogClimbResult, LogTakenResult,
-    EditEntryResult, ExercisesResult, Figures, FoodEntryIn, Key, LogSetIn, LoggedItemsResult, LooseNoteSaveResult, MealItemIn,
+    EditEntryResult, ExercisesResult, Figures, FoodEntryIn, HeldIn, Key, LogSetIn, LoggedItemsResult, LooseNoteSaveResult, MealItemIn,
     LimitIn, Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn, SetLookResult,
     UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, folded_import, folded_whoami, note_edit, note_entry,
     left_out_said_once, revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_about, with_ask_field, with_climbs, with_context, with_day_facts,
@@ -2819,12 +2819,16 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             description="A meal's foods, 2 to 30: a saved food by saved_food_id with servings, a USDA food by "
                         "usda_fdc_id with grams, or the person's own description and kcal, with any macros they gave. "
                         "A food you estimated goes with estimated true and its portion.")] = None,
+        holds: Annotated[list[HeldIn] | None, Field(
+            description="What else one serving holds, such as iron, a meal's as a whole. Each entry logged from it takes them. Left out, "
+                        "what is saved is kept.")] = None,
         key: Key = None,
     ) -> Annotated[CallToolResult, shaped(save_result, True)]:
         # A macro sent as null is passed on, so the service clears it; one left out is not passed, so a saved one stays.
         data = {**_sent(name=name, serving_label=serving_label, kcal_per_serving=kcal_per_serving,
                         grams_per_serving=grams_per_serving, estimated=estimated, macros_estimated=macros_estimated,
-                        items=None if items is None else [x.model_dump(exclude_none=True) for x in items]),
+                        items=None if items is None else [x.model_dump(exclude_none=True) for x in items],
+                        holds=None if holds is None else [x.model_dump(exclude_none=True, by_alias=True) for x in holds]),
                 **_nullable(protein_g_per_serving=protein_g_per_serving, carbs_g_per_serving=carbs_g_per_serving,
                             fat_g_per_serving=fat_g_per_serving)}
         return await wrapper.call("save_food", save_result,

@@ -1,8 +1,9 @@
 """How much of a thing a food or a thing that is taken holds (migration 0044): the one writer and the one reader. Nothing here
 names one, but for what a food keeps in columns of its own (KEPT).
 
-first     the amounts a new entry comes with. One of something taken has what the thing holds, times the count, and an amount sent with
-          it stands in place of that one, for that entry alone.
+first     the amounts a new entry comes with. One of something taken has what the thing holds, times the count, and a food logged from
+          a saved one what a serving of that holds, times the servings. An amount sent with it stands in place of that one, for that
+          entry alone.
 add       an amount where there is none, or none known. One that has a figure stays as it is, an estimate too, and is handed back.
 change    an amount written over. One sent with no figure leaves a figure as it is, unless it was said that none is known.
 holds     what 1 of a thing holds, said after it was first taken: add or change, and each earlier entry of it that has no figure takes
@@ -28,7 +29,7 @@ from typing import NamedTuple
 from sqlalchemy import and_, func, select
 
 from app import day_rules, fitness_store, formatting, metrics, pieces, rules, users, whole
-from app.fitness_store import FoodLog
+from app.fitness_store import FoodLog, FoodSaved
 from app.services import common, days, things
 from app.services.lifts import _joined
 from app.thing_store import SAID, Amount, Tally, Thing, amounts_of, link, replace, replace_each, said
@@ -138,9 +139,10 @@ def there_already(s, row, told: Iterable[Told], kept: Iterable[Amount], kind: st
 
 
 def _times(row, told: Told, count: float) -> tuple[float | None, float]:
-    """(how many a figure is for, how many of those there were). Something taken has its own count, and a thing is always 1."""
-    count = row.value if isinstance(row, Tally) else 1 if isinstance(row, Thing) else count
-    return (1 if told.per is None and isinstance(row, (Tally, Thing)) else told.per), count
+    """(how many a figure is for, how many of those there were). Something taken has its own count, and a thing or a serving of a saved
+    food is always 1."""
+    count = row.value if isinstance(row, Tally) else 1 if isinstance(row, (Thing, FoodSaved)) else count
+    return (1 if told.per is None and not isinstance(row, FoodLog) else told.per), count
 
 
 def _known(told: Told, unit: str, row, count: float) -> tuple[dict | None, dict | None]:
@@ -169,8 +171,8 @@ class Beside(NamedTuple):
     lacks: list[str]
 
 
-def beside(s, row, told: Iterable[Told]) -> Beside:
-    """What a repeat brings that the row does not hold."""
+def beside(s, row, told: Iterable[Told], count: float = 1) -> Beside:
+    """What a repeat brings that the row does not hold. count: as first takes it."""
     roots = things.roots(s, row.user_id)
     held = {roots[one.thing_id]: one.value for one in amounts_of(s, [row])[row.id] if one.value is not None}
     others, lacks = [], []
@@ -179,7 +181,7 @@ def beside(s, row, told: Iterable[Told]) -> Beside:
         if thing is None or roots[thing.id] not in held:
             lacks.append(one.name)
             continue
-        figure, err = _known(one, thing.unit, row, 1)
+        figure, err = _known(one, thing.unit, row, count)
         if err is not None or not isclose(figure["value"], held[roots[thing.id]]):
             others.append(one.name)
     return Beside(others, lacks)
@@ -206,9 +208,9 @@ def _worked_out(s, row, told: Told, count: float) -> tuple[tuple[Thing, dict] | 
     return (None, err) if err else ((thing, {**dict.fromkeys(SAID), "thing_id": thing.id, "source": source, **figure}), None)
 
 
-def _planned(s, row, told: Iterable[Told], count: float, over: bool) -> tuple[Plan | None, dict | None]:
+def _planned(s, row, told: Iterable[Told], count: float, over: bool, anew: bool = False) -> tuple[Plan | None, dict | None]:
     """What a write would do, with each new thing made. over: whether a figure is replaced, by another or by word that none is known.
-    No figure alone never replaces one: it may be only a field nobody filled in."""
+    No figure alone never replaces one: it may be only a field nobody filled in. anew: the row holds what is sent and nothing else."""
     kept, elsewhere, sent = [], [], []
     if isinstance(row, Thing) and row.sort != things.OWN:
         return None, rules.error("cannot_hold", f"{rules.quote(row.name)} is what a food or a pill holds, so it holds nothing itself.",
@@ -233,6 +235,7 @@ def _planned(s, row, told: Iterable[Told], count: float, over: bool) -> tuple[Pl
     held: dict[int, list[Amount]] = {}
     for amount in amounts_of(s, [row])[row.id]:
         held.setdefault(roots[amount.thing_id], []).append(amount)
+    leaves = [amount for root in held if anew and root not in new for amount in held[root]]
     if len(held.keys() | new.keys()) > AMOUNTS_MOST:
         return None, rules.error("too_many_amounts", f"One entry holds {AMOUNTS_MOST} amounts at most.",
                                  f"{things.WROTE_NOTHING} Send fewer.")
@@ -244,7 +247,7 @@ def _planned(s, row, told: Iterable[Told], count: float, over: bool) -> tuple[Pl
             del new[root]
         elif [said(amount) for amount in there] == [new[root][1]]:
             del new[root]  # it says so already
-    return Plan([amount for root in new for amount in held.get(root, [])], [columns for _, columns, _ in new.values()],
+    return Plan([*leaves, *(amount for root in new for amount in held.get(root, []))], [columns for _, columns, _ in new.values()],
                 Wrote([thing for thing, *_ in new.values()], kept, elsewhere)), None
 
 
@@ -281,11 +284,11 @@ def change(s, row, told: Iterable[Told], by: str, *, count: float = 1) -> tuple[
     return whole_or_none(s, _write, row, told, count, by, True)
 
 
-def planned(s, row, told: Iterable[Told], *, count: float = 1) -> tuple[Plan | None, dict | None]:
-    return whole_or_none(s, _planned, row, told, count, True)
+def planned(s, row, told: Iterable[Told], *, count: float = 1, anew: bool = False) -> tuple[Plan | None, dict | None]:
+    return whole_or_none(s, _planned, row, told, count, True, anew)
 
 
-# ---------------------------------------------------------------- what is taken, from what the thing holds
+# ---------------------------------------------------------------- an entry, from what 1 of it holds
 
 def _copied(s, one: Amount, count: float) -> tuple[dict | None, dict | None]:
     """What an entry of count says, by the amount 1 of the thing holds. Its mark and the figure as it was said stay."""
@@ -301,15 +304,24 @@ def _all_copied(s, held: Iterable[Amount], count: float) -> tuple[list[dict] | N
     return (None, err) if err else ([columns for columns, _ in out], None)
 
 
+def _made_of(s, row) -> tuple | None:
+    """(what a new entry is some of, how many of it), or None for a food of its own."""
+    if isinstance(row, Tally):
+        return s.get(Thing, things.roots(s, row.user_id)[row.thing_id]), row.value
+    return (s.get(FoodSaved, row.saved_food_id), row.servings) if isinstance(row, FoodLog) and row.saved_food_id is not None else None
+
+
 def _first(s, row, told: Iterable[Told], count: float) -> tuple[Wrote | None, dict | None]:
-    copies = isinstance(row, Tally)
-    if copies:
-        thing = s.get(Thing, things.roots(s, row.user_id)[row.thing_id])
-        new, err = _all_copied(s, amounts_of(s, [thing])[thing.id], row.value)
+    made_of = _made_of(s, row)
+    if made_of is not None:
+        one, many = made_of
+        new, err = _all_copied(s, amounts_of(s, [one])[one.id], many)
         if err:
             return None, err
+        if isinstance(row, FoodLog):  # on a food no per is the whole of it, and these figures are for 1 serving
+            new = [{**columns, "said_per": columns["said_per"] or 1} if columns["value"] is not None else columns for columns in new]
         replace(s, row, [], new)
-    return _write(s, row, told, count, None, copies)
+    return _write(s, row, told, count, None, made_of is not None) if told else (Wrote([], [], []), None)
 
 
 def _known_of(roots: dict[int, int], held: Iterable[Amount]) -> set[int]:
