@@ -1,10 +1,11 @@
-{% extends "base.html" %}
+{% extends "signed_in.html" %}
+{% import "_rows.html" as rows %}
 {% block title %}Calls · Spotter{% endblock %}
 {% block main %}
 {# The owner's calls (contract owner-pages.md): services.owner_calls in its default window, moved by links alone, no
    form (C3). view is lines (one line per account with calls, and the line for the calls with no account), account
    (?account=ID) or no_account (?no_account=1). The lines and the calls are row tables (table.rows) in the accounts
-   page's cards, and under the lines stand the assistants' calls by app; the calls table is table.rows.many-cols, as the accounts table, so it scrolls sideways in its own
+   page's panels, and under the lines stand the assistants' calls by app; the calls table is table.rows.many-cols, as the accounts table, so it scrolls sideways in its own
    box on a laptop. Every figure goes through the count filter, every date through day_utc and time_utc in the owner's
    zone, and each outcome through web.OWNER_OUTCOME_WORDS. What a call sent is its names only (calllog.tried). #}
 {% macro calls_table(calls) %}<div class="table-wrap">
@@ -17,13 +18,14 @@
       </tbody>
     </table>
   </div>{% endmacro %}
-<div class="page-head">
-  <h1>Calls</h1>
+{{ rows.title("Calls") }}
+<div class="who">
   <p class="lede">{% if view == "account" %}Account {{ account_id }}: calls{% elif view == "no_account" %}Calls with no account,{% else %}Calls{% endif %} in the last {{ hours|show("count") }} hours.</p>
+  <nav class="segments" aria-label="Owner pages">{% for label, href in owner_links %}<a href="{{ href }}"{% if href == owner_here %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 </div>
-<nav class="segments" aria-label="Owner pages">{% for label, href in owner_links %}<a href="{{ href }}"{% if href == owner_here %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 
-<section class="card" aria-label="Calls">
+<div class="board owner">
+<section class="panel whole" aria-labelledby="calls-title"><h2 id="calls-title">{% if view == "lines" %}Calls by account{% else %}Calls{% endif %}</h2>
   {% if view == "lines" and accounts %}
   <div class="table-wrap">
     <table class="rows" aria-label="Calls by account">
@@ -38,11 +40,11 @@
   {% elif view != "lines" and calls %}
   {{ calls_table(calls) }}
   {% else %}
-  <p class="empty-line">No calls in this window.</p>
+  <p class="note">No calls in this window.</p>
   {% endif %}
 </section>
 {% if apps %}
-<section class="card" aria-label="Assistants' calls by app">
+<section class="panel whole" aria-labelledby="apps-title"><h2 id="apps-title">Assistants' calls by app</h2>
   <div class="table-wrap">
     <table class="rows" aria-label="Assistants' calls by app">
       <thead><tr><th scope="col">App</th><th scope="col" class="num">Calls</th><th scope="col" class="num">Failed</th><th scope="col">Last call</th></tr></thead>
@@ -55,4 +57,5 @@
   </div>
 </section>
 {% endif %}
+</div>
 {% endblock %}

@@ -1,22 +1,13 @@
-{% extends "base.html" %}
+{% extends "signed_in.html" %}
 {% block title %}Foods · Spotter{% endblock %}
 {% block main %}
-{% import "_parts.html" as parts %}
-{# Foods (section L): the page head with its grey line, one strip after a write, then the Saved
-   foods card in columns 1 to 8 and the Save a food card in 9 to 12. Every figure is list_saved_foods' own field
-   through its filter: kcal_per_serving, grams_per_serving (grams), times_logged (count). The Saved foods table is a
-   row table (table.rows), which stacks below 720 px: the Food cell (td.lead) holds the name and
-   spans the row, each figure is a td.num that shows its data-label above it. Grams sit in their own column after
-   Times logged, a food with none leaving its cell empty (not shown when stacked), and with no grams on any food the
-   column is not drawn. Protein, carbs and fat a serving follow the same way: a column each, drawn when any food holds
-   one, a cell empty when its food has none, never 0 g (contract macros-and-asking.md). A food with a number that is an
-   estimate has the word beside its name. A saved meal lists its foods
-   under its name, and its Edit cell is empty: a meal is changed through the assistant. Edit and Delete each sit in a
-   cell of their own, with no label. No saved foods: a dashed card, and the fold-out open. #}
-<div class="page-head">
-  <h1>Foods</h1>
-  <p class="lede">Foods you save are logged by name and amount: Spotter works out the kcal. Saving one by talking to your assistant works too.</p>
-</div>
+{% import "_parts.html" as parts %}{% import "_rows.html" as rows %}
+{# Foods: the way back to Settings, one strip after a write, then one panel: a row a saved food, its kcal at the right, the
+   rest inside. Every figure is list_saved_foods' own field through its filter: kcal_per_serving, grams_per_serving (grams),
+   times_logged (count), protein, carbs and fat. What a food does not hold has no line, never 0 g (contract
+   macros-and-asking.md), and one never logged says Not yet. A food with a number that is an estimate has the word beside its
+   name. A saved meal lists its foods and has no Edit: a meal is changed through the assistant. #}
+{{ rows.title("Foods", "Settings", "/settings") }}
 
 {% if strip and strip.undo %}
 {{ parts.undo_strip(strip.words, "/foods/" ~ strip.undo ~ "/restore", csrf_token, strip.fields|default(()), strip.revision|default(none)) }}
@@ -24,41 +15,31 @@
 {{ parts.saved_line(strip.words) }}
 {% endif %}
 
-{% if foods %}
-{% set weighed = foods|rejectattr("grams_per_serving", "none")|list %}
-<section class="card saved-foods" aria-labelledby="saved-foods-title">
-  <h2 id="saved-foods-title">Saved foods</h2>
-  <div class="table-wrap">
-    <table class="rows" aria-labelledby="saved-foods-title">
-      <thead><tr><th scope="col">Food</th><th scope="col">Serving</th><th scope="col" class="num">kcal</th><th scope="col" class="num">Times logged</th>{% if weighed %}<th scope="col" class="num">Grams (g)</th>{% endif %}{% for column, label in macro_columns %}<th scope="col" class="num">{{ label }}</th>{% endfor %}<th scope="col"><span class="sr">Edit</span></th><th scope="col"><span class="sr">Delete</span></th></tr></thead>
-      <tbody>
-        {% for f in foods %}
-        <tr><td class="lead">{{ f.name }}{% if f.estimated or f.macros_estimated %} <span class="tag tag-estimate">estimate</span>{% endif %}{% if is_meal(f) %}<ul class="meal-foods" aria-label="Foods in {{ f.name }}">{% for item in f["items"] %}<li>{{ meal_item_words(item) }}</li>{% endfor %}</ul>{% endif %}</td><td data-label="Serving">{{ f.serving_label }}</td><td class="num" data-label="kcal">{{ f.kcal_per_serving|show("kcal_per_serving", unit=False) }}</td><td class="num" data-label="Times logged">{{ f.times_logged|show("count") }}</td>{% if weighed %}<td class="num" data-label="Grams (g)">{% if f.grams_per_serving is not none %}{{ f.grams_per_serving|show("grams", unit=False) }}{% endif %}</td>{% endif %}{% for column, label in macro_columns %}<td class="num" data-label="{{ label }}">{% if f[column] is not none %}{{ f[column]|show("grams", unit=False) }}{% endif %}</td>{% endfor %}<td>{% if not is_meal(f) %}<a class="action" href="/foods/{{ f.id }}/edit">Edit</a>{% endif %}</td><td><form method="post" action="/foods/{{ f.id }}/delete" class="inline">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% if f.revision is defined %}<input type="hidden" name="revision" value="{{ f.revision }}">{% endif %}
-          <button class="link">Delete</button>
-          <input type="hidden" name="key" value="{{ form_key() }}">
-        </form></td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+<div class="board one">
+<section class="panel of-food" aria-labelledby="saved-foods-title">{{ rows.head("Saved foods", "kcal a serving" if foods else none, "saved-foods-title") }}
+  {% if foods %}<div class="list">
+  {% for f in foods %}
+  <details><summary><span>{{ f.name }}{% if f.estimated or f.macros_estimated %} <span class="tag tag-estimate">estimate</span>{% endif %}</span> <b>{{ f.kcal_per_serving|show("kcal_per_serving", unit=False) }}</b></summary><div class="inside">
+    {% if is_meal(f) %}<ul aria-label="Foods in {{ f.name }}">{% for item in f["items"] %}<li><span>{{ meal_item_words(item) }}</span></li>{% endfor %}</ul>{% endif %}
+    <dl class="facts">{{ rows.fact("One serving is", f.serving_label) }}{% if f.grams_per_serving is not none %}{{ rows.fact("Grams", f.grams_per_serving|show("grams")) }}{% endif %}{% for column, label in macro_columns if f[column] is not none %}{{ rows.fact(label.partition(" (")[0], f[column]|show("grams")) }}{% endfor %}{{ rows.fact("Times logged", f.times_logged|show("count") if f.times_logged else "Not yet") }}</dl>
+    <span class="entry-actions">{% if not is_meal(f) %}<a class="action" href="/foods/{{ f.id }}/edit">Edit</a>{% endif %}
+      <form method="post" action="/foods/{{ f.id }}/delete" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% if f.revision is defined %}<input type="hidden" name="revision" value="{{ f.revision }}">{% endif %}
+        <button class="link">Delete</button>
+        <input type="hidden" name="key" value="{{ form_key() }}">
+      </form></span>
+  </div></details>
+  {% endfor %}</div>
   {# A saved meal with a USDA food in it: the line naming its source (consent-and-policy.md, decision 17). #}
   {% set usda = namespace(shown=false) %}{% for f in foods if is_meal(f) %}{% for item in f["items"] if item.source == "usda" %}{% set usda.shown = true %}{% endfor %}{% endfor %}
   {% if usda.shown %}{{ parts.usda_line() }}{% endif %}
-</section>
-{% else %}
-<div class="card saved-foods is-empty">
-  <p class="empty-line">No saved foods yet. Tell your assistant a food you eat often and its number, and ask it to save the food.</p>
-</div>
-{% endif %}
-
-{# Save a food: closed by default, open after a refusal and when there are no saved foods. Each refusal sits under
+  {% else %}<p class="note">None yet. Tell your AI a food you eat often and its number, and ask it to save it.</p>{% endif %}
+{# Save a food: closed, at the end of the list, and open after a refusal or with no food saved. Each refusal sits under
    its field in the page's own words (web.food_errors), and one tied to no field the form draws at the top. What
    was typed stays. The form posts to its own fold-out's id, so a refusal comes back at the form, and every redirect
    that answers it ends in web.POST_LANDS, so the strip is in view. No field is required: the page speaks, not the
    browser. #}
-<div class="card save-food">
-  {% call parts.foldout("save-food", "Save a food", errors or loose or not foods) %}
+  <div class="inside">{% call parts.foldout("save-food", "Save a food", errors or loose or not foods) %}
   <form method="post" action="/foods#save-food">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if loose %}<div class="error">{% for words in loose %}<p>{{ words }}</p>{% endfor %}</div>{% endif %}
@@ -70,6 +51,7 @@
     <p class="small">Saving a name you already have updates it. A saved meal is changed through your assistant.</p>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
-  {% endcall %}
+  {% endcall %}</div>
+</section>
 </div>
 {% endblock %}

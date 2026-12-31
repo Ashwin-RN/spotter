@@ -266,6 +266,12 @@ SWITCHED_PAGES = (
     ("new-climbing", "new", "/settings/climbing", 200),
     ("room-import", "room", "/settings/import?batch={no_room}", 200),
     ("room-exercises", "room", "/settings/exercises", 200),
+    ("full-edit-session", "full", "/entries/lift_session/{lift_session}/edit", 200),
+    ("full-weigh", "full", "/settings/weigh-in-confirm", 200),
+    ("new-foods", "new", "/foods", 200),
+    ("new-routines", "new", "/routines", 200),
+    ("owner-calls", "owner", "/owner/calls", 200),
+    ("owner-feedback", "owner", "/owner/feedback", 200),
 )
 # A picked file goes into this input; the page is captured once this part shows.
 PICKS = ("#import-pick", "#import-map:not([hidden])")
