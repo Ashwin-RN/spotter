@@ -3,4 +3,4 @@
    for. The page puts its wrapper and its heading round it. #}
 {% macro bars(drawing) %}{% for sentence in drawing.says %}<p>{{ sentence|together }}</p>
 {% endfor %}{% for read in drawing.data %}{% for sentence in read.says %}<p>{{ sentence|together }}</p>
-{% endfor %}{{ bars_svg(read.groups, read.said, read.small) }}{% endfor %}{% endmacro %}
+{% endfor %}{{ bars_svg(read.groups, read.said, read.small, read) }}{% endfor %}{% endmacro %}

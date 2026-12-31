@@ -1,33 +1,38 @@
 {# The page of a link, /view: one flow about one subject (Stage 10, the page contract). What it prints is view_web.view's:
    no figure is worked out here and no word of a kind of entry or measurement is written here. A drawing's wrapper has its
    id and its state and no class: nothing marks one off from the next. #}
-{% extends "base.html" %}
+{% extends "signed_in.html" %}
+{% import "_rows.html" as rows %}
 {% import "_parts.html" as parts %}
 {% import "_says.html" as words %}
 {% import "_figure.html" as body_drawn %}
 {% import "_bars.html" as bars_drawn %}
 {% import "_day_entries.html" as day_lines %}
 {% block title %}{{ title }} · Spotter{% endblock %}
-{# No tab bar here: Spotter's name goes to Today, and the line at the foot goes to Today and Settings. #}
+{# Nothing here is read with a finger or copied, so the page needs no script. #}
+{% block scripts %}{% endblock %}
+{# No tab bar here, and no way back: a person comes in from a chat. Spotter's name goes to Today, and the rows at the foot go to
+   Today and Settings. #}
 {% block brand %}<a class="brand to-today" href="/today">Spotter</a>{% endblock %}
 {% block tab_bar %}{% endblock %}
 {% block main %}
 {% if strip and strip.undo %}{{ parts.undo_strip(strip.words, "/entries/" ~ strip.undo[0] ~ "/" ~ strip.undo[1] ~ "/restore", csrf_token, strip.fields|default(()), strip.revision|default(none), back) }}
 {% elif strip %}{{ parts.saved_line(strip.words) }}
 {% endif %}
-<div class="view-head">
-  <h1 class="title">{{ title|together }}</h1>
-  {% if when %}<p class="when">{{ when|together }}</p>{% endif %}
-  {% if periods %}<nav class="ways periods" aria-label="How far back">{% for said, href in periods %}{% if href %}<a href="{{ href }}">{{ said|together }}</a>{% else %}<b aria-current="true">{{ said|together }}</b>{% endif %} {% endfor %}</nav>{% endif %}
-  {% if beside %}<nav class="ways" aria-label="Other days">{% for said, href in beside %}<a href="{{ href }}">{{ said }}</a> {% endfor %}</nav>{% endif %}
-</div>
-{% for text in paragraphs or [lead] if text %}<p class="lead">{{ text|together }}</p>
-{% endfor %}
+{{ rows.title(title|together) }}
+{% if when %}<p class="note">{{ when|together }}</p>{% endif %}
+{% if periods %}<nav class="segments periods{% if periods|length != 5 %} kinds{% endif %}" aria-label="How far back">{% for said, href in periods %}{% if href %}<a href="{{ href }}">{{ said|together }}</a>{% else %}<b aria-current="true">{{ said|together }}</b>{% endif %} {% endfor %}</nav>{% endif %}
+{% if beside %}<nav class="day-nav" aria-label="Other days">{% for said, href in beside %}<a href="{{ href }}">{{ said }}</a> {% endfor %}</nav>{% endif %}
+{% set answer = (paragraphs or [lead])|select|list %}
+{% for text in answer[:1] %}<p class="lead">{{ text|together }}</p>
+{% endfor %}{% if answer[1:] %}<details class="rest"><summary>The rest of the answer</summary>
+{% for text in answer[1:] %}<p class="lead">{{ text|together }}</p>
+{% endfor %}</details>{% endif %}
 {% for part in parts_shown %}
 {% if part.rows %}
 {{ body_drawn.areas(part.rows) }}
 {% else %}
-{% set inner %}{% if part.heading %}{{ words.heading(part.heading, part.href, part.of_day) }}{% endif %}
+{% set inner %}{% if part.heading %}{{ words.heading(part.heading, part.href) }}{% endif %}
 {% if part.drawing.picture == "strips" %}{% for sentence in part.drawing.says %}<p>{{ sentence|together }}</p>
 {% endfor %}{{ strips_svg(part.drawing.data, first, last, today, part.strips, spells) }}
 {% elif part.drawing.picture == "figure" %}{{ body_drawn.figure(part.drawing, areas, area) }}
@@ -40,8 +45,8 @@
 <div id="{{ part.id }}" data-state="{{ part.state }}">{{ inner|trim }}</div>
 {% endif %}
 {% endfor %}
-{% if failed %}<p class="ways"><a href="{{ back }}">Reload the page.</a></p>
-{% endif %}{% if moves %}<nav class="ways moves" aria-label="More">{% for said, href in moves %}<a href="{{ href }}">{{ said|together }}</a> {% endfor %}</nav>{% endif %}
+{% if failed %}<p><a class="action" href="{{ back }}">Reload the page.</a></p>
+{% endif %}{% if moves %}<nav class="list moves" aria-label="More">{% for said, href in moves %}{{ rows.go(said|together, href) }}{% endfor %}</nav>{% endif %}
 {% if told or lines %}<details class="behind"><summary>The figures behind the drawings</summary>
 {% for id, sentence in told %}<p id="{{ id }}">{{ sentence|together }}</p>
 {% endfor %}{% for name, rows in lines %}<table><caption>{{ name }}</caption><thead><tr><th scope="col">From</th><th scope="col" class="num">Figure</th></tr></thead><tbody>
@@ -49,5 +54,5 @@
 {% endfor %}</tbody></table>
 {% endfor %}</details>{% endif %}
 {% if shows_usda %}{{ parts.usda_line() }}
-{% endif %}<nav class="ways foot" aria-label="Spotter"><a href="/today">Today</a> <a href="/settings">Settings</a> <span>Read at {{ read_at }}</span></nav>
+{% endif %}<nav class="list foot" aria-label="Spotter">{{ rows.go("Today", "/today") }} {{ rows.go("Settings", "/settings") }} <p class="note">Read at {{ read_at }}</p></nav>
 {% endblock %}

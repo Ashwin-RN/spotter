@@ -325,7 +325,7 @@ def test_with_scripts_off_pasted_rows_are_read_by_the_server_and_previewed(site)
     client, _, uid, _ = site
     page = client.get(PAGE)
     assert page.status_code == 200 and "read on this device" in page.text and 'id="import-file"' in page.text
-    assert re.search(r'<section class="card" id="import-file"[^>]*hidden', page.text)
+    assert re.search(r'<section class="panel" id="import-file"[^>]*hidden', page.text)
     text = "kind,date,weight\nbodyweight,2026-12-14,176\nbodyweight,not a date,80\n"
     batch = batch_of(post(client, action="paste", pasted=text, weight_unit="lb"))
     view = shown(uid, batch)

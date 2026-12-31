@@ -29,3 +29,7 @@
 {# The top of a page with nothing in it yet: a painting, the way to start, and the one line to send. #}
 {% macro hello(paint, title, lead, line=none, id="say") %}{% import "site/parts.html" as site %}{{ site.paint(paint) }}
 <section class="hello" aria-labelledby="hello-title"><h2 id="hello-title">{{ title }}</h2><p class="lead">{{ lead }}</p>{% if line %}{{ site.copy(id, line, "the line") }}{% endif %}{{ caller() }}</section>{% endmacro %}
+
+{# The top of a page that is not behind a tab: the way back to the page it hangs under, when it has one, then its name. #}
+{% macro title(name, up=none, href=none) %}{% if up %}<nav class="day-nav up" aria-label="Back"><a class="back" href="{{ href }}">{{ up }}</a></nav>
+{% endif %}<header class="head plain"><h1>{{ name }}</h1></header>{% endmacro %}

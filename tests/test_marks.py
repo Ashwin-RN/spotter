@@ -123,10 +123,11 @@ def test_at_most_six_the_longest_first_and_how_many_more(many, drawn, last):
     held = laid(*spells)
     beside = said_beside(held)
     assert len(held.shown) == drawn == len(heads(held, PHONE)) and len(beside) == drawn + bool(last)
-    assert not last or beside[-1] == last
+    assert not last or beside[-1].startswith(f"{last} ")
     seen = [min((m.last - FIRST).days, 84) - (m.first - FIRST).days for m in held.shown]
     assert seen == sorted(seen, reverse=True)
     left_out = {s.said for s in spells} - {m.said for m in held.shown}
+    assert [m.said for m in held.rest if f"{m.said}: " not in beside[-1]] == [] and {m.said for m in held.rest} == left_out  # it opens to each
     assert all(min((s.last - FIRST).days, 84) - (s.first - FIRST).days <= seen[-1] for s in spells if s.said in left_out)
 
 
@@ -202,8 +203,9 @@ def test_a_word_is_shown_as_written_and_escaped():
     word = '<b>PB</b> & "cake"'
     held = laid(spell(word, 40, 44))
     assert [w.text for w in heads(held, 360)] == [word] and said_beside(held) == [f"{word}: 11 to 15 Nov"]
-    for markup in ("".join(marks.heads(held, PLOT, 360, SIZE)[0]), str(marks.strip_heads(held, PLOT, 60)), str(marks.words(held))):
+    for markup in ("".join(marks.heads(held, PLOT, 360, SIZE)[0]), str(marks.words(held))):
         assert "<b>" not in markup and "&lt;b&gt;" in markup
+    assert "PB" not in str(marks.strip_heads(held, PLOT, 60))  # over a strip is its number alone
     # A word is a person's: a number and a space in it are left as they are, and only the dates are held together.
     assert "10 km run: " in str(marks.words(laid(spell("10 km run", 40, 40))))
 
@@ -281,13 +283,13 @@ def test_a_word_of_any_script_has_room():
     assert marks._wide("e\u0301", 1) == marks._wide("e", 1)
 
 
-def test_over_a_row_of_strips_the_words_are_a_drawing_as_wide_as_a_strip():
+def test_over_a_row_of_strips_the_numbers_are_a_drawing_as_wide_as_a_strip():
     held = laid(spell("Flu", 40, 44), spell("Marathon", 42, 42))
     root = ET.fromstring(str(marks.strip_heads(held, PLOT, 58)))
     assert root.get("width") == "100%" and root.get("viewBox") is None and root.get("aria-hidden") == "true"
     high = marks.heads(held, PLOT, marks.NARROWEST - 58, charts.KEY_SIZE)[1]
     assert root.get("height") == str(high) and root[0].get("transform") == f"translate(0 {high})"
-    assert [t.text for t in root.iter(f"{SVG}text")] == [w.text for w in heads(held, marks.NARROWEST - 58)]
+    assert {t.text: t.get("x") for t in root.iter(f"{SVG}text")} == {str(n): f"{charts._c(marks._ends(held, m, PLOT)[0] / 10)}%" for n, m in enumerate(marks.numbered(held).shown, 1)}
 
 
 # ================================================================ the rules of every page

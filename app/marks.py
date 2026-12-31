@@ -4,8 +4,9 @@ chart's measures in, markup out. Nothing is read, counted or compared here.
   over(spells, first, last, today)    the marks of a chart's dates: at most MOST, the longest first, and how many more
   under(marks, plot, top, bottom)     the shapes, for a drawing to put in before its data
   heads(marks, plot, width, size)     each mark's word over the plot, with a thin line down to it, and the room they take
-  strip_heads(marks, plot, wide)      the same as a drawing of its own, for the row of strips
-  words(marks)                        the same in words, for beside the chart
+  numbered(marks)                     the same marks from the left, for a drawing that has a number over each line in place of its word
+  strip_heads(marks, plot, wide)      those numbers, as a drawing of its own over the row of strips
+  words(marks, in_order)              every mark in words, for beside the chart. in_order: with the numbers that strip_heads gives
 
 A spell is read by attribute: said (the person's own words, or the source's), first, and last, None where no last day was
 said. One day is a thin line. A stretch is a shaded band, from the start of its first day to the end of its last, cut at
@@ -34,7 +35,7 @@ from app.around import MOST
 GAP = 4             # the least between a word and another word, or another mark's line
 LINE = 1.25         # from one row of words to the next, in text sizes
 CUT = "-"           # after a word broken off where the room ends, as in print: words() has all of it
-NARROWEST = 288     # px of a page's column on the narrowest phone, 320 px wide
+NARROWEST = 280     # px of a page's column on the narrowest phone, 320 px wide
 # A character's width in ems where charts.text_width has not measured it, at least what a system font draws: a wide one
 # (Chinese, Japanese, an emoji), one that is written on the letter before it, and any other.
 WIDEST, ON_ANOTHER, OTHER = 1.4, 0.0, 1.0
@@ -49,10 +50,14 @@ class Mark(NamedTuple):
 
 class Marks(NamedTuple):
     shown: tuple[Mark, ...]  # the longest first
-    more: int                # how many others touch the chart
+    rest: tuple[Mark, ...]   # the others that touch the chart, which are said and not drawn
     first: date              # the chart's own
     last: date
     today: date
+
+    @property
+    def more(self) -> int:
+        return len(self.rest)
 
 
 class Plot(NamedTuple):
@@ -69,7 +74,12 @@ def over(spells: Iterable, first: date, last: date, today: date) -> Marks:
             for s in spells]
     held = [m for m in held if m.first <= last and m.last >= first]
     held.sort(key=lambda m: (min(m.last, last) - max(m.first, first), m.first), reverse=True)
-    return Marks(tuple(held[:MOST]), len(held[MOST:]), first, last, today)
+    return Marks(tuple(held[:MOST]), tuple(held[MOST:]), first, last, today)
+
+
+def numbered(marks: Marks) -> Marks:
+    """The marks from the left, as a drawing with a number over each line counts them: the first is 1."""
+    return marks._replace(shown=tuple(sorted(marks.shown, key=lambda m: (max(m.first, marks.first), m.last))))
 
 
 # ---------------------------------------------------------------- the shapes
@@ -185,9 +195,10 @@ def heads(marks: Marks, plot: Plot, width: float, size: float) -> tuple[list[str
 
 
 def strip_heads(marks: Marks, plot: Plot, wide: float) -> Markup:
-    """The words over a row of strips, as wide as a strip. A strip is stretched and text is not, so they are a drawing of
-    their own. wide: px the column of keys takes beside it."""
-    out, high = heads(marks, plot, NARROWEST - wide, charts.KEY_SIZE)
+    """A number over the line of each mark of numbered(), as wide as a strip: what each is stands under the strips, in words with the
+    same number. A strip is stretched and text is not, so they are a drawing of their own. wide: px the column of keys takes beside it."""
+    counted = marks._replace(shown=tuple(m._replace(said=str(n)) for n, m in enumerate(marks.shown, 1)))
+    out, high = heads(counted, plot, NARROWEST - wide, charts.KEY_SIZE)
     return Markup(f'<svg class="strip-marks" width="100%" height="{high}" aria-hidden="true" xmlns="{charts.SVG_NS}">'
                   f'<g transform="translate(0 {high})">{"".join(out)}</g></svg>') if out else Markup("")
 
@@ -201,9 +212,15 @@ def _when(mark: Mark, today: date) -> str:
     return f"from {formatting.days(mark.first, mark.first, today)}{until}, no last day said"
 
 
-def words(marks: Marks) -> Markup:
-    """Every mark by its own whole word and its own dates, the cut ones too, and how many are not drawn."""
-    said = [f"{mark.said}: {charts.together(_when(mark, marks.today))}" for mark in marks.shown]
-    said += [f"{formatting.show(marks.more, 'count')} more"] if marks.more else []
-    lines = "".join(f"<li>{escape(s)}</li>" for s in said)
-    return Markup(f'<ul class="mark-says">{lines}</ul>') if said else Markup("")
+def words(marks: Marks, in_order: bool = False) -> Markup:
+    """Every mark by its own whole word and its own dates, the cut ones too, then how many are not drawn, which opens to the same of
+    each. in_order: a counted list, whose numbers are strip_heads'."""
+    def said(held) -> str:
+        return "".join(f"<li>{escape(f'{mark.said}: {charts.together(_when(mark, marks.today))}')}</li>" for mark in held)
+
+    if not marks.shown:
+        return Markup("")
+    kind = "ol" if in_order else "ul"
+    more = (f'<li><details><summary>{formatting.show(marks.more, "count")} more</summary><ul>{said(marks.rest)}</ul></details></li>'
+            if marks.rest else "")
+    return Markup(f'<{kind} class="mark-says">{said(marks.shown)}{more}</{kind}>')

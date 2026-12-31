@@ -12,8 +12,8 @@
   <link rel="stylesheet" href="{{ site_files["signed-in.css"] }}">{% if worn %}
   <link rel="stylesheet" href="/settings/look/own/{{ worn.name }}.css">{% elif look and look.colour %}
   <link rel="stylesheet" href="/settings/look/{{ look.colour[1:] }}.css">{% endif %}
-  <script src="{{ site_files["page.js"] }}" defer></script>
-  <script src="{{ site_files["tabs.js"] }}" defer></script>{% endblock %}
+  {% block scripts %}<script src="{{ site_files["page.js"] }}" defer></script>
+  <script src="{{ site_files["tabs.js"] }}" defer></script>{% endblock %}{% endblock %}
 {% block main_id %} id="main"{% if signed_in %}{% set at, lasts = today_is(request.state.user) %} data-today="{{ at }}" data-today-lasts="{{ lasts }}"{% endif %}{% endblock %}
 {% block skip %}<a class="skip" href="#main">Skip to the page</a>{% endblock %}
 {% block foot %}<div class="list foot"><details><summary><span>About Spotter</span></summary>{% include "_footer.html" %}{% if attribution %}<footer class="attribution">{{ attribution }}</footer>{% endif %}</details></div>{% endblock %}

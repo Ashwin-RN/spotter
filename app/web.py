@@ -1096,7 +1096,7 @@ FRAMES = {
     "food_edit.html": (None, "form-page", "settings"),
     "routines.html": ("foods-page", None, "settings"),
     "settings.html": ("settings-page", None, "settings"),
-    "delete_account.html": (None, "notice-page", "settings"),
+    "delete_account.html": (None, None, "settings"),
     "message.html": (None, "notice-page", None),
     "suspended.html": (None, "notice-page", None),
     # consent-and-policy.md, K4: the three policy pages one column wide, as hi.html; the sign-in and choices forms;
@@ -1106,7 +1106,7 @@ FRAMES = {
     "terms.html": (None, "privacy-page", None),
     "sign_in.html": (None, "notice-page", None),
     "consent.html": (None, "form-page", None),
-    "stop_health.html": (None, "notice-page", "settings"),
+    "stop_health.html": (None, None, "settings"),
     "delete_entry.html": (None, "notice-page", "today"),  # the view names the tab: Settings for a food or routine
 }
 # The address marks of a page after a write (section L, The calm page): any of these, whatever its value,

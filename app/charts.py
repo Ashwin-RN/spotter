@@ -1045,14 +1045,28 @@ def pace_svg(sessions: list | None, activity: str, today: date, element_id: str 
 # Text is HTML at a fixed size and never scaled. A line and a bar stretch to the width they are given
 # (preserveAspectRatio="none") with strokes that keep their thickness, so nothing is wider than its column at any width.
 
-STRIP_W, STRIP_H = 1000, 64  # the width is stretched; the height is px on screen, as style.css sets it
+STRIP_W, STRIP_H = 1000, 76  # the width is stretched; the height is px on screen, as site/signed-in.css sets it
 STRIP_IN = 18                # room at each end for a dot, in stretched units: 4 px on a phone
-STRIP_TOP, STRIP_BOTTOM = 12, 52
-STRIP_NONE = 59              # the height of a hollow mark
+STRIP_TOP, STRIP_BOTTOM = 12, 62
+STRIP_NONE = 70              # the height of a hollow mark
 SILENT_MOST = 20             # past this many marks a hollow one is smaller, and a stretch of them is one
-KEY_SIZE, KEY_LINE = 12, 14  # a key's text and the least from one line of it to the next, px on screen
+KEY_SIZE, KEY_LINE = 16, 18  # a key's text and the least from one line of it to the next, px on screen
+KEY_WIDE = 12                # the size at which text_width gives a key's room: a letter of the page's font takes 3/4 of what it counts
 KEY_MAX = 96                 # a key wider than this goes on to a second line
 FINE = 30                    # past this many dots they are drawn smaller, so they do not run together
+
+
+# The area a thing is of, which is its colour (site/signed-in.css, .of-*): by the entry it is changed in, its main one.
+AREA_OF_ENTRY = {"food_entry": "food", "lift_session": "lifts", "cardio_entry": "cardio", "climb": "cardio", "bodyweight": "body",
+                 "measurement": "body", "number": "body"}
+
+
+def area_class(read) -> str:
+    """The class that gives a Read's drawing its colour, with a space before it: a goal's is that of what it is about. "" for a thing of no
+    one area, such as a question of the assistant's own, which stays in the page's ink."""
+    piece = pieces.piece_of(read.of)[0] if read.piece.about == "goal" and read.of else read.piece
+    area = next((AREA_OF_ENTRY[kind] for kind in piece.edits if kind in AREA_OF_ENTRY), None)
+    return f" of-{area}" if area else ""
 
 
 def together(text) -> str:
@@ -1081,11 +1095,18 @@ def _key_lines(words: str) -> list[str]:
     """A key's words on as many lines as they need at KEY_MAX, broken only where a number keeps its unit."""
     out: list[str] = []
     for word in together(words).split(" "):
-        if out and text_width(f"{out[-1]} {word}", KEY_SIZE) <= KEY_MAX:
+        if out and text_width(f"{out[-1]} {word}", KEY_WIDE) <= KEY_MAX:
             out[-1] = f"{out[-1]} {word}"
         else:
             out.append(word)
     return out
+
+
+def _said_once(keys: list[str]) -> list[str]:
+    """What the highest and the lowest both say after their figure, such as that each is an average, is said at the lowest alone:
+    the 2 stand in the height of 1 strip."""
+    figures, rests = zip(*(words.partition(", ")[::2] for words in keys))
+    return [*figures[:-1], keys[-1]] if rests[-1] and len(set(rests)) == 1 else keys
 
 
 def _spaced(blocks: list[tuple[float, int]], height: float) -> list[float]:
@@ -1112,7 +1133,7 @@ def _strip_keys(keys: list[tuple[float, list[str]]], height: float = STRIP_H) ->
 
 def _keys_wide(keyed) -> int:
     """How wide the column of keys is, for the widest of every drawing in it."""
-    return math.ceil(max((text_width(text, KEY_SIZE) for lines in keyed for _, text in lines), default=0)) + GAP
+    return math.ceil(max((text_width(text, KEY_WIDE) for lines in keyed for _, text in lines), default=0)) + GAP
 
 
 def _keys_svg(lines: list[tuple[float, str]], wide: int, height: float = STRIP_H) -> str:
@@ -1126,8 +1147,8 @@ def _strip_x(first: date, last: date):
     return _dates(first, last, STRIP_IN, STRIP_W - STRIP_IN) if first != last else lambda d: STRIP_W / 2
 
 
-def _strip(element_id: str, title: str, row: dict, first: date, last: date, today: date, then) -> tuple[list, str]:
-    """One strip: its keys, not yet set in their column, and its picture."""
+def _strip(element_id: str, title: str, row: dict, first: date, last: date, today: date, then, area: str = "") -> tuple[list, str]:
+    """One strip: its keys, not yet set in their column, and its picture. area: area_class's."""
     known = [p for p in row["points"] if p[1] is not None]
     drawn = known + [p for plan in row["plans"] for p in plan]
     said = [p for p in drawn if p[2]] or drawn
@@ -1165,7 +1186,7 @@ def _strip(element_id: str, title: str, row: dict, first: date, last: date, toda
         desc.append(f"The dashed line goes from {whole[0][2]} on {formatting.day(whole[0][0], today)} to {whole[-1][2]} "
                     f"on {formatting.day(whole[-1][0], today)}.")
     eid = escape(element_id)
-    out = [f'<svg class="strip-line" id="{eid}" viewBox="0 0 {STRIP_W} {STRIP_H}" preserveAspectRatio="none" role="img" '
+    out = [f'<svg class="strip-line{area}" id="{eid}" viewBox="0 0 {STRIP_W} {STRIP_H}" preserveAspectRatio="none" role="img" '
            f'aria-labelledby="{eid}-title {eid}-desc" xmlns="{SVG_NS}">',
            f'<title id="{eid}-title">{escape(title)}</title>', f'<desc id="{eid}-desc">{escape(" ".join(desc))}</desc>']
     out += marks.under(then, marks.Plot(x, 0, STRIP_W, STRIP_W), 0, STRIP_H)
@@ -1184,7 +1205,8 @@ def _strip(element_id: str, title: str, row: dict, first: date, last: date, toda
         kind = " is-latest" if p is known[-1] else " is-fine" if len(dots) > FINE else ""
         out.append(f'<path class="strip-dot{kind}" d="M{_c(x(p[0]))} {_c(y(p[1]))}h.01"><title>'
                    f"{escape(formatting.day(p[0], today))}: {escape(p[2])}</title></path>")
-    return [(y(v), _key_lines(words or _plain(v))) for _, v, words in marked], str(_close(out))
+    said = _said_once([words or _plain(v) for _, v, words in marked])
+    return [(y(v), _key_lines(words)) for (_, v, _), words in zip(marked, said)], str(_close(out))
 
 
 def strips_svg(strips, first, last, today=None, words=None, spells=()) -> Markup:
@@ -1196,11 +1218,11 @@ def strips_svg(strips, first, last, today=None, words=None, spells=()) -> Markup
     A Read with no line gives its sentences alone. With nothing to draw and nothing to say it is empty. today is for the
     dates' year alone, last when it is left out. words: {strip_of: (over, under)}, the page's own markup for a strip: over
     stands in place of its sentences and its name, under follows its line, and the dates too on the last strip. What is no
-    Markup is escaped. spells: services/spells.py's, marked through every strip, with their words over the first one and
-    under the dates."""
+    Markup is escaped. spells: services/spells.py's, marked through every strip, each with its number over the first one and
+    beside its words under the dates."""
     first, last = _date(first), _date(last)
     today = _date(today) if today else last
-    then = marks.over(spells, first, last, today)
+    then = marks.numbered(marks.over(spells, first, last, today))
     held: dict[str, list] = {}
     for read in strips:
         held.setdefault(pieces.strip_of(read), []).append(read)
@@ -1219,7 +1241,7 @@ def strips_svg(strips, first, last, today=None, words=None, spells=()) -> Markup
                 laid.append(f'<p class="strip-name"><span>{escape(label if label and told else title)}</span>{latest}</p>')
             ident = f"strip-{_in_id(name)}" + (f"-{_in_id(label)}" if label else "")
             keys, picture = _strip(ident, f"{title}, {formatting.days(first, last, today)}", row, first, last, today,
-                                   then)
+                                   then, area_class(reads[0]))
             laid += [keys, picture]
             laid += [f'<p class="strip-key"><svg class="plan-key" viewBox="0 0 20 4" aria-hidden="true">'
                      f'<path class="strip-plan" d="M0 2H20" /></svg> {escape(_first_up(label))}</p>'
@@ -1236,7 +1258,7 @@ def strips_svg(strips, first, last, today=None, words=None, spells=()) -> Markup
         ends = [first] if first == last else [first, last]
         laid.append('<p class="strip-dates">' + " ".join(
             f"<span>{escape(together(formatting.day(d, today)))}</span>" for d in ends) + "</p>")
-        laid.append(marks.words(then))
+        laid.append(marks.words(then, in_order=True))
     laid += [escape(under)] if under else []  # the last strip's
     wide = _keys_wide(keyed)
     column = iter(keyed)
@@ -1316,8 +1338,8 @@ def _dot_rows(groups, title: str, small) -> Markup:
 # Each is a grid as the strips are: the keys, the picture, stretched, and under it what stands along it. Every figure is
 # in the words of the rows over it.
 
-PLOT_H = 132            # their height, px on screen, as style.css sets it
-PLOT_TOP, PLOT_BOTTOM = 10, 122
+PLOT_H = 168            # their height, px on screen, as site/signed-in.css sets it: 3 names of 3 lines stand apart in it
+PLOT_TOP, PLOT_BOTTOM = 12, 156
 EVENT_MOST = Fraction(2, 5)  # of the width: a spell longer than its share is drawn closer, and its days are said under it
 DAY_DOT = "h.01"        # a dot is a stroke with round ends and no length: it stays round when its picture is stretched
 
@@ -1481,11 +1503,11 @@ def _beside(groups, title: str, small) -> Markup:
                    _path(f"line-dot-{at}", dots), _path(f"line-hole-{at}", dots)]
         said, when = item["end"]
         head, *more = _key_lines(said)  # on 2 lines at most, cut where the second ends: the row over it has all of it
-        names.append((y(line[-1][1]), [marks._fitted(text, KEY_MAX, KEY_SIZE) for text in filter(None, (head, " ".join(more)))]
+        names.append((y(line[-1][1]), [marks._fitted(text, KEY_MAX, KEY_WIDE) for text in filter(None, (head, " ".join(more)))]
                       + [together(when)], at))
         piece = f'<svg class="line-key" viewBox="0 0 {KEY_W} 10" aria-hidden="true">{_key_line(at)}</svg> '
         heads.insert(0, _row_head(item, piece))
-    wide = math.ceil(KEY_W + GAP + max(marks._wide(text, KEY_SIZE) for _, said, _ in names for text in said))
+    wide = math.ceil(KEY_W + GAP + max(marks._wide(text, KEY_WIDE) for _, said, _ in names for text in said))
     ends = []
     for top, (_, said, at) in zip(_spaced([(y_, len(said)) for y_, said, _ in names], PLOT_H), names):
         ends.append(f'<g transform="translate(0 {_c(top + KEY_LINE / 2 - 5)})">{_key_line(at)}</g>')
@@ -1550,12 +1572,15 @@ def _bar_rows(groups, title: str, small) -> Markup:
 FORMS = {"under": lambda *drawn: inside.svg(*drawn), "span": _around, "lines": _beside, "low": _band, "points": _dot_rows}
 
 
-def bars_svg(groups, title: str = "Figures by group", small=None) -> Markup:
+def bars_svg(groups, title: str = "Figures by group", small=None, read=None) -> Markup:
     """A comparison's groups, in the order given, each with its name, its figure and the days it rests on, drawn in the form
     that they have the figures for. Its scale covers LEAST_CHANGES of small, but for the bars, which start at nought. title
-    names the list. Empty for no group."""
+    names the list. read: the Read they are of, whose area is their colour. Empty for no group."""
     groups = list(groups or ())
     form = next((draw for field, draw in FORMS.items() if any(item.get(field) is not None for item in groups)), _bar_rows)
-    return form(groups, title, small) if groups else Markup("")
+    if not groups:
+        return Markup("")
+    out, area = form(groups, title, small), area_class(read) if read else ""
+    return Markup(f'<div class="{area.strip()}">{out}</div>') if out and area else out
 
 

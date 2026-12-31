@@ -1,28 +1,26 @@
-{% extends "base.html" %}
-{% block title %}Stop keeping my health data · Spotter{% endblock %}
-{% block main %}
 {# Stop keeping my health data (contract consent-and-policy.md, appendix D and the route table): the export first, as
    on Settings (unkeyed: it writes nothing), then the erase. Only the erase's POST takes the yes back and erases the
    health log (account.purge); its key goes with the person's keys. #}
-<div class="page-head">
-  <h1>Stop keeping my health data</h1>
-</div>
-<div class="card">
-  <p>Download your data first: Export my data.</p>
+{% extends "signed_in.html" %}
+{% import "_rows.html" as rows %}
+{% block title %}Stop keeping my health data · Spotter{% endblock %}
+{% block main %}
+{{ rows.title("Stop keeping my health data") }}
+<div class="board one">
+<section class="panel"><p>Download your data first: Export my data.</p>
   <form method="post" action="/settings/export">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button class="secondary">Export my data</button>
+    <div class="form-actions"><button class="secondary">Export my data</button></div>
   </form>
-  <p>Then erase your health log? This cannot be undone. It erases every entry, goal, target, saved food and routine,
+  <h2>Then erase your health log?</h2>
+  <p>This cannot be undone. It erases every entry, goal, target, saved food and routine,
     your program, what you want of Spotter, your edit history and your feedback. Logging stops, on these pages and through your assistant, until
     you agree again. Your sign-in, time zone, units and the record of your choices stay.</p>
   <form method="post" action="/settings/stop-health">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="form-actions">
-      <button class="danger">Erase my health log</button>
-      <a class="action" href="{{ settings_href }}">Keep my health data</a>
-    </div>
+    <div class="form-actions"><a class="secondary" href="{{ settings_href }}">Keep my health data</a> <button class="danger">Erase my health log</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
+</section>
 </div>
 {% endblock %}
