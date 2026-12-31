@@ -18,7 +18,7 @@ import re
 from typing import NamedTuple
 
 from app import formatting, links, pieces, rules, shapes, users
-from app.services import amounts, common, food, happened, holding, memory, subjects, targets, things
+from app.services import amounts, cardio, common, food, happened, holding, memory, subjects, targets, things
 from app.thing_store import Thing
 
 REACH, STAY, AMOUNT, WORDS = "reach", "stay", "amount", "words"
@@ -46,16 +46,19 @@ def amount_of(data: dict) -> tuple[str | None, dict | None]:
     asked = data.get("amount_of")
     if common.sent(asked):
         if not isinstance(asked, str) or len(asked) > things.WORDS:  # no name of anything
-            return None, rules.error(
-                "invalid_field", f"amount_of '{rules.quote(asked)}' is not an amount Spotter keeps.",
-                f"Use one of: {', '.join(targets.OF)}. For something else, leave amount_of out and send the person's words as text.",
-                field="amount_of")
+            return None, _no_amount(asked)
         in_food = None if happened._named(asked, shapes.of(shapes.NUMBER)) else amounts.KEPT.get(rules.words_key(asked))
         return _thing(asked) or FOOD_HAS.get(in_food) or OWN, None
     if common.sent(data.get("goal_id")):
         return None, None
     kind = data.get("kind")
     return _thing(data.get("measurement_kind") if kind == "measurement" else kind), None
+
+
+def _no_amount(name) -> dict:
+    return rules.error("invalid_field", f"amount_of '{rules.quote(name)}' is not an amount Spotter keeps.",
+                       f"Use one of: {', '.join(targets.OF)}. For something else, leave amount_of out and send the person's words as text.",
+                       field="amount_of")
 
 
 def _thing(name) -> str | None:
@@ -65,6 +68,7 @@ def _thing(name) -> str | None:
 # ---------------------------------------------------------------- a thing of their own
 
 SAID = re.compile(r"\s*([-+]?[0-9][0-9.,]*)\s*(.*?)\s*(?:(?:\b(?:a|an|per|each|every)\s+|/\s*)(day|week)|\b(daily|weekly))?\s*", re.IGNORECASE | re.DOTALL)
+TIMES = {"times", "time", "x", "×"}  # how a count is said: any other word beside a number is a unit
 _THOUSANDS = re.compile(r"[-+]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]*)?")
 
 
@@ -97,9 +101,15 @@ def own_amount(s, user, data: dict, by: str, row=None) -> dict:
     return err or out
 
 
+def _counted(name: str, unit: str) -> bool:
+    """Whether a number is of how many times, not of a unit: "3 times", or "3 saunas" of sauna."""
+    return unit.casefold() in TIMES or bool(unit) and rules.words_key(unit) in {rules.words_key(name), rules.words_key(f"{name}s")}
+
+
 def _meant(s, user_id: int, name: str, unit: str):
-    """The thing of theirs a name is of. What a food or a pill holds comes first, and a mass is of nothing else."""
-    sorts = (things.SUBSTANCE,) if things.one_unit(unit) in things.IN_MCG else (things.SUBSTANCE, things.OWN)
+    """The thing of theirs a name is of. What a food or a pill holds comes first. A mass is of nothing else, and a count is of the thing itself."""
+    sorts = ((things.SUBSTANCE,) if things.one_unit(unit) in things.IN_MCG else (things.OWN,) if _counted(name, unit)
+             else (things.SUBSTANCE, things.OWN))
     return next(filter(None, (things.find(s, user_id, name, sort) for sort in sorts)), None)
 
 
@@ -115,6 +125,12 @@ def _adds_up(s, user_id: int, name: str) -> bool:
     """Whether a name that is of no thing of theirs can become one: what Spotter keeps by it is no reading, such as a mood or a waist."""
     kind = rules.match_kind(name)[0] or next((kind for kind, word in rules.KIND_WORDS.items() if rules.name_key(word) == rules.name_key(name)), None)
     return not (happened._named(name, shapes.of(shapes.NUMBER)) or kind or _is_weight(name) or happened.named(s, user_id, name))
+
+
+def _is_training(s, user_id: int, name: str) -> bool:
+    """Whether a name is of a lift or an activity, theirs too: those are logged as what they are, and never as something taken."""
+    lift, word, _ = rules.find_exercise(name, [e.name for e in common.exercises(s, "lift", user_id)])
+    return bool(lift or word or cardio.match_cardio(s, name, user_id, plain=True)[0])
 
 
 def _is_weight(name: str) -> bool:
@@ -135,6 +151,8 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
         if err:
             return None, {**err, "field": "amount_of"}
         thing = _meant(s, user.id, name, asked.unit)
+        if thing is None and _is_training(s, user.id, name):
+            return None, _no_amount(name)
         if thing is None and not _adds_up(s, user.id, name):
             return no(f"'{rules.quote(name)}' does not add up over a day, so it takes no target.", things.WROTE_NOTHING)
     held = every.get(things.id_of(thing)) if thing is not None else None
@@ -162,7 +180,7 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
     if err:
         return None, {**err, "field": asked.field}
     if thing is None:
-        thing, err = things.make(s, user.id, name, things.SUBSTANCE, asked.unit)
+        thing, err = things.make(s, user.id, name, *((things.OWN,) if _counted(name, asked.unit) else (things.SUBSTANCE, asked.unit)))
         if err:
             return None, err
         thing = holding.read_as(s, thing)

@@ -386,3 +386,30 @@ def test_the_review_names_one_that_is_missed(send):
     for ago in range(1, 6):
         take(send, mg=100, ago=ago)
     assert "Zorbium in the last 7 days, 100 mg a day over 5 logged days, against 400 mg." in send("get_trends")["summary"]
+
+
+# ---------------------------------------------------------------- what a new name is
+
+@pytest.mark.parametrize("name, sent, says", [
+    ("Sauna", "3 times a week", "3 × Sauna a week or more"),
+    ("Cold plunge", "3x a week", "3 × Cold plunge a week or more"),
+    ("Coffee", "2 coffees a day", "2 × Coffee a day or more"),
+    ("Zorbium", "400 mg", "400 mg of Zorbium a day or more"),
+    ("Whey", "2 scoops a day", "2 scoops of Whey a day or more"),
+])
+def test_a_count_of_times_starts_a_thing_counted_by_itself(send, name, sent, says):
+    goal(send, name, low=sent)
+    assert stands(send) == {name: says}
+
+
+def test_one_that_is_counted_is_moved_by_what_is_logged(send):
+    assert "Each one they log is kind taken, name Sauna, count." in json.dumps(goal(send, "Sauna", low="3 times a week"))
+    take(send, "Sauna")
+    assert "3 × Sauna a week or more: 1 so far, 2 to go." in today(send, "Sauna a week")
+
+
+@pytest.mark.parametrize("name, sent", [("run", "20 km a week"), ("walk", "30 minutes a day"), ("bench press", "2 times a week")])
+def test_training_is_no_thing_to_have_a_target_on(send, name, sent):
+    out = goal(send, name, low=sent)
+    assert out["message"] == f"amount_of '{name}' is not an amount Spotter keeps." and out["fix"].startswith("Use one of: food, protein")
+    assert stands(send) == {} and of(send, name) is None
