@@ -300,6 +300,7 @@ CALLABLE = ["whoami", "list_exercises",
             "what_is_logged", "get_data"]  # data-on-request.md: after get_routines
 # routines-and-programs.md, the note of 2026-11-23: save_program right after save_routine, the two writes together
 CALLABLE.insert(CALLABLE.index("save_routine") + 1, "save_program")
+CALLABLE.insert(CALLABLE.index("send_feedback"), "set_look")  # its look: the first after the import, before send_feedback
 # What everyone's list publishes: every callable function.
 FUNCTIONS = list(CALLABLE)
 # The functions that each run one service of their own name: all but log and guide, whose work is the kind's own
@@ -316,14 +317,14 @@ REGISTERED = [*FUNCTIONS, "get_figures"]
 # newer name. The three that left the list, and the two older names, still answer (tests/test_short_list.py).
 LISTED = ["write_log", "read_log", "get_data", "what_is_logged", "get_figures", "set_goal", "save_routine",
           "save_program", "get_routines", "find_food", "save_food", "list_exercises", "edit_entry", "delete_entry",
-          "restore_entry", "import_entries", "whoami", "update_settings", "guide", "send_feedback"]
+          "restore_entry", "import_entries", "whoami", "update_settings", "set_look", "guide", "send_feedback"]
 NAMED_AGAIN = {"write_log": "log", "read_log": "get_log"}  # {the name in the list: the name it is registered under}
 READ_HINTS = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 WRITE_HINTS = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}
 SETTING_HINTS = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False}
 # Was {"update_settings", "save_food", "import_entries"}: the import is a write, as the log functions are.
 # idempotent: the same call twice ends in the same state
-SETTINGS = {"update_settings", "save_food", "save_routine", "save_program"}
+SETTINGS = {"update_settings", "save_food", "save_routine", "save_program", "set_look"}
 DELETE_HINTS = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False}
 DELETES = {"delete_entry", "edit_entry", "restore_entry", "set_goal", "send_feedback"}
 
@@ -1193,6 +1194,8 @@ OPTIONAL_ARGUMENTS = {
     "import_entries": {"dry_run": False, "weight_unit": "lb", "distance_unit": "mi", "length_unit": "in",
                        "token": "0123456789ab", "source": "Old app", "own": ["Zercher Squat"]},
     "send_feedback": {"doing": "Doing", "expected": "Expected", "happened": "Happened", "topic": "pages"},
+    "set_look": {"colour": "#2ec27e", "hide": ["water"], "show": ["fat"], "lead": "protein", "chart": "dial", "size": "short",
+                 "cards": "questions", "standard": True, "own": {"letters": "serif"}, "new": True, "back": True, "keep": True},
     "save_routine": {"revision": 3},  # routines.md: name and lifts are required, a lift's weight_kg sits inside lifts
     "save_program": {"start_on": "2026-01-05", "revision": 3},  # routines-and-programs.md: name and blocks are required
     "get_routines": {},
@@ -1235,7 +1238,7 @@ REQUIRED = {"log": {"kind": "lifts"},
                                                                               "routine": "Push day"}]}]},
             "get_data": {"area": "food"}}
 DATA_WRITES = {"log_lifts", "log_bodyweight", "set_goal", "update_settings", "log_measurement", "log_food",
-               "save_food", "log_cardio", "import_entries", "save_routine", "save_program"}
+               "save_food", "log_cardio", "import_entries", "save_routine", "save_program", "set_look"}
 
 
 # What the site's read runs, for a read that is not the service of its name (get_trends: first-time-set-up.md, piece 3).
@@ -1719,6 +1722,7 @@ CONTRACT_NEEDS = {
     "get_trends": "read", "get_goals": "read",
     "import_entries": "log",
     "send_feedback": "log",  # feedback.md decision 3
+    "set_look": "log",
     "save_routine": "log", "save_program": "log",  # routines.md decision 5; routines-and-programs.md R11
     "get_routines": "read",  # routines.md decision 7
     "what_is_logged": "read", "get_data": "read",  # data-on-request.md: two reads

@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BEFORE = json.loads((ROOT / "tests" / "fixtures" / "told_before_short_list.json").read_text(encoding="utf-8"))
 THE_20 = ["write_log", "read_log", "get_data", "what_is_logged", "get_figures", "set_goal", "save_routine", "save_program",
           "get_routines", "find_food", "save_food", "list_exercises", "edit_entry", "delete_entry", "restore_entry",
-          "import_entries", "whoami", "update_settings", "guide", "send_feedback"]
+          "import_entries", "whoami", "update_settings", "set_look", "guide", "send_feedback"]
 FULL = ["write_log", "read_log", "get_figures", "guide"]
 NEW_NAME = {"log": "write_log", "get_log": "read_log", "get_trends": "get_figures", "get_progress": "get_figures",
             "get_goals": "get_figures"}

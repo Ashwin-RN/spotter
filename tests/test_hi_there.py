@@ -569,10 +569,11 @@ ROUTINES_ROUTES = [("/routines", "GET HEAD", True), ("/routines/{routine_id}/del
 STORES_ROUTES = [("/settings/context", "GET HEAD POST", True), ("/settings/climbing", "GET HEAD POST", True),
                  ("/settings/import", "GET HEAD POST", True), ("/settings/exercises", "GET HEAD POST", True),
                  ("/settings/weigh-in-confirm", "GET HEAD POST", True), ("/tracked", "GET HEAD", True), ("/view", "GET HEAD", True),
-                 ("/day/{date}/sets", "POST", True)]
+                 ("/day/{date}/sets", "POST", True), ("/settings/look/own/{file}", "GET HEAD", True)]
 
 # icon-addresses.md: the icon at the site's root, straight before /static, GET and HEAD, not behind the page limit.
 FAVICON_ROUTE = ("/favicon.ico", "GET HEAD", False)
+LOOK_ROUTE = ("/settings/look/{colour}.css", "GET HEAD", False)  # the sheet of a look's one colour, straight after it
 
 # owner-accounts.md decision 4: the owner's page, straight after the Delete my account row, behind the page limit.
 OWNER_ROUTES = [("/owner/accounts", "GET HEAD", True), ("/owner/accounts/status", "POST", True),
@@ -596,7 +597,7 @@ def test_the_route_tables_differ_from_before_by_hi_alone(state):
     consent-and-policy.md the policy pages after /hi, /sign-in/go, /consent and the two take-backs where routes() puts
     them, and nothing else."""
     at = PARENT_ROUTES.index(("/foods/{food_id}/restore", "POST", True)) + 1
-    joined = PARENT_ROUTES[:at] + ROUTINES_ROUTES + PARENT_ROUTES[at:-1] + [FAVICON_ROUTE] + PARENT_ROUTES[-1:]
+    joined = PARENT_ROUTES[:at] + ROUTINES_ROUTES + PARENT_ROUTES[at:-1] + [FAVICON_ROUTE, LOOK_ROUTE] + PARENT_ROUTES[-1:]
     owner_at = joined.index(("/settings/delete", "GET HEAD POST", True)) + 1
     joined = joined[:owner_at] + STORES_ROUTES + OWNER_ROUTES + joined[owner_at:]
     delete_at = joined.index(("/settings/delete", "GET HEAD POST", True))

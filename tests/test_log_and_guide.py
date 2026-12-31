@@ -105,7 +105,7 @@ def test_registered_tools_is_the_owner_s_list_entry_for_entry(make_client):
     assert [short_list.registered(tool["name"]) for tool in listed] == [
         "log", "get_log", "get_data", "what_is_logged", "get_figures", "set_goal", "save_routine", "save_program",
         "get_routines", "find_food", "save_food", "list_exercises", "edit_entry", "delete_entry", "restore_entry",
-        "import_entries", "whoami", "update_settings", "guide", "send_feedback"]
+        "import_entries", "whoami", "update_settings", "set_look", "guide", "send_feedback"]
     for tool in listed:
         own = every[short_list.registered(tool["name"])]
         assert (tool["title"], tool["annotations"]) == (own["title"], own["annotations"]), tool["name"]

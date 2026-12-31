@@ -171,6 +171,7 @@ CALLS = {
     "restore_entry": lambda account: at_hand(a_deleted_weigh_in(account)),
     "import_entries": an_import_shown,
     "send_feedback": lambda account: {"text": "The chart is confusing."},  # feedback.md decision 7
+    "set_look": lambda account: {"lead": "protein", "keep": True},
     "save_routine": lambda account: {"name": "Push day",  # routines.md decision 5
                                      "lifts": [{"exercise": "Bench Press", "sets": 3, "reps": 8}]},
     "save_program": lambda account: a_program_call(account),  # routines-and-programs.md R11

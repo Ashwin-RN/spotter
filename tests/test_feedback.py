@@ -263,7 +263,7 @@ def test_send_feedback_is_published_after_the_nineteen_with_its_words_and_a_key(
     # routines.md: save_routine and get_routines follow it, before the owner's three; data-on-request.md: its two
     # after them.
     listed = list(PUBLISHED)
-    assert list(tools) == listed[:16] + ["send_feedback", "save_routine", "save_program", "get_routines",
+    assert list(tools) == listed[:16] + ["set_look", "send_feedback", "save_routine", "save_program", "get_routines",
                                          "what_is_logged", "get_data", "get_figures"]
     assert [t["name"] for t in tool_list(http, sign())] == OFFERED  # last in the list (first-time-set-up.md, 2026-12-27)
     tool = tools["send_feedback"]

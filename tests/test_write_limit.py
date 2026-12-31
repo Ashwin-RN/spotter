@@ -83,6 +83,7 @@ WRITES = {
         {"kind": "lift_session", "date": "2026-11-09", "sets": [{"exercise": "Deadlift", "weight": 100, "reps": 5}]}],
         "weight_unit": "kg"}),   # the unit these weights need since the fix round on 7e95ee9
     "send_feedback": lambda u, ids: services.send_feedback(u.id, {"text": "The chart is confusing."}),  # feedback.md 3
+    "set_look": lambda u, ids: services.set_look(u.id, {"lead": "protein", "keep": True}, "claude"),
     "save_routine": lambda u, ids: services.save_routine(u.id, {"name": "Push day", "lifts": [  # routines.md 5
         {"exercise": "Bench Press", "sets": 3, "reps": 8}]}, "claude"),
     "save_program": lambda u, ids: services.save_program(u.id, {"name": "PPL", "blocks": [  # routines-and-programs.md

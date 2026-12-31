@@ -144,6 +144,7 @@ def bases(user: User, ids: dict) -> dict:
             {"kind": "cardio_entry", "date": day(23), "exercise": "Outdoor Run", "minutes": 30, "distance": 5,
              "incline_pct": 1, "speed": 10, "avg_hr": 150, "machine_kcal": 300}],
             "dry_run": False, "weight_unit": "kg", "distance_unit": "km", "length_unit": "cm"},
+        "set_look": {"lead": "protein"},
         "send_feedback": {"text": "It is slow.", "doing": "Logging", "expected": "Fast", "happened": "Slow",
                           "topic": "logging"},
         "save_routine": {"name": "Push day", "lifts": [{"exercise": "Bench Press", "sets": 3, "reps": 8,
@@ -196,7 +197,7 @@ def test_every_base_call_succeeds_and_names_every_function(owner_person, monkeyp
               "get_goals", "import_entries", "send_feedback", "save_routine", "get_routines"]
     # log-and-guide.md: log and guide after list_exercises, as registered
     # C5c: save_program right after save_routine
-    assert list(calls) == [*before[:2], "log", "guide", *before[2:16], "save_program", *before[16:17], "what_is_logged",
+    assert list(calls) == [*before[:2], "log", "guide", *before[2:14], "set_look", *before[14:16], "save_program", *before[16:17], "what_is_logged",
                            "get_data", *before[17:], "get_figures"]
     for name, arguments in [*calls.items(), *(("log", base) for base in kind_bases(user).values())]:
         result = tool_call(client, token, name, as_read(client, token, name, arguments))
