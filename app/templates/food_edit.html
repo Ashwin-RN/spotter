@@ -1,20 +1,16 @@
-{% extends "base.html" %}
+{% extends "signed_in.html" %}
 {% block title %}Edit {{ food.name }} · Spotter{% endblock %}
 {% block main %}
-{% import "_parts.html" as parts %}
-{# A saved food's edit page, as the edit pages: the head with its link back to Foods, then one card holding the
+{% import "_parts.html" as parts %}{% import "_rows.html" as rows %}
+{# A saved food's edit page, as the edit pages: the link back to Foods, the title, then one panel holding the
    form. The name is not a field: it is how save_food finds the food. Each value is the stored one through
    formatting.field (web.food_values), or what was typed when the form comes back with an error, each error under
    its field in the page's own words and one tied to no field the form draws at the top. No field is required: the
-   page speaks, not the browser. The form and its redirect carry no fragment: the page is one short card. The
+   page speaks, not the browser. The form and its redirect carry no fragment: the page is one short panel. The
    hidden updated_at is the food's, as this page drew it: a form older than the food's last change is refused. #}
-<div class="page-head">
-  <h1>Edit {{ food.name }}</h1>
-  <nav class="day-nav" aria-label="Back">
-    <a class="back" href="/foods">Foods</a>
-  </nav>
-</div>
-<div class="card">
+{{ rows.title("Edit " ~ food.name, "Foods", "/foods") }}
+<div class="board one">
+<section class="panel"><h2 class="sr">What it holds</h2>
   <p class="small">What you logged before keeps its kcal: a change here applies from now on.</p>
   {% if food.estimated %}<p class="small">This number is <span class="tag tag-estimate">estimate</span>. If you change the kcal, it becomes a number you said.</p>
   {% endif %}  <form class="stack" method="post" action="/foods/{{ food.id }}/edit">
@@ -30,5 +26,6 @@
     </div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
+</section>
 </div>
 {% endblock %}

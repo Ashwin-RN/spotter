@@ -1,22 +1,23 @@
-{% extends "base.html" %}
+{% extends "signed_in.html" %}
+{% import "_rows.html" as rows %}
 {% block title %}Confirm a weigh-in | Spotter{% endblock %}
 {% block main %}
-<div class="page-head"><h1>Confirm a weigh-in</h1><p><a href="{{ back or "/settings" }}">{{ "Back" if back else "Back to Settings" }}</a></p></div>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{# A weigh-in that looks unlikely, asked about before it counts: its day and its figure, then yes or no. back: the page the
+   person came from (web.Exits). #}
+{{ rows.title("Confirm a weigh-in", "Back" if back else "Settings", back or "/settings") }}
+{% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
 {% if proposal %}
-<section class="card">
-{% if proposal.entry_id %}<p>Change weigh-in {{ proposal.entry_id }}</p>{% endif %}
-<p>{{ proposal.date }}: {% if proposal.kg is not none %}{{ proposal.kg }} kg{% else %}{{ proposal.lb }} lb{% endif %}</p>
-<form method="post" action="/settings/weigh-in-confirm" class="stack">
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-<input type="hidden" name="proposal" value="{{ proposal.key }}">
-
-<button name="action" value="confirm">Confirm this weigh-in</button>
-<button name="action" value="cancel">Cancel</button>
-
-{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<input type="hidden" name="key" value="{{ form_key() }}">
-</form>
+<div class="board one">
+<section class="panel"><h2>{{ proposal.date }}: {% if proposal.kg is not none %}{{ proposal.kg }} kg{% else %}{{ proposal.lb }} lb{% endif %}</h2>
+  {% if proposal.entry_id %}<p class="note">Change weigh-in {{ proposal.entry_id }}</p>{% endif %}
+  <form method="post" action="/settings/weigh-in-confirm">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="proposal" value="{{ proposal.key }}">
+    <div class="form-actions"><button class="primary" name="action" value="confirm">Confirm this weigh-in</button> <button class="secondary" name="action" value="cancel">Cancel</button></div>
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<input type="hidden" name="key" value="{{ form_key() }}">
+  </form>
 </section>
-{% elif back %}<p><a href="{{ back }}">Go back to the page</a></p>
-{% else %}<p>No weigh-in is waiting for confirmation.</p>{% endif %}
+</div>
+{% elif back %}<p class="who"><a class="action" href="{{ back }}">Go back to the page</a></p>
+{% else %}<p class="note who">No weigh-in is waiting for confirmation.</p>{% endif %}
 {% endblock %}

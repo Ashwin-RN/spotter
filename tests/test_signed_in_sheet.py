@@ -82,14 +82,15 @@ def test_no_word_is_broken_and_only_these_cut_what_runs_past_them():
     assert cut == {"body", ".panel", ".sr"}
 
 
-# Classes a page that is not behind a tab may say with no rule for them: hooks of web.page, not looks.
-HOOKS = {"page", "out", "sign-out", "top", "tabs"}
+# Classes a page that is not behind a tab may say with no rule for them: hooks of web.page, and the word estimate, which the text rules find
+# by its class (test_pages_text.ESTIMATE_TAGS).
+HOOKS = {"page", "out", "sign-out", "top", "tabs", "tag-estimate"}
 
 
 def test_every_class_of_a_page_not_behind_a_tab_has_a_rule():
     from tests.test_one_look import MOVED  # noqa: PLC0415
     ruled = set(re.findall(r"\.([a-zA-Z][\w-]*)", " ".join(r.selector for r in CSS.rules)))
     for name in MOVED:
-        text = (Path(web.HERE) / "templates" / name).read_text(encoding="utf-8")
-        said = {c for value in re.findall(r'class="([^"]*)"', text) for c in re.sub(r"{[{%].*?[%}]}", " ", value).split()}
+        text = re.sub(r"{{.*?}}|{%.*?%}", "@", (Path(web.HERE) / "templates" / name).read_text(encoding="utf-8"), flags=re.S)
+        said = {c for value in re.findall(r'class="([^"]*)"', text) for c in value.replace("@", " @ ").split() if c != "@" and c[-1] != "-"}
         assert said <= ruled | HOOKS, (name, sorted(said - ruled - HOOKS))

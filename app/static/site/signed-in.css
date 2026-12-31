@@ -157,3 +157,8 @@ summary.lift:has(.best) b { position: relative; } summary.lift:has(.best) b::bef
 /* A count beside its name, a line each. */
 .entry-line { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 1rem; line-height: 1.3; } .entry-line span { color: var(--ink-2); } .board.one .panel > * + ul { margin-top: 8px; }
 @media (min-width: 900px) { .entry-line { display: grid; grid-template-columns: 13rem minmax(0, 1fr); } }
+.board.one .panel > .sr + * { margin-top: 0; }
+/* The way back, over the title. */
+.up { padding-top: 4px; } .up + .head.plain { min-height: 48px; padding-top: 0; } .up .back { gap: 8px; color: var(--ink-2); text-decoration: none; font-size: 1.125rem; } .up .back::before { content: ""; width: 8px; height: 8px; margin-left: 2px; border: solid; border-width: 0 0 2px 2px; transform: rotate(45deg); }
+/* Whose a number is, beside it. A table: its words at the left, its figures at the right, and what does not fit scrolls in its own box. */
+.tag { color: var(--ink); } .table-wrap { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 1rem; line-height: 1.3; } th { font: inherit; color: var(--ink-2); } :is(th, td) { padding: 8px 12px 8px 0; text-align: left; vertical-align: top; } tr > :last-child { padding-right: 0; } tr > .num { text-align: right; } tbody tr { border-top: 1px solid var(--rule); }

@@ -247,6 +247,8 @@ SWITCHED_PAGES = (
     ("full-erase", "full", "/settings/context?erase=1", 200),
     ("full-stop-health", "full", "/settings/stop-health", 200),
     ("full-delete-account", "full", "/settings/delete", 200),
+    ("full-edit-session", "full", "/entries/lift_session/{lift_session}/edit", 200),
+    ("full-weigh", "full", "/settings/weigh-in-confirm", 200),
 )
 # A picked file goes into this input; the page is captured once this part shows.
 PICKS = ("#import-pick", "#import-map:not([hidden])")
@@ -927,7 +929,8 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
                 raise RuntimeError("the record's choices failed")
             accounts["record"] = user.id
         ids = {**switched_notes(accounts["full"]), **switched_import(accounts["full"]),
-               **switched_history(accounts["full"]), **switched_shapes(shaped), **switched_record(accounts["record"])}
+               **switched_history(accounts["full"]), **switched_shapes(shaped), **switched_record(accounts["record"]),
+               **entry_ids(accounts["full"])}
     else:
         ids = entry_ids(accounts["full"])
 

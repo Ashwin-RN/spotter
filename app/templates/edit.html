@@ -1,19 +1,15 @@
-{% extends "base.html" %}
+{% extends "signed_in.html" %}
 {% block title %}Edit {{ kind_name }} · Spotter{% endblock %}
 {% block main %}
-{% import "_parts.html" as parts %}
-{# An edit page: the head with its link back to the day, then one card holding the form, its fields stacked with
+{% import "_parts.html" as parts %}{% import "_rows.html" as rows %}
+{# An edit page: the link back to the day, the title, then one panel holding the form, its fields stacked with
    each label naming its unit. Each value is the stored one through formatting.field, or what was typed when the
-   form comes back with an error. A lift session adds a read-only Sets card. The hidden updated_at is the entry's,
+   form comes back with an error. A lift session adds a read-only Sets panel. The hidden updated_at is the entry's,
    as this page drew it: a form older than the entry's last change is refused. back: the link of the page the person came
    from (web.Exits), where the back link, Cancel and Save then go. #}
-<div class="page-head">
-  <h1>Edit {{ kind_name }}</h1>
-  <nav class="day-nav" aria-label="Back">
-    <a class="back" href="{{ day_href }}">{{ day_words }}</a>
-  </nav>
-</div>
-<div class="card">
+{{ rows.title("Edit " ~ kind_name, day_words, day_href) }}
+<div class="board one">
+<section class="panel"><h2 class="sr">What it holds</h2>
   {% if kind == "food_entry" %}
   <p class="small">This number is {% for words in whose(entry) %}<span class="tag tag-{{ entry.source if loop.first else "estimate" }}">{{ words }}</span>{{ " " if not loop.last }}{% endfor %}. If you change the kcal, it becomes a number you said.</p>
   {% if entry.source == "usda" %}{{ parts.usda_line() }}{% endif %}
@@ -63,12 +59,13 @@
   {% if estimate_kcal is not none %}
   <p class="small">Calorie estimate now: {{ estimate_kcal|show("kcal") }}. It is worked out again when the activity or the minutes change.</p>
   {% endif %}
-</div>
+</section>
 {% if kind == "lift_session" %}
-<section class="card" aria-labelledby="sets-title">
+<section class="panel" aria-labelledby="sets-title">
   <h2 id="sets-title">Sets</h2>
   {{ parts.sets_table(entry.sets, units) }}
   <p class="small">Sets are changed through your assistant for now: tell it what to fix.</p>
 </section>
 {% endif %}
+</div>
 {% endblock %}
